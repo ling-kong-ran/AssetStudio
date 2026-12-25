@@ -56,7 +56,6 @@ class TextureImportBody(RequestBody):
 
 class PackageBody(RequestBody):
     item: dict[str, Any]
-    expectedCredits: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
 class SendBody(PackageBody):
@@ -208,10 +207,8 @@ async def engine_package(target: str, body: PackageBody, request: Request):
 
     native.check_target(target)
     item = await run_in_threadpool(source, body.item)
-    grant = paid_export.authorize_export(request.app.state.store, target=f"vfx_{target}", vfx_items=[body.item],
-                                         expected_credits=body.expectedCredits)
-    content = await run_in_threadpool(
-        native.package, item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code)
+    grant = paid_export.authorize_export(request.app.state.store, target=f"vfx_{target}", vfx_items=[body.item])
+    content = await run_in_threadpool(native.package, item, target, account_code=grant.account_code)
     return Response(grant.apply_export_bytes(content, family="vfx"), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="AssetStudio-{target}.zip"'})
 
@@ -231,7 +228,7 @@ async def send_to_project(target: str, body: SendBody, request: Request) -> dict
     # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.
     engine_projects.approve(store, body.projectPath)
     await run_in_threadpool(native.check_can_send, store, target, body.projectPath)
-    grant = paid_export.authorize_export(store, target=f"vfx_{target}", vfx_items=[body.item], expected_credits=body.expectedCredits)
+    grant = paid_export.authorize_export(store, target=f"vfx_{target}", vfx_items=[body.item])
     return await run_in_threadpool(native.send, store, item, target, body.projectPath, grant, ident=ident, replaces=body.replaces)
 
 

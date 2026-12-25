@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from cloud_fixture import make_synthetic_model_glb, seed_presets
-from core_daemon import model_library, motion_library, planner, scenes, studio_agent, vfx_library, vfx_model
+from core_daemon import designing, model_library, motion_library, planner, scenes, studio_agent, vfx_library
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.motion_design.rig import STANDARD
 from core_daemon.scene_design import camera
@@ -34,13 +34,13 @@ from test_workflow_vfx_paid import FREE, OWN, PAID, kept, lapse, marked, shop as
 
 @pytest.fixture(scope="module")
 def shop(effects_shop):
-    seed_presets(effects_shop, slugs={"plan_model_prop", "plan_motion_combo"})
+    seed_presets(effects_shop, slugs={"paid_model_prop", "paid_motion_combo"})
     return effects_shop
 
 
 @pytest.fixture
 def paid_model(shop, store):
-    return model_library.generate_builtin_model(store, "plan_model_prop")["asset"]
+    return model_library.generate_builtin_model(store, "paid_model_prop")["asset"]
 
 
 def tone() -> bytes:
@@ -98,7 +98,7 @@ def test_the_same_paid_model_saved_again_stays_sealed(store, paid_model, tmp_pat
         file.write_bytes(data)
         again = store.import_path(file)
     assert again["id"] == first["id"]
-    assert again["protected"] and again["originPresets"] == ["model.plan_model_prop"]
+    assert again["protected"] and again["originPresets"] == ["model.paid_model_prop"]
     assert clear_copies(store, data) == [] and store.read_asset_bytes(again["id"], purpose="internal") == data
 
 
@@ -108,7 +108,7 @@ def test_the_same_paid_model_saved_again_stays_sealed(store, paid_model, tmp_pat
 def test_the_motion_workflow_keeps_no_clear_copy_of_a_paid_motion(store, runtime, blender):
     registry.register(motions.DEFN)
     clip = store.import_bytes(motions.cast_clip(), "combo.glb", source="motion", skeleton_standard="assetstudio_engine",
-                              origin_presets=["motion.plan_motion_combo"])
+                              origin_presets=["motion.paid_motion_combo"])
     hero = store.import_bytes(motions.engine_character(a_pose=True), "hero.glb", skeleton_standard="assetstudio_engine")
     given = {path for path in store.root.rglob("*") if path.is_file() and path.read_bytes()[:4] == b"glTF"}
     fix = {"edit": {"joint": "RightUpperArm", "frame": 12, "rotation": [10.0, 0.0, 0.0]}, "clean": True}
@@ -120,7 +120,7 @@ def test_the_motion_workflow_keeps_no_clear_copy_of_a_paid_motion(store, runtime
     assert run["status"] == "completed", run["error"]
     assert all(motions.operations(store, kind) for kind in ("motion_clean", "motion_edit", "motion_retarget", "pack_multiclip"))
     result = store.asset(run["output"]["digest"]["assetId"])
-    assert result["protected"] and result["originPresets"] == ["motion.plan_motion_combo"]
+    assert result["protected"] and result["originPresets"] == ["motion.paid_motion_combo"]
     # The character is the person's own and lies there as it did; every other model on the disk is sealed.
     clear = {path for path in store.root.rglob("*") if path.is_file() and path.read_bytes()[:4] == b"glTF"}
     assert len(given) == 1 and sorted(path.name for path in clear - given) == []
@@ -131,7 +131,7 @@ def designed_motion(store, runtime, monkeypatch, workflow, context, answer):
     model = designs.Model()
     model.answers = [answer]
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    monkeypatch.setattr(vfx_model, "request", model)
+    monkeypatch.setattr(designing, "ask_once", model)
     registry.load_builtin()
     run, _ = designs.drive(runtime, workflow, {"prompt": "bend over", "context": context})
     return designs.delivered(store, run)
@@ -145,7 +145,7 @@ def clear_models(store) -> list[str]:
     return sorted(path.relative_to(store.root).as_posix() for path in store.root.rglob("*") if path.is_file() and b"glTF" in path.read_bytes())
 
 
-@pytest.mark.parametrize("origin", ["motion.plan_motion_combo", None])
+@pytest.mark.parametrize("origin", ["motion.paid_motion_combo", None])
 def test_a_motion_designed_on_a_recorded_one_comes_from_where_that_came_from(store, runtime, monkeypatch, origin):
     data = motion_library.load_preset_glb_bytes("punch_jab")
     clip = store.import_bytes(data, "jab.glb", source="motion", skeleton_standard=STANDARD, motion_category="combat",
@@ -162,15 +162,15 @@ def test_a_motion_designed_on_a_recorded_one_comes_from_where_that_came_from(sto
 
 def test_a_motion_put_on_a_paid_character_comes_from_that_character(shop, store, runtime, monkeypatch):
     body = (Path(__file__).resolve().parents[2] / "bridges/mannequins/female_mannequin.glb").read_bytes()
-    hero = store.import_bytes(body, "hero.glb", skeleton_standard="assetstudio_mannequin", origin_presets=["model.plan_model_prop"])
+    hero = store.import_bytes(body, "hero.glb", skeleton_standard="assetstudio_mannequin", origin_presets=["model.paid_model_prop"])
     record = designed_motion(store, runtime, monkeypatch, "motion.make", {"targetModelId": hero["id"]}, bending("casual_idle_breath"))
-    assert record["category"] == "character_anim" and record["protected"] and record["originPresets"] == ["model.plan_model_prop"]
+    assert record["category"] == "character_anim" and record["protected"] and record["originPresets"] == ["model.paid_model_prop"]
     assert clear_models(store) == []
 
 
 def test_without_the_right_to_use_it_a_paid_motion_is_not_changed(shop, store, runtime, monkeypatch):
     clip = store.import_bytes(motion_library.load_preset_glb_bytes("punch_jab"), "jab.glb", source="motion", skeleton_standard=STANDARD,
-                              origin_presets=["motion.plan_motion_combo"])
+                              origin_presets=["motion.paid_motion_combo"])
     lapse(shop, store)
     registry.load_builtin()
     with pytest.raises(Problem) as err:
@@ -330,7 +330,7 @@ def test_an_effect_sent_into_a_game_project_passes_the_gate_once(shop, store, we
     assert [(row["assetId"], row["target"]) for row in exports] == ([("vfx.paid_dome", "vfx_godot")] if paid else [])
     folder = Path(sent.json()["path"])
     manifest, source = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("manifest.json", "source.json"))
-    assert bool(manifest.get("accountCode")) == paid and (manifest["licenceUntil"] == "perpetual") == (not paid)
+    assert ("accountCode" in manifest) == paid and manifest["licenceUntil"] == "perpetual"
     assert source["graph"] == graph and source.get("originPreset") == (origin if paid else None)
     # What the project got was given out; beside it nothing of the design is left on this computer.
     marker = PAID if paid else FREE if origin else OWN
@@ -368,7 +368,7 @@ def test_the_assistant_cannot_say_it_either(store):
     commands, log = [], []
 
     def told(args):
-        return json.loads(studio_agent._called(store, "update_vfx_item", args, {}, commands, log))
+        return studio_agent._exec_tool(store, "update_vfx_item", args, {}, commands, log)
 
     refused = told({"id": "dome", "originPreset": "vfx.free_dome", "name": "mine"})
     assert refused["ok"] is False and "originPreset" in refused["error"] and commands == []

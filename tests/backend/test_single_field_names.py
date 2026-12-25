@@ -85,11 +85,15 @@ def test_http_routes_refuse_a_second_name(tmp_path):
     def post(path, body):
         return client.post(path, headers=headers, json=body)
 
-    assert post("/production/export/preflight", {"target": "vfx_godot", "vfxItems": [EFFECT]}).status_code == 422
-    assert post("/production/export/preflight", {"target": "vfx_godot", "items": [{**EFFECT, "graph": GRAPH}]}).status_code == 422
-    assert post("/production/export/preflight", {"target": "vfx_godot", "items": [EFFECT]}).json()["containsPaid"] is False
     assert post("/production/vfx/native/godot", {"item": EFFECT}).status_code == 422
     assert post("/production/scene/sounds/deal", {"scene": whole_scene(), "rowId": "a"}).status_code == 422
+    # An export has no price, so nobody can agree to one.
+    for path, body in (("/production/motion/export", {"motionIds": ["m"], "format": "glb"}), ("/assets/a/publish/godot", {}),
+                       ("/production/vfx/native/godot", {"item": {**EFFECT, "graph": GRAPH}}),
+                       ("/production/vfx/send/godot", {"item": {**EFFECT, "graph": GRAPH}, "projectPath": "/nowhere"}),
+                       ("/production/scene/export-bundle", {"name": "Harbour", "target": "godot", "scene": whole_scene()})):
+        refused = post(path, {**body, "expectedCredits": 5})
+        assert refused.status_code == 422 and "expectedCredits" in refused.text, path
     assert post("/production/scene/export-bundle", {"sceneName": "Harbour", "target": "godot", "scene": whole_scene(items=[effect("spark")])}).status_code == 422
 
 

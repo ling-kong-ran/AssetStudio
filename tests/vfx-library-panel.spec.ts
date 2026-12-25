@@ -9,12 +9,12 @@ import { expect, serveCatalogue, type CataloguePreset } from "./fixtures/vfxWork
 
 const PANEL_PRESETS: CataloguePreset[] = [
   { slug: "free", name: "Kreuzhieb der Sturmklinge", state: "download", tags: ["Fliegendes Schwert", "Klingenwirbel"] },
-  { slug: "credits", name: "Verheerende Feuerlawine", state: "locked", tier: "credits", price: 10, tags: ["Flächenschaden", "Feuer"] },
-  { slug: "plan_credits", name: "Magiekreis der Ewigkeit", state: "locked", tier: "credits", access: "plan", price: 15, tags: ["Zauberkreis", "Ritual"] },
-  { slug: "plan", name: "Himmelsspalter Nebelwand", state: "locked", tier: "plan", access: "plan", tags: ["Nebel", "Himmel"] },
-  { slug: "unlocked", name: "Eisstachel Verwüstung", state: "download", tier: "credits", price: 10, access: "granted", unlocked: true, tags: ["Eisstacheln", "Frost"] },
-  { slug: "expired", name: "Donnerhammer Erschütterung", state: "expired", tier: "credits", price: 10, access: "plan", unlocked: true, tags: ["Donner", "Aufprall"] },
-  { slug: "online", name: "Rauchsäule Verpuffung", state: "online_required", tier: "credits", price: 10, access: "granted", unlocked: true, tags: ["Verpuffung", "Rauch"] },
+  { slug: "credits", name: "Verheerende Feuerlawine", state: "locked", tier: "paid", price: 10, tags: ["Flächenschaden", "Feuer"] },
+  { slug: "plan_credits", name: "Magiekreis der Ewigkeit", state: "locked", tier: "paid", access: "plan", price: 15, tags: ["Zauberkreis", "Ritual"] },
+  { slug: "plan", name: "Himmelsspalter Nebelwand", state: "locked", tier: "paid", access: "plan", price: 8, tags: ["Nebel", "Himmel"] },
+  { slug: "unlocked", name: "Eisstachel Verwüstung", state: "download", tier: "paid", price: 10, access: "granted", unlocked: true, tags: ["Eisstacheln", "Frost"] },
+  { slug: "expired", name: "Donnerhammer Erschütterung", state: "expired", tier: "paid", price: 10, access: "plan", unlocked: true, tags: ["Donner", "Aufprall"] },
+  { slug: "online", name: "Rauchsäule Verpuffung", state: "online_required", tier: "paid", price: 10, access: "granted", unlocked: true, tags: ["Verpuffung", "Rauch"] },
 ];
 
 /** What is wrong with the panel's layout right now, as readable lines (none when it is right). */

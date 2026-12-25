@@ -1879,6 +1879,16 @@
       "src/SfxStudio.tsx"
     ]
   },
+  "{n} 个素材的信息不完整，没有列出": {
+    "text": "{n} 个素材的信息不完整，没有列出",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/presets.tsx"
+    ]
+  },
   "{n} 个自己的": {
     "text": "{n} 个自己的",
     "params": [
@@ -3104,16 +3114,6 @@
       "src/MotionExportModal.tsx"
     ]
   },
-  "下载 .{format}（{cost} 点）": {
-    "text": "下载 .{format}（{cost} 点）",
-    "params": [
-      "format",
-      "cost"
-    ],
-    "files": [
-      "src/MotionExportModal.tsx"
-    ]
-  },
   "下载 GLB · {size}": {
     "text": "下载 GLB · {size}",
     "params": [
@@ -3944,12 +3944,6 @@
       "src/presets.tsx"
     ]
   },
-  "付费导出": {
-    "text": "付费导出",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "代码里的名字": {
     "text": "代码里的名字",
     "files": [
@@ -4045,15 +4039,6 @@
     "text": "优化手臂与握姿",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "优惠 {pct}%": {
-    "text": "优惠 {pct}%",
-    "params": [
-      "pct"
-    ],
-    "files": [
-      "src/settings/PlansPane.tsx"
     ]
   },
   "会停": {
@@ -5068,12 +5053,6 @@
     "text": "免费下载 Blender",
     "files": [
       "src/settings/BlenderMissingBanner.tsx"
-    ]
-  },
-  "免费云端预设": {
-    "text": "免费云端预设",
-    "files": [
-      "src/settings/PlansPane.tsx"
     ]
   },
   "免费版": {
@@ -7168,12 +7147,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "原价": {
-    "text": "原价",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "原图可见": {
     "text": "原图可见",
     "files": [
@@ -7462,15 +7435,6 @@
       "src/VfxComposer.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
-    ]
-  },
-  "发送到工程（{cost} 点）": {
-    "text": "发送到工程（{cost} 点）",
-    "params": [
-      "cost"
-    ],
-    "files": [
-      "src/VfxComposer.tsx"
     ]
   },
   "发送前确认——以下为将发送给官方的全部内容：": {
@@ -8496,12 +8460,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "含方案专属预设": {
-    "text": "含方案专属预设",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "含蒙皮": {
     "text": "含蒙皮",
     "files": [
@@ -8639,13 +8597,6 @@
     ],
     "files": [
       "src/settings/PlansPane.tsx"
-    ]
-  },
-  "商业授权折扣已生效": {
-    "text": "商业授权折扣已生效",
-    "files": [
-      "src/ModelPresets.tsx",
-      "src/presets.tsx"
     ]
   },
   "商业授权有效期内一次性解锁并使用，续费后自动恢复，无需重复扣点。": {
@@ -11022,15 +10973,6 @@
     "text": "导出此画板 SVG",
     "files": [
       "src/UiVectorStudio.tsx"
-    ]
-  },
-  "导出（{cost} 点）": {
-    "text": "导出（{cost} 点）",
-    "params": [
-      "cost"
-    ],
-    "files": [
-      "src/director/DirectorInspector.tsx"
     ]
   },
   "导演台": {
@@ -17314,12 +17256,6 @@
       "src/commandBus.ts"
     ]
   },
-  "方案预设": {
-    "text": "方案预设",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "方盒": {
     "text": "方盒",
     "files": [
@@ -18937,27 +18873,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "本月付费导出额度已用完（已导出 {used} / {limit}），本次导出需消耗 {cost} 点。": {
-    "text": "本月付费导出额度已用完（已导出 {used} / {limit}），本次导出需消耗 {cost} 点。",
-    "params": [
-      "used",
-      "limit",
-      "cost"
-    ],
-    "files": [
-      "src/PaidExportNotice.tsx"
-    ]
-  },
-  "本月已导出 {used} / {limit} 个付费资产": {
-    "text": "本月已导出 {used} / {limit} 个付费资产",
-    "params": [
-      "used",
-      "limit"
-    ],
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "本机": {
     "text": "本机",
     "files": [
@@ -19058,21 +18973,6 @@
     "text": "本次会话调用",
     "files": [
       "src/settings/McpPane.tsx"
-    ]
-  },
-  "本次导出付费资产需消耗 {cost} 点。": {
-    "text": "本次导出付费资产需消耗 {cost} 点。",
-    "params": [
-      "cost"
-    ],
-    "files": [
-      "src/PaidExportNotice.tsx"
-    ]
-  },
-  "本次导出需消耗点数，请确认后继续": {
-    "text": "本次导出需消耗点数，请确认后继续",
-    "files": [
-      "src/settings/commercialTypes.ts"
     ]
   },
   "本轮修订　{text}": {
@@ -21622,20 +21522,14 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": {
-    "text": "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "点数包": {
     "text": "点数包",
     "files": [
       "src/settings/PlansPane.tsx"
     ]
   },
-  "点数折扣": {
-    "text": "点数折扣",
+  "点数用来解锁付费内容，每个素材只收一次。": {
+    "text": "点数用来解锁付费内容，每个素材只收一次。",
     "files": [
       "src/settings/PlansPane.tsx"
     ]
@@ -25961,15 +25855,6 @@
     "text": "资源包导出失败",
     "files": [
       "src/App.tsx"
-    ]
-  },
-  "资源包（{cost} 点）": {
-    "text": "资源包（{cost} 点）",
-    "params": [
-      "cost"
-    ],
-    "files": [
-      "src/VfxComposer.tsx"
     ]
   },
   "资源面板": {

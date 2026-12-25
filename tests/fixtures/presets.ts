@@ -6,14 +6,14 @@ export type Family = "model" | "motion" | "vfx" | "workflow";
 export type State = "ready" | "download" | "downloading" | "locked" | "offline" | "online_required" | "expired" | "login";
 export type Row = Record<string, unknown> & { id: string; assetId: string; family: Family; state: State };
 
-/** A whole row. `access` follows from the state and the tier unless `extra` says otherwise. */
+/** A whole row. `access` follows from the state unless `extra` says otherwise. */
 export function presetRow(family: Family, id: string, name: string, state: State, extra: Record<string, unknown> = {}): Row {
   const tier = extra.tier ?? "free";
   const price = extra.price ?? 0;
   return {
     id, assetId: `${family}.${id}`, family, name, description: "说明：" + name, i18n: { "zh-CN": { name, description: "说明：" + name } },
-    tags: [], tagLabels: [], drop: null, thumb: false, bundled: false, tier, price, yourPrice: price, planFree: false,
-    access: state === "login" ? "login" : state === "locked" ? (tier === "credits" ? "credits" : "plan") : state === "expired" ? "plan" : "granted",
+    tags: [], tagLabels: [], drop: null, thumb: false, bundled: false, tier, price,
+    access: state === "login" ? "login" : state === "locked" ? "credits" : state === "expired" ? "plan" : "granted",
     state, unlocked: false, subscriptionRequired: state === "expired", subscriptionLapsed: state === "expired", progress: null, ...extra,
   };
 }

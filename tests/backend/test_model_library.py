@@ -29,7 +29,7 @@ PBR_PARAM_KEYS = {
     "targetTris",
 }
 
-DROPS = {slug: price for slug, (price, _pf) in SYNTHETIC_MODEL_DROPS.items()}
+DROPS = SYNTHETIC_MODEL_DROPS
 
 
 def _bounds_y(gltf: dict) -> tuple[float, float]:
@@ -54,8 +54,8 @@ def test_catalogue_metadata_and_schemas(preset_login):
     by_id = {p["id"]: p for p in presets}
     assert set(by_id) == {pid for ids in SYNTHETIC_MODEL_GROUPS.values() for pid in ids} | set(DROPS)
     for slug, price in DROPS.items():
-        # Free account sees credits drops as requiring Commercial subscription first, with price as secondary info.
-        assert (by_id[slug]["tier"], by_id[slug]["price"], by_id[slug]["access"]) == ("credits", price, "plan")
+        # A free account needs the subscription first, and sees what the unlock costs then.
+        assert (by_id[slug]["tier"], by_id[slug]["price"], by_id[slug]["access"]) == ("paid", price, "plan")
         assert by_id[slug]["subscriptionRequired"] is True
         assert by_id[slug]["state"] == "locked" and by_id[slug]["drop"]["presetSlug"]
 

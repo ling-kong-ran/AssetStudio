@@ -408,7 +408,6 @@ def export_motion_package(
     only_animation: bool = False,
     model_id: str | None = None,
     name: str | None = None,
-    expected_credits: int | None = None,
 ) -> dict[str, Any]:
     """Export one or more motion clips to commercial BVH, GLB, or FBX (via headless Blender)."""
 
@@ -442,7 +441,6 @@ def export_motion_package(
         store,
         target=f"motion_{clean_fmt}",
         asset_ids=gate_assets,
-        expected_credits=expected_credits,
     )
     rig_profile = motion_doc.load_rig_profile(store, model_id) if model_id else None
 

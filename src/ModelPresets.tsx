@@ -7,7 +7,6 @@ import {
   fetchPreset,
   openPlansDialog,
   presetBlockLabel,
-  presetDiscounted,
   presetErrorText,
   presetName,
   presetSecondaryCreditPrice,
@@ -35,7 +34,7 @@ export default function ModelPresets({
   const t = useT();
   const [busy, setBusy] = useState("");
   const [fraction, setFraction] = useState<number | null>(null);
-  const { presets, store, reload } = usePresetList<PresetEntry>("/production/presets?family=model");
+  const { presets, store, skipped, reload } = usePresetList<PresetEntry>("/production/presets?family=model");
 
   async function open(id: string) {
     setBusy(id);
@@ -106,7 +105,7 @@ export default function ModelPresets({
   }
 
   const offline = !!store?.loggedIn && store.online === false;
-  if (!presets.length && !offline) return null;
+  if (!presets.length && !offline && !skipped) return null;
   return (
     <div className="ms-presets" role="group" aria-label={t("模型预设")}>
       {presets.length > 0 && (
@@ -118,7 +117,6 @@ export default function ModelPresets({
               const secondaryPrice = presetSecondaryCreditPrice(p);
               const loading = busy === p.id;
               const isCreditLocked = p.state === "locked" && p.access === "credits";
-              const discounted = isCreditLocked && presetDiscounted(p);
               const hint = presetStateHint(p);
               return (
                 <button
@@ -129,18 +127,16 @@ export default function ModelPresets({
                   title={
                     hint
                       ? hint
-                      : discounted
-                        ? t("商业授权折扣已生效")
-                        : p.state === "download"
-                          ? t("首次使用需要下载")
-                          : undefined
+                      : p.state === "download"
+                        ? t("首次使用需要下载")
+                        : undefined
                   }
                   onClick={() => void openPreset(p)}
                 >
                   {loading && <span className="spinner sm is-spinning" aria-hidden="true" />}
                   {presetName(p)}
                   {loading && fraction !== null && <span className="n">{formatPercent(Math.round(fraction * 100))}</span>}
-                  {!loading && isCreditLocked && <PresetPrice price={p.price} yourPrice={p.yourPrice} className="n" />}
+                  {!loading && isCreditLocked && <PresetPrice price={p.price} className="n" />}
                   {!loading && !isCreditLocked && blocked && (
                     <span className="n">
                       {blocked}
@@ -158,6 +154,7 @@ export default function ModelPresets({
           </div>
         </>
       )}
+      {skipped && <small role="status">{skipped}</small>}
       {offline && (
         <div className="chips" role="status">
           <small>{t("当前离线，只能使用已下载到本机的素材。")}</small>

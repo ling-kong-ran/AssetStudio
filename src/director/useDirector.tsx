@@ -1061,23 +1061,22 @@ export function useDirector(input: DirectorInput) {
   /* ---------- engine bundle export ---------- */
   /** What an export or a review is given: the scene as it stands here, under the name typed for it. */
   const exported = useCallback(
-    (target: PublishTarget, expectedCredits?: number) => ({
+    (target: PublishTarget) => ({
       scene: studio.readWorkspace().scene,
       name: exportSceneName.trim() || studio.sceneTitle,
       target,
-      ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
     }),
     [studio, exportSceneName],
   );
   const handleExportBundle = useCallback(
-    async (target: PublishTarget, expectedCredits?: number) => {
+    async (target: PublishTarget) => {
       if (exportBusy) return;
       setExportResult(null);
       setExportBusy(target);
       try {
         const res = await askWhatToLeaveOut((agreed) => apiJson<ExportBundleResponse>(
           "/production/scene/export-bundle",
-          post({ ...exported(target, expectedCredits), ...agreed }),
+          post({ ...exported(target), ...agreed }),
         ));
         if (!res) return;
         setExportResult(res);
@@ -1096,8 +1095,8 @@ export function useDirector(input: DirectorInput) {
   /* The scene workflow samples frames of the current stage for review (frame notes go to the AI frame edit) and then
      exports the same bundle. */
   const handleReviewThenExport = useCallback(
-    async (target: PublishTarget, expectedCredits?: number) => {
-      const asked = exported(target, expectedCredits);
+    async (target: PublishTarget) => {
+      const asked = exported(target);
       try {
         const workflow = await chosenWorkflow("scene", "action");
         await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { ...asked, ...agreed }, asked.name));

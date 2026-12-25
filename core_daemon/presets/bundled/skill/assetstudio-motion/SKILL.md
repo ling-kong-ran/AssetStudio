@@ -26,5 +26,5 @@ A design becomes a version of another motion only when you pass `asset_id`. Leav
 
 ## When it does not work
 
-- A refused preset (`AUTH_REQUIRED`, `NOT_ENTITLED`, `ONLINE_REQUIRED`, `OFFLINE_NOT_CACHED`, `LICENCE_EXPIRED`) stays refused. Stop and tell the user what is missing. Design the motion instead only if they ask for it.
+- A refused preset (`AUTH_REQUIRED`, `NOT_ENTITLED`, `PRESET_WITHDRAWN`, `ONLINE_REQUIRED`, `OFFLINE_NOT_CACHED`, `LICENCE_EXPIRED`) stays refused. Stop and tell the user what is missing. Design the motion instead only if they ask for it.
 - Only humanoid bodies are covered. For any other skeleton say what is missing.

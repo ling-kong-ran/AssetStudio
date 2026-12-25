@@ -74,11 +74,11 @@ export interface CataloguePreset {
   slug: string;
   name: string;
   state: State;
-  tier?: "free" | "plan" | "credits";
+  tier?: "free" | "paid";
   price?: number;
-  /** The licence the account holds (the daemon's `access`); by default what the state and tier imply. */
+  /** The licence the account holds (the daemon's `access`); by default what the state implies. */
   access?: "granted" | "plan" | "credits";
-  /** The account paid for it before (a credit preset that stays usable while the commercial licence lasts). */
+  /** The account paid for it before (it stays usable while the commercial licence lasts). */
   unlocked?: boolean;
   tags?: string[];
 }

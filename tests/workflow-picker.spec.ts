@@ -256,7 +256,7 @@ test("审批方式按工作流保存", async ({ page }) => {
 });
 
 const PAID = presetRow("workflow", "workflow.pixel_blast", "像素爆炸", "download", {
-  assetId: "workflow.pixel_blast", description: "一格一格地炸开，带像素风的烟", i18n: {}, tier: "plan",
+  assetId: "workflow.pixel_blast", description: "一格一格地炸开，带像素风的烟", i18n: {}, tier: "paid", price: 60,
   domain: "vfx", starts: "prompt", version: 1, fits: "ok", steps: "vfx.standard",
 });
 const bar = (page: Page) => page.locator(".wf-stepper");
@@ -389,7 +389,7 @@ test("没买的付费工作流只在流程图里，写明要什么；订阅到�
 
 test("在流程图里按点解锁后就能用；客户端太旧时只说要更新，不给购买入口", async ({ page }) => {
   const fake = new Fake(STANDARD);
-  const priced: Row = { ...PAID, tier: "credits", price: 80, yourPrice: 60, access: "credits", state: "locked" };
+  const priced: Row = { ...PAID, access: "credits", state: "locked" };
   fake.paid = [priced, { ...priced, id: "workflow.next", assetId: "workflow.next", name: "下一代", fits: "client_outdated" }];
   const unlocks: unknown[] = [];
   await page.route("**/__studio/api/production/presets/workflow.pixel_blast/unlock", (r) => {

@@ -19,14 +19,6 @@ export interface CommercialStatus {
   planExpiresAt?: number | null;
   nextAllowanceAt?: number | null;
   nextAllowanceCredits?: number | null;
-  paidExportQuota?: {
-    month: string;
-    used: number;
-    limit: number;
-    remaining: number | null;
-    overageCredits: number;
-    active?: boolean;
-  } | null;
   cloud?: {
     configured: boolean;
     offline: boolean;
@@ -44,12 +36,6 @@ export interface CommercialStatus {
   sessionEnded?: boolean;
   credits: number;
   unlockedDrops: string[];
-  entitlements: {
-    commercial: boolean;
-    planPresets?: boolean;
-    cloudDropDiscount: number;
-    isPaid: boolean;
-  };
   ledger: Array<{ id: string; delta: number; reason: string; ts: number }>;
   plans: Array<{
     id: string;
@@ -67,10 +53,6 @@ export interface CommercialStatus {
     billing: string;
     monthlyCredits?: number;
     creditsGranted?: number;
-    planPresets?: boolean;
-    creditDiscount?: number;
-    paidExportsPerMonth?: number;
-    paidExportOverageCredits?: number;
     enabled?: boolean;
     featured?: boolean;
     ctaLabel?: string;
@@ -121,7 +103,6 @@ export function accountErrorText(err: unknown): string {
     case "CLOUD_UNREACHABLE": return t("无法连接账号服务，请检查网络后重试");
     case "CLOUD_NOT_CONFIGURED": return t("没有配置账号服务地址");
     case "ACCOUNT_DISABLED": return t("该账号已停用，请联系客服");
-    case "PRICE_CONFIRMATION_REQUIRED": return err instanceof Error && err.message ? err.message : t("本次导出需消耗点数，请确认后继续");
     case "PRICE_CHANGED": return t("价格已变更，请刷新后重新选择");
     case "INSUFFICIENT_CREDITS": return err instanceof Error && err.message ? err.message : t("点数不足");
     default: return err instanceof Error ? err.message : String(err);
@@ -159,7 +140,6 @@ export function creditPackTag(pk: CommercialStatus["creditPacks"][number]): stri
 export function isCommercialStatus(status: CommercialStatus | null | undefined): boolean {
   if (!status) return false;
   if (typeof status.commercial === "boolean") return status.commercial;
-  if (typeof status.entitlements?.commercial === "boolean") return status.entitlements.commercial;
   return status.plan === "commercial" || status.plan === "commercial_monthly" || status.plan === "commercial_yearly";
 }
 

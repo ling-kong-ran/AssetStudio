@@ -669,7 +669,7 @@ def export(state: dict[str, Any]) -> dict[str, Any]:
             ctx.store, motion_ids=ids, fmt=asked.get("format", "fbx"),
             skeleton_standard=asked.get("skeletonStandard", "source"), fps=int(asked.get("fps", 30)),
             root_motion_mode=asked.get("rootMotionMode", "in_place"), only_animation=bool(asked.get("onlyAnimation")),
-            model_id=asked.get("modelId"), name=asked.get("name"), expected_credits=asked.get("expectedCredits"))
+            model_id=asked.get("modelId"), name=asked.get("name"))
     except blender.BlenderError as exc:
         raise Problem(exc.status, exc.user_message, code=exc.code) from exc
     except ProductionError as exc:

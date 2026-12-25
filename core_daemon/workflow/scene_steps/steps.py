@@ -45,7 +45,6 @@ class SceneState(TypedDict, total=False):
     assetId: str | None
     audioId: str | None
     sampleFrames: list[int]
-    expectedCredits: int | None
     leaveOut: list[str]
 
     # Produced across nodes
@@ -920,8 +919,6 @@ def export(state: State) -> dict[str, Any]:
             raise
         leave_out = list(missing)
     payload: dict[str, Any] = {"scene": scene_data, "name": scene_name, "target": target, "leaveOut": leave_out}
-    if state.get("expectedCredits") is not None:
-        payload["expectedCredits"] = state["expectedCredits"]
 
     bundle = scene_director.export_scene_bundle(ctx.store, payload)
     ctx.tool("scene_director.export_scene_bundle", f"target={target} dir={bundle['bundleDir']}", ok=True)

@@ -431,7 +431,6 @@ def deliver_session(
     source_views_path: Path | None = None,
     name: str | None = None,
     task_id: str | None = None,
-    expected_credits: int | None = None,
 ) -> dict[str, Any]:
     """Run full M5 game-ready delivery on a Blender session (or direct GLB/blend `source_path`)."""
     from .presets import paid_export
@@ -454,7 +453,6 @@ def deliver_session(
         target=f"deliver_{'_'.join(eng_list)}",
         asset_ids=[source_asset_id] if source_asset_id else (),
         preset_ids=origin_presets or (),
-        expected_credits=expected_credits,
     )
 
     sess_dir = store.root / "blender_sessions" / session_id

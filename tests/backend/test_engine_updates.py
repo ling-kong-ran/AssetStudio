@@ -447,20 +447,33 @@ def test_a_delivery_without_its_editor_is_refused_before_it_is_paid_for(target, 
     assert refused.value.code == "EDITOR_NOT_FOUND" and _files(project) == before
 
 
-@pytest.mark.parametrize("until, lost, refused", [
-    ("perpetual", False, False), ("perpetual", True, True), ("2027-01-31", False, True), (None, False, True),
-])
-def test_a_model_delivered_before_needs_its_editor_only_when_it_may_have_to_run(godot, monkeypatch, until, lost, refused):
-    """Paid content is delivered again after every renewal, and nothing is paid for that while its editor is missing."""
-    import dataclasses
-
+def _exports_as(monkeypatch, code):
+    """Every export passes the gate: as own work, or as paid content of the account with this code."""
     from core_daemon.presets import paid_export
 
-    free, paid = paid_export.authorize_export(None, target="x"), []
-    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: (paid.append(1), dataclasses.replace(
-        free, contains_paid=until != "perpetual", licence_until=until))[1])
+    asked = []
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: (asked.append(1), paid_export.ExportAuthorization(
+        contains_paid=code is not None, paid_presets=(), account_code=code))[1])
+    return asked
+
+
+def _rewrite_receipt(godot, ident, **change):
+    """What the project remembers of a delivery, as an earlier version of the app left it."""
+    with godot.store.write() as db:
+        key, receipt = publish._receipts(db, godot.store, godot.project, "godot")[ident]
+        db.execute("UPDATE publications SET receipt = ? WHERE asset_id = ?", (json.dumps({**receipt, **change}), key))
+
+
+@pytest.mark.parametrize("code, before, lost, refused", [
+    (None, {}, False, False), (None, {}, True, True), (None, {"licenceUntil": "2027-01-31"}, False, True), ("A-1", {}, False, True),
+])
+def test_a_model_delivered_before_needs_its_editor_only_when_it_may_have_to_run(godot, monkeypatch, code, before, lost, refused):
+    """Whether paid content has to be delivered again depends on the account, which the cloud names with the export. No
+    export is asked for while the editor for it is missing."""
+    paid = _exports_as(monkeypatch, code)
     ident = godot.add("lamp.glb", _glb({"A": b"1"}))
     delivered = godot.put(ident)
+    _rewrite_receipt(godot, ident, **before)
     if lost:
         next(Path(path) for path in delivered["files"] if path.endswith(".glb")).unlink()
 
@@ -473,6 +486,27 @@ def test_a_model_delivered_before_needs_its_editor_only_when_it_may_have_to_run(
         assert godot.refused(503, ident).code == "EDITOR_NOT_FOUND" and not paid
     else:
         assert godot.put(ident)["reused"] and godot.calls == []
+
+
+def test_paid_content_is_delivered_again_only_when_its_mark_is_another(godot, monkeypatch):
+    """What was exported may stay in the project for good, so nothing is renewed there while the same account exports it."""
+    marks = {"licence": "commercial", "licenceUntil": "perpetual"}
+    _exports_as(monkeypatch, "A-1")
+    ident = godot.add("lamp.glb", _glb({"A": b"1"}))
+    first = godot.put(ident)
+    assert {k: first[k] for k in ("licence", "licenceUntil", "accountCode")} == {**marks, "accountCode": "A-1"}
+    assert godot.put(ident)["reused"] is True
+    _exports_as(monkeypatch, "A-2")
+    other = godot.put(ident)
+    assert (other["reused"], other["accountCode"]) == (False, "A-2")
+    # Delivered by an earlier version, with the end of a subscription in the mark.
+    _rewrite_receipt(godot, ident, licenceUntil="2027-01-31")
+    renewed = godot.put(ident)
+    assert (renewed["reused"], renewed["licenceUntil"]) == (False, "perpetual")
+    # The same files as own work: no mark of an account may stay on them.
+    _exports_as(monkeypatch, None)
+    own = godot.put(ident)
+    assert own["reused"] is False and "accountCode" not in own and godot.put(ident)["reused"] is True
 
 
 def test_only_a_running_unreal_editor_counts_as_open(tmp_path):

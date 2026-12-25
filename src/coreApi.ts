@@ -267,7 +267,6 @@ export function publishAsset(
   target: PublishTarget,
   projectPath?: string | null,
   openEngine = true,
-  expectedCredits?: number | null,
   replaces?: string | null,
 ) {
   return apiJson<PublishReceipt>(
@@ -275,7 +274,6 @@ export function publishAsset(
     post({
       ...(projectPath ? { projectPath } : {}),
       openEngine,
-      ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
       ...(replaces ? { replaces } : {}),
     }),
   );

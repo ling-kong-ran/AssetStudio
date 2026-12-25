@@ -36,6 +36,7 @@ export default function MotionLibrary({
   assets,
   presets,
   presetError,
+  presetsSkipped,
   previewed,
   onPreview,
   onAdd,
@@ -56,6 +57,8 @@ export default function MotionLibrary({
   presets: MotionPreset[];
   /** Why the cloud's motions could not be listed. */
   presetError: string | null;
+  /** Says that some of the presets cannot be read, or null. */
+  presetsSkipped: string | null;
   /** The preset on the stage. */
   previewed: string | null;
   onPreview: (preset: MotionPreset) => void;
@@ -171,7 +174,7 @@ export default function MotionLibrary({
                     <span className="name">{presetName(preset)}</span>
                     {fetching?.id === preset.id
                       ? <PresetMeter fraction={fetching.fraction} />
-                      : <span className="meta">{preset.state === "locked" && preset.access === "credits" ? <PresetPrice price={preset.price} yourPrice={preset.yourPrice} /> : blocked || meta.badge}</span>}
+                      : <span className="meta">{preset.state === "locked" && preset.access === "credits" ? <PresetPrice price={preset.price} /> : blocked || meta.badge}</span>}
                   </button>
                   <span className="trail mo-lib-actions">
                     <button type="button" className="ibtn cmp" disabled={adding || preset.state === "offline"} title={hint || t("添加到动作库")} aria-label={t("添加到动作库")} onClick={() => onAdd(preset)}>
@@ -184,6 +187,7 @@ export default function MotionLibrary({
           </Fragment>
         ))}
         {presetError && <p className="mo-hint is-bad" role="alert">{t("云端动作没有读出来：{reason}", { reason: presetError })}</p>}
+        {presetsSkipped && <p className="mo-hint" role="status">{presetsSkipped}</p>}
       </div>
     </div>
   );

@@ -34,7 +34,7 @@ _NEW_ONLY = (*_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, *scene_compose.GIVEN)
 # `prompt` and `imageBase64` come with every start request of the app (src/workflow/start.ts); this workflow has no use
 # for them.
 _INPUT_FIELDS = frozenset({
-    *_NEW_ONLY, "name", "description", "target", "sceneId", "scene", "sampleFrames", "expectedCredits", "leaveOut", "prompt", "imageBase64",
+    *_NEW_ONLY, "name", "description", "target", "sceneId", "scene", "sampleFrames", "leaveOut", "prompt", "imageBase64",
 })
 
 
@@ -222,10 +222,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             sample_frames.append(_positive_int(value, "sampleFrames", 0, frames - 1))
         sample_frames = sorted(set(sample_frames))
 
-    expected_credits: int | None = None
-    if data.get("expectedCredits") is not None:
-        expected_credits = _positive_int(data["expectedCredits"], "expectedCredits", 0, 1_000_000)
-
     description = str(data.get("description") or "").strip()[:300]
     leave_out = scene_director.leave_out(data.get("leaveOut"))
     # The error names what the package goes without like that of an export: the app asks about it. Of a new scene only the
@@ -233,7 +229,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     effects = [{"id": row.get("id"), "name": str(row.get("name") or row.get("prompt") or row.get("assetId"))} for row in data.get("items") or () if isinstance(row, dict)]
     effects += [{"id": ident, "name": str(ident)} for ident in data.get("vfxIds") or ()]
     scene_director.check_complete(known or {"actors": [], "items": effects, "ui": []}, target, leave_out)
-    base = {"description": description, "target": target, "sampleFrames": sample_frames, "expectedCredits": expected_credits, "leaveOut": leave_out}
+    base = {"description": description, "target": target, "sampleFrames": sample_frames, "leaveOut": leave_out}
     if raw_scene is not None:
         if not raw_scene["actors"] and not raw_scene["items"] and not raw_scene["audioClips"]:
             raise _fail(tr("场景数据至少需要包含一个模型、特效或音频"))

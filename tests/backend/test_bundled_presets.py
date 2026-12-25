@@ -94,7 +94,7 @@ def test_everything_else_still_needs_an_account(signed_out: Store) -> None:
 def test_the_cloud_adds_its_motions_but_not_a_second_copy_of_a_bundled_one(signed_out: Store, monkeypatch) -> None:
     drop = {"presetSlug": "only_in_the_cloud"}
     whole = {**preset_store.bundled("motion")["motion.walk_cycle"]["meta"], "drop": drop}
-    cloud = [{"id": f"motion.{slug}", "slug": slug, "tier": "credits", "price": 30, "planFree": True, "i18n": {}, "meta": meta}
+    cloud = [{"id": f"motion.{slug}", "slug": slug, "tier": "paid", "price": 30, "access": "login", "i18n": {}, "meta": meta}
              for slug, meta in (("walk_cycle", whole), ("only_in_the_cloud", whole), ("half_an_entry", {"duration": 1.0}))]
     monkeypatch.setattr(preset_store, "_fetch_public_catalog", lambda *a, **k: {"items": cloud})
     monkeypatch.setattr(preset_store, "_fetch_catalog", lambda *a, **k: {"items": cloud})
@@ -107,7 +107,7 @@ def test_the_cloud_adds_its_motions_but_not_a_second_copy_of_a_bundled_one(signe
         assert len(rows) == len(listed) == len(preset_store.bundled("motion")) + 1
         assert rows["walk_cycle"]["bundled"] and rows["walk_cycle"]["tier"] == "free"
         extra = rows["only_in_the_cloud"]
-        assert (extra["bundled"], extra["tier"], extra["price"], extra["planFree"], extra["drop"]) == (False, "credits", 30, True, drop)
+        assert (extra["bundled"], extra["tier"], extra["price"], extra["drop"]) == (False, "paid", 30, drop)
 
 
 class _Cloud:
@@ -189,7 +189,7 @@ def test_without_account_and_network_an_effect_is_listed_opened_placed_and_expor
     command = vfx_library.place_command(row["assetId"])
     assert command["vfx"] == graph and "originPreset" not in command
     grant = paid_export.authorize_export(signed_out, target="vfx_godot", vfx_items=[{"assetId": row["assetId"], "graph": graph}])
-    assert not grant.contains_paid and grant.licence == "commercial"
+    assert not grant.contains_paid and grant.manifest_fields() == {"licence": "commercial", "licenceUntil": "perpetual"}
 
 
 def test_every_skill_has_a_name_and_a_sentence_for_people_in_every_language() -> None:
@@ -288,7 +288,7 @@ def test_every_family_is_answered_for_in_the_same_way(shipped, signed_out, famil
     assert refused.value.code == "NOTHING_TO_UNLOCK"
 
 
-@pytest.mark.parametrize("change", [{"tier": "credits"}, {"slug": "another"}, {"family": "motion"}])
+@pytest.mark.parametrize("change", [{"tier": "paid"}, {"slug": "another"}, {"family": "motion"}])
 def test_what_is_not_free_or_lies_under_another_name_is_refused(shipped, change):
     shipped("vfx.mine", **change)
     with pytest.raises(ValueError, match="mine"):

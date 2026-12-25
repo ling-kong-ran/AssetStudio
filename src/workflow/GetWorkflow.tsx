@@ -26,7 +26,7 @@ export default function GetWorkflow({ paid, hint }: { paid: PaidWorkflow; hint: 
   return (
     <div className="wf-get">
       <p>{hint}</p>
-      {paid.access === "credits" && <PresetPrice price={paid.price} yourPrice={paid.yourPrice} />}
+      {paid.access === "credits" && <PresetPrice price={paid.price} />}
       {act}
       {error && <p className="wf-raw-msg" role="alert">{error}</p>}
     </div>

@@ -6,7 +6,6 @@ import { useT } from "./i18n";
 import { useDeliveredVersions } from "./model/deliveredVersions";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
 import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "./model/EngineDelivery";
-import { PaidExportNotice, type PaidExportPreflight } from "./PaidExportNotice";
 import { checkDesign, type VfxProblem } from "./prepareCommand";
 import { Section, Select, useSections } from "./shell/Plate";
 import type { EffectSource, SceneItem } from "./types";
@@ -39,17 +38,16 @@ export function saveVfxSource(item: SceneItem & { category: string }, graph: Vfx
 const packaged = ({ id, assetId, name, category, color, vfx, originPreset, previewOnly }: SceneItem) =>
   ({ id, assetId, name, category, color, graph: vfx, originPreset, previewOnly });
 
-export async function downloadVfxPackage(item: SceneItem, engine: string, expectedCredits?: number) {
-  const bytes = await apiBytes("/production/vfx/native/" + engine,
-    post({ item: packaged(item), ...(expectedCredits === undefined ? {} : { expectedCredits }) }));
+export async function downloadVfxPackage(item: SceneItem, engine: string) {
+  const bytes = await apiBytes("/production/vfx/native/" + engine, post({ item: packaged(item) }));
   saveFile(new Blob([bytes], { type: "application/zip" }), `AssetStudio-${engine}-${item.id}.zip`);
 }
 
 interface SentEffect { path: string; reused: boolean; updated?: boolean; notes: string[] }
 
-const sendToProject = (item: SceneItem, engine: PublishTarget, projectPath: string, replaces: string | null, expectedCredits?: number) =>
+const sendToProject = (item: SceneItem, engine: PublishTarget, projectPath: string, replaces: string | null) =>
   apiJson<SentEffect>("/production/vfx/send/" + engine, post({
-    item: packaged(item), projectPath, ...(replaces ? { replaces } : {}), ...(expectedCredits === undefined ? {} : { expectedCredits }),
+    item: packaged(item), projectPath, ...(replaces ? { replaces } : {}),
   }));
 
 const NAME = /^[a-z][a-z0-9_]{0,23}$/;
@@ -480,8 +478,6 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
 function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; format: VfxFormat }) {
   const t = useT();
   const [engine, setEngine] = useState(format.targets[0]);
-  const [preflight, setPreflight] = useState<PaidExportPreflight | null>(null);
-  const [exported, setExported] = useState(0);
   const [busy, setBusy] = useState(false);
   const { engineFolders, setEngineFolder } = useDeliveryPrefs();
   const folder = engineFolders[engine];
@@ -489,8 +485,6 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
     folder ? { id: item.id, ask: (target, path) => fetchPlaced("vfx", item.id, target, path!) } : null, [engine], engineFolders);
   const there = placed.list.find((version) => version.engine === engine);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
-  const items = useMemo(() => [item], [item]);
-  const cost = preflight?.willCostCredits && preflight.cost > 0 ? preflight.cost : undefined;
   /** `work` says what came of it. */
   async function attempt(work: () => Promise<string>) {
     setBusy(true);
@@ -505,8 +499,7 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
     }
   }
   async function exportPackage() {
-    await downloadVfxPackage(item, engine, cost);
-    setExported((n) => n + 1);
+    await downloadVfxPackage(item, engine);
     return t("已生成资源包，安装方法见包内 README。");
   }
   async function pickFolder() {
@@ -517,8 +510,7 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
   async function send() {
     const label = ENGINE_LABELS[engine];
     try {
-      const sent = await sendToProject(item, engine, folder!, await placed.resolve(engine), cost);
-      setExported((n) => n + 1);
+      const sent = await sendToProject(item, engine, folder!, await placed.resolve(engine));
       return [
         sent.reused ? t("{engine} 工程里已经是这个版本：{path}", { engine: label, path: sent.path })
           : sent.updated ? t("已更新 {engine} 工程里的特效，对它的引用保持不变：{path}", { engine: label, path: sent.path })
@@ -534,7 +526,7 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
       <div className="vfx-acts">
         <Select label={t("引擎资源包")} value={engine} onChange={(target) => setEngine(target as PublishTarget)} options={format.targets.map((target) => ({ value: target, label: engineName(target) }))} />
         <button type="button" className="btn btn-secondary has-icon" disabled={busy} onClick={() => void attempt(exportPackage)}>
-          <Download className="i" />{cost ? t("资源包（{cost} 点）", { cost }) : t("资源包")}
+          <Download className="i" />{t("资源包")}
         </button>
       </div>
       <EngineFolder engine={engine} folder={folder} none={t("没有选择工程目录")} noneTitle={t("选好工程目录就能把特效直接发送进去，之后再发送会更新它")}
@@ -546,11 +538,10 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
       {!!there?.unreadable.length && <p className="vfx-error" role="alert">{t("工程里有读不出的发送记录：{names}", { names: there.unreadable.join("; ") })}</p>}
       <div className="vfx-acts">
         <button type="button" className="btn btn-primary has-icon" disabled={busy || !folder} onClick={() => void attempt(send)}>
-          <PackageCheck className="i" />{cost ? t("发送到工程（{cost} 点）", { cost }) : t("发送到工程")}
+          <PackageCheck className="i" />{t("发送到工程")}
         </button>
       </div>
       {compileNotes(format, engine).map((text) => <p key={text} className="section-note">{text}</p>)}
-      <PaidExportNotice target={`vfx_${engine}`} items={items} refreshKey={exported} onPreflight={setPreflight} />
       {notice && <p className={"vfx-said " + (notice.bad ? "vfx-error" : "section-note")} role={notice.bad ? "alert" : "status"}>{notice.text}</p>}
     </>
   );

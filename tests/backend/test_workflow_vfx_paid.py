@@ -9,7 +9,6 @@ import json
 import time
 import zipfile
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,11 +19,12 @@ from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.vfx_steps import library
-from test_workflow_vfx_graph import CATEGORY, World, drive, pending, runtime, state_of, wait, world  # noqa: F401  (fixtures)
+from test_workflow_vfx_graph import CATEGORY, drive, pending, runtime, wait, world  # noqa: F401  (fixtures)
 from vfx_designs import textured
 
 TOKEN = "local-token-0123456789abcdef0123"
 PAID, FREE, OWN = ("AS_PAID_WORKFLOW_MARKER_51D7", "AS_FREE_WORKFLOW_MARKER_9A22", "AS_OWN_WORKFLOW_MARKER_7C40")
+UNLOCKED = ("vfx.paid_dome", "model.paid_model_prop", "motion.paid_motion_combo")  # the last two: test_paid_origin_kept.py
 
 
 def marked(marker: str) -> dict:
@@ -39,8 +39,8 @@ def shop(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("workflow_vfx_cloud"), patch)
     stop = _serve(made)
-    made.offer_subscription()
-    seed_vfx_preset(made, "paid_dome", marked(PAID), tier="plan")
+    made.open_subscriptions()
+    seed_vfx_preset(made, "paid_dome", marked(PAID), tier="paid", price=10)
     seed_vfx_preset(made, "free_dome", marked(FREE), tier="free")
     try:
         yield made
@@ -51,10 +51,10 @@ def shop(tmp_path_factory):
 
 @pytest.fixture
 def store(shop, tmp_path, monkeypatch):
-    """The data folder of a subscriber; `runtime` and `world` use it too."""
+    """The data folder of a subscriber who unlocked what these tests use; `runtime` and `world` use it too."""
     monkeypatch.setenv("ASSET_STUDIO_CLOUD_URL", shop.url)
     store = Store(tmp_path / "client")
-    store.account_id = preset_account(shop, store, plan="commercial", credits=100)
+    store.account_id = preset_account(shop, store, plan="commercial", unlocks=UNLOCKED)
     preset_store.configure(store=store, root=None, client=None, cache_limit=None, pinned=True)
     preset_store.invalidate_catalog()
     yield store
@@ -140,7 +140,7 @@ def test_a_paid_design_is_checked_finished_and_packaged_without_a_clear_copy(sho
     with zipfile.ZipFile(path.with_name(run["output"]["digest"]["packages"][0])) as files:
         read = {name.rpartition("/")[2]: name for name in files.namelist()}
         manifest, source = (json.loads(files.read(read[name])) for name in ("manifest.json", "source.json"))
-    assert manifest["licence"] == "commercial" and manifest["licenceUntil"] != "perpetual" and manifest["accountCode"]
+    assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual") and manifest["accountCode"].startswith("ac_")
     assert source["originPreset"] == "vfx.paid_dome"  # opened again, it is still the paid effect
 
 

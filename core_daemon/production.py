@@ -215,7 +215,6 @@ class MotionExportRequest(RequestBody):
     onlyAnimation: bool = False
     modelId: Optional[str] = None
     name: Optional[str] = None
-    expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
 class MotionPresetGenerateRequest(RequestBody):
@@ -2262,7 +2261,6 @@ async def export_motion_endpoint(body: MotionExportRequest, request: Request) ->
             only_animation=bool(body.onlyAnimation),
             model_id=model_id,
             name=body.name,
-            expected_credits=body.expectedCredits,
         )
     except blender.BlenderError:
         raise
@@ -2808,29 +2806,6 @@ async def agent_model_save_settings_endpoint(body: AgentCliSettingsRequest, requ
         component_parallel_concurrency=body.componentParallelConcurrency,
     )
     return {"ok": True, **saved}
-
-
-class ExportPreflightRequest(RequestBody):
-    target: str = Field(min_length=1, max_length=64)
-    assetIds: list[str] = Field(default_factory=list)
-    items: list[dict[str, Any]] = Field(default_factory=list, description="Scene items, design in `vfx`.")
-    sceneId: Optional[str] = None
-
-
-@router.post("/production/export/preflight")
-async def export_preflight_endpoint(body: ExportPreflightRequest, request: Request) -> dict[str, Any]:
-    from .presets import paid_export
-
-    for index, item in enumerate(body.items):
-        scenes.check_fields(item, scenes.ITEM_FIELDS, f"items[{index}]")
-    return await run_in_threadpool(
-        paid_export.preflight_export,
-        _get_store(request),
-        target=body.target.strip(),
-        asset_ids=[a.strip() for a in body.assetIds if a.strip()],
-        items=body.items,
-        scene_id=(body.sceneId or "").strip() or None,
-    )
 
 
 @router.get("/production/agent-model/jobs")

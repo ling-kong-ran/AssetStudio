@@ -333,7 +333,7 @@ def test_keys_on_a_motion_of_the_app_give_a_copy_with_them(store, client, clip):
 
 
 def test_a_motion_that_is_not_bought_is_refused_before_anything_is_made(store, client, monkeypatch):
-    locked = {"id": "motion.locked", "slug": "locked", "tier": "credits", "access": "purchase", "state": "locked", "price": 30, "yourPrice": 30, "bundled": False}
+    locked = {"id": "motion.locked", "slug": "locked", "tier": "paid", "access": "credits", "state": "locked", "price": 30, "bundled": False}
     real = presets.get
     monkeypatch.setattr(presets, "get", lambda ident: locked if ident == "motion.locked" else real(ident))
     before = listed(client)

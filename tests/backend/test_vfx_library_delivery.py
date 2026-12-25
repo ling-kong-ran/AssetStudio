@@ -34,8 +34,8 @@ DROP = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio
 
 @pytest.fixture(scope="module")
 def designs() -> dict[str, dict]:
-    return {"free_shield": synthetic("shield"), "plan_rain": synthetic("weather"), "credits_vortex": textured("shield"),
-            "credits_beam": synthetic("lightning"), "torch_camp": synthetic("projectile_impact")}
+    return {"free_shield": synthetic("shield"), "paid_rain": synthetic("weather"), "paid_vortex": textured("shield"),
+            "paid_beam": synthetic("lightning"), "torch_camp": synthetic("projectile_impact")}
 
 
 @pytest.fixture(scope="module")
@@ -43,9 +43,9 @@ def vfx_cloud(tmp_path_factory, designs):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("vfx_cloud"), patch)
     stop = _serve(made)
-    made.offer_subscription()
-    plans = {"free_shield": dict(), "plan_rain": dict(tier="plan"), "credits_vortex": dict(tier="credits", price=15),
-             "credits_beam": dict(tier="credits", price=10, plan_free=True), "torch_camp": dict()}
+    made.open_subscriptions()
+    plans = {"free_shield": dict(), "paid_rain": dict(tier="paid", price=8), "paid_vortex": dict(tier="paid", price=15),
+             "paid_beam": dict(tier="paid", price=10), "torch_camp": dict()}
     for slug, item in designs.items():
         german = {"de": [f"de Schild {i}" for i in range(len(TAGS))]} if slug == "free_shield" else None
         seed_vfx_preset(made, slug, item["graph"], category=item["category"], tags=TAGS, zh="中文名 " + slug, en="Name " + slug, tag_texts=german, **plans[slug])
@@ -77,10 +77,10 @@ def client(vfx_cloud, tmp_path, monkeypatch) -> Store:
 
 @pytest.fixture
 def subscriber(vfx_cloud, tmp_path, monkeypatch) -> Store:
-    """A client store signed in as an account with the commercial licence and 30 credits."""
+    """A client store signed in as an account with the commercial licence that unlocked the rain."""
     monkeypatch.setenv("ASSET_STUDIO_CLOUD_URL", vfx_cloud.url)
     store = Store(tmp_path / "subscriber")
-    preset_account(vfx_cloud, store, plan="commercial", credits=30)
+    preset_account(vfx_cloud, store, plan="commercial", unlocks=("vfx.paid_rain",))
     _use(store)
     yield store
     _release()
@@ -134,11 +134,10 @@ def test_the_list_says_what_each_preset_is_for_this_account(client, designs):
     assert free["category"] == designs["free_shield"]["category"] and free["thumb"] is True
     assert free["name"] == "中文名 free_shield" and free["i18n"]["en"]["name"] == "Name free_shield"
     assert free["phases"] == [{"id": "hold", "frames": 90, "loop": True}]
-    vortex, beam, plan = listed["credits_vortex"], listed["credits_beam"], listed["plan_rain"]
-    # Free accounts must subscribe to Commercial first; credit prices remain secondary metadata.
-    assert (vortex["access"], vortex["state"], vortex["price"], vortex["yourPrice"]) == ("plan", "locked", 15, 15)
-    assert (beam["access"], beam["state"], beam["planFree"]) == ("plan", "locked", True)
-    assert (plan["access"], plan["state"]) == ("plan", "locked")
+    vortex, beam, rain = listed["paid_vortex"], listed["paid_beam"], listed["paid_rain"]
+    # A free account needs a subscription first, and sees what each costs then.
+    assert [(row["tier"], row["access"], row["state"], row["price"]) for row in (vortex, beam, rain)] == [
+        ("paid", "plan", "locked", price) for price in (15, 10, 8)]
     # Listing downloads nothing and reveals no design.
     assert not list((Path(preset_store._root()) / "blobs").iterdir())
     assert "graph" not in free and "design" not in free
@@ -154,13 +153,13 @@ def test_the_list_gives_tag_text_in_the_interface_language_or_english_never_chin
         assert row["tags"] == list(TAGS)
         return row["tagLabels"]
 
-    english = ["plan_rain tag 0", "plan_rain tag 1"]
+    english = ["paid_rain tag 0", "paid_rain tag 1"]
     assert labels("de", "free_shield") == ["de Schild 0", "de Schild 1"]
-    assert labels("de", "plan_rain") == labels("ru", "plan_rain") == english
-    assert labels("zh-CN", "plan_rain") == list(TAGS)
+    assert labels("de", "paid_rain") == labels("ru", "paid_rain") == english
+    assert labels("zh-CN", "paid_rain") == list(TAGS)
     with i18n.use_locale("ru"):
         listed = vfx_tool(create_compact_mcp(client), action="list_presets")["data"]["items"]
-    assert next(r for r in listed if r["id"] == "plan_rain")["tagLabels"] == english
+    assert next(r for r in listed if r["id"] == "paid_rain")["tagLabels"] == english
 
 
 def test_display_tags_per_tag_fallback():
@@ -183,7 +182,7 @@ def test_routes_of_the_library(client, designs):
     ok = web.get("/production/vfx/presets/free_shield/design")
     assert ok.status_code == 200 and ok.headers["cache-control"] == "no-store"
     assert ok.json()["graph"] == designs["free_shield"]["graph"] and ok.json()["preset"]["id"] == "free_shield"
-    denied = web.get("/production/vfx/presets/credits_vortex/design")
+    denied = web.get("/production/vfx/presets/paid_vortex/design")
     assert (denied.status_code, denied.json()["code"], denied.json()["price"]) == (403, "NOT_ENTITLED", 15)
     assert web.get("/production/vfx/presets/no_such_preset/design").json()["code"] == "PRESET_NOT_FOUND"
 
@@ -200,43 +199,44 @@ def test_the_design_placed_is_the_payload_and_never_written_as_a_preset(client, 
             assert b'"layers"' not in path.read_bytes(), path
 
 
-def test_a_credits_preset_is_refused_then_unlocked_and_placed(client, vfx_cloud, designs):
-    assert rows()["credits_vortex"]["state"] == "locked"
+def test_a_paid_preset_is_refused_then_unlocked_and_placed(client, vfx_cloud, designs):
+    assert rows()["paid_vortex"]["state"] == "locked"
     with pytest.raises(Problem) as err:
-        vfx_library.design("credits_vortex")
+        vfx_library.design("paid_vortex")
     assert err.value.code == "NOT_ENTITLED" and err.value.extra["price"] == 15
-    # Free account cannot unlock a credits or plan preset without Commercial subscription.
-    assert code(preset_store.unlock, "vfx.credits_vortex", 15) == "NOT_ENTITLED"
-    assert code(preset_store.unlock, "vfx.plan_rain") == "NOT_ENTITLED"
+    # Without the Commercial subscription nothing paid can be unlocked.
+    assert code(preset_store.unlock, "vfx.paid_vortex", 15) == "NOT_ENTITLED"
+    assert code(preset_store.unlock, "vfx.paid_rain") == "NOT_ENTITLED"
 
-    # With an active Commercial subscription: 20% credit discount (15 -> 12), stale expected price is refused.
+    # With an active Commercial subscription it costs the listed price; an expected price that is not the current one is refused.
     account_id = cloud_client.commercial_status(client)["account"]["accountId"]
     vfx_cloud.grant(account_id, plan="commercial")
     cloud_client.refresh(client)
-    assert code(preset_store.unlock, "vfx.credits_vortex", 99) == "PRICE_CHANGED"
-    result = preset_store.unlock("vfx.credits_vortex", 12)
-    assert result["cost"] == 12 and result["credits"] == 18
-    assert rows()["credits_vortex"]["access"] == "granted"
-    found = vfx_library.design("credits_vortex")
+    assert code(preset_store.unlock, "vfx.paid_vortex", 99) == "PRICE_CHANGED"
+    result = preset_store.unlock("vfx.paid_vortex", 15)
+    assert result["cost"] == 15 and result["credits"] == 15
+    assert rows()["paid_vortex"]["access"] == "granted"
+    found = vfx_library.design("paid_vortex")
     # A design with a texture picture travels as a zip (design.json plus textures/<name>.png) and arrives whole.
-    assert found["graph"] == designs["credits_vortex"]["graph"]
+    assert found["graph"] == designs["paid_vortex"]["graph"]
     assert found["graph"]["textures"]["ramp"]["url"].startswith("data:image/png;base64,")
-    assert preset_store.unlock("vfx.credits_vortex")["cost"] == 0
-    # Plan-free credits preset and plan-tier preset cost 0 while subscribed.
-    assert preset_store.unlock("vfx.credits_beam")["cost"] == 0
-    assert preset_store.unlock("vfx.plan_rain")["cost"] == 0
+    assert preset_store.unlock("vfx.paid_vortex")["cost"] == 0
+    # Nothing comes with the subscription: each of the others is unlocked and paid for by itself.
+    assert {slug: rows()[slug]["access"] for slug in ("paid_beam", "paid_rain")} == {"paid_beam": "credits", "paid_rain": "credits"}
+    assert preset_store.unlock("vfx.paid_beam")["credits"] == 5
+    assert code(preset_store.unlock, "vfx.paid_rain") == "INSUFFICIENT_CREDITS"
 
 
 def test_the_payload_format(designs):
     plain, ext = vfx_library.pack_payload(designs["free_shield"]["graph"])
     assert ext == "json" and vfx_library.parse_payload(plain) == designs["free_shield"]["graph"]
-    zipped, ext = vfx_library.pack_payload(designs["credits_vortex"]["graph"])
+    zipped, ext = vfx_library.pack_payload(designs["paid_vortex"]["graph"])
     assert ext == "zip"
     with zipfile.ZipFile(io.BytesIO(zipped)) as packed:
         assert sorted(packed.namelist()) == ["design.json", "textures/ramp.png"]
         stored = json.loads(packed.read("design.json"))
         assert "url" not in stored["textures"]["ramp"]
-    assert vfx_library.parse_payload(zipped) == designs["credits_vortex"]["graph"]
+    assert vfx_library.parse_payload(zipped) == designs["paid_vortex"]["graph"]
     for broken in (b"not json", b"PK\x03\x04junk", json.dumps({"layers": []}).encode()):
         with pytest.raises(ValueError):
             vfx_library.parse_payload(broken)
@@ -298,24 +298,24 @@ def test_the_mcp_tool_reports_the_same_states_and_unlocks_like_the_library(clien
     assert {k: (r["state"], r["access"]) for k, r in listed.items() if k not in shipped()} == {
         k: (r["state"], r["access"]) for k, r in rows().items()}
     assert vfx_tool(mcp, action="list_presets", category="no-such-category")["data"]["items"] == []
-    placed = refused(action="add_to_scene", preset_id="credits_vortex")
+    placed = refused(action="add_to_scene", preset_id="paid_vortex")
     assert (placed["code"], placed["price"]) == ("NOT_ENTITLED", 15)
     assert refused(action="unlock_preset", preset_id="no_such_preset")["code"] == "PRESET_NOT_FOUND"
-    # A free account cannot unlock without the Commercial subscription; with it the price is 20% lower.
-    assert refused(action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 15})["code"] == "NOT_ENTITLED"
+    # A free account cannot unlock without the Commercial subscription; with it the listed price is what it costs.
+    assert refused(action="unlock_preset", preset_id="paid_vortex", params={"expectedCredits": 15})["code"] == "NOT_ENTITLED"
     vfx_cloud.grant(cloud_client.commercial_status(client)["account"]["accountId"], plan="commercial")
     cloud_client.refresh(client)
-    unlocked = vfx_tool(mcp, action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 12})
-    assert unlocked["ok"] is True and unlocked["data"]["cost"] == 12 and unlocked["data"]["preset"]["access"] == "granted"
+    unlocked = vfx_tool(mcp, action="unlock_preset", preset_id="paid_vortex", params={"expectedCredits": 15})
+    assert unlocked["ok"] is True and unlocked["data"]["cost"] == 15 and unlocked["data"]["preset"]["access"] == "granted"
     assert "licence" not in unlocked["data"]
 
 
 def test_a_refused_placement_carries_the_store_code_and_queues_nothing(client, designs):
     command = vfx_library.place_command("free_shield", x=1.0)
     assert command["x"] == 1.0 and command["preset"]["category"] == designs["free_shield"]["category"]
-    assert code(vfx_library.place_command, "credits_vortex") == "NOT_ENTITLED"
+    assert code(vfx_library.place_command, "paid_vortex") == "NOT_ENTITLED"
     commands: list[dict] = []
-    out = studio_agent._exec_tool(client, "add_vfx", {"assetId": "credits_vortex"}, {}, commands, [])
+    out = studio_agent._exec_tool(client, "add_vfx", {"assetId": "paid_vortex"}, {}, commands, [])
     assert out["ok"] is False and out["code"] == "NOT_ENTITLED" and not commands
 
 
@@ -330,29 +330,29 @@ def scene_items(store, result):
 
 def test_a_composed_scene_holding_a_paid_preset_has_no_plain_design_on_disk(subscriber, designs):
     """The scene file in exports/scenes is the stored form: the paid design is sealed, never written in plain."""
-    result = compose(subscriber, "free_shield", "plan_rain")
+    result = compose(subscriber, "free_shield", "paid_rain")
     assert result["effects"] == [] and result["counts"]["vfx"] == 2
     free, paid = scene_items(subscriber, result)  # read back through the store: opened with a live grant
     assert free["vfx"] == designs["free_shield"]["graph"] and "originPreset" not in free
-    assert paid["vfx"] == designs["plan_rain"]["graph"] and paid["originPreset"] == "vfx.plan_rain"
+    assert paid["vfx"] == designs["paid_rain"]["graph"] and paid["originPreset"] == "vfx.paid_rain"
     text = Path(result["scenePath"]).read_text(encoding="utf-8")
     stored = json.loads(text)["items"]
-    sealed = next(i for i in stored if i["assetId"] == "plan_rain")
-    assert "vfx" not in sealed and sealed["vfxProtected"]["originPreset"] == "vfx.plan_rain"
-    plain = json.dumps(designs["plan_rain"]["graph"]["layers"][0], ensure_ascii=False, separators=(",", ":"))
+    sealed = next(i for i in stored if i["assetId"] == "paid_rain")
+    assert "vfx" not in sealed and sealed["vfxProtected"]["originPreset"] == "vfx.paid_rain"
+    plain = json.dumps(designs["paid_rain"]["graph"]["layers"][0], ensure_ascii=False, separators=(",", ":"))
     assert plain not in text and '"layers"' not in json.dumps(sealed)
     assert next(i for i in stored if i["assetId"] == "free_shield")["vfx"] == designs["free_shield"]["graph"]  # free: as is
 
 
 def test_compose_keeps_an_explicit_reference_it_cannot_open_and_marks_it(client, designs):
     """A preset named by id is never replaced by another effect: the item keeps the reference with the reason."""
-    result = compose(client, "free_shield", "credits_vortex", "plan_rain")
+    result = compose(client, "free_shield", "paid_vortex", "paid_rain")
     assert result["counts"]["vfx"] == 3
     assert [(n["assetId"], n["status"], n["code"]) for n in result["effects"]] == [
-        ("credits_vortex", "unavailable", "NOT_ENTITLED"), ("plan_rain", "unavailable", "NOT_ENTITLED")]
+        ("paid_vortex", "unavailable", "NOT_ENTITLED"), ("paid_rain", "unavailable", "NOT_ENTITLED")]
     free, vortex, rain = scene_items(client, result)
     assert free["vfx"] == designs["free_shield"]["graph"] and "unavailable" not in free
-    for item, slug in ((vortex, "credits_vortex"), (rain, "plan_rain")):
+    for item, slug in ((vortex, "paid_vortex"), (rain, "paid_rain")):
         assert item["assetId"] == slug and item["originPreset"] == "vfx." + slug and item["vfx"] is None
         assert item["unavailable"]["code"] == "NOT_ENTITLED" and item["unavailable"]["assetId"] == "vfx." + slug
         assert item["unavailable"]["detail"]
@@ -366,9 +366,9 @@ def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_acco
 
     _use(client)
     with pytest.raises(Problem) as err:
-        compose(client, "free_shield", "plan_rain", target="godot")
-    assert err.value.code == "NOT_ENTITLED" and [row["name"] for row in err.value.extra["effects"]] == ["中文名 plan_rain"]
-    assert "中文名 plan_rain" in str(err.value) and "中文名 free_shield" not in str(err.value)
+        compose(client, "free_shield", "paid_rain", target="godot")
+    assert err.value.code == "NOT_ENTITLED" and [row["name"] for row in err.value.extra["effects"]] == ["中文名 paid_rain"]
+    assert "中文名 paid_rain" in str(err.value) and "中文名 free_shield" not in str(err.value)
     assert not [p for p in (client.root / "exports/scenes").iterdir() if p.is_dir()]
     scene = scenes.get_scene(client, err.value.extra["sceneId"])["scene"]
 
@@ -377,16 +377,16 @@ def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_acco
     assert scene["items"][1]["unavailable"]["code"] == "NOT_ENTITLED"
     done = scene_director.export_scene_bundle(subscriber, {"scene": scene, "target": "godot"})
     manifest = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))
-    assert [item["originPreset"] if "originPreset" in item else None for item in manifest["vfxItems"]] == [None, "vfx.plan_rain"]
+    assert [item["originPreset"] if "originPreset" in item else None for item in manifest["vfxItems"]] == [None, "vfx.paid_rain"]
 
 
 def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_from_the_store(subscriber, designs, monkeypatch):
     """The scene's own copy of a paid design may have been changed; it is never replaced by the design of the shop."""
     from core_daemon import scenes
 
-    own = deepcopy(designs["plan_rain"]["graph"])
+    own = deepcopy(designs["paid_rain"]["graph"])
     own["layers"][0]["name"] = "changed by the user"
-    item = effect("rain", assetId="vfx.plan_rain", originPreset="vfx.plan_rain", name="Rain", vfx=own)
+    item = effect("rain", assetId="vfx.paid_rain", originPreset="vfx.paid_rain", name="Rain", vfx=own)
     with monkeypatch.context() as offline:
         saved = scenes.save_scene(subscriber, name="Yard", scene=whole_scene(items=[item]))["id"]
         preset_store.clear_grants()
@@ -400,7 +400,7 @@ def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_from_the_store(s
     assert items[0]["vfx"]["layers"][0]["name"] == "changed by the user" and "unavailable" not in items[0]
     preview = {**item, "previewOnly": True}
     notes = scenes.open_effects([preview])
-    assert preview["vfx"] == designs["plan_rain"]["graph"] and "previewOnly" not in preview and "Rain" in notes[0]
+    assert preview["vfx"] == designs["paid_rain"]["graph"] and "previewOnly" not in preview and "Rain" in notes[0]
 
 
 def test_compose_signed_out_or_offline_keeps_the_references_and_still_succeeds(client, stranger, monkeypatch):
@@ -409,7 +409,7 @@ def test_compose_signed_out_or_offline_keeps_the_references_and_still_succeeds(c
     offline = compose(client, "free_shield")  # signed in, but not downloaded and no cloud
     assert [(n["status"], n["code"]) for n in offline["effects"]] == [("unavailable", "OFFLINE_NOT_CACHED")]
     _use(stranger)
-    out = compose(stranger, "free_shield", "credits_vortex")
+    out = compose(stranger, "free_shield", "paid_vortex")
     assert [(n["status"], n["code"]) for n in out["effects"]] == [("unavailable", "AUTH_REQUIRED")] * 2
     assert out["counts"]["vfx"] == 2 and all(i["vfx"] is None for i in scene_items(stranger, out))
 
@@ -464,7 +464,7 @@ def content_pack(root: Path, graph: dict) -> Path:
     folder.mkdir(parents=True)
     body, ext = vfx_library.pack_payload(graph)
     (folder / f"payload.{ext}").write_bytes(body)
-    doc = {"slug": "test_design", "family": "vfx", "tier": "free", "price": 0, "planFree": False,
+    doc = {"slug": "test_design", "family": "vfx", "tier": "free", "price": 0,
            "i18n": {"zh-CN": {"name": "测试", "description": "测试用", "tags": ["测试"]},
                     "en": {"name": "Test", "description": "for tests", "tags": ["test"]}},
            "meta": vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])}
@@ -511,7 +511,7 @@ def test_a_console_draft_without_metadata_is_checked_as_far_as_it_goes(vfx_cloud
     def post(route: str, **body):
         return vfx_cloud.client.post("/ops/assets" + route, headers=vfx_cloud.ops, **body)
 
-    post("", json={"family": "vfx", "slug": "draft_only"})
+    assert post("", json={"family": "vfx", "slug": "draft_only", "tier": "free"}).status_code == 200
     graph = synthetic("shield")["graph"]
     saved = post("/vfx.draft_only/versions", params={"filename": "d.json"}, content=vfx_library.pack_payload(graph)[0])
     assert saved.status_code == 200, saved.text
@@ -524,7 +524,7 @@ def test_a_console_draft_without_metadata_is_checked_as_far_as_it_goes(vfx_cloud
 
 def test_an_effect_can_be_an_official_drop(vfx_cloud, client):
     """The optional `drop` block in the metadata is what lists an effect among the official drops."""
-    seed_vfx_preset(vfx_cloud, "dropped_effect", synthetic("shield")["graph"], tier="credits", price=12, drop=DROP)
+    seed_vfx_preset(vfx_cloud, "dropped_effect", synthetic("shield")["graph"], tier="paid", price=12, drop=DROP)
     preset_store.invalidate_catalog()
     listed = rows()
     assert listed["dropped_effect"]["drop"] == DROP and listed["free_shield"]["drop"] is None

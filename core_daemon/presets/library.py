@@ -16,13 +16,16 @@ class Family:
     """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the
     module that says whether the kind is offered. `cloud`: the cloud has assets of this kind too, else all of them ship
     with the app. `thumb`: every asset of this kind has a picture. `preview`: it can be tried in a viewport, and for that
-    the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away."""
+    the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away.
+    `per_use`: a paid one is charged for each time it is used, so it cannot be unlocked for good. Nothing charges for a use
+    yet, so until something does nobody has a paid one and no list shows it."""
 
     module: str
     switch: str | None = None
     cloud: bool = True
     thumb: bool = True
     preview: bool = False
+    per_use: bool = False
 
     def load(self) -> ModuleType:
         return importlib.import_module(self.module)
@@ -35,17 +38,18 @@ FAMILIES = {
     "sfx": Family("core_daemon.sound_design.clips", cloud=False),
     "ui": Family("core_daemon.ui_vector", cloud=False),
     "set": Family("core_daemon.scene_design.shipped", cloud=False),
-    "workflow": Family("core_daemon.workflow.packs", switch="enabled"),
+    "workflow": Family("core_daemon.workflow.packs", switch="enabled", per_use=True),
     "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),
 }
 
 
-class Unreadable(Problem):
-    """A catalogue entry without what this app needs of it. A list leaves it out and counts it."""
+def charged_per_use(family: str, tier: str) -> bool:
+    """Of the kinds only the cloud keeps, none is."""
+    kind = FAMILIES.get(family)
+    return kind is not None and kind.per_use and store.is_paid_tier(tier)
 
-    def __init__(self, asset_id: str, *missing: str) -> None:
-        super().__init__(502, tr("素材 {id} 的信息不完整，缺少 {names}", id=asset_id[:80], names="、".join(missing)),
-                         code="PRESET_UNREADABLE", extra={"assetId": asset_id})
+
+Unreadable = store.Unreadable
 
 
 def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
@@ -58,11 +62,16 @@ def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
 
 def row(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry of the store as every list shows it. `name` and `description` are the Chinese texts that are stored with
-    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's. `delisted`: it
-    is no longer offered to anybody else, this account keeps it because it may use it."""
+    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's. `delisted`: it is no longer offered to anybody else, this
+    account keeps it because it may use it, or could with a subscription."""
     meta, texts = entry.get("meta"), entry.get("i18n")
-    if not isinstance(meta, dict) or not isinstance(texts, dict):
-        raise Unreadable(entry["id"], "meta", "i18n")
+    missing = [name for name, there in (("slug", bool(entry.get("slug"))), ("meta", isinstance(meta, dict)),
+                                        ("i18n", isinstance(texts, dict))) if not there]
+    for name, known in (("tier", store.TIERS), ("access", store.ACCESS)):
+        if entry.get(name) not in known:
+            missing.append(f"{name} ({', '.join(known)})")
+    if missing:
+        raise Unreadable(entry["id"], *missing)
     zh, tags = texts.get("zh-CN") or {}, list(meta.get("tags") or [])
     family = store.family_of(entry["id"])
     return {
@@ -70,8 +79,8 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
         "description": zh.get("description") or "", "i18n": texts, "tags": tags, "tagLabels": display_tags(texts, tags),
         "drop": meta.get("drop"), "thumb": bool(entry.get("thumbUrl")), "bundled": bool(entry.get("bundled")),
         "delisted": bool(entry.get("delisted")),
-        **{key: entry.get(key) for key in ("tier", "price", "yourPrice", "planFree", "access", "state", "unlocked",
-                                       "subscriptionRequired", "subscriptionLapsed")},
+        **{key: entry.get(key) for key in ("tier", "price", "access", "state", "unlocked", "subscriptionRequired",
+                                           "subscriptionLapsed")},
         "progress": entry.get("progress"),
         **_family(family).load().own_fields(entry),
     }
@@ -79,7 +88,9 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
 
 def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -> dict[str, Any]:
     """{"presets", "skipped"}: what ships with the app, then the account's catalogue, or signed out the public one.
-    `bundled_only` answers at once, without the cloud. `skipped` counts the entries this app cannot show."""
+    `bundled_only` answers at once, without the cloud. `skipped` counts the entries that cannot be read. What is
+    charged for by use is neither listed nor counted: nobody could get it. Until the operator opens subscriptions the cloud
+    names no paid asset at all, except to an account that has one."""
     kind = _family(family)
     if kind.switch and not getattr(kind.load(), kind.switch)():
         return {"presets": [], "skipped": 0}
@@ -91,6 +102,8 @@ def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -
             entries = store.public_catalog(family, refresh=refresh)
     rows, skipped = [], 0
     for entry in entries:
+        if entry.get("tier") == "paid" and charged_per_use(family, "paid"):
+            continue
         try:
             rows.append(row(entry))
         except Unreadable:

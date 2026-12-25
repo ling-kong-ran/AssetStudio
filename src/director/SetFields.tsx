@@ -81,7 +81,7 @@ export default function SetFields({ specs }: { specs: SceneFields }) {
   const t = useT();
   const d = useDirectorContext();
   const { set } = d.studio;
-  const { presets, error } = usePresetList<SetPreset>("/production/presets?family=set");
+  const { presets, error, skipped } = usePresetList<SetPreset>("/production/presets?family=set");
   const [open, setOpen] = useState<string | null>(null);
   const notes = d.builtSet && !d.setPending ? d.builtSet.about.notes : [];
   const put = (name: string, value: unknown) =>
@@ -90,6 +90,7 @@ export default function SetFields({ specs }: { specs: SceneFields }) {
     <>
       <Section id="scene.set" title={t("布景")} collapsed={Boolean(d.collapsedSections["scene.set"])} onToggle={d.toggleSection}>
         {error && <div className="banner error">{error}</div>}
+        {skipped && <p className="set-note" role="status"><TriangleAlert className="i sm" aria-hidden />{skipped}</p>}
         <div className="cards sets" role="group" aria-label={t("自带的布景")}>
           {presets.map((one) => {
             const on = same(one.set, set), thumb = presetThumbUrl(one);

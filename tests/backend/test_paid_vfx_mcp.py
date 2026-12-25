@@ -38,8 +38,8 @@ def cloud_with_drop(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("paid_vfx_mcp_cloud"), patch)
     stop = _serve(made)
-    made.offer_subscription()
-    seed_vfx_preset(made, "bought_drop", _marked(PAID), tags=("火焰",), tier="credits",
+    made.open_subscriptions()
+    seed_vfx_preset(made, "bought_drop", _marked(PAID), tags=("火焰",), tier="paid",
                     price=10, drop=DROP)
     seed_vfx_preset(made, "free_flame", _marked(FREE), tags=("火焰",), tier="free")
     try:
@@ -57,7 +57,7 @@ def buyer(cloud_with_drop, tmp_path, monkeypatch):
     preset_account(cloud_with_drop, store, plan="commercial", credits=100)
     preset_store.configure(store=store, root=None, client=None, cache_limit=None, pinned=True)
     preset_store.invalidate_catalog()
-    assert preset_store.unlock("vfx.bought_drop")["cost"] == 8
+    assert preset_store.unlock("vfx.bought_drop")["cost"] == 10
     yield store
     preset_store.register_decrypted_bytes_hook(None)
     preset_store.configure(store=None, root=None, client=None, cache_limit=None, pinned=False)
@@ -173,7 +173,7 @@ def test_a_saved_scene_is_unsealed_for_the_interface_and_withheld_from_every_mcp
             assert PAID not in json.dumps(items)
             assert items[0]["originPreset"] == "vfx.bought_drop" and items[0]["vfxWithheld"] is True and "vfx" not in items[0]
             assert FREE in json.dumps(items[1]["vfx"]) and OWN in json.dumps(items[2]["vfx"])
-            # Daemon code whose result stays on disk (the engine bundle, the export preflight) still reads the design.
+            # Daemon code whose result stays on disk (the engine bundle) still reads the design.
             assert PAID in json.dumps(scenes.get_scene(buyer, saved["id"], reveal=True)["scene"]["items"][0]["vfx"])
         finally:
             MCP_CLIENT_INFO.reset(token)

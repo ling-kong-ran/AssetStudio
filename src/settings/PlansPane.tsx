@@ -136,14 +136,6 @@ export default function PlansPane({
     return status?.plan === p.id;
   }
 
-  function discountLabel(p: PlanEntry): string {
-    const d = typeof p.creditDiscount === "number" ? p.creditDiscount : 1;
-    if (d > 0 && d < 1) {
-      return t("优惠 {pct}%", { pct: Math.round((1 - d) * 100) });
-    }
-    return t("原价");
-  }
-
   function planOrderChoice(p: PlanEntry): PendingProduct {
     const useYearly = billingCycle === "yearly" && Boolean(p.priceYearly || p.priceGlobalYearly || p.priceYearlyUsd);
     const productId = p.id === "commercial" && useYearly ? "commercial_yearly" : p.id;
@@ -241,22 +233,12 @@ export default function PlansPane({
             help={
               <>
                 {nextAllowanceText && <div className="sw-allowance-next">{nextAllowanceText}</div>}
-                <div>{t("点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。")}</div>
+                <div>{t("点数用来解锁付费内容，每个素材只收一次。")}</div>
               </>
             }
           >
             <span className="num">{formatNumber(status.credits)}</span>
           </SettingsRow>
-          {isCommercial && status.paidExportQuota && status.paidExportQuota.limit > 0 && (
-            <SettingsRow label={t("付费导出")}>
-              <span className="num">
-                {t("本月已导出 {used} / {limit} 个付费资产", {
-                  used: status.paidExportQuota.used,
-                  limit: status.paidExportQuota.limit,
-                })}
-              </span>
-            </SettingsRow>
-          )}
         </SettingsSection>
 
         {plans.length > 0 && (
@@ -322,22 +304,6 @@ export default function PlansPane({
                         </td>
                       );
                     })}
-                  </tr>
-                  <tr>
-                    <th scope="row">{t("方案预设")}</th>
-                    {plans.map((p) => (
-                      <td key={p.id} className={isCurrentPlan(p) ? "is-current" : undefined}>
-                        {p.planPresets ? t("含方案专属预设") : t("免费云端预设")}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th scope="row">{t("点数折扣")}</th>
-                    {plans.map((p) => (
-                      <td key={p.id} className={isCurrentPlan(p) ? "is-current" : undefined}>
-                        {discountLabel(p)}
-                      </td>
-                    ))}
                   </tr>
                   <tr>
                     <th scope="row">{t("价格")}</th>

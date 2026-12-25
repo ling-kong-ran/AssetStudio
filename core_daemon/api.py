@@ -52,7 +52,6 @@ class Completion(CommandLease):
 class PublishRequest(RequestBody):
     projectPath: str | None = Field(default=None, max_length=1024)
     openEngine: bool = False
-    expectedCredits: int | None = Field(default=None, ge=0, le=10_000_000)
     # Another version of this model in the same project, whose place it takes.
     replaces: str | None = Field(default=None, min_length=1, max_length=128)
 
@@ -851,7 +850,7 @@ def create_app(
         return model_masters.download(store,ident,tier)
 
     @app.get("/assets/{ident}/file", dependencies=auth)
-    def fetch(ident: str, export: bool = False, expectedCredits: int | None = Query(default=None, ge=0)):
+    def fetch(ident: str, export: bool = False):
         asset = store.asset(ident)
         if not export and not asset.get("protected"):
             path = store.asset_path(ident)
@@ -866,7 +865,6 @@ def create_app(
             store,
             target="glb_download",
             asset_ids=[ident],
-            expected_credits=expectedCredits,
         )
         data = store.read_asset_bytes(ident, purpose="internal")
         stamped = export_auth.stamp_glb_bytes(data, asset_id=ident)
@@ -956,7 +954,6 @@ def create_app(
             target,
             options.projectPath if options else None,
             open_engine=bool(options.openEngine) if options else False,
-            expected_credits=options.expectedCredits if options else None,
             replaces=options.replaces if options else None,
         )
 

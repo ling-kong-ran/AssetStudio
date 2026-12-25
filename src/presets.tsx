@@ -6,7 +6,7 @@ import "./presets.css";
 /**
  * Server-delivered presets as the daemon reports them (core_daemon/presets/store.py): who may use a preset, whether it
  * is on this machine, and the small UI pieces that show it. Presets need a login.
- * Paid presets (`plan` and `credits`) require an active Commercial subscription and live online grant at each use.
+ * A paid preset takes an active Commercial subscription, a one-time unlock and the cloud's leave at each use.
  */
 export type PresetState =
   | "ready"
@@ -23,17 +23,17 @@ export interface PresetEntry {
   name: string;
   assetId?: string;
   i18n?: ContentI18n;
-  tier?: "free" | "plan" | "credits";
+  tier?: "free" | "paid";
+  /** What unlocking a paid one costs, in credits. */
   price?: number;
-  yourPrice?: number;
-  planFree?: boolean;
   unlocked?: boolean;
   subscriptionRequired?: boolean;
   subscriptionLapsed?: boolean;
   thumb?: boolean;
   /** Ships with the app: usable signed out and offline. */
   bundled?: boolean;
-  access?: "granted" | "plan" | "credits";
+  /** What is missing: "login" an account, "plan" the subscription, "credits" the unlock. */
+  access?: "granted" | "login" | "plan" | "credits";
   state?: PresetState;
   progress?: { received?: number; total?: number } | null;
   drop?: Record<string, unknown> | null;
@@ -77,42 +77,17 @@ export function openPlansDialog() {
   window.dispatchEvent(new CustomEvent("studio-open-plans"));
 }
 
-/** Credits this account pays, supplied by the cloud (never computed on the client). */
-export function presetYourPrice(p: Pick<PresetEntry, "price" | "yourPrice">): number {
-  return p.yourPrice ?? p.price ?? 0;
-}
-
-export function presetDiscounted(p: Pick<PresetEntry, "price" | "yourPrice">): boolean {
-  return p.price !== undefined && p.yourPrice !== undefined && p.yourPrice < p.price;
-}
-
-/** Secondary credit price shown next to "需要商业授权" when a non-subscriber views a credit-priced asset. */
+/** The price shown next to "需要商业授权" when somebody without a subscription views a paid asset. */
 export function presetSecondaryCreditPrice(p: PresetEntry): number | null {
-  if (
-    p.state === "locked" &&
-    p.access === "plan" &&
-    p.tier === "credits" &&
-    !p.planFree &&
-    !p.unlocked &&
-    (p.price ?? 0) > 0
-  ) {
-    return p.price ?? null;
-  }
-  return null;
+  return p.state === "locked" && p.access === "plan" && !p.unlocked ? p.price ?? null : null;
 }
 
-/** Price label showing the account's price, with the base price struck through when discounted. */
-export function PresetPrice({ price, yourPrice, className }: { price?: number; yourPrice?: number; className?: string }) {
+/** The price of a paid preset. */
+export function PresetPrice({ price, className }: { price?: number; className?: string }) {
   const t = useT();
-  const pay = yourPrice ?? price ?? 0;
-  const discounted = price !== undefined && yourPrice !== undefined && yourPrice < price;
   return (
-    <span
-      className={className ? `preset-price ${className}` : "preset-price"}
-      title={discounted ? t("商业授权折扣已生效") : undefined}
-    >
-      <span className="num">{t("{price} 点", { price: pay })}</span>
-      {discounted && <s className="preset-price-base num">{price}</s>}
+    <span className={className ? `preset-price ${className}` : "preset-price"}>
+      <span className="num">{t("{price} 点", { price: price ?? 0 })}</span>
     </span>
   );
 }
@@ -121,7 +96,7 @@ export function PresetPrice({ price, yourPrice, className }: { price?: number; y
 export function presetBlockLabel(p: PresetEntry): string {
   if (p.state === "online_required") return t("需要联网");
   if (p.state === "expired") return t("订阅已到期");
-  if (p.state === "locked") return p.access === "plan" ? t("需要商业授权") : t("{price} 点", { price: presetYourPrice(p) });
+  if (p.state === "locked") return p.access === "plan" ? t("需要商业授权") : t("{price} 点", { price: p.price ?? 0 });
   if (p.state === "offline") return t("离线未下载");
   if (p.state === "login") return t("需登录");
   return "";
@@ -139,7 +114,7 @@ export function presetStateHint(p: PresetEntry): string {
     const secondary = presetSecondaryCreditPrice(p);
     if (secondary !== null) return t("需要商业授权，订阅后需 {price} 点解锁", { price: secondary });
     if (p.access === "plan") return t("需要商业授权");
-    return t("需要 {price} 点解锁（商业授权有效期内使用）", { price: presetYourPrice(p) });
+    return t("需要 {price} 点解锁（商业授权有效期内使用）", { price: p.price ?? 0 });
   }
   if (p.state === "offline") return t("当前离线，这个预设还没有下载到本机");
   if (p.state === "login") return t("登录账号后使用");
@@ -165,10 +140,10 @@ export async function fetchPreset(assetId: string, onProgress: (fraction: number
   }
 }
 
-/** Spends credits on a credit-priced preset after the user confirms (Commercial subscribers only). */
+/** Spends credits on a paid preset after the user confirms (Commercial subscribers only). */
 export async function unlockPreset(p: PresetEntry): Promise<boolean> {
   if (!p.assetId) return false;
-  const cost = presetYourPrice(p);
+  const cost = p.price ?? 0;
   if (!window.confirm(t("用 {price} 点解锁「{name}」？（商业授权有效期内可用，续费自动恢复）", { price: cost, name: presetName(p) }))) return false;
   await apiJson("/production/presets/" + encodeURIComponent(p.assetId) + "/unlock", post({ expectedCredits: cost }));
   window.dispatchEvent(new CustomEvent("studio-presets-changed"));
@@ -176,17 +151,20 @@ export async function unlockPreset(p: PresetEntry): Promise<boolean> {
 }
 
 /** A preset list from `route` ({presets, store}), reloaded on request and when the account changes. `bundledRoute`
- * lists the ones that ship with the app: those show at once, while the full list may wait for the cloud. */
+ * lists the ones that ship with the app: those show at once, while the full list may wait for the cloud. `error`: why
+ * the list is not there. `skipped` says that some of it cannot be read, or is null. */
 export function usePresetList<T extends PresetEntry>(route: string, bundledRoute?: string) {
   const [presets, setPresets] = useState<T[]>([]);
   const [store, setStore] = useState<PresetStoreStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState(0);
   const reload = useCallback((force?: unknown) => {
     const url = force === true ? (route.includes("?") ? `${route}&refresh=1` : `${route}?refresh=1`) : route;
-    apiJson<{ presets: T[]; store?: PresetStoreStatus }>(url)
+    apiJson<{ presets: T[]; skipped: number; store?: PresetStoreStatus }>(url)
       .then((res) => {
         setPresets(res.presets || []);
         setStore(res.store ?? null);
+        setSkipped(res.skipped);
         setError(null);
       })
       .catch((err) => {
@@ -206,7 +184,7 @@ export function usePresetList<T extends PresetEntry>(route: string, bundledRoute
     window.addEventListener("studio-presets-changed", reload);
     return () => window.removeEventListener("studio-presets-changed", reload);
   }, [reload]);
-  return { presets, store, error, reload };
+  return { presets, store, error, skipped: skipped ? t("{n} 个素材的信息不完整，没有列出", { n: skipped }) : null, reload };
 }
 
 /** Message for a preset error by its code, falling back to the daemon's message. */

@@ -6,9 +6,10 @@ built-in workflow (`steps`), so a new kind of step needs a client release, and t
 its id wherever it is used: the ids are what the steps' own decisions about where to go next return, and what the app
 opens its panels by.
 
-Like every cloud asset it is delivered encrypted, needs the account's entitlement (paid tiers: an active subscription
-and a live grant) and is decrypted in memory. The structure of an opened workflow stays in memory while the app runs;
-the instructions of its steps are not kept but opened again for each use, so a lapsed subscription stops the next step.
+Like every cloud asset it is delivered encrypted, needs the account's entitlement (a paid one: a live grant, which nobody
+gets until a use can be paid for) and is decrypted in memory. The structure of an opened workflow stays in memory while
+the app runs; the instructions of its steps are not kept but opened again for each use, so a use that is refused stops
+the next step.
 Nothing is written to disk in plain form. The instructions reach the agent command line the user runs, so they are
 protected in transit and at rest, not from that agent.
 

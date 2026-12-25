@@ -168,7 +168,14 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
   await page.locator(".dr.sd .clip.sfx:not(.is-cue)", { hasText: "石板脚步" }).click();
   const volume = page.locator(".dr.sd .insp").getByRole("slider", { name: /^音量/ });
   await expect(volume).toHaveValue("0.9");
-  for (let i = 0; i < 4; i++) await volume.press("ArrowLeft");
+  // In one go: between two key presses a busy computer takes longer than the rest that ends a pull.
+  await volume.evaluate((handle: HTMLInputElement) => {
+    const put = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    for (const value of ["0.85", "0.8", "0.75", "0.7"]) {
+      put.call(handle, value);
+      handle.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
   await expect(volume).toHaveValue("0.7");
   await page.waitForTimeout(500);
   await page.locator('.dr.sd .stage-head button[aria-label*="撤销"], .dr.sd .stage-head button[title*="撤销"]').first().click();

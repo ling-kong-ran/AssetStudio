@@ -1,6 +1,4 @@
 .dr .preset-price { display: inline-flex; align-items: baseline; gap: var(--sp-3); font-variant-numeric: tabular-nums; }
-.dr .preset-price-base { color: var(--text-3); text-decoration: line-through; font-size: var(--fs-xs); font-weight: var(--fw-regular); }
-.dr .ms-presets .preset-price-base { color: var(--stage-text-dim); }
 .dr .preset-price-secondary { color: var(--text-3); font-size: var(--fs-xs); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .dr .ms-presets { max-width: 520px; }
 .dr .ms-presets .chip { max-width: 100%; height: auto; min-height: 26px; padding-block: 3px; white-space: normal; flex-wrap: wrap; row-gap: 2px; justify-content: center; }

@@ -294,7 +294,7 @@ def test_a_workshop_offers_every_workflow_it_has_with_that_workflows_own_options
 def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch) -> None:
     _store, svc, _checks, call = entry
     row = {"id": "workflow.glow", "domain": "vfx", "starts": "prompt", "steps": "vfx.standard", "version": 3, "name": "Glow",
-           "description": "Glowing effects", "fits": "ok", "tier": "plan", "price": 0, "yourPrice": 0, "access": "granted", "state": "ready"}
+           "description": "Glowing effects", "fits": "ok", "tier": "paid", "price": 30, "access": "granted", "state": "ready"}
     locked = {**row, "id": "workflow.smoke", "access": "plan", "state": "locked"}
     late = {**row, "id": "workflow.ice", "fits": "client_outdated"}
     byclick = {**row, "id": "workflow.click", "starts": "action"}
@@ -304,8 +304,9 @@ def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch
         registry.find("vfx.standard"), id=workflow))
     listed = {r["workshop"]: r for r in call(action="list")["data"]["workshops"]}["vfx"]["workflows"]
     assert [(f["id"], f["ready"], [m["needs"] for m in f["missing"]]) for f in listed] == [
-        ("vfx.standard", True, []), ("vfx.edit", True, []), ("workflow.glow", True, []), ("workflow.smoke", False, ["access"]), ("workflow.ice", False, ["update"])]
-    assert listed[2]["paid"]["tier"] == "plan" and "engines" in listed[2]["options"]
+        ("vfx.standard", True, []), ("vfx.edit", True, []), ("workflow.glow", True, []), ("workflow.smoke", False, ["access"]),
+        ("workflow.ice", False, ["update"])]
+    assert listed[2]["paid"] == {"tier": "paid", "price": 30, "access": "granted", "state": "ready", "fits": "ok"} and "engines" in listed[2]["options"]
     svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
     assert call(action="run", workshop="vfx", workflow="workflow.glow", prompt="x")["ok"]
     assert svc.runtime.started[0][0] == "workflow.glow" and set(opened) == {"workflow.glow"}

@@ -142,7 +142,7 @@ def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]
     return out
 
 
-PAID_FIELDS = ("tier", "price", "yourPrice", "access", "state", "fits")
+PAID_FIELDS = ("tier", "price", "access", "state", "fits")
 
 
 def paid(*, refresh: bool = False) -> list[dict[str, Any]]:

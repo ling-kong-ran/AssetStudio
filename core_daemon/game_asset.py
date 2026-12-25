@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+from typing import Any
 from uuid import uuid4
 
 from .deliver import resolve_budget
@@ -322,7 +323,6 @@ def build_game_asset(
     method="auto",
     inspect_depth=False,
     joints=None,
-    expected_credits: int | None = None,
     material_plan: dict[str, Any] | None = None,
 ):
     """Use scratch storage for all candidates. Publish a single revision and a portable receipt.
@@ -361,7 +361,6 @@ def build_game_asset(
         store,
         target="game_asset",
         asset_ids=gate_asset_ids,
-        expected_credits=expected_credits,
     )
     if joints and (component_set_id is not None or (source_glb_path is None and asset_id is None)):
         raise Problem(422, tr("关节只能随已有 GLB 交付，重建会改变部件"))
@@ -426,9 +425,6 @@ def build_game_asset(
                 extra={"passes": passes},
             )
         source, game, refs, engine, result = chosen
-        licence = export_auth.licence
-        licence_until = export_auth.licence_until
-        account_code = export_auth.account_code
         licence_fields = export_auth.manifest_fields()
         licence_line = export_auth.report_line()
         master = folder / "master.glb"
@@ -475,12 +471,12 @@ def build_game_asset(
                     tr("LOD{level} 有 {n} 条复核提示，请查看 lods 中的 warnings。", level=level['level'], n=len(check['warnings']))
                 )
         shipped = _write_joints(game, joints, delivery, warnings)
-        bundle_project(game, folder / "godot.zip", licence=licence, licence_until=licence_until, account_code=account_code)
+        bundle_project(game, folder / "godot.zip", account_code=export_auth.account_code)
         from .lod_review import review_lods
         warnings.extend(review_lods(game, lods))
         engine_package = None
         if engine["editorCompatible"]:
-            if bundle_engines(game, folder / "engines.zip", licence=licence, licence_until=licence_until, account_code=account_code):
+            if bundle_engines(game, folder / "engines.zip", account_code=export_auth.account_code):
                 engine_package = "engines.zip"
             else:
                 warnings.append(tr("缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。"))

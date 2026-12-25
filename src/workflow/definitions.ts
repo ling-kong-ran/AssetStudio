@@ -89,7 +89,7 @@ export interface WorkflowOffer {
   paid?: PaidWorkflow;
 }
 
-const asPreset = (w: PaidWorkflow): PresetEntry => ({ ...w, access: w.access === "login" ? undefined : w.access, state: w.access === "login" ? "login" : w.state });
+const asPreset = (w: PaidWorkflow): PresetEntry => ({ ...w, state: w.access === "login" ? "login" : w.state });
 
 /** Why a paid workflow cannot be used now: a word for the picker and a sentence. Null when it can. */
 export function paidBlock(w: PaidWorkflow): { label: string; hint: string } | null {
