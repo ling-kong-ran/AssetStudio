@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import json
 import math
-import os
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from .i18n import tr
 
-DEFAULT_PLANNER_TIMEOUT = 120.0
 MAX_PROMPT_LENGTH = 2000
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -89,80 +86,3 @@ def sanitize_name(value: Any, fallback: str, max_len: int = 60) -> str:
 
 
 VFX_PRIMARY_CATEGORIES: tuple[str, ...] = ("战斗特效", "环境特效", "交互特效")
-
-
-def _should_use_agy() -> bool:
-    mode = (os.environ.get("ASSET_STUDIO_PLANNER_MODE") or "auto").strip().lower()
-    if mode in ("local", "offline", "deterministic", "fallback"):
-        return False
-    return True
-
-
-def plan_scene_edit(
-    instruction: str,
-    scene_summary: Mapping[str, Any],
-    frame: int | None,
-    selection_ids: Mapping[str, Any] | None = None,
-    *,
-    issues: Sequence[Mapping[str, Any]] | None = None,
-    sounds: Sequence[Mapping[str, Any]] = (),
-    timeout: float = DEFAULT_PLANNER_TIMEOUT,
-    mode: str = "auto",
-    store: Any = None,
-) -> list[dict[str, Any]]:
-    """Ask the configured dialogue model to return structured scene edit patches. `sounds`: what the library has."""
-    from . import vfx_model
-    from .scene_design import schema
-
-    clean_instruction = str(instruction or "").strip()
-    issue_list = [dict(i) for i in (issues or []) if isinstance(i, Mapping)]
-    if not clean_instruction and not issue_list:
-        raise PlannerValidationError(tr("请提供场景修改指令或结构化检查问题"))
-    if clean_instruction:
-        clean_instruction = validate_prompt(clean_instruction)
-    vfx_model.require_model(mode)
-    config = vfx_model.active(store)
-
-    def between(*names: str) -> str:
-        return "{:g}..{:g}".format(*schema.limits(*names))
-
-    prompt_text = (
-        "You are a 3D scene director planner converting an edit request into structured scene patches.\n"
-        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
-        "Output schema:\n"
-        "{\"patches\": [\n"
-        "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|speed|volume|muted\", "
-        "\"op\": \"set|scale|shift\", \"value\": <number|string|boolean>},\n"
-        "  {\"targetId\": \"<actor or VFX row id>\", \"sound\": \"<id in the sounds of that row>\", \"field\": \"volume|spread|delay\", "
-        "\"op\": \"set|scale|shift\", \"value\": <number>},\n"
-        "  {\"addSound\": {\"name\": \"<short name>\", \"frame\": <integer frame>, \"audioIds\": [\"<id from sound_library>\"]}},\n"
-        "  {\"addSound\": {\"name\": \"<short name>\", \"frame\": <integer frame>, \"request\": \"<the missing sound in words>\"}}\n"
-        "]}\n"
-        "Field rules:\n"
-        "- VFX rows support: startFrame (int, set/shift), "
-        f"scale ({between('items', 'scale')}, set/scale/shift), intensity ({between('items', 'intensity')}, set/scale/shift), "
-        "color (#rrggbb, set).\n"
-        f"- Actor rows support: startFrame (int, set/shift), speed ({between('actors', 'speed')}, set/scale/shift).\n"
-        f"- Audio rows support: startFrame (int, set/shift), volume ({between('audioClips', 'volume')}, set/scale/shift), muted (bool, set).\n"
-        "- The sounds of an actor or VFX row play again at every one of their moments (`when`), `plays` times now, and follow the row: "
-        f"volume ({between('actors', 'sounds', 'volume')}, set/scale/shift), spread ({between('actors', 'sounds', 'spread')} dB, how much quieter weak moments and chance make it, set/scale/shift), "
-        f"delay ({between('actors', 'sounds', 'delay')} frames after the moment, int, set/shift). Change them here when all of them are meant. An audio row with `by` is a single one "
-        "of them: changed by itself, it no longer follows.\n"
-        "- Only target IDs that exist in scene_summary.\n"
-        "- addSound: give audioIds when sound_library has a sound that is what the request describes; of several one is played. "
-        "Otherwise give request: what is heard, in the words of the instruction, so that the sound can be made later. Never both.\n"
-        + f"Sound library:\n{json.dumps([dict(one) for one in sounds], ensure_ascii=False)}\n"
-        + f"Scene summary:\n{json.dumps(dict(scene_summary), ensure_ascii=False)}\n"
-        + f"Target frame (null means whole scene): {json.dumps(frame)}\n"
-        + f"Explicit selection IDs: {json.dumps(dict(selection_ids or {}), ensure_ascii=False)}\n"
-        + (f"Structured review issues:\n{json.dumps(issue_list, ensure_ascii=False)}\n" if issue_list else "")
-        + (f"User instruction: {clean_instruction}\n" if clean_instruction else "")
-        + "Return strict JSON only."
-    )
-    raw = vfx_model.request(config, prompt_text, timeout=timeout, store=store)
-    if not isinstance(raw, Mapping):
-        raise PlannerValidationError(tr("场景修改规划结果必须是 JSON 对象"))
-    patches = raw.get("patches")
-    if not isinstance(patches, list) or not patches or any(not isinstance(p, Mapping) for p in patches):
-        raise PlannerValidationError(tr("场景修改规划结果缺少有效的 patches 列表"))
-    return [dict(p) for p in patches]

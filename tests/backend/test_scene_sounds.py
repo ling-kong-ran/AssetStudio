@@ -17,7 +17,7 @@ from glb_fixture import GlbBuilder
 from scene_fixtures import CORNERS, FIGURE, SIDES, actor, box, effect, scene
 from sound_designs import PLATE
 
-from core_daemon import blender, motion_library, planner, scene_director, scenes
+from core_daemon import blender, motion_library, scene_director, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import paid_export
@@ -270,11 +270,11 @@ def test_an_edit_adds_a_sound_there_is_or_marks_one_that_is_missing(store, three
     made = scene([actor("a", "door")], fps=30, frames=120)
     seen = {}
 
-    def planned(instruction, summary, frame, selected, **told):
+    def planned(store, instruction, summary, frame, selected, **told):
         seen.update(told)
         return [{"addSound": {"name": "Slam", "frame": 90, "audioIds": [three[1]["id"]]}}, {"addSound": {"name": "Creak", "frame": 60, "request": "an old hinge turning slowly"}}]
 
-    monkeypatch.setattr(planner, "plan_scene_edit", planned)
+    monkeypatch.setattr(scene_director, "plan_scene_edit", planned)
     edit = scene_director.ai_edit_scene_frame(store, {**made, "at": 90, "instruction": "the door slams at second 3, and creaks before"})
     assert [row["name"] for row in seen["sounds"]] and {row["id"] for row in seen["sounds"]} == {entry["id"] for entry in three}
     added, = edit["audioToAdd"]
@@ -306,12 +306,12 @@ def test_an_edit_changes_all_sounds_of_a_row_at_once_and_keeps_them_dealt(web, s
     single = made["audioClips"][3]
     seen = {}
 
-    def planned(instruction, summary, frame, selected, **told):
+    def planned(store, instruction, summary, frame, selected, **told):
         seen.update(summary)
         return [{"targetId": "w", "sound": "steps", "field": "volume", "op": "scale", "value": .5}, {"targetId": "w", "sound": "steps", "field": "delay", "op": "shift", "value": 2},
                 {"targetId": "e", "sound": "one", "field": "spread", "op": "set", "value": 6}, {"targetId": single["id"], "field": "muted", "op": "set", "value": True}]
 
-    monkeypatch.setattr(planner, "plan_scene_edit", planned)
+    monkeypatch.setattr(scene_director, "plan_scene_edit", planned)
     edit = scene_director.ai_edit_scene_frame(store, {**made, "at": 590, "selectedAudioId": single["id"], "instruction": "softer steps, a little later"})
     # The model reads one line about the steps, not one of each.
     told, = seen["actors"][0]["sounds"]

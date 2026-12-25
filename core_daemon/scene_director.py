@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from . import planner, scenes, scene_runtime
+from . import ai, planner, scenes, scene_runtime
 from .engine_place import write_file
 from .formats import group
 from .i18n import tr
@@ -100,7 +100,7 @@ def _told(row: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
 
 
 def summarize_scene_for_edit(scene: dict[str, Any], frame: int | None = None, named: tuple[str, ...] = ()) -> dict[str, Any]:
-    """The rows of a scene for planner.plan_scene_edit, which names them by id. Sounds that were dealt from a sound of a row
+    """The rows of a scene for `plan_scene_edit`, which names them by id. Sounds that were dealt from a sound of a row
     stand there once, as that sound with how often it plays; single ones only when they are heard at `frame` or `named` by the
     request."""
     length, fps = _length(scene), scene.get("fps")
@@ -282,8 +282,65 @@ def apply_scene_frame_patches(
     return {**result, "summary": tr("；", _="list separator").join(log)}
 
 
+def _planned_patches(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    patches = raw.get("patches")
+    if not isinstance(patches, list) or not patches or any(not isinstance(p, dict) for p in patches):
+        raise ValueError(tr("场景修改规划结果缺少有效的 patches 列表"))
+    return patches
+
+
+def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any], frame: int | None, selection_ids: dict[str, str],
+                    *, issues: list[dict[str, Any]], sounds: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The patches a model gives for a request in words or for `issues` of the checks. `sounds`: what the library has."""
+    if instruction:
+        instruction = planner.validate_prompt(instruction)
+
+    def between(*names: str) -> str:
+        return "{:g}..{:g}".format(*schema.limits(*names))
+
+    prompt_text = (
+        "You are a 3D scene director planner converting an edit request into structured scene patches.\n"
+        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
+        "Output schema:\n"
+        "{\"patches\": [\n"
+        "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|speed|volume|muted\", "
+        "\"op\": \"set|scale|shift\", \"value\": <number|string|boolean>},\n"
+        "  {\"targetId\": \"<actor or VFX row id>\", \"sound\": \"<id in the sounds of that row>\", \"field\": \"volume|spread|delay\", "
+        "\"op\": \"set|scale|shift\", \"value\": <number>},\n"
+        "  {\"addSound\": {\"name\": \"<short name>\", \"frame\": <integer frame>, \"audioIds\": [\"<id from sound_library>\"]}},\n"
+        "  {\"addSound\": {\"name\": \"<short name>\", \"frame\": <integer frame>, \"request\": \"<the missing sound in words>\"}}\n"
+        "]}\n"
+        "Field rules:\n"
+        "- VFX rows support: startFrame (int, set/shift), "
+        f"scale ({between('items', 'scale')}, set/scale/shift), intensity ({between('items', 'intensity')}, set/scale/shift), "
+        "color (#rrggbb, set).\n"
+        f"- Actor rows support: startFrame (int, set/shift), speed ({between('actors', 'speed')}, set/scale/shift).\n"
+        f"- Audio rows support: startFrame (int, set/shift), volume ({between('audioClips', 'volume')}, set/scale/shift), muted (bool, set).\n"
+        "- The sounds of an actor or VFX row play again at every one of their moments (`when`), `plays` times now, and follow the row: "
+        f"volume ({between('actors', 'sounds', 'volume')}, set/scale/shift), spread ({between('actors', 'sounds', 'spread')} dB, how much quieter weak moments and chance make it, set/scale/shift), "
+        f"delay ({between('actors', 'sounds', 'delay')} frames after the moment, int, set/shift). Change them here when all of them are meant. An audio row with `by` is a single one "
+        "of them: changed by itself, it no longer follows.\n"
+        "- Only target IDs that exist in scene_summary.\n"
+        "- addSound: give audioIds when sound_library has a sound that is what the request describes; of several one is played. "
+        "Otherwise give request: what is heard, in the words of the instruction, so that the sound can be made later. Never both.\n"
+        + f"Sound library:\n{json.dumps(sounds, ensure_ascii=False)}\n"
+        + f"Scene summary:\n{json.dumps(scene_summary, ensure_ascii=False)}\n"
+        + f"Target frame (null means whole scene): {json.dumps(frame)}\n"
+        + f"Explicit selection IDs: {json.dumps(selection_ids, ensure_ascii=False)}\n"
+        + (f"Structured review issues:\n{json.dumps(issues, ensure_ascii=False)}\n" if issues else "")
+        + (f"User instruction: {instruction}\n" if instruction else "")
+        + "Return strict JSON only."
+    )
+    try:
+        return ai.ask(ai.here(store), prompt_text, _planned_patches, seconds=120).value
+    except Problem as exc:
+        if exc.code != "ANSWER_REFUSED":
+            raise
+        raise planner.PlannerValidationError(str(exc)) from exc  # the person puts the request in other words
+
+
 def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
-    """Plan structured scene patches via planner.plan_scene_edit (or apply explicit patches) and return results."""
+    """The explicit patches of `payload`, or those that a model plans for its words, applied to the scene it carries."""
     _check_edit(payload)
     duration = _length(payload)
     end = duration - 1
@@ -310,15 +367,7 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         for k in ("selectedItemId", "selectedActorId", "selectedAudioId")
         if payload.get(k)
     }
-    patches = planner.plan_scene_edit(
-        instruction,
-        scene_summary,
-        frame,
-        selection_ids,
-        issues=issue_list or None,
-        sounds=library.described(store),
-        store=store,
-    )
+    patches = plan_scene_edit(store, instruction, scene_summary, frame, selection_ids, issues=issue_list, sounds=library.described(store))
     return apply_scene_frame_patches(payload, frame, patches, store=store)
 
 

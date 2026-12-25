@@ -62,9 +62,6 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("production", "channels"),
     ("studio_agent", "channels"),
     ("turnaround_draw", "channels"),
-    ("vfx_model", "answer"),
-    ("vfx_model", "channels"),
-    ("vfx_model", "work"),
     ("workflow/model3d/agent_step", "answer"),
     ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.

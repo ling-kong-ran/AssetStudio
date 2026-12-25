@@ -9,7 +9,7 @@ from PIL import Image
 from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import ai, concept_guide, model_critic, planner
+from core_daemon import ai, concept_guide, model_critic, planner, scene_director
 from core_daemon.ai import channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -87,7 +87,7 @@ def test_an_edit_of_a_scene_nobody_can_read_is_an_error_of_the_edit(provider, tm
     store = set_up(Store(tmp_path / "library"))
     provider(200, {"choices": [{"finish_reason": "stop", "message": {"content": "I would rather not."}}]})
     with pytest.raises(planner.PlannerValidationError, match="I would rather not."):
-        planner.plan_scene_edit("softer", {"actors": []}, 0, store=store)
+        scene_director.plan_scene_edit(store, "softer", {"actors": []}, 0, {}, issues=[], sounds=[])
     given = {"frames": 30, "fps": 30, "at": 0, "instruction": "softer", "actors": [], "items": [], "audioClips": []}
     web = TestClient(create_app(store, "token"), headers={"Authorization": "Bearer token"})
     refused = web.post("/production/scene/ai-frame-edit", json=given)
