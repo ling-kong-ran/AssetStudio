@@ -814,12 +814,61 @@ def test_every_refused_part_is_reported_with_the_answer_written_to_result_json(s
         (work_dir / "result.json").write_text(json.dumps(rejected), encoding="utf-8")
         return "Done, the answer is in result.json."
 
-    cli = install_cli(monkeypatch, [answer(first), to_file, answer({"missing": []})])
+    cli = install_cli(monkeypatch, [answer(first), to_file, answer({"fields": {"fin": {"inferred": ["back"]}}}), answer({"fields": {
+        "fin": {"inferred": ["back"]}, "vane": {"joint": {"parent": "wall", "type": "spin", "axis": "Y", "origin": [0, 1, 0]}}}})])
+    with run_context(store):
+        update = plan.split({"conceptPath": concept, **RIGID})
+    retry, again = cli.calls[2]["instruction"], cli.calls[3]["instruction"]
+    assert "inferred of 'fin'" in retry and "joint of 'vane'" in retry
+    assert '"type":"ball"' in retry and "Done, the answer" not in retry and "Look again" not in retry
+    assert '"targetLength":20' in retry and '"wall":[{"id"' in retry, "a joint is placed beside the other parts"
+    assert "with exactly these" in again and '"vane": ["joint"]' in again
+    assert update["components"]["fin"]["inferred"] == ["back"] and update["components"]["vane"]["joint"]["type"] == "spin"
+
+
+def test_a_field_written_wrong_in_every_part_is_asked_for_alone_and_the_plan_is_kept(store, concept, monkeypatch):
+    good = fortress_parts()
+    bad = copy.deepcopy(good)
+    for part in bad["parts"]:
+        part["inferred"] = "the back"
+    fixed = {part["id"]: {"inferred": ["the back"]} for part in bad["parts"]}
+    cli = install_cli(monkeypatch, [json.dumps(bad, indent=2), answer({"fields": fixed}), answer({"missing": []})])
+    with run_context(store) as ctx:
+        update = plan.split({"conceptPath": concept, **RIGID})
+    first, retry = cli.calls[0]["instruction"], cli.calls[1]["instruction"]
+    assert "inferred (a list of texts" in first and "Work in this order" not in retry and "centerYUp" not in retry
+    assert update["order"] == [part["id"] for part in good["parts"]]
+    assert all(part["inferred"] == ["the back"] for part in update["components"].values())
+    assert update["components"]["wall"]["placements"] == plan.check_split(good)["parts"][0]["placements"]
+    # The plan put together that way is kept like one that was right at once.
+    cli = install_cli(monkeypatch, [answer({"missing": []})])
+    with run_context(store) as ctx:
+        plan.split({"conceptPath": concept, **RIGID})
+    assert len(cli.calls) == 1 and any("reusing" in line for line in ctx.logs)
+
+
+def test_hosts_that_do_not_match_the_copies_are_asked_for_with_the_copies():
+    part = {**_bad_extra("fin"), "inferred": [], "joint": {"parent": "wall", "type": "spin", "axis": "Y", "parents": ["wall", "wall"]}}
+    with pytest.raises(plan.BadFields) as refused:
+        plan.normalise_part(part)
+    assert refused.value.fields["fin"].keys() == {"joint", "placements"}
+
+
+def test_a_plan_that_is_wrong_beyond_its_fields_goes_back_whole(store, concept, monkeypatch):
+    bad, twice = fortress_parts(), fortress_parts()
+    bad["visibleKinds"] = 17
+    bad["parts"][0]["inferred"] = True
+    twice["parts"][1]["id"] = twice["parts"][0]["id"]
+    twice["parts"][0]["inferred"] = True
+    cli = install_cli(monkeypatch, [answer(bad), answer({"fields": {bad["parts"][0]["id"]: {"inferred": []}}}), answer(fortress_parts()),
+                                    answer({"missing": []})])
     with run_context(store):
         plan.split({"conceptPath": concept, **RIGID})
-    retry = cli.calls[2]["instruction"]
-    assert "inferred of 'fin'" in retry and "joint of 'vane'" in retry
-    assert '"type": "ball"' in retry and "Done, the answer" not in retry
+    whole = cli.calls[2]["instruction"]
+    assert "Work in this order" in whole and "you counted 17" in whole and '"inferred":[]' in whole
+    with pytest.raises(ValueError) as same:
+        plan.normalise_parts(twice["parts"])
+    assert not isinstance(same.value, plan.BadFields), "two parts of one name cannot be told apart"
 
 
 def test_false_for_a_list_field_means_none():

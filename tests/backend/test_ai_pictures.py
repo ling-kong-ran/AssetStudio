@@ -83,21 +83,21 @@ def refusing(*wrong):
 
 
 @pytest.mark.parametrize("wrong, code", [(ValueError("two of them"), "ANSWER_REFUSED"), (Problem(422, "two of them", code="MINE"), "MINE")])
-def test_a_run_keeps_a_picture_until_it_is_refused(runs, painter, wrong, code):
-    check = refusing(wrong)
+def test_a_run_draws_an_unusable_picture_anew_and_after_the_third_one_says_why(runs, painter, wrong, code):
+    check = refusing(wrong, wrong, wrong, wrong)
 
     def draw(task="crate"):
         return engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task=task, check=check))
 
     with pytest.raises(Problem, match="two of them") as refused:
         draw()
-    assert refused.value.code == code and len(painter.of("picture")) == 1, "it is not drawn again behind the back of the step"
-    second = draw()
-    assert len(painter.of("picture")) == 2 and second.checked == second.path.stat().st_size
+    assert refused.value.code == code and len(painter.of("picture")) == 3
+    second = draw()  # the step once more: the fourth is refused too, and the fifth is what it needs
+    assert len(painter.of("picture")) == 5 and second.checked == second.path.stat().st_size
     assert (second.by.kind, second.by.id, second.by.model, second.warning) == ("channel", "painter", "brush", second.warning) and second.warning
-    assert draw() == second and len(painter.of("picture")) == 2
+    assert draw() == second and len(painter.of("picture")) == 5
     draw("another")
-    assert len(painter.of("picture")) == 3
+    assert len(painter.of("picture")) == 6
 
 
 def test_a_kept_picture_whose_file_is_gone_is_drawn_again(runs, painter):
@@ -118,8 +118,6 @@ def test_a_refused_picture_of_google_flow_is_drawn_anew_as_well(runs, store, mon
     (tmp_path / "drawn.png").write_bytes(png(1024))
     flow_, check = flow_draws(monkeypatch, store, tmp_path / "drawn.png"), refusing(ValueError("no"))
     draw = lambda: engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate", check=check))  # noqa: E731
-    with pytest.raises(Problem, match="no"):
-        draw()
     made = draw()
     assert flow_.submitted == 2 and made.by.id == "google_flow" and made.details["provider"] == "google_flow"
     assert draw() == made and flow_.submitted == 2
@@ -161,8 +159,17 @@ def test_a_picture_that_cannot_be_opened_is_an_error_and_is_not_kept(runs, paint
     with pytest.raises(Problem) as failed:
         draw()
     assert (failed.value.status, failed.value.code) == (502, "ANSWER_REFUSED")
-    painter.answer = lambda call: None
-    assert draw().path.is_file() and len(painter.of("picture")) == 2
+    assert len(painter.of("picture")) == 3
+    painter.answer = lambda call: b"not a picture" if len(painter.of("picture")) == 4 else None
+    assert draw().path.is_file() and len(painter.of("picture")) == 5
+
+
+def test_what_the_service_refuses_is_not_drawn_anew(runs, painter):
+    """That is no picture that came out wrong: asking for the same again changes nothing."""
+    painter.answer = lambda call: (400, {"error": {"message": "not this one"}})
+    with pytest.raises(Problem, match="not this one"):
+        engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate", check=refusing()))
+    assert len(painter.of("picture")) == 1
 
 
 def test_an_mcp_server_is_left_when_nobody_wants_the_picture_any_more(store, place):

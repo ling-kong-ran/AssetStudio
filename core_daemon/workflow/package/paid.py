@@ -32,10 +32,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, TypeVar
 
 from ... import cloud_client, commercial, signed, skill_packages
-from ...ai.net import Passing
 from ...i18n import current_locale, tr
 from ...presets import crypto, library, store as preset_store
-from ...store import Problem
+from ...store import Passing, Problem
 from .. import gates, procs
 from ..records import Records
 from ..types import NodeSpec, State, WorkflowDefinition

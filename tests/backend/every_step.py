@@ -43,7 +43,7 @@ from core_daemon import editors, headless, run_program, turn_work
 from core_daemon.ai import channels, net, programs
 from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
-from core_daemon.store import Problem, Store
+from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas
 from core_daemon.workflow import gates, procs
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
@@ -124,7 +124,8 @@ class Trap:
         self.met: set[str] = set()  # the graphs of which two parts were at work at the same time
 
     def __call__(self, what: str, question: str = "", opened: tuple[str, ...] = ()) -> str:
-        """Called where the outside is asked for `what`. What becomes of it: "pass", "hold", "fail" or "refuse"."""
+        """Called where the outside is asked for `what`. What becomes of it: "pass", "hold", "fail", "refuse" or "passes",
+        a failure that goes away by itself."""
         ctx: Any = gates.current()
         if ctx is None:
             if threading.current_thread() is not threading.main_thread():  # the test prepares its input there
@@ -196,6 +197,8 @@ class FakePage:
         verdict = self.world._ask(f"page:{self.name}")
         if verdict == "hold":
             self.process.wait()
+        if verdict == "passes":
+            raise headless.Crashed(BROKE)
         if verdict != "pass":
             from playwright.sync_api import Error
 
@@ -270,8 +273,8 @@ class World:
         self.draw: Callable[[str], bytes] = picture
         self.page: Callable[[FakePage, str, Any], Any] = self._nobody("a page")
         self.blender: Callable[[str, list[str]], str | None] = lambda script, argv: None  # None: the real one does it, once
-        self.window: Callable[[dict[str, Any]], dict[str, Any]] = self._nobody("the app window")
-        self.open: tuple[str, ...] = ()  # what the agents have changed in the work the person has open in the window
+        self.window: Callable[[dict[str, Any], str], dict[str, Any]] = self._nobody("the app window")  # its whole answer
+        self.open: Callable[[], tuple[str, ...]] = tuple  # what of the agents stands in the work the person has open there
         self.browsers: list[FakeBrowser] = []
         self.tools_run = False  # whether a tool of an agent is at work when its session is held
         self.tools: list[tuple[int, float]] = []  # the programs of these tools
@@ -292,7 +295,7 @@ class World:
                 ctx.cancel.wait()
                 ctx.check_cancelled()
             if verdict != "pass":
-                raise RuntimeError(BROKE)
+                raise Passing(503, BROKE) if verdict == "passes" else RuntimeError(BROKE)
 
         patch.setattr(RunCtx, "enter_node", entered)
         patch.setattr(run_program, "run", self._run)
@@ -304,6 +307,7 @@ class World:
         patch.setattr(headless, "script", lambda page: folder / page / "page.js")
         for pauses in ("PAUSES", "SHORT_PAUSES"):  # a service that is down stays down until the person goes on
             patch.setattr(net, pauses, ())
+        patch.setattr(gates, "PAUSES", (0.0, 0.0))
         patch.setattr(gas, "_card", [""])
         # The app draws a motion by itself, which takes seconds and asks nobody.
         patch.setattr(motion_look, "picture", lambda motion, frame, view, *, size=(340, 340), **_: Image.open(io.BytesIO(picture([frame, view], size))))
@@ -313,7 +317,7 @@ class World:
         programs.save_cli_settings(self.store, preferred_cli="claude")
 
     def _ask(self, what: str, question: Any = "") -> str:
-        return self.trap(what, json.dumps(plain(question, self), sort_keys=True), self.open)
+        return self.trap(what, json.dumps(plain(question, self), sort_keys=True), self.open())
 
     @staticmethod
     def _nobody(what: str) -> Callable[..., Any]:
@@ -346,7 +350,9 @@ class World:
             one.__exit__(None, None, None)
 
     def end_tools(self) -> bool:
-        """End what the tools of agents have started. Whether something was still running."""
+        """End what the tools of agents have started. Whether something was still running, a moment after its session was stopped."""
+        with contextlib.suppress(AssertionError):
+            until(lambda: not any(procs.same_process(*program) for program in self.tools), 2)
         running = [program for program in self.tools if procs.same_process(*program)]
         for program in running:
             procs.kill_tree(*program)
@@ -384,7 +390,7 @@ class World:
         verdict = self._ask(what, question)
         if verdict == "pass":
             return work()
-        if verdict == "hold" and self.tools_run and name == "claude" and session.turn:
+        if verdict == "hold" and self.tools_run and name == "claude" and session.scope:
             self.tools.append(session.start_a_tool())
         return self._program({"hold": SLEEPS, "fail": BREAKS, "refuse": REFUSES}[verdict], **{**how, "stdin_bytes": None})
 
@@ -489,12 +495,12 @@ class World:
     def _command(self, store: Store, ident: str, command: dict[str, Any], **how: Any) -> Any:
         if how.get("provider"):
             return self._submit(store, ident, command, **how)
-        verdict = self._ask("window", command)
+        verdict = "pass" if turn_work.CURRENT.get() else self._ask("window", command)  # a tool of an agent is not what the step asks
         job = self._submit(store, ident, command, **how)
         if verdict != "hold":
             while (taken := store.claim("window"))["id"] != ident:  # from before the app was killed
-                store.ack(taken["id"], "window", taken["lease"], {"ok": True, "data": self.window(taken["command"])})
-            answer = {"ok": True, "data": self.window(command)} if verdict == "pass" else {"ok": False, "error": BROKE if verdict == "fail" else REFUSED}
+                store.ack(taken["id"], "window", taken["lease"], self.window(taken["command"], taken["id"]))
+            answer = self.window(command, ident) if verdict == "pass" else {"ok": False, "error": BROKE if verdict == "fail" else REFUSED}
             store.ack(ident, "window", taken["lease"], answer)
             job = store.job(ident)
         return job
@@ -538,12 +544,12 @@ class Session:
 
 
     def start_a_tool(self) -> tuple[int, float]:
-        """A tool of this turn runs a program, in the app and beside the session, as the MCP server does it."""
+        """A tool of this session runs a program, in the app and beside the session, as the MCP server does it."""
         told = self.dir / f"tool-{uuid.uuid4().hex}"
         code = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(3000)"
 
         def tool() -> None:
-            with turn_work.use(self.turn):
+            with contextlib.suppress(Cancelled), turn_work.use(self.turn), procs.tool(str(self.dir)):
                 self.world._program([sys.executable, "-S", "-c", code, str(told)], cwd=self.dir, timeout=3000)
 
         threading.Thread(target=tool, daemon=True).start()
@@ -803,6 +809,8 @@ class Walk:
             visit = self.fail(visit, "fail", BROKE)
             if visit.place.what.startswith(("model", "picture", "agent")):
                 visit = self.fail(visit, "refuse", REFUSED)
+            elif visit.place.what.startswith((BEGIN, "page")):
+                visit = self.passes(visit)
             self.passed.add(visit.place)
             self.trap.answer(visit, "pass")
         self.redo(None)
@@ -857,15 +865,16 @@ class Walk:
     def asked_again(self, run_id: str, node: str, started: int, *, time: int = -1, begins: bool = True) -> None:
         """It asks the outside for the same as the last `time` before. `begins`: and starts from the same, as nothing before it was
         done again."""
-        first, second = ({asked.place.what: asked for asked in reversed(turn)} for turn in (
-            self.turns(self.trap.known[:started], run_id, node)[time], self.turns(self.trap.known[started:], run_id, node)[0]))
+        turns = self.turns(self.trap.known[:started], run_id, node)[time], self.turns(self.trap.known[started:], run_id, node)[0]
+        first, second = ({asked.place.what: asked for asked in reversed(turn)} for turn in turns)
         for what, asked in first.items():
             if what not in second:
                 self.note(asked.place, "redo", "not asked for again")
             elif second[what].question != asked.question:
                 self.note(asked.place, "redo", f"asks for something else: {differences({0: asked.question}, {0: second[what].question})}")
-        if begins and second[BEGIN].open != first[BEGIN].open:
-            self.note(second[BEGIN].place, "redo", "begins with what the first try left in the work that is open")
+        # What it asks for last is its work: before that it puts back what it found.
+        if begins and turns[0][-1].open != turns[1][-1].open:
+            self.note(second[BEGIN].place, "redo", "works on what the first try left in the work that is open")
 
     @staticmethod
     def turns(known: list[Asked], run_id: str, node: str) -> list[list[Asked]]:
@@ -964,8 +973,8 @@ class Walk:
             return self.back(visit)
         if words not in error:
             self.note(place, verdict, f"the reason is not shown: {error[:200]}")
-        if verdict == "refuse" and tries != 1:
-            self.note(place, verdict, f"asked {tries} times")
+        if tries != (expected := {"refuse": 1, "passes": 2}.get(verdict, tries)):  # `passes` comes here with the second of three
+            self.note(place, verdict, f"asked {tries} times and not {expected}")
         if became == "asked":  # the person has it done again
             return self.back(visit)
         self.at_step(visit, verdict)
@@ -973,6 +982,15 @@ class Walk:
             self.halt(place)  # the whole run went on without this part
         run.runtime.recover(visit.run_id)
         return self.back(visit)
+
+    def passes(self, visit: Visit) -> Visit:
+        """A failure that goes away by itself is no failure of the run: the step is done again, and only the third time is the last."""
+        run_id, place = visit.run_id, visit.place
+        self.trap.answer(visit, "passes")
+        visit = self.back(visit)
+        if self.run.row(run_id)["status"] != "running" or not self.told(BROKE):
+            self.note(place, "passes", "nobody is told why it takes longer")
+        return self.fail(visit, "passes", BROKE)
 
     def asked(self, run_id: str) -> list[dict[str, Any]]:
         return [asked for asked in self.run.runtime.records.pending_interrupts(self.run.id) if asked["run_id"] == run_id]

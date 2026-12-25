@@ -103,7 +103,7 @@ def ask_json(
         given[:] = [json.dumps(data)]
         try:
             return check(data)
-        except answer.Repair:  # what is asked for now is only a part of the answer
+        except (answer.Repair, answer.Patch):  # what is asked for now is only a part of the answer
             given.clear()
             raise
 

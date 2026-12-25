@@ -152,5 +152,9 @@
   "留着就不用重新下载。超过时先删最久没用的，再用到时会重新下载": "Yeniden indirmemek için saklanır. Sınır aşılınca en uzun süredir kullanılmayanlar önce silinir, gerektiğinde yeniden indirilir",
   "改一处再做时，没变的部分直接拿来用。超过时先删最久没用的": "Bir şeyi değiştirip yeniden yaptığınızda değişmeyen kısımlar hazır kullanılır. Sınır aşılınca en uzun süredir kullanılmayanlar önce silinir",
   "显卡和游戏引擎打不开更大的贴图": "Ekran kartları ve oyun motorları daha büyük dokuları açamaz",
-  "GLB 格式用 32 位数记录文件长度，放不下更多": "GLB biçimi dosya uzunluğunu 32 bitlik sayıyla yazar, daha fazlası sığmaz"
+  "GLB 格式用 32 位数记录文件长度，放不下更多": "GLB biçimi dosya uzunluğunu 32 bitlik sayıyla yazar, daha fazlası sığmaz",
+  "不能用的图重新画": "Kullanılamayan görseli yeniden çizme",
+  "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": "Her seferi zaman ve görsel kotası harcar; art arda birkaçı kullanılamıyorsa genellikle isteği değiştirmek gerekir",
+  "步骤遇到临时故障自动再做": "Geçici arızadan sonra adımı yineleme",
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "Yoğun bir hizmet, kopan bağlantı veya çöken tarayıcı genellikle birkaç saniye sonra düzelir; düzelmezse adım durur ve yeniden denemenizi bekler"
 }

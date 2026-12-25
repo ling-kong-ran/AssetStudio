@@ -195,6 +195,18 @@ def test_a_session_that_breaks_off_is_followed_by_two_more_before_the_person_is_
     assert finish(rt, run_id)["output"]["digest"]["assetId"] and len(sites.visits) == 5
 
 
+def test_a_program_that_never_got_to_work_is_not_started_again_before_the_person_was_asked(rt, sites, glb) -> None:
+    def refuses(_visit):
+        raise Problem(502, "this account may not do that", code="AGENT_FAILED")
+
+    sites.script = [refuses, lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    asked = question(rt, run_id)
+    assert len(sites.visits) == 1 and "this account may not do that" in asked["summary"]
+    answer(rt, run_id, "approve")
+    assert finish(rt, run_id)["output"]["digest"]["assetId"] and len(sites.visits) == 2
+
+
 def test_the_last_words_of_an_agent_that_did_not_finish_reach_the_person_and_the_next_session(rt, sites, glb) -> None:
     earlier = []
 

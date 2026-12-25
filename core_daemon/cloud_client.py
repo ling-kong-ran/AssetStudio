@@ -30,7 +30,7 @@ from pydantic import Field
 
 from . import damaged_files
 from .i18n import current_locale, tr
-from .store import Problem, Store
+from .store import PASSING_ANSWERS, Passing, Problem, Store
 from .request_body import RequestBody
 
 SECRET_MARKER = "@@assetstudio-secrets@@ "
@@ -237,8 +237,6 @@ def call(store: Store, method: str, path: str, body: dict[str, Any] | None = Non
     itself is a `Passing`: no connection, a server that is starting or overloaded, and what the cloud itself calls temporary."""
     import httpx
 
-    from .ai.net import Passing
-
     base = cloud_url()
     if not base:
         raise Problem(503, tr("没有配置账号服务地址"), code="CLOUD_NOT_CONFIGURED")
@@ -264,12 +262,10 @@ def call(store: Store, method: str, path: str, body: dict[str, Any] | None = Non
         if res.status_code == 401 and auth:
             _forget_session(store)
             code = "AUTH_REQUIRED"
-        passes = res.status_code in (429, 502, 503, 504) or extra.get("temporary") is True
-        problem = (Passing if passes else Problem)(
+        passes = res.status_code in PASSING_ANSWERS or extra.get("temporary") is True
+        raise (Passing if passes else Problem)(
             res.status_code, detail if isinstance(detail, str) else tr("账号服务返回错误（HTTP {status}）", status=res.status_code),
-            code=code if isinstance(code, str) else None)
-        problem.extra.update(extra)
-        raise problem
+            code=code if isinstance(code, str) else None, extra=extra)
     if not isinstance(data, dict):
         raise Problem(502, tr("账号服务返回了无效的数据"), code="CLOUD_BAD_RESPONSE")
     return data

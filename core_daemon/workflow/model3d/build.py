@@ -555,18 +555,19 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
         provider=provider_login.SITES[state["backend"]]["label"], label=part_label(state)))
     # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
     name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
-    drawn, task = sheets.ask_picture(ctx, state, name,
-                                     component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody)
-    try:
-        with Image.open(drawn) as image:
-            image.load()
-        if file_digest(drawn) in {file_digest(path) for path in refs}:
-            raise ValueError("the image model returned a reference unchanged")
-    except (OSError, ValueError) as exc:
-        pictures.refuse(ctx, task)
-        raise Problem(502, tr("{label} 的单件图不能用：{reason}", label=part_label(state), reason=exc),
-                      code="WORKFLOW_DRAW_FAILED") from exc
-    return {"singlePath": str(drawn)}
+
+    def check(drawn: Path) -> None:
+        try:
+            with Image.open(drawn) as image:
+                image.load()
+            if file_digest(drawn) in {file_digest(path) for path in refs}:
+                raise ValueError("the image model returned a reference unchanged")
+        except (OSError, ValueError) as exc:
+            raise Problem(502, tr("{label} 的单件图不能用：{reason}", label=part_label(state), reason=exc),
+                          code="WORKFLOW_DRAW_FAILED") from exc
+
+    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody, check)
+    return {"singlePath": str(drawn["path"])}
 
 
 def _fit_to_contract(src: Path, dst: Path, state: dict[str, Any]) -> None:

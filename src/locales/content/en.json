@@ -152,5 +152,9 @@
   "留着就不用重新下载。超过时先删最久没用的，再用到时会重新下载": "Kept so nothing has to be downloaded again. Over the limit, the longest unused go first and are downloaded again when needed",
   "改一处再做时，没变的部分直接拿来用。超过时先删最久没用的": "When you change one thing and rebuild, unchanged parts are reused. Over the limit, the longest unused go first",
   "显卡和游戏引擎打不开更大的贴图": "Graphics cards and game engines cannot open larger textures",
-  "GLB 格式用 32 位数记录文件长度，放不下更多": "GLB stores the file length as a 32-bit number, so it cannot hold more"
+  "GLB 格式用 32 位数记录文件长度，放不下更多": "GLB stores the file length as a 32-bit number, so it cannot hold more",
+  "不能用的图重新画": "Redrawing an unusable picture",
+  "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": "Each time costs time and image quota; if several in a row are unusable, the request itself usually has to change",
+  "步骤遇到临时故障自动再做": "Repeating a step after a passing fault",
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "A busy service, a broken connection or a crashed browser is usually fine a few seconds later; if not, the step stops and waits for you to retry"
 }

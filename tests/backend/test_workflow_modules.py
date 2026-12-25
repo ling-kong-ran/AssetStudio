@@ -292,6 +292,34 @@ def test_module_scope_and_rework(tmp_path, monkeypatch):
     assert all(r["status"] == "failed" for r in results)
 
 
+@pytest.mark.parametrize("fault, asked", [(OSError("the disk is full"), 1), (ValueError("folded over"), 2)])
+def test_the_answer_for_all_modules_serves_the_next_try_unless_it_cannot_be_built(tmp_path, monkeypatch, fault, asked):
+    answers, faults = [], [fault]
+    palette = {"steel": ["47582a", 0.5, 0.4, {}, 0, 1, 1]}
+
+    def ask(*_, **__):
+        answers.append(1)
+        return {"wall": {"size": [1, 1, 1], "palette": palette, "solids": [["box", "steel", 0, 0, 0, 100, 100, 100]], "number": len(answers)}}
+
+    def compile_stage(state, stage, recipes):
+        if faults:
+            raise faults.pop()
+        return {"drafts": recipes}
+
+    for name, stand_in in (("_active", lambda state: ["wall"]), ("_sources", lambda *_: {}), ("_sources_for_cli", lambda *_: {}),
+                           ("_instructions", lambda *_: "build"), ("_compile_stage", compile_stage)):
+        monkeypatch.setattr(worker, name, stand_in)
+    monkeypatch.setattr(worker.agent_step, "ask_json", ask)
+    state = {"design": {"palette": palette}}
+    with run_context(FakeStore(tmp_path)):
+        with pytest.raises(type(fault)):
+            worker.module_shape(state)
+        update = worker.module_shape(state)
+        assert update["drafts"]["wall"]["number"] == len(answers) == asked
+        worker.module_shape({**state, "round": update["round"]})
+    assert len(answers) == asked + 1, "another round is another question"
+
+
 def test_a_broken_member_is_repaired_on_its_own_and_moving_parts_keep_their_pivot(tmp_path, monkeypatch):
     _, jobs = _jobs(tmp_path, monkeypatch)
     state = jobs[0]["input"]

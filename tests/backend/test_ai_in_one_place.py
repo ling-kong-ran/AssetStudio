@@ -57,14 +57,12 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("blueprint_vision", "chat"),
     ("blueprint_vision", "net"),
     ("blueprint_vision", "work"),
-    ("cloud_client", "net"),  # `Passing`
     ("component_sheets", "channels"),
     ("concept_drafts", "channels"),
     ("designing", "work"),
     ("mcp_compact", "channels"),
     ("media", "pictures"),
     ("media", "work"),
-    ("presets/store", "net"),  # `Passing`
     ("production", "channels"),
     ("studio_agent", "channels"),
     ("turnaround_draw", "channels"),
@@ -72,7 +70,6 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("vfx_model", "channels"),
     ("vfx_model", "work"),
     ("workflow/model3d/agent_step", "answer"),
-    ("workflow/package/paid", "net"),  # `Passing`
     ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {

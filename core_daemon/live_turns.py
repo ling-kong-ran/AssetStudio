@@ -357,6 +357,7 @@ def finish(
 ) -> dict[str, Any] | None:
     now = round(time.time(), 3)
     store_root_for_prune: Path | None = None
+    broken_off: Path | None = None
     # A completed turn's scratch directory goes first, so nobody can see "completed" while its job files are
     # still on disk. The record keeps pointing at the directory until it is really gone.
     work_dir: Path | None = None
@@ -390,8 +391,9 @@ def finish(
         # Keep failed/cancelled context intact for restart recovery & retry; clean up work dir only on success
         if work_dir is not None and not work_dir.exists():
             turn["workDir"] = None
-        if status == "completed" and turn.get("_storeRoot"):
-            store_root_for_prune = Path(str(turn["_storeRoot"]))
+        if turn.get("_storeRoot"):
+            root = Path(str(turn["_storeRoot"]))
+            store_root_for_prune, broken_off = (root, None) if status == "completed" else (None, root)
         _persist_locked(turn)
         snap = _snapshot(turn)
     if store_root_for_prune is not None:
@@ -399,6 +401,11 @@ def finish(
             _prune_persisted_completed(Store(store_root_for_prune))
         except Exception:
             pass
+    if broken_off is not None:
+        # What its tools have asked of the app window and nobody has taken yet is not wanted any more.
+        store = Store(broken_off)
+        for command in turn_work.of(store, turn_id, "command"):
+            store.withdraw(command, "the session that asked for it is over")
     return snap
 
 
