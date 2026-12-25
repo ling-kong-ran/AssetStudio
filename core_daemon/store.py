@@ -48,6 +48,22 @@ class Problem(Exception):
         self.extra = dict(extra or {})
 
 
+PASSING_ANSWERS = frozenset({429, 502, 503, 504, 529})  # HTTP statuses of a service that is overloaded or just starting
+
+
+class Passing(Problem):
+    """A failure that goes away by itself, so that asking again a little later helps: a service that is down or overloaded, a
+    connection that broke, a browser that crashed. Only for what is known to pass; everything else counts as lasting.
+
+    `reason`: only the words of the service, for the line that says why it takes longer. `begun`: what was asked for has already
+    changed something, so only a caller that knows how to go on from there asks again: a step of a workflow. `waited` is set by
+    whoever has waited and asked again until giving up, so that nobody above does all of it once more."""
+
+    def __init__(self, status: int, detail: str, *, code: str | None = None, extra: dict | None = None, reason: str = "", begun: bool = False):
+        super().__init__(status, detail, code=code, extra=extra)
+        self.reason, self.begun, self.waited = reason or detail, begun, False
+
+
 class ProductionError(RuntimeError):
     """A job step that failed: `user_message` is for the user, `detail` (its text for logs and agents) says why."""
 

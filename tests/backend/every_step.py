@@ -41,7 +41,7 @@ from core_daemon import editors, headless, run_program, turn_work
 from core_daemon.ai import channels, net, programs
 from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
-from core_daemon.store import Problem, Store
+from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas
 from core_daemon.workflow import gates, procs
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
@@ -106,7 +106,8 @@ class Trap:
         self.met: set[str] = set()  # the graphs of which two parts were at work at the same time
 
     def __call__(self, what: str, question: str = "", opened: tuple[str, ...] = ()) -> str:
-        """Called where the outside is asked for `what`. What becomes of it: "pass", "hold", "fail" or "refuse"."""
+        """Called where the outside is asked for `what`. What becomes of it: "pass", "hold", "fail", "refuse" or "passes",
+        a failure that goes away by itself."""
         ctx: Any = gates.current()
         if ctx is None:
             if threading.current_thread() is not threading.main_thread():  # the test prepares its input there
@@ -177,6 +178,8 @@ class FakePage:
         verdict = self.world._ask(f"page:{self.name}")
         if verdict == "hold":
             self.process.wait()
+        if verdict == "passes":
+            raise headless.Crashed(BROKE)
         if verdict != "pass":
             from playwright.sync_api import Error
 
@@ -273,7 +276,7 @@ class World:
                 ctx.cancel.wait()
                 ctx.check_cancelled()
             if verdict != "pass":
-                raise RuntimeError(BROKE)
+                raise Passing(503, BROKE) if verdict == "passes" else RuntimeError(BROKE)
 
         patch.setattr(RunCtx, "enter_node", entered)
         patch.setattr(run_program, "run", self._run)
@@ -284,6 +287,7 @@ class World:
         patch.setattr(headless, "script", lambda page: folder / page / "page.js")
         for pauses in ("PAUSES", "SHORT_PAUSES"):  # a service that is down stays down until the person goes on
             patch.setattr(net, pauses, ())
+        patch.setattr(gates, "PAUSES", (0.0, 0.0))
         patch.setattr(gas, "_card", [""])
         # The app draws a motion by itself, which takes seconds and asks nobody.
         patch.setattr(motion_look, "picture", lambda motion, frame, view, *, size=(340, 340), **_: Image.open(io.BytesIO(picture([frame, view], size))))
@@ -771,6 +775,8 @@ class Walk:
             visit = self.fail(visit, "fail", BROKE)
             if visit.place.what.startswith(("model", "picture", "agent")):
                 visit = self.fail(visit, "refuse", REFUSED)
+            elif visit.place.what.startswith((BEGIN, "page")):
+                visit = self.passes(visit)
             self.passed.add(visit.place)
             self.trap.answer(visit, "pass")
         self.redo(None)
@@ -933,8 +939,8 @@ class Walk:
             return self.back(visit)
         if words not in error:
             self.note(place, verdict, f"the reason is not shown: {error[:200]}")
-        if verdict == "refuse" and tries != 1:
-            self.note(place, verdict, f"asked {tries} times")
+        if tries != (expected := {"refuse": 1, "passes": 2}.get(verdict, tries)):  # `passes` comes here with the second of three
+            self.note(place, verdict, f"asked {tries} times and not {expected}")
         if became == "asked":  # the person has it done again
             return self.back(visit)
         self.at_step(visit, verdict)
@@ -942,6 +948,15 @@ class Walk:
             self.halt(place)  # the whole run went on without this part
         run.runtime.recover(visit.run_id)
         return self.back(visit)
+
+    def passes(self, visit: Visit) -> Visit:
+        """A failure that goes away by itself is no failure of the run: the step is done again, and only the third time is the last."""
+        run_id, place = visit.run_id, visit.place
+        self.trap.answer(visit, "passes")
+        visit = self.back(visit)
+        if self.run.row(run_id)["status"] != "running" or not self.told(BROKE):
+            self.note(place, "passes", "nobody is told why it takes longer")
+        return self.fail(visit, "passes", BROKE)
 
     def asked(self, run_id: str) -> list[dict[str, Any]]:
         return [asked for asked in self.run.runtime.records.pending_interrupts(self.run.id) if asked["run_id"] == run_id]

@@ -20,7 +20,7 @@ from PIL import Image
 
 from ...i18n import tr
 from ...references import clean_image
-from ...store import Problem, Store
+from ...store import Passing, Problem, Store
 from ...workflow.records import Records
 from .. import net
 from . import browser, editor
@@ -349,7 +349,7 @@ def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
             reason = tr("Google Flow 收到了请求，但没有取到结果")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        raise (net.Passing if exc.code in PASSES else Problem)(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
+        raise (Passing if exc.code in PASSES else Problem)(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
 
 
 def image(ctx: Any, prompt: str, *, size: str, task: str, references: Sequence[Path] = ()) -> MediaResult:

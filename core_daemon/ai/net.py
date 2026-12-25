@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping, Sequence, TypeVar
 import httpx
 
 from ..i18n import tr
-from ..store import Problem
+from ..store import PASSING_ANSWERS, Passing, Problem
 
 T = TypeVar("T")
 LOOKS_S = 0.2  # how often a wait looks whether the work is still wanted
@@ -26,16 +26,6 @@ LOOKS_S = 0.2  # how often a wait looks whether the work is still wanted
 # attempts although nothing was tried. Elsewhere somebody is waiting for the answer.
 PAUSES = (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
 SHORT_PAUSES = (5.0, 15.0)
-_PASSES = frozenset({429, 502, 503, 504, 529})
-
-
-class Passing(Problem):
-    """A failure that goes away by itself, so that asking again later helps. `reason`: only the words of the service, for the line
-    that says why it takes longer."""
-
-    def __init__(self, status: int, text: str, *, code: str | None = None, reason: str = ""):
-        super().__init__(status, text, code=code)
-        self.reason = reason or text
 
 
 class TimeUp(Problem):
@@ -77,7 +67,7 @@ class Reply:
     @property
     def passes(self) -> bool:
         """Whether this refusal goes away by itself. OpenAI also answers 429 when the account has no credit left."""
-        if self.status not in _PASSES:
+        if self.status not in PASSING_ANSWERS:
             return False
         body = self.body
         error = body.get("error") if isinstance(body, dict) else None
@@ -129,7 +119,7 @@ def no_answer(exc: Exception, key: str, seconds: float) -> Problem:
 
 
 def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) -> T:
-    """`ask(seconds)`, and again after a pause as long as it raises `Passing`.
+    """`ask(seconds)`, and again after a pause as long as it raises `Passing`, unless the work had `begun`.
 
     In a run every try has `seconds`. Elsewhere they cover everything, and `ask` is told how many are left; a try for which they are
     too few ends with the failure before it. `name`: who is asked, for the line that says why it takes longer."""
@@ -140,15 +130,20 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
             return ask(left)
         except TimeUp:
             if ends and failed:
+                failed.waited = True
                 raise failed from None
             raise
         except Passing as exc:
+            if exc.begun:
+                raise
             failed = exc
             if pause is None or ends and time.monotonic() + pause >= ends:
+                exc.waited = True
                 raise
             ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=exc.reason[:120], seconds=int(pause)))
             wait(ctx, pause)
         if ends and (left := ends - time.monotonic()) <= 0:
+            failed.waited = True
             raise failed
     raise AssertionError
 

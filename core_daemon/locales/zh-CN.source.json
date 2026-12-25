@@ -3542,6 +3542,19 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": {
+    "text": "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）",
+    "params": [
+      "all",
+      "n",
+      "reason",
+      "seconds"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/gates.py"
+    ]
+  },
   "{reason}，需重新生成对应视角": {
     "text": "{reason}，需重新生成对应视角",
     "params": [

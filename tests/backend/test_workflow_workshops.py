@@ -24,8 +24,8 @@ from core_daemon import (
 from core_daemon.api import create_app
 from core_daemon.motion_design.rig import STANDARD, read_clip, write_clip
 from core_daemon.sound_design import library as sounds, make
-from core_daemon.store import Problem
-from core_daemon.workflow import api as workflow_api, open_work, registry, website_steps, workshop_steps
+from core_daemon.store import Passing, Problem
+from core_daemon.workflow import api as workflow_api, gates, open_work, registry, website_steps, workshop_steps
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
@@ -271,6 +271,22 @@ def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     third = agent.calls[2]
     assert third["turn_id"] != first["turn_id"] and third["work_dir_override"] != first["work_dir_override"]
+
+
+def test_a_session_whose_service_broke_off_in_the_middle_goes_on_by_itself(rt, agent, save, monkeypatch) -> None:
+    monkeypatch.setattr(gates, "PAUSES", (0.0, 0.0))
+    half = []
+
+    def breaks(store, _kw):
+        half.append(save(store, "half a bell"))
+        raise Passing(502, "Overloaded", code="AGENT_FAILED", begun=True)
+
+    agent.sessions = [breaks, lambda *_: "好了"]
+    run = rt.start("motion.tools", {"prompt": "x"})
+    assert _digest(finish(rt, run["run_id"]))["assetId"] == half[0]
+    first, second = agent.calls
+    assert second["turn_id"] == first["turn_id"] and "Retry notice" in second["instruction"] and f"asset: {half[0]}" in second["instruction"]
+    assert live_turns.get(first["turn_id"], store=rt.store)["status"] == "completed"
 
 
 def test_a_session_that_goes_on_is_told_what_it_already_made(rt, agent, save) -> None:

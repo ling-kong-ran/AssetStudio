@@ -25,7 +25,7 @@ from core_daemon.scene_design import air, camera, cells, cover as cover_module, 
 from core_daemon.scene_design.cover import Cover
 from core_daemon.scene_design.glb import Glb
 from core_daemon.sound_design import clips, files, library, make
-from core_daemon.store import Problem, Store
+from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas, stage
 from core_daemon.workflow import procs
 from core_daemon.workflow.records import Records
@@ -436,6 +436,27 @@ def test_a_simulation_has_a_time_limit_that_holds(solver, monkeypatch):
     with pytest.raises(Problem) as told:
         gas.png(solver)
     assert told.value.code == "VFX_GAS" and "3" in str(told.value) and time.monotonic() - began < SOON
+    assert not isinstance(told.value, Passing), "it would take as long again"
+
+
+def test_a_browser_that_crashes_while_it_simulates_may_not_do_so_again(solver, monkeypatch):
+    """What a step does with this: test_workflow_gates."""
+    real = headless.Browser.call
+
+    def call(browser, *given, **more):
+        def crash():
+            end = time.monotonic() + SOON
+            while not (browser.worker and browser.worker.page) and time.monotonic() < end:
+                time.sleep(0.05)
+            procs.kill_tree(*browser.worker.process)
+
+        threading.Thread(target=crash, daemon=True).start()
+        return real(browser, *given, **more)
+
+    monkeypatch.setattr(headless.Browser, "call", call)
+    with pytest.raises(Passing) as told:
+        gas.png(solver)
+    assert told.value.code == "VFX_GAS" and "退出" in str(told.value)
 
 
 def test_waiting_for_the_simulation_of_somebody_else_ends_with_the_run(run, solver):

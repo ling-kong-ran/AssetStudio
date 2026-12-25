@@ -171,7 +171,7 @@ Path(args.output).with_suffix(".json").write_text(json.dumps({
     assert made.metadata["kinematics"]["rootHorizontalDisplacementMeters"] > 1.0
 
 
-@pytest.mark.parametrize("status", [200, 500])
+@pytest.mark.parametrize("status", [200, 500, 503, 0])
 def test_a_paid_service_is_asked_once_and_never_replaced(monkeypatch, status):
     """Whatever the words of the request name, and whether or not the service answers."""
     monkeypatch.setenv("ASSET_STUDIO_T2M_ENDPOINT", "https://t2m.example.test/v1/generate")
@@ -180,6 +180,8 @@ def test_a_paid_service_is_asked_once_and_never_replaced(monkeypatch, status):
 
     def post(self, url, json=None, headers=None):
         calls.append((json, headers["Authorization"]))
+        if not status:
+            raise httpx.ConnectError("no route")
         return httpx.Response(status, json={"name": "combo", "glbBase64": base64.b64encode(clip).decode()})
 
     monkeypatch.setattr(httpx.Client, "post", post)
@@ -190,7 +192,7 @@ def test_a_paid_service_is_asked_once_and_never_replaced(monkeypatch, status):
     else:
         with pytest.raises(motion_t2m.T2MProviderError) as failed:
             motion_t2m.generate_text_motion(request, provider="cloud_api")
-        assert failed.value.provider == "cloud_api"
+        assert failed.value.provider == "cloud_api" and failed.value.passes == (status != 500)
     (body, key), = calls
     assert body["seed"] == 42 and key == "Bearer test-secret"
 

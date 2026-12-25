@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 from .. import agent_files, live_turns, mcp_scopes, run_program
 from ..i18n import tr
-from ..store import Problem, Store
+from ..store import Passing, Problem, Store
 from . import commands, events, net, programs, work
 from .work import Helper
 
@@ -149,9 +149,8 @@ def run_session(
             raise net.TimeUp(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=label, seconds=int(left)), code="AGENT_TIMEOUT")
         if ended.failure is not None:
             told = tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=ended.failure)
-            # A session that has used our tools may have changed things. A question has not.
-            if events.passes(ended.failure) and (question or not events.called_us(ended.printed)):
-                raise net.Passing(502, told, code="AGENT_FAILED", reason=ended.failure)
+            if events.passes(ended.failure):  # a session that has used our tools may have changed things, a question has not
+                raise Passing(502, told, code="AGENT_FAILED", reason=ended.failure, begun=not question and events.called_us(ended.printed))
             raise Problem(502, told, code="AGENT_FAILED")
         return ended
 

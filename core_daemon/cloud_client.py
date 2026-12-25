@@ -30,7 +30,7 @@ from pydantic import Field
 
 from . import damaged_files
 from .i18n import current_locale, tr
-from .store import Problem, Store
+from .store import PASSING_ANSWERS, Passing, Problem, Store
 from .request_body import RequestBody
 
 SECRET_MARKER = "@@assetstudio-secrets@@ "
@@ -233,7 +233,8 @@ def _pin_first_keys(store: Store, offered: Any) -> None:
 
 def call(store: Store, method: str, path: str, body: dict[str, Any] | None = None, *, auth: bool = True,
          timeout: float = 15.0) -> dict[str, Any]:
-    """One request to the cloud. Cloud errors keep their status and code; no connection is CLOUD_UNREACHABLE."""
+    """One request to the cloud. Cloud errors keep their status and code; no connection is CLOUD_UNREACHABLE. What goes away by
+    itself is a `Passing`: no connection, a server that is starting or overloaded, and what the cloud itself calls temporary."""
     import httpx
 
     base = cloud_url()
@@ -249,7 +250,7 @@ def call(store: Store, method: str, path: str, body: dict[str, Any] | None = Non
         with httpx.Client(timeout=timeout, follow_redirects=False) as client:
             res = client.request(method, base + path, json=body, headers=headers)
     except httpx.HTTPError as exc:
-        raise Problem(503, tr("无法连接账号服务，请检查网络后重试"), code="CLOUD_UNREACHABLE") from exc
+        raise Passing(503, tr("无法连接账号服务，请检查网络后重试"), code="CLOUD_UNREACHABLE") from exc
     try:
         data = res.json()
     except ValueError:
@@ -261,8 +262,10 @@ def call(store: Store, method: str, path: str, body: dict[str, Any] | None = Non
         if res.status_code == 401 and auth:
             _forget_session(store)
             code = "AUTH_REQUIRED"
-        raise Problem(res.status_code, str(detail) if isinstance(detail, str) else tr("账号服务返回错误（HTTP {status}）", status=res.status_code),
-                      code=code if isinstance(code, str) else None, extra=extra)
+        passes = res.status_code in PASSING_ANSWERS or extra.get("temporary") is True
+        raise (Passing if passes else Problem)(
+            res.status_code, detail if isinstance(detail, str) else tr("账号服务返回错误（HTTP {status}）", status=res.status_code),
+            code=code if isinstance(code, str) else None, extra=extra)
     if not isinstance(data, dict):
         raise Problem(502, tr("账号服务返回了无效的数据"), code="CLOUD_BAD_RESPONSE")
     return data

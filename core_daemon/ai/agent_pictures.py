@@ -21,7 +21,7 @@ from . import commands, events, net, programs, reading
 from .work import Helper
 from .. import agent_files
 from ..i18n import current_locale, tr
-from ..store import Problem
+from ..store import Passing, Problem
 
 SECONDS = 600.0
 FORMATS = ("PNG", "JPEG", "WEBP")
@@ -81,7 +81,7 @@ def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: S
             raise net.TimeUp(504, said(tr("超过 {seconds} 秒没有画完", seconds=int(seconds))), code=NOT_DRAWN)
         if ended.failure is not None:
             if events.passes(ended.failure):
-                raise net.Passing(502, said(ended.failure), code=NOT_DRAWN, reason=ended.failure)
+                raise Passing(502, said(ended.failure), code=NOT_DRAWN, reason=ended.failure)
             raise failed(ended.failure)
         reply = events.extract_output_text(ended.printed)[0]
         answer = _answer(reply)

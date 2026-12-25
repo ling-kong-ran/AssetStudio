@@ -10,6 +10,9 @@ Rules the construction keeps (they come from how LangGraph re-runs a node after 
 - An answer the step cannot use is used up too (`_wrap_gate`): the question is asked again and says why. That is remembered,
   so that the refused answer is not tried once more when the gate runs again with the next one.
 - `interrupt()` stops a node by raising `GraphBubbleUp`. A `try` around it, or around a helper that asks, lets that pass.
+- A step that fails for a reason that passes (`store.Passing`) is done again by LangGraph itself, which numbers the questions
+  of the step anew; a loop here would hand the first answer to the wrong question. Only the pause is waited here, because a
+  stop has to end it.
 - LangGraph drops keys of an update that the state class does not declare, without a word. `checked` refuses them.
 """
 
@@ -23,15 +26,18 @@ from typing import Any, Callable, Iterator, get_type_hints
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import get_runtime
-from langgraph.types import interrupt
+from langgraph.types import RetryPolicy, interrupt
 
 from ..i18n import tr
-from ..store import Problem
+from ..ai import net
+from ..store import Passing, Problem
 from . import policy as policy_rules
 from .types import (
     Cancelled, ChildResult, ChildSpec, GraphSpec, InterruptRequest, NodeSpec, ResumeDecision, RunContext, State,
     WorkflowDefinition,
 )
+
+PAUSES = (5.0, 20.0)  # before the second and the third try of a step whose failure passes
 
 _context: contextvars.ContextVar[RunContext | None] = contextvars.ContextVar("workflow_run_context", default=None)
 
@@ -161,20 +167,32 @@ def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
     ctx.raise_cap(_answer(ctx, _stamp(ctx, request, "cap"), key))
 
 
+def _passes(exc: Exception) -> bool:
+    """Whether doing the step again a little later may help. Not when somebody has waited and asked again already."""
+    return isinstance(exc, Passing) and not exc.waited
+
+
 def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
     def run(state: State) -> Any:
         ctx: Any = context()
         ctx.check_cancelled()
-        ctx.enter_node(spec.id)
         started = time.time()
         try:
+            ctx.enter_node(spec.id)
             if spec.by in ("ai", "paid"):
                 _spend_gate(ctx, spec)
             update = checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
         except GraphBubbleUp:
             raise
         except Exception as exc:
-            ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
+            tried = get_runtime().execution_info.node_attempt
+            if _passes(exc) and tried <= len(PAUSES):
+                pause = PAUSES[tried - 1]
+                ctx.log(tr("{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）", reason=str(exc)[:300],
+                           seconds=round(pause), n=tried + 1, all=len(PAUSES) + 1))
+                net.wait(ctx, pause)
+            else:
+                ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
             raise
         ctx.emit("node_done", {"seconds": round(time.time() - started, 3)}, spec.id)
         return update
@@ -234,8 +252,9 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
 def build(graph: GraphSpec, defn: WorkflowDefinition) -> StateGraph:
     """The LangGraph graph of one `GraphSpec`: node `<id>`, and behind it (unless hidden) `gate_<id>`."""
     builder = StateGraph(graph.state)
+    again = RetryPolicy(max_attempts=len(PAUSES) + 1, initial_interval=0, jitter=False, retry_on=_passes)
     for spec in graph.nodes:
-        builder.add_node(spec.id, _wrap_node(spec, graph.state))
+        builder.add_node(spec.id, _wrap_node(spec, graph.state), retry_policy=again)
         if not spec.hidden:
             builder.add_node(f"gate_{spec.id}", _wrap_gate(spec, defn, graph.state))
     if graph.enter is not None:

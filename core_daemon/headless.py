@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from . import installed_browser, run_program
 from .i18n import tr
-from .store import Problem
+from .store import Passing, Problem
 from .workflow import procs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,7 +162,7 @@ class _Worker(threading.Thread):
     def _go_on(self):
         if self.given_up:  # before this program was known
             self.end()
-            raise ConnectionError(tr("浏览器意外退出"))
+            raise Crashed(tr("浏览器意外退出"))
 
     def close(self):
         """Ends the browser and the driver: by asking them, and when they do not listen, by force."""
@@ -188,6 +188,16 @@ class _Worker(threading.Thread):
         for process in processes or (self.process, self.node):
             if process is not None:
                 procs.kill_tree(*process)
+
+
+class Crashed(ConnectionError):
+    """The browser ended by itself."""
+
+
+def problem(exc: Exception, status: int, text: str, code: str) -> Problem:
+    """The error for a page that did not do its work: one that passes when the browser had crashed, because the next page has
+    another one. A browser that is missing, a time limit and what the page itself says come again."""
+    return (Passing if isinstance(exc, Crashed) else Problem)(status, text, code=code)
 
 
 def _here() -> _Worker:
@@ -230,7 +240,7 @@ class Browser:
         for ever. Then its driver is ended as well, and its thread closes what is left."""
         worker = self.worker
         if page is not None and (worker is None or worker.page is not page):
-            raise ConnectionError(tr("浏览器意外退出"))
+            raise Crashed(tr("浏览器意外退出"))
         if worker is None or not worker.is_alive():
             worker = self.worker = _Worker(self)
         began, future = time.monotonic(), Future()
@@ -265,14 +275,14 @@ class Browser:
         if late is not None:
             raise TimeoutError(tr("超过 {seconds} 秒没有完成", seconds=f"{late:g}")) from failed
         if ending is not None or worker.died:
-            raise ConnectionError(tr("浏览器意外退出")) from failed
+            raise Crashed(tr("浏览器意外退出")) from failed
         raise failed
 
 
 def _started(pid: int) -> tuple[int, float]:
     started = procs.creation_time(pid)
     if started is None:
-        raise ConnectionError(tr("浏览器意外退出"))
+        raise Crashed(tr("浏览器意外退出"))
     return pid, started
 
 
