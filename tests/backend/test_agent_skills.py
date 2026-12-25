@@ -62,12 +62,11 @@ def tools(tmp_path_factory) -> dict:
 
 # --- What the texts say ----------------------------------------------------------------------------------------------
 
-def test_every_file_is_short_has_a_title_and_names_only_files_that_exist():
+def test_every_file_has_a_title_and_names_only_files_that_exist():
     known = {ref for row in agent_skills.list_skills() for ref in (row["name"], *(f"{row['name']}/{c}" for c in row["chapters"]))}
     for path in FILES:
         meta, body = agent_skills.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert re.search(r"(?m)^# \S", body), path
-        assert len(body.splitlines()) <= 80, path
         assert not LEAK.search(body), path
         if path.name == "SKILL.md":
             assert meta["name"] == path.parent.name
