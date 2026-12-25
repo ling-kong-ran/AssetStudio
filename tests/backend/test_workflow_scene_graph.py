@@ -32,6 +32,23 @@ DEFN = scene_graph.DEFINITION
 
 
 @pytest.fixture
+def drawn():
+    """For a test that looks at the real pictures of the scene."""
+
+
+@pytest.fixture(autouse=True)
+def _pictures(request, monkeypatch):
+    """What becomes of the pictures does not depend on what they show, and without a graphics card drawing them takes a minute."""
+    if "drawn" not in request.fixturenames:
+        def plain(store, scene, track, files, frames, *, width=640, **_):
+            data = io.BytesIO()
+            Image.new("RGB", (width, round(width * track["height"] / track["width"]))).save(data, "PNG")
+            return dict.fromkeys(frames, data.getvalue())
+
+        monkeypatch.setattr(steps.look, "stills", plain)
+
+
+@pytest.fixture
 def library(tmp_path: Path):
     store = Store(tmp_path / "studio")
     glb_path = tmp_path / "prop.glb"
@@ -276,8 +293,10 @@ def test_pure_judges_run_without_workflow_context():
 # ------------------------------------------------------------------ end-to-end runtime tests
 
 
-def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library):
+def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library, drawn, monkeypatch):
     store, model, audio = library
+    stills, taken = steps.look.stills, []
+    monkeypatch.setattr(steps.look, "stills", lambda *a, **k: (taken.append(stills(*a, **k)), taken[-1])[1])
     final, detail, interrupts = _drive(store, _sample_input(model, audio), {"mode": "auto"})
 
     assert final["status"] == "completed", final.get("error")
@@ -300,6 +319,9 @@ def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library):
     for key, field in (("actors", "bundlePath"), ("vfxItems", "scene"), ("audioClips", "bundlePath")):
         assert (bundle_dir / manifest[key][0][field]).is_file()
     assert detail["doubts"] == []
+    pictures = [Image.open(io.BytesIO(data)).convert("L") for data in taken[0].values()]
+    assert len(taken) == 1 and [picture.size for picture in pictures] == [(640, 360)] * 3
+    assert all(high - low > 40 for low, high in (picture.getextrema() for picture in pictures)), "something is on them"
 
 
 def test_key_mode_stops_only_at_review_gallery_and_approves(library):
@@ -549,6 +571,7 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
 def test_scene_workflow_rejects_unknown_action_and_render_failures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    drawn,
 ):
     from core_daemon.vfx import stage
     from core_daemon.workflow.scene_steps import steps as scene_steps
