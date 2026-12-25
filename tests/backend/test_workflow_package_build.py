@@ -277,6 +277,15 @@ def test_rounds_a_person_asks_for_are_not_counted(guide):
     assert one.status() == "completed" and one.kinds.ran("looks")[0]["prompt"].splitlines()[-1] == ""  # `agree` was reached again, nothing is said any more
 
 
+def test_after_the_word_of_a_person_a_plan_may_be_corrected_as_often_as_at_the_start(guide):
+    faults = iter(["first", "", "second", "third", ""])  # two corrections are allowed; these are three, with a person in between
+    one = guide(order=lambda step: {**fx.GOOD["order"](step), "faults": next(faults)})
+    one.start()
+    assert one.waits_at() == "agree"
+    one.answer(action="replan", note="wish")
+    assert one.waits_at() == "agree" and len(one.kinds.ran("plan")) == 5
+
+
 def test_only_the_rejected_entries_are_made_again(guide):
     scores = iter([{"score": 5, "changes": [{"key": "pan", "note": "larger"}]}, {"score": 9, "changes": []}])
     one = guide(judge=lambda step: {"answer": next(scores), "by": "made up"})
