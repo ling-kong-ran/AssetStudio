@@ -233,7 +233,7 @@ export default function PlansPane({
             help={
               <>
                 {nextAllowanceText && <div className="sw-allowance-next">{nextAllowanceText}</div>}
-                <div>{t("点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。")}</div>
+                <div>{t("点数用来解锁付费内容，每个素材只收一次。")}</div>
               </>
             }
           >

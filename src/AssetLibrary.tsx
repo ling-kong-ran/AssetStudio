@@ -115,7 +115,7 @@ export default function AssetLibrary({
   const [aiErr, setAiErr] = useState("");
 
   // The finished presets are what ships with the app and the cloud catalogue (src/vfxPresets.ts); the user's own effects come first.
-  const { presets, store, reload } = useVfxPresets();
+  const { presets, store, skipped, reload } = useVfxPresets();
   const byAsset = useMemo(() => new Map(presets.map((p) => [p.assetId, p])), [presets]);
   const [presetNotice, setPresetNotice] = useState("");
   const allAssets = useMemo(
@@ -180,7 +180,7 @@ export default function AssetLibrary({
   const showFinished = releases.length > 0 && shelf === "finished";
   const filteredReleases = releases.filter(row => !search ||
     [row.name,row.brief,row.runId].some(text=>text.toLocaleLowerCase().includes(search)));
-  // What a preset is for this account comes from the cloud (access, state, the price this account pays).
+  // What a preset is for this account comes from the cloud (access, state, price).
   function presetInfo(asset: Asset) {
     const preset = byAsset.get(asset.id);
     if (!preset) return { preset: undefined, isPremium: false, locked: false, unlocked: true, cost: 0, blocked: "" };
@@ -256,6 +256,7 @@ export default function AssetLibrary({
         </p>
       )}
       {presetNotice && <p className="asset-ai-err">{presetNotice}</p>}
+      {skipped && <p className="mo-status-line" role="status"><span className="dot" /><span>{skipped}</span></p>}
       {releasesMissing > 0 && <p className="mo-status-line" role="status"><span className="dot" /><span>{t("有 {n} 个已完成的特效找不到文件，没有列出。", { n: releasesMissing })}</span></p>}
       {finishedError && <p className="asset-ai-err" role="alert">{finishedError}</p>}
       {aiErr && <p className="asset-ai-err">{aiErr}</p>}

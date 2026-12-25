@@ -34,7 +34,7 @@ export default function ModelPresets({
   const t = useT();
   const [busy, setBusy] = useState("");
   const [fraction, setFraction] = useState<number | null>(null);
-  const { presets, store, reload } = usePresetList<PresetEntry>("/production/presets?family=model");
+  const { presets, store, skipped, reload } = usePresetList<PresetEntry>("/production/presets?family=model");
 
   async function open(id: string) {
     setBusy(id);
@@ -105,7 +105,7 @@ export default function ModelPresets({
   }
 
   const offline = !!store?.loggedIn && store.online === false;
-  if (!presets.length && !offline) return null;
+  if (!presets.length && !offline && !skipped) return null;
   return (
     <div className="ms-presets" role="group" aria-label={t("模型预设")}>
       {presets.length > 0 && (
@@ -154,6 +154,7 @@ export default function ModelPresets({
           </div>
         </>
       )}
+      {skipped && <small role="status">{skipped}</small>}
       {offline && (
         <div className="chips" role="status">
           <small>{t("当前离线，只能使用已下载到本机的素材。")}</small>

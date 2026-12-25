@@ -36,6 +36,7 @@ export default function MotionLibrary({
   assets,
   presets,
   presetError,
+  presetsSkipped,
   previewed,
   onPreview,
   onAdd,
@@ -56,6 +57,8 @@ export default function MotionLibrary({
   presets: MotionPreset[];
   /** Why the cloud's motions could not be listed. */
   presetError: string | null;
+  /** Says that some of the presets cannot be read, or null. */
+  presetsSkipped: string | null;
   /** The preset on the stage. */
   previewed: string | null;
   onPreview: (preset: MotionPreset) => void;
@@ -184,6 +187,7 @@ export default function MotionLibrary({
           </Fragment>
         ))}
         {presetError && <p className="mo-hint is-bad" role="alert">{t("云端动作没有读出来：{reason}", { reason: presetError })}</p>}
+        {presetsSkipped && <p className="mo-hint" role="status">{presetsSkipped}</p>}
       </div>
     </div>
   );

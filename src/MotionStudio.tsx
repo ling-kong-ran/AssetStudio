@@ -130,7 +130,7 @@ export default function MotionStudio({
   const [drawer, setDrawer] = useState<MotionDrawerId | null>("library");
   const [libQuery, setLibQuery] = useState("");
   const [libCat, setLibCat] = useState<MotionCategoryFilter>("all");
-  const { presets, error: presetError, reload: reloadPresets } = usePresetList<MotionPreset>("/production/presets?family=motion", "/production/presets?family=motion&bundledOnly=true");
+  const { presets, error: presetError, skipped: presetsSkipped, reload: reloadPresets } = usePresetList<MotionPreset>("/production/presets?family=motion", "/production/presets?family=motion&bundledOnly=true");
   const [fetching, setFetching] = useState<{ id: string; fraction: number } | null>(null);
   // The preset the settings asked to open: shown as soon as the list has it.
   const [wantedPreset, setWantedPreset] = useState<string | null>(null);
@@ -1081,6 +1081,7 @@ export default function MotionStudio({
       assets={motionAssets}
       presets={presets}
       presetError={presetError}
+      presetsSkipped={presetsSkipped}
       previewed={previewPreset?.id ?? null}
       onPreview={setPreviewPreset}
       onAdd={(preset) => void addPreset(preset)}

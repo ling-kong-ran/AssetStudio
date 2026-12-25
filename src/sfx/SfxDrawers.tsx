@@ -45,9 +45,11 @@ function useFilter<T extends { category: SoundCategory }>(items: T[], matches: (
 }
 
 /** Finished sounds: a click opens one and plays it, + lays it into the sound on the desk as a layer. */
-export function PresetsDrawer({ presets, error, current, fetching, canAdd, onOpen, onAdd, onClose }: {
+export function PresetsDrawer({ presets, error, skipped, current, fetching, canAdd, onOpen, onAdd, onClose }: {
   presets: SoundPreset[];
   error: string | null;
+  /** Says that some of them cannot be read, or null. */
+  skipped: string | null;
   current: string | null;
   fetching: { id: string; fraction: number } | null;
   canAdd: boolean;
@@ -88,6 +90,7 @@ export function PresetsDrawer({ presets, error, current, fetching, canAdd, onOpe
           {shown.length === 0 && !error && <p className="drawer-note sfx-none">{t("没有找到这样的声音。可以在下面写出来，让 AI 来做。")}</p>}
         </div>
         {error && <p className="drawer-note is-bad" role="alert">{t("云端的声音没有读出来：{reason}", { reason: error })}</p>}
+        {skipped && <p className="drawer-note" role="status">{skipped}</p>}
       </div>
     </>
   );

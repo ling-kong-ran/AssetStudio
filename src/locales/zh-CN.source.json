@@ -1879,6 +1879,16 @@
       "src/SfxStudio.tsx"
     ]
   },
+  "{n} 个素材的信息不完整，没有列出": {
+    "text": "{n} 个素材的信息不完整，没有列出",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/presets.tsx"
+    ]
+  },
   "{n} 个自己的": {
     "text": "{n} 个自己的",
     "params": [
@@ -18965,12 +18975,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "本次导出需消耗点数，请确认后继续": {
-    "text": "本次导出需消耗点数，请确认后继续",
-    "files": [
-      "src/settings/commercialTypes.ts"
-    ]
-  },
   "本轮修订　{text}": {
     "text": "本轮修订　{text}",
     "params": [
@@ -21518,14 +21522,14 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": {
-    "text": "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。",
+  "点数包": {
+    "text": "点数包",
     "files": [
       "src/settings/PlansPane.tsx"
     ]
   },
-  "点数包": {
-    "text": "点数包",
+  "点数用来解锁付费内容，每个素材只收一次。": {
+    "text": "点数用来解锁付费内容，每个素材只收一次。",
     "files": [
       "src/settings/PlansPane.tsx"
     ]
@@ -21952,6 +21956,12 @@
     "text": "现在没有在运行的工作流",
     "files": [
       "src/workflow/WorkflowTasks.tsx"
+    ]
+  },
+  "现在还不能使用": {
+    "text": "现在还不能使用",
+    "files": [
+      "src/presets.tsx"
     ]
   },
   "现成声音": {
@@ -26645,6 +26655,12 @@
     "text": "返工重装中",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "还不能使用": {
+    "text": "还不能使用",
+    "files": [
+      "src/presets.tsx"
     ]
   },
   "还在准备": {

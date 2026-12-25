@@ -103,7 +103,6 @@ export function accountErrorText(err: unknown): string {
     case "CLOUD_UNREACHABLE": return t("无法连接账号服务，请检查网络后重试");
     case "CLOUD_NOT_CONFIGURED": return t("没有配置账号服务地址");
     case "ACCOUNT_DISABLED": return t("该账号已停用，请联系客服");
-    case "PRICE_CONFIRMATION_REQUIRED": return err instanceof Error && err.message ? err.message : t("本次导出需消耗点数，请确认后继续");
     case "PRICE_CHANGED": return t("价格已变更，请刷新后重新选择");
     case "INSUFFICIENT_CREDITS": return err instanceof Error && err.message ? err.message : t("点数不足");
     default: return err instanceof Error ? err.message : String(err);

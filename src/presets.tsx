@@ -6,7 +6,7 @@ import "./presets.css";
 /**
  * Server-delivered presets as the daemon reports them (core_daemon/presets/store.py): who may use a preset, whether it
  * is on this machine, and the small UI pieces that show it. Presets need a login.
- * Paid presets (`plan` and `credits`) require an active Commercial subscription and live online grant at each use.
+ * A paid preset takes an active Commercial subscription, a one-time unlock and the cloud's leave at each use.
  */
 export type PresetState =
   | "ready"
@@ -32,8 +32,9 @@ export interface PresetEntry {
   thumb?: boolean;
   /** Ships with the app: usable signed out and offline. */
   bundled?: boolean;
-  /** What is missing: "plan" the subscription, "credits" the unlock. "per_use": charged for by use, never unlocked. */
-  access?: "granted" | "plan" | "credits" | "per_use";
+  /** What is missing: "login" an account, "plan" the subscription, "credits" the unlock. "per_use": charged for by use,
+   * never unlocked. */
+  access?: "granted" | "login" | "plan" | "credits" | "per_use";
   state?: PresetState;
   progress?: { received?: number; total?: number } | null;
   drop?: Record<string, unknown> | null;
@@ -94,6 +95,7 @@ export function PresetPrice({ price, className }: { price?: number; className?: 
 
 /** Short label for a preset that cannot be used right now, or "" when it can. */
 export function presetBlockLabel(p: PresetEntry): string {
+  if (p.access === "per_use") return t("还不能使用");  // whoever is signed in, and whatever state it is in
   if (p.state === "online_required") return t("需要联网");
   if (p.state === "expired") return t("订阅已到期");
   if (p.state === "locked") return p.access === "plan" ? t("需要商业授权") : t("{price} 点", { price: p.price ?? 0 });
@@ -104,6 +106,7 @@ export function presetBlockLabel(p: PresetEntry): string {
 
 /** One-line explanation for a preset's blocked state (used in tooltips and inline hints). */
 export function presetStateHint(p: PresetEntry): string {
+  if (p.access === "per_use") return t("现在还不能使用");
   if (p.state === "online_required") return t("付费内容需要联网使用，请联网后重试");
   if (p.state === "expired") {
     return p.unlocked
@@ -151,17 +154,20 @@ export async function unlockPreset(p: PresetEntry): Promise<boolean> {
 }
 
 /** A preset list from `route` ({presets, store}), reloaded on request and when the account changes. `bundledRoute`
- * lists the ones that ship with the app: those show at once, while the full list may wait for the cloud. */
+ * lists the ones that ship with the app: those show at once, while the full list may wait for the cloud. `error`: why
+ * the list is not there. `skipped` says that some of it cannot be read, or is null. */
 export function usePresetList<T extends PresetEntry>(route: string, bundledRoute?: string) {
   const [presets, setPresets] = useState<T[]>([]);
   const [store, setStore] = useState<PresetStoreStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState(0);
   const reload = useCallback((force?: unknown) => {
     const url = force === true ? (route.includes("?") ? `${route}&refresh=1` : `${route}?refresh=1`) : route;
-    apiJson<{ presets: T[]; store?: PresetStoreStatus }>(url)
+    apiJson<{ presets: T[]; skipped: number; store?: PresetStoreStatus }>(url)
       .then((res) => {
         setPresets(res.presets || []);
         setStore(res.store ?? null);
+        setSkipped(res.skipped);
         setError(null);
       })
       .catch((err) => {
@@ -181,7 +187,7 @@ export function usePresetList<T extends PresetEntry>(route: string, bundledRoute
     window.addEventListener("studio-presets-changed", reload);
     return () => window.removeEventListener("studio-presets-changed", reload);
   }, [reload]);
-  return { presets, store, error, reload };
+  return { presets, store, error, skipped: skipped ? t("{n} 个素材的信息不完整，没有列出", { n: skipped }) : null, reload };
 }
 
 /** Message for a preset error by its code, falling back to the daemon's message. */

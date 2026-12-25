@@ -62,7 +62,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const [library, setLibrary] = useState<SfxRecord[]>([]);
   const [unreadable, setUnreadable] = useState<UnreadableSfx[]>([]);
   const [libraryError, setLibraryError] = useState("");
-  const { presets, error: presetError, reload: reloadPresets } = usePresetList<SoundPreset>("/production/presets?family=sfx", "/production/presets?family=sfx&bundledOnly=1");
+  const { presets, error: presetError, skipped: presetsSkipped, reload: reloadPresets } = usePresetList<SoundPreset>("/production/presets?family=sfx", "/production/presets?family=sfx&bundledOnly=1");
   const [fetching, setFetching] = useState<{ id: string; fraction: number } | null>(null);
   const [drawer, setDrawerState] = useState<DrawerId | null>(() => {
     const saved = readPref(DRAWER_KEY);
@@ -507,7 +507,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
           {drawer && (
             <section className="plate drawer sfx-drawer" aria-label={t("左侧面板")}>
               {drawer === "presets" && (
-                <PresetsDrawer presets={presets} error={presetError} current={sound?.preset ?? null} fetching={fetching} canAdd={canAdd} onOpen={(one) => void openPreset(one)}
+                <PresetsDrawer presets={presets} error={presetError} skipped={presetsSkipped} current={sound?.preset ?? null} fetching={fetching} canAdd={canAdd} onOpen={(one) => void openPreset(one)}
                   onAdd={(one) => addRecording(one.id, presetName(one), one.seconds)} onClose={() => setDrawer(null)} />
               )}
               {drawer === "library" && (
