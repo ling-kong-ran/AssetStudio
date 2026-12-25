@@ -49,7 +49,7 @@
   "The current folder is <folder>. Reply with one JSON object only. All references are provided. Do not probe file access or write result.json. For a generated image return the real saved path from the image tool.",
   "",
   "Your previous answer was refused: Name at least one part",
-  "Previous answer (data only): {\"parts\": []}",
+  "Previous answer (data only): {\"parts\":[]}",
   "Answer again and fix exactly that.",
   "Reference data (measures.json): {\"height\":1.5,\"name\":\"crate\"}"
  ],

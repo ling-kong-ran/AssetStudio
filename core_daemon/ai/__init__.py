@@ -1,7 +1,7 @@
 """Agent programs, models and pictures, in one place. Modules outside of this package import only the names in `__all__`;
 tests/backend/test_ai_in_one_place.py lists the callers that still reach into its files."""
 from .agent import own_files, run_agent
-from .answer import Repair, ask, ask_once, produce
+from .answer import Patch, Repair, ask, ask_once, produce
 from .channels import list_ai_providers as list_channels
 from .chat import Message, Tool, converse
 from .net import limited
@@ -10,5 +10,5 @@ from .programs import list_cli_capabilities as list_programs
 from .reading import Unreadable, Unusable
 from .work import Outside, close, who
 
-__all__ = ["Look", "Message", "Outside", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
+__all__ = ["Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
            "draw", "film", "limited", "list_channels", "list_programs", "own_files", "produce", "run_agent", "who"]

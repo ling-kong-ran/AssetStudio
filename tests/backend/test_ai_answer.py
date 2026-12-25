@@ -12,7 +12,7 @@ import pytest
 from ai_engines import in_a_step, runs  # noqa: F401  (fixture)
 from ai_stand_ins import in_place_of_the_network, png
 from limits_fixture import changed
-from core_daemon import agent_files
+from core_daemon import agent_files, const
 from core_daemon.ai import Outside, agent, answer, channels, chat, net, programs, reading
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.ai.work import Helper, here
@@ -256,12 +256,19 @@ def test_the_reason_goes_back_twice_and_then_it_is_the_end(store, provider):
     found = answer.ask(Outside(store, say=log.append), "how many?", number, files={"a.png": png()})
     assert (found.value, found.refused) == (7, 2) and len(log) == 2
     second, third = words(asked[1])[0], words(asked[2])[0]
-    assert "refused: n must be a whole number" in second and '{"n": "few"}' in second and "about seven" in third
+    assert "refused: n must be a whole number" in second and '{"n":"few"}' in second and "about seven" in third
     assert "image/png" in words(asked[2]), "it sees the pictures again"
     asked = provider(*['{"n": "few"}'] * 3)
     with pytest.raises(Problem, match="n must be a whole number") as end:
         answer.ask(Outside(store), "how many?", number)
     assert (end.value.status, end.value.code) == (502, "ANSWER_REFUSED") and len(asked) == 6
+
+
+def test_half_an_emoji_in_a_refused_answer_can_go_back(store, provider):
+    channel(store)
+    asked = provider('{"n": "cut \\ud83d"}', '{"n": 7}')
+    assert answer.ask(Outside(store), "how many?", number).value == 7
+    assert r"cut \ud83d" in words(asked[1])[0]
 
 
 def test_a_repair_asks_only_for_the_part_and_keeps_the_background(store, provider):
@@ -282,6 +289,31 @@ def test_a_repair_asks_only_for_the_part_and_keeps_the_background(store, provide
     assert "Parts" in first and "count the parts" not in second and "Parts" not in second
     assert "Know this." in second and "Give the roof alone." in second and "refused" not in second
     assert "Give the roof alone." in third and "there is one roof" in third
+
+
+def test_values_asked_for_alone_go_into_the_answer_and_the_whole_is_checked_as_the_first_was(store, provider):
+    channel(store)
+    asked = provider('{\n    "walls": 4,\n    "roof": "?"\n}', '{"door": 1}', '{"roof": 9}', '{"walls": 4, "roof": 1}')
+
+    def put(change):
+        if change.keys() != {"roof"}:
+            raise ValueError("give the roof")
+        return {"walls": 4, **change}
+
+    def check(data):
+        if not isinstance(data["roof"], int):
+            raise answer.Patch("the roof is no number", "Give the roof alone.", put)
+        if data["roof"] > data["walls"]:
+            raise ValueError("more roofs than walls")
+        return data
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(const.ENTRIES["again.answer"], "value", 3)
+        found = answer.ask(Outside(store), "count the parts", check, schema={"type": "object", "title": "Parts"})
+    assert found.value == {"walls": 4, "roof": 1} and found.refused == 3
+    _, second, third, fourth = (words(r)[0] for r in asked)
+    assert "Give the roof alone." in second and "count the parts" not in second and "Parts" not in second
+    assert "Give the roof alone." in third and "give the roof" in third
+    assert "count the parts" in fourth and "Parts" in fourth and "more roofs than walls" in fourth and '{"walls":4,"roof":9}' in fourth
 
 
 def test_a_slip_in_a_long_answer_is_a_small_question_without_the_pictures(store, provider):

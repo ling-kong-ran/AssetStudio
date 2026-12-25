@@ -39,6 +39,16 @@ class Repair(ValueError):
         self.instruction, self.check = instruction, check
 
 
+class Patch(ValueError):
+    """Raised by a `check` when only a few values have to be asked for again: `instruction` asks for them, and `put` returns the whole
+    answer with them in it, or raises ValueError. The whole is checked like one the model has written, so when something else is wrong
+    with it, it goes back under the first question."""
+
+    def __init__(self, reason: str, instruction: str, put: Callable[[dict[str, Any]], dict[str, Any]]):
+        super().__init__(reason)
+        self.instruction, self.put = instruction, put
+
+
 def ask(
     ctx: Any,
     instruction: str,
@@ -54,13 +64,13 @@ def ask(
     """One JSON object as the answer, from whatever the person chose: the dialogue channel, or the agent program without one.
 
     `check` returns the value to use or raises ValueError(reason). The reason goes back to the model, at most twice; then it is the
-    end of ANSWER_REFUSED. `reading.Unusable` has another reason for the person, `Repair` sends back only a part of the answer.
+    end of ANSWER_REFUSED. `reading.Unusable` has another reason for the person, `Repair` and `Patch` send back only a part of the answer.
     `files` are pictures, recognised by their content and announced by name, so the instruction can speak of "concept.png" whoever answers.
     `schema`: the JSON Schema of the answer; it is told to the model, `check` still has to look.
     `review`: judges pictures. Asks the vision channel; a program that reviews in a run is another one than the builder when the
         person named none.
     `agent`: the agent program answers even when a channel is set up, with the tools of the 3D workshop.
-    `background`: what the model has to know. It stands before every question, also before the one of a `Repair`.
+    `background`: what the model has to know. It stands before every question, also before the one of a `Repair` or `Patch`.
     `seconds` per answer, without them those of `wait.answer`. Outside a run they cover the answers sent back too; when they are used up, an answer that was refused is what
         it ends with.
     """
@@ -133,10 +143,11 @@ class Asked(Protocol):
 
 def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], schema: dict[str, Any] | None = None, *,
            before: str = "") -> tuple[T, int]:
-    """(the value, how often an answer was sent back). `before` stands before the instruction and before that of a `Repair`."""
+    """(the value, how often an answer was sent back). `before` stands before the instruction and before that of a `Repair` or `Patch`."""
     question, problem, reply = asked.framed(instruction, before), "", ""
     refused: Problem | None = None  # what it comes to when no better answer follows
     slip: reading.Correction | None = None
+    whole, put = (question, schema), None  # `put`: only a few values were asked for, and it puts them into the rest
     corrections = const("again.answer")
     for attempt in range(1 + corrections):
         ctx.check_cancelled()
@@ -159,10 +170,15 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
             except ValueError:  # no help, so the whole document is asked for again, for the reason it was refused for
                 slip = None
                 continue
-            slip, said = None, chat.Words(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            slip, said = None, chat.Words(_compact(data))
         reply = said.text
         try:
-            return check(reading.read(*said)), attempt
+            data = reading.read(*said)
+            reply = _compact(data)  # line breaks and indents can be half of what goes back
+            if put:
+                data, put, (question, schema) = put(data), None, whole
+                reply = _compact(data)
+            return check(data), attempt
         except ValueError as exc:
             problem = str(exc)
             shown = exc.shown if isinstance(exc, reading.Unusable) else problem
@@ -171,6 +187,8 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
             ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + corrections, reason=shown))
             if isinstance(exc, Repair) and attempt < corrections:
                 question, check, schema, problem = asked.framed(exc.instruction, before), exc.check, None, ""
+            elif isinstance(exc, Patch) and attempt < corrections:
+                question, put, schema, problem = asked.framed(exc.instruction, before), exc.put, None, ""
             elif isinstance(exc, reading.Unreadable) and attempt == 0:
                 slip = reading.offer(exc)
     raise refused
@@ -197,6 +215,15 @@ class _Time:
 
 
 # ------------------------------------------------------------------------------------------------ who is asked
+
+
+def _compact(data: dict[str, Any]) -> str:
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # half of an emoji can only be sent as the escape the model wrote
+        return json.dumps(data, separators=(",", ":"))
+    return text
 
 
 def _joined(*parts: str) -> str:
