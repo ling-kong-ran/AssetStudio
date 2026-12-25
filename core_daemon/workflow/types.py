@@ -270,6 +270,9 @@ class WorkflowDefinition:
     # Called for every run of a tree that is about to be deleted, before anything of it is gone. An error keeps all of
     # it, and the next try calls this again.
     on_delete: Callable[[Any, dict[str, Any]], None] | None = None
+    # Of a whole run: why none of its steps is done again any more, None while they can be. With the last argument True somebody wants
+    # to do one again now, and it may ask outside the app; otherwise it is asked for every view of the run and only reads the records.
+    closed: Callable[[Any, dict[str, Any], bool], Exception | None] | None = None
     # Short facts about a finished or stopped run for lists: {"assetId", "summary", "passed"}.
     digest: Callable[[State], dict[str, Any]] | None = None
     main: str = "main"
