@@ -3215,7 +3215,6 @@
   "生图 MCP 服务失败（HTTP {status}）：{detail}": "Görsel MCP sunucusu başarısız oldu (HTTP {status}): {detail}",
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Görsel MCP aracı “{name}” ayrıca {fields} alanlarını istiyor, ancak burada doldurulacak bir içerik yok. Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin.",
   "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "Görsel MCP sunucusu birden fazla adres döndürdü; hangisinin tamamlanan görsel olduğu belli değil: {addresses}",
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Görsel MCP aracı “{name}” içinde görsel açıklamasını hangi alanın aldığı belli değil (alanları: {fields}). Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin.",
   "只能给模型看图片，{name} 不是图片": "Modele yalnızca görsel gösterilebilir; {name} bir görsel değil",
   "规划结果不是有效的 JSON 对象：{said}": "Plan sonucu geçerli bir JSON nesnesi değil: {said}",
   "规划结果不是有效的 JSON 对象（{reason}）": "Plan sonucu geçerli bir JSON nesnesi değil ({reason})",
@@ -3393,5 +3392,16 @@
   "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "{number}. sürüm referans videoya daha yakın (uzaklık {best}, bu sürüm {now}): {number}. sürüme dönülüyor",
   "差别最大的时刻": "En farklı anlar",
   "单个图层": "Tek tek katmanlar",
-  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Referans videoyla karşılaştırma için süre yetmedi. Yan yana karşılaştırılan an: {pairs}, katman katman bakılan: {looked}. Daha fazlası için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın"
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Referans videoyla karşılaştırma için süre yetmedi. Yan yana karşılaştırılan an: {pairs}, katman katman bakılan: {looked}. Daha fazlası için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
+  "画面描述填到": "Açıklamanın gireceği alan",
+  "尺寸填到": "Boyutun gireceği alan",
+  "参考图填到": "Referans görsellerin gireceği alan",
+  "参考图的传法": "Referans görsellerin gönderilme biçimi",
+  "不支持的参考图传法：{form}（可选：{allowed}）": "Desteklenmeyen referans görsel gönderme biçimi: {form} (izin verilen: {allowed})",
+  "只有「自定义生图 MCP 扩展」渠道能设置工具的输入项，这个渠道的协议是 {protocol}": "Araç alanları yalnızca “Özel görsel MCP uzantısı” kanalında ayarlanabilir; bu kanalın protokolü {protocol}",
+  "尺寸要填到一个输入项，或者给宽度和高度各选一个输入项": "Boyut tek bir alana girer ya da genişlik ve yükseklik için birer alan seçin",
+  "生图 MCP 的工具「{name}」没有能用作「{field}」的输入项「{input}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": "Görsel MCP aracı “{name}” içinde “{field}” için uygun bir “{input}” alanı yok (alanları: {inputs}). Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanal için yeniden seçin.",
+  "生图 MCP 的工具「{name}」的输入项「{input}」一次只收一张参考图，这张图要照着好几张画。请换一个能收多张的工具，或换一个生图渠道。": "Görsel MCP aracı “{name}” içindeki “{input}” alanı bir seferde yalnızca bir referans görsel alıyor, ancak bu görselin birkaç referansa göre çizilmesi gerekiyor. Birden fazla görsel alan bir araç ya da başka bir görsel kanalı seçin.",
+  "生图 MCP 的工具「{name}」的输入项「{input}」被选了不止一次，它只能收一样东西。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": "Görsel MCP aracı “{name}” içindeki “{input}” alanı birden fazla kez seçilmiş, ancak yalnızca tek bir şey alabilir. Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanal için yeniden seçin.",
+  "生图 MCP 的工具「{name}」还没有选好「{field}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道选好，或者把模型换成别的工具。": "Görsel MCP aracı “{name}” için “{field}” henüz seçilmedi (alanları: {inputs}). Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanal için seçin ya da modeli başka bir araçla değiştirin."
 }

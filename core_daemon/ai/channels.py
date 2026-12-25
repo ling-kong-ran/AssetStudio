@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import net
+from . import image_channels, net
 from .. import damaged_files, local_secrets
 from ..i18n import tr
 from ..store import Problem, Store, default_root
@@ -411,6 +411,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 "model": model,
                 "defaultModel": spec["defaultModel"],
                 "imageSize": str(entry.get("imageSize") or ""),
+                "toolInputs": entry.get("toolInputs") or image_channels.ToolInputs().saved(),
                 "cachedModels": cached_models,
                 "placeholder": spec["placeholder"],
                 "hint": spec["hint"],
@@ -462,8 +463,10 @@ def configure_ai_provider(
     protocol: str | None = None,
     cached_models: list[str] | None = None,
     image_size: str | None = None,
+    tool_inputs: image_channels.ToolInputs | None = None,
 ) -> dict[str, Any]:
-    """Every argument left None keeps what is saved; an empty `image_size` goes back to the default."""
+    """Every argument left None keeps what is saved; an empty `image_size` goes back to the default. `tool_inputs` belong to the tool that
+    is the `model` of an image MCP channel, and go when that is another one."""
     if image_size and image_size not in IMAGE_SIZES:
         raise Problem(422, tr("不支持的图片尺寸：{size}（可选：{allowed}）", size=image_size, allowed=", ".join(IMAGE_SIZES)))
     if capability is not None and capability not in VALID_CAPABILITIES:
@@ -541,6 +544,11 @@ def configure_ai_provider(
     elif not entry.get("model"):
         entry["model"] = spec["defaultModel"]
 
+    if tool_inputs is not None:
+        entry["toolInputs"] = _checked(tool_inputs, active_proto).saved()
+    elif active_proto != "mcp_image" or entry["model"] != (existing_entry.get("model") or spec["defaultModel"]):
+        entry.pop("toolInputs", None)
+
     if image_size is not None:
         entry["imageSize"] = image_size
 
@@ -566,6 +574,17 @@ def configure_ai_provider(
 
     _write_raw(store, raw)
     return list_ai_providers(store)
+
+
+def _checked(inputs: image_channels.ToolInputs, protocol: str) -> image_channels.ToolInputs:
+    """Whether the tool has them is found out from the tool itself, when it is tested or draws."""
+    if protocol != "mcp_image":
+        raise Problem(422, tr("只有「自定义生图 MCP 扩展」渠道能设置工具的输入项，这个渠道的协议是 {protocol}", protocol=protocol))
+    if inputs.size is not None and (len(inputs.size) > 2 or not all(inputs.size)):
+        raise Problem(422, tr("尺寸要填到一个输入项，或者给宽度和高度各选一个输入项"))
+    if inputs.form is not None and inputs.form not in image_channels.FORMS:
+        raise Problem(422, tr("不支持的参考图传法：{form}（可选：{allowed}）", form=inputs.form, allowed=", ".join(image_channels.FORMS)))
+    return inputs
 
 
 def delete_ai_provider(store: Store, provider_id: str) -> dict[str, Any]:
@@ -664,8 +683,10 @@ def fetch_provider_models(
     api_key: str | None = None,
     base_url: str | None = None,
     protocol: str | None = None,
+    drawing_with: tuple[str, image_channels.ToolInputs] | None = None,
 ) -> dict[str, Any]:
-    """One-click live model discovery across OpenAI-compatible, Anthropic, Gemini, and Ollama endpoints."""
+    """The models a channel offers. Of an image MCP channel these are its tools, with what their inputs take (`tools`); `drawing_with`, a
+    tool and what the person said about its inputs, also finds out whether a picture could be drawn that way."""
     listing = list_ai_providers(store)
     entry = next((p for p in listing["providers"] if p["id"] == provider_id), None) if provider_id else None
     proto = str(protocol or (entry["protocol"] if entry else "openai"))
@@ -674,13 +695,14 @@ def fetch_provider_models(
 
     if not url_base:
         raise Problem(422, tr("请先填写接口地址（Base URL）"))
-    if proto != "ollama" and not key:
+    if proto not in ("ollama", "mcp_image") and not key:
         raise Problem(422, tr("请先填写 API Key 再一键获取模型列表"))
 
     def listed(address: str, headers: dict[str, str]) -> tuple[int, Any, str]:
         reply = net.send(None, "GET", address, key=key or "", headers=headers, timeout=15.0)
         return reply.status, reply.body, reply.said
 
+    tools: list[image_channels.Reading] | None = None
     t0 = time.monotonic()
     try:
         if proto in ("openai", "openai_image"):
@@ -703,27 +725,8 @@ def fetch_provider_models(
         elif proto in ("gemini", "gemini_image"):
             status, payload, said = listed(f"{url_base}/v1beta/models", {"x-goog-api-key": key or ""})
         elif proto == "mcp_image":
-            from .image_channels import tool_names
-
-            tools = tool_names(url_base, key or "")
-            latency_ms = int((time.monotonic() - t0) * 1000)
-            cache_warning: str | None = None
-            if provider_id and entry is not None and tools:
-                try:
-                    configure_ai_provider(store, provider_id, cached_models=tools)
-                except Exception as exc:
-                    cache_warning = tr("模型列表缓存保存失败：{exc}", exc=exc)
-            return {
-                "ok": True,
-                "providerId": provider_id,
-                "models": tools,
-                "count": len(tools),
-                "latencyMs": latency_ms,
-                **({"warnings": [cache_warning]} if cache_warning else {}),
-                "message": tr("成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）", n=len(tools), latency_ms=latency_ms)
-                if tools
-                else tr("接口连通（{latency_ms} ms），但未返回标准模型列表，请手动填写模型名", latency_ms=latency_ms),
-            }
+            tools = image_channels.tools(url_base, key or "")
+            status, payload, said = 200, None, ""
         else:
             raise Problem(422, tr("暂不支持协议 {proto} 拉取模型列表", proto=proto))
     except Exception as exc:
@@ -750,38 +753,52 @@ def fetch_provider_models(
         }
 
     extract_proto = "openai" if proto == "openai_image" else ("gemini" if proto == "gemini_image" else proto)
-    models = _extract_models_from_payload(extract_proto, payload)
-    cache_warning: str | None = None
-    if provider_id and entry is not None and models:
+    models = _extract_models_from_payload(extract_proto, payload) if tools is None else [tool.name for tool in tools]
+    warnings: list[str] = []
+    if entry is not None and models and models != entry["cachedModels"]:
         try:
-            configure_ai_provider(store, provider_id, cached_models=models)
+            configure_ai_provider(store, entry["id"], cached_models=models)
         except Exception as exc:
-            cache_warning = tr("模型列表缓存保存失败：{exc}", exc=exc)
+            warnings.append(tr("模型列表缓存保存失败：{exc}", exc=exc))
 
-    return {
+    found = {
         "ok": True,
         "providerId": provider_id,
         "models": models,
         "count": len(models),
         "latencyMs": latency_ms,
-        **({"warnings": [cache_warning]} if cache_warning else {}),
+        **({} if tools is None else {"tools": [tool.shown() for tool in tools]}),
         "message": tr("成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）", n=len(models), latency_ms=latency_ms)
         if models
         else tr("接口连通（{latency_ms} ms），但未返回标准模型列表，请手动填写模型名", latency_ms=latency_ms),
     }
+    if tools is not None and drawing_with is not None:
+        try:
+            if missing := image_channels.trial(tools, *drawing_with):
+                warnings.append(missing)
+        except Problem as exc:
+            found.update(ok=False, message=str(exc))
+    return {**found, **({"warnings": warnings} if warnings else {})}
 
 
 def test_ai_provider(
     store: Store,
-    provider_id: str,
+    provider_id: str | None,
     *,
     api_key: str | None = None,
     base_url: str | None = None,
     protocol: str | None = None,
+    model: str | None = None,
+    tool_inputs: image_channels.ToolInputs | None = None,
 ) -> dict[str, Any]:
-    if not any(p["id"] == provider_id for p in list_ai_providers(store)["providers"]):
+    """Whether the channel answers, with what the person has changed and not saved yet. `provider_id` is None for one that is not saved."""
+    saved = next((p for p in list_ai_providers(store)["providers"] if p["id"] == provider_id), None)
+    if saved is None and provider_id is not None:
         raise Problem(404, tr("未找到该渠道配置"))
-    return fetch_provider_models(store, provider_id, api_key=api_key, base_url=base_url, protocol=protocol)
+    tool = (model if model is not None else saved["model"] if saved else "").strip()
+    if tool_inputs is None:
+        tool_inputs = image_channels.ToolInputs.of(saved["toolInputs"] if saved and saved["model"] == tool else {})
+    return fetch_provider_models(store, provider_id, api_key=api_key, base_url=base_url, protocol=protocol, drawing_with=(tool, tool_inputs))
 
 
 def get_active_image_config(store: Store | None, provider_id: str | None = None) -> dict[str, Any] | None:
@@ -813,5 +830,6 @@ def get_active_image_config(store: Store | None, provider_id: str | None = None)
         "baseUrl": chosen["baseUrl"],
         "model": chosen["model"],
         "imageSize": chosen["imageSize"],
+        "toolInputs": chosen["toolInputs"],
         "apiKey": get_decrypted_key(store, chosen["id"]),
     }

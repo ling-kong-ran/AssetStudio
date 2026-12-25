@@ -9,7 +9,21 @@ from pydantic import Field
 from ..request_body import RequestBody
 from ..store import Store
 from . import agent, channels, programs
+from .image_channels import ToolInputs
 from .flow import config as flow
+
+
+class ToolInputsBody(RequestBody):
+    """`image_channels.ToolInputs`: names of inputs of the picture tool of an image MCP channel. What is left out is not said."""
+
+    description: str | None = Field(default=None, min_length=1, description="Takes what to draw.")
+    size: list[str] | None = Field(default=None, max_length=2, description=(
+        "One input that takes a size like 2048x1024, two that take the width and the height, or none for a tool that takes no size."))
+    references: str | None = Field(default=None, min_length=1, description="Takes the pictures to draw after.")
+    form: Literal["path", "base64"] | None = Field(default=None, description="How they are handed over: as addresses of files, or as the files.")
+
+    def said(self) -> ToolInputs:
+        return ToolInputs.of(self.model_dump())
 
 
 class ChannelBody(RequestBody):
@@ -25,13 +39,16 @@ class ChannelBody(RequestBody):
     protocol: str | None = None
     cachedModels: list[str] | None = None
     imageSize: str | None = Field(default=None, max_length=32, description="One of ai.channels.IMAGE_SIZES, empty for the default.")
+    toolInputs: ToolInputsBody | None = None
 
 
 class ChannelTestBody(RequestBody):
-    providerId: str
+    providerId: str | None = None
     apiKey: str | None = None
     baseUrl: str | None = None
     protocol: str | None = None
+    model: str | None = None
+    toolInputs: ToolInputsBody | None = None
 
 
 class ChannelModelsBody(RequestBody):
@@ -62,7 +79,7 @@ def create_router(store: Store) -> APIRouter:
         return channels.configure_ai_provider(
             store, body.providerId, api_key=body.apiKey, clear_key=body.clearKey, base_url=body.baseUrl, model=body.model, enabled=body.enabled,
             set_active=body.setActive, name=body.name, capability=body.capability, protocol=body.protocol, cached_models=body.cachedModels,
-            image_size=body.imageSize)
+            image_size=body.imageSize, tool_inputs=body.toolInputs.said() if body.toolInputs else None)
 
     @routes.delete("/production/ai/keys/{provider_id}")
     def delete(provider_id: str) -> dict[str, Any]:
@@ -74,7 +91,9 @@ def create_router(store: Store) -> APIRouter:
 
     @routes.post("/production/ai/keys/test")
     def test(body: ChannelTestBody) -> dict[str, Any]:
-        return channels.test_ai_provider(store, body.providerId, api_key=body.apiKey, base_url=body.baseUrl, protocol=body.protocol)
+        return channels.test_ai_provider(
+            store, body.providerId, api_key=body.apiKey, base_url=body.baseUrl, protocol=body.protocol, model=body.model,
+            tool_inputs=body.toolInputs.said() if body.toolInputs else None)
 
     @routes.put("/production/agent-model/settings")
     def configure_programs(body: ProgramsBody) -> dict[str, Any]:

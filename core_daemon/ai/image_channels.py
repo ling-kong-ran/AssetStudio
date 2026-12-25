@@ -43,13 +43,15 @@ def request(
     size: str,
     references: Sequence[bytes] = (),
     clear: bool = False,
+    tool_inputs: ToolInputs | None = None,
     seconds: float | None = None,
 ) -> Drawn:
     """One picture, asked for once and at `size`. `references` are PNG files. `clear`: nothing around what it shows. The tool of an MCP
-    server has no field for that, there the prompt has to say it.
+    server has no field for that, there the prompt has to say it. `tool_inputs`: what the person said about the inputs of that tool.
 
     A provider that does not draw it answers with its own error, code IMAGE_REFUSED when the size may be the reason."""
-    draw = {"openai_image": _openai, "gemini_image": _gemini, "mcp_image": _mcp}.get(protocol)
+    said = tool_inputs or ToolInputs()
+    draw = {"openai_image": _openai, "gemini_image": _gemini, "mcp_image": lambda *given: _mcp(*given, said)}.get(protocol)
     if draw is None:
         raise Problem(422, tr("不支持的生图协议：{proto}（可选：{allowed}）", proto=protocol, allowed="openai_image, gemini_image, mcp_image"))
     address = address.strip().rstrip("/")
@@ -143,22 +145,19 @@ def _gemini(ctx: Any, address: str, key: str, model: str, prompt: str, size: str
 GOODBYE_S = 5.0  # for a server to hear that its session is over, once the picture is here
 
 
-def tool_names(address: str, key: str) -> list[str]:
-    async def names(session: Any) -> list[str]:
-        return [tool.name for tool in (await session.list_tools()).tools]
-
-    return _with_server(None, address, key, names, const("wait.picture"))
+async def _listed(session: Any) -> list[Reading]:
+    return [read(tool) for tool in (await session.list_tools()).tools]
 
 
-def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], clear: bool, seconds: float) -> Drawn:
+def tools(address: str, key: str) -> list[Reading]:
+    """The tools of the server, and what their inputs take."""
+    return _with_server(None, address, key, _listed, const("wait.picture"))
+
+
+def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], clear: bool, seconds: float,
+         said: ToolInputs) -> Drawn:
     async def draws(session: Any) -> Any:
-        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        if not tools:
-            raise _unusable(tr("生图 MCP 服务未暴露任何可用工具"))
-        if model not in tools:
-            raise _unusable(tr("生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}",
-                               name=model, names=", ".join(tools)))
-        return await session.call_tool(model, _arguments(tools[model], prompt, size, files))
+        return await session.call_tool(model, _arguments(_chosen(await _listed(session), model), said, prompt, size, files))
 
     with tempfile.TemporaryDirectory(prefix="as_mcp_img_", ignore_cleanup_errors=True) as folder:
         files = [Path(folder) / f"ref_{i}.png" for i in range(len(references))]
@@ -261,48 +260,159 @@ def _unusable(text: str) -> Problem:
     return Problem(422, text, code="IMAGE_TOOL")
 
 
-# What the schema of a tool leaves open goes by these names. They are a guess, which AGENTS.md forbids, and go once a channel has a
-# field in which the person says what goes where.
-_WORDS = ("prompt", "text", "description", "instruction")
-_REFERENCES = ("reference_images", "image_paths", "reference_image", "image_path", "input_image", "referenceImages", "images", "image")
+# ------------------------------------------------------------------------------------------------ which input of the tool takes what
+
+FORMS = ("path", "base64")  # how a reference picture is handed over: the address of its file on this computer, or the file itself
 
 
-def _arguments(tool: Any, prompt: str, size: str, references: Sequence[Path]) -> dict[str, Any]:
-    """What the tool is called with. Its schema decides where it can: a text whose default or choices look like 1024x1024 is the size,
-    the only other text it takes is what to draw, and a list of texts that it requires, when it takes no other, are the files to draw
-    after. That a text is required does not tell it from the others: it may be a file name."""
+@dataclass(frozen=True)
+class ToolInputs:
+    """Which inputs of the picture tool of a channel take what, by their names, as the person says it in the settings. None is what they
+    have not said. `size`: one input for a text like 2048x1024, two for the width and the height, none for a tool that takes no size."""
+
+    description: str | None = None
+    size: tuple[str, ...] | None = None
+    references: str | None = None
+    form: str | None = None
+
+    @classmethod
+    def of(cls, saved: dict[str, Any]) -> ToolInputs:
+        size = saved.get("size")
+        return cls(saved.get("description"), None if size is None else tuple(size), saved.get("references"), saved.get("form"))
+
+    def saved(self) -> dict[str, Any]:
+        """As it stands with the channel and in the answers of the settings."""
+        return {"description": self.description, "size": None if self.size is None else list(self.size), "references": self.references,
+                "form": self.form}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What the schema of a tool says about its inputs. Only their types decide what is `settled`, a name decides nothing, whatever it says:
+    the only free text is what to draw; the only text with the form of a size is the size, and a tool with nothing that could be one takes
+    none; the only list, when it is one of texts and required, are the pictures to draw after. The rest is what a person can choose from."""
+
+    name: str
+    inputs: tuple[str, ...]
+    required: tuple[str, ...]
+    settled: ToolInputs
+    descriptions: tuple[str, ...]
+    sizes: tuple[str, ...]
+    numbers: tuple[str, ...]
+    references: tuple[str, ...]
+    several: tuple[str, ...]  # of `references`, those that take more than one
+    forms: dict[str, str]  # of `references`, those whose schema says the form
+
+    def shown(self) -> dict[str, Any]:
+        """For the settings page."""
+        return {"name": self.name, "settled": self.settled.saved(), "descriptions": list(self.descriptions), "sizes": list(self.sizes),
+                "numbers": list(self.numbers), "references": list(self.references), "forms": dict(self.forms)}
+
+
+def read(tool: Any) -> Reading:
     schema = tool.inputSchema
-    fields = {name: about if isinstance(about, dict) else {} for name, about in (schema.get("properties") or {}).items()}
-    required = [name for name in schema.get("required") or () if name in fields]
-    given: dict[str, Any] = {}
+    fields = {name: _whole(about, schema) for name, about in (schema.get("properties") or {}).items()}
+    required = tuple(name for name in schema.get("required") or () if name in fields)
+    sized = [name for name in fields if _takes_size(fields[name])]
+    texts = [name for name in fields if name not in sized and _takes_text(fields[name])]
+    free = [name for name in texts if not _has_a_form(fields[name])]
+    numbers = [name for name in fields if _types(fields[name]) & {"integer", "number"}]
+    lists = [name for name in fields if "array" in _types(fields[name])]
+    several = [name for name in lists if _takes_texts(fields[name])]
 
-    sized = _only([name for name in fields if _takes_size(fields[name])]) or ("size" if "size" in fields else None)
-    if sized:
-        given[sized] = size
-    elif "width" in fields and "height" in fields:
-        given["width"], given["height"] = _sides(size)
+    described = _only(free)
+    if described and _types(fields[described]) != {"string"}:
+        described = None
+    left = [name for name in free if name != described]
+    size = tuple(sized) if len(sized) == 1 else () if not sized and not left and len(numbers) < 2 else None
+    pictured = _only(lists)
+    if pictured not in several or pictured not in required or _types(fields[pictured]) != {"array"}:
+        pictured = None
+    pictures = [name for name in fields if name != described and (name in texts or name in several)]
+    return Reading(
+        name=tool.name, inputs=tuple(fields), required=required, settled=ToolInputs(described, size, pictured),
+        descriptions=tuple(texts), sizes=(*sized, *left), numbers=tuple(numbers), references=tuple(pictures), several=tuple(several),
+        forms={name: form for name in pictures if (form := _form(fields[name]))})
 
-    words = [name for name in fields if name not in given and _takes_words(fields[name])]
-    told = _only(words) or next((name for name in _WORDS if name in fields), None)
-    if told is None:
-        raise _unusable(tr("无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
-                           name=tool.name, fields=", ".join(fields) or "-"))
-    given[told] = prompt
 
+def _planned(tool: Reading, said: ToolInputs, references: int) -> ToolInputs:
+    """What goes where in a call with so many reference pictures: what the person said, and where they said nothing what the schema
+    settles. What stays open, or does not fit the tool, is an error."""
+    inputs = ", ".join(tool.inputs) or "-"
+    # As the settings page calls them.
+    description_field, size_field, references_field, form_field = tr("画面描述填到"), tr("尺寸填到"), tr("参考图填到"), tr("参考图的传法")
+
+    def still_open(which: str) -> Problem:
+        return _unusable(tr("生图 MCP 的工具「{name}」还没有选好「{field}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道选好，或者把模型换成别的工具。",
+                            name=tool.name, field=which, inputs=inputs))
+
+    def fits(which: str, names: Sequence[str], choices: Sequence[str]) -> None:
+        for name in names:
+            if name not in choices:
+                raise _unusable(tr("生图 MCP 的工具「{name}」没有能用作「{field}」的输入项「{input}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。",
+                                   name=tool.name, field=which, input=name, inputs=inputs))
+
+    description, size = said.description or tool.settled.description, tool.settled.size if said.size is None else said.size
+    pictures = said.references or tool.settled.references
+    form = said.form or tool.forms.get(pictures or "")
+    if description is None:
+        raise still_open(description_field)
+    fits(description_field, [description], tool.descriptions)
+    if size is None:
+        raise still_open(size_field)
+    fits(size_field, size, tool.numbers if len(size) == 2 else tool.sizes)
+    if pictures:
+        fits(references_field, [pictures], tool.references)
     if references:
-        paths = [str(path) for path in references]
-        lists = _only([name for name in fields if _takes_list(fields[name])])
-        name = next((name for name in _REFERENCES if name in fields and name not in given), lists if lists in required else None)
-        if name is None:
+        if not tool.references:
             raise _unusable(tr("生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。", name=tool.name))
-        if name == "referenceImages":
-            given[name] = [base64.b64encode(path.read_bytes()).decode("ascii") for path in references]
-        else:
-            given[name] = paths[0] if _types(fields[name]) == {"string"} else paths
-
-    if missing := [name for name in required if name not in given]:
+        if not pictures:
+            raise still_open(references_field)
+        if form is None:
+            raise still_open(form_field)
+        if references > 1 and pictures not in tool.several:
+            raise _unusable(tr("生图 MCP 的工具「{name}」的输入项「{input}」一次只收一张参考图，这张图要照着好几张画。请换一个能收多张的工具，或换一个生图渠道。",
+                               name=tool.name, input=pictures))
+    used = [description, *size, *([pictures] if pictures else [])]
+    if twice := next((name for name in used if used.count(name) > 1), None):
+        raise _unusable(tr("生图 MCP 的工具「{name}」的输入项「{input}」被选了不止一次，它只能收一样东西。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。",
+                           name=tool.name, input=twice))
+    given = used if references else [description, *size]
+    if missing := [name for name in tool.required if name not in given]:
         raise _unusable(tr("生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
                            name=tool.name, fields=", ".join(missing)))
+    return ToolInputs(description, size, pictures, form)
+
+
+def trial(tools: Sequence[Reading], model: str, said: ToolInputs) -> str:
+    """Whether the channel can draw with this tool, as a picture would find out: its error, or what is in the way of one that is drawn
+    after a reference picture, "" for nothing."""
+    tool = _chosen(tools, model)
+    _planned(tool, said, 0)
+    try:
+        _planned(tool, said, 1)
+    except Problem as exc:
+        return str(exc)
+    return ""
+
+
+def _chosen(tools: Sequence[Reading], model: str) -> Reading:
+    if not tools:
+        raise _unusable(tr("生图 MCP 服务未暴露任何可用工具"))
+    for tool in tools:
+        if tool.name == model:
+            return tool
+    raise _unusable(tr("生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}",
+                       name=model, names=", ".join(tool.name for tool in tools)))
+
+
+def _arguments(tool: Reading, said: ToolInputs, prompt: str, size: str, references: Sequence[Path]) -> dict[str, Any]:
+    """What the tool is called with."""
+    plan = _planned(tool, said, len(references))
+    given: dict[str, Any] = {plan.description: prompt, **dict(zip(plan.size, _sides(size) if len(plan.size) == 2 else (size,)))}
+    if references:
+        pictures = [str(path) if plan.form == "path" else base64.b64encode(path.read_bytes()).decode("ascii") for path in references]
+        given[plan.references] = pictures if plan.references in tool.several else pictures[0]
     return given
 
 
@@ -310,29 +420,76 @@ def _only(names: Sequence[str]) -> str | None:
     return names[0] if len(names) == 1 else None
 
 
+def _whole(about: Any, schema: dict[str, Any], seen: tuple[str, ...] = ()) -> dict[str, Any]:
+    """A part of a schema with the parts it only refers to put in: a list of choices often stands under `$defs`."""
+    if not isinstance(about, dict):
+        return {}
+    ref, parts = about.get("$ref"), [about]
+    if isinstance(ref, str) and ref.startswith("#/") and ref not in seen:
+        found: Any = schema
+        for step in ref[2:].split("/"):
+            found = found.get(step.replace("~1", "/").replace("~0", "~")) if isinstance(found, dict) else None
+        parts.insert(0, _whole(found, schema, (*seen, ref)))
+    parts[:0] = [_whole(part, schema, seen) for part in about.get("allOf") or ()]
+    whole = {key: value for part in parts for key, value in part.items()}
+    for word in ("anyOf", "oneOf"):
+        if word in about:
+            whole[word] = [_whole(form, schema, seen) for form in about[word]]
+    if "items" in about:
+        whole["items"] = _whole(about["items"], schema, seen)
+    return whole
+
+
 def _forms(about: dict[str, Any]) -> list[dict[str, Any]]:
     """What a field may hold, besides nothing: `str | None` in Python is two forms in the schema."""
-    several = [form for word in ("anyOf", "oneOf") for form in about.get(word) or () if isinstance(form, dict)]
+    several = [form for word in ("anyOf", "oneOf") for form in about.get(word) or ()]
     return [form for form in several or [about] if form.get("type") != "null"]
 
 
 def _types(about: dict[str, Any]) -> set[Any]:
+    """With None for a form that has no type: it may hold anything."""
     return {kind for form in _forms(about) for kind in ([form.get("type")] if not isinstance(form.get("type"), list) else form["type"])} - {"null"}
 
 
-def _takes_words(about: dict[str, Any]) -> bool:
-    """Any text. One that has to be of a list or in a certain form is something else: a style, a file, an address, a size."""
-    set_form = {"enum", "const", "format", "pattern", "contentEncoding", "contentMediaType"}
-    return _types(about) == {"string"} and not _takes_size(about) and not any(set_form & form.keys() for form in _forms(about))
+def _takes_text(about: dict[str, Any]) -> bool:
+    """Some text that is not one of a list."""
+    return any(_types(form) & {"string", None} and not {"enum", "const"} & form.keys() for form in _forms(about))
+
+
+def _has_a_form(about: dict[str, Any]) -> bool:
+    """Not just any text: a file, an address, a number written out."""
+    return any({"format", "pattern", "contentEncoding", "contentMediaType"} & form.keys() for form in (about, *_forms(about)))
+
+
+def _takes_texts(about: dict[str, Any]) -> bool:
+    return any("array" in _types(form) and _takes_text(form.get("items") or {}) for form in _forms(about))
 
 
 def _takes_size(about: dict[str, Any]) -> bool:
-    shown = [value for form in (about, *_forms(about)) for value in (form.get("default"), *(form.get("enum") or ()), *(form.get("examples") or ()))]
-    return any(isinstance(value, str) and re.fullmatch(r"\d{2,5}x\d{2,5}", value) for value in shown)
+    """A text whose default, choices, examples or pattern have the form 1024x1024."""
+    if not _types(about) & {"string", None}:
+        return False
+    forms = (about, *_forms(about))
+    shown = [value for form in forms for value in (form.get("default"), *(form.get("enum") or ()), *(form.get("examples") or ()))]
+    return any(isinstance(value, str) and re.fullmatch(r"\d{2,5}x\d{2,5}", value) for value in shown) or any(
+        _allows(form["pattern"], "1024x1024") and not any(_allows(form["pattern"], other) for other in ("1024", "1024y1024", "crate"))
+        for form in forms if "pattern" in form)
 
 
-def _takes_list(about: dict[str, Any]) -> bool:
-    return _types(about) == {"array"} and all(_types(form.get("items") or {}) == {"string"} for form in _forms(about))
+def _allows(pattern: Any, text: str) -> bool:
+    try:
+        return re.search(pattern, text) is not None
+    except (re.error, TypeError):  # written for another language: it decides nothing
+        return False
+
+
+def _form(about: dict[str, Any]) -> str | None:
+    """In which form it takes a picture, when its schema says so: with JSON Schema's word for it, or those that Python servers write for a
+    `Path`."""
+    texts = [text for form in _forms(about) for text in (_forms(form.get("items") or {}) if "array" in _types(form) else [form])]
+    said = {"base64" if text.get("contentEncoding") == "base64" else "path" if text.get("format") in ("path", "file-path") else None
+            for text in texts}
+    return said.pop() if len(said) == 1 else None
 
 
 def _picture_in(answer: Any, key: str) -> bytes | str:

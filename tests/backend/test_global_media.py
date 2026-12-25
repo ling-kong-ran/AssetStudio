@@ -211,7 +211,8 @@ def draws(store, program=None):
 
 def test_the_chosen_channel_is_used_everywhere_and_a_missing_one_is_not_replaced(store, monkeypatch):
     providers = [{"id": key, "configured": True, "enabled": True, "shortName": key, "protocol": "openai_image", "capability": "image",
-                  "model": f"model-{key}", "baseUrl": "https://api.example.invalid/v1", "imageSize": ""} for key in ("one", "two")]
+                  "model": f"model-{key}", "baseUrl": "https://api.example.invalid/v1", "imageSize": "", "toolInputs": {}}
+                 for key in ("one", "two")]
     monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"activeLlm": None, "providers": list(providers)})
     monkeypatch.setattr(channels, "get_decrypted_key", lambda *_a: "secret-test-key")
     Records(store).put_setting(config.KEY + ".connected", True)

@@ -424,6 +424,7 @@ class Place:
 LISTED = {"data": [{"id": "model-a"}], "models": [{"name": "models/model-a", "supportedGenerationMethods": ["generateContent"]}]}
 TOOL = {"name": "draw", "description": "Draws a picture.", "inputSchema": {"type": "object", "properties": {
     "prompt": {"type": "string"}, "size": {"type": "string"}, "reference_images": {"type": "array", "items": {"type": "string"}}}}}
+TOOL_INPUTS = {"description": "prompt", "size": ["size"], "references": "reference_images", "form": "path"}  # as the person sets them
 
 
 @pytest.fixture

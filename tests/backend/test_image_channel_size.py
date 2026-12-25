@@ -288,8 +288,8 @@ def painter(monkeypatch):
     seen = SimpleNamespace(prompts=[], fails="cut off after drawing")
 
     async def list_tools():
-        text = {"type": "string"}
-        return SimpleNamespace(tools=[SimpleNamespace(name="painter", inputSchema={"properties": {"prompt": text, "size": text}, "required": ["prompt"]})])
+        fields = {"prompt": {"type": "string"}, "size": {"type": "string", "default": "1024x1024"}}
+        return SimpleNamespace(tools=[SimpleNamespace(name="painter", inputSchema={"properties": fields, "required": ["prompt"]})])
 
     async def call_tool(_name, arguments):
         seen.prompts.append(arguments["prompt"])

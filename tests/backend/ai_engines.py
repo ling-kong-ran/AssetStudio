@@ -15,7 +15,7 @@ import pytest
 from core_daemon import (
     agent_model_jobs, ai, blueprint_vision, component_parallel, media, studio_agent,
 )
-from core_daemon.ai import answer, channels, net, pictures, programs
+from core_daemon.ai import answer, channels, image_channels, net, pictures, programs
 from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
 from core_daemon.workflow import api as workflow_api
@@ -23,6 +23,8 @@ from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import build_session
 from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.types import ChildSpec, GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
+
+from ai_stand_ins import TOOL_INPUTS
 
 # ------------------------------------------------------------------------------------------------ sessions of agent programs
 
@@ -144,7 +146,8 @@ PAUSES = ((net, "PAUSES"), (net, "SHORT_PAUSES"))  # before a provider or a prog
 
 def channel(store, name, address, *, protocol="openai", capability="dialogue", model="model-a", key="sk-test-key", size=None) -> None:
     channels.configure_ai_provider(store, name, name=name, base_url=address, protocol=protocol, capability=capability, model=model,
-                                   api_key=key, image_size=size, enabled=True, set_active=capability == "dialogue")
+                                   api_key=key, image_size=size, enabled=True, set_active=capability == "dialogue",
+                                   tool_inputs=image_channels.ToolInputs.of(TOOL_INPUTS) if protocol == "mcp_image" else None)
 
 
 def no_channel(store, name) -> None:

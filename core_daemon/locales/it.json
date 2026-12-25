@@ -3285,7 +3285,6 @@
   "生图 MCP 服务失败（HTTP {status}）：{detail}": "Il server MCP per immagini non è riuscito (HTTP {status}): {detail}",
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Lo strumento MCP per immagini «{name}» richiede anche {fields}, e qui non c'è nulla con cui compilarlo. In Impostazioni → Modelli AI e chiavi, cambia il modello di questo canale con un altro strumento.",
   "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "Il server MCP per immagini ha restituito più indirizzi e non è chiaro quale sia l'immagine finita: {addresses}",
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Non è chiaro quale campo dello strumento MCP per immagini «{name}» riceva la descrizione dell'immagine (i suoi campi: {fields}). In Impostazioni → Modelli AI e chiavi, cambia il modello di questo canale con un altro strumento.",
   "只能给模型看图片，{name} 不是图片": "Al modello si possono mostrare solo immagini e {name} non lo è",
   "规划结果不是有效的 JSON 对象：{said}": "Il risultato della pianificazione non è un oggetto JSON valido: {said}",
   "规划结果不是有效的 JSON 对象（{reason}）": "Il risultato della pianificazione non è un oggetto JSON valido ({reason})",
@@ -3463,5 +3462,16 @@
   "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "La versione {number} è più vicina al video di riferimento (distanza {best}, questa {now}): si torna alla versione {number}",
   "差别最大的时刻": "Momenti con le differenze maggiori",
   "单个图层": "Singoli livelli",
-  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Il tempo per il confronto con il video di riferimento non è bastato. Momenti confrontati fianco a fianco: {pairs}; livello per livello: {looked}. Per esaminarne di più, aumenta «{limit}» in Impostazioni → Limiti"
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Il tempo per il confronto con il video di riferimento non è bastato. Momenti confrontati fianco a fianco: {pairs}; livello per livello: {looked}. Per esaminarne di più, aumenta «{limit}» in Impostazioni → Limiti",
+  "画面描述填到": "Descrizione inserita in",
+  "尺寸填到": "Dimensione inserita in",
+  "参考图填到": "Immagini di riferimento inserite in",
+  "参考图的传法": "Immagini di riferimento passate come",
+  "不支持的参考图传法：{form}（可选：{allowed}）": "Modo di passare le immagini di riferimento non supportato: {form} (consentito: {allowed})",
+  "只有「自定义生图 MCP 扩展」渠道能设置工具的输入项，这个渠道的协议是 {protocol}": "Solo un canale «Estensione MCP immagini personalizzata» ha campi dello strumento da impostare; il protocollo di questo canale è {protocol}",
+  "尺寸要填到一个输入项，或者给宽度和高度各选一个输入项": "La dimensione va in un solo campo, oppure scegli un campo per la larghezza e uno per l'altezza",
+  "生图 MCP 的工具「{name}」没有能用作「{field}」的输入项「{input}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": "Lo strumento MCP per immagini «{name}» non ha un campo «{input}» adatto a «{field}» (i suoi campi: {inputs}). Scegli di nuovo per questo canale in Impostazioni → Modelli AI e chiavi.",
+  "生图 MCP 的工具「{name}」的输入项「{input}」一次只收一张参考图，这张图要照着好几张画。请换一个能收多张的工具，或换一个生图渠道。": "Il campo «{input}» dello strumento MCP per immagini «{name}» accetta una sola immagine di riferimento alla volta, ma questa immagine deve seguirne diverse. Scegli uno strumento che ne accetti più di una o un altro canale per immagini.",
+  "生图 MCP 的工具「{name}」的输入项「{input}」被选了不止一次，它只能收一样东西。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": "Il campo «{input}» dello strumento MCP per immagini «{name}» è scelto più di una volta, ma può ricevere una cosa sola. Scegli di nuovo per questo canale in Impostazioni → Modelli AI e chiavi.",
+  "生图 MCP 的工具「{name}」还没有选好「{field}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道选好，或者把模型换成别的工具。": "Per lo strumento MCP per immagini «{name}» manca ancora la scelta «{field}» (i suoi campi: {inputs}). Sceglila per questo canale in Impostazioni → Modelli AI e chiavi, oppure cambia il modello con un altro strumento."
 }

@@ -3178,7 +3178,6 @@
   "生图 MCP 服务失败（HTTP {status}）：{detail}": "The image MCP server failed (HTTP {status}): {detail}",
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "The image MCP tool “{name}” also requires {fields}, and there is nothing to fill in here. In Settings → AI models & keys, change this channel's model to another tool.",
   "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "The image MCP server returned several addresses, and it is unclear which one is the finished picture: {addresses}",
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "It is unclear which input of the image MCP tool “{name}” takes the description of the picture (its inputs: {fields}). In Settings → AI models & keys, change this channel's model to another tool.",
   "只能给模型看图片，{name} 不是图片": "The model can only be shown pictures, and {name} is not one",
   "规划结果不是有效的 JSON 对象：{said}": "The plan is not a valid JSON object: {said}",
   "规划结果不是有效的 JSON 对象（{reason}）": "The plan is not a valid JSON object ({reason})",
@@ -3356,5 +3355,16 @@
   "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "Version {number} is closer to the reference video (distance {best}, this one {now}): going back to version {number}",
   "差别最大的时刻": "Moments that differ most",
   "单个图层": "Single layers",
-  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Time ran short for the comparison with the reference video. Moments compared side by side: {pairs}, layer by layer: {looked}. To look at more, raise “{limit}” in Settings → Limits"
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Time ran short for the comparison with the reference video. Moments compared side by side: {pairs}, layer by layer: {looked}. To look at more, raise “{limit}” in Settings → Limits",
+  "画面描述填到": "Description goes to",
+  "尺寸填到": "Size goes to",
+  "参考图填到": "Reference images go to",
+  "参考图的传法": "Reference images are sent as",
+  "不支持的参考图传法：{form}（可选：{allowed}）": "Unsupported way to send reference images: {form} (allowed: {allowed})",
+  "只有「自定义生图 MCP 扩展」渠道能设置工具的输入项，这个渠道的协议是 {protocol}": "Only a “Custom image MCP extension” channel has tool inputs to set; the protocol of this channel is {protocol}",
+  "尺寸要填到一个输入项，或者给宽度和高度各选一个输入项": "The size goes to one input, or choose one input each for the width and the height",
+  "生图 MCP 的工具「{name}」没有能用作「{field}」的输入项「{input}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": "The image MCP tool “{name}” has no input “{input}” that fits “{field}” (its inputs: {inputs}). Choose again for this channel in Settings → AI models & keys.",
+  "生图 MCP 的工具「{name}」的输入项「{input}」一次只收一张参考图，这张图要照着好几张画。请换一个能收多张的工具，或换一个生图渠道。": "The input “{input}” of the image MCP tool “{name}” takes one reference image at a time, and this picture has to follow several. Choose a tool that takes several, or another image channel.",
+  "生图 MCP 的工具「{name}」的输入项「{input}」被选了不止一次，它只能收一样东西。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": "The input “{input}” of the image MCP tool “{name}” is chosen more than once, but it can take only one thing. Choose again for this channel in Settings → AI models & keys.",
+  "生图 MCP 的工具「{name}」还没有选好「{field}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道选好，或者把模型换成别的工具。": "“{field}” is not chosen yet for the image MCP tool “{name}” (its inputs: {inputs}). Choose it for this channel in Settings → AI models & keys, or change the model to another tool."
 }

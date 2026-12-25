@@ -4538,6 +4538,16 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "不支持的参考图传法：{form}（可选：{allowed}）": {
+    "text": "不支持的参考图传法：{form}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "form"
+    ],
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
   "不支持的图片尺寸：{size}（可选：{allowed}）": {
     "text": "不支持的图片尺寸：{size}（可选：{allowed}）",
     "params": [
@@ -7037,6 +7047,12 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
+  "参考图填到": {
+    "text": "参考图填到",
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
   "参考图太小：至少需要 128 像素": {
     "text": "参考图太小：至少需要 128 像素",
     "files": [
@@ -7065,6 +7081,12 @@
     "text": "参考图未包含完整的四格前景视图",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "参考图的传法": {
+    "text": "参考图的传法",
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "参考集原图与任务不一致": {
@@ -7155,6 +7177,15 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "只有「自定义生图 MCP 扩展」渠道能设置工具的输入项，这个渠道的协议是 {protocol}": {
+    "text": "只有「自定义生图 MCP 扩展」渠道能设置工具的输入项，这个渠道的协议是 {protocol}",
+    "params": [
+      "protocol"
+    ],
+    "files": [
+      "core_daemon/ai/channels.py"
     ]
   },
   "只有一帧突然转动（比前后两帧每秒快 {n}°），看起来是跳变": {
@@ -8906,6 +8937,18 @@
     "text": "就这样做",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "尺寸填到": {
+    "text": "尺寸填到",
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "尺寸要填到一个输入项，或者给宽度和高度各选一个输入项": {
+    "text": "尺寸要填到一个输入项，或者给宽度和高度各选一个输入项",
+    "files": [
+      "core_daemon/ai/channels.py"
     ]
   },
   "尺度与轴心": {
@@ -11968,16 +12011,6 @@
     "files": [
       "core_daemon/engine_place.py",
       "core_daemon/publish.py"
-    ]
-  },
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": {
-    "text": "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
-    "params": [
-      "fields",
-      "name"
-    ],
-    "files": [
-      "core_daemon/ai/image_channels.py"
     ]
   },
   "无法取得智能体预算估算：{exc}": {
@@ -15394,6 +15427,49 @@
       "core_daemon/ai/image_channels.py"
     ]
   },
+  "生图 MCP 的工具「{name}」没有能用作「{field}」的输入项「{input}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": {
+    "text": "生图 MCP 的工具「{name}」没有能用作「{field}」的输入项「{input}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。",
+    "params": [
+      "field",
+      "input",
+      "inputs",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 的工具「{name}」的输入项「{input}」一次只收一张参考图，这张图要照着好几张画。请换一个能收多张的工具，或换一个生图渠道。": {
+    "text": "生图 MCP 的工具「{name}」的输入项「{input}」一次只收一张参考图，这张图要照着好几张画。请换一个能收多张的工具，或换一个生图渠道。",
+    "params": [
+      "input",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 的工具「{name}」的输入项「{input}」被选了不止一次，它只能收一样东西。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。": {
+    "text": "生图 MCP 的工具「{name}」的输入项「{input}」被选了不止一次，它只能收一样东西。请在「设置 → AI 模型与密钥」里给这个渠道重新选择。",
+    "params": [
+      "input",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 的工具「{name}」还没有选好「{field}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道选好，或者把模型换成别的工具。": {
+    "text": "生图 MCP 的工具「{name}」还没有选好「{field}」（它的输入项：{inputs}）。请在「设置 → AI 模型与密钥」里给这个渠道选好，或者把模型换成别的工具。",
+    "params": [
+      "field",
+      "inputs",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": {
     "text": "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
     "params": [
@@ -15785,6 +15861,12 @@
     "text": "画面存在明显的单侧强光与明暗梯度，这些光影会被烤进贴图，建议改为均匀柔和照明。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "画面描述填到": {
+    "text": "画面描述填到",
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "画面没有渲染出来：{reason}": {
