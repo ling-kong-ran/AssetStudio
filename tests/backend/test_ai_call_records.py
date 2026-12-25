@@ -17,7 +17,8 @@ import joint_fixtures
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import PICTURE, PROGRAMS, draws, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
 from core_daemon import (
-    agent_model_jobs, concept_guide, designing, live_turns, model_critic, planner, provider_login, run_program, website_task,
+    agent_model_jobs, concept_guide, designing, input_checks, live_turns, model_critic, provider_login, run_program, scene_director,
+    website_task,
 )
 from core_daemon.motion_design import design as motion_design
 from core_daemon.sound_design import design as sound_design
@@ -394,7 +395,7 @@ def test_the_model_and_the_time_each_question_of_the_app_gets(store, place, here
     place.text = "I cannot."  # what comes back decides nothing here
 
     def first_call():
-        with contextlib.suppress(engines.Problem, planner.PlannerValidationError):
+        with contextlib.suppress(engines.Problem, input_checks.InputError):
             ASKS[who](store=store, tmp_path=tmp_path, monkeypatch=monkeypatch)
         calls = place.of("program", "chat")
         if not calls:

@@ -12,13 +12,13 @@ from typing import Any, Iterable
 from ..formats import (EASES, SpecError, check, check_fields, choice, fail, fields_in_words, flag, group, integer, noting, number, real, ref,
                        rows, text, variant, vector, words)
 from ..store import Problem
+from ..vfx.schema import CATEGORIES
 
 VERSION = 2
 LONGEST = 36000  # frames
 SENSOR = 24.0  # mm, the height of a full frame
 ROLES = ("character", "prop", "environment")
 SOUNDS = ("sfx", "ambient", "voice")
-CATEGORIES = ("战斗特效", "环境特效", "交互特效")
 HOLDS = ("follow", "detach_at_start")
 FOLLOWS = ("start", "always")
 EASED = tuple(e for e in EASES if e != "hold")

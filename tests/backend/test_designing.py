@@ -8,7 +8,7 @@ import ai_engines as engines
 from _workflow_model3d_helpers import run_context
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import designing, planner
+from core_daemon import designing, input_checks
 from core_daemon.ai import reading
 from core_daemon.i18n import use_locale
 from core_daemon.formats import SpecError, check_fields, number, text
@@ -75,7 +75,7 @@ def test_a_step_tried_again_after_a_refused_design_asks_anew(step):
         asked.append(question)
         return answers.pop(0)
 
-    with pytest.raises(planner.PlannerValidationError):
+    with pytest.raises(input_checks.InputError):
         designing.ask(None, "Draw a tide.", _checked, study=None, invoke=model)
     assert designing.ask(None, "Draw a tide.", _checked, study=None, invoke=model) == ({"name": "Tide", "size": 3}, 1)
     assert asked[3] == "Draw a tide."
@@ -98,7 +98,7 @@ def model(request, store, place, programs):
 def test_only_the_loop_of_designing_sends_an_answer_back(store, place, model):
     """A bracket is missing: `ai.ask` would first ask about that place alone, and each of its questions would be asked three times."""
     place.text = '{"name": "Tide", "size": 3, "note": ["a"}'
-    with pytest.raises(planner.PlannerValidationError):
+    with pytest.raises(input_checks.InputError):
         designing.ask(store, "Draw a tide.", _checked, study=None)
     assert len(model()) == 1 + designing.CORRECTIONS
     assert all("Draw a tide." in call for call in model()) and ["# Correction" in call for call in model()] == [False, True, True]
@@ -135,7 +135,7 @@ def test_a_model_that_says_nothing_is_not_asked_for_a_correction(store, place, m
 
 def test_the_model_and_the_person_are_told_why_each_in_their_words(store, place, model):
     place.answer = lambda _call: "I would rather not."
-    with use_locale("en"), pytest.raises(planner.PlannerValidationError) as refused:
+    with use_locale("en"), pytest.raises(input_checks.InputError) as refused:
         designing.ask(store, "Draw a tide.", _checked, study=None)
     assert refused.value.user_message.endswith("The plan is not a valid JSON object: I would rather not.")
     assert "the answer is not a JSON object" in _question(model()[1])
@@ -155,7 +155,7 @@ def test_a_whole_design_counts_however_the_answer_ended_and_half_of_one_goes_bac
     assert f"not finished ({ended or 'finish_reason: null'})" in correction and correction.endswith(half)
     place.calls.clear()
     place.answer = lambda _call: says(half)
-    with pytest.raises(planner.PlannerValidationError) as cut:
+    with pytest.raises(input_checks.InputError) as cut:
         designing.ask(store, "Draw a tide.", _checked, study=None)
     assert "没有答完" in cut.value.user_message and len(place.of("chat")) == 1 + designing.CORRECTIONS
 

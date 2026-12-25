@@ -158,11 +158,11 @@ def draw(ctx: Any, prompt: str, grid: list[int], *, task: str) -> dict:
 
 def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None) -> dict:
     """A texture that a person or an agent orders by itself. Each order is a new picture."""
-    from .planner import PlannerValidationError, validate_prompt
+    from .input_checks import InputError, validate_prompt
 
     try:
         prompt = validate_prompt(prompt)
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise Problem(422, exc.user_message) from exc
     return draw(ai.here(store), prompt, grid or [1, 1], task=f"vfx-texture:{uuid4().hex}")
 

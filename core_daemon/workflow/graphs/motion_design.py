@@ -9,7 +9,7 @@ from __future__ import annotations
 import functools
 from typing import Any
 
-from ... import agent_files, planner
+from ... import agent_files, input_checks
 from ...i18n import tr
 from ...motion_design import clips, schema
 from ...store import Problem
@@ -72,8 +72,8 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(store, raw.get("attachments"))
     try:
         # A reference says what is wanted as well as words do.
-        prompt = "" if not str(raw.get("prompt") or "").strip() and pictures and not edit else planner.validate_prompt(raw.get("prompt"))
-    except planner.PlannerValidationError as exc:
+        prompt = "" if not str(raw.get("prompt") or "").strip() and pictures and not edit else input_checks.validate_prompt(raw.get("prompt"))
+    except input_checks.InputError as exc:
         raise _fail(exc.user_message) from exc
     name, design = raw.get("name"), raw.get("design")
     if name is not None and (not isinstance(name, str) or not name.strip()):

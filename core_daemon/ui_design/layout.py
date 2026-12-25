@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .. import designing, planner
+from .. import designing, input_checks
 from ..formats import SpecError, check, check_fields, choice, fail, fields_in_words, group, noting, ref, rows, text
 from ..i18n import current_locale, tr
 from ..store import Problem
@@ -210,11 +210,11 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
          files: dict[str, Any] | None = None, pictures=(), invoke=None, on_call=None) -> dict[str, Any]:
     """`project`: {colors, numbers, textStyles, fonts, languages, components, artboards} of the document the screens go into, the last two as
     rows with id and name. `only`: the empty artboard to fill. `files`: pictures that can be used, id to what is known of them."""
-    prompt = planner.validate_prompt(prompt) if prompt or not pictures else ""
+    prompt = input_checks.validate_prompt(prompt) if prompt or not pictures else ""
     if previous is not None and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     guidance, trace = designing.chapter(GUIDE, store)
     question = _instruction(guidance, prompt, previous=previous, change=change, labels=[p.label for p in pictures], project=project, only=only, files=files,
                             brief=designing.brief(store))
     result, calls = designing.ask(store, question, lambda raw: _answer(raw, project or {}, only), study=designing.sheet(list(pictures)), invoke=invoke, on_call=on_call)
-    return {**designing.told(store, trace, calls), "name": planner.sanitize_name(result["title"], "Interface", max_len=48), "layout": result["layout"]}
+    return {**designing.told(store, trace, calls), "name": input_checks.sanitize_name(result["title"], "Interface", max_len=48), "layout": result["layout"]}

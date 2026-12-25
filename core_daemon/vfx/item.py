@@ -5,13 +5,13 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .. import planner, scenes
+from .. import input_checks, scenes
 from ..formats import HEX
 from ..i18n import tr
 from ..presets import crypto as preset_crypto
 from ..store import Problem
 from .api import checked
-from .schema import phase_of
+from .schema import CATEGORIES, phase_of
 
 SOURCE = ("name", "category", "color", "tags", "description", "graph")
 # Where it came from, which decides whether it may leave the app.
@@ -58,13 +58,13 @@ def source(raw: Any, where: str = "") -> dict[str, Any]:
     name, category, color = raw.get("name"), raw.get("category"), raw.get("color")
     if not isinstance(name, str) or not name.strip():
         raise Problem(422, tr("{where} 缺少 {field}。", where=where or tr("特效"), field="name"), code="VFX_FORMAT")
-    if category not in planner.VFX_PRIMARY_CATEGORIES:
-        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(planner.VFX_PRIMARY_CATEGORIES)), code="VFX_FORMAT")
+    if category not in CATEGORIES:
+        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(CATEGORIES)), code="VFX_FORMAT")
     if not isinstance(color, str) or not HEX.fullmatch(color):
         raise Problem(422, tr("{where} 需要六位 RGB（#RRGGBB）", where=at + "color"), code="VFX_FORMAT")
     if raw.get("previewOnly") or raw.get("previewWatermarked"):
         raise Problem(402, tr("请先解锁正式特效"), code="NOT_ENTITLED")
-    out = {"name": planner.sanitize_name(name, "VFX", max_len=60), "category": category, "color": color, "graph": checked(raw.get("graph"))}
+    out = {"name": input_checks.sanitize_name(name, "VFX", max_len=60), "category": category, "color": color, "graph": checked(raw.get("graph"))}
     tags, description, origin = raw.get("tags"), raw.get("description"), raw.get("originPreset")
     if origin is not None:
         if not isinstance(origin, str) or not origin.strip():

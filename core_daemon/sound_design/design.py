@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .. import designing, planner
+from .. import designing, input_checks
 from ..i18n import current_locale, tr
 from ..store import Problem
 from . import clips as material, make
@@ -63,7 +63,7 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     """`clips`: id to the facts of a recording beside the sounds that ship with the app. `pictures`: references and
     drawings of sounds. `heard`: what was measured of the current state and of recordings, `found` what is wrong with the
     current state. `looking`: the model looks at what it designed and may keep it; the result then has no design."""
-    prompt = planner.validate_prompt(prompt) if prompt or not (pictures or clips) else ""
+    prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or clips) else ""
     if previous is not None and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     known = {**material.catalogue(), **(clips or {})}
@@ -74,4 +74,4 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
                                   invoke=invoke, on_call=on_call)
     out = {**designing.told(store, trace, calls), "kept": result is KEEP}
     return out if result is KEEP else {
-        **out, "name": planner.sanitize_name(result["title"], "Sound", max_len=make.NAME), "category": result["category"], "design": result["design"]}
+        **out, "name": input_checks.sanitize_name(result["title"], "Sound", max_len=make.NAME), "category": result["category"], "design": result["design"]}

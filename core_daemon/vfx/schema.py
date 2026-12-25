@@ -21,6 +21,7 @@ VERSION = 2
 MAX_LAYERS = 32
 MAX_FRAMES = 600
 MAX_POINTS = 8
+CATEGORIES = ("战斗特效", "环境特效", "交互特效")  # i18n-ignore: stored content values, shown through tc()
 ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
 LAYER_ID = "id of a layer of the same phase"
 

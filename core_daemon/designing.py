@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from PIL import Image, ImageDraw
 
-from . import agent_skills, planner
+from . import agent_skills, input_checks
 from .ai import Unreadable, ask_once, here, who
 from .formats import SpecError
 from .i18n import tr
@@ -183,7 +183,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
                               *(str(w) for w in wrong[:40]), "Your last answer:", raw["unreadable"] if broken else json.dumps(raw, ensure_ascii=False, separators=(",", ":"))])
     if ctx:
         pictures.refuse(ctx, asked)
-    raise planner.PlannerValidationError(
+    raise input_checks.InputError(
         tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=CORRECTIONS,
            first=raw["shown"] if broken else str(wrong[0])),
         "; ".join(str(w) for w in wrong[:40]))

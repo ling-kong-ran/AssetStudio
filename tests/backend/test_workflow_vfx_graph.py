@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import designing, planner
+from core_daemon import designing
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, review, schema
@@ -29,7 +29,7 @@ from image_channel import FLOW, MINE, artist
 FROM_CHANNEL = pictures.from_channel  # the real one; `world` replaces it
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
-CATEGORY = planner.VFX_PRIMARY_CATEGORIES[0]
+CATEGORY = schema.CATEGORIES[0]
 
 
 def fixture(name="lightning"):

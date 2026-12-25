@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any, Iterable
 
-from .. import designing, planner
+from .. import designing, input_checks
 from ..formats import SpecError
 from ..i18n import tr
 from ..store import Problem
@@ -241,7 +241,7 @@ def alter(store, request: str, document: dict[str, Any], change: str, *, limits:
     `screen`: its layout, when it was drawn from one, with `without`, the elements taken away since, and `words`, whether its texts still hold."""
     if not looking and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-    said, origin = planner.validate_prompt(change) if change.strip() else "", origin or document
+    said, origin = input_checks.validate_prompt(change) if change.strip() else "", origin or document
     board = document["artboards"][0]
     guidance, trace = designing.chapter(GUIDE, store)
     labels = [picture.label for picture in pictures]

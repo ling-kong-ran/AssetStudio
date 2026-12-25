@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import designing, planner
+from core_daemon import designing, input_checks
 from core_daemon.store import Problem
 from core_daemon.vfx import design, gas, measure, schema
 
@@ -23,7 +23,7 @@ def fixture(name):
 def answer(graph, **changes):
     phase = graph["design"]["phases"][0]["id"]
     beats = [{"phase": phase, "frame": 0, "shows": "begins"}, {"phase": phase, "frame": 2, "shows": "peaks"}]
-    return {"title": "Title", "category": planner.VFX_PRIMARY_CATEGORIES[0], "beats": beats, "graph": design.without_pictures(graph), **changes}
+    return {"title": "Title", "category": schema.CATEGORIES[0], "beats": beats, "graph": design.without_pictures(graph), **changes}
 
 
 class Model:
@@ -107,7 +107,7 @@ def test_a_model_that_never_gets_it_right_is_an_error_after_a_fixed_number_of_ca
     broken = answer(fixture("lightning"))
     broken["graph"]["layers"][0]["kind"] = "sparkle"
     model = Model(broken)
-    with pytest.raises(planner.PlannerValidationError) as caught:
+    with pytest.raises(input_checks.InputError) as caught:
         design.plan(None, "x", invoke=model)
     assert len(model.questions) == 1 + designing.CORRECTIONS and "layers[0].kind" in caught.value.user_message
 
@@ -184,10 +184,10 @@ def test_outside_points_can_be_locked_with_and_without_any():
 
 def test_what_the_user_fixed_is_checked():
     g = fixture("melee_slash")
-    with pytest.raises(planner.PlannerValidationError, match="#123456"):
+    with pytest.raises(input_checks.InputError, match="#123456"):
         design.plan(None, "x", color="#123456", invoke=Model(answer(g)))
-    with pytest.raises(planner.PlannerValidationError):
-        design.plan(None, "x", category=planner.VFX_PRIMARY_CATEGORIES[1], invoke=Model(answer(g)))
+    with pytest.raises(input_checks.InputError):
+        design.plan(None, "x", category=schema.CATEGORIES[1], invoke=Model(answer(g)))
     with pytest.raises(Problem):
         design.plan(None, "x", category="fancy", invoke=Model(answer(g)))
 

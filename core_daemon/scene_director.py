@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from . import ai, planner, scenes, scene_runtime
+from . import ai, input_checks, scenes, scene_runtime
 from .engine_place import write_file
 from .formats import group
 from .i18n import tr
@@ -293,7 +293,7 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
                     *, issues: list[dict[str, Any]], sounds: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The patches a model gives for a request in words or for `issues` of the checks. `sounds`: what the library has."""
     if instruction:
-        instruction = planner.validate_prompt(instruction)
+        instruction = input_checks.validate_prompt(instruction)
 
     def between(*names: str) -> str:
         return "{:g}..{:g}".format(*schema.limits(*names))
@@ -336,7 +336,7 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
     except Problem as exc:
         if exc.code != "ANSWER_REFUSED":
             raise
-        raise planner.PlannerValidationError(str(exc)) from exc  # the person puts the request in other words
+        raise input_checks.InputError(str(exc)) from exc  # the person puts the request in other words
 
 
 def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]:

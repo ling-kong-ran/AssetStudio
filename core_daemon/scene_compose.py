@@ -9,7 +9,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import ai, planner, scene_director, scenes, vfx_textures
+from . import ai, input_checks, scene_director, scenes, vfx_textures
 from .formats import HEX
 from .i18n import tr
 from .presets import library
@@ -326,13 +326,13 @@ def _check_words(row) -> None:
     from .vfx import schema as vfx_schema
 
     try:
-        planner.validate_prompt(row["prompt"])
-    except planner.PlannerValidationError as exc:
+        input_checks.validate_prompt(row["prompt"])
+    except input_checks.InputError as exc:
         raise Problem(422, exc.user_message, code="VFX_INPUT") from exc
     if (color := row.get("color")) is not None and not (isinstance(color, str) and HEX.fullmatch(color)):
         raise Problem(422, tr("颜色格式无效，请使用 #RRGGBB"), code="VFX_INPUT")
-    if row.get("category") not in (None, *planner.VFX_PRIMARY_CATEGORIES):
-        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=row["category"], names="、".join(planner.VFX_PRIMARY_CATEGORIES)), code="VFX_INPUT")
+    if row.get("category") not in (None, *vfx_schema.CATEGORIES):
+        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=row["category"], names="、".join(vfx_schema.CATEGORIES)), code="VFX_INPUT")
     points, markers = _names(row)
     if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not vfx_schema.ID.fullmatch(name)]:
         raise Problem(422, tr("外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
