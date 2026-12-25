@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
 import workflow_package_fixture as fx
+from glb_fixture import sample_glb
 from workflow_fixture import RecordingBus, counter, rt, wait_for  # noqa: F401  (fixtures)
 from core_daemon import cloud_client, mcp_workflows, signed
 from core_daemon.i18n import use_locale
@@ -42,6 +43,7 @@ class Shelf:
         self.private = key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
         self.public = base64.b64encode(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).decode()
         self.product, self.entry, self.zips, self.asked, self.paid, self.away = product, None, {}, [], {}, False
+        self.cut = self.lost = 0  # so many exports never arrive, and so many answers to one get lost on their way
 
     def on_sale(self, version=1, change=lambda doc, files: None, sign=None, **over):
         doc, files = fx.sample()
@@ -68,6 +70,18 @@ class Shelf:
             raise paid.Passing(503, "no line", code="CLOUD_UNREACHABLE")
         if path == "/cloud/workflows/runs":
             use = self.paid.setdefault(body["run"], {"run": body["run"], "state": "paid", "price": PRICE, "credits": 100 - PRICE})
+            return use
+        if method == "GET" and path.startswith("/cloud/workflows/runs/"):
+            return {"exportedAt": None, **self.paid[path.split("/")[-1]]}
+        if path.endswith("/export"):
+            self.cut -= 1
+            if self.cut >= 0:
+                raise paid.Passing(503, "no line", code="CLOUD_UNREACHABLE")
+            use = self.paid[path.split("/")[-2]]
+            use.update(state="used", exportedAt=use.get("exportedAt", len(self.asked)))
+            self.lost -= 1
+            if self.lost >= 0:
+                raise paid.Passing(503, "no line", code="CLOUD_UNREACHABLE")
             return use
         if path.endswith("/end"):
             return {**self.paid.get(path.split("/")[-2], {}), "state": "refunded"}
@@ -116,12 +130,17 @@ def begun(rt, **form):  # noqa: F811
     return run
 
 
-def finished(rt, run):  # noqa: F811
+def ended(rt, run):  # noqa: F811
+    """How the run ended, with every question answered on the way."""
     for _ in range(8):
         if settled(rt, run)["status"] != "waiting_human":
             break
         rt.resume(run, AGREED, "in_app")
-    assert rt.records.run(run)["status"] == "completed", rt.records.run(run)["error"]
+    return rt.records.run(run)
+
+
+def finished(rt, run):  # noqa: F811
+    assert ended(rt, run)["status"] == "completed", rt.records.run(run)["error"]
 
 
 # ---------------------------------------------------------------- what is offered
@@ -308,6 +327,101 @@ def test_deleting_ends_the_use_and_no_answer_keeps_the_run(shelf, rt):  # noqa: 
     shelf.away = False
     rt.delete(run)
     assert rt.records.run(run) is None and shelf.asked[-1] == f"/cloud/workflows/runs/{run}/end"
+
+
+# ---------------------------------------------------------------- handing the result over
+
+@pytest.fixture
+def exporting(shelf, monkeypatch):
+    """The made-up steps that let something out ask as the real ones do. What went out, and what the cloud had noted by then."""
+    out = []
+
+    def lets_out(step):
+        paid.export(step.ctx)
+        out.append((step.id, shelf.paid[step.ctx.root_run_id].get("exportedAt")))
+        return fx.made_up(step.result, step.id)
+
+    shelf.acting.answers.update({name: lets_out for name in ("keep", "also", "hand")})
+    monkeypatch.setattr(paid, "PAUSE_S", 0.0)
+    return out
+
+
+def exports(shelf):
+    return [path for path in shelf.asked if path.endswith("/export")]
+
+
+def redone(rt, run, step):  # noqa: F811
+    """The code with which doing a step again is refused, None when it is done."""
+    try:
+        rt.rollback(run, node_id=step)
+    except Problem as exc:
+        return exc.code
+
+
+def test_the_cloud_is_told_of_an_export_and_asked_until_it_answers(shelf, rt, exporting):  # noqa: F811
+    shelf.on_sale()
+    run = begun(rt)
+    shelf.lost = 2
+    finished(rt, run)
+    assert exports(shelf) == [f"/cloud/workflows/runs/{run}/export"] * 3 and len(exporting) == 1 and exporting[0][1]
+    rt.delete(run)  # the charge is final, so there is nothing to bring back
+    assert rt.records.run(run) is None and not [path for path in shelf.asked if path.endswith("/end")]
+
+
+def test_an_export_ends_the_making_and_before_it_everything_is_free(shelf, rt, exporting):  # noqa: F811
+    shelf.on_sale()
+    run = begun(rt)
+    assert [node["id"] for node in rt.detail(run)["nodes"] if node["canRedo"]] and redone(rt, run, "plan") is None
+    finished(rt, run)
+    asked, ran, status = len(shelf.asked), len(shelf.acting.calls), rt.records.run(run)["status"]
+    detail = rt.detail(run)
+    assert not [step for step in (*detail["nodes"], *(one for part in detail["children"] for one in part["steps"])) if step["canRedo"]]
+    page = next(part["id"] for part in detail["children"] if part["graph"] == "page")
+    assert {redone(rt, *one) for one in ((run, "plan"), (run, "arrange"), (run, "hand"), (run, "paint"), (page, "paint"))} == {"WORKFLOW_EXPORTED"}
+    # The records know it, so nobody was asked, and nothing has happened.
+    assert len(shelf.asked) == asked and len(shelf.acting.calls) == ran and rt.records.run(run)["status"] == status == "completed"
+    assert shelf.asked.count("/cloud/workflows/runs") == 1 and len(exporting) == 1
+
+
+def test_what_stands_behind_an_export_is_still_carried_out(shelf, rt, exporting):  # noqa: F811
+    lets_out, broken = shelf.acting.answers["also"], [RuntimeError("no room")]
+
+    def also(step):
+        if broken:
+            raise broken.pop()
+        return lets_out(step)
+
+    shelf.acting.answers["also"] = also
+    shelf.on_sale()
+    run = begun(rt, stand=rt.store.import_bytes(sample_glb(), "stand.glb", source="mcp")["id"])
+    assert ended(rt, run)["status"] == "failed" and [name for name, _ in exporting] == ["keep"]
+    assert redone(rt, run, "arrange") == redone(rt, run, "also") == "WORKFLOW_EXPORTED"
+    rt.recover(run)
+    finished(rt, run)
+    assert [name for name, _ in exporting] == ["keep", "also", "hand"] and len({at for _, at in exporting}) == 1 and len(exports(shelf)) == 1
+
+
+@pytest.mark.parametrize("arrived", [False, True])
+def test_without_an_answer_nothing_leaves_and_the_cloud_is_asked_whether_the_making_is_over(shelf, rt, exporting, monkeypatch, arrived):  # noqa: F811
+    monkeypatch.setattr(paid, "BEGIN_S", 0.0)
+    monkeypatch.setattr(paid, "PAUSE_S", 1.0)
+    shelf.on_sale()
+    run = begun(rt)
+    shelf.lost, shelf.cut = int(arrived), int(not arrived)
+    stopped = ended(rt, run)
+    assert stopped["status"] == "failed" and "还没有交付任何东西" in stopped["error"] and exporting == []
+    shelf.away = True  # nobody knows, so nothing is done that the cloud might refuse later
+    assert redone(rt, run, "arrange") == "CLOUD_UNREACHABLE" and rt.records.run(run)["status"] == "failed"
+    shelf.away = False
+    if arrived:
+        assert redone(rt, run, "arrange") == "WORKFLOW_EXPORTED"
+        rt.recover(run)
+    else:
+        assert redone(rt, run, "arrange") is None
+    finished(rt, run)
+    assert len(exporting) == 1 and redone(rt, run, "arrange") == "WORKFLOW_EXPORTED"
+    # Whoever has heard of the export by asking does not tell the cloud again.
+    assert (len(exports(shelf)), shelf.acting.order().count("arrange")) == ((1, 1) if arrived else (2, 2))
 
 
 def test_an_agent_fills_in_the_form_with_paths_and_the_price(shelf, rt, monkeypatch, tmp_path):  # noqa: F811

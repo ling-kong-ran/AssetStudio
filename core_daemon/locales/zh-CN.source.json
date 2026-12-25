@@ -10030,6 +10030,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数": {
+    "text": "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "我们的服务器现在没有给出结果（{reason}），会自动再试": {
     "text": "我们的服务器现在没有给出结果（{reason}），会自动再试",
     "params": [

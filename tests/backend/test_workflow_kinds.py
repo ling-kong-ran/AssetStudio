@@ -25,7 +25,7 @@ from core_daemon.workflow import gates
 from core_daemon.workflow.kinds import KINDS
 from core_daemon.workflow.kinds.base import REQUIRED, Step
 from core_daemon.workflow.operations import OPERATIONS
-from core_daemon.workflow.package import made, types as t, values as v
+from core_daemon.workflow.package import made, paid, types as t, values as v
 from glb_fixture import sample_glb
 from test_export_licence import paid_answer
 
@@ -276,7 +276,48 @@ def test_a_delivery_is_a_folder_and_an_archive_with_the_names_given(carry, store
 def test_a_delivery_with_a_name_that_cannot_be_used_makes_nothing(carry, runs, names, words):
     with pytest.raises(Problem, match=words):
         carry("deliver", {"name": "x", "target": "files", "files": [entry(name, data={}) for name in names]})
-    assert not list(runs.runtime.store.root.glob("workflow_runs/*/make/**/*.json"))
+    assert not list(runs.runtime.store.root.glob("workflow_runs/**/*.json"))
+
+
+def hands_over(way, tmp_path, content):
+    """The settings of a step that lets a model out of the run."""
+    (tmp_path / "new.glb").write_bytes(content)
+    model = as_file(tmp_path / "new.glb", "model")
+    if way == "deliver":
+        return way, {"name": "x", "target": "files", "files": [entry("table.json", data={}), entry("box", file=model)]}
+    return "tool", {"operation": OPERATIONS[way], "input": {"file": model, "name": "New", "category": "draft"}}
+
+
+@pytest.mark.parametrize("way", ["deliver", "save_asset"])
+def test_nothing_leaves_a_run_before_the_export_is_noted(carry, runs, tmp_path, monkeypatch, way):  # noqa: F811
+    store = runs.runtime.store
+
+    def there():
+        return [*(path.name for path in store.root.glob("workflow_runs/**/*.*")), *(one["name"] for one in store.list_assets())]
+
+    told, says = [], [Problem(503, "no answer"), None]
+
+    def export(ctx):
+        told.append(there())
+        if refusal := says.pop(0):
+            raise refusal
+
+    monkeypatch.setattr(paid, "export", export)
+    settings = hands_over(way, tmp_path, sample_glb())
+    with pytest.raises(Problem, match="no answer"):
+        carry(*settings)
+    assert there() == []
+    carry(*settings)
+    assert told == [[], []] and there()
+
+
+def test_what_cannot_be_handed_over_is_not_noted_as_an_export(carry, tmp_path, monkeypatch):
+    monkeypatch.setattr(paid, "export", lambda ctx: pytest.fail("nothing has left"))
+    with pytest.raises(Problem):
+        carry(*hands_over("save_asset", tmp_path, b"no model at all"))
+    (tmp_path / "new.glb").unlink()
+    with pytest.raises(OSError):
+        carry("deliver", {"name": "x", "target": "files", "files": [entry("box", file=as_file(tmp_path / "new.glb", "model"))]})
 
 
 def test_a_run_that_read_a_paid_asset_delivers_and_saves_everything_as_made_from_it(runs, make, store, tmp_path, monkeypatch):  # noqa: F811
@@ -286,6 +327,7 @@ def test_a_run_that_read_a_paid_asset_delivers_and_saves_everything_as_made_from
     paid_answer(monkeypatch, assets=[{"assetId": "paid-1", "versionId": "v1"}], accountCode="A-1")
     monkeypatch.setattr(paid_export, "collect_paid_presets", lambda *a, preset_ids=(), **k: [{"assetId": one, "versionId": "v1"} for one in preset_ids])
     asked, saved = [], []
+    (tmp_path / "new.glb").write_bytes(sample_glb())
     real = paid_export.authorize_export
     monkeypatch.setattr(paid_export, "authorize_export", lambda *args, preset_ids=(), **more: (asked.append(list(preset_ids)), real(*args, preset_ids=preset_ids, **more))[1])
     monkeypatch.setattr(store, "import_path", lambda path, *, origin_presets, **more: saved.append(origin_presets) or {"id": "glb-new"})
