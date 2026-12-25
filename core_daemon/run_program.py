@@ -56,6 +56,15 @@ class _End:
         return b"".join(self.pieces)[-self.limit:] if self.limit else b""
 
 
+def crashed(code: int, *, windows: bool = os.name == "nt") -> bool:
+    """Whether a program ended in a way it did not choose. Any other number is its own answer, and may say something about its input.
+
+    On Linux and macOS a signal ended it: a negative number here, and 128 and the number of the signal (up to 31) when a shell script
+    had started it. On Windows it is a status of the kind error (0xC0000005: access violation). The largest numbers there are negative
+    ones that a program gave: ffmpeg ends with -22, 4294967274, when a video has no sound."""
+    return 0xC0000000 <= code < 0xD0000000 if windows else code < 0 or 128 < code < 160
+
+
 # So long a program may still say a last word after `done_event`. What it used up is reported after that word.
 DONE_GRACE_S = 15.0
 

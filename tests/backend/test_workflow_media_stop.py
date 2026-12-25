@@ -3,6 +3,7 @@ down there says nothing about the work."""
 
 from __future__ import annotations
 
+import functools
 import os
 import stat
 import sys
@@ -13,7 +14,7 @@ from pathlib import Path
 import pytest
 from sound_designs import PLATE
 
-from core_daemon import headless, media, motion_edit, motion_library, motion_mocap, motion_t2m, scene_compose, scene_director, scenes, vfx_textures
+from core_daemon import headless, media, motion_edit, motion_library, motion_mocap, motion_t2m, run_program, scene_compose, scene_director, scenes, vfx_textures
 from core_daemon.motion_design import clips as motions, look
 from core_daemon.presets import paid_export
 from core_daemon.scene_design import camera, schema, sets, skins, terrain
@@ -97,6 +98,24 @@ def test_a_program_of_a_workshop_ends_with_the_run(run, store, tmp_path, monkeyp
 def test_only_a_refusal_of_ffmpeg_says_something_about_the_file(store, tmp_path, monkeypatch, ends, status):
     monkeypatch.setenv("ASSET_STUDIO_FFMPEG", str(program(tmp_path / "program", ends)))
     monkeypatch.setattr(files, "FFMPEG_SECONDS", 1)
+    with pytest.raises(Problem) as told:
+        clips.keep(store, recording(tmp_path))
+    assert told.value.status == status, told.value
+
+
+@pytest.mark.parametrize("code, windows, crash", [
+    (0, True, False), (1, True, False), (4294967274, True, False), (3199971767, True, False),  # -22 and "invalid data" of ffmpeg
+    (0xC0000005, True, True), (0xC0000409, True, True), (0xC000013A, True, True), (0xD0000000, True, False),
+    (0, False, False), (1, False, False), (234, False, False), (183, False, False), (-11, False, True), (139, False, True), (-9, False, True)])
+def test_what_a_program_says_with_its_exit_code_is_no_crash(code, windows, crash):
+    assert run_program.crashed(code, windows=windows) == crash
+
+
+@pytest.mark.parametrize("code, status", [(4294967274, 422), (3199971767, 422), (0xC0000005, 502)])
+def test_ffmpeg_on_windows_can_say_that_a_video_has_no_sound(store, tmp_path, monkeypatch, code, status):
+    monkeypatch.setattr(run_program, "crashed", functools.partial(run_program.crashed, windows=True))
+    monkeypatch.setattr(run_program, "run", lambda *args, **options: (code, b"", b"Output file does not contain any stream", False))
+    monkeypatch.setenv("ASSET_STUDIO_FFMPEG", sys.executable)
     with pytest.raises(Problem) as told:
         clips.keep(store, recording(tmp_path))
     assert told.value.status == status, told.value

@@ -261,12 +261,11 @@ def _reported(output: str) -> dict[str, Any] | None:
 def _crashed(code: int, *, windows: bool = os.name == "nt") -> bool:
     """Whether Blender ended in a way its script did not choose, when the script has reported no error.
 
-    A script ends with 0, with 1 after an exception (`--python-exit-code`), or with a small number it gives to `sys.exit`. A crash
-    ends by a signal on Linux and macOS: a negative number here, and 128 and the signal when a shell script starts Blender. On
-    Windows it ends with a status such as 0xC0000005, or with the number of the signal (11) from Blender's own handler. That cannot
-    be told from a number a script gave, and none of our scripts gives any but 0 and 1.
+    A script ends with 0, with 1 after an exception (`--python-exit-code`), or with a small number it gives to `sys.exit`. On Windows
+    a crash can also end with the number of the signal (11), from Blender's own handler. That cannot be told from a number a script
+    gave, and none of our scripts gives any but 0 and 1.
     """
-    return code not in (0, 1) if windows else code < 0 or code > 128
+    return run_program.crashed(code, windows=windows) or windows and code not in (0, 1)
 
 
 def _failure(code: int, errors: str) -> str:

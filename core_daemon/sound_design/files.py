@@ -136,7 +136,7 @@ def _ffmpeg(folder: Path, *args: str) -> None:
         code, _, err, late = run_program.run([str(ffmpeg_path()), "-hide_banner", "-loglevel", "error", "-y", *args], cwd=folder, timeout=FFMPEG_SECONDS)
     except OSError as exc:
         raise Problem(503, tr("ffmpeg 没有运行完：{reason}", reason=exc), code="SOUND_FFMPEG") from exc
-    if late or code < 0 or code >= 0xC0000000:  # a signal, or the status of a crash on Windows
+    if late or run_program.crashed(code):
         raise Problem(502, tr("ffmpeg 没有运行完：{reason}", reason=f"{FFMPEG_SECONDS} s" if late else f"exit {code}"), code="SOUND_FFMPEG")
     if code != 0:
         raise RuntimeError(f"ffmpeg failed (exit {code}): {err.decode('utf-8', errors='replace').strip() or 'no message'}")

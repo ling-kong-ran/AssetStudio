@@ -307,7 +307,7 @@ def test_only_a_crash_is_repeated(stand_in, start, job, then, options):
     (0, False, False), (1, False, False),  # done, an exception in the script
     (3, False, True), (11, False, True),  # no script of ours ends like this; Blender's own handler does on Windows
     (-11, True, True), (139, True, True),  # SIGSEGV, also behind a shell script that starts Blender
-    (0xC0000005, True, True),  # access violation
+    (0xC0000005, False, True),  # access violation; no program ends like this elsewhere
 ])
 def test_what_counts_as_a_crash(code, posix, windows):
     assert (blender._crashed(code, windows=False), blender._crashed(code, windows=True)) == (posix, windows)
