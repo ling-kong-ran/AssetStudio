@@ -22,6 +22,7 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .. import agent_cli, projects, provider_login
+from ..ai import Outside
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem
@@ -552,30 +553,6 @@ def _propose_edits(data: dict, nodes: set[str], materials: set[str]) -> dict:
     return agent_step.ask_json("edit_agent", instruction, check=check)
 
 
-class _LibraryEditSession:
-    """Short-lived CLI session for a library proposal, without creating a synthetic workflow run."""
-
-    def __init__(self, store, folder: Path):
-        self.store, self.folder = store, folder
-        self.cancel = threading.Event()
-
-    def new_dir(self) -> Path:
-        return self.folder
-
-    def check_cancelled(self) -> None:
-        if self.cancel.is_set():
-            raise InterruptedError()
-
-    def log(self, text: str) -> None:
-        logger.debug("Library edit: %s", text)
-
-    def tool(self, name: str, text: str, ok: bool | None) -> None:
-        logger.debug("Library edit tool %s, success=%s", name, ok)
-
-    def spend(self, kind: str, amount: float) -> None:
-        logger.debug("Library edit usage %s=%s", kind, amount)
-
-
 def _edit_routes(router: APIRouter, svc: Services) -> None:
     runtime, records = svc.runtime, svc.records
 
@@ -735,12 +712,11 @@ def create_asset_router(store) -> APIRouter:
 
         with open_asset_model(asset_id) as path:
             nodes, materials = _glb_names(str(path))
-        with tempfile.TemporaryDirectory(prefix="asset-edit-", dir=store.stage) as folder:
-            token = gates.set_context(_LibraryEditSession(store, Path(folder)))
-            try:
-                return _propose_edits(_dict_body(body), nodes, materials)
-            finally:
-                gates.reset_context(token)
+        token = gates.set_context(Outside(store))
+        try:
+            return _propose_edits(_dict_body(body), nodes, materials)
+        finally:
+            gates.reset_context(token)
 
     @router.post("/assets/{asset_id}/edits/apply")
     def apply_asset_edits(asset_id: str):

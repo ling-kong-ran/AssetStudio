@@ -17,10 +17,10 @@ from _component_parallel_helpers import (
     make_box_glb,
     make_dummy_sheet,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import installed, started_instead
 
 
 def test_parallel_settings_roundtrip(tmp_path: Path) -> None:
@@ -94,7 +94,7 @@ def test_launch_hands_over_to_parallel_runs_only_when_decided(
 ) -> None:
     store = Store(tmp_path / "data")
     agent_cli.save_cli_settings(store, component_parallel_mode=setting)
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda _s, _c=None: ("claude", sys.executable))
+    installed(monkeypatch, "claude")
     job_id = agent_model_jobs.task_start(
         store,
         ref_image_path=make_dummy_sheet(tmp_path / "fortress.png"),
@@ -126,21 +126,17 @@ def test_launch_hands_over_to_parallel_runs_only_when_decided(
         ),
         encoding="utf-8",
     )
-    build_cli, run_parallel = agent_model_jobs._build_cli_command, agent_model_jobs.run_component_parallel_job
-
-    def planner_command(*args, **kwargs):
-        _cmd, extra_env, cfg = build_cli(*args, **kwargs)
-        return [sys.executable, str(planner)], extra_env, cfg
-
+    run_parallel = agent_model_jobs.run_component_parallel_job
     trace_file = tmp_path / "trace.jsonl"
     worker = write_fake_parallel_cli(tmp_path / "fake_worker.py", trace_file=trace_file,
                                      glb_source=make_box_glb(tmp_path / "box.glb"))
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", planner_command)
+    job_dir = store.root / "agent_model_jobs" / job_id
+    started_instead(monkeypatch, "claude", lambda text, folder: [sys.executable, str(planner if folder == job_dir else worker), text])
     monkeypatch.setattr(
         agent_model_jobs, "run_component_parallel_job",
-        lambda *a, **kw: run_parallel(*a, **{**kw, "run_post_steps": False, "build_cmd_fn": patched_builder(worker)}),
+        lambda *a, **kw: run_parallel(*a, **{**kw, "run_post_steps": False}),
     )
-    final = agent_model_jobs.launch(store, job_id, cli_name="claude", cli_exe=sys.executable, timeout_s=30.0)
+    final = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30.0)
 
     assert final["parallelDecision"] == decision
     ran = sorted(e["component_id"] for e in read_trace(trace_file) if e["kind"] == "component_start")

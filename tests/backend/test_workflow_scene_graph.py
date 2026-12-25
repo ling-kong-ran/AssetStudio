@@ -582,7 +582,7 @@ def test_scene_workflow_rejects_unknown_action_and_render_failures(
 
 
 def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(library, monkeypatch):
-    from test_scene_compose import _drawn_design
+    from test_scene_compose import CHANNEL, _drawn_design
     from vfx_designs import ramp
 
     from core_daemon import media
@@ -592,7 +592,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
     store, _, _ = library
     planned, drawn, channel = [], [], [None]
     monkeypatch.setattr(effects, "planned", lambda store, *, prompt, **_: (planned.append(prompt), _drawn_design("ring"))[1])
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0])
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0])
     monkeypatch.setattr(media, "configured_image", lambda *a, **k: (drawn.append(1), {
         "imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"})[1])
     registry.register(DEFN)
@@ -608,7 +608,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         run_id = runtime.start("scene.standard", {"name": "Words", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
         run = finished(run_id)
         assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
-        channel[0] = {"protocol": "openai"}
+        channel[0] = CHANNEL
         runtime.recover(run_id)
         run = finished(run_id)
         assert planned == ["one", "two"] and len(drawn) == 2, run["error"]

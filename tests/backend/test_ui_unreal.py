@@ -311,6 +311,7 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path, monkey
             answer.append({"path": f"{path}.{path.rpartition('/')[2]}", "class": row["kind"]})
         Path(env["ASSETSTUDIO_ANSWER"]).write_text(json.dumps({"assets": answer}), encoding="utf-8")
 
+    monkeypatch.setattr(engine_place, "editor_path", lambda kind, store=None: kind)  # `editor` stands in for it
     monkeypatch.setattr(engine_place, "run_in_unreal", editor)
     monkeypatch.setattr(native, "check_plays_in_unreal", lambda store: None)
     client = TestClient(create_app(store, token="t"), headers={"Authorization": "Bearer t"})

@@ -10,16 +10,19 @@ import time
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_model_jobs, live_turns, planner, studio_agent
-from core_daemon.ai import channels
+from core_daemon import agent_cli, agent_model_jobs, live_turns, run_program, studio_agent
+from core_daemon.ai import channels, events
 from core_daemon.sound_design import make
 from core_daemon.store import Problem, Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ai_stand_ins import in_place_of_the_network  # noqa: E402
 from joint_fixtures import chest  # noqa: E402
+from other_programs import installed, started_instead  # noqa: E402
 from sound_designs import PLATE  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
@@ -57,11 +60,6 @@ def _write_fake_agent_script(path: Path, mode: str, store_root: Path, render_img
             print("SIMULATED_CRASH_LINE_1", flush=True)
             print("SIMULATED_CRASH_LINE_2_TAIL", flush=True)
             sys.exit(2)
-
-        if {mode!r} == "hang":
-            print("FAKE_AGENT_SLEEPING", flush=True)
-            time.sleep(30)
-            sys.exit(0)
 
         from core_daemon import agent_model_jobs
 
@@ -120,15 +118,12 @@ def fake_cli(store: Store, sheet: Path, tmp_path: Path, monkeypatch):
     """Runs the script above in place of the installed CLI, with the config files the real command would get."""
     def use(mode: str) -> None:
         script = _write_fake_agent_script(tmp_path / f"fake_{mode}.py", mode, store.root, sheet)
-        real = agent_model_jobs._build_cli_command
 
-        def build(store, cli_name, cli_exe, instruction, *rest):
-            _cmd, env, cfg = real(store, cli_name, cli_exe, instruction, *rest)
-            assert cfg is not None and cfg.is_file()
-            return [sys.executable, str(script), instruction], env, cfg
+        def command(text: str, folder: Path) -> list[str]:
+            assert "Bearer" in (folder / "mcp_config.json").read_text(encoding="utf-8")
+            return [sys.executable, str(script), text]
 
-        monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-        monkeypatch.setattr(agent_model_jobs, "_build_cli_command", build)
+        started_instead(monkeypatch, "claude", command)
     return use
 
 
@@ -157,7 +152,7 @@ def test_fake_cli_early_exit_marks_failed_with_log_tail(store: Store, sheet: Pat
     fake_cli("crash")
     job = agent_model_jobs.start_job(store, ref_image_path=sheet, prompt="崩溃测试", run_async=False)
     assert job["stage"] == "failed"
-    assert "agent 提前退出" in job["error"] and "SIMULATED_CRASH_LINE_2_TAIL" in job["error"]
+    assert job["message"] == "agent 提前退出" and "exit 2" in job["error"] and "SIMULATED_CRASH_LINE_2_TAIL" in job["error"]
 
     log = agent_model_jobs._job_dir(store, job["id"]) / "agent.log"
     assert log.is_file()
@@ -171,7 +166,7 @@ def test_fake_cli_early_exit_marks_failed_with_log_tail(store: Store, sheet: Pat
 
 def test_a_job_needs_a_picture_and_one_picture_becomes_a_component_job(store: Store, tmp_path: Path, monkeypatch) -> None:
     launched = []
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
+    installed(monkeypatch, "claude")
     monkeypatch.setattr(agent_model_jobs, "launch", lambda _store, job_id, **_kw: launched.append(job_id))
     with pytest.raises(Problem) as err:
         agent_model_jobs.start_job(store, prompt="一个金属零件", run_async=False)
@@ -191,8 +186,8 @@ def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_s
     store: Store, sheet: Path, tmp_path: Path, monkeypatch
 ) -> None:
     # The first agent has the parts drawn, then finds that something is missing and says so.
-    agent = tmp_path / "agent.py"
-    agent.write_text(textwrap.dedent(f"""\
+    script = tmp_path / "agent.py"
+    script.write_text(textwrap.dedent(f"""\
         import sys
         from pathlib import Path
 
@@ -207,13 +202,11 @@ def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_s
         """), "utf8")
     seen = []
 
-    def command(store, cli_name, cli_exe, instruction, directory, url, token):
-        task = Path(directory).name
-        seen.append(agent_model_jobs.task_get(store, task))
-        return [sys.executable, *([str(agent), task] if len(seen) == 1 else ["-c", "pass"])], {}, None
+    def command(_text, folder):
+        seen.append(agent_model_jobs.task_get(store, folder.name))
+        return [sys.executable, *([str(script), folder.name] if len(seen) == 1 else ["-c", "pass"])]
 
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    started_instead(monkeypatch, "claude", command)
     first = agent_model_jobs.start_job(store, ref_image_path=sheet, component_workflow=True, run_async=False)
     assert first["stage"] == "failed" and first["error"] == "Tripo is not logged in"
     drawn, = (store.exports / "component_views").glob("cs_*")
@@ -224,16 +217,24 @@ def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_s
     assert len(list((store.exports / "component_views").glob("cs_*"))) == 1
 
 
-def test_delete_running_job_terminates_subprocess(store: Store, sheet: Path, fake_cli) -> None:
-    fake_cli("hang")
-    jid = agent_model_jobs.start_job(store, ref_image_path=sheet, prompt="运行中删除测试", run_async=True)["id"]
-    deadline = time.monotonic() + 20
-    while (proc := agent_model_jobs._ACTIVE_PROCS.get(jid)) is None and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert proc is not None and proc.poll() is None
+def test_delete_running_job_terminates_subprocess(store: Store, sheet: Path, tmp_path: Path, monkeypatch) -> None:
+    started, over = tmp_path / "started", tmp_path / "over"
+    script = tmp_path / "hangs.py"
+    script.write_text(
+        f"import pathlib, time\npathlib.Path({str(started)!r}).touch()\ntime.sleep(20)\npathlib.Path({str(over)!r}).touch()\n", encoding="utf-8")
+    started_instead(monkeypatch, "claude", script)
+    launches, run = [], run_program.run
+    monkeypatch.setattr(run_program, "run", lambda *a, **kw: launches.append(run(*a, **kw)))
 
-    assert agent_model_jobs.delete_job(store, jid)["ok"] is True
-    assert proc.poll() is not None  # subprocess was terminated
+    jid = agent_model_jobs.start_job(store, ref_image_path=sheet, prompt="运行中删除测试", run_async=True)["id"]
+    until = time.monotonic() + 30
+    while not started.exists() and time.monotonic() < until:
+        time.sleep(0.05)
+    assert started.exists()
+
+    began = time.monotonic()
+    assert agent_model_jobs.delete_job(store, jid)["ok"] is True and time.monotonic() - began < 15
+    assert launches and not over.exists()  # the program was ended
     assert not (store.root / "agent_model_jobs" / jid).exists()
     assert not list(store.stage.glob("deleted_job_*"))
 
@@ -251,12 +252,12 @@ def test_a_job_deleted_while_its_agent_ends_does_not_come_back(tmp_path: Path, m
     store = Store(tmp_path / "data")
     job_id, folder = _queued_job(store)
 
-    def command(*args, **kw):
+    def command(*_):
         if stopped:
             agent_model_jobs._CANCELLED.add(job_id)
-        return [sys.executable, "-c", ""], {}, None
+        return [sys.executable, "-c", ""]
 
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    started_instead(monkeypatch, "claude", command)
     read = agent_model_jobs._read_raw
 
     def deleted_after_reading(store_, id_):
@@ -266,7 +267,7 @@ def test_a_job_deleted_while_its_agent_ends_does_not_come_back(tmp_path: Path, m
         return job
 
     monkeypatch.setattr(agent_model_jobs, "_read_raw", deleted_after_reading)
-    result = agent_model_jobs.launch(store, job_id, cli_name="claude", cli_exe=sys.executable, timeout_s=30)
+    result = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30)
     assert result == {"id": job_id, "stage": "cancelled"}
     assert not folder.exists()
 
@@ -276,7 +277,7 @@ def test_a_job_deleted_while_its_parts_are_modelled_does_not_come_back(tmp_path:
 
     store = Store(tmp_path / "data")
     job_id, folder = _queued_job(store)
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda *a, **kw: ("claude", sys.executable))
+    installed(monkeypatch, "claude")
 
     def deleted_meanwhile(store_, *, job_dir, **kw):
         shutil.rmtree(folder)
@@ -499,7 +500,7 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(store: Store, tmp
         else:
             print(json.dumps({"name": "cli_jump", "fps": 30}))
         """)
-    assert planner._invoke_agy_json("plan a jump", store=store, timeout=15.0)["name"] == "cli_jump"
+    assert agent_cli.invoke_json("plan a jump", store=store, timeout=15.0)["name"] == "cli_jump"
 
     monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda mcp_port=None, timeout=0.25: True)
     res = studio_agent.run_studio_agent(store, message="帮我添加一个火焰特效并生成跳跃动作",
@@ -564,28 +565,33 @@ def test_the_assistant_passes_a_broken_catalogue_on(store: Store, monkeypatch) -
 
 
 def test_a_reply_the_assistant_cannot_use_is_an_error(store: Store, monkeypatch) -> None:
-    provider = {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}
+    channel = {"id": "own", "name": "Own", "protocol": "openai", "baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}
+    # Arguments that are no JSON are told to the model as an error of the tool instead of running it with {}.
     call = {"id": "tc-1", "type": "function", "function": {"name": "add_scene_actor", "arguments": "{broken json"}}
     replies = iter([{"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "tool_calls": [call]}}]},
                     {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "noted"}}]}])
     sent: list[dict] = []
 
-    def post(_url, _headers, payload):
-        sent.append(json.loads(json.dumps(payload)))
-        return next(replies)
+    def provider(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json=next(replies))
 
-    monkeypatch.setattr(studio_agent, "_http_post_json", post)
-    commands, logs = [], []
-    assert studio_agent._run_openai_loop(store, provider, "place actor", [], {}, commands, logs) == "noted"
-    assert commands == [] and logs[0]["ok"] is False and "Invalid JSON" in logs[0]["summary"]
+    in_place_of_the_network(monkeypatch, provider)
+    monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, **k: channel)
+    done = studio_agent.run_studio_agent(store, message="place actor")
+    assert done["reply"] == "noted" and done["workspaceCommands"] == []
+    log, = done["toolLogs"]
+    assert log["ok"] is False and "Invalid JSON" in log["summary"]
     answer, = [m for m in sent[1]["messages"] if m.get("role") == "tool"]
     assert json.loads(answer["content"])["ok"] is False
 
-    for loop, empty in ((studio_agent._run_openai_loop, {"choices": []}), (studio_agent._run_gemini_loop, {"candidates": []})):
-        monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, empty=empty, **_kw: empty)
+    # An answer without an answer in it is an error, not a success.
+    for protocol, empty in (("openai", {"choices": []}), ("gemini", {"candidates": []})):
+        replies = iter([empty])
+        monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, protocol=protocol, **k: {**channel, "protocol": protocol})
         with pytest.raises(Problem) as err:
-            loop(store, provider, "hi", [], {}, [], [])
-        assert err.value.status == 502, empty
+            studio_agent.run_studio_agent(store, message="hi")
+        assert (err.value.status, err.value.code) == (503, "CHANNEL_UNUSABLE"), empty
 
 
 def test_global_assistant_session_persistence_and_reset(store: Store, tmp_path: Path) -> None:
@@ -598,26 +604,25 @@ def test_global_assistant_session_persistence_and_reset(store: Store, tmp_path: 
         print(json.dumps({"event": "result", "conversation_id": "conv_abc123", "response": f"turn={n}"}))
         """)
 
-    def turn(text: str) -> tuple[str, bool]:
-        done = agent_cli.run_mcp_turn(store, text, scope="all", session_id="sid_test_1")
-        return done["reply"], done["resumed"]
+    def turn(text: str) -> str:
+        return agent_cli.run_mcp_turn(store, text, scope="all", session_id="sid_test_1")["reply"]
 
     try:
-        assert turn("第一轮")[0] == "turn=1"
-        assert turn("第二轮") == ("turn=2", True)
+        assert turn("第一轮") == "turn=1"
+        assert turn("第二轮") == "turn=2"
         assert agent_cli.reset_session("sid_test_1") is True
-        assert turn("清空后第一轮") == ("turn=1", False)
+        assert turn("清空后第一轮") == "turn=1"
     finally:
         agent_cli.reset_session("sid_test_1")
 
 
 def test_antigravity_step_updates_are_read() -> None:
-    su_text = agent_cli.parse_stream_line(json.dumps({
+    su_text = events.parse_stream_line(json.dumps({
         "event": "step_update",
         "step_update": {"step_type": "agent_response", "state": "ACTIVE", "text_delta": "正在修改炮台"},
     }))
     assert su_text == [{"kind": "message", "text": "正在修改炮台", "append": True}]
-    su_tool = agent_cli.parse_stream_line(json.dumps({
+    su_tool = events.parse_stream_line(json.dumps({
         "event": "step_update",
         "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "write_file", "duration_seconds": 1.2, "tool_info": {"name": "write_file", "parameters": {"Path": "/tmp/build.py"}}},
     }))

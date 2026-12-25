@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from sound_designs import PIPE, PLATE, STREAM, changed, one
 
-from core_daemon import vfx_model
+from core_daemon import designing
 from core_daemon.sound_design import clips, files, library, make
 from core_daemon.sound_design import design as planning
 from core_daemon.sound_design.files import RATE, encode_wav, read_wav
@@ -28,9 +28,9 @@ class Model:
     def __init__(self):
         self.answers, self.questions, self.sheets = [], [], []
 
-    def __call__(self, config, instruction, **options):
+    def __call__(self, ctx, instruction, **options):
         self.questions.append(instruction)
-        self.sheets.append(options["study_png"])
+        self.sheets.append(options["files"].get("study.png"))
         given = self.answers.pop(0) if self.answers else planning.KEEP
         return copy.deepcopy(given if given == planning.KEEP or "design" in given else {"title": "A title", "category": "voice", "design": given})
 
@@ -47,7 +47,7 @@ def store(tmp_path):
 def model(monkeypatch):
     fake = Model()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    monkeypatch.setattr(vfx_model, "request", fake)
+    monkeypatch.setattr(designing, "ask_once", fake)
     return fake
 
 

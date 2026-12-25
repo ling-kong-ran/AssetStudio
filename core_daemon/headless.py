@@ -131,6 +131,7 @@ class Browser:
             self.browser = self.driver.chromium.launch(**which(), timeout=40000, **self.launching, **(calm if self.software else {}))
             process = _process(self.browser)
         context = self.browser.new_context(service_workers="block", accept_downloads=False)
+        context.set_default_timeout(WAIT)  # also for a screenshot, which waits until everything asked for before is drawn
         context.route("**/*", answer)
         page = context.new_page()
         self.process = process

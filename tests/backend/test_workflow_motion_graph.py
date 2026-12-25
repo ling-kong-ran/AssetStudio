@@ -21,6 +21,7 @@ from core_daemon.store import Problem, ProductionError, Store
 from core_daemon.workflow.graphs import motion as motion_graph
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.runtime import WorkflowRuntime
+from workflow_fixture import wait_for
 
 DEFN = motion_graph.DEFINITION
 FRAMES = 60
@@ -232,9 +233,8 @@ def test_rework_without_anything_to_do_is_refused_and_the_run_keeps_waiting(stor
     assert (err.value.status, err.value.code) == (422, "WORKFLOW_BAD_DECISION")
     runtime = WorkflowRuntime.for_store(store)
     run, = runtime.records.runs()
-    while (run := runtime.records.run(run["run_id"]))["status"] == "running":  # the question is there a moment before the status
-        time.sleep(0.02)
-    assert run["status"] == "waiting_human" and len(runtime.records.pending_interrupts(run["run_id"])) == 1
+    wait_for(lambda: runtime.records.run(run["run_id"])["status"] == "waiting_human", 10)  # the question is there a moment before
+    assert len(runtime.records.pending_interrupts(run["run_id"])) == 1
 
 
 # ---------------------------------------------------------------- whole runs

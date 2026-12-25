@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import json
-import sys
 import textwrap
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 import trimesh
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, component_contracts, component_parallel, component_parallel_assembly
+from core_daemon import component_contracts, component_parallel, component_parallel_assembly
 from core_daemon.store import Store, file_digest
+from other_programs import started_instead
 
 
 def make_box_glb(
@@ -274,17 +275,6 @@ def write_fake_parallel_cli(
     return script_path
 
 
-def patched_builder(fake_script: Path):
-    """Run real `agent_cli.build_mcp_command` (workdir=, native skills, env) but swap the subprocess to fake_script."""
-    orig = agent_cli.build_mcp_command
-
-    def _build(store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs):
-        _cmd, extra_env, cfg = orig(store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs)
-        return [sys.executable, str(fake_script), instruction], extra_env, cfg
-
-    return _build
-
-
 def read_trace(trace_file: Path) -> list[dict[str, Any]]:
     if not trace_file.is_file():
         return []
@@ -315,19 +305,23 @@ class ParallelJob:
 
     def _common(self) -> dict[str, Any]:
         return {"job_id": self.id, "job_dir": self.dir, "manifest": self.manifest, "cli_name": "claude",
-                "cli_exe": sys.executable, "component_timeout_s": 30.0, "build_cmd_fn": patched_builder(self.fake)}
+                "component_timeout_s": 30.0}
 
     def run_components(self, **kwargs: Any) -> dict[str, dict[str, Any]]:
         options = {**self._common(), "state": self.state, "run_post_steps": False, **kwargs}
-        component_parallel.run_components_parallel(self.store, **options)
+        with pytest.MonkeyPatch.context() as patch:
+            started_instead(patch, "claude", self.fake)
+            component_parallel.run_components_parallel(self.store, **options)
         return self.state["components"]
 
     def run_pipeline(self, **kwargs: Any) -> dict[str, Any]:
         """Component runs followed by the assembly run."""
-        return component_parallel_assembly.execute_component_parallel_pipeline(
-            self.store, **self._common(), decision=self.decision, concurrency=2, assembly_timeout_s=30.0,
-            run_post_steps=False, run_assembly_agent=True, **kwargs,
-        )
+        with pytest.MonkeyPatch.context() as patch:
+            started_instead(patch, "claude", self.fake)
+            return component_parallel_assembly.execute_component_parallel_pipeline(
+                self.store, **self._common(), decision=self.decision, concurrency=2, assembly_timeout_s=30.0,
+                run_post_steps=False, run_assembly_agent=True, **kwargs,
+            )
 
     def events(self, kind: str) -> list[dict[str, Any]]:
         return [e for e in read_trace(self.trace_file) if e["kind"] == kind]

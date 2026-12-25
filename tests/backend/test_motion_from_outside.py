@@ -17,8 +17,8 @@ from motion_designs import design
 from motion_fixtures import skeleton, stamps, track
 
 from core_daemon import (
-    blender, glb_codec, media, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
-    motion_t2m, vfx_model,
+    blender, designing, glb_codec, media, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
+    motion_t2m,
 )
 from core_daemon.motion_design import design as planning
 from core_daemon.store import Problem, Store, inspect_glb
@@ -143,7 +143,7 @@ def test_the_workshops_model_designs_by_default_and_refuses_settings_it_cannot_k
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(motion_t2m.DesignAdapter, "status", lambda self, store=None: (True, "ready"))
     answers = [{"title": "Stroll", "category": "locomotion", "design": design("walk")}, planning.KEEP]
-    monkeypatch.setattr(vfx_model, "request", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr(designing, "ask_once", lambda *a, **k: answers.pop(0))
     with pytest.raises(motion_t2m.T2MProviderError, match="seed") as refused:
         motion_t2m.generate_text_motion(motion_t2m.T2MRequest(prompt="a walk", seed=7))
     assert refused.value.status_code == 422 and len(answers) == 2

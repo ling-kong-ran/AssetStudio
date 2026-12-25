@@ -17,6 +17,8 @@ from core_daemon.scene_compose import compose_scene
 from core_daemon.sound_design import deal, library as sounds
 from core_daemon.store import Problem, Store
 
+CHANNEL = {"id": "mine", "name": "Mine", "protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+
 
 @pytest.fixture
 def library(tmp_path):
@@ -166,7 +168,7 @@ def studio(library, monkeypatch):
     from core_daemon.ai import channels
     from core_daemon.vfx import api as effects
 
-    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, said={}, channel={"protocol": "openai"})
+    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, said={}, channel=CHANNEL)
 
     def plan(store, *, prompt, category, color, points, markers):
         seen.planned.append(prompt)
@@ -181,7 +183,7 @@ def studio(library, monkeypatch):
         return {"imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture", **seen.said}
 
     monkeypatch.setattr(effects, "planned", plan)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: seen.channel)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: seen.channel)
     monkeypatch.setattr(media, "configured_image", draw)
     return seen
 
@@ -644,7 +646,7 @@ def test_nothing_is_designed_while_a_design_that_is_there_already_cannot_be_fini
     studio.designs = {"x": _drawn_design("star")}
     for own, target, channel, code in ((mine("ring"), None, None, "IMAGE_GEN_NOT_CONFIGURED"), (mine("ring", gas=STEAM), None, {}, "VFX_GAS_NO_CARD"),
                                        (steam, "godot", {}, "VFX_GAS_NO_CARD")):
-        studio.channel = channel if channel is None else {"protocol": "openai"}
+        studio.channel = channel if channel is None else CHANNEL
         with pytest.raises(Problem) as stopped:
             compose_scene(studio.store, {"items": [{"prompt": "x"}, own], **({"target": target} if target else {})})
         assert stopped.value.code == code and not studio.planned and not studio.drawn

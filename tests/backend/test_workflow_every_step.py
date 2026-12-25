@@ -21,20 +21,12 @@ from every_step_flows import FLOWS
 
 WORKFLOWS = {defn.id: defn for defn in registry.all()}
 
-REQUEST = "a request that was sent is waited for: no stop ends it"
 AGAIN = "whether a failure may pass is not known here, so a session on a website is started again after every one"
 OPEN_WORK = "what the person has open was changed by the first try, and nothing puts that back before it is done again"
 TOOLS = "what a tool of the agent has started does not belong to the run"
-SHOPS = ("sfx.make", "sfx.edit", "motion.make", "motion.edit")
 AGENTS = ("motion.tools", "motion.tools_edit", "model_3d.edit", "vfx.edit", "scene.make")
 WEBSITE = (("model_3d.website", "main", "generate"), ("model_3d.standard", "build", "website"))
 NOT_YET = {
-    **{(*step, "model", "stop"): REQUEST for step in (
-        *((shop, "main", "design") for shop in (*SHOPS, "vfx.standard")), ("scene.standard", "main", "edit_frames"),
-        ("ui.make", "main", "layout"), ("ui.make", "screen", "draw"), ("ui.edit", "screen", "draw"))},
-    **{(*step, "picture", "stop"): REQUEST for step in (
-        ("vfx.standard", "main", "textures"), ("model_3d.standard", "main", "intake"), ("model_3d.standard", "sheet", "draw"),
-        ("model_3d.standard", "build", "picture"))},
     **{(*step, "agent:website", "refuse"): AGAIN for step in WEBSITE},
     **{(agent, "main", "make", f"agent:{agent.split('.')[0]}", "tools"): TOOLS for agent in AGENTS},
     **{(agent, "main", node, BEGIN, "redo"): OPEN_WORK for agent, node in (("scene.make", "look"), ("scene.make", "make"), ("vfx.edit", "make"))},

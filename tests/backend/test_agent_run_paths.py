@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from links import link_folder
+from other_programs import command
 from test_single_asset import _sheet
-from core_daemon import agent_cli, agent_files, single_asset
+from core_daemon import agent_files, single_asset
+from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -136,8 +138,8 @@ def test_over_http_the_url_the_app_gives_its_cli_decides(store: Store, files) ->
         data = next((line[6:] for line in resp.text.splitlines() if line.startswith("data: ")), resp.text)
         return json.loads(json.loads(data)["result"]["content"][0]["text"])
 
-    marked, _token = agent_cli.resolve_mcp_connection(store, 4178, scope="model_3d")
-    own = agent_cli.build_mcp_command(store, "claude", "/bin/claude", "x", files.mine, marked, "tok")[1]["ASSETSTUDIO_MCP_URL"]
+    marked, _token = programs.resolve_mcp_connection(store, 4178, scope="model_3d")
+    own = command("claude", files.mine, store=store, url=marked)[1]["ASSETSTUDIO_MCP_URL"]
     with TestClient(create_app(store, "tok"), base_url="http://127.0.0.1:4178") as client:
         assert create(client, own, files.mine / "ref.png")["ok"]
         for refused in (create(client, own, files.other / "ref.png"), create(client, marked, files.outside / "ref.png")):

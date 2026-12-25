@@ -1,0 +1,29 @@
+{
+ "method": "POST",
+ "address": "/painter/mcp",
+ "headers": {
+  "authorization": "Bearer <key>",
+  "content-type": "application/json"
+ },
+ "body": {
+  "method": "tools/call",
+  "params": {
+   "name": "draw",
+   "arguments": {
+    "prompt": [
+     "Make a crate.",
+     "It is \"old\" & made of 100% oak."
+    ],
+    "size": "2048x2048",
+    "reference_images": [
+     "<temporary folder>/ref_0.png"
+    ]
+   }
+  },
+  "jsonrpc": "2.0"
+ },
+ "limit": {
+  "connect": 20.0,
+  "read": 300.0
+ }
+}

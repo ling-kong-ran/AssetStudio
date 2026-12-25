@@ -11,6 +11,7 @@ import pytest
 
 from links import link_folder
 from core_daemon import agent_cli, agent_files, live_turns
+from core_daemon.ai import agent
 from core_daemon.store import Store
 
 
@@ -38,7 +39,7 @@ def _old(path: Path, files: dict[str, str] | None = None) -> Path:
 
 
 def test_sessions_and_assistant_directories_are_created_in_the_data_directory(store: Store, fake_tmp: Path) -> None:
-    entry = agent_cli._get_or_create_session("s1", "claude", store)
+    entry = agent._conversation(store, "s1", "claude")
     work = Path(entry["workDir"])
     assert work.parent == (store.root / "agent_scratch") and work.name.startswith("assetstudio_session_")
     assert agent_files.make_scratch_dir(store, "assetstudio_assistant_").parent == store.root / "agent_scratch"
@@ -142,7 +143,7 @@ def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path, monkeypa
     fresh = root / "assetstudio_assistant_fresh"
     fresh.mkdir()
     for index, work in enumerate((in_temp, in_store)):
-        monkeypatch.setitem(agent_cli._SESSIONS, f"live-{index}", {"cli": "claude", "workDir": str(work), "resumeId": None})
+        monkeypatch.setitem(agent._SESSIONS, f"live-{index}", {"cli": "claude", "workDir": str(work), "resumeId": None})
     report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
     assert len(report["kept"]) == 1 and report["removed"] == [] and in_temp.exists()
     assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 1

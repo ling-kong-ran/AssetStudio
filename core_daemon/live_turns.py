@@ -476,12 +476,6 @@ def reopen(
         return _snapshot(turn), raw_ctx, cancel_ev
 
 
-def stop_event(turn_id: str) -> threading.Event | None:
-    """Set once the turn is stopped; None when it is not running in this process."""
-    with _LOCK:
-        return _CANCELS.get(str(turn_id or "").strip())
-
-
 def cancel(turn_id: str, *, store: Store | None = None) -> dict[str, Any] | None:
     tid = str(turn_id or "").strip()
     with _LOCK:

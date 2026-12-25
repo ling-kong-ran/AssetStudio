@@ -17,13 +17,14 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
-from core_daemon import agent_cli, installed_browser, references
-from core_daemon.ai import channels
-from core_daemon.flow_media import browser, config, editor, provider
+from core_daemon import installed_browser, references
+from core_daemon.ai import channels, pictures
+from core_daemon.ai.flow import browser, config, editor, provider
+from core_daemon.ai.work import Outside
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.records import Records
+from image_channel import channel
 from scripts import diagnose_flow
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,8 +77,8 @@ def test_native_veo_without_size_selector_requires_known_model_and_native_target
 def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
     sent = []
     monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
-    monkeypatch.setattr(provider, "generate", lambda store, req, task: sent.append(req) or "art")
-    assert provider.image(Store(tmp_path), "a lantern", size=size) == "art"
+    monkeypatch.setattr(provider, "generate", lambda ctx, req, task: sent.append(req) or "art")
+    assert provider.image(Outside(Store(tmp_path)), "a lantern", size=size, task="") == "art"
     assert (sent[0].model, sent[0].resolution) == (model, resolution)
 
 
@@ -184,7 +185,6 @@ def test_settings_are_local_and_persistent(store):
 
 
 def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("other", "/unused"))
     raw = {"prompt": "brief"}
     for field, value in {"passed": True, "critic": {"score": 100}, "mediaChannel": "google_flow",
                          "delivered": {"path": "bogus"}, "rounds": 99}.items():
@@ -218,6 +218,7 @@ def workflow(store, monkeypatch):
         node_id="textures",
         records=Records(store),
         check_cancelled=lambda: None,
+        cancel=threading.Event(),
         log=lambda s: None,
         policy=lambda: {"spendCap": {}},
         spent=dict,
@@ -227,11 +228,7 @@ def workflow(store, monkeypatch):
     monkeypatch.setattr(browser, "account_fingerprint", lambda page: "identity1")
     monkeypatch.setattr(editor, "open_project", lambda home, existing, **kwargs: page)
     monkeypatch.setattr(editor, "media", lambda *a: [])
-    token = gates.set_context(ctx)
-    try:
-        yield ctx
-    finally:
-        gates.reset_context(token)
+    return ctx
 
 
 def test_a_request_that_was_cut_off_is_found_in_flow_by_the_next_try(store, workflow, monkeypatch):
@@ -244,11 +241,11 @@ def test_a_request_that_was_cut_off_is_found_in_flow_by_the_next_try(store, work
         raise InterruptedError("power failure")
 
     monkeypatch.setattr(editor, "submit", crash)
-    receipt = provider.Receipt(store, REQ, "form0")
+    receipt = provider.Receipt(workflow, REQ, "form0")
     with pytest.raises(InterruptedError):
         receipt.run_browser(None)
     workflow.records = Records(Store(store.root))
-    second = provider.Receipt(store, REQ, "form0")
+    second = provider.Receipt(workflow, REQ, "form0")
     assert second.read()["status"] == "intent"
     assert second.data["project"] == PROJECT
     monkeypatch.setattr(editor, "prepare", lambda *a: pytest.fail("Flow has the picture already"))
@@ -257,18 +254,17 @@ def test_a_request_that_was_cut_off_is_found_in_flow_by_the_next_try(store, work
     )
     saved = second.run_browser(None)
     assert saved.details["width"] == 1024 and calls == [PROJECT]
-    third = provider.Receipt(store, REQ, "form0")
+    third = provider.Receipt(workflow, REQ, "form0")
     assert third.existing().details == saved.details
-    assert third.existing().image()["imageBase64"].startswith("data:image/png;base64,")
     saved.path.write_bytes(b"corrupt")
     assert third.existing() is None, "a file that was changed since is no result"
 
 
 def test_other_words_are_another_request(store, workflow):
-    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1")
-    assert provider.Receipt(store, REQ, "form0").read()["intent"] == 1
-    assert provider.Receipt(store, replace(REQ, prompt="different"), "form0").read() == {}
-    assert provider.Receipt(store, REQ, "form1").read() == {}
+    provider.Receipt(workflow, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1")
+    assert provider.Receipt(workflow, REQ, "form0").read()["intent"] == 1
+    assert provider.Receipt(workflow, replace(REQ, prompt="different"), "form0").read() == {}
+    assert provider.Receipt(workflow, REQ, "form1").read() == {}
 
 
 @pytest.fixture
@@ -297,12 +293,11 @@ def flow_draws(monkeypatch):
 @pytest.mark.parametrize("in_a_run", [True, False])
 @pytest.mark.parametrize("lost", ["outcome_unknown", "generation_failed", "project_closed"])
 def test_a_retry_that_finds_nothing_in_flow_draws_again(store, workflow, flow_draws, lost, in_a_run):
-    if not in_a_run:
-        gates.set_context(None)
-    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1",
-                                              selection={"credits": 0, "model": "nano-banana-3"})
+    ctx = workflow if in_a_run else Outside(store)
+    provider.Receipt(ctx, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1",
+                                            selection={"credits": 0, "model": "nano-banana-3"})
     flow_draws.lost = lost
-    made = provider.generate(store, REQ, "form0")
+    made = provider.generate(ctx, REQ, "form0")
     assert made.path.is_file() and flow_draws.submitted == 1
     assert flow_draws.looked == [provider.LOOK_S], "a request of long ago is not waited for as long as a new one"
 
@@ -310,8 +305,7 @@ def test_a_retry_that_finds_nothing_in_flow_draws_again(store, workflow, flow_dr
 @pytest.mark.parametrize("in_a_run", [True, False])
 @pytest.mark.parametrize("since", ["another account", "a reference is left in the project", "the project was deleted"])
 def test_a_try_that_submitted_nothing_does_not_bind_the_next_one(store, workflow, flow_draws, monkeypatch, since, in_a_run):
-    if not in_a_run:
-        gates.set_context(None)
+    ctx = workflow if in_a_run else Outside(store)
     account, cards, opened = ["identity1"], {}, []
 
     def open_project(home, existing, *, save, begin):
@@ -332,22 +326,22 @@ def test_a_try_that_submitted_nothing_does_not_bind_the_next_one(store, workflow
     if since == "a reference is left in the project":
         monkeypatch.setattr(editor, "media", lambda page, kind: cards.get(page.url, []))
     with pytest.raises(Problem, match="generate_disabled"):
-        provider.generate(store, REQ, "form0")
+        provider.generate(ctx, REQ, "form0")
     if since == "another account":
         account[0] = "identity2"
-    assert provider.generate(store, REQ, "form0").path.is_file() and flow_draws.submitted == 1
+    assert provider.generate(ctx, REQ, "form0").path.is_file() and flow_draws.submitted == 1
 
 
 def test_a_retry_with_another_account_draws_there(store, workflow, flow_draws):
-    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="other",
-                                              selection={"credits": 0, "model": "nano-banana-3"})
-    assert provider.generate(store, REQ, "form0").path.is_file()
+    provider.Receipt(workflow, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="other",
+                                                 selection={"credits": 0, "model": "nano-banana-3"})
+    assert provider.generate(workflow, REQ, "form0").path.is_file()
     assert flow_draws.submitted == 1 and not flow_draws.looked
 
 
 def test_a_retry_without_a_sign_in_draws_nothing_and_keeps_what_was_sent(store, workflow, flow_draws, monkeypatch):
-    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1",
-                                              selection={"credits": 0, "model": "nano-banana-3"})
+    provider.Receipt(workflow, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1",
+                                                 selection={"credits": 0, "model": "nano-banana-3"})
 
     def signed_out(*a, **k):
         raise browser.FlowError("login_required")
@@ -355,24 +349,22 @@ def test_a_retry_without_a_sign_in_draws_nothing_and_keeps_what_was_sent(store, 
     with monkeypatch.context() as patch:
         patch.setattr(browser, "lobby", signed_out)
         with pytest.raises(Problem, match="连接 Google Flow"):
-            provider.generate(store, REQ, "form0")
-    assert provider.generate(store, REQ, "form0").path.is_file()
+            provider.generate(workflow, REQ, "form0")
+    assert provider.generate(workflow, REQ, "form0").path.is_file()
     assert flow_draws.submitted == 0 and len(flow_draws.looked) == 1, "Flow still had it"
 
 
 def test_outside_a_run_the_same_words_are_another_picture_once_the_first_was_handed_over(store, workflow, flow_draws):
-    gates.set_context(None)
     for number in (1, 2):
-        assert provider.generate(store, REQ, "draft").path.is_file() and flow_draws.submitted == number
-    gates.set_context(workflow)
+        assert provider.generate(Outside(store), REQ, "draft").path.is_file() and flow_draws.submitted == number
     flow_draws.submitted = 0
     for _ in (1, 2):
-        assert provider.generate(store, REQ, "step").path.is_file() and flow_draws.submitted == 1
+        assert provider.generate(workflow, REQ, "step").path.is_file() and flow_draws.submitted == 1
 
 
 def test_a_submitted_picture_is_looked_for_with_the_settings_it_was_made_with(store, workflow, monkeypatch):
     chosen = {"credits": 0, "model": "nano-banana-3", "aspect": "1:1", "resolution": "1K"}
-    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1", selection=chosen)
+    provider.Receipt(workflow, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1", selection=chosen)
     looked = []
 
     def collect(page, expected, req, path, *a, **k):
@@ -382,7 +374,7 @@ def test_a_submitted_picture_is_looked_for_with_the_settings_it_was_made_with(st
     monkeypatch.setattr(editor, "collect", collect)
     monkeypatch.setattr(browser, "session", lambda: contextlib.nullcontext(None))
     now = replace(REQ, model="nano-banana-2.1", aspect="16:9", resolution="max")
-    made = provider.Receipt(store, now, "form0").execute()
+    made = provider.Receipt(workflow, now, "form0").execute()
     assert looked == [("1:1", "1K")] and made.details["model"] == "nano-banana-3"
 
 
@@ -403,7 +395,7 @@ def test_a_quote_is_metered_and_only_the_cap_the_user_set_stops_it(store, workfl
         raise InterruptedError("stop before any network activity")
 
     monkeypatch.setattr(editor, "submit", click)
-    receipt = provider.Receipt(store, request, "offline-quote")
+    receipt = provider.Receipt(workflow, request, "offline-quote")
     if cap:
         with pytest.raises(browser.FlowError, match="over_budget"):
             receipt.run_browser(None)
@@ -545,7 +537,7 @@ def test_a_stated_generation_failure_is_told_and_the_next_try_submits_again(stor
     monkeypatch.setattr(editor, "collect", refused)
     for number in (1, 2):
         with pytest.raises(Problem, match="明确表示生成失败"):
-            provider.generate(store, REQ, "form0")
+            provider.generate(workflow, REQ, "form0")
         assert flow_draws.submitted == number
 
 
@@ -556,14 +548,17 @@ def test_a_full_disk_is_not_called_an_unusable_picture(store, monkeypatch):
     monkeypatch.setattr(references, "archive_once", full)
     with pytest.raises(OSError, match="No space left"):
         references.clean_image(store, FIXTURE, **references.GENERATED)
+    channel(monkeypatch, [FIXTURE])
+    with pytest.raises(OSError, match="No space left"):
+        pictures.draw(Outside(store), "a crack", task="one")
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):
-    provider.Receipt(store, REQ, "form0").set(status="opening_project", account="identity1")
+    provider.Receipt(workflow, REQ, "form0").set(status="opening_project", account="identity1")
     monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
     monkeypatch.setattr(editor, "submit", lambda page, expected, mark: mark())
     monkeypatch.setattr(editor, "collect", lambda page, expected, req, path, *a, **k: shutil.copyfile(FIXTURE, path))
-    receipt = provider.Receipt(store, REQ, "form0")
+    receipt = provider.Receipt(workflow, REQ, "form0")
     receipt.read()
     assert receipt.run_browser(None).details["width"] == 1024
 

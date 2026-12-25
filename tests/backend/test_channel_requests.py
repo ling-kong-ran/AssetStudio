@@ -12,14 +12,14 @@ import os
 import stat
 import threading
 from types import SimpleNamespace
-from urllib.error import HTTPError
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import blueprint_vision, media, model_critic, studio_agent, vfx_model
+from ai_stand_ins import in_place_of_the_network
+from core_daemon import blueprint_vision, mcp_workflows, media, studio_agent, vfx_model
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -33,6 +33,18 @@ RETIRED = {
 }
 OWN_KEY = "sk-local-channel-test-1234"
 SAMPLING = {"temperature", "top_p", "top_k"}
+
+
+@pytest.mark.parametrize("key", ["sk-secret\nabcdef", "sk-secret\u200babcdef", "密钥sk-secret"])
+def test_a_key_that_cannot_be_sent_is_refused_when_it_is_saved(tmp_path, key):
+    store = Store(tmp_path / "library")
+    add = lambda text: channels.configure_ai_provider(  # noqa: E731
+        store, "own", name="Own", protocol="openai", capability="dialogue", base_url="https://own.example.invalid", model="m", api_key=text)
+    with pytest.raises(Problem, match="请重新复制") as refused:
+        add(key)
+    assert refused.value.status == 422 and "secret" not in str(refused.value)
+    add(f" {OWN_KEY}\n")  # around it nothing matters
+    assert channels.get_active_llm_config(store)["apiKey"] == OWN_KEY
 
 
 def picture(side=64):
@@ -83,7 +95,6 @@ def add(store, kind, name):
 def provider(monkeypatch):
     """Answers what is posted with `answer(request, body)` and keeps it. A picture is fetched as DRAWN."""
     seen = SimpleNamespace(requests=[], bodies=[], answer=None)
-    real = httpx.Client
 
     def handle(request):
         if request.method == "GET":
@@ -92,10 +103,18 @@ def provider(monkeypatch):
         body = json.loads(request.content) if kind.startswith("application/json") else form(kind, request.content)
         seen.requests.append(request)
         seen.bodies.append(body)
-        return httpx.Response(200, json=seen.answer(request, body))
+        answered = seen.answer(request, body)
+        return answered if isinstance(answered, httpx.Response) else httpx.Response(200, json=answered)
 
-    monkeypatch.setattr(httpx, "Client", lambda **options: real(transport=httpx.MockTransport(handle), **options))
+    in_place_of_the_network(monkeypatch, handle)
     return seen
+
+
+def said(text):
+    """A finished answer, for whichever protocol asked."""
+    return {"choices": [{"finish_reason": "stop", "message": {"content": text}}],
+            "stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]}
 
 
 def form(kind, content):
@@ -125,6 +144,8 @@ def responses(request, body):
     reasoning = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed"}
     call = {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "add_vfx", "arguments": '{"assetId": "spark"}'}
     if len(body["input"]) == 1:
+        words, shown = body["input"][0]["content"]
+        assert words["type"] == "input_text" and shown["type"] == "input_image" and shown["image_url"].startswith("data:image/png;base64,iVBOR")
         return {"status": "completed", "output": [reasoning, call]}
     assert body["input"][1:] == [reasoning, call, {"type": "function_call_output", "call_id": "c1", "output": '{"ok": true}'}]
     return {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "placed"}]}]}
@@ -196,12 +217,6 @@ def test_a_dialogue_channel_talks_calls_a_tool_and_ends(store, provider, monkeyp
         assert part in said
 
 
-def test_openai_gets_a_picture_the_way_its_responses_take_it():
-    text, shown = chat.user_content("responses", "look", [("image/png", b"pixels")])
-    assert text == {"type": "input_text", "text": "look"}
-    assert shown == {"type": "input_image", "image_url": "data:image/png;base64," + base64.b64encode(b"pixels").decode()}
-
-
 @pytest.mark.parametrize("address,openai", [
     ("https://api.openai.com/v1", True), ("https://eu.api.openai.com/v1", True), ("https://api.deepseek.com/v1", False),
     ("https://relay.example.com/api.openai.com/v1", False), ("https://notapi.openai.com.example.com/v1", False), ("", False)])
@@ -218,8 +233,7 @@ def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provid
         if "max_tokens" in body:
             assert request.url.host == "api.anthropic.com" and body["max_tokens"] >= 16000, "thinking counts too"
         text = '{"ok": true}'
-        return {"choices": [{"message": {"content": text}}], "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
-                "candidates": [{"content": {"parts": [{"text": text}]}}]}
+        return said(text)
 
     provider.answer = answer
     config = channels.get_active_llm_config(store)
@@ -250,7 +264,8 @@ def test_an_answer_that_was_cut_off_runs_no_tool_and_is_an_error(store, provider
     monkeypatch.setattr(studio_agent, "_exec_tool", lambda *a: pytest.fail("a tool call that may be cut off"))
     with pytest.raises(Problem) as stopped:
         studio_agent.run_studio_agent(store, message="put a spark here")
-    assert stopped.value.status == 502 and reason in str(stopped.value) and len(provider.requests) == 1
+    assert (stopped.value.status, stopped.value.code) == (502, "ANSWER_CUT_OFF")
+    assert reason in str(stopped.value) and len(provider.requests) == 1
 
 
 @pytest.mark.parametrize("name,answer", [
@@ -264,7 +279,7 @@ def test_an_empty_answer_is_not_reported_as_done(store, provider, name, answer):
     provider.answer = lambda request, body: answer
     with pytest.raises(Problem, match="返回结果为空") as stopped:
         studio_agent.run_studio_agent(store, message="put a spark here")
-    assert stopped.value.status == 502
+    assert (stopped.value.status, stopped.value.code) == (503, "CHANNEL_UNUSABLE")
 
 
 CALL = {"name": "add_vfx", "arguments": '{"assetId": "spark"}'}
@@ -477,6 +492,34 @@ def test_an_unknown_category_or_protocol_is_refused_and_nothing_is_saved(store):
     assert not channels._keys_file(store).exists()
 
 
+@pytest.mark.parametrize("capability, protocol", [("image", "openai"), ("image", "ollama"), ("dialogue", "openai_image"), ("multimodal", "mcp_image")])
+def test_a_channel_cannot_be_saved_with_a_protocol_its_kind_does_not_speak(store, capability, protocol):
+    """It would be found out in the middle of a run."""
+    with pytest.raises(Problem) as refused:
+        channels.configure_ai_provider(store, "own", capability=capability, protocol=protocol, api_key="sk-test")
+    said = str(refused.value)
+    assert refused.value.status == 422 and protocol in said and said.endswith(f"{', '.join(channels.PROTOCOLS[capability])}）")
+    assert not channels._keys_file(store).exists()
+    # Neither by changing one of the two later.
+    fits = channels.PROTOCOLS[capability][0]
+    channels.configure_ai_provider(store, "own", capability=capability, protocol=fits, api_key="sk-test")
+    with pytest.raises(Problem):
+        channels.configure_ai_provider(store, "own", protocol=protocol)
+    with pytest.raises(Problem):
+        channels.configure_ai_provider(store, "own", capability="dialogue" if capability == "image" else "image")
+    [kept] = [p for p in channels.list_ai_providers(store)["providers"] if p["id"] == "own"]
+    assert (kept["capability"], kept["protocol"]) == (capability, fits)
+
+
+def test_a_channel_that_was_saved_with_a_protocol_that_does_not_fit_can_be_put_right(store):
+    channels.configure_ai_provider(store, "own", capability="image", protocol="openai_image", api_key="sk-test")
+    file = channels._keys_file(store)
+    file.write_text(file.read_text(encoding="utf-8").replace('"openai_image"', '"openai"'), encoding="utf-8")
+    channels.configure_ai_provider(store, "own", name="Pictures", enabled=False)
+    channels.configure_ai_provider(store, "own", protocol="openai_image", enabled=True)
+    assert channels.get_active_image_config(store)["protocol"] == "openai_image"
+
+
 def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store):
     add(store, "builtin", "vision_reviewer")
     chosen = add(store, "template", "deepseek")
@@ -508,38 +551,20 @@ def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store)
     assert json.loads(file.read_text(encoding="utf-8"))["providers"]["gone_api"] == leftover
 
 
-@pytest.fixture
-def reviewer(monkeypatch):
-    """The provider behind the picture review, which sends with urllib. `fails`: what it raises instead of an answer."""
-    class Sent(list):
-        fails = None
-
-    sent = Sent()
-
-    class Opener:
-        def open(self, request, timeout):
-            assert timeout == model_critic.TIMEOUT, "the models think before they answer"
-            sent.append((request, json.loads(request.data)))
-            if sent.fails:
-                raise sent.fails
-            text = '{"criticScore": 80, "verdict": "ok", "defects": []}'
-            return io.BytesIO(json.dumps({"choices": [{"message": {"content": text}}], "content": [{"type": "text", "text": text}],
-                                          "candidates": [{"content": {"parts": [{"text": text}]}}]}).encode())
-
-    monkeypatch.setattr("urllib.request.build_opener", lambda *_: Opener())
-    return sent
+SCORE = '{"criticScore": 80, "verdict": "ok", "defects": []}'
 
 
 @pytest.mark.parametrize("kind,name", every_channel("dialogue", "multimodal"))
-def test_the_picture_review_uses_the_channel_that_is_set_up(store, reviewer, tmp_path, kind, name):
+def test_the_picture_review_uses_the_channel_that_is_set_up(store, provider, tmp_path, kind, name):
     channel = add(store, kind, name)
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
-    hit, said = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
-    assert said == "ok" and hit["criticModel"] == f"{channel['id']}:{channel['model']}"
-    [(request, body)] = reviewer
-    assert request.full_url.startswith(channel["baseUrl"]) and "sk-test" not in request.full_url
-    assert "sk-test" in " ".join(request.headers.values())
+    provider.answer = lambda request, body: said(SCORE)
+    hit, why = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
+    assert why == "ok" and hit["criticModel"] == f"{channel['id']}:{channel['model']}"
+    [request], [body] = provider.requests, provider.bodies
+    assert str(request.url).startswith(channel["baseUrl"]) and "sk-test" not in str(request.url)
+    assert "sk-test" in " ".join(request.headers.values()) and base64.b64encode(picture()).decode() in json.dumps(body)
     assert set(body) <= {"model", "messages", "contents", "max_tokens"}
     assert body.get("max_tokens", 16000) >= 16000 and ("max_tokens" in body) == (channel["protocol"] == "anthropic")
 
@@ -547,8 +572,9 @@ def test_the_picture_review_uses_the_channel_that_is_set_up(store, reviewer, tmp
 @pytest.mark.parametrize("variable,model", [("GEMINI_API_KEY", "gemini-helium"), ("ANTHROPIC_API_KEY", "claude-opus-5-6"),
                                             ("DASHSCOPE_API_KEY", "qwen3.7-plus"), ("OPENROUTER_API_KEY", "anthropic/claude-opus-5.6"),
                                             ("OPENAI_API_KEY", "gpt-6-luna")])
-def test_the_picture_review_with_a_key_from_the_environment(store, reviewer, tmp_path, monkeypatch, variable, model):
+def test_the_picture_review_with_a_key_from_the_environment(store, provider, tmp_path, monkeypatch, variable, model):
     monkeypatch.setenv(variable, "sk-test")
+    provider.answer = lambda request, body: said(SCORE)
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
     hit, _ = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
@@ -556,24 +582,30 @@ def test_the_picture_review_with_a_key_from_the_environment(store, reviewer, tmp
 
 
 @pytest.mark.parametrize("fails,reason", [
-    (lambda: TimeoutError("timed out"), "timed out"),
-    (lambda: HTTPError("https://x.invalid", 400, "Bad Request", {}, io.BytesIO(b"this model takes no pictures")), "this model takes no pictures"),
+    (httpx.ReadTimeout("timed out"), "180 秒内没有收到接口的答复"),
+    (httpx.Response(400, text="this model takes no pictures"), "this model takes no pictures"),
 ], ids=["timeout", "refused"])
 @pytest.mark.parametrize("vision", [True, False])
-def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, reviewer, tmp_path, monkeypatch, vision, fails, reason):
+def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, provider, tmp_path, monkeypatch, vision, fails, reason):
     """Only the reviewer that is set up gives the score: nobody else is asked after a failure, not even with a key in the environment."""
     monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
     for name in ("openai", "gemini", "anthropic"):  # the last one is the active dialogue model
         add(store, "earlier", name)
     if vision:
         add(store, "builtin", "vision_reviewer")
-    reviewer.fails = fails()
+
+    def answer(request, body):
+        if isinstance(fails, Exception):
+            raise fails
+        return fails
+
+    provider.answer = answer
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
     with pytest.raises(Problem) as stopped:
         blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="byok", store=store)
-    [(request, body)] = reviewer
-    assert request.host == ("openrouter.ai" if vision else "api.anthropic.com")
+    [request], [body] = provider.requests, provider.bodies
+    assert request.url.host == ("openrouter.ai" if vision else "api.anthropic.com")
     assert stopped.value.code == "CRITIC_NO_SCORE" and reason in str(stopped.value) and body["model"] in str(stopped.value)
 
 
@@ -583,6 +615,64 @@ def test_a_vision_channel_that_is_switched_off_is_not_asked(store):
     assert channels.get_reviewer_config(store)["id"] == "vision_reviewer"
     channels.configure_ai_provider(store, "vision_reviewer", enabled=False)
     assert channels.get_reviewer_config(store)["id"] == "anthropic"
+
+
+def test_the_dialogue_channel_that_was_chosen_answers_or_nobody(store, monkeypatch):
+    """Another one that is set up does not take its place, and neither does an agent program."""
+    add(store, "earlier", "anthropic")
+    add(store, "earlier", "openai")  # chosen last
+    assert channels.get_active_llm_config(store)["id"] == "openai"
+    channels.configure_ai_provider(store, "openai", enabled=False)
+    with pytest.raises(Problem, match="已停用") as off:
+        channels.get_active_llm_config(store)
+    assert off.value.code == "CHANNEL_UNUSABLE"
+    detail = mcp_workflows.environment(store)["dialogueModel"]
+    assert not detail["ok"] and detail["detail"] == str(off.value)
+    channels.configure_ai_provider(store, "openai", enabled=True)
+    known = channels.get_decrypted_key
+
+    def unreadable(where, name):
+        if name == "openai":
+            raise Problem(500, "cannot read this key")
+        return known(where, name)
+
+    monkeypatch.setattr(channels, "get_decrypted_key", unreadable)
+    with pytest.raises(Problem, match="cannot read this key"):
+        channels.get_active_llm_config(store)
+    monkeypatch.undo()
+    file = channels._keys_file(store)
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    del saved["providers"]["openai"]
+    file.write_text(json.dumps({**saved, "activeLlm": "gone"}), encoding="utf-8")
+    with pytest.raises(Problem, match="已经不在了"):
+        channels.get_active_llm_config(store)
+
+
+def test_without_a_choice_the_first_dialogue_channel_that_is_on_answers(store):
+    assert channels.get_active_llm_config(store) is None
+    first, second = add(store, "earlier", "openai"), add(store, "earlier", "anthropic")
+    file = channels._keys_file(store)
+    file.write_text(json.dumps({**json.loads(file.read_text(encoding="utf-8")), "activeLlm": None}), encoding="utf-8")
+    found = [channels.get_active_llm_config(store)["id"]]
+    channels.configure_ai_provider(store, found[0], enabled=False)
+    file.write_text(json.dumps({**json.loads(file.read_text(encoding="utf-8")), "activeLlm": None}), encoding="utf-8")
+    found.append(channels.get_active_llm_config(store)["id"])
+    assert sorted(found) == sorted([first["id"], second["id"]])
+
+
+def test_a_vision_channel_whose_key_cannot_be_read_is_an_error(store, monkeypatch):
+    add(store, "earlier", "anthropic")
+    add(store, "builtin", "vision_reviewer")
+    known = channels.get_decrypted_key
+
+    def unreadable(where, name):
+        if name == "vision_reviewer":
+            raise Problem(500, "cannot read this key")
+        return known(where, name)
+
+    monkeypatch.setattr(channels, "get_decrypted_key", unreadable)
+    with pytest.raises(Problem, match="cannot read this key"):
+        channels.get_reviewer_config(store)
 
 
 def test_no_channel_starts_with_a_model_that_is_switched_off():

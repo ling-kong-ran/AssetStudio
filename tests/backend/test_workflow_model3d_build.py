@@ -1,6 +1,6 @@
 """The part build graph (owner C): choose, shape, ready + picture + website, uv, mat, maps, partcheck, partreview.
 
-Only the agent CLI (`agent_step.run_cli`) and the desktop app (scripted_websites.py) are faked. Stores, records, runtime, GLB
+Only the agent CLI (`ai.agent.run_session`) and the desktop app (scripted_websites.py) are faked. Stores, records, runtime, GLB
 files, the program checks and (where it is installed) Blender are real.
 """
 
@@ -12,9 +12,11 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+import image_channel
 import numpy as np
 import pytest
 from PIL import Image
+from _workflow_model3d_helpers import said
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
 from scripted_websites import Websites, websites  # noqa: F401  (fixture)
@@ -22,7 +24,7 @@ from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
 from core_daemon import agent_cli, agent_files, blender, material_process, provider_login, website_task
-from core_daemon.ai import channels, image_channels
+from core_daemon.ai import channels, programs
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
 from core_daemon.store import Problem, Store
@@ -107,7 +109,7 @@ def harness(tmp_path, sites):
 
 
 class FakeAgent:
-    """Stands in for `agent_step.run_cli`: the first rule whose needle is in the instruction answers."""
+    """Stands in for `ai.agent.run_session`: the first rule whose needle is in the instruction answers."""
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
@@ -116,12 +118,13 @@ class FakeAgent:
     def when(self, needle: str, *replies) -> None:
         self.rules.append((needle, list(replies)))
 
-    def __call__(self, instruction, work_dir, *, cli, scope, timeout, cancel, on_event) -> str:
+    def __call__(self, ctx, instruction, work_dir, *, program=None, **_options):
         work_dir = Path(work_dir)
+        (work_dir / "result.json").unlink(missing_ok=True)
         call = {
             "instruction": instruction,
             "dir": work_dir,
-            "cli": cli,
+            "cli": program,
             "files": sorted(p.name for p in work_dir.iterdir()),
         }
         self.calls.append(call)
@@ -132,8 +135,8 @@ class FakeAgent:
                     reply = reply(call)
                 if isinstance(reply, dict):
                     (work_dir / "result.json").write_text(json.dumps(reply), encoding="utf-8")
-                    return json.dumps(reply)
-                return reply or ""
+                    return said(work_dir, None)
+                return said(work_dir, reply)
         raise AssertionError(f"no rule for: {instruction[:120]}")
 
     def asked(self, needle: str) -> list[dict]:
@@ -512,17 +515,18 @@ class Painter:
     """The image channel of the settings."""
 
     def __init__(self, monkeypatch, *pictures):
-        self.pictures, self.prompts = list(pictures), []
+        self.pictures, self.prompts, self.refs = list(pictures), [], []
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
-        monkeypatch.setattr(image_channels, "generate_conditioned_image", self.generate)
+        image_channel.painter(monkeypatch, self.draw)
 
-    def generate(self, store, prompt, refs, **kwargs):
+    def draw(self, prompt, refs):
         self.prompts.append(prompt)
+        self.refs.append(refs)
         picture = self.pictures.pop(0)
         if isinstance(picture, Exception):
             raise picture
-        return {"source": "byok", "imageBytes": picture, "channelName": "fake", "model": "fake"}
+        return picture
 
 
 def png(color) -> bytes:
@@ -550,9 +554,6 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     ask(monkeypatch)
     glb = box_glb(tmp_path / "site.glb")
     painter = Painter(monkeypatch, png((10, 20, 30)), png((40, 50, 60)))
-    refs = []
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", lambda store, prompt, given, **kw: (
-        refs.append([Path(p).name for p in given]), painter.generate(store, prompt, given, **kw))[1])
     before = tmp_path / "before.png"
     before.write_bytes(png((1, 2, 3)))
     state = {**site_state(tmp_path), "singlePath": None, "previous": {"glbPath": "x", "singlePath": str(before)}}
@@ -564,7 +565,7 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     for _ in (1, 2):
         with harness.node("picture", restart(harness, ctx) if _ == 2 else ctx):
             drawn = build.picture(state)
-    assert len(painter.prompts) == 1 and state["request"] in painter.prompts[0] and refs[0][-1] == "before.png"
+    assert len(painter.prompts) == 1 and state["request"] in painter.prompts[0] and painter.refs[0][-1] == before.read_bytes()
     state.update(drawn)
     on_site(harness, sites, state, glb)
     assert state["request"] in sites.visits[-1].task.description
@@ -604,7 +605,7 @@ def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it
     with harness.node("choose") as ctx:
         assert "tripo" in build.gather_facts(ctx, state)["available"]
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
-        monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
+        monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
         assert build.gather_facts(ctx, state)["available"] == ["blender"]
 
 
@@ -623,7 +624,7 @@ def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, 
 
 def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness, sites, monkeypatch, tmp_path):
     monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
     with harness.node("picture") as ctx, pytest.raises(Problem) as err:
         build.picture({**site_state(tmp_path), "singlePath": None})
     assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "Tripo" in str(err.value) and "炮塔" in str(err.value)

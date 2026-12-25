@@ -37,8 +37,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, editors, headless, run_program, turn_work
-from core_daemon.ai import channels
+from core_daemon import editors, headless, run_program, turn_work
+from core_daemon.ai import channels, net, programs
 from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
 from core_daemon.store import Problem, Store
@@ -258,7 +258,7 @@ class World:
         self.tools: list[tuple[int, float]] = []  # the programs of these tools
         self.around: list[Any] = []  # what runs beside the app, as context managers
         self._silent = socket.create_server(("127.0.0.1", 0), backlog=64)
-        self._program, self._transport, self._submit = run_program.run, httpx.HTTPTransport.handle_request, Store.submit
+        self._program, self._transport, self._submit = run_program.run, httpx.AsyncHTTPTransport.handle_async_request, Store.submit
         tools = folder / "programs"
         tools.mkdir(exist_ok=True)
         claude = tools / ("claude.exe" if os.name == "nt" else "claude")
@@ -277,17 +277,20 @@ class World:
 
         patch.setattr(RunCtx, "enter_node", entered)
         patch.setattr(run_program, "run", self._run)
-        patch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: self._web(_transport, request))
+        patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda _transport, request: self._web(_transport, request))
+        patch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: self._nobody("the address")(request.url))
         patch.setattr(Store, "submit", lambda store, ident, command, **k: self._command(store, ident, command, **k))
         patch.setattr(headless.Browser, "page", lambda browser, _answer, script: self._opened(browser, script))
         patch.setattr(headless, "script", lambda page: folder / page / "page.js")
+        for pauses in ("PAUSES", "SHORT_PAUSES"):  # a service that is down stays down until the person goes on
+            patch.setattr(net, pauses, ())
         patch.setattr(gas, "_card", [""])
         # The app draws a motion by itself, which takes seconds and asks nobody.
         patch.setattr(motion_look, "picture", lambda motion, frame, view, *, size=(340, 340), **_: Image.open(io.BytesIO(picture([frame, view], size))))
-        patch.setattr(agent_cli, "_which_cli", lambda name: str(claude) if name == "claude" else None)
+        patch.setattr(programs, "_which_cli", lambda name: str(claude) if name == "claude" else None)
         patch.setattr(editors, "discover_editor", lambda kind, **k: found(kind, **k) if kind == "blender" else {
             **found(kind, **k), "path": None, "version": None})
-        agent_cli.save_cli_settings(self.store, preferred_cli="claude")
+        programs.save_cli_settings(self.store, preferred_cli="claude")
 
     def _ask(self, what: str, question: Any = "") -> str:
         return self.trap(what, json.dumps(plain(question, self), sort_keys=True), self.open)
@@ -434,15 +437,15 @@ class World:
 
     # ---------------------------------------------------------------- the network
 
-    def _web(self, transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+    async def _web(self, transport: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
         host = request.url.host.partition(".")[0]
         if host not in ("words", "pictures"):
             raise AssertionError(f"no stand-in for the address {request.url}")
-        body = request.read()
+        body = await request.aread()
         verdict = self._ask("model", json.loads(body)) if host == "words" else self._ask("picture")
         if verdict == "hold":
             address = httpx.URL(f"http://127.0.0.1:{self._silent.getsockname()[1]}/")
-            return self._transport(transport, httpx.Request("GET", address, extensions=request.extensions))
+            return await self._transport(transport, httpx.Request("GET", address, extensions=request.extensions))
         if verdict != "pass":
             status, said = (503, BROKE) if verdict == "fail" else (401, REFUSED)
             return httpx.Response(status, json={"error": {"message": said}}, request=request)
@@ -450,7 +453,7 @@ class World:
             data = [{"b64_json": base64.b64encode(self.draw(body.decode("utf-8", "replace"))).decode()}]
             return httpx.Response(200, json={"data": data}, request=request)
         asked = json.loads(body)["messages"][0]["content"]
-        text = asked if isinstance(asked, str) else "\n".join(part["text"] for part in asked if part["type"] == "text")
+        text = asked if isinstance(asked, str) else asked[0]["text"]  # then come its pictures, each with its name
         answer = self.model(text)
         answer = answer if isinstance(answer, str) else json.dumps(answer)
         return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]}, request=request)

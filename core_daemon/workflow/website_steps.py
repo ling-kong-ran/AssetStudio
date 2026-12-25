@@ -132,7 +132,6 @@ def _session(ctx: Any, task: Task) -> Outcome:
         raise Cancelled()
     ctx.log(tr("Agent 开始在 {site} 上操作", site=_name(task.site)))
     last = ""
-    events = agent_step._event_sink(ctx)
     try:
         # The session that had the page before may have met something while this one waited.
         if wall := _wall(ctx, task.site):
@@ -141,10 +140,7 @@ def _session(ctx: Any, task: Task) -> Outcome:
             skill = agent_skills.files_in_effect(ctx.store, SKILL)["SKILL.md"].decode("utf-8")
             said = agent_step.run_cli(
                 INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
-                work_dir, cli=None, scope="website", timeout=website_task.SESSION_S, cancel=ctx.cancel,
-                # website_task writes one line for every action already.
-                on_event=lambda item: None if item.get("kind") == "tool" else events(item), done=session.finished,
-            )
+                work_dir, cli=None, scope="website", timeout=website_task.SESSION_S, done=session.finished)
             if said.strip():
                 last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split())[:300])
     except Cancelled:

@@ -20,7 +20,7 @@ from core_daemon import (
     mesh_clearance, model_critic, planner, projects, reference_jobs, run_program, skill_store, stage_quality, storage,
     turnaround_draw, vfx_model,
 )
-from core_daemon.ai import channels
+from core_daemon.ai import channels, commands
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow import api as workflow_api, gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
@@ -66,6 +66,8 @@ QUESTIONS = {
     "which programs are there": (agent_cli, "list_cli_capabilities", lambda store: build.gather_facts(
         SimpleNamespace(store=store, cancel=None, records=SimpleNamespace(run=lambda _run_id: {"input": {}}), root_run_id="r1",
                         log=lambda _line: None), {})),
+    "can the program be confined": (commands.subprocess, "run", lambda store: commands.build(
+        store, "antigravity", str(store.root / "agy"), "a question", store.root, tools=None)),
     "what is the project about": (projects, "resolve_write_project", concept_guide.active_project_brief),
     "how do you recover from this": (agent_skills, "read_skill_layered", lambda store: agent_skills.extract_error_recovery("BOOM", "boom", store=store)),
     "do two parts touch": (mesh_clearance, "_Part", lambda store: mesh_clearance.measure([(SimpleNamespace(indices=[(0, 1, 2)]), None)] * 2, ["a", "b"])),

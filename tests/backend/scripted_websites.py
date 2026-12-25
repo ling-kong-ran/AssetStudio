@@ -1,21 +1,25 @@
 """The model websites, for tests of the workflows that use them: the sessions, the sign-in check and the library are the real ones.
 
-Stood in for are the desktop app (website_desktop.py), whose page only says who is signed in, and the agent program, which is a function
-of the test here. test_website_run.mjs runs the real ones on websites of its own."""
+Stood in for are the desktop app (website_desktop.py), whose page only says who is signed in, and the process of the agent program,
+which is a function of the test here. test_website_run.mjs runs the real ones on websites of its own."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 import pytest
 
-from core_daemon import agent_cli, provider_login, store as store_module, turn_work, website_task
+from core_daemon import agent_cli, provider_login, run_program, store as store_module, turn_work, website_task
+from core_daemon.ai import agent
+from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.store import Store
 from core_daemon.website_task import Outcome, Session
 from core_daemon.workflow.model3d import agent_step
 
+from other_programs import installed
 from website_desktop import Desktop, Page
 
 Step = Callable[["Visit"], Any]
@@ -26,6 +30,7 @@ class Visit:
 
     def __init__(self, store: Store, work_dir: Path, instruction: str):
         self.store, self.work_dir, self.instruction = store, work_dir, instruction
+        self.says = "The page is open."  # besides what the step returns, its last word
         self.session: Session = website_task._opened[work_dir.resolve()].session
         self.task = self.session.task
 
@@ -65,7 +70,8 @@ class Websites:
         self.ended: list[tuple[str, Outcome]] = []  # (task id, outcome) of every session, those without a program too
         self.signed: dict[str, bool | None] = {site: True for site in provider_login.SITES}  # what the pages show
         self.checked: list[str] = []                # the sites whose page was asked who is signed in
-        self.others: Callable[..., str] = _unexpected  # the agent program in any other scope
+        self.others: Callable[..., agent.Said] = _unexpected  # `ai.agent.run_session` in any other scope
+        self._session, self._start = agent.run_session, run_program.run
         self._desktop: Desktop | None = None
         close = website_task.close
 
@@ -76,9 +82,10 @@ class Websites:
 
         monkeypatch.setattr(website_task, "close", closes)
         monkeypatch.setattr(website_task, "POLL_S", 0.01)
-        monkeypatch.setattr(agent_cli, "website_cli", lambda store, cli=None: ("claude", "mock"))
+        installed(monkeypatch, "claude")
         monkeypatch.setattr(agent_cli, "invoke_json", self._judge)
-        monkeypatch.setattr(agent_step, "run_cli", self._run_cli)
+        monkeypatch.setattr(agent, "run_session", self._run_session)
+        monkeypatch.setattr(run_program, "run", self._run)
 
     def online(self, store: Store) -> None:
         """The desktop app runs, until `offline`."""
@@ -103,20 +110,33 @@ class Websites:
         (site,) = (site for site, row in provider_login.SITES.items() if row["domain"] in prompt)
         return {"signedIn": self.signed[site]}
 
-    def _run_cli(self, instruction, work_dir, *, cli, scope, timeout, cancel, on_event, done=None) -> str:
-        if scope != "website":
-            return self.others(instruction, work_dir, cli=cli, scope=scope, timeout=timeout, cancel=cancel, on_event=on_event)
-        self.told.append({"instruction": instruction, "timeout": timeout, "cli": cli})
-        visit = Visit(agent_step.gates.context().store, Path(work_dir), instruction)
+    def _run_session(self, ctx, instruction, work_dir, *, scope, **options) -> agent.Said:
+        return (self._session if scope == "website" else self.others)(ctx, instruction, work_dir, scope=scope, **options)
+
+    def _run(self, argv, *, cwd=None, timeout=None, done_event=None, on_stdout_line=None, **options):
+        """In place of the process of Claude Code on a website. Any other program is started."""
+        if argv[0] != "/programs/claude":
+            return self._start(argv, cwd=cwd, timeout=timeout, done_event=done_event, on_stdout_line=on_stdout_line, **options)
+        instruction = argv[argv.index("-p") + 1].removeprefix(UNTRUSTED_CONTENT_NOTICE + "\n\n")
+        self.told.append({"instruction": instruction, "timeout": timeout})
+        visit = Visit(agent_step.gates.context().store, Path(cwd), instruction)
         self.visits.append(visit)
-        on_event({"kind": "tool", "tool": "provider_browser", "text": "click"})
-        on_event({"kind": "message", "text": "The page is open."})
+        lines = []
+
+        def say(**event: Any) -> None:
+            lines.append(json.dumps(event) + "\n")
+            on_stdout_line(lines[-1])
+
+        say(type="assistant", message={"content": [{"type": "tool_use", "name": "provider_browser", "input": {"action": "click"}}]})
         said = self.script.pop(0)(visit)
-        assert done is visit.session.finished, "the program is ended when its work is accepted"
-        return said if isinstance(said, str) else ""
+        if visit.says:
+            say(type="assistant", message={"content": [{"type": "text", "text": visit.says}]})
+        assert done_event is visit.session.finished, "the program is ended when its work is accepted"
+        say(type="result", subtype="success", is_error=False, result=said if isinstance(said, str) else "")
+        return 0, "".join(lines).encode(), b"", False
 
 
-def _unexpected(instruction, *_args, **_options) -> str:
+def _unexpected(_ctx, instruction, *_args, **_options) -> agent.Said:
     raise AssertionError(f"no agent is expected here: {instruction[:120]}")
 
 

@@ -257,7 +257,7 @@ def test_the_colours_of_any_asset_are_found_and_scored(tmp_path, colour, name):
 
 # ---------------------------------------------------------------- the critic
 
-PROVIDERS = ("_call_byok_vlm_critic", "_call_ollama_vlm_critic", "_call_claude_cli_critic", "_call_codex_cli_critic")
+PROVIDERS = ("_call_byok_vlm_critic", "_call_ollama_vlm_critic", "_call_program_critic")
 
 
 def reviewer(score):
@@ -283,10 +283,11 @@ def test_the_measured_critic_needs_no_model_and_one_that_was_asked_for_is_not_re
     local = audit("local_cv")
     assert local["criticMode"] == "local_cv_critic" and local["criticScore"] is not None
     assert local["passed"] is False and local["defects"]
-    for provider in PROVIDERS:
-        monkeypatch.setattr(bv, provider, lambda *args, **kwargs: (None, "expired"))
+    for provider in PROVIDERS[:2]:
+        monkeypatch.setattr(bv, provider, lambda *args, **kwargs: (None, "not set up"))
+    monkeypatch.setattr(bv, PROVIDERS[2], lambda images, program, *args, **kwargs: (None, f"{program} expired"))
     for asked, tiers in (("auto", ["byok", "ollama", "claude", "codex"]), ("codex", ["codex"])):
-        with pytest.raises(Problem, match="expired") as refused:  # what each of them replied
+        with pytest.raises(Problem, match="codex expired") as refused:  # what each of them replied
             audit(asked)
         assert refused.value.status == 502 and refused.value.code == "CRITIC_NO_SCORE"
         assert [row["tier"] for row in refused.value.extra["providerTrace"]] == tiers
