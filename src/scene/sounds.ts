@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { shorten } from "../sfx/model";
 import type { AudioCategory, RowSound, Scene, SceneActor, SceneAudioClip, SceneItem } from "../types";
 import type { SceneProblem } from "./format";
 
@@ -70,7 +71,7 @@ export function readSound(raw: object): LibrarySound {
 }
 
 /** A sound of the library as a clip of the time line. */
-export const clipOf = ({ id, name, url, durationSec, category, prompt, waveform }: LibrarySound, volume = 0.9) => ({ audioId: id, name, url, durationSec, category, prompt, waveform, volume });
+export const clipOf = ({ id, name, url, durationSec, category, prompt, waveform }: LibrarySound) => ({ audioId: id, name, url, durationSec, category, prompt, waveform, volume: 1 });
 
 /** What a sound is called that so far is only wanted. */
-export const shortName = (words: string) => words.trim().split("\n")[0].slice(0, 40);
+export const shortName = (words: string) => shorten(words.trim().split("\n")[0], 40);

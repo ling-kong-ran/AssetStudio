@@ -1,0 +1,107 @@
+{
+  "slug": "winter_trunks",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "雪地枯林",
+      "description": "雪坡上立着高高的光树干，清晨的阳光从后面穿过来，雪上全是蓝灰色的影子",
+      "tags": [
+        "室外"
+      ]
+    },
+    "zh-TW": {
+      "name": "雪地枯林",
+      "description": "雪坡上立著高高的光樹幹，清晨的陽光從後面穿過來，雪上全是藍灰色的影子",
+      "tags": [
+        "室外"
+      ]
+    },
+    "en": {
+      "name": "Bare forest in snow",
+      "description": "Tall bare trunks on snowy slopes, early sun from behind them, blue-grey shadows across the snow",
+      "tags": [
+        "Outdoors"
+      ]
+    },
+    "ja": {
+      "name": "雪の枯れ林",
+      "description": "雪の斜面に立つ高い裸の幹。朝の光が後ろから差し込み、雪に青灰色の影が伸びる",
+      "tags": [
+        "屋外"
+      ]
+    },
+    "ko": {
+      "name": "눈 덮인 마른 숲",
+      "description": "눈 비탈에 선 높고 헐벗은 줄기, 뒤에서 드는 이른 아침 햇살, 눈 위에 늘어진 청회색 그림자",
+      "tags": [
+        "야외"
+      ]
+    },
+    "de": {
+      "name": "Kahler Wald im Schnee",
+      "description": "Hohe kahle Stämme an verschneiten Hängen, frühe Sonne von hinten, blaugraue Schatten im Schnee",
+      "tags": [
+        "Außen"
+      ]
+    },
+    "fr": {
+      "name": "Forêt nue sous la neige",
+      "description": "Hauts troncs nus sur des pentes enneigées, soleil matinal à contre-jour, ombres gris-bleu sur la neige",
+      "tags": [
+        "Extérieur"
+      ]
+    },
+    "es": {
+      "name": "Bosque desnudo en la nieve",
+      "description": "Troncos altos y desnudos en laderas nevadas, sol temprano por detrás, sombras gris azuladas en la nieve",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Floresta nua na neve",
+      "description": "Troncos altos e nus em encostas nevadas, sol da manhã por trás, sombras cinza-azuladas na neve",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "ru": {
+      "name": "Голый лес в снегу",
+      "description": "Высокие голые стволы на снежных склонах, раннее солнце сзади, сизые тени на снегу",
+      "tags": [
+        "Под открытым небом"
+      ]
+    },
+    "it": {
+      "name": "Bosco spoglio nella neve",
+      "description": "Alti tronchi spogli su pendii innevati, sole del mattino da dietro, ombre grigio-azzurre sulla neve",
+      "tags": [
+        "Esterni"
+      ]
+    },
+    "tr": {
+      "name": "Karda çıplak orman",
+      "description": "Karlı yamaçlarda yüksek çıplak gövdeler, arkadan gelen sabah güneşi, kar üzerinde mavi-gri gölgeler",
+      "tags": [
+        "Dış mekân"
+      ]
+    },
+    "pl": {
+      "name": "Nagi las w śniegu",
+      "description": "Wysokie nagie pnie na ośnieżonych zboczach, wczesne słońce z tyłu, niebieskoszare cienie na śniegu",
+      "tags": [
+        "Plener"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室外"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

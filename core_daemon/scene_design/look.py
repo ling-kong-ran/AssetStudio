@@ -21,19 +21,33 @@ def seen(scene: dict[str, Any], track: dict[str, Any], frame: int) -> dict[str, 
     return {**camera.at(track, frame), "lens": {"focus": track["focus"][frame], "fStop": lens.get("fStop"), "sensor": lens.get("sensor", schema.SENSOR)}}
 
 
-def _over(store: Store, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """What the page draws the interfaces of a scene from, as they are in their projects now."""
+def _interfaces(store: Store, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The interface projects of these rows as they are now, by their id."""
     from .. import ui_vector
+
+    documents = {name: ui_vector.load_document(store, name) for name in {row["projectId"] for row in rows}}
+    for row in rows:
+        if all(board["id"] != row["artboardId"] for board in documents[row["projectId"]]["artboards"]):
+            raise Problem(404, tr("场景里的界面 {id} 不在它的界面工程里", id=row["artboardId"]), code="UI_ARTBOARD")
+    return documents
+
+
+def lacking(store: Store, rows: list[dict[str, Any]]) -> list[str]:
+    """What the interfaces of a scene are drawn without: a picture leaves its place empty, a font is another one."""
+    from ..ui_design import files, look
+
+    names = sorted({name for document in _interfaces(store, rows).values() for name in look.named_files(document) if files.find(store, name) is None})
+    return [tr("画面上的界面少了图片或字体文件：{names}", names=", ".join(names))] if names else []
+
+
+def _over(store: Store, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """What the page draws the interfaces of a scene from. What it is drawn without, `lacking` says."""
     from ..ui_design import files, look
     from ..ui_design.schema import icons
 
     if not rows:
         return {}
-    documents = {name: ui_vector.load_document(store, name) for name in {row["projectId"] for row in rows}}
-    for row in rows:
-        if all(board["id"] != row["artboardId"] for board in documents[row["projectId"]]["artboards"]):
-            raise Problem(404, tr("场景里的界面 {id} 不在它的界面工程里", id=row["artboardId"]), code="UI_ARTBOARD")
-    faces = look.faces()
+    documents, faces = _interfaces(store, rows), look.faces()
     places = {name: files.find(store, name) for name in {*faces.values(), *(name for document in documents.values() for name in look.named_files(document))}}
     there = {name: (place.read_bytes(), look.MIMES[place.suffix]) for name, place in places.items() if place}
     return {"over": {"rows": rows, "documents": documents, "icons": icons(), "files": sorted(there), "faces": faces}, "files": there}

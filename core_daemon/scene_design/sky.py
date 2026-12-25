@@ -72,6 +72,7 @@ def colors(sky: dict[str, Any], ground: np.ndarray, store: Any) -> Sky:
 
 def open_air(sky: dict[str, Any], ground: np.ndarray, store: Any) -> Sky:
     height, side, haze, layer = sky["sun"]["height"], sky["sun"]["side"], sky["haze"], sky.get("clouds")
+    ground = (ground + ground @ LUMINANCE) / 2  # air and clouds get light from many kilometres of land, which is not all of one colour
     sent_back = tuple(ground.round(2).tolist())
     picture = np.zeros((HEIGHT, WIDTH, 3), "f4")
     with ThreadPoolExecutor(1) as pool:

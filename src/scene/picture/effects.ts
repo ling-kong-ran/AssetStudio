@@ -59,4 +59,3 @@ export function createEffectPlaces(actorOf: (id: string) => { row: ActorRow; bod
     },
   };
 }
-export type EffectPlaces = ReturnType<typeof createEffectPlaces>;

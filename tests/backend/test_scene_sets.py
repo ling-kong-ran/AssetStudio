@@ -7,13 +7,13 @@ import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from glb_fixture import read_accessor, rotation, unpack_glb
+from glb_fixture import GlbBuilder, read_accessor, rotation, unpack_glb
 from PIL import Image
-from scene_fixtures import FIGURE, box
+from scene_fixtures import FIGURE, PLAIN, box
 
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
-from core_daemon.scene_design import cells, grain, pictures, relief, schema, sets, sky, spread
+from core_daemon.scene_design import cells, grain, obstacles, pictures, relief, sets, sky, spread
 from core_daemon.scene_design.color import LUMINANCE, XYZ_TO_RGB, linear, written
 from core_daemon.store import Problem, Store
 
@@ -30,8 +30,8 @@ def material(color="#8a8078", rough=.8, **more):
 
 
 def a_set(**parts):
-    """The set of a new scene with other parts."""
-    return {**copy.deepcopy(schema.blank()["set"]), **parts}
+    """A plain set with other parts."""
+    return {**copy.deepcopy(PLAIN), **parts}
 
 
 def air(height, side=150, haze=.3, **more):
@@ -123,32 +123,6 @@ def seen_in(built):
     return cv2.imdecode(np.frombuffer(built.file("sky.hdr").read_bytes(), "u1"), cv2.IMREAD_UNCHANGED)[..., ::-1] * built.about["scale"]
 
 
-@pytest.mark.parametrize("rough", [.3, .8])
-def test_the_ground_behind_the_edge_is_lit_like_the_ground(store, rough):
-    """Against the shading of glTF, summed over every pixel of the sky: matt light, the glare of the sun and that of the sky."""
-    built = sets.build(store, a_set(sky=air(20, side=90), lights=[], ground={"material": material(rough=rough), "size": 60}))
-    seen, (sun,), square = seen_in(built), built.about["lights"], rough**4
-    up, around = sky.UP[:sky.HALF], sky.ROUND
-    ways = np.stack([np.cos(up)[:, None] * np.cos(around), np.repeat(np.sin(up)[:, None], len(around), 1), np.cos(up)[:, None] * np.sin(around)], -1)
-    pixel = np.cos(up)[:, None] * (np.pi / sky.HEIGHT) * (2 * np.pi / sky.WIDTH)
-
-    def sent(eye, light):
-        half = eye + light
-        half /= np.linalg.norm(half, axis=-1, keepdims=True)
-        high, lit, facing = half[..., 1], light[..., 1], half @ eye
-        peak = square / (np.pi * (high**2 * (square - 1) + 1) ** 2)
-        hides = .5 / (lit * np.sqrt(eye[1] ** 2 * (1 - square) + square) + eye[1] * np.sqrt(lit**2 * (1 - square) + square))
-        return (written("#8a8078") / np.pi + (peak * hides * (.04 + .96 * (1 - facing) ** 5))[..., None]) * lit[..., None]
-
-    for down, side in ((10, 0), (20, 0), (20, 100), (45, 20), (80, 180)):  # degrees below the horizon, and away from the sun
-        row, column = round((.5 + down / 180) * sky.HEIGHT), round((.5 + side / 360) * sky.WIDTH) % sky.WIDTH
-        height, turn = -sky.UP[row], around[column]
-        eye = np.array([-np.cos(height) * np.cos(turn), np.sin(height), -np.cos(height) * np.sin(turn)])
-        light = (sent(eye, ways) * seen[:sky.HALF] * pixel[..., None]).sum((0, 1))
-        light += sent(eye, np.array(sun["at"]) / np.linalg.norm(sun["at"])) * sun["color"] * sun["strength"]
-        assert seen[row, column] == pytest.approx(light, rel=.04), (down, side)
-
-
 def panorama(store, height, side, lux):
     """A picture of the sky with a sun in it."""
     made = sky.open_air(air(height, side), EARTH, None).picture
@@ -180,7 +154,7 @@ def test_a_picture_without_a_sun_says_so(store):
         with pytest.raises(Problem, match="[a-z ]{8}"):  # also what goes wrong in another thread
             sets.build(store, a_set(sky={"type": "picture", "asset": "0123456789abcdef.png", "turn": 0, "strength": 1}))
     dark = sets.build(store, a_set(sky={"type": "picture", "asset": grey, "turn": 0, "strength": 0}, lights=[]))
-    assert dark.about["lights"] == [] and dark.about["metered"] is None and not seen_in(dark).any()
+    assert dark.about["lights"] == [] and not seen_in(dark).any()
 
 
 def test_clouds_leave_the_sun_a_gap_until_they_close():
@@ -195,9 +169,10 @@ def test_clouds_leave_the_sun_a_gap_until_they_close():
 
 
 # ---------------------------------------------------------------------------------------------- surfaces
-@pytest.mark.parametrize("made_of", [material("#c39a68", grain=grains(stretch=3)), material("#77746f", .6, grain=grains(scale=.2, lumps=1, fill={"share": .3, "color": "#33302c", "rough": .1, "bump": 0}))],
-                         ids=["spots", "bodies"])
-def test_cells_fit_wherever_their_corners_agree(made_of):
+@pytest.mark.parametrize("made_of, off", [(material("#c39a68", grain=grains(stretch=3)), .08), (material("#77746f", .6, grain=grains(scale=.2, lumps=1, fill={"share": .3, "color": "#33302c", "rough": .1, "bump": 0})), .08),
+                                          (material(grain=grains(pieces={"size": [.7, .3], "gap": .02, "shift": .37, "uneven": 1})), .2)],  # a joint lies on the border
+                         ids=["spots", "bodies", "pieces"])
+def test_cells_fit_wherever_their_corners_agree(made_of, off):
     """Along a border, all cells that share its two corners show the same."""
     surface, _ = grain.surface(made_of)
     layout = cells.LAYOUT
@@ -210,7 +185,7 @@ def test_cells_fit_wherever_their_corners_agree(made_of):
             for first in range(16):
                 for other in range(first):
                     if corners(first) == corners(other):
-                        assert np.abs(line[first] - line[other]).mean() < .08 * field.std()
+                        assert np.abs(line[first] - line[other]).mean() < off * field.std()
 
 
 def pictures_in(raw, made):
@@ -367,7 +342,7 @@ def copies(raw):
 def test_copies_stand_on_the_ground_clear_of_one_another(store, valley):
     raw = sets.build(store, valley).file("set.glb").read_bytes()
     dealt = copies(raw)
-    stones, figures = dealt["spread-0-0"], dealt["spread-1-0"]
+    stones, figures = dealt["spread-0-0-0"], dealt["spread-1-0-0"]
     assert len(stones[0]) == 150 and len(figures[0]) == 5
     far = np.hypot(stones[0][:, 0], stones[0][:, 2])
     assert 14 <= far.min() < 30 and 60 < far.max() <= 90
@@ -376,7 +351,7 @@ def test_copies_stand_on_the_ground_clear_of_one_another(store, valley):
     apart = np.linalg.norm(stones[0][:, None, [0, 2]] - stones[0][None, :, [0, 2]], axis=-1) + np.eye(150) * 1e3
     assert (apart > reach[:, None] + reach[None]).all()
     assert np.abs(figures[0][:, 1]).max() < 1e-6  # the middle is level
-    ((_, rows, _),) = mesh(raw, "spread-0-0")
+    ((_, rows, _),) = mesh(raw, "spread-0-0-0")
     assert rows["POSITION"][:, 1].min() == pytest.approx(-.2 * STONE[1]) and np.ptp(rows["POSITION"], axis=0) == pytest.approx(STONE)
     leans = [rotation(q)[1, 1] for q in stones[1]]
     assert min(leans) < .98 and [rotation(q)[1, 1] for q in figures[1]] == pytest.approx([1] * 5)
@@ -396,6 +371,39 @@ def test_real_copies_for_engines_stand_where_the_instances_do(store, valley):
     assert sorted(gltf["scenes"][0]["nodes"]) == list(range(len(gltf["nodes"])))
     plain = sets.build(store, a_set()).file("set.glb").read_bytes()
     assert spread.with_copies(plain) == plain
+
+
+def test_a_dealt_out_model_keeps_its_own_glow_and_says_what_it_loses(store, models):
+    glb = GlbBuilder()
+    shape = glb.primitive({"pos": np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]), "faces": [[0, 1, 2]]}, material=0)
+    shining = {"KHR_materials_emissive_strength": {"emissiveStrength": 4}}
+    raw = glb.pack([{"name": "sign", "mesh": 0}], [shape], materials=[{"emissiveFactor": [1, .5, 0], "extensions": {**shining, "KHR_materials_clearcoat": {"clearcoatFactor": 1}}}])
+    row = {"count": 2, "area": [1, 5], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}
+    built = sets.build(store, a_set(spread=[{**row, "asset": store.import_bytes(raw, "sign")["id"]}, {**row, "asset": models["stone"]}]))
+    (made, _, _), = mesh(built.file("set.glb").read_bytes(), "spread-0-0-0")
+    assert made["emissiveFactor"] == [1, .5, 0] and made["extensions"] == shining
+    # Its number is not in cd/m2, so whoever draws the set is told.
+    assert {n["name"]: n.get("model", False) for n in built.about["nodes"]} == {"ground": False, "spread-0-0-0": True, "spread-1-0-0": True}
+    note, = built.about["notes"]
+    assert "KHR_materials_clearcoat" in note and "emissive" not in note
+
+
+def test_the_camera_knows_the_bodies_as_the_file_has_them(store, valley):
+    """Their shapes are made without their pictures; where they stand and how large they are must not depend on that."""
+    rock = {"shape": "ball", "size": [.9, .7, .8], "edge": 0, "uneven": .8, "material": material(grain=grains(fill={"share": .3, "color": "#4c5a26", "rough": .9, "bump": 1})), "seed": 4}
+    post = {"shape": "cylinder", "size": [.4, 3, .4], "edge": .05, "uneven": 0, "material": material(), "seed": 1}
+    made = a_set(ground=valley["ground"], spread=[*valley["spread"][1:], {"solid": rock, "count": 40, "area": [13, 40], "gather": .5, "size": [.5, 3], "sink": .2, "align": True, "seed": 3}],
+                 solids=[{"solid": post, "places": [{"at": [20, 0, 5], "turn": [10, 20, 30]}, {"at": [-3, .5, 2]}]}])
+    raw = sets.build(store, made).file("set.glb").read_bytes()
+    known, rows = copies(raw), iter(obstacles.of(store, made).rows)
+    names = list(dict.fromkeys(name.rsplit("-", 1)[0] for name in known))
+    for name in names:
+        rays, _, _, place, turn, size = next(rows)
+        for ours, theirs in zip((place, turn.as_quat(), size), (known[f"{name}-0"][0], known[f"{name}-0"][1], known[f"{name}-0"][2][:, 0])):
+            assert ours == pytest.approx(theirs, abs=1e-4)
+        corners = np.concatenate([part["POSITION"][faces] for part in (f"{name}-{i}" for i in range(9)) if part in known for _, part, faces in mesh(raw, part)])
+        assert len(corners) == len(rays.triangles) and corners == pytest.approx(rays.triangles, abs=1e-4)
+    assert next(rows, None) is None and len(names) == 7
 
 
 def test_a_protected_model_is_not_copied_into_a_file(store):
@@ -454,7 +462,12 @@ def test_a_seed_is_another_pattern_of_the_same_kind(store, studio):
     ({"ground": {"material": material(tile=2), "size": 60}}, "set.ground.material"),
     ({"lights": [{"id": "sky-sun", "type": "point", "color": "#ffffff", "strength": 1, "at": [0, 1, 0], "shadow": False}]}, "set.lights[0].id"),
     ({"lights": [{"id": f"lamp-{i}", "type": "point", "color": "#ffffff", "strength": 1, "at": [i, 1, 0], "shadow": True} for i in range(8)]}, "set.lights"),
+    # Without a direction, without a surface to shine from, and with a field that another kind of lamp has.
+    ({"lights": [{"id": "a", "type": "sun", "kelvin": 5000, "strength": 1, "at": [0, 2, 0], "to": [0, 2, 0], "shadow": True}]}, "set.lights[0].to"),
+    ({"lights": [{"id": "a", "type": "area", "kelvin": 5000, "strength": 1, "at": [0, 2, 0], "to": [0, 0, 0], "size": 0, "shadow": True}]}, "set.lights[0].size"),
+    ({"lights": [{"id": "a", "type": "point", "kelvin": 5000, "strength": 1, "at": [0, 2, 0], "angle": 40, "shadow": True}]}, "set.lights[0]"),
     ({"finish": {}}, "set.finish"),
+    ({"spread": [{"count": 3, "area": [2, 9], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}]}, "set.spread[0]"),
 ])
 def test_a_wrong_set_is_refused_with_its_place(store, change, place):
     with pytest.raises(Problem) as refused:

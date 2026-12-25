@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { X } from "lucide-react";
 import { useT } from "../i18n";
-import FormatFields, { Amount, type EditorProps, type FieldForm } from "../shell/FormatFields";
+import FormatFields, { Amount, Choice, ColorField, type EditorProps, type FieldForm } from "../shell/FormatFields";
 import type { Subject } from "../types";
 import type { SceneField, SceneFields } from "./format";
 import { axisLabels, fieldHint, fieldLabel, optionLabel } from "./labels";
@@ -73,12 +73,25 @@ function Subjects({ value, label, onChange }: EditorProps) {
   );
 }
 
-const FORM: FieldForm = {
+/** The colour of the haze: one of its own, or that of what is behind it. */
+function Haze({ value, label, onChange }: EditorProps) {
+  const t = useT();
+  const own = typeof value === "string" && value !== "sky";
+  return (
+    <>
+      <Choice value={value === undefined ? undefined : own ? "own" : "sky"} label={label} onChange={(kind) => onChange(kind === "sky" ? "sky" : own ? value : "#FFFFFF")}
+        options={[{ value: "sky", label: t("取背后的颜色") }, { value: "own", label: t("自选颜色") }]} />
+      {own && <ColorField value={value} label={label} onChange={onChange} />}
+    </>
+  );
+}
+
+export const FORM: FieldForm = {
   label: fieldLabel,
   hint: fieldHint,
   option: optionLabel,
   axes: (_owner, name) => axisLabels(name),
-  editors: { focus: Focus, subjects: Subjects },
+  editors: { focus: Focus, subjects: Subjects, haze: Haze },
 };
 
 /** The fields of a group. Those that may be left out are only shown when they are there, and can be added; `begin` says

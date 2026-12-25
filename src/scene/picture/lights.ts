@@ -1,13 +1,16 @@
 import * as THREE from "three";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+import type { KeyShadow } from "../../vfx/player";
 import type { SetLight } from "./set";
 
 /** Maps a sun has, each for a larger ball around what the camera looks at. */
 export const CASCADES = 3;
 /** Looks that a lamp needs for its shadow. LOOKS in core_daemon/scene_design/schema.py counts them the same and keeps
  * their sum so small that they fit into the uniforms of one material. */
-const LOOKS = { sun: CASCADES, point: 6, spot: 1, area: 1 };
+const LOOKS = { sun: CASCADES, point: 6, spot: 1, area: 2 };
 const WIDER = 5;
+/** Metres around what the camera looks at that the first look of an area lamp takes in, at least. */
+const NEAR = 1.5;
 /** Shares of a spot's half angle over which its edge fades. */
 const SOFT_EDGE = 0.3;
 const POINT_VIEW = 2 * Math.atan(1.08);
@@ -66,6 +69,7 @@ export function createLamps(rows: readonly SetLight[], exposure: number, edge: n
   const total = (sun: boolean) => rows.reduce((n, { type, shadow }) => n + (shadow && sun === (type === "sun") ? LOOKS[type] : 0), 0);
   const { large, small, width, height } = shadowTiles(total(true), total(false), edge);
   const views: LampView[] = [];
+  const sunOf = new Map<THREE.Object3D, number>();
 
   // Shared by all shadows; three.js draws the depth because it casts one, and it shines on nothing.
   const carrier = new THREE.DirectionalLight(0, 0);
@@ -125,6 +129,7 @@ export function createLamps(rows: readonly SetLight[], exposure: number, edge: n
       (row.type === "sun" ? suns : lamps).push({ row, views: own });
     }
     if (row.type === "point") points.set(light, slot);
+    if (row.type === "sun") sunOf.set(light, slot);
     first[row.type].push(slot);
   }
   carrier.castShadow = views.length > 0;
@@ -204,12 +209,28 @@ export function createLamps(rows: readonly SetLight[], exposure: number, edge: n
       for (const { row, views: own } of lamps) {
         const at = own[0].camera.position;
         const far = row.range ?? Math.max(2, all.center.distanceTo(at) + all.radius);
-        const opening = row.type === "point" ? POINT_VIEW : row.type === "area" ? AREA_VIEW : Math.min(2.6, ((row.angle! + 4) * Math.PI) / 180);
-        for (const view of own) {
-          (view.camera as THREE.PerspectiveCamera).fov = (opening * 180) / Math.PI;
-          set(views.indexOf(view), Math.max(0.02, far / 4000), far, (2 * Math.tan(opening / 2)) / view.tile.z);
-        }
+        own.forEach(({ camera, tile }, i) => {
+          let opening = row.type === "point" ? POINT_VIEW : row.type === "area" ? AREA_VIEW : Math.min(2.6, ((row.angle! + 4) * Math.PI) / 180);
+          if (row.type === "area" && i === 0) {
+            // An area lamp shines on half of everything. What the camera looks at gets a look of its own, which also moves in steps.
+            const ball = Math.max(NEAR, radius), step = ball / 8;
+            local.copy(middle).divideScalar(step).round().multiplyScalar(step);
+            const away = local.distanceTo(at);
+            if (away > ball * 1.2) {
+              opening = Math.min(opening, 2 * Math.asin((ball * 1.1) / away));
+              camera.up.set(0, Math.abs(local.y - at.y) > 0.999 * away ? 0 : 1, Math.abs(local.y - at.y) > 0.999 * away ? 1 : 0);
+              camera.lookAt(local);
+            } else camera.lookAt(corner.set(...row.to!));
+          }
+          (camera as THREE.PerspectiveCamera).fov = (opening * 180) / Math.PI;
+          set(views.indexOf(own[i]), Math.max(0.02, far / 4000), far, (2 * Math.tan(opening / 2)) / tile.z);
+        });
       }
+    },
+    /** The shadow picture of a sun, for what is lit by it but not made of materials of the scene. */
+    shadowOf(light: THREE.Object3D): KeyShadow | null {
+      const from = sunOf.get(light) ?? -1;
+      return from < 0 ? null : { picture: shadow.map!.depthTexture!, into: matrix.slice(from, from + CASCADES), tiles: uniforms.lampTile.value.slice(from, from + CASCADES) };
     },
     /** Effects bring point lamps of their own. three.js counts those with a shadow first, then the others as they stand in the scene. */
     order(scene: THREE.Object3D) {

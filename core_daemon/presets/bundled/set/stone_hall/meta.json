@@ -1,0 +1,107 @@
+{
+  "slug": "stone_hall",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "石柱厅",
+      "description": "砖石大厅，阳光从右侧一排高窗斜射进来，石板地上有光斑和碎石",
+      "tags": [
+        "室内"
+      ]
+    },
+    "zh-TW": {
+      "name": "石柱廳",
+      "description": "磚石大廳，陽光從右側一排高窗斜射進來，石板地上有光斑和碎石",
+      "tags": [
+        "室內"
+      ]
+    },
+    "en": {
+      "name": "Pillared hall",
+      "description": "Masonry hall, sun slanting in through a row of tall windows on the right, patches of light and rubble on the slabs",
+      "tags": [
+        "Indoors"
+      ]
+    },
+    "ja": {
+      "name": "石柱の広間",
+      "description": "石積みの広間。右の高い窓の列から日が斜めに差し、石板の床に光だまりと石くずが落ちる",
+      "tags": [
+        "屋内"
+      ]
+    },
+    "ko": {
+      "name": "돌기둥 홀",
+      "description": "석조 홀, 오른쪽에 늘어선 높은 창으로 햇빛이 비스듬히 들고 석판 바닥에 빛 조각과 돌 부스러기가 있음",
+      "tags": [
+        "실내"
+      ]
+    },
+    "de": {
+      "name": "Säulenhalle",
+      "description": "Gemauerte Halle, Sonne fällt schräg durch eine Reihe hoher Fenster rechts, Lichtflecken und Schutt auf den Platten",
+      "tags": [
+        "Innenraum"
+      ]
+    },
+    "fr": {
+      "name": "Salle à colonnes",
+      "description": "Salle en pierre, soleil oblique par une rangée de hautes fenêtres à droite, taches de lumière et gravats sur les dalles",
+      "tags": [
+        "Intérieur"
+      ]
+    },
+    "es": {
+      "name": "Sala de columnas",
+      "description": "Sala de piedra, sol oblicuo por una hilera de ventanas altas a la derecha, manchas de luz y escombros en las losas",
+      "tags": [
+        "Interior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Salão de colunas",
+      "description": "Salão de pedra, sol oblíquo por uma fileira de janelas altas à direita, manchas de luz e entulho nas lajes",
+      "tags": [
+        "Interior"
+      ]
+    },
+    "ru": {
+      "name": "Зал с колоннами",
+      "description": "Каменный зал, солнце косо падает через ряд высоких окон справа, пятна света и обломки на плитах",
+      "tags": [
+        "Помещение"
+      ]
+    },
+    "it": {
+      "name": "Sala delle colonne",
+      "description": "Sala in muratura, sole obliquo da una fila di alte finestre a destra, chiazze di luce e detriti sulle lastre",
+      "tags": [
+        "Interni"
+      ]
+    },
+    "tr": {
+      "name": "Sütunlu salon",
+      "description": "Taş salon, sağdaki yüksek pencere sırasından eğik giren güneş, taş döşemede ışık lekeleri ve moloz",
+      "tags": [
+        "İç mekân"
+      ]
+    },
+    "pl": {
+      "name": "Sala kolumnowa",
+      "description": "Murowana sala, słońce wpada ukośnie przez rząd wysokich okien po prawej, plamy światła i gruz na płytach",
+      "tags": [
+        "Wnętrze"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室内"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

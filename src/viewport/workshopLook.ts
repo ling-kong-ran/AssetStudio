@@ -47,6 +47,7 @@ export function createWorkshopLook(renderer: THREE.WebGLRenderer): Look {
       output.setSize();
     },
     setGrid: floor.setGrid,
+    ground: () => null,
     draw({ camera }) {
       readSceneLight(scene);
       output.render(scene, camera);

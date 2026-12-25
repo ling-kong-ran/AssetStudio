@@ -1,0 +1,11 @@
+{
+  "sky": {"type": "colors", "top": "#cfd6de", "horizon": "#aab0b8", "ground": "#8d9094", "strength": 50},
+  "lights": [
+    {"id": "key", "type": "area", "kelvin": 6000, "strength": 15000, "at": [-3.4, 4.4, 3.2], "to": [0, 1.1, 0], "size": 2, "shadow": true},
+    {"id": "edge", "type": "area", "kelvin": 7600, "strength": 12000, "at": [3.4, 3.4, -3.4], "to": [0, 1.3, 0], "size": 1, "shadow": true},
+    {"id": "wall", "type": "area", "kelvin": 6400, "strength": 26000, "at": [0.8, 5.6, -4], "to": [0.8, 2.4, -10], "size": 2, "shadow": false}
+  ],
+  "ground": {"size": 26, "material": {"color": "#d0d1d3", "rough": 0.55, "metal": 0}},
+  "back": {"radius": 10, "height": 14, "bend": 4, "material": {"color": "#d0d1d3", "rough": 0.55, "metal": 0}},
+  "finish": {"exposure": 7.9, "bloom": 0.12, "vignette": 0.25}
+}

@@ -12,6 +12,8 @@ from typing import Any
 import numpy as np
 
 from ..i18n import tr
+from ..store import Problem
+from . import obstacles
 from .bounds import PERSON, Cast
 from .schema import FRAMING, SENSOR, standards
 
@@ -23,6 +25,7 @@ ANGLE, SAME = 30.0, 1.6  # degrees a cut on the same subject needs, unless its s
 FAST = 1.5  # widths of the picture per second that a still thing may cross it
 SHORT = 0.5  # seconds
 HIDDEN, CUT = 0.25, 0.1  # shares of a subject
+SUNK = 0.1  # metres
 SIDES = (15, -15, 30, -30, 45, -45, 60, -60, 90, -90, 120, -120, 150, -150, 180)
 
 
@@ -345,46 +348,19 @@ class _Solid:
     """The surfaces of some actors at one frame, for rays."""
 
     def __init__(self, cast: Cast, names, frame):
-        from ..solid_bake import _Scene
-
         parts = [cast.surface(name, frame).triangles for name in names]
         self.names, self.ends = list(names), np.cumsum([len(p) for p in parts]) if parts else np.zeros(0, int)
-        self.triangles = np.concatenate(parts) if parts else np.zeros((0, 3, 3))
-        self.rays = _Scene(self.triangles.astype(np.float32)) if len(self.triangles) else None
+        self.rays = obstacles.Rays(np.concatenate(parts) if parts else np.zeros((0, 3, 3)))
 
     def hidden(self, eye, points):
         """Which points something stands in front of, and whose surface it is (-1 for none)."""
-        whose = np.full(len(points), -1)
-        if self.rays is None or not len(points):
-            return whose
-        way = points - eye
-        far = np.linalg.norm(way, axis=1)
-        way = way / np.maximum(far, 1e-9)[:, None]
-        hit = self.rays.hit(np.broadcast_to(eye, points.shape), way)
-        there = hit["primID"] >= 0
-        before = there & (hit["tfar"] < far * 0.995 - 0.002)
-        whose[before] = np.searchsorted(self.ends, hit["primID"][before], side="right")
-        return whose
+        before = self.rays.before(eye, points)
+        return np.where(before >= 0, np.searchsorted(self.ends, before, side="right"), -1)
 
     def around(self, eye):
         """The actor whose surface closes around a point, or None."""
-        if self.rays is None:
-            return None
-        k = np.arange(24) + 0.5
-        up, turn = 1 - k / 12, k * np.pi * (1 + 5**0.5)
-        level = np.sqrt(1 - up**2)
-        ways = np.stack([np.cos(turn) * level, up, np.sin(turn) * level], 1)
-        hit = self.rays.hit(np.broadcast_to(eye, ways.shape), ways)
-        there = hit["primID"] >= 0
-        if there.sum() < 20:
-            return None
-        corners = self.triangles[hit["primID"][there]]
-        out = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-        from_behind = np.einsum("nk,nk->n", out, ways[there]) > 0
-        if from_behind.mean() < 0.8:
-            return None
-        whose = np.searchsorted(self.ends, hit["primID"][there][from_behind], side="right")
-        return self.names[int(np.bincount(whose).argmax())]
+        whose = np.searchsorted(self.ends, self.rays.around(eye), side="right")
+        return self.names[int(np.bincount(whose).argmax())] if len(whose) else None
 
 
 def _owner(subject):
@@ -411,6 +387,13 @@ def findings(baked: Baked) -> list[Finding]:
     shape, fps = scene["frame"]["width"] / scene["frame"]["height"], scene["fps"]
     solid = {a["id"] for a in scene["actors"] if a["visible"]}
     named = {**{i: row["name"] for i, row in cast.actors.items()}, **{i: row["name"] for i, row in cast.items.items()}}
+    first, stands = scene["shots"][0]["id"], None
+    try:
+        stands = obstacles.of(cast.store, scene["set"])
+    except Problem as exc:
+        out.append(Finding("SET_UNKNOWN", first, 0, tr("不知道布景有没有挡住镜头：{reason}", reason=exc)))
+    ground = lambda at: float(stands.land.height(np.array([at], float))[0]) if stands else 0.0
+    sunk = set()
     for shot, solver, (a, b) in zip(scene["shots"], baked.solvers, baked.spans):
         say = lambda code, frame, what: out.append(Finding(code, shot["id"], frame, what))
         if (b + 1 - a) / fps < SHORT:
@@ -420,18 +403,26 @@ def findings(baked: Baked) -> list[Finding]:
         moments = sorted({a, (a + b) // 2, b})
         for frame in moments:
             eye = baked.views[frame].position
-            if eye[1] < 0.02:
-                say("UNDERGROUND", frame, tr("相机在地面以下（高度 {n} 米）", n=round(float(eye[1]), 2)))
+            over = eye[1] - ground(eye[[0, 2]])
+            if over < 0.02:
+                say("UNDERGROUND", frame, tr("相机在地面以下（高度 {n} 米）", n=round(float(over), 2)))
                 break
         for frame in moments:
             view = baked.views[frame]
             # A room is meant to be around the camera.
             inside = _Solid(cast, sorted(i for i in solid if cast.actors[i]["role"] != "environment"), frame).around(view.position)
-            if inside:
-                say("INSIDE", frame, tr("相机在「{name}」里面", name=named[inside]))
+            if inside or stands and stands.around(view.position):
+                say("INSIDE", frame, tr("相机在「{name}」里面", name=named[inside] if inside else tr("布景")))
                 break
+        for ident in sorted(solid - sunk) if stands and stands.land.relief else ():
+            for frame in moments:
+                deep, height = _sunk(cast, ident, frame, ground)
+                if deep > SUNK and cast.actors[ident]["role"] != "environment":
+                    sunk.add(ident)
+                    say("SUNK", frame, tr("「{name}」陷在起伏的地面里 {n} 米，把它的高度改成 {y} 就站在上面", name=named[ident], n=round(deep, 2), y=round(height, 2)))
+                    break
         if shot.get("frame"):
-            _shown(cast, baked, solver, (a, b), shape, solid, named, say)
+            _shown(cast, baked, solver, (a, b), shape, solid, stands, named, say)
         else:
             view = baked.views[a]
             anything = [cast.points(name, [a])[0] for name in cast.everything()]
@@ -439,12 +430,29 @@ def findings(baked: Baked) -> list[Finding]:
                 say("EMPTY", a, tr("画面里什么都没有"))
         _pace(baked, (a, b), shape, fps, say)
     _cuts(baked, shape, out)
-    first = scene["shots"][0]["id"]
     return [*(Finding("SIZE_UNKNOWN", first, 0, tr("不知道「{name}」有多大，取景时拿别的东西代替：{reason}", name=named[ident], reason=why))
               for ident, why in cast.unknown.items()), *out]
 
 
-def _shown(cast, baked, solver, span, shape, solid, named, say):
+def _sunk(cast, ident, frame, ground):
+    """How deep the feet of an actor are in the ground, and the height at which they would stand on it."""
+    points = cast.points(ident, [frame])[0]
+    low, high = points[:, 1].min(), points[:, 1].max()
+    feet = points[points[:, 1] <= low + 0.1 * (high - low)]
+    deep = ground(feet[:, [0, 2]].mean(0)) - float(low)
+    return deep, cast.actors[ident]["y"] + deep
+
+
+def _in_front(others, stands, eye, points):
+    """Whose surface stands before each point: the number of one of `others`, behind them that of the set, or -1."""
+    whose = others.hidden(eye, points)
+    if stands:
+        free = np.flatnonzero(whose < 0)
+        whose[free[stands.hidden(eye, points[free])]] = len(others.names)
+    return whose
+
+
+def _shown(cast, baked, solver, span, shape, solid, stands, named, say):
     (a, b), shot = span, solver.shot
     lost = lambda frame: 1 - float(_in(seen(baked.views[frame], _measured(cast, solver, baked.views[frame], frame)[0], shape)).mean())
     frames = sorted({*np.linspace(a, b, min(b - a + 1, 2 + (b - a) * 4 // cast.scene["fps"])).astype(int)})
@@ -461,18 +469,19 @@ def _shown(cast, baked, solver, span, shape, solid, named, say):
         points = points[_in(seen(view, points, shape))]
         points = points[np.linspace(0, len(points) - 1, min(len(points), 300)).astype(int)] if len(points) else points
         others = _Solid(cast, sorted(solid - own), frame)
-        whose = others.hidden(view.position, points)
+        whose = _in_front(others, stands, view.position, points)
         share = float((whose >= 0).mean()) if len(points) else 0.0
         if share <= HIDDEN:
             continue
-        name = named[others.names[int(np.bincount(whose[whose >= 0]).argmax())]]
-        free = _free_side(cast, solver, others, frame)
+        most = int(np.bincount(whose[whose >= 0]).argmax())
+        name = named[others.names[most]] if most < len(others.names) else tr("布景")
+        free = _free_side(cast, solver, others, stands, frame)
         say("HIDDEN", frame, tr("主体有 {n}% 被「{name}」挡住", n=round(100 * share), name=name)
             + (tr("；方位改成 {side}° 就看得见", side=free) if free is not None else ""))
         break
 
 
-def _free_side(cast, solver, others, frame):
+def _free_side(cast, solver, others, stands, frame):
     """The nearest side from which nothing stands before the subject."""
     framing = solver.shot["frame"]
     for turn in SIDES:
@@ -482,7 +491,7 @@ def _free_side(cast, solver, others, frame):
         view = trial.at(frame)
         points, _ = _measured(cast, trial, view, frame)
         points = points[np.linspace(0, len(points) - 1, min(len(points), 120)).astype(int)]
-        if (others.hidden(view.position, points) >= 0).mean() < 0.05:
+        if (_in_front(others, stands, view.position, points) >= 0).mean() < 0.05:
             return side
     return None
 

@@ -61,6 +61,7 @@ import { useTrack } from "../scene/useTrack";
 import { startStudioRun } from "../workflow/start";
 import { chosenWorkflow } from "../workflow/definitions";
 import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
+import { ENGINE_LABELS } from "../model/EngineDelivery";
 import { askWhatToLeaveOut } from "./leaveOut";
 import type { UnreadableSfx } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
@@ -245,6 +246,7 @@ export function useDirector(input: DirectorInput) {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [sfxLibrary, setSfxLibrary] = useState<LibrarySound[]>([]);
   const [sfxLoading, setSfxLoading] = useState(false);
+  const [sfxIds, setSfxIds] = useState<ReadonlySet<string> | null>(null); // null: the library could not be read
   const [searchQuery, setSearchQuery] = useState("");
   const [vfxCatFilter, setVfxCatFilter] = useState<"all" | VfxCategory>("all");
 
@@ -408,7 +410,7 @@ export function useDirector(input: DirectorInput) {
     }
   }, [onError, t]);
 
-  const refreshSfxLibrary = useCallback(async () => {
+  const refreshSfxLibrary = useCallback(async (quiet = false) => {
     setSfxLoading(true);
     try {
       const res = await apiJson<{ items: Record<string, unknown>[]; unreadable: UnreadableSfx[] }>("/production/sfx/library");
@@ -421,12 +423,15 @@ export function useDirector(input: DirectorInput) {
         }
       }
       setSfxLibrary(parsed);
+      setSfxIds(new Set([...res.items, ...res.unreadable].map((one) => String(one.id))));
+      if (quiet) return;
       if (res.unreadable.length) {
         onNotice?.(t("音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。", { n: res.unreadable.length }));
       }
       if (skipped.length) onError?.(t("音效库有 {n} 个音效无法读取，已跳过：{rows}", { n: skipped.length, rows: skipped.join(" · ") }));
     } catch (err) {
       setSfxLibrary([]);
+      setSfxIds(null);
       onError?.(err instanceof Error ? err.message : t("加载音效库失败"));
     } finally {
       setSfxLoading(false);
@@ -442,21 +447,30 @@ export function useDirector(input: DirectorInput) {
     const onAudioChanged = () => {
       void refreshSfxLibrary();
     };
+    // Another window may have saved or deleted something meanwhile.
+    const onFocus = () => {
+      void refreshSfxLibrary(true);
+    };
     const onProjectChanged = () => {
       void refreshModels();
       void refreshSfxLibrary();
     };
     window.addEventListener("studio-assets-changed", onAssetsChanged);
     window.addEventListener("studio-audio-changed", onAudioChanged);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("studio-project-changed", onProjectChanged);
     window.addEventListener("studio-project-items-changed", onProjectChanged);
     return () => {
       window.removeEventListener("studio-assets-changed", onAssetsChanged);
       window.removeEventListener("studio-audio-changed", onAudioChanged);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("studio-project-changed", onProjectChanged);
       window.removeEventListener("studio-project-items-changed", onProjectChanged);
     };
   }, [refreshModels, refreshSfxLibrary]);
+
+  /** A sound that a scene still names and nobody can play any more. */
+  const soundGone = useCallback((id: string) => !!sfxIds && !sfxIds.has(id), [sfxIds]);
 
   /* ---------- selection ---------- */
   const revealInspector = useCallback(() => {
@@ -564,13 +578,15 @@ export function useDirector(input: DirectorInput) {
   }, [cameraNow, studio, frame, putShots, selectShot, onNotice, t]);
 
   /* ---------- place and size of an actor ---------- */
+  /** How high the ground of the set is there, in metres. */
+  const groundAt = useCallback((x: number, z: number) => Math.round((viewControls.current?.groundAt(x, z) ?? 0) * 100) / 100, []);
   /** Puts the lowest point of its pose at this frame on the ground. */
   const standOnGround = useCallback(
     (actor: SceneActor) => {
       const room = viewControls.current?.extent(actor.id, frame);
-      if (room) studio.updateActor(actor.id, { pivot: [actor.pivot[0], room.min[1], actor.pivot[2]], y: 0 });
+      if (room) studio.updateActor(actor.id, { pivot: [actor.pivot[0], room.min[1], actor.pivot[2]], y: groundAt(actor.x, actor.z) });
     },
-    [studio, frame],
+    [studio, frame, groundAt],
   );
   /** Puts its pivot under its middle. It stays where it is seen. */
   const centrePivot = useCallback(
@@ -604,7 +620,7 @@ export function useDirector(input: DirectorInput) {
         name: model.name,
         role: roleOf(model),
         x: x ?? defaultX,
-        y: 0,
+        y: groundAt(x ?? defaultX, z ?? defaultZ),
         z: z ?? defaultZ,
         rotation: 0,
         scale: 1,
@@ -619,14 +635,16 @@ export function useDirector(input: DirectorInput) {
         onNotice?.(t("已放置 3D 模型「{name}」到关卡舞台", { name: model.name }));
       }
     },
-    [studio, selectActor, onNotice, t],
+    [studio, selectActor, groundAt, onNotice, t],
   );
 
   const addVfxToStage = useCallback(
     async (assetId: string, x = 0, z = 0, anchor?: "preview") => {
       let createdId: string | null;
       try {
-        createdId = isPresetId(assetId) ? await studio.addPreset(assetId, x, z, anchor) : studio.add(assetId, x, z, anchor);
+        // At the anchor of the preview its place is counted from there.
+        const y = anchor ? 0 : groundAt(x, z);
+        createdId = isPresetId(assetId) ? await studio.addPreset(assetId, x, z, anchor, y) : studio.add(assetId, x, z, anchor, { y });
       } catch (error) {
         onError?.(presetErrorText(error));
         return;
@@ -645,12 +663,12 @@ export function useDirector(input: DirectorInput) {
       }
       onNotice?.(t("已添加特效「{name}」", { name: asset?.name ?? assetId }));
     },
-    [studio, allVfxAssets, frame, selectVfx, selectedActor, onNotice, t],
+    [studio, allVfxAssets, frame, selectVfx, selectedActor, groundAt, onNotice, t],
   );
 
   /* ---------- sounds ---------- */
   const audition = useCallback(
-    (url: string, volume = 0.9) =>
+    (url: string, volume = 1) =>
       void sceneAudioEngine.audition(url, volume).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"))),
     [onError, t],
   );
@@ -805,7 +823,7 @@ export function useDirector(input: DirectorInput) {
             onError?.(t("拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）"));
             return;
           }
-          const id = studio.addActor({ assetId: modelId, name: fallbackName, role: fallbackRole, x, y: 0, z });
+          const id = studio.addActor({ assetId: modelId, name: fallbackName, role: fallbackRole, x, y: groundAt(x, z), z });
           if (id) {
             selectActor(id);
             onNotice?.(t("已将「{name}」精准放置到舞台 ({x}, {z})", { name: fallbackName, x: formatFixed(x, 1), z: formatFixed(z, 1) }));
@@ -822,7 +840,7 @@ export function useDirector(input: DirectorInput) {
       }
       addVfxToStage(rawId, x, z, anchor);
     },
-    [models, sfxLibrary, frame, studio, selectActor, addModelToStage, addSfxToTimeline, addVfxToStage, dropped, onNotice, onError, t],
+    [models, sfxLibrary, frame, studio, selectActor, groundAt, addModelToStage, addSfxToTimeline, addVfxToStage, dropped, onNotice, onError, t],
   );
 
   const handleStageDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
@@ -1065,7 +1083,7 @@ export function useDirector(input: DirectorInput) {
         setExportResult(res);
         onNotice?.(target === "godot" ? t("Godot 工程已生成，导入项目后按 F5 播放。") :
           target === "blender" ? t("Blender 装配脚本已生成。") :
-          target === "unity" ? t("Unity 场景包已生成，装配步骤见导出结果。") : t("交换包已生成，请手动导入模型、特效和音轨。"));
+          t("{engine} 场景包已生成，装配步骤见导出结果。", { engine: ENGINE_LABELS[target] }));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));
       } finally {
@@ -1539,16 +1557,12 @@ export function useDirector(input: DirectorInput) {
                 {
                   label: t("全部音轨取消静音"),
                   icon: <Volume2 size={13} />,
-                  onClick: () => {
-                    for (const c of studio.audioClips) if (c.muted) studio.updateAudio(c.id, { muted: false });
-                  },
+                  onClick: () => studio.muteAudio(studio.audioClips, false),
                 },
                 {
                   label: t("全部音轨静音"),
                   icon: <VolumeX size={13} />,
-                  onClick: () => {
-                    for (const c of studio.audioClips) if (!c.muted) studio.updateAudio(c.id, { muted: true });
-                  },
+                  onClick: () => studio.muteAudio(studio.audioClips, true),
                 },
               ]
             : []),
@@ -1673,7 +1687,7 @@ export function useDirector(input: DirectorInput) {
     selectedItem, selectedActor, selectedAudio, selectVfx, selectActor, selectAudio, selectNothing,
     selectedItemBoneOptions, selectedItemHold, unboundItems,
     // library
-    models, modelsLoading, sfxLibrary, sfxLoading, searchQuery, setSearchQuery,
+    models, modelsLoading, sfxLibrary, sfxLoading, soundGone, searchQuery, setSearchQuery,
     // sounds
     audition, adjust, putSounds, showSound, soundAsked, setSoundAsked, giveSound, askSound, wantAt, removeClip, rowOf, soundBoxOpen, setSoundBoxOpen, openSoundBox,
     selectedCue, selectCue, readDroppedSfx, carriesSound,

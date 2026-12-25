@@ -49,7 +49,7 @@ function set({ sky, lights = [], boxes = [], haze = null, exposure, bloom = 0 }:
   Object.assign(picture, { mapping: THREE.EquirectangularReflectionMapping, flipY: true, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true });
   return {
     about: { scale: SCALE, lights, haze, finish: { exposure, bloom, vignette: 0 }, nodes: [], bounds: [[-200, 0, -200], [200, 3, 200]], notes: [] },
-    model, sky: picture, mean: [sky / SCALE, sky / SCALE, sky / SCALE], dispose() {},
+    model, sky: picture, dispose() {},
   };
 }
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ..formats import (EASES, SpecError, check, check_fields, choice, fail, fields_in_words, flag, group, integer, noting, number, real, ref,
-                       rows, text, variant, vector)
+                       rows, text, variant, vector, words)
 from ..store import Problem
 
 VERSION = 2
@@ -23,7 +23,7 @@ HOLDS = ("follow", "detach_at_start")
 FOLLOWS = ("start", "always")
 EASED = tuple(e for e in EASES if e != "hold")
 SKY_SUN = "sky-sun"  # the sun that belongs to the sky, in the list of lamps of a built set
-LOOKS = dict(sun=3, point=6, spot=1, area=1)  # pictures of its surroundings that the shadow of a lamp needs (LOOKS in src/scene/picture/lights.ts)
+LOOKS = dict(sun=3, point=6, spot=1, area=2)  # pictures of its surroundings that the shadow of a lamp needs (LOOKS in src/scene/picture/lights.ts)
 MOST_LOOKS = 45  # of all lamps of a set; with the sun of the sky they just fit into one material
 WHOLE = "Root"  # as a bone: the actor itself, where it stands
 
@@ -114,7 +114,7 @@ ITEMS = rows(dict(
 
 AUDIO = rows(dict(
     id=ROW["id"], audioId=text(128, "sound of the library"), name=ROW["name"], url=text(1024, "where the app plays it from"),
-    startFrame=ROW["startFrame"], durationSec=number(0.01, 3600, "", "s"), volume=number(0, 1.5, ""), muted=flag(""),
+    startFrame=ROW["startFrame"], durationSec=number(0.001, 3600, "", "s"), volume=number(0, 1.5, ""), muted=flag(""),
     category=choice(SOUNDS, ""),
     prompt=dict(type="words", most=2000, said="text", help="", optional=True),
     waveform=dict(type="numbers", most=512, said="list of numbers", help="for drawing", optional=True),
@@ -181,10 +181,13 @@ SHOTS = rows({
 }, 200, "the cameras of the scene, one after the other", once="id")
 
 # -------------------------------------------------------------------------------------------------------------- set
-PICTURE = "picture of the library"
+def picture(help, **k):
+    return dict(type="picture", said="id of a picture that was added to the library", help=help, **k)
+
+
 MATERIAL = group(dict(
     color=color("colour, multiplies the colour map"), rough=number(0, 1, "0 a mirror, 1 chalk"), metal=number(0, 1, ""),
-    maps=group(dict(color=text(160, PICTURE, optional=True), normal=text(160, PICTURE, optional=True), rough=text(160, PICTURE, optional=True),
+    maps=group(dict(color=picture("", optional=True), normal=picture("", optional=True), rough=picture("", optional=True),
                     tile=number(0.01, 1000, "edge of the piece that repeats", "m")), "pictures that repeat. They can show that they do", optional=True),
     grain=group(dict(
         scale=number(0.001, 100, "size of the largest spots or bodies", "m"), contrast=number(0, 1, "how much they change the colour"),
@@ -194,9 +197,22 @@ MATERIAL = group(dict(
         stretch=number(1, 20, "how much longer than wide the spots are, along x", "times", optional=True, standard=1.0),
         fill=group(dict(share=number(0, 1, "of the area it covers"), color=color(""), rough=number(0, 1, ""), bump=number(0, 1, "0 level like something that has run together")),
                    "something else that lies in the low places", optional=True),
+        pieces=group(dict(size=vector(0.02, 2, 2, "length and height of one", "m"), gap=number(0, 0.2, "width of the joints", "m"),
+                          shift=number(0, 1, "how far each row lies beside the one before", "shares"), uneven=number(0, 1, "how much one differs from the next")),
+                     "cut into pieces of one size that lie in rows, on the ground along x and on solids level", optional=True),
         seed=integer(0, 1_000_000, "another one is another pattern"),
     ), "computed unevenness that never repeats. With maps it only changes their tone over larger stretches", optional=True),
-), "what it is made of")
+    glow=group(dict(color=color(""), strength=number(0, 100_000, "brightness of white", "cd/m2")), "light it gives by itself. It is seen and mirrored; to light what is around it needs a lamp beside it", optional=True),
+), "what it is made of", called="MATERIAL")
+SOLID = group(dict(
+    shape=choice(("box", "cylinder", "ball"), "a cylinder stands upright"), size=vector(0.001, 1000, 3, "width, height and depth", "m"),
+    edge=number(0, 100, "radius of its rounded edges, 0 sharp. More than half of its smallest size is as round as it gets", "m"),
+    taper=number(0, 1, "how much narrower its top is, 1 comes to a point", optional=True, standard=0.0),
+    uneven=number(0, 1, "0 whole, 1 like a lump that was broken off"), material=MATERIAL, seed=integer(0, 1_000_000, "another one breaks in another way"),
+), "what stands there. What its material has in low places lies on it where it faces up", called="SOLID")
+AT, TO = metres(3, "where it is"), metres(3, "where it shines")
+SHINING = number(0, 200, "how large the shining surface is; a large one makes soft shadows", "m", optional=True)
+REACH = number(0.01, 1000, "where its light ends", "m", optional=True)
 SET = dict(
     sky=variant(dict(
         air=dict(sun=group(dict(height=number(-20, 90, "over the horizon", "deg"), side=number(-360, 360, "around the scene, 0 in front, 90 at its left", "deg")), "where the sun stands"),
@@ -205,18 +221,20 @@ SET = dict(
                                    height=number(100, 12000, "of their lower side", "m"), depth=number(20, 5000, "how thick the layer is", "m"), seed=integer(0, 1_000_000, "")),
                               "a layer of them", optional=True)),
         colors=dict(top=color("overhead"), horizon=color("at the horizon"), ground=color("below it"), strength=number(0, 100_000, "brightness of white in it", "cd/m2")),
-        picture=dict(asset=text(160, "all-round picture of the library"), turn=number(-360, 360, "where the middle of the picture stands, 0 in front, 90 at the left of the scene", "deg"),
+        picture=dict(asset=picture("all round"), turn=number(-360, 360, "where the middle of the picture stands, 0 in front, 90 at the left of the scene", "deg"),
                      strength=number(0, 100_000, "brightness of white in it, or of 1 in a picture with more range", "cd/m2")),
     ), "what is seen behind everything, and the light that comes from it"),
     lights=rows({
         "id": ROW["id"], "type": choice(("sun", "point", "spot", "area"), "sun: parallel light from `at` towards `to`"),
         "color": color("", optional=True), "kelvin": number(1000, 20000, "colour of the light as temperature, instead of color", "K", optional=True),
         "strength": number(0, 1_000_000, "sun: lux on a surface that faces it. The others: candela"),
-        "at": metres(3, "where it is", optional=True), "to": metres(3, "where it shines", optional=True),
-        "size": number(0, 200, "how large the shining surface is; large ones make soft shadows", "m", optional=True),
-        "angle": number(1, 175, "opening of a spot", "deg", optional=True), "range": number(0.01, 1000, "where its light ends", "m", optional=True),
         "shadow": flag(f"what it costs: {', '.join(f'{k} {n}' for k, n in LOOKS.items())}. All lamps together at most {MOST_LOOKS}"),
-    }, 32, "lamps beside the sky", least=0, once="id"),
+    }, 32, "lamps beside the sky", least=0, once="id", kinds=dict(
+        sun=dict(at=AT, to=TO, size=number(0, 200, "how large it looks from `to`; a large one makes soft shadows", "m", optional=True)),
+        point=dict(at=AT, size=SHINING, range=REACH),
+        spot=dict(at=AT, to=TO, angle=number(1, 175, "how far it opens", "deg"), size=SHINING, range=REACH),
+        area=dict(at=AT, to=TO, size=number(0.01, 200, "edge of the shining square; a large one makes soft shadows", "m")),
+    )),
     ground=group(dict(material=MATERIAL, size=number(1, 2000, "length of its edge", "m"),
                       relief=group(dict(flat=number(0, 1000, "radius in the middle that stays level", "m"), height=number(0, 500, "of the highest hill", "m"),
                                         scale=number(0.1, 1000, "from hill to hill", "m"),
@@ -229,11 +247,15 @@ SET = dict(
                     falloff=number(0, 10, "how fast it thins out upwards", "per m")), "", optional=True),
     finish=group(dict(exposure=number(-6, 20, "what the camera is set to, for ISO 100: about 15 in full sun, 8 in a lit room, 0 in a street at night", "EV"),
                       bloom=number(0, 1, "", optional=True), vignette=number(0, 1, "", optional=True)), "how the picture is developed"),
-    spread=rows(dict(asset=text(160, "model of the library"), count=integer(1, 5000, ""),
+    solids=rows(dict(solid=SOLID,
+                     places=rows(dict(at=metres(3, "middle of its foot; the height counts from the ground there"),
+                                      turn=vector(-360, 360, 3, "around x, then around the vertical, after a turn around z", "deg", optional=True, standard=[0.0, 0.0, 0.0])), 200, "each is a copy")),
+                32, "simple bodies put where they belong: walls, posts, steps, roofs, blocks", least=0, optional=True),
+    spread=rows(dict(asset=dict(type="model", said="id of a model of the library", help="", optional=True), solid=dict(SOLID, help="a simple body instead of a model", optional=True), count=integer(1, 5000, ""),
                      area=vector(0, 2000, 2, "nearest and farthest from the middle", "m", rising=True), gather=number(0, 1, "0 evenly, 1 in groups"),
                      size=vector(0.0001, 10000, 2, "smallest and largest scale", "times", rising=True), sink=number(0, 1, "share of its height below the ground"),
                      align=flag("leans with the slope of the ground"), seed=integer(0, 1_000_000, "")), 32,
-                "models dealt out over the ground", least=0, optional=True),
+                "models or simple bodies dealt out over the ground", least=0, optional=True),
 )
 
 FORMAT = dict(
@@ -297,6 +319,11 @@ def _haze(value, spec, path, ctx):
         check(value, COLOR, path, ctx)
 
 
+def _library(value, spec, path, ctx):
+    if not isinstance(value, str) or not 1 <= len(value) <= 160:
+        fail(path, "需要素材的 id")
+
+
 def _subjects(value, spec, path, ctx):
     if not isinstance(value, list) or not 1 <= len(value) <= spec["most"]:
         fail(path, f"需要 1 到 {spec['most']} 项")
@@ -311,7 +338,7 @@ def _subjects(value, spec, path, ctx):
         fail(path, "同一个主体写了两次")
 
 
-REFS = dict(words=_words, names=_names, numbers=_numbers, design=_design, designs=_designs, actor=_actor, focus=_focus, haze=_haze, subjects=_subjects)
+REFS = dict(words=_words, names=_names, numbers=_numbers, design=_design, designs=_designs, actor=_actor, focus=_focus, haze=_haze, subjects=_subjects, picture=_library, model=_library)
 LISTS = ("actors", "items", "audioClips", "audioCues", "ui", "shots")
 
 
@@ -335,7 +362,7 @@ def problems(scene: Any) -> list[SpecError]:
         found.extend(rule_problems(scene))
         _seen(scene["ui"], found)
         _shots(scene, found)
-        _lights(scene["set"]["lights"], found, "scene.set")
+        _set(scene["set"], found, "scene.set")
     return found
 
 
@@ -356,7 +383,7 @@ def refuse(wrong: list[SpecError]) -> None:
 def set_problems(set_: Any) -> list[SpecError]:
     found = row_problems(set_, FORMAT["set"], "set")
     if not found:
-        _lights(set_["lights"], found, "set")
+        _set(set_, found, "set")
     return found
 
 
@@ -423,7 +450,11 @@ def _shots(scene, found):
                 found.append(SpecError(f"{where}.target", "不能和 position 是同一点"))
 
 
-NEEDS = dict(sun=("at", "to"), point=("at",), spot=("at", "to", "angle"), area=("at", "to", "size"))
+def _set(set_, found, where):
+    _lights(set_["lights"], found, where)
+    for i, row in enumerate(set_.get("spread") or ()):
+        if (row.get("asset") is None) == (row.get("solid") is None):
+            found.append(SpecError(f"{where}.spread[{i}]", "asset 和 solid 写其中一个"))
 
 
 def _lights(lights, found, where):
@@ -433,9 +464,8 @@ def _lights(lights, found, where):
             found.append(SpecError(f"{at}.id", f"{SKY_SUN} 是天空里太阳的名字"))
         if (light.get("color") is None) == (light.get("kelvin") is None):
             found.append(SpecError(at, "color 和 kelvin 写其中一个"))
-        missing = [k for k in NEEDS[light["type"]] if light.get(k) is None]
-        if missing:
-            found.append(SpecError(at, f"{light['type']} 缺少字段 {', '.join(missing)}"))
+        if light.get("to") is not None and math.dist(light["at"], light["to"]) < 1e-4:
+            found.append(SpecError(f"{at}.to", "不能和 at 是同一点"))
     looks = sum(LOOKS[light["type"]] for light in lights if light["shadow"])
     if looks > MOST_LOOKS:
         found.append(SpecError(f"{where}.lights", f"带阴影的灯太多：一共算 {looks}，最多 {MOST_LOOKS}（{'，'.join(f'{k} 算 {n}' for k, n in LOOKS.items())}）。让不重要的灯 shadow 为 false"))
@@ -444,7 +474,8 @@ def _lights(lights, found, where):
 # -------------------------------------------------------------------------------------------------------------- in words, and as data
 def contract(*parts: str) -> str:
     """The format, or only these parts of a scene, for the model that directs."""
-    return fields_in_words({k: FORMAT[k] for k in parts} if parts else FORMAT)
+    text = fields_in_words({k: FORMAT[k] for k in parts} if parts else FORMAT)
+    return text + (f"\n\nSOLID = {words(dict(SOLID, called=None), 0)}\n\nMATERIAL = {words(dict(MATERIAL, called=None), 0)}" if not parts or "set" in parts else "")
 
 
 def limits(*names: str) -> tuple[float, float]:

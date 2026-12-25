@@ -1,21 +1,25 @@
-"""Models of the library dealt out over the ground: one copy of each in the file, and a list of the places where it stands."""
+"""What stands on the ground, dealt out over it or put there one by one: models of the library and simple bodies. The file has each thing once
+and a list of the places where it stands."""
 
 from __future__ import annotations
 
 import io
+import itertools
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
 
 from ..i18n import tr
 from ..motion_edit import _read_accessor
 from ..store import Problem, Store
 from ..workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
-from . import bounds
-from .glb import Glb
+from . import bounds, grain, skins, solids
+from .glb import SHINES, Glb
 from .relief import Relief, waves
 
 INSTANCES = "EXT_mesh_gpu_instancing"
@@ -26,31 +30,119 @@ NEIGHBOURS = 6
 KEPT = {"NORMAL": "normal", "TEXCOORD_0": "uv", "TEXCOORD_1": "uv1", "COLOR_0": "color"}
 
 
-def put(glb: Glb, name: str, store: Store, row: dict[str, Any], land: Relief) -> tuple[list[str], np.ndarray, np.ndarray, int]:
-    """Adds one row of `spread`: the names of its nodes, its lowest and highest corner, and how many triangles it shows."""
-    title = store.asset(row["asset"])["name"]
-    if store.is_protected(row["asset"]):
-        raise Problem(422, tr("模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景", name=title), code="PROTECTED_ASSET")
-    model = bounds.Model(store.read_asset_bytes(row["asset"]))
-    low, high = model.box()
-    foot = np.array([(low[0] + high[0]) / 2, low[1] + row["sink"] * (high[1] - low[1]), (low[2] + high[2]) / 2])
-    place, turn, size = _deal(row, land, max(high[0] - low[0], high[2] - low[2]) / 2)
-    instances = {"attributes": {"TRANSLATION": glb.accessor(place.astype("f4")), "ROTATION": glb.accessor(turn.astype("f4")),
-                                "SCALE": glb.accessor(np.repeat(size[:, None], 3, 1).astype("f4"))}}
+@dataclass
+class Copies:
+    """What one row added to the file. `lost`: what the material of its model has and the file does not."""
+
+    names: list[str]
+    low: np.ndarray
+    high: np.ndarray
+    triangles: int
+    lost: set[str]
+
+
+@dataclass(frozen=True)
+class Stand:
+    """Copies that stand somewhere: a place, a turn [x, y, z, w] and a size for each. They take turns with the things that were made for them."""
+
+    made: list[solids.Thing]
+    place: np.ndarray
+    turn: np.ndarray
+    size: np.ndarray
+
+    def of(self, k: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Where the copies of one thing stand."""
+        some = slice(k, None, len(self.made))
+        return self.place[some], self.turn[some], self.size[some]
+
+
+def dealt(glb: Glb, name: str, store: Store, row: dict[str, Any], land: Relief) -> Copies:
+    """Adds one row of `spread`."""
+    lost: set[str] = set()
+    return _add(glb, name, _dealt(row, land, _bodies(glb, name, store), lambda asset: _model(glb, store, asset, lost)), lost)
+
+
+def placed(glb: Glb, name: str, store: Store, row: dict[str, Any], land: Relief) -> Copies:
+    """Adds one row of `solids`."""
+    return _add(glb, name, _placed(row, land, _bodies(glb, name, store)), set())
+
+
+def shapes(store: Store, spread_: list[dict[str, Any]], solids_: list[dict[str, Any]], land: Relief) -> list[Stand]:
+    """What stands on the ground as `dealt` and `placed` have it, without its materials."""
+    bodies = _bodies(Glb(), "", None)
+    return [*(_dealt(row, land, bodies, lambda asset: _shape(store, asset)) for row in spread_), *(_placed(row, land, bodies) for row in solids_)]
+
+
+def _dealt(row: dict[str, Any], land: Relief, bodies, model) -> Stand:
+    solid = row.get("solid")
+    made = [thing.sunk(row["sink"]) for thing in (bodies(solid, row["area"][0], row["count"], row["size"][1]) if solid else [model(row["asset"])])]
+    wide = max(max(thing.high[0] - thing.low[0], thing.high[2] - thing.low[2]) for thing in made) / 2
+    return Stand(made, *_deal(row, land, wide))
+
+
+def _placed(row: dict[str, Any], land: Relief, bodies) -> Stand:
+    at = np.array([place["at"] for place in row["places"]], float)
+    turn = np.array([place.get("turn") or (0, 0, 0) for place in row["places"]], float)
+    near = max(float(np.hypot(at[:, 0], at[:, 2]).min()) - max(row["solid"]["size"]) / 2, 0)
+    made = bodies(row["solid"], near, len(at), 1.0)
+    at[:, 1] += land.height(at[:, [0, 2]])
+    return Stand(made, at, Rotation.from_euler("zxy", turn[:, [2, 0, 1]], degrees=True).as_quat(), np.ones(len(at)))
+
+
+def _bodies(glb: Glb, name: str, store: Store | None):
+    """Makes the things for the copies of a row. Without the library they get no pictures."""
+    def made(solid: dict[str, Any], near: float, copies: int, largest: float) -> list[solids.Thing]:
+        material = solid["material"]
+        level = solids.level_of(grain.cell_of(material), near)
+        return solids.things(glb, name, skins.of(store, material, (level,)) if store else skins.bare(material), level, solid, near, copies, largest)
+    return made
+
+
+def _add(glb: Glb, name: str, stand: Stand, lost: set[str]) -> Copies:
+    out = Copies([], np.full(3, np.inf), np.full(3, -np.inf), 0, lost)
     glb.uses(INSTANCES)
-    names, triangles, copied = [], 0, {}
-    for i, (primitive, position, normal, faces) in enumerate(_primitives(model)):
+    for k, thing in enumerate(stand.made):
+        place, turn, size = stand.of(k)
+        instances = {"attributes": {"TRANSLATION": glb.accessor(place.astype("f4")), "ROTATION": glb.accessor(turn.astype("f4")),
+                                    "SCALE": glb.accessor(np.repeat(size[:, None], 3, 1).astype("f4"))}}
+        for i, (material, faces, rows) in enumerate(thing.parts):
+            out.names.append(f"{name}-{k}-{i}")
+            glb.node(out.names[-1], [glb.primitive(material, faces, **rows)], extensions={INSTANCES: instances})
+        for corner in itertools.product(*zip(thing.low, thing.high)):
+            at = place + Rotation.from_quat(turn).apply(np.array(corner) * size[:, None])
+            out.low, out.high = np.minimum(out.low, at.min(0)), np.maximum(out.high, at.max(0))
+        out.triangles += thing.triangles * len(place)
+    return out
+
+
+def _foot(model: bounds.Model) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The middle of the lowest side of its box, and the corners of that box seen from there."""
+    low, high = model.box()
+    foot = np.array([(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2])
+    return foot, low - foot, high - foot
+
+
+def _shape(store: Store, asset: str) -> solids.Thing:
+    model = bounds.model(store, asset)
+    foot, low, high = _foot(model)
+    return solids.Thing([(0, model.faces.reshape(-1), {"position": model.placed(None, np.zeros(1))[0] - foot})], low, high)
+
+
+def _model(glb: Glb, store: Store, asset: str, lost: set[str]) -> solids.Thing:
+    title = store.asset(asset)["name"]
+    if store.is_protected(asset):
+        raise Problem(422, tr("模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景", name=title), code="PROTECTED_ASSET")
+    model = bounds.Model(store.read_asset_bytes(asset))
+    foot, low, high = _foot(model)
+    parts, copied = [], {}
+    for primitive, position, normal, faces in _primitives(model):
         rows = {"position": position - foot, "normal": normal}
         for key in ("TEXCOORD_0", "TEXCOORD_1", "COLOR_0"):
             if key in primitive["attributes"]:
                 values = _read_accessor(model.doc, primitive["attributes"][key])
                 rows[KEPT[key]] = np.asarray(values, "f4")
-        material = _material(glb, model, primitive.get("material"), copied, title)
-        names.append(f"{name}-{i}")
-        glb.node(names[-1], [glb.primitive(material, faces, **rows)], extensions={INSTANCES: instances})
-        triangles += len(faces) * len(place)
-    reach = np.linalg.norm(np.maximum(np.abs(low - foot), np.abs(high - foot)))
-    return names, (place - reach * size[:, None]).min(0), (place + reach * size[:, None]).max(0), triangles
+        parts.append((_material(glb, model, primitive.get("material"), copied, title, lost), faces, rows))
+    return solids.Thing(parts, low, high)
 
 
 def _primitives(model: bounds.Model):
@@ -82,8 +174,8 @@ def _primitives(model: bounds.Model):
             yield primitive, position, normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12), faces
 
 
-def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, title: str) -> int:
-    """The material with its pictures. Extensions stay out: not every engine reads them."""
+def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, title: str, lost: set[str]) -> int:
+    """The material with its pictures. But for SHINES extensions stay out, because not every engine reads them; they go into `lost`."""
     if index is None:
         return glb.material(pbrMetallicRoughness={"metallicFactor": 0, "roughnessFactor": 1})
     if ("material", index) in copied:
@@ -96,15 +188,21 @@ def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, ti
             raise Problem(422, tr("模型 {name} 有一张贴图的格式不是 PNG 或 JPEG，不能散布到布景里", name=title), code="SCENE_SET")
         if ("image", texture["source"]) not in copied:
             copied["image", texture["source"]] = glb.picture(*_image(model.doc, texture["source"]))
+        lost.update(about.get("extensions", ()))
         return {**{k: v for k, v in about.items() if k != "extensions"}, **copied["image", texture["source"]]}
 
     made = {}
     for key, value in source.items():
         if key.endswith("Texture"):
             made[key] = picture(value)
+        elif key == "extensions":
+            lost.update(set(value) - {SHINES})
+            if SHINES in value:
+                glb.uses(SHINES)
+                made[key] = {SHINES: value[SHINES]}
         elif key == "pbrMetallicRoughness":
             made[key] = {k: picture(v) if k.endswith("Texture") else v for k, v in value.items() if k != "extensions"}
-        elif key not in ("extensions", "extras"):
+        elif key != "extras":
             made[key] = value
     copied["material", index] = glb.material(**made)
     return copied["material", index]

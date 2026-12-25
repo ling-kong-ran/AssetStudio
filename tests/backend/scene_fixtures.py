@@ -1,6 +1,7 @@
 """Models of known size, rows of a scene, and a pinhole camera of its own to judge the baked one with."""
 from __future__ import annotations
 
+import copy
 import math
 from pathlib import Path
 
@@ -13,6 +14,11 @@ from core_daemon.scene_design import camera, schema
 
 FIGURE = Path(__file__).resolve().parents[2] / "bridges/mannequins/male_mannequin.glb"
 CORNERS = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], float)
+# Quickly built: an open floor under an even sky and one sun.
+PLAIN = {
+    "sky": {"type": "colors", "top": "#d3d7dc", "horizon": "#c2c7cd", "ground": "#8b8e92", "strength": 250},
+    "lights": [{"id": "key", "type": "sun", "kelvin": 5600, "strength": 900, "at": [-4, 7, 6], "to": [0, 1, 0], "size": 2, "shadow": True}],
+    "ground": {"material": {"color": "#9b9ea2", "rough": .85, "metal": 0}, "size": 60}, "finish": {"exposure": 8.5}}
 SIDES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
 
 
@@ -61,7 +67,7 @@ def shot(ident="one", start=0, mm=50, **fields):
 
 
 def scene(actors=(), shots=None, items=(), **fields):
-    made = schema.blank(name="Test", actors=list(actors), items=list(items), **fields)
+    made = schema.blank(name="Test", actors=list(actors), items=list(items), **{"set": copy.deepcopy(PLAIN), **fields})
     if shots:
         made["shots"] = shots
     wrong = schema.problems(made)

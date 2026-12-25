@@ -20,6 +20,17 @@ renderer/rendering_method="forward_plus"
 environment/defaults/default_clear_color=Color(0.055, 0.068, 0.088, 1)
 """
 
+# Beside every model: Godot cuts "loop" and "cycle" off the names of clips unless it is told not to, and the timeline asks for them by name.
+GODOT_MODEL_IMPORT = """[remap]
+
+importer="scene"
+type="PackedScene"
+
+[params]
+
+nodes/use_name_suffixes=false
+"""
+
 GODOT_MAIN = """[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://timeline.gd" id="1_script"]
