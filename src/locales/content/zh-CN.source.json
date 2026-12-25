@@ -229,6 +229,11 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "作品的大小": {
     "sources": [
       "core_daemon/data/const.json groups.name"
@@ -846,6 +851,11 @@
     ]
   },
   "等外部 Agent 的下一步": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "等我们的服务器": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]

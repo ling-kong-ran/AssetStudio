@@ -121,6 +121,8 @@
   "模型回答一次": "Eine Modellantwort",
   "生图渠道画一张图": "Ein Bild über den Bildkanal",
   "Agent 程序画一张图": "Ein Bild durch ein Agent-Programm",
+  "等我们的服务器": "Warten auf unseren Server",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Unser Server verwaltet die Credits, die Schlüssel und einen Teil der Schritte von kostenpflichtigen Workflows. Bei Netzausfall oder ausgelastetem Server versucht die App es von selbst erneut und hört erst nach dieser Zeit auf. Alles bereits Fertige bleibt erhalten",
   "Agent 在建模网站上做一次": "Ein Agent-Durchlauf auf einer Modellierungs-Website",
   "从视频捕捉动作": "Motion-Capture aus Video",
   "不合格的回答退回修改": "Fehlerhafte Antwort zurückgeben",

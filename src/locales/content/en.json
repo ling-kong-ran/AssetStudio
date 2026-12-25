@@ -121,6 +121,8 @@
   "模型回答一次": "One model answer",
   "生图渠道画一张图": "One picture from an image channel",
   "Agent 程序画一张图": "One picture from an Agent program",
+  "等我们的服务器": "Waiting for our server",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Our server handles the credits, the keys and some of the steps of paid workflows. When the network is down or the server is busy, the app tries again by itself and stops only after this time. Everything already made is kept",
   "Agent 在建模网站上做一次": "One Agent run on a modeling site",
   "从视频捕捉动作": "Motion capture from video",
   "不合格的回答退回修改": "Sending a bad answer back",

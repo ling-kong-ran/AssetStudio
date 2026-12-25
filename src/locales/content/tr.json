@@ -121,6 +121,8 @@
   "模型回答一次": "Bir model yanıtı",
   "生图渠道画一张图": "Görsel kanalıyla bir görsel",
   "Agent 程序画一张图": "Agent programıyla bir görsel",
+  "等我们的服务器": "Sunucumuzu bekleme",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Ücretli iş akışlarının kredilerini, anahtarlarını ve bazı adımlarını sunucumuz işler. Ağ kesildiğinde veya sunucu yoğun olduğunda uygulama kendiliğinden yeniden dener ve ancak bu süre dolunca durur. Yapılmış olan her şey korunur",
   "Agent 在建模网站上做一次": "Agent'ın modelleme sitesinde bir çalışması",
   "从视频捕捉动作": "Videodan hareket yakalama",
   "不合格的回答退回修改": "Hatalı yanıtı geri gönderme",
