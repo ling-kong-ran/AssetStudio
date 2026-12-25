@@ -306,21 +306,25 @@ def test_the_movement_in_a_video_becomes_a_clip(runtime, store, model, tmp_path,
     assert list(kept["clips"]) == ["video1"] and "assetId" in kept["clips"]["video1"]
 
 
-@pytest.mark.parametrize("why", [motion_engine.InsufficientPoseError("no person in it", {}), motion_mocap.NotSetUp("no person in it", backend="gvhmr")],
-                         ids=["no person", "nothing to read it with"])
-def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runtime, store, model, tmp_path, monkeypatch, why):
+LOOK_AT_THE_VIDEO = "请检查视频清晰度与人物可见性"
+
+
+@pytest.mark.parametrize("why, advice", [(motion_engine.InsufficientPoseError("no person in it", {}), True), (motion_mocap.Unreadable("no person in it"), True),
+                                         (motion_mocap.NotSetUp("no person in it", backend="gvhmr"), False)],
+                         ids=["no person", "no video", "nothing to read it with"])
+def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runtime, store, model, tmp_path, monkeypatch, why, advice):
     path = staged(store, "clip.mp4", film(tmp_path))
     monkeypatch.setattr(motion_engine, "video_motion_glb", lambda *args, **options: (_ for _ in ()).throw(why))
     model.answers = [leaning()]
     run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     delivered(store, run)
     assert "video1" not in model.task(0)["clips"] and "REFERENCE at 0 s" in model.task(0)["pictures"]
-    assert any("no person in it" in note for note in run["output"]["digest"]["notices"])
+    assert [LOOK_AT_THE_VIDEO in note for note in run["output"]["digest"]["notices"] if "no person in it" in note] == [advice]
     assert set(state_of(runtime, run)) <= set(steps.DesignState.__annotations__)
 
 
-@pytest.mark.parametrize("why", [motion_mocap.MocapBackendError("it broke down", backend="gvhmr", status_code=502), MemoryError("it broke down")],
-                         ids=["the program", "anything else"])
+@pytest.mark.parametrize("why", [motion_mocap.MocapBackendError("it broke down", backend="gvhmr", status_code=502), MemoryError("it broke down"),
+                                 ValueError("it broke down"), OSError("it broke down")], ids=["the program", "no memory", "a fault of the code", "a file"])
 def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch, why):
     """The step fails, and going on reads the video once more."""
     path, tries = staged(store, "clip.mp4", film(tmp_path)), []
@@ -335,7 +339,8 @@ def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, 
     monkeypatch.setattr(motion_engine.motion_quality, "quality_summary", lambda data: {})
     model.answers = [from_clip("video1", 0.6)]
     run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
-    assert run["status"] == "failed" and run["error"] and not model.questions
+    assert run["status"] == "failed" and not model.questions
+    assert "it broke down" in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
     runtime.recover(run["run_id"])
     end = time.monotonic() + 60
     while (run := runtime.records.run(run["run_id"]))["status"] != "completed" and time.monotonic() < end:

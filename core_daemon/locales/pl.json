@@ -2122,7 +2122,7 @@
   "视角缺少可见表面": "Widok nie zawiera widocznej powierzchni",
   "视频中未检测到可靠的人体姿态，有效人体帧不足": "Nie wykryto wiarygodnej pozy człowieka w wideo: za mało klatek z postacią",
   "视频动作提取": "Ekstrakcja ruchu z wideo",
-  "视频动作提取失败，请检查视频清晰度与人物可见性": "Ekstrakcja ruchu z wideo nie powiodła się. Sprawdź ostrość wideo i widoczność postaci.",
+  "{reason}。请检查视频清晰度与人物可见性": "{reason}. Sprawdź ostrość wideo i widoczność postaci.",
   "视频动捕引擎模块不可用": "Moduł silnika przechwytywania ruchu z wideo jest niedostępny.",
   "视频文件不存在或路径无效：{video_path}": "Plik wideo nie istnieje lub ścieżka jest nieprawidłowa: {video_path}",
   "视频文件超过 128 MiB 大小限制": "Plik wideo przekracza limit rozmiaru 128 MiB.",

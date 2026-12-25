@@ -2014,7 +2014,7 @@
   "视角缺少可见表面": "Die Ansicht hat keine sichtbare Oberfläche",
   "视频中未检测到可靠的人体姿态，有效人体帧不足": "Keine zuverlässige menschliche Pose im Video erkannt: zu wenige Frames mit einer Person",
   "视频动作提取": "Bewegungsextraktion aus Video",
-  "视频动作提取失败，请检查视频清晰度与人物可见性": "Bewegungsextraktion aus dem Video fehlgeschlagen. Prüfen Sie die Videoschärfe und die Sichtbarkeit der Person.",
+  "{reason}。请检查视频清晰度与人物可见性": "{reason}. Prüfen Sie die Videoschärfe und die Sichtbarkeit der Person.",
   "视频动捕引擎模块不可用": "Das Video-Mocap-Engine-Modul ist nicht verfügbar.",
   "视频文件不存在或路径无效：{video_path}": "Videodatei existiert nicht oder Pfad ist ungültig: {video_path}",
   "视频文件超过 128 MiB 大小限制": "Die Videodatei überschreitet das Limit von 128 MiB.",

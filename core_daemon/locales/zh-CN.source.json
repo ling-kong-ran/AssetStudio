@@ -3524,6 +3524,15 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
+  "{reason}。请检查视频清晰度与人物可见性": {
+    "text": "{reason}。请检查视频清晰度与人物可见性",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "{reason}。请重新生成对应视角。": {
     "text": "{reason}。请重新生成对应视角。",
     "params": [
@@ -3721,7 +3730,8 @@
       "what"
     ],
     "files": [
-      "core_daemon/blender.py"
+      "core_daemon/blender.py",
+      "core_daemon/production.py"
     ]
   },
   "{what}无法读取：{reason}": {
@@ -18037,12 +18047,6 @@
   },
   "视频动作提取": {
     "text": "视频动作提取",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "视频动作提取失败，请检查视频清晰度与人物可见性": {
-    "text": "视频动作提取失败，请检查视频清晰度与人物可见性",
     "files": [
       "core_daemon/production.py"
     ]

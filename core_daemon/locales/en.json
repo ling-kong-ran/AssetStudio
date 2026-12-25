@@ -1957,7 +1957,7 @@
   "视角缺少可见表面": "The view has no visible surface",
   "视频中未检测到可靠的人体姿态，有效人体帧不足": "No reliable human pose was detected in the video: too few frames with a person",
   "视频动作提取": "Video motion extraction",
-  "视频动作提取失败，请检查视频清晰度与人物可见性": "Video motion extraction failed. Check the video sharpness and that the person is visible.",
+  "{reason}。请检查视频清晰度与人物可见性": "{reason}. Check the video sharpness and that the person is visible.",
   "视频动捕引擎模块不可用": "The video mocap engine module is unavailable.",
   "视频文件不存在或路径无效：{video_path}": "The video file does not exist or the path is invalid: {video_path}",
   "视频文件超过 128 MiB 大小限制": "The video file is larger than the 128 MiB limit.",

@@ -2061,7 +2061,7 @@
   "视角缺少可见表面": "La vista non ha superfici visibili",
   "视频中未检测到可靠的人体姿态，有效人体帧不足": "Nessuna posa umana affidabile rilevata nel video: troppi pochi fotogrammi con una persona",
   "视频动作提取": "Estrazione movimento da video",
-  "视频动作提取失败，请检查视频清晰度与人物可见性": "Estrazione del movimento da video non riuscita. Controlla la nitidezza del video e che la persona sia visibile.",
+  "{reason}。请检查视频清晰度与人物可见性": "{reason}. Controlla la nitidezza del video e che la persona sia visibile.",
   "视频动捕引擎模块不可用": "Il modulo del motore di motion capture da video non è disponibile.",
   "视频文件不存在或路径无效：{video_path}": "Il file video non esiste o il percorso non è valido: {video_path}",
   "视频文件超过 128 MiB 大小限制": "Il file video supera il limite di 128 MiB.",

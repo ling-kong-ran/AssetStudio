@@ -42,6 +42,10 @@ class NotSetUp(MocapBackendError):
     """This computer has nothing that could read the video. Trying again changes nothing."""
 
 
+class Unreadable(ValueError):
+    """The file is no video that can be opened."""
+
+
 @dataclass
 class VideoMocapResult:
     """Standardized output from any video mocap backend."""
@@ -336,7 +340,7 @@ class MediaPipePoseBackend:
         cap = cv2.VideoCapture(vp)
         if not cap.isOpened():
             cap.release()
-            raise ValueError(tr("无法打开或解码视频文件：{video_path}", video_path=vp))
+            raise Unreadable(tr("无法打开或解码视频文件：{video_path}", video_path=vp))
         src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
         src_fps = 30.0 if (not math.isfinite(src_fps) or src_fps <= 0.1) else min(src_fps, 240.0)
         target_fps = min(src_fps, max_fps)

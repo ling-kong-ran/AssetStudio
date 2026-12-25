@@ -881,7 +881,7 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
 
 
 class NoMovement(ProductionError):
-    """A video gives no movement: it shows no person that can be followed, or this computer has nothing to read it with."""
+    """A video gives no movement: it cannot be opened, it shows no person that can be followed, or this computer has nothing to read it with."""
 
 
 def import_video_motion(
@@ -914,12 +914,14 @@ def import_video_motion(
             data = motion_engine.video_motion_glb(
                 video, foot_lock=foot_lock, backend=backend, root_motion_mode=root_motion_mode
             )
-    except (motion_engine.InsufficientPoseError, motion_mocap.NotSetUp) as exc:
+    except (motion_engine.InsufficientPoseError, motion_mocap.Unreadable) as exc:
+        raise NoMovement(tr("{reason}。请检查视频清晰度与人物可见性", reason=exc)) from exc
+    except motion_mocap.NotSetUp as exc:
         raise NoMovement(str(exc)) from exc
     except motion_mocap.MocapBackendError as exc:
         raise ProductionError(str(exc)) from exc
-    except Exception as exc:
-        raise ProductionError(tr("视频动作提取失败，请检查视频清晰度与人物可见性"), str(exc)) from exc
+    except Exception as exc:  # it broke down, which says nothing about the video
+        raise ProductionError(tr("{what}失败：{reason}", what=tr("视频动作提取"), reason=str(exc) or type(exc).__name__), repr(exc)) from exc
     tmp_dir = _make_stage_tempdir(store, "motion_video_")
     try:
         out = _write_glb_result(data, tmp_dir / "video_motion.glb", tr("视频动作提取"))

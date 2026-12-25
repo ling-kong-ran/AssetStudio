@@ -2000,7 +2000,7 @@
   "视角缺少可见表面": "Görünümde görünür yüzey yok",
   "视频中未检测到可靠的人体姿态，有效人体帧不足": "Videoda güvenilir bir insan pozu algılanmadı; geçerli insan karesi yetersiz",
   "视频动作提取": "Videodan hareket çıkarma",
-  "视频动作提取失败，请检查视频清晰度与人物可见性": "Videodan hareket çıkarma başarısız oldu. Video netliğini ve kişinin görünürlüğünü kontrol edin.",
+  "{reason}。请检查视频清晰度与人物可见性": "{reason}. Video netliğini ve kişinin görünürlüğünü kontrol edin.",
   "视频动捕引擎模块不可用": "Video hareket yakalama motoru modülü kullanılamıyor.",
   "视频文件不存在或路径无效：{video_path}": "Video dosyası mevcut değil veya yol geçersiz: {video_path}",
   "视频文件超过 128 MiB 大小限制": "Video dosyası 128 MiB boyut sınırını aşıyor.",
