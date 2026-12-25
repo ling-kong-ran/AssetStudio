@@ -167,7 +167,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
     # Of this execution: running the step again is how the person gets another concept.
     task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
-    nobody = not pictures.somebody_draws(ctx) and media.made(ctx, task) is None
+    nobody = not pictures.somebody_draws(ctx) and media.made(ctx, pictures.task_for(ctx, task)) is None
     why = tr("没有配置生图渠道，请提供一张概念图的文件路径。")
     # Once the person was asked for a file, that answer counts, also when somebody could draw by now.
     if not ctx.marked(asked) and (ctx.unattended() or not nobody):
@@ -184,7 +184,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
                 raise
             why = str(exc) + "\n" + tr("也可以提供一张概念图的文件路径。")
         else:
-            media.tell(ctx, task, drawn.get("warning"))
+            media.tell(ctx, pictures.task_for(ctx, task), drawn.get("warning"))
             return save_concept(Path(drawn["path"]), folder)
     ctx.mark(asked)
     wrong = ""

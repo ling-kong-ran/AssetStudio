@@ -630,9 +630,11 @@ def test_a_texture_cut_off_by_a_restart_of_the_app_is_drawn_when_the_run_goes_on
         restarted.close()
 
 
-def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the_step(runtime, world, monkeypatch):
+@pytest.mark.parametrize("bad, tries", [(1, 0), (4, 1)])
+def test_a_picture_that_cannot_be_used_is_drawn_anew(runtime, world, monkeypatch, bad, tries):
+    """Twice by the step itself, then when the person has it done again."""
     world.graph = textured()
-    pictures, requests = [b"not a picture", png(), png()], []
+    pictures, requests = [*[b"not a picture"] * bad, png()], []
 
     def once(ctx, prompt, refs, task, *, cli=None):
         """Like the real one: a request that was answered is not sent again."""
@@ -646,10 +648,11 @@ def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the
 
     monkeypatch.setattr(media, "image", once)
     run_id = start(runtime)
-    assert wait(runtime, run_id, "failed") and len(requests) == 1
-    runtime.recover(run_id)
+    for number in range(tries):
+        assert wait(runtime, run_id, "failed") and len(requests) == 3 * (number + 1)
+        runtime.recover(run_id)
     run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed" and len(requests) == 2
+    assert run["status"] == "completed" and len(requests) == len(set(requests)) == bad + 1
 
 
 # ------------------------------------------------------------------------------------------------------------- decisions

@@ -3441,5 +3441,6 @@
   "上一次做这一步时改过打开的内容，之后你又改过它。重做要先退回上一次改动之前，这会丢掉你的改动，所以停在这里。可以在窗口里撤销，直到你后来的改动都退回，再点继续；想保留现在的样子，就不要重做这一步，重新提一次要求。": "Da última vez, esta etapa alterou o que você tem aberto, e você alterou de novo depois disso. Refazer a etapa começa voltando ao estado anterior a essa alteração, o que descartaria suas mudanças, por isso ela parou aqui. Você pode desfazer na janela até que todas as suas mudanças posteriores sumam e então continuar. Para manter o estado atual, não refaça esta etapa; envie um novo pedido.",
   "打开的内容已退回上一次做这一步之前的样子": "O conteúdo aberto voltou ao estado de antes da última execução desta etapa",
   "没能把打开的内容退回上一次改动之前：{reason}": "Não foi possível voltar o conteúdo aberto ao estado anterior à última alteração: {reason}",
-  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": "{reason} (esta etapa será refeita em {seconds} segundos, tentativa {n} de {all})"
+  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": "{reason} (esta etapa será refeita em {seconds} segundos, tentativa {n} de {all})",
+  "{reason}（重新画一张，还能重画 {n} 次）": "{reason} (desenhando outra, tentativas restantes: {n})"
 }

@@ -3331,5 +3331,6 @@
   "上一次做这一步时改过打开的内容，之后你又改过它。重做要先退回上一次改动之前，这会丢掉你的改动，所以停在这里。可以在窗口里撤销，直到你后来的改动都退回，再点继续；想保留现在的样子，就不要重做这一步，重新提一次要求。": "This step changed what you have open the last time, and you have changed it since. Doing the step again starts by going back to before that change, which would lose your changes, so it stopped here. You can undo in the window until all your later changes are gone and then continue. To keep things as they are now, do not redo this step; make a new request instead.",
   "打开的内容已退回上一次做这一步之前的样子": "What is open was put back to how it was before this step was last done",
   "没能把打开的内容退回上一次改动之前：{reason}": "Could not put what is open back to before the last change: {reason}",
-  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": "{reason} (this step is done again in {seconds} seconds, try {n} of {all})"
+  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": "{reason} (this step is done again in {seconds} seconds, try {n} of {all})",
+  "{reason}（重新画一张，还能重画 {n} 次）": "{reason} (drawing a new one, redraws left: {n})"
 }

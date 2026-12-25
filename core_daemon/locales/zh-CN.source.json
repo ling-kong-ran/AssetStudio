@@ -3555,6 +3555,17 @@
       "core_daemon/workflow/gates.py"
     ]
   },
+  "{reason}（重新画一张，还能重画 {n} 次）": {
+    "text": "{reason}（重新画一张，还能重画 {n} 次）",
+    "params": [
+      "n",
+      "reason"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ai/pictures.py"
+    ]
+  },
   "{reason}，需重新生成对应视角": {
     "text": "{reason}，需重新生成对应视角",
     "params": [

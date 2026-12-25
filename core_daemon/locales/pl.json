@@ -3514,5 +3514,6 @@
   "上一次做这一步时改过打开的内容，之后你又改过它。重做要先退回上一次改动之前，这会丢掉你的改动，所以停在这里。可以在窗口里撤销，直到你后来的改动都退回，再点继续；想保留现在的样子，就不要重做这一步，重新提一次要求。": "Poprzednim razem ten krok zmienił to, co masz otwarte, a potem zostało to zmienione jeszcze raz przez Ciebie. Powtórzenie zaczyna się od powrotu do stanu sprzed tamtej zmiany, a wtedy Twoje zmiany by przepadły, dlatego krok się zatrzymał. Możesz cofać w oknie, aż znikną wszystkie Twoje późniejsze zmiany, i wtedy kontynuować. Aby zachować obecny stan, nie powtarzaj tego kroku, tylko wyślij nową prośbę.",
   "打开的内容已退回上一次做这一步之前的样子": "Otwarta zawartość wróciła do stanu sprzed ostatniego wykonania tego kroku",
   "没能把打开的内容退回上一次改动之前：{reason}": "Nie udało się przywrócić otwartej zawartości do stanu sprzed ostatniej zmiany: {reason}",
-  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": "{reason} (ten krok zostanie powtórzony za {seconds} s, próba {n} z {all})"
+  "{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）": "{reason} (ten krok zostanie powtórzony za {seconds} s, próba {n} z {all})",
+  "{reason}（重新画一张，还能重画 {n} 次）": "{reason} (rysowanie od nowa, pozostało prób: {n})"
 }

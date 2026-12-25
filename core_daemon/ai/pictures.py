@@ -16,6 +16,8 @@ from ..i18n import tr
 from ..store import Problem
 
 T = TypeVar("T")
+Made = TypeVar("Made")
+REDRAWS = 2  # so often a run has a picture drawn anew that came back and could not be used
 SIZE = "2048x2048"  # what the current models of every provider draw, for a channel the person has set no size for
 
 
@@ -43,21 +45,40 @@ def draw(
 ) -> Picture[T | None]:
     """One picture, at the size set for the channel.
 
-    In a run the finished picture `task` is returned again. A picture `check` refuses (ValueError or Problem) is remembered, and the
-    next call draws a new one. Outside a run nothing is kept: every call draws; `task` only lets Google Flow find a request that was
-    sent and never fetched. The file lies in the scratch folder: copy what you keep.
+    In a run the finished picture `task` is returned again, and a picture `check` refuses (ValueError or Problem) is drawn anew,
+    `REDRAWS` times; then the refusal is raised, and the next call draws a new one. Outside a run nothing is kept: every call draws once,
+    and `task` only lets Google Flow find a request that was sent and never fetched. The file lies in the scratch folder: copy what you
+    keep.
     """
-    name = task_for(ctx, task)
-    made = kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name)
-    if check is None:
-        return made
-    try:
-        return replace(made, checked=check(made.path.read_bytes()))
-    except (ValueError, Problem) as exc:
+    made, checked = usable(
+        ctx, task, lambda name: kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name),
+        lambda made: check(made.path.read_bytes()) if check else None)
+    return replace(made, checked=checked)
+
+
+def usable(ctx: Any, task: str, make: Callable[[str], Made], check: Callable[[Made], T]) -> tuple[Made, T]:
+    """What `make(name)` made for `task`, and what `check` made of it. `draw` says what becomes of one that cannot be used."""
+    left = REDRAWS if ctx.run_id else 0
+    while True:
+        name = task_for(ctx, task)
+        try:
+            made = make(name)
+        except Problem as exc:
+            if exc.code != "ANSWER_REFUSED":
+                raise
+            refused: Exception = exc
+        else:
+            try:
+                return made, check(made)
+            except (ValueError, Problem) as exc:
+                refused = exc
         refuse(ctx, name)
-        if isinstance(exc, Problem):
-            raise
-        raise Problem(502, str(exc), code="ANSWER_REFUSED") from exc
+        if not left:
+            if isinstance(refused, Problem):
+                raise refused
+            raise Problem(502, str(refused), code="ANSWER_REFUSED") from refused
+        ctx.log(tr("{reason}（重新画一张，还能重画 {n} 次）", reason=str(refused)[:300], n=left))
+        left -= 1
 
 
 def film(ctx: Any, prompt: str, *, task: str, seconds: int) -> Film:

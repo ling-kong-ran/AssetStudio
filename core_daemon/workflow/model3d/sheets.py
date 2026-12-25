@@ -109,15 +109,15 @@ def warn_undrawn(ctx: Any, state: State) -> None:
         ctx.log(tr("没有可用的生图渠道。拆件照常进行，到「画四视图」这一步会停下，请在「AI 渠道」配置生图渠道"))
 
 
-def ask_picture(ctx: Any, state: State, name: str, prompt: str, refs: list[Path], nobody: Problem) -> tuple[Path, str]:
-    """One picture of this part and the key it was asked for under."""
-    comp = state["component"]
-    task = pictures.task_for(ctx, name)
+def ask_picture(
+    ctx: Any, state: State, task: str, prompt: str, refs: list[Path], nobody: Problem, check: Callable[[Path], Any]
+) -> dict[str, Any]:
+    """One picture of this part that `check` accepts: `path`, and `checked`, what it made of it."""
     pictures.need(ctx, [task], nobody)
     ctx.check_cancelled()
-    drawn = pictures.draw(ctx, prompt, refs, task)
-    media.tell(ctx, task, drawn.get("warning"), componentId=comp["id"])
-    return Path(drawn["path"]), task
+    drawn = pictures.draw(ctx, prompt, refs, task, check)
+    media.tell(ctx, pictures.task_for(ctx, task), drawn.get("warning"), componentId=state["component"]["id"])
+    return drawn
 
 
 def _sheet_prompt(comp: dict[str, Any], description: str, cropped: bool) -> str:
@@ -165,14 +165,16 @@ def draw(state: State) -> dict[str, Any]:
         description += f". Fix from the last drawing: {feedback}"
     source = crop or concept
     views = component_sheets._load_source(source, "concept")
-    picture, task = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", _sheet_prompt(comp, description, bool(crop)),
-                                [concept, *([crop] if crop else [])], nobody_draws(1))
-    try:
-        sheet = _checked(comp, picture, source, views, folder / "sheet.png")
-    except (Problem, ValueError) as exc:
-        pictures.refuse(ctx, task)
-        raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=comp["id"], errors=exc), code="WORKFLOW_DRAW_FAILED") from exc
-    return {"sheet": {**base, **sheet}, "round": round_no}
+
+    def check(picture: Path) -> dict[str, Any]:
+        try:
+            return _checked(comp, picture, source, views, folder / "sheet.png")
+        except (Problem, ValueError) as exc:
+            raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=comp["id"], errors=exc), code="WORKFLOW_DRAW_FAILED") from exc
+
+    drawn = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", _sheet_prompt(comp, description, bool(crop)),
+                        [concept, *([crop] if crop else [])], nobody_draws(1), check)
+    return {"sheet": {**base, **drawn["checked"]}, "round": round_no}
 
 
 def route_draw(state: State) -> str | None:
