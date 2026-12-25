@@ -4317,6 +4317,12 @@
       "core_daemon/ui_design/engines/abilities.py"
     ]
   },
+  "上一次做这一步时改过打开的内容，之后你又改过它。重做要先退回上一次改动之前，这会丢掉你的改动，所以停在这里。可以在窗口里撤销，直到你后来的改动都退回，再点继续；想保留现在的样子，就不要重做这一步，重新提一次要求。": {
+    "text": "上一次做这一步时改过打开的内容，之后你又改过它。重做要先退回上一次改动之前，这会丢掉你的改动，所以停在这里。可以在窗口里撤销，直到你后来的改动都退回，再点继续；想保留现在的样子，就不要重做这一步，重新提一次要求。",
+    "files": [
+      "core_daemon/workflow/open_work.py"
+    ]
+  },
   "上传参考图": {
     "text": "上传参考图",
     "files": [
@@ -10086,6 +10092,12 @@
       "core_daemon/website_task.py"
     ]
   },
+  "打开的内容已退回上一次做这一步之前的样子": {
+    "text": "打开的内容已退回上一次做这一步之前的样子",
+    "files": [
+      "core_daemon/workflow/open_work.py"
+    ]
+  },
   "托管编辑器清单文件格式无效": {
     "text": "托管编辑器清单文件格式无效",
     "files": [
@@ -14493,6 +14505,15 @@
       "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
+  "没能把打开的内容退回上一次改动之前：{reason}": {
+    "text": "没能把打开的内容退回上一次改动之前：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/open_work.py"
+    ]
+  },
   "没能检查结果：{reason}": {
     "text": "没能检查结果：{reason}",
     "params": [
@@ -18867,7 +18888,7 @@
   "读不到打开的工作区，请先打开 AssetStudio 窗口": {
     "text": "读不到打开的工作区，请先打开 AssetStudio 窗口",
     "files": [
-      "core_daemon/workflow/workshop_steps.py"
+      "core_daemon/workflow/open_work.py"
     ]
   },
   "读取失败：{exc}": {

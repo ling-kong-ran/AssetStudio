@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -12,7 +13,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from core_daemon import designing, motion_edit, motion_library, planner, rig_linter, turn_work, ui_vector
+from core_daemon import designing, mcp_compact, motion_edit, motion_library, planner, rig_linter, ui_vector
 from core_daemon.motion_design.rig import STANDARD, Motion, read_clip, write_clip
 from core_daemon.sound_design import make
 from core_daemon.ui_design import design as ui_design, make as ui_make
@@ -24,6 +25,7 @@ import scene_fixtures
 import sound_designs
 import website_desktop
 from _workflow_model3d_helpers import fake_sheet_png
+from app_window import Window
 from engine_clips import engine_character
 from every_step import FakePage, Flow, Session, World, picture
 from glb_fixture import sample_glb
@@ -62,12 +64,12 @@ def _in_a_workshop(world: World) -> None:
         elif session.scope == "model_3d":
             _chest(world, "made")
         else:
-            turn_work.note(world.store, *{"vfx": ("vfx_item", "a"), "scene": ("workspace", "scene")}[session.scope])
-            world.open += (session.scope,)
+            asyncio.run(mcp_compact.run_command(world.store, {"type": "item.update", "id": "a", "patch": {"x": 1}, "target": session.scope}))
         return "done"
 
     world.agent = agent
-    world.window = lambda command: {"scene": scene_fixtures.scene(items=[scene_fixtures.effect("a")])}
+    world.window = window = Window(scene_fixtures.scene(items=[scene_fixtures.effect("a")]))
+    world.open = window.made_outside
 
 
 AGENTS = [

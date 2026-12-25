@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 import contextvars
+import functools
 import json
 import math
 import os
@@ -262,6 +263,26 @@ def workspace_of(command: dict[str, Any]) -> str:
     kind = str(command["type"])
     staged = kind.startswith(("actor.", "audio.", "audioCue.")) or kind in {"scene.load", "scene.update", "shots.set"}
     return "scene" if staged or command.get("target") == "scene" else "vfx"
+
+
+async def run_command(store: Store, command: dict[str, Any], ident: str | None = None, wait_seconds: float = 8.0) -> dict[str, Any]:
+    """Have the app window carry out a command of a tool, and note for the turn what it did there."""
+    cid = ident or uuid.uuid4().hex
+    result = store.submit(cid, command)
+    await asyncio.to_thread(turn_work.note, store, "command", cid)
+    end = time.monotonic() + max(0.0, min(float(wait_seconds), 30.0))
+    while result["status"] in ("queued", "dispatched") and time.monotonic() < end:
+        await asyncio.sleep(0.08)
+        result = store.job(cid)
+    # What a turn did in the open workspace: the placed effect it added or changed, or the workspace as a whole.
+    done = result.get("result") if isinstance(result.get("result"), dict) else {}
+    if done.get("ok") and str(command["type"]) in WORKSPACE_EDITS:
+        data = done.get("data") if isinstance(done.get("data"), dict) else {}
+        place = workspace_of(command)
+        if str(command["type"]) in {"item.add", "item.update", "item.duplicate"}:
+            await asyncio.to_thread(turn_work.note, store, f"{place}_item", str(data.get("id") or command.get("id") or ""))
+        await asyncio.to_thread(turn_work.note, store, "workspace", place)
+    return result
 
 
 MCP_CLIENT_INFO: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
@@ -1275,22 +1296,7 @@ def create_compact_mcp(
     skill_tracker = agent_skills.SkillDeliveryTracker(store=store)
     server._skill_tracker = skill_tracker  # type: ignore[attr-defined]
 
-    async def _run_command(command: dict[str, Any], ident: str | None = None, wait_seconds: float = 8.0) -> dict[str, Any]:
-        cid = ident or uuid.uuid4().hex
-        result = store.submit(cid, command)
-        end = time.monotonic() + max(0.0, min(float(wait_seconds), 30.0))
-        while result["status"] in ("queued", "dispatched") and time.monotonic() < end:
-            await asyncio.sleep(0.08)
-            result = store.job(cid)
-        # What a turn did in the open workspace: the placed effect it added or changed, or the workspace as a whole.
-        done = result.get("result") if isinstance(result.get("result"), dict) else {}
-        if done.get("ok") and str(command["type"]) in WORKSPACE_EDITS:
-            data = done.get("data") if isinstance(done.get("data"), dict) else {}
-            place = workspace_of(command)
-            if str(command["type"]) in {"item.add", "item.update", "item.duplicate"}:
-                await asyncio.to_thread(turn_work.note, store, f"{place}_item", str(data.get("id") or command.get("id") or ""))
-            await asyncio.to_thread(turn_work.note, store, "workspace", place)
-        return result
+    _run_command = functools.partial(run_command, store)
 
     _READ_ONLY_ACTIONS = {
         "overview", "status", "editor_updates", "providers", "ai_providers", "workspace_state",

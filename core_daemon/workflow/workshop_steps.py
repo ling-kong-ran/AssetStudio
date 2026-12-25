@@ -8,7 +8,6 @@ continuing, answering and going back work as in every other workflow.
 from __future__ import annotations
 
 import hashlib
-import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,13 +25,11 @@ from ..motion_design.rig import STANDARD, write_clip
 from ..sound_design import library as sounds
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
-from . import gates, packs
+from . import gates, open_work, packs
 from .model3d import agent_step
 from .motion_steps import steps as motion_steps
 from .scene_steps import steps as scene_steps
 from .types import Cancelled, InterruptRequest, ResumeDecision, State
-
-WINDOW_WAIT_S = 20.0
 
 
 class Finding(TypedDict):
@@ -107,7 +104,7 @@ KEPT: dict[str, Callable[[Any, str], Any]] = {
 def _so_far(store: Any, turn_id: str) -> list[str]:
     """What a session that goes on has already made or changed, without what was thrown away since."""
     return [f"{kind}: {ident}" for kind, ident in turn_work.all_of(store, turn_id)
-            if kind not in KEPT or _present([ident], lambda ident, kind=kind: KEPT[kind](store, ident))]
+            if kind != "command" and (kind not in KEPT or _present([ident], lambda ident, kind=kind: KEPT[kind](store, ident)))]
 
 
 def _models(store: Any, turn_id: str, key: str) -> list[str]:
@@ -160,26 +157,8 @@ def _check_model(ctx: Any, ids: list[str], state: State) -> Report:
     return {"checked": True, "problems": problems, "items": []}
 
 
-def read_workspace(ctx: Any, place: str) -> dict[str, Any]:
-    """What is open in the app window: only the window has it."""
-    ident = uuid.uuid4().hex
-    job = ctx.store.submit(ident, {"type": "workspace.read", "target": place})
-    deadline = time.monotonic() + WINDOW_WAIT_S
-    try:
-        while job["status"] in ("queued", "dispatched") and time.monotonic() < deadline:
-            ctx.check_cancelled()
-            time.sleep(0.2)
-            job = ctx.store.job(ident)
-    finally:  # also after a stop: nobody reads the answer any more
-        ctx.store.withdraw(ident, "no window took it")
-    result = job.get("result") or {}
-    if job["status"] != "succeeded" or not result.get("ok"):
-        raise Problem(409, result.get("error") or tr("读不到打开的工作区，请先打开 AssetStudio 窗口"), code="WORKSPACE_UNREAD")
-    return result["data"]
-
-
 def _check_effects(ctx: Any, ids: list[str], state: State) -> Report:
-    placed = {item["id"]: item for item in read_workspace(ctx, "vfx")["scene"]["items"]}
+    placed = {item["id"]: item for item in open_work.read(ctx, "vfx")["scene"]["items"]}
     problems = []
     for item in (placed[i] for i in ids if i in placed):
         if not item.get("vfx"):
@@ -190,7 +169,7 @@ def _check_effects(ctx: Any, ids: list[str], state: State) -> Report:
 
 
 def _scene_findings(ctx: Any) -> list[Finding]:
-    scene = read_workspace(ctx, "scene")["scene"]
+    scene = open_work.read(ctx, "scene")["scene"]
     issues, warnings, _, _ = scene_steps._run_existing_checks(ctx.store, scene, scene["items"], [0])
     for warning in warnings:
         ctx.log(warning)
@@ -212,7 +191,7 @@ def _need_asset(store: Any, _ctx: Any, ident: str) -> None:
 
 
 def _need_effect(_store: Any, ctx: Any, ident: str) -> None:
-    if ctx and all(item["id"] != ident for item in read_workspace(ctx, "vfx")["scene"]["items"]):
+    if ctx and all(item["id"] != ident for item in open_work.read(ctx, "vfx")["scene"]["items"]):
         raise _fail(tr("找不到要修改的特效"))
 
 
@@ -234,7 +213,8 @@ class Workshop:
     target: str | None = None
     # Refuses an edit of something that is gone: before the run, without a `ctx`, and once more before the agent is paid.
     need: Callable[[Any, Any, str], None] | None = None
-    # The results are entries of the library: every version stays, and an edit's original can be checked afterwards.
+    # The results are entries of the library: every version stays, and an edit's original can be checked afterwards. In the other
+    # workshops the agent changes what is open in the window (open_work).
     library: bool = False
 
 
@@ -268,7 +248,9 @@ WORKSHOPS: dict[str, Workshop] = {
 def look(state: State) -> dict[str, Any]:
     """What the open scene has to complain about before the agent changes it. Stops here when no window is open:
     the agent could do nothing in it."""
-    return {"before": _scene_findings(gates.context())}
+    ctx: Any = gates.context()
+    open_work.put_back(ctx, None)
+    return {"before": _scene_findings(ctx)}
 
 
 def _sink(ctx: Any) -> Callable[[dict[str, Any]], None]:
@@ -299,8 +281,12 @@ def make(state: State) -> dict[str, Any]:
     if known and known["status"] == "completed":
         result = known["result"]
     else:
+        if not shop.library:
+            open_work.put_back(ctx, (state.get("made") or {}).get("turnId"), turn_id)
         if target:
             shop.need(store, ctx, target)
+        if not shop.library:
+            open_work.begin(ctx, turn_id, ctx.domain)
         if known:
             _, raw, _ = live_turns.reopen(store, turn_id, cancel_event=ctx.cancel)
         else:
@@ -345,6 +331,9 @@ def make(state: State) -> dict[str, Any]:
             if ctx.cancel.is_set() or exc.code == "TURN_CANCELLED":
                 raise Cancelled() from exc
             raise
+        finally:
+            if not shop.library:
+                open_work.end(ctx, turn_id)
     ids = result["made"]
     # A round that only answered keeps what the round before it made.
     return {"made": {"id": ids[0] if ids else earlier, "ids": ids or ([earlier] if earlier else []),
@@ -355,6 +344,8 @@ def make(state: State) -> dict[str, Any]:
 def check(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     shop, made, target = WORKSHOPS[ctx.domain], state["made"], edited(ctx.domain, state.get("context") or {})
+    if not shop.library:
+        open_work.put_back(ctx, made["turnId"])
     if not made["ids"]:
         # A picture was drawn or something was taken away: done, but nothing is left to look at.
         nothing = [] if made["changed"] else [_finding("nothing_made", tr("Agent 没有做出或改动任何内容"))]
@@ -391,6 +382,8 @@ def check(state: State) -> dict[str, Any]:
 def review_check(state: State) -> InterruptRequest | None:
     ctx: Any = gates.context()
     shop, made, report = WORKSHOPS[ctx.domain], state["made"], state["report"]
+    if not shop.library:
+        open_work.put_back(ctx, made["turnId"])
     if not made["ids"]:
         return None  # the agent only answered: there is nothing to accept
     problems = report["problems"]

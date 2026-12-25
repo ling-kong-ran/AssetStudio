@@ -251,8 +251,8 @@ class World:
         self.draw: Callable[[str], bytes] = picture
         self.page: Callable[[FakePage, str, Any], Any] = self._nobody("a page")
         self.blender: Callable[[str, list[str]], str | None] = lambda script, argv: None  # None: the real one does it, once
-        self.window: Callable[[dict[str, Any]], dict[str, Any]] = self._nobody("the app window")
-        self.open: tuple[str, ...] = ()  # what the agents have changed in the work the person has open in the window
+        self.window: Callable[[dict[str, Any], str], dict[str, Any]] = self._nobody("the app window")  # its whole answer
+        self.open: Callable[[], tuple[str, ...]] = tuple  # what of the agents stands in the work the person has open there
         self.browsers: list[FakeBrowser] = []
         self.tools_run = False  # whether a tool of an agent is at work when its session is held
         self.tools: list[tuple[int, float]] = []  # the programs of these tools
@@ -293,7 +293,7 @@ class World:
         programs.save_cli_settings(self.store, preferred_cli="claude")
 
     def _ask(self, what: str, question: Any = "") -> str:
-        return self.trap(what, json.dumps(plain(question, self), sort_keys=True), self.open)
+        return self.trap(what, json.dumps(plain(question, self), sort_keys=True), self.open())
 
     @staticmethod
     def _nobody(what: str) -> Callable[..., Any]:
@@ -463,12 +463,12 @@ class World:
     def _command(self, store: Store, ident: str, command: dict[str, Any], **how: Any) -> Any:
         if how.get("provider"):
             return self._submit(store, ident, command, **how)
-        verdict = self._ask("window", command)
+        verdict = "pass" if turn_work.CURRENT.get() else self._ask("window", command)  # a tool of an agent is not what the step asks
         job = self._submit(store, ident, command, **how)
         if verdict != "hold":
             while (taken := store.claim("window"))["id"] != ident:  # from before the app was killed
-                store.ack(taken["id"], "window", taken["lease"], {"ok": True, "data": self.window(taken["command"])})
-            answer = {"ok": True, "data": self.window(command)} if verdict == "pass" else {"ok": False, "error": BROKE if verdict == "fail" else REFUSED}
+                store.ack(taken["id"], "window", taken["lease"], self.window(taken["command"], taken["id"]))
+            answer = self.window(command, ident) if verdict == "pass" else {"ok": False, "error": BROKE if verdict == "fail" else REFUSED}
             store.ack(ident, "window", taken["lease"], answer)
             job = store.job(ident)
         return job
@@ -823,15 +823,16 @@ class Walk:
     def asked_again(self, run_id: str, node: str, started: int, *, time: int = -1, begins: bool = True) -> None:
         """It asks the outside for the same as the last `time` before. `begins`: and starts from the same, as nothing before it was
         done again."""
-        first, second = ({asked.place.what: asked for asked in reversed(turn)} for turn in (
-            self.turns(self.trap.known[:started], run_id, node)[time], self.turns(self.trap.known[started:], run_id, node)[0]))
+        turns = self.turns(self.trap.known[:started], run_id, node)[time], self.turns(self.trap.known[started:], run_id, node)[0]
+        first, second = ({asked.place.what: asked for asked in reversed(turn)} for turn in turns)
         for what, asked in first.items():
             if what not in second:
                 self.note(asked.place, "redo", "not asked for again")
             elif second[what].question != asked.question:
                 self.note(asked.place, "redo", f"asks for something else: {differences({0: asked.question}, {0: second[what].question})}")
-        if begins and second[BEGIN].open != first[BEGIN].open:
-            self.note(second[BEGIN].place, "redo", "begins with what the first try left in the work that is open")
+        # What it asks for last is its work: before that it puts back what it found.
+        if begins and turns[0][-1].open != turns[1][-1].open:
+            self.note(second[BEGIN].place, "redo", "works on what the first try left in the work that is open")
 
     @staticmethod
     def turns(known: list[Asked], run_id: str, node: str) -> list[list[Asked]]:

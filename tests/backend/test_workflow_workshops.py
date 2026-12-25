@@ -25,7 +25,7 @@ from core_daemon.api import create_app
 from core_daemon.motion_design.rig import STANDARD, read_clip, write_clip
 from core_daemon.sound_design import library as sounds, make
 from core_daemon.store import Problem
-from core_daemon.workflow import api as workflow_api, registry, website_steps, workshop_steps
+from core_daemon.workflow import api as workflow_api, open_work, registry, website_steps, workshop_steps
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
@@ -384,7 +384,7 @@ def test_the_scene_is_compared_with_how_it_was(rt, agent, monkeypatch) -> None:
     sound = {"name": "gone", "url": "/sounds/gone.wav", "startFrame": 0, "durationSec": 1, "volume": 1, "muted": False, "category": "sfx"}
     scene = whole_scene(audioClips=[{**sound, "id": "c1", "audioId": "feedfeedfeedfeed"}])
     reads = []
-    monkeypatch.setattr(workshop_steps, "read_workspace", lambda _ctx, place: reads.append(place) or {"scene": scene})
+    monkeypatch.setattr(open_work, "read", lambda _ctx, place: reads.append(place) or {"scene": scene, "currentRevision": "a"})
 
     def stages(store, _kw):
         scene["audioClips"].append({**sound, "id": "c2", "name": "also gone", "audioId": "beefbeefbeefbeef"})
@@ -400,7 +400,8 @@ def test_the_scene_is_compared_with_how_it_was(rt, agent, monkeypatch) -> None:
     done = _digest(finish(rt, rt.start("scene.make", {"prompt": "加个声音"})["run_id"]))
     assert len(agent.calls) == 2
     assert "- c2: " in agent.calls[1]["instruction"] and "- c1: " not in agent.calls[1]["instruction"]
-    assert done["passed"] is True and set(reads) == {"scene"} and len(done["notices"]) == 2
+    assert done["passed"] is True and len(done["notices"]) == 2
+    assert reads == ["scene", *["scene", "vfx", "scene"] * 2]  # looked at, then twice where both stand before the agent and what it did
 
 
 @pytest.mark.parametrize("what", ["actor", "sound", "effect"])
@@ -420,7 +421,7 @@ def test_what_cannot_be_read_just_now_is_no_fault_of_the_scene(rt, agent, monkey
         "actor": lambda: {"actors": [actor("hero", rt.store.import_path(FIGURE)["id"])]},
         "sound": lambda: {"audioClips": [{**clip, "audioId": _sound(rt.store, "bell")}]},
         "effect": lambda: {"items": [effect("spark")]}}[what]())
-    monkeypatch.setattr(workshop_steps, "read_workspace", lambda _ctx, _place: {"scene": scene})
+    monkeypatch.setattr(open_work, "read", lambda _ctx, _place: {"scene": scene, "currentRevision": "a"})
 
     def stages(store, _kw):
         turn_work.note(store, "workspace", "scene")
@@ -448,7 +449,7 @@ def test_the_open_scene_is_read_through_the_window(rt) -> None:
 
     thread = threading.Thread(target=window)
     thread.start()
-    assert workshop_steps.read_workspace(Ctx(), "vfx") == {"target": "vfx"}
+    assert open_work.read(Ctx(), "vfx") == {"target": "vfx"}
     thread.join()
 
 
@@ -463,7 +464,7 @@ def test_a_stopped_run_leaves_no_question_for_a_window_that_opens_later(rt, agen
 
 
 def test_without_a_window_the_scene_run_stops_before_the_agent(rt, agent, monkeypatch) -> None:
-    monkeypatch.setattr(workshop_steps, "WINDOW_WAIT_S", 0.1)
+    monkeypatch.setattr(open_work, "WINDOW_WAIT_S", 0.1)
     run = finish(rt, rt.start("scene.make", {"prompt": "x"})["run_id"], "failed")
     assert not agent.calls and "窗口" in run["error"]
 
@@ -670,7 +671,7 @@ def test_an_edit_of_something_that_is_gone_by_now_costs_no_session(rt, agent, sa
     rt.resume(run_id, {"action": "revise", "note": "慢一点"}, "app")
     assert finish(rt, run_id, "failed") and len(agent.calls) == 2
 
-    monkeypatch.setattr(workshop_steps, "read_workspace", lambda _ctx, place: {"scene": {"items": [{"id": "kept"}]}})
+    monkeypatch.setattr(open_work, "read", lambda _ctx, place: {"scene": {"items": [{"id": "kept"}]}})
     run = finish(rt, rt.start("vfx.edit", {"prompt": "x", "context": {"itemId": "taken away"}})["run_id"], "failed")
     assert len(agent.calls) == 2 and "特效" in run["error"]
 
@@ -679,7 +680,7 @@ def test_an_edit_of_something_that_is_gone_by_now_costs_no_session(rt, agent, sa
 def test_a_correction_is_about_a_result_that_is_still_placed(rt, agent, monkeypatch, left, corrected) -> None:
     """An agent changes one effect, tries another beside it and may take either away again before it is done."""
     placed = {"old", "new"}
-    monkeypatch.setattr(workshop_steps, "read_workspace", lambda _ctx, place: {"scene": {"items": [{"id": i, "name": i} for i in placed]}})
+    monkeypatch.setattr(open_work, "read", lambda _ctx, place: {"scene": {"items": [{"id": i, "name": i} for i in placed]}, "currentRevision": "a"})
 
     def tries(store, _kw):
         for ident in ("old", "new"):

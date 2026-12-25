@@ -3437,5 +3437,8 @@
   "云端计算暂时繁忙，请稍后再试": "Il cloud è occupato. Riprova tra poco",
   "云端计算出错，编号 {number}。没有计入次数，点数仍可退回": "Il calcolo nel cloud non è riuscito, numero {number}. Non è stato conteggiato e i crediti possono ancora essere restituiti",
   "这个制作编号已经用过，请重新开始一次": "Questo numero di esecuzione è già in uso. Ricomincia",
-  "请求需要 step 和 values 两个字段": "La richiesta deve avere i due campi step e values"
+  "请求需要 step 和 values 两个字段": "La richiesta deve avere i due campi step e values",
+  "上一次做这一步时改过打开的内容，之后你又改过它。重做要先退回上一次改动之前，这会丢掉你的改动，所以停在这里。可以在窗口里撤销，直到你后来的改动都退回，再点继续；想保留现在的样子，就不要重做这一步，重新提一次要求。": "L’ultima volta questo passaggio ha modificato ciò che hai aperto e in seguito lo hai modificato di nuovo. Per ripeterlo bisogna prima tornare allo stato precedente a quella modifica, perdendo le tue modifiche, quindi si è fermato qui. Puoi annullare nella finestra finché tutte le tue modifiche successive non sono sparite e poi continuare. Se vuoi tenere lo stato attuale, non ripetere questo passaggio e invia una nuova richiesta.",
+  "打开的内容已退回上一次做这一步之前的样子": "Il contenuto aperto è tornato allo stato precedente all’ultima esecuzione di questo passaggio",
+  "没能把打开的内容退回上一次改动之前：{reason}": "Impossibile riportare il contenuto aperto allo stato precedente all’ultima modifica: {reason}"
 }
