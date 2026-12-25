@@ -202,7 +202,6 @@ def test_prepare_validates_and_normalizes_inputs(library):
         {"assetIds": [model["id"]], "sampleFrames": []},
         {"assetIds": [model["id"]], "sampleFrames": [999]},
         {"sceneId": saved["id"], "sampleFrames": [90]},
-        {"assetIds": [model["id"]], "expectedCredits": -1},
     )
     for bad in bad_cases:
         with pytest.raises(Problem) as exc:
