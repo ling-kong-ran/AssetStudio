@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import time
 
 import numpy as np
@@ -287,7 +288,7 @@ def test_a_file_that_is_no_recording_fails_and_a_silent_video_is_said(runtime, s
 
 def test_a_decoder_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch):
     monkeypatch.setattr(files, "ffmpeg_path", lambda: "ffmpeg")
-    ends = [(-11, b"", b"", False), (0, b"", b"", True), (1, b"", b"Output file does not contain any stream", False)]
+    ends = [(0xC0000005 if os.name == "nt" else -11, b"", b"", False), (0, b"", b"", True), (1, b"", b"Output file does not contain any stream", False)]
     monkeypatch.setattr(files.run_program, "run", lambda *a, **k: ends.pop(0))
     model.answers = [PIPE]
     given = {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", film(tmp_path), "video")]}
