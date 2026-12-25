@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import importlib.util
 import json
+import pkgutil
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -226,6 +230,32 @@ def _packed_assets(root: Path) -> dict[str, str]:
     packed = {dest: source for source, dest in scope["bundled_datas"]}
     assert len(packed) == len(scope["bundled_datas"])
     return packed
+
+
+def test_the_installer_packs_the_modules_that_only_compiled_ones_load_and_its_self_test_uses_them(monkeypatch):
+    pytest.importorskip("embreex")
+    tree = ast.parse((ROOT / "build" / "core.spec").read_text(encoding="utf-8"))
+    hidden = next(word.value for node in ast.walk(tree) if isinstance(node, ast.Call)
+                  for word in node.keywords if word.arg == "hiddenimports")
+
+    def modules(package):
+        places = importlib.util.find_spec(package).submodule_search_locations
+        return [package, *(f"{package}.{found.name}" for found in pkgutil.iter_modules(places))]
+
+    packed = eval(compile(ast.Expression(hidden), "core.spec", "eval"),  # noqa: S307 - the build's own line
+                  {"collect_submodules": modules, "sys": sys})
+    cast = ("import json, sys; import numpy as np; from core_daemon.solid_bake import _Scene; _Scene(np.zeros((1, 3, 3)));"
+            "print(json.dumps([name for name in sys.modules if name.partition('.')[0] == 'embreex']))")
+    loaded = json.loads(subprocess.run([sys.executable, "-c", cast], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    assert len(loaded) > 1 and set(loaded) <= set(packed)
+
+    place = importlib.util.spec_from_file_location("core_entry", ROOT / "build" / "core_entry.py")
+    entry = importlib.util.module_from_spec(place)
+    place.loader.exec_module(entry)
+    entry.check_rays()
+    monkeypatch.setitem(sys.modules, "embreex.mesh_construction", None)
+    with pytest.raises(ImportError, match="embreex"):
+        entry.check_studio_runtime()
 
 
 def test_the_installer_packs_every_data_file_of_the_daemon():

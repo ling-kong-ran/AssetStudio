@@ -186,6 +186,8 @@ def check_assembly_interfaces(
                         joint_report["motionMargins"] = margins
                 else:
                     joint_report = joints.check(assembly_glb, declared)
+        except ImportError:  # an incomplete installation says nothing about the joints
+            raise
         except Exception as exc:
             joint_report = {"status": "error", "ready": False, "joints": [], "warnings": [str(exc)]}
 
