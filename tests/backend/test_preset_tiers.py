@@ -2,6 +2,7 @@
 neither, is never taken for free and never keeps the app from working."""
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -9,8 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from core_daemon import scenes
 from core_daemon.api import create_app
-from core_daemon.presets import library, store as preset_store
+from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.presets import library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import packs
 
@@ -85,7 +88,7 @@ def test_the_files_of_an_earlier_version_neither_stop_the_app_nor_open_anything(
     for ident in ("model.lamp", "model.desk"):
         with pytest.raises(Problem) as refused:
             preset_store.is_paid_preset(ident)
-        assert refused.value.code == "CLOUD_ERROR" and "free、paid" in str(refused.value)
+        assert refused.value.code == "PRESET_UNREADABLE" and ident in str(refused.value) and "tier (free, paid)" in str(refused.value)
     # The cloud answers again: what it says now counts.
     cloud.items = [item("chair", "free"), item("lamp", "paid", 5)]
     preset_store.invalidate_catalog()
@@ -114,3 +117,129 @@ def test_a_paid_workflow_is_charged_for_by_use_and_opens_for_nobody(cloud: Cloud
     assert preset_store._licensed({**licence, "commercial": False}, lamp) is False
     assert preset_store._licensed({**licence, "assets": {"unlocks": []}}, lamp) is False
     assert preset_store._licensed({}, item("chair", "free")) is True
+
+
+def test_a_paid_workflow_says_so_to_everybody(cloud: Cloud, monkeypatch) -> None:
+    """Signed out the list says "login" of everything, and signing in would not help here."""
+    smoke, free = item("smoke", "paid", 30, family="workflow"), item("plain", "free", family="workflow")
+    monkeypatch.setattr(packs, "enabled", lambda: True)
+    monkeypatch.setattr(library.FAMILIES["workflow"].load(), "own_fields", lambda entry: {})
+    cloud.items = [{**smoke, "access": "per_use"}, free]
+    assert [(row["id"], row["access"]) for row in library.rows("workflow")] == [("smoke", "per_use"), ("plain", "granted")]
+    monkeypatch.setattr(preset_store, "_token", lambda: None)
+    cloud.items = [smoke, free]
+    assert [(row["id"], row["access"]) for row in library.rows("workflow")] == [("smoke", "per_use"), ("plain", "login")]
+
+
+# ---------------------------------------------------------------- what the catalogue no longer lists
+
+GRAPH = {"layers": []}
+
+
+def known_paid(ident: str) -> bool | str:
+    """What the store says of it, and what the export gate then takes along. An error by its code."""
+    said = []
+    for ask in (lambda: preset_store.is_paid_preset(ident),
+                lambda: bool(paid_export.collect_paid_presets(None, vfx_items=[{"assetId": ident, "name": "Smoke", "graph": GRAPH}]))):
+        try:
+            said.append(ask())
+        except Problem as exc:
+            said.append(exc.code)
+    assert said[0] == said[1], said
+    return said[0]
+
+
+def test_what_was_paid_stays_paid_when_it_is_taken_off_sale(cloud: Cloud) -> None:
+    cloud.items = [item("smoke", "paid", 5, family="vfx"), item("dust", "free", family="vfx")]
+    preset_store.catalog("vfx")
+    cloud.items = []
+    assert "vfx.smoke" not in {entry["id"] for entry in preset_store.catalog("vfx", refresh=True)}
+    assert (known_paid("vfx.smoke"), known_paid("vfx.dust")) == (True, False)
+    # The next catalogue that lists it counts, also the public one of somebody who is signed out.
+    cloud.items = [item("smoke", "free", family="vfx"), item("dust", "paid", 5, family="vfx")]
+    preset_store.public_catalog("vfx", refresh=True)
+    assert (known_paid("vfx.smoke"), known_paid("vfx.dust")) == (False, True)
+
+
+def test_an_effect_the_catalogue_never_listed_is_an_error_and_not_free(cloud: Cloud) -> None:
+    """Also one that an earlier version saw with a tier that is gone, and that was taken off sale since."""
+    session = preset_store._token_hash("t")
+    was = {"etag": "e", "fetchedAt": 1, "items": [item("old", "plan", family="vfx")]}
+    preset_store._write("catalog.json", {"session": session, "families": {"vfx": was}})
+    cloud.items = [item("dust", "free", family="vfx")]
+    preset_store.catalog("vfx", refresh=True)
+    for ident in ("vfx.old", "vfx.typo"):
+        assert known_paid(ident) == "PRESET_NOT_FOUND"
+        with pytest.raises(Problem) as refused:
+            scenes._protect_scene_for_storage({"items": [{"id": "e1", "name": "Smoke", "assetId": ident, "vfx": GRAPH}]})
+        assert refused.value.extra == {"assetId": ident} and "Smoke" in str(refused.value) and ident in str(refused.value)
+    # One's own effects have ids of their own, wherever they were made, and nobody is asked about them.
+    cloud.items = None
+    for ident in ("fx-1", "designed.0a1b", "9f8e", "", None):
+        scene = {"items": [{"id": "e1", "name": "Smoke", "assetId": ident, "vfx": GRAPH}]}
+        assert scenes._protect_scene_for_storage(scene) == scene
+    assert not preset_store.is_paid_preset(next(iter(preset_store.bundled("sfx"))))
+
+
+def test_a_cloud_without_a_catalogue_does_not_say_that_an_asset_does_not_exist(cloud: Cloud, monkeypatch) -> None:
+    monkeypatch.setattr(cloud, "get", lambda *a, **k: httpx.Response(500))
+    assert known_paid("vfx.smoke") == "CLOUD_ERROR"
+
+
+# ---------------------------------------------------------------- bad rows
+
+
+@pytest.mark.parametrize("bad", [{"access": None}, {"access": "member"}, {"slug": None}, {"id": None}, {"id": 7}, "text", None])
+def test_one_bad_row_of_the_catalogue_is_counted_and_the_others_are_listed(cloud: Cloud, monkeypatch, bad) -> None:
+    lamp = item("lamp", "paid", 5)
+    broken = {key: value for key, value in {**lamp, **bad}.items() if value is not None} if isinstance(bad, dict) else bad
+    cloud.items = [broken, item("chair", "free")]
+    for token in ("t", None):  # signed in the account's list, else the public one
+        monkeypatch.setattr(preset_store, "_token", lambda now=token: now)
+        found = library.listing("model", refresh=True)
+        if token is None and isinstance(bad, dict) and "access" in bad:
+            assert ([row["id"] for row in found["presets"]], found["skipped"]) == (["lamp", "chair"], 0)  # nobody has access there
+        else:
+            assert ([row["id"] for row in found["presets"]], found["skipped"]) == (["chair"], 1)
+    monkeypatch.setattr(preset_store, "_token", lambda: "t")
+    with pytest.raises(Problem) as refused:
+        preset_store.check("model.lamp")
+    assert refused.value.code == ("PRESET_UNREADABLE" if isinstance(bad, dict) and "id" not in bad else "PRESET_NOT_FOUND")
+    assert preset_store.check("model.chair")["access"] == "granted"
+
+
+def test_an_agent_is_told_that_the_list_is_not_complete(cloud: Cloud) -> None:
+    server = create_compact_mcp(preset_store._store())
+
+    def listed() -> dict:
+        answer = asyncio.run(server.call_tool("model_3d", {"action": "list_presets"}))
+        return json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text)["data"]
+
+    cloud.items = [item("chair", "free")]
+    assert "skipped" not in listed()
+    preset_store.invalidate_catalog()
+    cloud.items = [item("chair", "free"), {"id": "model.broken"}]
+    found = listed()
+    assert (found["total"], found["skipped"]) == (1, 1) and "incomplete" in found["skippedReason"]
+
+
+# ---------------------------------------------------------------- off sale, and the subscription ended
+
+
+def test_an_unlocked_asset_that_is_off_sale_says_that_the_subscription_ended(cloud: Cloud) -> None:
+    cloud.items = [item("lamp", "paid", 5, access="plan", unlocked=True, subscriptionRequired=True, subscriptionLapsed=True, delisted=True)]
+    row, = library.rows("model")
+    assert (row["state"], row["delisted"], row["unlocked"], row["subscriptionLapsed"]) == ("expired", True, True, True)
+
+
+def test_what_the_catalogue_does_not_list_is_asked_of_the_cloud_before_an_export(cloud: Cloud, monkeypatch) -> None:
+    """The cloud says why: withdrawn, or the subscription. "There is no such asset" would tell nobody what is missing."""
+    cloud.items, answers = [], []
+    monkeypatch.setattr(cloud, "post", lambda path, **_: answers.pop(0), raising=False)
+    lapsed = {"access": "plan", "unlocked": True, "subscriptionRequired": True, "subscriptionLapsed": True}
+    for answer, code in ((httpx.Response(410), "PRESET_WITHDRAWN"), (httpx.Response(403, json=lapsed), "NOT_ENTITLED")):
+        answers.append(answer)
+        with pytest.raises(Problem) as refused:
+            preset_store.require_live_grant("model.lamp", force=True)
+        assert refused.value.code == code and not answers
+    assert refused.value.extra["reason"] == "subscription_lapsed"

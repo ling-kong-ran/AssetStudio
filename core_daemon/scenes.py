@@ -80,9 +80,17 @@ def _item_paid_origin(item: dict) -> str | None:
     if isinstance(origin, str) and origin.strip():
         return origin.strip()
     aid = str(item.get("assetId") or "").strip()
-    if aid.startswith("vfx.") and preset_store.is_paid_preset(aid):
-        return aid
-    return None
+    if not aid.startswith("vfx."):  # an effect of one's own
+        return None
+    try:
+        return aid if preset_store.is_paid_preset(aid) else None
+    except Problem as exc:
+        if exc.code != "PRESET_NOT_FOUND":
+            raise
+        raise Problem(404, tr("特效「{name}」的编号 {id} 是素材库的编号，素材库里却没有它，无法确认它是不是付费内容，所以没有继续。"
+                              "请换成素材库里现有的特效；自己做的特效请用不以 vfx. 开头的编号。",
+                              name=str(item.get("name") or item.get("id") or aid)[:80], id=aid[:80]),
+                      code="PRESET_NOT_FOUND", extra={"assetId": aid}) from None
 
 
 def seal_design(graph: dict, origin: str, ident: str) -> dict:

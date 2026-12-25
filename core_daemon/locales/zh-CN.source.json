@@ -5055,6 +5055,12 @@
       "core_daemon/presets/paid_export.py"
     ]
   },
+  "云端暂时无法提供素材目录，请稍后再试": {
+    "text": "云端暂时无法提供素材目录，请稍后再试",
+    "files": [
+      "core_daemon/presets/store.py"
+    ]
+  },
   "云端暂时无法提供这个预设（HTTP {status}）": {
     "text": "云端暂时无法提供这个预设（HTTP {status}）",
     "params": [
@@ -5092,6 +5098,12 @@
     "text": "云端构建配置格式无效",
     "files": [
       "core_daemon/cloud_client.py"
+    ]
+  },
+  "云端没有说明这次导出含有哪些付费内容，这次没有导出，请稍后再试": {
+    "text": "云端没有说明这次导出含有哪些付费内容，这次没有导出，请稍后再试",
+    "files": [
+      "core_daemon/presets/paid_export.py"
     ]
   },
   "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": {
@@ -14786,6 +14798,16 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "特效「{name}」的编号 {id} 是素材库的编号，素材库里却没有它，无法确认它是不是付费内容，所以没有继续。请换成素材库里现有的特效；自己做的特效请用不以 vfx. 开头的编号。": {
+    "text": "特效「{name}」的编号 {id} 是素材库的编号，素材库里却没有它，无法确认它是不是付费内容，所以没有继续。请换成素材库里现有的特效；自己做的特效请用不以 vfx. 开头的编号。",
+    "params": [
+      "id",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": {
     "text": "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。",
     "files": [
@@ -16229,7 +16251,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/presets/library.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "素材的档位 {tier} 不认识，可用 {names}": {

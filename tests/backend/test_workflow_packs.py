@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, node_counts, rt, wait_for  # noqa: F401
 from core_daemon import i18n
-from core_daemon.presets import asset_checks, store as preset_store
+from core_daemon.presets import asset_checks, library, store as preset_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import api as workflow_api, gates, packs, registry
@@ -86,6 +86,8 @@ def cloud(monkeypatch):
             raise Problem(403, "not entitled", code="NOT_ENTITLED")
         return raw(held.docs[asset_id])
 
+    # These are about workflows the account may open. That a paid one opens for nobody yet is in test_preset_tiers.py.
+    monkeypatch.setitem(library.FAMILIES, "workflow", dataclasses.replace(library.FAMILIES["workflow"], per_use=False))
     monkeypatch.setattr(preset_store, "paid_offered", lambda: True)
     monkeypatch.setattr(preset_store, "open", open_)
     monkeypatch.setattr(preset_store, "signed_in", lambda: held.signed_in)

@@ -49,12 +49,7 @@ def charged_per_use(family: str, tier: str) -> bool:
     return kind is not None and kind.per_use and store.is_paid_tier(tier)
 
 
-class Unreadable(Problem):
-    """A catalogue entry without what this app needs of it. A list leaves it out and counts it."""
-
-    def __init__(self, asset_id: str, *missing: str) -> None:
-        super().__init__(502, tr("素材 {id} 的信息不完整，缺少 {names}", id=asset_id[:80], names="、".join(missing)),
-                         code="PRESET_UNREADABLE", extra={"assetId": asset_id})
+Unreadable = store.Unreadable
 
 
 def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
@@ -67,13 +62,17 @@ def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
 
 def row(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry of the store as every list shows it. `name` and `description` are the Chinese texts that are stored with
-    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's. `delisted`: it
-    is no longer offered to anybody else, this account keeps it because it may use it."""
+    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's; that one is
+    charged for by use holds for everybody, signed in or not. `delisted`: it is no longer offered to anybody else, this
+    account keeps it because it may use it, or could with a subscription."""
     meta, texts = entry.get("meta"), entry.get("i18n")
-    if not isinstance(meta, dict) or not isinstance(texts, dict):
-        raise Unreadable(entry["id"], "meta", "i18n")
-    if entry.get("tier") not in store.TIERS:
-        raise Unreadable(entry["id"], f"tier ({', '.join(store.TIERS)})")
+    missing = [name for name, there in (("slug", bool(entry.get("slug"))), ("meta", isinstance(meta, dict)),
+                                        ("i18n", isinstance(texts, dict))) if not there]
+    for name, known in (("tier", store.TIERS), ("access", store.ACCESS)):
+        if entry.get(name) not in known:
+            missing.append(f"{name} ({', '.join(known)})")
+    if missing:
+        raise Unreadable(entry["id"], *missing)
     zh, tags = texts.get("zh-CN") or {}, list(meta.get("tags") or [])
     family = store.family_of(entry["id"])
     return {
@@ -81,8 +80,8 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
         "description": zh.get("description") or "", "i18n": texts, "tags": tags, "tagLabels": display_tags(texts, tags),
         "drop": meta.get("drop"), "thumb": bool(entry.get("thumbUrl")), "bundled": bool(entry.get("bundled")),
         "delisted": bool(entry.get("delisted")),
-        **{key: entry.get(key) for key in ("tier", "price", "access", "state", "unlocked", "subscriptionRequired",
-                                       "subscriptionLapsed")},
+        **{key: entry.get(key) for key in ("tier", "price", "state", "unlocked", "subscriptionRequired", "subscriptionLapsed")},
+        "access": "per_use" if charged_per_use(family, entry["tier"]) else entry["access"],
         "progress": entry.get("progress"),
         **_family(family).load().own_fields(entry),
     }

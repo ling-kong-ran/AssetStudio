@@ -41,6 +41,8 @@ from ..i18n import tr
 from ..store import Problem, Store, default_root
 
 TIERS = ("free", "paid")
+#: What an account lacks of an asset, "granted" when nothing. "login": the list of somebody who is not signed in.
+ACCESS = ("granted", "plan", "credits", "per_use", "login")
 BUNDLED = Path(__file__).resolve().parent / "bundled"
 CATALOG_TTL = 60.0
 RETRY_OFFLINE = 15.0
@@ -107,6 +109,14 @@ def is_paid_tier(tier: Any) -> bool:
     if tier not in TIERS:
         raise Problem(502, tr("素材的档位 {tier} 不认识，可用 {names}", tier=str(tier)[:40], names="、".join(TIERS)), code="CLOUD_ERROR")
     return tier == "paid"
+
+
+class Unreadable(Problem):
+    """A catalogue entry without what this app needs of it. A list leaves it out and counts it."""
+
+    def __init__(self, asset_id: str, *missing: str) -> None:
+        super().__init__(502, tr("素材 {id} 的信息不完整，缺少 {names}", id=asset_id[:80], names="、".join(missing)),
+                         code="PRESET_UNREADABLE", extra={"assetId": asset_id})
 
 
 def clear_grants() -> None:
@@ -446,6 +456,7 @@ def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str,
     doc = resp.json()
     current = {"etag": resp.headers.get("etag"), "fetchedAt": now, "items": list(doc.get("items") or [])}
     with _lock:
+        _remember_tiers(current)
         cache = _catalog_cache(session)  # another family may have been saved during the request
         cache["families"][family] = current
         _write("catalog.json", cache)
@@ -453,16 +464,30 @@ def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str,
     return current
 
 
-def _catalog_tiers() -> dict[str, str]:
-    """The tiers of the last catalogue. An entry an earlier version saved with a tier that is gone says nothing: the cloud
-    is asked again."""
-    cache = _read("catalog.json", {})
-    out: dict[str, str] = {}
-    for fam in (cache.get("families") or {}).values():
-        for item in (fam or {}).get("items") or []:
-            if isinstance(item, dict) and item.get("id") and item.get("tier") in TIERS:
-                out[str(item["id"])] = item["tier"]
-    return out
+def _items(catalogue: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries of one family. One without an id has the id "": no asset has it, and a list counts it as unreadable."""
+    return [item if isinstance(item, dict) and isinstance(item.get("id"), str) else {"id": ""}
+            for item in catalogue.get("items") or []]
+
+
+def _tiers(*catalogues: dict[str, Any]) -> dict[str, str]:
+    return {item["id"]: item["tier"] for catalogue in catalogues for item in _items(catalogue)
+            if item["id"] and item.get("tier") in TIERS}
+
+
+def _remember_tiers(catalogue: dict[str, Any]) -> None:
+    """Notes the tiers of a catalogue that is about to take the place of the last one. It says nothing of an asset that is
+    no longer offered, but what was made of that asset is still here."""
+    now = {**_known_tiers(), **_tiers(catalogue)}
+    if now != _read("tiers.json", {}):
+        _write("tiers.json", now)
+
+
+def _known_tiers() -> dict[str, str]:
+    """The tier of every asset a catalogue ever listed here, as it was said last. One that an earlier version saved with a
+    tier that is gone is not known: the cloud is asked."""
+    families = _read("catalog.json", {}).get("families") or {}
+    return {**_tiers(*families.values()), **_read("tiers.json", {})}
 
 
 def _index() -> dict[str, Any]:
@@ -479,7 +504,7 @@ def _stripped_index() -> tuple[dict[str, Any], bool]:
     raw = _read("index.json", {})
     if not isinstance(raw, dict):
         return {}, False
-    tiers = _catalog_tiers()
+    tiers = _known_tiers()
     dirty = False
     for aid, rec in list(raw.items()):
         if not isinstance(rec, dict):
@@ -498,7 +523,7 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
     unlocked = bool(item.get("unlocked"))
     sub_lapsed = bool(item.get("subscriptionLapsed"))
     sub_req = bool(item.get("subscriptionRequired"))
-    access = item["access"]
+    access = item.get("access")
     if paid and local_lapsed and (access == "granted" or unlocked):
         sub_lapsed = True
         sub_req = True
@@ -579,7 +604,7 @@ def catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]]:
     token = _token()
     if not token:
         return list(ours.values())
-    items = _fetch_catalog(family, token, force=refresh).get("items") or []
+    items = _items(_fetch_catalog(family, token, force=refresh))
     index = _index()
     local_lapsed = _local_plan_lapsed() if _net["online"] is not True else False
     return [*ours.values(), *(_entry(item, index, local_lapsed=local_lapsed) for item in items if item["id"] not in ours)]
@@ -625,6 +650,7 @@ def _fetch_public_catalog(family: str, *, force: bool = False) -> dict[str, Any]
     doc = resp.json()
     current = {"etag": resp.headers.get("etag"), "fetchedAt": now, "items": list(doc.get("items") or [])}
     with _lock:
+        _remember_tiers(current)
         cache = _public_cache()  # another family may have been saved during the request
         cache["families"][family] = current
         _write("public_catalog.json", cache)
@@ -638,13 +664,13 @@ def public_catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]
     Falls back to `remembered(family)` when offline with no public cache. Entries can be previewed in memory
     through `open_preview` via short-lived signed cloud links, while `open`, caching and export require signing
     in and holding entitlement."""
-    items = _fetch_public_catalog(family, force=refresh).get("items") or []
+    items = _items(_fetch_public_catalog(family, force=refresh))
     if not items:
         items = remembered(family)
     ours = bundled(family)
     out: list[dict[str, Any]] = list(ours.values())
     for item in items:
-        if not isinstance(item, dict) or not item.get("id") or item["id"] in ours:
+        if item["id"] in ours:
             continue
         out.append({
             **item,
@@ -665,12 +691,12 @@ def remembered(family: str) -> list[dict[str, Any]]:
     viewport preview still goes through `open_preview`)."""
     if _store() is None:
         return []
-    items = (_read("catalog.json", {}).get("families", {}).get(family) or {}).get("items") or []
-    return [{**item, "cached": False, "state": "locked", "access": "login"}
-            for item in items if isinstance(item, dict) and item.get("id")]
+    items = _items(_read("catalog.json", {}).get("families", {}).get(family) or {})
+    return [{**item, "cached": False, "state": "locked", "access": "login"} for item in items]
 
 
 def get(asset_id: str) -> dict[str, Any]:
+    """What the account's catalogue says of an asset, with everything a use of it reads."""
     ours = bundled(family_of(asset_id)).get(asset_id)
     if ours is not None:
         return ours
@@ -678,10 +704,30 @@ def get(asset_id: str) -> dict[str, Any]:
         raise _auth_required()
     entry = next((e for e in catalog(family_of(asset_id)) if e["id"] == asset_id), None)
     if entry is None:
-        if _net["online"] is False and not _read("catalog.json", {}).get("families", {}).get(family_of(asset_id)):
-            raise _offline(asset_id)
+        if not _catalog_cache(_token_hash(_token() or ""))["families"].get(family_of(asset_id)):  # never got here
+            if _net["online"] is False:
+                raise _offline(asset_id)
+            if _net["online"]:
+                raise Problem(502, tr("云端暂时无法提供素材目录，请稍后再试"), code="CLOUD_ERROR")
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=asset_id), code="PRESET_NOT_FOUND")
+    missing = [name for name in ("slug", "family") if not entry.get(name)]
+    missing += [f"{name} ({', '.join(known)})" for name, known in (("tier", TIERS), ("access", ACCESS)) if entry.get(name) not in known]
+    if missing:
+        raise Unreadable(asset_id, *missing)
     return entry
+
+
+def _entry_or_none(asset_id: str) -> dict[str, Any] | None:
+    """What the catalogue says of an asset that is opened or exported now, None when it lists no such asset. It is no longer
+    offered then, and the cloud says what became of it."""
+    try:
+        return get(asset_id)
+    except Problem as exc:
+        if exc.code == "OFFLINE_NOT_CACHED":
+            raise _online_required(asset_id) from None
+        if exc.code != "PRESET_NOT_FOUND":
+            raise
+        return None
 
 
 def status() -> dict[str, Any]:
@@ -1025,10 +1071,10 @@ def _check_first_gate(entry: dict[str, Any], *, paid: bool) -> None:
             return
         raise
     if not paid:
-        if not _licensed(lic, entry) or entry.get("access") not in ("granted", None):
+        if not _licensed(lic, entry) or entry["access"] != "granted":
             raise _not_entitled(entry)
     else:
-        if entry.get("access") not in ("granted", None) and not _licensed(lic, entry):
+        if entry["access"] != "granted" and not _licensed(lic, entry):
             raise _not_entitled(entry)
 
 
@@ -1094,48 +1140,32 @@ def require_live_grant(
 ) -> dict[str, Any]:
     """Verify a live (or valid in-memory) cloud grant for a paid preset without returning decrypted bytes.
     Used for exports/deliveries containing paid assets (e.g. placed paid VFX designs)."""
-    try:
-        entry = get(asset_id)
-    except Problem as exc:
-        if exc.code == "OFFLINE_NOT_CACHED":
-            raise _online_required(asset_id) from None
-        raise
-    if entry.get("bundled"):
-        return entry
-    if not is_paid_tier(entry.get("tier")):
-        licence()
-        return entry
-    _check_first_gate(entry, paid=True)
+    entry = _entry_or_none(asset_id)
+    if entry is not None:
+        if entry.get("bundled"):
+            return entry
+        if not is_paid_tier(entry.get("tier")):
+            licence()
+            return entry
+        _check_first_gate(entry, paid=True)
     return _live_grant(asset_id, version_id=version_id, entry=entry, force=force)
 
 
 def is_paid_preset(asset_id: str) -> bool:
-    """True when `asset_id` is a paid cloud preset, as the last catalogue says or else the cloud."""
+    """True when `asset_id` is a paid cloud preset, as the last catalogue that listed it says or else the cloud. What ships
+    with the app is free. An asset that no catalogue ever listed here is an error (PRESET_NOT_FOUND): it is not known to
+    be free."""
     if not asset_id or asset_id in bundled(family_of(asset_id)):
         return False
-    tiers = _catalog_tiers()
-    if asset_id in tiers:
-        return is_paid_tier(tiers[asset_id])
-    try:
-        return is_paid_tier(get(asset_id)["tier"])
-    except Problem as exc:
-        if exc.code == "PRESET_NOT_FOUND":
-            return False
-        raise
+    known = _known_tiers()
+    return is_paid_tier(known[asset_id] if asset_id in known else get(asset_id)["tier"])
 
 
 def grant_key(asset_id: str, *, version_id: str | None = None) -> tuple[bytes, str]:
     """Return `(raw_cek, version_id)` in memory for a paid preset via live grant (never persisted on disk)."""
     if not _token():
         raise _auth_required()
-    entry: dict[str, Any] | None = None
-    try:
-        entry = get(asset_id)
-    except Problem as exc:
-        if exc.code == "OFFLINE_NOT_CACHED":
-            raise _online_required(asset_id) from None
-        if exc.code != "PRESET_NOT_FOUND":
-            raise
+    entry = _entry_or_none(asset_id)
     if entry is not None:
         _check_first_gate(entry, paid=is_paid_tier(entry.get("tier")))
     grant = _live_grant(asset_id, version_id=version_id, entry=entry)

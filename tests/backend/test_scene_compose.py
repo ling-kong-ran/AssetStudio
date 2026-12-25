@@ -328,6 +328,9 @@ def sealing(monkeypatch):
 
 
 def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(opened, library, authorized, monkeypatch):
+    from core_daemon import vfx_library
+    from core_daemon.presets import paid_export, store as presets
+
     store, rain = library[0], effect("rain", "lightning", name="Rain", assetId="rain", originPreset="vfx.rain", previewOnly=True)
     opened.signed_in = False
     with pytest.raises(Problem) as stopped:
@@ -339,6 +342,18 @@ def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(
     assert any("Rain" in text for text in done["warnings"])  # which looks different here, and that is said
     same = _export(store, whole(items=[{**rain, "vfx": synthetic("shield")["graph"]}]))
     assert not any("Rain" in text for text in same["warnings"])
+    # The export gate is asked about the design of the store too, and takes along what is paid of it.
+    unopened = {**{key: rain[key] for key in rain if key != "previewOnly"}, "vfx": None, "unavailable": {"code": "AUTH_REQUIRED"}}
+    fetch = vfx_library.design
+    for paid in (True, False):
+        monkeypatch.setattr(presets, "is_paid_preset", lambda ident: paid and ident == "vfx.rain")
+        monkeypatch.setattr(vfx_library, "design", lambda slug: (
+            lambda found: {**found, "preset": {**found["preset"], "tier": "paid" if paid else "free"}})(fetch(slug)))
+        for row in (rain, unopened, {**rain, "assetId": "vfx.rain"}):
+            authorized.clear()
+            assert _packed_graph(_export(store, whole(items=[row]))) == synthetic("shield")["graph"]
+            (sent,) = authorized
+            assert [ref["assetId"] for ref in paid_export.collect_paid_presets(None, vfx_items=sent)] == (["vfx.rain"] if paid else [])
     asked = len(authorized)
     # A preview that nobody can fetch the design of stays a preview.
     with pytest.raises(Problem) as stopped:
