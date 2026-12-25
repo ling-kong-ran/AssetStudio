@@ -287,7 +287,7 @@ def test_whoever_designs_is_told_to_look_at_the_pictures_and_not_with_what():
 
 
 def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
-    g, view = fixture("shield"), {"part": [0, 0.1, 0.5, 1], "down": 35, "width": 9.5, "aim": 1.2}
+    g, view = fixture("shield"), {"part": [0, 0.1, 0.5, 1], "down": 35, "width": 9.5, "aim": 1.2, "quiet": None}
     assert design.plan(None, "x", filmed=True, invoke=Model({**answer(g), "view": view}))["view"] == view
     plain = Model(answer(g))
     assert design.plan(None, "x", invoke=plain)["view"] is None and '"view"' not in plain.questions[0]
@@ -295,6 +295,17 @@ def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
                   *({**view, "part": part} for part in (None, [0, 0, 1], [0, 0, 1.2, 1], [0.5, 0, 0.5, 1], [0.8, 0, 0.2, 1], ["0", 0, 1, 1]))):
         model = Model({**answer(g), "view": wrong}, {**answer(g), "view": view})
         assert design.plan(None, "x", filmed=True, invoke=model)["calls"] == 2
+
+
+def test_the_second_that_shows_the_place_without_the_effect_lies_in_the_video_or_is_null():
+    g, view = fixture("shield"), {"part": [0, 0, 1, 1], "down": 35, "width": 9.5, "aim": 1.2, "quiet": 1.5}
+    said = lambda quiet: {**answer(g), "view": {**view, "quiet": quiet}, "closer": []}
+    model = Model(said(1.5))
+    assert design.plan(None, "x", filmed=True, film=2.0, invoke=model)["view"] == view and '"quiet": a second' in model.questions[0]
+    for wrong in (2.5, -1, "start", True):
+        model = Model(said(wrong), said(None))
+        made = design.plan(None, "x", filmed=True, film=2.0, invoke=model)
+        assert made["calls"] == 2 and made["view"]["quiet"] is None and "view.quiet" in model.questions[1]
 
 
 def test_what_was_counted_on_the_pictures_reaches_the_model_with_its_meaning():

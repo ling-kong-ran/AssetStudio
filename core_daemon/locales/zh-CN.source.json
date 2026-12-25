@@ -7513,6 +7513,17 @@
       "core_daemon/scene_design/camera.py"
     ]
   },
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "looked",
+      "pairs"
+    ],
+    "files": [
+      "core_daemon/vfx/against.py"
+    ]
+  },
   "和工坊里不一样的地方": {
     "text": "和工坊里不一样的地方",
     "files": [

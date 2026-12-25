@@ -123,3 +123,10 @@ def test_a_file_that_is_no_video_is_refused(tmp_path):
     with pytest.raises(Problem) as err:
         list(film.frames(tmp_path / "film.mp4"))
     assert err.value.code == "MEDIA_REFERENCE"
+
+
+def test_the_picture_at_a_second_is_the_nearest_one_and_there_is_none_after_the_end(tmp_path):
+    path = written(tmp_path / "steps.mp4", video(30, lambda i, picture: picture.fill(6 * i)))
+    level = lambda seconds: round(float(np.asarray(film.at(path, seconds)).mean()) / 6)
+    assert [level(second) for second in (0, 0.33, 0.34, 0.37, 0.97)] == [0, 10, 10, 11, 29]
+    assert film.at(path, 5) is None and film.at(path, 0, (0, 0, 0.5, 1)).size == (32, 36)

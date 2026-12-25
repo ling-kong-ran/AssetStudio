@@ -24,8 +24,11 @@ WORDS = {("brightness", 1): "brighter", ("brightness", -1): "darker", ("contrast
          ("colour", 1): "other colour"}
 ALIKE = 0.5  # two differences that share so much of their boxes are told as one
 SCALES = (1, 2, 4)  # cells to a side that are taken together for the distance between two films
-PLACE = 0.25  # what stays the same most of the time counts by this much for that distance: often it is the place and not the effect
 STEP = 0.1  # seconds within which something changes, for that distance
+GREY = 0.42  # of the difference picture, where both agree
+# Its colours: too bright is lighter than that grey and too dark is darker, so that both can be told apart by eyes that see fewer colours,
+# and in a picture without any. Another colour is as light as the grey.
+PAINT = {"brighter": (1.0, 0.7, 0.1), "darker": (0.0, 0.1, 0.8), "other colour": (0.85, 0.25, 0.75)}
 SMALL = 0.02  # of the largest one of its kind: what is smaller is not worth finding
 
 
@@ -67,13 +70,30 @@ def _tint(colour, mean):
     return colour / np.maximum(mean, 0.02)[..., None]
 
 
-def _apart(reference: Cells, current: Cells) -> dict[str, np.ndarray]:
+def _nearer(seen: np.ndarray, added: np.ndarray, colours: bool = False) -> np.ndarray:
+    """A difference in what is `seen`, or in what each film has `added` to its own place, whichever is smaller, and none where the two
+    point to opposite sides. What covers its place looks alike on every place, light does not: only what differs both ways differs."""
+    size, along = np.abs, seen * added
+    if colours:
+        size, along = lambda value: np.sqrt((value ** 2).sum(-1, keepdims=True)), along.sum(-1, keepdims=True)
+    return np.where(along <= 0, 0.0, np.where(size(seen) <= size(added), seen, added))
+
+
+def _apart(reference: Cells, current: Cells, places: tuple[Cells | None, Cells | None] = (None, None)) -> dict[str, np.ndarray]:
     """How far the current picture is from the reference in every cell, the sign saying in which direction. Colours, [row, column, 3], are
-    compared as if both were as bright as the darker one."""
-    away = _tint(current.colour, current.mean) - _tint(reference.colour, reference.mean)
-    return {"brightness": current.mean - reference.mean,
-            "contrast": (current.bright - current.dark) - (reference.bright - reference.dark),
-            "colour": np.minimum(reference.mean, current.mean)[..., None] * away}
+    compared as if both were as bright as the darker one. `places`: that of the reference and that of the current film with nothing in them;
+    when both are known, how those two differ is no difference."""
+    dimmer = np.minimum(reference.mean, current.mean)[..., None]
+
+    def between(one: Cells, other: Cells) -> dict[str, np.ndarray]:
+        return {"brightness": other.mean - one.mean, "contrast": (other.bright - other.dark) - (one.bright - one.dark),
+                "colour": dimmer * (_tint(other.colour, other.mean) - _tint(one.colour, one.mean))}
+
+    seen = between(reference, current)
+    if None in places:
+        return seen
+    place = between(*places)
+    return {kind: _nearer(value, value - place[kind], kind == "colour") for kind, value in seen.items()}
 
 
 def lasts(seconds) -> np.ndarray:
@@ -127,22 +147,27 @@ def shared(a, b) -> float:
     return float(common / (size(a) + size(b) - common))
 
 
-def loudness(films: list[list[Cells]], seconds: list[float]) -> dict[str, float]:
-    """How strongly the films change, against ones in which `COUNTS` holds: from QUIET to 1. Colours show as much as the brightness does."""
+def loudness(films: list[list[Cells]], seconds: list[float], places: tuple[Cells | None, ...] = (None, None)) -> dict[str, float]:
+    """How strongly the films change, against ones in which `COUNTS` holds: from QUIET to 1. Colours show as much as the brightness does.
+    What stands on one of the `places` all the time is known by that place; without one only what comes and goes says how strong it is."""
     weights = lasts(seconds)
 
     def loud(kind, value):
-        values = [np.stack([value(one) for one in film]) for film in films]
-        return min(1.0, max(QUIET, max(float(np.abs(value - usual(value, weights)).max()) for value in values) / LOUD[kind]))
+        most = 0.0
+        for film, place in zip(films, places):
+            values = np.stack([value(one) for one in film])
+            most = max(most, float(np.abs(values - (usual(values, weights) if place is None else value(place))).max()))
+        return min(1.0, max(QUIET, most / LOUD[kind])) if most > 1 / 255 else 1.0  # films in which nothing changes do not say it
 
     bright = loud("brightness", lambda one: one.mean)
     return {"brightness": bright, "contrast": loud("contrast", lambda one: one.bright - one.dark), "colour": bright}
 
 
-def differences(reference: list[Cells], current: list[Cells], seconds: list[float]) -> list[Difference]:
-    """Every difference between two films, the largest first. `reference` and `current` are the same moments, `seconds` when they are."""
-    apart, weights = [_apart(a, b) for a, b in zip(reference, current)], lasts(seconds)
-    loud = loudness([reference, current], seconds)
+def differences(reference: list[Cells], current: list[Cells], seconds: list[float], places: tuple[Cells | None, Cells | None] = (None, None)) -> list[Difference]:
+    """Every difference between two films, the largest first. `reference` and `current` are the same moments, `seconds` when they are.
+    `places`: that of the reference and that of the current film with nothing in them, None where nobody knows it."""
+    apart, weights = [_apart(a, b, places) for a, b in zip(reference, current)], lasts(seconds)
+    loud = loudness([reference, current], seconds, places)
     counts = {kind: loud[kind] * least for kind, least in COUNTS.items()}
     found: list[Difference] = []
     for kind, sign in WORDS:
@@ -204,59 +229,57 @@ def _coarser(value: np.ndarray, by: int) -> np.ndarray:
     return value
 
 
-def far(a: np.ndarray, b: np.ndarray, still, weights: np.ndarray, counts: float) -> tuple[float, float]:
-    """How far two films, [moment, row, column, ...], are apart, and how far both together are from `still`, which nothing goes beyond.
-    Measured in what counts. Within a picture a large difference at one place counts for more than a small one everywhere; quiet moments
-    count beside loud ones. In small cells and in larger ones: something at the wrong place is nearer than something that is missing.
-    What each film has most of the time counts for less, by PLACE."""
-    apart = there = 0.0
-    size = lambda value, share: float(np.average(np.sqrt((value ** 2).mean(1)), weights=share)) / counts / len(SCALES)
-    always = [usual(value - still, weights)[None] for value in (a, b)]
-    happens = [value - still - place for value, place in zip((a, b), always)]
-    for films, share, much in ((happens, weights, 1.0), (always, None, PLACE)):
-        for by in SCALES:
-            one, other = (_coarser(value, by).reshape(len(value), -1) for value in films)
-            apart += much * size(other - one, share)
-            there += much * (size(one, share) + size(other, share))
-    return apart, there
+def far(a: np.ndarray, b: np.ndarray, apart: np.ndarray, weights: np.ndarray, counts: float) -> tuple[float, float]:
+    """How far two films are apart, and how far both together are from an empty one, which nothing goes beyond. `a` and `b`, [moment, row,
+    column, ...], are what each has beyond its place, `apart` is how they differ. Measured in what counts. Within a picture a large
+    difference at one place counts for more than a small one everywhere; quiet moments count beside loud ones. In small cells and in larger
+    ones: something at the wrong place is nearer than something that is missing."""
+    size = lambda value: sum(float(np.average(np.sqrt((_coarser(value, by).reshape(len(value), -1) ** 2).mean(1)), weights=weights)) for by in SCALES) / counts / len(SCALES)
+    return size(apart), size(a) + size(b)
 
 
-def distances(reference: list[Cells], current: list[Cells], empty: Cells, seconds: list[float]) -> dict[str, tuple[float, float]]:
+def distances(reference: list[Cells], current: list[Cells], empty: Cells, seconds: list[float], quiet: Cells | None = None) -> dict[str, tuple[float, float]]:
     """`far` for the three kinds of difference and for how the brightness changes from one moment to the next. `empty`: the place of the
-    current film with nothing in it."""
-    weights, at = lasts(seconds), np.asarray(seconds)
-    mean = [np.stack([one.mean for one in film]) for film in (reference, current)]
-    spread = [np.stack([one.bright - one.dark for one in film]) for film in (reference, current)]
+    current film with nothing in it; `quiet`: that of the reference. While nobody knows it the two are taken for the same."""
+    weights, at, places = lasts(seconds), np.asarray(seconds), (quiet or empty, empty)
+    kinds = {"brightness": lambda one: one.mean, "contrast": lambda one: one.bright - one.dark, "colour": lambda one: _tint(one.colour, one.mean)}
+    beyond = {kind: [np.stack([value(one) for one in film]) - value(place) for film, place in zip((reference, current), places)] for kind, value in kinds.items()}
     # Colours count as much as the darker of the two shows them.
-    dimmer, still = np.minimum(*mean)[..., None], _tint(empty.colour, empty.mean)
-    tint = [dimmer * (_tint(np.stack([one.colour for one in film]), value) - still) for film, value in zip((reference, current), mean)]
+    mean = [np.stack([one.mean for one in film]) for film in (reference, current)]
+    beyond["colour"] = [np.minimum(*mean)[..., None] * value for value in beyond["colour"]]
+    apart = [_apart(a, b, places) for a, b in zip(reference, current)]
     after = np.searchsorted(at, at + STEP - 1e-6)
     before = np.flatnonzero(after < len(at))
     change = [value[after[before]] - value[before] for value in mean]
-    return {"brightness": far(*mean, empty.mean, weights, COUNTS["brightness"]),
-            "contrast": far(*spread, empty.bright - empty.dark, weights, COUNTS["contrast"]),
-            "colour": far(*tint, 0.0, weights, COUNTS["colour"]),
-            "change": far(*change, 0.0, weights[before], COUNTS["brightness"]) if len(before) else (0.0, 0.0)}
+    return {**{kind: far(*both, np.stack([one[kind] for one in apart]), weights, COUNTS[kind]) for kind, both in beyond.items()},
+            "change": far(*change, change[1] - change[0], weights[before], COUNTS["brightness"]) if len(before) else (0.0, 0.0)}
 
 
-def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str, tuple[slice, slice, slice]]] = (), loud: float = 1.0) -> Image.Image:
-    """Grey where both agree, red where the current picture is too bright, blue where it is too dark, green where only its colour is another,
-    as strongly as it counts in films of that `loudness`.
-    `boxes`: the mark and the box of every difference to outline."""
+def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str, tuple[slice, slice, slice]]] = (), loud: float = 1.0,
+            places: tuple[Image.Image, Image.Image] | None = None) -> Image.Image:
+    """Grey where both agree or differ by less than counts, PAINT where they do not, as strongly as it counts in films of that `loudness`.
+    `boxes`: the mark and the box of every difference to outline. `places` as in `_apart`."""
     size = reference.size
     soft = ImageFilter.GaussianBlur(max(size) / 100)
-    a, b = (np.asarray(side.convert("RGB").resize(size, Image.Resampling.BILINEAR).filter(soft), float) / 255 for side in (reference, current))
-    la, lb = a @ LUMA, b @ LUMA
-    light = np.clip((lb - la) / 0.5 / loud, -1, 1)
-    tint = np.clip(np.minimum(la, lb) * np.sqrt(((_tint(b, lb) - _tint(a, la)) ** 2).mean(-1)) / 0.25 / loud, 0, 1) * (1 - np.abs(light))
-    out = np.full((*la.shape, 3), 0.42)
-    out += light[..., None] * np.where(light[..., None] > 0, (0.58, -0.32, -0.32), (0.36, 0.22, -0.58))
-    out += tint[..., None] * (-0.3, 0.45, -0.3)
+    looks = [np.asarray(side.convert("RGB").resize(size, Image.Resampling.BILINEAR).filter(soft), float) / 255 for side in (reference, current, *(places or ()))]
+    bright = [look @ LUMA for look in looks]
+    tints = [_tint(look, luma) for look, luma in zip(looks, bright)]
+    light, tint = bright[1] - bright[0], tints[1] - tints[0]
+    if places:
+        light, tint = _nearer(light, light - (bright[3] - bright[2])), _nearer(tint, tint - (tints[3] - tints[2]), True)
+    shows = lambda value, least, most: np.clip((value / loud - least) / (most - least), 0, 1)
+    strong = shows(np.abs(light), COUNTS["brightness"], 0.5)
+    other = shows(np.minimum(*bright[:2]) * np.sqrt((tint ** 2).mean(-1)), COUNTS["colour"], 0.25) * (1 - strong)
+    out = np.full((*strong.shape, 3), GREY)
+    for much, name in ((strong * (light > 0), "brighter"), (strong * (light < 0), "darker"), (other, "other colour")):
+        out += much[..., None] * (np.array(PAINT[name]) - GREY)
     image = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
     draw, font, (rows, columns) = ImageDraw.Draw(image), ImageFont.load_default(size=20), grid(size)
     for i, (mark, (_, high, wide)) in enumerate(boxes):
         left, top, right, foot = wide.start * size[0] / columns, high.start * size[1] / rows, wide.stop * size[0] / columns, high.stop * size[1] / rows
-        draw.rectangle((left, top, right - 1, foot - 1), outline=(255, 255, 0), width=2)
+        draw.rectangle((left, top, right - 1, foot - 1), outline=(0, 0, 0), width=4)
+        draw.rectangle((left + 1, top + 1, right - 2, foot - 2), outline=(255, 255, 255), width=2)
         # Boxes may begin at the same corner; their marks stand next to each other then.
-        draw.text((left + 5 + 18 * sum((b[1].start, b[2].start) == (high.start, wide.start) for _, b in boxes[:i]), top + 2), mark, fill=(255, 255, 0), font=font)
+        draw.text((left + 7 + 20 * sum((b[1].start, b[2].start) == (high.start, wide.start) for _, b in boxes[:i]), top + 4), mark, fill=(255, 255, 255),
+                  font=font, stroke_width=2, stroke_fill=(0, 0, 0))
     return image

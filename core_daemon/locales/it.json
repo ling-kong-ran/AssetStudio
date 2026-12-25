@@ -3477,5 +3477,6 @@
   "现在这一版就是最接近参考视频的": "Questa versione è già la più vicina al video di riferimento",
   "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "La versione {number} è più vicina al video di riferimento (distanza {best}, questa {now}): si torna alla versione {number}",
   "差别最大的时刻": "Momenti con le differenze maggiori",
-  "单个图层": "Singoli livelli"
+  "单个图层": "Singoli livelli",
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Il tempo per il confronto con il video di riferimento non è bastato. Momenti confrontati fianco a fianco: {pairs}; livello per livello: {looked}. Per esaminarne di più, aumenta «{limit}» in Impostazioni → Limiti"
 }

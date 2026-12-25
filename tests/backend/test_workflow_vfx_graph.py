@@ -53,7 +53,7 @@ def textured(prompt="a crack"):
     return graph
 
 
-FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1}
+FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1, "quiet": 0}
 
 
 class World:
@@ -317,7 +317,7 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert set(world.files[0]) == {"study.png", "close-1.png", "close-2.png"}
     assert set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"} and '"morePictures":{"compare.png":' in second
     # How the video was filmed is asked for once and holds for every later look.
-    asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1}'
+    asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1,"quiet":0}'
     assert asks in first and known not in first and asks not in second and known in second and world.views == [FILMED] * 2
     # The first design gets the moments of the video in numbers, a revision those of the current state as well.
     assert '"measured":[{"seconds":0' in first and '"current":{' not in first

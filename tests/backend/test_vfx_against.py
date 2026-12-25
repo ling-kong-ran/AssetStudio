@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
+from core_daemon import const
 from core_daemon.vfx import against, compare
 
 HIGH, WIDE, COUNT = 135, 240, 45
@@ -25,8 +27,11 @@ def seen(draw, ground=30):
     return against.watched((i / 30, picture(*draw(i / 30), ground=ground)) for i in range(COUNT))
 
 
-def far(reference, current, ground=30):
-    return against.distance(seen(reference, ground), seen(current, ground), list(range(COUNT)), Image.fromarray(picture(ground=ground)))
+def far(reference, current, ground=30, *, on=None, quiet=None):
+    """`on` is the ground of the current film where it is another one, `quiet` the squares of the reference without the effect."""
+    on = ground if on is None else on
+    return against.distance(seen(reference, ground), seen(current, on), list(range(COUNT)), Image.fromarray(picture(ground=on)),
+                            None if quiet is None else Image.fromarray(picture(*quiet, ground=ground)))
 
 
 def event(*, later=0.0, aside=0.0, colour=(240, 160, 80), side=0.24, goes=0.3):
@@ -90,7 +95,7 @@ def test_what_is_missing_in_a_quiet_moment_is_not_lost_beside_a_loud_one():
 
 def test_something_that_lives_on_the_same_place_all_the_time_agrees_when_it_flickers_at_other_moments():
     light = lambda phase: lambda t: [(0.35, 0.12, 0.3, tuple(int(v * (0.9 + 0.1 * np.sin(9 * t + phase))) for v in (230, 190, 120)))]
-    assert far(light(0), light(2))["value"] < 30 < 60 < far(light(0), NOTHING)["value"]
+    assert far(light(0), light(2))["value"] < 15 < 60 < far(light(0), NOTHING)["value"]
 
 
 def test_a_film_of_one_picture_has_a_distance_too():
@@ -119,14 +124,78 @@ def test_movements_are_only_compared_when_both_films_have_enough_pictures():
     assert alone["moves"] and all("moves" in row and "current" not in row for row in alone["moves"]) and set(alone["changes"]) == {"reference", "current"}
 
 
-def test_the_place_of_the_reference_does_not_drown_a_small_effect():
-    """Something large and bright stands beside a small thing that comes and goes. The current film has only the small one."""
+def test_the_place_of_the_reference_is_no_difference_once_it_is_known():
+    """Something large and bright stands beside a small thing that comes and goes, on a ground that is darker than the stage."""
     stands = (0.02, 0.05, 0.3, (200, 190, 180))
-    small = lambda t: [(0.65, 0.3, 0.06, (12, 12, 12))] if 0.3 < t < 0.9 else []
+    small = lambda t: [(0.65, 0.3, 0.12, (12, 12, 12))] if 0.3 < t < 0.9 else []
     reference = lambda t: [stands, *small(t)]
-    right, missing = far(reference, small, ground=60)["value"], far(reference, NOTHING, ground=60)["value"]
-    late = far(reference, lambda t: small(t - 0.4), ground=60)["value"]
-    assert right < 0.75 * late and right < 0.75 * missing
+    known = lambda current: far(reference, current, 60, on=80, quiet=[stands])["value"]
+    late = lambda t: small(t - 0.4)
+    assert known(small) < 15 < 40 < known(late) and known(NOTHING) > 60
+    unknown = lambda current: far(reference, current, 60, on=80)["value"]
+    assert unknown(small) > 50 and unknown(small) < unknown(late), "while nobody knows the place it counts, and what is worse is still farther away"
+
+
+def test_the_effect_is_not_taken_for_the_place_when_it_is_there_all_the_time():
+    glows = lambda t: [(0.35, 0.12, 0.3, (230, 190, 120))]
+    assert far(glows, NOTHING)["value"] == pytest.approx(100, abs=0.2) and far(glows, NOTHING, on=45)["value"] > 80 and far(glows, glows)["value"] == 0
+
+
+class Slow:
+    """A computer that takes `each` seconds for a picture, on a clock of its own. The effect covers more in every frame, and every layer some of it."""
+
+    header = {"total": 45, "phases": [{"frames": 45, "repeats": 1, "tail": 0, "loop": False,
+                                       "draws": [{"type": "quad", "layer": f"layer{i}", "first": 0, "frames": 45} for i in range(6)]}]}
+
+    def __init__(self, monkeypatch, each):
+        self.now, self.each, self.shots = 0.0, each, []
+        monkeypatch.setattr(against.time, "monotonic", lambda: self.now)
+
+    def __call__(self, frame, size, camera, **options):
+        self.now += self.each
+        self.shots.append((frame, size, options))
+        out = Image.new("RGB", size, (30, 30, 30))
+        if frame < 45:
+            out.paste((240, 160, 80), (0, 0, size[0] // 3, size[1] // 2 if options.get("without") is None else size[1] // 4))
+        return out
+
+
+def held(tmp_path, monkeypatch, each, **options):
+    path, still = tmp_path / "film.mp4", tmp_path / "still.png"
+    video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30, (WIDE, HIGH))
+    for i in range(COUNT):
+        video.write(picture((0.05 + 0.01 * i, 0.1, 0.2, (90, 200, 220)), (0.7, 0.35, 0.2, (200, 60, 60) if i > 20 else (30, 30, 30)))[..., ::-1])
+    video.release()
+    Image.fromarray(picture()).save(still)
+    computer, said = Slow(monkeypatch, each), []
+    view = {"part": [0, 0, 1, 1], "down": 20, "width": 6, "aim": 1, "quiet": None}
+    out = against.hold(against.Film(str(path), [(0.0, str(still)), (0.7, str(still)), (1.2, str(still))]), view, computer.header, computer, log=said.append, **options)
+    return computer, out, said
+
+
+def test_a_fast_computer_looks_at_everything_and_a_slow_one_at_less_in_the_same_time(tmp_path, monkeypatch):
+    room = const.const("wait.effect_film")
+    fast, everything, said = held(tmp_path, monkeypatch, 0.02)
+    assert len(everything.moments) > 10 and everything.layers and everything.shown and not any("不够" in text or "一帧要" in text for text in said)
+    assert fast.now < 0.1 * room
+    slow, less, said = held(tmp_path, monkeypatch, room / 60)
+    assert slow.now < 1.2 * room and len(slow.shots) < 0.6 * len(fast.shots)
+    assert less.distance and less.told and less.shown and [m.seconds for m in less.moments if m.telling] == [0.0, 0.7, 1.2]
+    assert len(less.layers) < len(everything.layers) or len(less.moments) < len(everything.moments)
+    assert any("一帧要" in text for text in said) and any("不够" in text and "逐帧比较" in text for text in said)
+
+
+def test_a_share_of_the_time_is_what_one_of_several_films_has(tmp_path, monkeypatch):
+    each = const.const("wait.effect_film") / 60
+    whole, half = (held(tmp_path, monkeypatch, each, share=share)[0].now for share in (1.0, 0.5))
+    assert half < 0.75 * whole
+
+
+def test_people_who_show_the_size_are_in_no_picture_that_is_counted_or_marked(tmp_path, monkeypatch):
+    fast, _, _ = held(tmp_path, monkeypatch, 0.02)
+    without = {size for _, size, options in fast.shots if options.get("figures") == ()}
+    assert {max(size) for size in without} == {against.movement.WIDE, against.LARGE}
+    assert not any(max(size) in (against.movement.WIDE, against.LARGE) and options.get("figures") != () for _, size, options in fast.shots)
 
 
 def test_the_distance_to_several_films_is_the_mean_and_none_without_one():

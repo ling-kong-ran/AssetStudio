@@ -33,7 +33,7 @@ from ..types import InterruptRequest, ResumeDecision
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
-WORTH = 0.03  # of the distance to the reference. Chance alone moves it by less than 1 %, one part put right that everybody sees by 4 % and more
+WORTH = 0.03  # of the distance to the reference. Chance alone moves it by less than 1 %, one that is put right and fills much of the picture by 4 % and more, a small one hardly
 VERSION = ("effect", "graph", "sealed", "textures", "plan", "preview")  # what one version of a design is in the state
 
 

@@ -164,7 +164,7 @@
   "一个模型的零件种类": "Part types in one model",
   "种": "types",
   "逐帧比较特效和参考视频": "Comparing an effect with its reference video",
-  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧，运行日志会写明取了多少": "A computer without a graphics card needs about a second per frame. When time runs short fewer frames are compared, and the run log says how many",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "A computer without a graphics card needs about a second per frame. When time runs short, fewer frames, moments and layers are looked at, and the run log says what was left out",
   "没有人确认时，对照参考视频改特效": "Correcting an effect after its reference video when nobody confirms",
   "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Each time costs a question to the model and a preview to render: a few minutes and some of your quota. It stops earlier when nothing gets closer, and keeps the closest version"
 }

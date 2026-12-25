@@ -585,7 +585,7 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
-  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧，运行日志会写明取了多少": {
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]

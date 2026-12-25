@@ -104,12 +104,37 @@ def test_a_moment_that_stands_for_a_long_time_counts_for_more_when_the_usual_is_
     assert compare.usual(np.array([-3.0, 0, -4]), np.ones(3)) == -3 and compare.usual(np.array([-3.0, 0, 2, 0]), np.ones(4)) == 0
 
 
-def test_the_difference_picture_is_red_where_it_is_brighter_and_blue_where_it_is_darker():
-    left, right = (0.1, 0.3, 0.3, 0.7, (230, 230, 230)), (0.7, 0.3, 0.9, 0.7, (230, 230, 230))
-    pixels = np.asarray(compare.picture(scene(left), scene(right), [("1", (slice(0, 1), slice(0, 2), slice(0, 2)))]), int)
-    dark, bright, same = pixels[90, 64], pixels[90, 256], pixels[90, 160]
-    assert dark[2] > dark[0] + 60 and bright[0] > bright[2] + 60 and np.ptp(same) < 8
-    assert tuple(pixels[0, 0]) == (255, 255, 0), "the outline of the difference"
+def test_the_difference_picture_is_lighter_where_it_is_too_bright_and_darker_where_it_is_too_dark():
+    """Also for eyes that see no colours. Another colour is as light as the grey, but not grey."""
+    left, right, middle = (0.02, 0.1, 0.2, 0.4, (230, 230, 230)), (0.8, 0.1, 0.98, 0.4, (230, 230, 230)), (0.4, 0.5, 0.6, 0.9)
+    seen = compare.picture(scene(left, (*middle, (200, 100, 60))), scene(right, (*middle, (60, 145, 60))), [("1", (slice(0, 1), slice(0, 2), slice(0, 2)))])
+    at = lambda across, up: np.asarray(seen, float)[round(up * SIZE[1]), round(across * SIZE[0])] / 255
+    grey, dark, bright, other = at(0.3, 0.8), at(0.11, 0.33), at(0.89, 0.33), at(0.5, 0.7)
+    assert np.ptp(grey) < 0.01 and bright @ compare.LUMA > grey @ compare.LUMA + 0.2 and dark @ compare.LUMA < grey @ compare.LUMA - 0.2
+    assert other @ compare.LUMA == pytest.approx(grey @ compare.LUMA, abs=0.05) and np.ptp(other) > 0.3
+    assert bright[0] > bright[2] and dark[2] > dark[0], "orange and blue"
+
+
+def test_what_is_too_small_to_count_leaves_the_difference_picture_grey():
+    pixels = np.asarray(compare.picture(scene(ground=20), scene(ground=45)), int)
+    assert np.ptp(pixels) == 0, "a stage that is a little brighter lies over nothing"
+    assert np.ptp(np.asarray(compare.picture(scene(ground=20), scene(ground=45), loud=0.2), int).reshape(-1, 3).mean(0)) > 50, "in a faint film it counts"
+
+
+def test_how_the_places_differ_is_no_difference_when_both_are_known():
+    """The reference has a pillar on a dark ground, the current film an empty brighter stage. The same light falls on both."""
+    pillar, light = (0.05, 0.1, 0.2, 0.9, (150, 140, 130)), (0.4, 0.3, 0.7, 0.7)
+    reference = [scene(pillar, ground=20), scene(pillar, (*light, (160, 140, 120)), ground=20), scene(pillar, ground=20)]
+    lit, empty = scene((*light, (190, 170, 150)), ground=50), scene(ground=50)
+    rows = lambda current, places: compare.differences([compare.cells(p) for p in reference], [compare.cells(p) for p in current], [0.0, 0.5, 1.0], places)
+    places = compare.cells(reference[0]), compare.cells(empty)
+    assert rows([empty, lit, empty], places) == []
+    assert rows([empty, lit, empty], (None, places[1])), "while nobody knows the place of the reference its pillar is a difference"
+    first = rows([empty] * 3, places)[0]
+    assert "darker" in first.what and first.box[0] == slice(1, 2)
+    covers = scene((*light, (160, 140, 120)), ground=50)
+    assert rows([empty, covers, empty], places) == [], "what covers its place looks alike on every place"
+    assert compare.picture(reference[1], lit, places=(reference[0], empty)).getextrema() == compare.picture(empty, empty).getextrema()
 
 
 def test_a_faint_effect_is_held_to_its_own_strength_and_a_strong_one_is_not():

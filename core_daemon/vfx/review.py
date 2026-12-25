@@ -136,6 +136,7 @@ def _compared(held, save, private) -> dict:
     telling = [Picture(f"{m.seconds:g} s", against.pair(m)) for one in held for m in one.moments if m.telling]
     close = [Picture(f"{m.seconds:g} s", against.pair(m)) for one in held for m in one.moments if not m.telling]
     marked, alone = [picture for one in held for picture in one.shown], [picture for one in held for picture in one.alone]
+    layers = [row for one in held for row in one.layers]
     return {
         "pairs": [{"seconds": m.seconds, "reference": measure.picture(m.reference), "current": measure.picture(m.current)}
                   for one in held for m in one.moments if m.telling],
@@ -146,7 +147,7 @@ def _compared(held, save, private) -> dict:
         "motion": [one.moved for one in held if one.moved],
         "distance": against.together([one.distance for one in held if one.distance]),
         "alonePath": private("alone.png", sheet(alone)) if alone else None,
-        "layersPath": private("layers.json", json.dumps([row for one in held for row in one.layers]).encode("ascii")) if alone else None,
+        "layersPath": private("layers.json", json.dumps(layers).encode("ascii")) if layers else None,
     }
 
 
@@ -204,7 +205,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
                 return against.opened(film(frame, WIDE, empty=over, **front, **options))
             return against.opened(shot(-1 if over else frame, *size, **{"figures": front["figures"], **camera, **options}))
 
-        held = [against.hold(one, view, header, shoot, asked=closer, check_cancelled=check_cancelled, log=log) for one in films]
+        held = [against.hold(one, view, header, shoot, asked=closer, share=1 / len(films), check_cancelled=check_cancelled, log=log) for one in films]
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))
         moving = sorted({*keys, *(round(i * (total - 1) / max(1, count - 1)) for i in range(count))})
         for frame in moving:

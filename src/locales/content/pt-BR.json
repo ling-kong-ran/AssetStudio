@@ -164,7 +164,7 @@
   "一个模型的零件种类": "Tipos de peça de um modelo",
   "种": "tipos",
   "逐帧比较特效和参考视频": "Comparar um efeito com o vídeo de referência",
-  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧，运行日志会写明取了多少": "Um computador sem placa de vídeo precisa de cerca de um segundo por quadro. Se faltar tempo, menos quadros são comparados e o registro informa quantos",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Um computador sem placa de vídeo precisa de cerca de um segundo por quadro. Se faltar tempo, menos quadros, momentos e camadas são vistos e o registro informa o que ficou de fora",
   "没有人确认时，对照参考视频改特效": "Corrigir um efeito pelo vídeo de referência sem confirmação",
   "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Cada vez custa uma pergunta ao modelo e uma prévia a renderizar: alguns minutos e cota. Se não se aproximar mais, para antes e mantém a versão mais próxima"
 }

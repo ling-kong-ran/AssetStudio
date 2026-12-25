@@ -164,7 +164,7 @@
   "一个模型的零件种类": "Bir modeldeki parça türleri",
   "种": "tür",
   "逐帧比较特效和参考视频": "Efekti referans videoyla kare kare karşılaştırma",
-  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧，运行日志会写明取了多少": "Ekran kartı olmayan bir bilgisayar kare başına yaklaşık bir saniye harcar. Süre yetmezse daha az kare karşılaştırılır ve çalışma günlüğü kaç kare olduğunu yazar",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Ekran kartı olmayan bir bilgisayar kare başına yaklaşık bir saniye harcar. Süre yetmezse daha az kare, an ve katmana bakılır ve çalışma günlüğü neyin atlandığını yazar",
   "没有人确认时，对照参考视频改特效": "Kimse onaylamadığında efekti referans videoya göre düzeltme",
   "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Her seferinde modele bir soru sorulur ve bir önizleme işlenir: birkaç dakika ve kota harcanır. Yaklaşma durursa erken biter ve en yakın sürüm tutulur"
 }

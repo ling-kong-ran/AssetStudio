@@ -27,7 +27,7 @@ SLOW = 0.03  # widths a second: a slower camera stands still
 WINDOWS = 64  # stretches of the film for which movement is told, at most
 TOGETHER = 3  # pictures of such a stretch at least
 RISES = 0.12  # of the range of a film: what grows by less, or by less than FAINT, is no change
-FAINT = 0.0005
+FAINT = 0.0002
 FAST = 0.12  # widths a second: from there on a movement counts
 FOLLOWED = 0.02  # share of a place that has to show where it moves to
 
@@ -89,8 +89,8 @@ def _ground(pictures: list[np.ndarray]) -> np.ndarray:
     return np.median(some[calm[: (len(some) + 1) // 2]], 0)
 
 
-def follow(film: Iterable[tuple[float, np.ndarray]]) -> Track:
-    """`film` gives its pictures one after another as (seconds, RGB)."""
+def follow(film: Iterable[tuple[float, np.ndarray]], place: np.ndarray | None = None) -> Track:
+    """`film` gives its pictures one after another as (seconds, RGB), `place` is one without the effect, if there is any."""
     import cv2
 
     dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
@@ -124,7 +124,8 @@ def follow(film: Iterable[tuple[float, np.ndarray]]) -> Track:
         speed.append(velocity)
         seen.append(count)
     camera, speed, seen = _steady(np.array(camera)), np.array(speed), np.array(seen)
-    return _track(np.array(seconds), small, camera, np.where((seen > 0)[..., None], speed - camera[:, None, None], 0), seen)
+    return _track(np.array(seconds), small, camera, np.where((seen > 0)[..., None], speed - camera[:, None, None], 0), seen,
+                  None if place is None else _resized(place, LEAST))
 
 
 def _steady(camera: np.ndarray) -> np.ndarray:
@@ -133,7 +134,7 @@ def _steady(camera: np.ndarray) -> np.ndarray:
     return np.where(((np.hypot(*camera.T) > PIXEL) | (np.hypot(*goes.T) > SLOW))[:, None], camera, 0)
 
 
-def _track(seconds, small, camera, speed, seen) -> Track:
+def _track(seconds, small, camera, speed, seen, place=None) -> Track:
     import cv2
 
     # Held against the first picture, wherever the camera has gone since.
@@ -142,7 +143,7 @@ def _track(seconds, small, camera, speed, seen) -> Track:
     high, wide = small[0].shape[:2]
     still = small if not camera.any() else [
         cv2.warpAffine(picture, np.float32([[1, 0, -x], [0, 1, -y]]), (wide, high), borderMode=cv2.BORDER_REPLICATE) for picture, (x, y) in zip(small, gone)]
-    ground = _ground(still)
+    ground = _ground(still) if place is None or camera.any() else place.astype(float)  # a camera that moves shows more than one place
     across, up = (np.arange(wide) + 0.5) / wide - 0.5, (high / 2 - np.arange(high) - 0.5) / wide
     differs = [np.abs(picture - ground).max(-1) for picture in still]
     stands = min(STANDS[1], max(STANDS[0], CLEAR * float(np.percentile(differs, 99.9))))

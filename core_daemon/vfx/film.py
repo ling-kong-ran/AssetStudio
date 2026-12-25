@@ -119,6 +119,17 @@ def picked(path, wanted, part=(0, 0, 1, 1)) -> dict[int, Image.Image]:
     return {at: Image.fromarray(cut(picture, part)) for at, (_, picture) in enumerate(frames(path)) if at in wanted}
 
 
+def at(path, seconds: float, part=(0, 0, 1, 1)) -> Image.Image | None:
+    """`part` of the picture of a film that is nearest to a second, None when it has ended by then."""
+    best = None
+    for when, picture in frames(path):
+        if best is None or abs(when - seconds) < abs(best[0] - seconds):
+            best = when, picture
+        if when > seconds:
+            break
+    return Image.fromarray(cut(best[1], part)) if best and best[0] > seconds - 2 / FPS else None
+
+
 def close(path, *, part=(0, 0, 1, 1), asked=(), room: int = CLOSE) -> list[tuple[float, Image.Image]]:
     """The moments of a film that `closely` shows, as (seconds, picture)."""
     times, pictures = [], []

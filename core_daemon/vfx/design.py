@@ -93,7 +93,8 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         + ('"view": {"part": [left, top, right, bottom] of the part of the reference video that shows the wanted effect, as shares of its '
            'picture from the top left corner: [0, 0, 1, 1] unless there are borders, captions or other pictures beside it, '
            '"down": degrees the camera looks down there, "width": metres that part covers from left to right at the effect, '
-           '"aim": metres above the ground at the centre of that part}, measured on people and objects in it, '
+           '"aim": metres above the ground at the centre of that part, "quiet": a second at which the reference video shows the place with nothing '
+           'of the effect in it, null when it never does}, measured on people and objects in it, '
            if filmed else "")
         + (f'"closer": [[from, to], ...] the stretches of the reference video, in seconds, that you want to see picture by picture beside your design; '
            f'{against.CLOSE} pictures are shared among them, [] leaves them to the stretches in which most changes, ' if film else "")
@@ -108,9 +109,11 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
     ])
 
 
-def _view(view):
-    if not isinstance(view, dict) or set(view) != {"part", *VIEW}:
-        return [SpecError("view", f"需要且只能有 part, {', '.join(VIEW)}")]
+def _view(view, film):
+    if not isinstance(view, dict) or set(view) != {"part", *VIEW, "quiet"}:
+        return [SpecError("view", f"需要且只能有 part, {', '.join(VIEW)}, quiet")]
+    if view["quiet"] is not None and (type(view["quiet"]) not in (int, float) or not 0 <= view["quiet"] <= film):
+        return [SpecError("view.quiet", f"需要 0 到 {film:g} 的秒数，没有这样的时刻时写 null")]
     part = view["part"]
     if (not isinstance(part, list) or len(part) != 4 or any(type(v) not in (int, float) or not 0 <= v <= 1 for v in part)
             or min(part[2] - part[0], part[3] - part[1]) < PART):
@@ -131,7 +134,7 @@ def _answer(raw, previous, category, color, points, markers, filmed, film):
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
     if not isinstance(raw, dict) or set(raw) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
-    wrong = [*(_view(raw["view"]) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
+    wrong = [*(_view(raw["view"], film) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
     if not isinstance(raw["title"], str) or not raw["title"].strip():
         wrong.append(SpecError("title", "需要名称"))
     if raw["category"] not in CATEGORIES or category not in (None, raw["category"]):

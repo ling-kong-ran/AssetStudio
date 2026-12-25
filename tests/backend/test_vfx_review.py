@@ -154,10 +154,17 @@ def test_the_stretch_that_was_asked_for_is_filmed_picture_by_picture(tmp_path, s
 
 def test_what_shows_single_layers_is_kept_as_the_caller_wants(tmp_path, scene):
     kept = {}
+    scene.shows = staticmethod(lambda frame, only, without, daylight: 0.25 if without == "foot" else 0.5)
     _, _, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED,
                       private=lambda name, data: kept.setdefault(name, data) and f"kept/{name}")
     assert set(kept) == {"alone.png", "layers.json"} and seen["alonePath"] == "kept/alone.png" and seen["layersPath"] == "kept/layers.json"
     assert not (tmp_path / "alone.png").exists() and not (tmp_path / "layers.json").exists()
+
+
+def test_a_layer_that_changes_nothing_is_named_and_not_shown(tmp_path, scene):
+    _, graph, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED)
+    (row,) = opened(seen, "layersPath")
+    assert row["layers"] == {} and {"foot", "dome"} <= set(row["unseen"]) and seen["alonePath"] is None
 
 
 def test_the_stage_is_lit_as_brightly_as_the_place_of_the_reference(tmp_path, scene, monkeypatch):
@@ -328,3 +335,16 @@ def burning(grid, reach):
     out = np.zeros((z, y, x), "<u2")
     out[max(0, z // 2 - reach):z // 2 + reach + 1, :, max(0, x // 2 - reach):x // 2 + reach + 1] = 30000
     return out
+
+
+def test_people_on_a_stage_can_be_left_out_of_single_pictures(page_browser):
+    """Drawn for real: a stage that was opened with two people shows none of them where a picture asks for none."""
+    effect = lambda: stage.Effect(compile_design(json.loads((FIXTURES / "shield.json").read_text(encoding="utf-8"))["graph"]).pack())
+    view = dict(eye=(0, 1.5, 7), target=(0, 1, 0))
+    take = lambda shot, **options: np.asarray(Image.open(io.BytesIO(shot(-1, 240, 135, **options))).convert("RGB"), int)
+    with stage.stage(effects=[effect()], figures=((1.5, 0.4), (-1.5, -0.4)), **view) as shot:
+        both, none, one, again = take(shot), take(shot, figures=()), take(shot, figures=((1.5, 0.4),)), take(shot)
+    with stage.stage(effects=[effect()], **view) as shot:
+        empty = take(shot)
+    assert np.abs(none - empty).max() <= 2 and np.abs(both - again).max() <= 2
+    assert (np.abs(both - none).max(-1) > 20).sum() > 1.6 * (np.abs(one - none).max(-1) > 20).sum() > 0
