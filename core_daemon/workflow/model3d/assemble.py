@@ -464,7 +464,7 @@ def _refine_camera(state, update, ctx):
             result = mesh_camera.refine(geo, camera, ref, ctx.check_cancelled)
         except cv2.error as exc:
             raise ValueError("unreliable reference image") from exc
-    except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+    except (ValueError, ArithmeticError, OSError, Problem) as exc:
         logger.warning("Camera check kept the prior lens: %s", str(exc)[:240])
         ctx.log(f"iface: camera check kept prior lens ({str(exc)[:180]})")
         return update
@@ -513,7 +513,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     report = improved["interfaces"]
                     if report.get("alignment"):
                         return improved
-            except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+            except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 logger.warning("Assembly fit did not verify: %s",str(exc)[:240])
                 ctx.log(f"iface: assembly fit did not verify ({str(exc)[:180]})")
             if not report.get("ok") and report.get("bearingContacts"):
@@ -525,7 +525,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                         update = {**update, "interfaces": report,
                                   "components": {**update.get("components", {}), **supports["components"]},
                                   "history": [*update.get("history", []), *supports["history"]]}
-                except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+                except (ValueError, ArithmeticError, OSError, Problem) as exc:
                     logger.warning("Bearing support did not verify: %s",str(exc)[:240])
                     ctx.log(f"iface: bearing support did not verify ({str(exc)[:180]})")
         if not report.get("ok") and _initial_alignment(state) and state.get("targetLength"):
@@ -537,7 +537,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     divided["history"] = [*update.get("history", []), *divided["history"]]
                     update = divided
                     report = update["interfaces"]
-            except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+            except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 logger.warning("Interrupted span did not verify: %s",str(exc)[:240])
                 ctx.log(f"iface: interrupted span did not verify ({str(exc)[:180]})")
         if not report.get("ok") and _initial_alignment(state) and state.get("targetLength"):
@@ -549,7 +549,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     adjusted["history"] = [*update.get("history", []), *adjusted["history"]]
                     update = adjusted
                     report = adjusted["interfaces"]
-            except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+            except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 logger.warning("Insert pose did not verify: %s", str(exc)[:240])
                 ctx.log(f"iface: insert pose did not verify ({str(exc)[:180]})")
         # Fit once after the first valid assembly. A later revision or a
@@ -568,7 +568,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                 if aligned:
                     aligned["history"] = [*update.get("history", []), *aligned.get("history", [])]
                     return aligned
-            except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+            except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 # Only the unmodified, independently verified layout is eligible.
                 logger.warning("Reference alignment did not verify: %s",str(exc)[:240])
                 ctx.log(f"iface: reference alignment did not verify ({str(exc)[:180]})")
@@ -581,7 +581,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     normalized["history"]=[*update.get("history",[]),*normalized["history"]]
                     update=normalized
                     report=normalized["interfaces"]
-            except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+            except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 logger.warning("Scale and grounding did not verify: %s",str(exc)[:240])
                 ctx.log(f"iface: scale and grounding did not verify ({str(exc)[:180]})")
     for back in report.get("sendBacks") or []:

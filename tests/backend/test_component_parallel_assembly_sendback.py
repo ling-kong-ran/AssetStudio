@@ -111,6 +111,28 @@ def test_separation_of_oblique_plates_with_overlapping_bounds():
         assert _separation(plate, plate + [0, overlap, 0]) == 0
 
 
+def test_a_joint_that_cannot_be_checked_fails_but_a_missing_module_stops_the_check(tmp_path, monkeypatch):
+    box = make_box_glb(tmp_path / "box.glb", size=(1., 1., 1.))
+    base = {"id": "base", "centerYUp": [0., 0., 0.], "sizeYUp": [1., 1., 1.]}
+    cap = {"id": "cap", "centerYUp": [0., 1., 0.], "sizeYUp": [1., 1., 1.]}
+    glb = tmp_path / "model.glb"
+    component_assembly.assemble_components([{**p, "path": str(box)} for p in [base, cap]], glb)
+    joint = {"type": "spin", "axis": "Y", "parent": "base"}
+    manifest = {"components": [{"id": "base", "placements": [base]}, {"id": "cap", "placements": [cap], "interfaces": [
+        {"neighbourId": "base", "source": "declared", "joint": joint}]}]}
+
+    def inspect(error):
+        def check(*_args, **_options):
+            raise error
+        monkeypatch.setattr(component_parallel_assembly.joints, "check", check)
+        return component_parallel_assembly.check_assembly_interfaces(glb, manifest, {"cap": "cap", "base": "base"})
+
+    report = inspect(ValueError("open solid"))
+    assert not report["ok"] and report["joints"]["warnings"] == ["open solid"]
+    with pytest.raises(ModuleNotFoundError, match="solver.core"):
+        inspect(ModuleNotFoundError("No module named 'solver.core'"))
+
+
 def _check(tmp_path: Path, specs: list[dict]) -> dict:
     """Assemble one box per spec exactly as planned and check the declared and derived interfaces."""
     box = make_box_glb(tmp_path / "box.glb")

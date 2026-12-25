@@ -1,5 +1,6 @@
 """A new viewpoint needs evidence from the same immutable mesh and the full reference."""
 from copy import deepcopy
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -90,6 +91,10 @@ def test_camera_after_verified_mesh_keeps_prior_edits_and_history(tmp_path, monk
     assert out["assembly"] == delta["assembly"] and out["components"] == delta["components"]
     assert out["interfaces"]["alignment"] == delta["interfaces"]["alignment"]
     assert out["camera"]["meshIoU"] > .96
+    with monkeypatch.context() as gone:
+        gone.setitem(sys.modules, "embreex.mesh_construction", None)
+        with pytest.raises(ImportError, match="embreex"):
+            assemble._refine_camera(state, delta, ctx)
     assert assemble._refine_camera(dict(state, reviewRound=1), delta, ctx) is delta
     assert assemble._refine_camera(dict(state, blockout={}), delta, ctx) is delta
     monkeypatch.setattr(assemble, "run_edits", lambda c: [{"tool": "place"}])

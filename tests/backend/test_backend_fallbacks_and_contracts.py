@@ -24,7 +24,9 @@ from core_daemon.ai import channels, commands
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow import api as workflow_api, gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
-from core_daemon.workflow.model3d import agent_step, assemble, build, placement_fit, studio_light, surface, visible_review
+from core_daemon.workflow.model3d import (
+    agent_step, assemble, build, contour_fit, placement_fit, root_fit, span_fit, studio_light, surface, visible_review,
+)
 from core_daemon.workflow.motion_steps import steps as motion_steps
 from core_daemon.workflow.records import Records
 from glb_fixture import sample_glb
@@ -278,6 +280,49 @@ def test_surface_and_placement_name_the_checks_they_had_to_skip(step, tmp_path: 
     checks = {"clearanceStatus": "ready", "ok": True, "interfaceChecks": [], "joints": {"joints": [], "motionMargins": {"a": 1.0}}}
     assert placement_fit.resolve({"assembly": {"glbPath": str(broken)}, "components": {}}, checks, step) == {}
     assert any("combined alignment trial skipped" in line for line in step.logs)
+
+
+FITS = {  # what the interface check tries on an assembly: the function, whether the assembly passed before it, its log line
+    "seat": (placement_fit, "resolve", False, "assembly fit did not verify"),
+    "support": (placement_fit, "resolve_supports", False, "bearing support did not verify"),
+    "span": (span_fit, "repair", False, "interrupted span did not verify"),
+    "insert": (root_fit, "repair", False, "insert pose did not verify"),
+    "align": (contour_fit, "propose", True, "reference alignment did not verify"),
+    "ground": (contour_fit, "normalize_world", True, "scale and grounding did not verify"),
+}
+
+
+@pytest.mark.parametrize("fit", FITS)
+def test_the_interface_check_keeps_the_assembly_a_fit_cannot_improve_but_stops_without_a_module(step, monkeypatch, fit):
+    report = {"ok": FITS[fit][2], "clearanceStatus": "ready", "bearingContacts": [{"nodes": ["a", "b"]}]}
+    monkeypatch.setattr(component_parallel_assembly, "check_assembly_interfaces", lambda *a, **k: dict(report))
+    monkeypatch.setattr(assemble, "interface_manifest", lambda *a: {})
+    for module, name, _, _ in FITS.values():
+        monkeypatch.setattr(module, name, lambda *a, **k: {})
+    step.unattended = lambda: True
+    state = {"modulePlan": {"id": "m"}, "inputKind": "concept", "conceptPath": "concept.png", "targetLength": 1.0,
+             "assembly": {"glbPath": "m.glb", "procedural": True}, "components": {"a": {}}}
+    module, name, _, line = FITS[fit]
+
+    monkeypatch.setattr(module, name, failing(ValueError("no better place")))
+    assert assemble._check_interfaces(state)["interfaces"] == report
+    assert [text for text in step.logs if "did not verify" in text] == [f"iface: {line} (no better place)"]
+
+    monkeypatch.setattr(module, name, failing(ModuleNotFoundError("No module named 'solver.core'")))
+    with pytest.raises(ModuleNotFoundError, match="solver.core"):
+        assemble._check_interfaces(state)
+
+
+@pytest.mark.parametrize("module, name", [(placement_fit, "_align_static"), (span_fit, "repair")])
+def test_a_combined_trial_stops_without_a_module(step, tmp_path: Path, monkeypatch, module, name):
+    monkeypatch.setattr(placement_fit, "_bodies", lambda _src: {})
+    monkeypatch.setattr(placement_fit, "propose", lambda *a, **k: {"a": numpy.zeros(3)})
+    monkeypatch.setattr(placement_fit, "_align_static", lambda *a: {})
+    monkeypatch.setattr(module, name, failing(ModuleNotFoundError("No module named 'solver.core'")))
+    checks = {"clearanceStatus": "ready", "ok": False, "interfaceChecks": [], "joints": {"joints": [], "motionMargins": {"a": 1.0}}}
+    state = {"assembly": {"glbPath": str(tmp_path / "m.glb")}, "components": {}, "targetLength": 1.0}
+    with pytest.raises(ModuleNotFoundError, match="solver.core"):
+        placement_fit.resolve(state, checks, step)
 
 
 def test_a_picture_in_the_concepts_light_that_cannot_be_read_stops_the_step(step, tmp_path: Path, monkeypatch):
