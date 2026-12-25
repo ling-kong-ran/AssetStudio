@@ -77,11 +77,20 @@ def recording(folder: Path) -> Path:
     return path
 
 
+def film(folder: Path) -> Path:
+    path = folder / "clip.mp4"
+    video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 5, (64, 64))
+    for _ in range(5):
+        video.write(np.zeros((64, 64, 3), np.uint8))
+    video.release()
+    return path
+
+
 STARTS = {
     "motion from words": ("ASSET_STUDIO_LOCAL_T2M_CMD", lambda store, folder: motion_t2m.generate_text_motion(
         motion_t2m.T2MRequest(prompt="a walk"), provider="local_neural", store=store)),
     "motion from a video": ("ASSET_STUDIO_GVHMR_CMD", lambda store, folder: motion_mocap.resolve_backend("gvhmr").extract(
-        recording(folder), max_seconds=5, max_fps=30, max_frames=100, max_dim=640, foot_lock=True)),
+        film(folder), max_fps=30, max_dim=640, foot_lock=True)),
     "sound of a video": ("ASSET_STUDIO_FFMPEG", lambda store, folder: clips.keep(store, recording(folder))),
 }
 
