@@ -13,7 +13,7 @@ from typing import Any, Callable, Mapping
 from PIL import Image, ImageDraw
 
 from . import agent_skills, input_checks
-from .ai import Unreadable, ask_once, here, who
+from .ai import Unreadable, ask_once, here, refuse, task_for, who
 from .formats import SpecError
 from .const import const
 from .i18n import tr
@@ -159,13 +159,13 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
     on after a stop it asks only for what is missing, and when it is tried again after a refused design it asks anew.
     `origin`: the paid preset whose design is in `text`. The answer is made from it, so the run keeps it sealed."""
     from . import scenes
-    from .workflow import gates, pictures
+    from .workflow import gates
 
     ctx = gates.current()
     send = invoke or (lambda question: ask_once(
         here(store), question, files={**({"study.png": study} if study else {}), **more}, room=TOKENS))
     send = _readable(send)
-    asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
+    asked = task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
 
     def answered(attempt: int) -> Any:
         if ctx is None:
@@ -186,7 +186,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
         question = "\n".join([text, "# Correction", "Your last answer broke the format. Return the whole object again with these places put right:",
                               *(str(w) for w in wrong[:40]), "Your last answer:", raw["unreadable"] if broken else json.dumps(raw, ensure_ascii=False, separators=(",", ":"))])
     if ctx:
-        pictures.refuse(ctx, asked)
+        refuse(ctx, asked)
     raise input_checks.InputError(
         tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=corrections,
            first=raw["shown"] if broken else str(wrong[0])),

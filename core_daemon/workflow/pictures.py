@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..ai import refuse, task_for, who  # noqa: F401  (`refuse` and `task_for` also for answers a step keeps)
+from ..ai import who
 
 
 def drawer(ctx: Any) -> Any:

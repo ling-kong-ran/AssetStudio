@@ -356,7 +356,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
             drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, task=task)
-        pictures.warn(ctx, pictures.task_for(ctx, task), drawn.get("warning"), componentId=name)
+        pictures.warn(ctx, ai.task_for(ctx, task), drawn.get("warning"), componentId=name)
         return drawn
 
     def simulate():
