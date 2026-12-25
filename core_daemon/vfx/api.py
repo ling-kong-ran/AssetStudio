@@ -186,7 +186,7 @@ async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     prompt, pictures = words(body.prompt, rows, previous), as_pictures(rows)
     out = await run_in_threadpool(
         planned, request.app.state.store, prompt=prompt, category=body.category, color=body.color, revision=body.revision,
-        previous=previous, pictures=pictures, measured=await run_in_threadpool(counted, rows))
+        previous=previous, pictures=pictures, counted={"measured": await run_in_threadpool(counted, rows)})
     return {**out, "notices": [*out["notices"], *await run_in_threadpool(unsimulated, out["graph"])], "texturesToDraw": missing_textures(out["graph"])}
 
 

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, TypeVar
 
 from ... import cloud_client, commercial, signed, skill_packages
+from ...const import const
 from ...i18n import current_locale, tr
 from ...presets import crypto, library, store as preset_store
 from ...store import Passing, Problem
@@ -54,9 +55,7 @@ BEGIN = "paid.begin"
 SEEN = "workflow_versions.json"  # in the folder of the presets: the highest version ever offered here, by asset
 KEY_S = 3600.0  # a key is good for so long when the cloud does not answer; the cloud says less when the subscription ends before
 SAME_STEP_S = 60.0  # one step opens the package several times, and asks once
-CLOUD_S = 600.0  # a step waits so long for our server
-BEGIN_S = 120.0  # and for everything it is asked around the payment and the export
-END_S = 45.0
+END_S = 45.0  # the page waits for the answer when somebody ends a run
 PAUSE_S = 5.0
 # Marks of a run, which going back does not take away: the cloud was asked for the payment; it has worked out a step; it was told of an
 # export; it has noted it; somebody wants to end the use; it is ended.
@@ -242,16 +241,16 @@ def _ready(package: Mapping[str, Any], store: Any, prepared: dict[str, Any]) -> 
 
 def _begin(package: Mapping[str, Any], state: State) -> dict[str, Any]:
     ctx = gates.context()
-    _until(ctx, BEGIN_S, lambda: _fetch(ctx, package))
+    _until(ctx, lambda: _fetch(ctx, package))
     ctx.mark(ASKED, lasting=True)  # from here on the cloud may have taken the credits, whether or not its answer arrives
-    use = _until(ctx, BEGIN_S, lambda: cloud_client.call(ctx.store, "POST", "/cloud/workflows/runs", {
+    use = _until(ctx, lambda: cloud_client.call(ctx.store, "POST", "/cloud/workflows/runs", {
         "run": ctx.root_run_id, "assetId": package["asset"], "versionId": package["versionId"], "expectedCredits": state["_terms"]["credits"]}))
     if ctx.marked(ENDING):  # while it was being paid for; the cloud may have looked before there was anything to end
         end(ctx.store, ctx.root_run_id)
         raise Problem(409, tr("这次制作已经结束，点数已经退回"), code="RUN_ENDED")
     ctx.log(tr("这次制作 {price} 点，重试、返工和接着做都不再扣点", price=use["price"]))
     try:
-        wrapped = _until(ctx, BEGIN_S, lambda: _key(ctx, package))
+        wrapped = _until(ctx, lambda: _key(ctx, package))
         files = _Files(package, wrapped)
         files.compare()
         _read(package, files)
@@ -270,9 +269,9 @@ def _given_back(store: Any, run: str) -> Problem:
     return Problem(502, tr("下载到的工作流和我们签名的不一致，不能使用。点数已经退回"), code="WORKFLOW_PACKAGE_BROKEN")
 
 
-def _until(ctx: Any, seconds: float, ask: Callable[[], T]) -> T:
-    """`ask()`, and again for so long as its failure passes. A stop ends the waiting."""
-    ends, told = time.monotonic() + seconds, float("-inf")
+def _until(ctx: Any, ask: Callable[[], T]) -> T:
+    """`ask()` of our server, and again as long as its failure passes, up to the time of `wait.cloud`. A stop ends the waiting."""
+    ends, told = time.monotonic() + const("wait.cloud"), float("-inf")
     while True:
         ctx.check_cancelled()
         try:
@@ -467,10 +466,10 @@ class _Zip:
 def calculate(ctx: Any, step: str, calculation: str, values: Any) -> Any:
     """The answer of our server for one step. Nothing weaker takes its place when it cannot be had."""
     try:
-        done = _until(ctx, CLOUD_S, lambda: cloud_client.call(
+        done = _until(ctx, lambda: cloud_client.call(
             ctx.store, "POST", f"/cloud/workflows/runs/{ctx.root_run_id}/calculations/{calculation}", {"step": step, "values": values}, timeout=60.0))
     except Passing as exc:
-        raise Problem(503, tr("这一步在我们的服务器上计算，等了 {minutes} 分钟还没有结果。已经做好的都保留着，稍后可以接着做", minutes=round(CLOUD_S / 60)),
+        raise Problem(503, tr("这一步在我们的服务器上计算，等了 {minutes} 分钟还没有结果。已经做好的都保留着，稍后可以接着做", minutes=f"{const('wait.cloud') / 60:.3g}"),
                       code="CLOUD_STEP_AWAY") from exc
     ctx.records.once_begin(ctx.root_run_id, USED, lasting=True)
     return done["answer"]
@@ -487,7 +486,7 @@ def export(ctx: Any) -> None:
         return
     ctx.records.once_begin(run, EXPORTING, lasting=True)
     try:
-        _until(ctx, BEGIN_S, lambda: cloud_client.call(ctx.store, "POST", f"/cloud/workflows/runs/{run}/export"))
+        _until(ctx, lambda: cloud_client.call(ctx.store, "POST", f"/cloud/workflows/runs/{run}/export"))
     except Passing as exc:
         raise Problem(503, tr("我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数"),
                       code="EXPORT_UNANSWERED") from exc

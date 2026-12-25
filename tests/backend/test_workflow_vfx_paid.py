@@ -9,6 +9,7 @@ import json
 import time
 import zipfile
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,7 +20,7 @@ from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.vfx_steps import library
-from test_workflow_vfx_graph import CATEGORY, drive, pending, runtime, wait, world  # noqa: F401  (fixtures)
+from test_workflow_vfx_graph import CATEGORY, clip, drive, pending, png, runtime, state_of, wait, world  # noqa: F401  (fixtures)
 from vfx_designs import textured
 
 TOKEN = "local-token-0123456789abcdef0123"
@@ -160,6 +161,27 @@ def test_changed_by_words_it_is_still_the_paid_effect(store, runtime, world, web
     assert row["originPreset"] == result["originPreset"] == "vfx.paid_dome"
     assert result["graph"]["layers"][0]["name"] == "wider" and pictures(result["graph"]) == pictures(graph)
     assert leaks(store, runtime, run["run_id"], graph) == []
+
+
+def test_held_against_a_video_a_paid_effect_gives_none_of_its_layers_away(store, runtime, world, web):
+    graph = vfx_library.design("paid_dome")["graph"]
+    world.graph, world.far = deepcopy(graph), [40, 30, 35]
+    world.graph["design"]["color"] = "#3366ff"
+    del world.graph["textures"]["ramp"]["url"]
+    world.layers = [{"seconds": 0.5, "mark": 1, "layers": {PAID: {"covers": [0.1, 0.2]}}, "unseen": []}]
+    answers = iter([{"action": "review"}, {"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
+    run, asked = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", change="wider", attachments=clip(store)), lambda request: next(answers))
+    assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
+    state = state_of(runtime, run["run_id"])
+    assert state["preview"]["version"] == 2 and state["best"]["sealed"] == state["sealed"] and "graph" not in state["best"]
+    # The model that changes the design sees its layers, the page and the files of the run do not show them.
+    assert PAID in world.questions[1] and world.files[1]["alone.png"] == png(77)
+    assert all("alone" not in {item["id"] for item in request["items"]} for request in asked)
+    # What the checks and the notes say about a layer is kept in the clear: it gives the number of the layer.
+    assert world.named == [[f"#{number}" for number in range(1, len(graph["layers"]) + 1)]] * 3
+    assert run["output"]["digest"]["notices"][0].startswith("#1：")
+    folder = Path(state["preview"]["alonePath"]).parent
+    assert png(77) not in [path.read_bytes() for path in folder.iterdir()] and leaks(store, runtime, run["run_id"], graph) == []
 
 
 def test_a_picture_drawn_for_a_paid_design_joins_it(store, runtime, world, web):

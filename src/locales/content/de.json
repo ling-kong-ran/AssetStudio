@@ -200,5 +200,11 @@
   "一个模型的面数": "Flächen eines Modells",
   "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": "Beim Modellieren belegt eine Million Flächen etwa 0,5 GB Speicher; viel mehr kann ihn ganz aufbrauchen",
   "Agent 会话历史": "Agent-Sitzungsverlauf",
-  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "Protokoll und Anhänge jeder Sitzung bleiben auf der Festplatte, und beim Öffnen der Liste werden alle gelesen. Darüber hinaus werden die ältesten abgeschlossenen zuerst gelöscht, nicht abgeschlossene bleiben erhalten"
+  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "Protokoll und Anhänge jeder Sitzung bleiben auf der Festplatte, und beim Öffnen der Liste werden alle gelesen. Darüber hinaus werden die ältesten abgeschlossenen zuerst gelöscht, nicht abgeschlossene bleiben erhalten",
+  "逐帧比较特效和参考视频": "Effekt Bild für Bild mit dem Referenzvideo vergleichen",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Ein Computer ohne Grafikkarte braucht etwa eine Sekunde pro Bild. Reicht die Zeit nicht, werden weniger Bilder, Zeitpunkte und Ebenen angesehen; das Protokoll nennt, was fehlt",
+  "没有人确认时，对照参考视频改特效": "Effekt nach dem Referenzvideo korrigieren, wenn niemand bestätigt",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Jedes Mal wird das Modell gefragt und eine Vorschau gerendert: einige Minuten und etwas Kontingent. Kommt nichts mehr näher, endet es früher und behält die nächste Version",
+  "等我们的服务器": "Warten auf unseren Server",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Unser Server verwaltet die Credits, die Schlüssel und einen Teil der Schritte von kostenpflichtigen Workflows. Bei Netzausfall oder ausgelastetem Server versucht die App es von selbst erneut und hört erst nach dieser Zeit auf. Alles bereits Fertige bleibt erhalten"
 }

@@ -16,7 +16,7 @@ class VfxState(TypedDict, total=False):
     color: str | None
     name: str | None
     engines: list[str]
-    pictures: list[dict[str, Any]]  # references: {"path", "seconds"}
+    pictures: list[dict[str, Any]]  # references: {"path", "seconds"}, a moment of a video also {"film"}: the video itself
     referencesPath: str | None  # all of them on one sheet, when there are several
     # The effect: name, category, colour, the paid preset it came from (`originPreset`), if any, and its design.
     effect: dict[str, Any]
@@ -32,6 +32,8 @@ class VfxState(TypedDict, total=False):
     # Pictures and measurements of the current version.
     preview: dict[str, Any]
     previousMotionPath: str
+    looks: list[float]  # how far every version was from the reference video, one after another
+    best: dict[str, Any]  # the nearest of them: `steps.VERSION`
     # Outcome
     passed: bool
     draft: bool

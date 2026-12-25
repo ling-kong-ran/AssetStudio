@@ -229,6 +229,11 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "作品的大小": {
     "sources": [
       "core_daemon/data/const.json groups.name"
@@ -725,6 +730,11 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "每种零件都要单独画图、单独建模，种类越多，花的时间和额度越多。同一种零件放几个都只算一种。更细的部分会和所在的零件做成一体": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -740,7 +750,17 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "没有人确认时，对照参考视频改特效": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "没有显卡的电脑全靠处理器计算，时间最长": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -846,6 +866,11 @@
     ]
   },
   "等外部 Agent 的下一步": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "等我们的服务器": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -963,6 +988,11 @@
   "连接本机运行的离线模型，点击一键获取可自动扫描已拉取的本地模型": {
     "sources": [
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "逐帧比较特效和参考视频": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
     ]
   },
   "重新布线": {

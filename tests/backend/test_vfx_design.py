@@ -11,7 +11,7 @@ from PIL import Image
 
 from core_daemon import const, designing, input_checks
 from core_daemon.store import Problem
-from core_daemon.vfx import design, gas, measure, schema
+from core_daemon.vfx import design, gas, measure, parts, schema
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
 
@@ -20,10 +20,15 @@ def fixture(name):
     return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]
 
 
-def answer(graph, **changes):
+def answer(graph, /, **changes):
     phase = graph["design"]["phases"][0]["id"]
     beats = [{"phase": phase, "frame": 0, "shows": "begins"}, {"phase": phase, "frame": 2, "shows": "peaks"}]
     return {"title": "Title", "category": schema.CATEGORIES[0], "beats": beats, "graph": design.without_pictures(graph), **changes}
+
+
+def change(before, after, **changes):
+    """The answer that turns one design into the other."""
+    return answer(after, graph=parts.between(*(design.without_pictures(graph) for graph in (before, after))), **changes)
 
 
 class Model:
@@ -156,12 +161,12 @@ def test_locked_parts_survive_any_answer():
     after["layers"][1]["width"] = 0.5
     after["layers"][0]["width"] = 0.7
     after["design"]["radius"] = 9
-    out = design.plan(None, "x", revision="bigger", previous=before, invoke=Model(answer(after)))["graph"]
+    out = design.plan(None, "x", revision="bigger", previous=before, invoke=Model(change(before, after)))["graph"]
     assert out["layers"][1] == before["layers"][1] and out["design"]["radius"] == before["design"]["radius"]
     assert out["layers"][0]["width"] == 0.7
     gone = copy.deepcopy(before)
     del gone["layers"][1]
-    model = Model(answer(gone), answer(after))
+    model = Model(change(before, gone), change(before, after))
     design.plan(None, "x", revision="bigger", previous=before, invoke=model)
     assert before["layers"][1]["id"] in model.questions[1]
 
@@ -171,14 +176,14 @@ def test_outside_points_can_be_locked_with_and_without_any():
     without["design"]["locks"] = ["points"]
     after = copy.deepcopy(without)
     after["design"]["points"] = dict(new=dict(phase=after["design"]["phases"][0]["id"], start=0, length=1, position=[0, 1, 0]))
-    out = design.plan(None, "x", revision="more", previous=without, invoke=Model(answer(after)))["graph"]
+    out = design.plan(None, "x", revision="more", previous=without, invoke=Model(change(without, after)))["graph"]
     assert "points" not in out["design"]
     held = fixture("held_lines")
     held["design"]["locks"] = ["points"]
     moved = copy.deepcopy(held)
     for point in moved["design"]["points"].values():
         point["position"] = [0, 9, 0]
-    out = design.plan(None, "x", revision="higher", previous=held, invoke=Model(answer(moved)))["graph"]
+    out = design.plan(None, "x", revision="higher", previous=held, invoke=Model(change(held, moved)))["graph"]
     assert out["design"]["points"] == held["design"]["points"]
 
 
@@ -195,12 +200,15 @@ def test_what_the_user_fixed_is_checked():
 def test_textures_keep_their_picture_until_their_description_changes():
     before = fixture("travelling_shot")
     before["textures"]["burst"]["prompt"] = "a torn ring"
-    same = answer(before)
-    assert "url" not in same["graph"]["textures"]["burst"]
+    calm = copy.deepcopy(before)
+    calm["layers"][0]["length"] -= 1
+    same = change(before, calm)
+    assert "textures" not in same["graph"]
     out = design.plan(None, "x", revision="slower", previous=before, invoke=Model(same))["graph"]
     assert out["textures"] == before["textures"] and not design.missing_textures(out)
-    other = answer(before)
-    other["graph"]["textures"]["burst"]["prompt"] = "a star"
+    star = copy.deepcopy(before)
+    star["textures"]["burst"] = {"prompt": "a star"}
+    other = change(before, star)
     out = design.plan(None, "x", revision="a star", previous=before, invoke=Model(other))["graph"]
     assert design.missing_textures(out) == {"burst": "a star"}
 
@@ -214,10 +222,48 @@ def test_the_model_may_always_ask_for_pictures_and_for_simulated_gas():
 def test_a_change_needs_words_and_shows_the_current_design():
     g = fixture("shield")
     with pytest.raises(Problem):
-        design.plan(None, "x", previous=g, invoke=Model(answer(g)))
-    model = Model(answer(g))
+        design.plan(None, "x", previous=g, invoke=Model(change(g, g)))
+    model = Model(change(g, g))
     design.plan(None, "x", previous=g, revision="twice as bright", invoke=model)
     assert "twice as bright" in model.questions[0] and json.dumps(g["layers"][0]["id"]) in model.questions[0]
+
+
+def test_a_change_holds_only_the_parts_that_change_and_nothing_else_moves():
+    before = fixture("projectile_impact")
+    first, second, *_ = before["layers"]
+    wide = {**second, "name": "other"}
+    model = Model(answer(before, graph={"layers": [wide], "design": {"radius": 7}}))
+    out = design.plan(None, "x", previous=before, revision="wider", invoke=model)["graph"]
+    assert out == {**before, "design": {**before["design"], "radius": 7}, "layers": [first, wide, *before["layers"][2:]]}
+    assert "only the parts of currentDesign that change" in model.questions[0] and "each of these whole" in model.questions[0]
+    # The first design is written whole.
+    plain = Model(answer(before))
+    design.plan(None, "x", invoke=plain)
+    assert "currentDesign" not in plain.questions[0].split("# Format")[1] and '"graph": the design}' in plain.questions[0]
+
+
+def test_what_is_wrong_in_a_change_is_named_by_the_part_and_goes_back():
+    before = fixture("projectile_impact")
+    second = before["layers"][1]
+    whole = answer(before)
+    broken = answer(before, graph={"layers": [{**second, "start": "soon"}]})
+    unknown = answer(before, graph={"remove": {"layers": ["nobody"]}})
+    good = answer(before, graph={"layers": [{**second, "name": "other"}]})
+    with pytest.raises(input_checks.InputError):
+        design.plan(None, "x", previous=before, revision="wider", invoke=Model(whole))
+    model = Model(broken, good)
+    assert design.plan(None, "x", previous=before, revision="wider", invoke=model)["calls"] == 2 and f"layers.{second['id']}.start" in model.questions[1]
+    model = Model(unknown, good)
+    assert design.plan(None, "x", previous=before, revision="wider", invoke=model)["calls"] == 2 and "nobody" in model.questions[1].split("# Correction")[1]
+
+
+def test_a_reference_on_a_further_sheet_is_enough_without_words():
+    sheet = design.Sheet("compare.png", "the reference above the current state", b"png")
+    g = fixture("shield")
+    out = design.plan(None, "", previous=g, revision="closer", sheets=[sheet], invoke=(model := Model(change(g, g))))
+    assert out["graph"] == g and '"morePictures": {"compare.png"' in model.questions[0].replace('":{"', '": {"') and "marked REFERENCE show" in model.questions[0]
+    with pytest.raises(input_checks.InputError):
+        design.plan(None, "", previous=g, revision="closer", invoke=Model(change(g, g)))
 
 
 def test_no_model_no_design(monkeypatch):
@@ -241,7 +287,7 @@ def test_whoever_designs_is_told_to_look_at_the_pictures_and_not_with_what():
 
 
 def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
-    g, view = fixture("shield"), {"part": [0, 0.1, 0.5, 1], "down": 35, "width": 9.5, "aim": 1.2}
+    g, view = fixture("shield"), {"part": [0, 0.1, 0.5, 1], "down": 35, "width": 9.5, "aim": 1.2, "quiet": None}
     assert design.plan(None, "x", filmed=True, invoke=Model({**answer(g), "view": view}))["view"] == view
     plain = Model(answer(g))
     assert design.plan(None, "x", invoke=plain)["view"] is None and '"view"' not in plain.questions[0]
@@ -251,10 +297,21 @@ def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
         assert design.plan(None, "x", filmed=True, invoke=model)["calls"] == 2
 
 
+def test_the_second_that_shows_the_place_without_the_effect_lies_in_the_video_or_is_null():
+    g, view = fixture("shield"), {"part": [0, 0, 1, 1], "down": 35, "width": 9.5, "aim": 1.2, "quiet": 1.5}
+    said = lambda quiet: {**answer(g), "view": {**view, "quiet": quiet}, "closer": []}
+    model = Model(said(1.5))
+    assert design.plan(None, "x", filmed=True, film=2.0, invoke=model)["view"] == view and '"quiet": a second' in model.questions[0]
+    for wrong in (2.5, -1, "start", True):
+        model = Model(said(wrong), said(None))
+        made = design.plan(None, "x", filmed=True, film=2.0, invoke=model)
+        assert made["calls"] == 2 and made["view"]["quiet"] is None and "view.quiet" in model.questions[1]
+
+
 def test_what_was_counted_on_the_pictures_reaches_the_model_with_its_meaning():
     g = fixture("shield")
-    model, rows = Model(answer(g)), [{"seconds": 0.5, "reference": {"mean": 0.25}, "current": {"mean": 0.125}}]
-    design.plan(None, "x", previous=g, revision="closer", measured=rows, view={"width": 9.5}, invoke=model)
+    model, rows = Model(change(g, g)), [{"seconds": 0.5, "reference": {"mean": 0.25}, "current": {"mean": 0.125}}]
+    design.plan(None, "x", previous=g, revision="closer", counted={"measured": rows}, view={"width": 9.5}, invoke=model)
     assert '"measured":[{"seconds":0.5,"reference":{"mean":0.25},"current":{"mean":0.125}}]' in model.questions[0] and '"view":{"width":9.5}' in model.questions[0]
     assert measure.HELP in model.questions[0]
     plain = Model(answer(g))

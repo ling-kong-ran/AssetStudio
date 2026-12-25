@@ -8,12 +8,14 @@ import io
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon.vfx import gas, measure, review, stage
+from core_daemon.vfx import against, gas, measure, review, stage
 from core_daemon.vfx.compile import compile_design
+from test_vfx_film import video, written
 from test_vfx_gas import FLAME, design, own_folder  # noqa: F401  (gas is kept in a folder of the test)
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
@@ -62,48 +64,148 @@ def look(tmp_path, name="shield", **options):
     return compiled, graph, review.capture(compiled, tmp_path, layers=graph["layers"], **options)
 
 
+def reference(tmp_path, picture, *seconds, film=None):
+    """A reference video: `film` its pictures, a second of `picture` without any, and `picture` as what was taken at `seconds`."""
+    path = tmp_path / "reference.png"
+    picture.save(path)
+    pictures = film or [cv2.cvtColor(np.asarray(picture.convert("RGB")), cv2.COLOR_RGB2BGR)] * 30
+    return against.Film(str(written(tmp_path / "reference.mp4", pictures)), [(at, str(path)) for at in seconds])
+
+
+FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1}
+
+
 def test_every_moment_of_a_reference_stands_above_the_same_moment_of_the_effect(tmp_path, scene):
-    reference = tmp_path / "reference.png"
-    Image.new("RGB", (100, 50), (0, 0, 250)).save(reference)
-    compiled, _, seen = look(tmp_path, references=[(0.0, str(reference)), (0.5, str(reference)), (500.0, str(reference))])
+    one = reference(tmp_path, Image.new("RGB", (100, 50), (0, 0, 250)), 0.0, 0.5, 500.0)
+    compiled, _, seen = look(tmp_path, films=[one])
     assert compiled.header["total"] > 15 and 15 in scene.calls
     assert [row["seconds"] for row in seen["pairs"]] == [0.0, 0.5, 500.0]
-    during, after = (np.asarray(Image.open(seen["pairs"][i]["path"])) for i in (1, 2))
+    during, after = (Image.open(io.BytesIO(against.pair(against.Moment(at, Image.open(one.moments[0][1]), Image.open(io.BytesIO(png(10, 640, 360, square))))))) for at, square in ((0.5, 0.5), (500, 0)))
+    during, after = np.asarray(during), np.asarray(after)
     assert during.shape == (320 + 4 + 360, 640, 3)
-    assert tuple(during[10, 10]) == (0, 0, 250) and tuple(during[334, 10]) == (200, 200, 200)
-    assert tuple(after[334, 10]) == (10, 10, 10), "an effect that is over leaves the empty stage"
+    assert tuple(during[10, 10]) == (0, 0, 250) and tuple(during[334, 10]) == (200, 200, 200) and tuple(after[334, 10]) == (10, 10, 10)
+    assert seen["pairs"][1]["current"]["mean"] > 0.1 > 0.05 > seen["pairs"][2]["current"]["mean"], "an effect that is over leaves the empty stage"
     assert Path(seen["comparePath"]).is_file()
+    # Nobody knows yet how the video was filmed, so places in the two pictures say nothing.
+    assert seen["differences"] == [] and seen["differencePath"] is None and seen["layersPath"] is None
 
 
 def test_the_effect_is_filmed_as_the_reference_was(tmp_path, scene):
-    reference = tmp_path / "reference.png"
-    Image.new("RGB", (200, 100)).save(reference)
-    look(tmp_path, references=[(0.0, str(reference))], view={"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1})
+    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (200, 100)), 0.0)], view=FILMED)
     eye, target = scene.cameras[(640, 320)]
     away = np.linalg.norm(np.subtract(eye, target))
     # The picture covers eight metres at the target, twice as wide as high, and looks thirty degrees down.
     assert 2 * away * np.tan(np.radians(stage.FOV / 2)) == pytest.approx(4)
     assert target == (0.0, 1, 0.0) and (eye[1] - 1) / away == pytest.approx(0.5)
-    upright = tmp_path / "upright.png"
-    Image.new("RGB", (100, 200)).save(upright)
-    look(tmp_path, references=[(0.0, str(upright))], view={"part": [0, 0, 1, 1], "down": 0, "width": 2, "aim": 1})
+    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (100, 200)), 0.0)], view={**FILMED, "down": 0, "width": 2})
     assert (320, 640) in scene.cameras
 
 
 def test_only_the_wanted_part_of_a_reference_is_compared_and_counted(tmp_path, scene):
     """Two pictures side by side under a black bar, of which the right one shows the effect."""
-    reference, picture = tmp_path / "reference.png", Image.new("RGB", (400, 120))
+    picture = Image.new("RGB", (400, 120))
     picture.paste((0, 250, 0), (0, 20, 200, 120))
     picture.paste((0, 0, 250), (200, 20, 400, 120))
-    picture.save(reference)
-    _, _, seen = look(tmp_path, references=[(0.0, str(reference))], view={"part": [0.5, 1 / 6, 1, 1], "down": 30, "width": 8, "aim": 1})
+    view = {"part": [0.5, 1 / 6, 1, 1], "down": 30, "width": 8, "aim": 1}
+    _, _, seen = look(tmp_path, films=[reference(tmp_path, picture, 0.0)], view=view)
     (pair,) = seen["pairs"]
-    shown = np.asarray(Image.open(pair["path"]))
-    assert shown.shape == (320 + 4 + 320, 640, 3) and (shown[:318] == (0, 0, 250)).all(), "neither the bar nor the other picture"
-    assert pair["measured"]["reference"]["colour"] == "#0000fa" and pair["measured"]["current"] == measure.picture(Image.fromarray(shown[324:]))
+    assert against.wanted(picture, view).size == (200, 100) and pair["reference"]["colour"] == "#0000fa", "neither the bar nor the other picture"
+    assert pair["current"] == measure.picture(Image.open(io.BytesIO(png(10, 640, 320, 0.5))))
     eye, target = scene.cameras[(640, 320)]
     away = np.linalg.norm(np.subtract(eye, target))
     assert 2 * away * np.tan(np.radians(stage.FOV / 2)) == pytest.approx(4), "the eight metres are those of the part"
+
+
+def opened(seen, key):
+    return json.loads(Path(seen[key]).read_text(encoding="utf-8"))
+
+
+def test_the_layers_at_the_largest_difference_are_measured_one_by_one(tmp_path, scene):
+    """The effect covers half of the picture from the corner; without `foot` a quarter, and nothing changes without `dome`."""
+    def shows(frame, only, without, daylight):
+        return 0.25 if without == "foot" else 0.5
+
+    scene.shows = staticmethod(shows)
+    _, graph, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180), (10, 10, 10)), 0.0, 0.5)], view=FILMED)
+    first = seen["differences"][0]
+    assert first["what"][0] == "brighter" and first["mark"] == 1 and first["across"][0] == -0.5 and first["across"][1] == pytest.approx(0, abs=0.05)
+    (row,) = opened(seen, "layersPath")
+    assert row["mark"] == 1 and list(row["layers"]) == ["foot"] and "dome" in row["unseen"]
+    foot = row["layers"]["foot"]
+    assert foot["covers"][0] == pytest.approx(0.25 - 0.0625, abs=0.01) and foot["covers"][1] == pytest.approx(0.1875 / (6 / 12 * 4 / 7), abs=0.01), "the place that differs is six cells wide and four high"
+    assert foot["adds"][0] > 0 and "burnsOut" not in foot
+    assert Path(seen["differencePath"]).is_file() and Path(seen["alonePath"]).is_file()
+
+
+def test_a_layer_that_darkens_is_told_with_a_sign_and_one_that_burns_out_with_its_share():
+    grey, dark, white = (np.full((10, 10, 3), level, np.int16) for level in (120, 20, 255))
+    assert against.does(dark, grey)["adds"] == pytest.approx(-100 / 255, abs=0.001) and against.does(dark, grey)["covers"] == 1
+    assert against.does(white, grey)["burnsOut"] == 1 and against.does(white, white) == {"covers": 0, "adds": 0, "burnsOut": 0}
+
+
+def test_the_stretch_that_was_asked_for_is_filmed_picture_by_picture(tmp_path, scene):
+    def draw(i, picture):
+        picture[4:12, 2 * (i % 30) : 2 * (i % 30) + 6] = 220
+
+    film = video(90, draw)
+    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (64, 36)), 0.0, film=film)], view=FILMED, closer=[[2.0, 2.3]])
+    assert set(range(60, 70)) <= set(scene.calls)
+
+
+def test_what_shows_single_layers_is_kept_as_the_caller_wants(tmp_path, scene):
+    kept = {}
+    scene.shows = staticmethod(lambda frame, only, without, daylight: 0.25 if without == "foot" else 0.5)
+    _, _, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED,
+                      private=lambda name, data: kept.setdefault(name, data) and f"kept/{name}")
+    assert set(kept) == {"alone.png", "layers.json"} and seen["alonePath"] == "kept/alone.png" and seen["layersPath"] == "kept/layers.json"
+    assert not (tmp_path / "alone.png").exists() and not (tmp_path / "layers.json").exists()
+
+
+def test_a_layer_that_changes_nothing_is_named_and_not_shown(tmp_path, scene):
+    _, graph, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED)
+    (row,) = opened(seen, "layersPath")
+    assert row["layers"] == {} and {"foot", "dome"} <= set(row["unseen"]) and seen["alonePath"] is None
+
+
+def test_the_stage_is_lit_as_brightly_as_the_place_of_the_reference(tmp_path, scene, monkeypatch):
+    """The empty stage goes from 10 at night to 210 by day; the reference was taken at a place of 110."""
+    seen, plain = [], stage.stage
+
+    @contextlib.contextmanager
+    def lit(**options):
+        with plain(**options) as shot:
+            def by(frame, width, height, daylight=0.0, only=None, **rest):
+                if only is None and not rest.get("counting"):
+                    seen.append(((width, height), daylight))
+                return png(round(10 + 200 * daylight), width, height, 0) if frame < 0 else shot(frame, width, height, daylight=daylight, only=only, **rest)
+
+            yield by
+
+    monkeypatch.setattr(stage, "stage", lit)
+    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180), (110, 110, 110)), 0.0)], view=FILMED)
+    assert {round(light, 1) for size, light in seen if size in ((240, 135), (400, 225), (640, 360)) and light not in (0.0, 1.0)} == {0.5}
+
+
+def test_an_effect_is_filmed_at_every_picture_of_the_reference_or_the_log_says_at_how_many(tmp_path, scene, monkeypatch):
+    said = []
+    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED, log=said.append)
+    assert {view[0] for view in scene.views if view[3] == (240, 135)} >= set(range(30)) and not said
+    # The people beside the effect are for the eye: what is measured is measured without them.
+    assert scene.figures[(240, 135)] == () and scene.figures[(640, 360)] == scene.figures[review.WIDE] != ()
+    # With no time for it a few are left, from the first to the last.
+    scene.views.clear()
+    monkeypatch.setattr(against, "const", lambda name: 0.0)
+    _, _, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED, log=said.append)
+    few = {view[0] for view in scene.views if view[3] == (240, 135)}
+    assert len(few) < 6 and {0, 29} <= few and any("（共 30 帧）" in line for line in said) and seen["distance"]
+
+
+def test_which_layers_are_there_at_a_moment():
+    compiled = compile_design(json.loads((FIXTURES / "projectile_impact.json").read_text(encoding="utf-8"))["graph"])
+    assert "orb" in against.there(compiled.header, 3) and "blast" not in against.there(compiled.header, 3)
+    assert "blast" in against.there(compiled.header, 30) and "orb" not in against.there(compiled.header, 30)
+    lasting = compile_design(json.loads((FIXTURES / "lasting_aura.json").read_text(encoding="utf-8"))["graph"])
+    assert against.there(lasting.header, 0) == against.there(lasting.header, 170) == ["sigil", "wall", "motes", "leaves", "light"]
 
 
 def test_without_a_reference_video_there_is_nothing_to_compare(tmp_path, scene):
@@ -233,3 +335,16 @@ def burning(grid, reach):
     out = np.zeros((z, y, x), "<u2")
     out[max(0, z // 2 - reach):z // 2 + reach + 1, :, max(0, x // 2 - reach):x // 2 + reach + 1] = 30000
     return out
+
+
+def test_people_on_a_stage_can_be_left_out_of_single_pictures(page_browser):
+    """Drawn for real: a stage that was opened with two people shows none of them where a picture asks for none."""
+    effect = lambda: stage.Effect(compile_design(json.loads((FIXTURES / "shield.json").read_text(encoding="utf-8"))["graph"]).pack())
+    view = dict(eye=(0, 1.5, 7), target=(0, 1, 0))
+    take = lambda shot, **options: np.asarray(Image.open(io.BytesIO(shot(-1, 240, 135, **options))).convert("RGB"), int)
+    with stage.stage(effects=[effect()], figures=((1.5, 0.4), (-1.5, -0.4)), **view) as shot:
+        both, none, one, again = take(shot), take(shot, figures=()), take(shot, figures=((1.5, 0.4),)), take(shot)
+    with stage.stage(effects=[effect()], **view) as shot:
+        empty = take(shot)
+    assert np.abs(none - empty).max() <= 2 and np.abs(both - again).max() <= 2
+    assert (np.abs(both - none).max(-1) > 20).sum() > 1.6 * (np.abs(one - none).max(-1) > 20).sum() > 0

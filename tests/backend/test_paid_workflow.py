@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 import workflow_package_fixture as fx
 from glb_fixture import sample_glb
 from workflow_fixture import RecordingBus, counter, rt, wait_for  # noqa: F401  (fixtures)
-from core_daemon import cloud_client, mcp_workflows, signed
+from core_daemon import cloud_client, const, mcp_workflows, signed
 from core_daemon.i18n import use_locale
 from core_daemon.presets import library, store as preset_store
 from core_daemon.store import Problem, Store
@@ -406,7 +406,7 @@ def test_what_stands_behind_an_export_is_still_carried_out(shelf, rt, exporting)
 
 @pytest.mark.parametrize("arrived", [False, True])
 def test_without_an_answer_nothing_leaves_and_the_cloud_is_asked_whether_the_making_is_over(shelf, rt, exporting, monkeypatch, arrived):  # noqa: F811
-    monkeypatch.setattr(paid, "BEGIN_S", 0.0)
+    monkeypatch.setitem(const.ENTRIES["wait.cloud"], "value", 0)
     monkeypatch.setattr(paid, "PAUSE_S", 1.0)
     shelf.on_sale()
     run = begun(rt)

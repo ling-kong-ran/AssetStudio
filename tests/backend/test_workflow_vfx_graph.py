@@ -17,8 +17,9 @@ from PIL import Image
 from ai_stand_ins import in_place_of_the_network
 from core_daemon import designing
 from core_daemon.ai import agent_pictures, channels, pictures, work
+from core_daemon.const import const
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import gas, review, schema
+from core_daemon.vfx import gas, parts, review, schema
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -52,41 +53,55 @@ def textured(prompt="a crack"):
     return graph
 
 
-FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1}
+FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1, "quiet": 0}
 
 
 class World:
     """Everything outside the workflow, with what it was asked."""
 
     def __init__(self):
-        self.graph, self.questions, self.sheets = fixture(), [], []
+        self.graph, self.questions, self.sheets, self.files = fixture(), [], [], []
         self.drawn, self.captures, self.views, self.blocked, self.issues = [], [], [], False, []
+        self.closer, self.asks, self.layers = [], [], [{"seconds": 0.5, "mark": 1, "layers": {}, "unseen": []}]
+        self.named = []  # what the preview calls the layers in the texts of its checks
+        self.far, self.numbered = [30, 29.9], False  # how far every version is from the reference video; whether its number is its seed
 
     def model(self, ctx, instruction, **options):
         self.questions.append(instruction)
         self.sheets.append(options["files"].get("study.png"))
+        self.files.append(options["files"])
         phase = self.graph["design"]["phases"][0]["id"]
-        filmed = {"view": FILMED} if '"view": {"part"' in instruction else {}
-        return {**filmed, "title": TITLE, "category": CATEGORY, "graph": copy.deepcopy(self.graph),
+        filmed = {**({"view": FILMED} if '"view": {"part"' in instruction else {}), **({"closer": self.asks} if '"closer": [[' in instruction else {})}
+        if self.numbered:
+            self.graph["design"]["seed"] = len(self.questions)
+        graph, now = copy.deepcopy(self.graph), json.loads(instruction.rpartition("\n")[2]).get("currentDesign")
+        return {**filmed, "title": TITLE, "category": CATEGORY, "graph": graph if now is None else parts.between(now, graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
 
     def image(self, prompt, task):
         self.drawn.append((prompt, task, self.images.chosen["id"]))
         return png(100 + len(self.drawn))
 
-    def capture(self, compiled, folder, *, layers, beats, references, view, check_cancelled, log):
+    def capture(self, compiled, folder, *, layers, beats, films, view, closer, private, check_cancelled, log):
         self.captures.append(compiled)
+        self.named.append([layer["name"] for layer in layers])
         self.views.append(view)
+        self.closer.append(closer)
         paths = {key: folder / name for key, name in (("heroPath", "stage.png"), ("motionPath", "sequence.webp"),
                                                       ("sheetPath", "moments.png"), ("anglesPath", "angles.png"))}
         moments = [{"seconds": s, "path": str(folder / f"moment-{i}.png")} for i, s in enumerate((0.0, 0.17))]
-        pairs = [{"seconds": s, "path": str(folder / f"pair-{i}.png"), "measured": {"reference": {"mean": 0.5}, "current": {"mean": 0.25}}}
-                 for i, (s, _) in enumerate(references)]
-        compare = [folder / "compare.png"] if pairs else []
-        for path in [*paths.values(), *(Path(row["path"]) for row in moments + pairs), *compare]:
+        pairs = [{"seconds": s, "reference": {"mean": 0.5}, "current": {"mean": 0.25}} for one in films for s, _ in one.moments]
+        beside = {key: str(folder / name) if pairs else None for key, name in (
+            ("comparePath", "compare.png"), ("differencePath", "differences.png"), ("closePath", "close.png"))}
+        beside["alonePath"] = private("alone.png", png(77)) if pairs else None
+        beside["layersPath"] = private("layers.json", json.dumps(self.layers).encode()) if pairs else None
+        beside["differences"], beside["motion"] = ([{"mark": 1, "what": ["darker"]}], [{"changes": {"reference": [], "current": []}, "moves": []}]) if pairs else ([], [])
+        far = float(self.far[min(len(self.captures), len(self.far)) - 1])
+        beside["distance"] = {"value": far, "parts": {"brightness": far}} if pairs and view else None
+        for path in [*paths.values(), *(Path(row["path"]) for row in moments), *([folder / n for n in ("compare.png", "differences.png", "close.png")] if pairs else [])]:
             path.write_bytes(png(len(self.captures)))
         return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs,
-                "comparePath": str(compare[0]) if compare else None, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
+                **beside, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
                 "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"milliseconds": 2.4, "drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
 
 
@@ -300,15 +315,17 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert run["status"] == "completed", run["error"]
     assert all("compare" in items for items in seen)
     first, second = world.questions
-    assert "REFERENCE at 0 s" in first and "0 s: above REFERENCE, below CURRENT" in second and "REFERENCE at" not in second
+    assert "REFERENCE at 0 s" in first and "above REFERENCE, below CURRENT" in second and "REFERENCE at" not in second
+    assert set(world.files[0]) == {"study.png", "close-1.png", "close-2.png"}
+    assert set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"} and '"morePictures":{"compare.png":' in second
     # How the video was filmed is asked for once and holds for every later look.
-    asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1}'
+    asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1,"quiet":0}'
     assert asks in first and known not in first and asks not in second and known in second and world.views == [FILMED] * 2
     # The first design gets the moments of the video in numbers, a revision those of the current state as well.
     assert '"measured":[{"seconds":0' in first and '"current":{' not in first
     assert '{"seconds":0.0,"reference":{"mean":0.5},"current":{"mean":0.25}}' in second.replace('"seconds":0,', '"seconds":0.0,')
     preview = state_of(runtime, run["run_id"])["preview"]
-    assert len(preview["pairs"]) == 16 and all(Path(row["path"]).is_file() for row in preview["pairs"])
+    assert len(preview["pairs"]) == 16 and Path(preview["comparePath"]).is_file()
     detail = runtime.detail(run["run_id"])
     assert detail["inputPicture"], "the run page shows the first reference while it works"
 
@@ -334,7 +351,7 @@ def test_without_a_person_a_reference_video_is_compared_once(runtime, store, wor
     first, second = world.questions
     assert vfx.steps.COMPARE not in first and "measuredProblems" not in first.split("# Task")[1]
     assert vfx.steps.COMPARE in second and "above REFERENCE, below CURRENT" in second and '"measuredProblems":["measured by a check"]' in second
-    assert len(world.captures) == 2 and state_of(runtime, run["run_id"])["previousMotionPath"]
+    assert len(world.captures) == 2 and state_of(runtime, run["run_id"])["previousMotionPath"] and '"distance":{"value":30.0' in second
     said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
     assert said.count("正在按参考和需求设计方案") == 1 and said.count("正在对照参考修改方案") == 1, "the run says that it compares"
     # Neither pictures without a time nor a limit of no rework bring a second design.
@@ -346,6 +363,100 @@ def test_without_a_person_a_reference_video_is_compared_once(runtime, store, wor
     world.questions.clear()
     run, _ = drive(runtime, start(runtime, attachments=clip(store), graph=fixture(), name="Given", category=CATEGORY))
     assert run["status"] == "completed" and not world.questions and state_of(runtime, run["run_id"])["graph"] == fixture()
+
+
+def seed(runtime, run):
+    """The number of the version that was delivered."""
+    return state_of(runtime, run["run_id"])["graph"]["design"]["seed"]
+
+
+@pytest.mark.parametrize("far, versions, kept", [
+    ([40, 30, 20, 10, 5], 4, 4),  # as often as the settings allow
+    ([40, 30, 35, 1], 3, 2),  # what got farther away is dropped
+    ([40, 41, 1], 2, 1), ([40, 39, 1], 2, 2),  # closer, but not worth another round
+])
+def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtime, store, world, far, versions, kept):
+    world.far, world.numbered = far, True
+    run, asked = drive(runtime, start(runtime, attachments=clip(store)))
+    digest = run["output"]["digest"]
+    assert run["status"] == "completed" and digest["passed"] and not asked, run["error"]
+    assert len(world.questions) == len(world.captures) == versions and seed(runtime, run) == kept
+    assert json.loads(Path(state_of(runtime, run["run_id"])["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["design"]["seed"] == kept
+    (line,) = [text for text in digest["notices"] if f"第 {kept} 版" in text]
+    assert "、".join(f"{one:g}" for one in far[:versions]) in line
+    said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
+    assert line in said and any(f"回到第 {kept} 版" in text for text in said) == (kept < versions)
+
+
+def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store, world, monkeypatch):
+    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    world.far = [40, 30, 20]
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and len(world.captures) == 2
+
+
+def test_a_person_can_go_back_to_the_nearest_version_when_the_last_one_is_farther_away(runtime, store, world):
+    world.far, world.numbered = [40, 45], True
+    seen, answers = [], iter([{"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
+
+    def decide(request):
+        seen.append((request["summary"], {option["action"]: option["label"] for option in request["options"]}, request["data"]["graph"]["design"]["seed"]))
+        return next(answers)
+
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), decide)
+    assert run["status"] == "completed" and len(world.captures) == 2 and seed(runtime, run) == 1, run["error"]
+    first, worse, back = seen
+    assert "40" in first[0] and "fallback" not in first[1] and "45" in worse[0] and "40" in worse[0] and "40" in worse[1]["fallback"]
+    assert back[2] == 1 and "fallback" not in back[1] and "45" not in back[0]
+
+
+def test_going_back_is_refused_when_no_version_is_nearer(runtime, store, world):
+    run_id = start(runtime, "key", attachments=clip(store))
+    item = pending(runtime, run_id)
+    with pytest.raises(Problem) as err:
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "fallback"}, "in_app")
+    assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
+
+
+def test_going_back_brings_the_pictures_of_that_version_along(runtime, store, world, monkeypatch):
+    """The second version is drawn anew and farther away: the first comes back with its own texture."""
+    world.graph, world.far = textured("a crack"), [40, 45]
+    model = world.model
+
+    def changed(ctx, instruction, **options):
+        if world.questions:
+            world.graph = textured("a star")
+        return model(ctx, instruction, **options)
+
+    monkeypatch.setattr(designing, "ask_once", changed)
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    state = state_of(runtime, run["run_id"])
+    assert run["status"] == "completed" and state["preview"]["version"] == 1 and len(world.drawn) == 2, run["error"]
+    (made,) = state["textures"].values()
+    assert made["prompt"] == "a crack" and Path(made["path"]).is_file()
+
+
+def test_the_reference_video_stays_with_its_runs_and_goes_with_the_last_one(runtime, store, world):
+    from core_daemon.references import workshop_pictures
+
+    first, second = (drive(runtime, start(runtime, attachments=clip(store)))[0]["run_id"] for _ in range(2))
+    (film,) = {row["film"] for run_id in (first, second) for row in state_of(runtime, run_id)["pictures"]}
+    assert Path(film).read_bytes() == attachment(store, "clip.mp4").read_bytes()
+    runtime.delete(first)
+    assert Path(film).is_file(), "the other run still needs it"
+    runtime.delete(second)
+    assert not Path(film).exists()
+    # Only the effect workflow looks at the video again.
+    assert all("film" not in row for row in workshop_pictures(store, clip(store))) and not list(Path(film).parent.iterdir())
+
+
+def test_what_the_model_wants_to_see_closely_is_filmed_in_the_next_look(runtime, store, world):
+    world.asks = [[0.2, 0.4]]
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and world.closer == [[[0.2, 0.4]]] * 2 and all('"closer": [[' in question for question in world.questions)
+    world.questions.clear()
+    drive(runtime, start(runtime, attachments=still(store)))
+    assert all('"closer"' not in question for question in world.questions)
 
 
 def test_a_person_asks_for_another_comparison_without_writing_anything(runtime, store, world):

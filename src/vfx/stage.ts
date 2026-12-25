@@ -75,9 +75,10 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   light(options.daylight);
   const figures = options.figures.map(() => figure());
   if (figures.length) scene.add(...figures);
-  /** Where each of the figures of the options stands. */
+  /** Where the figures of the options stand. Those that are left over are not shown. */
   function place(places: [number, number][]) {
-    if (places.length !== figures.length) throw new Error(`${places.length} places for ${figures.length} figures`);
+    if (places.length > figures.length) throw new Error(`${places.length} places for ${figures.length} figures`);
+    figures.forEach((one, i) => (one.visible = i < places.length));
     places.forEach(([x, z], i) => {
       figures[i].position.set(x, 0, z);
       figures[i].lookAt(0, 0, 0);

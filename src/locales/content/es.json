@@ -200,5 +200,11 @@
   "一个模型的面数": "Caras de un modelo",
   "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": "Al modelar, un millón de caras ocupa unos 0,5 GB de memoria; muchas más pueden agotarla",
   "Agent 会话历史": "Historial de sesiones de Agent",
-  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "El registro y los archivos adjuntos de cada sesión quedan en el disco, y al abrir la lista se leen todos. Por encima de este número se borran primero las sesiones terminadas más antiguas; las que no han terminado se conservan"
+  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "El registro y los archivos adjuntos de cada sesión quedan en el disco, y al abrir la lista se leen todos. Por encima de este número se borran primero las sesiones terminadas más antiguas; las que no han terminado se conservan",
+  "逐帧比较特效和参考视频": "Comparar un efecto con su vídeo de referencia",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Un equipo sin tarjeta gráfica necesita alrededor de un segundo por fotograma. Si falta tiempo se revisan menos fotogramas, momentos y capas, y el registro indica qué se dejó fuera",
+  "没有人确认时，对照参考视频改特效": "Corregir un efecto según el vídeo de referencia sin confirmación",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Cada vez se pregunta al modelo y se renderiza una vista previa: unos minutos y cuota. Si ya no se acerca, se detiene antes y conserva la versión más cercana",
+  "等我们的服务器": "Espera de nuestro servidor",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nuestro servidor gestiona los créditos, las claves y parte de los pasos de los flujos de trabajo de pago. Si no hay red o el servidor está ocupado, la aplicación lo intenta de nuevo por sí sola y solo se detiene pasado este tiempo. Todo lo ya hecho se conserva"
 }
