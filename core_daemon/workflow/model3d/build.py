@@ -409,7 +409,7 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
         options = {"preserve_parts": True, "preserve_world_coords": True, "render_4view": False,
                    "bake_ao": False, "bake_pbr": False}
         blender.run(bridge_scripts() / "blender_mcp_runner.py", [script, glb, folder / "meta.json", json.dumps(options)],
-                    cwd=folder, what=tr("Blender AI 建模"), writes=[glb], timeout=90.0, store=ctx.store)
+                    cwd=folder, what=tr("Blender AI 建模"), writes=[glb], store=ctx.store)
         result = {"glbPath": str(glb), "scriptPath": str(script), "dir": str(folder)}
     else:
         token = gates.set_context(_Session(ctx, folder))

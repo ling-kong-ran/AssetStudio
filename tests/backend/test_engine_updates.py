@@ -53,7 +53,7 @@ class Engine:
         monkeypatch.setattr(publish, "editor_path", lambda kind, store: kind)
         monkeypatch.setattr(publish, "run", self.run)
 
-    def run(self, args, *, env=None, timeout=180):
+    def run(self, args, *, env=None, reads=()):
         self.calls.append(args)
         if len(self.calls) == self.fails_at:
             raise Problem(502, "the engine gave up")

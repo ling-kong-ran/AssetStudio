@@ -24,7 +24,6 @@ from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files, uploads
-from .const import const
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerValidationError,
@@ -732,11 +731,8 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
     return args
 
 
-def _refine_timeout(args: dict, source: Path) -> float:
-    if args["op"] == "quad_retopo":
-        # Several independent native solves plus six 4K CPU bakes can exceed a short edit job.
-        return blender.time_for(source, base=const("wait.blender_retopo"))
-    return blender.time_for(source)
+def _refine_limit(args: dict) -> str:
+    return "wait.blender_retopo" if args["op"] == "quad_retopo" else "wait.blender"
 
 
 def _prepare_refine_payload(
@@ -815,7 +811,8 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
                     what=tr("Blender 精修模型"),
                     writes=[output_glb_path],
                     store=store,
-                    timeout=_refine_timeout(refine_args, source_path),
+                    limit=_refine_limit(refine_args),
+                    reads=[source_path],
                 )
             if refine_args["op"] == "decimate" and "targetTriangles" in refine_args:
                 tris_k = refine_args["targetTriangles"]
@@ -1690,7 +1687,7 @@ def inspect_model_asset(store: Any, asset_id: str) -> dict[str, Any]:
                 [source_path, tmp_dir / "unused.glb", json.dumps({"op": "inspect"})],
                 cwd=tmp_dir,
                 what=tr("Blender 网格体检"),
-                timeout=blender.time_for(source_path),
+                reads=[source_path],
                 store=store,
             )
         return {"assetId": asset_id, "report": blender.result(out)}

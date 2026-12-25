@@ -501,7 +501,7 @@ def diagnose_asset(
             {"glbPath": str(glb_path), "fps": int(fps), "rigSets": rig_sets},
             cwd=tmp_dir,
             what=tr("骨架蒙皮体检"),
-            timeout=90,
+            reads=[glb_path],
             store=store,
         ))
         data["assetId"] = asset_id
@@ -543,7 +543,7 @@ def repair_asset(
             cwd=Path(tmp),
             what=tr("骨架蒙皮修复"),
             writes=[out_path],
-            timeout=120,
+            reads=[glb_path],
             store=store,
         ))
         stem = Path(src_meta["name"]).stem

@@ -48,7 +48,7 @@ class Game(Project):
         super().__init__(*args)
         self.web = TestClient(create_app(self.store, "test"), headers={"Authorization": "Bearer test"})
 
-    def run(self, args, *, env=None, timeout=0):
+    def run(self, args, *, env=None, reads=()):
         """What bridges/sfx/unreal/import_sounds.py does in the editor."""
         self.starts += 1
         job = json.loads(Path(env["ASSETSTUDIO_JOB"]).read_text(encoding="utf-8"))

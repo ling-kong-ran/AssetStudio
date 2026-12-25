@@ -266,8 +266,8 @@ def test_a_model_without_roles_gets_no_state_machine(game):
 class PlayedUnity(FakeUnity):
     old = False
 
-    def run(self, args, *, env=None, timeout=180):
-        answer = super().run(args, env=env, timeout=timeout)
+    def run(self, args, *, env=None, reads=()):
+        answer = super().run(args, env=env, reads=reads)
         job, result = self.jobs[-1], Path(env["ASSETSTUDIO_UNITY_JOB"] + ".result")
         folder = (self.project / (job.get("prefab") or job["update"])).parent
         (folder / "states.controller").write_text(f"{len(job['states'])} states", encoding="utf-8")

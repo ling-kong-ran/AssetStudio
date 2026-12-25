@@ -348,7 +348,6 @@ def fit_silhouettes(
     front_elevation_deg: float = 0.0,
     auto_orient: bool = True,
     proportions: bool = True,
-    time_budget_s: float = 120.0,
     seed: int = 3,
     mode: str = "lattice",
     lattice_cell_ratio: float = 1.0 / 6.0,
@@ -450,8 +449,6 @@ def fit_silhouettes(
             history.append({"iter": it - 1, "meanIoU": round(mean_iou * 100, 2)})
             if mean_iou > best_iou + 1e-6:
                 best_v, best_iou, best_it = v.copy(), mean_iou, it - 1
-            if time.time() - t0 > time_budget_s:
-                break
         grad = np.zeros_like(v)
         for k, r in refs.items():
             fr = frames[k]
