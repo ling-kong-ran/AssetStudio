@@ -390,6 +390,11 @@ def _row(store: Store, scene_id: str):
     return row
 
 
+def summary(store: Store, scene_id: str) -> dict:
+    """A saved scene as in `list_scenes`, without what is in it."""
+    return _summary_row(_row(store, scene_id))
+
+
 def get_scene(store: Store, scene_id: str, *, reveal: bool = False) -> dict:
     """A saved scene. The interface (and daemon code whose result never goes to an agent: `reveal=True`) gets the
     designs of paid presets unsealed with the live grants; every MCP caller, app-started or external, gets the scene

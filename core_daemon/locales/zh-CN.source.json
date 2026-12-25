@@ -209,7 +209,8 @@
     "text": "Agent 制作",
     "files": [
       "core_daemon/workflow/graphs/workshops.py",
-      "core_daemon/workflow/kinds/agent.py"
+      "core_daemon/workflow/kinds/agent.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "Agent 在当前场景里安排角色、特效、声音和镜头，再检查能否导出": {
@@ -5890,6 +5891,15 @@
     "text": "偏俯视四分之三视角",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": {
+    "text": "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个",
+    "params": [
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "停下来等人回答": {

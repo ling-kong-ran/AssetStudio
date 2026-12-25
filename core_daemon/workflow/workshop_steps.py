@@ -16,13 +16,14 @@ from typing import Any, Callable, TypedDict
 
 from .. import (
     agent_cli, agent_files, agent_model_jobs, agent_skills, delivery_audit, live_turns, motion_quality, motion_tools, rig_linter,
-    turn_work,
+    scenes, turn_work,
 )
 from ..i18n import tr
 from ..motion_design import clips as motion_clips
 from ..motion_design import make as motion_make
 from ..motion_design import measure as motion_measure
 from ..motion_design.rig import STANDARD, write_clip
+from ..sound_design import library as sounds
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
 from . import gates, packs
@@ -93,6 +94,20 @@ def _present(ids: list[str], there: Callable[[str], Any]) -> list[str]:
             if exc.status != 404:
                 raise
     return found
+
+
+# Where to look for what a turn made, by the kind it is recorded as. The other kinds are in the window of the app.
+KEPT: dict[str, Callable[[Any, str], Any]] = {
+    "asset": lambda store, ident: store.asset(ident),
+    "audio": sounds.get,
+    "scene": scenes.summary,
+}
+
+
+def _so_far(store: Any, turn_id: str) -> list[str]:
+    """What a session that goes on has already made or changed, without what was thrown away since."""
+    return [f"{kind}: {ident}" for kind, ident in turn_work.all_of(store, turn_id)
+            if kind not in KEPT or _present([ident], lambda ident, kind=kind: KEPT[kind](store, ident))]
 
 
 def _models(store: Any, turn_id: str, key: str) -> list[str]:
@@ -307,9 +322,9 @@ def make(state: State) -> dict[str, Any]:
             "on_event": _sink(ctx),
         }
 
-        if known and (done := turn_work.all_of(store, turn_id)):
+        if known and (done := _so_far(store, turn_id)):
             session["guidance"] += "\n- This session already made or changed the following (kind: id). Go on from there, do not make it again: " + (
-                ", ".join(f"{kind}: {ident}" for kind, ident in done))
+                ", ".join(done))
 
         def work() -> dict[str, Any]:
             if ctx.domain == "model_3d":
@@ -344,6 +359,13 @@ def check(state: State) -> dict[str, Any]:
         # A picture was drawn or something was taken away: done, but nothing is left to look at.
         nothing = [] if made["changed"] else [_finding("nothing_made", tr("Agent 没有做出或改动任何内容"))]
         return {"report": {"checked": True, "problems": nothing, "known": [], "items": []}}
+    if shop.library:  # both can have been deleted while the run stood still
+        ids = _present(made["ids"], ctx.store.asset)
+        target = target if target and _present([target], ctx.store.asset) else None
+        made = {**made, "ids": ids, "id": ids[0] if ids else None}
+        if not ids:
+            return {"made": made, "report": {"checked": False, "known": [], "items": [], "problems": [
+                _finding("gone", tr("做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个", step=tr("Agent 制作")))]}}
     try:
         report = shop.check(ctx, made["ids"], state)
         old = state.get("before") or []
@@ -352,10 +374,10 @@ def check(state: State) -> dict[str, Any]:
     except Problem as exc:
         if exc.status != 422:  # nothing is known about the work: the step fails, and going on repeats the check alone
             raise
-        return {"report": {"checked": False, "known": [], "items": [], "problems": [
+        return {"made": made, "report": {"checked": False, "known": [], "items": [], "problems": [
             _finding("not_checked", tr("没能检查结果：{reason}", reason=str(exc)))]}}
     before = {f["code"] for f in old}
-    out: dict[str, Any] = {"report": {
+    out: dict[str, Any] = {"made": made, "report": {
         "checked": report["checked"], "items": report.get("items") or [],
         "problems": [f for f in report["problems"] if f["code"] not in before],
         "known": [f for f in report["problems"] if f["code"] in before],

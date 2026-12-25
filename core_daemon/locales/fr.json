@@ -3435,5 +3435,6 @@
   "ffmpeg 没有运行完：{reason}": "ffmpeg ne s'est pas terminé : {reason}",
   "画面渲染组件没有构建成功：{reason}": "Le composant qui dessine les images n'a pas pu être construit : {reason}",
   "超过 {seconds} 秒没有完成": "pas terminé après {seconds} secondes",
-  "浏览器意外退出": "Le navigateur s'est arrêté de façon inattendue"
+  "浏览器意外退出": "Le navigateur s'est arrêté de façon inattendue",
+  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "Le résultat a été supprimé de la bibliothèque et n'a pas été vérifié ; refaites « {step} » pour en créer un autre"
 }

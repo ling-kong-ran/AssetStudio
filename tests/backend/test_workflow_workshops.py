@@ -197,6 +197,50 @@ def test_a_result_that_cannot_be_checked_is_not_a_pass_and_costs_no_second_sessi
     assert "没能检查结果" in done["reasons"][0]
 
 
+@pytest.fixture
+def breaks_once(monkeypatch):
+    """The check of motions breaks down the first time. After that it reads what it is about, as the real one does."""
+    whole, tries = workshop_steps.WORKSHOPS["motion"], []
+
+    def check(ctx, ids, state):
+        tries.append(ids)
+        if len(tries) == 1:
+            raise RuntimeError("体检工具坏了")
+        ctx.store.asset(ids[0])
+        return whole.check(ctx, ids, state)
+
+    monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion", dataclasses.replace(whole, check=check))
+    return tries
+
+
+def test_an_original_that_was_deleted_since_is_compared_with_nothing(rt, agent, save, breaks_once) -> None:
+    ids = {"old": save(rt.store, "old", "bad", "worse")}
+    agent.sessions = [lambda store, _kw: ids.update(new=save(store, "new", "bad")) or "好了"]
+    run = rt.start("motion.tools_edit", {"prompt": "x", "context": {"assetId": ids["old"]}}, policy={"mode": "auto", "maxRework": 0})
+    finish(rt, run["run_id"], "failed")
+    rt.store.delete_asset(ids["old"])
+    rt.recover(run["run_id"])
+    done = _digest(finish(rt, run["run_id"]))
+    assert (done["assetId"], done["passed"], done["reasons"]) == (ids["new"], False, ["wrong: bad"])
+    assert breaks_once == [[ids["new"]], [ids["new"]]] and len(agent.calls) == 1
+
+
+def test_a_result_that_was_deleted_since_is_not_checked_and_can_be_made_again(rt, agent, save, breaks_once) -> None:
+    made = []
+    agent.sessions = [lambda store, _kw: made.append(save(store, "new")) or "好了"]
+    run = rt.start("motion.tools", {"prompt": "x"})
+    finish(rt, run["run_id"], "failed")
+    rt.store.delete_asset(made[0])
+    rt.recover(run["run_id"])
+    done = _digest(finish(rt, run["run_id"]))
+    assert done["passed"] is False and done["assetId"] is None and len(agent.calls) == 1
+    assert "没有检查" in done["reasons"][0] and registry.get("motion.tools").node("make").label in done["reasons"][0]
+    rt.rollback(run["run_id"], node_id="make")
+    wait_for(lambda: len(agent.calls) == 2)
+    done = _digest(finish(rt, run["run_id"]))
+    assert done["passed"] is True and done["assetId"] == made[1]
+
+
 def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one(rt, agent, save) -> None:
     def breaks(_store, kw):
         (kw["work_dir_override"] / "half.txt").write_text("half")
@@ -245,6 +289,27 @@ def test_a_session_that_goes_on_is_told_what_it_already_made(rt, agent, save) ->
     wait_for(lambda: len(agent.calls) == 3)
     finish(rt, run["run_id"])
     assert [f"asset: {half[0]}" in call["instruction"] for call in agent.calls] == [False, True, False]
+
+
+def test_a_session_that_goes_on_is_not_told_of_what_was_thrown_away(rt, agent, save) -> None:
+    """Told that something is there and not to make it again, it would end without any."""
+    ids = {}
+
+    def breaks(store, _kw):
+        ids.update(kept=save(store, "one"), deleted=save(store, "two"), sound=_sound(store, "bell"), silent=_sound(store, "dull"))
+        turn_work.note(store, "workspace", "scene")
+        raise Problem(503, "断线了")
+
+    agent.sessions = [breaks, lambda *_: "好了"]
+    run = rt.start("motion.tools", {"prompt": "x"})
+    finish(rt, run["run_id"], "failed")
+    rt.store.delete_asset(ids["deleted"])
+    sounds.delete(rt.store, ids["silent"])
+    rt.recover(run["run_id"])
+    finish(rt, run["run_id"])
+    told = agent.calls[1]["instruction"]
+    assert {name: ident in told for name, ident in ids.items()} == {"kept": True, "deleted": False, "sound": True, "silent": False}
+    assert "workspace: scene" in told
 
 
 def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_run_starts(rt, agent, save) -> None:
