@@ -11,7 +11,6 @@ Official skills never get rewritten on the client:
 """
 from __future__ import annotations
 
-import base64
 import difflib
 import hashlib
 import json
@@ -31,7 +30,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from . import cloud_client, damaged_files, projects, shared_files, skill_packages
+from . import cloud_client, damaged_files, projects, shared_files, signed, skill_packages
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store
@@ -240,20 +239,10 @@ def pinned_skill_keys(store: Store) -> dict[str, bytes]:
             keys = loaded["keys"]
         else:
             keys = []
-    out: dict[str, bytes] = {}
-    if not isinstance(keys, list):
-        raise Problem(500, "Configured skillKeys must be a JSON list", code="SKILL_KEYS_CORRUPT")
-    for item in keys:
-        if not isinstance(item, dict) or not item.get("kid") or not isinstance(item.get("publicKey"), str):
-            raise Problem(500, "Invalid skill key entry: missing kid or publicKey", code="SKILL_KEYS_CORRUPT")
-        try:
-            raw = base64.b64decode(item["publicKey"], validate=True)
-        except ValueError as exc:
-            raise Problem(500, f"Invalid base64 publicKey for skill key {item.get('kid')!r}", code="SKILL_KEYS_CORRUPT") from exc
-        if len(raw) != 32:
-            raise Problem(500, f"Invalid Ed25519 key length for skill key {item.get('kid')!r}", code="SKILL_KEYS_CORRUPT")
-        out[str(item["kid"])] = raw
-    return out
+    try:
+        return signed.public_keys(keys)
+    except ValueError as exc:
+        raise Problem(500, f"Skill keys unusable: {exc}", code="SKILL_KEYS_CORRUPT") from exc
 
 
 def pin_skill_keys(store: Store, offered: Any) -> dict[str, bytes]:
@@ -272,24 +261,11 @@ def pin_skill_keys(store: Store, offered: Any) -> dict[str, bytes]:
                 raise Problem(500, f"Pinned skill keys corrupt ({target}): expected object with keys list", code="SKILL_KEYS_CORRUPT")
             existing = [k for k in loaded["keys"] if isinstance(k, dict)]
         known = {k.get("kid") for k in existing}
-        added: list[dict[str, str]] = []
-        for item in offered:
-            if not isinstance(item, dict):
-                raise Problem(502, "Malformed skill key object from cloud", code="SKILL_KEYS_INVALID")
-            kid = str(item.get("kid") or "")
-            pub = str(item.get("publicKey") or "")
-            if not kid or not pub:
-                raise Problem(502, "Malformed skill key from cloud: missing kid or publicKey", code="SKILL_KEYS_INVALID")
-            if kid in known:
-                continue
-            try:
-                raw_pub = base64.b64decode(pub, validate=True)
-            except ValueError as exc:
-                raise Problem(502, f"Malformed base64 publicKey for skill key {kid!r}", code="SKILL_KEYS_INVALID") from exc
-            if len(raw_pub) != 32:
-                raise Problem(502, f"Invalid Ed25519 key length for skill key {kid!r}", code="SKILL_KEYS_INVALID")
-            added.append({"kid": kid, "publicKey": pub})
-            known.add(kid)
+        try:
+            signed.public_keys(offered)
+        except ValueError as exc:
+            raise Problem(502, f"Malformed skill keys from cloud: {exc}", code="SKILL_KEYS_INVALID") from exc
+        added = [{"kid": kid, "publicKey": key} for kid, key in {item["kid"]: item["publicKey"] for item in offered}.items() if kid not in known]
         if added:
             _atomic_write_json(target, {"keys": [*existing, *added]})
     return pinned_skill_keys(store)
