@@ -22,6 +22,7 @@ from ai_stand_ins import in_place_of_the_network
 from core_daemon import blueprint_vision, mcp_workflows, media, studio_agent, vfx_model
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
+from core_daemon.const import const
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
@@ -238,7 +239,7 @@ def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provid
     provider.answer = answer
     config = channels.get_active_llm_config(store)
     assert config["id"] == channel["id"]
-    assert vfx_model.request(config, "judge this", timeout=5, study_png=picture(), store=store) == {"ok": True}
+    assert vfx_model.request(config, "judge this", study_png=picture(), store=store) == {"ok": True}
 
 
 # --- a turn that does not end well ------------------------------------------------------------------------------------
@@ -354,8 +355,9 @@ def test_a_model_that_still_wants_tools_at_the_end_has_not_finished(store, provi
     dialogue(store, name)
     provider.answer = lambda request, body: ASKS_FOR_A_TOOL[name]
     answer = studio_agent.run_studio_agent(store, message="put a spark on every anvil")
-    assert "没有做完" in answer["reply"] and "4" in answer["reply"]
-    assert len(placed) == len(provider.requests) == len(answer["workspaceCommands"]) == 4, "what was done is kept"
+    most = const("again.tools")
+    assert "没有做完" in answer["reply"] and str(most) in answer["reply"]
+    assert len(placed) == len(provider.requests) == len(answer["workspaceCommands"]) == most, "what was done is kept"
 
 
 def test_siliconflow_names_the_normal_end_eos(store, provider):
@@ -467,7 +469,7 @@ def test_a_channel_key_is_stored_for_its_owner_and_never_shown(store, monkeypatc
         assert OWN_KEY not in config_path.read_text(encoding="utf-8")
     else:
         assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
-    bad_key = OWN_KEY * 40
+    bad_key = OWN_KEY + "\n" + OWN_KEY
     invalid = configure(apiKey=bad_key)
     assert invalid.status_code == 422 and OWN_KEY not in invalid.text
     assert channel(client.get("/production/ai/keys")) == configured
@@ -592,7 +594,7 @@ def test_the_picture_review_with_a_key_from_the_environment(store, provider, tmp
 
 
 @pytest.mark.parametrize("fails,reason", [
-    (httpx.ReadTimeout("timed out"), "180 秒内没有收到接口的答复"),
+    (httpx.ReadTimeout("timed out"), "420 秒内没有收到接口的答复"),
     (httpx.Response(400, text="this model takes no pictures"), "this model takes no pictures"),
 ], ids=["timeout", "refused"])
 @pytest.mark.parametrize("vision", [True, False])
