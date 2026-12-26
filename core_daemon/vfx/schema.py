@@ -179,7 +179,7 @@ PATHS = {
 SIMULATED = dict(
     play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
     seconds=number(0.1, 4, "length of the recording. It keeps 28 pictures at most, so what moves fast needs a short one", "s"),
-    steady=flag("true: the gas has been flowing for a while and the recording loops, gas that rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front"),
+    steady=flag("true: the gas has been flowing for a while and the recording loops, gas that rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go, within a few frames for a burst. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front"),
     source=variant({
         "sphere": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m")),
         "disc": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m"),

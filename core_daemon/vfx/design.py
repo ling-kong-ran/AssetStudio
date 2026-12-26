@@ -96,7 +96,9 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         "# Answer",
         '{"title": short name in ' + ("the language of the request, " if prompt else f"{current_locale()}, ") +
         f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in CATEGORIES)}, '
-        '"beats": [{"phase": id, "frame": integer inside that phase, "shows": what the player sees at that moment, one sentence}, 2 to 10 of them], '
+        '"beats": [{"phase": id, "frame": integer inside that phase, "shows": what the player sees at that moment and what becomes of it until the next: where it is, whether its '
+        'outline is soft or sharp, whether it stays whole, thins out or tears, and which way its parts go. Say it in shapes and movement, not by the name '
+        'of a substance, and choose from it what draws each layer}, 2 to 10 of them], '
         + ('"view": {"part": [left, top, right, bottom] of the part of the reference video that shows the wanted effect, as shares of its '
            'picture from the top left corner: [0, 0, 1, 1] unless there are borders, captions or other pictures beside it, '
            '"down": degrees the camera looks down there, "width": metres that part covers from left to right at the effect, '
