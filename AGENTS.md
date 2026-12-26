@@ -94,6 +94,7 @@
 | 检查用户填的或模型回答的单个值：文字、名称、数值范围、向量、颜色 | `core_daemon/input_checks.py`，不合格时抛 `InputError`，它的 `user_message` 给用户看 |
 | 文案和翻译 | `core_daemon/i18n.py` 的 `tr`、`src/i18n.ts` 的 `t`，做法见 `docs/I18N.md` |
 | 界面零件和样式 | `src/shell/`（面板、菜单、下拉、数值框）、`src/settings/shared.tsx`（设置页）、`src/workflow/ui.tsx` 与 `Popover.tsx`（弹窗、浮层）、`src/design/`（颜色、间距、按钮） |
+| 工坊媒体评审 | `core_daemon/workflow/media_review.py` 负责装配完整媒体、关联评语和返工依据。通过 `core_daemon/ai/` 公开的 `media_types`、`media_identity` 核对可传格式和所选通道，再用 `ask(..., media=True, identity=...)` 提问。协议编码和会话能力协商只在 AI 包内处理。 |
 
 新增、改名或移动公共组件时，同一次提交里更新这张表。
 

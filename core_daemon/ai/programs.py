@@ -33,6 +33,8 @@ class Program:
     # Where it finds skills by itself, seen from the folder it starts in, as its own documentation says (docs/AGENT_SKILLS.md,
     # "Native skills in agent CLIs"). "" where nobody has verified a place. Claude Code gets them another way (skill_files.py).
     skills: str = ""
+    # Optional isolated ACP stdio transport. Prompt capabilities are negotiated before sending any media.
+    acp: tuple[str, ...] = ()
 
 
 OPENAI, ANTHROPIC, GOOGLE = {"OPENAI_API_KEY"}, {"ANTHROPIC_API_KEY"}, {"GEMINI_API_KEY", "GOOGLE_API_KEY"}
@@ -41,7 +43,8 @@ OTHERS = {"MOONSHOT_API_KEY", "ZHIPU_API_KEY"}
 
 # The only table of them. The order is the one in which `auto` looks for a program.
 PROGRAMS: dict[str, Program] = {
-    "antigravity": Program("Antigravity CLI", ("agy", "antigravity"), frozenset(GOOGLE), websites=True, skills=".agents/skills"),
+    "antigravity": Program("Antigravity CLI", ("agy", "antigravity"), frozenset(GOOGLE), websites=True, skills=".agents/skills",
+                           acp=("acp", "--sandbox", "--include-default-customizations=false", "--disable-telemetry")),
     "claude": Program("Claude Code", ("claude",), frozenset(ANTHROPIC), websites=True),
     "codex": Program("Codex CLI", ("codex",), frozenset(OPENAI), websites=True, skills=".agents/skills"),
     "gemini": Program("Gemini CLI", ("gemini",), frozenset(GOOGLE), skills=".gemini/skills"),

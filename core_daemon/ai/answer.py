@@ -1,6 +1,7 @@
 """One question whose answer is JSON: put to whoever answers, checked, and sent back with the reason when it cannot be used."""
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import time
@@ -14,7 +15,7 @@ from ..const import const
 from ..i18n import tr
 from ..store import Problem
 from . import agent as sessions
-from . import channels, chat, net, reading, work
+from . import acp, channels, chat, net, programs, reading, work
 from .commands import UNTRUSTED_CONTENT_NOTICE
 from .work import Helper
 
@@ -49,6 +50,45 @@ class Patch(ValueError):
         self.instruction, self.put = instruction, put
 
 
+@dataclass(frozen=True)
+class _MediaTarget:
+    identity: str
+    types: frozenset[str]
+    by: Helper
+    channel: Mapping[str, Any] | None = None
+    exe: str = ""
+
+
+def _target(ctx: Any, review: bool) -> _MediaTarget:
+    work.require_models()
+    channel = (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
+    if channel:
+        by = work.by_channel(channel)
+        key = [by.kind, by.id, by.model, channel["protocol"], channel["baseUrl"]]
+        return _MediaTarget(hashlib.sha256(json.dumps(key).encode()).hexdigest(), chat.channel_types(channel), by, channel)
+    name, exe = programs.resolve_cli(ctx.store, ctx.program)
+    model = ctx.models.get(name) or programs.default_model(name)
+    by = Helper("program", name, programs.active_cli_label(ctx.store, name), model or "")
+    args = programs.PROGRAMS[name].acp
+    key = [by.kind, by.id, by.model, exe, args]
+    kinds = chat.IMAGES | {chat.WAV, chat.MP4} if args else chat.IMAGES
+    return _MediaTarget(hashlib.sha256(json.dumps(key).encode()).hexdigest(), kinds, by, exe=exe)
+
+
+def media_identity(ctx: Any, *, review: bool = False) -> str:
+    """Bind a media question and its saved answer to the selected endpoint, transport and model, without storing credentials."""
+    return _target(ctx, review).identity
+
+
+def media_types(ctx: Any, *, review: bool = False) -> frozenset[str]:
+    """Media the selected question transport can encode. Not proof of delivery or model support.
+
+    The session checks capabilities again before sending and propagates refusals. Never choose
+    another program for media simply because the first one cannot accept it.
+    """
+    return _target(ctx, review).types
+
+
 def ask(
     ctx: Any,
     instruction: str,
@@ -57,6 +97,8 @@ def ask(
     files: Mapping[str, Path | bytes] = {},
     schema: dict[str, Any] | None = None,
     review: bool = False,
+    media: bool = False,
+    identity: str | None = None,
     agent: bool = False,
     background: str = "",
     seconds: float | None = None,
@@ -65,7 +107,9 @@ def ask(
 
     `check` returns the value to use or raises ValueError(reason). The reason goes back to the model, at most twice; then it is the
     end of ANSWER_REFUSED. `reading.Unusable` has another reason for the person, `Repair` and `Patch` send back only a part of the answer.
-    `files` are pictures, recognised by their content and announced by name, so the instruction can speak of "concept.png" whoever answers.
+    `files` are pictures, recognised by their content and announced by name. `media` also permits WAV and MP4
+        through a question transport that accepts them. Pass the previously checked `media_identity` as `identity`
+        to reject a changed selection. Media questions never enable tools or change the program.
     `schema`: the JSON Schema of the answer; it is told to the model, `check` still has to look.
     `review`: judges pictures. Asks the vision channel; a program that reviews in a run is another one than the builder when the
         person named none.
@@ -76,9 +120,27 @@ def ask(
         it ends with.
     """
     work.require_models()
-    channel = None if agent else (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
-    if channel:
-        asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
+    if media and agent:
+        raise ValueError("media questions cannot run tools")
+    if identity is not None and not media:
+        raise ValueError("identity requires a media question")
+    if media:
+        target = _target(ctx, review)
+        if identity is not None and target.identity != identity:
+            raise Problem(409, tr("媒体评审通道或模型已更改，请重新确认后再试。"), code="MEDIA_CHANGED")
+        supplied = chat.contents(files.items())
+        kinds = {chat.media_type(name, data, media=True) for name, data in supplied}
+        for kind in sorted(kinds):
+            if kind not in target.types:
+                raise chat.unsupported(kind)
+        if target.channel is not None:
+            asked: Asked = Channel(ctx, target.channel, supplied, seconds, media=bool(kinds - chat.IMAGES))
+        elif kinds <= chat.IMAGES:
+            asked = Program(ctx, dict(supplied), seconds, program=target.by.id, models=ctx.models)
+        else:
+            asked = MediaQuestion(ctx, target, supplied, seconds)
+    elif not agent and (channel := (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)):
+        asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
     else:
         asked = Program(ctx, files, seconds, program=work.reviewing_program(ctx) if review else None, tools=agent,
                         models=ctx.models if agent else None)
@@ -235,9 +297,11 @@ def _joined(*parts: str) -> str:
 class Channel:
     """A dialogue model of a provider. `files` with a name are announced by it."""
 
-    def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[chat.File], seconds: float | None = None, *, room: int = chat.ROOM):
+    def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[chat.File], seconds: float | None = None, *, room: int = chat.ROOM,
+                 media: bool = False):
         self._ctx, self._channel, self._files, self._room = ctx, channel, files, room
         self._notes: list[str] = []  # of a model that is shown one picture at a time
+        self._media = media
         self._time = _Time(ctx, seconds)
         self.by = work.by_channel(channel)
 
@@ -248,7 +312,30 @@ class Channel:
         if schema is not None:
             text += "\n\nReply with one JSON object that fits this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         with self._time.left() as seconds:
-            return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=seconds, room=self._room, notes=self._notes)
+            return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=seconds, room=self._room,
+                                 media=self._media, notes=self._notes)
+
+    def close(self) -> None:
+        pass
+
+
+class MediaQuestion:
+    """An isolated session for media, with the same answer checks and budget as a channel."""
+
+    def __init__(self, ctx: Any, target: _MediaTarget, files: Sequence[chat.File], seconds: float | None):
+        self.by, self._exe = target.by, target.exe
+        self._ctx, self._files, self._time = ctx, files, _Time(ctx, seconds)
+
+    def framed(self, instruction: str, before: str = "") -> str:
+        return _joined(before, instruction, "Review only the attached content. Do not use tools or read files. Reply with one JSON object.")
+
+    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
+        if schema is not None:
+            text += "\n\nReply with one JSON object that fits this JSON Schema:\n" + _compact(schema)
+        with self._time.left() as seconds:
+            words, model = acp.question(self._ctx, self.by, self._exe, text, () if alone else self._files, seconds)
+        self.by = Helper("program", self.by.id, self.by.label, model)
+        return words
 
     def close(self) -> None:
         pass
