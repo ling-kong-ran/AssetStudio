@@ -17,7 +17,7 @@ node scripts/build-pages.mjs
 npm run i18n:check
 python scripts/i18n_check.py
 npm run build
-node tests/backend/test_updates.mjs
-node tests/backend/test_platform_build.mjs
-python -m pytest tests/backend/test_motion_from_outside.py tests/backend/test_vfx_core.py tests/backend/test_model3d_material_delivery.py
+node tests/backend/desktop/test_updates.mjs
+node tests/backend/desktop/test_platform_build.mjs
+python -m pytest tests/backend/motion/test_motion_from_outside.py tests/backend/vfx/test_vfx_core.py tests/backend/materials/test_model3d_material_delivery.py
 ```

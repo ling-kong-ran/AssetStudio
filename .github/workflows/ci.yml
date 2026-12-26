@@ -40,8 +40,8 @@ jobs:
 
       - name: Desktop updater and platform packaging unit tests
         run: |
-          node tests/backend/test_updates.mjs
-          node tests/backend/test_platform_build.mjs
+          node tests/backend/desktop/test_updates.mjs
+          node tests/backend/desktop/test_platform_build.mjs
 
       - uses: actions/setup-python@v5
         with:
@@ -65,7 +65,7 @@ jobs:
         run: |
           npm run i18n:check
           python scripts/i18n_check.py
-          python -m pytest -q -rs -p no:cacheprovider tests/backend/test_motion_from_outside.py tests/backend/test_vfx_core.py tests/backend/test_model3d_material_delivery.py
+          python -m pytest -q -rs -p no:cacheprovider tests/backend/motion/test_motion_from_outside.py tests/backend/vfx/test_vfx_core.py tests/backend/materials/test_model3d_material_delivery.py
 
   freeze:
     name: Frozen backend self-test (${{ matrix.os }})

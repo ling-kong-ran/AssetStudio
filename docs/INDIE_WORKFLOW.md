@@ -324,6 +324,6 @@ UI 矢量工坊里，界面稿的内容都可以手动修改。双击画布上�
 
 ## 本地验证
 
-- 通过 `python -m pytest -q tests/backend/test_motion_scene_workflow.py tests/backend/test_scene_sounds.py tests/backend/test_vfx_engine_package.py tests/backend/test_ui_design.py` 验证主要交付契约。
+- 通过 `python -m pytest -q tests/backend/motion/test_motion_scene_workflow.py tests/backend/sound/test_scene_sounds.py tests/backend/vfx/test_vfx_engine_package.py tests/backend/ui_design/test_ui_design.py` 验证主要交付契约。
 - 通过 `node tests/check-ui-editor.mjs` 验证并发编辑、失败重试与跨工坊恢复。
 - 通过 `python -m build.core_entry --self-test` 或打包后的 `assetstudio-core.exe --self-test` 校验本地服务依赖和资源。

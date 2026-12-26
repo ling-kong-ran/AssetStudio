@@ -3,7 +3,7 @@ import type { UiNode } from "./model";
 import type { Place } from "./places";
 
 /** What the fields of the format are called in the interface. A name that means something else in one place has an entry
- * with its owner: `place.x`. tests/backend/test_ui_design.py holds this table against the format. */
+ * with its owner: `place.x`. tests/backend/ui_design/test_ui_design.py holds this table against the format. */
 const FIELDS: Record<string, () => string> = {
   name: () => t("名称"),
   code: () => t("代码里的名字"),

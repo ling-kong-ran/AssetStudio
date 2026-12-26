@@ -47,7 +47,7 @@
 |---|---|
 | 成品素材：模型、动作、特效、音效、界面、布景、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；设置页面用的接口在 `api.py`，应用启动和关闭时要做的是 `resume`、`tidy`、`close`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。包外只用 `ai/__init__.py` 列出的名字。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
+| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；设置页面用的接口在 `api.py`，应用启动和关闭时要做的是 `resume`、`tidy`、`close`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。包外只用 `ai/__init__.py` 列出的名字。会启动程序或联网的模块登记在 `tests/backend/ai/test_ai_in_one_place.py`，新增一处写明理由 |
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
@@ -114,7 +114,7 @@
 
 | 改动 | 检查 |
 |---|---|
-| 后端 | `python -m pytest tests/backend -n 4`（依赖见 `requirements-dev.txt`）；开发中先跑相关文件 |
+| 后端 | 改了哪个模块就跑它的文件夹：`python -m pytest tests/backend/<文件夹> -n 4`（依赖见 `requirements-dev.txt`）；改了公共组件，再跑用到它的模块。`ai`：`core_daemon/ai/`、图片和视频、请模型做设计；`agents`：Agent 会话、技能、MCP、建模网站上的会话；`workflow`：底座、步骤种类、工作流包；`model3d`：建模、部件、交付、成品微调；`materials`：材质、烘焙、贴图；`motion`：动作、骨架；`vfx`：特效；`scene`：场景；`ui_design`：界面稿；`sound`：音效、场景里的声音；`presets`：成品素材、付费、授权、签名；`engines`：编辑器、发送进引擎工程；`desktop`：桌面外壳，用 `node` 运行；`base`：文件、上限、项目、设置、报错、后台 Blender。工坊自己的工作流在工坊的文件夹里。新测试看它导入哪个模块来放，文件名不能重复；共用的东西放 `helpers/`，路径从 `helpers/places.py` 取 |
 | 前端 | `npm run build`；相关的 `tests/check-*.mjs`，启动参数见文件首行，没写的直接用 `node` 运行 |
 | 界面行为 | `npx playwright test <文件>`；同一台机器有多个检出时各设 `PLAYWRIGHT_PORT`，否则会测到别的检出 |
 | 界面速度 | `npm run test:speed`，只在电脑空闲时运行，忙的时候会拒绝测量；速度上限只写在 `tests/*.speed.ts`，不写进普通界面测试 |

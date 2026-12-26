@@ -240,11 +240,11 @@ AssetStudio/
 
 ```bash
 # Backend core, motion, VFX & 3D modeling tests
-python -m pytest tests/backend/test_motion_from_outside.py tests/backend/test_vfx_core.py tests/backend/test_model3d_material_delivery.py
+python -m pytest tests/backend/motion/test_motion_from_outside.py tests/backend/vfx/test_vfx_core.py tests/backend/materials/test_model3d_material_delivery.py
 
 # Desktop auto-updater & platform packaging checks
-node tests/backend/test_updates.mjs
-node tests/backend/test_platform_build.mjs
+node tests/backend/desktop/test_updates.mjs
+node tests/backend/desktop/test_platform_build.mjs
 
 # Frontend typecheck, i18n gates & production build
 npm run i18n:check

@@ -8,7 +8,7 @@ const {pageTools} = require('./pageTools.cjs');
 /**
  * Carries out what an agent decides to do on the page of a website, one command at a time. It knows elements, points and
  * files, but no site. The commands, their replies and the refusals are declared in core_daemon/website_task.py; the tests
- * of both sides read tests/backend/fixtures/website_contract.json. All texts here are for the agent, in English.
+ * of both sides read tests/backend/helpers/fixtures/website_contract.json. All texts here are for the agent, in English.
  */
 
 const ANSWER_MS = 18_000;   // everything but `state` is answered within 20 s, the way to the daemon and back included

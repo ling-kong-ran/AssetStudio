@@ -22,11 +22,17 @@ def _keep_compiled_tests() -> None:
 
 _keep_compiled_tests()
 
+# Tests and helpers import one another by name, whatever folder they are in. No two files may have the same name.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "helpers"))
+from places import FOLDERS, ROOT  # noqa: E402
+
+sys.path[:0] = [str(folder) for folder in FOLDERS if str(folder) not in sys.path]
+
 from blender_env import has_blender  # noqa: E402
 
 # Maintainers check the closed cloud server out as `private/`. Its code, scripts and cloud fixture join the path when
 # it is there; tests that need a real cloud are skipped without it (cloud_fixture.py).
-PRIVATE = Path(__file__).resolve().parents[2] / "private"
+PRIVATE = ROOT / "private"
 for entry in (PRIVATE, PRIVATE / "scripts", PRIVATE / "tests" / "backend"):
     if entry.is_dir() and str(entry) not in sys.path:
         sys.path.append(str(entry))

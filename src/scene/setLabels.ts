@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 
 /** What the fields of a set are called in the interface. A name that means something else in one place has an entry with its
- * owner: `lights.size`. tests/backend/test_scene_sets.py holds these tables against the format. */
+ * owner: `lights.size`. tests/backend/scene/test_scene_sets.py holds these tables against the format. */
 const FIELDS: Record<string, () => string> = {
   sky: () => t("天空"),
   lights: () => t("灯"),

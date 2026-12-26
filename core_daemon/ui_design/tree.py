@@ -1,6 +1,6 @@
 """The nodes of an interface document as a tree: walking it, and putting components in their places.
 
-`src/uivector/tree.ts` does the same for the renderer; tests/backend/test_ui_design.py compares the two.
+`src/uivector/tree.ts` does the same for the renderer; tests/backend/ui_design/test_ui_design.py compares the two.
 """
 
 from __future__ import annotations

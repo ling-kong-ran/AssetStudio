@@ -41,17 +41,17 @@ jobs:
       - run: npm run build
       - run: npm run i18n:check
       - name: Runtime, recovery, approvals and workshop graphs
-        run: python -m pytest -q tests/backend/test_workflow_*.py tests/backend/test_provider_web_commands.py -m "not blender"
+        run: python -m pytest -q tests/backend/*/test_workflow_*.py tests/backend/agents/test_provider_web_commands.py -m "not blender"
       - name: Desktop and simulated provider
         run: >-
-          xvfb-run -a node --test tests/backend/test_texture_editor.mjs tests/backend/test_provider_dock.mjs
-          tests/backend/test_hidden_page.mjs tests/backend/test_platform_build.mjs tests/backend/test_updates.mjs
+          xvfb-run -a node --test tests/backend/desktop/test_texture_editor.mjs tests/backend/desktop/test_provider_dock.mjs
+          tests/backend/desktop/test_hidden_page.mjs tests/backend/desktop/test_platform_build.mjs tests/backend/desktop/test_updates.mjs
       # They start a daemon each, on the same port.
       - name: Agent on invented model websites
         run: |
-          xvfb-run -a node tests/backend/test_provider_pages.mjs
-          xvfb-run -a node tests/backend/test_provider_session_persistence.mjs
-          xvfb-run -a node tests/backend/test_website_run.mjs
+          xvfb-run -a node tests/backend/desktop/test_provider_pages.mjs
+          xvfb-run -a node tests/backend/desktop/test_provider_session_persistence.mjs
+          xvfb-run -a node tests/backend/desktop/test_website_run.mjs
       - name: Browser review and live daemon round trip
         run: >-
           npm test -- tests/workflow-ui.spec.ts tests/workflow-integration.spec.ts
