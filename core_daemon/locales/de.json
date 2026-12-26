@@ -153,7 +153,6 @@
   "UE5 未确认完成此资产的导入": "UE5 hat den Import dieses Assets nicht bestätigt.",
   "UE5 未返回有效导入回执。{detail}": "UE5 hat keinen gültigen Importbeleg zurückgegeben. {detail}",
   "UE5 资源文件校验失败 {name}": "Prüfung der UE5-Asset-Datei fehlgeschlagen: {name}",
-  "UI 工程索引文件格式无效": "Die UI-Projektindexdatei hat ein ungültiges Format",
   "UV 不合格：{detail}": "UV nicht bestanden: {detail}",
   "UV 展平": "UV-Layout",
   "UV 展开": "UV-Abwicklung",
@@ -2493,7 +2492,6 @@
   "Agent 设计新的画板，再检查玩家能不能看清、点到和用手柄选到": "Der Agent entwirft eine neue Zeichenfläche und prüft, ob Spieler alles lesen, treffen und mit dem Gamepad erreichen",
   "JSON 导出的是整份文档，不选画板、尺寸和语言": "JSON exportiert das ganze Dokument. Keine Zeichenfläche, Größe oder Sprache wählen",
   "SVG 没有背景模糊，这一项没有带出": "SVG kennt keine Hintergrundunschärfe, sie wurde weggelassen",
-  "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": "Der Export von Oberflächen nach {engine} ist noch nicht verfügbar. Exportieren Sie stattdessen SVG, PNG oder JSON",
   "{fields} 只能有一个，副本 {node} 没有带上": "{fields} darf es nur einmal geben, die Kopie {node} hat es nicht",
   "{locale} 没有 {key} 的翻译": "{locale} hat keine Übersetzung von {key}",
   "{nodes} 的 {fields} 在新的布局里没有作用，已去掉": "{fields} von {nodes} hat im neuen Layout keine Bedeutung und wurde entfernt",
@@ -2791,7 +2789,6 @@
   "控件平时、悬停、按下和停用的样子在它的 Style 里改，焦点的样子和里面各部分的变化在 {states} 里。键盘和手柄需要把输入模式设为 UI 或 Game and UI。": "Wie ein Steuerelement normal, beim Überfahren, gedrückt und deaktiviert aussieht, steht in seinem Style; das Aussehen mit Fokus und die Änderungen darin stehen in {states}. Tastatur und Gamepad brauchen den Eingabemodus UI oder Game and UI.",
   "语言：{languages}。游戏运行时用 {call} 切换；原文在字符串表 {table} 里，译文在 {translations} 里，都可以直接修改。": "Sprachen: {languages}. Im Spiel wird mit {call} umgeschaltet; die Originaltexte stehen in der String-Tabelle {table}, die Übersetzungen in {translations}, beides lässt sich bearbeiten.",
   "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}": "Diese Verwendungen der Komponente {component} weichen zu stark von ihr ab und stehen direkt im Bildschirm; sie folgen Änderungen an der Komponente nicht: {nodes}",
-  "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）": "Füllt seinen Platz, hat aber eine Höchstgröße, und dahinter folgt noch etwas: In Unreal rückt das Folgende nicht in den frei gelassenen Platz nach ({nodes})",
   "滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）": "Spur, Balken oder Griff mit Verlauf und einer Linie, die an den Seiten verschieden ist: In Unreal ohne Linie ({nodes})",
   "起点和终点不能相同": "Anfang und Ende dürfen nicht gleich sein",
   "这个模型没有第 {index} 个动作，脚落地的时刻量不出来。": "Dieses Modell hat keine Bewegung Nummer {index}, daher lassen sich die Momente, in denen die Füße aufsetzen, nicht messen.",
@@ -3410,5 +3407,8 @@
   "请检查试听版本和起止时间": "Vorschauversion sowie Start- und Endzeit prüfen.",
   "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Das Gas der Ebene „{name}“ stößt an die Seiten seines Kastens: Auf {share} % der Seitenwände ist noch Gas, was als gerade Kante sichtbar wird. Kasten verbreitern, Quelle verkleinern oder die Geschwindigkeit nach außen senken",
   "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "Die Datei {path} mit den Keyframes und Knochenzuordnungen ist beschädigt und kann nicht gelesen werden ({reason}).",
-  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Die Datei mit den Keyframes und Knochenzuordnungen war beschädigt. Sie liegt unter dem Namen {path} weiter daneben; die App hat eine neue angelegt und alle noch lesbaren Einträge übernommen, ein neuer Versuch genügt also. Die Bewegungsdateien sind nicht betroffen. Bei Bewegungen mit unlesbaren Einträgen lassen sich frühere Keyframes nicht mehr einzeln bearbeiten, und von Hand gespeicherte Knochenzuordnungen müssen neu gespeichert werden."
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Die Datei mit den Keyframes und Knochenzuordnungen war beschädigt. Sie liegt unter dem Namen {path} weiter daneben; die App hat eine neue angelegt und alle noch lesbaren Einträge übernommen, ein neuer Versuch genügt also. Die Bewegungsdateien sind nicht betroffen. Bei Bewegungen mit unlesbaren Einträgen lassen sich frühere Keyframes nicht mehr einzeln bearbeiten, und von Hand gespeicherte Knochenzuordnungen müssen neu gespeichert werden.",
+  "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Teile der neuen Komponente können keine Gruppe mit Schaltern außerhalb bilden; {groups} wurde in mehrere Gruppen geteilt",
+  "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Wurden Dateien hier direkt geändert, hält das nächste Senden aus AssetStudio an und überschreibt sie nicht: Verschieben Sie sie, um sie zu behalten, oder löschen Sie sie, und senden Sie dann erneut.",
+  "画板背景的图片 {id} 不在了": "Das Bild {id} hinter der Zeichenfläche ist nicht mehr da"
 }

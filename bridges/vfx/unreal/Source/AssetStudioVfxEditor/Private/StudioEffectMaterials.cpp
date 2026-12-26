@@ -76,15 +76,20 @@ return colour;
 	const TCHAR* const Bend = TEXT(R"(
 FAvLens lens = av_lens(0.0);
 float2 slope = float2(ddx(seen.pattern.x), -ddy(seen.pattern.x));
-float pixel = max(length(ddx(from_eye)), length(ddy(from_eye))) * 0.01;
+float3 right = ddx(from_eye) * 0.01, up = -ddy(from_eye) * 0.01;
+float strength = seen.alpha * av_power(seen);
 float steep = length(slope);
-float2 push = steep > 0.000001 ? -slope / steep * min(1.0, 0.5 * steep / max(pixel, 0.000001)) : 0.0;
+float2 way = steep > 0.000001 ? slope / steep : 0.0;
+// Metres of the surface that a pixel takes on the way up the pattern: seen from its side the surface has less room to move things.
+float pixel = max(length(right * way.x + up * way.y), 0.000001);
+// No farther than to the crest of the pattern, or what lies there would show on both sides of it.
+float2 push = -way * ResolvedView.ViewSizeAndInvSize.w * min(0.1 * strength * min(1.0, 0.5 * steep / pixel) / pixel, max(0.0, 1.0 - seen.pattern.x) / max(steep, 0.000001));
+float reach = 0.05 * abs(ResolvedView.ViewToClip[1][1]) / (lens.ortho ? 1.0 : max(PixelZ * 0.01, 0.05));
 if (AV_ON(av_curved)) {
     // The last bit before the outline fades, or the body would show as a cut-out.
-    push += float2(dot(lens.right, seen.normal), dot(lens.up, seen.normal)) * seen.away * (1.0 - smoothstep(0.65, 1.0, seen.away));
+    push += float2(dot(lens.right, seen.normal), dot(lens.up, seen.normal)) * seen.away * (1.0 - smoothstep(0.65, 1.0, seen.away)) * strength * reach;
 }
-float reach = 0.05 * abs(ResolvedView.ViewToClip[1][1]) / (lens.ortho ? 1.0 : max(PixelZ * 0.01, 0.05));
-push = clamp(push * seen.alpha * av_power(seen) * reach, -0.12, 0.12);
+push = clamp(push, -0.12, 0.12);
 Cover = saturate(seen.alpha * 8.0);
 return float2(-push.x * ResolvedView.ViewSizeAndInvSize.y * ResolvedView.ViewSizeAndInvSize.z, push.y);
 )");

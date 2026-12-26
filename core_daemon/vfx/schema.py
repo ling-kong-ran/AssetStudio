@@ -98,7 +98,7 @@ TEXTURE = dict(
 MASK = variant(MASKS, called="MASK", help="outline and structure, a square picture whose centre is the layer's centre")
 NOISES = ("clouds", "cells", "streaks", "veins")
 LOOK = dict(
-    blend=choice(("add", "mix", "lit", "refract"), "add emits light, mix covers what is behind it, lit is an opaque body shaded by the scene lights, refract bends the picture behind it and `glow` is the bending strength"),
+    blend=choice(("add", "mix", "lit", "refract"), "add emits light, mix covers what is behind it, lit is an opaque body shaded by the scene lights, refract bends the picture behind it, and a `glow` of 1 moves it by up to a tenth of a metre"),
     color=gradient("colours from 0 to 1"),
     colorBy=choice(("life", "value", "along"), "what runs through the colours: age, brightness of the pattern, or distance along the shape"),
     glow=curve(0, 60, "brightness multiplier, 1 is a white sheet of paper; more burns out towards white but does not spread, a halo needs a layer of its own"),

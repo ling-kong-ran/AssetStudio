@@ -151,7 +151,6 @@
   "UE5 未确认完成此资产的导入": "UE5 bu varlığın içe aktarıldığını doğrulamadı.",
   "UE5 未返回有效导入回执。{detail}": "UE5 geçerli bir içe aktarma makbuzu döndürmedi. {detail}",
   "UE5 资源文件校验失败 {name}": "UE5 varlık dosyası doğrulaması başarısız oldu: {name}",
-  "UI 工程索引文件格式无效": "UI proje dizin dosyasının biçimi geçersiz",
   "UV 不合格：{detail}": "UV standartları karşılamıyor: {detail}",
   "UV 展平": "UV düzleştirme",
   "UV 展开": "UV açma",
@@ -2470,7 +2469,6 @@
   "Agent 设计新的画板，再检查玩家能不能看清、点到和用手柄选到": "Ajan yeni bir çalışma yüzeyi tasarlar ve oyuncuların her şeyi okuyup dokunabildiğini ve oyun kumandasıyla seçebildiğini denetler",
   "JSON 导出的是整份文档，不选画板、尺寸和语言": "JSON tüm belgeyi dışa aktarır. Çalışma yüzeyi, boyut veya dil seçmeyin",
   "SVG 没有背景模糊，这一项没有带出": "SVG’de arka plan bulanıklığı yoktur, bu yüzden dahil edilmedi",
-  "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": "{engine} için arayüz dışa aktarma henüz kullanılamıyor. Bunun yerine SVG, PNG veya JSON dışa aktarın",
   "{fields} 只能有一个，副本 {node} 没有带上": "Yalnızca bir {fields} olabilir, bu yüzden {node} kopyasında yok",
   "{locale} 没有 {key} 的翻译": "{locale} dilinde {key} çevirisi yok",
   "{nodes} 的 {fields} 在新的布局里没有作用，已去掉": "{nodes} için {fields} yeni düzende bir işe yaramıyor ve kaldırıldı",
@@ -2768,7 +2766,6 @@
   "控件平时、悬停、按下和停用的样子在它的 Style 里改，焦点的样子和里面各部分的变化在 {states} 里。键盘和手柄需要把输入模式设为 UI 或 Game and UI。": "Denetimin normal, üzerine gelinen, basılı ve devre dışı görünümü Style içinde, odaktaki görünümü ve içindeki değişiklikler {states} içindedir. Klavye ve oyun kolu için giriş modu UI veya Game and UI olmalıdır.",
   "语言：{languages}。游戏运行时用 {call} 切换；原文在字符串表 {table} 里，译文在 {translations} 里，都可以直接修改。": "Diller: {languages}. Oyun çalışırken {call} ile değiştirilir; özgün metinler {table} dize tablosunda, çeviriler {translations} içindedir ve ikisi de düzenlenebilir.",
   "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}": "{component} bileşeninin bu kullanımları asıldan çok farklı olduğu için doğrudan ekrana yazıldı; bileşen değişince bunlar değişmez: {nodes}",
-  "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）": "Yerini dolduruyor ama en büyük boyutu var ve ardından başka içerik geliyor: Unreal'da arkadaki içerik boş kalan yeri doldurmaz ({nodes})",
   "滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）": "Gradyanlı ve kenarları farklı çizgili ray, çubuk veya tutamaç: Unreal'da çizgisi yoktur ({nodes})",
   "起点和终点不能相同": "Başlangıç ve bitiş aynı olamaz",
   "这个模型没有第 {index} 个动作，脚落地的时刻量不出来。": "Bu modelde {index} numaralı hareket yok; ayakların yere değdiği anlar ölçülemiyor.",
@@ -3387,5 +3384,8 @@
   "请检查试听版本和起止时间": "Önizleme sürümünü ve başlangıç ile bitiş zamanlarını kontrol edin.",
   "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "\"{name}\" katmanındaki gaz kutusunun yanlarına ulaşıyor: yan duvarların %{share} kadarında hâlâ gaz var ve düz kenarlar görünüyor. Kutuyu genişletin, kaynağı küçültün ya da dışa doğru hızı azaltın",
   "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "Ana kareleri ve kemik eşlemelerini tutan {path} dosyası bozuk ve okunamıyor ({reason}).",
-  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Ana kareleri ve kemik eşlemelerini tutan dosya bozulmuştu. {path} adıyla yanında bırakıldı; uygulama yeni bir dosya oluşturdu ve hâlâ okunabilen tüm kayıtları taşıdı, yeniden denemeniz yeterli. Hareket dosyaları etkilenmedi. Kayıtları okunamayan hareketlerde önceki ana kareler artık tek tek düzenlenemez ve elle kaydedilmiş kemik eşlemelerinin yeniden kaydedilmesi gerekir."
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Ana kareleri ve kemik eşlemelerini tutan dosya bozulmuştu. {path} adıyla yanında bırakıldı; uygulama yeni bir dosya oluşturdu ve hâlâ okunabilen tüm kayıtları taşıdı, yeniden denemeniz yeterli. Hareket dosyaları etkilenmedi. Kayıtları okunamayan hareketlerde önceki ana kareler artık tek tek düzenlenemez ve elle kaydedilmiş kemik eşlemelerinin yeniden kaydedilmesi gerekir.",
+  "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Yeni bileşenin parçaları dışarıdaki anahtarlarla aynı grupta olamaz; {groups} birkaç gruba ayrıldı",
+  "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Buradaki dosyalar doğrudan değiştirildiyse AssetStudio'dan bir sonraki gönderim durur ve üzerlerine yazmaz: saklamak için başka yere taşıyın ya da silin, ardından yeniden gönderin.",
+  "画板背景的图片 {id} 不在了": "Çalışma yüzeyinin arkasındaki {id} resmi artık yok"
 }

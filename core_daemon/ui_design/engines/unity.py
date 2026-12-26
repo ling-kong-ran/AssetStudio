@@ -75,6 +75,7 @@ def usage(design: Design) -> list[str]:
            button="`clicked`", value="`value`、`RegisterValueChangedCallback`", bar="`value`"),
         tr("样子写在每个画面和部件自己的 {uss} 里，状态是 {pseudo} 这样的伪类；{uxml} 可以用 UI Builder 打开和修改。", uss="`.uss`", pseudo="`:hover`、`:focus`、`:checked`", uxml="`.uxml`"),
         tr("在脚本里用这些类型要写 {using}；自己的程序集还要引用 {assembly}。鼠标、键盘和手柄不用另外接线，新旧两套输入系统都行；点一下控件也会让它得到焦点。", using="`using AssetStudio.Ui;`", assembly="`AssetStudio.Ui`"),
+        tr("直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。"),
     ]
     if design.components:
         lines.append(tr("{folder} 里的部件是模板，可以放进别的 UXML。部件里的名称前面加上这个部件的名称：{call}", folder="`components/`", call='`Find<Label>("slot1/amount")`'))

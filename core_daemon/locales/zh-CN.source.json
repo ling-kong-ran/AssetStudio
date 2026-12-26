@@ -1236,12 +1236,6 @@
       "core_daemon/publish.py"
     ]
   },
-  "UI 工程索引文件格式无效": {
-    "text": "UI 工程索引文件格式无效",
-    "files": [
-      "core_daemon/projects.py"
-    ]
-  },
   "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": {
     "text": "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。",
     "files": [
@@ -2079,15 +2073,6 @@
     ],
     "files": [
       "core_daemon/scene_design/engines/__init__.py"
-    ]
-  },
-  "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": {
-    "text": "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON",
-    "params": [
-      "engine"
-    ],
-    "files": [
-      "core_daemon/ui_design/engines/__init__.py"
     ]
   },
   "{error_prefix}未生成有效的 GLB 文件": {
@@ -5622,15 +5607,6 @@
     "text": "会换行的文字要有宽度：数字、fill，或用 max 限制",
     "files": [
       "core_daemon/ui_design/schema.py"
-    ]
-  },
-  "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）": {
-    "text": "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）",
-    "params": [
-      "nodes"
-    ],
-    "files": [
-      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "会话已初始化，Agent 开始分析任务…": {
@@ -11779,6 +11755,15 @@
       "core_daemon/publish.py"
     ]
   },
+  "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": {
+    "text": "新组件里的部件不能和外面的开关同组，{groups} 分成了几组",
+    "params": [
+      "groups"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
   "方案": {
     "text": "方案",
     "files": [
@@ -12290,7 +12275,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/projects.py"
+      "core_daemon/ui_vector.py"
     ]
   },
   "无法读取 Unity 工程的 Packages/manifest.json：{detail}": {
@@ -15934,6 +15919,15 @@
       "core_daemon/ui_design/api.py"
     ]
   },
+  "画板背景的图片 {id} 不在了": {
+    "text": "画板背景的图片 {id} 不在了",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
   "画板里没有可见的节点 {id}": {
     "text": "画板里没有可见的节点 {id}",
     "params": [
@@ -16296,6 +16290,13 @@
     ],
     "files": [
       "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": {
+    "text": "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py",
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "相机会低于地面，仰视角度少了 {n}°，相机贴着地面往上看": {

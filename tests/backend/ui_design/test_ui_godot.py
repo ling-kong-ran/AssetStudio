@@ -90,7 +90,10 @@ def test_a_screen_is_the_tree_of_the_document(store, page_browser, name):
             if parent:
                 assert places[node["id"]].startswith(places[parent["id"]] + "/")
                 if parent["layout"] != "stack":  # a container puts it into its place
-                    holder = made[posixpath.dirname(places[node["id"]])]
+                    at = posixpath.dirname(places[node["id"]])
+                    if parent["layout"] == "grid" and any(node[side] == "fill" and most is not None for side, most in zip(("width", "height"), node.get("max") or ())):
+                        at = posixpath.dirname(at)  # it has a cell of its own, or the whole column would keep to its limit
+                    holder = made[at]
                     assert holder["type"] in CONTAINERS[parent["layout"]] and not any(prop.startswith(("anchor_", "offset_l", "offset_r", "offset_b", "offset_to")) for prop in here["props"])
             if node["type"] == "control":
                 assert here["type"] in CONTROLS[node["role"]]
@@ -234,9 +237,10 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path):
         # What someone made of it in the game is not written over.
         (Path(first["path"]) / f"{board}.tscn").write_text("mine", encoding="utf-8")
         refused = send(**whole)
-        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED")
+        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED") and "重新发送" in (Path(first["path"]) / "README.md").read_text(encoding="utf-8")
     assert send(artboardId="nowhere").status_code in (404, 422)
-    assert client.post("/ui/send/blender", json={"projectPath": str(game)}).status_code == 501
+    unknown = client.post("/ui/send/blender", json={"projectPath": str(game)})
+    assert unknown.status_code == 422 and all(engine in unknown.text for engine in ("unity", "godot", "unreal"))
 
 
 # -------------------------------------------------------------------------------------------------------------- in the engine

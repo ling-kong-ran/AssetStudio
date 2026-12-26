@@ -62,6 +62,7 @@ def usage(design: Design) -> list[str]:
         tr("控件都是 Godot 自带的，有名称的在场景里用 {unique} 找到：按钮有 {button}，开关有 {toggle}，滑块和进度条有 {range}，输入框有 {input}。", unique="`%name`",
            button="`pressed`", toggle="`button_pressed`、`toggled`", range="`value`、`value_changed`", input="`text`、`text_changed`"),
         tr("控件平时和各个状态的样子在它自己的 Theme Overrides → Styles 里改；状态里其他的变化在它下面的 {look} 节点里。", look="`Look`"),
+        tr("直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。"),
     ]
     if design.components:
         lines.append(tr("{folder} 里的部件也是场景，可以直接放进别的画面。部件里的名称在每个部件里各有一份，要连同部件一起找：{call}", folder="`components/`", call='`get_node("path/to/part/%name")`'))

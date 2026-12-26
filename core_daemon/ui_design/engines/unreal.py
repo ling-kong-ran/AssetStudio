@@ -115,8 +115,7 @@ class _Package:
         self.files: dict[str, bytes | Path] = {}
         self.assets: dict[str, dict[str, Any]] = {}  # by path, in the order they are asked for
         self.texts: dict[tuple[str, str], str] = {}
-        self.limited: dict[str, bool] = {}  # nodes with something Unreal shows differently, in their order
-        self.uneven: dict[str, bool] = {}
+        self.uneven: dict[str, bool] = {}  # nodes with something Unreal shows differently, in their order
         self.scale = min(4, math.ceil(LARGEST_SCREEN / min(min(screen.sizes[0]) for screen in design.screens)))
         self.roots = {part.id: part.root for part in design.components}
         self.root_names = {name: widget_name(root, None) for name, root in self.roots.items()}
@@ -155,7 +154,6 @@ class _Package:
         names = {part.id: part.name for part in self.design.components}
         self.design.notes += [
             *(tr("这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}", component=names[name], nodes=", ".join(ids)) for name, ids in apart.items()),
-            *([tr("会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）", nodes=", ".join(self.limited))] if self.limited else []),
             *([tr("滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）", nodes=", ".join(self.uneven))] if self.uneven else [])]
 
     def _asset(self, kind: str, path: str, **more) -> str:

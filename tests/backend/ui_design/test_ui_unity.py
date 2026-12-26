@@ -356,7 +356,7 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path):
         # What someone made of it in the game is not written over.
         (Path(first["path"]) / f"{board}.uss").write_text("mine", encoding="utf-8")
         refused = send(**whole)
-        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED")
+        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED") and "重新发送" in (Path(first["path"]) / "README.md").read_text(encoding="utf-8")
 
 
 # -------------------------------------------------------------------------------------------------------------- in the engine

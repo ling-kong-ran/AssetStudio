@@ -168,4 +168,30 @@ def results():
                     textStyles={"big": {"size": 48, "weight": 600, "spacing": -1}, "cap": {"size": 18, "weight": 500, "upper": True, "spacing": 1.5}, "num": {"size": 28, "weight": 500}, "act": {"size": 26, "weight": 600}})
 
 
-ALL = {"settings": settings, "dialogue": dialogue, "ring": ring, "recipes": recipes, "results": results}
+def shelves():
+    """Parts that take the room there is, up to a limit of their own, in every arrangement: beside others, alone, across, and in cells."""
+    def part(id, width, height, limit=None, **k):
+        return {"id": id, "type": "box", "width": width, "height": height, "fill": "#C98B5A", **({"max": limit} if limit else {}), **k}
+
+    def shelf(id, layout, children, **k):
+        return box(id, layout, children, height=80, fill="#3A4650", **k)
+
+    door = {"id": "door", "type": "control", "role": "button", "width": "fill", "height": 40, "max": [220, None], "layout": "row", "justify": "center", "align": "center", "fill": "#E8D9B8",
+            "states": {"focused": {"stroke": {"color": "#FFFFFF", "width": 3}}}, "children": [text("door-text", "Open", "plain", color="#22282E")]}
+    return document("Shelves", [{"id": "shelves", "name": "Shelves", "x": 0, "y": 0, "width": 800, "height": 960, "also": [[1200, 1000], [420, 960]], "target": 32, "root": box("root", "column", [
+        # What one of them does not take goes to the others, in their shares.
+        shelf("shares", "row", [part("s1", "fill", 30, [120, None]), part("s2", "fill", 30, share=2), part("s3", "fill", 30, [400, None]), part("s4", 40, 30)], gap=10),
+        # All of them are at their limit: the rest is distributed as the row says. Across it they lie at the start.
+        shelf("ends", "row", [part("e1", "fill", "fill", [100, 50]), part("e2", "fill", "fill", [150, 20])], gap=10, justify="end", align="end"),
+        shelf("middle", "row", [part("m1", "fill", 30, [90, None]), part("m2", 60, "fill", [None, 40])], justify="center", align="center"),
+        shelf("apart", "row", [part("a1", "fill", 20, [80, None]), part("a2", "fill", 20, [80, None]), part("a3", "fill", 20, [80, None])], gap=8, justify="between", align="end"),
+        shelf("full", "row", [part("f1", 50, 20), part("f2", "fill", 20), part("f3", 50, 20)], justify="between"),
+        shelf("alone", "row", [part("l1", "fill", 40, [240, None])], justify="end"),
+        shelf("across", "column", [part("c1", "fill", 20, [260, None]), part("c2", 120, "fill", [None, 24])], gap=6, align="center", justify="end"),
+        shelf("over", "stack", [part("o1", "fill", 24, [300, None], place={"y": "end", "dx": 12, "dy": -6}), part("o2", 80, "fill", [None, 50], place={"x": "end", "dx": -8}), part("o3", "fill", "fill", [140, 30])], padding=10),
+        shelf("cells", "grid", [part("g1", "fill", 20, [90, None]), part("g2", "fill", "fill", [None, 30]), part("g3", 60, 20, place={"x": "center", "y": "end"})], columns=3, gap=[12, 0], align="center"),
+        door,
+    ], height="fill", gap=14, padding=20, fill="#22282E", align="center")}], textStyles={"plain": {"size": 16, "weight": 400}})
+
+
+ALL = {"settings": settings, "dialogue": dialogue, "ring": ring, "recipes": recipes, "results": results, "shelves": shelves}

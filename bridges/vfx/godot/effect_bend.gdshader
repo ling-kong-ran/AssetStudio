@@ -33,9 +33,10 @@ void fragment() {
 	vec3 p = pattern(at_uv, shown.x, shown.y, shown.w);
 	vec4 state = lut(lut_base, 1, shown.x);
 	float alpha = p.x * p.y * state.y * shown.z;
-	// Screen y grows downward here, so the slope along it is turned round.
+	// Screen y grows downward here, so what goes along it is turned round.
 	vec2 slope = vec2(dFdx(p.x), -dFdy(p.x));
-	float pixel = max(length(dFdx(world_point)), length(dFdy(world_point)));
+	vec3 right = dFdx(world_point);
+	vec3 up = -dFdy(world_point);
 	if (soft > 0.0) {
 		alpha *= clamp((VERTEX.z - scene_z(SCREEN_UV, INV_PROJECTION_MATRIX)) / soft, 0.0, 1.0);
 	}
@@ -45,12 +46,16 @@ void fragment() {
 	float away = 1.0 - abs(dot(normalize(NORMAL), VIEW));
 	float power = (state.x + rim * away * away * away) * intensity;
 	float steep = length(slope);
-	vec2 push = steep > 0.000001 ? -slope / steep * min(1.0, 0.5 * steep / max(pixel, 0.000001)) : vec2(0.0);
+	vec2 way = steep > 0.000001 ? slope / steep : vec2(0.0);
+	// Metres of the surface that a pixel takes on the way up the pattern: seen from its side the surface has less room to move things.
+	float pixel = max(length(right * way.x + up * way.y), 0.000001);
+	// No farther than to the crest of the pattern, or what lies there would show on both sides of it.
+	vec2 push = -way / VIEWPORT_SIZE.y * min(0.1 * alpha * power * min(1.0, 0.5 * steep / pixel) / pixel, max(0.0, 1.0 - p.x) / max(steep, 0.000001));
 	if (curved) {
 		// The last bit before the outline fades, or the body would show as a cut-out.
-		push += normalize(NORMAL).xy * away * (1.0 - smoothstep(0.65, 1.0, away));
+		push += normalize(NORMAL).xy * away * (1.0 - smoothstep(0.65, 1.0, away)) * alpha * power * reach;
 	}
-	push = clamp(push * alpha * power * reach, vec2(-0.12), vec2(0.12));
+	push = clamp(push, vec2(-0.12), vec2(0.12));
 	vec2 at = SCREEN_UV - vec2(push.x * VIEWPORT_SIZE.y / VIEWPORT_SIZE.x, -push.y);
 	ALBEDO = textureLod(scene_color, clamp(at, vec2(0.0), vec2(1.0)), 0.0).rgb;
 	ALPHA = clamp(alpha * 8.0, 0.0, 1.0);

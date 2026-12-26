@@ -32,7 +32,7 @@ from ui_documents import ALL, box, document, text
 
 UNREAL = os.environ.get("ASSET_STUDIO_UNREAL")
 CONTROLS = {"button": "StudioButton", "toggle": "StudioToggle", "slider": "StudioSlider", "progress": "StudioProgress", "input": "StudioInput"}
-PANELS = {"row": ("HorizontalBox", "StudioWrap"), "column": ("VerticalBox",), "grid": ("GridPanel",), "stack": ("CanvasPanel",)}
+PANELS = {"row": ("HorizontalBox", "StudioStackBox", "WrapBox"), "column": ("VerticalBox", "StudioStackBox"), "grid": ("GridPanel",), "stack": ("CanvasPanel", "Overlay")}
 PLUGIN, ROOT = "Plugins/AssetStudioVfx", "{root}/"
 SMALL = {"plain": {"size": 16, "weight": 400}}
 
@@ -132,6 +132,9 @@ def test_a_screen_is_the_tree_of_the_document(store, page_browser, name):
                 while around[outer].part or around[outer].type in ("StudioBox", "StudioBlur") and around[outer] not in found.values():
                     outer = around[outer]
                 assert around[outer].type in PANELS[parent["layout"]], "Unreal puts it into its place"
+                along = {"row": "width", "column": "height"}.get(parent["layout"])
+                if along and node[along] == "fill" and (most := (node.get("max") or (None, None))[along == "height"]) is not None:
+                    assert outer.slot["Most"] == most, "what it does not take goes to the others"
             if node["type"] == "control":
                 assert here.type == CONTROLS[node["role"]]
                 assert all("ResourceObject" not in brush or "Gradients/" in brush["ResourceObject"] for brush in here.props.get("WidgetStyle", {}).values() if isinstance(brush, dict)), "no control is a picture"

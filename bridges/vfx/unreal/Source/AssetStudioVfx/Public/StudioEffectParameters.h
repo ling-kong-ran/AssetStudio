@@ -7,7 +7,7 @@
 namespace StudioEffectParameters
 {
 	// Bumped whenever the materials have to be built anew.
-	constexpr int32 MaterialVersion = 2;
+	constexpr int32 MaterialVersion = 3;
 
 	inline const FName Rows = TEXT("Rows"), Steady = TEXT("Steady"), Looks = TEXT("Looks"), Moment = TEXT("Moment"), State = TEXT("State"),
 		Tint = TEXT("Tint"), Turned = TEXT("Turned"), Placed = TEXT("Placed");

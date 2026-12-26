@@ -152,7 +152,6 @@
   "UE5 未确认完成此资产的导入": "UE5 n'a pas confirmé l'importation de cette ressource.",
   "UE5 未返回有效导入回执。{detail}": "UE5 n'a pas renvoyé de reçu d'importation valide. {detail}",
   "UE5 资源文件校验失败 {name}": "Échec de la vérification du fichier de ressource UE5 : {name}",
-  "UI 工程索引文件格式无效": "Le fichier d'index des projets UI a un format invalide",
   "UV 不合格：{detail}": "UV non conformes : {detail}",
   "UV 展平": "Dépliage UV",
   "UV 展开": "Dépliage UV",
@@ -2530,7 +2529,6 @@
   "Agent 设计新的画板，再检查玩家能不能看清、点到和用手柄选到": "L’agent conçoit un nouveau plan de travail, puis vérifie que les joueurs peuvent tout lire, toucher et atteindre à la manette",
   "JSON 导出的是整份文档，不选画板、尺寸和语言": "JSON exporte tout le document. Ne choisissez ni plan de travail, ni taille, ni langue",
   "SVG 没有背景模糊，这一项没有带出": "SVG ne gère pas le flou d’arrière-plan, il a été omis",
-  "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": "L’export d’interfaces vers {engine} n’est pas encore disponible. Exportez plutôt en SVG, PNG ou JSON",
   "{fields} 只能有一个，副本 {node} 没有带上": "{fields} doit être unique, la copie {node} ne l’a donc pas",
   "{locale} 没有 {key} 的翻译": "{locale} n’a pas de traduction de {key}",
   "{nodes} 的 {fields} 在新的布局里没有作用，已去掉": "{fields} de {nodes} n’a aucun effet dans la nouvelle disposition et a été retiré",
@@ -2828,7 +2826,6 @@
   "控件平时、悬停、按下和停用的样子在它的 Style 里改，焦点的样子和里面各部分的变化在 {states} 里。键盘和手柄需要把输入模式设为 UI 或 Game and UI。": "L’apparence normale, survolée, pressée et désactivée d’un contrôle se règle dans son Style ; celle avec le focus et les changements à l’intérieur sont dans {states}. Le clavier et la manette exigent le mode d’entrée UI ou Game and UI.",
   "语言：{languages}。游戏运行时用 {call} 切换；原文在字符串表 {table} 里，译文在 {translations} 里，都可以直接修改。": "Langues : {languages}. Le jeu change de langue avec {call} ; les textes d’origine sont dans la table de chaînes {table}, les traductions dans {translations}, et tout peut être modifié.",
   "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}": "Ces utilisations du composant {component} en diffèrent trop et ont été écrites directement dans l’écran ; elles ne suivent pas les modifications du composant : {nodes}",
-  "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）": "Remplit sa place mais a une taille maximale, avec d’autres éléments après : dans Unreal, la suite n’occupe pas la place laissée libre ({nodes})",
   "滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）": "Piste, barre ou poignée avec un dégradé et un trait différent selon les côtés : sans trait dans Unreal ({nodes})",
   "起点和终点不能相同": "Le début et la fin ne peuvent pas être identiques",
   "这个模型没有第 {index} 个动作，脚落地的时刻量不出来。": "Ce modèle n'a pas d'animation numéro {index} ; les instants où ses pieds touchent le sol ne peuvent pas être mesurés.",
@@ -3448,5 +3445,8 @@
   "请检查试听版本和起止时间": "Vérifiez la version écoutée et les heures de début et de fin.",
   "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Le gaz du calque « {name} » atteint les côtés de sa boîte : {share} % des parois portent encore du gaz, ce qui laisse voir des bords droits. Élargissez la boîte, réduisez la source ou la vitesse vers l'extérieur",
   "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "Le fichier {path}, qui contient les images clés et les correspondances d’os, est endommagé et illisible ({reason}).",
-  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Le fichier qui contient les images clés et les correspondances d’os était endommagé. Il est conservé à côté sous le nom {path} ; l’application en a créé un nouveau et y a repris tout ce qui était encore lisible : réessayez pour continuer. Les fichiers d’animation ne sont pas touchés. Pour les animations dont les données étaient illisibles, les anciennes images clés ne peuvent plus être modifiées une à une et les correspondances d’os enregistrées à la main doivent l’être de nouveau."
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Le fichier qui contient les images clés et les correspondances d’os était endommagé. Il est conservé à côté sous le nom {path} ; l’application en a créé un nouveau et y a repris tout ce qui était encore lisible : réessayez pour continuer. Les fichiers d’animation ne sont pas touchés. Pour les animations dont les données étaient illisibles, les anciennes images clés ne peuvent plus être modifiées une à une et les correspondances d’os enregistrées à la main doivent l’être de nouveau.",
+  "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Les éléments du nouveau composant ne peuvent pas partager un groupe avec des interrupteurs extérieurs ; {groups} a été divisé en plusieurs groupes",
+  "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Si des fichiers ont été modifiés directement ici, le prochain envoi depuis AssetStudio s’arrête et ne les remplace pas : déplacez-les pour les garder ou supprimez-les, puis renvoyez.",
+  "画板背景的图片 {id} 不在了": "L’image {id} derrière le plan de travail a disparu"
 }

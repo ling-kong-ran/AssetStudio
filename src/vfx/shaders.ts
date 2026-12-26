@@ -330,7 +330,7 @@ void main() {
   vec4 state = lut(lutBase, 1, vLife);
   float alpha = p.x * p.y * state.y * vShow;
   vec2 slope = vec2(dFdx(p.x), dFdy(p.x));
-  float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
+  vec3 right = dFdx(vWorld), up = dFdy(vWorld);
   if (vSoft > 0. && depthClip) alpha *= clamp((vViewZ - sceneZ()) / vSoft, 0., 1.);
   if (alpha <= .00002) discard;
   vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - vWorld);
@@ -341,12 +341,16 @@ void main() {
     // The scene behind, moved by a share of the picture's height. Slopes of the pattern act like a lens, and so do
     // curved bodies where they turn away.
     if (!depthClip) discard;
-    float steep = length(slope);
-    vec2 push = steep > 1e-6 ? -slope / steep * min(1., .5 * steep / max(pixel, 1e-6)) : vec2(0.);
-    // The last bit before the outline fades, or the body would show as a cut-out.
-    if (curved) push += (viewMatrix * vec4(n, 0.)).xy * away * (1. - smoothstep(.65, 1., away));
-    push = clamp(push * alpha * power * vReach, -.12, .12);
     vec2 size = vec2(textureSize(scenePicture, 0));
+    float steep = length(slope);
+    vec2 way = steep > 1e-6 ? slope / steep : vec2(0.);
+    // Metres of the surface that a pixel takes on the way up the pattern: seen from its side the surface has less room to move things.
+    float pixel = max(length(right * way.x + up * way.y), 1e-6);
+    // No farther than to the crest of the pattern, or what lies there would show on both sides of it.
+    vec2 push = -way / size.y * min(.1 * alpha * power * min(1., .5 * steep / pixel) / pixel, max(0., 1. - p.x) / max(steep, 1e-6));
+    // The last bit before the outline fades, or the body would show as a cut-out.
+    if (curved) push += (viewMatrix * vec4(n, 0.)).xy * away * (1. - smoothstep(.65, 1., away)) * alpha * power * vReach;
+    push = clamp(push, -.12, .12);
     vec2 at = gl_FragCoord.xy / size - vec2(push.x * size.y / size.x, push.y);
     float cover = min(1., alpha * 8.);
     gl_FragColor = vec4(texture2D(scenePicture, clamp(at, 0., 1.)).rgb * cover, cover);

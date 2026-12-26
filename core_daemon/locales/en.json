@@ -153,7 +153,6 @@
   "UE5 未确认完成此资产的导入": "UE5 did not confirm that this asset was imported.",
   "UE5 未返回有效导入回执。{detail}": "UE5 did not return a valid import receipt. {detail}",
   "UE5 资源文件校验失败 {name}": "UE5 asset file verification failed: {name}",
-  "UI 工程索引文件格式无效": "UI project index file has invalid format",
   "UV 不合格：{detail}": "UV check failed: {detail}",
   "UV 展平": "UV unwrapping",
   "UV 展开": "UV unwrap",
@@ -2454,7 +2453,6 @@
   "Agent 设计新的画板，再检查玩家能不能看清、点到和用手柄选到": "The agent designs a new artboard, then checks that players can read, hit and reach everything with a gamepad",
   "JSON 导出的是整份文档，不选画板、尺寸和语言": "JSON exports the whole document. Do not choose an artboard, size or language",
   "SVG 没有背景模糊，这一项没有带出": "SVG has no background blur, so it was left out",
-  "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": "Exporting interfaces to {engine} is not available yet. Export SVG, PNG or JSON instead",
   "{fields} 只能有一个，副本 {node} 没有带上": "There can be only one {fields}, so the copy {node} does not have it",
   "{locale} 没有 {key} 的翻译": "{locale} has no translation of {key}",
   "{nodes} 的 {fields} 在新的布局里没有作用，已去掉": "{fields} of {nodes} means nothing in the new layout and was removed",
@@ -2752,7 +2750,6 @@
   "控件平时、悬停、按下和停用的样子在它的 Style 里改，焦点的样子和里面各部分的变化在 {states} 里。键盘和手柄需要把输入模式设为 UI 或 Game and UI。": "How a control looks normally, hovered, pressed and disabled is in its Style; how it looks with the focus, and what changes inside of it, is in {states}. Keyboard and pad need the input mode UI or Game and UI.",
   "语言：{languages}。游戏运行时用 {call} 切换；原文在字符串表 {table} 里，译文在 {translations} 里，都可以直接修改。": "Languages: {languages}. The game switches with {call}; the original texts are in the string table {table}, the translations in {translations}, and both can be edited.",
   "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}": "These uses of the component {component} differ too much from it and were written into the screen itself; they do not follow when the component changes: {nodes}",
-  "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）": "Fills its place but has a largest size, with more behind it: in Unreal, what follows does not move up into the room it leaves free ({nodes})",
   "滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）": "A track, bar or thumb with a gradient and a line that differs from side to side: in Unreal it has no line ({nodes})",
   "起点和终点不能相同": "The beginning and the end cannot be the same",
   "这个模型没有第 {index} 个动作，脚落地的时刻量不出来。": "This model has no motion number {index}, so the moments its feet touch the ground cannot be measured.",
@@ -3371,5 +3368,8 @@
   "请检查试听版本和起止时间": "Check the preview version and start and end times.",
   "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "The gas of layer \"{name}\" reaches the sides of its box: {share}% of the side walls still carry gas, which shows as straight edges. Widen the box, make the source smaller, or lower the outward speed",
   "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "The file {path}, which holds the keyframes and bone mappings, is damaged and cannot be read ({reason}).",
-  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "The file that holds the keyframes and bone mappings was damaged. It is kept beside the new one under the name {path}; the app made a fresh file and carried over every record that could still be read, so trying again will work. The motion files are not affected. For motions whose records could not be read, earlier keyframes can no longer be edited one by one, and bone mappings saved by hand have to be saved again."
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "The file that holds the keyframes and bone mappings was damaged. It is kept beside the new one under the name {path}; the app made a fresh file and carried over every record that could still be read, so trying again will work. The motion files are not affected. For motions whose records could not be read, earlier keyframes can no longer be edited one by one, and bone mappings saved by hand have to be saved again.",
+  "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Parts of the new component cannot share a group with toggles outside of it, so {groups} was split into several groups",
+  "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Once files here have been changed directly, the next send from AssetStudio stops and does not overwrite them: move them elsewhere to keep them, or delete them, then send again.",
+  "画板背景的图片 {id} 不在了": "The picture {id} behind the artboard is gone"
 }

@@ -236,22 +236,20 @@ class Maker:
         aligned = {"alignment": {"center": 1, "end": 2}[justify]} if layout != "grid" and justify in ("center", "end") else {}
         if layout == "grid" or node.get("wrap"):
             columns = {"columns": node["columns"]} if layout == "grid" else {}
+            children = [self._celled(child, item) if columns else item for child, item in zip(children_of(node), children)]
             return Item("GridContainer" if columns else "HFlowContainer", "Layout",
                         {**columns, **aligned, CONSTANT + "h_separation": gap[0], CONSTANT + "v_separation": gap[1]}, children)
-        if justify == "between":
-            children, gap = self._spread(layout, children, gap[0]), [0]
-        return Item("HBoxContainer" if layout == "row" else "VBoxContainer", "Layout", {**aligned, CONSTANT + "separation": gap[0]}, children)
+        spread = {"script": script("studio_spread")} if justify == "between" else {}
+        return Item("HBoxContainer" if layout == "row" else "VBoxContainer", "Layout", {**spread, **aligned, CONSTANT + "separation": gap[0]}, children)
 
     @staticmethod
-    def _spread(layout, children, gap) -> list[Item]:
-        """Godot has no alignment to both ends: nodes between the children take the free space."""
-        size, axis = ((gap, 0), "horizontal") if layout == "row" else ((0, gap), "vertical")
-        out: list[Item] = []
-        for i, child in enumerate(children):
-            if out and child.props.get("visible", True):
-                out.append(Item("Control", f"Space{i}", {"custom_minimum_size": size, f"size_flags_{axis}": EXPAND_FILL, "mouse_filter": IGNORE_MOUSE}))
-            out.append(child)
-        return out
+    def _celled(node, item) -> Item:
+        """What fills its cell only up to a limit is in a cell of its own: Godot would give the whole column that limit."""
+        fills = [node[side] == "fill" for side in SIDES]
+        if not any(fills[i] and (node.get("max") or (None, None))[i] is not None for i in (0, 1)):
+            return item
+        return Item("MarginContainer", item.name, {**({} if item.props.get("visible", True) else {"visible": False}), "script": script("studio_cell"), "mouse_filter": IGNORE_MOUSE,
+                                                   **{f"size_flags_{axis}": EXPAND_FILL if fills[i] else FILL for i, axis in enumerate(("horizontal", "vertical"))}}, [item])
 
     def _children(self, node, room, solid) -> list[Item]:
         out: list[Item] = []

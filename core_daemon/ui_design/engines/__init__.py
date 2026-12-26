@@ -53,16 +53,10 @@ class Package:
     notes: list[str]
 
 
-def engine(target: str):
-    if target not in ENGINES:
-        raise Problem(501, tr("{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON", engine=target), code="UI_EXPORT_ENGINE")
-    return ENGINES[target]
-
-
 def package(store: Store, document: dict[str, Any], target: str, *, board_id: str | None = None, only: list[str] | None = None,
             check_cancelled: Callable[[], None] = lambda: None) -> Package:
     """`board_id`: only this artboard, as a delivery of its own. `only`: these artboards, as a part of another delivery."""
-    maker = engine(target)
+    maker = ENGINES[target]
     if wrong := problems(document):
         raise Problem(422, tr("界面文档不符合格式：{problem}", problem=str(wrong[0])), code="UI_FORMAT")
     design = describe(store, document, [board_id] if board_id else only)
@@ -81,7 +75,7 @@ def _from_system(font: str, letters: str) -> str:
 
 def archive(made: Package, *, account_code: str | None = None) -> bytes:
     """Zip to unpack into the root of a game project."""
-    folder = engine(made.target).FOLDER.format(name=folder_name(made))
+    folder = ENGINES[made.target].FOLDER.format(name=folder_name(made))
     files = {f"{folder}/{path}": content for path, content in unpacked(made.target, "ui", made.ident, _whole(made, account_code)).items()}
     if made.shared:
         files |= {f"{made.shared.folder}/{path}": content for path, content in unpacked(made.target, SHARED, made.shared.folder, made.shared.files).items()}
@@ -95,7 +89,7 @@ def archive(made: Package, *, account_code: str | None = None) -> bytes:
 
 def check_can_send(store: Store, target: str, project_path) -> None:
     """What `send` needs is there. Asked before the export is authorized and the package is built."""
-    maker = engine(target)
+    maker = ENGINES[target]
     check_ready(store, target, project_path)
     if hasattr(maker, "check_project"):
         maker.check_project(store, Path(project_path))
@@ -130,7 +124,7 @@ def _whole(made: Package, account_code) -> dict[str, bytes | Path]:
 
 def _readme(made, faces) -> bytes:
     design = made.design
-    blocks = [f"# {design.name}", *engine(made.target).usage(design)]
+    blocks = [f"# {design.name}", *ENGINES[made.target].usage(design)]
     names = [(node["code"], screen["nodes"].get(node["id"]), screen["path"]) for screen, one in zip(made.screens, design.screens) for node in _named(one.root)]
     if names:
         blocks += ["## " + tr("代码里用的名称"), "\n".join(f"- `{code}`: {path} · `{at}`" for code, at, path in names)]

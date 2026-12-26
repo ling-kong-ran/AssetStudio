@@ -251,24 +251,19 @@ class Maker:
         return self._line(node, made, 1)
 
     def _line(self, node, made, along) -> Item:
-        gap, between = (node.get("gap") or [0, 0])[along], node.get("justify") == "between"
+        gap, own = (node.get("gap") or [0, 0])[along], any(map(_beyond, self.kin.nodes(node)))
         shown = [not child.get("hidden") for child, _ in made]
         first = shown.index(True) if True in shown else len(made)
-        out: list[Item] = []
         for i, (child, item) in enumerate(made):
-            fills = child[SIDES[along]] == "fill"
+            fills, (low, high) = child[SIDES[along]] == "fill", _limits(child, along)
             # What is hidden before the first one keeps its gap on the other side, for when the game shows it.
             sides = [0, 0, 0, 0]
             sides[along if i > first else along + 2] = 0 if i == first else gap
-            if between and i > first and shown[i]:
-                out.append(Item(UMG + "Spacer", {**SEEN, "Size": xy(0, 0)}, slot={"Size": {"Value": 1.0, "SizeRule": "Fill"}, "Padding": margin(sides)}, tail=f"_Space_{i}"))
-                sides = [0, 0, 0, 0]
             item.slot = {"Size": {"Value": float(child.get("share", 1)) if fills else 1.0, "SizeRule": "Fill" if fills else "Automatic"}, "Padding": margin(sides),
+                         **({"Least": float(fills and low or 0), "Most": float(fills and high or 0)} if own else {}),
                          **self._aligned(child, *((None, node.get("align")) if along == 0 else (node.get("align"), None)))}
-            out.append(item)
-            if fills and _limits(child, along)[1] is not None and any(shown[i + 1:]):
-                self.package.limited[child["id"]] = True
-        return Item(UMG + ("HorizontalBox", "VerticalBox")[along], children=out)
+        way = {"Orientation": ("Orient_Horizontal", "Orient_Vertical")[along], "Justify": node.get("justify", "start").capitalize()} if own else {}
+        return Item(STUDIO + "StudioStackBox" if own else UMG + ("HorizontalBox", "VerticalBox")[along], way, [item for _, item in made])
 
     def _wrapping(self, node, made) -> Item:
         for child, item in made:
@@ -531,6 +526,12 @@ def _slot(room, across, down) -> dict[str, Any]:
     return {"Padding": margin(sides), "HorizontalAlignment": ACROSS[across], "VerticalAlignment": DOWN[down]}
 
 
+def _beyond(node) -> bool:
+    """Whether a row or column needs what the boxes of Unreal do not have: free space between the children, or children that fill it within limits."""
+    along = {"row": 0, "column": 1}.get(node.get("layout"))
+    return along is not None and (node.get("justify") == "between" or any(child[SIDES[along]] == "fill" and _limits(child, along) != (None, None) for child in children_of(node)))
+
+
 def _ends(node) -> tuple[str, str] | None:
     """Where the row or column in a box lies when it does not begin at its start."""
     way, layout = node.get("justify"), node.get("layout")
@@ -538,7 +539,7 @@ def _ends(node) -> tuple[str, str] | None:
         return None
     along = 0 if layout == "row" else 1
     if any(child[SIDES[along]] == "fill" and not child.get("hidden") for child in children_of(node)):
-        return None  # there is no free space left
+        return None  # there is no free space left, or a box of ours lays it out
     return (way, "fill") if along == 0 else ("fill", way)
 
 
