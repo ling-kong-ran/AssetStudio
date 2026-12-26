@@ -1,4 +1,6 @@
 {
+  "强制生成四视图": "Wymuś cztery widoki",
+  "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": "Generuj cztery widoki każdego typu części nawet w trybie automatycznym. Wymaga dostawcy obrazów, więcej czasu i większej liczby generowanych obrazów.",
   "* 只能确认表面关系，无法判定内部体积。": "* Można potwierdzić tylko relacje powierzchniowe; objętości wewnętrznej nie da się określić.",
   "+ 再截一张": "+ Zrób kolejne ujęcie",
   "+ 批注": "+ Notatka",

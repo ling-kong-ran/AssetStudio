@@ -232,13 +232,19 @@ for (const hasModel of [true, false]) {
     }, [...PNG]);
     const start = page.getByRole("button", { name: "开始建模", exact: true });
     await expect(start).toBeEnabled();
-    if (hasModel) await input.press("Enter");
-    else await start.click();
+    const force = page.getByRole("checkbox", { name: "强制生成四视图" });
+    await expect(force).not.toBeChecked();
+    if (hasModel) {
+      await page.getByText("强制生成四视图", { exact: true }).click();
+      await expect(force).toBeChecked();
+      await input.press("Enter");
+    } else await start.click();
     await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
     expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
     expect(lastCall(d, "/runs")?.body).toMatchObject({
       workflow: "model_3d.standard", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
     });
+    expect(lastCall(d, "/runs")?.body.input.forceFourViews).toBe(hasModel ? true : undefined);
     expect(legacy).toEqual([]);
     await expect(page.getByRole("button", { name: "移除参考图" })).toHaveCount(0);
     await page.getByRole("button", { name: "流程图", exact: true }).click();

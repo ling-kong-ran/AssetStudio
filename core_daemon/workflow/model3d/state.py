@@ -105,6 +105,7 @@ class Model3DState(TypedDict, total=False):
     prompt: str
     conceptPath: str | None
     sheetPath: str | None            # a ready four-view sheet given by the user
+    forceFourViews: bool             # new concepts/text: require a sheet per part type, even unattended
     sourceAssetId: str | None        # edit / import: the model to start from
     parts: list[str]                 # edit: selected part names
     inputKind: Literal["concept", "sheet", "text", "edit", "model"]
@@ -168,6 +169,7 @@ class SheetState(TypedDict, total=False):
     """Child run: one drawing."""
 
     component: ComponentSpec
+    forceFourViews: bool
     conceptPath: str
     prompt: str
     sheet: Sheet

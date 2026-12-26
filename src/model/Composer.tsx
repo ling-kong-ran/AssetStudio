@@ -26,7 +26,9 @@ import {
 import { formatTurnElapsed, type AgentLiveTurn } from "../agentTurn";
 import { useT } from "../i18n";
 import { AttachmentChip } from "../AttachmentChip";
-import WorkflowPicker from "../workflow/WorkflowPicker";
+import { CheckRow } from "../shell/Plate";
+import { STANDARD_MODEL, useWorkflowChoice } from "../workflow/definitions";
+import { WorkflowSelect } from "../workflow/WorkflowPicker";
 import type { ViewportVisualSnip } from "../ModelViewer";
 
 export interface ComposerProps {
@@ -51,6 +53,8 @@ export interface ComposerProps {
   components?: { blocker: string; onStart: () => void };
   /** Submitting starts a new model instead of a change of the shown one. */
   startsNew?: boolean;
+  forceFourViews: boolean;
+  onForceFourViews: (checked: boolean) => void;
   /** A job is running: shortcut to its drawer. */
   onOpenJobs?: () => void;
   canSnip: boolean;
@@ -86,6 +90,7 @@ export interface ComposerProps {
 export default function Composer(p: ComposerProps) {
   const t = useT();
   const [drag, setDrag] = useState(false);
+  const choice = useWorkflowChoice("model_3d", p.startsNew ? "prompt" : "edit");
   const feedRef = useRef<HTMLDivElement>(null);
   const local = p.snips.length > 0 || p.pickedParts.length > 0;
   const attachments = p.attachments ?? [];
@@ -382,7 +387,14 @@ export default function Composer(p: ComposerProps) {
             <Layers className="i" />{t("Agent 拆件")}
           </button>
         )}
-        <WorkflowPicker domain="model_3d" starts={p.startsNew ? "prompt" : "edit"} disabled={p.busy} />
+        {p.startsNew && choice.chosen === STANDARD_MODEL && (
+          <div className="composer-views" title={t("每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。")}>
+            <CheckRow checked={p.forceFourViews} onChange={p.onForceFourViews} disabled={p.busy}>
+              {t("强制生成四视图")}
+            </CheckRow>
+          </div>
+        )}
+        <WorkflowSelect choice={choice} disabled={p.busy} />
         <button type="submit" className="btn btn-secondary has-icon" title={p.submitTitle} disabled={!canSubmit}>
           {local ? <Sparkles className="i" /> : <Send className="i" />}
           {p.submitLabel}

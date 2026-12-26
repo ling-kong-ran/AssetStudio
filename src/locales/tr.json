@@ -1,4 +1,6 @@
 {
+  "强制生成四视图": "Dört görünümü zorla",
+  "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": "Otomatik modda bile her parça türü için dört görünüm üretir. Bir görsel sağlayıcısı gerekir. Süre ve üretilen görsel sayısı artar.",
   "* 只能确认表面关系，无法判定内部体积。": "* Yalnızca yüzey ilişkileri doğrulanabilir; iç hacim belirlenemez.",
   "+ 再截一张": "+ Bir kare daha çek",
   "+ 批注": "+ Not",

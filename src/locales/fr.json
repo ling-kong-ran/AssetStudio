@@ -1,4 +1,6 @@
 {
+  "强制生成四视图": "Forcer les quatre vues",
+  "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": "Générer une planche de quatre vues pour chaque type de pièce, même en mode autonome. Nécessite un service de génération d’images, plus de temps et davantage d’images.",
   "* 只能确认表面关系，无法判定内部体积。": "* Seules les relations de surface peuvent être confirmées ; le volume interne ne peut pas être déterminé.",
   "+ 再截一张": "+ Capturer une autre",
   "+ 批注": "+ Note",

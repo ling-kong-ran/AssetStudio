@@ -357,6 +357,7 @@ def _instructions(state, active, previous):
             "size": _dimensions(row),
             "details": comp["details"],
             "referenceCopy": plan.representative(comp)["id"],
+            **({"fourViews": f"views_{cid}.png"} if (row.get("sheet") or {}).get("path") else {}),
             **({"finishOnly": True} if _finish_only(row, previous.get(cid)) else {}),
             **_local_frame(comp, state["camera"]),
             "fix": (state.get("corrections") or {}).get(cid) or row.get("request"),
@@ -604,6 +605,11 @@ def _validate_answer(raw, state, active, previous):
 
 def _sources_for_cli(state, active):
     files = {"concept.png": Path(state["conceptPath"])}
+    # Required drawings take priority over optional crops and previews.
+    for cid in active:
+        path = (state["members"][cid].get("sheet") or {}).get("path")
+        if path:
+            files[f"views_{cid}.png"] = Path(path)
     # A new worker has no history of the preceding assembly. Show the
     # actual failed revision and one sheet per unit, not every instance.
     comparison = state.get("assemblyComparison")

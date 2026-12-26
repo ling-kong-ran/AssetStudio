@@ -208,6 +208,10 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     # existing one (see plan.intake). A given value must be one of the known types.
     asset_type = plan.requested_asset_type(data.get("assetType"))
     kind = plan.kind_of(data)
+    if type(data.get("forceFourViews", False)) is not bool or (
+        data.get("forceFourViews") and (kind not in ("concept", "text") or data.get("sheetPath"))
+    ):
+        raise _fail(tr("任务参数无效"))
     if type(data.get("deriveFromMaster",False)) is not bool or (data.get("deriveFromMaster") and kind!="model"):
         raise _fail(tr("母版派生需要选择一个已有模型"))
     prompt = str(data.get("prompt") or "").strip()
@@ -343,7 +347,7 @@ def _inactive_graphs(state: State) -> frozenset[str]:
         # An archived module can still fall back to a legacy part edit.
         return frozenset(("sheet", "module")) if not state.get("modulePlan") else frozenset(("sheet",))
     if kind == "concept" and state.get("modulePlan"):
-        return frozenset(("build",)) if state.get("sheetPath") else frozenset(("build", "sheet"))
+        return frozenset(("build", "sheet")) if sheets.use_module_context(state) else frozenset(("build",))
     if state.get("order") and state.get("components"):
         return frozenset(("module",))
     return frozenset()
@@ -358,6 +362,7 @@ DEFINITION = WorkflowDefinition(
     options={
         "engines": "Delivery targets, any of generic, godot, unity, unreal (default generic).",
         "platform": "pc or mobile (default pc).",
+        "forceFourViews": "Boolean, default false. Generate a four-view sheet per part type even in hands-off mode. Requires an image provider.",
     },
     needs=(("agentCli",), ("blender",)),
     inactive_graphs=_inactive_graphs,

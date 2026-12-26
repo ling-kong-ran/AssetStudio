@@ -137,6 +137,8 @@ def _direct_crop(ctx: Any, state: State, crop: Path | None) -> bool:
     """Whether the part is built from its crop of the concept and gets no sheet: only when nobody looks on, and the crop
     shows all there is to it."""
     comp = state["component"]
+    if state.get("forceFourViews"):
+        return False
     return bool(crop and ctx.unattended() and _can_build_directly(comp, Path(state["conceptPath"]), _crop_box(comp), crop))
 
 
@@ -468,7 +470,10 @@ def accepted(sheet: dict[str, Any] | None) -> bool:
 def pending_sheets(state: State) -> list[str]:
     """Components that still need a drawing: no sheet yet, or one that was rejected."""
     sheets = state.get("sheets") or {}
-    return [cid for cid in state.get("order") or [] if not accepted(sheets.get(cid))]
+    return [
+        cid for cid in state.get("order") or []
+        if not accepted(sheets.get(cid)) or (state.get("forceFourViews") and not sheets[cid].get("path"))
+    ]
 
 
 def _given(state: State) -> bool:
@@ -483,6 +488,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
         {
             "graph": "sheet", "key": cid, "title": components[cid].get("label") or cid, "required": True,
             "input": {"component": components[cid], "conceptPath": state.get("conceptPath"),
+                      "forceFourViews": state.get("forceFourViews", False),
                       "prompt": state.get("prompt") or "", "sheet": given, "round": 0},
         }
         for cid in pending_sheets(state)
@@ -493,6 +499,8 @@ def _undrawable(ctx: Any, state: State, specs: list[ChildSpec]) -> int:
     """How many of these sheets have to be drawn while nobody can draw."""
     if _given(state) or pictures.drawer(ctx):
         return 0
+    if state.get("forceFourViews"):
+        return len(specs)
     folder, count = ctx.new_dir(), 0
     for spec in specs:
         box = _crop_box(spec["input"]["component"])
@@ -501,9 +509,15 @@ def _undrawable(ctx: Any, state: State, specs: list[ChildSpec]) -> int:
     return count
 
 
+def use_module_context(state: State) -> bool:
+    """The progress graph and executor must agree on whether drawings are needed."""
+    return bool(state.get("modulePlan") and state.get("inputKind") == "concept"
+                and not state.get("sheetPath") and not state.get("forceFourViews"))
+
+
 def wait_sheets(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
-    if state.get("modulePlan") and state.get("inputKind") == "concept" and not state.get("sheetPath"):
+    if use_module_context(state):
         # The worker receives the original plus its blockout; these are context
         # crops, never passed off as generated or independently approved views.
         references, updates = {}, {}

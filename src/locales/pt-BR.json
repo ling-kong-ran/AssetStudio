@@ -1,4 +1,6 @@
 {
+  "强制生成四视图": "Forçar quatro vistas",
+  "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": "Gera quatro vistas por tipo de peça até no modo automático. Exige um provedor de imagens, mais tempo e mais gerações de imagens.",
   "* 只能确认表面关系，无法判定内部体积。": "* Só é possível confirmar relações de superfície; não é possível determinar o volume interno.",
   "+ 再截一张": "+ Capturar outra",
   "+ 批注": "+ Anotação",

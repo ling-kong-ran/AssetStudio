@@ -1,4 +1,6 @@
 {
+  "强制生成四视图": "Force four views",
+  "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": "Generate a four-view sheet for each part type, even in hands-off mode. Requires an image provider and uses more time and image generations.",
   "* 只能确认表面关系，无法判定内部体积。": "* Only surface relationships can be confirmed; internal volume cannot be determined.",
   "+ 再截一张": "+ Capture another",
   "+ 批注": "+ Note",

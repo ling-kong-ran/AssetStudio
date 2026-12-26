@@ -116,6 +116,8 @@ npm run dev
 
 ## 🤖 接入你自己的 AI Agent（MCP）
 
+在标准 3D 建模工坊新建模型时，勾选输入栏的「强制生成四视图」，或通过 MCP 给 `model_3d.standard` 传入 `options: {"forceFourViews": true}`。即使开启无人托管，每种零件也会生成一张四视图，检查后供高模使用。默认关闭。开启后需要配置生图渠道，耗时和生图用量会增加。
+
 AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` 工具按人的方式进入各工坊，也就是工坊的输入框：`list` 列出工坊、各工坊是否就绪（Agent 命令行、Blender、模型、生图渠道、应用窗口）和输入框接受的内容；`run` 提交请求，可同时运行多个；`runs` 查看所有运行，包括在应用里启动的；`status` 加 `detail` 查看运行的步骤、部件、待确认问题和中间产物；`cancel` 停止运行。运行中需要确认的环节在应用里由人完成。工坊内部的工具和 [`core_daemon/presets/bundled/skill/`](./core_daemon/presets/bundled/skill/) 里的技能只给 AssetStudio 在输入框背后启动的 Agent 使用。
 
 <details>
