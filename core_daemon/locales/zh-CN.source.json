@@ -5527,8 +5527,13 @@
   "任务参数无效": {
     "text": "任务参数无效",
     "files": [
+      "core_daemon/ai/selection.py",
       "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/model3d/plan.py"
+      "core_daemon/workflow/model3d/assemble.py",
+      "core_daemon/workflow/model3d/blockout.py",
+      "core_daemon/workflow/model3d/inspection.py",
+      "core_daemon/workflow/model3d/plan.py",
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "任务已中断": {
@@ -6542,6 +6547,12 @@
     "text": "前往官网下载",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "前景蒙版": {
+    "text": "前景蒙版",
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py"
     ]
   },
   "前面有 {ms} 毫秒是静音，游戏里触发后会晚这么久才听到": {
@@ -8368,7 +8379,8 @@
   "媒体评审通道或模型已更改，请重新确认后再试。": {
     "text": "媒体评审通道或模型已更改，请重新确认后再试。",
     "files": [
-      "core_daemon/ai/answer.py"
+      "core_daemon/ai/answer.py",
+      "core_daemon/ai/selection.py"
     ]
   },
   "字体": {
@@ -10192,7 +10204,8 @@
       "names"
     ],
     "files": [
-      "core_daemon/workflow/runtime.py"
+      "core_daemon/workflow/runtime.py",
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "必须提供 target_length（0.001 到 10000 米）": {
@@ -10793,6 +10806,12 @@
       "core_daemon/website_task.py"
     ]
   },
+  "投影差异": {
+    "text": "投影差异",
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
   "抽帧审阅": {
     "text": "抽帧审阅",
     "files": [
@@ -10827,7 +10846,8 @@
   "拆件规划": {
     "text": "拆件规划",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "拆件规划没有给出资产结构类型": {
@@ -12131,6 +12151,15 @@
     ],
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "无法恢复部件 {id}，文件或依赖已变化": {
+    "text": "无法恢复部件 {id}，文件或依赖已变化",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/inspection.py"
     ]
   },
   "无法打开或解码视频文件：{video_path}": {
@@ -15322,7 +15351,8 @@
     ],
     "files": [
       "core_daemon/vfx/api.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/workflow/graphs/vfx.py",
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "特效没有触发点 {name}，可用 {names}": {
@@ -16650,6 +16680,17 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "第 {n} 条与试听版本不一致，请重新合成并试听": {
+    "text": "第 {n} 条与试听版本不一致，请重新合成并试听",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/sound_design/make.py",
+      "core_daemon/workflow/sfx_steps/listening.py"
+    ]
+  },
   "第 {n} 条：{note}": {
     "text": "第 {n} 条：{note}",
     "params": [
@@ -16706,7 +16747,8 @@
   "等待各零件建成": {
     "text": "等待各零件建成",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "等待四视图": {
@@ -16796,6 +16838,16 @@
     "text": "粗模和概念图的比例对得上吗",
     "files": [
       "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
+  "粗模校正无效：{reason}": {
+    "text": "粗模校正无效：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py",
+      "core_daemon/workflow/model3d/outline_review.py"
     ]
   },
   "粗糙度和金属度来自图像和材质估计，无法从参考图测得真实物性。": {
@@ -17057,7 +17109,8 @@
   "组件契约": {
     "text": "组件契约",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "组件契约缺少或不支持的资产类别：{category}（可选：{allowed}）": {
@@ -18142,6 +18195,17 @@
       "core_daemon/workflow/package/build.py"
     ]
   },
+  "表面测量失败：{reason}": {
+    "text": "表面测量失败：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py",
+      "core_daemon/workflow/model3d/deliver_steps.py",
+      "core_daemon/workflow/model3d/inspection.py"
+    ]
+  },
   "被停止了": {
     "text": "被停止了",
     "files": [
@@ -18157,7 +18221,8 @@
   "装配": {
     "text": "装配",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "装配后节点、三角面或 UV 回读不符合预期": {
@@ -18914,6 +18979,12 @@
     "text": "请核对原图清单，组件 id 忽略大小写后须唯一",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "请检查试听版本和起止时间": {
+    "text": "请检查试听版本和起止时间",
+    "files": [
+      "core_daemon/workflow/sfx_steps/listening.py"
     ]
   },
   "请求不符合接口约定：{problems}": {
@@ -19823,6 +19894,7 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/graphs/motion.py",
+      "core_daemon/workflow/graphs/vfx.py",
       "core_daemon/workflow/graphs/workshops.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
@@ -20961,6 +21033,12 @@
       "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
+  "重新测量": {
+    "text": "重新测量",
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
   "重新渲染预览": {
     "text": "重新渲染预览",
     "files": [
@@ -21009,7 +21087,8 @@
   "重新规划": {
     "text": "重新规划",
     "files": [
-      "core_daemon/workflow/graphs/ui.py"
+      "core_daemon/workflow/graphs/ui.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "重新设计": {

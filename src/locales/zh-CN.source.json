@@ -1419,6 +1419,7 @@
       "name"
     ],
     "files": [
+      "src/workflow/AudioReview.tsx",
       "src/workflow/GoBack.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
@@ -2322,7 +2323,7 @@
       "price"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "{price} 点 · 已使用": {
@@ -2331,7 +2332,7 @@
       "price"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "{price} 点 · 已导出": {
@@ -2340,7 +2341,7 @@
       "price"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "{price} 点 · 正在计算": {
@@ -2349,7 +2350,7 @@
       "price"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "{rate} 倍速播放": {
@@ -2415,6 +2416,17 @@
     ],
     "files": [
       "src/workflow/LiveFeed.tsx"
+    ]
+  },
+  "{s} s · {n} 帧": {
+    "text": "{s} s · {n} 帧",
+    "params": [
+      "s",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/Timeline.tsx"
     ]
   },
   "{views}图与正视、右视对不上，不作为建模目标。": {
@@ -2762,6 +2774,7 @@
   "三角面": {
     "text": "三角面",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/model/ModelInspector.tsx"
     ]
   },
@@ -3219,7 +3232,7 @@
   "不结束": {
     "text": "不结束",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "不能修改图层的 {field}。": {
@@ -3269,8 +3282,15 @@
   "不透明度": {
     "text": "不透明度",
     "files": [
+      "src/VfxComposer.tsx",
       "src/uivector/labels.ts",
       "src/vfxLabels.ts"
+    ]
+  },
+  "不透明物体深度": {
+    "text": "不透明物体深度",
+    "files": [
+      "src/VfxComposer.tsx"
     ]
   },
   "不限": {
@@ -3349,7 +3369,7 @@
   "中途重试、重画不另收。": {
     "text": "中途重试、重画不另收。",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "中间平地半径": {
@@ -3392,6 +3412,12 @@
     "text": "也可以点里面的文字、图标或面板，单独改它在这个状态下的样子",
     "files": [
       "src/uivector/UiInspector.tsx"
+    ]
+  },
+  "事件预演": {
+    "text": "事件预演",
+    "files": [
+      "src/director/SoundFields.tsx"
     ]
   },
   "云": {
@@ -4036,6 +4062,21 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
+  "会话协商 {formats}": {
+    "text": "会话协商 {formats}",
+    "params": [
+      "formats"
+    ],
+    "files": [
+      "src/shell/AppBar.tsx"
+    ]
+  },
+  "会话确认模型": {
+    "text": "会话确认模型",
+    "files": [
+      "src/workflow/LiveFeed.tsx"
+    ]
+  },
   "估计": {
     "text": "估计",
     "files": [
@@ -4056,6 +4097,8 @@
     "files": [
       "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/model/ModelInspection.tsx",
+      "src/model/OutlineReview.tsx",
       "src/scene/setLabels.ts",
       "src/settings/StoragePane.tsx",
       "src/uivector/labels.ts",
@@ -4159,7 +4202,7 @@
     "files": [
       "src/settings/DropsPane.tsx",
       "src/settings/PlansPane.tsx",
-      "src/workflow/RunUse.tsx",
+      "src/workflow/RunControls.tsx",
       "src/workflow/StartForm.tsx"
     ]
   },
@@ -4663,7 +4706,8 @@
   "偏移": {
     "text": "偏移",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/DirectorInspector.tsx",
+      "src/model/OutlineReview.tsx"
     ]
   },
   "做 {n} 条来挑": {
@@ -5297,6 +5341,7 @@
     "text": "关节",
     "files": [
       "src/model/AutoRig.tsx",
+      "src/model/OutlineReview.tsx",
       "src/motion/MotionInspector.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
@@ -5903,6 +5948,12 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "分组件设计（会增加模型调用）": {
+    "text": "分组件设计（会增加模型调用）",
+    "files": [
+      "src/WorkshopComposer.tsx"
+    ]
+  },
   "分配声音": {
     "text": "分配声音",
     "files": [
@@ -6130,6 +6181,7 @@
       "src/SfxStudio.tsx",
       "src/VfxComposer.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/model/OutlineReview.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/ProjectsPane.tsx",
@@ -6527,7 +6579,7 @@
       "date"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "到「{name}」时": {
@@ -6654,6 +6706,12 @@
     "text": "前往音效工坊设计新音效",
     "files": [
       "src/director/useDirector.tsx"
+    ]
+  },
+  "前景蒙版": {
+    "text": "前景蒙版",
+    "files": [
+      "src/model/OutlineReview.tsx"
     ]
   },
   "前移 1 帧 (→ 第 {frame} 帧)": {
@@ -7029,6 +7087,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "匹配响度": {
+    "text": "匹配响度",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "升到顶再落下": {
     "text": "升到顶再落下",
     "files": [
@@ -7180,6 +7244,12 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "原声": {
+    "text": "原声",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "原始参考图": {
     "text": "原始参考图",
     "files": [
@@ -7294,6 +7364,8 @@
   "参考图": {
     "text": "参考图",
     "files": [
+      "src/FinishedVfx.tsx",
+      "src/model/OutlineReview.tsx",
       "src/workflow/InterruptOverlay.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
@@ -7953,6 +8025,12 @@
       "src/settings/PlansPane.tsx"
     ]
   },
+  "可传输": {
+    "text": "可传输",
+    "files": [
+      "src/workflow/LiveFeed.tsx"
+    ]
+  },
   "可信视图的重合率低于 90%": {
     "text": "可信视图的重合率低于 90%",
     "files": [
@@ -8469,6 +8547,18 @@
     "text": "听到什么",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "听感批注": {
+    "text": "听感批注",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
+  "听感未通过": {
+    "text": "听感未通过",
+    "files": [
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "听起来更远": {
@@ -9304,12 +9394,6 @@
     "text": "地面参考线",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "地面碰撞": {
-    "text": "地面碰撞",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "地面网格": {
@@ -11146,6 +11230,7 @@
   "尺寸": {
     "text": "尺寸",
     "files": [
+      "src/model/OutlineReview.tsx",
       "src/vfxLabels.ts"
     ]
   },
@@ -11159,6 +11244,12 @@
     "text": "尾端收细",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "尾音": {
+    "text": "尾音",
+    "files": [
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "局域网 {ip}": {
@@ -11379,7 +11470,8 @@
     "files": [
       "src/ConceptReview.tsx",
       "src/sfx/SfxInspector.tsx",
-      "src/sfx/labels.ts"
+      "src/sfx/labels.ts",
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "工作流": {
@@ -12454,7 +12546,7 @@
   "已导出，这次制作结束。导出的文件可以用别的工具修改；要重新做请再开始一次": {
     "text": "已导出，这次制作结束。导出的文件可以用别的工具修改；要重新做请再开始一次",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "已将 {n} 组特效发送到场景导演台": {
@@ -13522,7 +13614,8 @@
       "src/director/ShotInspector.tsx",
       "src/director/SoundFields.tsx",
       "src/shell/FormatFields.tsx",
-      "src/vfxLabels.ts"
+      "src/vfxLabels.ts",
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "帧 F{frame}": {
@@ -13605,6 +13698,12 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "干声": {
+    "text": "干声",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "平头": {
     "text": "平头",
     "files": [
@@ -13679,6 +13778,12 @@
     ],
     "files": [
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "并发已满": {
+    "text": "并发已满",
+    "files": [
+      "src/workflow/WorkflowTasks.tsx"
     ]
   },
   "序列帧列与行": {
@@ -13921,7 +14026,8 @@
   "开始": {
     "text": "开始",
     "files": [
-      "src/sfx/labels.ts"
+      "src/sfx/labels.ts",
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "开始 · {price} 点": {
@@ -14018,6 +14124,12 @@
     "text": "引擎里用这个名字触发它",
     "files": [
       "src/motion/CharacterSet.tsx"
+    ]
+  },
+  "引擎验证": {
+    "text": "引擎验证",
+    "files": [
+      "src/model/ModelInspection.tsx"
     ]
   },
   "张角": {
@@ -14436,12 +14548,14 @@
   "待确认": {
     "text": "待确认",
     "files": [
+      "src/FinishedVfx.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
   "待验证": {
     "text": "待验证",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/workflow/ModelQuality.tsx"
     ]
@@ -14612,6 +14726,7 @@
   "恢复": {
     "text": "恢复",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
   },
@@ -14785,13 +14900,13 @@
   "我们的服务器已经算出了结果，点数不再退回。": {
     "text": "我们的服务器已经算出了结果，点数不再退回。",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "我们的服务器正在计算。算出来以后点数不再退回；没有算出来，就还能退回。": {
     "text": "我们的服务器正在计算。算出来以后点数不再退回；没有算出来，就还能退回。",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "我的作品": {
@@ -16016,6 +16131,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "接触面": {
+    "text": "接触面",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "接近上限": {
     "text": "接近上限",
     "files": [
@@ -16265,6 +16386,7 @@
       "src/ModelViewer.tsx",
       "src/SfxStudio.tsx",
       "src/director/DirectorStage.tsx",
+      "src/model/OutlineReview.tsx",
       "src/sfx/SfxStage.tsx",
       "src/shell/DocRow.tsx",
       "src/uivector/UiStage.tsx",
@@ -16652,6 +16774,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "改善和退步": {
+    "text": "改善和退步",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "改完点「记下」，点「应用」之后才能看到新形状。": {
     "text": "改完点「记下」，点「应用」之后才能看到新形状。",
     "files": [
@@ -16977,6 +17105,12 @@
     "text": "文件不可用",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "文件信息无效": {
+    "text": "文件信息无效",
+    "files": [
+      "src/agentAttachments.ts"
     ]
   },
   "文件夹，解压到已有的工程里": {
@@ -17326,6 +17460,7 @@
     "files": [
       "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/model/OutlineReview.tsx",
       "src/modelJoints.ts",
       "src/motion/MotionInspector.tsx",
       "src/scene/setLabels.ts",
@@ -17431,6 +17566,12 @@
     "text": "无法写入剪贴板，请选择并复制下方代码",
     "files": [
       "src/uivector/UiDialogs.tsx"
+    ]
+  },
+  "无法区分": {
+    "text": "无法区分",
+    "files": [
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "无法捕获当前 3D 视口画面": {
@@ -17827,6 +17968,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "显示版本": {
+    "text": "显示版本",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "显示移动锚点": {
     "text": "显示移动锚点",
     "files": [
@@ -18049,6 +18196,7 @@
   "曝光": {
     "text": "曝光",
     "files": [
+      "src/VfxComposer.tsx",
       "src/scene/setLabels.ts"
     ]
   },
@@ -18800,6 +18948,8 @@
   "未通过": {
     "text": "未通过",
     "files": [
+      "src/FinishedVfx.tsx",
+      "src/model/ModelInspection.tsx",
       "src/workflow/ModelQuality.tsx"
     ]
   },
@@ -18831,6 +18981,12 @@
     "text": "未配置生图渠道",
     "files": [
       "src/model/ConceptDraftCard.tsx"
+    ]
+  },
+  "未验证": {
+    "text": "未验证",
+    "files": [
+      "src/FinishedVfx.tsx"
     ]
   },
   "末尾": {
@@ -19001,6 +19157,12 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "本轮已送达": {
+    "text": "本轮已送达",
+    "files": [
+      "src/workflow/LiveFeed.tsx"
+    ]
+  },
   "机位（米）": {
     "text": "机位（米）",
     "files": [
@@ -19016,12 +19178,14 @@
   "材质": {
     "text": "材质",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts"
     ]
   },
   "材质与贴图": {
     "text": "材质与贴图",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/workflow/ModelQuality.tsx"
     ]
   },
@@ -19343,6 +19507,7 @@
     "text": "检查",
     "files": [
       "src/UiVectorStudio.tsx",
+      "src/VfxComposer.tsx",
       "src/sfx/SfxInspector.tsx",
       "src/uivector/UiFindings.tsx",
       "src/workflow/ModelSites.tsx"
@@ -20027,7 +20192,7 @@
   "正在结束…": {
     "text": "正在结束…",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "正在统计存储空间…": {
@@ -20052,7 +20217,7 @@
     "text": "正在读取…",
     "files": [
       "src/settings/AgentSkillsPane.tsx",
-      "src/workflow/RunUse.tsx",
+      "src/workflow/RunControls.tsx",
       "src/workflow/WorkflowGraph.tsx"
     ]
   },
@@ -20702,8 +20867,10 @@
   "法线": {
     "text": "法线",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/model/ModelInspector.tsx",
-      "src/scene/setLabels.ts"
+      "src/scene/setLabels.ts",
+      "src/vfxLabels.ts"
     ]
   },
   "泛光": {
@@ -20939,6 +21106,7 @@
   "添加": {
     "text": "添加",
     "files": [
+      "src/model/OutlineReview.tsx",
       "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx",
       "src/workflow/AskedFields.tsx"
@@ -21528,13 +21696,13 @@
   "点数已退回": {
     "text": "点数已退回",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "点数状态没有读到": {
     "text": "点数状态没有读到",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "点数用来解锁付费内容，每个素材只收一次。": {
@@ -21650,6 +21818,12 @@
     "text": "版本一致性",
     "files": [
       "src/workflow/ModelQuality.tsx"
+    ]
+  },
+  "版本对比": {
+    "text": "版本对比",
+    "files": [
+      "src/model/ModelInspection.tsx"
     ]
   },
   "版本要求": {
@@ -21900,6 +22074,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "独立重设计": {
+    "text": "独立重设计",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "环": {
     "text": "环",
     "files": [
@@ -22106,7 +22286,7 @@
   "用同样的输入重新做一次。这是新的一次制作。": {
     "text": "用同样的输入重新做一次。这是新的一次制作。",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "用哪种工作流来做": {
@@ -22231,6 +22411,15 @@
     "text": "画哪一张贴图",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "画布 {s} s": {
+    "text": "画布 {s} s",
+    "params": [
+      "s"
+    ],
+    "files": [
+      "src/Timeline.tsx"
     ]
   },
   "画布工具": {
@@ -22547,6 +22736,12 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "盲听": {
+    "text": "盲听",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "直径": {
     "text": "直径",
     "files": [
@@ -22787,6 +22982,12 @@
     "text": "确认迁移资产库",
     "files": [
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "碰撞": {
+    "text": "碰撞",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "碰撞体": {
@@ -23209,6 +23410,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "笔刷大小": {
+    "text": "笔刷大小",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
   "符合出图建议": {
     "text": "符合出图建议",
     "files": [
@@ -23333,6 +23540,12 @@
       "src/director/SoundFields.tsx"
     ]
   },
+  "等响盲听": {
+    "text": "等响盲听",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "等待 Agent 交付模型": {
     "text": "等待 Agent 交付模型",
     "files": [
@@ -23349,6 +23562,12 @@
     "text": "等待四视图",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "等待子任务": {
+    "text": "等待子任务",
+    "files": [
+      "src/workflow/WorkflowTasks.tsx"
     ]
   },
   "等待时间": {
@@ -23459,6 +23678,12 @@
     "text": "粗",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "粗模": {
+    "text": "粗模",
+    "files": [
+      "src/model/ModelInspection.tsx"
     ]
   },
   "粗糙度": {
@@ -23861,25 +24086,31 @@
       "src/sfx/labels.ts"
     ]
   },
+  "结束": {
+    "text": "结束",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "结束以后，这次制作不能再接着做。{price} 点会回到账号。": {
     "text": "结束以后，这次制作不能再接着做。{price} 点会回到账号。",
     "params": [
       "price"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "结束并退回点数": {
     "text": "结束并退回点数",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "结束这次制作": {
     "text": "结束这次制作",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "结果在 {date} 导出，点数不再退回。": {
@@ -23888,7 +24119,7 @@
       "date"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "结果已保存，可以预览，但没有自动发布到引擎工程。": {
@@ -24665,10 +24896,10 @@
       "src/uivector/labels.ts"
     ]
   },
-  "落地时": {
-    "text": "落地时",
+  "蓝色为漏覆盖，红色为多覆盖，黄色箭头指向参考位置。": {
+    "text": "蓝色为漏覆盖，红色为多覆盖，黄色箭头指向参考位置。",
     "files": [
-      "src/vfxLabels.ts"
+      "src/model/OutlineReview.tsx"
     ]
   },
   "薄荷绿": {
@@ -25151,6 +25382,12 @@
       "src/Inspector.tsx"
     ]
   },
+  "触发间隔": {
+    "text": "触发间隔",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "计费周期": {
     "text": "计费周期",
     "files": [
@@ -25338,6 +25575,12 @@
       "src/workflow/NodeOutputs.tsx"
     ]
   },
+  "评审循环停顿 0.5 s": {
+    "text": "评审循环停顿 0.5 s",
+    "files": [
+      "src/Timeline.tsx"
+    ]
+  },
   "识别关节": {
     "text": "识别关节",
     "files": [
@@ -25434,6 +25677,7 @@
   "说明哪里要改": {
     "text": "说明哪里要改",
     "files": [
+      "src/workflow/AudioReview.tsx",
       "src/workflow/GoBack.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
@@ -25532,6 +25776,12 @@
     "text": "请在视口或时间轴中选择一个 3D 模型、技能特效或音效轨，以调整变换、骨骼挂点、贴图与帧时间。",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "请求模型": {
+    "text": "请求模型",
+    "files": [
+      "src/workflow/LiveFeed.tsx"
     ]
   },
   "请给其他动作起名字": {
@@ -25762,7 +26012,7 @@
       "message"
     ],
     "files": [
-      "src/workflow/RunUse.tsx",
+      "src/workflow/RunControls.tsx",
       "src/workflow/WorkflowGraph.tsx"
     ]
   },
@@ -26019,6 +26269,12 @@
     "plural": true,
     "files": [
       "src/workflow/WorkflowGraph.tsx"
+    ]
+  },
+  "距离": {
+    "text": "距离",
+    "files": [
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "跟着「{name}」走，单独拖动后就留在你放的地方": {
@@ -26300,6 +26556,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "轮廓": {
+    "text": "轮廓",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
   "轮廓与比例": {
     "text": "轮廓与比例",
     "files": [
@@ -26567,6 +26829,18 @@
     "text": "运动轨迹",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "运行 {busy}/{max} · 排队 {count} · 可用内存 {free}": {
+    "text": "运行 {busy}/{max} · 排队 {count} · 可用内存 {free}",
+    "params": [
+      "busy",
+      "max",
+      "count",
+      "free"
+    ],
+    "files": [
+      "src/workflow/WorkflowTasks.tsx"
     ]
   },
   "运行中": {
@@ -26968,7 +27242,7 @@
   "这个工作流现在不提供了，不能再开始新的制作。": {
     "text": "这个工作流现在不提供了，不能再开始新的制作。",
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "这个工作流的表单里没有放图片的地方": {
@@ -27140,12 +27414,6 @@
       "src/UiVectorStudio.tsx"
     ]
   },
-  "这条声音读不出来，不能试听。": {
-    "text": "这条声音读不出来，不能试听。",
-    "files": [
-      "src/workflow/AudioReview.tsx"
-    ]
-  },
   "这次修改没有生效，听到的还是之前的声音": {
     "text": "这次修改没有生效，听到的还是之前的声音",
     "files": [
@@ -27158,7 +27426,7 @@
       "price"
     ],
     "files": [
-      "src/workflow/RunUse.tsx"
+      "src/workflow/RunControls.tsx"
     ]
   },
   "这次要有什么不同": {
@@ -27347,6 +27615,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "连续试听": {
+    "text": "连续试听",
+    "files": [
+      "src/workflow/AudioReview.tsx"
+    ]
+  },
   "追加为新画板": {
     "text": "追加为新画板",
     "files": [
@@ -27443,6 +27717,15 @@
     "text": "选中",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "选中 {s} s": {
+    "text": "选中 {s} s",
+    "params": [
+      "s"
+    ],
+    "files": [
+      "src/Timeline.tsx"
     ]
   },
   "选中一块装着东西的面板，才能拆开编组": {
@@ -27753,6 +28036,8 @@
   "通过": {
     "text": "通过",
     "files": [
+      "src/FinishedVfx.tsx",
+      "src/model/ModelInspection.tsx",
       "src/workflow/ModelQuality.tsx"
     ]
   },
@@ -27841,7 +28126,8 @@
   "部件": {
     "text": "部件",
     "files": [
-      "src/model/ModelInspector.tsx"
+      "src/model/ModelInspector.tsx",
+      "src/model/OutlineReview.tsx"
     ]
   },
   "部件对": {
@@ -27896,6 +28182,12 @@
     "text": "都不用的话，说明想要什么（可不写）",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "都退回": {
+    "text": "都退回",
+    "files": [
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "配置 AI 渠道": {
@@ -28176,6 +28468,12 @@
     "text": "重新分配角色和特效的声音",
     "files": [
       "src/director/useDirector.tsx"
+    ]
+  },
+  "重新对齐": {
+    "text": "重新对齐",
+    "files": [
+      "src/director/SoundFields.tsx"
     ]
   },
   "重新开始": {
@@ -29189,6 +29487,12 @@
       "src/commandBus.ts"
     ]
   },
+  "音视频未验证": {
+    "text": "音视频未验证",
+    "files": [
+      "src/shell/AppBar.tsx"
+    ]
+  },
   "音调": {
     "text": "音调",
     "files": [
@@ -29319,7 +29623,8 @@
     "text": "预览",
     "files": [
       "src/Master3DStudioPanel.tsx",
-      "src/ModelStudio.tsx"
+      "src/ModelStudio.tsx",
+      "src/VfxComposer.tsx"
     ]
   },
   "预览播放次数": {
@@ -29467,10 +29772,22 @@
       "src/sfx/labels.ts"
     ]
   },
+  "首次接触时": {
+    "text": "首次接触时",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "首次登录后自动启用全局生图和视频。每次提交一个结果，积分按 Flow 当次报价计。": {
     "text": "首次登录后自动启用全局生图和视频。每次提交一个结果，积分按 Flow 当次报价计。",
     "files": [
       "src/settings/FlowChannel.tsx"
+    ]
+  },
+  "首次起音": {
+    "text": "首次起音",
+    "files": [
+      "src/workflow/AudioReview.tsx"
     ]
   },
   "驱动全局 AI 助手、特效与动作规划（未配 Key 时默认走本地 Agent 命令行）": {

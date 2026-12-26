@@ -3377,5 +3377,13 @@
   "评审通道返回了无效的消息。": "İnceleme kanalından geçersiz ileti geldi.",
   "请提供图片、WAV 或 MP4 文件：{name}": "Görüntü, WAV veya MP4 dosyası sağlayın: {name}",
   "送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染": "Beklenen kare: {count}, yazılan: {written}, okunan: {decoded}. Yeniden işleyin.",
-  "送审视频的画面尺寸不一致": "Video karelerinin boyutları farklı"
+  "送审视频的画面尺寸不一致": "Video karelerinin boyutları farklı",
+  "前景蒙版": "Ön plan maskesi",
+  "投影差异": "İzdüşüm farkları",
+  "重新测量": "Tekrar ölç",
+  "粗模校正无效：{reason}": "Kaba model düzeltmesi geçersiz: {reason}",
+  "表面测量失败：{reason}": "Yüzey ölçümü başarısız: {reason}",
+  "无法恢复部件 {id}，文件或依赖已变化": "{id} parçası geri yüklenemiyor. Dosya veya bağımlılıklar değişti.",
+  "第 {n} 条与试听版本不一致，请重新合成并试听": "{n}. kayıt önizlemeden farklı. Yeniden oluşturup dinleyin.",
+  "请检查试听版本和起止时间": "Önizleme sürümünü ve başlangıç ile bitiş zamanlarını kontrol edin."
 }

@@ -3438,5 +3438,13 @@
   "评审通道返回了无效的消息。": "Mensaje no válido del canal de revisión.",
   "请提供图片、WAV 或 MP4 文件：{name}": "Proporciona una imagen o un archivo WAV o MP4: {name}",
   "送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染": "Se esperaban {count} fotogramas, se escribieron {written} y se leyeron {decoded}. Vuelve a renderizar.",
-  "送审视频的画面尺寸不一致": "Los fotogramas tienen distintos tamaños"
+  "送审视频的画面尺寸不一致": "Los fotogramas tienen distintos tamaños",
+  "前景蒙版": "Máscara de primer plano",
+  "投影差异": "Diferencias de proyección",
+  "重新测量": "Volver a medir",
+  "粗模校正无效：{reason}": "Corrección del modelo preliminar no válida: {reason}",
+  "表面测量失败：{reason}": "Error al medir la superficie: {reason}",
+  "无法恢复部件 {id}，文件或依赖已变化": "No se puede restaurar la pieza {id}. El archivo o las dependencias cambiaron.",
+  "第 {n} 条与试听版本不一致，请重新合成并试听": "La toma {n} difiere de la vista previa. Vuelve a generarla y escucharla.",
+  "请检查试听版本和起止时间": "Comprueba la versión y los tiempos de inicio y fin."
 }
