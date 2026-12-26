@@ -1,4 +1,4 @@
-"""Steps of the workflows that design a sound: open what it starts from, design it, render its takes, let a person listen
+"""Steps of the workflow that designs a sound: open what it starts from, design it, render its takes, let a person listen
 and choose, put the chosen ones into the library.
 
 Whatever a decision may be refused for is refused in `validate_confirm`, before it is recorded; `apply_confirm` only
@@ -33,6 +33,7 @@ class SoundState(TypedDict, total=False):
     recordings: list[dict[str, str]]  # {"path", "name", "kind"}: recordings, and videos for their sound
     referencesPath: str | None
     assetId: str | None               # the sound to change
+    own: list[str] | None             # the only layers of it that may change; None: all of it
     takes: int
     seed: int
     # Progress
@@ -145,8 +146,6 @@ def design(state: SoundState) -> dict[str, Any]:
     current, change = state.get("design"), (state.get("change") or "").strip()
     request = state.get("request") or state["prompt"]
     if not state.get("preview") and current:
-        if not state.get("assetId"):  # a design that was handed over
-            return {"plan": {"planner": "given"}, "looked": True}
         change = state["prompt"]
     looking, shown = change == LOOK, _current(state)
 
@@ -155,11 +154,15 @@ def design(state: SoundState) -> dict[str, Any]:
         ctx.log(tr("方案有不符合格式的地方，退回模型修改（第 {n} 次）", n=attempt) if attempt else
                 tr("模型正在对照频谱和测量检查自己的声音") if looking else tr("正在按意见修改声音") if current else tr("正在设计声音"))
 
+    own = state.get("own")
     if (state.get("feedback") or {}).get("redesign"):
-        current = None
-        change = "Create an independent design for the same goal, retaining the original as a separate candidate. " + change
+        if own is None:
+            current = None
+            change = "Create an independent design for the same goal, retaining the original as a separate candidate. " + change
+        else:
+            change = "Design what is marked anew for the same goal, independent of how it is now, and keep the rest. " + change
     result = planning.plan(
-        ctx.store, request, previous=current, change=change, looking=looking, clips=state.get("facts") or {}, pictures=_pictures(state),
+        ctx.store, request, previous=current, change=change, own=own, looking=looking, clips=state.get("facts") or {}, pictures=_pictures(state),
         heard={**(state.get("heard") or {}), **{label: take["heard"] for label, take in shown.items()}},
         feedback=listening.feedback(shown, state),
         found=list(dict.fromkeys(issue["what"] for take in shown.values() for issue in take["issues"])), on_call=asked)
@@ -172,7 +175,7 @@ def design(state: SoundState) -> dict[str, Any]:
     known = state.get("sound") or {}
     return {**({"beforeTakes": state["preview"]} if looking and state.get("preview") and not state.get("rounds") else {}),
             "design": result["design"], "request": request, "sound": {"name": state.get("name") or known.get("name") or result["name"], "category": result["category"]},
-            "plan": plan, "looked": looking, "change": "", "feedback": {}, "passed": False, "delivered": {}, "notices": result["notices"]}
+            "plan": plan, "looked": looking, "change": "", "feedback": {}, "own": result["own"], "passed": False, "delivered": {}, "notices": result["notices"]}
 
 
 # ---------------------------------------------------------------------------------------------------------- render
@@ -198,7 +201,7 @@ def render(state: SoundState) -> dict[str, Any]:
     for take in takes:
         for issue in take["issues"]:
             ctx.log(tr("第 {n} 条：{note}", n=take["number"] + 1, note=issue["what"]))
-        listening.assess(review, take, folder, state["plan"].get("goal", state["prompt"]), state.get("pictures"))
+        listening.assess(review, take, folder, state["plan"].get("goal", state["prompt"]), state.get("pictures"), state.get("own"))
     if not state["looked"] and (not state.get("rounds") or any(_failing(take) for take in takes)):
         return {"preview": takes, "change": LOOK, "goto": "design", "passed": False}
     return {"preview": takes, "goto": "", "passed": False, "notices": notices}
@@ -230,7 +233,7 @@ def review_confirm(state: SoundState) -> InterruptRequest:
             {"action": "approve", "label": tr("保留选中的，入库"), "style": "primary"},
             {"action": "review", "label": tr("让模型对照画面再改一轮"), "style": "secondary"},
             {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
-            {"action": "replan", "label": tr("同一方案换一组随机"), "style": "secondary"},
+            {"action": "replan", "label": tr("同一方案换一组随机"), "style": "secondary", "refusesNote": True},
             {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": [{**issue, "from": f"take {take['number'] + 1}"} for take in takes for issue in take["issues"]],
                  "marks": design_.get("marks") or [], "sound": state["sound"], "notes": state.get("notices") or [],
@@ -257,6 +260,8 @@ def validate_confirm(decision: ResumeDecision, state: SoundState) -> None:
             raise Problem(422, tr("请至少选一条要保留的"), code="WORKFLOW_BAD_DECISION")
     if action not in ("revise", "review", "replan"):
         return
+    if action == "replan":
+        gates.refuse_unused(decision, "note")  # the design stays, so words change nothing
     if (action == "revise" and not (decision.get("note") or "").strip() and not feedback.get("redesign")
             and not any(row["note"].strip() or row["reject"] for row in feedback.get("listening", {}).values())):
         raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")

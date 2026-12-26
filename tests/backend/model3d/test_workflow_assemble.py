@@ -356,6 +356,11 @@ def test_what_a_person_circles_on_the_model_reaches_whoever_builds_the_part_agai
     assert again["input"]["circled"] == views
     # The next round is about something else: what was circled before goes with it no more.
     assert not silent["circled"] and "circled" not in plan.part_children({**state, **update, **silent})[0]["input"]
+    # Nobody would look at it when no part is built again, and that is said.
+    assemble.validate_highpoly({**said, "viewportSnips": views}, state)
+    for other in ({"action": "approve"}, {"action": "revise", "formValues": {"restore": {}}}):
+        with pytest.raises(Problem, match="圈出的画面"):
+            assemble.validate_highpoly({**other, "viewportSnips": views}, state)
 
 
 def test_exhausted_rework_keeps_the_best_assembly_marks_failed_and_writes_doubts(tmp_path, store):

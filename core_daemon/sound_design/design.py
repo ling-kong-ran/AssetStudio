@@ -21,7 +21,7 @@ LOOK = ("Look at the picture of the current state, read its measurements, and co
 KEEP = designing.KEEP
 
 
-def _instruction(guidance, prompt, *, previous, change, looking, labels, known, heard, found, brief, feedback):
+def _instruction(guidance, prompt, *, previous, change, own, looking, labels, known, heard, found, brief, feedback):
     job = {"request": prompt, "pictures": labels, "projectBrief": brief, "clips": known, "change": change, "currentDesign": previous,
            "measurements": heard, "measuredProblems": list(found)}
     if feedback:
@@ -48,28 +48,31 @@ def _instruction(guidance, prompt, *, previous, change, looking, labels, known, 
         "# Answer",
         f'{{"title": short name in {title}, "category": {" | ".join(f"{json.dumps(key)} ({shows})" for key, shows in CATEGORIES.items())}, "design": the design}}',
         f"When nothing has to be changed answer {json.dumps(KEEP)}." if looking else "",
+        designing.only(own) if own is not None else "",
         "" if prompt else "There is no request in words: design the sound of what the pictures and recordings show.",
         *designing.task(job),
     ])
 
 
-def _answer(raw, known, looking):
+def _answer(raw, known, looking, previous, own):
     """The checked answer, and what is wrong with it."""
     if looking and raw == KEEP:
         return KEEP, []
-    if not isinstance(raw, dict) or set(raw) != FIELDS:
+    if not isinstance(raw, dict) or set(raw) - ({"outside"} if own is not None else set()) != FIELDS:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(FIELDS))}")]
     wrong = []
     if not isinstance(raw["title"], str) or not raw["title"].strip():
         wrong.append(SpecError("title", "需要名称"))
     if raw["category"] not in CATEGORIES:
         wrong.append(SpecError("category", f"需要 {' 或 '.join(CATEGORIES)}"))
-    return raw, [*wrong, *problems(raw["design"], known)]
+    wrong += problems(raw["design"], known)
+    return raw, wrong or (designing.outside(raw, previous, own, "name")[0] if own is not None else [])
 
 
-def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", looking: bool = False, clips: dict[str, dict[str, Any]] | None = None,
+def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", own: list[str] | None = None, looking: bool = False, clips: dict[str, dict[str, Any]] | None = None,
          pictures=(), heard: dict[str, Any] | None = None, found=(), feedback=None, invoke=None, on_call=None) -> dict[str, Any]:
-    """`clips`: id to the facts of a recording beside the sounds that ship with the app. `pictures`: references and
+    """`own`: names of the only layers of `previous` that may change, None without such a limit; the result says what it covers
+    afterwards. `clips`: id to the facts of a recording beside the sounds that ship with the app. `pictures`: references and
     drawings of sounds. `heard`: what was measured of the current state and of recordings, `found` what is wrong with the
     current state. `looking`: the model looks at what it designed and may keep it; the result then has no design."""
     prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or clips) else ""
@@ -78,10 +81,13 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     known = {**material.catalogue(), **(clips or {})}
     guidance, trace = designing.chapter(GUIDE, store)
     seen = designing.shown(pictures)
-    text = _instruction(guidance, prompt, previous=previous, change=change, looking=looking, labels=seen.labels, known=known,
+    text = _instruction(guidance, prompt, previous=previous, change=change, own=own, looking=looking, labels=seen.labels, known=known,
                         heard=heard, found=found, brief=designing.brief(store), feedback=feedback)
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking), files=seen.files,
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking, previous, own), files=seen.files,
                                   invoke=invoke, on_call=on_call)
-    out = {**designing.told(store, trace, calls), "kept": result is KEEP}
-    return out if result is KEEP else {
-        **out, "name": input_checks.sanitize_name(result["title"], "Sound"), "category": result["category"], "design": result["design"]}
+    out = {**designing.told(store, trace, calls), "kept": result is KEEP, "own": own}
+    if result is KEEP:
+        return out
+    if own is not None:
+        out.update(notices=[*out["notices"], *designing.outside(result, previous, own, "name")[1]], own=designing.grown(previous, result["design"], own, "name"))
+    return {**out, "name": input_checks.sanitize_name(result["title"], "Sound"), "category": result["category"], "design": result["design"]}

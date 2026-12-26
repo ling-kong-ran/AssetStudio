@@ -1,4 +1,5 @@
-"""The Scene Director workshop as a workflow: compose -> sample -> review (key stop) -> export."""
+"""The scene director: an agent works in the scene that is open, or a scene is checked frame by frame and handed over as a
+package for an engine (compose, sample, review, export)."""
 
 from __future__ import annotations
 
@@ -11,30 +12,27 @@ from ...i18n import tr
 from ...scene_design import engines, schema
 from ...sound_design import library as sounds
 from ...store import Problem
-from .. import registry
+from .. import registry, stages, workshop_steps
 from ..scene_steps import steps
 from ..scene_steps.steps import SceneState
-from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
+from ..types import GraphSpec, NodeSpec, State, WorkflowDefinition
 
-DOMAIN = "scene"
+KEY_STOPS = frozenset({"check", "review"})
+EVERY_STOPS = frozenset({"check", "compose", "review", "export"})
+# What is selected in the scene and where the playhead stands. It says what the words are about, nothing is limited to it.
+CONTEXT = frozenset({"frame", "selectedActorId", "selectedItemId", "selectedAudioId", "selectedShotId", "selectedCueId", "selectedName"})
 
-STAGES = (
-    StageSpec("compose", tr("编排场景")),
-    StageSpec("sample", tr("关键帧抽检")),
-    StageSpec("review", tr("抽帧审阅")),
-    StageSpec("export", tr("导出场景包")),
-)
-KEY_STOPS = frozenset({"review"})
-EVERY_STOPS = frozenset({"compose", "review", "export"})
+
+class SceneRunState(workshop_steps.WorkshopState, SceneState, total=False):
+    """The agent's work in the open scene, or a scene on its way to an engine."""
+
 
 _COMPOSE_LIST_KEYS = ("actors", "assetIds", "items", "vfxIds", "audioClips", "audioIds")
 _COMPOSE_SINGLE_KEYS = ("assetId", "audioId")
 # What only a new scene takes: a saved one or one given whole has its own.
 _NEW_ONLY = (*_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, *scene_compose.GIVEN)
-# `prompt` and `imageBase64` come with every start request of the app (src/workflow/start.ts); this workflow has no use
-# for them.
 _INPUT_FIELDS = frozenset({
-    *_NEW_ONLY, "name", "description", "target", "sceneId", "scene", "sampleFrames", "leaveOut", "prompt", "imageBase64",
+    *_NEW_ONLY, "name", "description", "target", "sceneId", "scene", "sampleFrames", "leaveOut",
 })
 
 
@@ -65,6 +63,7 @@ def _node(
         next=next,
         routes=routes,
         hidden=hidden,
+        when=("deliver",),
         fn=fn or getattr(module, node_id),
         review=getattr(module, f"review_{node_id}", None),
         judge=getattr(module, f"judge_{node_id}", None),
@@ -76,11 +75,14 @@ def _node(
 
 
 MAIN_NODES = (
+    NodeSpec(id="look", label=tr("查看现场"), stage="make", fn=workshop_steps.look, next="make", when=("new",),
+             saves=tr("开工前场景里已有的问题"), redo=tr("这一步"), writes=("before",)),
+    *workshop_steps.nodes("scene", when=("new",)),
     _node(
         steps,
         "compose",
         tr("资产摆放与对帧编排"),
-        "compose",
+        "make",
         next="sample",
         saves=tr("编排后的场景数据与存档编号"),
         redo=tr("重新编排并保存场景"),
@@ -90,7 +92,7 @@ MAIN_NODES = (
         steps,
         "sample",
         tr("关键帧抽检渲染"),
-        "sample",
+        "look",
         next="review",
         saves=tr("关键帧渲染图与抽检结果"),
         redo=tr("重新采样并渲染关键帧"),
@@ -100,7 +102,7 @@ MAIN_NODES = (
         steps,
         "review",
         tr("抽帧批注修改"),
-        "review",
+        "look",
         next="export",
         routes=("edit_frames",),
         saves=tr("抽帧审阅结论与批注记录"),
@@ -111,7 +113,7 @@ MAIN_NODES = (
         steps,
         "edit_frames",
         tr("应用抽帧修改"),
-        "review",
+        "look",
         next="sample",
         hidden=True,
         reads=("scene", "sceneId"),
@@ -120,7 +122,7 @@ MAIN_NODES = (
         steps,
         "export",
         tr("导出场景包"),
-        "export",
+        "deliver",
         next=None,
         saves=tr("引擎场景包与时间线清单"),
         redo=tr("重新导出场景包"),
@@ -161,13 +163,25 @@ def _check_named(store: Any, data: dict[str, Any]) -> None:
 
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize the input of `POST /workflow/runs` for the `scene` domain."""
+    if raw.get("deliver") is None:
+        data = workshop_steps.taken("scene", store, raw, CONTEXT)
+        if not (data["prompt"] or data["attachments"]):
+            raise _fail(tr("请输入指令描述"))
+        return data
+    if more := set(raw) - {"deliver"}:
+        raise _fail(tr("检查并导出场景时只写 deliver，不能同时有：{names}", names=", ".join(sorted(more))))
+    return {"deliver": _handover(store, raw["deliver"])}
+
+
+def _handover(store: Any, raw: Any) -> dict[str, Any]:
+    """The scene to check and export: one that is saved, one given whole, or a new one made of things of the library."""
     if not isinstance(raw, dict):
         raise _fail(tr("场景工作流输入必须是对象"))
     if "sourceMode" in raw and isinstance(raw.get("composeParams", {}), dict):
         raw = _as_request(raw)
     data = dict(raw)
     try:
-        scenes.check_fields(data, _INPUT_FIELDS, "input")
+        scenes.check_fields(data, _INPUT_FIELDS, "deliver")
     except Problem as exc:
         raise _fail(str(exc)) from exc
 
@@ -278,9 +292,11 @@ def unmet_reasons(state: State) -> list[str]:
 
 
 def digest(state: State) -> dict[str, Any]:
+    if not state.get("deliver"):
+        return workshop_steps.digest("scene", state)
     bundle = state.get("bundle") or {}
     counts = bundle.get("counts") or state.get("counts") or {"models": 0, "vfx": 0, "audio": 0}
-    target = bundle.get("target") or state["target"]
+    target = bundle.get("target") or state["deliver"]["target"]
     name = str(state.get("name") or tr("新建场景"))
     passed = bool(state.get("passed", True))
     summary = tr(
@@ -308,22 +324,12 @@ def digest(state: State) -> dict[str, Any]:
 # ---------------------------------------------------------------- definition
 
 
-DEFINITION = WorkflowDefinition(
-    id="scene.standard",
-    domain=DOMAIN,
-    version=2, input_since=2,  # scenes had another format before
-    starts="action",
-    default=True,
-    label=tr("场景审阅与导出"),
-    summary=tr("从当前场景抽几帧给你看，可以逐帧写意见修改，确认后导出"),
-    graphs={
-        "main": GraphSpec(name="main", state=SceneState, entry="compose", nodes=MAIN_NODES),
-    },
-    stages=STAGES,
-    key_stops=KEY_STOPS,
-    every_stops=EVERY_STOPS,
-    prepare=prepare,
-    digest=digest,
-)
-
-registry.register(DEFINITION)
+registry.register(WorkflowDefinition(
+    id="scene.standard", domain="scene", delivers=lambda given: given.get("deliver") is not None,
+    version=3, input_since=3,  # it only checked and exported a scene before, on another input
+    label=tr("制作场景"), summary=tr("在打开的场景里安排角色、特效、声音和镜头，并检查能否导出；也能抽几帧审阅场景，确认后导出引擎包"),
+    graphs={"main": GraphSpec(name="main", state=SceneRunState, entry="look", nodes=MAIN_NODES, enters=("compose",),
+                              enter=lambda state: "compose" if state.get("deliver") else None)},
+    stages=(stages.MAKE, stages.LOOK, stages.DELIVER), key_stops=KEY_STOPS, every_stops=EVERY_STOPS,
+    # The scene exists only in the open app window.
+    needs=(("agentCli",), ("appWindow",)), prepare=prepare, digest=digest))

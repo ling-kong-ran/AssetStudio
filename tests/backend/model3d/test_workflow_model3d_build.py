@@ -202,6 +202,7 @@ def choose_reply(backend: str, reason: str = "因为它更适合"):
 
 @pytest.mark.parametrize("tried, chosen, expected", [
     pytest.param([], {"backend": "meshy", "backendChoice": {"by": "user"}}, "meshy", id="chosen-by-the-user"),
+    pytest.param([], {"backend": "tripo", "backendChoice": {"by": "request"}}, "tripo", id="named-in-the-request"),
     pytest.param(["tripo"], {"backendChoice": {"by": "agent", "reason": "alt"}}, "tripo", id="rework-with-the-same-one"),
     pytest.param(["blender", "blender", "tripo", "tripo"], {"backendChoice": {"by": "agent", "switch": True}}, "meshy",
                  id="only-one-that-has-not-failed-twice"),
@@ -246,6 +247,53 @@ def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_pat
     assert facts["agent"]
     with pytest.raises(ValueError, match="must be one of"):
         build._check_choice({"backend": "zbrush", "reason": "x"}, choice["available"])
+
+
+@pytest.mark.parametrize("form, tried, by, expected", [
+    pytest.param("organic", ["tripo", "tripo"], "form", "meshy", id="the-other-website"),
+    pytest.param("organic", ["tripo", "tripo", "meshy", "meshy"], "form", "blender", id="blender-after-both"),
+    pytest.param("organic", ["tripo"], "form", None, id="one-more-try"),
+    pytest.param("organic", ["tripo", "tripo"], "request", None, id="named-in-the-request"),
+    pytest.param("hard_surface", ["blender", "blender"], "form", None, id="hard-surface-stays-with-blender"),
+])
+def test_poor_results_change_the_builder_only_where_the_order_allows_it(harness, agent, monkeypatch, tmp_path, form, tried, by, expected):
+    harness.online()
+    monkeypatch.setattr(build.pictures, "drawer", lambda _ctx: "somebody")  # what was wrong needs a new picture of the part
+    state = part_state(tmp_path, backend=tried[-1], tried=tried, attempt=len(tried), conceptPath=str(tmp_path / "sheet.png"))
+    available = ["blender"] if form == "hard_surface" else ["blender", "tripo", "meshy"]
+    state["component"].update(formType=form, backend=tried[-1], backendChoice={"by": by, "available": available})
+    assert surface._can_switch(state) is (expected is not None)
+    if expected:
+        with harness.node("partcheck"):
+            state.update(surface.prepare_rework(state, "choose", "- poor", "checks"))
+        with harness.node("choose") as ctx:
+            update = build.choose(state)
+        assert update["backend"] == expected
+        doubts = [d["what"] for d in harness.records.doubts(ctx.root_run_id)]
+        assert ["Tripo 做的 2 版都不合格；Meshy 做的 2 版都不合格" in what for what in doubts] == ([True] if expected == "blender" else [])
+
+
+def test_a_person_who_wants_another_way_gets_one_whatever_was_chosen_before(harness, agent, tmp_path):
+    harness.online()
+    agent.when("Decide how the 3D part", choose_reply("meshy"))
+    for form, chosen in (("hard_surface", {"by": "form"}), ("organic", {"by": "user"})):
+        so_far = "blender" if form == "hard_surface" else "tripo"
+        state = part_state(tmp_path, backend=so_far, tried=[so_far])
+        state["component"].update(formType=form, backend=so_far, backendChoice={**chosen, "switch": True})
+        with harness.node("choose"):
+            assert build.choose(state)["backend"] == "meshy"
+
+
+def test_who_a_person_chose_while_the_part_was_built_holds_for_its_rework(harness, sites, tmp_path):
+    harness.online()
+    state = part_state(tmp_path, backend="blender", best={"glbPath": "p.glb", "backend": "blender"})
+    state["component"].update(formType="organic", backend="blender", backendChoice={"by": "user"})
+    built = surface.part_output(state)
+    again = part_state(tmp_path, previous=built)
+    again["component"].update(formType="organic")
+    with harness.node("choose"):
+        assert build.choose(again)["backend"] == "blender"
+    assert not sites.checked
 
 
 # ------------------------------------------------------------------ shape (Blender backend)
@@ -665,11 +713,14 @@ def test_the_same_fault_found_twice_gets_a_new_picture_each_time(harness, monkey
         assert state["feedback"] == "- names is wrong" and state["attempt"] == attempt + 1 and state["singlePath"] is None
 
 
-def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it(harness, monkeypatch, tmp_path):
+@pytest.mark.parametrize("changed", [True, False])
+def test_a_website_is_offered_for_a_part_without_a_picture_when_somebody_can_draw_it(harness, monkeypatch, tmp_path, changed):
     Painter(monkeypatch)
     harness.online()
-    state = {**site_state(tmp_path), "request": "a longer barrel"}
-    state = {**state, "previous": {"glbPath": "x", "singlePath": state["singlePath"]}, "singlePath": None}
+    state = site_state(tmp_path)
+    if changed:
+        state.update(request="a longer barrel", previous={"glbPath": "x", "singlePath": state["singlePath"]})
+    state["singlePath"] = None
     with harness.node("choose") as ctx:
         assert "tripo" in build.gather_facts(ctx, state)["available"]
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)

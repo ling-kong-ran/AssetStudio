@@ -2772,7 +2772,7 @@ def review_qa(state: Model3DState) -> InterruptRequest:
         {"action": "approve", "label": tr("继续打包"), "style": "primary"},
     ]
     if not qa_block.get("passed") and any(f.get("fix") == "retopo" for f in faults):
-        options.append({"action": "revise", "label": tr("回到重拓扑修复"), "style": "secondary"})
+        options.append({"action": "revise", "label": tr("回到重拓扑修复"), "style": "secondary", "refusesNote": True})
     options.append({"action": "abort", "label": tr("停止"), "style": "danger"})
     return {
         "kind": "form_confirm",
@@ -2838,6 +2838,12 @@ def judge_qa(state: Model3DState) -> ResumeDecision:
         "note": note,
         "formValues": {"passed": False, "doubts": doubts},
     }
+
+
+def validate_qa(decision: ResumeDecision, state: Model3DState) -> None:
+    """Going back repairs what the check found, by the program: it cannot follow words."""
+    if decision["action"] == "revise":
+        gates.refuse_unused(decision, "note", "selectedParts", "viewportSnips")
 
 
 def apply_qa(state: Model3DState, decision: ResumeDecision) -> dict[str, Any]:

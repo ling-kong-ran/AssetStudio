@@ -126,6 +126,8 @@ def _the_same_agent_program_everywhere():
     """Which agent programs whoever runs the tests has installed changes nothing: every test finds one, the same on every computer, and
     nothing can be started where it is said to lie, so no stand-in in the wrong place lets a real model answer with their account. The
     stand-ins a test puts on PATH work, and then they are the only ones."""
+    import cv2  # noqa: F401  (its first import puts a folder on PATH, which is not a stand-in)
+
     from core_daemon.ai import programs
 
     names = [name for program in programs.PROGRAMS.values() for name in program.binaries]

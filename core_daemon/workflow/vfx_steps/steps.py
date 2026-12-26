@@ -1,4 +1,5 @@
-"""Steps of the VFX workflow: design, draw its textures, look at it, let a person confirm it, deliver it.
+"""Steps of the VFX workflow: open the marked effect, design, draw the textures, look at it, let a person confirm it, deliver it.
+What is no design work goes to an agent with the workshop's tools (workshop_steps).
 
 Whatever a decision may be refused for is refused in `validate_*`, before it is recorded; `apply_*` only turns it into
 state and names the next step, and `route` only reads that name.
@@ -20,7 +21,7 @@ from typing import Any
 
 from PIL import Image
 
-from ... import ai, designing, scenes, vfx_textures
+from ... import ai, designing, installed_browser, scenes, vfx_textures
 from ...const import const
 from ...formats import SpecError
 from ...i18n import tr
@@ -28,16 +29,17 @@ from ...references import archive_once
 from ...store import Problem
 from ...vfx import against, api, cutout, design as planning, film, gas, item as effects, measure, parts, review, schema, sift
 from ...vfx.compile import compile_design
-from .. import gates, inputs, media_review, pictures
+from .. import gates, inputs, media_review, open_work, pictures, workshop_steps
 from ..types import InterruptRequest, ResumeDecision
 
 
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
+LIKE = "Make it look as the pictures marked REFERENCE show."  # the change when somebody only adds pictures or a video to a marked effect
 ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
 PATIENCE = 2  # rounds one after another without anything put right, after which there are no more: the first one may have gone too far, the second one knows that
 WORTH = 0.03  # of the distance to the reference. Chance alone moves it by less than 1 %, one that is put right and fills much of the picture by 4 % and more, a small one hardly
-VERSION = ("effect", "graph", "sealed", "textures", "plan", "preview")  # what one version of a design is in the state
+VERSION = ("effect", "graph", "sealed", "textures", "own", "plan", "preview")  # what one version of a design is in the state
 
 
 def _side_by_side(tasks) -> list[Any]:
@@ -181,6 +183,65 @@ def _note(decision: ResumeDecision) -> str:
     return (decision.get("note") or "").strip()
 
 
+# ------------------------------------------------------------------------------------------------------------- open
+def _on_stage(item: dict[str, Any]) -> str:
+    """What says whether somebody else has changed a placed effect."""
+    return _digest(item.get("vfx"), item.get("color"))
+
+
+def _closed(item: dict[str, Any]) -> str | None:
+    """Why the design of a placed effect cannot be worked on; None when it can."""
+    if item.get("previewOnly") or item.get("previewWatermarked"):
+        return tr("请先解锁正式特效")
+    if not item.get("vfx"):
+        return (item.get("unavailable") or {}).get("detail") or tr("场景里还没有它的方案")
+    return None
+
+
+def open_effect(state: dict[str, Any]) -> dict[str, Any]:
+    """The marked effect as it stands in the scene: its design is what the change starts from."""
+    ctx: Any = gates.context()
+    open_work.put_back(ctx, None)
+    item, layer = workshop_steps.opened_effect(ctx, state["context"]["itemId"]), state["context"].get("layerId")
+    if why := _closed(item):
+        said = tr("这个特效的方案不能打开（{why}），交给 Agent 用工坊的工具来做", why=why)
+        ctx.log(said)
+        return {"goto": "make", "notices": [said]}
+    graph, origin = planning.settled(api.checked(vfx_textures.with_pictures(ctx.store, item["vfx"]))), item.get("originPreset")
+    layers = [row["id"] for row in graph["layers"]]
+    if layer is not None and layer not in layers:
+        names = layers if origin is None else [f"#{number}" for number in range(1, len(layers) + 1)]  # what is said about a paid one is kept
+        raise Problem(422, tr("选中的特效里没有图层 {name}，它有：{names}", name=str(layer), names="、".join(names)), code="WORKFLOW_BAD_INPUT")
+    if any(row["id"] == layer and row.get("locked") for row in graph["layers"]):  # it would come back from every design as it is
+        raise Problem(422, tr("请先解锁该图层。"), code="WORKFLOW_BAD_INPUT")
+    effect = {"name": item["name"], "category": item.get("category"), "color": item.get("color") or graph["design"]["color"],
+              "description": item.get("description") or "", **({} if origin is None else {"originPreset": origin})}
+    stood = _stood(ctx, graph)
+    graph, textures = pack(ctx.store, graph) if origin is None else (graph, {})
+    return {**_hold(ctx, effect, graph, textures), "textures": textures, "own": None if layer is None else [layer], "placed": _on_stage(item), "stood": stood,
+            "name": item["name"], "category": item.get("category"), "request": item.get("description") or "", "change": state["prompt"] or LIKE, "goto": "",
+            "effect": effect}
+
+
+def _stood(ctx: Any, graph: dict[str, Any]) -> dict[str, Any]:
+    """How the marked effect looks, for the model that is to change it. On a computer without a browser the run goes on and says so: what is
+    asked for may be to move the effect or to take it away."""
+    try:
+        rows, unseen = api.looks_now(graph, [], ctx.check_cancelled)
+    except Problem as exc:
+        if not isinstance(exc.__cause__, installed_browser.BrowserMissing):
+            raise
+        rows, unseen = [], [str(exc)]
+    for why in unseen:
+        ctx.log(why)
+    folder, moments = ctx.new_dir(), []
+    for i, row in enumerate(rows):
+        path = folder / f"stood-{i}.png"
+        path.write_bytes(vfx_textures.decode_image_base64(row["image"]))
+        moments.append({"seconds": row["seconds"], "path": str(path)})
+    return {"moments": moments, "unseen": unseen}
+
+
 # ----------------------------------------------------------------------------------------------------------- design
 def _films(state: dict[str, Any]) -> list[against.Film]:
     """The reference videos with their telling moments."""
@@ -197,7 +258,8 @@ def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
     seen = state.get("preview") or {}
     out = [picture for picture in designing.references(state.get("pictures") or []) if not (seen and picture.series)]
     if not seen.get("pairs"):
-        out += [designing.Picture(f"CURRENT at {row['seconds']:g} s", Path(row["path"]).read_bytes(), "current") for row in seen.get("moments") or []]
+        rows = (seen or state.get("stood") or {}).get("moments") or []
+        out += [designing.Picture(f"CURRENT at {row['seconds']:g} s", Path(row["path"]).read_bytes(), "current") for row in rows]
     return out
 
 
@@ -292,21 +354,34 @@ def _requirements(state):
     return requirements
 
 
+def _wished(state: dict[str, Any], words: str) -> list[dict[str, Any]]:
+    return [*(state.get("wishes") or []), {"words": words, "after": len(state.get("looks") or [])}]
+
+
+def _held(state: dict[str, Any], change: str, by_itself: bool) -> str:
+    """What this round has to change. One that nobody has written a word for (`by_itself`) would turn back what the person has asked for
+    since the first design, so it hears of that. The words a change of a marked effect began with hold in the later rounds as well: the
+    request beside it only says what the effect was once made from."""
+    if by_itself and (since := [one["words"] for one in state.get("wishes") or []]):
+        change += f"\nThe person has asked for this since the first design. Keep it as it is now, also where the reference shows something else: {'; '.join(since)}"
+    if not state.get("placed") or not state["prompt"] or change == state["prompt"]:
+        return change
+    return f"{change}\nThe person asked for this change at first. It still holds where the above does not say otherwise: {state['prompt']}"
+
+
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
-    change = (state.get("change") or "").strip()
-    if (change == COMPARE and _worse(state) and not state["preview"].get("checks")
+    asked_for = (state.get("change") or "").strip()
+    if (asked_for == COMPARE and _worse(state) and not state["preview"].get("checks")
             and gates.context().unattended()):
         # Use the best measurements as a working basis. Do not replace the current
         # checkpoint or approve an earlier draft without a person's decision.
         state = {**state, **state["best"]}
     current = _design(state)
-    if current and not change:
-        whole(state, undrawn=True)
-        if state.get("assembly"):
-            return {"goto": ""}
-        return {**_hold(ctx, state["effect"], current, state.get("textures") or {}),
-                "plan": {"planner": "given", "referenceChecks": state.get("referenceChecks"), "notices": [], "beats": [], "view": None, "closer": []}, "goto": ""}
+    if current and not asked_for:  # joined from its components: it is looked at here, and changes begin from it
+        return {"goto": ""}
+    by_itself = bool(state.get("history") and state["history"][-1]["decision"] == "review")
+    change, request = _held(state, asked_for, by_itself), state.get("request") or state["prompt"]
     references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
@@ -317,7 +392,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
         if attempt:
             ctx.log(tr("方案有不符合格式的地方，退回模型修改（第 {n} 次）", n=attempt))
         elif current:
-            ctx.log(tr("正在对照参考修改方案") if change == COMPARE else tr("正在按意见修改方案"))
+            ctx.log(tr("正在对照参考修改方案") if asked_for in (COMPARE, LIKE) else tr("正在按意见修改方案"))
         else:
             ctx.log(tr("正在按参考和需求设计方案"))
         # Last, so that they stay in sight while the model works.
@@ -325,10 +400,16 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}", reason=str(undrawable)))
 
     origin = (state.get("effect") or {}).get("originPreset")  # what is made from a paid effect stays one
-    result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category") or (state.get("assembly") or {}).get("category"), color=state.get("color"),
-                         revision=change, previous=current, origin=origin, pictures=references,
+    result = api.planned(ctx.store, prompt=request, category=state.get("category") or (state.get("assembly") or {}).get("category"), color=state.get("color"),
+                         revision=change, previous=current, own=state.get("own"), origin=origin, pictures=references,
+                         tools=not state.get("preview") and not state.get("componentContract"),
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
                          sheets=_sheets(state), counted={**_measured(state), **_requirements(state)}, view=view, filmed=filmed, film=_seconds(state), shown=_references(state), on_call=asked)
+    if "tools" in result:
+        # The answer is free text and may name a layer: of a paid effect the person's own words are kept instead.
+        said = tr("这件事不是设计特效，交给 Agent 用工坊的工具来做：{why}", why=result["tools"] if origin is None else state["prompt"])
+        ctx.log(said)
+        return {"goto": "make", "notices": [said]}
     graph, drawn = pack(ctx.store, result["graph"]) if origin is None else (result["graph"], {})
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
@@ -341,20 +422,26 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     if planning.to_simulate(graph) and (card := gas.obstacle(again=True)):
         ctx.log(tr("这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=str(card)))
     ctx.log(tr("方案来自 {planner}", planner=result["model"]))
-    effect = {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
-              "description": state["prompt"], **({} if origin is None else {"originPreset": origin})}
+    # An effect that was given another main colour where it stands keeps that, unless the design got a new one.
+    beside = (state.get("plan") or {}).get("beside") or []  # what earlier rounds had to change beside the mark is still in the design
+    recoloured = current and result["color"] == current["design"]["color"]
+    effect = {"name": state.get("name") or result["name"], "category": result["category"], "color": state["effect"]["color"] if recoloured else result["color"],
+              "description": request, **({} if origin is None else {"originPreset": origin})}
     return {
-        **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "effect": effect,
+        **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "own": result["own"], "effect": effect,
         # A round that nobody but the reference video asked for is looked through part by part before it counts.
-        "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures") if state.get(key) is not None} if change == COMPARE else None,
-        "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
-                 "referenceChecks": _requirements(state).get("referenceChecks") or result.get("referenceChecks"),
-                 "goal": media_review.goal(state, change, bool(state.get("history") and state["history"][-1]["decision"] == "review"))},
-        "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
+        "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures", "own", "plan") if state.get(key) is not None} if asked_for == COMPARE else None,
+        "plan": {**{key: result[key] for key in ("planner", "model", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
+                 "notices": list(dict.fromkeys([*beside, *((state.get("stood") or {}).get("unseen") or []), *result["notices"]])), "beside": list(dict.fromkeys([*beside, *result["beside"]])),
+                 "referenceChecks": _requirements(state).get("referenceChecks") or result["referenceChecks"],
+                 "goal": media_review.goal(state, asked_for, by_itself)},
+        "stood": {}, "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
     }
 
 
-def review_design(state: dict[str, Any]) -> InterruptRequest:
+def review_design(state: dict[str, Any]) -> InterruptRequest | None:
+    if state.get("goto") == "make":
+        return None
     graph, plan = _design(state), state["plan"]
     phases = graph["design"]["phases"]
     seconds = sum(p["frames"] * p["repeats"] for p in phases) / 30
@@ -385,8 +472,8 @@ def judge_design(state: dict[str, Any]) -> ResumeDecision:
 
 def apply_design(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     if decision.get("action") != "revise":
-        return {"goto": "", "history": [{"node": "design", "decision": "approve"}]}
-    return {"change": _note(decision), "goto": "design", "rounds": _rounds(state, "design"),
+        return {"history": [{"node": "design", "decision": "approve"}]}
+    return {"change": _note(decision), "goto": "design", "rounds": _rounds(state, "design"), "wishes": _wished(state, _note(decision)),
             "history": [{"node": "design", "decision": "revise"}]}
 
 
@@ -461,14 +548,17 @@ def review_textures(state: dict[str, Any]) -> InterruptRequest | None:
     }
 
 
-def _rejected(decision: ResumeDecision) -> dict[str, str]:
-    return {name: (row.get("note") or "").strip() for name, row in (decision.get("itemDecisions") or {}).items() if row.get("accept") is False}
+def _rejected(decision: ResumeDecision, state: dict[str, Any]) -> dict[str, str]:
+    """The pictures a person sent back, with what they said. Words without a verdict are about the picture when there is only one."""
+    refused = [name for name, row in (decision.get("itemDecisions") or {}).items() if row.get("accept") is False]
+    made = list(state["textures"])
+    return {name: gates.said_of(decision, name) for name in refused or (made if len(made) == 1 else [])}
 
 
 def validate_textures(decision: ResumeDecision, state: dict[str, Any]) -> None:
     if decision.get("action") != "revise":
         return
-    rejected = _rejected(decision)
+    rejected = _rejected(decision, state)
     if not rejected or not all(rejected.values()):
         raise Problem(422, tr("请给要重画的贴图写下修改说明"), code="WORKFLOW_NOTE_REQUIRED")
     unknown = sorted(set(rejected) - set(state["textures"]))
@@ -487,7 +577,10 @@ def judge_textures(state: dict[str, Any]) -> ResumeDecision:
 def apply_textures(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     if decision.get("action") != "revise":
         return {"goto": "", "history": [{"node": "textures", "decision": "approve"}]}
-    return {"redraw": _rejected(decision), "goto": "textures", "rounds": _rounds(state, "textures"),
+    rejected = _rejected(decision, state)
+    # What the person asks for here stays, however far it is from a reference video: the round is not looked through any more.
+    return {"redraw": rejected, "goto": "textures", "rounds": _rounds(state, "textures"), "before": None,
+            "wishes": _wished(state, "; ".join(f"{name}: {note}" for name, note in rejected.items())),
             "history": [{"node": "textures", "decision": "revise"}]}
 
 
@@ -521,7 +614,13 @@ def _sifted(ctx, state: dict[str, Any]) -> dict[str, Any]:
     graph, textures = _as_kept(found.graph, state.get("textures") or {}, state["before"].get("textures") or {})
     phases = {phase["id"]: phase["frames"] for phase in graph["design"]["phases"]}
     beats = [beat for beat in state["plan"]["beats"] if beat["frame"] < phases.get(beat["phase"], 0)]
-    return {**made, "design": {**_hold(ctx, state["effect"], graph, textures), "textures": textures, "plan": {**state["plan"], "beats": beats}}}
+    marked = state["before"].get("own")
+    own = None if marked is None else designing.grown(old, graph, marked, "id")  # a new layer may be gone again and one that was removed be back
+    plan = {**state["plan"], "beats": beats}
+    if marked is not None and not planning.strayed(old, graph, marked):  # nothing is left of what this round changed beside the mark
+        earlier = state["before"]["plan"].get("beside") or []
+        plan.update(beside=earlier, notices=[one for one in plan["notices"] if one in earlier or one not in plan["beside"]])
+    return {**made, "design": {**_hold(ctx, state["effect"], graph, textures), "textures": textures, "own": own, "plan": plan}}
 
 
 def _check_label(row):
@@ -572,6 +671,15 @@ def _still_failed(evidence):
     return any(row["status"] in ("failed", "unverified") and row["required"] for row in evidence.get("checks", []))
 
 
+def _marked(graph: dict[str, Any], own: list[str] | None) -> str:
+    """For whoever watches the whole effect: what alone may change in it. Otherwise a version goes back for what the change leaves as it was."""
+    if own is None:
+        return ""
+    names = [layer["name"] for layer in graph["layers"] if layer["id"] in own]
+    return (f" Only the layers {json.dumps(names, ensure_ascii=False) if names else 'that are gone from it by now'} may change; "
+            "the others are as they were before the request and stay so.")
+
+
 def preview(state: dict[str, Any]) -> dict[str, Any]:
     ctx, taken_back, changed = gates.context(), None, {}
     if state.get("before") and (state["plan"]["view"] or any(r["type"] == "match" for r in state["plan"].get("referenceChecks") or [])):
@@ -612,7 +720,8 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
             "profile": evidence.get("profile"), "contacts": compiled.contacts}, ensure_ascii=False, indent=2), encoding="utf-8")
         evidence["measurements"] = {"type": "file", "path": str(details)}
     result = check.assess(path, count=evidence["totalFrames"], rate=schema.FPS, goal=state["plan"].get("goal", state["prompt"]),
-                          references=state.get("pictures"), scope="This is the complete effect in its preview scene. Judge the effect, not the stage or scale figures.")
+                          references=state.get("pictures"), scope="This is the complete effect in its preview scene. Judge the effect, not the stage or scale figures."
+                          + _marked(graph, state.get("own")))
     evidence["mediaReview"] = result
     evidence["notes"].append(result["note"])
     if result["decision"] == "revise":
@@ -654,6 +763,11 @@ def _worse(state: dict[str, Any]) -> bool:
     return bool(best and current and best["preview"]["distance"]["value"] < current["value"])
 
 
+def _too_far(state: dict[str, Any]) -> bool:
+    """Whether that earlier version also has all the person has asked for in words, so that nothing speaks for the one at hand."""
+    return _worse(state) and all(one["after"] < state["best"]["preview"]["version"] for one in state.get("wishes") or [])
+
+
 def _in_vain(looks: list[float]) -> int:
     """How many of the last versions did not come clearly closer to the reference video than the ones before them."""
     near, vain = looks[0], 0
@@ -668,7 +782,7 @@ def compared(state: dict[str, Any]) -> list[str]:
     if len(looks) < 2 or not kept:
         return []
     far = "、".join(f"{one:g}" for one in looks)
-    return [tr("对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近", count=str(len(looks)), all=far, kept=str(kept)) if not _worse(state) else
+    return [tr("对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近", count=str(len(looks)), all=far, kept=str(kept)) if looks[kept - 1] == min(looks) else
             tr("对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版", count=str(len(looks)), all=far, kept=str(kept))]
 
 
@@ -693,7 +807,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
         summary += " · " + (tr("与参考视频的差距 {now}，上一版 {before}", now=shown["distance"]["value"], before=others[-1]) if others else
                             tr("与参考视频的差距 {now}", now=shown["distance"]["value"]))
     if not blocked:
-        options.append({"action": "approve", "label": tr("效果满意，完成"), "style": "primary"})
+        options.append({"action": "approve", "style": "primary", "label": tr("效果满意，替换选中的特效") if state.get("placed") else tr("效果满意，完成")})
     if shown["pairs"] or _still_failed(shown):
         options.append({"action": "review", "label": tr("对照参考再改一轮"), "style": "secondary"})
     elif media_review.decision(shown) == "revise":
@@ -712,7 +826,8 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
                  "referenceStatus": shown.get("referenceStatus", "unverified"),
                  "checks": [{k: v for k, v in row.items() if k != "path"} for row in shown.get("checks", [])],
                  "contributions": shown.get("contributions", []), "volumes": shown.get("volumes", []),
-                 "frames": shown["keyFrames"], "profile": shown.get("profile"), "cost": shown["cost"], "notes": shown["notes"], **_shown(state)},
+                 "frames": shown["keyFrames"], "profile": shown.get("profile"), "cost": shown["cost"],
+                 "notes": [*(state["plan"].get("beside") or []), *shown["notes"]], **_shown(state)},
     }
 
 
@@ -735,7 +850,10 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
 
 
 def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
-    """Automatic revisions respect both budgets. Only a person can bring an earlier version back."""
+    """Without a person a design made here goes on while rounds bring it closer to the references, within both budgets. A round that
+    compares starts from the nearest version and knows what the last one did, but only a person brings an earlier version back: when the
+    last one is farther away, the run ends as a draft. A nearer one without what the person has asked for since does not count. One that
+    was handed over stays as it is. What the checks found is left for the person as doubts."""
     if _still_failed(state["preview"]):
         allowed = min(const("again.effect_look"), int(gates.context().policy()["maxRework"]))
         can_change = state["plan"]["planner"] != "given" and (state.get("rounds") or {}).get("confirm", 0) < allowed
@@ -747,22 +865,26 @@ def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
     decision = media_review.decision(state["preview"])
     if decision == "revise" and not state["preview"]["pairs"] and rounds < int(gates.context().policy()["maxRework"]):
         return {"action": "review"}
-    return {"action": "retain" if _worse(state) or state["preview"]["blocked"] or decision in ("revise", "unavailable") else "approve"}
+    return {"action": "retain" if _too_far(state) or state["preview"]["blocked"] or decision in ("revise", "unavailable") else "approve"}
 
 
 def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     action = decision.get("action")
     if action in ("revise", "review"):
+        # Going on from here, a nearer version without the person's last words is none to return to.
+        here = {key: state[key] for key in VERSION if state.get(key) is not None} if _worse(state) and not _too_far(state) else None
+        said = {"wishes": _wished(state, _note(decision))} if action == "revise" else {"best": here, "tried": None} if here else {}
         change = _note(decision)
         if action == "review":
             change = COMPARE if state["preview"]["pairs"] or _still_failed(state["preview"]) else state["preview"]["mediaReview"]["note"]
-        return {"change": change, "goto": "design", "rounds": _rounds(state, "confirm"),
+        return {**said, "change": change, "goto": "design", "rounds": _rounds(state, "confirm"),
                 "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": action}]}
     if action == "fallback":
         best = state["best"]
         gates.context().log(tr("第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版", number=str(best["preview"]["version"]),
                                best=best["preview"]["distance"]["value"], now=state["preview"]["distance"]["value"]))
         return {**best, "previousMotionPath": state["preview"]["motionPath"], "change": "", "redraw": {}, "goto": "confirm",
+                "wishes": [one for one in state.get("wishes") or [] if one["after"] < best["preview"]["version"]],
                 "history": [{"node": "confirm", "decision": action}]}
     if action == "approve":
         for text in compared(state):
@@ -776,8 +898,9 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
 
 # ---------------------------------------------------------------------------------------------------------- deliver
 def deliver(state: dict[str, Any]) -> dict[str, Any]:
-    """The effect as a file the workshop and the scenes open, and the packages for the engines that were asked for. What
-    came from a paid effect lies in the library as one: sealed, and given out only through the export gate."""
+    """The effect as a file the workshop and the scenes open, the packages for the engines that were asked for, and the design
+    of the marked effect in the open scene. What came from a paid effect lies in the library as one: sealed, and given out
+    only through the export gate."""
     from ...presets import paid_export
     from ...vfx import native
 
@@ -809,7 +932,21 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
     for target in state.get("engines") or []:
         ctx.check_cancelled()
         packages.append(ctx.kept(f"package:{task}:{target}", lambda target=target: pack(target)))
-    return {"delivered": {"outputs": outputs, "path": str(path), "file": path.relative_to(folder.parents[2]).as_posix(), "packages": packages}, "goto": ""}
+    placed = _put_back(ctx, state, item) if state.get("placed") else {}
+    return {**placed, "delivered": {"outputs": outputs, "path": str(path), "file": path.relative_to(folder.parents[2]).as_posix(), "packages": packages}, "goto": ""}
+
+
+def _put_back(ctx: Any, state: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
+    """One step in the history of the scene, so that one undo takes it back. The entry of the library stays as it is."""
+    open_work.put_back(ctx, None)
+    ident, notices = state["context"]["itemId"], []
+    placed, new = workshop_steps.opened_effect(ctx, ident), {"vfx": item["graph"], "color": item["color"], "category": item["category"]}
+    if why := _closed(placed):
+        raise Problem(409, tr("选中的特效现在打不开，没有换成这次的结果：{why}", why=why), code="VFX_CLOSED")
+    if _on_stage(placed) != state["placed"]:
+        notices.append(tr("制作期间这个特效在场景里又被改过，已换成这次的结果；撤销一步可以回到改过的样子"))
+    open_work.change(ctx, {"type": "item.update", "target": "vfx", "id": ident, "patch": new}, origin=item.get("originPreset"))
+    return {"notices": notices}
 
 
 def route(state: dict[str, Any]) -> str | None:

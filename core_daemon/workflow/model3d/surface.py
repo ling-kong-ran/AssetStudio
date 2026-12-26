@@ -945,7 +945,7 @@ def _max_rework() -> int:
 def _can_switch(state: dict[str, Any]) -> bool:
     choice = (state.get("component") or {}).get("backendChoice") or {}
     tried, backend = list(state.get("tried") or []), state.get("backend")
-    if choice.get("by") == "user" or tried.count(backend) < 2:
+    if choice.get("by") in ("user", "request") or tried.count(backend) < 2:
         return False
     return any(b != backend and tried.count(b) < 2 for b in choice.get("available") or [])
 
@@ -1295,8 +1295,10 @@ def route_partreview(state: dict[str, Any]) -> str | None:
 
 
 def part_output(state: dict[str, Any]) -> dict[str, Any]:
-    """What the child run hands to its parent: the best version."""
-    return {k: v for k, v in state["best"].items() if k != "others"}
+    """What the child run hands to its parent: the best version, and the builder if a person chose it on the way."""
+    comp = state.get("component") or {}
+    chosen = {"chosenBackend": comp["backend"]} if (comp.get("backendChoice") or {}).get("by") == "user" else {}
+    return {**{k: v for k, v in state["best"].items() if k != "others"}, **chosen}
 
 
 def surface_nodes(stage: str) -> list[NodeSpec]:

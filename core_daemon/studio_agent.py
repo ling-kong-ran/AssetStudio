@@ -443,7 +443,7 @@ def _exec_tool(
             return {"ok": True, "audio": {"id": entry["id"], "name": entry["name"]}}
 
         if name == "start_sound_task":
-            run, title = _start_workshop(store, "sfx.make", args)
+            run, title = _start_workshop(store, "sfx.standard", args)
             tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动声音设计任务：{name}", name=title)})
             return {"ok": True, "runId": run}
 

@@ -15,17 +15,15 @@ from motion_fixtures import track
 from PIL import Image
 
 from core_daemon import blender as blender_module
-from core_daemon import ai, motion_edit, motion_engine, motion_export, motion_t2m, motion_tools, rig_linter
-from core_daemon.ai.pictures import Film
-from core_daemon.ai.work import Helper
-from core_daemon.presets import store as preset_store
+from core_daemon import motion_edit, motion_export, motion_tools, rig_linter
 from core_daemon.store import Problem, ProductionError, Store
-from core_daemon.workflow.graphs import motion as motion_graph
+from core_daemon.workflow import registry
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.runtime import WorkflowRuntime
 from workflow_fixture import wait_for
 
-DEFN = motion_graph.DEFINITION
+registry.load_builtin()
+DEFN = registry.get("motion.standard")
 FRAMES = 60
 
 
@@ -101,7 +99,7 @@ def assets(store: Store) -> dict[str, str]:
     """The input of a run: a clip and the character it goes onto."""
     motion = store.import_bytes(cast_clip(), "wave.glb", source="motion", skeleton_standard=STANDARD)
     model = store.import_bytes(engine_character(a_pose=True), "hero.glb", source="local", skeleton_standard=STANDARD)
-    return {"motionId": motion["id"], "modelId": model["id"]}
+    return {"assetId": motion["id"], "modelId": model["id"]}
 
 
 # ---------------------------------------------------------------- driving a run
@@ -111,7 +109,7 @@ def drive(store: Store, data: dict[str, Any], policy: dict[str, Any] | None = No
           answer: Callable[[int], dict] = lambda nth: {"action": "approve"}) -> tuple[dict, list[dict]]:
     """Run to the end; the nth stop is answered with `answer(nth)`. Returns the run and its stops."""
     runtime = WorkflowRuntime.for_store(store)
-    run_id = runtime.start("motion.standard", data, policy=policy or {"mode": "auto"})["run_id"]
+    run_id = runtime.start("motion.standard", {"deliver": data}, policy=policy or {"mode": "auto"})["run_id"]
     seen: list[dict] = []
     deadline = time.time() + 90
     while time.time() < deadline:
@@ -148,27 +146,18 @@ def animations(store: Store, asset_id: str):
 # ---------------------------------------------------------------- input
 
 
-def test_the_input_is_completed(store, assets, tmp_path, blender):
-    ready = DEFN.prepare(store, {**assets, "name": " hi "})
-    assert (ready["source"], ready["modelId"], ready["name"]) == ("motion", assets["modelId"], "hi")
-    assert (ready["retarget"], ready["clips"], ready["export"]) == ({}, [], None)
-    video = tmp_path / "ref.mp4"
-    video.write_bytes(b"x")
-    for given, source in (({"prompt": " wave and then bow "}, "text"), ({"presetId": "walk"}, "preset"),
-                          ({"videoPath": str(video)}, "video"), ({"videoPrompt": "a bow"}, "generated_video")):
-        ready = DEFN.prepare(store, {**given, "mannequin": "male"})
-        assert ready["source"] == source and ready["modelId"] is None
+def test_the_input_is_completed(store, assets, blender):
+    ready = DEFN.prepare(store, {"deliver": assets})
+    assert ready["modelId"] == assets["modelId"] and ready["clip"]["assetId"] == assets["assetId"]
+    assert (ready["deliver"]["clips"], ready["deliver"]["export"]) == ([], None)
 
 
 @pytest.mark.parametrize("bad", [
-    {"motionId": None},
+    {"assetId": None},
     {"prompt": "wave"},
-    {"motionId": "nope"},
+    {"assetId": "nope"},
     {"modelId": "nope"},
-    {"motionId": None, "videoPath": "missing.mp4"},
-    {"motionId": None, "videoPrompt": "a bow", "seconds": 5},
     {"mannequin": "robot"},
-    {"provider": "magic"},
     {"retarget": {"speedy": True}},
     {"clips": [{"name": "x"}]},
     {"clips": [{"presetId": "walk_cycle"}]},
@@ -180,28 +169,32 @@ def test_the_input_is_completed(store, assets, tmp_path, blender):
 ], ids=str)
 def test_input_that_cannot_be_used_is_refused_before_the_run(store, assets, bad, blender):
     with pytest.raises(Problem) as err:
-        DEFN.prepare(store, {**assets, **bad})
+        DEFN.prepare(store, {"deliver": {**assets, **bad}})
     assert (err.value.status, err.value.code) == (422, "WORKFLOW_BAD_INPUT")
 
 
-def test_what_the_audit_needs_is_asked_for_before_a_clip_is_made(store, assets, tmp_path, blender, monkeypatch):
-    video = tmp_path / "ref.mp4"
-    video.write_bytes(b"x")
-    alone = [{"motionId": assets["motionId"]}, {"prompt": "wave"}, {"presetId": "walk_cycle"}, {"videoPath": str(video)}, {"videoPrompt": "a bow"}]
-    for given in alone:
-        with pytest.raises(Problem) as err:
-            DEFN.prepare(store, given)
-        assert (err.value.status, err.value.code) == (422, "MANNEQUIN_REQUIRED")
-        assert DEFN.prepare(store, {**given, "mannequin": "female"})
+def test_a_motion_is_either_handed_over_or_changed(store, assets, blender):
+    """Nothing that belongs to the other is dropped without a word."""
+    with pytest.raises(Problem, match="prompt") as err:
+        DEFN.prepare(store, {"deliver": assets, "prompt": "slower"})
+    assert err.value.status == 422
+
+
+def test_what_the_audit_needs_is_asked_for_before_a_clip_is_worked_on(store, assets, blender, monkeypatch):
+    alone = {"assetId": assets["assetId"]}
+    with pytest.raises(Problem) as err:
+        DEFN.prepare(store, {"deliver": alone})
+    assert (err.value.status, err.value.code) == (422, "MANNEQUIN_REQUIRED")
+    assert DEFN.prepare(store, {"deliver": {**alone, "mannequin": "female"}})
     # A clip that brings its own body is shown on that one.
-    assert DEFN.prepare(store, {"motionId": assets["modelId"]})["mannequin"] is None
+    assert DEFN.prepare(store, {"deliver": {"assetId": assets["modelId"]}})["modelId"] is None
 
     def missing(store=None):
         raise blender_module.NotInstalled("no Blender here")
 
     monkeypatch.setattr("core_daemon.blender.executable", missing)
     with pytest.raises(Problem, match="no Blender here"):
-        DEFN.prepare(store, assets)
+        DEFN.prepare(store, {"deliver": assets})
 
 
 # ---------------------------------------------------------------- what is done about a fault
@@ -212,19 +205,19 @@ def test_what_the_audit_needs_is_asked_for_before_a_clip_is_made(store, assets, 
     (["GROUND_PENETRATION"], {"cleanedAgain": True}, None),  # what one cleaning left, a second one leaves too
     (["SKIRT_ARM_WEIGHT_BLEED", "FOOT_SKATING"], {}, {"repair": True, "clean": True}),
     # An option of the retarget is an answer only while it is off.
-    (["WEAPON_TORSO_CLIP"], {"retarget": {"antiClip": False}}, {"retarget": {"antiClip": True}}),
+    (["WEAPON_TORSO_CLIP"], {"deliver": {"retarget": {"antiClip": False}}}, {"retarget": {"antiClip": True}}),
     (["WEAPON_TORSO_CLIP"], {}, None),
     (["SKIRT_ARM_WEIGHT_BLEED"], {"repaired": True}, None),
     (["SKIRT_ARM_WEIGHT_BLEED"], {"modelId": None}, None),
     (["NO_ARMATURE"], {}, None),
 ])
 def test_a_fault_is_sent_back_only_to_a_step_that_answers_it(codes, more, plan):
-    state = {"audit": {"pass": False, "issues": [fault(code) for code in codes], "frames": []}, "modelId": "m1", **more}
+    state = {"audit": {"pass": False, "issues": [fault(code) for code in codes], "frames": []}, "modelId": "m1", "deliver": {}, **more}
     alone = steps.judge_audit(state)
     offered = "revise" in [option["action"] for option in steps.review_audit(state)["options"]]
     if plan:
         assert alone["action"] == "revise" and alone["formValues"] == {"fix": plan} and offered
-        assert steps.judge_audit({**state, "round": 2}) == {"action": "approve"}  # out of rounds
+        assert steps.judge_audit({**state, "auditRound": 2}) == {"action": "approve"}  # out of rounds
     else:
         assert alone == {"action": "approve"} and not offered
 
@@ -293,7 +286,7 @@ def test_notes_and_marked_frames_come_back_and_the_rounds_are_capped(store, asse
 def test_an_unattended_run_repairs_the_character_and_cleans_the_clip(store, assets, blender):
     blender.faults = [[fault("SKIRT_ARM_WEIGHT_BLEED")], []]
     jerky = store.import_bytes(cast_clip(spike=True), "jerky.glb", source="motion", skeleton_standard=STANDARD)["id"]
-    run, seen = drive(store, {**assets, "motionId": jerky})
+    run, seen = drive(store, {**assets, "assetId": jerky})
     digest = done((run, seen))
     assert seen == [] and digest["passed"] is True and digest["issues"] == []
     assert blender.calls == ["audit", "diagnose", "repair", "audit", "diagnose"]
@@ -310,14 +303,14 @@ def test_an_unattended_run_repairs_the_character_and_cleans_the_clip(store, asse
 def test_a_person_can_send_a_frame_back_to_an_edit(store, assets, blender):
     edit = {"joint": "RightUpperArm", "frame": 12, "rotation": [10.0, 0.0, 0.0]}
     run, seen = drive(store, assets, {"mode": "key"}, lambda nth: {
-        "action": "revise", "note": "arm goes through the body", "formValues": {"fix": {"edit": edit}}} if nth == 1 else {"action": "approve"})
+        "action": "revise", "formValues": {"fix": {"edit": edit}}} if nth == 1 else {"action": "approve"})
     digest = done((run, seen))
     assert [item["node_id"] for item in seen] == ["audit", "audit"]
     edited, = operations(store, "motion_edit")
     assert (edited["params"]["joint"], edited["params"]["frame"]) == ("RightUpperArm", 12)
     # The retarget after the edit used the edited clip, not the original one.
     before, after = [op["motionId"] for op in operations(store, "motion_retarget")]
-    assert before == assets["motionId"] != after
+    assert before == assets["assetId"] != after
     assert len(animations(store, digest["assetId"])[1]) == 1
 
 
@@ -331,8 +324,8 @@ def test_an_edit_that_lacks_something_is_asked_for_again_and_says_what(store, as
 
 
 def test_without_a_character_the_clip_is_shown_on_the_body_that_was_named_and_delivered_as_it_is(store, assets, blender):
-    alone = {"motionId": assets["motionId"], "mannequin": "female"}
-    assert done(drive(store, alone))["assetId"] == assets["motionId"]
+    alone = {"assetId": assets["assetId"], "mannequin": "female"}
+    assert done(drive(store, alone))["assetId"] == assets["assetId"]
     assert operations(store, "motion_retarget") == []
 
 
@@ -355,8 +348,8 @@ def test_a_health_check_that_broke_down_is_no_verdict_and_the_pictures_are_kept(
 
 
 def test_more_clips_are_packed_with_the_first_one(store, assets, blender):
-    name = store.asset(assets["motionId"])["name"]
-    clips = [{"name": name, "assetId": assets["motionId"]}, {"name": Path(name).stem, "assetId": assets["motionId"]},
+    name = store.asset(assets["assetId"])["name"]
+    clips = [{"name": name, "assetId": assets["assetId"]}, {"name": Path(name).stem, "assetId": assets["assetId"]},
              {"name": "Fall", "presetId": "death_collapse"}, {"name": "Walk", "presetId": "walk_cycle"}]
     digest = done(drive(store, {**assets, "packName": "set.glb", "clips": clips}))
     assert store.asset(digest["assetId"])["name"] == "set.glb"
@@ -379,66 +372,3 @@ def test_a_package_is_exported_when_asked_for(store, assets, blender, monkeypatc
     assert (given["fmt"], given["skeleton_standard"], given["fps"]) == ("glb", "unity", 60)
     motion, = given["motion_ids"]
     assert store.history(motion)[0]["operation"]["kind"] == "motion_retarget"
-
-
-# ---------------------------------------------------------------- the other ways to get a clip
-
-
-def test_a_sentence_goes_once_and_unchanged_to_the_chosen_source(store, assets, blender, monkeypatch):
-    asked: list[tuple[str, str]] = []
-
-    def generate(request, *, provider, store):
-        asked.append((request.prompt, provider))
-        return motion_t2m.T2MResult(glb_bytes=cast_clip(), name="made", provider=provider, skeleton_standard=STANDARD, motion_category="interact")
-
-    monkeypatch.setattr(motion_t2m, "generate_text_motion", generate)
-    done(drive(store, {"prompt": "wave then bow", "provider": "local_neural", "modelId": assets["modelId"]}))
-    assert asked == [("wave then bow", "local_neural")]
-    made, = operations(store, "motion_text")
-    assert (made["prompt"], made["provider"]) == ("wave then bow", "local_neural")
-    onto, = operations(store, "motion_retarget")
-    assert store.asset(onto["motionId"])["motionCategory"] == "interact"
-
-
-def test_a_preset_is_used_only_if_the_account_may(store, assets, blender, monkeypatch):
-    done(drive(store, {"presetId": "walk_cycle", "modelId": assets["modelId"]}))
-    assert [op["presetId"] for op in operations(store, "cc0_preset")] == ["walk_cycle"]
-
-    def not_yours(asset: str):
-        raise Problem(403, f"not yours: {asset}")
-
-    monkeypatch.setattr(preset_store, "check", not_yours)
-    refused, _ = drive(store, {"presetId": "punch_jab", "modelId": assets["modelId"]})
-    assert refused["status"] == "failed" and "not yours: motion.punch_jab" in refused["error"]
-    assert len(operations(store, "cc0_preset")) == 1
-
-
-@pytest.mark.parametrize("generated", [False, True], ids=["own-video", "generated-video"])
-def test_the_motion_of_a_video_is_cleaned_before_it_is_used(store, assets, blender, monkeypatch, tmp_path, generated):
-    video = tmp_path / "ref.mp4"
-    video.write_bytes(b"not really a video")
-    asked: list[tuple[str, int, str]] = []
-
-    def generate(ctx, prompt, *, seconds, task, references):
-        assert references == []
-        asked.append((prompt, seconds, task))
-        return Film(video, Helper("channel", "google_flow", "Google Flow", "m"), {"provider": "google_flow", "seconds": seconds})
-
-    # The person sinks into the ground, and the arm flips for one frame.
-    arm = [(115 if i == 10 else 0, 0, 0) for i in range(24)]
-    recorded = engine_clip(frames=24, hips=[(0, -0.08, 0)] * 24, turns={"RightUpperArm": arm})
-    monkeypatch.setattr(ai, "film", generate)
-    monkeypatch.setattr(motion_engine, "video_motion_glb", lambda path, foot_lock=True: recorded)
-    given = {"videoPrompt": "a knight thrusts forward", "seconds": 6} if generated else {"videoPath": str(video), "name": "thrust"}
-    done(drive(store, {**given, "modelId": assets["modelId"]}))
-    if generated:
-        (prompt, seconds, task), = asked  # paid for once
-        assert prompt.endswith("a knight thrusts forward") and (seconds, task) == (6, "motion-reference")
-    else:
-        assert asked == []
-    read, = operations(store, "motion_video")
-    assert read["originalFilename"] == "ref.mp4" and read["inputSha256"]
-    cleaned, = operations(store, "motion_clean")
-    assert cleaned["spikesFixed"] >= 1
-    for measure in ("maxGroundPenetrationMeters", "maxAngularVelocityDegPerSec"):
-        assert cleaned["after"][measure] < cleaned["before"][measure]

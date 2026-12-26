@@ -10,6 +10,7 @@ import operator
 from typing import Annotated, Any, Literal, TypedDict
 
 Backend = str  # "blender", or a site of `provider_login.SITES`
+FormType = Literal["organic", "hard_surface"]  # what the words mean: plan.FORM_TYPE_MEANING
 AssetType = Literal["rigid_assembly", "organic_character", "cutout_foliage"]
 
 
@@ -61,8 +62,10 @@ class ComponentSpec(TypedDict, total=False):
     cropSufficient: bool             # explicit evidence that no extra view is required
     inferred: list[str]              # sides that the concept does not show and the AI made up
     joint: dict[str, Any] | None
+    formType: FormType               # how its surface runs; not in models planned before there was this field
     backend: Backend | None
-    backendChoice: dict[str, Any]    # {"by": "agent"|"user", "reason": str, "tried": [...]}
+    # {"by": "user"|"request"|"form"|"agent", "reason", "tried", "available", "switch", "out": {site: why it was left}}
+    backendChoice: dict[str, Any]
     cropBox: list[float]             # [left, top, right, bottom] of one clear instance, 0..1 of the concept image
     cropPath: str | None             # enlarged crop of this part from the concept image
     triangleBudget: int
@@ -97,6 +100,7 @@ class Part(TypedDict, total=False):
     attempts: int
     accepted: bool                   # a person took this very version: no other one takes its place
     singlePath: str | None           # the one picture of the part that a model website was given
+    chosenBackend: Backend           # only when a person chose the builder: it holds for a rework of the part too
 
 
 class Model3DState(TypedDict, total=False):

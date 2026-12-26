@@ -23,8 +23,8 @@ and keep moving members apart as long as there is room.
 Model every visible feature; assign the small ones as details, never as individual jobs. Use fewer modules for
 a simple object. Make every member substantial. Keep coupled fixed and moving members in the same module.
 The tool builds custom lofts, offset profiles, cutouts, recessed panels, curved sweeps, tapered solids,
-facets, path arrays and seeded surface variation. If the primary subject
-requires organic sculpting, cloth simulation or freeform anatomy, return {"freeform":true} instead.
+facets, path arrays and seeded surface variation. "formType" of a member is {form_types}
+{freeform}, return {"freeform":true} instead: such an asset is planned part by part.
 
 Establish one scale, perspective, balanced proportions, shared materials and lighting-independent sRGB colours.
 Y up in metres, centred on x=z=0, ground y=0, +Z front. Use a common grid for all mounts and boundaries.
@@ -56,7 +56,7 @@ short concrete phrases with location, shape and depth. Avoid restating coordinat
   "groups": {"module_id":"label"},
   "layout": {
     "member_id":{"group":"module_id","label":"label","form":"form and contact description",
-      "details":["feature","feature"],"finish":"finish_id finish_id",
+      "formType":"hard_surface or organic","details":["feature","feature"],"finish":"finish_id finish_id",
       "poses":[[x,y,z,width,height,depth,yaw,pitch,roll,left,top,right,bottom]],
       "mountOn":["member_id"],"embedIn":["member_id"],"thin":false,"inferred":["unseen side"],
       "joint":{"parent":"member_id","type":"hinge","axis":"X","origin":[x,y,z],"range":[min,max]}}
@@ -122,10 +122,16 @@ def reference_outline(image):
     return {"rim": rim, "openings": [points for i in holes if (points := landmarks(i, 10))]}
 
 
-def lead_request(capacity, most, prior=None, outline=None):
-    """`most`: the members of the whole plan. No module is without one, so there are not more modules either."""
+def lead_request(capacity, most, prior=None, outline=None, organic=False):
+    """`most`: the members of the whole plan. No module is without one, so there are not more modules either.
+    `organic`: single organic members are planned as modules too, because no website can build them."""
+    from .plan import FORM_TYPE_MEANING
+
     n = min(most, max(4, min(MAX_MODULES, int(capacity))))
     prompt = REQUEST.replace("{few}", str(min(4, n))).replace("{capacity}", str(n)).replace("{most}", str(most))
+    prompt = prompt.replace("{form_types}", FORM_TYPE_MEANING).replace("{freeform}", "If " + (
+        "the primary subject is organic" if organic else "any member of the asset is organic")
+        + ", or the brief names the tool or website that is to build a part")
     if prior:
         prompt += (
             "\nIndependent perspective estimate from straight edges (weak evidence, axes may swap). "
@@ -162,7 +168,7 @@ def grouped(raw):
     if "modules" in raw or "parts" in raw:
         raise ValueError("use only one layout, without a second inventory")
     modules = {}
-    options = {"mountOn", "embedIn", "inferred", "joint", "thin", "cropBox"}
+    options = {"mountOn", "embedIn", "inferred", "joint", "thin", "cropBox", "formType", "backend"}
     for pid, record in records.items():
         if not isinstance(record, dict) or not isinstance(record.get("group"), str):
             raise ValueError(f"{pid}: supply an object with a group ID")  # noqa: TRY004 - `ai.ask` sends a ValueError back
@@ -233,7 +239,7 @@ def member(row, group_id, palette):
         "details": details,
         "material": " ".join(keys),
         "placements": [_placement(v) for v in placements],
-        **{k: opt[k] for k in ("embedIn", "mountOn", "thin", "inferred", "joint", "cropBox") if k in opt},
+        **{k: opt[k] for k in ("embedIn", "mountOn", "thin", "inferred", "joint", "cropBox", "formType", "backend") if k in opt},
     }
 
 
@@ -332,7 +338,7 @@ def repair_rows(raw, verify, error):
         'Repair the listed planning rows only. Return {"replacements":{"member_id":member_array,...}}. '
         "Keep IDs, geometry, details, options and placements intact except where the reported issue "
         "requires a correction. A member is [id,label,form,[details],space-separated finish IDs,"
-        "[[x,y,z,w,h,d,yawDeg,imageBox?],...],options?]. Y up, metres, ground Y=0. "
+        '[[x,y,z,w,h,d,yawDeg,imageBox?],...],{"formType":"hard_surface" or "organic",...options}]. Y up, metres, ground Y=0. '
         "Use member IDs for mounts, embeds and joint parents. Do not repeat the full plan. "
         + compact({"targetLength": length, "finishIds": list(palette), "inventory": list(index), "repair": failed})
     )

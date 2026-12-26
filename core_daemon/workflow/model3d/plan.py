@@ -52,6 +52,23 @@ def save_concept(source: Path | bytes, folder: Path, name: str = "concept.png") 
 
 BACKENDS = (("blender", tr("Blender AI 建模")), *((site, row["label"]) for site, row in provider_login.SITES.items()))
 BACKEND_IDS = tuple(key for key, _ in BACKENDS)
+FORM_TYPES = ("organic", "hard_surface")
+FORM_TYPE_MEANING = (
+    '"organic" when its surface flows freely and without interruption, so that it is sculpted; "hard_surface" when its surface is made of flat '
+    "or evenly curved faces that meet in edges, so that it is constructed to measure. It says how the surface runs, not what the part is, "
+    "belongs to or is made of."
+)
+
+
+def expected_builder(comp: dict[str, Any]) -> str | None:
+    """Who builds the part unless a person says otherwise. None for an organic one: the website is found when it is its turn."""
+    return comp.get("backend") or ("blender" if comp.get("formType") == "hard_surface" else None)
+
+
+def builder_meta(comp: dict[str, Any]) -> dict[str, Any]:
+    """What a review shows about the builder of a part."""
+    builder = expected_builder(comp)
+    return {"backendOptions": backend_options(), "formType": comp.get("formType"), **({"recommended": builder} if builder else {})}
 
 
 def backend_options() -> list[dict[str, str]]:
@@ -632,6 +649,7 @@ false), inferred (a list of texts naming features the image does not show, [] wh
 clear instance) and placements. Set "joint" to null for fixed parts. A moving part needs a joint with parent id,
 type (hinge, slide, spin), axis (X, Y or Z), range [low,high] including zero in degrees or metres except spin,
 and origin [x,y,z] on the first placement's world axis except slide.
+Set "formType" of every part: {form_types} When one object has surfaces of both types and they can be separated, make them different parts as long as there is room. Set "backend" to one of {backends} only for a part that the user's modelling brief wants built with that tool or website, and to null when the brief names none. Say nothing else about how a part is built.
 4. Each placement needs a unique id, centerYUp, sizeYUp in metres, rotationYDeg and mirrorX. Use Y up, +Z
 front, ground at y=0 and centre on x=z=0. Include the individual imageBox for each clearly visible copy.
 Omit it for uncertain or hidden copies. Bounds are [left,top,right,bottom] in 0..1 image coordinates.
@@ -641,9 +659,10 @@ Set "cropSufficient": true only for a simple static part whose silhouette, depth
 are unambiguous from one clear crop plus dimensions. Otherwise omit it.
 Rules: list every copy the model has, in at most {most} part types. Every part type is drawn and built on its own, so \
 equal parts are one type with several placements. When you counted more kinds than that, "visibleKinds" stays what you \
-counted: join fixed neighbours into one part, the smallest first, name all that was joined in its details, give it \
-boxes that hold all of it, and keep a part that moves on its own apart as long as there is room for it. Preserve each visible detail on its own host. Do not decide how a \
-part is built. Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
+counted: join fixed neighbours into one part, the smallest first and those of one "formType" before others, name all \
+that was joined in its details, give it boxes that hold all of it and the "formType" of most of its surface, and keep a \
+part that moves on its own apart as long as there is room for it. Preserve each visible detail on its own host. \
+Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
 "targetLength" is the longest side of the whole model in metres.
 {feedback}
 Return one JSON object with visibleKinds, targetLength, notes and a parts array."""
@@ -652,7 +671,7 @@ SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part
 {listing}
 Look again for visible geometry absent from this inventory, including smaller structures.
 Do not repeat listed parts, nor what stands behind them: that is already planned as part of them. {room} Each missing part has these fields: id (letters, digits and underscores), label, \
-assembly, description and material as text; details as a list of 1 to 12 texts; embedIn and mountOn as lists of \
+assembly, description and material as text; formType, {form_types} details as a list of 1 to 12 texts; embedIn and mountOn as lists of \
 part ids, listed or new ([] when none); inferred as a list of texts naming features the image does not show \
 ([] when none); thin as true or false; cropBox as [left, top, right, bottom] in 0..1 or null; joint as null for a \
 part that does not move. A moving part's joint is {{"parent": part id, "type": "hinge", "slide" or "spin", \
@@ -793,6 +812,14 @@ def normalise_part(raw: Any) -> dict[str, Any]:
         "embedIn": texts("embedIn"), "thin": bool(raw.get("thin", False)),
         "inferred": texts("inferred"),
     }
+    if raw.get("formType") in FORM_TYPES:
+        part["formType"] = raw["formType"]
+    else:
+        refused["formType"] = f"formType of '{pid}' must be one of {', '.join(FORM_TYPES)}"
+    if raw.get("backend") in BACKEND_IDS:
+        part.update(backend=raw["backend"], backendChoice={"by": "request", "reason": ""})
+    elif raw.get("backend") is not None:
+        refused["backend"] = f"backend of '{pid}' must be null or one of {', '.join(BACKEND_IDS)}"
     part["cropSufficient"] = raw.get("cropSufficient") is True
     if raw.get("primitive") in PRIMITIVES:
         part["primitive"] = raw["primitive"]
@@ -1103,7 +1130,7 @@ _XYZ: dict[str, Any] = {"type": "array", "items": {"type": "number"}, "minItems"
 # One part type as normalise_part and the joint declaration accept it.
 PART_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "required": ["id", "label", "description", "details", "placements"],
+    "required": ["id", "label", "description", "details", "formType", "placements"],
     "properties": {
         "id": {"type": "string", "pattern": _ID.pattern},
         "label": {"type": "string"},
@@ -1111,6 +1138,9 @@ PART_SCHEMA: dict[str, Any] = {
         "description": {"type": "string", "minLength": 1},
         "details": {**_TEXTS, "minItems": 1},
         "material": {"type": "string"},
+        "formType": {"type": "string", "enum": list(FORM_TYPES), "description": FORM_TYPE_MEANING},
+        "backend": {"anyOf": [{"type": "string", "enum": list(BACKEND_IDS)}, {"type": "null"}],
+                    "description": "what the user's brief wants this part built with; null when it names nothing"},
         "embedIn": {**_TEXTS, "description": "ids of other listed parts this part may intersect"},
         "mountOn": {**_TEXTS, "description": "ids of other listed parts this part rests on"},
         "thin": {"type": "boolean"},
@@ -1185,7 +1215,7 @@ SECOND_LOOK_SCHEMA: dict[str, Any] = {
 }
 
 
-def _correct_placements(state: State, files: dict[str, Path], given: str = "") -> dict:
+def _correct_placements(state: State, files: dict[str, Path], given: str) -> dict:
     """Correct a measured blockout without regenerating a validated inventory."""
     parts = [state["components"][cid] for cid in state["order"]]
     length = state["targetLength"]
@@ -1251,7 +1281,7 @@ def _split_name(state):
     return f"split:round{int(state.get('planRound') or 0)}"
 
 
-def _module_split(state, files, most, given_pictures=""):
+def _module_split(state, files, most, drawable, given_pictures=""):
     from .camera_lines import camera_prior
 
     capacity = gates.context().parallel_capacity()
@@ -1283,6 +1313,9 @@ def _module_split(state, files, most, given_pictures=""):
             raise
         from . import assembly_review
         design["reviewMode"]=assembly_review.MODE
+        if own := [part["label"] for part in validated["parts"] if _needs_builder(part, drawable)]:
+            gates.context().log(tr("模块化建模做不了 {names}，改为逐个零件规划", names="、".join(own)))
+            return {"assetType": raw_asset_type} if raw_asset_type else {}
         design["capacity"] = capacity
         design["conceptSha256"] = concept_sha
         if prior:
@@ -1297,12 +1330,48 @@ def _module_split(state, files, most, given_pictures=""):
         )
     return _ask_once(
         gates.context(), _split_name(state),
-        module_plan.lead_request(capacity, most, prior, outline) + extra_note + "\n" + _feedback(state) + given_pictures,
+        module_plan.lead_request(capacity, most, prior, outline, organic=not drawable) + extra_note + "\n" + _feedback(state) + given_pictures,
         check, files=files, schema=MODULE_SPLIT_SCHEMA,
     )
 
 
-def _second_look_modules(state, files, parts, length, design, room, given=""):
+def _needs_builder(part: dict[str, Any], drawable: bool) -> bool:
+    """Whether the workers that construct modules cannot make this part, so that its builder is chosen for it alone (build.choose).
+    When nobody can draw the picture that a website needs, there is nothing to choose for an organic part."""
+    return bool(part.get("backend")) or (drawable and part["formType"] == "organic")
+
+
+def _split_by_part(state: State, files: dict[str, Path], asset_type: str | None, most: int, given: str) -> dict[str, Any]:
+    if not state.get("planRound"):
+        from . import sheets  # it imports this module
+
+        sheets.warn_undrawn(gates.context(), state)
+    if asset_type is None:
+        guidance = "\n" + ASSET_TYPE_CHOICE
+    elif asset_type == "organic_character":
+        guidance = (
+            "\nStructural assetType is organic_character: plan a continuous deformable organic/character body "
+            "mesh (plus only explicitly separate attached props if needed) suitable for skeletal rigging and "
+            "Motion Studio handoff, NOT rigid box-fitted hard-surface panel splits."
+        )
+    elif asset_type == "cutout_foliage":
+        guidance = (
+            "\nStructural assetType is cutout_foliage: preserve open double-sided alpha-masked leaf/frond "
+            "cards rather than enclosing foliage into solid boxes."
+        )
+    else:
+        guidance = ""
+    checked = check_split if asset_type else _check_split_with_type
+    plan = _ask_once(
+        gates.context(), _split_name(state),
+        SPLIT_PROMPT.format(most=most, feedback=_feedback(state), primitives=", ".join(PRIMITIVES), form_types=FORM_TYPE_MEANING,
+                            backends=", ".join(BACKEND_IDS)) + guidance + given,
+        _only_fields("parts", lambda raw: checked(raw, most)), files=files, schema=SPLIT_SCHEMA,
+    )
+    return {"assetType": asset_type, **plan} if asset_type else plan
+
+
+def _second_look_modules(state, files, parts, length, design, room, given):
     def check(raw):
         if isinstance(raw.get("missing"), dict):
             _check_room(sum(len(rows) for rows in raw["missing"].values() if isinstance(rows, list)), room)
@@ -1317,7 +1386,8 @@ def _second_look_modules(state, files, parts, length, design, room, given=""):
     return ai.ask(
         gates.context(),
         module_plan.CHECK.replace("{room}", str(room)) + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
-        "[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],options?]. Y-up metres, +Z front. "
+        '[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],{"formType":type,...options}]. Y-up metres, +Z front. '
+        f"The type is {FORM_TYPE_MEANING} "
         + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}) + "\n" + _grown_text(parts) + given,
         check, files=files, schema=MODULE_SECOND_LOOK_SCHEMA, agent=True,
     ).value
@@ -1343,42 +1413,16 @@ def split(state: State) -> dict[str, Any]:
     correcting = bool(state.get("order") and state.get("targetLength") and not state.get("planFeedback") and not raised
                       and (state.get("blockout") or {}).get("issues")
                       and (state.get("blockout") or {}).get("passed") is False)
-    plan = {}
+    plan, drawable = {}, False
     if correcting:
         plan = {**_correct_placements(state, files, given), "modulePlan": state.get("modulePlan")}
     elif (explicit_asset_type != "organic_character"
           and state.get("inputKind") == "concept" and not state.get("sheetPath")
           and getattr(ctx, "unattended", lambda: False)()):
-        plan = _module_split(state, files, most, given)
-    plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
-    if not plan or "parts" not in plan:
-        if not state.get("planRound"):
-            from . import sheets  # it imports this module
-
-            sheets.warn_undrawn(ctx, state)
-        type_guidance = ""
-        effective_for_prompt = explicit_asset_type or plan_asset_type
-        if effective_for_prompt is None:
-            type_guidance = "\n" + ASSET_TYPE_CHOICE
-        elif effective_for_prompt == "organic_character":
-            type_guidance = (
-                "\nStructural assetType is organic_character: plan a continuous deformable organic/character body "
-                "mesh (plus only explicitly separate attached props if needed) suitable for skeletal rigging and "
-                "Motion Studio handoff, NOT rigid box-fitted hard-surface panel splits."
-            )
-        elif effective_for_prompt == "cutout_foliage":
-            type_guidance = (
-                "\nStructural assetType is cutout_foliage: preserve open double-sided alpha-masked leaf/frond "
-                "cards rather than enclosing foliage into solid boxes."
-            )
-        checked = check_split if effective_for_prompt else _check_split_with_type
-        plan = _ask_once(
-            ctx, _split_name(state),
-            SPLIT_PROMPT.format(most=most, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance + given,
-            _only_fields("parts", lambda raw: checked(raw, most)), files=files, schema=SPLIT_SCHEMA,
-        )
-        if plan_asset_type and "assetType" not in plan:
-            plan["assetType"] = plan_asset_type
+        drawable = bool(pictures.drawer(ctx))
+        plan = _module_split(state, files, most, drawable, given)
+    if "parts" not in plan:
+        plan = _split_by_part(state, files, explicit_asset_type or plan.get("assetType"), most, given)
     if explicit_asset_type:
         resolved_asset_type = explicit_asset_type
     elif plan.get("assetType") in ASSET_TYPES:
@@ -1386,9 +1430,31 @@ def split(state: State) -> dict[str, Any]:
     else:
         raise Problem(502, tr("拆件规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
     parts, length = plan["parts"], plan["targetLength"]
-    files = whole  # the overlay shows the plan before this one
-    given = drawn + inputs.add_to_question(ctx.store, state.get("pictures"), files)
-    room = most - len(parts)
+    # The overlay shows the plan before this one.
+    seen = drawn + inputs.add_to_question(ctx.store, state.get("pictures"), whole)
+    design = None if resolved_asset_type == "organic_character" else plan.get("modulePlan")
+    if design and not correcting:
+        from ... import finish_layers
+        with Image.open(concept) as image:
+            coverage = module_plan.inventory_coverage(parts, image)
+        audited = not module_plan.inventory_complete(coverage)
+        if audited:
+            parts = _second_look_modules(state, whole, parts, length, design, most - len(parts), seen)
+        if any(_needs_builder(part, drawable) for part in parts):
+            plan, design = _split_by_part(state, files, resolved_asset_type, most, given), None
+            parts, length = plan["parts"], plan["targetLength"]
+        else:
+            design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
+            design["conceptSha256"] = _file_sha(Path(concept))
+            design = finish_layers.prepare(design)
+            ctx.log(f"Grouped {len(parts)} prototypes into {len(design['titles'])} structural modules")
+            for part in parts:
+                if part["formType"] == "organic":
+                    ctx.doubt({
+                        "componentId": part["id"], "anchor": None, "tried": 0, "tool": "", "nodeId": "split",
+                        "what": tr("{label} 是有机形状，应该用建模网站生成，但没有能画它单独图片的生图渠道，改由程序建模，请过目效果",
+                                   label=part["label"]),
+                    })
     old = state.get("components") or {}
     # A proportional correction with exactly the same inventory already had this coverage check, with the same room for more.
     same_inventory = (
@@ -1397,23 +1463,11 @@ def split(state: State) -> dict[str, Any]:
         and all(old.get(p["id"], {}).get("label") == p["label"]
                 and len(old[p["id"]]["placements"]) == len(p["placements"]) for p in parts)
     )
-    design = None if resolved_asset_type == "organic_character" else plan.get("modulePlan")
-    if design and not correcting:
-        from ... import finish_layers
-        with Image.open(concept) as image:
-            coverage = module_plan.inventory_coverage(parts, image)
-        audited = not module_plan.inventory_complete(coverage)
-        if audited:
-            parts = _second_look_modules(state, files, parts, length, design, room, given)
-        design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
-        design["conceptSha256"] = _file_sha(Path(concept))
-        design = finish_layers.prepare(design)
-        ctx.log(f"Grouped {len(parts)} prototypes into {len(design['titles'])} structural modules")
-    elif not same_inventory:
-        listed = len(parts)
+    if not design and not same_inventory:
+        listed, room = len(parts), most - len(parts)
         parts = ai.ask(
-            ctx, SECOND_LOOK_PROMPT.format(listing=_listing(parts), length=length, room=_room(room), grown=_grown_text(parts)) + given,
-            _only_fields("missing", _check_missing(length, parts, room), parts, length), files=files, schema=SECOND_LOOK_SCHEMA, agent=True,
+            ctx, SECOND_LOOK_PROMPT.format(listing=_listing(parts), length=length, form_types=FORM_TYPE_MEANING, room=_room(room), grown=_grown_text(parts)) + seen,
+            _only_fields("missing", _check_missing(length, parts, room), parts, length), files=whole, schema=SECOND_LOOK_SCHEMA, agent=True,
         ).value
         if len(parts) > listed:
             ctx.log(f"second look added {len(parts) - listed} missed part types")
@@ -1434,6 +1488,10 @@ def split(state: State) -> dict[str, Any]:
         for name in ("joint", "cropBox", "primitive","mountOn"):
             if name in previous and name not in part:
                 part[name] = None
+        if (previous.get("backendChoice") or {}).get("by") == "user":  # chosen at a review: a new plan does not take it back
+            part.update(backend=previous["backend"], backendChoice=previous["backendChoice"])
+        elif not part.get("backend"):
+            part.update(backend=None, backendChoice=None)
         if (_drawing_inputs(previous) != _drawing_inputs(part) or design != state.get("modulePlan")
                 or previous.get("assembly") != part.get("assembly")):
             invalidate[cid] = None
@@ -1471,9 +1529,8 @@ def review_split(state: State) -> InterruptRequest:
             "id": cid, "label": comp.get("label", cid), "status": "warning" if warnings else "pending",
             "meta": {"size": size_text(comp.get("placements") or []), "qty": len(comp.get("placements") or []),
                      "warnings": warnings, "material": comp.get("material"), "assembly": comp.get("assembly"),
-                     "backendOptions": backend_options(),
-                     **({"recommended": comp["backend"]} if comp.get("backend") else {})},
-            "editableFields": {"backend": comp.get("backend")},
+                     **builder_meta(comp)},
+            "editableFields": {"backend": expected_builder(comp)},
         })
     return {
         "kind": "gallery_review",
@@ -1507,7 +1564,9 @@ def apply_split(state: State, decision: ResumeDecision) -> dict[str, Any] | None
         cid: {"backend": choices[cid]["backend"], "backendChoice": {"by": "user", "reason": ""}}
         for cid in state.get("order") or [] if (choices.get(cid) or {}).get("backend") in BACKEND_IDS
     }
-    update = {"components": parts} if parts else {}
+    update: dict[str, Any] = {"components": parts} if parts else {}
+    if parts and state.get("modulePlan"):  # the workers that construct modules build nothing the way a person chose
+        update["modulePlan"] = None
     if decision.get("action") == "replan":
         notes = [f"{cid}: {item['note']}" for cid, item in choices.items() if item.get("note")]
         update.update(planFeedback="\n".join(filter(None, [decision.get("note"), *notes])), order=[])

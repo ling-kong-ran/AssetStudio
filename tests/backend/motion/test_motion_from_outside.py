@@ -2,6 +2,7 @@
 its own proportions, feet on the ground, two hands on one thing, and bodies that are no person."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -13,7 +14,6 @@ import cv2
 import httpx
 import numpy as np
 import pytest
-from _workflow_model3d_helpers import run_context
 from engine_clips import STANDARD, engine_character, engine_clip
 from motion_designs import design
 from motion_fixtures import skeleton, stamps, track
@@ -21,14 +21,13 @@ from PIL import Image
 import short_film
 
 from core_daemon import (
-    ai, blender, designing, glb_codec, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
+    blender, designing, glb_codec, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
     motion_t2m,
 )
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.motion_design import design as planning
+from core_daemon.references import workshop_pictures
 from core_daemon.store import Problem, Store, inspect_glb
-from core_daemon.workflow import gates
-from core_daemon.workflow.graphs import motion as motion_graph
-from core_daemon.workflow.motion_steps import steps as motion_steps
 
 ON_ENGINE = {"source_skeleton_standard": STANDARD, "target_skeleton_standard": STANDARD}
 
@@ -92,22 +91,14 @@ def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeyp
         monkeypatch.delenv(name, raising=False)
     light = motion_mocap.MediaPipePoseBackend.id
     monkeypatch.setattr(motion_mocap.MediaPipePoseBackend, "extract", lambda *a, **k: pytest.fail("captured"))
-    monkeypatch.setattr(ai, "film", lambda *a, **k: pytest.fail("paid"))
     video = saved(tmp_path, "run.mp4", b"x")
-    store, shown = Store(tmp_path / "store"), {"mannequin": "female"}
-    monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: Path("blender"))
     for backend in ("auto", light, "gvhmr"):
         with pytest.raises(motion_mocap.MocapBackendError, match="ASSET_STUDIO_GVHMR_DIR") as refused:
             motion_engine.video_motion_glb(video, backend=backend, root_motion_mode="world")
         assert refused.value.status_code == 503
-        for source in ({"videoPath": str(video), **shown}, {"videoPrompt": "a run", **shown}):
-            with pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_CMD") as stopped:
-                motion_graph.prepare(store, {**source, "mocapBackend": backend, "rootMotionMode": "world"})
-            assert stopped.value.status == 503
     # The other modes do not ask for the path, and with GVHMR set up it is what an open choice means.
     for mode in ("auto", "in_place", "relative_hips"):
         assert motion_mocap.resolve_backend("auto", mode).id == light
-        assert motion_graph.prepare(store, {"videoPath": str(video), "rootMotionMode": mode, **shown})["rootMotionMode"] == mode
     monkeypatch.setenv("ASSET_STUDIO_GVHMR_CMD", "gvhmr --run")
     assert motion_mocap.resolve_backend("auto", "world").id == "gvhmr" and motion_mocap.resolve_backend("auto").id == light
 
@@ -117,13 +108,6 @@ def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeyp
     with pytest.raises(motion_mocap.MocapBackendError) as empty:
         motion_engine.video_motion_glb(video, root_motion_mode="world")
     assert empty.value.status_code == 502 and "rootMotionMode" in str(empty.value)
-
-    # Set up when the run began and gone when it reaches the step that makes the video.
-    started = motion_graph.prepare(store, {"videoPrompt": "a run", "rootMotionMode": "world", **shown})
-    monkeypatch.delenv("ASSET_STUDIO_GVHMR_CMD")
-    with run_context(store), pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_DIR") as stopped:
-        motion_steps.source(started)
-    assert stopped.value.status == 503 and stopped.value.code == "MOCAP_BACKEND"
 
 
 @pytest.mark.parametrize("wrong", [{"rot_format": "euler_xyz"}, {"up_axis": "x"}])
@@ -164,10 +148,7 @@ def test_the_workshops_model_designs_by_default_and_refuses_settings_it_cannot_k
 
 def test_what_was_sent_along_reaches_the_model_that_designs_and_is_refused_elsewhere(tmp_path, monkeypatch):
     """A picture and a video: the model sees them for its design and again when it looks at the result. No other provider sees pictures."""
-    for name in ("ASSET_STUDIO_T2M_PROVIDER", "ASSET_STUDIO_PLANNER_MODE"):
-        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(motion_t2m.DesignAdapter, "status", lambda self, store=None: (True, "ready"))
-    monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: Path("blender"))
     store, answers, seen = Store(tmp_path / "store"), [{"title": "Stroll", "category": "locomotion", "design": design("walk")}, planning.KEEP], []
 
     def answer(*args, files, **more):
@@ -175,24 +156,16 @@ def test_what_was_sent_along_reaches_the_model_that_designs_and_is_refused_elsew
         return answers.pop(0)
 
     monkeypatch.setattr(designing, "ask_once", answer)
-    monkeypatch.setattr(gates, "task_id", lambda: "source")
     folder = store.root / "agent_attachments"
     short_film.write(folder / "walk.mp4")
     Image.new("RGB", (31, 20), "#304050").save(folder / "pose.png")
-    given = {"prompt": "a walk like this", "mannequin": "female",
-             "attachments": [{"id": name, "kind": kind, "name": name, "path": str(folder / name)} for name, kind in (("pose.png", "image"), ("walk.mp4", "video"))]}
+    sent = [{"id": name, "kind": kind, "name": name, "path": str(folder / name)} for name, kind in (("pose.png", "image"), ("walk.mp4", "video"))]
+    asked = motion_t2m.T2MRequest(prompt="a walk like this", pictures=workshop_pictures(store, sent))
     for provider in ("local_neural", "cloud_api"):
-        with pytest.raises(Problem, match=provider) as refused:
-            motion_graph.prepare(store, {**given, "provider": provider})
-        assert (refused.value.status, refused.value.code) == (422, "WORKFLOW_BAD_INPUT")
-        with pytest.raises(motion_t2m.T2MProviderError, match="design"):
-            motion_t2m.generate_text_motion(motion_t2m.T2MRequest(prompt="a walk", pictures=[{"path": str(folder / "pose.png"), "seconds": None}]), provider=provider)
-    with pytest.raises(Problem, match="参考图"):
-        motion_graph.prepare(store, {"presetId": "walk_cycle", "mannequin": "female", "attachments": given["attachments"]})
-    started = motion_graph.prepare(store, given)
-    assert motion_graph.prepare(store, started)["pictures"] == started["pictures"]  # the same run once more
-    with run_context(store):
-        motion_steps.source(started)
+        with pytest.raises(motion_t2m.T2MProviderError, match=provider) as refused:
+            motion_t2m.generate_text_motion(asked, provider=provider, store=store)
+        assert refused.value.status_code == 422 and motion_t2m.DesignAdapter.id in str(refused.value) and not seen
+    motion_t2m.generate_text_motion(asked, provider=motion_t2m.DesignAdapter.id, store=store)
     first, second = seen
     assert Image.open(io.BytesIO(first["picture-1.png"])).size == (31, 20) and len(first) > 1
     assert len(second) > len(first) and all(second[name] == data for name, data in first.items())
@@ -241,6 +214,34 @@ def test_a_paid_service_is_asked_once_and_never_replaced(monkeypatch, status):
         assert failed.value.provider == "cloud_api" and failed.value.passes == (status != 500)
     (body, key), = calls
     assert body["seed"] == 42 and key == "Bearer test-secret"
+
+
+@pytest.mark.parametrize("params, said", [
+    ({"provider": "cloud_api", "rootMotionMode": "in_place"}, None), ({"provider": "cloud_api"}, None),
+    ({}, "params.provider"), ({"provider": "nobody"}, "nobody"), ({"provider": "local_neural"}, "MOTION_T2M_FAILED"),
+    ({"provider": "cloud_api", "rootMotionMode": "sideways"}, "rootMotionMode")])
+def test_an_agent_reaches_the_connected_service_and_no_other_takes_its_place(tmp_path, monkeypatch, params, said):
+    """It was reached by a second way through the motion workflow before; words there always become a design now."""
+    monkeypatch.setenv("ASSET_STUDIO_T2M_ENDPOINT", "https://t2m.example.test/v1/generate")
+    for name in ("ASSET_STUDIO_LOCAL_T2M_DIR", "ASSET_STUDIO_LOCAL_T2M_CMD", "ASSET_STUDIO_T2M_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    clip, bodies = engine_clip("combo", frames=16), []
+
+    def post(self, url, json=None, headers=None):
+        bodies.append(json)
+        return httpx.Response(200, json={"name": "combo", "glbBase64": base64.b64encode(clip).decode()})
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    store = Store(tmp_path / "store")
+    call = create_compact_mcp(store).call_tool("motion", {"action": "text_to_motion", "prompt": "a combo", "params": params})
+    reply = asyncio.run(call)
+    out = reply[1] if isinstance(reply, tuple) else json.loads(reply[0].text)
+    if said:
+        assert not out["ok"] and said in json.dumps(out, ensure_ascii=False) and not bodies and not store.list_assets()
+        return
+    record, = store.list_assets()
+    assert out["ok"] and record["source"] == "mcp" and record["category"] == "motion_clip" and len(bodies) == 1
+    assert store.operation(record["id"])["prompt"] == "a combo" and store.operation(record["id"])["provider"] == "cloud_api"
 
 
 # ------------------------------------------------------------------------------------------------------ compressed files

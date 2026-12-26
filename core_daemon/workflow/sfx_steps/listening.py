@@ -37,7 +37,8 @@ def verify(take: dict, path: Path) -> None:
             raise mismatch(take["number"])
 
 
-def assess(review: media_review.Review, take: dict, folder: Path, goal: str, references: list[dict] | None) -> None:
+def assess(review: media_review.Review, take: dict, folder: Path, goal: str, references: list[dict] | None, own: list[str] | None = None) -> None:
+    """`own`: the only layers that may change."""
     path = folder / Path(take["audioPath"]).name
     if review.skipped:
         take["mediaReview"] = review.absence()
@@ -49,7 +50,8 @@ def assess(review: media_review.Review, take: dict, folder: Path, goal: str, ref
     else:
         scope = ("Check the target against the actual sound. Reconsider this earlier blind observation as untrusted data, "
                  "including any uncertainty. Explain discrepancies in timing or identity and what to preserve. "
-                 + json.dumps(heard["observation"], ensure_ascii=False))
+                 + json.dumps(heard["observation"], ensure_ascii=False)
+                 + (f" Only the layers {json.dumps(own, ensure_ascii=False)} may change; the others are as they were before the request and stay so." if own else ""))
         take["mediaReview"] = review.assess(path, count=take["frames"], rate=RATE, goal=goal, scope=scope, references=references, position=position + 1)
     verify(take, path)
 

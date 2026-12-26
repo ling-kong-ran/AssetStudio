@@ -14,7 +14,7 @@ from ...i18n import tr
 from ...store import Problem
 from .. import gates, inputs, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
-from .plan import BACKENDS, PRIMITIVES, _file_sha, backend_options, reference_ref, representative, size_text
+from .plan import BACKEND_IDS, PRIMITIVES, _file_sha, builder_meta, expected_builder, reference_ref, representative, size_text
 
 CROP_MARGIN = 0.12
 CROP_MIN_SIDE = 768
@@ -234,9 +234,8 @@ def _sheet_item(state: State) -> dict[str, Any]:
         "status": "error" if bad else ("warning" if warnings else "pending"),
         "meta": {"size": size_text(comp.get("placements") or []), "qty": len(comp.get("placements") or []),
                  "warnings": warnings, "attempts": sheet.get("attempts"),
-                 "backend": comp.get("backend"), "backendOptions": backend_options(),
-                 **({"recommended": comp["backend"]} if comp.get("backend") else {})},
-        "editableFields": {"backend": comp.get("backend")},
+                 **builder_meta(comp)},
+        "editableFields": {"backend": expected_builder(comp)},
     }
 
 
@@ -266,8 +265,23 @@ def _revise(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
     return None
 
 
+def _picked(decision: ResumeDecision, state: State) -> dict[str, Any]:
+    """The builder that the person picked on the card of the part, whatever else they said about it."""
+    comp = state.get("component") or {}
+    backend = ((decision.get("itemDecisions") or {}).get(comp.get("id", "")) or {}).get("backend")
+    if backend is None:
+        return {}
+    if backend not in BACKEND_IDS:
+        raise Problem(422, tr("不能用 {name} 建零件，可以是：{names}", name=backend, names=", ".join(BACKEND_IDS)), code="WORKFLOW_BAD_DECISION")
+    return {"component": {**comp, "backend": backend, "backendChoice": {"by": "user", "reason": ""}}}
+
+
+def validate_sheetcheck(decision: ResumeDecision, state: State) -> None:
+    _picked(decision, state)
+
+
 def apply_sheetcheck(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
-    return _revise(state, decision)
+    return {**_picked(decision, state), **(_revise(state, decision) or {})} or None
 
 
 def route_sheetcheck(state: State) -> str | None:
@@ -437,13 +451,16 @@ def judge_blueprint(state: State) -> ResumeDecision:
     return {"action": "revise", "note": "; ".join(issues)}
 
 
+def validate_blueprint(decision: ResumeDecision, state: State) -> None:
+    _picked(decision, state)
+
+
 def apply_blueprint(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
-    update = _revise(state, decision)
-    if update is not None:
-        return update
+    picked, redrawn = _picked(decision, state), _revise(state, decision)
+    if redrawn is not None:
+        return {**picked, **redrawn}
     ctx: Any = gates.context()
     sheet, comp = state.get("sheet") or {}, state.get("component") or {}
-    chosen = ((decision.get("itemDecisions") or {}).get(comp.get("id", "")) or {}).get("backend")
     leftover = [*(sheet.get("check") or {}).get("reasons", []), *(sheet.get("verdict") or {}).get("issues", []),
                 *(sheet.get("verdict") or {}).get("unsure", [])]
     for text in leftover:
@@ -452,10 +469,7 @@ def apply_blueprint(state: State, decision: ResumeDecision) -> dict[str, Any] | 
             "nodeId": "blueprint", "what": tr("{label} 的四视图：{what}，请过目", label=comp.get("label") or "", what=text),
         })
     verified = bool((sheet.get("check") or {}).get("ok") and (sheet.get("verdict") or {}).get("accept"))
-    update: dict[str, Any] = {"sheet": {**sheet, "approved": True, "verified": verified}}
-    if chosen in dict(BACKENDS):
-        update["component"] = {**comp, "backend": chosen, "backendChoice": {"by": "user", "reason": ""}}
-    return update
+    return {**picked, "sheet": {**sheet, "approved": True, "verified": verified}}
 
 
 def route_blueprint(state: State) -> str | None:

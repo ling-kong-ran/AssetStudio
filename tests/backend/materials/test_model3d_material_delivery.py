@@ -97,9 +97,15 @@ def test_a_palette_patch_of_the_final_review_reaches_the_plan_and_repaints_the_p
         "verdict": {"accept": False, "score": 7.0, "missing": [], "palettePatch": {"skin": {"roughness": 0.25}},
                     "issues": [{"componentId": "a", "from": "mat", "what": "skin too matte"}]},
     }
-    update = assemble.apply_highpoly(state, {"action": "revise", "selectedParts": ["a"]})
-    assert update["modulePlan"]["palette"]["skin"][1] == 0.25
-    assert update["rebuild"] == ["a"] and update["buildFromByPart"]["a"] == "mat"
+    asked = {"action": "revise", "selectedParts": ["a"]}
+    taken = {**asked, "formValues": {"palettePatch": {"skin": {"roughness": 0.25}}}}
+    for decision in ({**asked, "sourceChannel": "autopilot"}, taken):
+        update = assemble.apply_highpoly(state, decision)
+        assert update["modulePlan"]["palette"]["skin"][1] == 0.25
+        assert update["rebuild"] == ["a"] and update["buildFromByPart"]["a"] == "mat"
+    # A person who only sends the part back has not agreed to other finishes: every part that has them would change.
+    update = assemble.apply_highpoly(state, asked)
+    assert "modulePlan" not in update and update["rebuild"] == ["a"]
 
 
 def test_weathering_brightens_edges_and_darkens_crevices_of_the_finishes_that_ask_for_it(tmp_path):
@@ -484,7 +490,7 @@ def test_a_character_is_planned_as_one_mesh_and_not_as_modules(tmp_path, monkeyp
     state = model_3d.prepare(store, {"conceptPath": str(picture(tmp_path / "concept.png")), "prompt": "a metal box crate", "name": "box_crate",
                                      "assetType": "organic_character"})
     assert "module" in model_3d._inactive_graphs(state)
-    body = {"id": "body", "label": "Body", "assembly": "main", "description": "Continuous body", "details": ["head"], "material": "cloth",
+    body = {"id": "body", "label": "Body", "assembly": "main", "description": "Continuous body", "details": ["head"], "material": "cloth", "formType": "organic",
             "embedIn": [], "thin": False, "inferred": [], "placements": [placement("body_1", [0, 0.9, 0], [0.6, 1.8, 0.4])]}
     install_cli(monkeypatch, [json.dumps({"visibleKinds": 1, "targetLength": 1.8, "notes": "", "parts": [body]}), json.dumps({"missing": []})])
     with run_context(store) as ctx:

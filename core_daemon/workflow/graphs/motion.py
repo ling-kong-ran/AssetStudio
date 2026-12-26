@@ -1,60 +1,58 @@
-"""The motion workshop as a workflow: get the clip, retarget it onto the character, audit twelve frames from two
-angles, let a person judge clipping and footwork, then pack the clips into the library."""
+"""The motion workshop: a motion from words, pictures and videos, a change of the one that is marked, or one that is there
+checked on a character and handed over.
+
+The model decides what happens when; a solver makes the body do it and measures the result; the model looks at the pictures
+once and corrects them; a person confirms. A request that is work on files and rigs rather than design goes to an agent with
+the tools of the workshop. Handing over puts the clip on the character, audits twelve frames of it from two sides and packs it."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ... import blender, character_set, motion_tools, production
+from ... import agent_files, blender, character_set, input_checks, motion_tools, production
 from ...i18n import tr
-from ...references import workshop_pictures
+from ...motion_design import limit
 from ...store import Problem, ProductionError
-from .. import inputs, registry
-from ..motion_steps import steps
+from .. import inputs, media_review, registry, stages, workshop_steps
+from ..motion_steps import design_steps, steps
 from ..motion_steps.state import MotionState
-from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
+from ..types import GraphSpec, NodeSpec, State, WorkflowDefinition
 
-DOMAIN = "motion"
-SOURCES = ("motion", "text", "preset", "video", "generated_video")
-T2M_PROVIDERS = ("auto", "design", "local_neural", "cloud_api")
-MOCAP_BACKENDS = ("auto", "mediapipe_3d_savgol", "gvhmr")
-ROOT_MOTION_MODES = ("auto", "world", "in_place", "relative_hips")
-
-STAGES = (StageSpec("rig", tr("绑骨与重定向")), StageSpec("audit", tr("姿态审计")), StageSpec("deliver", tr("入库")))
-KEY_STOPS = frozenset({"audit"})
-EVERY_STOPS = frozenset({"retarget", "audit", "pack"})
-
-
-def _spec(node_id: str, label: str, stage: str, *, saves: str, redo: str, next: str | None = None,
-          routes: tuple[str, ...] = (), reads: tuple[str, ...] = (), writes: tuple[str, ...] = ()) -> NodeSpec:
-    return NodeSpec(
-        id=node_id, label=label, stage=stage, fn=getattr(steps, node_id), saves=saves, redo=redo, next=next,
-        routes=routes, review=getattr(steps, f"review_{node_id}", None), judge=getattr(steps, f"judge_{node_id}", None),
-        apply=getattr(steps, f"apply_{node_id}", None), route=getattr(steps, f"route_{node_id}", None),
-        validate_decision=getattr(steps, f"validate_{node_id}", None),
-        reads=reads, writes=writes,
-    )
-
+INPUT = frozenset({"prompt", "attachments", "context", "name", "cli", "cliModel", "deliver"})
+WORKED_OUT = frozenset({"attachments", "pictures", "videos", "referencesPath", "assetId", "modelId", "mark", "second"})
+CONTEXT = frozenset({"targetModelId", "assetId", "assetName", "currentTime", "joints", "span"})
+OF_THE_MARKED = CONTEXT - {"targetModelId"}
+DELIVER = frozenset({"assetId", "modelId", "mannequin", "retarget", "clips", "packName", "export"})
+DESIGNING = ("new", "change")
+DELIVERING = ("deliver",)
 
 NODES = (
-    _spec("source", tr("获取动作"), "rig", next="clean", saves=tr("动作片段"), redo=tr("这一步"),
-          writes=("motion",)),
-    _spec("clean", tr("动捕清洗与锁足"), "rig", next="retarget", saves=tr("清洗后的动作与物理体检"),
-          redo=tr("重新执行动捕清洗与锁足"),
-          reads=("motion",), writes=("cleaned",)),
-    _spec("retarget", tr("动作重定向"), "rig", next="audit", saves=tr("套在角色身上的动作"),
-          redo=tr("按新的参数重新套一次"),
-          reads=("motion", "cleaned"), writes=("rigged",)),
-    _spec("audit", tr("12 帧多角度姿态审计"), "audit", next="pack", routes=("fix", "retarget"),
-          saves=tr("12 帧正面和侧面的图、体检报告"), redo=tr("返工后重新审计"),
-          reads=("rigged",), writes=("audit",)),
-    _spec("fix", tr("修正动作与骨架"), "audit", next="retarget", saves=tr("修改后的动作、修复后的角色"),
-          redo=tr("这一步"),
-          reads=("motion", "audit")),
-    _spec("pack", tr("多片段烘焙入库"), "deliver", next="export", saves=tr("多片段动作合集"), redo=tr("这一步"),
-          reads=("motion", "rigged"), writes=("packed",)),
-    _spec("export", tr("引擎包导出"), "deliver", saves=tr("FBX、GLB 或 BVH 动作包"), redo=tr("这一步"),
-          reads=("motion", "rigged"), writes=("exported",)),
+    NodeSpec(id="open_sources", label=tr("读取已有动作"), stage="design", fn=design_steps.open_sources, next="design", route=design_steps.route,
+             routes=("make",), when=("change",),
+             saves=tr("当前动作和视频里的动作"), redo=tr("重新读取"), writes=("sources", "facts")),
+    NodeSpec(id="design", label=tr("设计动作"), stage="design", by="ai", fn=design_steps.design, next="preview", route=design_steps.route,
+             routes=("confirm", "make"), when=DESIGNING, saves=tr("分部位、分时刻的动作方案"), redo=tr("重新设计"), guided=True,
+             skills=(design_steps.planning.GUIDE,), writes=("design", "motion", "plan")),
+    *workshop_steps.nodes("motion"),
+    NodeSpec(id="preview", label=tr("求解与检查"), stage="look", fn=design_steps.preview, next="confirm", route=design_steps.route, routes=("design",),
+             when=DESIGNING, saves=tr("动态预览、关键时刻和检查结果"), redo=tr("重新求解"), reads=("design",), writes=("preview",)),
+    NodeSpec(id="confirm", label=tr("动作确认"), stage="look", fn=design_steps.confirm, next="deliver", review=design_steps.review_confirm,
+             judge=design_steps.judge_confirm, apply=design_steps.apply_confirm, route=design_steps.route, routes=("design",),
+             validate_decision=design_steps.validate_confirm, when=DESIGNING,
+             saves=tr("确认的版本"), redo=tr("按意见修改方案并重新预览"), reads=("design", "preview", "motion", "plan"), writes=("passed",)),
+    NodeSpec(id="deliver", label=tr("入库"), stage="deliver", fn=design_steps.deliver, when=DESIGNING, saves=tr("动作资产，指定了角色时已套在角色身上"),
+             redo=tr("重新入库"), reads=("design", "motion", "plan"), writes=("delivered",)),
+    NodeSpec(id="retarget", label=tr("动作重定向"), stage="make", fn=steps.retarget, next="audit", review=steps.review_retarget, when=DELIVERING,
+             saves=tr("套在角色身上的动作"), redo=tr("按新的参数重新套一次"), writes=("rigged",)),
+    NodeSpec(id="audit", label=tr("12 帧多角度姿态审计"), stage="look", fn=steps.audit, next="pack", review=steps.review_audit, judge=steps.judge_audit,
+             apply=steps.apply_audit, route=steps.route_audit, routes=("fix", "retarget"), validate_decision=steps.validate_audit, when=DELIVERING,
+             saves=tr("12 帧正面和侧面的图、体检报告"), redo=tr("返工后重新审计"), reads=("rigged",), writes=("audit",)),
+    NodeSpec(id="fix", label=tr("修正动作与骨架"), stage="look", fn=steps.fix, next="retarget", when=(), saves=tr("修改后的动作、修复后的角色"),
+             redo=tr("这一步"), reads=("audit",)),
+    NodeSpec(id="pack", label=tr("多片段烘焙入库"), stage="deliver", fn=steps.pack, next="export", review=steps.review_pack, when=DELIVERING,
+             saves=tr("多片段动作合集"), redo=tr("这一步"), reads=("rigged",), writes=("packed",)),
+    NodeSpec(id="export", label=tr("引擎包导出"), stage="deliver", fn=steps.export, when=DELIVERING, saves=tr("FBX、GLB 或 BVH 动作包"), redo=tr("这一步"),
+             reads=("rigged",), writes=("exported",)),
 )
 
 
@@ -62,6 +60,49 @@ def _fail(text: str) -> Problem:
     return Problem(422, text, code="WORKFLOW_BAD_INPUT")
 
 
+# ---------------------------------------------------------------------------------------- a motion to design or change
+def _context(store: Any, raw: Any) -> dict[str, Any]:
+    """The marked motion, what alone may change in it, and the character the result is for."""
+    if raw is not None and (not isinstance(raw, dict) or set(raw) - CONTEXT):
+        raise _fail(tr("输入框附带的信息无效，可以有：{names}", names=", ".join(sorted(CONTEXT))))
+    context = {key: value for key, value in (raw or {}).items() if value not in (None, "")}
+    ident, model, second = context.get("assetId"), context.get("targetModelId"), context.get("currentTime")
+    if not ident and OF_THE_MARKED & set(context):
+        raise _fail(tr("没有说明要修改哪一个：缺少 {key}", key="assetId"))
+    for key in ("assetId", "targetModelId"):
+        if key in context:
+            store.check_asset_access(str(context[key]))
+    if second is not None and (isinstance(second, bool) or not isinstance(second, (int, float))):
+        raise _fail(tr("{field} 必须是数字", field="currentTime"))
+    if ident and not model and store.asset(ident).get("category") == "character_anim":
+        model = ident  # a character stays the character it is
+    return {"context": context, "assetId": ident, "modelId": model, "second": second,
+            "mark": limit.marked(store, ident, context.get("joints"), context.get("span")) if ident else None}
+
+
+def _request(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
+    from ...references import workshop_pictures
+
+    completed = inputs.is_completed(raw, INPUT, WORKED_OUT)
+    # A video is read twice: as pictures that show what is meant, and for the movement of the person in it.
+    attachments = workshop_steps.attachments_of(store, raw.get("attachments"))
+    files = agent_files.attachment_files(store, attachments)
+    pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(store, attachments)
+    marked = _context(store, raw.get("context"))
+    try:
+        # A reference says what is wanted as well as words do.
+        prompt = "" if not str(raw.get("prompt") or "").strip() and pictures and not marked["assetId"] else input_checks.validate_prompt(raw.get("prompt"))
+    except input_checks.InputError as exc:
+        raise _fail(exc.user_message) from exc
+    name = raw.get("name")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise _fail(tr("{field} 必须是非空字符串。", field="name"))
+    return {"prompt": prompt, "name": name.strip() if name else None, **inputs.program_of(raw), "attachments": attachments, "pictures": pictures,
+            "videos": [{"path": str(path), "name": said, "kind": kind} for said, kind, path in files if kind == "video"],
+            "referencesPath": inputs.overview(store, pictures), **marked}
+
+
+# ---------------------------------------------------------------------------------------- a motion to check and hand over
 def _asset(store: Any, value: Any, what: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise _fail(tr("缺少{what}", what=what))
@@ -74,15 +115,7 @@ def _asset(store: Any, value: Any, what: str) -> str:
     return value.strip()
 
 
-def _clean_retarget(raw: Any) -> dict[str, Any]:
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict) or set(raw) - set(steps.RETARGET_KEYS):
-        raise _fail(tr("重定向参数无效"))
-    return dict(raw)
-
-
-def _clean_clips(store: Any, raw: Any) -> list[dict[str, Any]]:
+def _clips(store: Any, raw: Any) -> list[dict[str, Any]]:
     if raw is None:
         return []
     if not isinstance(raw, list) or not all(isinstance(c, dict) and (c.get("assetId") or c.get("presetId")) for c in raw):
@@ -97,7 +130,7 @@ def _clean_clips(store: Any, raw: Any) -> list[dict[str, Any]]:
     return [dict(c) for c in raw]
 
 
-def _clean_export(store: Any, raw: Any) -> dict[str, Any] | None:
+def _export(store: Any, raw: Any) -> dict[str, Any] | None:
     from ... import motion_export
 
     if not raw:
@@ -117,17 +150,15 @@ def _clean_export(store: Any, raw: Any) -> dict[str, Any] | None:
     return dict(raw)
 
 
-def _can_be_looked_at(store: Any, data: dict[str, Any], kind: str) -> None:
-    """What the audit needs, asked before the clip is made."""
+def _can_be_looked_at(store: Any, ident: str, model: str | None, mannequin: str | None) -> None:
+    """What the audit needs, asked before any work."""
     try:
-        if data["mannequin"]:
-            production.find_mannequin_glb(data["mannequin"])
-        elif not data["modelId"]:
-            if kind != "motion":  # every other source makes bones alone
-                raise motion_tools.no_mannequin()
-            with store.open_asset_path(data["motionId"]) as clip:
-                if motion_tools.lacks_body(store.asset(data["motionId"]), clip):
-                    raise motion_tools.no_mannequin(assetId=data["motionId"])
+        if mannequin:
+            production.find_mannequin_glb(mannequin)
+        elif not model:
+            with store.open_asset_path(ident) as clip:
+                if motion_tools.lacks_body(store.asset(ident), clip):
+                    raise motion_tools.no_mannequin(assetId=ident)
         blender.executable(store)
     except blender.BlenderError as exc:
         raise Problem(exc.status, exc.user_message, code=exc.code) from exc
@@ -135,113 +166,67 @@ def _can_be_looked_at(store: Any, data: dict[str, Any], kind: str) -> None:
         raise Problem(500, exc.user_message) from exc
 
 
+def _handover(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
+    asked = raw["deliver"]
+    # The input of an earlier run has what was worked out beside it.
+    if unknown := set(raw) - {"deliver", "clip", "modelId"}:
+        raise _fail(tr("检查并导出已有动作时只写 deliver，不能同时有：{names}", names=", ".join(sorted(unknown))))
+    if not isinstance(asked, dict) or set(asked) - DELIVER:
+        raise _fail(tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="deliver",
+                       fields=", ".join(sorted(set(asked) - DELIVER)) if isinstance(asked, dict) else "-", allowed=", ".join(sorted(DELIVER))))
+    ident = _asset(store, asked.get("assetId"), tr("动作资产"))
+    model, mannequin, retarget = asked.get("modelId"), asked.get("mannequin"), asked.get("retarget")
+    if mannequin is not None and mannequin not in ("female", "male"):
+        raise _fail(tr("无效的人偶参数 {gender}，仅支持 female 或 male", gender=str(mannequin)))
+    if retarget is not None and (not isinstance(retarget, dict) or set(retarget) - set(steps.RETARGET_KEYS)):
+        raise _fail(tr("重定向参数无效"))
+    model = _asset(store, model, tr("目标角色资产")) if model else None
+    record = store.asset(ident)
+    given = {**asked, "clips": _clips(store, asked.get("clips")), "export": _export(store, asked.get("export"))}
+    _can_be_looked_at(store, ident, model, mannequin)
+    return {"deliver": given, "clip": {"assetId": ident, "name": record.get("name") or ident, "how": "given"}, "modelId": model}
+
+
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
-    data = dict(raw)
-    given = [key for key in ("motionId", "prompt", "presetId", "videoPath", "videoPrompt") if str(data.get(key) or "").strip()]
-    if len(given) != 1:
-        raise _fail(tr("请只给出一种动作来源：已有动作、一句描述、内置预设或参考视频"))
-    kind = {"motionId": "motion", "prompt": "text", "presetId": "preset", "videoPath": "video", "videoPrompt": "generated_video"}[given[0]]
-    if kind == "motion":
-        data["motionId"] = _asset(store, data["motionId"], tr("动作资产"))
-    elif kind == "generated_video":
-        seconds = data.get("seconds", 6)
-        if type(seconds) is not int or seconds not in (4, 6, 8):
-            raise _fail(tr("视频时长仅支持 4、6 或 8 秒"))
-        data["seconds"] = seconds
-        data["videoPrompt"] = str(data["videoPrompt"]).strip()
-    elif kind == "text":
-        data["prompt"] = str(data["prompt"]).strip()
-    elif kind == "preset":
-        data["presetId"] = str(data["presetId"]).strip()
-    else:
-        path = store.resolve(str(data["videoPath"])).expanduser()
-        if not path.is_file():
-            raise _fail(tr("找不到参考视频：{path}", path=str(data["videoPath"])))
-        data["videoPath"] = str(path.resolve())
-    sent = data.pop("attachments", None)
-    # An earlier run that is started again has them already.
-    pictures = inputs.kept_pictures(store, data["pictures"]) if data.get("pictures") else workshop_pictures(store, sent)
-    if pictures and kind not in ("text", "generated_video"):
-        raise _fail(tr("参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要"))
-    if kind == "generated_video" and any(row["seconds"] is not None for row in pictures):
-        raise _fail(tr("已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频"))
-    data["pictures"] = pictures
-    if data.get("modelId"):
-        data["modelId"] = _asset(store, data["modelId"], tr("目标角色资产"))
-    else:
-        data["modelId"] = None
-    raw_mannequin = data.get("mannequin")
-    if raw_mannequin is not None and str(raw_mannequin).strip():
-        mq = str(raw_mannequin).strip().lower()
-        if mq not in ("female", "male"):
-            raise _fail(tr("无效的人偶参数 {gender}，仅支持 female 或 male", gender=str(raw_mannequin)))
-        data["mannequin"] = mq
-    else:
-        data["mannequin"] = None
-    provider = str(data.get("provider") or "auto").strip().lower()
-    if provider not in T2M_PROVIDERS:
-        raise _fail(tr("不支持的动作生成通道：{provider}", provider=provider))
-    data["provider"] = provider
-    if pictures and kind == "text":
-        from ... import motion_t2m
+    return _handover(store, raw) if raw.get("deliver") is not None else _request(store, raw)
 
-        try:
-            motion_t2m.check_pictures(provider)
-        except motion_t2m.T2MProviderError as exc:
-            raise _fail(str(exc)) from exc
-    mocap_backend = str(data.get("mocapBackend") or "auto").strip().lower()
-    if mocap_backend not in MOCAP_BACKENDS:
-        raise _fail(tr("不支持的视频动捕后端：{backend}", backend=mocap_backend))
-    data["mocapBackend"] = mocap_backend
-    root_mode = str(data.get("rootMotionMode") or "auto").strip().lower()
-    if root_mode not in ROOT_MOTION_MODES:
-        raise _fail(tr("不支持的根位移模式：{mode}", mode=root_mode))
-    data["rootMotionMode"] = root_mode
-    if kind in ("video", "generated_video"):
-        from ... import motion_mocap
 
-        try:
-            motion_mocap.resolve_backend(mocap_backend, root_mode)
-        except motion_mocap.MocapBackendError as exc:
-            raise Problem(exc.status_code, str(exc), code="MOCAP_BACKEND") from exc
-    if "clean" in data and data["clean"] is not None and not isinstance(data["clean"], (bool, dict)):
-        raise _fail(tr("动捕清洗参数无效"))
-    data["retarget"] = _clean_retarget(data.get("retarget"))
-    data["clips"] = _clean_clips(store, data.get("clips"))
-    data["export"] = _clean_export(store, data.get("export"))
-    _can_be_looked_at(store, data, kind)
-    data["source"] = kind
-    data["name"] = str(data.get("name") or "").strip() or None
-    return data
+# ---------------------------------------------------------------------------------------- the outcome
+def _handed_over(state: State) -> dict[str, Any]:
+    packed, rigged = state.get("packed") or {}, state.get("rigged") or {}
+    ident, name = packed.get("assetId") or rigged.get("assetId"), packed.get("name") or rigged.get("name") or state["clip"]["name"]
+    passed = bool(state.get("passed"))
+    summary = tr("{name} 已入库", name=name) if ident else tr("动作没有产出")
+    if ident and not passed:
+        summary += tr("（审片未达标）")
+    return {"assetId": ident, "resultId": ident, "passed": passed, "summary": summary, "issues": (state.get("audit") or {}).get("issues") or []}
 
 
 def digest(state: State) -> dict[str, Any]:
-    packed = state.get("packed") or {}
-    rigged = state.get("rigged") or {}
-    asset_id = packed.get("assetId") or rigged.get("assetId")
-    passed = bool(state.get("passed", True))
-    name = packed.get("name") or rigged.get("name") or (state.get("motion") or {}).get("name") or ""
-    summary = tr("{name} 已入库", name=name) if asset_id else tr("动作没有产出")
-    if not passed:
-        summary += tr("（审片未达标）")
-    return {"assetId": asset_id, "passed": passed, "summary": summary,
-            "issues": (state.get("audit") or {}).get("issues") or []}
+    if state.get("deliver"):
+        return _handed_over(state)
+    if state.get("goto") == "make":
+        return workshop_steps.digest("motion", state)
+    made, shown, motion = state.get("delivered") or {}, state.get("preview") or {}, state.get("motion") or {}
+    issues = [issue["what"] for issue in shown.get("issues") or []]
+    passed = bool(made)
+    summary = media_review.summary(tr("{name}已完成并入库", name=motion["name"]) if passed else tr("动作没有入库"), shown)
+    return {"assetId": made.get("assetId"), "resultId": made.get("assetId"), "passed": passed, "summary": summary, "issues": issues,
+            "notices": state.get("notices") or [], **({} if passed else {"reasons": [summary, *issues[:2]]})}
 
 
-DEFINITION = WorkflowDefinition(
-    id="motion.standard",
-    domain=DOMAIN,
-    starts="action",
-    default=True,
-    label=tr("动作体检与导出"),
-    summary=tr("检查当前动作，套到角色上逐帧审片，通过后入库并导出"),
-    graphs={"main": GraphSpec(name="main", state=MotionState, entry="source", nodes=NODES)},
-    stages=STAGES,
-    key_stops=KEY_STOPS,
-    every_stops=EVERY_STOPS,
-    prepare=prepare,
-    digest=digest,
-)
+def _first(state: State) -> str | None:
+    if state.get("deliver"):
+        return "retarget"
+    return "open_sources" if state.get("assetId") or state.get("videos") else None
 
-registry.register(DEFINITION)
+
+registry.register(WorkflowDefinition(
+    id="motion.standard", domain="motion", target="assetId", delivers=lambda given: given.get("deliver") is not None,
+    label=tr("制作动作"), summary=tr("按文字、图片或视频设计动作，或在选中的动作上修改；也能把做好的动作套到角色上检查、入库并导出"),
+    version=2, input_since=2,  # it only checked and exported a finished motion before, on another input
+    graphs={"main": GraphSpec(name="main", state=MotionState, entry="design", nodes=NODES, enters=("open_sources", "retarget"), enter=_first)},
+    stages=(stages.DESIGN, stages.MAKE, stages.LOOK, stages.DELIVER),
+    key_stops=frozenset({"confirm", "check", "audit"}), every_stops=frozenset({"confirm", "check", "retarget", "audit", "pack"}),
+    needs=(("agentCli", "dialogueModel"),), prepare=prepare, digest=digest))

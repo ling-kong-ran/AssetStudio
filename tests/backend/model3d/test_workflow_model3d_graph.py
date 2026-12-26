@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import json
 from io import BytesIO
 from pathlib import Path
 
@@ -13,18 +14,22 @@ from PIL import Image
 
 import image_channel
 from _workflow_model3d_helpers import answered, fake_sheet_png
-from core_daemon.ai import channels, programs
+from core_daemon.ai import agent, channels, programs
+from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import gates, registry
+from core_daemon.website_task import Outcome
+from core_daemon.workflow import gates, registry, website_steps
 from core_daemon.workflow.api import _definition_shape
-from core_daemon.workflow.graphs.model_3d import DEFINITION as DEFN
 from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.runtime import WorkflowRuntime
 from joint_fixtures import chest
 from places import TESTS
+from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from workflow_fixture import wait_for
 
-ID = DEFN.id
+registry.load_builtin()
+ID = "model_3d.standard"
+DEFN = registry.get(ID)
 RIGID = {"assetType": "rigid_assembly"}
 
 
@@ -498,6 +503,149 @@ def test_a_question_that_was_answered_with_stop_is_asked_again_by_the_retry(flow
     _answer(runtime, item, "approve")
     _until(runtime, rid, "completed")
     assert built.count("gate") == 1 and _parts(runtime, rid, "build")["gate"]["status"] == "completed"
+
+
+# ---------------------------------------------------------------- who builds a part, from the planner's answer to the website
+
+
+def planned(pid: str, form: str, **more) -> dict:
+    return {"id": pid, "label": pid.title(), "description": f"the {pid}", "details": ["one visible feature"], "formType": form,
+            "placements": [{"id": f"{pid}_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}], **more}
+
+
+class Crew:
+    """The planner, the painter and the websites of a run, all stand-ins; what is between them is real."""
+
+    def __init__(self, runtime, concept, sites: Websites, glb: Path, monkeypatch) -> None:
+        self.runtime, self.concept, self.sites, self.glb = runtime, concept, sites, glb
+        self.parts: list[dict] = []
+        self.pick = "meshy"  # what the model says when it is asked to choose
+        self.asked: list[str] = []
+        sites.others = self._agent
+        monkeypatch.setattr(website_steps, "PROVIDER_SEEN_WINDOW_S", 0.1)
+        image_channel.painter(monkeypatch, self._draw)
+
+    def _draw(self, _prompt, _references) -> bytes:
+        picture = BytesIO()
+        Image.new("RGB", (2048, 2048), (90, 40, 10)).save(picture, format="PNG")  # as large as asked for: a smaller one is a doubt
+        return picture.getvalue()
+
+    def _agent(self, _ctx, instruction, _work_dir, **_options) -> agent.Said:
+        return agent.Said(self._says(instruction), Helper("program", "claude", "Claude Code"))
+
+    def _says(self, instruction: str) -> str:
+        if "Decide how the 3D part" in instruction:
+            self.asked.append(instruction)
+            return json.dumps({"backend": self.pick, "reason": "picked"})
+        if instruction.startswith("You are the lead 3D modeller"):
+            return json.dumps({"freeform": True})
+        if "Look again for visible geometry" in instruction:
+            return json.dumps({"missing": []})
+        return json.dumps({"visibleKinds": len(self.parts), "targetLength": 1.0, "notes": "", "parts": self.parts})
+
+    def start(self, mode: str, parts: list[dict], *stops: str) -> str:
+        self.parts = parts
+        real = dict.fromkeys(("split", "choose", "ready", "picture", "website"))
+        registry.register(_fake_definition(self.concept, **real, partreview=lambda s: {
+            "review": {"accept": True}, "best": {"glbPath": "part.glb", "backend": s["backend"]}}))
+        self.sites.script = [lambda visit: visit.make(self.glb)]
+        return self.runtime.start(ID, {"conceptPath": self.concept, **RIGID},
+                                  policy={"mode": mode, "stops": dict.fromkeys(stops, True)})["run_id"]
+
+    def question(self, run_id: str) -> dict:
+        """The next question about a website; what a mode asks besides is approved."""
+        def look():
+            for item in self.runtime.records.pending_interrupts(run_id):
+                if item["node_id"] in ("ready", "website"):
+                    return item
+                self.runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+            assert self.runtime.records.run(run_id)["status"] != "failed", self.runtime.records.run(run_id)["error"]
+            return None
+
+        return wait_for(look, 60)
+
+    def builders(self, run_id: str) -> dict[str, str]:
+        def ended():
+            for item in self.runtime.records.pending_interrupts(run_id):
+                assert item["node_id"] not in ("ready", "website"), item
+                self.runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+            return self.runtime.records.run(run_id)["status"] in ("completed", "failed", "cancelled")
+
+        wait_for(ended, 90)
+        assert self.runtime.records.run(run_id)["status"] == "completed", self.runtime.records.run(run_id)["error"]
+        return {name: row["output"]["output"]["backend"] for name, row in _parts(self.runtime, run_id, "build").items()}
+
+
+@pytest.fixture
+def crew(runtime, concept, websites, tmp_path, monkeypatch) -> Crew:  # noqa: F811
+    return Crew(runtime, concept, websites, chest(tmp_path / "site.glb"), monkeypatch)
+
+
+# The names say the opposite of the form on purpose: only the form counts.
+MIXED = [planned("crate", "organic"), planned("dragon", "hard_surface")]
+
+
+@pytest.mark.parametrize("mode", ["auto", "key"])
+@pytest.mark.parametrize("parts, signed, expected, said", [
+    pytest.param(MIXED, {"tripo": True, "meshy": False}, {"crate": "tripo", "dragon": "blender"}, None, id="one-site"),
+    pytest.param(MIXED, {"tripo": True, "meshy": True}, {"crate": "meshy", "dragon": "blender"}, None, id="two-sites"),
+    pytest.param(MIXED, {"tripo": False, "meshy": False}, {"crate": "blender", "dragon": "blender"}, "没有登录 Tripo；没有登录 Meshy", id="signed-out"),
+    pytest.param(MIXED, None, {"crate": "blender", "dragon": "blender"}, "桌面版没有在线", id="app-closed"),
+    pytest.param([planned("statue", "organic")], {"tripo": False, "meshy": True}, {"statue": "meshy"}, None, id="one-organic-object"),
+    pytest.param([planned("statue", "organic", backend="blender"), planned("tank", "hard_surface", backend="tripo")],
+                 {"tripo": True, "meshy": True}, {"statue": "blender", "tank": "tripo"}, None, id="named-in-the-request"),
+])
+def test_every_part_goes_to_the_builder_of_its_form(crew, mode, parts, signed, expected, said):
+    if signed is not None:
+        crew.sites.signed.update(signed)
+        crew.sites.online(crew.runtime.store)
+    run_id = crew.start(mode, parts)
+    assert crew.builders(run_id) == expected
+    assert [visit.task.site for visit in crew.sites.visits] == [b for b in expected.values() if b != "blender"]
+    # The model is asked between several websites only, and never offered Blender beside them.
+    assert len(crew.asked) == (1 if signed == {"tripo": True, "meshy": True} and said is None and parts is MIXED else 0)
+    assert all("Candidates: ['tripo', 'meshy']" in text for text in crew.asked)
+    doubts = crew.runtime.detail(run_id)["doubts"]
+    assert [d["componentId"] for d in doubts] == (["crate"] if said else [])
+    assert said is None or said in doubts[0]["what"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "key"])
+@pytest.mark.parametrize("answer, builder", [("approve", "tripo"), ("fallback", "blender")])
+def test_a_site_that_asks_for_a_sign_in_waits_for_the_person_and_holds_up_no_other_part(crew, mode, answer, builder):
+    crew.sites.signed.update(meshy=False)
+    crew.sites.online(crew.runtime.store)
+    run_id = crew.start(mode, MIXED)
+    crew.sites.script.insert(0, lambda visit: visit.finish(Outcome("needs_person", what="sign_in", reason="页面要求重新登录")))
+    item = crew.question(run_id)
+    asked = next(i for i in crew.runtime.detail(run_id)["interrupts"] if i["interruptId"] == item["interrupt_id"])
+    assert asked["personOnly"] and "Tripo" in asked["title"] and "Crate：页面要求重新登录" in asked["summary"]
+    wait_for(lambda: _parts(crew.runtime, run_id, "build")["dragon"]["status"] == "completed", 60)
+    _answer(crew.runtime, item, answer)
+    assert crew.builders(run_id) == {"crate": builder, "dragon": "blender"}
+    doubts = [d["what"] for d in crew.runtime.detail(run_id)["doubts"]]
+    assert ["页面要求重新登录" in what for what in doubts] == ([True] if answer == "fallback" else [])
+
+
+def test_a_builder_picked_at_the_review_goes_before_the_form_and_the_request(crew):
+    crew.sites.online(crew.runtime.store)
+    run_id = crew.start("custom", [planned("crate", "organic"), planned("dragon", "hard_surface", backend="tripo"),
+                                   planned("tank", "hard_surface")], "split")
+    item = _question(crew.runtime, run_id)
+    (asked,) = crew.runtime.detail(run_id)["interrupts"]
+    assert {i["id"]: (i["meta"]["formType"], i["editableFields"]["backend"]) for i in asked["items"]} == {
+        "crate": ("organic", None), "dragon": ("hard_surface", "tripo"), "tank": ("hard_surface", "blender")}
+
+    def pick(**builders):
+        crew.runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve",
+                                     "itemDecisions": {part: {"accept": True, "backend": name} for part, name in builders.items()}}, "in_app")
+
+    with pytest.raises(Problem) as refused:
+        pick(crate="zbrush")
+    assert refused.value.status == 422
+    pick(crate="blender", dragon="meshy")
+    assert crew.builders(run_id) == {"crate": "blender", "dragon": "meshy", "tank": "blender"}
+    assert not crew.asked and crew.runtime.detail(run_id)["doubts"] == []
 
 
 def test_a_drawing_that_was_cut_off_is_drawn_when_the_run_goes_on(flow, monkeypatch):

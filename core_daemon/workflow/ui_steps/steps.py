@@ -1,4 +1,4 @@
-"""Steps of the workflows that design interface screens: read the project, lay the screens out, have each drawn in a run of
+"""Steps of the workflow that designs interface screens: read the project, lay the screens out, have each drawn in a run of
 its own (screen.py), let a person confirm them, put them into the project.
 
 Whatever a decision may be refused for is refused in the `validate_…` functions, before it is recorded; the `apply_…`
@@ -369,7 +369,7 @@ def _revised(decision: ResumeDecision, state: UiState) -> dict[str, str]:
     if unknown:
         raise Problem(422, tr("没有画板 {id}", id=", ".join(unknown)), code="UI_ARTBOARD")
     refused = [name for name in names if name in said and said[name].get("accept") is False] or (list(names) if len(names) == 1 else [])
-    return {name: (said.get(name, {}).get("note") or "").strip() or _note(decision) for name in refused}
+    return {name: gates.said_of(decision, name) for name in refused}
 
 
 def validate_confirm(decision: ResumeDecision, state: UiState) -> None:

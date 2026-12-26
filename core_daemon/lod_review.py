@@ -54,7 +54,7 @@ def review_lods(folder, lods):
                 anchors[name] = (origin, scale, mask)
                 reference = mask
             scores[name] = round(
-                100 * np.count_nonzero(mask & reference) / max(1, np.count_nonzero(mask | reference)), 2
+                float(100 * np.count_nonzero(mask & reference) / max(1, np.count_nonzero(mask | reference))), 2
             )
         level["silhouetteVsLod0"] = scores
         worst = min(scores, key=scores.get)

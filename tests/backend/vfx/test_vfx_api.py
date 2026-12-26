@@ -121,7 +121,7 @@ def test_whoever_changes_an_effect_sees_how_it_looks_now(tmp_path, monkeypatch):
     seen = [io.BytesIO(), io.BytesIO()]
     for n, png in enumerate(seen):
         Image.new("RGB", (32, 18), (90 * n,) * 3).save(png, "PNG")
-    monkeypatch.setattr(review, "moments", lambda compiled: shot.append(compiled) or [(0.0, seen[0].getvalue()), (0.5, seen[1].getvalue())])
+    monkeypatch.setattr(review, "moments", lambda compiled, _check: shot.append(compiled) or [(0.0, seen[0].getvalue()), (0.5, seen[1].getvalue())])
     client, server = TestClient(create_app(store, "t"), headers={"Authorization": "Bearer t"}), create_compact_mcp(store)
 
     def by_agent(**params):

@@ -15,7 +15,8 @@ import pytest
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import designing, vfx_textures
+from app_window import Window
+from core_daemon import designing, installed_browser, vfx_textures
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
@@ -64,6 +65,7 @@ class World:
         self.graph, self.questions, self.files = fixture(), [], []
         self.drawn, self.captures, self.views, self.blocked, self.issues = [], [], [], False, []
         self.closer, self.asks, self.layers = [], [], [{"seconds": 0.5, "mark": 1, "layers": {}, "unseen": []}]
+        self.stood = []  # the marked effects that were looked at before their change
         self.named = []  # what the preview calls the layers in the texts of its checks
         self.far, self.numbered = [30, 29.9], False  # how far every version is from the reference video; whether its number is its seed
 
@@ -120,13 +122,40 @@ def world(monkeypatch):
     monkeypatch.setattr(designing, "ask_once", fake.model)
     fake.images = artist(monkeypatch, lambda prompt, task: fake.image(prompt, task))
     monkeypatch.setattr(review, "capture", fake.capture)
+    monkeypatch.setattr(review, "moments", lambda compiled, _check: fake.stood.append(compiled) or [(0.0, png(210)), (0.17, png(211))])
     monkeypatch.setattr(gas, "obstacle", lambda again=False: None)
     return fake
 
 
 @pytest.fixture
+def scene(store, monkeypatch):
+    """The effects that are open in the app window, by item id."""
+
+    class Scene(Window):
+        def place(self, graph, ident="placed", **more):
+            items = self.shown("vfx")["items"]
+            items[:] = [item for item in items if item["id"] != ident]
+            items.append({"id": ident, "name": "Mine", "category": CATEGORY, "color": "#ffffff", "description": "a brief", "vfx": copy.deepcopy(graph), **more})
+            return {"itemId": ident}
+
+        def __getitem__(self, ident):
+            return next(item for item in self.shown("vfx")["items"] if item["id"] == ident)
+
+    scene, submit = Scene({"items": []}), store.submit
+
+    def answered(ident, command, **paid):
+        submit(ident, command, **paid)
+        if job := store.claim("window"):
+            store.ack(ident, "window", job["lease"], scene(job["command"], ident))
+        return store.job(ident)
+
+    monkeypatch.setattr(store, "submit", answered)
+    return scene
+
+
+@pytest.fixture
 def runtime(store, world):
-    registry.register(vfx.DEFINITION)
+    registry.load_builtin()
     runtime = WorkflowRuntime.for_store(store)
     yield runtime
     runtime.close()
@@ -210,7 +239,8 @@ def still(store):
 def test_bad_input_is_refused_before_anything_starts(store, world):
     good = {"prompt": "x"}
     for bad in ({}, {**good, "kind": "flame"}, {**good, "engines": ["quake"]}, {**good, "color": "blue"}, {**good, "category": "fire"},
-                {**good, "change": "bigger"}, {**good, "graph": "no", "name": "n", "category": CATEGORY}, {**good, "graph": fixture()},
+                {**good, "change": "bigger"}, {**good, "context": {"layerId": "a"}},
+                {**good, "context": {"itemId": "a"}, "name": "n"}, {**good, "context": {"itemId": "a"}, "graph": fixture()}, {**good, "graph": "no", "name": "n", "category": CATEGORY}, {**good, "graph": fixture()},
                 {**good, "graph": {"version": 1, "layers": []}, "name": "n", "category": CATEGORY}, {**good, "batch": ["one", "two"]}):
         with pytest.raises(Problem) as err:
             vfx.prepare(store, bad)
@@ -479,6 +509,46 @@ def test_what_a_person_asks_for_is_done_whatever_the_video_shows(runtime, store,
     assert run["status"] == "completed" and seed(runtime, run) == 3 and not asked, run["error"]
     # Going on from a version that is not the nearest, the model does not hear what was tried from that one.
     assert all("tried" not in json.loads(question.rpartition("\n")[2]) for question in world.questions)
+
+
+def test_a_picture_a_person_sent_back_in_a_comparison_stays_whatever_the_video_shows(runtime, store, world, monkeypatch):
+    asked = sieve(monkeypatch, ())
+    world.graph, world.numbered, world.far = textured(), True, [40, 60]
+    answers = iter([*[{"action": "approve"}] * 2, {"action": "review"}, {"action": "approve"},
+                    {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}, *[{"action": "approve"}] * 2])
+    run, _ = drive(runtime, start(runtime, "every", attachments=clip(store)), lambda request: next(answers))
+    state = state_of(runtime, run["run_id"])
+    assert run["status"] == "completed" and not asked and len(world.drawn) == 2, run["error"]
+    assert state["textures"]["sign"]["prompt"].endswith("thinner") and seed(runtime, run) == 2
+
+
+@pytest.mark.parametrize("far, nearest", [([40, 60, 50], 3), ([40, 60, 70], 2)])
+def test_without_a_person_a_nearer_version_that_lacks_what_was_asked_for_does_not_count(runtime, store, world, monkeypatch, far, nearest):
+    """Somebody looks at the designs only: the words said there hold, and the rounds after them are held against each other."""
+    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(new, 1))
+    world.numbered, world.far = True, far
+    answers = iter([{"action": "approve"}, {"action": "revise", "note": "and red"}])
+    run, _ = drive(runtime, start(runtime, policy={"mode": "custom", "stops": {"design": True}}, attachments=clip(store)), lambda request: next(answers, {"action": "approve"}))
+    state = state_of(runtime, run["run_id"])
+    assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
+    # The first version is nearer than all others in both cases and has not what was asked for. The last one is delivered when it is the
+    # nearest of those that have it; otherwise it stays a draft, for only a person goes back.
+    digest = run["output"]["digest"]
+    assert state["best"]["preview"]["version"] == nearest and state["preview"]["version"] == 3 and digest["passed"] == bool(state["delivered"]) == (nearest == 3)
+    assert any("确认的是第 3 版" in said for said in digest["notices"]) == digest["passed"]
+    # A round that compares hears it too: it would turn it back, as the video shows something else.
+    tasks = [json.loads(question.splitlines()[-1]) for question in world.questions]
+    assert tasks[2]["change"] == "and red" and "change" not in tasks[0] and "and red" not in tasks[1]["change"]
+    assert all(task["change"].startswith(vfx.steps.COMPARE) and "and red" in task["change"] for task in tasks[3:])
+
+
+def test_what_was_asked_for_goes_with_the_version_a_person_leaves(runtime, store, world, monkeypatch):
+    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(new, 1))
+    world.far = [40, 60, 30]
+    answers = iter([{"action": "revise", "note": "and red"}, {"action": "fallback"}, {"action": "review"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
+    assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
+    assert "and red" in world.questions[1] and "and red" not in world.questions[2]
 
 
 def test_a_preview_that_broke_does_not_look_through_the_parts_again(runtime, store, world, monkeypatch):
@@ -905,15 +975,360 @@ def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, world, m
     assert run["status"] == "completed" and [channel for _, _, channel in world.drawn] == ["mine", "google_flow"], run["error"]
 
 
-def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):
+def test_an_existing_design_is_checked_and_added_as_it_is(runtime, world):
     given = dict(graph=fixture("shield"), name="Mine", category=CATEGORY)
     run, _ = drive(runtime, start(runtime, **given))
     assert run["status"] == "completed" and not world.questions
     assert state_of(runtime, run["run_id"])["graph"] == given["graph"]
+
+
+# ------------------------------------------------------------------------------------------------------------ a change
+@pytest.mark.parametrize("words", ["rain instead", "a new effect, leave this one alone", "Mine"])
+def test_the_marked_effect_is_changed_where_it_stands(runtime, store, world, scene, words):
+    world.graph, context = fixture("weather"), scene.place(fixture("shield"))
+    scene.place(fixture("shield"), "other")
+    other = copy.deepcopy(scene["other"])
+    run, asked = drive(runtime, start(runtime, prompt=words, context=context))
+    digest = run["output"]["digest"]
+    assert run["status"] == "completed" and not asked, run["error"]
+    # Its design was the one to change, and the words were the change; the scene got the answer in one step.
+    task = json.loads(world.questions[0].splitlines()[-1])
+    assert (task["change"], task["request"]) == (words, "a brief") and task["currentDesign"]["layers"] == fixture("shield")["layers"]
+    assert len(scene.made_outside()) == 1 and scene["placed"]["vfx"] == world.graph and scene["other"] == other
+    assert (digest["resultId"], digest["name"]) == ("placed", "Mine") and digest["passed"]
+    shown = [node["id"] for node in runtime.detail(run["run_id"])["nodes"]]
+    assert shown == ["open_effect", "design", "textures", "preview", "confirm", "deliver"]
+
+
+def test_whoever_changes_the_marked_effect_sees_how_it_looks_now(runtime, store, world, scene, monkeypatch):
+    """First as it stands in the scene, once there is a preview as it is there, and never the old one beside a new design."""
+    shown, ask = [], designing.shown
+    monkeypatch.setattr(designing, "shown", lambda pictures: shown.append({one.label: one.png for one in pictures}) or ask(pictures))
+    world.graph, answers = fixture("weather"), iter([{"action": "revise", "note": "slower"}, {"action": "approve"}, {"action": "revise", "note": "darker"}])
+    run, _ = drive(runtime, start(runtime, policy={"mode": "custom", "stops": {"design": True, "confirm": True}}, attachments=still(store),
+                                  context=scene.place(fixture("lightning"))), lambda request: next(answers, {"action": "approve"}))
+    assert run["status"] == "completed" and len(world.stood) == 1, run["error"]
+    assert all(one.pop("REFERENCE 1") for one in shown)
+    assert shown == [{"CURRENT at 0 s": png(210), "CURRENT at 0.17 s": png(211)}, {}, {"CURRENT at 0 s": png(1), "CURRENT at 0.17 s": png(1)}]
+
+
+@pytest.mark.parametrize("fault", [Problem(503, "no browser is here to draw it"), None])
+def test_a_marked_effect_that_cannot_be_shown_is_changed_and_the_person_hears_of_it(runtime, world, scene, monkeypatch, fault):
+    def fails(*_):
+        raise fault from installed_browser.BrowserMissing()
+
+    if fault:
+        monkeypatch.setattr(review, "moments", fails)
+    else:
+        monkeypatch.setattr(vfx.steps.planning, "to_simulate", lambda graph: ["gas"] if graph == fixture("lightning") else [])
     world.graph = fixture("weather")
-    run, _ = drive(runtime, start(runtime, change="rain instead", **given))
+    run, _ = drive(runtime, start(runtime, context=scene.place(fixture("lightning"))))
+    why = str(fault) if fault else "它的气体还没有在这台电脑上模拟"
+    assert run["status"] == "completed" and any(why in said for said in run["output"]["digest"]["notices"]), run["error"]
+    assert "pictures" not in json.loads(world.questions[0].splitlines()[-1]) and not world.stood
+
+
+def test_only_the_marked_layer_may_change_unless_the_model_says_why(runtime, world, scene, monkeypatch):
+    before = fixture("shield")
+    first, second = before["layers"][0]["id"], before["layers"][1]["id"]
+    both, one = copy.deepcopy(before), copy.deepcopy(before)
+    for graph, count in ((both, 2), (one, 1)):
+        for layer in graph["layers"][:count]:
+            layer["name"] = "changed"
+    phase, answers = before["design"]["phases"][0]["id"], []
+    monkeypatch.setattr(designing, "ask_once", lambda _ctx, said, **_: world.questions.append(said) or {
+        "title": "Title", "category": CATEGORY, "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)], **copy.deepcopy(answers.pop(0))})
+    both, one = parts.between(before, both), parts.between(before, one)
+    answers[:] = [{"graph": both}, {"graph": one}]
+    run, _ = drive(runtime, start(runtime, prompt="brighter", context={**scene.place(before), "layerId": first}))
+    assert run["status"] == "completed" and second in world.questions[1], run["error"]
+    assert [layer["name"] for layer in scene["placed"]["vfx"]["layers"][:2]] == ["changed", before["layers"][1]["name"]]
+    # With the reason it is taken, and the person reads the reason.
+    answers[:] = [{"graph": both, "outside": "the second one covers it"}]
+    run, _ = drive(runtime, start(runtime, prompt="brighter", context={**scene.place(before), "layerId": first}))
+    assert any("the second one covers it" in said for said in run["output"]["digest"]["notices"])
+    assert [layer["name"] for layer in scene["placed"]["vfx"]["layers"][:2]] == ["changed"] * 2
+    run, _ = drive(runtime, start(runtime, prompt="brighter", context={**scene.place(before), "layerId": "nothing"}))
+    assert run["status"] == "failed" and first in run["error"]
+
+
+def test_what_had_to_change_beside_the_mark_is_said_whichever_round_did_it(runtime, store, world, scene, monkeypatch):
+    before, model = fixture("shield"), world.model
+    first, second = before["layers"][0]["id"], before["layers"][1]["id"]
+    given = {"prompt": "wider", "attachments": clip(store)}
+    world.graph = copy.deepcopy(before)
+
+    def changed(at):
+        def ask(ctx, instruction, **options):
+            number = len(world.questions) + 1
+            world.graph["layers"][0]["name"] = f"version {number}"
+            if number == at:
+                world.graph["layers"][1]["name"] = "moved"
+            return {**model(ctx, instruction, **options), **({"outside": "it covers the other one"} if number == at else {})}
+        return ask
+
+    monkeypatch.setattr(designing, "ask_once", changed(1))
+    answers = iter([{"action": "revise", "note": "wider still"}, {"action": "approve"}])
+    run, asked = drive(runtime, start(runtime, "key", context={**scene.place(before), "layerId": first}, **given), lambda request: next(answers))
+    assert all(sum("it covers the other one" in said for said in request["data"]["notes"]) == 1 for request in asked)  # before it is approved
+    assert run["status"] == "completed" and scene["placed"]["vfx"]["layers"][1]["name"] == "moved", run["error"]
+    assert [second in said and "it covers the other one" in said for said in run["output"]["digest"]["notices"]].count(True) == 1
+
+    # What a comparison took back again did not change.
+    world.questions.clear()
+    world.graph = copy.deepcopy(before)
+    monkeypatch.setattr(designing, "ask_once", changed(2))
+    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(old, 1))
+    answers = iter([{"action": "review"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", context={**scene.place(before), "layerId": first}, **given), lambda request: next(answers))
+    assert run["status"] == "completed" and scene["placed"]["vfx"]["layers"][1] == before["layers"][1], run["error"]
+    assert not any("it covers the other one" in said for said in run["output"]["digest"]["notices"])
+
+
+def test_a_marked_layer_that_is_locked_is_not_changed_in_silence(runtime, world, scene):
+    graph = fixture("shield")
+    graph["layers"][0]["locked"] = True
+    run, _ = drive(runtime, start(runtime, prompt="wider", context={**scene.place(graph), "layerId": graph["layers"][0]["id"]}))
+    assert run["status"] == "failed" and "解锁" in run["error"] and not world.questions and scene["placed"]["vfx"] == graph
+
+
+@pytest.fixture
+def compared_mark(store, world, scene, monkeypatch):
+    """A marked layer that every design changes and gives a layer more, held against a video. The effect as it stands, and what is asked."""
+    before, model = fixture("shield"), world.model
+    count = len(before["layers"])
+    world.graph = copy.deepcopy(before)
+    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(new, 1))
+
+    def changed(ctx, instruction, **options):
+        number = len(world.questions) + 1
+        world.graph["layers"][0]["name"] = f"version {number}"
+        world.graph["layers"][count:] = [{**copy.deepcopy(before["layers"][0]), "id": f"added_{number}"}]
+        return model(ctx, instruction, **options)
+
+    monkeypatch.setattr(designing, "ask_once", changed)
+    return before, dict(prompt="like this, but blue", attachments=clip(store), context={**scene.place(before), "layerId": before["layers"][0]["id"]})
+
+
+def test_a_marked_layer_is_held_against_a_video_and_the_version_a_person_goes_back_to_takes_its_place(runtime, world, scene, compared_mark):
+    """Everything a comparison does for a new effect holds for a change of a marked one, and going back brings back what the mark covers."""
+    before, given = compared_mark
+    first, count, world.far = before["layers"][0]["id"], len(before["layers"]), [40, 30, 35, 36]
+    answers = iter([*[{"action": "review"}] * 3, {"action": "fallback"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, policy={"mode": "key", "maxRework": 3}, **given), lambda request: next(answers))
+    assert run["status"] == "completed" and len(world.captures) == 4, run["error"]
+    state, now = state_of(runtime, run["run_id"]), scene["placed"]["vfx"]["layers"]
+    assert state["preview"]["version"] == 2 and state["own"] == [first, "added_2"]
+    assert (now[0]["name"], [layer["id"] for layer in now[count:]]) == ("version 2", ["added_2"]) and now[1:count] == before["layers"][1:]
+    assert any("第 2 版" in said for said in run["output"]["digest"]["notices"]) and len(scene.made_outside()) == 1
+    # What the person asked for holds in the rounds that compare as well: `request` is only what the effect was once made from.
+    tasks = [json.loads(question.splitlines()[-1]) for question in world.questions]
+    assert [task["request"] for task in tasks] == ["a brief"] * 4 and tasks[0]["change"] == "like this, but blue"
+    assert all(task["change"].startswith(vfx.steps.COMPARE) and task["change"].endswith("like this, but blue") for task in tasks[1:])
+    assert '"distance":{"value":40.0' in world.questions[1] and set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"}
+
+
+@pytest.mark.parametrize("far, version", [([40, 30, 25], 3), ([40, 30, 35], None), ([40, 41, 42], None)])
+def test_without_a_person_a_marked_effect_stays_as_it_was_when_the_last_version_led_away_from_the_video(runtime, world, scene, compared_mark, far, version):
+    before, given = compared_mark
+    world.far = far
+    run, asked = drive(runtime, start(runtime, **given))
+    state, digest = state_of(runtime, run["run_id"]), run["output"]["digest"]
+    assert run["status"] == "completed" and not asked and len(world.captures) == 3, run["error"]
+    # A round that follows one that went too far starts from the nearest version, with the layers that one covers.
+    nearest = min(range(3), key=far.__getitem__) + 1
+    assert state["best"]["preview"]["version"] == nearest and state["best"]["own"] == [before["layers"][0]["id"], f"added_{nearest}"]
+    assert json.loads(world.questions[2].splitlines()[-1])["currentDesign"]["layers"][0]["name"] == f"version {min((0, 1), key=far.__getitem__) + 1}"
+    assert digest["passed"] == bool(version) and digest["draft"] == (not version) and len(scene.made_outside()) == bool(version)
+    if version:
+        assert scene["placed"]["vfx"]["layers"][0]["name"] == f"version {version}" and digest["resultId"] == "placed"
+    else:
+        assert scene["placed"]["vfx"] == before and "resultId" not in digest
+
+
+def test_the_mark_covers_what_is_left_after_the_parts_were_looked_through(runtime, store, world, scene, monkeypatch):
+    """A layer that a round adds and that does not help is gone from the mark too, and one that it took away and that comes back is in it again."""
+    before, model = fixture("shield"), world.model
+    first = before["layers"][0]["id"]
+    added = {**copy.deepcopy(before["layers"][0]), "id": "added"}
+    designs = iter([[*before["layers"], added], [*before["layers"][1:], {**added, "id": "useless"}]])
+    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    asked = []
+
+    def changed(ctx, instruction, **options):
+        world.graph = {**copy.deepcopy(before), "layers": copy.deepcopy(next(designs))}
+        return model(ctx, instruction, **options)
+
+    def nothing_helps(old, new, *_given, **_options):
+        asked.append([row["id"] for row in new["layers"]])
+        return sift.Sifted(old, 3, [])
+
+    monkeypatch.setattr(designing, "ask_once", changed)
+    monkeypatch.setattr(sift, "sift", nothing_helps)
+    run, _ = drive(runtime, start(runtime, attachments=clip(store), context={**scene.place(before), "layerId": first}))
+    assert run["status"] == "completed" and len(asked) == 1 and first not in asked[0] and "useless" in asked[0], run["error"]
     state = state_of(runtime, run["run_id"])
-    assert len(world.questions) == 1 and state["graph"] == world.graph and state["effect"]["name"] == "Mine"
+    assert state["own"] == [first, "added"] and [row["id"] for row in scene["placed"]["vfx"]["layers"]] == [row["id"] for row in [*before["layers"], added]]
+
+
+def test_a_video_alone_says_how_to_change_the_marked_effect(runtime, store, world, scene):
+    world.graph = fixture("weather")
+    run, _ = drive(runtime, start(runtime, prompt="", attachments=clip(store), context=scene.place(fixture("shield"))))
+    assert run["status"] == "completed" and scene["placed"]["vfx"] == world.graph, run["error"]
+    assert [json.loads(question.splitlines()[-1])["change"] for question in world.questions] == [vfx.steps.LIKE, vfx.steps.COMPARE, vfx.steps.COMPARE]
+    with pytest.raises(Problem):
+        vfx.prepare(store, {"prompt": "", "context": {"itemId": "placed"}})
+
+
+def judged(world, monkeypatch, *brightness):
+    """The checks against the stills, with how far the brightness of the only one is off in every version."""
+    seen = []
+
+    def capture(*args, checks=(), stills=None, **kwargs):
+        result, far = world.capture(*args, **kwargs), brightness[min(len(world.captures), len(brightness)) - 1]
+        seen.append((list(checks), stills))
+        return {**result, "checks": [{**check, "status": "failed", "measured": {"brightness": far}, "rawOffsetPx": None, "alignment": "none",
+                                      "path": result["heroPath"]} for check in checks]}
+
+    def compared(old, new, checks, stills, make, **_options):
+        make(new)
+        return sift.Sifted(new, 1)
+
+    monkeypatch.setattr(review, "capture", capture)
+    monkeypatch.setattr(sift, "snapshots", compared)
+    return seen
+
+
+@pytest.mark.parametrize("name, brightness, passed", [("shield", [0.5, 0.05], True), ("weather", [0.05], True), ("weather", [0.5, 0.4, 0.3], False)])
+def test_a_change_of_a_marked_effect_has_to_hold_against_a_still_as_a_new_one_has(runtime, store, world, scene, monkeypatch, name, brightness, passed):
+    """The new design says how its pictures are checked. The rounds after it hear what was measured, and the checks stay as they are."""
+    before, model, seen = fixture(name), world.model, judged(world, monkeypatch, *brightness)
+    world.graph = copy.deepcopy(before)
+
+    def changed(ctx, instruction, **options):
+        world.graph["layers"][0]["name"] = f"version {len(world.questions) + 1}"
+        answer = model(ctx, instruction, **options)
+        return {**answer, "referenceChecks": [match()]} if "referenceChecks" in answer else answer
+
+    monkeypatch.setattr(designing, "ask_once", changed)
+    run, asked = drive(runtime, start(runtime, prompt="like this", attachments=still(store), context=scene.place(before)))
+    digest, tasks = run["output"]["digest"], [json.loads(question.splitlines()[-1]) for question in world.questions]
+    assert run["status"] == "completed" and not asked and len(tasks) == len(brightness), run["error"]
+    assert tasks[0]["stills"] == [1] and "referenceChecks" not in tasks[0] and tasks[0]["change"] == "like this"
+    for task, far in zip(tasks[1:], brightness):
+        assert task["referenceChecks"] == [match()] and task["stillResults"][0]["measured"] == {"brightness": far}
+        assert task["change"].startswith(vfx.steps.COMPARE) and task["change"].endswith("like this")
+    assert all(checks == [match()] and list(stills) == [1] for checks, stills in seen) and len(seen) == len(brightness)
+    assert (digest["passed"], digest["referenceStatus"]) == (passed, "passed" if passed else "failed") and digest["checks"][0]["source"] == "design"
+    assert scene["placed"]["vfx"] == (world.graph if passed else before) and len(scene.made_outside()) == passed
+
+
+FADES = {"decision": "accept", "observation": "it fades", "start": 0, "end": 1, "correction": ""}
+
+
+def watched(world, monkeypatch, *verdicts):
+    """Somebody who watches the film of every version and answers in turn. What they were asked."""
+    from types import SimpleNamespace
+
+    from core_daemon import ai
+    from core_daemon.workflow import media_review
+
+    asked, verdicts = [], iter(verdicts)
+
+    def ask(ctx, instruction, check, **options):
+        asked.append(instruction)
+        return SimpleNamespace(value=check(next(verdicts)), by=ai.Helper("channel", "id", "label", "model"))
+
+    def capture(*args, record, **kwargs):
+        result = world.capture(*args, **kwargs)
+        version = len(world.captures)  # the same film would get the same verdict again
+        record((Image.new("RGB", (64, 64), (number * 4 * version,) * 3) for number in range(30)), 30, 30)
+        return result
+
+    monkeypatch.setattr(ai, "media_types", lambda ctx, **_options: {media_review.VIDEO})
+    monkeypatch.setattr(ai, "media_identity", lambda ctx, **_options: "one")
+    monkeypatch.setattr(ai, "ask", ask)
+    monkeypatch.setattr(review, "capture", capture)
+    return asked
+
+
+@pytest.mark.parametrize("words, description", [("rain instead", "a brief"), ("keep the colour, slower", "")])
+def test_whoever_watches_the_whole_change_sends_it_back_and_hears_what_was_asked_for(runtime, world, scene, monkeypatch, words, description):
+    asked = watched(world, monkeypatch, {"decision": "revise", "observation": "it stops dead", "start": 0, "end": 0.5, "correction": "let it fade"}, FADES)
+    world.graph = fixture("weather")
+    run, _ = drive(runtime, start(runtime, prompt=words, context=scene.place(fixture("shield"), description=description)))
+    assert run["status"] == "completed" and len(world.captures) == 2, run["error"]
+    # The goal is what the effect was made from together with the change, in the second round too.
+    goal = json.dumps(f"{description}\nRevision requested: {words}" if description else words, ensure_ascii=False)
+    assert len(asked) == 2 and all(f"Goal: {goal}" in instruction and "may change" not in instruction for instruction in asked)
+    first, second = (json.loads(question.splitlines()[-1])["change"] for question in world.questions)
+    assert first == words and "let it fade" in second and second.endswith(words)
+    assert run["output"]["digest"]["passed"] and "it fades" in run["output"]["digest"]["summary"] and scene["placed"]["vfx"] == world.graph
+
+
+@pytest.mark.parametrize("name, gone", [("shield", False), ("weather", False), ("shield", True)])
+def test_whoever_watches_a_change_of_one_layer_knows_that_the_others_stay(runtime, world, scene, monkeypatch, name, gone):
+    asked, before = watched(world, monkeypatch, FADES), fixture(name)
+    world.graph = copy.deepcopy(before)
+    if gone:
+        world.graph["layers"].pop()
+    else:
+        world.graph["layers"][-1]["name"] = "changed"
+    run, _ = drive(runtime, start(runtime, prompt="another one", context={**scene.place(before), "layerId": before["layers"][-1]["id"]}))
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
+    which = "that are gone from it by now" if gone else '["changed"]'
+    assert len(asked) == 1 and f"Only the layers {which} may change" in asked[0]
+
+
+def test_a_texture_of_a_marked_effect_is_painted_after_the_place_of_the_reference_and_what_is_there(runtime, store, world, scene):
+    have = vfx_textures.archive_texture_png(store, vfx_textures.process_texture_bytes(png())[0], source="test", prompt="the ring")
+    before = after(None)
+    before["textures"]["ring_0"]["textureId"] = have["textureId"]
+    # A place that came along with it is one in the references of another run.
+    before["textures"]["ring_0"]["reference"] = RIGHT
+    world.graph = after(LEFT)
+    run, _ = drive(runtime, start(runtime, prompt="like the video", attachments=halves(store), context=scene.place(before)))
+    assert run["status"] == "completed" and len(world.drawn) == 1, run["error"]
+    (_, (place, so_far)), = world.images.shown
+    assert is_(place, RED) and colour(so_far)[1] == (200,) * 3
+    assert "reference" not in json.loads(world.questions[0].splitlines()[-1])["currentDesign"]["textures"]["ring_0"]
+    now = scene["placed"]["vfx"]["textures"]["ring_0"]
+    assert now["textureId"] != have["textureId"] and "reference" not in now
+
+
+def test_what_only_a_new_effect_takes_is_refused_for_a_marked_one(store, world):
+    for name, value in {"referenceChecks": [match()], "assembly": "plan", "profile": {"counts": [{"instances": 1}]}, "category": CATEGORY}.items():
+        vfx.prepare(store, {"prompt": "x", "attachments": still(store), name: value})
+        with pytest.raises(Problem, match=name) as err:
+            vfx.prepare(store, {"prompt": "x", "attachments": still(store), "context": {"itemId": "a"}, name: value})
+        assert err.value.code == "WORKFLOW_BAD_INPUT"
+
+
+def test_what_somebody_changed_meanwhile_is_not_lost_without_a_word(runtime, world, scene):
+    context = scene.place(fixture("shield"))
+
+    def answer(_request):
+        scene.change("vfx", {"color": "#00ff00"})
+        return {"action": "approve"}
+
+    world.graph = fixture("weather")
+    run, _ = drive(runtime, start(runtime, "key", context=context), answer)
+    assert scene["placed"]["vfx"] == world.graph and any("撤销一步" in said for said in run["output"]["digest"]["notices"])
+
+
+def test_a_result_that_is_made_again_takes_the_place_of_the_first_and_never_of_what_a_person_did_to_it(runtime, world, scene):
+    world.graph = fixture("weather")
+    run, _ = drive(runtime, start(runtime, context=scene.place(fixture("shield"))))
+    world.graph = fixture("shield")
+    runtime.rollback(run["run_id"], node_id="design")
+    run, _ = drive(runtime, run["run_id"])
+    assert run["status"] == "completed" and len(scene.made_outside()) == 1, run["error"]
+    assert scene["placed"]["vfx"] == world.graph and not any("撤销一步" in said for said in run["output"]["digest"]["notices"])
+    scene.change("vfx", {"color": "#00ff00"})
+    mine = scene.shown("vfx")
+    runtime.rollback(run["run_id"], node_id="deliver")
+    run, _ = drive(runtime, run["run_id"])
+    assert run["status"] == "failed" and "你又改过" in run["error"] and scene.shown("vfx") == mine
 
 
 def test_a_given_design_has_only_the_textures_drawn_that_are_missing(runtime, store, world):
@@ -928,7 +1343,7 @@ def test_a_given_design_has_only_the_textures_drawn_that_are_missing(runtime, st
     assert state_of(runtime, run["run_id"])["textures"]["sign_0"]["textureId"] == have["textureId"]
 
 
-def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runtime, store, world):
+def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runtime, store, world, scene):
     """Only a picture that has to be ordered needs a layer and one layout of frames."""
     from core_daemon import vfx_textures
 
@@ -941,10 +1356,10 @@ def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runti
     twice["layers"].append({**layer, "id": "other", "look": {**layer["look"], "mask": {**layer["look"]["mask"], "grid": [2, 2]}}})
     for world.graph in (unused, twice):
         world.questions.clear()
-        run, _ = drive(runtime, start(runtime, graph=given, name="Mine", category=CATEGORY, change="bigger"))
+        run, _ = drive(runtime, start(runtime, prompt="bigger", context=scene.place(given)))
         assert run["status"] == "completed" and len(world.questions) == 1 and not world.drawn, run["error"]
         # A picture that no layer draws in one way cannot be ordered: the question stays open.
-        run_id = start(runtime, "every", graph=given, name="Mine", category=CATEGORY, change="bigger")
+        run_id = start(runtime, "every", prompt="bigger", context=scene.place(given))
         while (item := pending(runtime, run_id))["payload"]["title"] != "特效贴图":
             runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
             time.sleep(0.2)
@@ -1056,6 +1471,15 @@ def test_an_answer_that_cannot_be_carried_out_leaves_the_question_open(runtime, 
     assert wait(runtime, run_id)["status"] == "completed"
 
 
+def test_words_from_the_box_are_about_the_pictures_that_are_sent_back(runtime, world):
+    world.graph = textured()
+    answers = iter([{"action": "approve"}, {"action": "revise", "note": "less contrast", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
+                    {"action": "revise", "note": "rounder", "itemDecisions": {"sign": {"accept": True}}}])
+    run, _ = drive(runtime, start(runtime, "every"), lambda request: next(answers, {"action": "approve"}))
+    assert run["status"] == "completed" and len(world.drawn) == 3, run["error"]
+    assert state_of(runtime, run["run_id"])["textures"]["sign"]["prompt"].endswith("thinner; less contrast rounder")
+
+
 def test_rework_ends_at_the_limit_with_a_reason(runtime, world):
     run_id = start(runtime, policy={"mode": "key", "maxRework": 1})
     item = pending(runtime, run_id)
@@ -1099,7 +1523,7 @@ def test_a_run_stopped_in_a_step_goes_on_to_the_end(store, world, swap, node):
         return fn(state)
 
     swap(spec, "fn", held)
-    registry.register(vfx.DEFINITION)
+    registry.load_builtin()
     runtime = WorkflowRuntime.for_store(store)
     try:
         run_id = start(runtime, engines=["godot"])
@@ -1287,12 +1711,58 @@ def test_required_still_blocks_delivery_and_keeps_manual_evidence(runtime, store
     assert digest["checks"][0]["source"] == "user" and "file" not in digest
 
 
+def test_a_design_that_is_handed_over_is_held_against_its_stills_and_not_changed(runtime, store, world, monkeypatch):
+    judged(world, monkeypatch, 0.05, 0.5)
+    for passed in (True, False):
+        run, _ = drive(runtime, start(runtime, attachments=still(store), graph=fixture(), name="Given", category=CATEGORY, referenceChecks=[match()]))
+        digest = run["output"]["digest"]
+        assert run["status"] == "completed" and not world.questions and digest["checks"][0]["source"] == "user", run["error"]
+        assert (digest["passed"], digest["referenceStatus"]) == (passed, "passed" if passed else "failed")
+
+
+def test_a_run_without_components_does_not_wait_for_any(runtime, store, world):
+    run, _ = drive(runtime, start(runtime))
+    status = {node["id"]: node["status"] for node in runtime.detail(run["run_id"])["nodes"]}
+    assert run["status"] == "completed" and set(status.values()) <= {"done", "skipped"}, (status, run["error"])
+    assert {name for name, one in status.items() if one == "done"} >= {"design", "textures", "preview", "confirm", "deliver"}
+    assert status["component_design"] == status["component_confirm"] == "skipped"
+
+
 def test_refusal_to_check_does_not_count_as_success(runtime, store, world, monkeypatch):
     def missing(*args, checks, stills, **kwargs):
         return world.capture(*args, **kwargs)
     monkeypatch.setattr(review, "capture", missing)
     run = wait(runtime, start(runtime, attachments=still(store), referenceChecks=[match()]))
     assert run["status"] == "failed" and "referenceChecks" in run["error"]
+
+
+@pytest.mark.parametrize("mode, stops", [("auto", []), ("key", ["component_confirm"] * 2 + ["confirm"]),
+                                         ("every", ["component_confirm"] * 2 + ["component_design"] * 2 + ["confirm", "design"])])
+def test_a_component_stops_where_a_whole_effect_does_and_is_changed_by_itself(runtime, world, monkeypatch, mode, stops):
+    shield, ids, asked = fixture("shield"), ["left", "right"], []
+    contract = dict(title="Combined", category=CATEGORY, design=shield["design"], outputs=[],
+                    components=[dict(id=x, layers=[x], goal=x, after=[], locked=False) for x in ids])
+
+    def model(ctx, instruction, **options):
+        job = json.loads(instruction.rpartition("\n")[2])
+        asked.append((ident := job["componentContract"]["id"], job.get("change")))
+        layer = {**shield["layers"][0], "id": ident, "name": job.get("change") or "first"}
+        return dict(title=ident, category=CATEGORY, beats=[dict(phase=shield["design"]["phases"][0]["id"], frame=f, shows="x") for f in (0, 1)],
+                    graph={"layers": [layer]} if job.get("currentDesign") else dict(version=schema.VERSION, design=shield["design"], layers=[layer]))
+
+    def decide(request):
+        sent_back = request["nodeId"] == "component_confirm" and [(row["id"], row["name"]) for row in request["data"]["graph"]["layers"]] == [("left", "first")]
+        return {"action": "revise", "note": "wider"} if sent_back else {"action": "approve"}
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    run, seen = drive(runtime, start(runtime, mode, assembly=contract), decide)
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
+    # The one that was sent back is designed and looked at once more, the other one and the whole are not.
+    again = [] if mode == "auto" else ["component_confirm"] if mode == "key" else ["component_confirm", "component_design"]
+    assert sorted(request["nodeId"] for request in seen) == sorted(stops + again)
+    assert sorted(asked, key=str) == sorted([("left", None), ("right", None), *([("left", "wider")] if again else [])], key=str)
+    now = {layer["id"]: layer["name"] for layer in state_of(runtime, run["run_id"])["graph"]["layers"]}
+    assert now == {"left": "wider" if again else "first", "right": "first"}
 
 
 def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime, store, world, monkeypatch):

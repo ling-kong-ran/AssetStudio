@@ -139,7 +139,7 @@ def retopologize(state, source, stats, budget, ctx):
     masks, anchors = ds._silhouettes(source)
     low, _ = ds._silhouettes(path, anchors)
     iou = {
-        k: round(100 * np.count_nonzero(m & low[k]) / max(1, np.count_nonzero(m | low[k])), 2)
+        k: round(float(100 * np.count_nonzero(m & low[k]) / max(1, np.count_nonzero(m | low[k]))), 2)
         for k, m in masks.items()
     }
     if min(iou.values()) < ds.stage_quality.load_stage_thresholds("lod")["minSilhouetteIoUPct"]:

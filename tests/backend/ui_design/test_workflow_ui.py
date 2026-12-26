@@ -201,17 +201,6 @@ def card_project(store):
 
 
 # ------------------------------------------------------------------------------------------------------------- the two answers
-def test_the_input_box_makes_and_changes_screens():
-    registry.load_builtin()
-    assert [(d.id, d.default) for d in registry.of("ui", "prompt")] == [("ui.make", True)] and [(d.id, d.default) for d in registry.of("ui", "edit")] == [("ui.edit", True)]
-    for ident in ("ui.make", "ui.edit"):
-        defn = registry.get(ident)
-        for spec in defn.graphs.values():
-            gates.build(spec, defn).compile()
-            ids = [node.id for node in spec.nodes]
-            assert all(name is None or name in ids or name == "__end__" for node in spec.nodes for name in (*node.routes, node.next))
-
-
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda sample: sample.__name__)
 def test_requests_that_have_nothing_in_common_go_the_same_way(store, model, sample):
     """What the layout holds is in the drawing, and all screens of one work end in one document that fits the format."""
@@ -277,15 +266,15 @@ def test_a_layout_with_values_of_the_wrong_kind_is_told_and_does_not_stop_the_ru
 def test_bad_input_is_refused_before_anything_starts(store, model):
     good, doc = {"prompt": "x"}, ui_vector.create_project(store, name="HUD", width=1280, height=720)["document"]
     there = {"projectId": doc["projectId"], "artboardId": doc["artboards"][0]["id"]}
-    for edit, bad in ((False, {}), (False, {"prompt": " "}), (False, {**good, "style": "dark"}), (False, {**good, "name": 3}), (False, {**good, "context": {"artboardName": "a"}}),
-                      (False, {**good, "document": {"version": 2}}), (False, {**good, "document": make.empty()}), (True, good), (True, {**good, "context": {"projectId": doc["projectId"]}}),
-                      (True, {**good, "context": {**there, "nodeIds": ["nobody"]}}), (True, {"prompt": "", "context": there}), (True, {**good, "context": there, "document": ui_documents.settings()})):
+    for bad in ({}, {"prompt": " "}, {**good, "style": "dark"}, {**good, "name": 3}, {**good, "context": {"artboardName": "a"}},
+                {**good, "document": {"version": 2}}, {**good, "document": make.empty()}, {**good, "context": {"artboardId": there["artboardId"]}},
+                {**good, "context": {**there, "nodeIds": ["nobody"]}}, {"prompt": "", "context": there}, {**good, "context": there, "document": ui_documents.settings()}):
         with pytest.raises(Problem) as err:
-            graph.prepare(edit, store, bad)
+            graph.prepare(store, bad)
         assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT", bad
     for bad in ({"projectId": "nobody", "artboardId": "a"}, {**there, "artboardId": "nobody"}):
         with pytest.raises(Problem) as err:
-            graph.prepare(True, store, {**good, "context": bad})
+            graph.prepare(store, {**good, "context": bad})
         assert err.value.status == 404
     assert not model.asked
 
@@ -293,7 +282,7 @@ def test_bad_input_is_refused_before_anything_starts(store, model):
 # --------------------------------------------------------------------------------------------------------------- new screens
 def test_new_screens_are_drawn_looked_at_once_and_become_a_project(runtime, store, model):
     model.give(postcards())
-    run, asked = drive(runtime, "ui.make", {"prompt": postcards()[0]})
+    run, asked = drive(runtime, "ui.standard", {"prompt": postcards()[0]})
     digest, document = delivered(store, run)
     # The first screen makes the part the others are made from, so they are drawn when it is there.
     kinds = model.kinds()
@@ -318,7 +307,7 @@ def test_an_element_that_was_forgotten_and_a_broken_answer_go_back_to_the_model(
     model.give(postcards(), **{})
     model.answers |= {("layout", None): [nowhere, plan], ("draw", "cards"): [forgotten, drawn["cards"]], ("draw", "write"): [broken, {"root": None}, drawn["write"]],
                       ("draw", "shelf"): [Unreadable("cut off", "没有答完", answer='{"root": {"id": "ro'), drawn["shelf"]]}
-    run, _ = drive(runtime, "ui.make", {"prompt": "x"})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x"})
     _, document = delivered(store, run)
     assert "layout.screens[0].focus" in model.of("layout", None)[1][1] and "screen.leave" in model.of("draw", "cards")[1][1]
     assert "artboards.write.heading: " in model.of("draw", "write")[1][1] and "artboards.write.root: " in model.of("draw", "write")[2][1] and len(model.of("draw", "write")) == 3
@@ -329,7 +318,7 @@ def test_an_element_that_was_forgotten_and_a_broken_answer_go_back_to_the_model(
 def test_one_screen_that_cannot_be_drawn_leaves_the_others_alone(runtime, store, model):
     model.give(postcards(), **{})
     model.answers["draw", "write"] = [{"root": {}}]
-    run, _ = drive(runtime, "ui.make", {"prompt": "x"})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x"})
     digest, document = delivered(store, run)
     assert [board["id"] for board in document["artboards"]] == ["cards", "shelf"]
     assert not digest["passed"] and digest["reasons"][0].startswith("Write one") and "Write one" in runtime.detail(run["run_id"])["doubts"][0]["componentId"]
@@ -348,12 +337,12 @@ def test_a_person_sees_all_screens_and_decides_for_each(runtime, store, model):
         assert [item["label"] for item in request["items"]] == ["Postcards", "Write one", "The shelf"] and [option["action"] for option in request["options"]] == ["approve", "revise", "review", "replan", "abort"]
         assert cards["shelf"]["status"] == "error" and "busy" in cards["shelf"]["meta"]["audit"] and "imageUrl" not in cards["shelf"]
         assert all((store.root / "workflow_runs" / run_of(runtime) / view["path"]).is_file() for view in cards["cards"]["meta"]["views"])
-        return {"action": "revise", "itemDecisions": {"cards": {"accept": False, "note": "say all cards"}, "write": {"accept": True}}}
+        return {"action": "revise", "note": "shorter words", "itemDecisions": {"cards": {"accept": False, "note": "say all cards"}, "write": {"accept": True}}}
 
-    run, asked = drive(runtime, "ui.make", {"prompt": "x"}, answering(first, {"action": "review"}, {"action": "replan", "note": "the shelf taller"}, APPROVE), mode="key", maxRework=3)
+    run, asked = drive(runtime, "ui.standard", {"prompt": "x"}, answering(first, {"action": "review"}, {"action": "replan", "note": "the shelf taller"}, APPROVE), mode="key", maxRework=3)
     digest, document = delivered(store, run)
     assert digest["passed"] and [board["height"] for board in document["artboards"]] == [360, 360, 480]
-    assert text_of(document, "cards", "heading") == "All cards"
+    assert text_of(document, "cards", "heading") == "All cards" and model.of("change", "cards")[0][0]["change"] == "say all cards; shorter words"
     # What came back the same from the layout is not drawn again, and what a person asked for is not looked at again when nothing is wrong.
     assert (len(model.of("draw", "cards")), len(model.of("draw", "write")), len(model.of("draw", "shelf")), len(model.of("look", "cards"))) == (1, 1, 3, 1)
     assert model.of("layout", None)[1][0]["change"] == "the shelf taller" and model.of("draw", "shelf")[2][0]["change"] == "the shelf taller"
@@ -374,7 +363,7 @@ def test_other_values_of_the_look_reach_every_screen_without_drawing_it_again(ru
         assert write["status"] == "pending" and "busy" in " ".join(request["data"]["notes"])  # drawn and measured, only not looked at again
         return {"action": "replan", "note": "a dark ground"}
 
-    run, _ = drive(runtime, "ui.make", {"prompt": "x"}, answering(first, APPROVE), mode="key")
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x"}, answering(first, APPROVE), mode="key")
     _, document = delivered(store, run)
     assert document["colors"]["paper"] == "#201D19" and len(document["artboards"]) == 3
     assert sorted(model.kinds(), key=str) == sorted([("layout", None)] * 2 + [(kind, name) for kind in ("draw", "look") for name in ("cards", "write", "shelf")], key=str)
@@ -387,7 +376,7 @@ def test_a_person_confirms_the_layout_when_every_step_asks(runtime, store, model
         assert request["kind"] == "form_confirm" and [item["id"] for item in request["items"]] == ["cards", "write", "shelf"] and not model.of("draw", "cards")
         return {"action": "replan", "note": "fewer words"}
 
-    run, _ = drive(runtime, "ui.make", {"prompt": "x"}, answering(plan, {"action": "abort"}), mode="every")
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x"}, answering(plan, {"action": "abort"}), mode="every")
     assert run["status"] == "cancelled" and model.kinds() == [("layout", None)] * 2 and model.of("layout", None)[1][0]["change"] == "fewer words"
     assert "pictures" not in model.of("layout", None)[1][0]  # nothing is drawn yet
     assert not ui_vector.list_projects(store)["projects"]
@@ -395,7 +384,7 @@ def test_a_person_confirms_the_layout_when_every_step_asks(runtime, store, model
 
 def test_a_decision_without_words_or_about_another_screen_is_refused(runtime, store, model):
     model.give(postcards())
-    run_id = runtime.start("ui.make", {"prompt": "x"}, policy={"mode": "key"})["run_id"]
+    run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "key"})["run_id"]
 
     def refused(request):
         for wrong in ({"action": "revise"}, {"action": "revise", "note": "larger"}, {"action": "revise", "itemDecisions": {"cards": {"accept": False}}},
@@ -416,7 +405,7 @@ def test_new_screens_fit_the_open_project_and_leave_it_as_it_was(runtime, store,
     asset = files.keep(store, Path(workshop_pictures(store, [picture])[0]["path"]).read_bytes())["id"]
     sample[2]["cards"]["root"]["children"].append({"id": "stamp", "type": "image", "width": 64, "height": 48, "fit": "contain", "asset": asset, "shows": "a red stamp"})
     model.give(sample)
-    run, _ = drive(runtime, "ui.make", {"prompt": "x", "context": {"projectId": before["projectId"]}, "attachments": [picture]})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x", "context": {"projectId": before["projectId"]}, "attachments": [picture]})
     _, after = delivered(store, run)
     asked = model.of("layout", None)[0][0]
     assert marks(asked) == ["REFERENCE 1", "PROJECT Settings"] and asked["project"]["colors"] == before["colors"] and asked["project"]["artboards"] == [{"id": "settings", "name": "Settings"}]
@@ -433,14 +422,14 @@ def test_an_empty_artboard_is_filled_in_its_place(runtime, store, model):
     sample = postcards()
     sample[1]["layout"]["screens"] = [{**sample[1]["layout"]["screens"][0], "id": board["id"]}]
     model.give((sample[0], sample[1], {board["id"]: sample[2]["cards"]}))
-    run, _ = drive(runtime, "ui.edit", {"prompt": "x", "context": {"projectId": empty["projectId"], "artboardId": board["id"], "artboardName": board["name"]}})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x", "context": {"projectId": empty["projectId"], "artboardId": board["id"], "artboardName": board["name"]}})
     digest, after = delivered(store, run)
     assert model.of("layout", None)[0][0]["artboard"]["width"] == 640 and [one["id"] for one in after["artboards"]] == [board["id"]] == digest["artboardIds"]
     assert after["artboards"][0]["root"]["children"] and set(after["colors"]) == {"paper", "ink", "stamp"}  # nothing of the start of an empty project is left
 
 
 def test_a_finished_document_needs_no_model(runtime, store, model):
-    run, _ = drive(runtime, "ui.make", {"document": ui_documents.dialogue(), "name": "Tower"})
+    run, _ = drive(runtime, "ui.standard", {"document": ui_documents.dialogue(), "name": "Tower"})
     digest, document = delivered(store, run)
     assert not model.asked and document["name"] == "Tower" and digest["artboardIds"] == ["dialogue"]
 
@@ -451,7 +440,7 @@ def test_artboards_that_were_given_stay_where_they_lie(runtime, store, model):
     for name, x, y in (("won", 300, -40), ("lost", 0, 900), ("draw", 2000, 120)):
         given["artboards"].append({**ui_documents.results()["artboards"][0], "id": name, "name": name, "x": x, "y": y})
     model.answers = {("change", "lost"): [{"operations": [{"on": "artboard", "op": "set", "artboardId": "lost", "fields": {"name": "Beaten"}}]}]}
-    run, _ = drive(runtime, "ui.make", {"document": given}, answering({"action": "revise", "itemDecisions": {"lost": {"accept": False, "note": "another name"}}}, APPROVE), mode="key")
+    run, _ = drive(runtime, "ui.standard", {"document": given}, answering({"action": "revise", "itemDecisions": {"lost": {"accept": False, "note": "another name"}}}, APPROVE), mode="key")
     _, document = delivered(store, run)
     assert [(board["name"], board["x"], board["y"]) for board in document["artboards"]] == [("won", 300, -40), ("Beaten", 0, 900), ("draw", 2000, 120)]
 
@@ -471,7 +460,7 @@ def test_a_change_touches_only_what_is_selected(runtime, store, model):
         assert item["id"] == "cards" and (store.root / "workflow_runs" / run_of(runtime) / request["data"]["referenceUrl"]).is_file()
         return APPROVE
 
-    run, _ = drive(runtime, "ui.edit", {"prompt": "it says go home", "context": target}, answering(look), mode="key")
+    run, _ = drive(runtime, "ui.standard", {"prompt": "it says go home", "context": target}, answering(look), mode="key")
     _, after = delivered(store, run)
     first, second, third = model.of("change", "cards")
     assert "heading" in second[1] and len(model.of("look", "cards")) == 1 and "leave" in first[0]["onlyThese"]
@@ -488,7 +477,7 @@ def test_what_a_person_does_during_the_run_stays(runtime, store, model, meanwhil
     before = card_project(store)
     model.answers = {("change", "cards"): [{"operations": [patched("heading", text="Mine")]}]}
     model.hooks["change", "cards"] = lambda: ui_vector.apply_operations(store, [meanwhile], project_id=before["projectId"])
-    run, _ = drive(runtime, "ui.edit", {"prompt": "mine", "context": {"projectId": before["projectId"], "artboardId": "cards"}})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "mine", "context": {"projectId": before["projectId"], "artboardId": "cards"}})
     digest, after = delivered(store, run)
     changed = ui_vector.undo_project(store, before["projectId"])["document"]["artboards"][0]
     made = next(board for board in after["artboards"] if board["id"] == digest["artboardId"])
@@ -527,7 +516,7 @@ def test_a_change_of_a_project_that_is_gone_meanwhile_becomes_a_new_one(runtime,
     before = card_project(store)
     model.answers = {("change", "cards"): [{"operations": [patched("heading", text="Mine")]}]}
     model.hooks["change", "cards"] = lambda: ui_vector.delete_project(store, before["projectId"])
-    run, _ = drive(runtime, "ui.edit", {"prompt": "mine", "context": {"projectId": before["projectId"], "artboardId": "cards"}})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "mine", "context": {"projectId": before["projectId"], "artboardId": "cards"}})
     digest, after = delivered(store, run)
     assert after["projectId"] != before["projectId"] and digest["notices"] and [board["id"] for board in after["artboards"]] == ["cards"] and text_of(after, "cards", "heading") == "Mine"
 
@@ -540,7 +529,7 @@ def test_a_change_the_model_never_gets_right_changes_nothing(runtime, store, mod
         assert [option["action"] for option in request["options"]] == ["review", "abort"] and request["personOnly"]
         return {"action": "abort"}
 
-    run, _ = drive(runtime, "ui.edit", {"prompt": "x", "context": {"projectId": before["projectId"], "artboardId": "cards"}}, answering(nothing))
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x", "context": {"projectId": before["projectId"], "artboardId": "cards"}}, answering(nothing))
     assert run["status"] == "cancelled" and len(model.asked) == 3 and ui_vector.load_document(store, before["projectId"]) == before
 
 
@@ -558,7 +547,7 @@ def test_a_run_goes_on_after_a_restart_in_every_step_and_pays_nothing_twice(runt
     """The app ends right after the work of a step, before its result is kept."""
     model.give(postcards())
     reached = threading.Event()
-    spec = next(node for one in registry.get("ui.make").graphs.values() for node in one.nodes if node.id == where)
+    spec = next(node for one in registry.get("ui.standard").graphs.values() for node in one.nodes if node.id == where)
     work = spec.fn
 
     def cut_off(state):
@@ -571,7 +560,7 @@ def test_a_run_goes_on_after_a_restart_in_every_step_and_pays_nothing_twice(runt
 
     object.__setattr__(spec, "fn", cut_off)
     try:
-        run_id = runtime.start("ui.make", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
+        run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
         assert reached.wait(120)
         again = reopened(runtime)
         try:
@@ -598,7 +587,7 @@ def test_a_request_that_was_cut_off_is_sent_again_without_a_question_when_the_ru
             raise Cancelled()
 
     model.hooks["layout", None] = die
-    run_id = runtime.start("ui.make", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
+    run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
     assert asking.wait(60)
     again = reopened(runtime)
     try:
@@ -612,7 +601,7 @@ def test_a_request_that_was_cut_off_is_sent_again_without_a_question_when_the_ru
 def test_a_run_that_is_cancelled_asks_no_further_and_delivers_nothing(runtime, store, model):
     model.give(postcards())
     model.hooks["draw", "cards"] = lambda: runtime.cancel(run_of(runtime))
-    run, asked = drive(runtime, "ui.make", {"prompt": "x"})
+    run, asked = drive(runtime, "ui.standard", {"prompt": "x"})
     time.sleep(1)
     assert run["status"] == "cancelled" and not asked and model.kinds() == [("layout", None), ("draw", "cards")] and not ui_vector.list_projects(store)["projects"]
 
@@ -631,17 +620,17 @@ def test_the_cap_a_person_set_stops_the_run_before_the_next_request(runtime, sto
         assert request["personOnly"] and [option["action"] for option in request["options"]] == ["review", "abort"]
         return {"action": "abort"}
 
-    run, _ = drive(runtime, "ui.make", {"prompt": "x"}, answering(capped("abort"), nothing), spendCap={"tokens": 500})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x"}, answering(capped("abort"), nothing), spendCap={"tokens": 500})
     assert run["status"] == "cancelled" and len(model.asked) == 1 and not ui_vector.list_projects(store)["projects"]
     model.asked.clear()
-    run, _ = drive(runtime, "ui.make", {"prompt": "x"}, answering(capped("approve")), spendCap={"tokens": 500})
+    run, _ = drive(runtime, "ui.standard", {"prompt": "x"}, answering(capped("approve")), spendCap={"tokens": 500})
     assert len(delivered(store, run)[1]["artboards"]) == 3
 
 
 def test_what_was_drawn_before_a_person_stopped_at_the_cap_is_delivered(runtime, store, model):
     model.give(postcards())
     model.hooks["look", "cards"] = lambda: gates.context().spend("tokens", 900)
-    run, asked = drive(runtime, "ui.make", {"prompt": "x"}, lambda request: {"action": "abort"}, spendCap={"tokens": 500})
+    run, asked = drive(runtime, "ui.standard", {"prompt": "x"}, lambda request: {"action": "abort"}, spendCap={"tokens": 500})
     digest, document = delivered(store, run)
     assert {request["data"]["reason"] for request in asked} == {"spend_cap"} and model.kinds() == [("layout", None), ("draw", "cards"), ("look", "cards")]
     assert [board["id"] for board in document["artboards"]] == ["cards"] and not digest["passed"] and len(runtime.detail(run["run_id"])["doubts"]) == 2
@@ -650,7 +639,7 @@ def test_what_was_drawn_before_a_person_stopped_at_the_cap_is_delivered(runtime,
 def test_rounds_end_at_the_limit_of_the_settings(runtime, store, model):
     before = card_project(store)
     model.answers = {("change", "cards"): [{"operations": [patched("heading", text=words)]} for words in ("One", "Two", "Three")]}
-    run_id = runtime.start("ui.edit", {"prompt": "x", "context": {"projectId": before["projectId"], "artboardId": "cards"}}, policy={"mode": "key", "maxRework": 1})["run_id"]
+    run_id = runtime.start("ui.standard", {"prompt": "x", "context": {"projectId": before["projectId"], "artboardId": "cards"}}, policy={"mode": "key", "maxRework": 1})["run_id"]
 
     def enough(request):
         with pytest.raises(Problem) as err:

@@ -6,12 +6,13 @@ of `graph`."""
 from __future__ import annotations
 
 import operator
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any
+
+from ..workshop_steps import WorkshopState
 
 
-class VfxState(TypedDict, total=False):
+class VfxState(WorkshopState, total=False):
     # What was asked for. `category`, `color` and `name` are fixed by the user when they are there.
-    prompt: str
     category: str | None
     color: str | None
     name: str | None
@@ -24,6 +25,11 @@ class VfxState(TypedDict, total=False):
     componentContract: dict[str, Any]
     gasRuns: dict[str, Any]
     referencesPath: str | None  # all of them on one sheet, when there are several
+    # The marked effect as it stood in the scene, and the only layers of it that may change; None: all of it.
+    placed: str
+    own: list[str] | None
+    stood: dict[str, Any]  # until a design came of it, how it looks there: {"moments": as in `preview`, "unseen": why there are none}
+    request: str  # what it was once made from
     # The effect: name, category, colour, the paid preset it came from (`originPreset`), if any, and its design.
     effect: dict[str, Any]
     graph: dict[str, Any]
@@ -36,6 +42,7 @@ class VfxState(TypedDict, total=False):
     redraw: dict[str, str]
     goto: str
     rounds: dict[str, int]
+    wishes: list[dict[str, Any]]  # what the person has asked for in words since: {"words", "after"}, the versions after number `after` have it
     # Pictures and measurements of the current version.
     preview: dict[str, Any]
     previousMotionPath: str
@@ -44,7 +51,6 @@ class VfxState(TypedDict, total=False):
     before: dict[str, Any] | None  # the version that the last round with the reference video changed, while its parts are not looked through
     tried: str | None  # a file with the changes of the nearest version that were tried and taken back: [{"change", "farther"}]
     # Outcome
-    passed: bool
     draft: bool
     approved: str
     delivered: dict[str, Any]

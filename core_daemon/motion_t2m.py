@@ -28,7 +28,7 @@ import numpy as np
 from . import run_program
 from .const import const, took_too_long
 from .i18n import tr
-from .store import PASSING_ANSWERS, Problem, Store
+from .store import PASSING_ANSWERS, Passing, Problem, Store
 
 RootMotionMode = Literal["world", "in_place"]
 
@@ -554,3 +554,17 @@ def generate_text_motion(
     if not ok:
         raise T2MProviderError(reason, provider=pid, status_code=503)
     return adapter.generate(req, store=store)
+
+
+def add_text_motion(store: Store, req: T2MRequest, *, provider: str, name: str | None = None, source: str = "motion") -> dict[str, Any]:
+    """A generated motion as an entry of the library, and what the measurements find wrong with it."""
+    try:
+        made = generate_text_motion(req, provider=provider, store=store)
+    except T2MProviderError as exc:
+        raise (Passing if exc.passes else Problem)(exc.status_code, str(exc), code="MOTION_T2M_FAILED") from exc
+    operation = made.metadata.get("operation") or {"kind": "motion_text", "prompt": req.prompt, "provider": made.provider}
+    if made.metadata.get("kinematics") is not None:
+        operation = {**operation, "kinematics": made.metadata["kinematics"]}
+    record = store.import_bytes(made.glb_bytes, f"{name or made.name}.glb", source=source, operation=operation, category="motion_clip",
+                                skeleton_standard=made.skeleton_standard, motion_category=made.motion_category)
+    return {"asset": record, "problems": made.metadata.get("problems") or []}

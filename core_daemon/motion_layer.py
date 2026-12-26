@@ -143,7 +143,7 @@ def document(store: Store, asset_id: str, clip_index: int) -> MotionDocumentMode
 
 def _keys_inside(store: Store, asset_id: str) -> bool:
     """Whether a motion was made out of one with keys that can no longer be told from it."""
-    from .motion_design.make import KIND as DESIGNED
+    from .motion_design.make import KIND as DESIGNED, PARTLY
 
     ahead, seen = [asset_id], set()
     while ahead:
@@ -159,6 +159,9 @@ def _keys_inside(store: Store, asset_id: str) -> bool:
             if operation.get("kind") in motion_doc.BAKED:
                 return True
             if operation.get("kind") == DESIGNED:  # starts from the clip without the keys
+                break
+            if operation.get("kind") == PARTLY:  # beside its design it is `rest`, and not its parent
+                ahead += [operation["rest"]] if _there(store, operation["rest"]) else []
                 break
             # A motion put on a character or joined to others comes from these; its parent is the character or the first of them.
             sources = [operation.get("motionId"), *(clip.get("assetId") for clip in operation.get("clips") or ())]

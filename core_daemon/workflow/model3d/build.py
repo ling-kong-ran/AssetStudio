@@ -1,9 +1,10 @@
 """Child graph "build" (one run per component): `choose` and the shape side, `shape` | `ready` + `picture` + `website`.
 
 The surface side (`uv`, `mat`, `maps`, `partcheck`, `partreview`) is in `surface.py` and re-exported from here, so
-`part_nodes()` is the whole graph. The backend is the agent's decision from facts; no rule picks it by shape. A model website is
-worked by an agent of its own (`website_steps.py`). One that cannot be used or gives no model is put to the person, also in a run
-nobody watches: only their answer, or the agent's after two poor results, changes who builds the part.
+`part_nodes()` is the whole graph. Who builds the part: whom the person chose, else whom the request names, else by the form that the
+planner gave it, a hard surface part Blender and an organic one a model website that can be used now. Without any, Blender builds that
+too and the run says why. A model website is worked by an agent of its own (`website_steps.py`). One that cannot be used after it was
+chosen, or gives no model, is put to the person, also in a run nobody watches.
 """
 
 from __future__ import annotations
@@ -115,14 +116,13 @@ def _attempt_scores(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
-    """What can build this part. A website counts when an agent can work on it and the user is signed in there, whichever of them it is."""
+    """What can build this part, and in `out` why a website cannot. One counts when an agent can work on it, the user is signed in
+    there, and there is a picture of the part alone or somebody who can draw it."""
     store = ctx.store
     hindrance = website_steps.hindrance(store, ctx.program, cancel=ctx.cancel)
-    if hindrance:
-        ctx.log(tr("这个零件不用建模网站：{why}", why=hindrance))
-    # The changed part needs a new picture, which somebody has to draw.
-    possible = hindrance is None and bool(_part_reference(state) or (
-        earlier_picture(state) and pictures.drawer(ctx)))
+    if not hindrance and not _part_reference(state) and not (_drawn_from(state) and pictures.drawer(ctx)):
+        hindrance = tr("没有这个零件的单独图片，也没有能画它的生图渠道")
+    possible = not hindrance
     providers = {
         site: {
             "loggedIn": provider_login.check(store, site, cancel=ctx.cancel) if possible else None,
@@ -130,11 +130,20 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
         }
         for site in provider_login.SITES
     }
+    out = {}
+    for site, row in providers.items():
+        name = provider_login.SITES[site]["label"]
+        if hindrance:
+            out[site] = hindrance
+        elif row["loggedIn"] is False:
+            out[site] = tr("没有登录 {provider}", provider=name)
+        elif row["keepsFailing"]:
+            out[site] = tr("{provider} 最近几次都没有做出模型", provider=name)
     return {
         "agent": ai.list_programs(store).get("activeCliLabel") or "unknown",
         "providers": providers,
-        "available": ["blender", *(site for site, row in providers.items()
-                                   if possible and row["loggedIn"] is not False and not row["keepsFailing"])],
+        "available": ["blender", *(site for site in providers if site not in out)],
+        "out": out,
         "pastScoresByBackend": _past_scores(ctx),
         "thisPart": _attempt_scores(state),
     }
@@ -142,14 +151,15 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
 
 def _choice_instruction(state: dict[str, Any], facts: dict[str, Any], candidates: list[str]) -> str:
     comp = state.get("component") or {}
+    blender_too = ['"blender": you build it yourself with Blender scripts, so your own ability counts.'] if "blender" in candidates else []
     return "\n".join(
         [
             f"Decide how the 3D part `{component_id(state)}` ({part_label(state)}) is modelled. Candidates: {candidates}.",
-            '"blender": you build it yourself with Blender scripts. Each other candidate is a website that generates a base mesh from '
-            "a picture of this part alone. An agent works on it in the desktop app with the user's own account, which costs credits there.",
-            "There is no fixed rule by shape. Decide from your own ability as the model that would do the Blender work, "
-            "the facts below and the part. Facts (JSON):",
-            json.dumps(facts, ensure_ascii=False, indent=2),
+            *blender_too,
+            "Each candidate but blender is a website that generates a base mesh from a picture of this part alone. An agent works on it in "
+            "the desktop app with the user's own account, which costs credits there.",
+            "Decide from the part and these facts (JSON):",
+            json.dumps({k: v for k, v in facts.items() if k != "out"}, ensure_ascii=False, indent=2),
             "The part (JSON):",
             json.dumps(
                 {
@@ -178,53 +188,83 @@ def _with_choice(state: dict[str, Any], backend: str, by: str, reason: str, **mo
     return {**comp, "backend": backend, "backendChoice": choice}
 
 
+def _named(state: dict[str, Any]) -> tuple[str, str] | None:
+    """The builder that the person chose or the request names, and which of the two it was."""
+    comp, before = state.get("component") or {}, (state.get("previous") or {}).get("chosenBackend")
+    by = (comp.get("backendChoice") or {}).get("by")
+    if by != "user" and before in BACKENDS:
+        return before, "user"
+    return (comp["backend"], by) if by in ("user", "request") and comp.get("backend") in BACKENDS else None
+
+
 def choose(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
     comp = state.get("component") or {}
-    choice = comp.get("backendChoice") or {}
-    tried = list(state.get("tried") or [])
-    current = state.get("backend")
+    choice, form, current = comp.get("backendChoice") or {}, comp.get("formType"), state.get("backend")
+    another = bool(choice.get("switch"))  # than the one so far
     seen: dict[str, Any] = {}
-    if choice.get("by") == "user" and comp.get("backend") in BACKENDS:
-        backend, by, reason = comp["backend"], "user", tr("按你的选择建造")
-    elif current in BACKENDS and not choice.get("switch"):
+    if not another and (named := _named(state)):
+        backend, by = named
+        reason = tr("按你的选择建造") if by == "user" else tr("按你的要求里点名的方式建造")
+    elif not another and current in BACKENDS:
         backend, by, reason = current, choice.get("by") or "agent", choice.get("reason") or ""
+    elif form == "hard_surface" and not (another and current == "blender"):
+        backend, by, reason, seen = "blender", "form", tr("硬表面的零件用 Blender 建"), {"available": ["blender"]}
     else:
-        # Only now: asking the websites who is signed in takes a while and may cost a model call.
-        facts = gather_facts(ctx, state)
-        seen = {"available": facts["available"], "tried": facts["thisPart"]}
-        out = [provider_login.SITES[p]["label"] for p, row in facts["providers"].items() if row["loggedIn"] is False]
-        if out:
-            ctx.log(tr("{names} 没有登录，这个零件不用它", names=" / ".join(out)))
-        candidates = [b for b in facts["available"] if tried.count(b) < MAX_PER_BACKEND] or facts["available"]
-        by = "agent"
-        if len(candidates) == 1:
-            backend, reason = candidates[0], tr("只有 {backend} 可用", backend=candidates[0])
-        else:
-            files = reference_files(state)
-            given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
-            answer = ai.ask(
-                ctx,
-                _choice_instruction(state, facts, candidates) + given,
-                lambda raw: _check_choice(raw, candidates),
-                files=files,
-                agent=True,
-                schema={
-                    "type": "object",
-                    "required": ["backend", "reason"],
-                    "properties": {
-                        "backend": {"type": "string", "enum": list(candidates)},
-                        "reason": {"type": "string"},
-                    },
-                    "additionalProperties": False,
-                },
-            ).value
-            backend, reason = answer["backend"], answer["reason"]
+        backend, by, reason, seen = _pick(ctx, state, form, current if another else None)
     return {
         "backend": backend,
         "attempt": attempt_of(state),
         "component": _with_choice(state, backend, by, reason, **seen),
     }
+
+
+def _pick(ctx: Any, state: dict[str, Any], form: str | None, but: str | None) -> tuple[str, str, str, dict[str, Any]]:
+    """Builder, who decided, why, and what was seen, out of those that can be used now. `but`: the one whose results were not good."""
+    # Only now: asking the websites who is signed in takes a while and may cost a model call.
+    facts = gather_facts(ctx, state)
+    tried, out = list(state.get("tried") or []), dict(facts["out"])
+    for site in facts["available"]:
+        if site != "blender" and (site == but or tried.count(site) >= MAX_PER_BACKEND):
+            out[site] = tr("{provider} 做的 {n} 版都不合格", provider=provider_login.SITES[site]["label"], n=max(1, tried.count(site)))
+    for why in dict.fromkeys(out.values()):
+        ctx.log(tr("这个零件不用建模网站：{why}", why=why))
+    seen = {"available": facts["available"], "tried": facts["thisPart"], "out": out}
+    usable = [b for b in facts["available"] if b not in out and b != but and tried.count(b) < MAX_PER_BACKEND] or [but or "blender"]
+    sites = [b for b in usable if b != "blender"]
+    candidates = sites if form and sites else usable
+    if len(candidates) > 1:
+        files = reference_files(state)
+        given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
+        answer = ai.ask(
+            ctx,
+            _choice_instruction(state, facts, candidates) + given,
+            lambda raw: _check_choice(raw, candidates),
+            files=files,
+            agent=True,
+            schema={
+                "type": "object",
+                "required": ["backend", "reason"],
+                "properties": {
+                    "backend": {"type": "string", "enum": list(candidates)},
+                    "reason": {"type": "string"},
+                },
+                "additionalProperties": False,
+            },
+        ).value
+        return answer["backend"], "agent", answer["reason"], seen
+    (backend,) = candidates
+    if form != "organic":
+        return backend, "agent", tr("只有 {backend} 可用", backend=backend), seen
+    if backend != "blender":
+        return backend, "form", tr("有机形状的零件用建模网站生成，现在能用的是 {provider}", provider=provider_login.SITES[backend]["label"]), seen
+    why = "；".join(dict.fromkeys(out.values()))
+    ctx.doubt({
+        "componentId": component_id(state), "tried": attempt_of(state), "nodeId": ctx.node_id,
+        "what": tr("{label} 是有机形状，应该用建模网站生成，但现在没有能用的，改用 Blender 建，请过目效果。原因：{why}",
+                   label=part_label(state), why=why),
+    })
+    return backend, "form", tr("没有能用的建模网站，改用 Blender 建：{why}", why=why), seen
 
 
 def route_choose(state: dict[str, Any]) -> str:
@@ -505,11 +545,16 @@ def _part_reference(state: dict[str, Any]) -> Path | None:
     return None if wishes(state) else earlier_picture(state)
 
 
+def _drawn_from(state: dict[str, Any]) -> list[Path]:
+    """The concept, and the enlarged crop of the part in it."""
+    return [Path(p) for p in (state.get("conceptPath"), (state.get("component") or {}).get("cropPath")) if p and Path(p).is_file()]
+
+
 def picture(state: dict[str, Any]) -> dict[str, Any]:
     """Draws that picture. It is kept with the part: only a change is drawn anew, once for each."""
     ctx: Any = gates.context()
     comp, change, earlier = state.get("component") or {}, wishes(state), earlier_picture(state)
-    refs = [Path(p) for p in (state.get("conceptPath"), comp.get("cropPath")) if p and Path(p).is_file()]
+    refs = _drawn_from(state)
     if not refs:
         raise Problem(422, tr("缺少独立的零件参考图"), code="WORKFLOW_PART_IMAGE_REQUIRED")
     text = f"{part_label(state)} - {comp.get('description') or ''}. Details: {'; '.join(comp.get('details') or [])}."

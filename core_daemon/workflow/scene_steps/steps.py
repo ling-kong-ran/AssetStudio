@@ -35,16 +35,14 @@ MAX_AUTO_SAMPLE_FRAMES = 6
 
 
 class SceneState(TypedDict, total=False):
-    # Normalized input from `prepare`
-    sourceMode: Literal["existing", "raw", "compose"]
+    # A scene to check and hand over, as `prepare` completed it: "sourceMode" ("existing", "raw" or "compose") says where it
+    # comes from. `compose` takes the fields below out of it.
+    deliver: dict[str, Any]
     name: str
     description: str
     target: str
     sceneId: str | None
     scene: dict[str, Any]
-    composeParams: dict[str, Any]
-    assetId: str | None
-    audioId: str | None
     sampleFrames: list[int]
     leaveOut: list[str]
 
@@ -156,18 +154,16 @@ def compose(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
     out_dir = ctx.new_dir()
-    mode = state.get("sourceMode") or "compose"
-    name = str(state.get("name") or "").strip() or tr("新建场景")
-    description = str(state.get("description") or "")
+    asked = state["deliver"]
+    mode, name, description = asked["sourceMode"], asked["name"], asked["description"]
     compose_warnings: list[str] = []
     effect_notes: list[dict[str, Any]] = []
     scene_path: str | None = None
 
     if mode == "existing":
-        scene_id = str(state.get("sceneId") or "").strip()
-        saved = scenes.get_scene(ctx.store, scene_id, reveal=True)
+        saved = scenes.get_scene(ctx.store, asked["sceneId"], reveal=True)
         scene_data = copy.deepcopy(saved["scene"])
-        final_name = str(state.get("name") or saved["name"]).strip() or saved["name"]
+        final_name = name.strip() or saved["name"]
         final_desc = description if description else str(saved.get("description") or "")
         scene_data["name"] = final_name
         full = saved
@@ -180,13 +176,13 @@ def compose(state: State) -> dict[str, Any]:
         name = full["name"]
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     elif mode == "raw":
-        raw_scene = copy.deepcopy(state["scene"])
+        raw_scene = copy.deepcopy(asked["scene"])
         scenes.unseal_items(raw_scene["items"])
         saved = scenes.save_scene(
             ctx.store,
             name=name,
             scene=raw_scene,
-            scene_id=state.get("sceneId"),
+            scene_id=None,
             description=description,
         )
         full = scenes.get_scene(ctx.store, saved["id"], reveal=True)
@@ -196,7 +192,7 @@ def compose(state: State) -> dict[str, Any]:
         name = full["name"]
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     else:
-        params = copy.deepcopy(state.get("composeParams") or {})
+        params = copy.deepcopy(asked["composeParams"])
         # Export happens in the dedicated `export` node after keyframe review, not during compose.
         params.pop("target", None)
         # The effects that an earlier try of this very step made. After a rollback it is another one: that asks for new effects.
@@ -208,8 +204,8 @@ def compose(state: State) -> dict[str, Any]:
             ctx.store,
             params,
             name=name,
-            asset_id=state.get("assetId"),
-            audio_id=state.get("audioId"),
+            asset_id=asked["assetId"],
+            audio_id=asked["audioId"],
             keep=lambda items: ctx.records.once_done(ctx.run_id, effects, scenes._protect_scene_for_storage({"items": items})["items"]),
         )
         scene_id = composed["sceneId"]
@@ -225,6 +221,7 @@ def compose(state: State) -> dict[str, Any]:
     counts = _scene_counts(scene_data)
     ctx.log(f"compose: sceneId={scene_id} counts={counts}")
     return {
+        **{key: asked[key] for key in ("description", "target", "sampleFrames", "leaveOut")},
         "sceneId": scene_id,
         "name": name,
         "scene": scenes._protect_scene_for_storage(scene_data),  # every checkpoint keeps it
@@ -486,8 +483,9 @@ def sample(state: State) -> dict[str, Any]:
 
 def _gallery_items(state: State) -> list[InterruptItem]:
     from_edits: dict[str, list[str]] = {}
+    of_all: list[str] = []  # an edit of the whole scene is not about one of the frames
     for row in state.get("editResults") or []:
-        said = from_edits.setdefault(str(row.get("frameId") or ""), [])
+        said = of_all if row["frame"] is None else from_edits.setdefault(str(row.get("frameId") or ""), [])
         said += [str(row["error"])] if row.get("ok") is False and row.get("error") else row.get("warnings") or []
 
     global_warnings = list((state.get("frameChecks") or {}).get("warnings") or [])
@@ -495,7 +493,7 @@ def _gallery_items(state: State) -> list[InterruptItem]:
     for row in state.get("frames") or []:
         fid = str(row["id"])
         frame_issues = [str(i.get("what") or "") for i in row.get("issues") or [] if i.get("what")]
-        frame_warnings = [*from_edits.get(fid, []), *global_warnings]
+        frame_warnings = [*from_edits.get(fid, []), *of_all, *global_warnings]
         status: Literal["pending", "warning", "error"] = (
             "error" if frame_issues else ("warning" if frame_warnings else "pending")
         )
@@ -674,8 +672,8 @@ def _collect_pending_edits(state: State, decision: ResumeDecision) -> list[dict[
                 "instruction": global_note,
                 "issues": group,
             })
-    elif not edits and global_note:
-        # A note without a frame is a whole-scene note: pass frame=None to the planner.
+    elif global_note:
+        # A note without a frame is a whole-scene note, also beside notes on frames: pass frame=None to the planner.
         edits.append({
             "frameId": "",
             "frame": None,

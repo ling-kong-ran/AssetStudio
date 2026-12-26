@@ -1120,6 +1120,12 @@ def judge_highpoly(state: dict[str, Any]) -> ResumeDecision:
     return {"action": "approve"}
 
 
+def validate_highpoly(decision: ResumeDecision, state: dict[str, Any]) -> None:
+    """Circled places go to the workers that build the parts again; without a rework nobody would see them."""
+    if decision["action"] != "revise" or "restore" in (decision.get("formValues") or {}):
+        gates.refuse_unused(decision, "viewportSnips")
+
+
 def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     verdict = _checked_verdict(state, state.get("verdict") or {})
     rows = _to_rebuild(verdict)

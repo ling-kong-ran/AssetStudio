@@ -12,6 +12,7 @@ Every action that changes a clip saves a new version; the one it came from stays
 - `motion(action="list_presets")` lists the recorded motions that come with the app, with `category` `locomotion`, `combat` or `interact`. Take one with `motion(action="generate_preset", preset_id="<id>", target_model_id="<character>")` when it is what was asked for.
 - Everything else is designed. Read `assetstudio-motion/design`, get the format and the clips a design may start from with `motion(action="contract")`, look at it with `motion(action="check", params={"design": {...}})` and save it with `motion(action="design", name="...", params={"design": {...}, "category": "combat"})`. `check` returns what was measured to be wrong and pictures (`sheetPath`): open them. Correct the design and check again until nothing is left that you did not mean.
 - `motion(action="import_mocap", file_path="...")` reads BVH, FBX and GLB. `motion(action="extract_video", file_path="...")` takes the poses of one person from a video.
+- `motion(action="text_to_motion", prompt="...", params={"provider": "cloud_api"})` asks a motion service that the person has connected themselves; `local_neural` is one on this computer. An error says when none is connected. Use it only when the person asks for that service: anything else from words is a design.
 
 A design becomes a version of another motion only when you pass `asset_id`. Leave it out for a new motion.
 

@@ -14,15 +14,16 @@ from motion_designs import design, from_clip
 from places import ROOT
 
 from core_daemon import const, designing, motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production
-from core_daemon.motion_design import make
+from core_daemon.motion_design import limit, make
 from core_daemon.motion_design import design as planning
-from core_daemon.motion_design.rig import FPS, STANDARD, Motion, read_clip, write_clip
+from core_daemon.motion_design.rig import FPS, PARENT, STANDARD, Motion, inv, mul, read_clip, write_clip
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import gates, registry
-from core_daemon.workflow.graphs import motion_design as graph
+from core_daemon.workflow import registry
 from core_daemon.workflow.motion_steps import design_steps as steps
+from core_daemon.workflow.motion_steps.state import MotionState
 from core_daemon.workflow.runtime import WorkflowRuntime
 
+registry.load_builtin()
 MANNEQUIN = ROOT / "bridges/mannequins/female_mannequin.glb"
 REACHING = {"seconds": 1.0, "loop": False, "beats": [{"t": 0, "name": "reach", "shows": "an arm stretched out"}],
             "leftHand": [{"t": 0, "in": "world", "at": [2.0, 1.2, 0.5]}, {"t": 1, "in": "world", "at": [2.0, 1.2, 0.5]}]}
@@ -40,7 +41,7 @@ class Model:
         self.questions.append(instruction)
         self.files.append(options["files"])
         given = self.answers.pop(0) if self.answers else planning.KEEP
-        return copy.deepcopy(given if given == planning.KEEP or "design" in given else {"title": "A title", "category": "combat", "design": given})
+        return copy.deepcopy(given if given == planning.KEEP or {"design", "tools"} & set(given) else {"title": "A title", "category": "combat", "design": given})
 
     def task(self, i):
         return json.loads(self.questions[i].splitlines()[-1])
@@ -61,7 +62,6 @@ def model(monkeypatch):
 
 @pytest.fixture
 def runtime(store, model):
-    registry.load_builtin()
     runtime = WorkflowRuntime.for_store(store)
     yield runtime
     runtime.close()
@@ -100,43 +100,39 @@ def staged(store, name, data):
 
 
 # ------------------------------------------------------------------------------------------------------- structure
-def test_the_input_box_designs_and_the_tools_are_a_choice():
-    registry.load_builtin()
-    assert [(d.id, d.default) for d in registry.of("motion", "prompt")] == [("motion.make", True), ("motion.tools", False)]
-    assert [(d.id, d.default) for d in registry.of("motion", "edit")] == [("motion.edit", True), ("motion.tools_edit", False)]
-    for ident in ("motion.make", "motion.edit"):
-        defn = registry.get(ident)
-        main = defn.graphs["main"]
-        gates.build(main, defn).compile()
-        ids = [spec.id for spec in main.nodes]
-        assert all(t is None or t in ids for spec in main.nodes for t in (*spec.routes, spec.next))
-        assert [spec.id for spec in main.nodes if spec.by == "ai"] == ["design"] and defn.key_stops == {"confirm"}
+def test_each_kind_of_run_shows_its_own_steps_of_the_one_graph():
+    main = registry.get("motion.standard").graphs["main"]
+    shown = {kind: [spec.id for spec in main.nodes if kind in spec.when] for kind in ("new", "change", "deliver")}
+    assert shown == {"new": ["design", "preview", "confirm", "deliver"], "change": ["open_sources", "design", "preview", "confirm", "deliver"],
+                     "deliver": ["retarget", "audit", "pack", "export"]}
+    # What only an answer leads to is announced to nobody.
+    assert {spec.id for spec in main.nodes if not spec.when} == {"make", "check", "fix"}
 
 
 def test_bad_input_is_refused_before_anything_starts(store, model):
-    good = {"prompt": "x"}
-    for edit, bad in ((False, {}), (False, {"prompt": " "}), (False, {**good, "style": "heavy"}), (False, {**good, "context": {"assetId": "a"}}),
-                      (False, {**good, "design": design("walk")}), (False, {**good, "name": "n", "design": {"seconds": 1}}),
-                      (True, good), (True, {**good, "context": {"assetId": "", "currentTime": 1}})):
+    good, prepare = {"prompt": "x"}, registry.get("motion.standard").prepare
+    for bad in ({}, {"prompt": " "}, {**good, "style": "heavy"}, {**good, "design": design("walk")}, {**good, "context": {"assetName": "x"}},
+                {**good, "context": {"assetId": "", "currentTime": 1}}, {**good, "context": {"selectedBone": "Hips"}}):
         with pytest.raises(Problem) as err:
-            graph.prepare(edit, store, bad)
+            prepare(store, bad)
         assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT", bad
     with pytest.raises(Problem) as err:
-        graph.prepare(True, store, {**good, "context": {"assetId": "nobody"}})
+        prepare(store, {**good, "context": {"assetId": "nobody"}})
     assert err.value.status == 404 and not model.questions
 
 
 # ------------------------------------------------------------------------------------------------------- something new
-def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, model):
+@pytest.mark.parametrize("words", ["stand and lean", "给角色绑骨", "export it"])
+def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, model, words):
     model.answers = [leaning(), leaning(12)]
-    run, asked = drive(runtime, "motion.make", {"prompt": "stand and lean"})
+    run, asked = drive(runtime, "motion.standard", {"prompt": words})
     record = delivered(store, run)
     assert not asked and len(model.questions) == 2
     first, second = model.task(0), model.task(1)
     assert "currentDesign" not in first and not model.files[0] and second["currentDesign"] == leaning() and second["change"] == steps.LOOK
     assert model.files[1] and all(label.startswith("CURRENT at") for label in marks(second))
     kept = make.of_asset(store, record["id"])
-    assert kept["design"] == leaning(12) and kept["prompt"] == "stand and lean" and record["skeletonStandard"] == STANDARD
+    assert kept["design"] == leaning(12) and kept["prompt"] == words and record["skeletonStandard"] == STANDARD
     assert record["motionCategory"] == "combat" and record["name"] == "A title.glb"
     assert read_clip(store.read_asset_bytes(record["id"])).frames == 25
 
@@ -144,7 +140,7 @@ def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, m
 def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model):
     model.answers = [leaning(), planning.KEEP, leaning(20)]
     answers = iter([{"action": "revise", "note": "lean further"}, {"action": "approve"}])
-    run, asked = drive(runtime, "motion.make", {"prompt": "stand and lean"}, lambda request: next(answers), mode="key")
+    run, asked = drive(runtime, "motion.standard", {"prompt": "stand and lean"}, lambda request: next(answers), mode="key")
     assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning(20)
     assert [item["id"] for item in asked[0]["items"]] == ["motion", "moments"]
     assert [item["id"] for item in asked[1]["items"]] == ["motion", "before", "moments"]
@@ -155,7 +151,7 @@ def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model):
 
 def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, model):
     model.answers = [REACHING] * 5
-    run, _ = drive(runtime, "motion.make", {"prompt": "reach"})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "reach"})
     delivered(store, run)
     assert len(model.questions) == 3  # designed, looked at, and once more because the arm is still too short
     assert any("leftHand" in what for what in model.task(1)["measuredProblems"])
@@ -167,33 +163,28 @@ def test_an_answer_with_a_wrong_kind_of_value_goes_back_to_the_model(runtime, st
     null = {**leaning(), "rightHand": [{"t": 0, "in": "chest", "at": [-0.2, -0.2, 0.3], "elbow": None}]}
     lists = {**leaning(), "clips": [{**leaning()["clips"][0], "clip": ["casual_idle_breath"]}], "leftFoot": [{"type": ["stand"], "from": 0, "to": 0.8, "at": [0.1, 0, 0]}]}
     model.answers = [null, lists, leaning()]
-    run, _ = drive(runtime, "motion.make", {"prompt": "x"})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "x"})
     assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning()
     assert "rightHand[0].elbow" in model.questions[1] and all(place in model.questions[2] for place in ("clips[0].clip", "leftFoot[0].type"))
 
 
 def test_a_design_that_never_fits_the_format_fails_the_run(runtime, store, model):
     model.answers = [{"seconds": 1}] * 9
-    run, _ = drive(runtime, "motion.make", {"prompt": "x"})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "x"})
     assert run["status"] == "failed" and "不符合格式" in run["error"] and len(model.questions) == 3
     assert not [row for row in store.list_assets() if row.get("source") == "motion"]
-
-
-def test_a_given_design_needs_no_model(runtime, store, model):
-    run, _ = drive(runtime, "motion.make", {"prompt": "x", "name": "Mine", "design": leaning()})
-    assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning() and not model.questions
 
 
 def test_a_character_gets_the_motion_itself(runtime, store, model):
     body = store.import_bytes(MANNEQUIN.read_bytes(), "hero.glb", source="local", skeleton_standard="assetstudio_mannequin")
     model.answers = [leaning()]
-    run, _ = drive(runtime, "motion.make", {"prompt": "x", "context": {"targetModelId": body["id"]}})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "x", "context": {"targetModelId": body["id"]}})
     record = delivered(store, run)
     assert record["category"] == "character_anim" and record["skeletonStandard"] == "assetstudio_mannequin"
     assert make.of_asset(store, record["id"])["modelId"] == body["id"] and record["name"].startswith("hero_")
     # A change stays on the character and goes on from the design.
     model.answers = [leaning(3)]
-    run, _ = drive(runtime, "motion.edit", {"prompt": "less", "context": {"assetId": record["id"]}})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "less", "context": {"assetId": record["id"]}})
     again = delivered(store, run)
     assert again["category"] == "character_anim" and make.of_asset(store, again["id"])["design"] == leaning(3)
 
@@ -201,13 +192,13 @@ def test_a_character_gets_the_motion_itself(runtime, store, model):
 # ------------------------------------------------------------------------------------------------------- a change
 def test_a_designed_motion_is_changed_in_its_design(runtime, store, model):
     model.answers = [leaning()]
-    first = delivered(store, drive(runtime, "motion.make", {"prompt": "stand and lean"})[0])
+    first = delivered(store, drive(runtime, "motion.standard", {"prompt": "stand and lean"})[0])
     model.answers, model.questions = [leaning(30)], []
-    run, _ = drive(runtime, "motion.edit", {"prompt": "lean much further", "context": {
-        "assetId": first["id"], "assetName": "x", "currentFrame": 6, "currentTime": 0.2, "totalFrames": 24, "selectedBone": "Spine2"}})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "lean much further", "context": {
+        "assetId": first["id"], "assetName": "x", "currentTime": 0.2}})
     record, task = delivered(store, run), model.task(0)
     assert task["currentDesign"] == leaning() and task["request"] == "stand and lean"
-    assert task["change"] == "lean much further" and all(seen in task["about"] for seen in ("0.2", "Spine2"))
+    assert task["change"] == "lean much further" and "0.2" in task["about"]
     kept = make.of_asset(store, record["id"])
     assert kept["design"] == leaning(30) and kept["title"] == "A title" and kept["prompt"] == "stand and lean"
 
@@ -218,7 +209,7 @@ def test_a_recorded_motion_is_the_clip_its_change_starts_from(runtime, store, mo
     changed = from_clip("current", 0.6, chest=[{"t": 0, "turn": [5, 0, 0]}, {"t": 0.6, "turn": [5, 0, 0]}])
     model.answers = [changed]
     words = "bend over. " * 181  # just short enough to be accepted
-    run, _ = drive(runtime, "motion.edit", {"prompt": words, "context": {"assetId": given["id"], "currentTime": 0.4, "selectedBone": "Spine1"}})
+    run, _ = drive(runtime, "motion.standard", {"prompt": words, "context": {"assetId": given["id"], "currentTime": 0.4}})
     record = delivered(store, run)
     kept = make.of_asset(store, record["id"])
     assert kept["clips"] == {"current": {"assetId": given["id"]}} and record["name"] == "jab.glb" and not run["output"]["digest"]["notices"]
@@ -226,26 +217,128 @@ def test_a_recorded_motion_is_the_clip_its_change_starts_from(runtime, store, mo
     # The words are the person's alone; what they refer to is said beside them, also when the model looks at its design.
     assert kept["prompt"] == words.strip()
     for task in (model.task(0), model.task(1)):
-        assert task["request"] == words.strip() and all(seen in task["about"] for seen in ("`current`", "0.4", "Spine1"))
+        assert task["request"] == words.strip() and all(seen in task["about"] for seen in ("`current`", "0.4"))
     # The next change still finds the recorded motion under its design.
     model.answers = [{**changed, "seconds": 0.5, "chest": [{"t": 0, "turn": [9, 0, 0]}], "clips": [{**changed["clips"][0], "to": 0.5}]}]
-    run, _ = drive(runtime, "motion.edit", {"prompt": "more", "context": {"assetId": record["id"]}})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "more", "context": {"assetId": record["id"]}})
     assert make.of_asset(store, delivered(store, run)["id"])["clips"] == {"current": {"assetId": given["id"]}}
     assert model.task(2)["change"] == "more" and "about" not in model.task(2)
 
 
+# ------------------------------------------------------------------------------------------------------- a part of it
+def recording(store, preset="punch_jab"):
+    return store.import_bytes(motion_library.load_preset_glb_bytes(preset), f"{preset}.glb", source="motion", skeleton_standard=STANDARD,
+                              motion_category="combat")["id"]
+
+
+def moved(store, before, after):
+    """The bones that turn differently on the one above them, and the seconds at which they do."""
+    one, two = ({name: mul(inv(clip.turn(PARENT[name])), turn) for name, turn in clip.turns.items()}
+                for clip in (read_clip(store.read_asset_bytes(ident)) for ident in (before, after)))
+    apart = {name: np.degrees(2 * np.arccos(np.clip(np.abs(np.sum(one[name] * two[name], axis=1)), 0, 1))) > 1 for name in one}
+    frames = np.flatnonzero(np.any(list(apart.values()), axis=0)) / FPS
+    return {name for name, turned in apart.items() if turned.any()}, (frames.min(), frames.max()) if len(frames) else None
+
+
+BENT = {"chest": [{"t": 0, "turn": [25, 0, 0]}, {"t": 0.6, "turn": [25, 0, 0]}], "head": [{"t": 0, "turn": [0, 40, 0]}, {"t": 0.6, "turn": [0, 40, 0]}]}
+
+
+@pytest.mark.parametrize("mark, bones, span", [
+    pytest.param({"joints": ["head"]}, {"Neck", "Head"}, (0, 9), id="a-joint"),
+    pytest.param({"span": {"from": 0.2, "to": 0.4}}, None, (0.2, 0.4), id="a-stretch-of-time"),
+    pytest.param({"joints": ["chest"], "span": {"from": 0.1, "to": 0.3}}, {"Spine", "Spine1", "Spine2"}, (0.1, 0.3), id="both"),
+])
+def test_only_what_is_marked_changes_whatever_the_model_designs(runtime, store, model, mark, bones, span):
+    before = recording(store)
+    seconds = limit.marked(store, before, mark.get("joints"), mark.get("span"))["seconds"]
+    model.answers = [from_clip("current", seconds, **BENT)]
+    run, _ = drive(runtime, "motion.standard", {"prompt": "look aside", "context": {"assetId": before, **mark}})
+    turned, when = moved(store, before, delivered(store, run)["id"])
+    assert turned and (bones is None or turned <= bones) and span[0] - 1e-6 <= when[0] and when[1] <= span[1] + 1e-6
+    assert not run["output"]["digest"]["notices"] and "marked" in model.questions[0]
+
+
+def test_a_change_of_a_marked_part_leaves_the_poses_set_by_hand(runtime, store, model):
+    """Also one that lies in the marked part, and what each does to the motion around it."""
+    start = recording(store)
+    keyed = motion_layer.commit(store, motion_doc.MotionDocumentModel(assetId=start, overrides=[
+        {"frame": 6, "bone": "head", "rotation": [0, 0.3, 0, 0.954]}, {"frame": 14, "bone": "head", "rotation": [0.3, 0, 0, 0.954]},
+        {"frame": 6, "bone": "left_upper_arm", "rotation": [0.6, 0, 0, 0.8]}]))["id"]
+    mark = {"joints": ["chest", "head"], "span": {"from": 0.1, "to": 0.3}}
+    model.answers = [from_clip("current", limit.marked(store, keyed, mark["joints"], mark["span"])["seconds"], **BENT)]
+    run, asked = drive(runtime, "motion.standard", {"prompt": "look aside", "context": {"assetId": keyed, **mark}}, mode="key")
+    result = delivered(store, run)["id"]
+    turned, when = moved(store, keyed, result)
+    assert {"Head", "Spine2"} <= turned <= {"Spine", "Spine1", "Spine2", "Neck", "Head"} and 0.1 <= when[0] and when[1] <= 0.3 + 1e-6
+    before, after = ({(key.frame, key.bone): key.rotation for key in motion_layer.document(store, ident, 0).overrides} for ident in (keyed, result))
+    assert before.keys() == after.keys() and all(np.allclose(after[key], before[key], atol=1e-4) for key in before)
+    told = run["output"]["digest"]["notices"]
+    assert len(told) == 1 and "6" in told[0] and "14" not in told[0] and told[0] in asked[-1]["data"]["notes"]
+
+
+def test_a_model_that_has_to_go_further_than_the_mark_says_why_and_the_person_reads_it(runtime, store, model):
+    before = recording(store)
+    context = {"assetId": before, "joints": ["head"]}
+    seconds = limit.marked(store, before, ["head"], None)["seconds"]
+    model.answers = [{"title": "T", "category": "combat", "design": from_clip("current", seconds, **BENT), "outside": "the shoulders have to turn too"}]
+    run, _ = drive(runtime, "motion.standard", {"prompt": "look behind you", "context": context})
+    turned, _ = moved(store, before, delivered(store, run)["id"])
+    assert {"Head", "Spine2"} <= turned and any("the shoulders have to turn too" in said for said in run["output"]["digest"]["notices"])
+
+
+def test_what_went_further_than_the_mark_is_looked_at_as_a_whole_and_ends_with_the_next_words(runtime, store, model):
+    before = recording(store)
+    given = {"prompt": "look behind you", "context": {"assetId": before, "joints": ["head"]}}
+    seconds = limit.marked(store, before, ["head"], None)["seconds"]
+    further = {"title": "T", "category": "combat", "design": from_clip("current", seconds, **BENT), "outside": "the shoulders have to turn too"}
+    less = from_clip("current", seconds, **{key: [{**row, "turn": [0.8 * value for value in row["turn"]]} for row in rows] for key, rows in BENT.items()})
+    said = lambda run: [text for text in run["output"]["digest"]["notices"] if "the shoulders have to turn too" in text]
+    # The look at it puts something right and does not have to say again why the rest changes.
+    model.answers = [further, less]
+    run, _ = drive(runtime, "motion.standard", given)
+    turned, _ = moved(store, before, delivered(store, run)["id"])
+    assert {"Head", "Spine2"} <= turned and len(said(run)) == 1 and "The person marked" not in model.questions[1]
+    # What a person asks for next is held to the mark again, and then nothing beside it has changed.
+    model.answers, answers = [further, planning.KEEP, less], iter([{"action": "revise", "note": "less"}, {"action": "approve"}])
+    run, asked = drive(runtime, "motion.standard", given, lambda _: next(answers), mode="key")
+    turned, _ = moved(store, before, delivered(store, run)["id"])
+    assert turned and turned <= {"Neck", "Head"} and not said(run)
+    assert [any("the shoulders" in note for note in request["data"]["notes"]) for request in asked] == [True, False]
+
+
+@pytest.mark.parametrize("mark, wrong", [
+    ({"joints": ["Head"]}, "Head|head"), ({"joints": []}, "head"), ({"joints": "head"}, "head"), ({"span": {"from": 0.4, "to": 0.2}}, "from"),
+    ({"span": {"from": 0, "to": 99}}, "from"), ({"span": [0, 1]}, "from"),
+])
+def test_a_mark_that_is_not_in_the_motion_is_refused(store, model, mark, wrong):
+    with pytest.raises(Problem, match=wrong) as err:
+        registry.get("motion.standard").prepare(store, {"prompt": "x", "context": {"assetId": recording(store), **mark}})
+    assert err.value.status == 422
+
+
+def test_a_stretch_of_three_frames_can_be_marked_wherever_it_starts(store):
+    ident = recording(store)
+
+    def mark(first, last):  # in seconds as the app sends them
+        return limit.marked(store, ident, None, {"from": round(first / FPS, 3), "to": round(last / FPS, 3)})["span"]
+    assert [round((span["to"] - span["from"]) * FPS) for span in (mark(first, first + 3) for first in range(12))] == [3] * 12
+    with pytest.raises(Problem, match="0.1"):
+        mark(6, 8)
+
+
+# ------------------------------------------------------------------------------------------------------- other recordings
 @pytest.mark.parametrize("made", [True, False], ids=["designed", "recorded"])
 def test_poses_set_by_hand_lie_on_the_new_design(runtime, store, model, made):
     if made:
         model.answers = [leaning()]
-        start = delivered(store, drive(runtime, "motion.make", {"prompt": "stand and lean"})[0])["id"]
+        start = delivered(store, drive(runtime, "motion.standard", {"prompt": "stand and lean"})[0])["id"]
     else:
         start = store.import_bytes(motion_library.load_preset_glb_bytes("punch_jab"), "jab.glb", source="motion", skeleton_standard=STANDARD)["id"]
     keyed = motion_layer.commit(store, motion_doc.MotionDocumentModel(assetId=start, overrides=[
         {"frame": 4, "bone": "left_upper_arm", "rotation": [0.6, 0, 0, 0.8]}, {"frame": 20, "bone": "head", "rotation": [0, 0.6, 0, 0.8]}]))["id"]
     changed = from_clip("casual_idle_breath", 0.5, chest=[{"t": 0, "turn": [25, 0, 0]}])
     model.answers, model.questions = [changed], []
-    run, asked = drive(runtime, "motion.edit", {"prompt": "bend over, and shorter", "context": {"assetId": keyed}}, mode="key")
+    run, asked = drive(runtime, "motion.standard", {"prompt": "bend over, and shorter", "context": {"assetId": keyed}}, mode="key")
     # The model is told what it sees that is not in its design, and starts from the motion without it.
     task = model.task(0)
     assert "left_upper_arm at 0.13 s" in task["about"] and "head at 0.67 s" in task["about"]
@@ -272,9 +365,9 @@ def test_a_recording_longer_than_a_design_can_be_is_said_before_anyone_agrees(ru
     if filmed:
         monkeypatch.setattr(production, "import_video_motion", lambda store, video, *, name, foot_lock: record(f"{name}.glb"))
         attached = {"path": staged(store, "clip.mp4", film(tmp_path)), "name": "long.mp4", "kind": "video"}
-        given = "motion.make", {"prompt": "like this", "attachments": [attached]}
+        given = "motion.standard", {"prompt": "like this", "attachments": [attached]}
     else:
-        given = "motion.edit", {"prompt": "calmer", "context": {"assetId": record("long.glb")["id"]}}
+        given = "motion.standard", {"prompt": "calmer", "context": {"assetId": record("long.glb")["id"]}}
     model.answers = [from_clip("video1" if filmed else "current", 2.0)]
     run, asked = drive(runtime, *given, mode="key")
     delivered(store, run)
@@ -302,7 +395,7 @@ def test_the_movement_in_a_video_becomes_a_clip(runtime, store, model, tmp_path,
 
     monkeypatch.setattr(production, "import_video_motion", read)
     model.answers = [from_clip("video1", 0.6)]
-    run, _ = drive(runtime, "motion.make", {"prompt": "", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     kept = make.of_asset(store, delivered(store, run)["id"])
     assert "video1" in model.task(0)["clips"] and "REFERENCE at 0 s" in marks(model.task(0))
     assert list(kept["clips"]) == ["video1"] and "assetId" in kept["clips"]["video1"]
@@ -318,11 +411,11 @@ def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runt
     path = staged(store, "clip.mp4", film(tmp_path))
     monkeypatch.setattr(motion_engine, "video_motion_glb", lambda *args, **options: (_ for _ in ()).throw(why))
     model.answers = [leaning()]
-    run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     delivered(store, run)
     assert "video1" not in model.task(0)["clips"] and "REFERENCE at 0 s" in marks(model.task(0))
     assert [LOOK_AT_THE_VIDEO in note for note in run["output"]["digest"]["notices"] if "no person in it" in note] == [advice]
-    assert set(state_of(runtime, run)) <= set(steps.DesignState.__annotations__)
+    assert set(state_of(runtime, run)) <= set(MotionState.__annotations__)
 
 
 @pytest.mark.parametrize("why", [motion_mocap.MocapBackendError("it broke down", backend="gvhmr", status_code=502), MemoryError("it broke down"),
@@ -340,9 +433,10 @@ def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, 
     monkeypatch.setattr(motion_engine, "video_motion_glb", read)
     monkeypatch.setattr(motion_engine.motion_quality, "quality_summary", lambda data: {})
     model.answers = [from_clip("video1", 0.6)]
-    run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
+    run, _ = drive(runtime, "motion.standard", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     assert run["status"] == "failed" and not model.questions
-    assert ("内存不够" if isinstance(why, MemoryError) else "it broke down") in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
+    said = "内存不够" if isinstance(why, MemoryError) else "it broke down"  # what a person can do about it goes before the words of the program
+    assert said in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
     runtime.recover(run["run_id"])
     end = time.monotonic() + 60
     while (run := runtime.records.run(run["run_id"]))["status"] != "completed" and time.monotonic() < end:

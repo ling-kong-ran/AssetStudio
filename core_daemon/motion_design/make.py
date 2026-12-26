@@ -12,13 +12,15 @@ from ..i18n import tr
 from ..store import Problem, inspect_glb_bytes_meta
 from . import clips as library
 from . import design as planning
-from . import look, measure
+from . import limit, look, measure
 from .rig import FPS, STANDARD, Motion, read_clip, write_clip
 from .schema import problems
 from .solve import Solved, closed_hand, solve
 
 SHOWN = 8  # pictures of a motion with fewer beats
 KIND = "motion_design"  # what made an asset that carries its design
+# What made one of which only a part follows a design: the next change starts from the motion itself.
+PARTLY = "motion_design_part"
 
 
 def checked(design: Any, sources: dict[str, library.Source], store: Any) -> tuple[Solved, list[measure.Finding]]:
@@ -89,13 +91,14 @@ def operation(design: dict[str, Any], sources: dict[str, library.Source], *, pro
 
 
 def save(store: Any, design: dict[str, Any], sources: dict[str, library.Source], *, solved: Solved, name: str, category: str | None,
-         prompt: str = "", model_id: str | None = None, parent_id: str | None = None, made_by: dict[str, Any] | None = None,
-         source: str = "motion", keyed: motion_doc.MotionDocumentModel | None = None) -> dict[str, Any]:
+         prompt: str = "", model_id: str | None = None, parent_id: str | None = None, mark: limit.Mark | None = None,
+         made_by: dict[str, Any] | None = None, source: str = "motion", keyed: motion_doc.MotionDocumentModel | None = None) -> dict[str, Any]:
     """The motion in the library, on the skeleton of `model_id` when there is one. It carries its design, so that a later
-    change goes on from there. `keyed`: what a person changed by hand on the motion before, laid on this one too."""
+    change goes on from there. `mark`: all that is taken from the design, the rest is that of `parent_id`. `keyed`: what a
+    person changed by hand on `parent_id`, laid on this one too."""
     def put() -> dict[str, Any]:
         return _put(store, design, sources, solved=solved, name=name, category=category, prompt=prompt, model_id=model_id, parent_id=parent_id,
-                    made_by=made_by, source=source)
+                    mark=mark, made_by=made_by, source=source, keyed=keyed)
 
     if keyed is None:
         return put()
@@ -108,8 +111,13 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, library.Source],
 
 
 def _put(store: Any, design: dict[str, Any], sources: dict[str, library.Source], *, solved: Solved, name: str, category: str | None, prompt: str,
-         model_id: str | None, parent_id: str | None, made_by: dict[str, Any] | None, source: str) -> dict[str, Any]:
+         model_id: str | None, parent_id: str | None, mark: limit.Mark | None, made_by: dict[str, Any] | None, source: str,
+         keyed: motion_doc.MotionDocumentModel | None) -> dict[str, Any]:
+    rest = keyed.baseAssetId if keyed else parent_id  # the keys come on top of it again
     made = operation(design, sources, prompt=prompt, title=name, **({"modelId": model_id} if model_id else {}), **(made_by or {}))
+    if mark:
+        made.update(kind=PARTLY, mark={"joints": mark["joints"], "span": mark["span"]}, rest=rest,
+                    loop=motion_doc.recorded_loop(store.operation(parent_id)) is True)
     data = write_clip(solved.motion, name)
     standard, own_name = STANDARD, name
     if model_id:
@@ -118,7 +126,9 @@ def _put(store: Any, design: dict[str, Any], sources: dict[str, library.Source],
         with store.open_asset_path(model_id) as path:
             data = motion_edit.retarget_motion(data, path, store=store, target_asset_id=model_id, source_skeleton_standard=STANDARD)
         standard, own_name = target.get("skeletonStandard"), input_checks.sanitize_name(f"{Path(target['name']).stem}_{name}", name)
-    origins = store.combined_origin_presets(model_id, *(row["assetId"] for row in made["clips"].values() if "assetId" in row))
+    if mark:
+        data = limit.applied(store, rest, data, mark, loop=made["loop"], model_id=model_id, keyed=keyed)
+    origins = store.combined_origin_presets(model_id, *([parent_id] if mark else []), *(row["assetId"] for row in made["clips"].values() if "assetId" in row))
     record = store.import_bytes(
         data, f"{own_name}.glb", source=source, parent_id=parent_id or model_id, operation=made,
         category="character_anim" if inspect_glb_bytes_meta(data)["mesh_count"] else "motion_clip", origin_presets=origins or None,
@@ -139,7 +149,7 @@ def with_keys(store: Any, doc: motion_doc.MotionDocumentModel, solved: Solved, *
 
 
 def of_asset(store: Any, ident: str) -> dict[str, Any] | None:
-    """The design an asset was made from, with its clips; None for one that was not designed. Pose keys lie on top of it."""
+    """The design an asset was made from, with its clips; None for one that does not follow a design throughout. Pose keys lie on top of it."""
     keyed = motion_doc.kept(store, ident)
     made = store.operation(keyed.baseAssetId if keyed else ident)
     return made if isinstance(made, dict) and made.get("kind") == KIND else None

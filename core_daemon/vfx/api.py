@@ -158,7 +158,7 @@ def counted(rows) -> list[dict[str, Any]]:
     return list(moments.values())
 
 
-def looks_now(graph: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+def looks_now(graph: dict[str, Any], rows: list[dict[str, Any]], check_cancelled=lambda: None) -> tuple[list[dict[str, Any]], list[str]]:
     """Rows for `as_pictures` that show how a checked design looks now, for the model that is to change it, unless `rows` show that
     already. And in words why nothing of it can be shown: there is no picture of a design while one of its gases is missing."""
     from . import design, review
@@ -169,7 +169,7 @@ def looks_now(graph: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
         if design.to_simulate(graph):
             return [], [tr("模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟")]
         return [{"shows": "current", "seconds": seconds, "image": vfx_textures.data_url(png)}
-                for seconds, png in review.moments(compile_design(graph))], []
+                for seconds, png in review.moments(compile_design(graph), check_cancelled)], []
     except schema.SpecError as exc:
         raise refusal(exc) from exc
 

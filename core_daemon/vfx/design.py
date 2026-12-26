@@ -35,6 +35,8 @@ class Sheet:
 
 
 GUIDE = "assetstudio-vfx/design"  # the skill the design step declares (workflow/graphs/vfx.py)
+TOOLS = ("work on effects as they stand in the scene: placing, moving, turning, scaling, timing, showing, copying, unlocking or removing one, "
+         "binding it to something, or exporting it")
 
 
 def without_pictures(graph):
@@ -70,7 +72,7 @@ def undrawn(graph) -> dict[str, Any]:
     return {name: entry for name, entry in entries.items() if isinstance(entry, dict) and "url" not in entry and "textureId" not in entry} if isinstance(entries, dict) else {}
 
 
-def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, labels, sheets, filmed, film, brief, found, counted, view, shown):
+def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, own, tools, labels, sheets, filmed, film, brief, found, counted, view, shown):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
     if sheets:
         job["morePictures"] = {one.name: one.shows for one in sheets}
@@ -121,6 +123,8 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         if points or markers else "",
         measure.HELP if counted.get("measured") else "",
         *(text for name, text in against.HELP.items() if counted.get(name)),
+        designing.only(own) if own is not None else "",
+        designing.by_tools(TOOLS) if tools else "",
         "" if prompt else "There is no request in words: design the effect that the pictures marked REFERENCE show.",
         *designing.task(job),
     ])
@@ -146,13 +150,26 @@ def _closer(rows, film):
     return []
 
 
-def _answer(raw, previous, category, color, points, markers, filmed, film, shown=None, paid=False, counted=None):
+def _beside(graph, own):
+    """A design as text without the textures that only its marked layers use: these belong to the mark."""
+    used = {((layer.get("look") or {}).get("mask") or {}).get("texture") for layer in graph["layers"] if layer["id"] not in own}
+    return {**without_pictures(graph), "textures": {name: entry for name, entry in (without_pictures(graph).get("textures") or {}).items() if name in used}}
+
+
+def strayed(before, after, own):
+    """What differs between two designs beside the marked layers."""
+    wrong, _ = designing.outside({"design": _beside(settled(after), own)}, _beside(settled(before), own), own, "id")
+    return [error.path for error in wrong]
+
+
+def _answer(raw, previous, category, color, points, markers, filmed, film, own, tools, shown, counted, paid=False):
     """The checked parts of an answer, and what is wrong with it. `paid`: its notes are kept as they are, so they name no layer."""
+    if tools and designing.for_tools(raw):
+        return {"tools": designing.for_tools(raw)}, []
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
-    counted = counted or {}
     if counted.get("stills") and not counted.get("referenceChecks"):
         fields.add("referenceChecks")
-    if not isinstance(raw, dict) or set(raw) != fields:
+    if not isinstance(raw, dict) or set(raw) - ({"outside"} if own is not None else set()) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
     wrong = [*(_view(raw["view"], film) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
     if not isinstance(raw["title"], str) or not raw["title"].strip():
@@ -177,7 +194,7 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, shown
         wrong.append(SpecError("design.color", f"用户指定了主色 {color}"))
     drawn = with_blanks(graph)
     wrong += problems(drawn) if previous is None else [parts.named(one, graph) for one in problems(drawn)]
-    notes = []
+    notes, beside = [], []
     if not wrong:
         try:
             header = compile_design(nameless(drawn) if paid else drawn).header
@@ -195,9 +212,13 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, shown
         wrong += _beats(raw["beats"], graph["design"]["phases"]) + _to_draw(graph)
         for key, wanted in (("points", points), ("markers", markers)):
             wrong += [SpecError(f"design.{key}", f"需要名为 {name} 的一项") for name in wanted if name not in graph["design"].get(key, {})]
+    if not wrong and own is not None:
+        wrong, beside = designing.outside({"design": _beside(graph, own), "outside": raw.get("outside")}, _beside(previous, own), own, "id")
+        if beside and paid:  # the reason is free text and may name a layer
+            beside = [tr("选中的部分之外还改了 {n} 处。这是付费特效，运行记录里不写改了哪些图层", n=len(strayed(previous, graph, own)))]
     if wrong:
         return None, wrong
-    return dict(referenceChecks=raw.get("referenceChecks"), title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, view=raw.get("view"), closer=raw.get("closer", [])), []
+    return dict(referenceChecks=raw.get("referenceChecks"), title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, beside=beside, view=raw.get("view"), closer=raw.get("closer", [])), []
 
 
 def _textures(graph, previous):
@@ -295,9 +316,10 @@ def _beats(beats, phases):
     return []
 
 
-def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, origin=None, pictures=(), found=(), sheets=(), counted=None, view=None,
-         filmed=False, film=0.0, shown=None, invoke=None, on_call=None):
-    """`pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
+def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, own=None, tools=False, origin=None, pictures=(), found=(), sheets=(),
+         counted=None, view=None, filmed=False, film=0.0, shown=None, invoke=None, on_call=None):
+    """`own`: ids of the only layers of `previous` that may change, None without such a limit; the result says what it covers
+    afterwards, and in `beside` what had to change beside them all the same. `tools`: the model may say that the request is no design work; the result then only has that, as `tools`. `pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `sheets` further pictures (Sheet), `counted` what was counted on them: `measured`, rows of `measure.picture` for moments of the reference
     and of the current state, `differences` and `layers` of `against.hold`. `film`: how many seconds the reference video lasts, 0 without one.
     `view` how the reference was filmed once that is known. `shown`: what a texture can be painted after (cutout.References), None where
@@ -311,14 +333,18 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     guidance, trace = designing.chapter(GUIDE, store)
     seen = designing.shown(pictures)
-    text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
-                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, shown=shown, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, shown, origin is not None, counted),
+    counted = counted or {}
+    text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous, own=own, tools=tools,
+                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted, view=view, shown=shown, brief=designing.brief(store))
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, own, tools, shown, counted, origin is not None),
                                   files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
+    if "tools" in result:
+        return {**told, **result}
     return {
         **told, "referenceChecks": result["referenceChecks"],
         "name": input_checks.sanitize_name(result["title"], "VFX"), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"], "closer": result["closer"],
-        "description": prompt, "notices": [*told["notices"], *result["notes"]],
+        "description": prompt, "notices": [*told["notices"], *result["beside"], *result["notes"]], "beside": result["beside"],
+        "own": designing.grown(previous, result["graph"], own, "id") if own is not None else None,
     }

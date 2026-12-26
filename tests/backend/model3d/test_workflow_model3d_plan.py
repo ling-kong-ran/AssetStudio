@@ -362,6 +362,21 @@ def test_proportional_correction_does_not_repeat_coverage_review(store, concept,
     assert update["blockout"] == {} and update["camera"] == {}
 
 
+def test_a_new_plan_keeps_who_a_person_chose_and_forgets_who_the_request_named(store, concept, monkeypatch):
+    named = fortress_parts()
+    named["parts"][1]["backend"] = named["parts"][2]["backend"] = "tripo"
+    install_cli(monkeypatch, [answer(named), answer({"missing": []}), answer(fortress_parts()), answer({"missing": []})])
+    with run_context(store):
+        first = plan.split({"conceptPath": concept, **RIGID})
+        state = {"conceptPath": concept, **RIGID, **first}
+        chosen = plan.apply_split(state, {"action": "approve", "itemDecisions": {"corner_tower": {"backend": "meshy"}}})
+        state["components"] = merge(state["components"], chosen["components"])
+        second = merge(state["components"], plan.split(state)["components"])
+    assert [(c["backend"], c["backendChoice"]["by"]) for c in (first["components"][k] for k in ("corner_tower", "twin_gun"))] == [("tripo", "request")] * 2
+    assert (second["corner_tower"]["backend"], second["corner_tower"]["backendChoice"]["by"]) == ("meshy", "user")
+    assert not second["twin_gun"]["backend"] and not second["twin_gun"]["backendChoice"]
+
+
 def test_replan_removes_obsolete_components_and_their_artifacts(store, concept, monkeypatch):
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     state = {"conceptPath": concept, **RIGID, "components": {"old": {"id": "old"}},
@@ -374,7 +389,7 @@ def test_replan_removes_obsolete_components_and_their_artifacts(store, concept, 
 
 
 def test_placement_evidence_drives_crop_size_contract_and_calibration():
-    raw = {"id": "rod", "description": "straight rod", "details": ["flat ends"], "primitive": "cylinder",
+    raw = {"id": "rod", "description": "straight rod", "details": ["flat ends"], "primitive": "cylinder", "formType": "hard_surface",
            "placements": [{"centerYUp": [1, 0, 0], "sizeYUp": [3, 1, 2], "imageBox": [0.1, 0.1, 0.2, 0.2]},
                           {"centerYUp": [0, 0, 0], "sizeYUp": [1, 2, 1], "imageBox": [0.35, 0.2, 0.6, 0.7]}]}
     comp = plan.normalise_part(raw)
@@ -404,6 +419,9 @@ def _copies(part, count, **extra):
     pytest.param(lambda d: d["parts"][12].update(embedIn=["no_such_part"]), "unknown parts", id="embedded-in-nothing"),
     pytest.param(lambda d: d["parts"][0].update(cropBox=[0.5, 0.1, 0.2, 0.9]), "cropBox", id="crop-inside-out"),
     pytest.param(lambda d: d["parts"].pop(), "counted 14", id="miscounted"),
+    pytest.param(lambda d: d["parts"][2].pop("formType"), "formType of 'twin_gun' must be one of organic, hard_surface", id="no-form"),
+    pytest.param(lambda d: d["parts"][2].update(formType="Organic"), "formType of 'twin_gun'", id="another-spelling"),
+    pytest.param(lambda d: d["parts"][2].update(backend="zbrush"), "backend of 'twin_gun' must be null or one of blender, tripo, meshy", id="no-such-builder"),
 ])
 def test_bad_plans_are_refused_with_the_reason(mutate, message):
     data = fortress_parts()
@@ -1010,7 +1028,7 @@ def test_split_card_carries_size_qty_warnings_and_the_concept(store, tmp_path):
 
 
 def _bad_extra(pid):
-    return {"id": pid, "label": pid, "description": "a small fin", "details": ["fin"], "inferred": "back",
+    return {"id": pid, "label": pid, "description": "a small fin", "details": ["fin"], "inferred": "back", "formType": "organic",
             "placements": [{"centerYUp": [0, 1, 0], "sizeYUp": [0.2, 0.2, 0.2]}]}
 
 

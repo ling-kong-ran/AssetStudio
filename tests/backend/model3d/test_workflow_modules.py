@@ -36,6 +36,9 @@ def test_sparse_reference_outline_keeps_notches_and_voids(monkeypatch):
     assert module_plan.reference_outline(Image.new("RGB", (40, 40))) is None
 
 
+HARD = {"formType": "hard_surface"}
+
+
 def _plan():
     return {
         "targetLength": 8,
@@ -52,6 +55,7 @@ def _plan():
                         ["frame"],
                         "skin edge",
                         [[0, 1, 0, 4, 2, 2, 0, [0.1, 0.2, 0.8, 0.8]]],
+                        dict(HARD),
                     ],
                     [
                         "cover",
@@ -61,6 +65,7 @@ def _plan():
                         "skin",
                         [[0, 2.1, 0, 3.9, 0.2, 1.9, 0, [0.2, 0.08, 0.8, 0.21]]],
                         {
+                            **HARD,
                             "joint": {
                                 "parent": "case",
                                 "type": "hinge",
@@ -76,7 +81,7 @@ def _plan():
                 f"section_{i}": {
                     "title": f"Section {i}",
                     "members": [
-                        [f"motor_{i}", "Assembly", "Drive", ["coupler"], "skin", [[i - 1, 1, -2, 1, 2, 1, 0]]]
+                        [f"motor_{i}", "Assembly", "Drive", ["coupler"], "skin", [[i - 1, 1, -2, 1, 2, 1, 0]], dict(HARD)]
                     ],
                 }
                 for i in range(3)
@@ -124,13 +129,32 @@ def test_split_recovers_record_locally_and_rechecks_every_member(tmp_path, monke
     # Drop a pose-list close before the joint field. The parser only
     # detects it when it reaches the colon after the next key.
     original = module_plan.compact(raw)
-    broken = original.replace(']],"joint":', '],"joint":')
+    broken = original.replace(']],"formType":"hard_surface","joint":', '],"formType":"hard_surface","joint":')
     assert original != broken
     cli = install_cli(monkeypatch, [broken])
     with run_context(FakeStore(tmp_path)):
-        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6)
+        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6, True)
     assert recovered["parts"] == plan.check_split(module_plan.expand(module_plan.grouped(raw))[0], 6)["parts"]
     assert len(cli.calls) == 1
+
+
+@pytest.mark.parametrize("member, drawable, in_modules", [
+    pytest.param({}, True, True, id="constructed"),
+    pytest.param({"formType": "organic"}, True, False, id="sculpted"),
+    # No website can build it without a picture, and nobody can draw one: there is nothing to choose for it.
+    pytest.param({"formType": "organic"}, False, True, id="sculpted-but-nobody-draws"),
+    pytest.param({"backend": "meshy"}, True, False, id="named-in-the-request"),
+    pytest.param({"backend": "blender"}, False, False, id="named-in-the-request-and-nobody-draws"),
+])
+def test_modules_hold_only_what_their_workers_can_make(tmp_path, monkeypatch, member, drawable, in_modules):
+    image = tmp_path / "ref.png"
+    Image.new("RGB", (80, 80)).save(image)
+    raw = _plan()
+    raw["modules"]["housing"]["members"][1][6].update(member)
+    install_cli(monkeypatch, [json.dumps(raw)])
+    with run_context(FakeStore(tmp_path)):
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6, drawable)
+    assert ("modulePlan" in result, "parts" in result) == (in_modules, in_modules)
 
 
 def test_split_retries_only_refused_members_and_preserves_layout(tmp_path, monkeypatch):
@@ -145,7 +169,7 @@ def test_split_retries_only_refused_members_and_preserves_layout(tmp_path, monke
         json.dumps(raw), json.dumps({"replacements": {row[0]: row for row in fixed}})
     ])
     with run_context(FakeStore(tmp_path)):
-        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6)
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6, True)
     assert result["parts"] == plan.check_split(module_plan.expand(_plan())[0], 6)["parts"]
     assert len(cli.calls) == 2
     retry = cli.calls[1]["instruction"]
@@ -240,6 +264,50 @@ def test_a_member_without_room_goes_into_the_details_of_its_host(tmp_path, monke
     assert "room for 0 more members" in look and "there is room for 0" in refused
     assert len(update["order"]) == update["partLimit"] == 5
     assert update["components"]["case"]["details"] == ["frame", "a round lamp on the front"]
+
+
+@pytest.mark.parametrize("where", ["in the plan", "in the second look"])
+def test_a_plan_that_needs_its_own_builders_has_no_more_kinds_than_one_in_modules(tmp_path, monkeypatch, where):
+    allow_kinds(monkeypatch, 6)  # one more than the plan has
+    monkeypatch.setattr(plan.pictures, "drawer", lambda ctx: "somebody")
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
+    dragon = ["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic"}]
+    extra = ["lamp", "Lamp", "Round lamp", ["glass"], "skin", [[0, 1, 1, 0.2, 0.2, 0.2, 0]], HARD]
+    whole, crowded, first = _plan(), _plan(), _plan()
+    whole["modules"]["housing"]["members"].append(dragon)
+    crowded["modules"]["housing"]["members"] += [dragon, extra]
+    by_part, too_many = (json.dumps({**module_plan.expand(one)[0], "notes": ""}) for one in (whole, crowded))
+    modules = [json.dumps(whole)] if where == "in the plan" else [
+        json.dumps(first), json.dumps({"details": {}, "missing": {"housing": [dragon, extra]}}), json.dumps({"details": {}, "missing": {"housing": [dragon]}})]
+    listed = plan.normalise_parts(module_plan.expand(crowded)[0]["parts"])[-1]
+    lamp = {"missing": [{key: listed[key] for key in ("id", "label", "description", "details", "formType", "placements")}]}
+    cli = install_cli(monkeypatch, [*modules, too_many, by_part, json.dumps(lamp), json.dumps({"missing": []})])
+    with run_context(FakeStore(tmp_path)) as ctx:
+        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
+    asked = [call["instruction"] for call in cli.calls]
+    if len(modules) > 1:
+        assert "room for 1 more members" in asked[1] and "there is room for 1" in asked[2]
+    split, refused, look, no_room = asked[len(modules):]
+    assert "at most 6 part types" in split and "7 part types; at most 6 are allowed" in refused
+    assert "There is no room for more part types" in look and "there is room for 0" in no_room
+    assert update["modulePlan"] is None and len(update["order"]) == update["partLimit"] == 6 and not ctx.doubts
+
+
+def test_organic_members_that_stay_in_modules_count_like_any_other(tmp_path, monkeypatch):
+    allow_kinds(monkeypatch, 5)
+    monkeypatch.setattr(plan.pictures, "drawer", lambda ctx: None)
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
+    fits, crowded = _plan(), _plan()
+    fits["modules"]["housing"]["members"][1][6] = {"formType": "organic"}
+    crowded["modules"]["housing"]["members"].append(["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic"}])
+    cli = install_cli(monkeypatch, [json.dumps(crowded), json.dumps(fits), json.dumps({"details": {}, "missing": {}})])
+    with run_context(FakeStore(tmp_path)) as ctx:
+        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
+    assert "6 part types; at most 5 are allowed" in cli.calls[1]["instruction"]
+    assert update["modulePlan"] and len(update["order"]) == update["partLimit"] == 5
+    assert [doubt["componentId"] for doubt in ctx.doubts] == ["cover"]
 
 
 def test_mirrored_detail_repair_preserves_exterior_and_master(tmp_path):

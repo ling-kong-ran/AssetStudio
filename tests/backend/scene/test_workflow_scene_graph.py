@@ -26,11 +26,11 @@ from core_daemon.scene_design import schema
 from core_daemon.sound_design import deal, library as sounds
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
-from core_daemon.workflow.graphs import scene as scene_graph
 from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.scene_steps import steps
 
-DEFN = scene_graph.DEFINITION
+registry.load_builtin()
+DEFN = registry.get("scene.standard")
 
 
 @pytest.fixture
@@ -104,7 +104,7 @@ def _drive(
     runtime = WorkflowRuntime(store)
     seen_interrupts: list[dict[str, Any]] = []
     try:
-        run = runtime.start("scene.standard", payload, policy=policy)
+        run = runtime.start("scene.standard", {"deliver": payload}, policy=policy)
         run_id = run["run_id"]
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -139,8 +139,7 @@ def test_registry_load_builtin_registers_scene():
         registry.load_builtin()
         loaded = registry.get("scene.standard")
         assert loaded.domain == "scene"
-        assert loaded.key_stops == frozenset({"review"})
-        assert loaded.every_stops == frozenset({"compose", "review", "export"})
+        assert loaded.key_stops == frozenset({"check", "review"})
     finally:
         importlib.import_module("core_daemon.workflow.graphs.scene")
         registry.register(DEFN)
@@ -158,7 +157,9 @@ def test_graph_compiles_labels_stops_and_routes():
                 assert spec.routes, f"{spec.id} routes but declares no targets"
 
     visible = [spec for spec in DEFN.graphs["main"].nodes if not spec.hidden]
-    assert [spec.id for spec in visible] == ["compose", "sample", "review", "export"]
+    # A request goes to the agent, a scene that is handed over to the steps that check and export it.
+    assert {way: [spec.id for spec in visible if way in spec.when] for way in ("new", "deliver", "change")} == {
+        "new": ["look", "make", "check"], "deliver": ["compose", "sample", "review", "export"], "change": []}
     stage_ids = {s.id for s in DEFN.stages}
     jargon = ("checkpoint", "state", "LangGraph", "interrupt")
     for spec in visible:
@@ -169,8 +170,6 @@ def test_graph_compiles_labels_stops_and_routes():
 
     hidden = {spec.id for spec in DEFN.graphs["main"].nodes if spec.hidden}
     assert hidden == {"edit_frames"}
-    assert DEFN.key_stops == {"review"}
-    assert DEFN.every_stops == {"compose", "review", "export"}
     assert not hidden & (DEFN.key_stops | DEFN.every_stops)
 
     assert steps.route_review({"history": [{"node": "review", "decision": "revise"}]}) == "edit_frames"
@@ -183,7 +182,11 @@ def test_graph_compiles_labels_stops_and_routes():
 
 def test_prepare_validates_and_normalizes_inputs(library):
     store, model, audio = library
-    ok = DEFN.prepare(store, _sample_input(model, audio))
+
+    def prepared(given):
+        return DEFN.prepare(store, {"deliver": given})["deliver"]
+
+    ok = prepared(_sample_input(model, audio))
     assert ok["sourceMode"] == "compose"
     assert ok["target"] == "godot"
     assert ok["sampleFrames"] == [0, 20, 60]
@@ -193,10 +196,10 @@ def test_prepare_validates_and_normalizes_inputs(library):
         name="已存场景",
         scene=whole_scene([actor("a1", model["id"])], frames=80),
     )
-    existing = DEFN.prepare(store, {"sceneId": saved["id"], "target": "godot", "sampleFrames": [0, 40, 79]})
+    existing = prepared({"sceneId": saved["id"], "target": "godot", "sampleFrames": [0, 40, 79]})
     assert existing["sourceMode"] == "existing" and existing["sceneId"] == saved["id"]
 
-    raw_ok = DEFN.prepare(store, {
+    raw_ok = prepared({
         "name": "直接场景",
         "scene": whole_scene([actor("a1", model["id"])]),
         "target": "godot",
@@ -224,18 +227,19 @@ def test_prepare_validates_and_normalizes_inputs(library):
     )
     for bad in bad_cases:
         with pytest.raises(Problem) as exc:
-            DEFN.prepare(store, {"target": "godot", **bad})
+            prepared({"target": "godot", **bad})
         assert exc.value.status == 422, bad
         assert exc.value.code == "WORKFLOW_BAD_INPUT", bad
     # No engine is chosen for the person, and one that a scene cannot go to is said before anything is made.
     for target, status, says in ((None, 422, "godot"), ("quake", 400, "quake")):
         with pytest.raises(Problem, match=says) as exc:
-            DEFN.prepare(store, _sample_input(model, audio, target=target))
+            prepared(_sample_input(model, audio, target=target))
         assert exc.value.status == status
 
 
 def test_digest_passed_and_unpassed():
     passed = DEFN.digest({
+        "deliver": {"sourceMode": "compose", "target": "godot"},
         "sceneId": "scene-1",
         "name": "祭坛",
         "target": "godot",
@@ -249,6 +253,7 @@ def test_digest_passed_and_unpassed():
     assert "祭坛" in passed["summary"] and "godot" in passed["summary"]
 
     failed = DEFN.digest({
+        "deliver": {"sourceMode": "compose", "target": "unity"},
         "sceneId": "scene-2",
         "name": "祭坛",
         "target": "unity",
@@ -528,7 +533,7 @@ def test_a_place_with_nothing_in_it_is_a_scene_and_nothing_at_all_is_none(librar
     assert json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))["set"]["lights"][0]["strength"] == 777
     assert scenes.get_scene(store, digest["sceneId"])["scene"]["set"] == place
     with pytest.raises(Problem) as refused:
-        scene_graph.prepare(store, {"scene": schema.blank(name="Empty"), "target": "godot"})
+        DEFN.prepare(store, {"deliver": {"scene": schema.blank(name="Empty"), "target": "godot"}})
     assert refused.value.status == 422
 
 
@@ -581,6 +586,30 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
 
     final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
     assert final["status"] == "completed" and calls == [(20, 20, judged[20])], "with the picture the note is about"
+
+
+def test_words_for_the_whole_scene_count_beside_notes_on_frames_and_say_when_they_were_refused(library, monkeypatch):
+    store, model, audio = library
+    asked, seen, real = [], [], scene_director.ai_edit_scene_frame
+    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **kw: [{"targetId": "light", "field": "scale", "op": "set", "value": 1.4}])
+
+    def edit(store_, payload):
+        asked.append((payload["at"], payload["instruction"]))
+        if payload["at"] is None:
+            raise Problem(422, "nothing in it can be darker")
+        return real(store_, payload)
+
+    monkeypatch.setattr(scene_director, "ai_edit_scene_frame", edit)
+
+    def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
+        seen.append([card["meta"]["warnings"] for card in item["payload"]["items"]])
+        note = {"note": "darker", "itemDecisions": {"frame_020": {"accept": False, "note": "a larger light"}}}
+        return {"action": "revise", **note} if count == 1 else {"action": "approve"}
+
+    final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
+    assert final["status"] == "completed" and asked == [(20, "a larger light"), (None, "darker")], final["error"]
+    assert not any("darker" in text for card in seen[0] for text in card)
+    assert all("nothing in it can be darker" in card for card in seen[1])
 
 
 def test_scene_workflow_rejects_unknown_action_and_render_failures(
@@ -639,7 +668,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         return runtime.records.run(run_id)
 
     try:
-        run_id = runtime.start("scene.standard", {"name": "Words", "target": "godot", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
+        run_id = runtime.start("scene.standard", {"deliver": {"name": "Words", "target": "godot", "items": [{"prompt": "one"}, {"prompt": "two"}]}}, policy={"mode": "auto"})["run_id"]
         run = finished(run_id)
         assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
         images.chosen = MINE
@@ -651,9 +680,10 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         runtime.rollback(run_id, node_id="compose")
         assert finished(run_id)["status"] == "completed" and planned == ["one", "two"] * 2
         assert len(set(drawn)) == len(drawn) == 4, "their pictures are new ones too"
-        params, main = runtime.records.run(run_id)["input"]["composeParams"], DEFN.graphs["main"]
+        given, main = runtime.records.run(run_id)["input"]["deliver"], DEFN.graphs["main"]
         registry.register(dataclasses.replace(DEFN, graphs={**DEFN.graphs, "main": dataclasses.replace(
-            main, reopen=lambda before, latest, step, said: {"composeParams": {**params, "items": [{"prompt": said["note"]}]}})}))
+            main, reopen=lambda before, latest, step, said: {"deliver": {
+                **given, "composeParams": {**given["composeParams"], "items": [{"prompt": said["note"]}]}}})}))
         runtime.rollback(run_id, node_id="compose", said={"note": "three", "items": []})
         run = finished(run_id)
         assert run["status"] == "completed" and planned[4:] == ["three"], run["error"]
@@ -685,7 +715,7 @@ def test_an_effect_that_cannot_be_opened_stops_before_the_review_and_the_retry_o
         return runtime.records.run(run_id)
 
     try:
-        run_id = runtime.start("scene.standard", {"name": "Glade", "assetIds": [model["id"]], "vfxIds": ["forest_fireflies"], "sampleFrames": [0], "target": "godot"},
+        run_id = runtime.start("scene.standard", {"deliver": {"name": "Glade", "assetIds": [model["id"]], "vfxIds": ["forest_fireflies"], "sampleFrames": [0], "target": "godot"}},
                                policy={"mode": "auto"})["run_id"]
         run = settled(run_id)
         assert run["status"] == "failed" and "forest_fireflies" in run["error"], run
@@ -709,7 +739,7 @@ def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit
     runtime = WorkflowRuntime(store)
     try:
         with pytest.raises(Problem) as refused:
-            runtime.start("scene.standard", _sample_input(model, audio, target="blender"), policy={"mode": "auto"})
+            runtime.start("scene.standard", {"deliver": _sample_input(model, audio, target="blender")}, policy={"mode": "auto"})
         assert refused.value.code == "SCENE_INCOMPLETE" and refused.value.extra["leaveOut"] == ["effects"] and "星环" in str(refused.value)
     finally:
         runtime.close()
@@ -759,7 +789,7 @@ def test_a_model_the_cloud_could_not_give_is_no_fault_of_the_scene(library, monk
     registry.register(DEFN)
     runtime = WorkflowRuntime(store)
     try:
-        run_id = runtime.start("scene.standard", _sample_input(model, audio, items=[], sampleFrames=[0]), policy={"mode": "auto"})["run_id"]
+        run_id = runtime.start("scene.standard", {"deliver": _sample_input(model, audio, items=[], sampleFrames=[0])}, policy={"mode": "auto"})["run_id"]
         for status in ("failed", "completed"):
             while (run := runtime.records.run(run_id))["status"] not in ("completed", "failed"):
                 time.sleep(0.05)
@@ -814,7 +844,7 @@ def test_a_plan_whose_answer_was_lost_is_asked_for_again_without_a_question(libr
     monkeypatch.setattr(scene_director, "plan_scene_edit", plan)
     runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
     notes = {"frame_000": {"note": "faster"}, "frame_020": {"note": "later"}}
-    run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
+    run_id = runtime.start("scene.standard", {"deliver": _sample_input(model, audio)}, policy={"mode": "key"})["run_id"]
     answer(run_id, "review", action="revise", itemDecisions=notes)
     for before in (["faster"], ["faster"] * 2, ["faster"] * 3 + ["later"]):
         assert "the end" in until(run_id, "failed")["error"] and asked == before
@@ -836,7 +866,7 @@ def test_the_export_looks_anew_at_what_is_missing(library, stopping, monkeypatch
     store, model, audio = library
     monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
     runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
-    run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
+    run_id = runtime.start("scene.standard", {"deliver": _sample_input(model, audio)}, policy={"mode": "key"})["run_id"]
     answer(run_id, "review", action="revise", note="a blade passes")
     answer(run_id, "review", action="approve")
     until(run_id, "waiting_human")

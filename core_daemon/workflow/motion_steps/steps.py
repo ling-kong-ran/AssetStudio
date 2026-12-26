@@ -1,5 +1,5 @@
-"""Nodes of the motion graph. Each one calls the function behind the matching /production/motion/* route; nothing
-of the pipeline is re-implemented here."""
+"""Steps that check a motion and hand it over: put it on the character, audit it, repair it, pack and export it. Each one
+calls the function behind the matching /production/motion/* route; nothing of the pipeline is re-implemented here."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from ... import (
     rig_linter,
 )
 from ...i18n import tr
-from ...store import Passing, Problem, ProductionError, file_digest
+from ...store import Problem, ProductionError, file_digest
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
 
@@ -80,187 +80,18 @@ def _asset(record: dict[str, Any], how: str) -> dict[str, Any]:
     return {"assetId": record["id"], "name": record.get("name") or record["id"], "how": how}
 
 
-# ---------------------------------------------------------------- source
-
-
-def source(state: dict[str, Any]) -> dict[str, Any]:
-    """The motion clip: a given asset, or made from a sentence, a catalogue preset or a video."""
-    ctx = _ctx()
-    store = ctx.store
-    kind = state["source"]
-    if kind == "motion":
-        record = store.asset(state["motionId"])
-        return {"motion": _asset(record, "given")}
-    if kind == "text":
-        from ... import motion_t2m
-
-        prompt = input_checks.validate_prompt(state["prompt"])
-        provider = str(state.get("provider") or "auto")
-        root_mode = "in_place" if state.get("rootMotionMode") == "in_place" else "world"
-
-        def _make_text() -> dict[str, Any]:
-            req = motion_t2m.T2MRequest(prompt=prompt, root_motion_mode=root_mode, pictures=state["pictures"])
-            try:
-                res = motion_t2m.generate_text_motion(req, provider=provider, store=store)
-            except motion_t2m.T2MProviderError as exc:
-                raise (Passing if exc.passes else Problem)(exc.status_code, str(exc), code="MOTION_T2M_FAILED") from exc
-            for problem in res.metadata.get("problems") or []:
-                ctx.log(problem)
-            op: dict[str, Any] = res.metadata.get("operation") or {"kind": "motion_text", "prompt": prompt, "provider": res.provider}
-            if res.metadata.get("kinematics") is not None:
-                op["kinematics"] = res.metadata["kinematics"]
-            return store.import_bytes(
-                res.glb_bytes,
-                f"{res.name}.glb",
-                source="motion",
-                operation=op,
-                category="motion_clip",
-                skeleton_standard=res.skeleton_standard,
-                motion_category=res.motion_category,
-            )
-
-        made = ctx.kept(f"source:{_digest_text(prompt, state.get('style'), provider, root_mode, state['pictures'])}", _make_text)
-        return {"motion": _asset(made, "text")}
-    if kind == "preset":
-        from ...presets import store as preset_store
-
-        preset_store.check(f"motion.{state['presetId']}")
-        made = ctx.kept(f"source:preset:{state['presetId']}", lambda: motion_library.generate_preset_motion(
-            store, state["presetId"], target_model_id=None)["asset"])
-        return {"motion": _asset(made, "preset")}
-    if kind == "generated_video":
-        from ... import ai, motion_mocap
-
-        try:  # before the video is made
-            capture = motion_mocap.resolve_backend(state.get("mocapBackend") or "auto", state.get("rootMotionMode") or "auto")
-        except motion_mocap.MocapBackendError as exc:
-            raise Problem(exc.status_code, str(exc), code="MOCAP_BACKEND") from exc
-        prefix = (
-            "Single full-body performer against a clean uncluttered background. "
-            "Keep full body, hands and feet clearly visible throughout, continuous single take, no cuts. "
-            if capture.id == motion_mocap.GVHMRBackend.id
-            else "Fixed camera, single full-body performer against a plain background. "
-                 "Keep hands and feet visible throughout, no cuts. "
-        )
-        filmed = ai.film(ctx, prefix + state["videoPrompt"], task="motion-reference", seconds=state["seconds"],
-                         references=[Path(row["path"]) for row in state["pictures"]])
-        clip = _from_video(ctx, {**state, "videoPath": str(filmed.path)})
-        return {**clip, "videoPath": str(filmed.path), "videoMedia": filmed.details}
-    return _from_video(ctx, state)
-
-
-def _digest_text(prompt: str, style: str | None, provider: str, root_mode: str, pictures: list[dict[str, Any]]) -> str:
-    asked = [prompt, style or "", provider, root_mode, [(Path(row["path"]).name, row["seconds"]) for row in pictures]]
-    return hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()[:16]
-
-
-def _from_video(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
-    video = Path(state["videoPath"])
-    foot_lock = bool(state.get("footLock", True))
-    backend = str(state.get("mocapBackend") or "auto")
-    root_mode = str(state.get("rootMotionMode") or "auto")
-    digest = file_digest(video)
-
-    def make() -> dict[str, Any]:
-        name = input_checks.sanitize_name(state.get("name") or video.stem, "video_motion")
-        return production.import_video_motion(
-            ctx.store, video, name=name, foot_lock=foot_lock, digest=digest,
-            backend=backend, root_motion_mode=root_mode,
-        )
-
-    key = f"source:video:v2:{digest}:{backend}:{root_mode}:{int(foot_lock)}"
-    return {"motion": _asset(ctx.kept(key, make), "video")}
-
-
-# ---------------------------------------------------------------- clean
-
-
-def _should_clean(state: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
-    raw = state.get("clean")
-    if isinstance(raw, dict):
-        return bool(raw.get("enabled", True)), raw
-    if isinstance(raw, bool):
-        return raw, {}
-    # Default ON for raw video/generated_video mocap, pass-through for pre-authored assets
-    return state.get("source") in ("video", "generated_video"), {}
-
-
-def clean(state: dict[str, Any]) -> dict[str, Any]:
-    """Post-mocap cleaning: angular spike filter, smoothing, and 2-bone foot-contact IK."""
-    enabled, opts = _should_clean(state)
-    if not enabled:
-        return {"cleaned": None}
-
-    ctx = _ctx()
-    store = ctx.store
-    motion = state["motion"]
-    root_mode = str(opts.get("rootMotionMode") or state.get("rootMotionMode") or "world")
-    if root_mode in ("auto", "relative_hips"):
-        root_mode = "world"
-    max_ang = float(opts.get("maxAngularVelDegS", 720.0))
-    smooth_win = int(opts.get("smoothWindow", 5))
-    foot_ik = bool(opts.get("footContactIk", True))
-    loop_blend = max(0, int(opts.get("loopBlendFrames", 0)))
-
-    def make() -> dict[str, Any]:
-        src_meta = store.asset(motion["assetId"])
-        with store.open_asset_path(motion["assetId"]) as path:
-            digest = file_digest(path)
-            cleaned_bytes, report = motion_edit.clean_motion_clip(
-                path,
-                max_angular_vel_deg_s=max_ang,
-                smooth_window=smooth_win,
-                foot_contact_ik=foot_ik,
-                root_motion_mode=root_mode,
-                loop_blend_frames=loop_blend,
-                store=store,
-                asset_id=motion["assetId"],
-            )
-        stem = Path(str(src_meta.get("name") or "motion")).stem
-        record = _saved(
-            store,
-            cleaned_bytes,
-            parent_id=motion["assetId"],
-            name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion"),
-            operation={
-                "kind": "motion_clean",
-                "parentId": motion["assetId"],
-                "inputSha256": digest,
-                "rootMotionMode": root_mode,
-                "spikesFixed": report["spikesFixed"],
-                "footContactsLocked": report["footContactsLocked"],
-                "before": report["before"],
-                "after": report["after"],
-                **motion_doc.inherited_loop(store, motion["assetId"], loop_blend),
-            },
-            origin_presets=store.combined_origin_presets(motion["assetId"]) or None,
-            skeleton_standard=src_meta.get("skeletonStandard"),
-            motion_category=src_meta.get("motionCategory"),
-        )
-        motion_doc.copy_rig_profile(store, motion["assetId"], record["id"])
-        return {"record": record, "report": report}
-
-    key = f"clean:{_inputs(motion['assetId'], root_mode, max_ang, smooth_win, foot_ik, loop_blend)}"
-    res = ctx.kept(key, make)
-    return {
-        "motion": _asset(res["record"], "clean"),
-        "cleaned": res["report"],
-        "qualityReport": res["report"]["after"],
-    }
-
-
 # ---------------------------------------------------------------- retarget
 
 
 def retarget_options(state: dict[str, Any]) -> dict[str, Any]:
     """The request body of /production/motion/retarget: the input's options with the rework overrides on top."""
-    return {**RETARGET_DEFAULTS, **(state.get("retarget") or {}), **(state.get("retargetOverrides") or {})}
+    return {**RETARGET_DEFAULTS, **(state["deliver"].get("retarget") or {}), **(state.get("retargetOverrides") or {})}
 
 
 def retarget(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     store = ctx.store
-    motion = state["motion"]
+    motion = state["clip"]
     model_id = state.get("modelId")
     if not model_id:
         return {"rigged": {"assetId": motion["assetId"], "name": motion["name"], "retargeted": False, "params": {}}}
@@ -357,9 +188,10 @@ def audit(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     asset_id = state["rigged"]["assetId"]
     ctx.check_cancelled()
+    mannequin = state["deliver"].get("mannequin")
     result = ctx.kept(f"audit:{gates.task_id()}", lambda: motion_tools.render_motion_audit(
-        ctx.store, asset_id, num_frames=AUDIT_FRAMES, make_mp4=True, include_hand_closeup=True, fps=30, mannequin=state.get("mannequin")))
-    linter = rig_linter.diagnose_asset(ctx.store, asset_id, fps=30, mannequin=state.get("mannequin"))
+        ctx.store, asset_id, num_frames=AUDIT_FRAMES, make_mp4=True, include_hand_closeup=True, fps=30, mannequin=mannequin))
+    linter = rig_linter.diagnose_asset(ctx.store, asset_id, fps=30, mannequin=mannequin)
     items = _frame_items(result, ctx.new_dir(), linter)
     warnings = list(result.get("warnings") or [])
     video_error = result.get("videoError")
@@ -399,13 +231,13 @@ def review_audit(state: dict[str, Any]) -> InterruptRequest:
         "kind": "gallery_review", "title": tr("穿模与脚步审阅"), "summary": summary, "items": items,
         "assetId": (state.get("rigged") or {}).get("assetId"), "expiresAt": None,
         "options": [{"action": "approve", "label": tr("通过，入库"), "style": "primary"},
-                    *([{"action": "revise", "label": tr("返工"), "style": "secondary"}] if plan_fix(state) else []),
+                    *([{"action": "revise", "label": tr("返工"), "style": "secondary", "refusesNote": True}] if plan_fix(state) else []),
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"videoPath": report.get("videoPath"), "handSheetPath": report.get("handSheetPath"),
                  **({"videoError": report.get("videoError")} if report.get("videoError") else {}),
                  **({"warnings": report.get("warnings")} if report.get("warnings") else {}),
                  "issues": report.get("issues") or [], "pass": verdict,
-                 "round": int(state.get("round") or 0), "retarget": (state.get("rigged") or {}).get("params")},
+                 "round": int(state.get("auditRound") or 0), "retarget": (state.get("rigged") or {}).get("params")},
     }
 
 
@@ -435,7 +267,7 @@ def judge_audit(state: dict[str, Any]) -> ResumeDecision:
     if report.get("pass") is True:
         return {"action": "approve"}
     plan = plan_fix(state)
-    if plan and int(state.get("round") or 0) < _max_rework():
+    if plan and int(state.get("auditRound") or 0) < _max_rework():
         return {"action": "revise", "note": _issue_text(report), "formValues": {"fix": plan}}
     return {"action": "approve"}
 
@@ -470,6 +302,8 @@ def _clean_edit(raw: Any) -> dict[str, Any]:
 
 
 def validate_audit(decision: ResumeDecision, state: dict[str, Any]) -> None:
+    if decision["action"] == "revise":
+        gates.refuse_unused(decision, "note")  # what is repaired follows from the report alone
     if decision["action"] == "revise" and not (decision.get("formValues") or {}).get("fix") and not plan_fix(state):
         raise Problem(422, tr("体检没有找到能自动修的问题。请在动作工坊里改这段动作，再重新审片"), code="WORKFLOW_BAD_DECISION")
 
@@ -484,7 +318,7 @@ def _frame_notes(state: dict[str, Any], decision: ResumeDecision) -> list[dict[s
 
 def apply_audit(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     report = state.get("audit") or {}
-    round_no = int(state.get("round") or 0)
+    round_no = int(state.get("auditRound") or 0)
     notes = [*(state.get("feedback") or []), *_frame_notes(state, decision)]
     if decision.get("action") == "revise" and round_no < _max_rework():
         asked = (decision.get("formValues") or {}).get("fix")
@@ -492,7 +326,7 @@ def apply_audit(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
         overrides = {**(state.get("retargetOverrides") or {}), **fix.get("retarget", {})}
         again = "fix" if fix.get("repair") or fix.get("edit") or fix.get("clean") else "retarget"
         return {
-            "round": round_no + 1, "retargetOverrides": overrides, "feedback": notes,
+            "auditRound": round_no + 1, "retargetOverrides": overrides, "feedback": notes,
             "fixPlan": {"repair": bool(fix.get("repair")), "clean": bool(fix.get("clean")), "edit": fix.get("edit")},
             "history": [{"node": "audit", "decision": "revise", "route": again}],
         }
@@ -532,9 +366,9 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
     store = ctx.store
     plan = state.get("fixPlan") or {}
     update: dict[str, Any] = {"fixPlan": None}
-    round_no = int(state.get("round") or 0)
+    round_no = int(state.get("auditRound") or 0)
     if plan.get("clean"):
-        motion = state["motion"]
+        motion = state["clip"]
 
         def run_clean() -> dict[str, Any]:
             src_meta = store.asset(motion["assetId"])
@@ -543,7 +377,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
                 cleaned_bytes, report = motion_edit.clean_motion_clip(
                     path,
                     foot_contact_ik=True,
-                    root_motion_mode="in_place" if state.get("rootMotionMode") == "in_place" else "world",
+                    root_motion_mode="world",
                     store=store,
                     asset_id=motion["assetId"],
                 )
@@ -561,12 +395,11 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             return {"record": rec, "report": report}
 
         res = ctx.kept(f"fix:clean:{round_no}:{_inputs(motion['assetId'])}", run_clean)
-        update["motion"] = _asset(res["record"], "clean")
-        update["cleaned"] = res["report"]
+        update["clip"] = _asset(res["record"], "clean")
         update["cleanedAgain"] = True
         ctx.check_cancelled()
     if plan.get("edit"):
-        motion = state["motion"]
+        motion = state["clip"]
         params = plan["edit"]
 
         def edit() -> dict[str, Any]:
@@ -592,7 +425,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             motion_doc.copy_rig_profile(store, motion["assetId"], rec["id"])
             return rec
 
-        update["motion"] = _asset(ctx.kept(f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
+        update["clip"] = _asset(ctx.kept(f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
         update["cleanedAgain"] = False
         ctx.check_cancelled()
     if plan.get("repair") and state.get("modelId"):
@@ -632,8 +465,8 @@ def pack(state: dict[str, Any]) -> dict[str, Any]:
     if not model_id:
         ctx.log(tr("没有指定角色，不做多片段打包"))
         return {"packed": None}
-    motion = state["motion"]
-    others = state.get("clips") or []
+    motion = state["clip"]
+    others = state["deliver"].get("clips") or []
     # The name of the new motion is not known when the others are chosen: number it if one of them has it.
     taken, name, count = {c["name"].casefold() for c in character_set.check_clips(others)}, motion["name"], 1
     while name.casefold() in taken:
@@ -643,14 +476,14 @@ def pack(state: dict[str, Any]) -> dict[str, Any]:
 
     def make() -> dict[str, Any]:
         try:
-            made = motion_library.pack_clips_into_glb(ctx.store, model_id, specs, name=state.get("packName"))
+            made = motion_library.pack_clips_into_glb(ctx.store, model_id, specs, name=state["deliver"].get("packName"))
         except Problem:
             raise
         except Exception as exc:
             raise ProductionError(tr("多 Clip 打包失败"), str(exc)) from exc
         return {**made["asset"], "clips": made["clips"]}
 
-    record = ctx.kept(f"pack:{_inputs(model_id, specs, state.get('packName'))}", make)
+    record = ctx.kept(f"pack:{_inputs(model_id, specs, state['deliver'].get('packName'))}", make)
     return {"packed": {"assetId": record["id"], "name": record.get("name"), "clips": record.get("clips") or []}}
 
 
@@ -659,13 +492,13 @@ def pack(state: dict[str, Any]) -> dict[str, Any]:
 
 def export(state: dict[str, Any]) -> dict[str, Any]:
     """The engine package of /production/motion/export, only when the input asked for one."""
-    asked = state.get("export")
+    asked = state["deliver"].get("export")
     if not asked:
         return {"exported": None}
     from ... import motion_export
 
     ctx = _ctx()
-    ids = [(state.get("rigged") or {}).get("assetId") or state["motion"]["assetId"]]
+    ids = [(state.get("rigged") or {}).get("assetId") or state["clip"]["assetId"]]
     try:
         result = motion_export.export_motion_package(
             ctx.store, motion_ids=ids, fmt=asked.get("format", "fbx"),

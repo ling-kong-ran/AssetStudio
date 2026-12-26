@@ -184,6 +184,7 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
             {
                 "id": name,
                 "description": "fixture",
+                "formType": "hard_surface",
                 "details": ["body"],
                 "placements": [_place(f"{name}_{i}", xyz, size) for i, xyz in enumerate(coords, 1)],
                 **options,
