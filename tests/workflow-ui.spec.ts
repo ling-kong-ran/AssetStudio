@@ -254,6 +254,29 @@ for (const hasModel of [true, false]) {
   });
 }
 
+test("一次放进两张图时，新建模型带上两张", async ({ page }) => {
+  const d = new Daemon("running", "split");
+  await open(page, d, async (p) => {
+    await p.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
+    await p.route("**/__studio/api/production/agent-model/capabilities", (r) => r.fulfill({ json: { available: true, activeCli: "codex" } }));
+    await p.route("**/__studio/api/production/agent-attachments?*", (r) => {
+      const name = new URL(r.request().url()).searchParams.get("name")!;
+      return r.fulfill({ json: { ok: true, attachment: { id: name, name, path: `/library/agent_attachments/${name}`, size: 4, mime: "image/png", kind: "image" } } });
+    });
+    await p.route("**/__studio/api/workflow/runs?*", (r) => lastCall(d, "/runs") ? d.handle(r) : r.fulfill({ json: { runs: [] } }));
+  });
+  await page.getByLabel("向 3D 建模 Agent 发送新建或修改指令").evaluate((el, bytes) => {
+    const clipboardData = new DataTransfer();
+    for (const name of ["front.png", "back.png"]) clipboardData.items.add(new File([new Uint8Array(bytes)], name, { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, [...PNG]);
+  await expect(page.locator(".wa-attach-tray")).toContainText("back.png");
+  await expect(page.locator(".wa-attach-tray")).not.toContainText("正在添加文件…");
+  const paths = ["front.png", "back.png"].map((name) => ({ path: `/library/agent_attachments/${name}` }));
+  await page.getByLabel("向 3D 建模 Agent 发送新建或修改指令").press("Enter");
+  await expect.poll(() => lastCall(d, "/runs")?.body).toMatchObject({ workflow: "model_3d.standard", input: { prompt: "", imageBase64: null, attachments: paths } });
+});
+
 test("拆件清单有零件时也能填写总意见并重新规划", async ({ page }) => {
   const d = new Daemon("waiting_human", "split", [interrupt("gallery_review", {
     nodeId: "split", options: [{ action: "replan", label: "按意见重新拆件", style: "secondary", requiresNote: true }],
@@ -287,6 +310,28 @@ test("停在确认处：进度条标出等确认的阶段，全部通过一次�
     itemDecisions: { citadel: { accept: true }, walls: { accept: true }, ice: { accept: true } },
   });
   await expect(overlay).toHaveCount(0);
+});
+
+test("照着参考里一块做的项目，那一块显示在它旁边，放大时也在；别的项目照旧", async ({ page }) => {
+  const [first, ...others] = interrupt("gallery_review").items;
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review", { data: {}, items: [{ ...first, referenceUrl: "draw/citadel/1/crop.png" }, ...others] })]);
+  await open(page, d);
+  const cards = page.getByRole("dialog", { name: "审核 3 个组件的四视图" }).locator(".wf-card");
+  await expect(cards.nth(0).locator("img")).toHaveCount(2);
+  await expect(cards.nth(1).locator("img")).toHaveCount(1);
+  const [reference, made] = [cards.nth(0).getByRole("img", { name: "参考图" }), cards.nth(0).getByRole("img", { name: "指挥塔" })];
+  await expect(reference).toBeVisible();
+  const [left, right] = [(await reference.boundingBox())!, (await made.boundingBox())!];
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
+  expect(Math.abs(left.width - right.width) + Math.abs(left.height - right.height) + Math.abs(left.y - right.y)).toBeLessThan(3);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/pair-card.png` });
+  await cards.nth(0).getByRole("button", { name: "放大 指挥塔" }).click();
+  const enlarged = page.getByRole("dialog", { name: "指挥塔" });
+  await expect(enlarged.getByRole("img", { name: "参考图" })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/pair-enlarged.png` });
+  await page.keyboard.press("Escape");
+  await cards.nth(1).getByRole("button", { name: "放大 城墙与角炮" }).click();
+  await expect(page.getByRole("dialog", { name: "城墙与角炮" }).getByRole("img", { name: "参考图" })).toHaveCount(0);
 });
 
 test("打回一项并写批注，只提交这一项，建模方式可改", async ({ page }) => {

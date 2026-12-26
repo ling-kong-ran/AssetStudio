@@ -38,6 +38,8 @@
   "mcp_servers.assetstudio.default_tools_approval_mode=\"approve\"",
   "-c",
   "mcp_servers.assetstudio.tool_timeout_sec=420",
+  "-i",
+  "<folder>/view.png",
   "--",
   "-"
  ],
@@ -47,6 +49,7 @@
   "To read one of the skills listed for you, call studio_info(action=\"skill\", params={\"name\": \"<skill>\"}), with \"chapter\" for one of its chapters. Their files cannot be opened in this session.",
   "",
   "Propose small edits to a finished 3D model. Do not modify the model or call external tools. Use only the listed part and material names. A part edit targets {part: name} with params translate [x,y,z] in metres, rotate [x,y,z,w] quaternion, scale [x,y,z] or mirrorCopy boolean. Texture edits target {material: name, slot: baseColor} with strokes. Never supply layerPath.",
+  "view.png is the model as the person has it in view, with the edits made so far; the selected part is framed.",
   "Parts: ['box', 'lid']",
   "Materials: ['wood']",
   "Selection: null",
@@ -82,7 +85,8 @@
   "ZHIPU_API_KEY"
  ],
  "files": {
-  ".agents/skills": "<all>"
+  ".agents/skills": "<all>",
+  "view.png": "<picture 64x64>"
  },
  "limit": 420
 }

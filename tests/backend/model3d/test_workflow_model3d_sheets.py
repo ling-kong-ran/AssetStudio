@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from _workflow_model3d_helpers import answer, fake_sheet_png, install_cli, run_context
+from _workflow_model3d_helpers import answer, assert_shown, fake_sheet_png, given_pictures, install_cli, run_context
 from core_daemon import ai
 from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
@@ -54,12 +54,14 @@ class Channel:
     def __init__(self, monkeypatch, pictures):
         self.pictures = list(pictures)
         self.prompts: list[str] = []
+        self.refs: list[list[bytes]] = []
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
         painter(monkeypatch, self.draw)
 
     def draw(self, prompt, refs):
         self.prompts.append(prompt)
+        self.refs.append(refs)
         picture = self.pictures.pop(0) if len(self.pictures) > 1 else self.pictures[0]
         if isinstance(picture, BaseException):
             raise picture
@@ -109,6 +111,24 @@ def test_a_sheet_drawn_smaller_than_asked_for_is_said_with_its_part(store, conce
     assert doubt["componentId"] == "tower" and f"{width} × {height}" in doubt["what"] and "2048 × 2048" in doubt["what"]
 
 
+def test_the_drawing_and_its_check_show_what_the_person_gave_besides(store, concept, monkeypatch, tmp_path):
+    channel, given = Channel(monkeypatch, [fake_sheet_png(SIZE)]), given_pictures(tmp_path)
+    cli = install_cli(monkeypatch, [answer(CHECKLIST)] * 2)
+    state = {"component": component(), "conceptPath": concept, "pictures": given}
+    with drawing(store):
+        for note in (None, "a taller roof"):  # the first drawing, and the one after a person sent it back
+            if note:
+                state.update(sheets.apply_blueprint(state, {"action": "revise", "note": note}))
+            state.update(sheets.draw(state))
+            assert channel.refs[-1][-3:] == [Path(row["path"]).read_bytes() for row in given]
+            assert f"Reference {len(channel.refs[-1])} is the moment at 1.5 s of a video the person gave." in channel.prompts[-1]
+            state.update(sheets.sheetcheck(state))
+            state.update(sheets.blueprint(state))
+            assert_shown(cli.calls[-1], given)
+    (spec,) = sheets.sheet_children({"components": {"tower": component()}, "order": ["tower"], "conceptPath": concept, "pictures": given})
+    assert spec["input"]["pictures"] == given
+
+
 def test_a_wrong_sheet_fails_the_program_check_and_is_drawn_again_with_the_reason(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE, wrong_top=True)])
     state = {"component": component(), "conceptPath": concept}
@@ -122,9 +142,11 @@ def test_a_wrong_sheet_fails_the_program_check_and_is_drawn_again_with_the_reaso
         assert judged["action"] == "revise" and judged["note"]
         state.update(sheets.apply_sheetcheck(state, judged))
         assert sheets.route_sheetcheck(state) == "draw"
-        channel.pictures, channel.prompts = [fake_sheet_png(SIZE)], []
+        channel.pictures, channel.prompts, refused = [fake_sheet_png(SIZE)], [], Path(state["sheet"]["path"]).read_bytes()
         state.update(sheets.draw(state))
     assert len(channel.prompts) == 1 and judged["note"] in channel.prompts[0]
+    assert len(channel.refs[0]) == 2 and channel.refs[1][:2] == channel.refs[0], "the concept and the crop as before"
+    assert channel.refs[1][2:] == [refused] and "Reference 3 is the last drawing of this sheet" in channel.prompts[0]
     assert state["round"] == 2 and state["sheet"]["attempts"] == 2 and state["sheet"]["feedback"] is None
     assert state["sheet"]["check"]["ok"] is True
 

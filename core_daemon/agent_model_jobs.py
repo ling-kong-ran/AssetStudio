@@ -26,7 +26,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import ai, damaged_files, live_turns, projects, shared_files
+from . import ai, damaged_files, live_turns, projects, quality_render, shared_files
 from .const import const
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
@@ -801,21 +801,22 @@ def estimate_modeling_budget(
     image_base64: str | None = None,
     asset_id: str | None = None,
 ) -> dict[str, Any]:
-    """What the model that answers questions takes for a fitting number of triangles of the finished model."""
+    """What the model that answers questions takes for a fitting number of triangles of the finished model. It is shown the one in the
+    library that `asset_id` names."""
     clean_prompt = str(prompt or "").strip()
     plat = str(platform or "").strip().lower()
     if plat not in ("pc", "mobile"):
         raise Problem(422, tr("无效的目标平台：{platform}（可选：pc, mobile）", platform=platform))
     valid_cats = tuple(_load_game_budgets()["categories"])
 
-    study_png: bytes | None = None
+    files: dict[str, Any] = {}
     if image_base64 and str(image_base64).strip():
         try:
             im = _decode_image(str(image_base64))
             im.thumbnail((512, 512))
             buf = io.BytesIO()
             im.save(buf, format="PNG")
-            study_png = buf.getvalue()
+            files["study.png"] = buf.getvalue()
         except Exception as exc:
             raise Problem(422, tr("参考图无法解码：{exc}", exc=exc)) from exc
 
@@ -824,8 +825,15 @@ def estimate_modeling_budget(
         rec = store.asset(str(asset_id).strip())
         if isinstance(rec, dict):
             asset_note = f"Editing existing asset: {rec.get('name') or asset_id}."
+            with store.open_asset_path(rec["id"]) as path:
+                try:
+                    sides = quality_render.both_sides(path)
+                except ValueError as exc:
+                    raise Problem(422, tr("模型中没有可见网格")) from exc
+            files.update({f"model_{side}.png": picture for side, picture in sides.items()})
+            asset_note += " model_front.png and model_behind.png show it as it is now."
 
-    if not clean_prompt and study_png is None and not asset_note:
+    if not clean_prompt and not files:
         raise Problem(422, tr("估算建模预算至少需要提供文字描述、参考图或已有资产"))
 
     locale = current_locale()
@@ -833,7 +841,7 @@ def estimate_modeling_budget(
     eval_lines = [
         "Evaluate a realistic game-ready final low-poly triangle cap (after high-poly sculpt + retopo/normal bake) for this 3D asset.",
         f"Target platform: {plat.upper()}.",
-        *(["Inspect study.png for visual complexity."] if study_png is not None else []),
+        *(["Inspect study.png for visual complexity."] if "study.png" in files else []),
         *([asset_note] if asset_note else []),
         *([f"User request: {clean_prompt}"] if clean_prompt else []),
         "Account for visible geometry, instance counts, intended viewing distance and the target platform.",
@@ -852,7 +860,7 @@ def estimate_modeling_budget(
                 "reason": str(raw.get("reason") or "").strip()}
 
     try:
-        found = ai.ask(ai.here(store), "\n".join(eval_lines), check, files={"study.png": study_png} if study_png else {}).value
+        found = ai.ask(ai.here(store), "\n".join(eval_lines), check, files=files).value
     except Problem as exc:
         raise Problem(exc.status, tr("无法取得智能体预算估算：{exc}", exc=exc), code=exc.code) from exc
     return {"ok": True, "source": "agent", "platform": plat, **found}

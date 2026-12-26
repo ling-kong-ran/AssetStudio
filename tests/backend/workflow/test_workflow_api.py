@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 import sys
@@ -12,6 +13,7 @@ from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import workflow_fixture as fx
 from _workflow_model3d_helpers import answered
@@ -27,6 +29,16 @@ from core_daemon.workflow.channels.webhook import sign
 
 H = {"Authorization": "Bearer test-token"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def _drawn():
+    data = io.BytesIO()
+    Image.new("RGB", (64, 48), (30, 140, 90)).save(data, "PNG")
+    return data.getvalue()
+
+
+SEEN = _drawn()  # what a person has in view, and how the page sends it
+SHOWN = "data:image/png;base64," + base64.b64encode(SEEN).decode()
 
 
 @pytest.fixture
@@ -390,7 +402,8 @@ def test_run_edit_routes_store_apply_by_rollback_and_propose(env, fake_edits, mo
                                                                        "runId": run_id}).json()
     assert layer["layerPath"].endswith(f"{run_id}.png")
 
-    def ask(ctx, instruction, check, *, agent):
+    def ask(ctx, instruction, check, *, files, agent):
+        assert files == {"view.png": SEEN} and "view.png is the model as the person has it in view" in instruction
         assert agent and "make it taller" in instruction and ctx.run_id == run_id
         folder = ctx.new_dir()
         assert Path(env.svc.runtime.tree_dir(run_id)) in folder.parents
@@ -400,7 +413,7 @@ def test_run_edit_routes_store_apply_by_rollback_and_propose(env, fake_edits, mo
 
     monkeypatch.setattr(ai, "ask", ask)
     proposal = env.client.post(f"/workflow/runs/{run_id}/edits/agent", headers=H,
-                               json={"text": "make it taller", "selection": {"part": "x"}}).json()
+                               json={"text": "make it taller", "selection": {"part": "x"}, "picture": SHOWN}).json()
     assert [(o["id"], o["by"]) for o in proposal["ops"]] == [("a1", "agent")]
     assert env.client.get(f"/workflow/runs/{run_id}/edits", headers=H).json()["edits"][0]["id"] == "e1"
     assert env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["spent"]["tokens"] == 17.0
@@ -413,14 +426,16 @@ def test_library_agent_proposes_without_changing_the_asset_or_saved_edits(env, m
 
     def reply(ctx, instruction, work_dir, **kwargs):
         assert "Signal" in instruction and "Jade" in instruction and "move up" in instruction
-        assert ctx.store is env.store
+        assert ctx.store is env.store and (work_dir / "view.png").read_bytes() == SEEN
         folders.append(work_dir)
         return agent.Said(json.dumps({"ops": [{"tool": "part", "label": "move up", "target": {"part": "Signal"},
                                                "params": {"translate": [0, 0.2, 0]}}]}), Helper("program", "claude", "Claude Code"))
 
     monkeypatch.setattr(agent, "run_session", reply)
     assert env.client.post(url + "/agent", headers=H, json={"text": " "}).status_code == 422
-    response = env.client.post(url + "/agent", headers=H, json={"text": "move up", "selection": ["Signal"]})
+    blind = env.client.post(url + "/agent", headers=H, json={"text": "move up", "selection": ["Signal"]})
+    assert blind.status_code == 422 and not folders, "nobody is asked about a model they cannot see"
+    response = env.client.post(url + "/agent", headers=H, json={"text": "move up", "selection": ["Signal"], "picture": SHOWN})
     assert response.status_code == 200, response.text
     op, = response.json()["ops"]
     assert op["by"] == "agent" and op["status"] == "ok" and op["params"]["translate"] == [0, .2, 0]

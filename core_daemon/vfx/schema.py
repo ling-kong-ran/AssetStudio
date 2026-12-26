@@ -14,7 +14,7 @@ from typing import Any
 
 from ..const import const
 from ..formats import (EASES, SpecError, check, check_fields, choice, curve, fail, fields_in_words, flag, gradient, group,
-                       integer, keys_of, noting, number, options_in_words, points, real, ref, rows, span, text, track, variant,
+                       integer, keys_of, noting, number, options_in_words, points, real, ref, span, text, track, variant,
                        vector, words)
 
 FPS = 30
@@ -40,16 +40,6 @@ MASKS = {
         width=number(0.005, 0.6, "line width"),
         softness=number(0.01, 1, "0.01 crisp, 1 glow like"),
     ),
-    "rings": dict(
-        lines=rows(dict(
-            radius=number(0.03, 0.98, "radius fraction"),
-            width=number(0.003, 0.3, "line width"),
-            segments=integer(0, 120, "0 continuous, otherwise the number of dashes around"),
-            fill=number(0.05, 1, "share of each dash that is drawn"),
-        ), 8, "concentric lines"),
-        spokes=integer(0, 64, "radial lines between the innermost and outermost ring, 0 none"),
-        softness=number(0.01, 1, "edge softness"),
-    ),
     "rays": dict(
         count=integer(1, 48, "number of rays"),
         width=number(0.01, 1, "angular share of each ray"),
@@ -67,13 +57,6 @@ MASKS = {
         hollow=number(0, 0.98, "0 solid, towards 1 only the outline"),
         softness=number(0.01, 1, "edge softness"),
         roundness=number(-0.8, 1, "negative pinches the sides inward, positive bulges them out"),
-    ),
-    "branches": dict(
-        arms=integer(1, 24, "lines leaving the centre"),
-        splits=integer(0, 6, "side branches per line"),
-        wander=number(0, 1, "0 straight, 1 crooked"),
-        width=number(0.003, 0.12, "line width at the root, thins outward"),
-        glow=number(0, 1, "soft halo around the lines"),
     ),
     "cells": dict(
         count=integer(3, 200, "number of cells"),
@@ -99,6 +82,19 @@ MASKS = {
         cycles=number(0, 60, "how often the flipbook plays over the life"),
     ),
 }
+# The place of a reference that a texture is painted after. Which references there are is known to vfx/cutout.py.
+REFERENCE = dict(
+    picture=integer(1, math.inf, "n of the picture marked REFERENCE n; either this or `seconds`", optional=True),
+    seconds=number(0, math.inf, "a second of the reference video", "s", optional=True),
+    across=vector(-0.5, 0.5, 2, "its left and right edge, from the middle of the picture, in widths of the picture; of a video the picture is the `part` of its `view`"),
+    up=vector(-math.inf, math.inf, 2, "its lower and upper edge, from the same middle, in the same widths"),
+    flat=flag("true: what is seen there lies on the ground and is straightened to how it looks from above, which only a video with a `view` allows"),
+)
+TEXTURE = dict(
+    prompt=text(None, "what the picture shows, white on black"),
+    reference=group(REFERENCE, "the place of a reference that shows this pattern: it is cut out, and the pattern is painted after it",
+                    optional=True),
+)
 MASK = variant(MASKS, called="MASK", help="outline and structure, a square picture whose centre is the layer's centre")
 NOISES = ("clouds", "cells", "streaks", "veins")
 LOOK = dict(
@@ -608,6 +604,16 @@ def _particles(layer, layers, path, design):
             fail(f"{path}.source", "循环阶段暂不支持由其他粒子触发")
 
 
+def check_reference(where, path):
+    """The fields of the place a texture is painted after. Whether there is such a place is asked in vfx/cutout.py."""
+    check_fields(where, REFERENCE, path, dict(null=True))
+    if (where.get("picture") is None) == (where.get("seconds") is None):
+        fail(path, "需要 picture 和 seconds 中的一个")
+    for key in ("across", "up"):
+        if where[key][0] >= where[key][1]:
+            fail(f"{path}.{key}", "写成 [小, 大]")
+
+
 def _cycles(layers):
     links = {l["id"]: [x for x in (l.get("follow"), (l.get("source") or {}).get("layer")) if x] for l in layers}
 
@@ -655,7 +661,7 @@ A field marked ? may be left out or null. Every other field is needed. Unknown f
 All lengths are metres, +Y is up, the ground is y = 0, the effect sits at the origin. {FPS} frames are one second.
 
 Design
-{{"version": {VERSION}, "design": DESIGN, "layers": [LAYER, ... drawn in this order], "textures": {{name: {{"prompt": what the picture shows, white on black}}, only when a mask of type image uses them}}}}
+{{"version": {VERSION}, "design": DESIGN, "layers": [LAYER, ... drawn in this order], "textures": {{name: TEXTURE, only when a mask of type image uses them}}}}
 DESIGN
 {fields_in_words(DESIGN, 1)}
   phases: list of 1 or more, one after another {{
@@ -676,6 +682,8 @@ LAYER
 
 LOOK
 {fields_in_words(LOOK, 1)}
+TEXTURE
+{fields_in_words(TEXTURE, 1)}
 MASK, object with type
 {options_in_words(MASKS, 1)}
 SHAPE, object with type

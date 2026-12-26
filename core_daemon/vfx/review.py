@@ -11,6 +11,7 @@ import io
 import json
 import math
 import time
+from contextlib import contextmanager
 
 import numpy as np
 from PIL import Image
@@ -151,38 +152,65 @@ def _compared(held, save, private) -> dict:
     }
 
 
+class _Standing:
+    """An effect on its stage, photographed as large as it shows. `front` is the camera for it once `fit` has looked how far it reaches."""
+
+    def __init__(self, shot, header):
+        self.shot, self.header, self.front, self._stages = shot, header, {}, {}
+
+    def film(self, frame, size, *, eye, target, empty=False, **options):
+        """The camera goes along with an effect that travels. `empty` leaves the effect out."""
+        at = travelled(self.header, frame)
+        eye, target = (tuple(np.add(point, at).tolist()) for point in (eye, target))
+        return self.shot(-1 if empty else frame, *size, eye=eye, target=target, **options)
+
+    def nothing(self, frame, size, **options):
+        key = travelled(self.header, frame), size, *(options[name] for name in sorted(options))
+        if key not in self._stages:
+            self._stages[key] = _pixels(self.film(frame, size, empty=True, **options))
+        return self._stages[key]
+
+    def changed(self, frame, picture, size, **options):
+        return np.abs(_pixels(picture) - self.nothing(frame, size, **options)).max(-1)
+
+    def fit(self, keys) -> None:
+        """Looks how far the effect reaches in the pictures of these frames; the camera goes as near as that allows."""
+        (eye, target), extent = stage.framing(self.header["extent"]), self.header["extent"]
+        away = dict(eye=eye, target=target)
+        extent = room(np.max([self.changed(f, self.film(f, TINY, **away), TINY, **away) for f in keys], 0), extent)
+        eye, target = stage.framing(extent)
+        self.front = dict(eye=eye, target=target, figures=_beside(extent))
+
+
+@contextmanager
+def _on_stage(compiled, check_cancelled):
+    extent = compiled.header["extent"]
+    eye, target = stage.framing(extent)
+    with stage.stage(effects=[stage.Effect(compiled.pack())], eye=eye, target=target, figures=_beside(extent), check_cancelled=check_cancelled) as shot:
+        yield _Standing(shot, compiled.header)
+
+
+def moments(compiled, check_cancelled=lambda: None) -> list[tuple[float, bytes]]:
+    """How a design looks now, for a model that is about to change it: (second, picture) of its key frames, seen as `capture` sees them."""
+    keys = key_frames(compiled.header)
+    with _on_stage(compiled, check_cancelled) as standing:
+        standing.fit(keys)
+        return [(round(frame / FPS, 2), standing.film(frame, WIDE, **standing.front)) for frame in keys]
+
+
 def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None, log=lambda text: None) -> dict:
     """`layers` are the visible layers of the design, `films` the reference videos (against.Film), `view` how they were filmed (design.VIEW)
     if that is known, `closer` the stretches of them that whoever designs wants to see closely. `private(name, data)` keeps in place of a
     plain file what shows single layers, and returns where.
     Writes the pictures into `folder` and returns their paths, the frames they show and the checks."""
     header = compiled.header
-    total, extent = header["total"], header["extent"]
-    far = stage.framing(extent)
+    total = header["total"]
     issues, keys = [], key_frames(header, beats)
-    with stage.stage(effects=[stage.Effect(compiled.pack())], eye=far[0], target=far[1],
-                     figures=_beside(extent), check_cancelled=check_cancelled) as shot:
-        stages, shown, change = {}, {}, {}
-
-        def film(frame, size, *, eye, target, empty=False, **options):
-            """The camera goes along with an effect that travels. `empty` leaves the effect out."""
-            at = travelled(header, frame)
-            eye, target = (tuple(np.add(point, at).tolist()) for point in (eye, target))
-            return shot(-1 if empty else frame, *size, eye=eye, target=target, **options)
-
-        def nothing(frame, size, **options):
-            key = travelled(header, frame), size, *(options[name] for name in sorted(options))
-            if key not in stages:
-                stages[key] = _pixels(film(frame, size, empty=True, **options))
-            return stages[key]
-
-        def changed(frame, picture, size, **options):
-            return np.abs(_pixels(picture) - nothing(frame, size, **options)).max(-1)
-
-        away = dict(eye=far[0], target=far[1])
-        extent = room(np.max([changed(f, film(f, TINY, **away), TINY, **away) for f in keys], 0), extent)
-        eye, target = stage.framing(extent)
-        front = dict(eye=eye, target=target, figures=_beside(extent))
+    with _on_stage(compiled, check_cancelled) as standing:
+        shown, change = {}, {}
+        shot, film, nothing, changed = standing.shot, standing.film, standing.nothing, standing.changed
+        standing.fit(keys)
+        front, eye = standing.front, standing.front["eye"]
         views = {
             "SIDE": {**front, "eye": (eye[2], eye[1], 0.0)},
             "TOP": {**front, "eye": (0.0, math.hypot(eye[1], eye[2]), 0.01), "target": (0.0, 0.0, 0.0)},

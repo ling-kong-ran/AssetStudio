@@ -170,6 +170,27 @@ def answer(data: dict[str, Any]) -> str:
     return json.dumps(data)
 
 
+def given_pictures(folder: Path, count: int = 3) -> list[dict[str, Any]]:
+    """What a person gave beside the concept, as a run keeps it: each of its own colour, the last one a moment of a video."""
+    from PIL import Image
+
+    rows = []
+    for number in range(count):
+        path = folder / f"given{number}.png"
+        Image.new("RGB", (96, 64), (250, 10 * number, 5)).save(path)
+        rows.append({"path": str(path), **({"seconds": 1.5, "video": 1} if number == count - 1 else {"seconds": None})})
+    return rows
+
+
+def assert_shown(call: dict[str, Any], pictures: list[dict[str, Any]]) -> None:
+    """The session of `call` had these very pictures in its folder, and its question says of each what it is."""
+    had = {path.read_bytes(): path.name for path in Path(call["dir"]).glob("*.png")}
+    for row in pictures:
+        name = had[Path(row["path"]).read_bytes()]
+        what = "a picture the person gave" if row["seconds"] is None else f"the moment at {row['seconds']:g} s of a video the person gave"
+        assert f"{name} is {what}." in call["instruction"]
+
+
 def allow_kinds(monkeypatch: Any, count: int) -> None:
     """The person allows this many kinds of parts in Settings > Limits."""
     monkeypatch.setitem(const.ENTRIES["model3d.part_kinds"], "value", count)

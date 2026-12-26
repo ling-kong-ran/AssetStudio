@@ -73,6 +73,8 @@ def portable_request(request: dict[str, Any], folder: Path) -> dict[str, Any]:
             source = item.get("imageUrl") or item.get("imagePath")
             if source:
                 item["imageUrl"] = portable_ref(source, folder)
+            if item.get("referencePath"):
+                item["referenceUrl"] = portable_ref(item["referencePath"], folder)
         items.append(item)
     out["items"] = items
     data = request.get("data")
@@ -84,7 +86,7 @@ def portable_request(request: dict[str, Any], folder: Path) -> dict[str, Any]:
 
 
 _RESULT_KEYS = ("previewPath", "renderPath", "imagePath")
-_INPUT_KEYS = ("conceptPath", "imagePath", "referencePath", "referencesPath")
+_INPUT_KEYS = ("referencesPath", "conceptPath", "imagePath", "referencePath")  # first the sheet that shows all of them
 
 
 def input_picture(input: dict[str, Any] | None, folder: Path) -> str | None:

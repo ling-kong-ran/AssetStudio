@@ -128,62 +128,6 @@ def _pattern_png(v, order, height):
     return _png(np.stack([np.floor(np.clip(v, 0, 1) * 255) / 255, order, height, v * FAINT], -1))
 
 
-def _stroke(value, order, points, widths, orders, n, soft):
-    """Rasterise a tapering polyline into the pattern (maximum) and the order it is uncovered in."""
-    for (p, q), (wa, wb), (oa, ob) in zip(zip(points, points[1:]), zip(widths, widths[1:]), zip(orders, orders[1:])):
-        reach = max(wa, wb) * (1 + soft * 6) + 2 / n
-        lo = np.floor((np.minimum(p, q) - reach + 1) / 2 * n).astype(int).clip(0, n)
-        hi = np.ceil((np.maximum(p, q) + reach + 1) / 2 * n).astype(int).clip(0, n)
-        if (hi <= lo).any():
-            continue
-        gx = (np.arange(lo[0], hi[0]) + 0.5) / n * 2 - 1
-        gy = (np.arange(lo[1], hi[1]) + 0.5) / n * 2 - 1
-        x, y = np.meshgrid(gx, gy)
-        d = q - p
-        t = np.clip(((x - p[0]) * d[0] + (y - p[1]) * d[1]) / max(d @ d, 1e-12), 0, 1)
-        away = np.hypot(x - p[0] - t * d[0], y - p[1] - t * d[1])
-        w = wa + (wb - wa) * t
-        body = 1 - _smooth(w * 0.55, w + 1.5 / n, away)
-        halo = 0.45 * soft * np.exp(-(away / (w * 4 + 0.012)) ** 2)
-        v = np.maximum(body, halo)
-        view = value[lo[1]:hi[1], lo[0]:hi[0]]
-        first = order[lo[1]:hi[1], lo[0]:hi[0]]
-        better = v > view
-        view[better] = v[better]
-        first[better] = (oa + (ob - oa) * t)[better]
-
-
-def _branches(gen, m, n):
-    value, order = np.zeros((n, n)), np.ones((n, n))
-
-    def grow(p, heading, length, width, birth, depth):
-        steps = max(4, int(length * 18))
-        # Lines that meet in the middle start thin, or many of them would only make a disc.
-        root = 0.35 if depth == 2 else 1
-        pts, ws, os_ = [p], [width * root], [birth]
-        lean = 0.0
-        for s in range(steps):
-            # It turns off its course again and again, and always comes back to it.
-            lean = lean * 0.35 + gen.normal() * m["wander"] * 0.62
-            course = heading + lean
-            p = p + np.array([np.cos(course), np.sin(course)]) * length / steps
-            f = (s + 1) / steps
-            pts.append(p)
-            ws.append(width * min(1, root + 4 * f) * (1 - 0.88 * f))
-            os_.append(birth + length * f)
-            if depth and gen.random() < m["splits"] / steps and 0.08 < f < 0.85:
-                side = 1 if gen.random() < 0.5 else -1
-                grow(p, course + side * gen.uniform(0.45, 1.1), length * (1 - f) * gen.uniform(0.45, 0.95),
-                     ws[-1] * 0.72, os_[-1], depth - 1)
-        _stroke(value, order, np.array(pts), ws, os_, n, m["glow"])
-
-    offset = gen.uniform(0, 2 * np.pi)
-    for i in range(m["arms"]):
-        angle = offset + 2 * np.pi * (i + gen.uniform(-0.3, 0.3) * m["wander"]) / m["arms"]
-        grow(np.zeros(2), angle, gen.uniform(0.62, 0.95), m["width"], 0.0, 2)
-    return value, np.clip(order, 0, 1), value
-
-
 def _pattern(m, gen):
     kind = m["type"]
     x, y, r, a = _grid()
@@ -200,22 +144,6 @@ def _pattern(m, gen):
         edge = m["width"] / 2
         v = 1 - _smooth(edge * (1 - m["softness"]), edge * (1 + 3 * m["softness"]) + 0.004, np.abs(r - m["radius"]))
         v *= 1 - _smooth(0.96, 1, r)
-    elif kind == "rings":
-        v = np.zeros_like(r)
-        turn = (a / (2 * np.pi)) % 1
-        soft = 0.004 + 0.03 * m["softness"]
-        for line in m["lines"]:
-            band = 1 - _smooth(line["width"] / 2, line["width"] / 2 + soft, np.abs(r - line["radius"]))
-            if line["segments"]:
-                f = np.abs((turn * line["segments"]) % 1 - 0.5) * 2
-                arc = soft * line["segments"] / max(line["radius"], 0.03) / np.pi
-                band *= 1 - _smooth(line["fill"] - arc, line["fill"] + 1e-6, f)
-            v = np.maximum(v, band)
-        if m["spokes"]:
-            f = np.abs((turn * m["spokes"] + 0.5) % 1 - 0.5) * 2 * np.pi * r / m["spokes"]
-            radii = [line["radius"] for line in m["lines"]]
-            inside = (r > min(radii)) & (r < max(radii))
-            v = np.maximum(v, (1 - _smooth(0.004, 0.004 + soft, f)) * inside)
     elif kind == "rays":
         v = np.exp(-(r / max(0.02, 0.55 * m["core"])) ** 2) if m["core"] else np.zeros_like(r)
         for i in range(m["count"]):
@@ -244,8 +172,6 @@ def _pattern(m, gen):
         if m["hollow"]:
             v *= _smooth(m["hollow"] - soft, m["hollow"], q)
         order = np.clip(q, 0, 1)
-    elif kind == "branches":
-        return _branches(gen, m, SIZE)
     elif kind == "cells":
         gap, ids = _cells(gen, SIZE, m["count"], m["irregular"], False)
         line = 1 - _smooth(m["width"] / 2, m["width"] / 2 + 0.05, gap)
@@ -297,10 +223,12 @@ def _image_mask(url: str, square: bool) -> bytes:
 
 
 def check_texture(entry, path):
-    from .schema import SpecError
+    from .schema import SpecError, check_reference
 
-    if not isinstance(entry, dict) or set(entry) - {"url", "textureId", "prompt"} or "url" not in entry:
-        raise SpecError(path, "贴图需要 url，可带 textureId 和 prompt")
+    if not isinstance(entry, dict) or set(entry) - {"url", "textureId", "prompt", "reference"} or "url" not in entry:
+        raise SpecError(path, "贴图需要 url，可带 textureId、prompt 和 reference")
+    if entry.get("reference") is not None:
+        check_reference(entry["reference"], f"{path}.reference")
     url = entry["url"]
     if not isinstance(url, str) or not url.startswith(DATA_URL) or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", url[len(DATA_URL):]):
         raise SpecError(f"{path}.url", "需要内嵌的 PNG 图片")

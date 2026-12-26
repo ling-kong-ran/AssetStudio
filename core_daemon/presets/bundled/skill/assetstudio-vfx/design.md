@@ -47,6 +47,7 @@ Choose the kind by how the thing exists in space. Gas that has depth is a `volum
 - A moving thing needs its trace. Use a `wake` ribbon for the thing itself and unattached particles for what it sheds. `travel` moves the effect in its phase, so do not move the layers as well.
 - Some lines belong to things the effect does not own: they join two of them, or trace one the game moves in its own way. Name those places in `design.points` and let ribbons be `heldBy` them, instead of guessing the way with an arc or a track. Give each point the movement and the distances it will have in play, since pictures and preview show that; the game replaces it. Everything else of the effect stays at the place of the effect.
 - `tile` is for a pattern with a size of its own, which has to stay the same however long the ribbon gets. Without it the picture is stretched, which suits a glow that thins out towards its ends.
+- A drawn texture is painted by somebody who has only its `prompt` and the pictures you point at. With `reference` a texture is painted after one place of a reference picture or video, cut out for whoever paints it and, if `flat`, straightened to how it looks from above.
 - Break up symmetry with `noise`, `variation`, `irregular` and different lives. Let `erode` eat a shape away instead of fading it evenly.
 
 ## Cost

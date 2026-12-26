@@ -239,6 +239,14 @@ def build_redraw_prompt(
     return " ".join(parts)
 
 
+def about_the_last_draft(*, with_source: bool, criticised: bool) -> str:
+    """What a prompt says about the draft the user looked at last, which goes along with it: after the picture to redraw, if there is one."""
+    which = ("Two images are attached: the first is that design reference, the second is the last draft the user has seen."
+             if with_source else "The attached image is the last draft the user has seen.")
+    return " " + which + (" The user's notes are about that draft: correct what they name and keep the rest of it."
+                          if criticised else " The user asks for another one: do not repeat that draft.")
+
+
 # ---------------------------------------------------------------------------
 # Measured checks (no model required)
 # ---------------------------------------------------------------------------

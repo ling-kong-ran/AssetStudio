@@ -25,7 +25,7 @@ from ...formats import SpecError
 from ...i18n import tr
 from ...references import archive_once
 from ...store import Problem
-from ...vfx import against, api, design as planning, film, gas, item as effects, measure, parts, review, schema, sift
+from ...vfx import against, api, cutout, design as planning, film, gas, item as effects, measure, parts, review, schema, sift
 from ...vfx.compile import compile_design
 from .. import gates, inputs, pictures
 from ..types import InterruptRequest, ResumeDecision
@@ -200,6 +200,19 @@ def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
     return out
 
 
+def _references(state: dict[str, Any]) -> cutout.References | None:
+    """What a texture can be painted after, by the names the first sheet gives it."""
+    rows = state.get("pictures") or []
+    return cutout.References({i: row["path"] for i, row in enumerate(rows, 1) if row["seconds"] is None}, _films(state),
+                             (state.get("plan") or {}).get("view")) if rows else None
+
+
+def places(graph: dict[str, Any], data: dict[str, Any]) -> list[SpecError]:
+    """What is wrong with the places of the references that a design somebody hands in names."""
+    entries = graph.get("textures")
+    return cutout.problems(entries, _references(data)) if isinstance(entries, dict) else []
+
+
 def _sheets(state: dict[str, Any]) -> list[planning.Sheet]:
     """The further sheets: before the first look at a design what happens in the reference videos, picture by picture where most changes,
     afterwards the two beside each other."""
@@ -292,17 +305,21 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
                          revision=change, previous=current, origin=origin, pictures=references,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
-                         sheets=_sheets(state), counted=_measured(state), view=view, filmed=filmed, film=_seconds(state), on_call=asked)
+                         sheets=_sheets(state), counted=_measured(state), view=view, filmed=filmed, film=_seconds(state), shown=_references(state), on_call=asked)
     graph, drawn = pack(ctx.store, result["graph"]) if origin is None else (result["graph"], {})
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
             if name in names and names[name].get("textureId") == made["textureId"]}
     textures = {**kept, **drawn}
+    replaced = {name: made["path"] for name, made in (state.get("textures") or {}).items() if name in names and name not in textures}
+    for name in planning.undrawn(graph):  # a paid design gives no picture away, not even to whoever paints it anew
+        if origin is not None and name not in replaced and "url" in ((current.get("textures") or {}).get(name) or {}):
+            ctx.log(tr("贴图 {name} 要重画。它原来的图片属于付费特效，不交给画图的模型看", name=name))
     ctx.log(tr("方案来自 {planner}", planner=result["model"]))
     effect = {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
               "description": state["prompt"], **({} if origin is None else {"originPreset": origin})}
     return {
-        **_hold(ctx, effect, graph, textures), "textures": textures, "effect": effect,
+        **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "effect": effect,
         # A round that nobody but the reference video asked for is looked through part by part before it counts.
         "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures") if state.get(key) is not None} if change == COMPARE else None,
         "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls", "closer")}, "view": view or result["view"]},
@@ -360,7 +377,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         elif name not in missing:
             continue
         grid = vfx_textures.grid_of(graph, name)
-        todo.append((name, grid, "vfx-texture:" + _digest(name, entry["prompt"], grid, (state.get("rounds") or {}).get("textures", 0))))
+        todo.append((name, grid, "vfx-texture:" + _digest(name, entry["prompt"], entry.get("reference"), grid, (state.get("rounds") or {}).get("textures", 0))))
     # What stops the step does so before a picture is asked for.
     names = planning.to_simulate(graph)
     gas.check(names, again=True)
@@ -368,14 +385,21 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     if to_draw and (nobody := vfx_textures.nobody_draws(ctx, to_draw)):
         raise nobody
     turns = threading.Semaphore(const("together.pictures"))
+    so_far, shown = {**(state.get("replaced") or {}), **{name: one["path"] for name, one in made.items()}}, _references(state)
 
     def draw(name, grid, task):
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, task=task)
+            place, where = None, entries[name].get("reference")
+            if where is not None:
+                place = ctx.new_dir() / f"{name}.png"
+                cutout.cut(where, shown).save(place)
+            # Of the references the one place that shows the pattern, all of them when the design names none.
+            drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, task=task, place=place, so_far=so_far.get(name) and Path(so_far[name]),
+                                      references=state.get("pictures") or [] if place is None else [])
         pictures.warn(ctx, ai.task_for(ctx, task), drawn.get("warning"), componentId=name)
-        return drawn
+        return {**drawn, **({} if place is None else {"cutout": str(place)})}
 
     def simulate():
         for number, name in enumerate(names, 1):
@@ -386,9 +410,9 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
     for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
-        made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}
+        made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt", "cutout") if key in kept}
     made = {name: made[name] for name in entries if name in made}
-    return {**_hold(ctx, state["effect"], graph, made), "textures": made, "redraw": {}, "goto": ""}
+    return {**_hold(ctx, state["effect"], graph, made), "textures": made, "redraw": {}, "replaced": {}, "goto": ""}
 
 
 def review_textures(state: dict[str, Any]) -> InterruptRequest | None:
@@ -397,8 +421,8 @@ def review_textures(state: dict[str, Any]) -> InterruptRequest | None:
         return None
     return {
         "kind": "gallery_review", "title": tr("特效贴图"), "summary": tr("共 {n} 张贴图，颜色由特效决定，这里只看形状和明暗", n=len(made)),
-        "items": [{"id": name, "label": name, "imagePath": info["path"], "status": "pending", "meta": {"description": info["prompt"]}}
-                  for name, info in made.items()],
+        "items": [{"id": name, "label": name, "imagePath": info["path"], "status": "pending", "meta": {"description": info["prompt"]},
+                   **({"referencePath": info["cutout"]} if "cutout" in info else {})} for name, info in made.items()],
         "assetId": None,
         "options": [{"action": "approve", "label": tr("使用这些贴图"), "style": "primary"},
                     {"action": "revise", "label": tr("重画打回的贴图"), "style": "secondary"}, _stop()],
@@ -624,7 +648,7 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
         raise Problem(409, tr("确认之后特效又有改动，请重新确认"), code="WORKFLOW_BAD_INPUT")
     ctx, task = gates.context(), gates.task_id()
     folder = Path(ctx.kept(f"deliver:{task}", lambda: str(ctx.new_dir())))  # all of it lies side by side, whichever try made it
-    item = effects.source({**state["effect"], "graph": whole(state)})
+    item = effects.source({**state["effect"], "graph": planning.settled(whole(state))})
     path = folder / "effect.json"
     path.write_text(_text(item), encoding="utf-8")
     stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_")[:64] or "Effect", []

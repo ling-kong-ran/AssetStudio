@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
-import { ChevronRight, Copy, Download, Eye, EyeOff, Focus, ImagePlus, Lock, LockOpen, PackageCheck, Plus, Sparkles, Trash2, Upload } from "lucide-react";
+import { ChevronRight, Copy, Download, Eye, EyeOff, Focus, ImagePlus, Loader2, Lock, LockOpen, PackageCheck, Paperclip, Plus, Sparkles, Trash2, Upload } from "lucide-react";
+import { useAgentAttachments } from "./agentAttachments";
+import { AttachmentChip } from "./AttachmentChip";
 import { apiBytes, apiJson, chooseProject, fetchPlaced, post, type PublishTarget } from "./coreApi";
 import { rememberTextures } from "./draftTextures";
 import { useT } from "./i18n";
@@ -172,7 +174,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
           <DesignFields graph={graph} format={format} edit={edit} frame={frame} onSeek={onSeek} context={context} />
         </Section>
         <Section id="textures" title={t("贴图")} count={textures.length} collapsed={sections.collapsed("textures")} onToggle={() => sections.toggle("textures")}>
-          <TextureFields graph={graph} edit={edit} />
+          <TextureFields graph={graph} edit={edit} paid={!!item.originPreset} />
         </Section>
       </FormProvider>
       <Section id="export" title={t("导出")} collapsed={sections.collapsed("export")} onToggle={() => sections.toggle("export")}>
@@ -403,11 +405,14 @@ function NameField({ value, label, taken, onChange }: { value: string; label: st
   );
 }
 
-function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
+/** `paid`: the pictures of the design belong to an effect that is not given away, not even to the model that paints one of them anew. */
+function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; paid: boolean }) {
   const t = useT();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [words, setWords] = useState("");
+  const files = useAgentAttachments({ onError: setError }), pick = useRef<HTMLInputElement>(null);
+  const drawing = !!busy || files.uploading;
   const rows = Object.entries(graph.textures ?? {});
   const make = async (name: string, work: () => ReturnType<typeof drawTexture>) => {
     setBusy(name);
@@ -422,6 +427,11 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
     } finally {
       setBusy("");
     }
+  };
+  const draw = async (prompt: string, soFar?: string) => {
+    const made = await drawTexture(prompt, files.attachments, soFar);
+    files.clear();
+    return made;
   };
   const fresh = () => {
     for (let n = 1; ; n++) if (!graph.textures?.[`texture_${n}`]) return `texture_${n}`;
@@ -450,7 +460,8 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
               <TextInput label={t("{name} 画的是什么", { name })} value={prompt} placeholder={t("描述画面内容")}
                 onChange={(next) => edit((g) => ({ ...g, textures: { ...g.textures, [name]: { ...texture, prompt: next } } }))} />
               <div className="vfx-acts">
-                <button type="button" className="btn btn-quiet has-icon" disabled={!!busy || !prompt.trim()} onClick={() => void make(name, () => drawTexture(prompt.trim()))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
+                <button type="button" className="btn btn-quiet has-icon" disabled={drawing || !prompt.trim()} title={paid ? t("原来的图片属于付费特效，不交给画图的模型看") : undefined}
+                  onClick={() => void make(name, () => draw(prompt.trim(), paid ? undefined : texture.url))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
                 {upload(name, prompt, t("换成图片"))}
                 <button type="button" className="ibtn cmp" disabled={!!busy || users.length > 0} aria-label={t("删除贴图 {name}", { name })}
                   title={users.length ? t("还有图层依赖它：{names}", { names: users.map((l) => l.name).join(" / ") }) : t("删除")}
@@ -466,8 +477,19 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
       <div className="vfx-new">
         <span className="input fill"><input value={words} aria-label={t("新贴图的内容")} placeholder={t("描述新贴图的内容")} onChange={(e) => setWords(e.target.value)} /></span>
       </div>
+      {(files.attachments.length > 0 || files.uploading) && (
+        <div className="vfx-acts">
+          {files.attachments.map((file) => <AttachmentChip key={file.id} file={file} onRemove={() => files.remove(file.id)} />)}
+          {files.uploading && <Loader2 className="i spin" role="img" aria-label={t("正在添加文件…")} />}
+        </div>
+      )}
       <div className="vfx-acts">
-        <button type="button" className="btn btn-secondary has-icon" disabled={!!busy || !words.trim()} onClick={() => void make(fresh(), () => drawTexture(words.trim()))}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
+        <button type="button" className="ibtn" disabled={drawing} title={t("附上参考图或视频，画贴图时照着画")} aria-label={t("附上参考图或视频，画贴图时照着画")} onClick={() => pick.current?.click()}><Paperclip className="i" /></button>
+        <input ref={pick} type="file" hidden multiple accept="image/*,video/*" onChange={(e) => {
+          void files.addFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }} />
+        <button type="button" className="btn btn-secondary has-icon" disabled={drawing || !words.trim()} onClick={() => void make(fresh(), () => draw(words.trim()))}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
         {upload(fresh(), words, t("导入图片"))}
       </div>
       {error && <p className="vfx-error" role="alert">{error}</p>}

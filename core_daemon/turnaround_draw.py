@@ -34,11 +34,16 @@ def _failed(reason) -> str:
     return tr("四视图没有画出来：{reason}", reason=reason)
 
 
-def draw(store, concept, text, out, *, task) -> Any:
-    """Has the sheet drawn to `out`, for `task`, and returns what `ai.draw` does. A picture that is too small to measure or the concept
-    handed back is an error too, but stays in `out`."""
+def draw(store, concept, text, out, *, task, refused=()) -> Any:
+    """Has the sheet drawn to `out`, for `task`, and returns what `ai.draw` does. `refused` are the drawings, a sheet or one for
+    each view, that the notes in `text` are about. A picture that is too small to measure or one of the given ones handed back is an
+    error too, but stays in `out`."""
+    given = [Path(concept), *map(Path, refused)]
+    if refused:
+        text += (" The first attached image is the concept. What follows are the last drawings of its views, which the design notes are "
+                 "about: correct what they name and keep the rest.")
     try:
-        drawn = ai.draw(ai.here(store), text, task=task, references=[Path(concept)])
+        drawn = ai.draw(ai.here(store), text, task=task, references=given)
     except Problem as exc:
         if exc.code == "IMAGE_GEN_NOT_CONFIGURED":  # nobody was asked
             raise
@@ -46,6 +51,6 @@ def draw(store, concept, text, out, *, task) -> Any:
     shutil.copyfile(drawn.path, out)
     with Image.open(out) as image:
         small = min(image.size) < 512
-    if small or same_picture(out, concept):
+    if small or any(same_picture(out, picture) for picture in given):
         raise Problem(502, _failed(tr("图像模型返回的图片不能用")))
     return drawn

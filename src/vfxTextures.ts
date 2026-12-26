@@ -1,4 +1,4 @@
-import { readDataUrl } from "./agentAttachments";
+import { readDataUrl, toAttachmentPayloads, type AgentAttachment } from "./agentAttachments";
 import { apiBytes, apiJson, post } from "./coreApi";
 import type { VfxGraph, VfxTexture } from "./vfx";
 
@@ -18,9 +18,10 @@ export async function withDrawnTextures(graph: VfxGraph): Promise<VfxGraph> {
 type Made = VfxTexture & { textureId: string; prompt: string; warning?: string };
 const entry = ({ url, prompt, textureId }: Made): VfxTexture => ({ url, prompt, textureId });
 
-/** Draws a texture from words with the user's picture channel. `warning`: the picture came out smaller than it should. */
-export async function drawTexture(prompt: string, grid?: [number, number]): Promise<{ texture: VfxTexture; warning?: string }> {
-  const made = await apiJson<Made>("/vfx/textures/generate", post({ prompt, ...(grid ? { grid } : {}) }));
+/** Draws a texture with the user's picture channel: from words, from files that show what is wanted, and after `soFar`, the picture it
+ *  replaces. `warning`: the picture came out smaller than it should. */
+export async function drawTexture(prompt: string, files: AgentAttachment[], soFar?: string): Promise<{ texture: VfxTexture; warning?: string }> {
+  const made = await apiJson<Made>("/vfx/textures/generate", post({ prompt, attachments: toAttachmentPayloads(files), ...(soFar ? { soFar } : {}) }));
   return { texture: entry(made), warning: made.warning };
 }
 

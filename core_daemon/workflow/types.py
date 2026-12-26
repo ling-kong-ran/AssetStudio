@@ -45,6 +45,7 @@ class InterruptItem(TypedDict, total=False):
     label: str
     imageUrl: str
     imagePath: str
+    referencePath: str  # the part of a reference that this item was made after: shown beside it
     status: Literal["pending", "warning", "error"]
     meta: dict[str, Any]
     editableFields: dict[str, Any]

@@ -2972,7 +2972,6 @@
   "返回的评分不完整": "dönen puanlar eksik",
   "这些音效标记还没有声音，包里也不会有：{names}。": "Bu ses işaretlerinin henüz sesi yok, pakette de olmayacak: {names}.",
   "不支持的图片尺寸：{size}（可选：{allowed}）": "Desteklenmeyen görsel boyutu: {size} (izin verilen: {allowed})",
-  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "\"{model}\" sohbet modeli yalnızca görselleri (PNG, JPEG, WebP, BMP) ve videoları görebilir, {names} dosyasını açamaz. Göndermeden önce kaldırın veya ilgili atölyenin giriş kutusuna ekleyin; orada dosyaları yerel ajan açar.",
   "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": "İş akışları bu bölümün şu kısımlarını kullanıyor. Başlıklarını ve içeriklerini koruyun: {sections}",
   "找不到附件 {names}。请移除后重新添加，再发送": "Ek bulunamadı: {names}. Kaldırıp yeniden ekleyin, sonra gönderin.",
   "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。": "{skill} becerisinde (sürüm {version}) \"{part}\" yok ve iş akışı bu yönergeler olmadan devam edemez. Ayarlar → Agent Becerileri bölümünde metni geri ekleyin veya bu bölümün resmi sürümünü geri yükleyin, sonra yeniden deneyin.",
@@ -3467,10 +3466,19 @@
   "正在逐项比较这次修改，留下让画面更接近参考视频的": "Değişiklikler tek tek karşılaştırılıyor; görüntüyü referans videoya yaklaştıranlar kalıyor",
   "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "{count} değişiklikten {left} tanesi görüntüyü referans videodan uzaklaştırdığı veya tek başına geçerli olmadığı için tutulmadı",
   "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "Süre yetmediği için {count} değişiklik yeniden denetlenmedi. Hepsini denetlemek için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
+  "除概念图外还收到 {stills} 张参考图、{moments} 个视频画面，拆件、画图、建模和复核时都会一起看": "Konsept görselinin yanında alınanlar: referans görseli: {stills}, video karesi: {moments}. Parçalara ayırma, çizim, modelleme ve inceleme adımlarının hepsi bunlara da bakar",
+  "从已有模型派生游戏资产时不看参考图，请去掉附件": "Var olan bir modelden oyun varlığı türetilirken referans görselleri kullanılmaz. Ekleri kaldırın",
+  "参考视频在第 {seconds} 秒没有画面": "Referans videonun {seconds}. saniyesinde görüntü yok",
+  "贴图 {name} 要重画。它原来的图片属于付费特效，不交给画图的模型看": "{name} dokusu yeniden çiziliyor. Mevcut görseli ücretli bir efekte aittir ve görsel modeline gösterilmez",
+  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "\"{model}\" sohbet modeli yalnızca görselleri (PNG, JPEG, WebP, BMP) ve videoları görebilir, {names} dosyasını açamaz. Göndermeden önce kaldırın veya ilgili atölyenin giriş kutusuna ekleyin; orada dosyaları yerel ajan açar.",
   "动作来源「{provider}」只读文字，看不到参考图。请改用 {design}，或去掉参考图": "“{provider}” hareket kaynağı yalnızca metin okur, referans görselleri göremez. {design} kullanın ya da görselleri kaldırın",
   "特效的 {field} 应为图片或视频文件的路径列表": "Bir efektin {field} değeri, görsel veya video dosyası yollarından oluşan bir liste olmalıdır",
   "{field} 用来设计一个新特效或画它的贴图，这个特效已经做好了": "{field}, yeni bir efekt tasarlamak veya dokularını çizmek içindir; bu efekt zaten hazır",
   "修改指令需要附上场景的画面：pictures 是一个列表，每项有 frame（帧号）和 image（图片的 data URL）。": "Değişiklik için sahnenin görüntüleri gerekir: pictures bir listedir; her satırda frame (kare numarası) ve image (data URL olarak görsel) bulunur.",
   "参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要": "Referans görseller ve videolar yalnızca hareket bir açıklamadan yapılırken kullanılır; bu hareket kaynağının bunlara ihtiyacı yok",
-  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "Elinizde zaten bir video varsa hareketi doğrudan ondan almak için videoPath kullanın; yeni bir video üretmeye gerek yok"
+  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "Elinizde zaten bir video varsa hareketi doğrudan ondan almak için videoPath kullanın; yeni bir video üretmeye gerek yok",
+  "模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟": "Model bu efektin şu anki görünümünü görmedi: gazı bu bilgisayarda henüz simüle edilmedi",
+  "已启动建模任务：{name}": "Modelleme başlatıldı: {name}",
+  "对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录": "“{model}” sohbet modeli aynı anda yalnızca bir görsel kabul ediyor, bu yüzden {n} görsel ona tek tek gösteriliyor. İki görseli yan yana karşılaştıramaz, kendi notlarına dayanır",
+  "模型要再看一次第 {n} 张图": "Model {n}. görsele yeniden bakmak istiyor"
 }

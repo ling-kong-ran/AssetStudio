@@ -322,34 +322,9 @@
       ]
      ],
      "mask": {
-      "type": "rings",
-      "lines": [
-       {
-        "radius": 0.94,
-        "width": 0.012,
-        "segments": 0,
-        "fill": 1
-       },
-       {
-        "radius": 0.86,
-        "width": 0.05,
-        "segments": 48,
-        "fill": 0.55
-       },
-       {
-        "radius": 0.62,
-        "width": 0.014,
-        "segments": 0,
-        "fill": 1
-       },
-       {
-        "radius": 0.4,
-        "width": 0.03,
-        "segments": 10,
-        "fill": 0.6
-       }
-      ],
-      "spokes": 10,
+      "type": "ring",
+      "radius": 0.86,
+      "width": 0.05,
       "softness": 0.35
      },
      "reveal": [
@@ -1521,12 +1496,11 @@
      ],
      "opacity": 1,
      "mask": {
-      "type": "branches",
-      "arms": 11,
-      "splits": 5,
-      "wander": 0.6,
-      "width": 0.018,
-      "glow": 0.8
+      "type": "cells",
+      "count": 40,
+      "width": 0.05,
+      "irregular": 0.9,
+      "invert": true
      },
      "reveal": [
       [

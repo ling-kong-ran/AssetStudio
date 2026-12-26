@@ -17,7 +17,7 @@ from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from dialogue_channel import answers
-from image_channel import channel, flow, painter
+from image_channel import MINE, channel, flow, painter
 from other_programs import installed
 
 WARM, BLUE = (190, 92, 54), (62, 112, 174)
@@ -238,7 +238,7 @@ def test_an_agent_gets_four_drawn_candidates_a_round_and_the_person_as_many_as_t
     draft = concept_drafts.propose(store, description="wooden crate")
     assert [c["source"] for c in draft["candidates"]] == ["image_channel"] and calls == ["direct"]
     assert [len(concept_drafts.another(store, draft["id"])["candidates"]) for _ in range(4)] == [2, 3, 4, 5]
-    assert len(concept_drafts.propose(store, draft_id=draft["id"], count=6)["candidates"]) == 11 and calls == ["direct"] * 11
+    assert len(concept_drafts.propose(store, draft_id=draft["id"], count=6)["candidates"]) == 11 and calls == ["direct"] + ["conditioned"] * 10
 
     # A picture of the user's is drawn anew from itself, and its text stays theirs: nothing is made up for it.
     calls.clear()
@@ -247,6 +247,76 @@ def test_an_agent_gets_four_drawn_candidates_a_round_and_the_person_as_many_as_t
     redrawn = concept_drafts.propose(store, redraw_from=str(shadowed))
     assert redrawn["state"] == "waiting" and len(redrawn["candidates"]) == 1 and redrawn["description"] == ""
     assert redrawn["rounds"][-1]["action"] == "redraw" and calls == ["conditioned"]
+
+
+def _colour(data: bytes) -> tuple:
+    with Image.open(io.BytesIO(data)) as picture:
+        return picture.convert("RGB").getpixel((picture.width // 2, picture.height // 2))
+
+
+def test_the_next_drawing_is_made_with_the_draft_in_view_that_the_person_spoke_about(store, tmp_path, monkeypatch):
+    colours, asked = [(200, 0, 0), (0, 200, 0), (0, 0, 200), (200, 200, 0), (0, 200, 200)], []
+
+    def draw(prompt, references):
+        asked.append((prompt, [_colour(data) for data in references]))
+        return _png_bytes(_picture(("box", (200, 200, 800, 800), colours[len(asked) - 1])))
+
+    monkeypatch.setattr(channels, "get_active_image_config", lambda *_: MINE)
+    painter(monkeypatch, draw)
+    draft = concept_drafts.propose(store, description="crate", count=2)
+    ident, (first, second) = draft["id"], draft["candidates"]
+    assert [seen for _, seen in asked] == [[], []] and "last draft" not in asked[0][0]
+    with TestClient(create_app(store, "test-secret"), client=("127.0.0.1", 5000), headers={"Authorization": "Bearer test-secret"}) as client:
+        # They look at the first one, although the second was selected as the newest.
+        assert client.post(f"/concept-drafts/{ident}/decline", json={"note": "wider", "candidateId": "c9"}).status_code == 422
+        assert client.post(f"/concept-drafts/{ident}/decline", json={"note": "wider", "candidateId": first["id"]}).status_code == 200
+        server = create_compact_mcp(store)
+        polled = _call_mcp(server, job_id=ident, operation="status")
+        assert polled["data"]["references"] == [first["path"]] and "data.references" in polled["nextHint"]
+        concept_drafts.propose(store, draft_id=ident)
+        assert asked[2][1] == [colours[0]] and "notes are about that draft" in asked[2][0] and "wider" in asked[2][0]
+        # Another one without a word about the last: it is to differ from the one they look at.
+        assert client.post(f"/concept-drafts/{ident}/another", json={"candidateId": second["id"]}).status_code == 200
+    assert asked[3][1] == [colours[1]] and "asks for another one" in asked[3][0]
+
+
+def test_a_redraw_is_shown_the_person_s_picture_and_the_last_draft_of_it(store, tmp_path, monkeypatch):
+    given, asked = tmp_path / "given.png", []
+    _picture(("box", (200, 200, 800, 800), (90, 0, 90))).save(given)
+
+    def draw(prompt, references):
+        asked.append((prompt, [_colour(data) for data in references]))
+        return _png_bytes(_clean_image())
+
+    monkeypatch.setattr(channels, "get_active_image_config", lambda *_: MINE)
+    painter(monkeypatch, draw)
+    draft = concept_drafts.propose(store, redraw_from=str(given))
+    concept_drafts.decline(store, draft["id"], note="a flat lid")
+    concept_drafts.propose(store, draft_id=draft["id"])
+    assert [seen for _, seen in asked] == [[(90, 0, 90)], [(90, 0, 90), _colour(_png_bytes(_clean_image()))]]
+    assert "Two images are attached" in asked[1][0] and "Two images" not in asked[0][0]
+
+
+def test_without_a_channel_the_agent_is_told_which_pictures_to_draw_from(store, drawn):
+    server = create_compact_mcp(store)
+    draft = _call_mcp(server, prompt="crate", params={"images": [str(drawn)]})["data"]
+    concept_drafts.decline(store, draft["id"], note="wider")
+    again = _call_mcp(server, job_id=draft["id"], operation="propose", params={"notes": "wider"})
+    assert again["data"]["references"] == [draft["candidates"][0]["path"]]
+    assert "data.references attached" in again["nextHint"] and "data.references attached" in _call_mcp(server, job_id=draft["id"], operation="status")["nextHint"]
+
+
+def test_notes_alone_ask_for_the_next_round_and_are_not_dropped(store, monkeypatch):
+    server = create_compact_mcp(store)
+    first = _call_mcp(server, prompt="a crate")["data"]
+    asked = {}
+    propose = concept_drafts.propose
+    monkeypatch.setattr(concept_drafts, "propose", lambda *a, **given: asked.update(given) or propose(*a, **given))
+    assert _call_mcp(server, job_id=first["id"], params={"notes": "larger latches"})["ok"]
+    assert (asked["draft_id"], asked["notes"]) == (first["id"], "larger latches")
+    refused = _call_mcp(server, job_id=first["id"], operation="status", params={"notes": "larger latches"})
+    assert not refused["ok"] and "propose" in json.dumps(refused)
+    assert _call_mcp(server, job_id=first["id"])["data"]["id"] == first["id"]
 
 
 def test_findings_of_an_uploaded_picture_are_shown_and_never_block_the_job(store, tmp_path):

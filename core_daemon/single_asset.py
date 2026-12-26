@@ -602,18 +602,21 @@ def _views(store, root, state, p):
         if usage["imageCalls"] >= state["maxImageCalls"]:
             raise Problem(409, "Image budget exhausted. Use the sheet you have or pass your own sheet_path.")
         sheet = root / f"sheet-{usage['imageCalls'] + 1}.png"
+        refused = [path for path in block.get("drawnAs", []) if notes.strip() and Path(path).is_file()]
         _save(root, state)  # when this is cut off, the reason of an earlier failure is not the one to read
         start = time.monotonic()
         try:
             warning = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
-                                           task=state["id"]).warning
+                                           task=state["id"], refused=refused).warning
             source = "generated_channel"
         except Problem as exc:
             if exc.code != "IMAGE_GEN_NOT_CONFIGURED":  # that one is looked up whenever the job is shown
                 block["problem"] = str(exc)
             raise
         finally:
-            usage["imageCalls"] += sheet.is_file()  # a request that brought no picture leaves the budget as it was
+            if sheet.is_file():  # a request that brought no picture leaves the budget as it was
+                usage["imageCalls"] += 1
+                block["drawnAs"] = [str(sheet)]
             usage["imageSeconds"] = round(usage["imageSeconds"] + time.monotonic() - start, 2)
             _save(root, state)
     elif p.get("sheet_path"):
@@ -634,6 +637,8 @@ def _views(store, root, state, p):
             block["problem"] = tr("图像模型画出的四视图无法切分（{exc}）", exc=exc)
             _save(root, state)
         raise
+    if not (p.get("generate") or crops):
+        block["drawnAs"] = [str(sheet)] if sheet else [str(path) for path in images.values()]
     if crops:
         # The drawings are the ones turned before, read from the other end.
         before = block["consistency"].get("repairs", [])

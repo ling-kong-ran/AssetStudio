@@ -16,7 +16,7 @@ from places import TESTS
 from scene_fixtures import actor, bare_engine, effect, exported, scene as whole
 from vfx_designs import planned, ramp, synthetic, textured
 
-from core_daemon import scenes, ui_vector
+from core_daemon import designing, scenes, ui_vector
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_compose import compose_scene
 from core_daemon.scene_design import engines
@@ -220,6 +220,9 @@ def test_an_effect_of_a_scene_is_designed_after_its_pictures(studio, tmp_path):
     with pytest.raises(Problem) as stopped:
         compose_scene(studio.store, {"items": items})
     wave, sparks, plain = studio.shown
+    # Whoever paints their textures sees the same: one picture, the moments of a video, nothing.
+    counts = [len(given) for _, given in studio.images.shown]
+    assert studio.drawn == ["ring", "dust"] and counts == [1, 1]
     assert wave == [("REFERENCE 1", (31, 20))] and plain == [] and len(sparks) > 3
     assert sparks[0] == ("REFERENCE at 0 s", (64, 48)) and all(label.startswith("REFERENCE at ") for label, _ in sparks)
     # What is still to be made keeps its pictures for the next try, and the scene holds none of them.
@@ -227,6 +230,7 @@ def test_an_effect_of_a_scene_is_designed_after_its_pictures(studio, tmp_path):
     assert back[0]["pictures"] == items[0]["pictures"] and back[1]["pictures"] == items[1]["pictures"] and "pictures" not in back[2]
     studio.refused.clear()
     made = compose_scene(studio.store, {"items": back})
+    assert [len(given) for _, given in studio.images.shown[2:]] == [1, -(-len(sparks) // designing.ON_SHEET)]
     assert len(studio.shown) == 3 and all("pictures" not in item for item in scenes.get_scene(studio.store, made["sceneId"], reveal=True)["scene"]["items"])
 
     (tmp_path / "notes.txt").write_text("a wave")
@@ -261,6 +265,18 @@ def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_ba
     assert not studio.planned and studio.drawn == ["dust"] and len(items) == 3
     assert all(entry["url"].startswith("data:image/png") for item in items[:2] for entry in item["vfx"]["textures"].values())
     assert (items[0]["x"], items[0]["startFrame"], items[1]["color"], items[1]["quality"]) == (2, 7, "#112233", "low")
+
+
+def test_a_place_of_a_reference_the_scene_does_not_have_is_refused_before_anything_is_drawn(studio):
+    item = _drawn_design("ring")
+    row = {"id": "own", "assetId": "own", **{key: item[key] for key in ("name", "category", "color")}, "vfx": item["graph"]}
+    item["graph"]["textures"]["ring"]["reference"] = {"picture": 1, "across": [-0.2, 0.2], "up": [-0.2, 0.2], "flat": False}
+    with pytest.raises(Problem, match="textures.ring.reference"):
+        compose_scene(studio.store, {"items": [row]})
+    assert not studio.drawn
+    del item["graph"]["textures"]["ring"]["reference"]
+    compose_scene(studio.store, {"items": [row]})
+    assert studio.drawn == ["ring"]
 
 
 def test_a_texture_drawn_smaller_than_asked_for_is_used_and_said(studio):

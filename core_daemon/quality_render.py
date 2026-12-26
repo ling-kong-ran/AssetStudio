@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -222,6 +223,22 @@ def orbit_frame(scene, azimuth, elevation, *, size=576, check_overlap=False):
 
 
 _ORBITS = (("threeQuarter", 46, 28), ("reverse", -134, 20), ("underside", 114, -32))
+
+
+def both_sides(path):
+    """The model in its colours, PNG data by "front" and "behind": for a question about a model of which nothing was drawn yet.
+    ValueError when it has no surface."""
+    from PIL import Image
+
+    scene, shown = load_scene(path)[0], {}
+    for name, (_, azimuth, elevation) in zip(("front", "behind"), _ORBITS):
+        frame = Image.fromarray(orbit_frame(scene, azimuth, elevation).rgba)
+        ground = Image.new("RGBA", frame.size, (235, 235, 235, 255))
+        ground.alpha_composite(frame)
+        data = io.BytesIO()
+        ground.convert("RGB").save(data, format="PNG")
+        shown[name] = data.getvalue()
+    return shown
 
 
 def simplified_depth_conflicts(path):

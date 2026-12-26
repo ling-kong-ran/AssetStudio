@@ -3,19 +3,26 @@ from __future__ import annotations
 
 import io
 import math
+import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Generic, Sequence, TypeVar
+from typing import Any, Callable, Generic, Iterator, Sequence, TypeVar
 
 from PIL import Image
 
 from . import agent_pictures, channels, image_channels, net
 from .flow import provider as flow
 from .work import Helper, Outside, by_channel, who
+from .. import agent_files
 from .. import references as reference_pictures
 from ..const import const
 from ..i18n import tr
 from ..store import Problem
+
+MOST = {"google_flow": flow.REFERENCES, "openai_image": 16, "gemini_image": 14}  # references a provider takes with one picture, by its protocol
+TOGETHER = """
+Only {most} references fit into one request. Reference {most} is therefore one sheet with all {all} of them, each under its number: look there for references {most} to {all}."""
 
 T = TypeVar("T")
 Made = TypeVar("Made")
@@ -131,7 +138,8 @@ def drawn(ctx: Any, task: str) -> Picture[None] | None:
 def film(ctx: Any, prompt: str, *, task: str, seconds: int, references: Sequence[Path] = ()) -> Film:
     """One video of 4, 6 or 8 seconds, from Google Flow, made after `references` when there are any. In a run the finished video
     `task` of the same prompt and references is returned again."""
-    made = flow.video(ctx, prompt, seconds=seconds, task=task, references=references)
+    with _fitting(ctx, "google_flow", prompt, references) as (prompt, references):
+        made = flow.video(ctx, prompt, seconds=seconds, task=task, references=references)
     return Film(made.path, Helper("channel", "google_flow", "Google Flow", made.details["model"]), made.details)
 
 
@@ -207,6 +215,27 @@ def raw(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], task: str
 def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str, look: Look = Look()) -> Raw:
     """One picture from an image channel (`channels.get_active_image_config`)."""
     _can(channel, look)
+    with _fitting(ctx, channel["protocol"], prompt, references) as (prompt, references):
+        return _asked(ctx, channel, prompt, references, task, look)
+
+
+@contextmanager
+def _fitting(ctx: Any, protocol: str, prompt: str, references: Sequence[Path]) -> Iterator[tuple[str, Sequence[Path]]]:
+    """The prompt and the references as a provider takes them: when there are more than that, the last one is a sheet of all, so that none
+    is left out."""
+    most = MOST.get(protocol, len(references))
+    if len(references) <= most:
+        yield prompt, references
+        return
+    from ..designing import numbered
+
+    with tempfile.TemporaryDirectory(dir=agent_files.scratch_root(ctx.store), ignore_cleanup_errors=True) as folder:
+        sheet = Path(folder, "all.png")
+        sheet.write_bytes(numbered(references))
+        yield prompt + TOGETHER.format(most=most, all=len(references)), [*references[:most - 1], sheet]
+
+
+def _asked(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str, look: Look) -> Raw:
     usual = channel.get("imageSize") or SIZE
     size = look.size(usual)
     by = by_channel(channel)

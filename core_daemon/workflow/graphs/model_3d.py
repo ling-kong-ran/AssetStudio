@@ -13,7 +13,7 @@ from typing import Any, Callable
 from ... import ai
 from ...i18n import tr
 from ...store import Problem
-from .. import registry
+from .. import inputs, registry
 from ..model3d import assemble, blockout, build, deliver_steps, game_surface, module_build, plan, sheets, surface
 from ..model3d.state import Model3DState, PartState, SheetState
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
@@ -182,6 +182,26 @@ def _decode_image(store: Any, raw: str) -> str:
     return str(target)
 
 
+def _take_pictures(store: Any, data: dict[str, Any]) -> None:
+    """What came along beside the picture slot, or was kept of it by an earlier run: with an empty slot the first picture is the concept,
+    all others and the moments of videos go along with it to every step."""
+    from ... import references
+
+    attachments = data.pop("attachments", None)
+    given = references.workshop_pictures(store, attachments)
+    still = next((row for row in given if row["seconds"] is None), None)
+    if still and not (data.get("conceptPath") or data.get("sheetPath") or data.get("sourceAssetId")):
+        given.remove(still)
+        first = next(path for path in references.uploaded(store, attachments) if not references.is_video(path))
+        data["conceptPath"] = str(references.clean_image(store, first, max_side=plan.CONCEPT_SIDE))
+    pictures = [*inputs.kept_pictures(store, data.get("pictures") or []), *given]
+    named = [Path(data[key]) for key in ("conceptPath", "sheetPath") if data.get(key)]
+    shown = None
+    if len(named) + len(pictures) > 1:
+        shown = inputs.overview(store, [*({"path": str(references.clean_image(store, path)), "seconds": None} for path in named), *pictures])
+    data.update(pictures=pictures, referencesPath=shown)
+
+
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
     data = dict(raw)
@@ -202,6 +222,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     for key, what in (("conceptPath", tr("概念图")), ("sheetPath", tr("四视图"))):
         if data.get(key):
             data[key] = _image_file(store, data[key], what)
+    _take_pictures(store, data)
     if data.get("inputKind") not in (None, *plan.KINDS):
         raise _fail(tr("不支持的输入类型：{kind}", kind=str(data.get("inputKind"))))
     # Absent means: the split planner chooses it for a new model, the source's recorded type is used for an
@@ -215,7 +236,9 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if type(data.get("deriveFromMaster",False)) is not bool or (data.get("deriveFromMaster") and kind!="model"):
         raise _fail(tr("母版派生需要选择一个已有模型"))
     prompt = str(data.get("prompt") or "").strip()
-    if kind == "text" and not prompt:
+    if kind == "model" and data["pictures"]:
+        raise _fail(tr("从已有模型派生游戏资产时不看参考图，请去掉附件"))
+    if kind == "text" and not prompt and not data["pictures"]:
         raise _fail(tr("请写一句话描述要做什么，或者给一张概念图"))
     if kind in ("edit", "model") and not data.get("sourceAssetId"):
         raise _fail(tr("局部修改和导入模型需要给出原模型"))

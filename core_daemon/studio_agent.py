@@ -109,16 +109,16 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": "start_model_task",
-        "description": "发起一个基于四视图的 agent 3D 建模任务（等同于点击底部「生成」按钮），由本机已登录的 agent 命令行接管建模、评分迭代与交付。",
+        "description": "发起一个 3D 建模任务（等同于 3D 工坊的输入框）：按文字和图片做一个新模型，第一张图片是概念图，每一步都看得到其余的图片和视频。",
         "parameters": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "模型描述或补充说明"},
-                "refImagePath": {"type": "string", "description": "四视图参考图本地路径（可选）"},
-                "imageBase64": {"type": "string", "description": "四视图参考图 base64/dataURL（可选）"},
+                "prompt": {"type": "string", "description": "要什么模型。图片已经说明时可以给空字符串"},
+                "attachments": {"type": "array", "items": {"type": "string"},
+                                "description": "这个模型要照着做的图片或视频的路径，来自用户的附件；做模型的模型看不到这段对话，只看得到这里给的。与附件无关时给 []"},
                 "name": {"type": "string", "description": "可选任务与资产名称"},
             },
-            "required": ["prompt"],
+            "required": ["prompt", "attachments"],
         },
     },
     {
@@ -253,6 +253,19 @@ def _system_prompt(store: Store, context: dict[str, Any]) -> str:
     )
 
 
+def _start_workshop(store: Store, workflow_id: str, args: dict[str, Any]) -> tuple[str, str]:
+    """Starts a workshop's workflow with the words and the files that the model of the chat hands on: the run and what to call it."""
+    from . import production
+    from .workflow import api as workflow_api
+
+    wanted, title = str(args.get("prompt") or "").strip(), str(args.get("name") or "").strip()
+    files = [agent_files.confine(store, path, "attachments", assets=True) for path in args.get("attachments") or ()]
+    given = {"prompt": wanted, **({"attachments": [production.stage_attachment(store, file) for file in files]} if files else {}),
+             **({"name": title} if title else {})}
+    started = workflow_api.services(store).runtime.start(workflow_id, given, title=wanted[:40] or None)
+    return started["run_id"], title or wanted[:40] or started["run_id"]
+
+
 def _exec_tool(
     store: Store,
     name: str,
@@ -354,25 +367,9 @@ def _exec_tool(
             return {"ok": True, "queued": cmd}
 
         if name == "start_model_task":
-            from . import agent_model_jobs
-
-            prompt_val = str(args.get("prompt") or "").strip()
-            ref_path = str(args.get("refImagePath") or "").strip() or None
-            img_b64 = str(args.get("imageBase64") or "").strip() or None
-            custom_name = str(args.get("name") or "").strip() or None
-            try:
-                job = agent_model_jobs.start_job(
-                    store,
-                    image_base64=img_b64,
-                    ref_image_path=ref_path,
-                    prompt=prompt_val,
-                    name=custom_name,
-                )
-            except Problem as exc:
-                tool_logs.append({"tool": name, "ok": False, "summary": str(exc)})
-                return {"ok": False, "code": exc.code, "error": str(exc), **exc.extra}
-            tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动 agent 建模任务：{name}", name=job['name'])})
-            return {"ok": True, "job": {"id": job["id"], "name": job["name"], "stage": job["stage"]}}
+            run, title = _start_workshop(store, "model_3d.standard", args)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动建模任务：{name}", name=title)})
+            return {"ok": True, "runId": run}
 
         if name == "add_scene_actor":
             role = str(args.get("role") or "").strip()
@@ -446,16 +443,9 @@ def _exec_tool(
             return {"ok": True, "audio": {"id": entry["id"], "name": entry["name"]}}
 
         if name == "start_sound_task":
-            from . import production
-            from .workflow import api as workflow_api
-
-            wanted = str(args.get("prompt") or "").strip()
-            named = {"name": args["name"]} if args.get("name") else {}
-            files = [agent_files.confine(store, path, "attachments", assets=True) for path in args.get("attachments") or ()]
-            given = {"attachments": [production.stage_attachment(store, file) for file in files]} if files else {}
-            started = workflow_api.services(store).runtime.start("sfx.make", {"prompt": wanted, **given, **named}, title=wanted[:40] or None)
-            tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动声音设计任务：{name}", name=args.get("name") or wanted[:40])})
-            return {"ok": True, "runId": started["run_id"]}
+            run, title = _start_workshop(store, "sfx.make", args)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动声音设计任务：{name}", name=title)})
+            return {"ok": True, "runId": run}
 
         if name == "scene_control":
             act = str(args.get("action") or "").strip()
@@ -661,12 +651,16 @@ def run_studio_agent(
     context, hist = context or {}, history or []
     tool_logs: list[dict[str, Any]] = []
 
-    def not_run(line: dict[str, Any]) -> None:
-        """A call the model got wrong; what the tools did, they write down themselves."""
+    by: ai.Helper | None = None
+
+    def told_by_the_work(line: dict[str, Any]) -> None:
+        """Of the tools only a call the model got wrong; what they did, they write down themselves."""
         if line["kind"] == "tool":
             tool_logs.append({"tool": line["tool"], "ok": line["ok"], "summary": line["text"]})
+        elif turn_id and by is not None and by.kind == "channel":  # the lines of a program reach the turn by themselves
+            live_turns.append_event(turn_id, "status", line["text"])
 
-    ctx = ai.Outside(store, say=not_run, **({"stopped": cancel_event.is_set} if cancel_event else {}))
+    ctx = ai.Outside(store, say=told_by_the_work, **({"stopped": cancel_event.is_set} if cancel_event else {}))
     by = _answering(ctx)
     att_lines, pictures = _attached(store, by, context.get("attachments"))
     clean_msg = message.strip()

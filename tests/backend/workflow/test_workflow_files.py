@@ -31,12 +31,13 @@ def test_a_request_gets_an_image_url_for_every_item_and_the_reference(tmp_path: 
     frame, concept = _png(folder / "frames" / "f00.png"), _png(tmp_path / "inputs" / "concept.png")
     request = {
         "kind": "gallery_review",
-        "items": [{"id": "f00", "imagePath": frame}, {"id": "s", "imageUrl": "/production/x"}, {"id": "none"}],
+        "items": [{"id": "f00", "imagePath": frame, "referencePath": concept}, {"id": "s", "imageUrl": "/production/x"}, {"id": "none"}],
         "data": {"referenceUrl": concept, "componentId": "wall"},
     }
     out = portable_request(request, folder)
     assert [i.get("imageUrl") for i in out["items"]] == ["frames/f00.png", "/production/x", None]
     assert out["data"]["referenceUrl"].startswith("refs/") and out["data"]["componentId"] == "wall"
+    assert [i.get("referenceUrl") for i in out["items"]] == [out["data"]["referenceUrl"], None, None]
     assert request["items"][0].get("imageUrl") is None  # the stored request is not changed in place
 
 

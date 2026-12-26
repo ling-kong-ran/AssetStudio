@@ -154,6 +154,45 @@ test("图层锁定、复制和删除，触发点和贴图的增删，源文件�
   expect(errors).toEqual([]);
 });
 
+test("贴图照着附上的参考画；没画成时附件还在，重画时把原来的那张一起交出去", async ({ page }) => {
+  test.setTimeout(400_000);
+  const asked: Array<{ prompt: string; attachments: Array<{ name: string; path: string }>; soFar?: string }> = [];
+  let fails = true;
+  await page.route("**/vfx/textures/generate", (route) => {
+    asked.push(route.request().postDataJSON());
+    if (fails) return route.fulfill({ status: 422, json: { detail: "这个渠道不收参考图", code: "IMAGE_TOOL" } });
+    return route.fulfill({ json: { textureId: String(asked.length).padStart(16, "0"), prompt: asked.at(-1)!.prompt, url: `data:image/png;base64,${png(16 * asked.length).toString("base64")}` } });
+  });
+  await openWorkshop(page);
+  await openDesign(page, "melee_slash", "金色命中");
+  const editor = page.locator(".vfx-editor");
+  await editor.getByRole("button", { name: /^贴图/ }).click();
+  const attach = async (...names: string[]) => {
+    const chosen = page.waitForEvent("filechooser");
+    await editor.getByRole("button", { name: "附上参考图或视频，画贴图时照着画" }).click();
+    await (await chosen).setFiles(names.map((name, n) => ({ name, mimeType: "image/png", buffer: png(32 + n) })));
+    for (const name of names) await expect(editor.getByText(name)).toBeVisible();
+  };
+  await attach("ring.png", "wall.png");
+  await editor.getByRole("textbox", { name: "新贴图的内容" }).fill("一圈磨损的纹样");
+  await editor.scrollIntoViewIfNeeded();
+  if (process.env.SHOTS) await editor.screenshot({ path: join(process.env.SHOTS, "texture-panel.png") });
+  // What went wrong is said, and the files are still there for the next try.
+  const drawOne = editor.getByRole("button", { name: "AI 画一张" });
+  await drawOne.click();
+  await expect(editor.getByRole("alert")).toContainText("不收参考图");
+  await expect(editor.getByText("ring.png")).toBeVisible();
+  fails = false;
+  await drawOne.click();
+  await expect.poll(async () => Object.keys((await placed(page)).textures ?? {}).length).toBe(1);
+  await expect(editor.getByText("ring.png")).toHaveCount(0);
+  expect(asked.map((one) => [one.prompt, one.attachments.map((file) => file.name), one.soFar])).toEqual(Array(2).fill(["一圈磨损的纹样", ["ring.png", "wall.png"], undefined]));
+  const redraw = editor.getByRole("button", { name: "重画", exact: true });
+  await redraw.click();
+  await expect.poll(() => asked.length).toBe(3);
+  expect(asked[2]).toEqual({ prompt: "一圈磨损的纹样", attachments: [], soFar: `data:image/png;base64,${png(32).toString("base64")}` });
+});
+
 test("外部点：改名时条带跟着改，新点补全位置前不生效，还有条带用着的点不能删", async ({ page }) => {
   test.setTimeout(400_000);
   await openWorkshop(page);

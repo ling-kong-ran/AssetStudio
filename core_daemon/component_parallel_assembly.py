@@ -793,6 +793,7 @@ def run_assembly_with_sendback(
             for cid, fb in feedback_map.items():
                 state["components"][cid]["state"] = "retrying"
                 state["components"][cid]["feedback"] = fb
+                state["components"][cid]["assemblyViews"] = [str(view) for view in renders]
             save_parallel_state(job_dir, state)
 
         # Send back ONLY the offending component(s) to their own isolated contexts; keep all others untouched!

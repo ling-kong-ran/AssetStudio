@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from _workflow_model3d_helpers import install_cli, run_context
+from _workflow_model3d_helpers import assert_shown, given_pictures, install_cli, run_context
 from core_daemon.ai import programs
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store
@@ -254,6 +254,16 @@ def test_highpoly_asks_a_fresh_reviewer_and_checks_that_every_part_is_mentioned(
     assert out["bestAssembly"]["score"] == 7.5
 
 
+def test_the_reviewer_of_the_whole_sees_what_the_person_gave_besides(tmp_path, store, monkeypatch):
+    given = given_pictures(tmp_path)
+    fake = install_cli(monkeypatch, [write_result({**GOOD, "parts": {}}), write_result(GOOD)])
+    with run_context(store):
+        assemble.highpoly(review_state(tmp_path, pictures=given))
+    assert len(fake.calls) == 2
+    for call in fake.calls:  # also when its first answer goes back
+        assert_shown(call, given)
+
+
 def test_restoring_best_assembly_restores_its_artifacts_and_interfaces(tmp_path, store, monkeypatch):
     from core_daemon.workflow.model3d.state import replace_artifacts
 
@@ -328,6 +338,24 @@ def test_mixed_rework_preserves_the_geometry_of_material_only_parts(tmp_path):
     specs = plan.part_children({**state, **update})
     assert {child["key"]: child["input"]["start"] for child in specs} == {"skirt": "shape", "wall": "mat"}
     assert update["buildFeedback"]["wall"] == "too dark; keep ice"
+
+
+def test_what_a_person_circles_on_the_model_reaches_whoever_builds_the_part_again(tmp_path, store):
+    from core_daemon.workflow.model3d import plan
+
+    views = []
+    for number, shade in enumerate((60, 180)):
+        Image.new("RGB", (80, 60), (shade, 0, 0)).save(tmp_path / f"snip-{number}.png")
+        views.append(str(tmp_path / f"snip-{number}.png"))
+    state = {**review_state(tmp_path), "assetType": "rigid_assembly", "verdict": verdict(4, [issue("wall", "shape", "too low")])}
+    said = {"action": "revise", "selectedParts": ["wall"], "note": "here"}
+    with run_context(store):
+        update = assemble.apply_highpoly(state, {**said, "viewportSnips": views})
+        silent = assemble.apply_highpoly({**state, **update}, said)
+    (again,) = plan.part_children({**state, **update})
+    assert again["input"]["circled"] == views
+    # The next round is about something else: what was circled before goes with it no more.
+    assert not silent["circled"] and "circled" not in plan.part_children({**state, **update, **silent})[0]["input"]
 
 
 def test_exhausted_rework_keeps_the_best_assembly_marks_failed_and_writes_doubts(tmp_path, store):

@@ -785,6 +785,19 @@ export class TouchUpViewer {
     if (sent) { this.renderer.getContext().finish(); this.renderMs.push(performance.now() - t0); }
   }
 
+  /** What the person has in view, on a plain background: a PNG data URL. */
+  picture(): string {
+    this.render();
+    const flat = document.createElement("canvas");
+    flat.width = this.canvas.width;
+    flat.height = this.canvas.height;
+    const ink = flat.getContext("2d")!;
+    ink.fillStyle = "#ebebeb";
+    ink.fillRect(0, 0, flat.width, flat.height);
+    ink.drawImage(this.canvas, 0, 0);
+    return flat.toDataURL("image/png");
+  }
+
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.frame);

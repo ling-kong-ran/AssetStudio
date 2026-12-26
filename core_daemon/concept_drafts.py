@@ -173,6 +173,8 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
         # Modelling starts with drawings of the approved picture: said before the approval, not after it.
         "viewsWarning": turnaround_draw.missing(store) if state["state"] != "approved" else None,
     }
+    if include_paths:
+        out["references"] = [str(path) for path in _references(folder, state)]
     if state.get("channelMessage"):
         out["channelMessage"] = state["channelMessage"]
     if state.get("turnId"):
@@ -249,6 +251,21 @@ def _next_round(state: dict[str, Any]) -> int:
     return _current_round(state) + (state["state"] == "declined")
 
 
+def _select(state: dict[str, Any], candidate_id: str | None) -> None:
+    """The person speaks about the candidate they are looking at."""
+    if candidate_id is None:
+        return
+    if all(c["id"] != candidate_id for c in state["candidates"]):
+        raise Problem(422, tr("找不到选中的候选图"))
+    state["selectedCandidateId"] = candidate_id
+
+
+def _references(folder: Path, state: dict[str, Any]) -> list[Path]:
+    """What whoever draws the next picture has to see: the person's own picture, and the candidate that the person looked at last."""
+    seen = [c["file"] for c in state["candidates"] if c["id"] == state["selectedCandidateId"]]
+    return [folder / name for name in (state["sourceImage"], *seen) if name]
+
+
 def _begin(store: Store, folder: Path, state: dict[str, Any], *, action: str, note: str) -> None:
     """What the pictures of this turn show."""
     round_num = _next_round(state)
@@ -258,13 +275,15 @@ def _begin(store: Store, folder: Path, state: dict[str, Any], *, action: str, no
         state["prompt"] = concept_guide.build_redraw_prompt(description=state["description"], findings=seen.get("findings"), **wanted)
     else:
         state["prompt"] = concept_guide.build_concept_prompt(state["description"], **wanted)
+    if state["selectedCandidateId"]:
+        state["prompt"] += concept_guide.about_the_last_draft(with_source=bool(state["sourceImage"]), criticised=bool(note or state["declineNote"]))
     state["rounds"].append({"round": round_num, "at": time.time(), "action": action, "note": note, "candidateIds": []})
 
 
 def _draw(store: Store, folder: Path, state: dict[str, Any], count: int) -> None:
     """`count` candidates from the image channel, each kept as it arrives. Without a picture the draft waits for the person
     and says why."""
-    refs = [folder / state["sourceImage"]] if state["sourceImage"] else []
+    refs = _references(folder, state)
     state.update(state="generating", drawError="", toDraw=count, updatedAt=time.time())
     _save(folder, state)
     try:
@@ -437,8 +456,9 @@ def approve(
         }
 
 
-def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
-    """User declines the current candidates with feedback; draft stays open for the agent's next round."""
+def decline(store: Store, draft_id: str, *, note: str, candidate_id: str | None = None) -> dict[str, Any]:
+    """User declines the current candidates with feedback; draft stays open for the agent's next round. `candidate_id`: the one the
+    feedback is about, else the one selected so far."""
     folder = _folder(store, draft_id)
     with _working(folder) as state:
         if state["state"] == "approved":
@@ -446,6 +466,7 @@ def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
         clean_note = str(note or "").strip()
         if not clean_note:
             raise Problem(422, tr("请写明哪里不对，方便 Agent 重画"))
+        _select(state, candidate_id)
         now = time.time()
         state["state"] = "declined"
         state["declineNote"] = clean_note
@@ -464,8 +485,8 @@ def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
         return _project_for_ui(store, state, include_paths=False)
 
 
-def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[str, Any]:
-    """User asks for one more candidate in the current round."""
+def another(store: Store, draft_id: str, *, notes: str | None = None, candidate_id: str | None = None) -> dict[str, Any]:
+    """User asks for one more candidate in the current round. `candidate_id`: the one they look at, else the one selected so far."""
     if not _a_channel_draws(store):
         raise Problem(
             422,
@@ -476,6 +497,7 @@ def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[st
     with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("已确认开始建模的草稿不能再追加候选图"))
-        _begin(store, folder, state, action="another", note=str(notes or "").strip() or state["notes"])
+        _select(state, candidate_id)
+        _begin(store, folder, state, action="another", note=str(notes or "").strip())
         _draw(store, folder, state, 1)
         return _project_for_ui(store, state, include_paths=False)

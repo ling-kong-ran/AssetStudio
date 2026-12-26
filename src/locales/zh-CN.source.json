@@ -3530,12 +3530,6 @@
       "src/scene/labels.ts"
     ]
   },
-  "主干数": {
-    "text": "主干数",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "主题色": {
     "text": "主题色",
     "files": [
@@ -6076,12 +6070,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "分段数": {
-    "text": "分段数",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "分离": {
     "text": "分离",
     "files": [
@@ -7400,6 +7388,12 @@
       "src/uivector/UiTexts.tsx"
     ]
   },
+  "原来的图片属于付费特效，不交给画图的模型看": {
+    "text": "原来的图片属于付费特效，不交给画图的模型看",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
   "原来的场景不变，之后的修改保存到新场景里。": {
     "text": "原来的场景不变，之后的修改保存到新场景里。",
     "files": [
@@ -8543,18 +8537,6 @@
     "text": "同一请求 ID 对应不同命令。",
     "files": [
       "src/commandBus.ts"
-    ]
-  },
-  "同心环": {
-    "text": "同心环",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
-  "同心线": {
-    "text": "同心线",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "同样的声音换一个先后和轻重": {
@@ -18548,12 +18530,6 @@
       "src/scene/setLabels.ts"
     ]
   },
-  "曲折": {
-    "text": "曲折",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "更亮金属": {
     "text": "更亮金属",
     "files": [
@@ -19664,12 +19640,6 @@
       "src/ConceptReview.tsx"
     ]
   },
-  "枝状线": {
-    "text": "枝状线",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "柔和": {
     "text": "柔和",
     "files": [
@@ -19903,12 +19873,6 @@
     "text": "根运动模式",
     "files": [
       "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "根部线宽": {
-    "text": "根部线宽",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "格式": {
@@ -20591,6 +20555,7 @@
     "text": "正在添加文件…",
     "files": [
       "src/StudioAgentDrawer.tsx",
+      "src/VfxComposer.tsx",
       "src/WorkshopComposer.tsx",
       "src/model/Composer.tsx",
       "src/workflow/AskedFields.tsx"
@@ -20906,12 +20871,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "每条分叉": {
-    "text": "每条分叉",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "每条变体的差异": {
     "text": "每条变体的差异",
     "files": [
@@ -20978,12 +20937,6 @@
     "text": "每步确认才会停",
     "files": [
       "src/workflow/WorkflowStepper.tsx"
-    ]
-  },
-  "每段占比": {
-    "text": "每段占比",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": {
@@ -24290,12 +24243,6 @@
       "src/uivector/UiFields.tsx"
     ]
   },
-  "线条光晕": {
-    "text": "线条光晕",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "线框": {
     "text": "线框",
     "files": [
@@ -27161,12 +27108,6 @@
       "src/MotionStudio.tsx"
     ]
   },
-  "辐条数": {
-    "text": "辐条数",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "输入 {name} 可执行文件完整路径…": {
     "text": "输入 {name} 可执行文件完整路径…",
     "params": [
@@ -29393,6 +29334,12 @@
     "text": "阶段开头",
     "files": [
       "src/vfxFields.tsx"
+    ]
+  },
+  "附上参考图或视频，画贴图时照着画": {
+    "text": "附上参考图或视频，画贴图时照着画",
+    "files": [
+      "src/VfxComposer.tsx"
     ]
   },
   "附件添加失败：{message}": {

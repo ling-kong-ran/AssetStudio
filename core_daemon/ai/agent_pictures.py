@@ -104,12 +104,12 @@ def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: S
 
 def _together(given: Sequence[Path]) -> Path | None:
     """All references with their numbers on one sheet, for a tool that does not take as many as there are."""
-    from ..designing import Picture, sheet
+    from ..designing import numbered
 
     if len(given) < 2:
         return None
     path = given[0].parent / "all.png"
-    path.write_bytes(sheet([Picture(str(number), one.read_bytes()) for number, one in enumerate(given, 1)]))
+    path.write_bytes(numbered(given))
     return path
 
 

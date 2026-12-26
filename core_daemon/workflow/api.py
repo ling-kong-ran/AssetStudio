@@ -528,9 +528,11 @@ async def _sse(runtime: WorkflowRuntime, root: str, after: int, request: Request
 
 
 def _propose_edits(ctx: Any, data: dict, nodes: set[str], materials: set[str]) -> dict:
+    """`data`: the wish as `text`, the names picked as `selection`, and `picture`, what the person has in view, as a PNG data URL."""
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         raise Problem(422, tr("没有需要应用的修改"), code="WORKFLOW_NO_EDITS")
+    picture = _decode_png(data.get("picture"))
 
     def check(raw: dict) -> dict:
         proposals = raw.get("ops", [])
@@ -549,11 +551,12 @@ def _propose_edits(ctx: Any, data: dict, nodes: set[str], materials: set[str]) -
         "Use only the listed part and material names. A part edit targets {part: name} with params "
         "translate [x,y,z] in metres, rotate [x,y,z,w] quaternion, scale [x,y,z] or mirrorCopy boolean. "
         "Texture edits target {material: name, slot: baseColor} with strokes. Never supply layerPath.\n"
+        "view.png is the model as the person has it in view, with the edits made so far; the selected part is framed.\n"
         f"Parts: {sorted(nodes)}\nMaterials: {sorted(materials)}\n"
         f"Selection: {json.dumps(data.get('selection'), ensure_ascii=False)}\nRequest: {text.strip()}\n"
         'Answer {"ops": [...]}; each op has id, tool (part|texture|joint), by "agent", enabled true, label, target, params.'
     )
-    return ai.ask(ctx, instruction, check, agent=True).value
+    return ai.ask(ctx, instruction, check, files={"view.png": picture}, agent=True).value
 
 
 def _edit_routes(router: APIRouter, svc: Services) -> None:

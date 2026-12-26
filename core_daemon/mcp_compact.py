@@ -210,6 +210,22 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
             check_model_uris(store, Path(value).expanduser().resolve(), f"params.{key}")
 
 
+def _given_pictures(rows: Any, *more: str) -> list[tuple[dict[str, Any], Path]]:
+    """The rows of params.pictures of the effect tool, each with its file. `more`: what else a row may say."""
+    found = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            raise Problem(422, "params.pictures: a list of {image_path or video_path, shows}")
+        _check_params(row, "image_path", "video_path", "shows", *more, field="params.pictures[]")
+        if row.get("shows") not in ("reference", "current"):
+            raise Problem(422, "params.pictures[].shows must be reference or current")
+        if (row.get("image_path") is None) == (row.get("video_path") is None):
+            raise Problem(422, "params.pictures[]: either image_path or video_path")
+        key = "video_path" if row.get("image_path") is None else "image_path"
+        found.append((row, _validate_local_file(row[key], f"params.pictures[].{key}")))
+    return found
+
+
 def _validate_script_file(store, raw_path: Any, field: str) -> Path:
     """A Blender program file the agent names: it must sit in an agent job directory, not anywhere on disk."""
     from . import agent_files
@@ -2131,13 +2147,9 @@ def create_compact_mcp(
                 unknown = set(p) - {"op", "description", "notes", "assumption", "images", "image_path", "count", "redraw_from", "source_job_id"}
                 if unknown:
                     raise Problem(422, f"Unknown concept_draft params: {sorted(unknown)}")
-                has_input = bool(
-                    prompt
-                    or p.get("description")
-                    or p.get("images")
-                    or p.get("image_path")
-                    or p.get("redraw_from")
-                )
+                has_input = bool(prompt or p.keys() - {"op"})
+                if op == "status" and has_input:
+                    raise Problem(422, "concept_draft with operation='status' only reads the job: leave out prompt and params, or use operation='propose'")
                 if op == "status" or (job_id and not has_input and op != "propose"):
                     did = _require_str(job_id, "job_id")
                     draft = await asyncio.to_thread(concept_drafts.get_draft, store, did, include_paths=True)
@@ -2149,8 +2161,10 @@ def create_compact_mcp(
                         )
                     elif draft["state"] == "declined":
                         hint = (
-                            f"User declined the candidates with note: {draft['declineNote']!r}. "
-                            f"Revise accordingly and call concept_draft(job_id='{did}', params={{notes:..., images:[...]}}) for the next round."
+                            f"User declined the candidates with note: {draft['declineNote']!r}. Open the pictures in data.references first: "
+                            "the last one is the candidate the note is about. "
+                            f"Revise accordingly and call concept_draft(job_id='{did}', params={{notes:..., images:[...]}}) for the next round. "
+                            "The image channel gets these pictures by itself; when you draw with your own image tool, attach them to it."
                         )
                     elif draft["drawError"]:
                         hint = (
@@ -2158,9 +2172,9 @@ def create_compact_mcp(
                             f"concept_draft(job_id='{did}', operation='propose') asks for it again. You can also attach a picture from your "
                             f"own image tool with concept_draft(job_id='{did}', params={{images:['/path/to/image.png']}}), or tell the user and wait."
                         )
-                    elif not draft["candidates"] and not draft["channelAvailable"]:
+                    elif draft.get("channelMessage") and not draft["channelAvailable"]:
                         hint = (
-                            "No image channel is configured. Draw the concept picture yourself using data.prompt and "
+                            "No image channel is configured. Draw the concept picture yourself using data.prompt with data.references attached and "
                             f"attach it with concept_draft(job_id='{did}', params={{images:['/path/to/image.png']}}), or ask the user for one."
                         )
                     else:
@@ -2183,10 +2197,10 @@ def create_compact_mcp(
                     source_job_id=p.get("source_job_id"),
                     turn_id=cur_turn_id,
                 )
-                if not draft["candidates"] and not draft["channelAvailable"]:
+                if draft.get("channelMessage"):
                     hint = (
                         "No image channel is configured in AssetStudio. Draw the concept picture yourself with your own image tool "
-                        f"using data.prompt and attach it via concept_draft(job_id='{draft['id']}', params={{images:['/path/to/image.png']}}), "
+                        f"using data.prompt with data.references attached, and attach it via concept_draft(job_id='{draft['id']}', params={{images:['/path/to/image.png']}}), "
                         "or ask the user to upload a picture."
                     )
                 else:
@@ -6030,8 +6044,9 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Design, check, place, change, texture and unlock real-time game effects in the VFX workshop or Scene Director.
         Do not use to place actors/audio/cameras (use scene) or manage review notes (use frame_notes).
-        Actions: list_presets (finished effects with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}], a video is split into its telling moments; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (spends credits, takes a subscription), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
+        Actions: list_presets (finished effects with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}]; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (spends credits, takes a subscription), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook, params.pictures as for plan, current is the texture it replaces), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
         Skill: assetstudio-vfx."""
+        from .production import stage_attachment
         from .vfx import api as effects
         from .vfx import design as designing
 
@@ -6065,37 +6080,30 @@ def create_compact_mcp(
             if action == "check":
                 _check_params(p, "graph")
                 graph = await asyncio.to_thread(vfx_textures.with_pictures, store, p.get("graph"))
-                found = await asyncio.to_thread(effects.report, designing.with_blanks(graph) if isinstance(graph, dict) else graph)
+                found = await asyncio.to_thread(lambda: effects.report(*effects.described(graph)))
                 missing = designing.missing_textures(graph) if found["ok"] else {}
                 return _ok("vfx", action, {**found, "texturesToDraw": missing})
             if action == "plan":
                 _check_params(p, "color", "graph", "revision", "pictures")
                 rows = []
-                for row in p.get("pictures") or []:
-                    if not isinstance(row, dict):
-                        raise Problem(422, "params.pictures: a list of {image_path, shows, seconds?}")
-                    _check_params(row, "image_path", "video_path", "shows", "seconds")
-                    if row.get("shows") not in ("reference", "current"):
-                        raise Problem(422, "params.pictures[].shows must be reference or current")
-                    if (row.get("image_path") is None) == (row.get("video_path") is None):
-                        raise Problem(422, "params.pictures[]: either image_path or video_path")
+                for row, path in _given_pictures(p.get("pictures"), "seconds"):
                     if row.get("video_path") is not None:
-                        path = _validate_local_file(row["video_path"], "params.pictures[].video_path")
                         rows += [{"shows": row["shows"], **moment} for moment in await asyncio.to_thread(effects.moments, path)]
                         continue
-                    path = _validate_local_file(row["image_path"], "params.pictures[].image_path")
                     rows.append({"shows": row["shows"], "seconds": row.get("seconds"),
                                  "image": vfx_textures.data_url(path.read_bytes())})
-                previous = p.get("graph")
+                previous, unseen = p.get("graph"), []
                 if previous is not None:
                     previous = effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, previous))
+                    now, unseen = await asyncio.to_thread(effects.looks_now, previous, rows)
+                    rows += now
                 out = await asyncio.to_thread(
                     effects.planned, store, prompt=effects.words(prompt or "", rows, previous), category=category, color=p.get("color"),
                     revision=p.get("revision") or "", previous=previous, pictures=effects.as_pictures(rows),
                     counted={"measured": await asyncio.to_thread(effects.counted, rows)})
                 spec = {**{k: out[k] for k in ("name", "category", "color")}, "graph": designing.without_pictures(out["graph"])}
                 return _ok("vfx", action, {"spec": spec, "texturesToDraw": designing.missing_textures(out["graph"]),
-                                           "notices": [*out["notices"], *await asyncio.to_thread(designing.unsimulated, out["graph"])],
+                                           "notices": [*unseen, *out["notices"], *await asyncio.to_thread(designing.unsimulated, out["graph"])],
                                            **{k: out[k] for k in ("beats", "planner", "model")}})
             if action == "add_to_scene":
                 place = {k: float(p.pop(k, 0.0)) for k in ("x", "y", "z")}
@@ -6149,8 +6157,14 @@ def create_compact_mcp(
                     raise Problem(422, "item_id and texture (its name in the design) belong together")
                 shows = _require_str(prompt, "prompt")
                 if action == "generate_texture":
-                    _check_params(p, "grid")
-                    tex = await asyncio.to_thread(vfx_textures.generate_vfx_texture, store, prompt=shows, grid=p.get("grid"))
+                    _check_params(p, "grid", "pictures")
+                    given = _given_pictures(p.get("pictures"))
+                    so_far = [path for row, path in given if row["shows"] == "current"]
+                    if len(so_far) > 1 or any(row["shows"] == "current" and row.get("video_path") is not None for row, _ in given):
+                        raise Problem(422, "params.pictures: one image at most shows the current texture, the one that is to be replaced")
+                    tex = await asyncio.to_thread(lambda: vfx_textures.generate_vfx_texture(
+                        store, prompt=shows, grid=p.get("grid"), so_far=so_far[0].read_bytes() if so_far else None,
+                        attachments=[stage_attachment(store, path) for row, path in given if row["shows"] == "reference"]))
                 else:
                     _check_params(p, "image_path", "image_base64")
                     tex = await asyncio.to_thread(vfx_textures.import_vfx_texture, store, prompt=shows,

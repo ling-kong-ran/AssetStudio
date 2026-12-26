@@ -12,13 +12,13 @@ from typing import Any, Callable, Mapping, Sequence, TypeVar
 
 from PIL import Image
 
-from ... import ai, blueprint_vision, component_assembly, component_contracts, joints, provider_login
+from ... import ai, blueprint_vision, component_assembly, component_contracts, joints, provider_login, quality_render
 from ...const import const
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
 from ...store import Problem
-from .. import checkpointer, gates, pictures
+from .. import checkpointer, gates, inputs, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
 from . import blockout, module_plan
 
@@ -37,11 +37,14 @@ _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
 # ---------------------------------------------------------------- files
 
 
+CONCEPT_SIDE = 4096  # up to 4K: a concept drawn above 2K keeps its detail
+
+
 def save_concept(source: Path | bytes, folder: Path, name: str = "concept.png") -> Path:
     """Store an input picture as a PNG of reasonable size in the run folder."""
     with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as im:
         image = im.convert("RGBA" if "A" in im.getbands() else "RGB")
-    image.thumbnail((4096, 4096))  # up to 4K: a concept drawn above 2K keeps its detail
+    image.thumbnail((CONCEPT_SIDE, CONCEPT_SIDE))
     target = folder / name
     image.save(target)
     return target
@@ -164,8 +167,9 @@ def kind_of(state: State) -> str:
 
 
 def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
-    raw_prompt = str(state.get("prompt") or "").strip()
-    if not raw_prompt:
+    raw_prompt, references = str(state.get("prompt") or "").strip(), list[Path]()
+    given = inputs.add_to_drawing(ctx.store, state.get("pictures"), references)
+    if not raw_prompt and not references:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
     # Of this execution: running the step again is how the person gets another concept.
     task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
@@ -174,9 +178,9 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
     if not ctx.marked(asked) and (ctx.unattended() or ai.drawn(ctx, task) or pictures.drawer(ctx)):
         try:
             drawn = ai.draw(ctx, (
-                f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
-                "from slightly above, the whole object in frame, plain light background, even lighting, no text."
-            ), task=task)
+                f"Concept art of a game asset: {raw_prompt or 'the object in the references'}. One object, three-quarter view "
+                f"from slightly above, the whole object in frame, plain light background, even lighting, no text.{given}"
+            ), task=task, references=references)
         except Problem as exc:
             if exc.code != "AGENT_NO_PICTURE" or ctx.unattended():
                 raise
@@ -224,6 +228,11 @@ def _png_bytes(image: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+def _say_what_was_taken(ctx: Any, state: State) -> None:
+    stills = sum(row["seconds"] is None for row in state["pictures"])
+    ctx.log(tr("除概念图外还收到 {stills} 张参考图、{moments} 个视频画面，拆件、画图、建模和复核时都会一起看", stills=stills, moments=len(state["pictures"]) - stills))
+
+
 def intake(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     kind = kind_of(state)
@@ -236,6 +245,10 @@ def intake(state: State) -> dict[str, Any]:
     if kind == "model" and not state.get("sourceAssetId"):
         raise Problem(422, tr("导入模型需要给出模型编号"), code="WORKFLOW_BAD_INPUT")
     folder = ctx.new_dir()
+    if state.get("referencesPath"):
+        update["referencesPath"] = str(save_concept(Path(state["referencesPath"]), folder, "references.png"))
+    if state.get("pictures"):
+        _say_what_was_taken(ctx, state)
     if state.get("sheetPath"):
         update["sheetPath"] = str(save_concept(Path(state["sheetPath"]), folder, "sheet_input.png"))
     if state.get("conceptPath"):
@@ -245,7 +258,7 @@ def intake(state: State) -> dict[str, Any]:
     elif kind == "text":
         update["conceptPath"] = str(_concept_for_text(ctx, state, folder))
     if kind == "edit":
-        update.update(load_source(ctx, state, folder))
+        update.update(load_source(ctx, {**state, **update}, folder))
     if asset_type is None and kind in ("edit", "model"):
         # An existing model keeps the type its own run decided; one made elsewhere needs it from the caller.
         asset_type = requested_asset_type(update.get("assetType")) or recorded_asset_type(
@@ -374,6 +387,16 @@ BUILD_FROM_SCHEMA: dict[str, Any] = {
 }
 
 
+def add_whole_sheet(state: State, files: dict[str, Path]) -> str:
+    """Lays the four-view sheet that the person gave of the whole model beside the `files` of a question about the whole. Returns what the
+    question has to say about it."""
+    if not state.get("sheetPath"):
+        return ""
+    files["sheet.png"] = Path(str(state["sheetPath"]))
+    return ("\nsheet.png is the person's own four-view sheet of the whole model: top-left 3/4 view, top-right top view, bottom-left front "
+            "view, bottom-right right view. Boxes and positions in an image never refer to it.")
+
+
 def _build_from(state: State, chosen: list[str]) -> str:
     given = state.get("buildFrom")
     if given in BUILD_FROM:
@@ -381,9 +404,17 @@ def _build_from(state: State, chosen: list[str]) -> str:
     request = str(state.get("prompt") or "").strip()
     if not request:
         raise Problem(422, tr("局部修改需要提供修改说明 prompt 或显式指定 buildFrom"), code="WORKFLOW_BAD_INPUT")
+    ctx = gates.context()
+    files: dict[str, Any] = {f"{cid}_{side}.png": picture for cid in chosen
+                             for side, picture in quality_render.both_sides(state["built"][cid]["glbPath"]).items()}
+    given = "\nThe pictures with the names of these parts show each as it is now, from in front and from behind."
+    if state.get("conceptPath") and Path(state["conceptPath"]).is_file():
+        files["concept.png"] = Path(state["conceptPath"])
+        given += "\nconcept.png is the concept of the whole model."
+    given += inputs.add_to_question(ctx.store, state.get("pictures"), files)
     return ai.ask(
-        gates.context(), BUILD_FROM_PROMPT.format(parts=", ".join(chosen), request=request), _check_build_from,
-        schema=BUILD_FROM_SCHEMA, agent=True,
+        ctx, BUILD_FROM_PROMPT.format(parts=", ".join(chosen), request=request) + given, _check_build_from,
+        files=files, schema=BUILD_FROM_SCHEMA, agent=True,
     ).value["buildFrom"]
 
 
@@ -396,13 +427,15 @@ def load_source(ctx: Any, state: State, folder: Path) -> dict[str, Any]:
     if touch_ups and not ctx.marked("source-touch-ups"):
         ctx.records.put_edits(ctx.root_run_id, touch_ups)
         ctx.mark("source-touch-ups", lasting=True)  # what the person does with them from now on stays
+    if loaded.get("conceptPath") and state.get("conceptPath"):  # the parts of the model have their boxes in its own concept
+        loaded["pictures"] = [{"path": state["conceptPath"], "seconds": None}, *(state.get("pictures") or [])]
     chosen = _selected(state, loaded["components"])
     request = str(state.get("prompt") or "").strip()
     if not request:
         raise Problem(422, tr("局部修改需要提供修改说明 prompt"), code="WORKFLOW_BAD_INPUT")
     return {
         **loaded, "rebuild": chosen, "buildFeedback": {cid: request for cid in chosen},
-        "buildFrom": _build_from(state, chosen),
+        "buildFrom": _build_from({**state, **loaded}, chosen),
     }
 
 
@@ -514,10 +547,12 @@ def budget(state: State) -> dict[str, Any]:
     )
     if not user_prompt:
         prompt_body = prompt_body.replace("The whole model: . ", "")
+    ctx, files = gates.context(), {"concept.png": Path(concept)} if concept else {}
+    given = add_whole_sheet(state, files) + inputs.add_to_question(ctx.store, state.get("pictures"), files)
     raw = _ask_once(
-        gates.context(), "budget", prompt_body,
+        ctx, "budget", prompt_body + given,
         _check_budget({cid: len(state["components"][cid]["placements"]) for cid in state["order"]}),
-        files={"concept.png": Path(concept)} if concept else {}, schema=_budget_schema(list(state["order"])),
+        files=files, schema=_budget_schema(list(state["order"])),
     )
     return {"budget": _clean_budget(raw, platform)}
 
@@ -1150,13 +1185,11 @@ SECOND_LOOK_SCHEMA: dict[str, Any] = {
 }
 
 
-def _correct_placements(state: State, files: dict[str, Path]) -> dict:
+def _correct_placements(state: State, files: dict[str, Path], given: str = "") -> dict:
     """Correct a measured blockout without regenerating a validated inventory."""
     parts = [state["components"][cid] for cid in state["order"]]
     length = state["targetLength"]
     info = state["blockout"]
-    if info.get("overlayPath") and Path(info["overlayPath"]).is_file():
-        files["overlay.png"] = Path(info["overlayPath"])
     positions = {pl["id"]: pl for part in parts for pl in part["placements"]}
     suggested = blockout.placement_suggestions(state.get("camera") or {}, list(positions.values()))
     occlusion = info.get("occlusion") or {}
@@ -1208,7 +1241,7 @@ def _correct_placements(state: State, files: dict[str, Path]) -> dict:
         "for a suggested center. Otherwise return only changed fields as JSON "
         '{"changes":[{"id":"placement_id","centerYUp":[0,1,0],"sizeYUp":[1,2,1],"rotationYDeg":0}]}. '
         'If no correction is justified return {"changes":[]}. Evidence: '
-        + json.dumps(evidence, separators=(",", ":"), ensure_ascii=False),
+        + json.dumps(evidence, separators=(",", ":"), ensure_ascii=False) + given,
         apply, files=files, schema=PLACEMENT_CORRECTION_SCHEMA, agent=True,
     ).value
 
@@ -1218,7 +1251,7 @@ def _split_name(state):
     return f"split:round{int(state.get('planRound') or 0)}"
 
 
-def _module_split(state, files, most):
+def _module_split(state, files, most, given_pictures=""):
     from .camera_lines import camera_prior
 
     capacity = gates.context().parallel_capacity()
@@ -1264,12 +1297,12 @@ def _module_split(state, files, most):
         )
     return _ask_once(
         gates.context(), _split_name(state),
-        module_plan.lead_request(capacity, most, prior, outline) + extra_note + "\n" + _feedback(state),
+        module_plan.lead_request(capacity, most, prior, outline) + extra_note + "\n" + _feedback(state) + given_pictures,
         check, files=files, schema=MODULE_SPLIT_SCHEMA,
     )
 
 
-def _second_look_modules(state, files, parts, length, design, room):
+def _second_look_modules(state, files, parts, length, design, room, given=""):
     def check(raw):
         if isinstance(raw.get("missing"), dict):
             _check_room(sum(len(rows) for rows in raw["missing"].values() if isinstance(rows, list)), room)
@@ -1285,7 +1318,7 @@ def _second_look_modules(state, files, parts, length, design, room):
         gates.context(),
         module_plan.CHECK.replace("{room}", str(room)) + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
         "[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],options?]. Y-up metres, +Z front. "
-        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}) + "\n" + _grown_text(parts),
+        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}) + "\n" + _grown_text(parts) + given,
         check, files=files, schema=MODULE_SECOND_LOOK_SCHEMA, agent=True,
     ).value
 
@@ -1296,6 +1329,13 @@ def split(state: State) -> dict[str, Any]:
     if not concept:
         raise Problem(422, tr("拆件需要一张概念图"), code="WORKFLOW_NO_CONCEPT")
     files = {"concept.png": Path(concept)}
+    given = drawn = add_whole_sheet(state, files)
+    whole = dict(files)
+    overlay = (state.get("blockout") or {}).get("overlayPath")
+    if overlay and Path(overlay).is_file():
+        files["overlay.png"] = Path(overlay)
+        given += "\noverlay.png shows the rough model of your previous plan laid over concept.png."
+    given += inputs.add_to_question(ctx.store, state.get("pictures"), files)
     most = const("model3d.part_kinds")  # once: what the planner is told and what its answer is held to are the same
     explicit_asset_type = _given_asset_type(state)
     # A person who raised the limit this plan had used up wants a finer one, not the same parts in better places.
@@ -1305,11 +1345,11 @@ def split(state: State) -> dict[str, Any]:
                       and (state.get("blockout") or {}).get("passed") is False)
     plan = {}
     if correcting:
-        plan = {**_correct_placements(state, files), "modulePlan": state.get("modulePlan")}
+        plan = {**_correct_placements(state, files, given), "modulePlan": state.get("modulePlan")}
     elif (explicit_asset_type != "organic_character"
           and state.get("inputKind") == "concept" and not state.get("sheetPath")
           and getattr(ctx, "unattended", lambda: False)()):
-        plan = _module_split(state, files, most)
+        plan = _module_split(state, files, most, given)
     plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
     if not plan or "parts" not in plan:
         if not state.get("planRound"):
@@ -1334,7 +1374,7 @@ def split(state: State) -> dict[str, Any]:
         checked = check_split if effective_for_prompt else _check_split_with_type
         plan = _ask_once(
             ctx, _split_name(state),
-            SPLIT_PROMPT.format(most=most, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
+            SPLIT_PROMPT.format(most=most, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance + given,
             _only_fields("parts", lambda raw: checked(raw, most)), files=files, schema=SPLIT_SCHEMA,
         )
         if plan_asset_type and "assetType" not in plan:
@@ -1346,6 +1386,8 @@ def split(state: State) -> dict[str, Any]:
     else:
         raise Problem(502, tr("拆件规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
     parts, length = plan["parts"], plan["targetLength"]
+    files = whole  # the overlay shows the plan before this one
+    given = drawn + inputs.add_to_question(ctx.store, state.get("pictures"), files)
     room = most - len(parts)
     old = state.get("components") or {}
     # A proportional correction with exactly the same inventory already had this coverage check, with the same room for more.
@@ -1362,7 +1404,7 @@ def split(state: State) -> dict[str, Any]:
             coverage = module_plan.inventory_coverage(parts, image)
         audited = not module_plan.inventory_complete(coverage)
         if audited:
-            parts = _second_look_modules(state, files, parts, length, design, room)
+            parts = _second_look_modules(state, files, parts, length, design, room, given)
         design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
         design["conceptSha256"] = _file_sha(Path(concept))
         design = finish_layers.prepare(design)
@@ -1370,7 +1412,7 @@ def split(state: State) -> dict[str, Any]:
     elif not same_inventory:
         listed = len(parts)
         parts = ai.ask(
-            ctx, SECOND_LOOK_PROMPT.format(listing=_listing(parts), length=length, room=_room(room), grown=_grown_text(parts)),
+            ctx, SECOND_LOOK_PROMPT.format(listing=_listing(parts), length=length, room=_room(room), grown=_grown_text(parts)) + given,
             _only_fields("missing", _check_missing(length, parts, room), parts, length), files=files, schema=SECOND_LOOK_SCHEMA, agent=True,
         ).value
         if len(parts) > listed:
@@ -1686,6 +1728,7 @@ def part_children(state: State) -> list[ChildSpec]:
     contracts = _part_contracts(state)
     asset_type = asset_type_of(state)
     review_round = int(state.get("reviewRound") or 0)
+    compared = (state.get("renders") or {}).get("compare") if state.get("rebuild") else None
     asked_for = _asked_for(state)
     for cid in wanted:
         comp = components.get(cid) or {"id": cid, "label": cid}
@@ -1714,12 +1757,15 @@ def part_children(state: State) -> list[ChildSpec]:
             "input": {
                 "component": comp, "contract": contract,
                 "sheet": (state.get("sheets") or {}).get(cid) or {}, "conceptPath": state.get("conceptPath"),
+                "pictures": state.get("pictures") or [],
                 "assetType": asset_type,
                 "platform": state.get("platform") or "pc",
                 "request": (state.get("buildFeedback") or {}).get(cid),
                 "start": start_stage,
                 "previous": previous,
                 "assemblyRevision": review_round if state.get("rebuild") else 0,
+                **({"assemblyComparison": compared} if compared else {}),
+                **({"circled": state["circled"]} if state.get("rebuild") and state.get("circled") else {}),
             },
         })
     if (asset_type != "organic_character" and state.get("modulePlan") and (state.get("inputKind") == "concept" or (

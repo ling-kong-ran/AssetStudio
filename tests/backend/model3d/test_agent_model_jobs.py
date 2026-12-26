@@ -1,6 +1,7 @@
 """Agent modelling jobs: running the CLI, what a delivery needs, how a stopped job ends, and the assistant around them."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -9,8 +10,10 @@ import textwrap
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -21,6 +24,7 @@ from core_daemon.sound_design import make
 from core_daemon.store import Problem, Store
 
 from ai_stand_ins import in_place_of_the_network
+from glb_fixture import sample_glb
 from joint_fixtures import chest
 from other_programs import installed, started_instead
 from places import ROOT
@@ -650,6 +654,28 @@ def test_the_budget_is_the_agents_estimate_or_an_error(store: Store, tmp_path: P
     _use_script(store, tmp_path, "BrokenEstimator", "raise SystemExit(1)")
     with pytest.raises(Problem):
         agent_model_jobs.estimate_modeling_budget(store, prompt="冰霜科幻要塞", platform="pc")
+
+
+def _pixels(data: bytes | Path) -> np.ndarray:
+    with Image.open(io.BytesIO(data) if isinstance(data, bytes) else data) as picture:
+        return np.asarray(picture.convert("RGB"))
+
+
+def test_the_estimate_sees_the_model_it_is_about(store: Store, tmp_path: Path, monkeypatch) -> None:
+    asked = []
+
+    def ask(ctx, instruction, check, *, files):
+        asked.append((instruction, {name: _pixels(data) for name, data in files.items()}))
+        return SimpleNamespace(value=check({"maxTriangles": 1500, "category": "architecture", "lodLevels": [1.0]}))
+
+    monkeypatch.setattr(agent_model_jobs.ai, "ask", ask)
+    asset = store.import_bytes(sample_glb(), "model.glb")
+    agent_model_jobs.estimate_modeling_budget(store, prompt="Tower", asset_id=asset["id"])
+    instruction, files = asked[0]
+    assert set(files) == {"model_front.png", "model_behind.png"} and "model_front.png and model_behind.png show it as it is now" in instruction
+    assert all(len(np.unique(one.reshape(-1, 3), axis=0)) > 1 for one in files.values()), "not an empty picture"
+    agent_model_jobs.estimate_modeling_budget(store, prompt="a tower")
+    assert asked[1][1] == {} and ".png" not in asked[1][0]
 
 
 @pytest.mark.parametrize("wrong", [{"category": "castle"}, {"maxTriangles": 20}, {"lodLevels": [1.0, "half"]}, {"lodLevels": []}])

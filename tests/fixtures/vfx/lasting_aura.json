@@ -76,28 +76,9 @@
      "glow": 2.2,
      "opacity": 1,
      "mask": {
-      "type": "rings",
-      "lines": [
-       {
-        "radius": 0.93,
-        "width": 0.02,
-        "segments": 0,
-        "fill": 1
-       },
-       {
-        "radius": 0.8,
-        "width": 0.06,
-        "segments": 24,
-        "fill": 0.35
-       },
-       {
-        "radius": 0.55,
-        "width": 0.012,
-        "segments": 0,
-        "fill": 1
-       }
-      ],
-      "spokes": 0,
+      "type": "ring",
+      "radius": 0.9,
+      "width": 0.05,
       "softness": 0.4
      }
     }

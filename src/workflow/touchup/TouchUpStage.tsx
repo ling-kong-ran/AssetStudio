@@ -477,10 +477,10 @@ export default function TouchUpStage({ target, tool: startTool = "part", part: s
   };
 
   const askAi = async () => {
-    if (!ask.trim()) return;
+    if (!ask.trim() || !viewer) return;
     setBusy("agent");
     try {
-      const res = await editsApi.agent(target, ask.trim(), selected ? [selected] : []);
+      const res = await editsApi.agent(target, ask.trim(), selected ? [selected] : [], viewer.picture());
       const add = res.ops.map((o) => ({ ...o, id: uid(), by: "agent" as const, enabled: true }));
       push([...opsRef.current, ...add]);
       setAsk("");
@@ -700,7 +700,7 @@ export default function TouchUpStage({ target, tool: startTool = "part", part: s
         <input type="text" className="input" value={ask} disabled={busy !== ""} aria-label={t("说一句话让 AI 改")}
           placeholder={selected ? t("说一句话让 AI 改「{name}」", { name: label(selected) }) : t("说一句话让 AI 改，没选中就由 AI 自己找")}
           onChange={(e) => setAsk(e.target.value)} />
-        <button type="submit" className="btn btn-secondary" disabled={busy !== "" || !ask.trim()}>
+        <button type="submit" className="btn btn-secondary" disabled={busy !== "" || !ask.trim() || !viewer}>
           {busy === "agent" ? <Loader2 className="i is-spinning" /> : null}{t("交给 AI")}
         </button>
       </form>

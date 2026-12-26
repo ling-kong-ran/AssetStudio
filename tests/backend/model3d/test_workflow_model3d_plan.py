@@ -11,7 +11,8 @@ import pytest
 from PIL import Image
 
 import image_channel
-from _workflow_model3d_helpers import FakeStore, allow_kinds, answer, fortress_parts, install_cli, run_context
+from _workflow_model3d_helpers import (FakeStore, allow_kinds, answer, assert_shown, fortress_parts, given_pictures, install_cli,
+                                      run_context)
 from core_daemon import ai, const
 from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
@@ -276,6 +277,80 @@ def test_measured_replan_returns_placement_changes_only(store, concept, monkeypa
     assert update["redraw"] == ["wall"] and update["components"]["wall"]["details"] == wall["details"]
 
 
+def test_every_question_of_the_plan_shows_what_the_person_gave_besides(store, concept, monkeypatch, tmp_path):
+    given = given_pictures(tmp_path)
+    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []}), answer({"changes": []}),
+                                    answer(fortress_parts()), answer({"missing": []})])
+    first = {"conceptPath": concept, **RIGID, "pictures": given}
+    measured = _split_state(conceptPath=concept, blockout={"issues": ["wall too tall"], "passed": False}, pictures=given, planRound=1)
+    with run_context(store):
+        plan.split(first)
+        plan.split(measured)
+        plan.split({**measured, "planFeedback": "the gate is wider", "planRound": 2})
+        assert len(cli.calls) == 5, "the plan, its second look, the measured correction, the plan the person sent back, its second look"
+        for call in cli.calls:
+            assert_shown(call, given)
+        state = _split_state(conceptPath=concept, pictures=given)
+        cli.replies.append(answer(_estimate(state)))
+        plan.budget(state)
+        assert_shown(cli.calls[-1], given)
+        # A run without them is asked as before.
+        cli.replies += [answer(fortress_parts()), answer({"missing": []})]
+        plan.split({"conceptPath": concept, **RIGID, "planRound": 7})
+    assert "The person gave" not in cli.calls[-2]["instruction"] and "reference_1.png" not in cli.calls[-2]["files"]
+
+
+def test_the_sheet_a_person_gave_of_the_whole_is_shown_to_the_planner_and_the_estimate(store, concept, monkeypatch, tmp_path):
+    sheet = tmp_path / "views.png"
+    four_view_sheet(sheet)
+    state = {"conceptPath": concept, "sheetPath": str(sheet), "inputKind": "sheet", **RIGID}
+    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
+    with run_context(store):
+        planned = plan.split(state)
+        cli.replies.append(answer(_estimate(planned)))
+        plan.budget({**state, **planned})
+    assert len(cli.calls) == 3
+    for call in cli.calls:
+        assert (call["dir"] / "sheet.png").read_bytes() == sheet.read_bytes()
+        assert "sheet.png is the person's own four-view sheet" in call["instruction"]
+
+
+@pytest.mark.parametrize("asked", ["the person", "the measurement"])
+def test_a_plan_that_is_sent_back_is_seen_over_the_concept(store, concept, monkeypatch, tmp_path, asked):
+    overlay = tmp_path / "overlay_1.png"
+    Image.new("RGB", (30, 20), (0, 200, 0)).save(overlay)
+    state = _split_state(conceptPath=concept, planRound=1, blockout={"overlayPath": str(overlay), "issues": ["wall too tall"], "passed": False})
+    if asked == "the person":
+        state.update(blockout.apply_blockout(state, {"action": "replan", "note": "the gate is too far left", "sourceChannel": "in_app"}))
+        cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
+    else:
+        cli = install_cli(monkeypatch, [answer({"changes": []})])
+    with run_context(store):
+        update = plan.split(state)
+    assert (cli.calls[0]["dir"] / "overlay.png").read_bytes() == overlay.read_bytes()
+    assert "overlay.png shows the rough model of your previous plan" in cli.calls[0]["instruction"]
+    assert ("the gate is too far left" in cli.calls[0]["instruction"]) == (asked == "the person")
+    # The second look is about the new plan, and that has no rough model yet.
+    assert all("overlay.png" not in call["files"] and "overlay.png" not in call["instruction"] for call in cli.calls[1:])
+    assert not (update["blockout"] or {}).get("overlayPath")
+
+
+def test_however_many_pictures_there_are_each_is_a_file_of_its_own_and_only_a_video_shares_one(catalog, concept, monkeypatch, tmp_path):
+    given = given_pictures(tmp_path, 15)
+    for number, row in enumerate(given[12:]):
+        row.update(seconds=number / 2, video=1)
+    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
+    with run_context(catalog):
+        plan.split({"conceptPath": concept, **RIGID, "pictures": given})
+    call = cli.calls[0]
+    assert_shown(call, given[:12])
+    assert len([name for name in call["files"] if name.startswith("reference_")]) == 13
+    assert "reference_13.png is 3 moments of a video the person gave, one after another, each with its second above it." in call["instruction"]
+    with Image.open(call["dir"] / "reference_13.png") as sheet:
+        colours = {pixel for _, pixel in sheet.convert("RGB").getcolors(1 << 24)}
+    assert {(250, 10 * number, 5) for number in (12, 13, 14)} <= colours and (250, 110, 5) not in colours
+
+
 def test_proportional_correction_does_not_repeat_coverage_review(store, concept, monkeypatch):
     revised = fortress_parts()
     revised["parts"][0]["placements"][0]["sizeYUp"][1] *= .95
@@ -521,6 +596,13 @@ def test_part_children_carry_contract_and_only_the_wanted_parts(store):
     assert "sourceSheetPath" not in spec["input"]["contract"]
 
 
+def test_a_part_the_review_of_the_whole_sends_back_gets_its_comparison(store):
+    state = _split_state(renders={"compare": "compare.png"}, buildFrom="shape", reviewRound=1, buildFeedback={"wall": "too low"})
+    (again,) = plan.part_children({**state, "rebuild": ["wall"]})
+    assert again["input"]["assemblyComparison"] == "compare.png" and again["input"]["request"] == "too low"
+    assert not any("assemblyComparison" in spec["input"] for spec in plan.part_children(state))
+
+
 def test_intake_saves_the_concept_and_routes_by_kind(store, tmp_path, concept):
     with run_context(store):
         update = plan.intake({"conceptPath": concept, "prompt": "fort", **RIGID})
@@ -554,6 +636,19 @@ def test_text_without_image_makes_a_concept_with_the_image_channel(catalog, conc
         assert update["inputKind"] == "text" and Image.open(update["conceptPath"]).size == (300, 200)
         assert len(seen) == 1 and "ice fortress" in seen[0][1]
         assert [d["what"] for d in ctx.doubts] == (["smaller than asked"] if _ == 1 else [])
+
+
+@pytest.mark.parametrize("prompt", ["an ice fortress", ""])
+def test_a_concept_for_a_video_is_drawn_from_its_moments(catalog, concept, monkeypatch, tmp_path, prompt):
+    given, sent = given_pictures(tmp_path), []
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: image_channel.MINE)
+    image_channel.painter(monkeypatch, lambda prompt, refs: (sent.append((prompt, refs)), Path(concept).read_bytes())[1])
+    with run_context(catalog, receipts=True):
+        update = plan.intake({**TEXT, "prompt": prompt, "pictures": given})
+    (asked, refs), = sent
+    assert refs == [Path(row["path"]).read_bytes() for row in given]
+    assert "Reference 3 is the moment at 1.5 s of a video the person gave." in asked and prompt in asked
+    assert Image.open(update["conceptPath"]).size == (300, 200)
 
 
 @pytest.mark.parametrize("ending", [TimeoutError("late"), KeyboardInterrupt()], ids=repr)
@@ -828,6 +923,31 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
     with pytest.raises(Problem, match="nonesuch.*ghost") as err:
         edit(store, parts=["nonesuch", "ghost"], buildFrom="mat", prompt="repaint")
     assert err.value.status == 422
+
+
+def test_an_edit_shows_what_the_person_gave_and_keeps_the_concept_the_boxes_belong_to(tmp_path, model_glb, monkeypatch, concept):
+    store, given = EditStore(tmp_path, model_glb), given_pictures(tmp_path)
+    cli = install_cli(monkeypatch, [answer({"buildFrom": "mat"})])
+    chosen = sorted(plan.split_model_nodes(model_glb, tmp_path / "p")["components"])[0]
+    update = edit(store, parts=[chosen], prompt="make it like this", pictures=given)
+    assert_shown(cli.calls[0], given)
+    for side in ("front", "behind"):
+        with Image.open(cli.calls[0]["dir"] / f"{chosen}_{side}.png") as now:
+            assert len(now.convert("RGB").getcolors(1 << 24)) > 1, "the part as it is, before it is decided what of it stays"
+    assert "show each as it is now" in cli.calls[0]["instruction"] and "concept.png" not in cli.calls[0]["files"]
+    spec, = plan.part_children({**update, **RIGID, "pictures": given})
+    assert spec["input"]["pictures"] == given
+    # The model has a concept of its own, in which its parts were found: the new picture goes along instead of taking its place.
+    own = tmp_path / "own.png"
+    Image.new("RGB", (50, 50)).save(own)
+    loaded = {**plan.split_model_nodes(model_glb, tmp_path / "q"), "conceptPath": str(own)}
+    monkeypatch.setattr(plan, "_run_state", lambda ctx, asset_id: dict(loaded))
+    cli.replies.append(answer({"buildFrom": "mat"}))
+    update = edit(store, parts=[chosen], prompt="like this", conceptPath=concept, pictures=given)
+    assert update["conceptPath"] == str(own) and update["pictures"][1:] == given
+    assert (cli.calls[1]["dir"] / "concept.png").read_bytes() == own.read_bytes()
+    assert_shown(cli.calls[1], update["pictures"])
+    assert Image.open(update["pictures"][0]["path"]).size == (300, 200)
 
 
 def test_edit_with_a_given_build_start_asks_nobody(tmp_path, model_glb, monkeypatch):

@@ -14,13 +14,15 @@ FLOW = {**MINE, "id": "google_flow", "protocol": "google_flow"}
 
 def artist(monkeypatch, draw, chosen=MINE, warning=None):
     """`draw(prompt, task)` gives the pictures of the image channel, as bytes, or raises. What is returned are the settings the test may
-    change: `chosen` (None: no channel is set up) and `warning`, what the channel says about its pictures."""
+    change: `chosen` (None: no channel is set up) and `warning`, what the channel says about its pictures. `shown`: for each
+    drawing what was asked for and the pictures that went with it, as bytes."""
     from core_daemon.ai import channels, pictures, work
 
-    settings = SimpleNamespace(chosen=chosen, warning=warning)
+    settings = SimpleNamespace(chosen=chosen, warning=warning, shown=[])
 
     def from_channel(ctx, channel, prompt, references, task, look):
         by = work.by_channel(channel)
+        settings.shown.append((prompt, [Path(one).read_bytes() for one in references]))
         return pictures.Raw(draw(prompt, task), by, {"provider": by.label, "model": by.model}, settings.warning)
 
     monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: settings.chosen)
