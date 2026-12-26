@@ -54,7 +54,7 @@ function Sound({ path, seconds, label, on, onToggle }: { path: string; seconds: 
 
 /** The takes of a sound: every one can be heard and looked at, and any number of them is kept. The version before a change is
  * there to compare with. */
-export default function AudioReview({ request, kept, onKeep, onZoom }: { request: InterruptRequest; kept: (item: InterruptItem) => boolean; onKeep: (item: InterruptItem, keep: boolean) => void; onZoom: (item: InterruptItem) => void }) {
+export default function AudioReview({ request, kept, onKeep, onZoom }: { request: InterruptRequest; values: Record<string, unknown>; onValues: (values: Record<string, unknown>) => void; kept: (item: InterruptItem) => boolean; onKeep: (item: InterruptItem, keep: boolean) => void; onZoom: (item: InterruptItem) => void }) {
   const t = useT();
   const [playing, setPlaying] = useState<string | null>(null);
   const { marks = [], notes = [], before } = (request.data ?? {}) as AudioData;

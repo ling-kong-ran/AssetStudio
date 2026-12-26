@@ -139,6 +139,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
     if (ask === "pick") { if (o.action === "approve") d.itemDecisions = { [picked!]: { accept: true, pick: true } }; }
     else if (request.items.length > 0 && ask !== "confirm") d.itemDecisions = decisions();
     if (fields.length > 0) d.formValues = Object.fromEntries(fields.map((f) => [f.id, handedIn(f, value(f))]));
+    if (audio && Object.keys(values).length) d.formValues = values;
     if (note.trim()) d.note = note.trim();
     onSend(d);
   };
@@ -228,7 +229,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
           <div className="wf-cards-wrap">
             {error && <div className="wf-audit bad" role="alert">{error}</div>}
             {rows.length > 0 && <div className="wf-fields wf-gallery-fields">{rows}</div>}
-          {audio ? <AudioReview request={request} kept={(it) => state(it).ok} onKeep={(it, ok) => patch(it, { ok })} onZoom={setZoom} /> : <div className="wf-cards is-asked">
+          {audio ? <AudioReview request={request} values={values} onValues={setValues} kept={(it) => state(it).ok} onKeep={(it, ok) => patch(it, { ok })} onZoom={setZoom} /> : <div className="wf-cards is-asked">
             {(request.domain === "model_3d" && gallery
               ? [...request.items].sort((a, b) => reviewPriority(a) - reviewPriority(b))
               : request.items).map((it) => (
@@ -241,7 +242,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
       <footer className={"wf-ov-foot" + (place.tight ? " is-tight" : "")}>
         {rest.map((o) => (
           <button key={o.action + o.label} type="button" className={optionClass(o, false)}
-            disabled={busy || (o.requiresNote && !note.trim() && !(replanOnly && bad.length && !missing)) || (o.action === "review" && !!note.trim())}
+            disabled={busy || (o.requiresNote && !note.trim() && !(audio && o.action === "revise" && values.listening) && !(replanOnly && bad.length && !missing)) || (o.action === "review" && !!note.trim())}
             onClick={() => send(o)}>{o.label}</button>
         ))}
         <span className="spacer" />
