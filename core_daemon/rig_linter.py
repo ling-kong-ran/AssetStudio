@@ -469,9 +469,9 @@ def motion_issues(kin: dict[str, Any]) -> list[dict[str, Any]]:
         issues.append({"severity": "error", "code": code, "message": message, "frames": frames, "autoFixable": True})
 
     if frames := kin["skatingFrames"]:
-        add("FOOT_SKATING", frames, tr("踩在地上的脚在滑动（最快每秒 {speed} 米，共滑 {slip} 米，从第 {frame} 帧起）", speed=f"{kin['maxFootSkatingMps']:.2f}",
-                                       slip=f"{kin['totalFootSlipMeters']:.2f}", frame=frames[0]))
-    if kin["maxGroundPenetrationMeters"] > 0.035:
+        add("FOOT_SKATING", frames, tr("踩在地上的脚在滑动（最快每秒 {speed} 米，共滑 {slip} 米，从第 {frame} 帧起）", speed=f"{kin['maxFootSkatingMps']:.3g}",
+                                       slip=f"{kin['totalFootSlipMeters']:.3g}", frame=frames[0]))
+    if kin["sinksIntoGround"]:
         frames = kin["penetrationFrames"]
         add("GROUND_PENETRATION", frames, tr("脚低于地面（最深 {n} 厘米，共 {count} 帧，从第 {frame} 帧起）", n=f"{kin['maxGroundPenetrationMeters'] * 100:.1f}",
                                              count=kin["penetrationFrameCount"], frame=frames[0]))

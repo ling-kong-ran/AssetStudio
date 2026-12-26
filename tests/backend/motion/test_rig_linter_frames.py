@@ -29,6 +29,29 @@ def test_recorded_clips_have_no_fault_but_their_real_ones(slug):
     assert list(found(clip, skeleton_standard=standard)) == REAL_FAULTS.get(slug, [])
 
 
+def scaled(clip: bytes, size: float) -> bytes:
+    """The same motion of a body so many times as big."""
+    doc = motion_edit._load_glb(clip)
+    for node in doc.gltf["nodes"]:
+        node["translation"] = [value * size for value in node.get("translation", (0, 0, 0))]
+    for animation in doc.gltf["animations"]:
+        for channel in animation["channels"]:
+            if channel["target"]["path"] == "translation":
+                sampler = animation["samplers"][channel["sampler"]]
+                moved = motion_edit._read_accessor(doc, sampler["output"]) * size
+                sampler["output"] = motion_edit._append_float32_accessor(doc, moved.astype(np.float32), "VEC3")
+    return motion_edit._dump_glb(doc)
+
+
+@pytest.mark.parametrize("size", [0.05, 20])
+@pytest.mark.parametrize("slug", ["walk_cycle", "sword_slash", "jump_start", "casual_idle_breath"])
+def test_a_mouse_and_a_giant_are_judged_like_a_person(slug, size):
+    """The feet of a small body slide as visibly over a few millimetres, and those of a giant do not over a few centimetres."""
+    standard = preset_store.bundled("motion")[f"motion.{slug}"]["meta"]["skeletonStandard"]
+    clip = motion_library.load_preset_glb_bytes(slug)
+    assert found(scaled(clip, size), skeleton_standard=standard) == found(clip, skeleton_standard=standard)
+
+
 def feet(clip: bytes, standard: str) -> dict[str, np.ndarray]:
     sampled = motion_edit._SampledClip(motion_edit._load_glb(clip), 0, 30.0, skeleton_standard=standard)
     world = sampled.world()

@@ -194,12 +194,16 @@ def _q_mul_batch(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     )
 
 
-# What the recorded clips that ship with the app stay within, with some room.
+# What the recorded clips that ship with the app stay within, with some room. Metres are those of a person: a body twice as big
+# has twice as many of each.
 FAST = 3800.0  # degrees per second a joint may turn
 SNAP = 3000.0  # degrees per second one frame may turn faster than both of its neighbours: more is a flip, not a swing
 NEAR = 0.03  # metres above its rest height at which a joint of the foot still touches the ground
 SLIDE = 0.35  # metres per second of a foot that carries the body
 SLID_S = 0.2  # seconds a slide lasts before anyone sees it
+STAYS = 0.18  # metres the root of a clip that walks on the spot may go
+UNDER = 0.005  # metres under the ground that are counted
+SUNK = 0.035  # metres under the ground that anyone sees
 
 
 def _compute_angular_velocity_stats(times: np.ndarray, quats: dict[str, np.ndarray]) -> dict[str, Any]:
@@ -225,9 +229,9 @@ def _compute_angular_velocity_stats(times: np.ndarray, quats: dict[str, np.ndarr
     }
 
 
-def _belt(roots: np.ndarray, steps: list[np.ndarray], low: list[np.ndarray]) -> np.ndarray:
+def _belt(roots: np.ndarray, steps: list[np.ndarray], low: list[np.ndarray], size: float) -> np.ndarray:
     """(x, z) speed of the ground under a clip that walks on the spot: that of its planted feet."""
-    if float(np.ptp(roots[:, 0]) + np.ptp(roots[:, 2])) >= 0.18 or not any(on.any() for on in low):
+    if float(np.ptp(roots[:, 0]) + np.ptp(roots[:, 2])) >= STAYS * size or not any(on.any() for on in low):
         return np.zeros(2)
     return np.median(np.concatenate([step[on] for step, on in zip(steps, low)]), axis=0)
 
@@ -238,9 +242,10 @@ def _compute_foot_and_root_metrics(
     feet: dict[str, list[tuple[np.ndarray, float]]],
     *,
     standing: float,
+    size: float,
 ) -> dict[str, Any]:
     """`feet`: the joints of every foot, each with its places and its height when the foot is flat on the ground.
-    `standing`: the height of the root at rest."""
+    `standing`: the height of the root at rest. `size`: how big the body is, 1 for a person."""
     n = len(times)
     dts = np.maximum(np.diff(times), 1e-4)
     # A foot goes under the ground with its lowest joint.
@@ -255,21 +260,22 @@ def _compute_foot_and_root_metrics(
     slide = np.zeros(max(n - 1, 0))
     on_ground = np.zeros(max(n - 1, 0), bool)
     if n >= 2 and joints:
-        low = [(pos[1:, 1] < rest + NEAR) & (pos[:-1, 1] < rest + NEAR) for pos, rest in joints]
+        low = [(pos[1:, 1] < rest + NEAR * size) & (pos[:-1, 1] < rest + NEAR * size) for pos, rest in joints]
         steps = [np.diff(pos[:, [0, 2]], axis=0) / dts[:, None] for pos, _ in joints]
-        belt = _belt(roots, steps, low) if roots is not None else np.zeros(2)
+        belt = _belt(roots, steps, low, size) if roots is not None else np.zeros(2)
         stillest = np.min([np.where(on, np.linalg.norm(step - belt, axis=1), np.inf) for step, on in zip(steps, low)], axis=0)
         on_ground = np.isfinite(stillest)
         if roots is not None:
             on_ground &= roots[1:, 1] > 0.5 * standing
         slide = np.where(on_ground, stillest, 0.0)
     bad = np.zeros(len(slide), bool)
-    edges = np.flatnonzero(np.diff(np.r_[0, (slide > SLIDE).astype(int), 0]))
+    edges = np.flatnonzero(np.diff(np.r_[0, (slide > SLIDE * size).astype(int), 0]))
     for a, b in zip(edges[::2], edges[1::2]):
         bad[a:b] = times[b] - times[a] >= SLID_S - 1e-6
 
     skating = [int(i + 1) for i in np.flatnonzero(bad)]
-    sunk = [int(i) for i in np.flatnonzero(under > 0.005)]
+    sunk = [int(i) for i in np.flatnonzero(under > UNDER * size)]
+    deep = float(under.max()) if n else 0.0
     moved = np.linalg.norm(np.diff(roots, axis=0), axis=1) if roots is not None and n >= 2 else np.zeros(0)
     return {
         "maxFootSkatingMps": round(float(slide[bad].max()) if bad.any() else 0.0, 4),
@@ -277,7 +283,8 @@ def _compute_foot_and_root_metrics(
         "totalFootSlipMeters": round(float((slide * dts)[bad].sum()) if bad.any() else 0.0, 4),
         "skatingFrames": skating[:32],
         "skatingFrameCount": len(skating),
-        "maxGroundPenetrationMeters": round(float(under.max()) if n else 0.0, 4),
+        "maxGroundPenetrationMeters": round(deep, 4),
+        "sinksIntoGround": deep > SUNK * size,
         "meanGroundPenetrationMeters": round(float(under[sunk].mean()) if sunk else 0.0, 4),
         "penetrationFrames": sunk[:32],
         "penetrationFrameCount": len(sunk),
@@ -322,7 +329,7 @@ def evaluate_kinematics(
             world_rot[j] = _q_mul_batch(world_rot[p], qj)
 
     feet = {fk: [(world_pos[fk], motion_engine._FOOT_SOLE_H)] for fk in ("LeftFoot", "RightFoot") if fk in world_pos}
-    return {**_compute_foot_and_root_metrics(t_arr, r_arr, feet, standing=float(motion_engine._HIPS_REST[1])),
+    return {**_compute_foot_and_root_metrics(t_arr, r_arr, feet, standing=float(motion_engine._HIPS_REST[1]), size=1.0),
             **_compute_angular_velocity_stats(t_arr, quats), "frameCount": int(n)}
 
 
@@ -344,7 +351,7 @@ def evaluate_glb_kinematics(
     anims = doc.gltf.get("animations") or []
     if not anims:
         none = np.zeros(0)
-        return {**_compute_foot_and_root_metrics(none, None, {}, standing=0.0), **_compute_angular_velocity_stats(none, {}),
+        return {**_compute_foot_and_root_metrics(none, None, {}, standing=0.0, size=1.0), **_compute_angular_velocity_stats(none, {}),
                 "frameCount": 0}
 
     clip = motion_edit._SampledClip(
@@ -386,5 +393,5 @@ def evaluate_glb_kinematics(
     # The ground lies where the lowest joint of the feet is at rest.
     ground = min((rest for joints in feet.values() for _, rest in joints), default=0.0)
     standing = float(clip.rest_world[root_idx][1, 3]) - ground if roots is not None else 0.0
-    return {**_compute_foot_and_root_metrics(clip.times, roots, feet, standing=standing),
+    return {**_compute_foot_and_root_metrics(clip.times, roots, feet, standing=standing, size=clip.size),
             **_compute_angular_velocity_stats(clip.times, quats), "frameCount": int(len(clip.times))}
