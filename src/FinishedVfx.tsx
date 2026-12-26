@@ -10,6 +10,7 @@ import type { EffectSource } from "./types";
 /** A finished run of the effect workflow. `file` and `preview` are paths in the folder of the run. */
 export type FinishedEffect = {
   id: string; runId: string; projectId: string; name: string; brief: string;
+  referenceStatus?: "passed" | "manual" | "failed" | "unverified";
   category: string; file: string; preview: string; updatedAt: number;
 };
 export const FINISHED_VFX_EVENT = "studio-finished-vfx";
@@ -99,10 +100,13 @@ export function FinishedTile({effect,eager,onOpen}:{effect:FinishedEffect;eager:
   const previewFailed=!previewSrc && (motion.failed||poster.failed);
   const play=()=>setMoving(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const label=t("打开特效 {name}",{name:effect.name});
+  const status = effect.referenceStatus === "passed" ? t("通过") : effect.referenceStatus === "failed" ? t("未通过")
+    : effect.referenceStatus === "manual" ? t("待确认") : t("未验证");
+  const checked = t("参考图") + " · " + status;
   return (
     <div className="as-vfx-tile-wrap">
       <button type="button" className="asset-tile finished-vfx-tile" ref={ref} aria-label={label}
-        title={effect.brief} onMouseEnter={play} onMouseLeave={()=>setMoving(false)} onFocus={play} onBlur={()=>setMoving(false)}
+        title={checked + " · " + effect.brief} onMouseEnter={play} onMouseLeave={()=>setMoving(false)} onFocus={play} onBlur={()=>setMoving(false)}
         onClick={()=>{
           window.dispatchEvent(new CustomEvent(STUDIO_RUN_EVENT,{detail:{domain:"vfx",runId:effect.runId}}));
           onOpen(effect);
@@ -113,7 +117,7 @@ export function FinishedTile({effect,eager,onOpen}:{effect:FinishedEffect;eager:
         </span>
         <span className="asset-tile-caption">
           <strong>{effect.name}</strong>
-          <span className="asset-tile-meta">{effect.brief}</span>
+          <span className="asset-tile-meta">{checked} · {effect.brief}</span>
         </span>
       </button>
     </div>

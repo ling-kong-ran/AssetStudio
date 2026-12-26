@@ -10,6 +10,8 @@ from dataclasses import dataclass
 class Moment:
     frame: int
     strength: float = 1.0  # in any unit; only how it compares with the strongest of the moments counts
+    slot: str | None = None  # only from the explicit rig mapping
+    motion_seconds: float | None = None  # from the start of the motion, including full repeats
 
 
 @dataclass(frozen=True)

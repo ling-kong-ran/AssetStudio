@@ -40,6 +40,48 @@ export async function open(input: { stage: StageOptions } & Things) {
       stage.render(shot.frame, shot);
       return encoded(canvas);
     },
+    async profile({ frames, size }: { frames: number[]; size: [number, number] }) {
+      const renderer = stage.renderer;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+      stage.setSize(...size);
+      // One warm pass per sampled frame compiles every material used during measurement.
+      const start = performance.now();
+      for (const frame of frames) stage.render(frame);
+      gl.finish();
+      const warmMs = performance.now() - start;
+      const samples = [];
+      const autoReset = renderer.info.autoReset;
+      renderer.info.autoReset = false;
+      try {
+        for (const frame of frames) {
+          renderer.info.reset();
+          const query = timer && gl.createQuery();
+          try {
+            if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+            const before = performance.now();
+            stage.render(frame);
+            const submitMs = performance.now() - before;
+            if (query) gl.endQuery(timer.TIME_ELAPSED_EXT);
+            const calls = renderer.info.render.calls;
+            let gpuMs = null;
+            if (query) {
+              gl.finish();
+              await new Promise<void>(done => requestAnimationFrame(() => done()));
+              if (gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE) && !gl.getParameter(timer.GPU_DISJOINT_EXT))
+                gpuMs = Number(gl.getQueryParameter(query, gl.QUERY_RESULT)) / 1e6;
+            }
+            if (gl.isContextLost()) throw new Error("WebGL context lost");
+            samples.push({ frame, calls, submitMs, gpuMs });
+          } finally {
+            if (query) gl.deleteQuery(query);
+          }
+        }
+      } finally {
+        renderer.info.autoReset = autoReset;
+      }
+      return { samples, warmMs, textures: renderer.info.memory.textures, gpuBytes: null, transparentCoverage: null };
+    },
     change: async (id: string, file: string) => stage.changeEffect(id, await bytes(file)),
     dispose: () => stage.dispose(),
   };

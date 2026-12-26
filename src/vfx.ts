@@ -91,6 +91,12 @@ export function previewLength(design: VfxDesign): number {
   return design.phases.reduce((sum, phase) => sum + phase.frames * phase.repeats, 0);
 }
 
+/** Exclusive playback end. Hidden instances keep their editing space but contribute no playback. */
+export function contentLength(items: { visible: boolean; startFrame: number; vfx?: VfxGraph | null }[]): number {
+  return items.reduce((end, item) => item.visible && item.vfx
+    ? Math.max(end, item.startFrame + previewLength(item.vfx.design)) : end, 0);
+}
+
 /** Last frame of the time line of the effect workshop: everything on it ends before. */
 export function workshopEnd(items: { startFrame: number; vfx?: VfxGraph | null }[]): number {
   const needed = items.map((item) => item.startFrame + Math.max(1, item.vfx ? previewLength(item.vfx.design) : 0));

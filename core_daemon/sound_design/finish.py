@@ -26,7 +26,8 @@ def without_offset(x: np.ndarray, sr: int, *, periodic: bool = False) -> np.ndar
 def trim_tail(x: np.ndarray, sr: int, floor_db: float = FLOOR) -> np.ndarray:
     """Cut after the decay crosses the floor; a truncated source gets a fade long enough to reach it."""
     fr = max(1, int(round(0.001 * sr)))
-    env = levels.envelope(x.mean(axis=1), sr, 0.001)
+    # Opposite phases can cancel in mono while a stereo tail is still clearly audible.
+    env = levels.envelope(np.abs(x).max(axis=1), sr, 0.001)
     hot = np.flatnonzero(env > floor_db)
     # Keep 6 ms past the last frame above the floor so the final 5 ms are all below it.
     end = min(len(x), (int(hot[-1]) + 7) * fr) if hot.size else len(x)

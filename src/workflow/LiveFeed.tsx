@@ -46,6 +46,12 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
   useEffect(() => { if (open && body.current) body.current.scrollTop = body.current.scrollHeight; }, [open, lines.length]);
   const elapsed = Math.max(0, (running ? now : run.updatedAt) - run.createdAt);
   const says = usePartSays();
+  const selection = run.selection;
+  const channels = [selection?.answers, selection?.reviews].filter((v, i, a) => v && a.findIndex((c) => c?.identity === v.identity) === i);
+  const deliveries = wf.events.flatMap((event) => {
+    const media = event.payload.media as { via: string; confirmed?: string; types: string[]; identity: string; files: string[] } | undefined;
+    return media?.identity && Array.isArray(media.types) && Array.isArray(media.files) ? [{ seq: event.seq, ...media }] : [];
+  });
   return (
     <div className="wf-feed" aria-label={t("运行进度")}>
       <div className="wf-feed-head">
@@ -62,6 +68,17 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
       </div>
       {open && (
         <div className="wf-feed-body">
+          {selection?.cli && <div>
+            {t("请求模型")} · {selection.cli} / {selection.model || "?"} · {selection.transport} · {t("可传输")} {selection.formats?.join(", ")}
+          </div>}
+          {channels.map((channel) => channel && <div key={channel.identity}>
+            {t("请求模型")} · {channel.id} / {channel.model} · {channel.transport} · {t("可传输")} {channel.formats.join(", ")}
+          </div>)}
+          {deliveries.length ? deliveries.map((d) => (
+            <div key={d.seq} title={["SHA-256", d.identity, ...d.files].join("\n")}>
+              {t("本轮已送达")} · {d.via} · {d.types.join(", ")} · {t("会话确认模型")} {d.confirmed || "?"}
+            </div>
+          )) : selection && <div>{t("本轮已送达")} · ?</div>}
           <div className="wf-lanes">
             {run.children.length === 0 && <div className="wf-lane" style={{ display: "block" }}>{label || t("准备中")}</div>}
             {run.children.map((c) => (

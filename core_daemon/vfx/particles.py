@@ -90,9 +90,15 @@ def simulate(layer, gen, births, origin, turn, scale, events=None):
     ages = int(life.max()) + 1
     dt = 1 / (FPS * STEPS)
     out = dict(p=np.empty((ages, n, 3)), v=np.empty((ages, n, 3)), q=np.empty((ages, n, 4)))
-    landed = np.full(n, -1)
+    landed = np.full(n, -1.0)
+    contact, incoming = np.zeros_like(p), np.zeros_like(p)
     resting = np.zeros(n, bool)
     collide = layer.get("collide")
+    if collide:
+        plane = collide.get("plane")
+        normal = np.asarray(plane["normal"] if plane else (0, 1, 0), float)
+        normal /= np.linalg.norm(normal)
+        offset = (np.dot(plane["position"], normal) if plane else 0.0)
     g, k = layer["gravity"], layer["drag"]
     air, whirl, wind = layer.get("turbulence"), layer.get("vortex"), layer.get("wind")
     decay = np.exp(-k * dt)
@@ -101,7 +107,7 @@ def simulate(layer, gen, births, origin, turn, scale, events=None):
     v = velocity.copy()
     for age in range(ages):
         out["p"][age], out["v"][age], out["q"][age] = p, v, pose
-        for _ in range(STEPS):
+        for sub in range(STEPS):
             a = np.zeros_like(p)
             a[:, 1] -= g
             if air:
@@ -123,20 +129,34 @@ def simulate(layer, gen, births, origin, turn, scale, events=None):
                 c, s = np.cos(ang), np.sin(ang)
                 q = q + np.stack([c * rel[:, 0] + s * rel[:, 2] - rel[:, 0], np.zeros(n), -s * rel[:, 0] + c * rel[:, 2] - rel[:, 2]], 1)
             if collide:
-                hit = (q[:, 1] < thick) & (v[:, 1] < 0) & ~resting
+                speed_n = v @ normal
+                gap = q @ normal - (offset + thick)
+                hit = (gap <= 0) & (speed_n < 0) & ~resting
                 if hit.any():
-                    landed[hit & (landed < 0)] = age + 1
-                    q[hit, 1] = thick[hit]
-                    v[hit, 1] *= -collide["bounce"]
-                    v[hit] *= [1 - collide["friction"], 1, 1 - collide["friction"]]
+                    # Intersection along this substep. Emit at the plane, not at the rebounding
+                    # centre on the next whole frame. Project initial penetrations onto it too.
+                    prev = p[hit] @ normal - offset - thick[hit]
+                    part = np.clip(prev / np.maximum(prev - gap[hit], 1e-12), 0, 1)
+                    center = p[hit] + (q[hit] - p[hit]) * part[:, None]
+                    center += (offset + thick[hit] - center @ normal)[:, None] * normal
+                    first = landed[hit] < 0
+                    ids = np.flatnonzero(hit)[first]
+                    landed[ids] = age + (sub + part[first]) / STEPS
+                    contact[ids] = center[first] - thick[ids, None] * normal
+                    incoming[ids] = v[ids]
+                    tangent = (v[hit] - speed_n[hit, None] * normal) * (1 - collide["friction"])
+                    rebound = -speed_n[hit] * collide["bounce"]
+                    still = rebound < REST
+                    resting[hit] |= still & (np.linalg.norm(tangent, axis=1) < REST)
+                    v[hit] = tangent + np.where(still, 0, rebound)[:, None] * normal
+                    q[hit] = center + v[hit] * ((1 - part) * dt)[:, None]
                     spin[hit] *= 1 - 0.7 * collide["friction"]
-                    still = hit & (np.abs(v[:, 1]) < REST)
-                    resting |= still & (np.linalg.norm(v[:, [0, 2]], axis=1) < REST)
-                    v[still, 1] = 0
             p = q
             if solid:
                 turn_now = np.where(resting, 0, spin * dt)
                 pose = curves.quat_mul(curves.quat_axis(tumble, turn_now), pose)
+    if collide:
+        out.update(contact=contact, incoming=incoming, normal=normal)
     out.update(life=life, size=size, landed=np.where(landed > life, -1, landed), births=births)
     return out
 

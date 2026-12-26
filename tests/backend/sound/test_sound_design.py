@@ -463,3 +463,30 @@ def test_the_tool_describes_renders_saves_and_opens_again(store):
     for bad in ({"action": "render", "params": {"design": wrap}}, {"action": "render", "params": {"design": wrap, "clips": ring, "takes": [1]}},
                 {"action": "save", "category": "sfx", "params": {"design": wrap, "clips": ring}}, {"action": "render", "params": {"design": changed(wrap, "loop", 1), "clips": ring}}):
         assert not call(**bad)["ok"], bad
+
+
+def test_relative_shape_is_gain_invariant_and_independent_of_timing():
+    time = np.arange(RATE) / RATE
+
+    def pulses(hz, second):
+        audio = sum(np.where(time >= t, np.sin(2 * np.pi * hz * (time - t)) * np.exp(-30 * (time - t)), 0)
+                    for t in (.05, second))
+        return np.repeat(audio[:, None], 2, axis=1)
+
+    original = pulses(450, .45)
+    target = measure.facts(original)
+    copy = measure.compare(measure.facts(original * .5), target)
+    assert copy["gainToMatchDb"] == pytest.approx(6, abs=.1)
+    assert max(abs(v) for v in copy["octaveShapeDeltaDb"].values()) < .2 and copy["energySpanDeltaSec"] == 0
+    other = measure.facts(pulses(3600, .45))
+    assert max(abs(v) for v in measure.compare(other, target)["octaveShapeDeltaDb"].values()) > 10
+    later = measure.facts(pulses(450, .65))
+    assert later["onsetIntervals"] != target["onsetIntervals"] and measure.compare(later, target)["energySpanDeltaSec"] > .15
+
+
+def test_stereo_tail_survives_cancellation_in_the_mono_sum():
+    audio = np.zeros((RATE, 2))
+    audio[:100] = .8
+    audio[RATE // 2:RATE // 2 + 100] = (.4, -.4)
+    trimmed = finish.trim_tail(audio, RATE)
+    assert len(trimmed) > RATE // 2 and trimmed[RATE // 2, 0] == .4

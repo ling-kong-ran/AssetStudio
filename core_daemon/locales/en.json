@@ -3361,5 +3361,13 @@
   "评审通道返回了无效的消息。": "Invalid message from the review channel.",
   "请提供图片、WAV 或 MP4 文件：{name}": "Provide an image, WAV or MP4 file: {name}",
   "送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染": "Expected {count} frames, wrote {written}, decoded {decoded}. Render the video again.",
-  "送审视频的画面尺寸不一致": "Review video frames differ in size"
+  "送审视频的画面尺寸不一致": "Review video frames differ in size",
+  "前景蒙版": "Foreground mask",
+  "投影差异": "Projection differences",
+  "重新测量": "Measure again",
+  "粗模校正无效：{reason}": "Invalid blockout correction: {reason}",
+  "表面测量失败：{reason}": "Surface measurement failed: {reason}",
+  "无法恢复部件 {id}，文件或依赖已变化": "Cannot restore part {id}. Its file or dependencies changed.",
+  "第 {n} 条与试听版本不一致，请重新合成并试听": "Take {n} differs from the preview. Render and listen again.",
+  "请检查试听版本和起止时间": "Check the preview version and start and end times."
 }

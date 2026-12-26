@@ -147,7 +147,7 @@ export default function ModelStudio({
   }, [shellSize.w]);
 
   const [quickRefImage, setQuickRefImage] = useState<{ name: string; dataUrl: string } | null>(null);
-  const modelAttachments = useAgentAttachments({ onError: prod.setError });
+  const modelAttachments = useAgentAttachments({ onError: prod.setError, draftKey: projectDraftKey("asset-studio.model.prompt." + (prod.selected ?? "")) });
   const [quickCreating, setQuickCreating] = useState(false);
   const [forceFourViews, setForceFourViews] = useState(false);
   const [agentCaps, setAgentCaps] = useState<{

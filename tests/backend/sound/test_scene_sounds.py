@@ -166,6 +166,9 @@ def test_steps_follow_the_motion_and_a_sound_moved_by_hand_stays(web, store, thr
     first = ask(web, made)
     # One step in every round of one second, one second of the motion being twelve frames.
     assert frames(first, "w") == [22, 46, 70, 94, 118] and first["open"] == first["notes"] == []
+    assert [one["eventFrame"] for one in first["timeline"]] == frames(first, "w")
+    assert [one["motionSeconds"] for one in first["timeline"]] == pytest.approx([1, 3, 5, 7, 9], abs=.035)
+    assert all(one["slot"] in {"left_foot", "right_foot"} for one in first["timeline"])
     clips = first["audioClips"]
     assert all(one["audioId"] != other["audioId"] for one, other in zip(clips, clips[1:])) and {c["audioId"] for c in clips} == {e["id"] for e in three}
     clips[3]["muted"] = True
@@ -180,7 +183,9 @@ def test_steps_follow_the_motion_and_a_sound_moved_by_hand_stays(web, store, thr
     assert [clip["startFrame"] for clip in again] == [24, 50, 72, 120] and moved in again and len({clip["id"] for clip in again}) == 4
     # Another seed deals them anew, at the same moments.
     walker["sounds"][0].update(seed=5, delay=-3)
-    assert [clip["startFrame"] for clip in ask(web, made)["audioClips"]] == [21, 50, 69, 117]
+    shifted = ask(web, made)
+    assert [clip["startFrame"] for clip in shifted["audioClips"]] == [21, 50, 69, 117]
+    assert [(event["eventFrame"], event["frame"]) for event in shifted["timeline"]] == [(24, 21), (72, 69), (120, 117)]
     # Without its rule nothing of it is left.
     walker["sounds"] = []
     made["audioClips"] = [clip for clip in again if not clip.get("by")]

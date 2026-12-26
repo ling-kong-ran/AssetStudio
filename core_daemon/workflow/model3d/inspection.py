@@ -1,0 +1,269 @@
+"""Read-only, fixed-camera evidence from real GLBs. Never substitutes for delivery checks."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from ... import delivery_audit as audit, lod_visual
+from ...i18n import tr
+from ...inspection_rays import Inspector, Projection
+from ...motion_edit import _load_glb
+from ...store import Problem, file_digest
+from . import outline_review, reference_fit
+
+
+def _area(triangles):
+    a, b, c = triangles.transpose(1, 0, 2)
+    return float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()) / 2
+
+
+def inventory(path, owners):
+    """Only the selected scene counts. Instance IDs are bindings from assemble_components."""
+    doc = _load_glb(path)
+    g = doc.gltf
+    rows, sizes, found = {}, {}, set()
+    total = 0
+    for index, node, world, _ in audit._instances(g):
+        name = node.get("name")
+        bound = name in owners
+        if bound:
+            if name in found:
+                raise ValueError(f"duplicate placement: {name}")
+            found.add(name)
+        key = owners[name] if bound else f"#{index}"
+        row = rows.setdefault(key, {"triangles": 0, "instances": [], "slots": [], "bound": bound})
+        row["instances"].append(name if bound else index)
+        for prim in g["meshes"][node["mesh"]]["primitives"]:
+            if prim.get("mode", 4) not in (4, 5, 6):
+                continue
+            points, faces = audit._geometry(doc, prim, world)
+            row["triangles"] += len(faces)
+            total += len(faces)
+            slot = prim.get("material")
+            mat = audit._get(g["materials"], slot) if slot is not None else {}
+            maps = {}
+            record = {"node": index, "slot": slot, "maps": maps,
+                      "normalScale": mat["normalTexture"].get("scale", 1) if "normalTexture" in mat else None,
+                      "emission": mat.get("emissiveFactor", [0, 0, 0]),
+                      "strength": mat.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1)}
+            row["slots"].append(record)
+            uv_sets = {}
+            area = _area(points[faces])
+            pbr = mat.get("pbrMetallicRoughness", {})
+            for role, parent, space in (("baseColorTexture", pbr, "sRGB"), ("normalTexture", mat, "linear"),
+                                        ("emissiveTexture", mat, "sRGB"), ("metallicRoughnessTexture", pbr, "linear"),
+                                        ("occlusionTexture", mat, "linear")):
+                if role not in parent:
+                    continue
+                info = parent[role]
+                texture = audit._get(g["textures"], info["index"])
+                source = texture["source"]
+                if source not in sizes:
+                    sizes[source] = audit._image(doc, source)
+                uv, _, scale, _, _ = audit._mapping(doc, prim, len(points), faces, info, uv_sets)
+                a, b, c = uv[faces].transpose(1, 0, 2)
+                du, dv = (b - a).T
+                eu, ev = (c - a).T
+                pixels = float(np.abs(du * ev - dv * eu).sum() * abs(np.prod(scale)) * np.prod(sizes[source]) / 2)
+                maps[role] = {"image": source, "size": list(sizes[source]), "space": space,
+                              "pxPerM": round((pixels / area) ** .5, 2) if area else None}
+    if total == 0:
+        raise ValueError("0 triangles")
+    return {"parts": rows, "triangles": total, "missing": sorted(set(owners) - found),
+            "texels": int(sum(w * h for w, h in sizes.values())), "bytes": path.stat().st_size}
+
+
+def _projection(camera):
+    return Projection(np.array(camera["basis"]), np.array(camera["centre"]), camera["span"])
+
+
+def _shot(scene, camera, channels, side):
+    channels.pbr = np.zeros((side**2, 5), np.float32)
+    frame = scene.project(_projection(camera), size=side, surface=channels)
+    return frame, channels.pbr.reshape(side, side, 5)
+
+
+def _save_channels(shot, folder, key, ctx):
+    frame, pbr = shot
+    rgba = frame.rgba
+    grey = frame.clay()
+    emission = np.uint8((pbr[..., 2:].clip(0, 1) ** (1 / 2.2)) * 255)
+    neutral = np.uint8((rgba[..., :3] / 255 * (grey[..., :3] / 255) ** (1 / 2.2)) * 255)
+    images = {"clay": grey, "base": rgba, "neutral": np.dstack([neutral, rgba[..., 3]]),
+              "emission": np.dstack([emission, rgba[..., 3]])}
+    paths = {}
+    for channel, pixels in images.items():
+        path = folder / f"{key}-{channel}.png"
+        Image.fromarray(pixels).save(path)
+        paths[channel] = path.relative_to(ctx.run_dir).as_posix()
+    return paths
+
+
+def _geometry(state, scene, folder, ctx):
+    """Same original camera as the boxes. Trace geometry, independent of surface shading."""
+    b = state.get("blockout") or {}
+    info = b.get("foreground")
+    if not info or not b.get("box"):
+        return None
+    path = Path(info["path"])
+    if file_digest(path) != info["sha256"]:
+        raise ValueError("foreground SHA-256")
+    with Image.open(path) as im:
+        expected = np.asarray(im) > 0
+    camera = b["projection"]
+    eye, rays = reference_fit._rays(np.asarray(camera["target"]), reference_fit.camera_values(camera), info["size"])
+    hit = scene._tree.hit(np.broadcast_to(eye - scene.anchor, rays.shape), rays)
+    ids = hit["primID"]
+    mask = (ids >= 0).reshape(expected.shape)
+    target = folder / "geometry.png"
+    evidence = outline_review.differences(expected, mask, target)
+    evidence["difference"] = target.relative_to(ctx.run_dir).as_posix()
+    evidence["box"] = b["box"]
+    evidence["placements"] = {}
+    primitive = np.searchsorted(scene.offsets, ids, side="right") - 1
+    labels = np.array([None, *scene.names], dtype=object)[primitive + 1].reshape(expected.shape)
+    w, h = info["size"]
+    for row in b["placements"]:
+        if row.get("imageBox") and row["id"] in scene.names:
+            x, y, r, d = np.rint(np.array(row["imageBox"]) * [w, h, w, h]).astype(int)
+            window = np.zeros_like(expected)
+            window[y:d, x:r] = expected[y:d, x:r]
+            evidence["placements"][row["id"]] = outline_review.compare_masks(window, labels == row["id"])
+    return evidence
+
+
+def snapshot(ctx, path, folder, key, owners, cameras, *, state=None, scene=None, references=None):
+    digest = file_digest(path)
+    data = {"sha256": digest, **inventory(path, owners), "views": {}}
+    ctx.check_cancelled()
+    if scene is None:
+        scene = Inspector(path, texture_side=1024)
+    if state:
+        data["outline"] = _geometry(state, scene, folder, ctx)
+    channels = lod_visual._Channels(path, scene, 1024)
+    if not cameras:
+        from .assemble import ANGLES
+        for name in ("threeQuarter", "front", "right"):
+            cam = scene.orbit(*ANGLES[name])
+            cameras[name] = {"basis": cam.basis.tolist(), "centre": cam.centre.tolist(), "span": cam.span}
+    for name, camera in cameras.items():
+        ctx.check_cancelled()
+        shot = _shot(scene, camera, channels, 320)
+        view = {"images": _save_channels(shot, folder, f"{key}-{name}", ctx)}
+        data["views"][name] = view
+        if references is None:
+            continue
+        first, previous = references.get(name, (None, None))
+        if first:
+            for title, base in (("master", first), ("previous", previous)):
+                a, b = base[0].rgba[..., 3] > 0, shot[0].rgba[..., 3] > 0
+                target = folder / f"{key}-{name}-{title}.png"
+                delta = outline_review.differences(a, b, target)
+                if (a & b).any():
+                    delta.update(lod_visual._measure(base, shot))
+                    delta["emissionShift"] = round(float(np.abs(base[1][..., 2:] - shot[1][..., 2:]).mean()), 6)
+                view[title] = delta
+                view["images"][title] = target.relative_to(ctx.run_dir).as_posix()
+        references[name] = (first or shot, shot)
+    if digest != file_digest(path):
+        raise ValueError("GLB SHA-256")
+    return data
+
+
+def _unavailable(ctx, node, exc):
+    message = tr("表面测量失败：{reason}", reason=str(exc))
+    ctx.doubt({"nodeId": node, "what": message})
+    return {"error": message}
+
+
+def preview(ctx, state, assembly, folder, scene):
+    versions = state.get("inspectionVersions") or []
+    cameras = next((dict(v["cameras"]) for v in versions if v.get("cameras")), {})
+    try:
+        shot = snapshot(ctx, Path(assembly["glbPath"]), folder, "assembly", assembly["owners"], cameras,
+                        state=state, scene=scene)
+        return {**shot, "cameras": cameras}
+    except (OSError, KeyError, IndexError, ValueError, TypeError, ArithmeticError, RuntimeError) as exc:
+        ctx.check_cancelled()
+        return _unavailable(ctx, "render", exc)
+
+
+def version(state, verdict, built):
+    shot = state["assembly"].get("inspection")
+    if not shot:
+        return None
+    versions = state.get("inspectionVersions") or []
+    if shot.get("error"):
+        return [*versions, {**shot, "number": len(versions) + 1, "sources": {}}]
+    current = {**shot, "number": len(versions) + 1, "issues": verdict["issues"], "score": verdict["score"],
+               "missingReview": verdict["missing"], "grades": verdict.get("grades"),
+               "sources": {key: {"part": {k: v for k, v in built[key].items() if k != "others"},
+                                  "component": state["components"][key]}
+                           for key in shot["parts"] if key in built and built[key].get("sha256")}}
+    return [*versions, current]
+
+
+def public_versions(state):
+    return [{**{k: v for k, v in record.items() if k != "sources"}, "restorable": list(record["sources"])}
+            for record in state.get("inspectionVersions") or []]
+
+
+def restore(state, form):
+    """Restore exactly one component, keeping the current world-space plan and joints."""
+    number, key = form.get("version"), form.get("componentId")
+    versions = state.get("inspectionVersions") or []
+    if set(form) != {"version", "componentId"} or type(number) is not int or not (1 <= number < len(versions)) or not isinstance(key, str):
+        raise Problem(422, tr("任务参数无效"))
+    source = versions[number - 1]["sources"].get(key)
+    if not source or key not in state["order"]:
+        raise Problem(422, tr("任务参数无效"))
+    part = source["part"]
+    for field, checksum in (("glbPath", "sha256"), ("constructionPath", "constructionSha256")):
+        if field == "glbPath" or part.get(field):
+            path = Path(part[field])
+            if not path.is_file() or file_digest(path) != part.get(checksum):
+                raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
+    if source["component"] != state["components"][key]:
+        raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
+    if part.get("constructionPath"):
+        recipe = json.loads(Path(part["constructionPath"]).read_text(encoding="utf-8"))
+        from . import module_lods
+        palette = state["modulePlan"]["palette"]
+        used = {finish for shell in module_lods.detail_shells(recipe) for finish in shell.finishes}
+        if any(palette.get(f) != recipe["palette"][f] for f in used):
+            raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
+    round_no = int(state.get("reviewRound") or 0) + 1
+    return {"built": {key: {**part, "review": {}, "accepted": True}}, "reviewRound": round_no,
+            "personRound": round_no, "bestAssembly": {}, "rebuild": [], "buildFeedback": {},
+            "assembly": {}, "verdict": {}, "interfaces": {}, "renders": {},
+            "low": {}, "lowUV": {}, "baked": {}, "lods": {}, "qa": {}, "engine": {}, "package": {},
+            "history": [{"node": "highpoly", "decision": "reposition", "restored": key, "version": number}]}
+
+
+def delivery(ctx, state, folder, levels):
+    owners = (state.get("assembly") or {}).get("owners") or {}
+    if not (state.get("master") or {}).get("path"):
+        return {"cameras": {}, "stages": {"master": _unavailable(ctx, "lod", ValueError("master.path"))}}
+    files = [(key, Path(record["path"])) for key in ("master", "low", "lowUV")
+             if (record := state.get(key)) and record.get("path")]
+    files.extend((f"LOD{i}", path) for i, path in enumerate(levels))
+    # Versions and deliverables share a lens whenever the archive is the reviewed assembly.
+    original = next((v for v in state.get("inspectionVersions") or []
+                     if v.get("sha256") and v["sha256"] == state["master"].get("sha256")), None)
+    cameras = dict(original["cameras"]) if original else {}
+    references, results = {}, {}
+    for name, path in files:
+        try:
+            results[name] = snapshot(ctx, path, folder, name, owners, cameras, references=references)
+        except (OSError, KeyError, IndexError, ValueError, TypeError, ArithmeticError, RuntimeError) as exc:
+            ctx.check_cancelled()
+            results[name] = _unavailable(ctx, "lod", exc)
+            # Never compare to another stage in place of a missing master or predecessor.
+            if name == "master":
+                break
+            references = None
+    return {"cameras": cameras, "stages": results}

@@ -20,7 +20,7 @@ from ...i18n import tr
 from ...store import Problem
 from .. import gates, inputs, media_review
 from ..types import InterruptRequest, ResumeDecision
-from . import blockout
+from . import blockout, inspection
 
 logger = logging.getLogger(__name__)
 
@@ -658,6 +658,8 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                 paths["studioLight"] = str(out / "studio.png")
         if Path(state["conceptPath"]).is_file():
             paths["compare"] = str(side_by_side(Path(state["conceptPath"]), path, out / "compare.png"))
+    evidence = inspection.preview(ctx, state, assembly, out, inspector)
+    updated["assembly"] = {**assembly, "inspection": evidence}
     return {**updated, "renders": paths}
 
 
@@ -917,14 +919,24 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                         "silhouette, contact, negative spaces and visible area against the reference. Only report "
                         "defects you can still see on the assembled mesh. Occlusion is not a missing part. "
                         + json.dumps(focus))
+    outline = ((state.get("assembly") or {}).get("inspection") or {}).get("outline")
+    if outline:
+        files["geometry_difference.png"] = _ctx().run_dir / outline["difference"]
+        instruction += (
+            "\nThe difference image uses the original blockout camera and a ray test of the actual mesh. "
+            "Blue means uncovered reference, red excess, grey overlap. Measurements in each marked window "
+            "compare visible instance geometry to all reference foreground in that window, not a segmentation "
+            "of the part. Inspect occlusion before requesting a local change. Preserve the approved joint "
+            "axes, references and range. Review silhouette, negative space and connections separately from finish. "
+            + json.dumps(outline, ensure_ascii=False))
     if renders.get("studioLight"):
         instruction += ("\nstudioLight.png shows the same camera under directional studio lights for bevels, "
                         "gloss, translucency and depth. Inspect both lit views. Distinguish lighting differences "
                         "from defects in actual geometry and surface finish.")
     collective=(state.get("modulePlan") or {}).get("reviewMode")==assembly_review.MODE
     if collective:
-        lists,inspection=assembly_review.requested(state,files)
-        instruction+=inspection
+        lists, inspection_prompt = assembly_review.requested(state, files)
+        instruction += inspection_prompt
     has_palette = bool((state.get("modulePlan") or {}).get("palette"))
     if has_palette:
         instruction += (
@@ -1019,6 +1031,9 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         result["built"]=assembly_review.apply(state,verdict)
         built={**built,**result["built"]}
         verdict["evidence"]=assembly_review.measured(state)
+    versions = inspection.version(state, verdict, built)
+    if versions:
+        result["inspectionVersions"] = versions
     candidate={
         "score": verdict["score"] - 10 * len(verdict["missing"]), "assembly": state["assembly"],
         "verdict": verdict, "renders": renders, "round": round_no, "camera":state.get("camera"),
@@ -1048,6 +1063,7 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
                     {"action": "revise", "label": tr("返工选中的件"), "style": "secondary"},
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": verdict.get("issues") or [], "missing": verdict.get("missing") or [], "notes": media_review.notes(verdict),
+                 "versions": inspection.public_versions(state),
                  "glbPath": (state.get("assembly") or {}).get("glbPath")},
     }
 
@@ -1071,7 +1087,7 @@ def rework_targets(state: dict[str, Any], decision: ResumeDecision, rows: dict[s
     owners = (state.get("assembly") or {}).get("owners") or {}
     picked = decision.get("selectedParts") or []
     chosen = list(dict.fromkeys(owners.get(p, p) for p in picked if owners.get(p, p) in components))
-    if picked and not chosen:
+    if picked and (not chosen or any(owners.get(p, p) not in _active(state) for p in picked)):
         raise Problem(422, tr("选中的部位不属于任何零件，请在视口里重新选择要返工的件"), code="WORKFLOW_BAD_SELECTION")
     chosen = chosen or [c for c in rows if c in components]
     if not chosen:
@@ -1108,14 +1124,21 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
     verdict = _checked_verdict(state, state.get("verdict") or {})
     rows = _to_rebuild(verdict)
     if decision.get("action") == "revise":
-        moves = verdict.get("placementUpdates") if (decision.get("formValues") or {}).get("applyPlacements") else {}
+        form = decision.get("formValues") or {}
+        if "restore" in form:
+            if set(form) != {"restore"} or decision.get("selectedParts") or not isinstance(form["restore"], dict):
+                raise Problem(422, tr("任务参数无效"))
+            return inspection.restore(state, form["restore"])
+        moves = verdict.get("placementUpdates") if form.get("applyPlacements") else {}
         had_moves = bool(moves)
         precheck = None
         if moves and (state.get("built") or {}):
             precheck = dry_run_rework(state, candidate_components=moves)
             if not precheck["ok"]:
                 moves = {}
-        raw_patch = (decision.get("formValues") or {}).get("palettePatch") or verdict.get("palettePatch")
+        raw_patch = form.get("palettePatch")
+        if raw_patch is None and decision.get("sourceChannel") == "autopilot":
+            raw_patch = verdict.get("palettePatch")
         if had_moves and not moves and not decision.get("selectedParts") and not rows and not raw_patch:
             return {
                 "rebuild": [],

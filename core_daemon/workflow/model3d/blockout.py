@@ -18,9 +18,10 @@ import numpy as np
 from PIL import Image
 from scipy import optimize
 
-from ... import blueprint_vision
+from . import outline_review
 from ...component_assembly import placement_rotation
 from ...i18n import tr
+from ...store import Problem
 from ...motion_edit import _GLBDocument, _save_glb
 from ...multiview_glb import _GLB
 from .. import gates
@@ -456,10 +457,11 @@ def deviation_issues(rows: list[dict[str, Any]]) -> list[str]:
 
 def concept_mask(image: Image.Image) -> tuple[np.ndarray | None, str | None]:
     """Foreground mask of the concept at analysis resolution, or (None, reason) when it cannot be trusted."""
-    k = ANALYSE_SIDE / max(image.size)
-    small = image.convert("RGB").resize((max(2, round(image.width * k)), max(2, round(image.height * k)))) \
-        if k < 1 else image.convert("RGB")
-    mask = blueprint_vision._foreground_mask(small, is_ref=True)
+    mask, _ = outline_review.foreground(image)
+    return _validate_mask(mask)
+
+
+def _validate_mask(mask):
     share = float(mask.mean())
     if share < THRESHOLDS["MASK_MIN"]:
         return None, f"the foreground covers only {share:.1%} of the image"
@@ -467,7 +469,7 @@ def concept_mask(image: Image.Image) -> tuple[np.ndarray | None, str | None]:
         return None, f"the foreground covers {share:.1%} of the image"
     # The mask code clears the outermost pixels, so look at a ring just inside them.
     ring = np.concatenate([mask[5:12].ravel(), mask[-12:-5].ravel(), mask[:, 5:12].ravel(), mask[:, -12:-5].ravel()])
-    if ring.mean() >= THRESHOLDS["BORDER_FULL"]:
+    if ring.size and ring.mean() >= THRESHOLDS["BORDER_FULL"]:
         return None, "the foreground touches the whole border, the background was not separated"
     return mask, None
 
@@ -543,7 +545,7 @@ def draw_overlay(image: Image.Image, camera: dict[str, Any], placements: list[di
             cv2.rectangle(out, (int(box[0] * w), int(box[1] * h)), (int(box[2] * w), int(box[3] * h)), (255, 255, 0), 1)
     big = cv2.resize(mask.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
     for layer, col in ((big, (0, 200, 0)), (sil, (230, 30, 30))):
-        contours, _ = cv2.findContours(layer, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours, _ = cv2.findContours(layer, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
         cv2.polylines(out, contours, True, col, 2, cv2.LINE_AA)
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(out).save(path)
@@ -580,15 +582,21 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {"glbPath": None, "overlayPath": None, "iou": None, "passed": None, "issues": []}
     if not placements or not concept or not Path(concept).is_file():
         result["issues"] = ["there is no concept image or no planned placement to compare"]
+        if state.get("inputKind") in ("concept", "text", "sheet"):
+            raise Problem(422, tr("没有概念图或没有拆件，粗模没有和概念图比对"), code="WORKFLOW_LAYOUT_MISMATCH")
         ctx.doubt({"what": tr("没有概念图或没有拆件，粗模没有和概念图比对"), "nodeId": "blockout"})
         return {"blockout": result, "history": [{"node": "blockout", "passed": None}]}
-    image = Image.open(concept)
-    mask, why = concept_mask(image)
+    with Image.open(concept) as source:
+        image = source.copy()
+    raw, kind = outline_review.foreground(image)
+    result["foreground"] = outline_review.save_mask(state, raw, kind, image, out_dir)
+    mask, why = _validate_mask(raw)
     if mask is None:
         boxes_glb(placements, out_dir / "blockout.glb")
-        result.update(glbPath=str(out_dir / "blockout.glb"), issues=[f"mask unusable: {why}"])
+        result.update(glbPath=str(out_dir / "blockout.glb"), issues=[f"mask unusable: {why}"], maskError=why)
         ctx.doubt({"what": tr("概念图的背景没能分开，粗模的比例没有检查，请对照概念图看一眼"), "nodeId": "blockout"})
-        return {"blockout": result, "history": [{"node": "blockout", "passed": None}]}
+        return {"blockout": result, "history": [{"node": "blockout", "passed": None, "issues": result["issues"],
+                                                 "foreground": result["foreground"]}]}
     hint = state.get("cameraHint")
     prior = (state.get("modulePlan") or {}).get("cameraPrior")
     if prior:
@@ -601,7 +609,16 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
         from . import layout_fit
 
         check = getattr(ctx, "check_cancelled", lambda: None)
-        parts, camera, fit = layout_fit.calibrate(state, mask, camera, check)
+        if (state.get("history") or [{}])[-1].get("decision") == "correct":
+            # Keep the submitted proxies exactly. A fresh solve could undo
+            # the correction or move an unrelated member.
+            parts = {k: state["components"][k] for k in state["order"]}
+            obs = layout_fit.Observation(mask)
+            metrics = obs.measure(camera, placements)[0]
+            fit = {"selected": "manual", "before": metrics, "after": metrics,
+                   "blockers": layout_fit._blockers(parts, state["targetLength"], camera, metrics, obs)}
+        else:
+            parts, camera, fit = layout_fit.calibrate(state, mask, camera, check)
         result["layout"] = fit
         if fit["selected"] != "plan":
             update["components"] = parts
@@ -619,10 +636,12 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
             r["id"]: [r["visibleFraction"], bool(r.get("visibleOnly"))]
             for r in deviations if "visibleFraction" in r
         }
-    if state.get("modulePlan") and state.get("targetLength"):
+    if state.get("targetLength"):
         from ...assembly_constraints import distant_bearings
-        parts = {key: state["components"][key] for key in state.get("order") or []}
-        issues[:0] = distant_bearings(parts, state["targetLength"])
+        parts = {p["componentId"]: state["components"][p["componentId"]] for p in placements}
+        result["structural"] = distant_bearings(parts, state["targetLength"])
+        issues[:0] = result["structural"]
+    result.update(outline_review.measure(state, mask, placements, deviations, camera, out_dir))
     if camera["iou"] < THRESHOLDS["IOU_PASS"]:
         issues.insert(0, f"the box silhouette matches the concept silhouette only {camera['iou']:.0%} "
                          f"(needs {THRESHOLDS['IOU_PASS']:.0%}); overall proportions or positions are off")
@@ -655,33 +674,59 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
                 if accents:
                     result["faceEvidence"] = accents
             except (ValueError, ArithmeticError, cv2.error) as exc:
-                ctx.log(f"Unreliable local colour evidence: {str(exc)}")
+                ctx.doubt({"nodeId": "blockout", "what": tr("表面测量失败：{reason}", reason=str(exc))})
     passed = not issues
     result.update(glbPath=str(glb), overlayPath=str(overlay), iou=camera["iou"], passed=passed, issues=issues,
                   ambiguous=camera["ambiguous"])
-    if not passed and _failures(state) >= 1 and not layout:
+    if not passed and _failures(state) >= 1 and not layout and not result.get("structural"):
         ctx.doubt({"what": tr("粗模和概念图的比例仍对不上，已按现有拆件继续，请过目"), "tried": 1, "nodeId": "blockout"})
     public = {k: v for k, v in camera.items() if not k.startswith("_")}
-    return {**update, "blockout": result, "camera": public, "history": [{"node": "blockout", "passed": passed}]}
+    result["projection"] = public
+    attempt = {"node": "blockout", "passed": passed, "iou": camera["iou"],
+               "camera": {k: camera[k] for k in ("azimuthDeg", "elevationDeg", "fovDeg")},
+               "foreground": result["foreground"], "box": result["box"], "issues": issues,
+               "differencePath": result["differencePath"], "placements": result["placements"]}
+    return {**update, "blockout": result, "camera": public, "history": [attempt]}
 
 
 def review_blockout(state: dict[str, Any]) -> InterruptRequest:
     b = state.get("blockout") or {}
     items = [{"id": "overlay", "label": tr("粗模叠在概念图上"), "imagePath": b.get("overlayPath") or "",
               "status": "pending" if b.get("passed") else "warning", "meta": {"iou": b.get("iou")}}]
+    required = outline_review.requires_repair(b)
+    history = state.get("history") or []
+    corrected = len(history) >= 2 and history[-2].get("node") == "blockout" and history[-2].get("decision") == "correct"
+    foreground = b.get("foreground")
+    attempts = []
+    if foreground:
+        items.append({"id": "foreground", "label": tr("前景蒙版"), "imagePath": foreground["preview"]})
+        for h in state.get("history") or []:
+            if h.get("node") == "blockout" and h.get("differencePath"):
+                key = f"difference-{len(attempts)}"
+                items.append({"id": key, "label": tr("投影差异"), "imagePath": h["differencePath"]})
+                attempts.append({"id": key, "camera": h["camera"], "iou": h["iou"], "box": h["box"],
+                                 "version": h["foreground"]["version"]})
     return {
         "kind": "gallery_review", "title": tr("粗模和概念图的比例对得上吗"),
+        "personOnly": corrected or (required and (bool(b.get("maskError")) or _failures(state) >= 3)),
         "summary": tr("轮廓重合度 {iou}，发现 {n} 处偏差", iou=f"{(b.get('iou') or 0):.0%}", n=len(b.get("issues") or [])),
         "items": items,
-        "options": [{"action": "approve", "label": tr("继续"), "style": "primary"},
+        "options": [*([{"action": "review", "label": tr("重新测量"), "style": "secondary"}] if foreground else []),
+                    *([] if required else [{"action": "approve", "label": tr("继续"), "style": "primary"}]),
                     {"action": "replan", "label": tr("重新拆件"), "style": "secondary"},
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
-        "data": {"issues": b.get("issues") or [], "glbPath": b.get("glbPath")},
+        "data": {"issues": b.get("issues") or [], "glbPath": b.get("glbPath"),
+                 **({"referenceUrl": foreground["original"], "outline": {
+                     "source": foreground["source"], "version": foreground["version"], "size": foreground["size"],
+                     "attempts": attempts, "placements": b.get("placements", []), "limits": b.get("limits"),
+                 }} if foreground else {})},
     }
 
 
 def judge_blockout(state: dict[str, Any]) -> ResumeDecision:
     b = state.get("blockout") or {}
+    if b.get("structural") and not b.get("layout") and _failures(state) < 3:
+        return {"action": "replan"}
     if b.get("passed") is False and _failures(state) == 1:
         # The measured issues already sit in state["blockout"]; a note here would read as the person's wish.
         return {"action": "replan"}
@@ -689,8 +734,6 @@ def judge_blockout(state: dict[str, Any]) -> ResumeDecision:
         if b["layout"]["blockers"]:
             if _failures(state) < 3:
                 return {"action": "replan"}
-            from ...store import Problem
-
             raise Problem(422, tr("白模连续校正后仍有结构错误，已在精模前停止。{issue}",
                                   issue=b["layout"]["blockers"][0]), code="WORKFLOW_LAYOUT_MISMATCH")
         return {"action": "fallback"}
@@ -698,6 +741,13 @@ def judge_blockout(state: dict[str, Any]) -> ResumeDecision:
 
 
 def apply_blockout(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any] | None:
+    if decision.get("action") == "review":
+        return outline_review.correct(state, decision, _ctx())
+    b = state.get("blockout") or {}
+    if decision.get("action") not in ("replan", "fallback", "approve"):
+        raise Problem(422, tr("任务参数无效"))
+    if decision.get("action") != "replan" and outline_review.requires_repair(b):
+        raise Problem(422, tr("粗模校正无效：{reason}", reason=" / ".join(b["issues"])), code="WORKFLOW_LAYOUT_MISMATCH")
     if decision.get("action") == "fallback" and (state.get("blockout") or {}).get("layout"):
         _ctx().doubt({"what": tr("白模仍有局部投影偏差，已转交整机按真实轮廓复核"),
                       "tried": _failures(state), "nodeId": "blockout"})
@@ -724,5 +774,7 @@ def apply_blockout(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
 def route_blockout(state: dict[str, Any]) -> str | None:
     for entry in reversed(state.get("history") or []):
         if entry.get("node") == "blockout":
+            if entry.get("decision") == "correct":
+                return "blockout"
             return "split" if entry.get("decision") == "replan" else None
     return None

@@ -131,6 +131,8 @@ class Model3DState(TypedDict, total=False):
     redraw: list[str]                # component ids to draw (again)
     manifestPath: str | None         # contracts/manifest.json
     blockout: dict[str, Any]         # {"glbPath", "overlayPath", "iou", "passed", "issues"}
+    foregroundEdit: dict[str, Any]
+    inspectionVersions: list[dict[str, Any]]
     layoutPrior: dict[str, Any] | None  # previous measured layout during an automatic placement revision
 
     # high poly

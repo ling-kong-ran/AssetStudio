@@ -67,7 +67,7 @@ import { emptyDraft, skippedRowsText } from "./commandBus";
 import { clipOf, readSound } from "./scene/sounds";
 import { useSceneSounds } from "./scene/useSceneSounds";
 import { useStudio } from "./useStudio";
-import { previewLength, withoutPictures, workshopEnd, type VfxGraph } from "./vfx";
+import { contentLength, previewLength, withoutPictures, workshopEnd, type VfxGraph } from "./vfx";
 import { withDrawnTextures } from "./vfxTextures";
 import type { InterruptRequest } from "./workflow/types";
 import Viewport, { type CaptureViewport } from "./Viewport";
@@ -167,9 +167,13 @@ export default function App() {
   const activeStudio = isDirectorVisible ? sceneStudio : studio;
   // A scene has its own rate and length; the time line of the effect workshop is as long as what is on it.
   const effectsEnd = workshopEnd(studio.items);
-  const fps = isDirectorVisible ? sceneStudio.fps : FPS, lastFrame = isDirectorVisible ? sceneStudio.frames - 1 : effectsEnd;
-  const timing = useRef({ last: lastFrame });
-  timing.current.last = lastFrame;
+  const fps = isDirectorVisible ? sceneStudio.fps : FPS;
+  const length = contentLength(shownVfx);
+  const lastFrame = isDirectorVisible ? sceneStudio.frames - 1 : length - 1;
+  const canvasEnd = isDirectorVisible ? lastFrame : effectsEnd;
+  const timing = useRef({ last: canvasEnd, playEnd: lastFrame });
+  timing.current = { last: canvasEnd, playEnd: lastFrame };
+  const [reviewPause, setReviewPause] = useState(false);
   const sceneAssetTotal =
     sceneStudio.actors.length + sceneStudio.items.length + sceneStudio.audioClips.length;
   const sceneCounts = [
@@ -424,7 +428,7 @@ export default function App() {
         activeCli?: string | null;
         preferredCli?: string;
         cliOrder?: string[];
-        clis?: Record<string, { id?: string; label?: string; installed?: boolean; configured?: boolean }>;
+        clis?: Record<string, { id?: string; label?: string; installed?: boolean; configured?: boolean; mediaTransport?: string; negotiatedMedia?: string[] }>;
       }>("/production/agent-model/capabilities")
         .then((r) => {
           setActiveCliLabel(r.activeCliLabel || r.activeCli || null);
@@ -441,9 +445,11 @@ export default function App() {
                   label: item.label || id,
                   installed: Boolean(item.installed),
                   configured: Boolean(item.configured),
+                  mediaTransport: item.mediaTransport,
+                  negotiatedMedia: item.negotiatedMedia,
                 };
               })
-              .filter((x): x is { id: string; label: string; installed: boolean; configured: boolean } => x !== null),
+              .filter((x) => x !== null),
           );
         })
         .catch((err) => {
@@ -971,9 +977,7 @@ export default function App() {
         type === "shots.set" ||
         (type === "workspace.read" && !target && directorMode !== "closed");
       if (isSceneTarget) {
-        if (type !== "workspace.read") {
-          setDirectorMode((cur) => (cur === "closed" ? "fullscreen" : cur));
-        }
+        // Only workspace.view requests navigation. Edits can originate from a background run.
         return sceneStudio.dispatchCommand(raw);
       }
       return studio.dispatchCommand(raw);
@@ -1060,10 +1064,10 @@ export default function App() {
       clearTimeout(liveAiTimer.current);
       if (status.active) {
         const isSceneNote = status.scope === "scene";
-        if (isSceneNote) {
-          setDirectorMode((cur) => (cur === "closed" ? "fullscreen" : cur));
-        } else {
-          openAssetTab("vfx");
+        // Background progress never navigates, selects, or seeks on another workshop.
+        if (isSceneNote ? !isDirectorVisible : assetTab !== "vfx" || isDirectorVisible) {
+          void frameNotes.refresh();
+          return;
         }
         if (status.frame !== undefined) seek(status.frame);
         const noteStore = isSceneNote ? sceneStudio : studio;
@@ -1106,6 +1110,7 @@ export default function App() {
         const cmdLayer =
           typeof command.layerId === "string" ? command.layerId : null;
         const cmdTargetStudio = String(command.target ?? "vfx") === "scene" ? sceneStudio : studio;
+        if (cmdTargetStudio === sceneStudio ? !isDirectorVisible : assetTab !== "vfx" || isDirectorVisible) return;
         if (cmdFrame !== undefined) seek(cmdFrame);
         if (cmdItem) {
           cmdTargetStudio.select(cmdItem);
@@ -1137,12 +1142,14 @@ export default function App() {
   });
   const togglePlay = useCallback(() => {
     setReplay(null);
-    if (!playing && frameRef.current >= timing.current.last) showFrame(0);
+    if (timing.current.playEnd < 0) return;
+    if (!playing && frameRef.current >= timing.current.playEnd) showFrame(0);
     setPlaying((p) => !p);
   }, [playing, showFrame]);
 
   useEffect(() => {
-    if (!playing) {
+    if (!playing || lastFrame < 0) {
+      if (playing) setPlaying(false);
       sceneAudioEngine.stopTimeline();
       return;
     }
@@ -1180,7 +1187,7 @@ export default function App() {
   }, [playing, loop, showFrame, isDirectorVisible, sceneStudio.audioClips, fps, lastFrame, reportError, t]);
   // A scene that became shorter, or another one, may end before the frame that is shown.
   useEffect(() => {
-    if (frameRef.current > lastFrame) showFrame(lastFrame);
+    if (frameRef.current > lastFrame) showFrame(Math.max(0, lastFrame));
   }, [lastFrame, showFrame]);
 
   const replaySeq = replay?.seq ?? 0;
@@ -1189,13 +1196,14 @@ export default function App() {
   const replayLength = replayDesign ? previewLength(replayDesign) : 0;
   useEffect(() => {
     if (!replaySeq || !replayId) return;
+    if (!replayLength) { setReplay(null); return; }
     let startTime: number | undefined;
     let raf = 0;
     function step(now: number) {
       startTime ??= now;
       let f = Math.floor(((now - startTime) * FPS) / 1000);
       // An effect that waits for a decision plays over and over.
-      if (replayId === REVIEWED) f %= replayLength + FPS / 2;
+      if (replayId === REVIEWED) f %= replayLength + (reviewPause ? FPS / 2 : 0);
       if (f >= replayLength && replayId !== REVIEWED) {
         setReplay(null);
         return;
@@ -1211,7 +1219,7 @@ export default function App() {
     }
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [replaySeq, replayId,replayLength]);
+  }, [replaySeq, replayId, replayLength, reviewPause]);
 
   const keyStateRef = useRef({
     tab,
@@ -1258,7 +1266,10 @@ export default function App() {
         cur.togglePlay();
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
-        cur.seek(frameRef.current + (event.key === "ArrowLeft" ? -1 : 1));
+        cur.seek(Math.min(timing.current.playEnd, frameRef.current + (event.key === "ArrowLeft" ? -1 : 1)));
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        cur.seek(event.key === "Home" ? 0 : timing.current.playEnd);
       } else if (event.key === "Delete" && cur.selected) {
         cur.remove(cur.selected.id);
       }
@@ -2203,6 +2214,9 @@ export default function App() {
               />
             </div>
             <Timeline
+              length={length}
+              reviewPause={reviewPause}
+              onReviewPause={setReviewPause}
               items={studio.items}
               selectedId={studio.selectedId}
               activeLayerId={activeLayerId}

@@ -268,3 +268,43 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
         if "textures" not in part and not any(set(rows) <= set(parts.rows(graph, name)) for name, rows in part.items()) and (made := put(part)):
             graph = made[0]
     return Sifted(graph, count, [{"change": tries[at][1], "farther": farther and round(farther, 2)} for at, farther in waiting.items()])
+
+
+def snapshots(old, new, checks, stills, make, *, check_cancelled, log):
+    """Remove harmful edits against the original fixed frames, keeping a real new proposal.
+    A fully rejected change remains a measured draft. Only a person may restore an older version."""
+    edits = list(singles(parts.between(old, new)))
+    if len(edits) < 2:
+        return Sifted(new, len(edits))
+    current = make(new)
+    begun = time.monotonic()
+    with stage.stage(effects=[stage.Effect(current.pack())], check_cancelled=check_cancelled) as shot:
+        def score():
+            rows = against.snapshots(checks, stills, shot)
+            failed = sum(r["required"] and r["status"] != "passed" for r in rows)
+            distance = sum(max(0, r["measured"].get(k, 1) - limit) for r in rows for k, limit in r["limits"].items())
+            return failed, distance
+
+        best, graph, rejected = score(), new, []
+        for i, (_, edit) in enumerate(edits):
+            check_cancelled()
+            if time.monotonic() - begun > const("wait.effect_parts"):
+                log(tr("逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长",
+                       count=str(len(edits) - i), limit=shown_limit("wait.effect_parts")))
+                break
+            reverse = _back(edit, old)
+            if not reverse:
+                continue
+            candidate, wrong = parts.put(reverse, graph)
+            if wrong or not parts.between(old, candidate):
+                continue
+            try:
+                compiled = make(candidate)
+            except SpecError:
+                continue  # This edit cannot be removed on its own.
+            shot.change(stage.Effect(compiled.pack()))
+            result = score()
+            if result < best:
+                rejected.append({"change": edit, "farther": best[1] - result[1]})
+                best, graph = result, candidate
+        return Sifted(graph, len(edits), rejected)

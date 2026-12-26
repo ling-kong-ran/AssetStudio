@@ -90,7 +90,7 @@ class Review:
         return {"decision": "skipped", "note": self.skipped, "mime": self.mime}
 
     def assess(self, path: Path, *, count: int, rate: int, goal: str, scope: str, references: list[dict[str, Any]] | None,
-               views: dict[str, Path | bytes] | None = None, position: int = 0) -> dict:
+               views: dict[str, Path | bytes] | None = None, position: int = 0, blind: bool = False) -> dict:
         """Evidence bound to the submitted bytes and exact time base. A returned observation is not a playback receipt.
         `references` are the pictures and moments of videos the person gave: without them a work that has to look like
         them would be judged by the words alone, and pass whenever there are none."""
@@ -117,10 +117,24 @@ class Review:
             + (f"Goal: {json.dumps(goal, ensure_ascii=False)}" if goal.strip() else "There is no goal in words.")
             + (f"{given} They are part of the goal, not of the work: hold {name} against them, a moment of a video against the "
                "same moment of the work, and revise when a player would notice how they differ." if given else ""))
+        if blind:
+            instruction = (
+                f"Listen to the complete anonymous recording ({seconds} seconds) without a target or any other context. "
+                "Describe in time order the events and changes you can hear, evidence for their causes and materials, the ending "
+                "and any uncertainties. A continuous sound need not contain discrete events. If you cannot identify it, say so. "
+                "Do not judge quality or use tools. Return only JSON with decision (accept means you heard the recording, "
+                "unavailable means missing or incomplete), observation (your account or reason), start and end (seconds of the "
+                "observed interval, both null when unavailable), correction (empty string).")
         key = json.dumps([instruction, hashes, self.reviewer, self.identity, self.program_only], sort_keys=True)
 
+        def validate(raw):
+            result = _checked(raw, seconds)
+            if blind and result["decision"] == "revise":
+                raise ValueError("Only report what you heard or why the recording is unavailable")
+            return result
+
         def ask():
-            answer = ai.ask(self.ctx, instruction, lambda raw: _checked(raw, seconds), files=files, review=self.reviewer,
+            answer = ai.ask(self.ctx, instruction, validate, files=files, review=self.reviewer,
                             media=True, identity=self.identity, program_only=self.program_only)
             return {**answer.value, "by": answer.by.label, "model": answer.by.model}
 
@@ -141,6 +155,8 @@ class Review:
             note += f" · {result['start']:g}–{result['end']:g} s · {result['observation']}"
             if result["decision"] == "revise":
                 note += " · " + tr("建议修改：{change}", change=result["correction"])
+        if blind and result["decision"] != "unavailable":
+            note = f"{result['start']:g}–{result['end']:g} s · {result['observation']}"
         self.ctx.log(note)
         return {**result, "mime": self.mime, "sha256": hashes[name], "attachments": hashes, "count": count, "rate": rate,
                 "note": note, **({"videoPath": str(path)} if self.mime == VIDEO else {})}

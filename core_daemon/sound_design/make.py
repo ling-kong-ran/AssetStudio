@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import uuid
 from pathlib import Path
 from typing import Any
@@ -72,7 +73,8 @@ def to_files(store: Any, design: Any, sources: dict[str, material.Source], folde
 
 
 def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source], *, name: str, category: str, prompt: str = "", seed: int = 0,
-         takes: list[int] | None = None, made_by: dict[str, Any] | None = None, group: str | None = None) -> list[dict[str, Any]]:
+         takes: list[int] | None = None, made_by: dict[str, Any] | None = None, group: str | None = None,
+         reviewed: dict[int, str] | None = None) -> list[dict[str, Any]]:
     """The takes as entries of the library that belong together. Each carries the design, so that a later change goes on
     from there. What is saved again under the same `group` is the same entries."""
     clips = checked(design, sources, store)
@@ -82,13 +84,17 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source]
     rendered = []  # all of them before the first entry, so that whatever goes wrong or is stopped leaves none
     for number in numbers:
         procs.check_stop()
-        rendered.append(take(design, clips, seed=seed, number=number))
+        sound, found = take(design, clips, seed=seed, number=number)
+        wav = file(sound)
+        if reviewed is not None and reviewed.get(number) != hashlib.sha256(wav).hexdigest():
+            raise Problem(409, tr("第 {n} 条与试听版本不一致，请重新合成并试听", n=number + 1), code="SOUND_REVISION")
+        rendered.append((wav, found))
     lasting, group = material.lasting(store, material.used(design, sources)), group or uuid.uuid4().hex[:16]
     out = []
-    for i, (number, (sound, found)) in enumerate(zip(numbers, rendered), 1):
+    for i, (number, (wav, found)) in enumerate(zip(numbers, rendered), 1):
         entry = name if len(numbers) == 1 else f"{name} #{i}"
         made = {"prompt": prompt, "title": name, "entry": entry, "design": design, "clips": lasting, "seed": seed, "take": number, **(made_by or {})}
-        out.append(library.add_designed(store, wav=file(sound), name=entry, prompt=prompt, category=category, made=made,
+        out.append(library.add_designed(store, wav=wav, name=entry, prompt=prompt, category=category, made=made,
                                         group=group, warnings=[str(one) for one in found]))
     return out
 

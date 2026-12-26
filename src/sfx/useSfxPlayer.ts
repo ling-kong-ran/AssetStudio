@@ -9,7 +9,8 @@ export const LOWEST = 40, HIGHEST = 18000; // Hz of the spectrum
 const KEPT = 8; // decoded sounds; one of 30 s takes about 12 MB
 
 /** Something that can be played: a file of the daemon or a WAV that came as data. */
-export interface Playable { key: string; route?: string; data?: string }
+export interface Playable { key: string; route?: string; data?: string; sha256?: string }
+export interface Audition extends Playable { gain: number; distance?: number }
 
 export interface PlaybackFrame { progress: number; vu: VuTelemetry }
 /** What changes with every picture (play position, meter) lives here instead of in React's state, so only the stage and the
@@ -55,6 +56,11 @@ export function useSfxPlayer({ loop, onError }: { loop: boolean; onError?: (mess
     if (known) return known;
     context.current ??= new AudioContext();
     const bytes = what.data ? bytesOf(what.data) : await apiBytes(what.route!);
+    if (what.sha256) {
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const actual = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("");
+      if (actual !== what.sha256) throw new Error("SHA-256");
+    }
     const buffer = await context.current.decodeAudioData(bytes);
     buffers.current.set(what.key, buffer);
     const old = [...buffers.current.keys()].slice(0, -KEPT);
@@ -76,7 +82,14 @@ export function useSfxPlayer({ loop, onError }: { loop: boolean; onError?: (mess
     frame.current = requestAnimationFrame(step);
   }, []);
 
+  const batch = useRef<AudioBufferSourceNode[]>([]);
   const silence = useCallback(() => {
+    for (const source of batch.current) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    batch.current = [];
     const now = voice.current;
     voice.current = null;
     spectrum.current = null;
@@ -165,6 +178,68 @@ export function useSfxPlayer({ loop, onError }: { loop: boolean; onError?: (mess
     }
   }, [follow, load, onError, silence, stop, t]);
 
+  /** Review-only playback. A single sample clock schedules the entire comparison, including overlapping starts.
+   *  A null interval plays consecutive full files. Zero starts them together. Nothing changes the original buffers. */
+  const audition = useCallback(async (entries: Audition[], interval: number | null, from = 0) => {
+    stop();
+    const mine = ++asked.current;
+    setPlaying(entries[0].key);
+    try {
+      const loaded: AudioBuffer[] = [];
+      for (const entry of entries) {
+        loaded.push(await load(entry));
+        if (mine !== asked.current) return;
+      }
+      const audio = context.current!;
+      await audio.resume();
+      if (mine !== asked.current) return;
+      let cursor = audio.currentTime;
+      const schedule = loaded.map((buffer) => {
+        const start = cursor;
+        cursor += interval ?? buffer.duration;
+        return { start, end: start + buffer.duration - from };
+      });
+      // Leave headroom for the greatest number of simultaneously active sources.
+      let overlap = 1;
+      const ends = schedule.map((one) => one.end).sort((a, b) => a - b);
+      let done = 0;
+      schedule.forEach(({ start }, i) => {
+        while (ends[done] <= start) done++;
+        overlap = Math.max(overlap, i + 1 - done);
+      });
+      let remaining = entries.length;
+      const sources = loaded.map((buffer, i) => {
+        const source = audio.createBufferSource(), gain = audio.createGain(), entry = entries[i];
+        source.buffer = buffer;
+        gain.gain.value = entry.gain / overlap;
+        source.connect(gain);
+        if (entry.distance !== undefined) {
+          const spatial = new PannerNode(audio, { positionZ: -entry.distance, distanceModel: "inverse", refDistance: 1 });
+          gain.connect(spatial).connect(audio.destination);
+        } else gain.connect(audio.destination);
+        source.onended = () => { if (!--remaining && mine === asked.current) stop(); };
+        return source;
+      });
+      batch.current = sources;
+      sources.forEach((source, i) => source.start(schedule[i].start, from));
+      const follow = () => {
+        if (mine !== asked.current) return;
+        let i = schedule.length - 1;
+        while (i >= 0 && (schedule[i].start > audio.currentTime || audio.currentTime >= schedule[i].end)) i--;
+        if (i >= 0) {
+          setPlaying(entries[i].key);
+          store.current.set({ progress: (audio.currentTime - schedule[i].start + from) / loaded[i].duration });
+        }
+        frame.current = requestAnimationFrame(follow);
+      };
+      follow();
+    } catch (error) {
+      if (mine !== asked.current) return;
+      stop();
+      onError?.(t("播放不了这个声音：{reason}", { reason: error instanceof Error ? error.message : String(error) }));
+    }
+  }, [load, onError, stop, t]);
+
   useEffect(() => {
     looping.current = loop;
     if (voice.current) voice.current.source.loop = loop;
@@ -177,5 +252,5 @@ export function useSfxPlayer({ loop, onError }: { loop: boolean; onError?: (mess
     context.current = null;
   }, [silence]);
 
-  return { playing, play, stop, load, envelopes, spectrum, playback: store.current };
+  return { playing, play, stop, load, audition, envelopes, spectrum, playback: store.current };
 }

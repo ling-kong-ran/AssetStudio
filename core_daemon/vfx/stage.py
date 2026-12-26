@@ -192,6 +192,10 @@ def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0),
             run.files[file] = effect.data, "application/octet-stream"
             run(lambda page: ask(page, "([id,file])=>window.view.change(id,file)", [effect.told(i)["id"], file]))
 
+        def profile(frames, size):
+            return run(lambda page: ask(page, "i=>window.view.profile(i)", dict(frames=frames, size=size)))
+
+        capture.profile = profile
         capture.change = change
         yield capture
 

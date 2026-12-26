@@ -18,6 +18,7 @@ from . import agent as sessions
 from . import acp, channels, chat, net, programs, reading, work
 from .commands import UNTRUSTED_CONTENT_NOTICE
 from .work import Helper
+from .selection import channel_for
 
 T = TypeVar("T")
 
@@ -61,7 +62,7 @@ class _MediaTarget:
 
 def _target(ctx: Any, review: bool, program_only: bool) -> _MediaTarget:
     work.require_models()
-    channel = None if program_only else (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
+    channel = None if program_only else channel_for(ctx, review)
     if channel:
         by = work.by_channel(channel)
         key = [by.kind, by.id, by.model, channel["protocol"], channel["baseUrl"]]
@@ -71,7 +72,9 @@ def _target(ctx: Any, review: bool, program_only: bool) -> _MediaTarget:
     model = ctx.models.get(name) or programs.default_model(name)
     by = Helper("program", name, programs.active_cli_label(ctx.store, name), model or "")
     args = programs.PROGRAMS[name].acp
-    key = [by.kind, by.id, by.model, exe, args]
+    binary = Path(exe)
+    version = binary.stat().st_mtime_ns if binary.is_file() else None
+    key = [by.kind, by.id, by.model, exe, args, version]
     kinds = chat.IMAGES | {chat.WAV, chat.MP4} if args else chat.IMAGES
     return _MediaTarget(hashlib.sha256(json.dumps(key).encode()).hexdigest(), kinds, by, exe=exe)
 
@@ -142,7 +145,7 @@ def ask(
             asked = Program(ctx, dict(supplied), seconds, program=target.by.id, models=ctx.models)
         else:
             asked = MediaQuestion(ctx, target, supplied, seconds)
-    elif not agent and (channel := (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)):
+    elif not agent and (channel := channel_for(ctx, review)):
         asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
     else:
         asked = Program(ctx, files, seconds, program=work.reviewing_program(ctx) if review else None, tools=agent,
@@ -150,6 +153,13 @@ def ask(
     before = _joined(ctx.guidance() if agent else UNTRUSTED_CONTENT_NOTICE, background)  # a session with tools has the notice anyway
     try:
         value, refused = settle(ctx, asked, instruction, check, schema, before=before)
+        if media and kinds and getattr(ctx, "selection", None):
+            # A successful structured response acknowledges the request. Only the session
+            # handshake supplies model evidence. It does not prove perceptual quality.
+            confirmed = asked.by.model if isinstance(asked, MediaQuestion) else ""
+            ctx.log(asked.by.label, media={"identity": target.identity, "types": sorted(kinds),
+                    "via": asked.by.id, "requested": target.by.model, "confirmed": confirmed,
+                    "files": [hashlib.sha256(data).hexdigest() for _, data in supplied]})
     finally:
         asked.close()
     return Answer(value, asked.by, refused)
@@ -185,7 +195,7 @@ def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = 
     `room`: tokens for the answer, where a provider wants to be told.
     """
     work.require_models()
-    channel = channels.get_active_llm_config(ctx.store) if ctx.store is not None else None
+    channel = channel_for(ctx, False) if ctx.store is not None else None
     asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds, room=room) if channel else Program(ctx, files, seconds)
     try:
         return reading.read(*asked.say(asked.framed(instruction), None, alone=False))
@@ -354,7 +364,7 @@ class Program:
                  tools: bool = False, models: Mapping[str, str] | None = None):
         self._ctx, self._time = ctx, _Time(ctx, seconds)
         self._program = program or ctx.program
-        self._tools, self._models, self._names = tools, models, list(files)
+        self._tools, self._models, self._names = tools, models if models is not None else (getattr(ctx, "models", None) or None), list(files)
         self.by = Helper("program", self._program or "", "")  # who it is, the first session tells
         if not tools:  # with them a file can be anything the step works with
             for name, data in chat.contents(files.items()):

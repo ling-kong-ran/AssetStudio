@@ -3499,5 +3499,13 @@
   "评审通道返回了无效的消息。": "Nieprawidłowy komunikat kanału oceny.",
   "请提供图片、WAV 或 MP4 文件：{name}": "Podaj obraz lub plik WAV albo MP4: {name}",
   "送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染": "Oczekiwano {count} klatek, zapisano {written}, odczytano {decoded}. Ponów renderowanie.",
-  "送审视频的画面尺寸不一致": "Klatki filmu mają różne rozmiary"
+  "送审视频的画面尺寸不一致": "Klatki filmu mają różne rozmiary",
+  "前景蒙版": "Maska pierwszego planu",
+  "投影差异": "Różnice rzutu",
+  "重新测量": "Zmierz ponownie",
+  "粗模校正无效：{reason}": "Nieprawidłowa korekta modelu wstępnego: {reason}",
+  "表面测量失败：{reason}": "Nie udało się zmierzyć powierzchni: {reason}",
+  "无法恢复部件 {id}，文件或依赖已变化": "Nie można przywrócić części {id}. Zmienił się plik lub zależności.",
+  "第 {n} 条与试听版本不一致，请重新合成并试听": "Wersja {n} różni się od odsłuchanej. Wygeneruj ją i odsłuchaj ponownie.",
+  "请检查试听版本和起止时间": "Sprawdź wersję odsłuchu oraz czas początku i końca."
 }

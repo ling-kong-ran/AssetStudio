@@ -314,3 +314,63 @@ def test_a_note_comes_in_the_language_of_whoever_asks():
             told.setdefault(locale, []).append([n for n in compile_design(g).header["notes"] if n.startswith("Halo")])
     assert told["zh-CN"][0] == told["zh-CN"][1] and "接不上" in told["zh-CN"][0][0] and "[0.01, 0]" in told["zh-CN"][0][0]
     assert "does not close" in told["en"][0][0] and "[0.01, 0]" in told["en"][0][0]
+
+
+def drop(normal, point, rotation):
+    g = graph("projectile_impact")
+    source = layer(g, "grit")
+    source.update(count=1, area={"type": "point"}, speed=3, gravity=0, drag=0, life=1, rotation=rotation,
+                  spread=0, position=[0, 1, 0], draw={"type": "sprite", "turn": 0}, size=0.1)
+    source["look"] = layer(g, "cracks")["look"]
+    source["collide"] = {"bounce": 1, "friction": 0, "plane": {"normal": normal, "position": point}}
+    g["layers"] = [source]
+    return g
+
+
+@pytest.mark.parametrize("normal,point,rotation,expected", [
+    ([0, 1, 0], [0, 0, 0], [180, 0, 0], [0, 0, 0]),
+    ([0, 1, 1], [0, 0.46, 0], [180, 0, 0], [0, 0.46, 0]),  # falling drop against a ramp
+    ([-1, 0, 0], [0.54, 0, 0], [0, 0, -90], [0.54, 1, 0]),  # ball hitting a vertical cushion
+])
+def test_first_contact_controls_only_explicit_responses(normal, point, rotation, expected):
+    g = drop(normal, point, rotation)
+    baseline = copy.deepcopy(g)
+    del baseline["layers"][0]["collide"]["plane"]
+    flat = compile_design(baseline).contacts
+    if normal != [0, 1, 0]:
+        assert not flat or not np.allclose(flat[0]["position"], expected)
+    alone = compile_design(g)
+    assert len(alone.header["phases"][1]["draws"]) == 1
+    hit, = alone.contacts
+    assert hit["position"] == pytest.approx(expected, abs=1e-6)
+    assert hit["normal"] == pytest.approx(np.asarray(normal) / np.linalg.norm(normal))
+    assert hit["frame"] == pytest.approx(np.linalg.norm(np.subtract(expected, [0, 1, 0])) * 10)
+    response = layer(graph("projectile_impact"), "cracks")
+    response.update(source={"layer": "grit", "on": "land"}, start=2, length=8)
+    other = {**copy.deepcopy(g["layers"][0]), "id": "other", "position": [0, 3, 1]}
+    g["layers"] = [other, response, {**g["layers"][0], "name": "changed", "visible": False}]
+    d, data = rows(compile_design(g), "cracks")
+    assert d["first"] == int(hit["frame"]) + 2
+    assert data[data[..., 3] >= 0][0, :3] == pytest.approx(expected, abs=1e-6)
+    g["layers"].pop()
+    with pytest.raises(SpecError, match="source.layer"):
+        compile_design(g)
+
+
+def test_no_contact_causes_no_response_and_no_silent_ground_replacement():
+    g = drop([0, 1, 0], [0, 0, 0], [0, 0, 0])
+    g["layers"].append({**layer(graph("projectile_impact"), "cracks"), "source": {"layer": "grit", "on": "land"}})
+    made = compile_design(g)
+    assert not made.contacts and made.header["notes"] and len(made.header["phases"][1]["draws"]) == 1
+    g["layers"][0]["collide"]["plane"]["normal"] = [0, 0, 0]
+    with pytest.raises(SpecError, match="plane.normal"):
+        compile_design(g)
+
+
+def test_coplanar_surfaces_keep_geometry_with_unrelated_particles_and_when_split():
+    g = graph("projectile_impact")
+    a, p = layer(g, "cracks"), layer(g, "grit")
+    b = {**a, "id": "second"}
+    for layers in ([a, b], [a, p, b], [b]):
+        c = compile_design({**g, "layers": layers})
+        assert (rows(c, "second")[1][..., 1] == 0).all()

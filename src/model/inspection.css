@@ -1,0 +1,15 @@
+.geo-report { display: grid; gap: var(--sp-4); min-width: 0; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.geo-report h3, .geo-report p { margin: 0; }
+.geo-report summary { cursor: pointer; padding: var(--sp-2) 0; }
+.geo-report summary:hover { color: var(--accent); }
+.geo-report .geo-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.geo-report .nf { width: 116px; }
+.geo-report .geo-row [aria-pressed=true] { color: var(--accent); }
+.geo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: var(--sp-4); align-items: start; }
+.geo-grid img { display: block; width: 100%; object-fit: contain; border-radius: var(--r-control); background: var(--bg-hover); }
+.geo-mask { position: relative; }
+.geo-mask svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.geo-report.geo-modal { overflow: auto; padding: var(--sp-5); overscroll-behavior: contain; }
+.geo-report .geo-part { margin-top: var(--sp-3); border-top: 1px solid var(--line); padding-block: var(--sp-2); overflow-wrap: anywhere; }
+.geo-report .geo-row strong { flex: 1; }
+.geo-report .geo-part small { display: block; color: var(--text-2); font-size: var(--fs-sm); }

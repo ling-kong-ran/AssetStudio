@@ -8,9 +8,10 @@ from .net import limited
 from .pictures import Look, cannot_draw, draw, drawn, film, refuse, task_for
 from .programs import list_cli_capabilities as list_programs
 from .programs import named_in_run
+from .selection import selection_for_run
 from .reading import Unreadable, Unusable
 from .work import Helper, Outside, close, here, resume, who
 
-__all__ = ["Helper", "Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
+__all__ = ["selection_for_run", "Helper", "Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
            "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "media_identity", "media_types", "named_in_run", "own_files", "produce", "refuse", "resume",
            "run_agent", "run_session", "task_for", "tidy", "who"]

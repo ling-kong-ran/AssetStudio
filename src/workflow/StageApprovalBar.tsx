@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check, RotateCcw } from "lucide-react";
+import ModelInspection from "../model/ModelInspection";
 import { useT } from "../i18n";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
 import { DaemonImage, LargePicture, Modal, runFileUrl } from "./ui";
@@ -63,6 +64,9 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
   const bar = (
     <GateBar title={changes ? (revise?.label ?? t("按批注返工")) : request.title}
       sub={<QuestionText request={request} more={more} text={text} />}>
+      {request.domain === "model_3d" && request.data && Array.isArray(request.data.versions) &&
+        <ModelInspection target={request.data} runId={request.runId}
+          onRestore={!busy && !changes ? (version, componentId) => onSend({ action: "revise", formValues: { restore: { version, componentId } } }) : undefined} />}
       {others.map((o) => (
         <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || (o.action === "review" && !noteMissing)}
           onClick={() => onSend({ action: o.action })}>{o.label}</button>

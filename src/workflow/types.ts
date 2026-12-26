@@ -118,7 +118,16 @@ export interface WorkflowNode {
 /** A step of one part. */
 export interface PartStep { id: string; label: string; status: NodeStatus; canRedo: boolean }
 
+export interface RunChannel {
+  id: string; model: string; transport: string; formats: string[]; identity: string;
+}
+
 export interface WorkflowRunSummary {
+  selection?: {
+    cli?: string; model?: string; transport?: string; formats?: string[];
+    answers: RunChannel | null; reviews: RunChannel | null;
+  } | null;
+  workers?: { active: number; limit: number; pending: number; availableGiB: number | null; lowMemory: boolean | null };
   id: string;
   domain: WorkflowDomain;
   /** Which workflow of the workshop made it, and in which version. */

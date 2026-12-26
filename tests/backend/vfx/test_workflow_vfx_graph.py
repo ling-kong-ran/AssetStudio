@@ -75,6 +75,9 @@ class World:
         if self.numbered:
             self.graph["design"]["seed"] = len(self.questions)
         graph, now = copy.deepcopy(self.graph), json.loads(instruction.rpartition("\n")[2]).get("currentDesign")
+        task = json.loads(instruction.rpartition("\n")[2])
+        if task.get("stills") and not task.get("referenceChecks"):
+            filmed["referenceChecks"] = [{"type": "style", "picture": i} for i in task["stills"]]
         return {**filmed, "title": TITLE, "category": CATEGORY, "graph": graph if now is None else parts.between(now, graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
 
@@ -380,21 +383,31 @@ def seed(runtime, run):
 ])
 def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtime, store, world, far, versions, kept):
     world.far, world.numbered = far, True
-    run, asked = drive(runtime, start(runtime, attachments=clip(store)))
+    run, asked = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
     digest = run["output"]["digest"]
-    assert run["status"] == "completed" and digest["passed"] and not asked, run["error"]
-    assert len(world.questions) == len(world.captures) == versions and seed(runtime, run) == kept
-    assert json.loads(Path(state_of(runtime, run["run_id"])["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["design"]["seed"] == kept
-    (line,) = [text for text in digest["notices"] if f"第 {kept} 版" in text]
-    assert "、".join(f"{one:g}" for one in far[:versions]) in line
-    said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
-    assert line in said and any(f"回到第 {kept} 版" in text for text in said) == (kept < versions)
+    assert run["status"] == "completed" and not asked, run["error"]
+    state = state_of(runtime, run["run_id"])
+    assert len(world.questions) == len(world.captures) == versions and seed(runtime, run) == versions
+    assert state["best"]["preview"]["version"] == kept
+    assert state["looks"] == far[:versions]
+    assert not any(row["decision"] == "fallback" for row in state["history"])
+    if kept < versions:
+        # The nearest version used to replace a failed revision automatically. Its
+        # evidence survives, but only an explicit fallback may restore and deliver it.
+        assert not digest["passed"] and digest["draft"] and not state["delivered"]
+        assert state["best"]["graph"]["design"]["seed"] == kept
+    else:
+        assert digest["passed"]
+        assert json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["design"]["seed"] == kept
+        (line,) = [text for text in digest["notices"] if f"第 {kept} 版" in text]
+        assert "、".join(f"{one:g}" for one in far[:versions]) in line
+        assert line in said(runtime, run["run_id"], before="至此")
 
 
 def test_a_round_after_one_that_went_too_far_starts_from_the_nearest_version_and_knows_what_was_tried(runtime, store, world):
     world.far, world.numbered = [40, 45, 47], True
     run, _ = drive(runtime, start(runtime, attachments=clip(store)))
-    assert run["status"] == "completed" and seed(runtime, run) == 1 and len(world.questions) == 3, run["error"]
+    assert run["status"] == "completed" and run["output"]["digest"]["draft"] and seed(runtime, run) == 3 and len(world.questions) == 3, run["error"]
     first, second, third = (json.loads(question.rpartition("\n")[2]) for question in world.questions)
     assert "tried" not in first and "tried" not in second
     assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1 and third["distance"]["value"] == 40
@@ -404,7 +417,7 @@ def test_a_round_after_one_that_went_too_far_starts_from_the_nearest_version_and
 
 def test_what_was_tried_from_an_earlier_version_is_forgotten_with_a_nearer_one(runtime, store, world):
     world.far, world.numbered = [40, 45, 30, 20], True
-    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    run, _ = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
     assert run["status"] == "completed" and seed(runtime, run) == 4, run["error"]
     assert ["tried" in json.loads(question.rpartition("\n")[2]) for question in world.questions] == [False, False, True, False]
 
@@ -441,10 +454,11 @@ def test_of_a_comparison_the_parts_that_help_are_kept_and_the_next_round_knows_t
         return ask(ctx, instruction, **options)
 
     monkeypatch.setattr(designing, "ask_once", model)
-    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    run, _ = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
     assert run["status"] == "completed" and len(world.captures) == 4, run["error"]
-    # What is filmed, kept and delivered is the first design with the seed of the second one and nothing else of it.
-    made = json.loads(Path(state_of(runtime, run["run_id"])["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]
+    state = state_of(runtime, run["run_id"])
+    assert not state["delivered"] and state["draft"] and state["graph"]["design"]["seed"] == 4
+    made = state["best"]["graph"]
     assert (made["design"]["seed"], made["design"]["color"], made["layers"][0]["name"]) == (2, "#111111", "round 1")
     assert [(old["design"]["seed"], new["design"]["seed"]) for old, new, _, _ in asked] == [(1, 2), (2, 3), (2, 4)]
     assert all(view == FILMED and len(films) == 1 for *_, films, view in asked)
@@ -719,7 +733,8 @@ def test_going_back_brings_the_pictures_of_that_version_along(runtime, store, wo
         return model(ctx, instruction, **options)
 
     monkeypatch.setattr(designing, "ask_once", changed)
-    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    answers = iter([{"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
     state = state_of(runtime, run["run_id"])
     assert run["status"] == "completed" and state["preview"]["version"] == 1 and len(world.drawn) == 2, run["error"]
     (made,) = state["textures"].values()
@@ -1233,3 +1248,83 @@ def test_runs_beside_each_other_keep_apart_and_one_that_fails_stops_no_other(run
     assert [s["effect"]["name"] for s in states] == ["First", "Second"]
     folders = [{part for part in ids if part in s["delivered"]["path"] or part in s["preview"]["heroPath"]} for s in states]
     assert folders == [{ids[0]}, {ids[1]}]
+
+
+def match(frame=2, **overrides):
+    return {"type": "match", "picture": 1, "target": {"type": "composite"}, "frame": frame, "required": True,
+            "part": [0, 0, 1, 1], "mask": "none", "down": 30, "aim": 1, "width": 5, "daylight": 0,
+            "limits": {"brightness": 0.1}, **overrides}
+
+
+def test_still_check_must_name_the_target_and_criteria(store, world):
+    good = dict(prompt="x", graph=world.graph, category=CATEGORY, name="a", attachments=still(store))
+    for bad in [None, [], [match(target={"type": "layer", "id": "deleted"})], [match(limits={})], [match(frame=99999)],
+                [match(picture=2)], [match(limits={"motion": 1})], [match(part=[0, 1, 1, 0])]]:
+        with pytest.raises(Problem, match="referenceChecks"):
+            vfx.prepare(store, {**good, "referenceChecks": bad})
+    for bad in [{}, {"counts": []}, {"counts": [{"instances": 0}]}, {"counts": [{"instances": 1}], "budgetMs": -1}]:
+        with pytest.raises(Problem, match="profile"):
+            vfx.prepare(store, {**good, "referenceChecks": [match()], "profile": bad})
+    prepared = vfx.prepare(store, {**good, "referenceChecks": [match()], "profile": {"counts": [{"instances": 1}]}})
+    assert vfx.prepare(store, prepared)["referenceChecks"] == [match()]
+
+
+def test_required_still_blocks_delivery_and_keeps_manual_evidence(runtime, store, world, monkeypatch):
+    def capture(*args, checks, stills, **kwargs):
+        result = world.capture(*args, **kwargs)
+        return {**result, "checks": [{**checks[0], "status": "failed", "measured": {"brightness": 0.5},
+                                     "rawOffsetPx": None, "alignment": "none", "path": result["heroPath"]}]}
+    monkeypatch.setattr(review, "capture", capture)
+    run_id = start(runtime, "key", attachments=still(store), referenceChecks=[match()])
+    request = pending(runtime, run_id)
+    assert "approve" not in [row["action"] for row in request["payload"]["options"]]
+    assert request["payload"]["data"]["checks"][0]["measured"]["brightness"] == 0.5
+    with pytest.raises(Problem):
+        runtime.resume(run_id, {"interruptId": request["interrupt_id"], "action": "approve"}, "in_app")
+    runtime.resume(run_id, {"interruptId": request["interrupt_id"], "action": "retain"}, "in_app")
+    digest = wait(runtime, run_id)["output"]["digest"]
+    assert not digest["passed"] and digest["referenceStatus"] == "failed" and digest["draft"]
+    assert digest["checks"][0]["source"] == "user" and "file" not in digest
+
+
+def test_refusal_to_check_does_not_count_as_success(runtime, store, world, monkeypatch):
+    def missing(*args, checks, stills, **kwargs):
+        return world.capture(*args, **kwargs)
+    monkeypatch.setattr(review, "capture", missing)
+    run = wait(runtime, start(runtime, attachments=still(store), referenceChecks=[match()]))
+    assert run["status"] == "failed" and "referenceChecks" in run["error"]
+
+
+def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime, store, world, monkeypatch):
+    original = fixture("shield")
+    base = original["design"]
+    ids = ["alpha", "beta", "gamma"]
+    contract = dict(title="Combined", category=CATEGORY, design=base,
+                    components=[dict(id=x, layers=[x], goal=x, after=["beta"] if x == "alpha" else [], locked=x == "beta") for x in ids],
+                    outputs=[dict(id="pair", components=["alpha", "gamma"])])
+    with pytest.raises(Problem, match="after"):
+        vfx.prepare(store, dict(prompt="x", assembly={**contract, "components": [{**contract["components"][0], "after": ["alpha"]}]}))
+
+    def model(ctx, instruction, **options):
+        job = json.loads(instruction.rpartition("\n")[2])
+        if "componentContract" not in job:
+            return contract
+        part = job["componentContract"]
+        ident = part["id"]
+        if ident == "alpha":
+            assert part["upstream"]["beta"]["layers"][0]["id"] == "beta"
+        else:
+            assert not part["upstream"]
+        graph = dict(version=schema.VERSION, design=base, layers=[{**original["layers"][0], "id": ident}])
+        return dict(title=ident, category=CATEGORY, graph=graph,
+                    beats=[dict(phase=base["phases"][0]["id"], frame=f, shows="x") for f in (0, 1)])
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    run, _ = drive(runtime, start(runtime, assembly="plan"), timeout=40 * (1 + len(ids)))
+    assert run["status"] == "completed", run["error"]
+    state = state_of(runtime, run["run_id"])
+    assert [x["id"] for x in state["graph"]["layers"]] == ids and state["graph"]["layers"][1]["locked"]
+    assert len(world.captures) == 4
+    digest = run["output"]["digest"]
+    pair = Path(store.root) / "workflow_runs" / run["run_id"] / digest["outputs"][0]["file"]
+    assert [x["id"] for x in json.loads(pair.read_text(encoding="utf-8"))["graph"]["layers"]] == ["alpha", "gamma"]

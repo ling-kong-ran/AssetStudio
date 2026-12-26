@@ -66,7 +66,7 @@ def filmed(monkeypatch):
     def stage(*, effects, check_cancelled):
         on = [json.loads(effects[0].data)]
 
-        def capture(frame, wide, high, *, eye, target, figures, daylight):
+        def capture(frame, wide, high, *, eye, target, figures, daylight, only=None):
             clock.now += clock.each
             taken.append((frame, on[0]))
             return against.encoded(Image.fromarray(drawn(on[0], frame, (wide, high), daylight)))
@@ -254,3 +254,16 @@ def test_every_part_can_be_taken_back():
             kept.append(part)
     assert kept == [{"design": {"radius": 0.5}}], "nothing says how to take a field away"
     assert graph["layers"] == old["layers"] and graph["textures"] == old["textures"] and graph["design"]["seed"] == 1
+
+
+def test_still_sifting_keeps_helpful_edits_at_the_declared_frame_only(filmed, tmp_path):
+    old = design(layer("left", 2), layer("right", 8))
+    new = design(layer("left", 1), layer("right", 6))
+    wanted = design(layer("left", 1), layer("right", 8))
+    ref = tmp_path / "target.png"
+    Image.fromarray(drawn(wanted, 4)).save(ref)
+    check = {**VIEW, "picture": 1, "type": "match", "target": {"type": "composite"}, "required": True,
+             "frame": 4, "daylight": 0, "mask": "none", "limits": {"brightness": 0.01}}
+    out = sift.snapshots(old, new, [check], {1: str(ref)}, Compiled, check_cancelled=lambda: None, log=print)
+    assert out.graph == wanted and len(out.left) == 1
+    assert {frame for frame, _ in filmed.taken} == {4}

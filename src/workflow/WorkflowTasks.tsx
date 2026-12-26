@@ -43,7 +43,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
   }, []);
 
   const status = (s: RunStatus): string => ({
-    queued: t("排队中"), running: t("进行中"), waiting_children: t("进行中"), waiting_human: t("等你确认"),
+    queued: t("排队中"), running: t("进行中"), waiting_children: t("等待子任务"), waiting_human: t("等你确认"),
     interrupted: t("已中断"), completed: t("已完成"), failed: t("失败"), cancelled: t("已停止"),
   } as Record<RunStatus, string>)[s] ?? s;
 
@@ -58,12 +58,20 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
   const row = (r: WorkflowRunSummary): MenuEntry => ({
     label: r.title || workshopName(r.domain),
     meta: [workshopName(r.domain), several(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
+      r.status === "queued" && r.workers && r.workers.active >= r.workers.limit && r.workers.pending > 0 ? t("并发已满") : null,
       r.status === "completed" && r.passed === false ? t("未达标") : status(r.pending > 0 ? "waiting_human" : r.status)]
       .filter(Boolean).join(" · "),
     onSelect: () => onOpen(r),
   });
   const entries: MenuEntry[] = [];
   if (loadError) entries.push({ type: "label", label: loadError });
+  const load = active.find((r) => r.workers)?.workers;
+  if (load) {
+    const memory = load.availableGiB === null ? "?" : load.availableGiB.toFixed(2) + " GiB";
+    entries.push({ type: "label", label: t("运行 {busy}/{max} · 排队 {count} · 可用内存 {free}", {
+      busy: String(load.active), max: String(load.limit), count: String(load.pending), free: load.lowMemory ? "⚠ " + memory : memory,
+    }) });
+  }
   if (active.length) entries.push({ type: "label", label: t("进行中") }, ...active.map(row));
   if (recent.length) {
     if (entries.length) entries.push({ type: "separator" });

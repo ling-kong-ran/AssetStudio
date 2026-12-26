@@ -443,6 +443,15 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
         }
       }
+      // Sheets share the requested world height even after regrouping. Bias only the
+      // depth test against opaque geometry. Transparent sheets draw in declared order.
+      if (draw.type === "instances" && draw.relief !== undefined) {
+        for (const material of [mesh.material].flat()) {
+          material.polygonOffset = true;
+          material.polygonOffsetFactor = -1;
+          material.polygonOffsetUnits = -1;
+        }
+      }
       mesh.frustumCulled = false;
       mesh.renderOrder = draw.type !== "volume" && draw.look.blend === "refract" ? BEND_ORDER : 10 + draw.order;
       mesh.userData.layer = draw.layer;

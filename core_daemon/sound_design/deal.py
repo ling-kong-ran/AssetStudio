@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+from dataclasses import replace
 from typing import Any, Iterator
 
 from .. import scenes
@@ -30,7 +31,7 @@ def _contacts(store: Store, scene: dict[str, Any], actor: dict[str, Any], name: 
         if begin >= scene["frames"]:
             return
         for step in found.again if number else found.first:
-            yield Moment(round(begin + step.seconds * rate), step.speed)
+            yield Moment(round(begin + step.seconds * rate), step.speed, step.foot, number * found.seconds + step.seconds)
         number += 1
 
 
@@ -50,7 +51,7 @@ def _moments(store: Store, scene: dict[str, Any], row: dict[str, Any], rule: dic
         found = list(_contacts(store, scene, row, row["name"], notes))
     else:
         found = [Moment(row["startFrame"] + (_marker(row, when["name"], scene["fps"]) if when["type"] == "marker" else 0))]
-    inside = [Moment(one.frame + delay, one.strength) for one in found if 0 <= one.frame + delay < scene["frames"]]
+    inside = [replace(one, frame=one.frame + delay) for one in found if 0 <= one.frame + delay < scene["frames"]]
     if found and not inside:
         notes("OUTSIDE", tr("「{name}」的声音落在场景的时间之外。", name=row["name"]))
     return inside
@@ -109,6 +110,7 @@ def dealt(store: Store, scene: dict[str, Any], only: list[str] | None = None) ->
     taken, quiet = {one["id"] for one in clips}, {one["id"] for one in scene["audioClips"] if one["muted"]}
     missing: list[dict[str, Any]] = []
     notes: list[dict[str, Any]] = []
+    timeline: list[dict[str, Any]] = []
     for row in (rows[ident] for ident in chosen):
         for rule in row.get("sounds") or ():
             place = {"row": row["id"], "sound": rule["id"]}
@@ -126,6 +128,9 @@ def dealt(store: Store, scene: dict[str, Any], only: list[str] | None = None) ->
             if not sounds and rule.get("request"):
                 missing.append({**place, "name": rule.get("name") or row["name"], "request": rule["request"], "frames": [one.frame for one in moments]})
             entries, seed = {entry["id"]: entry for entry in sounds}, f"{rule['seed']} {row['id']} {rule['id']}"
-            for name, cue in zip(_names(place, taken), cues(moments, list(entries), volume=rule["volume"], spread=rule["spread"], seed=seed)):
+            sequence = cues(moments, list(entries), volume=rule["volume"], spread=rule["spread"], seed=seed)
+            for name, cue, moment in zip(_names(place, taken), sequence, sorted(moments, key=lambda one: one.frame)):
+                timeline.append({**place, "clip": name, "frame": cue.frame, "eventFrame": moment.frame - rule.get("delay", 0),
+                                 "when": rule["when"], "slot": moment.slot, "motionSeconds": moment.motion_seconds})
                 clips.append(clip(entries[cue.audio], name, cue.frame, cue.volume, muted=name in quiet, by=place))
-    return {"audioClips": sorted(clips, key=lambda one: one["startFrame"]), "open": missing, "notes": notes}
+    return {"audioClips": sorted(clips, key=lambda one: one["startFrame"]), "open": missing, "notes": notes, "timeline": timeline}

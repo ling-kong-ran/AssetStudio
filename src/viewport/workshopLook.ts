@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { previewAnchorAt } from "../anchor";
 import { t } from "../i18n";
 import { createDarkStudioEnvironment } from "../studioEnv";
-import { createEffectOutput } from "../vfx/output";
+import { createEffectOutput, inspection } from "../vfx/output";
 import { readSceneLight } from "../vfx/player";
 import { createWorkshopFloor } from "../workshopFloor";
 import type { Look } from "./look";
@@ -12,7 +12,7 @@ import type { ViewCamera } from "./viewCamera";
  * The stage of the effects workshop: neutral grey without a cast, so that an effect is judged by itself, and no curve
  * between its light and the screen.
  */
-export function createWorkshopLook(renderer: THREE.WebGLRenderer): Look {
+export function createWorkshopLook(renderer: THREE.WebGLRenderer, invalidate: () => void): Look {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#141517");
   scene.fog = new THREE.FogExp2("#141517", 0.026);
@@ -34,6 +34,7 @@ export function createWorkshopLook(renderer: THREE.WebGLRenderer): Look {
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.025;
   const floor = createWorkshopFloor(), { envRT, pmrem } = createDarkStudioEnvironment(renderer), output = createEffectOutput(renderer);
+  const unsubscribe = inspection.listen(invalidate);
   scene.add(floor.mesh);
   scene.environment = envRT.texture;
   scene.environmentIntensity = 0.95;
@@ -50,12 +51,13 @@ export function createWorkshopLook(renderer: THREE.WebGLRenderer): Look {
     ground: () => null,
     draw({ camera }) {
       readSceneLight(scene);
-      output.render(scene, camera);
+      output.render(scene, camera, inspection.current());
     },
     marksChanged: () => false,
     dispose() {
       floor.dispose();
       key.shadow.map?.dispose();
+      unsubscribe();
       output.dispose();
       envRT.dispose();
       pmrem.dispose();
