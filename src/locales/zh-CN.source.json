@@ -89,12 +89,6 @@
       "src/director/DirectorStage.tsx"
     ]
   },
-  "3D 建模任务": {
-    "text": "3D 建模任务",
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
   "3D 模型": {
     "text": "3D 模型",
     "files": [
@@ -108,15 +102,6 @@
       "src/shell/AppBar.tsx",
       "src/studioDragBridge.ts",
       "src/workflow/workshops.ts"
-    ]
-  },
-  "3D 模型　{text}": {
-    "text": "3D 模型　{text}",
-    "params": [
-      "text"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "3D 模型与动作": {
@@ -526,12 +511,6 @@
       "src/settings/SettingsWindow.tsx"
     ]
   },
-  "Agent 拆件": {
-    "text": "Agent 拆件",
-    "files": [
-      "src/model/Composer.tsx"
-    ]
-  },
   "Agent 提供": {
     "text": "Agent 提供",
     "files": [
@@ -551,18 +530,6 @@
     ],
     "files": [
       "src/ProviderDock.tsx"
-    ]
-  },
-  "Agent 补绘": {
-    "text": "Agent 补绘",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "Agent 补绘 · 含推断": {
-    "text": "Agent 补绘 · 含推断",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "Agent 评估面数预算": {
@@ -1285,15 +1252,6 @@
       "src/useProduction.ts"
     ]
   },
-  "{label}四视图": {
-    "text": "{label}四视图",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "{label}完成": {
     "text": "{label}完成",
     "params": [
@@ -1340,35 +1298,6 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
-    ]
-  },
-  "{model} · 整机原图作为生成参考": {
-    "text": "{model} · 整机原图作为生成参考",
-    "params": [
-      "model"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "{model} · 种子 {seed}": {
-    "text": "{model} · 种子 {seed}",
-    "params": [
-      "model",
-      "seed"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "{model} 正在生成「{name}」": {
-    "text": "{model} 正在生成「{name}」",
-    "params": [
-      "model",
-      "name"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "{m}分{s}秒": {
@@ -2210,16 +2139,6 @@
       "src/director/ShotInspector.tsx"
     ]
   },
-  "{n} 级细节": {
-    "text": "{n} 级细节",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "{n} 网格": {
     "text": "{n} 网格",
     "params": [
@@ -2517,40 +2436,6 @@
       "src/ConceptReview.tsx"
     ]
   },
-  "{view} {n} 处": {
-    "text": "{view} {n} 处",
-    "params": [
-      "view",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "{view} · {name}　预计 {expected} 处，检出近色区域 {count} 处": {
-    "text": "{view} · {name}　预计 {expected} 处，检出近色区域 {count} 处",
-    "params": [
-      "view",
-      "name",
-      "expected",
-      "count"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "{view} · {name}　预计 {expected} 处，需复核": {
-    "text": "{view} · {name}　预计 {expected} 处，需复核",
-    "params": [
-      "view",
-      "name",
-      "expected"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "{view}图 {match}": {
     "text": "{view}图 {match}",
     "params": [
@@ -2559,27 +2444,6 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
-    ]
-  },
-  "{view}环形阵列　应有 {expected} 个，待逐个确认": {
-    "text": "{view}环形阵列　应有 {expected} 个，待逐个确认",
-    "params": [
-      "view",
-      "expected"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "{view}环形阵列　应有 {expected} 个，检测到 {count} 个": {
-    "text": "{view}环形阵列　应有 {expected} 个，检测到 {count} 个",
-    "params": [
-      "view",
-      "expected",
-      "count"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "{view}（图纸不一致，不作为目标）": {
@@ -2596,18 +2460,6 @@
     "params": [
       "view"
     ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "· 已达标": {
-    "text": "· 已达标",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "· 未达标": {
-    "text": "· 未达标",
     "files": [
       "src/Master3DStudioPanel.tsx"
     ]
@@ -2958,12 +2810,6 @@
       "src/uivector/UiStage.tsx"
     ]
   },
-  "上一组件": {
-    "text": "上一组件",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "上下拖拽调整 Sequencer 高度": {
     "text": "上下拖拽调整 Sequencer 高度",
     "files": [
@@ -3104,12 +2950,6 @@
     "text": "下一张画板",
     "files": [
       "src/uivector/UiStage.tsx"
-    ]
-  },
-  "下一组件": {
-    "text": "下一组件",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "下次发放：{date} · {n} 点": {
@@ -3822,12 +3662,6 @@
       "src/App.tsx"
     ]
   },
-  "仅适用于旧版组件任务。建模工作流自动并行，可在运行进度中查看并发上限。": {
-    "text": "仅适用于旧版组件任务。建模工作流自动并行，可在运行进度中查看并发上限。",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
   "仍按 V{rev} 交付…": {
     "text": "仍按 V{rev} 交付…",
     "params": [
@@ -4128,12 +3962,6 @@
       "n"
     ],
     "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "任务已停止": {
-    "text": "任务已停止",
     "files": [
       "src/Master3DStudioPanel.tsx"
     ]
@@ -4772,7 +4600,6 @@
   "俯视": {
     "text": "俯视",
     "files": [
-      "src/Master3DStudioPanel.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
@@ -5615,12 +5442,6 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
-  "关闭对照": {
-    "text": "关闭对照",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "关闭对话框": {
     "text": "关闭对话框",
     "files": [
@@ -5925,7 +5746,6 @@
   "准备中": {
     "text": "准备中",
     "files": [
-      "src/Master3DStudioPanel.tsx",
       "src/workflow/LiveFeed.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
@@ -7346,21 +7166,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "原图可见": {
-    "text": "原图可见",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "原图要求已变更，需复核　{list}": {
-    "text": "原图要求已变更，需复核　{list}",
-    "params": [
-      "list"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "原地": {
     "text": "原地",
     "files": [
@@ -7487,19 +7292,6 @@
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
-  "参考图上限：<b>{ceiling}</b>（{verdict}）": {
-    "text": "参考图上限：<b>{ceiling}</b>（{verdict}）",
-    "params": [
-      "ceiling",
-      "verdict"
-    ],
-    "tags": [
-      "b"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "参考图填到": {
     "text": "参考图填到",
     "files": [
@@ -7603,15 +7395,6 @@
     "text": "发现新版本，正在准备下载…",
     "files": [
       "src/settings/UpdatesPane.tsx"
-    ]
-  },
-  "发现漏件或结构偏差时，可让 Agent 参考这张图和整机原图，重新生成「{label}」。": {
-    "text": "发现漏件或结构偏差时，可让 Agent 参考这张图和整机原图，重新生成「{label}」。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "发送": {
@@ -7744,12 +7527,6 @@
     "text": "取消全选",
     "files": [
       "src/AssetLibraryPanel.tsx"
-    ]
-  },
-  "取消全部": {
-    "text": "取消全部",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "取消右脚锁定": {
@@ -8140,12 +7917,6 @@
       "src/uivector/useActions.ts"
     ]
   },
-  "只读历史记录。用整机原图新建任务，可让图像模型重新生成各件四视图。": {
-    "text": "只读历史记录。用整机原图新建任务，可让图像模型重新生成各件四视图。",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "只返工选中的 {n} 个部件，其余沿用。": {
     "text": "只返工选中的 {n} 个部件，其余沿用。",
     "params": [
@@ -8186,12 +7957,6 @@
     "text": "可信视图的重合率都已达到 90%。",
     "files": [
       "src/ConceptReview.tsx"
-    ]
-  },
-  "可审阅": {
-    "text": "可审阅",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "可对比新版": {
@@ -8416,8 +8181,7 @@
   "右视": {
     "text": "右视",
     "files": [
-      "src/ConceptReview.tsx",
-      "src/Master3DStudioPanel.tsx"
+      "src/ConceptReview.tsx"
     ]
   },
   "右视图和顶视图的前后方向相反，已把右视图左右镜像。": {
@@ -8497,16 +8261,6 @@
     "text": "合格",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
-    ]
-  },
-  "合计 · {n} 三角面": {
-    "text": "合计 · {n} 三角面",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "同一个声音写了两次": {
@@ -8889,15 +8643,6 @@
       "src/ConceptReview.tsx"
     ]
   },
-  "四视图　{text}": {
-    "text": "四视图　{text}",
-    "params": [
-      "text"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "回溯切换到此历史版本": {
     "text": "回溯切换到此历史版本",
     "files": [
@@ -9002,14 +8747,7 @@
     "text": "图像渠道",
     "files": [
       "src/ConceptReview.tsx",
-      "src/Master3DStudioPanel.tsx",
       "src/settings/FlowChannel.tsx"
-    ]
-  },
-  "图像渠道 · 含推断": {
-    "text": "图像渠道 · 含推断",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "图像读取失败": {
@@ -10258,12 +9996,6 @@
       "src/workflow/touchup/ops.ts"
     ]
   },
-  "外部四视图": {
-    "text": "外部四视图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "外部服务": {
     "text": "外部服务",
     "files": [
@@ -10795,21 +10527,6 @@
       "src/commandBus.ts"
     ]
   },
-  "实例复用": {
-    "text": "实例复用",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "实例复用「{name}」": {
-    "text": "实例复用「{name}」",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "实例属性面板": {
     "text": "实例属性面板",
     "files": [
@@ -10986,15 +10703,6 @@
     "text": "对焦选中",
     "files": [
       "src/ModelStudio.tsx"
-    ]
-  },
-  "对照查看{label}四视图": {
-    "text": "对照查看{label}四视图",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "对着主体": {
@@ -11419,17 +11127,6 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
-  "尚缺 {n} 件　{list}": {
-    "text": "尚缺 {n} 件　{list}",
-    "params": [
-      "n",
-      "list"
-    ],
-    "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "尝试次数过多，请在 {n} 秒后再试": {
     "text": "尝试次数过多，请在 {n} 秒后再试",
     "params": [
@@ -11484,12 +11181,6 @@
     ],
     "files": [
       "src/settings/McpPane.tsx"
-    ]
-  },
-  "局部补全": {
-    "text": "局部补全",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "居中": {
@@ -12062,12 +11753,6 @@
       "src/workflow/DeliveryCard.tsx"
     ]
   },
-  "已从整图生成单件特写，再根据特写和原图生成四视图": {
-    "text": "已从整图生成单件特写，再根据特写和原图生成四视图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "已保存": {
     "text": "已保存",
     "files": [
@@ -12462,12 +12147,6 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "已取消全部组件运行": {
-    "text": "已取消全部组件运行",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "已同步账号状态": {
     "text": "已同步账号状态",
     "files": [
@@ -12686,16 +12365,6 @@
       "src/settings/AgentHistoryPane.tsx",
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowTasks.tsx"
-    ]
-  },
-  "已完成 {calls} 次图像生成 · 累计约 {seconds} 秒，含重试": {
-    "text": "已完成 {calls} 次图像生成 · 累计约 {seconds} 秒，含重试",
-    "params": [
-      "calls",
-      "seconds"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "已完成同步": {
@@ -13010,12 +12679,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "已恢复并行组件建模": {
-    "text": "已恢复并行组件建模",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "已手动停止本次 Agent 执行": {
     "text": "已手动停止本次 Agent 执行",
     "files": [
@@ -13245,12 +12908,6 @@
     "text": "已本地修改",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "已核对": {
-    "text": "已核对",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "已检测到本地 GVHMR 动捕引擎": {
@@ -13635,8 +13292,7 @@
   "已退回": {
     "text": "已退回",
     "files": [
-      "src/FrameNotesDrawer.tsx",
-      "src/Master3DStudioPanel.tsx"
+      "src/FrameNotesDrawer.tsx"
     ]
   },
   "已选": {
@@ -14126,12 +13782,6 @@
       "src/director/SoundFields.tsx"
     ]
   },
-  "建模中": {
-    "text": "建模中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "建模任务": {
     "text": "建模任务",
     "files": [
@@ -14159,24 +13809,6 @@
   },
   "建模已完成并达标": {
     "text": "建模已完成并达标",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "建模已完成并达标（{scores}）": {
-    "text": "建模已完成并达标（{scores}）",
-    "params": [
-      "scores"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "建模已完成（{scores}）": {
-    "text": "建模已完成（{scores}）",
-    "params": [
-      "scores"
-    ],
     "files": [
       "src/Master3DStudioPanel.tsx"
     ]
@@ -14780,27 +14412,7 @@
   "待核对": {
     "text": "待核对",
     "files": [
-      "src/ConceptReview.tsx",
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "待核对 {n} 件": {
-    "text": "待核对 {n} 件",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "待核对　{note}": {
-    "text": "待核对　{note}",
-    "params": [
-      "note"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
+      "src/ConceptReview.tsx"
     ]
   },
   "待清理": {
@@ -14819,18 +14431,6 @@
     "text": "待确认",
     "files": [
       "src/workflow/WorkflowStepper.tsx"
-    ]
-  },
-  "待装配": {
-    "text": "待装配",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "待重新生成": {
-    "text": "待重新生成",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "待验证": {
@@ -15746,15 +15346,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "投影核对建议　{text}": {
-    "text": "投影核对建议　{text}",
-    "params": [
-      "text"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "抖动幅度": {
     "text": "抖动幅度",
     "files": [
@@ -16386,12 +15977,6 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "接口检查中": {
-    "text": "接口检查中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "接收项目": {
     "text": "接收项目",
     "files": [
@@ -16441,12 +16026,6 @@
     "text": "控件类型",
     "files": [
       "src/uivector/labels.ts"
-    ]
-  },
-  "推断复用": {
-    "text": "推断复用",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "推荐": {
@@ -16530,12 +16109,6 @@
     "text": "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。",
     "files": [
       "src/settings/PlansPane.tsx"
-    ]
-  },
-  "提供的视图": {
-    "text": "提供的视图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "提示": {
@@ -17382,22 +16955,10 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "整机原图": {
-    "text": "整机原图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "整机复核": {
     "text": "整机复核",
     "files": [
       "src/workflow/ModelQuality.tsx"
-    ]
-  },
-  "整机装配与接口检查": {
-    "text": "整机装配与接口检查",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "文件": {
@@ -17481,27 +17042,6 @@
     "text": "斜坡上的物体跟着倾斜。",
     "files": [
       "src/scene/setLabels.ts"
-    ]
-  },
-  "斜视": {
-    "text": "斜视",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "斜视 {score}": {
-    "text": "斜视 {score}",
-    "params": [
-      "score"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "斜视综合": {
-    "text": "斜视综合",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "斜角": {
@@ -17981,18 +17521,6 @@
     "text": "无限矢量画布",
     "files": [
       "src/UiVectorStudio.tsx"
-    ]
-  },
-  "旧版组件并行": {
-    "text": "旧版组件并行",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
-  "旧版记录": {
-    "text": "旧版记录",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "时刻": {
@@ -18482,12 +18010,6 @@
       "src/uivector/UiLayers.tsx"
     ]
   },
-  "暂无组件图": {
-    "text": "暂无组件图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "暂无角色 · 点击上方「+ 添加资产」": {
     "text": "暂无角色 · 点击上方「+ 添加资产」",
     "files": [
@@ -18657,12 +18179,6 @@
       "src/SfxStudio.tsx"
     ]
   },
-  "替换图": {
-    "text": "替换图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "替换工程里的这个场景，对它的引用都会保留。": {
     "text": "替换工程里的这个场景，对它的引用都会保留。",
     "files": [
@@ -18709,15 +18225,6 @@
     ],
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "最佳成绩：{scores}": {
-    "text": "最佳成绩：{scores}",
-    "params": [
-      "scores"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "最响在": {
@@ -19229,7 +18736,6 @@
   "未评分": {
     "text": "未评分",
     "files": [
-      "src/Master3DStudioPanel.tsx",
       "src/workflow/ModelQuality.tsx"
     ]
   },
@@ -19315,22 +18821,10 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
-  "未配置生图扩展，请在「AI 渠道」填写 API Key 或配置生图 MCP 后重试。": {
-    "text": "未配置生图扩展，请在「AI 渠道」填写 API Key 或配置生图 MCP 后重试。",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "未配置生图渠道": {
     "text": "未配置生图渠道",
     "files": [
       "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "未验证": {
-    "text": "未验证",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "末尾": {
@@ -19501,43 +18995,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "本轮修订　{text}": {
-    "text": "本轮修订　{text}",
-    "params": [
-      "text"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "本轮未重试　{list}": {
-    "text": "本轮未重试　{list}",
-    "params": [
-      "list"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "本轮重绘　{list}": {
-    "text": "本轮重绘　{list}",
-    "params": [
-      "list"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "本轮预计至少调用模型 {n} 次，重试另计": {
-    "text": "本轮预计至少调用模型 {n} 次，重试另计",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "机位（米）": {
     "text": "机位（米）",
     "files": [
@@ -19674,8 +19131,8 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "查看 Agent 建模进度、拆件四视图审核与运行日志": {
-    "text": "查看 Agent 建模进度、拆件四视图审核与运行日志",
+  "查看 Agent 建模进度与运行日志": {
+    "text": "查看 Agent 建模进度与运行日志",
     "files": [
       "src/ModelStudio.tsx"
     ]
@@ -19892,12 +19349,6 @@
     ],
     "files": [
       "src/workflow/ModelSites.tsx"
-    ]
-  },
-  "检查中": {
-    "text": "检查中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "检查中…": {
@@ -20267,36 +19718,6 @@
     "text": "正上方",
     "files": [
       "src/scene/framings.ts"
-    ]
-  },
-  "正交": {
-    "text": "正交",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "正交几何": {
-    "text": "正交几何",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "正交几何 {score}": {
-    "text": "正交几何 {score}",
-    "params": [
-      "score"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "正交轮廓一致性 {score}": {
-    "text": "正交轮廓一致性 {score}",
-    "params": [
-      "score"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "正在下载安装包…": {
@@ -20732,8 +20153,7 @@
   "正视": {
     "text": "正视",
     "files": [
-      "src/ConceptReview.tsx",
-      "src/Master3DStudioPanel.tsx"
+      "src/ConceptReview.tsx"
     ]
   },
   "正面": {
@@ -20955,12 +20375,6 @@
     "text": "每行错开",
     "files": [
       "src/scene/setLabels.ts"
-    ]
-  },
-  "每轮评分趋势": {
-    "text": "每轮评分趋势",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "气体分布": {
@@ -21682,12 +21096,6 @@
       "src/uivector/UiStyles.tsx"
     ]
   },
-  "清单待核对": {
-    "text": "清单待核对",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "清晰": {
     "text": "清晰",
     "files": [
@@ -22081,12 +21489,6 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "点开组件图，对照原图检查结构与补全细节。": {
-    "text": "点开组件图，对照原图检查结构与补全细节。",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "点数": {
     "text": "点数",
     "files": [
@@ -22474,17 +21876,6 @@
       "src/uivector/labels.ts"
     ]
   },
-  "独立图 {sheets} 套 · 镜像复用 {mirrors} 件 · 沿用 {reused} 套": {
-    "text": "独立图 {sheets} 套 · 镜像复用 {mirrors} 件 · 沿用 {reused} 套",
-    "params": [
-      "sheets",
-      "mirrors",
-      "reused"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "独立工程，打开就能播放": {
     "text": "独立工程，打开就能播放",
     "files": [
@@ -22608,18 +21999,6 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
-  "生成与核对记录": {
-    "text": "生成与核对记录",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "生成中": {
-    "text": "生成中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "生成中…": {
     "text": "生成中…",
     "files": [
@@ -22642,12 +22021,6 @@
     "text": "生成底座",
     "files": [
       "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "生成未完成。请让 Agent 检查失败原因，重新生成对应组件。": {
-    "text": "生成未完成。请让 Agent 检查失败原因，重新生成对应组件。",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "生成融合动作": {
@@ -24297,64 +23670,16 @@
       "src/UiVectorStudio.tsx"
     ]
   },
-  "组件四视图": {
-    "text": "组件四视图",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "组件四视图 · {source}": {
-    "text": "组件四视图 · {source}",
-    "params": [
-      "source"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "组件四视图对照": {
-    "text": "组件四视图对照",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "组件图读取失败，刷新任务可重试。{error}": {
-    "text": "组件图读取失败，刷新任务可重试。{error}",
-    "params": [
-      "error"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "组件实例": {
     "text": "组件实例",
     "files": [
       "src/uivector/labels.ts"
     ]
   },
-  "组件并行建模已关闭": {
-    "text": "组件并行建模已关闭",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
-  "组件并行建模已设为自动": {
-    "text": "组件并行建模已设为自动",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
   "组件自带的内容": {
     "text": "组件自带的内容",
     "files": [
       "src/uivector/UiInspector.tsx"
-    ]
-  },
-  "组件进度": {
-    "text": "组件进度",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "组件里面的控件只能走到同一个组件里。要走出去，选中实例再设": {
@@ -24617,12 +23942,6 @@
     "files": [
       "src/AssetLibrary.tsx",
       "src/settings/DropsPane.tsx"
-    ]
-  },
-  "续跑未完成": {
-    "text": "续跑未完成",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "绯红": {
@@ -25450,18 +24769,6 @@
       "src/workflow/ModelQuality.tsx"
     ]
   },
-  "装配中": {
-    "text": "装配中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "装配失败": {
-    "text": "装配失败",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "装配检查 · {overlaps} 对相交，{groups} 组连通": {
     "text": "装配检查 · {overlaps} 对相交，{groups} 组连通",
     "params": [
@@ -25529,22 +24836,10 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "规划拆件": {
-    "text": "规划拆件",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "规划结构": {
     "text": "规划结构",
     "files": [
       "src/ConceptReview.tsx"
-    ]
-  },
-  "规范交付中": {
-    "text": "规范交付中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "视口叠加": {
@@ -26304,7 +25599,6 @@
   "读取中…": {
     "text": "读取中…",
     "files": [
-      "src/Master3DStudioPanel.tsx",
       "src/model/ModelInspector.tsx",
       "src/workflow/NodeOutputs.tsx",
       "src/workflow/Shown.tsx"
@@ -26312,12 +25606,6 @@
   },
   "读取图像": {
     "text": "读取图像",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "读取失败": {
-    "text": "读取失败",
     "files": [
       "src/Master3DStudioPanel.tsx"
     ]
@@ -27285,16 +26573,6 @@
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
-  "运行中 {running}/{limit}": {
-    "text": "运行中 {running}/{limit}",
-    "params": [
-      "running",
-      "limit"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "运行模式": {
     "text": "运行模式",
     "files": [
@@ -27369,12 +26647,6 @@
     "text": "返回登录",
     "files": [
       "src/settings/AccountPane.tsx"
-    ]
-  },
-  "返工重装中": {
-    "text": "返工重装中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "还在准备": {
@@ -28219,12 +27491,6 @@
       "src/workflow/PartActions.tsx"
     ]
   },
-  "选区合成": {
-    "text": "选区合成",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "选取一段": {
     "text": "选取一段",
     "files": [
@@ -28476,12 +27742,6 @@
     "text": "通过",
     "files": [
       "src/workflow/ModelQuality.tsx"
-    ]
-  },
-  "通过已配置的生图扩展逐件生成四视图，核对后分件建模": {
-    "text": "通过已配置的生图扩展逐件生成四视图，核对后分件建模",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "速度": {
@@ -29019,12 +28279,6 @@
       "src/workflow/PartActions.tsx"
     ]
   },
-  "重试中": {
-    "text": "重试中",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
   "重试失败：{message}": {
     "text": "重试失败：{message}",
     "params": [
@@ -29124,21 +28378,6 @@
     "text": "镜像到另一侧",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
-    ]
-  },
-  "镜像复用": {
-    "text": "镜像复用",
-    "files": [
-      "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "镜像复用「{name}」": {
-    "text": "镜像复用「{name}」",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "镜头": {
@@ -30214,15 +29453,6 @@
     "text": "首次反射",
     "files": [
       "src/sfx/labels.ts"
-    ]
-  },
-  "首次生成问题　{reason}": {
-    "text": "首次生成问题　{reason}",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "src/Master3DStudioPanel.tsx"
     ]
   },
   "首次登录后自动启用全局生图和视频。每次提交一个结果，积分按 Flow 当次报价计。": {

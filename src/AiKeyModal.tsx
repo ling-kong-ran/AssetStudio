@@ -194,7 +194,6 @@ export default function AiKeyModal({
     cliOrder?: string[];
     clis?: Record<string, { id?: string; label?: string; binary?: string; installed: boolean; configured?: boolean; path?: string | null; sandbox?: "restricted" | "unrestricted"; sandboxReason?: string; unrestrictedAllowed?: boolean }>;
     customCli?: { name: string; command: string; args: string };
-    componentParallelMode?: "auto" | "off";
   } | null>(null);
   const [savingCli, setSavingCli] = useState(false);
   const [showCustomCliForm, setShowCustomCliForm] = useState(false);
@@ -210,7 +209,6 @@ export default function AiKeyModal({
       cliOrder?: string[];
       clis?: Record<string, { id?: string; label?: string; binary?: string; installed: boolean; configured?: boolean; path?: string | null; sandbox?: "restricted" | "unrestricted"; sandboxReason?: string; unrestrictedAllowed?: boolean }>;
       customCli?: { name: string; command: string; args: string };
-      componentParallelMode?: "auto" | "off";
     }>("/production/agent-model/capabilities")
       .then((res) => {
         setAgentCliCaps(res);
@@ -273,27 +271,6 @@ export default function AiKeyModal({
       });
       loadAgentCliCaps();
       window.dispatchEvent(new CustomEvent("studio-agent-cli-updated"));
-    } catch (err) {
-      setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setSavingCli(false);
-    }
-  }
-
-  async function handleSaveParallelMode(mode: "auto" | "off") {
-    if ((agentCliCaps?.componentParallelMode ?? "off") === mode) return;
-    setSavingCli(true);
-    try {
-      await apiJson("/production/agent-model/settings", {
-        method: "PUT",
-        body: JSON.stringify({ componentParallelMode: mode }),
-      });
-      loadAgentCliCaps();
-      window.dispatchEvent(new CustomEvent("studio-agent-cli-updated"));
-      setStatusMsg({
-        ok: true,
-        text: mode === "auto" ? t("组件并行建模已设为自动") : t("组件并行建模已关闭"),
-      });
     } catch (err) {
       setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -679,29 +656,6 @@ export default function AiKeyModal({
                         : t("自定义 Agent 命令行…")}
                     </option>
                   </select>
-                  <label
-                    style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-2)", whiteSpace: "nowrap" }}
-                    title={t("仅适用于旧版组件任务。建模工作流自动并行，可在运行进度中查看并发上限。")}
-                  >
-                    <span>{t("旧版组件并行")}</span>
-                    <select
-                      aria-label={t("旧版组件并行")}
-                      value={agentCliCaps?.componentParallelMode ?? "off"}
-                      disabled={savingCli}
-                      onChange={(e) => void handleSaveParallelMode(e.target.value as "auto" | "off")}
-                      style={{
-                        background: "var(--bg-base)",
-                        color: "var(--text-1)",
-                        border: "1px solid var(--line-strong)",
-                        borderRadius: 6,
-                        padding: "3px 6px",
-                        fontSize: 12,
-                      }}
-                    >
-                      <option value="auto">{t("自动")}</option>
-                      <option value="off">{t("关闭")}</option>
-                    </select>
-                  </label>
                   <button
                     type="button"
                     className="btn btn-quiet"

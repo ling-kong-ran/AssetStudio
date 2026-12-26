@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import AssetLibraryPanel from "./AssetLibraryPanel";
 import { readGameSpec, type GameSpec, type BudgetCategory } from "./ModelDelivery";
-import Master3DStudioPanel, { type AgentModelJob } from "./Master3DStudioPanel";
+import Master3DStudioPanel, { ACTIVE_STAGES, type AgentModelJob } from "./Master3DStudioPanel";
 import ConceptReview from "./ConceptReview";
 import ModelViewer, { MODEL_VIEWER_FOCAL_MM, type ModelInfo, type ViewerJointApi, type ViewportVisualSnip } from "./ModelViewer";
 import TryMotionDock, { jointReadout, shortNames, useJointTryout } from "./JointTryout";
@@ -154,8 +154,6 @@ export default function ModelStudio({
     available: boolean;
     activeCli?: string | null;
     activeCliLabel?: string | null;
-    componentImageAvailable?: boolean;
-    componentImageModel?: string | null;
   } | null>(null);
   const startingWorkflow = useRef(false);
   const quickRefInputRef = useRef<HTMLInputElement | null>(null);
@@ -197,8 +195,6 @@ export default function ModelStudio({
         available: boolean;
         activeCli?: string | null;
         activeCliLabel?: string | null;
-            componentImageAvailable?: boolean;
-        componentImageModel?: string | null;
       }>("/production/agent-model/capabilities")
         .then((res) => {
           if (alive) setAgentCaps(res);
@@ -788,9 +784,7 @@ export default function ModelStudio({
   const areas = rowNames.map((row) => `"rail ${leftDrawer ? "drawer " : ""}${row}${showInsp ? " insp" : ""}"`).join(" ");
   const rows = ["minmax(0, 1fr)", ...rowNames.slice(1).map(() => "auto")].join(" ");
 
-  const masterJobRunning = Boolean(
-    activeMasterJob && ["queued", "preparing", "launching", "modeling", "delivering"].includes(activeMasterJob.stage),
-  );
+  const masterJobRunning = !!activeMasterJob && ACTIVE_STAGES.has(activeMasterJob.stage);
 
   // Stream background Agent modeling job logs (`agent.log`) into the bottom Composer session panel.
   useEffect(() => {
@@ -873,7 +867,7 @@ export default function ModelStudio({
       scope: "model_3d",
       cli,
       label: cli === "antigravity" ? "Antigravity CLI" : cli,
-      prompt: activeMasterJob.name || activeMasterJob.input?.prompt || t("3D 建模任务"),
+      prompt: activeMasterJob.name,
       startedAt,
       updatedAt: activeMasterJob.updatedAt || startedAt,
       finishedAt,
@@ -914,7 +908,7 @@ export default function ModelStudio({
     { id: "generate", icon: <WandSparkles className="i" />, label: t("引擎"), tip: t("高级生成底座（Tripo / Meshy）"), active: leftDrawer === "generate", drawer: true, onClick: () => toggleLeftDrawer("generate") },
     { id: "import", icon: <Import className="i" />, label: t("导入"), tip: t("导入本地 3D 模型（GLB / FBX / OBJ / USDZ / BLEND 等）"), active: leftDrawer === "import", drawer: true, onClick: () => toggleLeftDrawer("import") },
     ...(activeMasterJob || hasConceptJobs || leftDrawer === "jobs"
-      ? [{ id: "jobs", icon: <Layers className="i" />, label: t("任务"), tip: t("查看 Agent 建模进度、拆件四视图审核与运行日志"), active: leftDrawer === "jobs", dot: masterJobRunning && leftDrawer !== "jobs", separated: true, drawer: true, onClick: () => toggleLeftDrawer("jobs") }]
+      ? [{ id: "jobs", icon: <Layers className="i" />, label: t("任务"), tip: t("查看 Agent 建模进度与运行日志"), active: leftDrawer === "jobs", dot: masterJobRunning && leftDrawer !== "jobs", separated: true, drawer: true, onClick: () => toggleLeftDrawer("jobs") }]
       : []),
   ];
 
@@ -967,10 +961,6 @@ export default function ModelStudio({
                 selectedAssetId={prod.selected}
                 onSelectAsset={handleMasterSelectAsset}
                 onActiveJobChange={setActiveMasterJob}
-                onFillPrompt={(text) => {
-                  setQuickPrompt(text);
-                  requestAnimationFrame(() => quickPromptInputRef.current?.focus());
-                }}
                 onSendToScene={
                   onSendToScene
                     ? (assetId, name) => {
