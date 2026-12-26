@@ -9,7 +9,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from ai_stand_ins import in_place_of_the_network
+from ai_stand_ins import in_place_of_the_network, png
 from core_daemon import ai
 from core_daemon.ai import acp, channels, chat, programs
 from core_daemon.store import Problem, Store
@@ -83,6 +83,23 @@ def test_attachment_is_not_an_image(ctx, monkeypatch, protocol, url, tmp_path):
     else:
         item = sent[0]["input"][0]["content"][-1]
         assert item == {"type": "input_audio", "audio_url": "data:audio/wav;base64," + base64.b64encode(data).decode()}
+
+
+def test_refused_recording_is_not_retried_as_separate_pictures(ctx, monkeypatch):
+    route(monkeypatch, "gemini", "https://example.invalid")
+    sent = []
+
+    def refuse(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(415, json={"error": {"message": "unsupported audio"}})
+
+    in_place_of_the_network(monkeypatch, refuse)
+    with pytest.raises(Problem) as failed:
+        ai.ask(ctx, "?", dict, files={"recording": wav(), "view": png(18)}, media=True)
+    assert failed.value.code == "LLM_REQUEST_REFUSED"
+    assert len(sent) == 1
+    parts = sent[0]["contents"][0]["parts"]
+    assert [p["inline_data"]["mime_type"] for p in parts if "inline_data" in p] == ["audio/wav", "image/png"]
 
 
 def test_no_silent_fallback(ctx, monkeypatch):

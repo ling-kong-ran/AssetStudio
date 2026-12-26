@@ -5948,6 +5948,12 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "使用已有方案，未调用模型": {
+    "text": "使用已有方案，未调用模型",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "使用这些贴图": {
     "text": "使用这些贴图",
     "files": [
@@ -8342,6 +8348,15 @@
       "core_daemon/sound_design/measure.py"
     ]
   },
+  "声音文件无法读取：{name}": {
+    "text": "声音文件无法读取：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
+    ]
+  },
   "声音文件的格式只能是 {allowed}": {
     "text": "声音文件的格式只能是 {allowed}",
     "params": [
@@ -8588,6 +8603,12 @@
     "text": "姿态审计",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "媒体评审通道或模型已更改，请重新确认后再试。": {
+    "text": "媒体评审通道或模型已更改，请重新确认后再试。",
+    "files": [
+      "core_daemon/ai/answer.py"
     ]
   },
   "字体": {
@@ -10105,6 +10126,15 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "建议修改：{change}": {
+    "text": "建议修改：{change}",
+    "params": [
+      "change"
+    ],
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "开始之前还要设置好：{what}": {
     "text": "开始之前还要设置好：{what}",
     "params": [
@@ -10280,6 +10310,15 @@
       "core_daemon/motion_mocap.py"
     ]
   },
+  "当前会话无法确认所选模型 {model}。": {
+    "text": "当前会话无法确认所选模型 {model}。",
+    "params": [
+      "model"
+    ],
+    "files": [
+      "core_daemon/ai/acp.py"
+    ]
+  },
   "当前动作和视频里的动作": {
     "text": "当前动作和视频里的动作",
     "files": [
@@ -10347,6 +10386,24 @@
     "text": "当前视角不是偏俯视的四分之三视角，侧面或顶面结构信息较少。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "当前通道未确认支持 {mime} 输入": {
+    "text": "当前通道未确认支持 {mime} 输入",
+    "params": [
+      "mime"
+    ],
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
+  "当前通道没有可用的 {kind} 输入，未完成媒体评审。": {
+    "text": "当前通道没有可用的 {kind} 输入，未完成媒体评审。",
+    "params": [
+      "kind"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
     ]
   },
   "形状微调区域半径 region.radius 必须是正数": {
@@ -10985,6 +11042,14 @@
       "core_daemon/production.py"
     ]
   },
+  "技术检查通过": {
+    "text": "技术检查通过",
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。": {
     "text": "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。",
     "params": [
@@ -11361,6 +11426,12 @@
     "text": "按检查结果返工",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "按视频复核意见再改一轮": {
+    "text": "按视频复核意见再改一轮",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "按输入的大小写显示": {
@@ -12414,6 +12485,12 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "无法启动 MP4 编码器，未生成送审视频": {
+    "text": "无法启动 MP4 编码器，未生成送审视频",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "无法回读此格式的静态几何：{exc}": {
     "text": "无法回读此格式的静态几何：{exc}",
     "params": [
@@ -13132,6 +13209,24 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
+  "未做声音听审：{reason}": {
+    "text": "未做声音听审：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
+  "未做连续画面复核：{reason}": {
+    "text": "未做连续画面复核：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "未启用 Google Flow 生图": {
     "text": "未启用 Google Flow 生图",
     "files": [
@@ -13612,6 +13707,12 @@
       "core_daemon/workflow/package/paid.py"
     ]
   },
+  "本组没有同时通过技术检查和听审的声音，请试听后选择": {
+    "text": "本组没有同时通过技术检查和听审的声音，请试听后选择",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。": {
     "text": "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。",
     "params": [
@@ -13809,10 +13910,7 @@
   "检查通过": {
     "text": "检查通过",
     "files": [
-      "core_daemon/workflow/motion_steps/design_steps.py",
-      "core_daemon/workflow/sfx_steps/steps.py",
-      "core_daemon/workflow/ui_steps/steps.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "检测到 {count} 个重复单元": {
@@ -14029,6 +14127,18 @@
       "core_daemon/auto_rig_shape.py"
     ]
   },
+  "模型听审未通过": {
+    "text": "模型听审未通过",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
+  "模型听审通过": {
+    "text": "模型听审通过",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "模型在{label}检查中未通过：{what}": {
     "text": "模型在{label}检查中未通过：{what}",
     "params": [
@@ -14094,6 +14204,15 @@
     "text": "模型未入库",
     "files": [
       "core_daemon/store.py"
+    ]
+  },
+  "模型未能复核实际媒体：{reason}": {
+    "text": "模型未能复核实际媒体：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/media_review.py"
     ]
   },
   "模型未达到交付标准，没有交付": {
@@ -14208,6 +14327,18 @@
       "core_daemon/ai/chat.py"
     ]
   },
+  "模型视频复核未通过": {
+    "text": "模型视频复核未通过",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
+  "模型视频复核通过": {
+    "text": "模型视频复核通过",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "模型设计的动作不接受这些参数：{names}，请写进动作描述": {
     "text": "模型设计的动作不接受这些参数：{names}，请写进动作描述",
     "params": [
@@ -14309,6 +14440,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "正在将每条完整录音交给模型听审": {
+    "text": "正在将每条完整录音交给模型听审",
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
   "正在并行建模 {n} 个独立组件…": {
     "text": "正在并行建模 {n} 个独立组件…",
     "params": [
@@ -14384,6 +14521,12 @@
     ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "正在生成完整视频交给模型复核": {
+    "text": "正在生成完整视频交给模型复核",
+    "files": [
+      "core_daemon/workflow/media_review.py"
     ]
   },
   "正在生成概念图，请等它完成": {
@@ -14847,6 +14990,15 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "没有完成媒体评审：{detail}": {
+    "text": "没有完成媒体评审：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/ai/acp.py"
+    ]
+  },
   "没有导出格式 {format}；可用 {known}": {
     "text": "没有导出格式 {format}；可用 {known}",
     "params": [
@@ -14948,6 +15100,12 @@
     ],
     "files": [
       "core_daemon/ui_design/look.py"
+    ]
+  },
+  "没有收到完整的评审答复。": {
+    "text": "没有收到完整的评审答复。",
+    "files": [
+      "core_daemon/ai/acp.py"
     ]
   },
   "没有改成，还是之前的样子：{reason}": {
@@ -17014,6 +17172,17 @@
     "text": "第 {n} 条",
     "params": [
       "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "第 {n} 条：{note}": {
+    "text": "第 {n} 条：{note}",
+    "params": [
+      "n",
+      "note"
     ],
     "plural": true,
     "files": [
@@ -19109,6 +19278,24 @@
       "core_daemon/model_critic.py"
     ]
   },
+  "评审请求了未授权的操作。": {
+    "text": "评审请求了未授权的操作。",
+    "files": [
+      "core_daemon/ai/acp.py"
+    ]
+  },
+  "评审通道的协议版本不兼容。": {
+    "text": "评审通道的协议版本不兼容。",
+    "files": [
+      "core_daemon/ai/acp.py"
+    ]
+  },
+  "评审通道返回了无效的消息。": {
+    "text": "评审通道返回了无效的消息。",
+    "files": [
+      "core_daemon/ai/acp.py"
+    ]
+  },
   "试听与确认": {
     "text": "试听与确认",
     "files": [
@@ -19496,6 +19683,15 @@
     "text": "请提供 ref_image_path 单张概念图或 ref_4view_path 整机四视图",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "请提供图片、WAV 或 MP4 文件：{name}": {
+    "text": "请提供图片、WAV 或 MP4 文件：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
     ]
   },
   "请提供本地文件路径": {
@@ -21090,6 +21286,23 @@
     "text": "连不上我们的服务器，这个付费工作流现在打不开。已经做好的都保留着，联网后可以接着做",
     "files": [
       "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染": {
+    "text": "送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染",
+    "params": [
+      "count",
+      "decoded",
+      "written"
+    ],
+    "files": [
+      "core_daemon/workflow/media_review.py"
+    ]
+  },
+  "送审视频的画面尺寸不一致": {
+    "text": "送审视频的画面尺寸不一致",
+    "files": [
+      "core_daemon/workflow/media_review.py"
     ]
   },
   "适用情境只能是一句话，不能换行": {
