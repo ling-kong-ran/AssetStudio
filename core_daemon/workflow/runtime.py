@@ -39,7 +39,7 @@ from . import policy as policy_rules
 from .checkpointer import close_saver, delete_thread, drop_checkpoint, open_saver
 from .records import RETURNING
 from .types import (
-    LIVE_STATUSES, TERMINAL_STATUSES, Cancelled, Doubt, GraphSpec, WorkflowDefinition, WorkflowPolicy,
+    LIVE_STATUSES, TERMINAL_STATUSES, Cancelled, Doubt, GraphSpec, RunKind, WorkflowDefinition, WorkflowPolicy,
 )
 
 logger = logging.getLogger(__name__)
@@ -539,11 +539,23 @@ class WorkflowRuntime:
     @staticmethod
     def _fits(run: dict[str, Any]) -> bool:
         """Whether this app still has the workflow, at the version the run was made with."""
+        return WorkflowRuntime._unfit(run) is None
+
+    @staticmethod
+    def _to_show(run: dict[str, Any]) -> WorkflowDefinition | None:
+        """For looking at a run: its workflow, or None when this app does not have it, or not the graph of this run. What the
+        run made stays readable."""
+        defn = registry.known(run)
+        return defn if defn and run["graph"] in defn.graphs else None
+
+    @staticmethod
+    def _unfit(run: dict[str, Any]) -> str | None:
+        """Why the run cannot go on here."""
         try:
             registry.need_fit(run)
-        except Problem:
-            return False
-        return True
+        except Problem as exc:
+            return str(exc)
+        return None
 
     def _ended(self, run: dict[str, Any]) -> bool:
         """It was ended for good, which is more than stopped: no step of it goes on or is done again."""
@@ -1529,7 +1541,8 @@ class WorkflowRuntime:
         root_id = run["root_run_id"] or run_id
         defn = registry.of_run(run)
         folder = self.tree_dir(root_id)
-        tree = self._latest_tree(self._need(root_id))
+        # A part can be a run of another workflow, whose steps may have the same ids.
+        tree = [item for item in self._latest_tree(self._need(root_id)) if item["workflow_id"] == run["workflow_id"]]
         out: dict[str, dict[str, Any]] = {}
         for node_id in node_ids:
             spec = defn.node(node_id)
@@ -1598,11 +1611,12 @@ class WorkflowRuntime:
                 for name in before.next:
                     if not name.startswith("gate_"):
                         ran[name] = ran.get(name, 0) + 1
-        ahead = {name.removeprefix("gate_") for name in lineage[-1].next} if lineage else set()
+        ahead = {name.removeprefix("gate_") for name in lineage[-1].next if name != "__start__"} if lineage else set()
         return lineage, ran, ahead, unread
 
     @staticmethod
-    def _node_state(run: dict[str, Any], node_id: str, ran: dict[str, int], ahead: set[str]) -> str:
+    def _node_state(run: dict[str, Any], node_id: str, ran: dict[str, int], ahead: set[str], to_come: set[str] | None) -> str:
+        """`to_come`: what the run can still get to from where it stands, None while that is not known."""
         if run["status"] == "failed" and not ahead and node_id == run["current_node"]:
             return "failed"  # after its work: the choice of the next step, or what the run hands on
         if node_id in ahead:
@@ -1613,7 +1627,13 @@ class WorkflowRuntime:
             return "failed" if run["status"] == "failed" else "pending"
         if ran.get(node_id):
             return "done"
-        return "skipped" if run["status"] == "completed" else "pending"
+        return "skipped" if run["status"] == "completed" or (to_come is not None and node_id not in to_come) else "pending"
+
+    def _kind(self, run: dict[str, Any], defn: WorkflowDefinition) -> RunKind:
+        """What is done where this run belongs to, as the input its workflow began with says; a part does the same."""
+        while run["parent_run_id"] and (above := self._need(run["parent_run_id"]))["workflow_id"] == run["workflow_id"]:
+            run = above
+        return defn.kind(run.get("input") or {})
 
     def _latest_tree(self, run: dict[str, Any]) -> list[dict[str, Any]]:
         found = [run]
@@ -1626,10 +1646,13 @@ class WorkflowRuntime:
         cursor, events = self.records.timing_events(self._root(run_id))
         run = self._need(run_id)
         root_id = run["root_run_id"] or run_id
-        defn = registry.of_run(run)
         policy = self._policy_of(root_id)
         tree = self._latest_tree(run)
-        flows = {item["run_id"]: self._flow(item) for item in tree}
+        defns = {item["run_id"]: self._to_show(item) for item in tree}  # a part can be a run of another workflow
+        defn = defns[run_id]
+        flows = {item["run_id"]: self._flow(item) if defns[item["run_id"]] else ([], {}, set(), []) for item in tree}
+        to_come = {item["run_id"]: defns[item["run_id"]].graphs[item["graph"]].reached(flows[item["run_id"]][2])
+                   if flows[item["run_id"]][2] else None for item in tree}
         started: dict[tuple[str, str], float] = {}
         intervals: dict[tuple[str, str], list[tuple[float, float]]] = {}
         for event in events:
@@ -1650,23 +1673,27 @@ class WorkflowRuntime:
                 node_spans.setdefault(node, []).extend(spans)
         lineage = flows[run["run_id"]][0]
         inactive = frozenset()
-        if defn.inactive_graphs and lineage and run["graph"] == defn.main:
+        if defn and defn.inactive_graphs and lineage and run["graph"] == defn.main:
             inactive = defn.inactive_graphs(lineage[-1].values)
-        for graph_name, graph in sorted(defn.graphs.items(), key=lambda kv: kv[0] != defn.main):
-            members = [item for item in tree if item["graph"] == graph_name]
+        kinds = {item["run_id"]: self._kind(item, there) for item in tree if (there := defns[item["run_id"]])}
+        for graph_name, graph in sorted(defn.graphs.items(), key=lambda kv: kv[0] != defn.main) if defn else ():
+            members = [item for item in tree if item["graph"] == graph_name and item["workflow_id"] == run["workflow_id"]]
             component = graph_name != defn.main
+            been = {name for m in members for name in (*flows[m["run_id"]][1], *flows[m["run_id"]][2])}
             for spec in graph.nodes:
-                if spec.hidden or spec.id in listed:
+                if spec.hidden or spec.id in listed or (kinds[run_id] not in spec.when and spec.id not in been):
                     continue
                 listed.add(spec.id)
                 spans = node_spans.get(spec.id, [])
                 stage_spans.setdefault(spec.stage, []).extend(spans)
-                states = [self._node_state(m, spec.id, flows[m["run_id"]][1], flows[m["run_id"]][2]) for m in members]
+                states = [self._node_state(m, spec.id, flows[m["run_id"]][1], flows[m["run_id"]][2], to_come[m["run_id"]])
+                          for m in members]
                 if not members and (run["status"] == "completed" or graph_name in inactive):
                     states = ["skipped"]
                 nodes.append({
-                    "id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by, "saves": spec.saves,
-                    "redo": spec.redo, "hears": list(spec.hears), "exports": spec.exports, "canReview": spec.review is not None,
+                    "id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by, "when": list(spec.when),
+                    "saves": spec.saves, "redo": spec.redo, "hears": list(spec.hears), "exports": spec.exports,
+                    "canReview": spec.review is not None,
                     "stops": spec.review is not None and policy_rules.stops_at(policy, defn, spec.id),
                     "status": self._aggregate(states),
                     "startedAt": min((started[(m["run_id"], spec.id)] for m in members
@@ -1675,7 +1702,7 @@ class WorkflowRuntime:
                     "times": sum(flows[m["run_id"]][1].get(spec.id, 0) for m in members),
                     "progress": {"done": states.count("done"), "total": len(states) - states.count("skipped")} if component else None,
                 })
-        hidden = {spec.id for graph in defn.graphs.values() for spec in graph.nodes if spec.hidden}
+        hidden = {spec.id for graph in defn.graphs.values() for spec in graph.nodes if spec.hidden} if defn else set()
         again = {item["run_id"]: self._steps_to_do_again(item, flows[item["run_id"]][0]) for item in tree}
         titles = {child["child_key"]: child["title"] for child in tree[1:] if child["parent_run_id"] == run["run_id"]}
         for node in nodes:
@@ -1684,7 +1711,7 @@ class WorkflowRuntime:
             node["entries"] = [{"key": key, "title": titles.get(child, key)} for key, child in named(lineage[-1].values).items()] if named and lineage else []
         reached, closed = {key for snap in lineage for key in snap.next}, self._closed(run) is not None
         stage_targets: dict[str, str] = {}
-        for spec in defn.graphs[run["graph"]].nodes:
+        for spec in defn.graphs[run["graph"]].nodes if defn else ():
             if spec.id in reached and not closed:
                 stage_targets.setdefault(spec.stage, spec.id)
         history = [
@@ -1696,7 +1723,8 @@ class WorkflowRuntime:
         folder = self.tree_dir(root_id)
         children = []
         for child in tree[1:]:
-            node = defn.node(child.get("current_node") or "")
+            there = defns[child["run_id"]]
+            node = there.node(child.get("current_node") or "") if there else None
             _, ran, ahead, _ = flows[child["run_id"]]
             children.append({
                 "id": child["run_id"], "graph": child["graph"], "componentId": child.get("component_id"),
@@ -1705,20 +1733,21 @@ class WorkflowRuntime:
                 "updatedAt": child["updated_at"],
                 "stopping": self._stopping(child),
                 "recoverable": self._fits(child) and child["status"] in RECOVERABLE and self._can_wait_again(child) and not self._ended(child),
-                "steps": [{"id": spec.id, "label": spec.label, "status": self._node_state(child, spec.id, ran, ahead),
-                           "canRedo": spec.id in again[child["run_id"]]}
-                          for spec in defn.graphs[child["graph"]].nodes if not spec.hidden],
+                "steps": [{"id": spec.id, "label": spec.label, "canRedo": spec.id in again[child["run_id"]],
+                           "status": self._node_state(child, spec.id, ran, ahead, to_come[child["run_id"]])}
+                          for spec in (there.graphs[child["graph"]].nodes if there else ())
+                          if not spec.hidden and (kinds[child["run_id"]] in spec.when or spec.id in ran or spec.id in ahead)],
                 **files.part_pictures(child.get("input"), child.get("output"), folder),
             })
         # A run that failed over it says so itself.
         unread = [{"what": str(exc)} for item in tree if item["status"] != "failed" for exc in flows[item["run_id"]][3]]
-        first = {step: n for n, step in enumerate(defn.doubts_first)}
+        first = {step: n for n, step in enumerate(defn.doubts_first if defn else ())}
         return {
-            **self.summary(run, tree=tree),
+            **self.summary(run, tree=tree), "unfit": self._unfit(run),
             # It has a model that hand touch-ups can be built into.
-            "touchUp": defn.touch_step is not None and any(step["nodeId"] == defn.touch_step for step in history),
+            "touchUp": defn is not None and defn.touch_step is not None and any(step["nodeId"] == defn.touch_step for step in history),
             # What it has handed over as files.
-            "deliveries": [files.delivery(made["folder"], made["archive"]["path"], folder) for spec in defn.graphs[run["graph"]].nodes
+            "deliveries": [files.delivery(made["folder"], made["archive"]["path"], folder) for spec in (defn.graphs[run["graph"]].nodes if defn else ())
                            if spec.delivers and lineage and (made := lineage[-1].values.get(spec.gives))],
             "stopping": any(self._stopping(item) for item in tree),
             # The making is over: what was done is not done again, what is left is still carried out.
@@ -1730,7 +1759,7 @@ class WorkflowRuntime:
             "inputPicture": files.input_picture(run.get("input"), folder),
             "stages": [{"id": stage.id, "label": stage.label, "rerunNodeId": stage_targets.get(stage.id),
                         "seconds": _elapsed(stage_spans.get(stage.id, []))}
-                       for stage in defn.stages],
+                       for stage in (defn.stages if defn else ()) if any(node["stage"] == stage.id for node in nodes)],
             "nodes": nodes, "children": children,
             "workerCapacity": self.workers(),
             # Again on reading: a request recorded before its pictures were made portable still shows them.

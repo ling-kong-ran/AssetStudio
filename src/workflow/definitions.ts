@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getLocale, t, useLocale } from "../i18n";
 import { messageOf } from "../useProduction";
 import { workflowApi } from "./api";
-import type { PaidWorkflow, PaidWorkflows, WorkflowDefinition, WorkflowDomain, WorkflowStarts } from "./types";
+import type { PaidWorkflow, PaidWorkflows, RunKind, WorkflowDefinition, WorkflowDomain } from "./types";
 
-/** Buttons whose input only this one workflow takes (a finished effect graph, a high model to derive from) name it. */
+/** The ones of the 3D and the effects workshop, whose boxes have a setting of their own for them. */
 export const STANDARD_MODEL = "model_3d.standard";
 export const STANDARD_VFX = "vfx.standard";
 
 const CHOICE_EVENT = "assetstudio:workflow-choice";
-const choiceKey = (domain: WorkflowDomain, starts: WorkflowStarts) => `asset-studio.workflow.choice.${domain}.${starts}`;
+const choiceKey = (domain: WorkflowDomain) => `asset-studio.workflow.choice.${domain}`;
 
 let cache: { locale: string; job: Promise<WorkflowDefinition[]> } | null = null;
 /** The workflows that ship with the app, in the interface language. */
@@ -80,68 +80,72 @@ export async function readPaidAgain(): Promise<void> {
   window.dispatchEvent(new Event(CHOICE_EVENT));
 }
 
-/** Tests and settings that changed the registered workflows start from a clean cache. */
-export function resetWorkflowCaches() { cache = null; paidCache = null; }
-
 /** A workflow as lists offer it. */
 export interface WorkflowOffer {
   id: string;
   domain: WorkflowDomain;
-  starts: WorkflowStarts;
   label: string;
   summary: string;
-  default: boolean;
   /** Only on paid ones. */
   paid?: PaidWorkflow;
 }
 
-const STARTS: readonly WorkflowStarts[] = ["prompt", "form", "edit", "action"];
-
-/** Every workflow of a workshop, or only those that start the given way: those that make something new first, a default
- *  before the others of its kind, the paid ones last. */
-export function offersOf(all: WorkflowDefinition[], paid: PaidWorkflow[], domain: WorkflowDomain, starts?: WorkflowStarts): WorkflowOffer[] {
-  const here = (w: { domain: WorkflowDomain; starts: WorkflowStarts }) => w.domain === domain && (!starts || w.starts === starts);
-  const free = all.filter(here).sort((a, b) => STARTS.indexOf(a.starts) - STARTS.indexOf(b.starts) || Number(b.default) - Number(a.default));
+/** The workflows of a workshop: the app's own one, then the paid ones. */
+export function offersOf(all: WorkflowDefinition[], paid: PaidWorkflow[], domain: WorkflowDomain): WorkflowOffer[] {
+  const here = (w: { domain: WorkflowDomain }) => w.domain === domain;
   return [
-    ...free.map(({ id, label, summary, starts: own, default: isDefault }) => ({ id, domain, starts: own, label, summary, default: isDefault })),
-    ...paid.filter(here).map((w) => ({ id: w.id, domain, starts: w.starts, label: w.name, summary: w.description, default: false, paid: w })),
+    ...all.filter(here).map(({ id, label, summary }) => ({ id, domain, label, summary })),
+    ...paid.filter(here).map((w) => ({ id: w.id, domain, label: w.name, summary: w.description, paid: w })),
   ];
 }
 
-function stored(domain: WorkflowDomain, starts: WorkflowStarts): string | null {
-  try { return localStorage.getItem(choiceKey(domain, starts)); } catch { return null; }
+/** What a paid workflow does with the item that is marked in its workshop: nothing, it only makes something new; it can take
+ *  it; or it cannot start without. The app's own workflows can all take it. */
+export interface MarkUse { field: string | null; needed: boolean }
+export function markUse({ front }: PaidWorkflow): MarkUse {
+  const field = Object.keys(front.input).find((id) => front.input[id].box === "mark") ?? null;
+  return { field, needed: field !== null && !("default" in front.input[field]) };
 }
 
-/** What the person picked for this workshop, else its default. A pick this app no longer has counts as none. */
+/** What a start would do while something is marked, or not: of this paid workflow, or of the app's own. */
+export function kindOf(paid: PaidWorkflow | null | undefined, marked: boolean): RunKind {
+  const use = paid && markUse(paid);
+  return use?.needed || (marked && (!use || use.field)) ? "change" : "new";
+}
+
+function stored(domain: WorkflowDomain): string | null {
+  try { return localStorage.getItem(choiceKey(domain)); } catch { return null; }
+}
+
+/** What the person picked for this workshop, else the app's own. A pick this app no longer has counts as none. */
 function choiceIn(offered: WorkflowOffer[], picked: string | null): string | null {
   if (offered.some((d) => d.id === picked)) return picked;
-  return offered.find((d) => d.default)?.id ?? null;
+  return offered.find((d) => !d.paid)?.id ?? null;
 }
 
-/** The workflow a make button starts: what the workshop's picker shows. Null when that is a paid one, which only its
- *  start form starts: the price stands there. Throws when the workshop has none. */
-export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowStarts): Promise<string | null> {
-  const picked = stored(domain, starts);
+/** The app's own workflow of a workshop, for a button that has neither the picker nor a start form beside it. */
+export async function workflowWithoutForm(domain: WorkflowDomain): Promise<string> {
+  const own = (await loadDefinitions()).find((d) => d.domain === domain);
+  if (!own) throw new Error(t("这个工坊没有可用的工作流"));
+  return own.id;
+}
+
+/** The workflow the workshop's box starts, for something new and for a change: what the picker shows. Null when that is a
+ *  paid one, which only its start form starts: the price stands there. Throws when the workshop has none. */
+export async function chosenWorkflow(domain: WorkflowDomain): Promise<string | null> {
+  const picked = stored(domain);
   const free = await loadDefinitions();
   // Only a pick that is not one of the app's own needs the catalogue.
   const paid = picked && !free.some((d) => d.id === picked) ? (await loadPaid()).presets : [];
-  const offered = offersOf(free, paid, domain, starts);
+  const offered = offersOf(free, paid, domain);
   const id = choiceIn(offered, picked);
   if (!id) throw new Error(t("这个工坊没有可用的工作流"));
   return offered.find((o) => o.id === id)!.paid ? null : id;
 }
 
-/** The workflow of a button that has neither the picker nor a start form beside it: one of the app's own, the one picked
- *  or else the workshop's default. */
-export async function workflowWithoutForm(domain: WorkflowDomain, starts: WorkflowStarts): Promise<string> {
-  const id = choiceIn(offersOf(await loadDefinitions(), [], domain, starts), stored(domain, starts));
-  if (!id) throw new Error(t("这个工坊没有可用的工作流"));
-  return id;
-}
-
 /** Makes this the workflow its workshop starts from now on. Throws where the browser keeps nothing. */
-export function chooseWorkflow(domain: WorkflowDomain, starts: WorkflowStarts, id: string): void {
-  localStorage.setItem(choiceKey(domain, starts), id);
+function chooseWorkflow(domain: WorkflowDomain, id: string): void {
+  localStorage.setItem(choiceKey(domain), id);
   window.dispatchEvent(new Event(CHOICE_EVENT));
 }
 
@@ -184,24 +188,24 @@ export interface WorkflowChoice {
   error: string;
 }
 
-export function useWorkflowChoice(domain: WorkflowDomain, starts: WorkflowStarts): WorkflowChoice {
+export function useWorkflowChoice(domain: WorkflowDomain): WorkflowChoice {
   const { all, paid, error, paidError } = useWorkflows();
   const [picked, setPicked] = useState<string | null>(null);
   const [failed, setFailed] = useState("");
   useEffect(() => {
-    const read = () => setPicked(stored(domain, starts));
+    const read = () => setPicked(stored(domain));
     read();
     // The same choice can be on screen twice (split view): both follow it.
     window.addEventListener(CHOICE_EVENT, read);
     window.addEventListener("storage", read);
     return () => { window.removeEventListener(CHOICE_EVENT, read); window.removeEventListener("storage", read); };
-  }, [domain, starts]);
+  }, [domain]);
 
-  const offered = useMemo(() => offersOf(all ?? [], paid ?? [], domain, starts), [all, paid, domain, starts]);
+  const offered = useMemo(() => offersOf(all ?? [], paid ?? [], domain), [all, paid, domain]);
   const choose = useCallback((id: string) => {
     setPicked(id);
-    try { chooseWorkflow(domain, starts, id); setFailed(""); } catch (err) { setFailed(messageOf(err)); }
-  }, [domain, starts]);
+    try { chooseWorkflow(domain, id); setFailed(""); } catch (err) { setFailed(messageOf(err)); }
+  }, [domain]);
   // What was picked is one of those that are not read yet, or could not be: nothing else is shown in its place.
   const absent = !paid && all && picked && !all.some((d) => d.id === picked);
   return { offered, chosen: absent ? null : choiceIn(offered, picked), choose, error: error || (absent && paidError) || failed };

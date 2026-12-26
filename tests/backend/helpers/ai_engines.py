@@ -13,6 +13,7 @@ from typing import Any, Callable, TypedDict
 
 import pytest
 
+from joint_fixtures import chest
 from core_daemon import (
     ai, blueprint_vision, media, single_asset_jobs, studio_agent,
 )
@@ -149,6 +150,11 @@ def channel(store, name, address, *, protocol="openai", capability="dialogue", m
 
 def no_channel(store, name) -> None:
     channels.delete_ai_provider(store, name)
+
+
+def model_to_change(store, folder) -> dict[str, Any]:
+    """The input of a run of the 3D workshop in which a program works on a model of the library."""
+    return {"context": {"assetId": store.import_path(chest(folder / "chest.glb"), source="test")["id"]}}
 
 
 def programs_allowed(store, preferred=None, *, custom=None) -> None:

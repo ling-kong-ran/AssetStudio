@@ -1,5 +1,5 @@
-"""The workflows in which an agent works in a workshop: every workshop has the same steps on the same base, and an
-agent's session is the body of its step. The agent is replaced by a function that uses the library as its tools do."""
+"""The steps in which an agent works with the tools of a workshop: the same in every workshop, inside its one workflow, with the
+agent's session as the body of the step. The agent is replaced by a function that uses the library as its tools do."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    ai, live_turns, motion_library, projects, provider_login, scenes, skill_store, turn_work, ui_vector,
+    agent_files, ai, designing, live_turns, motion_edit, motion_library, projects, scenes, skill_store, turn_work, ui_vector,
 )
 from core_daemon.ai.agent import Reply
 from core_daemon.ai.programs import save_cli_settings
@@ -29,7 +29,8 @@ from core_daemon.api import create_app
 from core_daemon.motion_design.rig import STANDARD, read_clip, write_clip
 from core_daemon.sound_design import library as sounds, make
 from core_daemon.store import Passing, Problem
-from core_daemon.workflow import api as workflow_api, gates, open_work, registry, website_steps, workshop_steps
+from core_daemon.vfx import review
+from core_daemon.workflow import api as workflow_api, gates, open_work, registry, workshop_steps
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
@@ -39,6 +40,15 @@ from scene_fixtures import FIGURE, actor, effect, scene as whole_scene
 from workflow_fixture import WORKFLOW as DEMO, counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
 registry.load_builtin()
+AT_THE_CHECK = {"mode": "custom", "stops": {"check": True}}
+
+
+@pytest.fixture(autouse=True)
+def no_design_work(monkeypatch):
+    """The designing models of motions and effects leave every request of these tests to the agent with the tools."""
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    monkeypatch.setattr(designing, "ask_once", lambda _ctx, _instruction, **_: {"tools": "Rigging, not a movement."})
+    monkeypatch.setattr(review, "moments", lambda *_: [])
 
 
 def _sound(store, name: str) -> str:
@@ -98,7 +108,7 @@ def test_the_check_of_a_motion_measures_the_clip(rt, agent, sunk, wrong) -> None
     clip = read_clip(motion_library.load_preset_glb_bytes("casual_idle_breath"))
     clip.hips[:, 1] -= sunk
     agent.sessions = [lambda store, _kw: store.import_bytes(write_clip(clip, "a clip"), "a clip", source="motion", skeleton_standard=STANDARD) and "好了"]
-    done = _digest(finish(rt, rt.start("motion.tools", {"prompt": "站着"}, policy={"mode": "auto", "maxRework": 0})["run_id"], timeout=60))
+    done = _digest(finish(rt, rt.start("motion.standard", {"prompt": "站着"}, policy={"mode": "auto", "maxRework": 0})["run_id"], timeout=60))
     assert (done["passed"], [reason.split()[0] for reason in done.get("reasons") or []]) == (not wrong, wrong)
 
 
@@ -106,13 +116,13 @@ def _digest(run: dict[str, Any]) -> dict[str, Any]:
     return run["output"]["digest"]
 
 
-def test_every_workshop_has_these_steps_and_its_own_skills() -> None:
+def test_every_workshop_has_one_workflow_and_the_agents_steps_are_the_same_in_all_of_them() -> None:
     registry.load_builtin()
+    built_in = [flow for flow in registry.all() if flow.id != DEMO]
+    assert sorted(flow.id for flow in built_in) == sorted(f"{domain}.standard" for domain in ("model_3d", "motion", "vfx", "sfx", "ui", "scene"))
     for domain, shop in workshop_steps.WORKSHOPS.items():
-        flows = [f for starts in ("prompt", "edit") for f in registry.of(domain, starts)]
-        assert flows and all(sum(f.default for f in registry.of(domain, s)) <= 1 for s in ("prompt", "edit")), domain
-        made_here = [f for f in flows if f.node("make")]
-        assert made_here and all(f.node("make").skills == shop.skills for f in made_here), domain
+        make, check = (registry.of(domain).node(name) for name in ("make", "check"))
+        assert make.skills == shop.skills and (make.stage, check.stage) == ("make", "look") and check.routes == ("make",), domain
 
 
 def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, agent, save) -> None:
@@ -126,7 +136,7 @@ def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, a
         return "做好了一口钟\n细节在这里"
 
     agent.sessions = [work]
-    run = rt.start("motion.tools", {"prompt": "敲钟", "cli": "codex"})
+    run = rt.start("motion.standard", {"prompt": "敲钟", "cli": "codex"})
     done = _digest(finish(rt, run["run_id"]))
     assert (done["assetId"], done["resultId"], done["passed"]) == (ids["mine"], ids["mine"], True)
     assert done["reply"].startswith("做好了一口钟") and done["summary"] == "做好了一口钟"
@@ -140,6 +150,33 @@ def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, a
     assert turn["canRetry"] is False
 
 
+@pytest.mark.parametrize("words", ["给角色绑骨", "不要绑骨，设计一段走路", "export it"])
+def test_the_answer_of_the_designing_model_sends_a_request_to_the_agent_and_the_words_do_not(rt, agent, save, words) -> None:
+    """The same words with a design as the answer: test_workflow_motion_design."""
+    agent.sessions = [lambda store, _kw: save(store, "rigged") and "好了"]
+    run_id = rt.start("motion.standard", {"prompt": words})["run_id"]
+    done = _digest(finish(rt, run_id))
+    assert done["passed"] and len(agent.calls) == 1 and any("Rigging, not a movement." in said for said in done["notices"])
+    # What the run did not come to is not shown as waiting.
+    assert [node["id"] for node in rt.detail(run_id)["nodes"] if node["status"] != "skipped"] == ["design", "make", "check"]
+
+
+@pytest.mark.parametrize("strange", ["a skeleton nobody knows", "no motion"])
+def test_a_marked_asset_that_is_no_motion_the_designer_can_read_goes_to_the_agent(rt, agent, save, tmp_path, strange) -> None:
+    if strange == "no motion":
+        given = rt.store.import_path(write_glb(tmp_path / "still.glb", {"stone": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))}), source="motion", name="Walk")
+    else:
+        data = motion_library.load_preset_glb_bytes("punch_jab")
+        gltf = motion_edit._load_glb(data)
+        for index, node in enumerate(gltf.gltf["nodes"]):
+            node["name"] = f"thing{index}"
+        given = rt.store.import_bytes(motion_edit._dump_glb(gltf), "Walk", source="motion")
+    agent.sessions = [lambda store, _kw: save(store, "walk") and "好了"]
+    done = _digest(finish(rt, rt.start("motion.standard", {"prompt": "slower", "context": {"assetId": given["id"]}})["run_id"], timeout=60))
+    assert len(agent.calls) == 1 and given["id"] in agent.calls[0]["instruction"]
+    assert any("Walk" in said for said in done["notices"]), done["notices"]
+
+
 def test_what_the_check_finds_goes_back_to_the_agent_and_then_is_told(rt, agent, save) -> None:
     made = []
 
@@ -148,7 +185,7 @@ def test_what_the_check_finds_goes_back_to_the_agent_and_then_is_told(rt, agent,
         return "好了"
 
     agent.sessions = [work]
-    run = rt.start("motion.tools", {"prompt": "敲钟"}, policy={"mode": "auto", "maxRework": 1})
+    run = rt.start("motion.standard", {"prompt": "敲钟"}, policy={"mode": "auto", "maxRework": 1})
     done = _digest(finish(rt, run["run_id"]))
     assert len(agent.calls) == 2 and len({c["turn"] for c in agent.calls}) == 2
     second = agent.calls[1]["instruction"]
@@ -171,7 +208,7 @@ def test_an_agent_that_corrects_its_work_sees_the_pictures_of_it(rt, agent, save
 
     agent.sessions = [work]
     picture = _file(rt.store, "pose.png", io.BytesIO(base64.b64decode(_picture().split(",")[1])).getvalue(), "image")
-    finish(rt, rt.start("motion.tools", {"prompt": "跳", "attachments": [picture]}, policy={"mode": "auto", "maxRework": 1})["run_id"])
+    finish(rt, rt.start("motion.standard", {"prompt": "跳", "attachments": [picture]}, policy={"mode": "auto", "maxRework": 1})["run_id"])
     first, second = folders
     assert set(first) == {"attachment_1.png"} and set(second) == {"attachment_1.png", "judged_1.png"} and second["judged_1.png"] == (70, 40)
     for call, names in zip(agent.calls, folders):
@@ -182,18 +219,18 @@ def test_an_agent_that_corrects_its_work_sees_the_pictures_of_it(rt, agent, save
 def test_an_edit_does_not_answer_for_what_was_wrong_before(rt, agent, save) -> None:
     old = save(rt.store, "old", "too_long")
     agent.sessions = [lambda store, _kw: save(store, "new", "too_long") and "改好了"]
-    done = _digest(finish(rt, rt.start("motion.tools_edit", {"prompt": "更重一点", "context": {"assetId": old}})["run_id"]))
+    done = _digest(finish(rt, rt.start("motion.standard", {"prompt": "更重一点", "context": {"assetId": old}})["run_id"]))
     assert done["passed"] is True and len(agent.calls) == 1 and done["assetId"] != old
-    assert len(done["notices"]) == 2  # the reply, and the old problem by name
+    assert len(done["notices"]) == 3  # the reply, why the agent did it, and the old problem by name
     agent.sessions = [lambda store, _kw: save(store, "worse", "too_long", "stops_dead") and "改好了"]
-    run = rt.start("motion.tools_edit", {"prompt": "更重一点", "context": {"assetId": old}}, policy={"mode": "auto", "maxRework": 0})
+    run = rt.start("motion.standard", {"prompt": "更重一点", "context": {"assetId": old}}, policy={"mode": "auto", "maxRework": 0})
     done = _digest(finish(rt, run["run_id"]))
     assert done["passed"] is False and len(done["reasons"]) == 1
 
 
 def test_an_agent_that_only_answers_is_not_sent_back(rt, agent) -> None:
     agent.sessions = [lambda *_: "你想要哪种材质？"]
-    done = _digest(finish(rt, rt.start("motion.tools", {"prompt": "?"}, policy={"mode": "every"})["run_id"]))
+    done = _digest(finish(rt, rt.start("motion.standard", {"prompt": "?"}, policy=AT_THE_CHECK)["run_id"]))
     assert len(agent.calls) == 1
     assert done["passed"] is False and done["assetId"] is None and done["reply"] == "你想要哪种材质？" and done["reasons"]
 
@@ -208,7 +245,7 @@ def test_a_check_that_broke_down_says_nothing_and_is_repeated_alone(rt, agent, s
 
     agent.sessions = [lambda store, _kw: save(store, "bell") and "好了"]
     monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion", dataclasses.replace(whole, check=check))
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     for reason in ("体检工具坏了", "窗口没有打开"):
         assert reason in finish(rt, run["run_id"], "failed")["error"]
         rt.recover(run["run_id"])
@@ -222,7 +259,7 @@ def test_a_result_that_cannot_be_checked_is_not_a_pass_and_costs_no_second_sessi
     agent.sessions = [lambda store, _kw: save(store, "bell") and "好了"]
     monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion",
                         dataclasses.replace(workshop_steps.WORKSHOPS["motion"], check=refuses))
-    done = _digest(finish(rt, rt.start("motion.tools", {"prompt": "x"})["run_id"]))
+    done = _digest(finish(rt, rt.start("motion.standard", {"prompt": "x"})["run_id"]))
     assert len(agent.calls) == 1 and done["passed"] is False and done["assetId"]
     assert "没能检查结果" in done["reasons"][0]
 
@@ -246,7 +283,7 @@ def breaks_once(monkeypatch):
 def test_an_original_that_was_deleted_since_is_compared_with_nothing(rt, agent, save, breaks_once) -> None:
     ids = {"old": save(rt.store, "old", "bad", "worse")}
     agent.sessions = [lambda store, _kw: ids.update(new=save(store, "new", "bad")) or "好了"]
-    run = rt.start("motion.tools_edit", {"prompt": "x", "context": {"assetId": ids["old"]}}, policy={"mode": "auto", "maxRework": 0})
+    run = rt.start("motion.standard", {"prompt": "x", "context": {"assetId": ids["old"]}}, policy={"mode": "auto", "maxRework": 0})
     finish(rt, run["run_id"], "failed")
     rt.store.delete_asset(ids["old"])
     rt.recover(run["run_id"])
@@ -255,16 +292,36 @@ def test_an_original_that_was_deleted_since_is_compared_with_nothing(rt, agent, 
     assert breaks_once == [[ids["new"]], [ids["new"]]] and len(agent.calls) == 1
 
 
+def test_marked_parts_of_an_original_that_was_deleted_since_cannot_be_compared_and_that_is_said(rt, agent, monkeypatch, tmp_path) -> None:
+    whole, broken = workshop_steps.WORKSHOPS["model_3d"], [RuntimeError("体检工具坏了")]
+
+    def check(*given):
+        if broken:
+            raise broken.pop()
+        return whole.check(*given)
+
+    monkeypatch.setitem(workshop_steps.WORKSHOPS, "model_3d", dataclasses.replace(whole, check=check))
+    old = rt.store.import_path(chest(tmp_path / "a.glb"), source="test", name="Chest")["id"]
+    agent.sessions = [lambda store, _kw: store.import_path(chest(tmp_path / "b.glb", extra=True), source="mcp", name="Better") and "好了"]
+    run = rt.start("model_3d.standard", {"prompt": "加粗", "context": {"assetId": old}, "parts": ["Lid"]}, policy={"mode": "auto", "maxRework": 0})
+    finish(rt, run["run_id"], "failed")
+    rt.store.delete_asset(old)
+    rt.recover(run["run_id"])
+    done = _digest(finish(rt, run["run_id"]))
+    assert done["assetId"] and len(agent.calls) == 1
+    assert any("修改前的那一份已经从资产库里删除" in said for said in done["notices"]), done["notices"]
+
+
 def test_a_result_that_was_deleted_since_is_not_checked_and_can_be_made_again(rt, agent, save, breaks_once) -> None:
     made = []
     agent.sessions = [lambda store, _kw: made.append(save(store, "new")) or "好了"]
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
     rt.store.delete_asset(made[0])
     rt.recover(run["run_id"])
     done = _digest(finish(rt, run["run_id"]))
     assert done["passed"] is False and done["assetId"] is None and len(agent.calls) == 1
-    assert "没有检查" in done["reasons"][0] and registry.get("motion.tools").node("make").label in done["reasons"][0]
+    assert "没有检查" in done["reasons"][0] and registry.get("motion.standard").node("make").label in done["reasons"][0]
     rt.rollback(run["run_id"], node_id="make")
     wait_for(lambda: len(agent.calls) == 2)
     done = _digest(finish(rt, run["run_id"]))
@@ -286,7 +343,7 @@ def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one
         return save(store, "another bell") and "好了"
 
     agent.sessions = [breaks, goes_on, starts_over]
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
     turn = live_turns.get(agent.calls[0]["turn"], store=rt.store)
     assert turn["status"] == "failed" and turn["canRetry"] and "断线了" in turn["error"]
@@ -312,7 +369,7 @@ def test_a_session_whose_service_broke_off_in_the_middle_goes_on_by_itself(rt, a
         raise Passing(502, "Overloaded", code="AGENT_FAILED", begun=True)
 
     agent.sessions = [breaks, lambda *_: "好了"]
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     assert _digest(finish(rt, run["run_id"]))["assetId"] == half[0]
     first, second = agent.calls
     assert second["turn"] == first["turn"] and "Retry notice" in second["instruction"] and f"asset: {half[0]}" in second["instruction"]
@@ -327,7 +384,7 @@ def test_a_session_that_goes_on_is_told_what_it_already_made(rt, agent, save) ->
         raise Problem(503, "断线了")
 
     agent.sessions = [breaks, lambda *_: "好了", lambda store, _kw: save(store, "another bell") and "好了"]
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
     rt.recover(run["run_id"])
     assert _digest(finish(rt, run["run_id"]))["assetId"] == half[0]
@@ -347,7 +404,7 @@ def test_a_session_that_goes_on_is_not_told_of_what_was_thrown_away(rt, agent, s
         raise Problem(503, "断线了")
 
     agent.sessions = [breaks, lambda *_: "好了"]
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
     rt.store.delete_asset(ids["deleted"])
     sounds.delete(rt.store, ids["silent"])
@@ -371,15 +428,15 @@ def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_run_starts(rt, age
 
     agent.sessions = [breaks, lambda store, _kw: save(store, "bell") and "好了"]
     skill_store.save_override(rt.store, skill, "SKILL", text("My figures"))
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
     skill_store.save_override(rt.store, skill, "SKILL", text("My figures, again"))
     rt.recover(run["run_id"])
     finish(rt, run["run_id"])
-    finish(rt, rt.start("motion.tools", {"prompt": "x"})["run_id"])
+    finish(rt, rt.start("motion.standard", {"prompt": "x"})["run_id"])
     skill_store.reset_override(rt.store, skill, "SKILL")
     install_version(rt.store, skill, 2, {"SKILL.md": text("Figures, v2")})
-    finish(rt, rt.start("motion.tools", {"prompt": "x"})["run_id"])
+    finish(rt, rt.start("motion.standard", {"prompt": "x"})["run_id"])
     titles = ("# My figures\n", "# My figures\n", "# My figures, again\n", "# Figures, v2\n")
     assert all(title in call["instruction"] for title, call in zip(titles, agent.calls, strict=True))
 
@@ -393,7 +450,7 @@ def test_stopping_the_run_stops_the_session(rt, agent) -> None:
         raise Problem(409, "stopped", code="TURN_CANCELLED")
 
     agent.sessions = [long]
-    run = rt.start("motion.tools", {"prompt": "x"})
+    run = rt.start("motion.standard", {"prompt": "x"})
     assert started.wait(20)
     rt.cancel(run["run_id"])
     assert finish(rt, run["run_id"], "cancelled")
@@ -408,7 +465,7 @@ def test_a_person_can_pick_ask_for_changes_or_accept_what_the_check_dislikes(rt,
         return "两个"
 
     agent.sessions = [work]
-    run_id = rt.start("motion.tools", {"prompt": "x"}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("motion.standard", {"prompt": "x"}, policy=AT_THE_CHECK)["run_id"]
     finish(rt, run_id, "waiting_human")
     asked = rt.records.pending_interrupts(run_id)[0]["payload"]
     assert asked["kind"] == "gallery_review" and [i["id"] for i in asked["items"]] == [made[0][1], made[0][0]]
@@ -443,7 +500,7 @@ def test_the_scene_is_compared_with_how_it_was(rt, agent, monkeypatch) -> None:
         return "换成了库里有的声音"
 
     agent.sessions = [stages, repairs]
-    done = _digest(finish(rt, rt.start("scene.make", {"prompt": "加个声音"})["run_id"]))
+    done = _digest(finish(rt, rt.start("scene.standard", {"prompt": "加个声音"})["run_id"]))
     assert len(agent.calls) == 2
     assert "- c2: " in agent.calls[1]["instruction"] and "- c1: " not in agent.calls[1]["instruction"]
     assert done["passed"] is True and len(done["notices"]) == 2
@@ -475,14 +532,14 @@ def test_what_cannot_be_read_just_now_is_no_fault_of_the_scene(rt, agent, monkey
         return "放好了"
 
     agent.sessions = [stages]
-    run = rt.start("scene.make", {"prompt": "x"})
+    run = rt.start("scene.standard", {"prompt": "x"})
     assert "云端暂时连不上" in finish(rt, run["run_id"], "failed")["error"]
     away.clear()
     rt.recover(run["run_id"])
     assert _digest(finish(rt, run["run_id"]))["passed"] is True and len(agent.calls) == 1
 
 
-def test_the_open_scene_is_read_through_the_window(rt) -> None:
+def test_the_open_scene_is_read_and_changed_through_the_window(rt) -> None:
     class Ctx:
         store = rt.store
 
@@ -490,19 +547,22 @@ def test_the_open_scene_is_read_through_the_window(rt) -> None:
             pass
 
     def window():
-        job = wait_for(lambda: rt.store.claim("window-1"))
-        rt.store.ack(job["id"], "window-1", job["lease"], {"ok": True, "data": {"target": job["command"]["target"]}})
+        for _ in range(2):
+            job = wait_for(lambda: rt.store.claim("window-1"))
+            data = {"data": {"target": job["command"]["target"]}} if job["command"]["type"] == "workspace.read" else {}
+            rt.store.ack(job["id"], "window-1", job["lease"], {"ok": True, "revision": "r1", **data})  # a change is answered without data
 
     thread = threading.Thread(target=window)
     thread.start()
     assert open_work.read(Ctx(), "vfx") == {"target": "vfx"}
+    assert open_work.answer(Ctx(), {"type": "item.update", "target": "vfx", "id": "a", "patch": {}}) is None
     thread.join()
 
 
 def test_a_stopped_run_leaves_no_question_for_a_window_that_opens_later(rt, agent, monkeypatch) -> None:
     asked, submit = threading.Event(), rt.store.submit
     monkeypatch.setattr(rt.store, "submit", lambda *given, **how: (submit(*given, **how), asked.set())[0])
-    run_id = rt.start("scene.make", {"prompt": "x"})["run_id"]
+    run_id = rt.start("scene.standard", {"prompt": "x"})["run_id"]
     assert asked.wait(20)
     rt.cancel(run_id)
     wait_for(lambda: not rt._active)
@@ -511,7 +571,7 @@ def test_a_stopped_run_leaves_no_question_for_a_window_that_opens_later(rt, agen
 
 def test_without_a_window_the_scene_run_stops_before_the_agent(rt, agent, monkeypatch) -> None:
     monkeypatch.setattr(open_work, "WINDOW_WAIT_S", 0.1)
-    run = finish(rt, rt.start("scene.make", {"prompt": "x"})["run_id"], "failed")
+    run = finish(rt, rt.start("scene.standard", {"prompt": "x"})["run_id"], "failed")
     assert not agent.calls and "窗口" in run["error"]
 
 
@@ -532,15 +592,35 @@ def test_a_model_edit_hands_over_the_circled_pictures_and_again_when_started_aga
     agent.sessions = [carves]
     data = {"prompt": "加粗", "context": {"assetId": old["id"]}, "parts": ["Lid"], "imageBase64": _picture(),
             "snips": [{"label": "红圈1", "image": _picture()}]}
-    run_id = rt.start("model_3d.edit", data, policy={"mode": "auto", "maxRework": 0})["run_id"]
+    run_id = rt.start("model_3d.standard", data, policy={"mode": "auto", "maxRework": 0})["run_id"]
     done = _digest(finish(rt, run_id))
     assert done["assetId"] not in (None, old["id"]) and set(seen[0]) == {"reference.png", "snip_1.png"}
     assert any("ground" in reason for reason in done["reasons"])  # the new version sinks into the floor, the old one did not
     said = agent.calls[0]["instruction"]
-    assert f"Active viewport asset ID: {old['id']}" in said and "Highlighted parts: Lid" in said and "红圈1" in said
+    assert f"Active viewport asset ID: {old['id']}" in said and "marked: Lid." in said and "红圈1" in said
     assert "base64" not in str(rt.records.run(run_id)["input"])  # kept as files, not in the run's record
     finish(rt, rt.start_again(run_id)["run_id"])
     assert len(seen) == 2 and seen[0] == seen[1]
+
+
+def test_a_change_goes_over_to_another_program_and_is_started_again_with_it(rt, agent, monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('model = "gpt-6.3-astra"', encoding="utf-8")
+    old = rt.store.import_path(chest(tmp_path / "a.glb"), source="test", name="Chest")
+
+    def tired(_store, _kw):
+        raise RuntimeError("it has no quota left")
+
+    agent.sessions = [tired, lambda store, _kw: store.import_path(chest(tmp_path / "b.glb", extra=True), source="mcp", name="Better") and "改好了"]
+    given = {"prompt": "加粗", "context": {"assetId": old["id"]}, "cli": "claude"}
+    run_id = rt.start("model_3d.standard", given, policy={"mode": "auto", "maxRework": 0})["run_id"]
+    finish(rt, run_id, "failed")
+    rt.recover(run_id, "codex")
+    finish(rt, run_id)
+    again = rt.start_again(run_id)["run_id"]
+    finish(rt, again)
+    assert [call["cli"] for call in agent.calls] == ["claude", "codex", "codex"]
+    assert {rt.records.run(each)["input"]["cliModel"] for each in (run_id, again)} == {"gpt-6.3-astra"}
 
 
 def _file(store, name: str, data: bytes, kind: str) -> dict[str, str]:
@@ -589,27 +669,25 @@ class World:
 REQUESTS: list[tuple[str, Callable[[World], dict[str, Any]]]] = [
     ("model_3d.standard", lambda w: {"prompt": "a chair", "imageBase64": _picture(), "maxTriangles": 5000, "category": "small_prop", "engines": ["unity"]}),
     ("model_3d.standard", lambda w: {"prompt": "thicker", "inputKind": "edit", "sourceAssetId": w.model(), "parts": ["Lid"]}),
-    ("model_3d.edit", lambda w: {"prompt": "thicker", "context": {"assetId": w.model()}, "parts": ["Lid"], "imageBase64": _picture(),
+    ("model_3d.standard", lambda w: {"prompt": "thicker", "context": {"assetId": w.model()}, "parts": ["Lid"], "imageBase64": _picture(),
                                  "snips": [{"label": "1", "image": _picture()}], "attachments": w.pictures()}),
-    ("model_3d.website", lambda w: {"site": next(iter(provider_login.SITES)), "prompt": "a chair", "imageBase64": _picture()}),
-    ("motion.standard", lambda w: {"motionId": w.model(), "modelId": w.model("Body"), "export": {"format": "fbx"}}),
-    ("motion.make", lambda w: {"prompt": "wave", "attachments": w.pictures(), "context": {"targetModelId": w.model()}}),
-    ("motion.edit", lambda w: {"prompt": "slower", "attachments": w.pictures(), "context": {
-        "assetId": w.model(), "assetName": "Wave", "currentFrame": 3, "currentTime": 0.1, "totalFrames": 30, "selectedBone": "Hips"}}),
-    ("motion.tools", lambda w: {"prompt": "rig it", "cli": "codex", "attachments": w.pictures(), "context": {"targetModelId": w.model()}}),
-    ("motion.tools_edit", lambda w: {"prompt": "mirror it", "context": {"assetId": w.model()}}),
-    ("sfx.make", lambda w: {"prompt": "", "attachments": [*w.pictures(), _file(w.store, "a.wav", b"RIFF", "audio")], "takes": 2, "seed": 7}),
-    ("sfx.edit", lambda w: {"prompt": "deeper", "context": {"assetId": w.sound()}}),
+    ("motion.standard", lambda w: {"prompt": "wave", "cli": "codex", "attachments": w.pictures(), "context": {"targetModelId": w.model()}}),
+    ("motion.standard", lambda w: {"prompt": "slower", "attachments": w.pictures(), "context": {
+        "assetId": w.model(), "assetName": "Wave", "currentTime": 0.1, "targetModelId": w.model("Body")}}),
+    ("motion.standard", lambda w: {"deliver": {"assetId": w.model(), "modelId": w.model("Body"), "export": {"format": "fbx"}}}),
+    ("sfx.standard", lambda w: {"prompt": "", "attachments": [*w.pictures(), _file(w.store, "a.wav", b"RIFF", "audio")], "takes": 2, "seed": 7}),
+    ("sfx.standard", lambda w: {"prompt": "deeper", "context": {"assetId": w.sound(), "layer": "bell"}}),
     ("vfx.standard", lambda w: {"prompt": "", "attachments": w.pictures(), "engines": ["unity", "unity"], "color": "#ff8800"}),
-    ("vfx.standard", lambda w: {"prompt": "rain", "name": "Rain", "category": "环境特效"}),
-    ("vfx.edit", lambda w: {"prompt": "larger", "attachments": w.pictures(), "context": {"itemId": "a", "frame": 3}}),
-    ("ui.make", lambda w: {"prompt": "", "attachments": w.pictures(), "context": {"projectId": w.artboard()["projectId"]}}),
-    ("ui.edit", lambda w: {"prompt": "a bag", "context": {**w.artboard(), "artboardName": "HUD"}}),
-    ("scene.make", lambda w: {"prompt": "a square", "attachments": w.pictures()}),
-    ("scene.standard", lambda w: {"actors": [{"assetId": w.model()}], "audioIds": [w.sound()], "target": "godot", "description": "a square", "fps": 24}),
-    ("scene.standard", lambda w: {"assetId": w.model(), "audioId": w.sound(), "sampleFrames": [4, 0], "target": "godot"}),
-    ("scene.standard", lambda w: {"sceneId": w.scene(), "target": "godot"}),
-    ("scene.standard", lambda w: {"scene": whole_scene([actor("a", "m1")]), "name": "Square", "target": "godot"}),
+    ("vfx.standard", lambda w: {"prompt": "rain", "attachments": w.pictures(), "engines": ["godot"], "category": "环境特效"}),
+    ("vfx.standard", lambda w: {"prompt": "larger", "attachments": w.pictures(), "context": {"itemId": "a", "frame": 3}}),
+    ("ui.standard", lambda w: {"prompt": "", "attachments": w.pictures(), "context": {"projectId": w.artboard()["projectId"]}}),
+    ("ui.standard", lambda w: {"prompt": "a bag", "context": {**w.artboard(), "artboardName": "HUD"}}),
+    ("scene.standard", lambda w: {"prompt": "a square", "attachments": w.pictures()}),
+    ("scene.standard", lambda w: {"deliver": {
+        "actors": [{"assetId": w.model()}], "audioIds": [w.sound()], "target": "godot", "description": "a square", "fps": 24}}),
+    ("scene.standard", lambda w: {"deliver": {"assetId": w.model(), "audioId": w.sound(), "sampleFrames": [4, 0], "target": "godot"}}),
+    ("scene.standard", lambda w: {"deliver": {"sceneId": w.scene(), "target": "blender"}}),
+    ("scene.standard", lambda w: {"deliver": {"scene": whole_scene([actor("a", "m1")]), "name": "Square", "target": "godot"}}),
 ]
 
 
@@ -626,7 +704,6 @@ def _files(value: Any) -> set[Path]:
 def test_every_workflow_takes_its_stored_input_again_and_checks_it_like_a_new_one(tmp_path, monkeypatch, workflow, request_in) -> None:
     from core_daemon.store import Store
 
-    monkeypatch.setattr(website_steps, "hindrance", lambda _store: "")  # the desktop app and a signed-in agent
     monkeypatch.setattr("core_daemon.blender.executable", lambda _store=None: Path("blender"))
 
     def stored(name: str) -> tuple[World, dict[str, Any]]:
@@ -637,6 +714,11 @@ def test_every_workflow_takes_its_stored_input_again_and_checks_it_like_a_new_on
     prepare = registry.get(workflow).prepare
     world, first = stored("kept")
     assert json.loads(json.dumps(prepare(world.store, first))) == first
+    if "cli" in first:  # the person went over to Codex: its model goes along (`runtime._handed_over`)
+        first |= {"cli": "codex", "cliModel": "gpt-6.3-astra"}
+        assert json.loads(json.dumps(prepare(world.store, first))) == first
+        with pytest.raises(Problem):
+            prepare(world.store, {**first, "cli": "claude"})
     files = _files(first)
     assert bool(files) == ("attachments" in request_in(World(world.store)) or "imageBase64" in request_in(World(world.store)))
     for path in files:
@@ -652,6 +734,38 @@ def test_every_workflow_takes_its_stored_input_again_and_checks_it_like_a_new_on
             prepare(world.store, first)
 
 
+MARKED = {
+    # The workshop: what a new item needs beside the words, the mark, and the step each run begins with.
+    "model_3d": ({"engines": ["unity"]}, lambda w: {"assetId": w.model()}, "intake", "make"),
+    "motion": ({}, lambda w: {"assetId": w.model()}, "design", "open_sources"),
+    "vfx": ({}, lambda _w: {"itemId": "placed"}, "design", "open_effect"),
+    "sfx": ({}, lambda w: {"assetId": w.sound()}, "design", "open_sources"),
+    "ui": ({}, lambda w: w.artboard(), "open", "open"),
+    "scene": ({}, None, "look", "look"),
+}
+
+
+@pytest.mark.parametrize("words", ["做一个新的，不要改现在这个", "只改现在这个", "slower and larger", "Chest.glb"])
+@pytest.mark.parametrize("domain", MARKED)
+def test_the_mark_decides_between_new_and_change_and_the_words_never_do(tmp_path, domain, words) -> None:
+    from core_daemon.store import Store
+
+    world, flow = World(Store(tmp_path / "lib")), registry.of(domain)
+    more, mark, new, change = MARKED[domain]
+
+    def began(given: dict[str, Any]) -> tuple[str, str]:
+        main, state = flow.graphs["main"], flow.prepare(world.store, {"prompt": words, **given})
+        first = (main.enter(state) if main.enter else None) or main.entry
+        assert flow.kind(state) == flow.kind(given) and flow.kind(given) in flow.node(first).when
+        return flow.kind(given), first
+
+    assert began(more) == ("new", new)
+    if mark is None:
+        assert flow.target is None
+    else:
+        assert began({"context": mark(world)}) == ("change", change)
+
+
 def test_no_workflow_is_left_out_of_the_test_above() -> None:
     registry.load_builtin()
     covered = {row[0] for row in REQUESTS}
@@ -661,9 +775,10 @@ def test_no_workflow_is_left_out_of_the_test_above() -> None:
 def test_starting_again_goes_on_only_with_what_is_still_there(rt, agent, save, monkeypatch) -> None:
     old = save(rt.store, "old")
     agent.sessions = [lambda store, _kw: save(store, "new") and "改好了"]
-    picture = _file(rt.store, "a.png", b"png", "image")
+    seen = base64.b64decode(_picture().partition(",")[2])
+    picture = _file(rt.store, "a.png", seen, "image")
     home = projects.create_project(rt.store, name="Bells")["id"]
-    first = finish(rt, rt.start("motion.tools_edit", {"prompt": " 慢一点 ", "attachments": [picture], "context": {"assetId": old}},
+    first = finish(rt, rt.start("motion.standard", {"prompt": " 慢一点 ", "attachments": [picture], "context": {"assetId": old}},
                                 title="Bell", policy={"mode": "auto", "maxRework": 0}, locale="en", project=home)["run_id"])
     keys = ("title", "project_id", "policy", "locale", "input", "workflow_version")
 
@@ -677,9 +792,9 @@ def test_starting_again_goes_on_only_with_what_is_still_there(rt, agent, save, m
     assert again["run_id"] != first["run_id"] and [again[key] for key in keys] == [first[key] for key in keys]
     Path(picture["path"]).unlink()
     assert refused(422) == "ATTACHMENTS"
-    Path(picture["path"]).write_bytes(b"png")
+    Path(picture["path"]).write_bytes(seen)
 
-    now = registry.get("motion.tools_edit")
+    now = registry.get("motion.standard")
     later = functools.partial(dataclasses.replace, now, version=now.version + 1)
     monkeypatch.setitem(registry._definitions, now.id, later(input_since=now.version + 1))
     assert rt.summary(first)["restartable"] is False and refused(409) == "WORKFLOW_VERSION_CHANGED"
@@ -703,7 +818,7 @@ def test_an_edit_of_something_that_is_gone_by_now_costs_no_session(rt, agent, sa
         raise Problem(503, "断线了")
 
     agent.sessions = [breaks]
-    run_id = rt.start("motion.tools_edit", {"prompt": "x", "context": {"assetId": old}})["run_id"]
+    run_id = rt.start("motion.standard", {"prompt": "x", "context": {"assetId": old}})["run_id"]
     finish(rt, run_id, "failed")
     rt.recover(run_id)
     wait_for(lambda: "断线了" not in (rt.records.run(run_id)["error"] or "断线了"))
@@ -711,14 +826,14 @@ def test_an_edit_of_something_that_is_gone_by_now_costs_no_session(rt, agent, sa
 
     made = []
     agent.sessions = [lambda store, _kw: made.append(save(store, "new")) or "好了"]
-    run_id = rt.start("motion.tools", {"prompt": "x"}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("motion.standard", {"prompt": "x"}, policy=AT_THE_CHECK)["run_id"]
     finish(rt, run_id, "waiting_human")
     rt.store.delete_asset(made[0])
     rt.resume(run_id, {"action": "revise", "note": "慢一点"}, "app")
     assert finish(rt, run_id, "failed") and len(agent.calls) == 2
 
     monkeypatch.setattr(open_work, "read", lambda _ctx, place: {"scene": {"items": [{"id": "kept"}]}})
-    run = finish(rt, rt.start("vfx.edit", {"prompt": "x", "context": {"itemId": "taken away"}})["run_id"], "failed")
+    run = finish(rt, rt.start("vfx.standard", {"prompt": "x", "context": {"itemId": "taken away"}})["run_id"], "failed")
     assert len(agent.calls) == 2 and "特效" in run["error"]
 
 
@@ -735,7 +850,7 @@ def test_a_correction_is_about_a_result_that_is_still_placed(rt, agent, monkeypa
         return "好了"
 
     agent.sessions = [tries, lambda _store, _kw: "慢了一些"]
-    run_id = rt.start("vfx.edit", {"prompt": "x", "context": {"itemId": "old"}}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("vfx.standard", {"prompt": "x", "context": {"itemId": "old"}}, policy=AT_THE_CHECK)["run_id"]
     if corrected:
         finish(rt, run_id, "waiting_human")
         rt.resume(run_id, {"action": "revise", "note": "慢一点"}, "app")
@@ -760,20 +875,28 @@ NO_PICTURE = "data:image/png;base64,!!!"
 
 
 @pytest.mark.parametrize("workflow, data, text", [
-    ("motion.tools", {"prompt": " "}, "指令"),
-    ("motion.tools", {"prompt": "x", "context": {"assetId": "a"}}, "输入框附带"),
-    ("motion.tools", {"prompt": "x", "voice": 1}, "voice"),
-    ("motion.tools_edit", {"prompt": "x"}, "assetId"),
-    ("ui.edit", {"prompt": "x", "context": {"artboardId": "ab"}}, "projectId"),
+    ("motion.standard", {"prompt": " "}, "提示词"),
+    ("motion.standard", {"prompt": "x", "context": {"selectedBone": "Hips"}}, "输入框附带"),
+    ("motion.standard", {"prompt": "x", "voice": 1}, "voice"),
+    # What is picked inside an item needs the item.
+    ("motion.standard", {"prompt": "x", "context": {"joints": ["hips"]}}, "assetId"),
+    ("ui.standard", {"prompt": "x", "context": {"artboardId": "ab"}}, "projectId"),
     # A file of this computer that was not handed in as an attachment.
-    ("motion.tools", {"prompt": "x", "attachments": [{"path": __file__}]}, "附件"),
-    ("model_3d.edit", {"prompt": "x", "context": {"assetId": "nope"}}, "模型"),
-    ("model_3d.edit", {"prompt": "x", "imageBase64": NO_PICTURE}, "图"),
-    ("model_3d.edit", {"prompt": "x", "snips": [{"label": "a", "image": NO_PICTURE}]}, "图"),
-    ("model_3d.edit", {"prompt": "x", "referencePath": __file__}, "图"),
+    ("motion.standard", {"prompt": "x", "attachments": [{"path": __file__}]}, "附件"),
+    ("model_3d.standard", {"prompt": "x", "context": {"assetId": "nope"}}, "模型"),
+    ("model_3d.standard", {"prompt": "x", "imageBase64": NO_PICTURE}, "图"),
+    ("model_3d.standard", {"prompt": "x", "context": {"assetId": "old"}, "snips": [{"label": "a", "image": NO_PICTURE}]}, "图"),
+    ("model_3d.standard", {"prompt": "x", "context": {"assetId": "old"}, "referencePath": __file__}, "图"),
+    # The place circled on a model needs the model.
+    ("model_3d.standard", {"prompt": "x", "snips": [{"label": "a", "image": NO_PICTURE}]}, "snips"),
+    ("model_3d.standard", {"prompt": "x", "parts": ["Lid"]}, "assetId"),
+    ("model_3d.standard", {"prompt": "x", "context": []}, "assetId"),
+    ("scene.standard", {"prompt": ["x"]}, "提示词"),
     ("model_3d.make", {"prompt": "x"}, "model_3d.make"),
 ])
-def test_what_the_box_sends_is_checked_before_a_run_exists(rt, agent, workflow, data, text) -> None:
+def test_what_the_box_sends_is_checked_before_a_run_exists(rt, agent, save, workflow, data, text) -> None:
+    if data.get("context") == {"assetId": "old"}:
+        data = {**data, "context": {"assetId": save(rt.store, "old")}}
     with pytest.raises(Problem) as refused:
         rt.start(workflow, data)
     assert refused.value.status in (404, 422) and text in str(refused.value)
@@ -798,7 +921,7 @@ def test_the_session_list_continues_and_stops_the_run_itself(tmp_path, agent) ->
 
     agent.sessions = [breaks, long]
     try:
-        run_id = runtime.start("motion.tools", {"prompt": "x"})["run_id"]
+        run_id = runtime.start("motion.standard", {"prompt": "x"})["run_id"]
         finish(runtime, run_id, "failed")
         turn_id = agent.calls[0]["turn"]
         again = client.post(f"/production/agent-cli/turns/{turn_id}/retry")
@@ -845,11 +968,12 @@ def test_a_real_command_line_session_streams_and_is_resumed(rt, tmp_path) -> Non
         """), encoding="utf-8")
     save_cli_settings(rt.store, preferred_cli="custom", allow_unrestricted={"custom": True},
                       custom_cli_name="CLI", custom_cli_command=sys.executable, custom_cli_args=f'"{script}" --prompt {{prompt}}')
-    run = rt.start("model_3d.edit", {"prompt": "x", "context": {"assetId": old["id"]},
+    run = rt.start("model_3d.standard", {"prompt": "x", "context": {"assetId": old["id"]},
                                      "snips": [{"label": "红圈1", "image": _picture()}]})
     finish(rt, run["run_id"], "failed", 60)
     turn = live_turns.list_turns(rt.store, scope="model_3d")[0]
     assert turn["status"] == "failed" and turn["resumeId"] == "conv_77" and turn["hasContext"]
+    assert not list(rt.store.root.rglob(agent_files.TASK_FILE))
     with live_turns._LOCK:
         live_turns._TURNS.clear()
         live_turns._CANCELS.clear()

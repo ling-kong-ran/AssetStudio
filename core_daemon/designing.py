@@ -8,7 +8,7 @@ import io
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Collection, Mapping
 
 from PIL import Image, ImageDraw
 
@@ -210,6 +210,51 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, files: Ma
         tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=corrections,
            first=raw["shown"] if broken else str(wrong[0])),
         "; ".join(str(w) for w in wrong[:40]))
+
+
+def by_tools(what: str) -> str:
+    """For the instructions of a workshop that has an agent with tools too: what is its work, and the answer that says so."""
+    return (f"When the request is not about the design itself but {what}, design nothing and answer "
+            '{"tools": one sentence, in the language of the request, that says what has to be done and why it is no design work}. '
+            "An agent with the tools of the workshop does it then. Decide by what is asked for, not by single words of it.")
+
+
+def for_tools(raw: Any) -> str | None:
+    """What the answer of `by_tools` says, None when the answer is another one."""
+    said = raw.get("tools") if isinstance(raw, dict) and set(raw) == {"tools"} else None
+    return said.strip() if isinstance(said, str) and said.strip() else None
+
+
+def only(own: Collection[str]) -> str:
+    """For the instructions of a change whose person marked layers of the design."""
+    marked = (f"The person marked {', '.join(json.dumps(name, ensure_ascii=False) for name in own)}: only that changes, and layers may be added beside it. "
+              if own else "The layers the person marked are gone by now: only new layers may be added. ")
+    return (marked +
+            "Every other layer, their order and every other field of the design stay exactly as they are in currentDesign. If what is asked for cannot be done "
+            'without changing something else, change no more of it than needed and add "outside" to the answer: one sentence, in the language of the request, that '
+            "says what else had to change and why.")
+
+
+def outside(raw: dict[str, Any], before: dict[str, Any], own: Collection[str], key: str) -> tuple[list[SpecError], list[str]]:
+    """What is wrong with the answer to such a change, and what the person has to know of it. `own`: the marked layers, by the
+    field `key` of a layer."""
+    after = raw["design"]
+    was, now = ({row[key]: row for row in design["layers"]} for design in (before, after))
+    others = [name for name in was if name not in own]
+    places = [name for name in dict.fromkeys((*before, *after)) if name != "layers" and before.get(name) != after.get(name)]
+    places += [f"layers.{name}" for name in others if was[name] != now.get(name)]
+    if not places and others != [name for name in now if name in others]:
+        places.append("layers")
+    why = raw.get("outside")
+    if places and not (isinstance(why, str) and why.strip()):
+        return [SpecError(place, f"只选中了 {', '.join(own)}，这里不能改；非改不可时在 outside 里写明改了什么和原因") for place in places], []
+    return [], [tr("选中的部分之外还改了 {places}：{why}", places="、".join(places), why=why.strip())] if places else []
+
+
+def grown(before: dict[str, Any], after: dict[str, Any], own: Collection[str], key: str) -> list[str]:
+    """What the mark covers after the change: the marked layers that are left and the new ones."""
+    others = {row[key] for row in before["layers"]} - set(own)
+    return [row[key] for row in after["layers"] if row[key] not in others]
 
 
 def told(store, trace: dict[str, Any], calls: int) -> dict[str, Any]:

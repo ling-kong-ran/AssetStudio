@@ -48,7 +48,7 @@ const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene" | "ui", Studio> = {
         { action: "retain", label: "保留草稿，结束本次制作", style: "secondary" },
         { action: "abort", label: "放弃", style: "danger" },
       ],
-      data: { effect: fields("shield"), graph: design("shield"), issues: [{ code: "LAYER_UNSEEN", layerId: "foot", what: "图层「底环」在采样的时刻看不见", from: "preview" }] },
+      data: { effect: fields("shield"), graph: design("shield"), issues: [{ code: "LAYER_UNSEEN", layerId: "foot", what: "图层「底环」在采样的时刻看不见", from: "preview" }], notes: ["选中的部分之外还改了 layers.foot：它盖住了选中的图层"] },
     }),
   },
   motion: {
@@ -79,6 +79,7 @@ const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene" | "ui", Studio> = {
         { action: "approve", label: "保留选中的，入库", style: "primary" },
         { action: "review", label: "让模型对照画面再改一轮", style: "secondary" },
         { action: "revise", label: "按意见修改", style: "secondary", requiresNote: true },
+        { action: "replan", label: "同一方案换一组随机", style: "secondary", refusesNote: true },
         { action: "abort", label: "放弃", style: "danger" },
       ],
       data: { marks: [{ t: 0.05, name: "撞上" }], notes: [], before: { audioPath: "before.wav", seconds: 1.1 } },
@@ -119,24 +120,27 @@ STUDIOS.ui = {
       { action: "replan", label: "改结构", style: "secondary", requiresNote: true },
       { action: "abort", label: "放弃", style: "danger" },
     ],
+    data: { notes: ["选中的部分之外还改了 tides：两处要对齐"] },
   }),
 };
 
 class Daemon {
   run: WorkflowRunDetail;
   calls: Array<{ method: string; path: string; body: any }> = [];
-  /** How often the run comes back to the same stop after an answer. */
-  rounds = 0;
+  /** The run comes back to the same stop after that many answers, with these changes to what it asks. */
+  rounds: Array<Partial<InterruptRequest>> = [];
+  /** Why the next answer is not taken. */
+  refuse = "";
 
   /** `picture`: what every file of the run shows. */
   constructor(private s: Studio, private picture: Buffer) {
     const at = s.nodes.findIndex((n) => n[0] === s.node);
     const nodes: WorkflowNode[] = s.nodes.map(([id, label, stage], i) => ({
-      id, label, stage, by: "program", saves: "已保存的结果", redo: "重跑这一步", stops: id === s.node, times: i < at ? 1 : 0,
+      id, label, stage, by: "program", when: ["new", "change", "deliver"], saves: "已保存的结果", redo: "重跑这一步", stops: id === s.node, times: i < at ? 1 : 0,
       status: i < at ? "done" : i === at ? "waiting" : "pending", startedAt: 1, seconds: i < at ? 4 : null, progress: null, canRedo: false, hears: [], exports: false, entries: [],
     }));
     this.run = {
-      id: "r1", domain: s.domain, workflow: `${s.domain}.standard`, workflowVersion: 1, workflowLabel: s.tab, fits: true, title: "测试", status: "waiting_human", currentNode: s.node, currentLabel: s.nodes[at][1], assetId: null,
+      id: "r1", domain: s.domain, workflow: `${s.domain}.standard`, workflowVersion: 1, workflowLabel: s.tab, fits: true, unfit: null, title: "测试", status: "waiting_human", currentNode: s.node, currentLabel: s.nodes[at][1], assetId: null,
       error: null, createdAt: Date.now() / 1000 - 60, updatedAt: Date.now() / 1000, mode: "key", recoverable: true, restartable: true, pending: 1, passed: null,
       stopping: false, paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [],
       input: {}, stages: s.stages, nodes, children: [], interrupts: [s.request()], history: [], doubts: [], spent: {},
@@ -154,8 +158,8 @@ class Daemon {
     if (method !== "GET") this.calls.push({ method, path, body });
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
-      return json({ definitions: [{ id: `${this.s.domain}.standard`, version: 1, summary: "", starts: this.s.domain === "vfx" ? "prompt" : "action", default: true, domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
-        nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", canReview: true, skills: [], returnsTo: [], hears: [] })) }] });
+      return json({ definitions: [{ id: `${this.s.domain}.standard`, version: 1, summary: "", domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
+        nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", when: ["new", "change", "deliver"], canReview: true, skills: [], returnsTo: [], hears: [], exports: false })) }] });
     }
     if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} } });
     if (path === "/workflow/channels") return json({ channels: { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null, includePaths: false } } });
@@ -174,9 +178,10 @@ class Daemon {
       await new Promise((r) => setTimeout(r, 800));
       return json({ events: [], lastSeq: 0 });
     }
+    if (m[2] === "resume" && this.refuse) return route.fulfill({ status: 422, json: { detail: this.refuse } });
     if (m[2] === "resume") {
-      const stops = this.rounds-- > 0;
-      Object.assign(this.run, stops ? { interrupts: [{ ...this.s.request(), interruptId: "i2" }] } : { interrupts: [], pending: 0, status: "running" });
+      const next = this.rounds.shift();
+      Object.assign(this.run, next ? { interrupts: [{ ...this.s.request(), interruptId: body.interruptId + "~", ...next }] } : { interrupts: [], pending: 0, status: "running" });
     }
     return json({ run: this.run });
   }
@@ -201,7 +206,54 @@ async function openStudio(page: Page, key: keyof typeof STUDIOS, run: Partial<Wo
   return d;
 }
 
+/** The box of the open workshop. */
+const box = (page: Page) => page.getByRole("textbox", { name: /AI 指令栏$/ });
 const overlay = (page: Page, title: string) => page.getByRole("dialog", { name: title });
+
+for (const key of ["vfx", "motion", "sfx", "scene", "ui"] as const) {
+  test(`${STUDIOS[key].tab}：结果等着时，输入框里写的就是对它的意见；不被接受或用不上时字还在；点掉它就能提新的要求`, async ({ page }) => {
+    const d = await openStudio(page, key);
+    d.rounds = [{ problem: "这里不能再亮了" }, {}];
+    d.refuse = "模型现在不在线";
+    const row = page.getByRole("group", { name: "这次要做什么" }), state = row.getByRole("status"), { title, options } = STUDIOS[key].request();
+    await expect(state).toHaveText("答复", { timeout: 90_000 });
+    await expect(row).toContainText(title);
+    await expect(row.getByRole("button", { name: /^不修改它/ })).toHaveCount(0);
+    await box(page).fill("整体再亮一些");
+    await box(page).press("Enter");
+    const refused = page.getByRole("alert").filter({ hasText: "模型现在不在线" });
+    await expect(refused).toBeVisible();
+    // However far down the person has looked through the pictures.
+    for (const pictures of await overlay(page, title).locator(".wf-ov-body").all()) await pictures.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(refused).toBeInViewport();
+    await expect(box(page)).toHaveValue("整体再亮一些");
+    const answers = () => d.calls.filter((c) => c.path.endsWith("/resume"));
+    expect(answers()).toHaveLength(1);
+    d.refuse = "";
+    const send = page.getByRole("button", { name: "答复", exact: true });
+    await send.click();
+    // Taken, and then of no use to the step: it asks again, says why, and the words are there to be corrected.
+    await expect(page.getByRole("alert").filter({ hasText: "这里不能再亮了" }).first()).toBeVisible();
+    await expect(box(page)).toHaveValue("整体再亮一些");
+    expect(d.resume()).toMatchObject({ interruptId: "i1", action: options.find((o) => o.action === "revise")!.action, note: "整体再亮一些" });
+    await box(page).fill("边缘再亮一些");
+    await send.click();
+    await expect(box(page)).toHaveValue("");
+    expect(answers()).toHaveLength(3);
+    expect(d.resume()).toMatchObject({ interruptId: "i1~", note: "边缘再亮一些" });
+
+    // The next round waits at the same place. Put aside, it still waits while something else is asked for.
+    await expect(page.getByText("这里不能再亮了")).toHaveCount(0);
+    await expect(state).toHaveText("答复");
+    await row.getByRole("button", { name: "不答复它，改为提新的要求" }).click();
+    await expect(state).not.toHaveText("答复");
+    await expect(row.getByRole("button", { name: `答复「${title}」` })).toBeVisible();
+    await box(page).fill("另做一个");
+    await box(page).press("Enter");
+    await expect.poll(() => d.calls.filter((c) => c.path === "/workflow/runs").map((c) => c.body)).toEqual([expect.objectContaining({ workflow: `${key}.standard`, input: expect.objectContaining({ prompt: "另做一个" }) })]);
+    expect(answers()).toHaveLength(3);
+  });
+}
 
 test("音效试听：没有问题的几条先留着，可以多留也可以不要，修改前的能放来比较", async ({ page }) => {
   const d = await openStudio(page, "sfx");
@@ -229,10 +281,53 @@ test("音效试听：写了意见就按意见修改，不能同时入库", async
   const ov = overlay(page, "试听确认");
   const revise = ov.getByRole("button", { name: "按意见修改" });
   await expect(revise).toBeDisabled({ timeout: 90_000 });
-  await ov.getByLabel("修改意见").fill("再脆一点，尾音短一些");
+  await box(page).fill("再脆一点，尾音短一些");
   await expect(ov.getByRole("button", { name: /^保留选中的，入库/ })).toBeDisabled();
   await revise.click();
   await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "再脆一点，尾音短一些" });
+});
+
+test("音效试听：换一组随机用不上文字，写好的意见留在输入框里", async ({ page }) => {
+  const d = await openStudio(page, "sfx");
+  const another = overlay(page, "试听确认").getByRole("button", { name: "同一方案换一组随机" });
+  await expect(another).toBeEnabled({ timeout: 90_000 });
+  await box(page).fill("尾音短一些");
+  await another.click();
+  await expect.poll(() => d.resume()).toEqual({ interruptId: "i1", action: "replan", itemDecisions: { 1: { accept: true }, 2: { accept: true }, 3: { accept: false } } });
+  await expect(box(page)).toHaveValue("尾音短一些");
+});
+
+test("音效试听：批注写在哪一条就跟着哪一条发出去，不用再写意见；要求独立重设计时不能同时入库", async ({ page }) => {
+  const usual = STUDIOS.sfx.request;
+  STUDIOS.sfx.request = () => {
+    const asked = usual();
+    return { ...asked, items: asked.items.map((it) => ({ ...it, meta: { ...it.meta, sha256: it.id.repeat(64) } })), data: { ...asked.data, requested: 3 } };
+  };
+  try {
+    const d = await openStudio(page, "sfx");
+    const ov = overlay(page, "试听确认"), take = ov.locator('[data-item="2"]');
+    const revise = ov.getByRole("button", { name: "按意见修改" }), approve = ov.getByRole("button", { name: /^保留选中的，入库/ });
+    await expect(revise).toBeDisabled({ timeout: 90_000 });
+    await take.getByText("听感批注", { exact: true }).click();
+    // Where it is says nothing yet about what is wrong there.
+    await take.getByRole("spinbutton", { name: /^开始/ }).fill("0.4");
+    await expect(revise).toBeDisabled();
+    await take.getByRole("textbox", { name: "第 2 条 的修改意见" }).fill("尾巴太长");
+    await expect(revise).toBeEnabled();
+    const redesign = ov.getByRole("checkbox", { name: "独立重设计" });
+    await redesign.check();
+    await expect(approve).toBeDisabled();
+    for (const other of ["让模型对照画面再改一轮", "同一方案换一组随机"]) await expect(ov.getByRole("button", { name: other })).toBeDisabled();
+    await redesign.uncheck();
+    await expect(approve).toBeEnabled();
+    await revise.click();
+    await expect.poll(() => d.resume()).toEqual({
+      interruptId: "i1", action: "revise", itemDecisions: { 1: { accept: true }, 2: { accept: true }, 3: { accept: false } },
+      formValues: { listening: { 2: { start: 0.4, end: 0.8, note: "尾巴太长", reject: false, sha256: "2".repeat(64) } } },
+    });
+  } finally {
+    STUDIOS.sfx.request = usual;
+  }
 });
 
 test("特效确认：检查图和疑点列在确认条里，写了意见才能按意见修改", async ({ page }) => {
@@ -240,7 +335,7 @@ test("特效确认：检查图和疑点列在确认条里，写了意见才能�
   const evidence = page.locator(".wf-evidence");
   await expect(evidence).toBeVisible({ timeout: 90_000 });
   await expect(evidence.getByRole("button")).toHaveCount(3);
-  await expect(evidence).toContainText("图层「底环」在采样的时刻看不见");
+  await expect(evidence.getByRole("listitem")).toHaveText([/图层「底环」在采样的时刻看不见/, /选中的部分之外还改了 layers.foot/]);
   await evidence.getByRole("button", { name: "放大 关键时刻" }).click();
   await expect(page.getByRole("dialog", { name: "关键时刻" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -279,7 +374,7 @@ test("特效确认：检查图很多时一张不少，问题文字不被挤掉�
 
 test("特效确认：对照参考再改一轮和直接通过都不用写意见，写了意见就只能按意见修改", async ({ page }) => {
   const d = await openStudio(page, "vfx");
-  d.rounds = 1;
+  d.rounds = [{}];
   const again = page.getByRole("button", { name: "对照参考再改一轮" });
   await expect(again).toBeEnabled({ timeout: 90_000 });
   await composer(page).fill("底环再亮一些");
@@ -290,7 +385,7 @@ test("特效确认：对照参考再改一轮和直接通过都不用写意见�
   expect(d.resume().note).toBeFalsy();
   // The next round stops at the same place.
   await page.getByRole("button", { name: "效果满意，完成" }).click();
-  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i2", action: "approve" });
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1~", action: "approve" });
   expect(d.resume().note).toBeFalsy();
 });
 
@@ -356,6 +451,7 @@ test("界面确认：一张画板可以逐个尺寸看，检查出的问题写�
   const ov = overlay(page, "界面确认");
   await expect(ov).toBeVisible({ timeout: 90_000 });
   await expect(ov.locator(".wf-card")).toHaveCount(3);
+  await expect(ov.getByText("选中的部分之外还改了 tides：两处要对齐")).toBeVisible();
   await expect(ov.locator(".wf-card").nth(1)).toContainText("“开闸”被截断了");
   await expect(ov.locator(".wf-card").nth(2)).toContainText("没有画出来：模型没有回答");
   await expect(ov.locator(".wf-card").nth(2)).toContainText("没有预览图");
@@ -394,4 +490,14 @@ test("场景抽帧：给一帧写批注", async ({ page }) => {
   await expect.poll(() => d.resume()).toMatchObject({
     action: "revise", itemDecisions: { "frame-60": { accept: false, note: "灯光太暗" }, "frame-0": { accept: true } },
   });
+});
+
+test("通过时用不上的话留在输入框里，不会跟着消失", async ({ page }) => {
+  const d = await openStudio(page, "ui");
+  await expect(overlay(page, "界面确认")).toBeVisible({ timeout: 90_000 });
+  await box(page).fill("再做一个设置页");
+  await overlay(page, "界面确认").getByRole("button", { name: STUDIOS.ui.request().options.find((o) => o.action === "approve")!.label }).click();
+  await expect.poll(() => d.resume()).toMatchObject({ action: "approve" });
+  expect(d.resume()).not.toHaveProperty("note");
+  await expect(box(page)).toHaveValue("再做一个设置页");
 });

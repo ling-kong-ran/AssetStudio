@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from workflow_fixture import counter, finish, rt  # noqa: F401  (fixtures)
 from core_daemon import ai, run_program
-from core_daemon.ai import commands, events, net
+from core_daemon.ai import commands, events, net, programs
 from core_daemon.store import Problem
 from core_daemon.workflow import gates
 from other_programs import installed
@@ -57,6 +59,26 @@ def test_a_review_is_asked_of_the_program_and_model_of_the_run_with_the_picture(
     said = rt.run_step(run_id, "review", lambda: ai.ask(
         gates.context(), task, dict, files={"concept.png": tmp_path / "given.png"}, review=True, agent=True))
     assert said.value == {"parts": []} and (said.by.id, said.by.model) == ("codex", "gpt-6.3-astra")
+
+
+@pytest.mark.parametrize("ends", [0, 1])
+def test_a_program_of_the_person_reads_the_task_from_a_file_that_is_gone_afterwards(rt, tmp_path, ends):  # noqa: F811
+    """The task may be the instruction of a paid workflow."""
+    program = tmp_path / "program.py"
+    program.write_text(f"import sys\nprint(open(sys.argv[1], encoding='utf-8').read())\nsys.exit({ends})\n", encoding="utf-8")
+    programs.save_cli_settings(rt.store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name="CLI",
+                                custom_cli_command=sys.executable, custom_cli_args=f'"{program}" {{prompt_file}}')
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    work = tmp_path / "work"
+    work.mkdir()
+    try:
+        said = rt.run_step(run_id, "draw", lambda: ai.run_agent(
+            gates.context(), "the secret way", scope="model_3d", native_skills=False, folder=work)).text
+    except Problem as exc:
+        assert ends
+        said = str(exc)
+    assert "the secret way" in said and not list(work.iterdir())
 
 
 @pytest.mark.parametrize("answers, starts_expected, error", [

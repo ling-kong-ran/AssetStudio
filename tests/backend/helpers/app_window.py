@@ -29,11 +29,12 @@ class Window:
         """The commands that stand in what is open."""
         return tuple(row["requestId"] for place in self.rows for row in self.way(place) if "requestId" in row)
 
-    def change(self, place: str, patch: dict[str, Any], **more: Any) -> str:
-        """Every effect gets `patch`."""
+    def change(self, place: str, patch: dict[str, Any], only: str | None = None, **more: Any) -> str:
+        """The effect `only` gets `patch`, or every one."""
         scene = copy.deepcopy(self.shown(place))
         for item in scene["items"]:
-            item.update(patch)
+            if only in (None, item["id"]):
+                item.update(patch)
         ident = f"{place}-{next(self.numbers)}"
         self.rows[place][ident] = {"id": ident, "parentId": self.head[place], "scene": scene, **more}
         self.head[place] = ident
@@ -55,7 +56,9 @@ class Window:
         elif kind == "history.undo":
             self.undo(place)
         elif kind == "item.update":
-            self.change(place, command["patch"], requestId=ident)
+            self.change(place, command["patch"], command["id"], requestId=ident)
+        elif kind == "item.read":
+            data = next(item for item in self.shown(place)["items"] if item["id"] == command["id"])
         else:
             raise AssertionError(f"no stand-in for the command {command}")
-        return {"ok": True, "revision": self.head[place], "data": data}
+        return {"ok": True, "revision": self.head[place], "data": copy.deepcopy(data)}

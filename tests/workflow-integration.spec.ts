@@ -8,8 +8,9 @@ test("审批设置从后端读取每个工坊的工作流，首屏只提供 Toke
   const panel = page.locator('.sw-window[data-pane="approvals"]');
   await expect(panel.getByLabel("Token 上限")).toBeInViewport();
   await expect(panel.getByLabel(/^(Tripo|Meshy) 上限$/)).toHaveCount(0);
-  for (const name of ["3D 模型 · 3D 建模", "3D 模型 · 修改模型", "动作 · 设计动作", "动作 · 动作体检与导出", "特效 · 制作特效", "音效 · 设计声音", "UI 矢量 · 设计界面", "导演台 · 编排场景"]) {
-    await expect(panel.getByLabel(name + " 的审批方式", { exact: true })).toHaveCount(1);
+  // One workflow for each workshop, whatever it makes or changes.
+  for (const name of ["3D 模型", "动作", "特效", "音效", "UI 矢量", "导演台"]) {
+    await expect(panel.getByLabel(`${name} 的审批方式`, { exact: true })).toHaveCount(1);
   }
 });
 
@@ -18,7 +19,7 @@ test("真实音效工作流可以在刷新后继续试听并把所选的一条�
   const headers = { "X-Studio-Client": "workspace", "X-Studio-Locale": "zh-CN" };
   const base = "/__studio/api/workflow/runs";
   const start = await page.request.post(base, { headers, data: {
-    workflow: "sfx.make", policy: { mode: "key" },
+    workflow: "sfx.standard", policy: { mode: "key" },
     input: {
       prompt: "木盒合上", name: "木盒合上", category: "sfx", takes: 3, seed: 17,
       design: {

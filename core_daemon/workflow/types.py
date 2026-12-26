@@ -9,13 +9,14 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Literal, Mapping, Protocol, Sequence, TypedDict
+from typing import Any, Callable, Iterable, Literal, Mapping, Protocol, Sequence, TypedDict
 
 WorkflowDomain = Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"]
-# Where a workflow is started: from the workshop's input box, or by a button that already knows what to work on.
-# "edit" is the input box while it is attached to something that is already there. "form" is a form of its own in the workshop: it
-# makes something new from a request like the input box, and has options that have to be filled in.
-Starts = Literal["prompt", "edit", "form", "action"]
+# What a run does, read from its input alone (`WorkflowDefinition.kind`): make something new, change what is marked, or check
+# and hand over something that is there already.
+RunKind = Literal["new", "change", "deliver"]
+ALWAYS: tuple[RunKind, ...] = ("new", "change", "deliver")
+END = "__end__"
 RunStatus = Literal[
     "queued", "running", "waiting_human", "waiting_children", "interrupted", "completed", "failed", "cancelled"
 ]
@@ -38,6 +39,8 @@ class InterruptOption(TypedDict, total=False):
     label: str
     style: Literal["primary", "secondary", "danger"]
     requiresNote: bool
+    # The step cannot follow words with this answer and refuses them (gates.refuse_unused), so the box must not offer it.
+    refusesNote: bool
 
 
 class InterruptItem(TypedDict, total=False):
@@ -202,9 +205,11 @@ class NodeSpec:
     judge: JudgeFn | None = None
     apply: ApplyFn | None = None
     route: RouteFn | None = None
-    # Every node id `route` may return (needed to draw and compile the graph). END is written "__end__".
+    # Every node id `route` may return (needed to draw and compile the graph); it may also return END.
     routes: tuple[str, ...] = ()
     next: str | None = None
+    # The kinds of run this step is part of. Empty: a run of any kind may get here, and it is shown once one has.
+    when: tuple[RunKind, ...] = ALWAYS
     # The state keys an earlier step must have written for this one to work, and the ones this step writes for later ones.
     # Keys of the run's input are not listed. Only the tests read these three; the steps of a package say it differently.
     reads: tuple[str, ...] = ()
@@ -232,6 +237,10 @@ class NodeSpec:
     # An evaluated node can expose its decision and evidence for each revision in the shared gallery.
     evaluation: Callable[[State], dict[str, Any] | None] | None = None
 
+    def leads(self) -> tuple[str, ...]:
+        """Every step that can follow this one, END among them."""
+        return tuple(dict.fromkeys((*(self.routes if self.route else ()), self.next or END)))
+
 
 @dataclass(frozen=True)
 class StageSpec:
@@ -258,10 +267,25 @@ class GraphSpec:
     # Takes what is said when the run goes back to one of the steps. Without it only the step can be named.
     reopen: ReopenFn | None = None
 
+    def reached(self, first: Iterable[str]) -> set[str]:
+        """The steps a run can still come to from `first`, those included; END too."""
+        steps = {spec.id: spec for spec in self.nodes}
+        found: set[str] = set()
+        todo = list(first)
+        while todo:
+            key = todo.pop()
+            if key in found:
+                continue
+            found.add(key)
+            if key in steps:
+                todo.extend(steps[key].leads())
+        return found
+
 
 @dataclass(frozen=True)
 class WorkflowDefinition:
-    """One workflow of a workshop. Every workshop uses this same base and may have several."""
+    """One workflow of a workshop: it makes something new, changes what is marked and delivers what is there. The app brings one
+    for each workshop; more come only from packages."""
 
     # Stable name, such as "model_3d.standard": runs and saved settings refer to it.
     id: str
@@ -299,26 +323,35 @@ class WorkflowDefinition:
     # Unused child branches once the main run has selected a route. This
     # only affects progress, never scheduling or recorded child executions.
     inactive_graphs: Callable[[State], frozenset[str]] | None = None
-    # One line that tells it apart from the workshop's other workflows.
+    # One line that says what it does.
     summary: str = ""
     # Raise it when saved runs or inputs made for the previous version no longer fit (steps renamed or removed, state or
     # input changed). An unfinished run of another version is then not continued.
     version: int = 1
     # The first version whose stored input `prepare` still takes: runs from before it cannot be started again.
     input_since: int = 1
-    starts: Starts = "prompt"
-    # For one that starts as an edit: the key of the input's `context` that says what is changed. `assetId` names an
-    # entry of the library; anything else is only known from the `resultId` of an earlier run.
+    # The key of the input's `context` that names what is marked: with it a run changes that, without it the run makes
+    # something new. None where the work is always done in what is open. `assetId` names an entry of the library; anything
+    # else is only known from the `resultId` of an earlier run.
     target: str | None = None
-    # What this workshop runs when a request started this way names no workflow.
-    default: bool = False
-    # Further controls it takes from the input box, name -> what it accepts; and what must be set up before it can
-    # start, each entry a group of which any one will do.
+    # Whether the input hands over something finished that is only to be checked and delivered.
+    delivers: Callable[[Mapping[str, Any]], bool] | None = None
+    # Further controls it takes from the input box, name -> what it accepts.
     options: Mapping[str, str] = field(default_factory=dict)
+    # What must be set up before it can start, each entry a group of which any one will do; `target_needs` comes on top for a
+    # change.
     needs: tuple[tuple[str, ...], ...] = ()
+    target_needs: tuple[tuple[str, ...], ...] = ()
     # The package it was built from, when it does not come with the app: plain data that a run keeps, and that is all
     # `registry.of_run` needs to build this definition again (package/paid.py says what is in it).
     package: Mapping[str, Any] | None = None
+
+    def kind(self, given: Mapping[str, Any]) -> RunKind:
+        """What a run with this input does."""
+        if self.delivers is not None and self.delivers(given):
+            return "deliver"
+        context = given.get("context")
+        return "change" if self.target and isinstance(context, Mapping) and context.get(self.target) else "new"
 
     def takes_input_of(self, version: int) -> bool:
         """Whether a run made with that version can be started again from its input."""

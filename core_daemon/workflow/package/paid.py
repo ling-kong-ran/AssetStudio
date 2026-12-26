@@ -155,7 +155,7 @@ def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
         raise preset_store.Unreadable(entry["id"], "tier (paid)")
     package = package_of(entry)
     return {"id": entry["id"], "name": _text(package, "name"), "description": _text(package, "description"), "domain": package["front"]["domain"],
-            "starts": "prompt", "version": package["version"], "versionId": package["versionId"], "front": package["front"]}
+            "version": package["version"], "versionId": package["versionId"], "front": package["front"]}
 
 
 def offered(workflow: str) -> WorkflowDefinition | None:

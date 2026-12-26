@@ -477,7 +477,7 @@ def resolve_stage_chapter(
     if tool == "motion":
         if action in ("contract", "check", "design"):
             return "assetstudio-motion/design"
-        if action in ("list_presets", "generate_preset", "import_mocap", "extract_video"):
+        if action in ("list_presets", "generate_preset", "import_mocap", "extract_video", "text_to_motion"):
             return "assetstudio-motion"
         if action in ("retarget", "apply_hand_pose", "propose_rig", "bind_rig", "get_rig_map", "update_rig_map", "diagnose_rig", "repair_rig"):
             return "assetstudio-motion/retarget-and-rig"

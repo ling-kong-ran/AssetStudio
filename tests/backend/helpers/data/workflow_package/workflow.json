@@ -1,6 +1,6 @@
 {
   "format": 3,
-  "domain": "scene",
+  "domain": "model_3d",
   "promptField": "request",
   "kinds": {"agent": 1, "ask": 1, "cloud": 1, "deliver": 1, "draw": 1, "person": 1, "run": 1, "script": 1, "tool": 1},
   "operations": {"save_asset": 1},
@@ -41,7 +41,13 @@
       "default": null,
       "label": {"zh-CN": "纸张颜色（留空则由方案给出）", "en": "Colour of the paper (left empty, the plan proposes one)"}
     },
-    "stand": {"type": ["string", "null"], "format": "model-asset", "default": null, "label": {"zh-CN": "摆放用的底座", "en": "A stand to put it on"}},
+    "stand": {
+      "type": ["string", "null"],
+      "format": "model-asset",
+      "default": null,
+      "box": "mark",
+      "label": {"zh-CN": "标记的底座，做好的书放在它上面", "en": "The marked stand, which the book is put on"}
+    },
     "spoken": {"type": "boolean", "label": {"zh-CN": "配朗读", "en": "Read aloud"}}
   },
   "stages": [

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from ..kinds.base import Needs
+from ..types import ALWAYS, RunKind
 from . import types as t, values as v
 from .flow import Flow, StepSpec, World
 from .read import FORMAT, Package, lets_out
@@ -20,18 +21,21 @@ def front(package: Package) -> dict[str, Any]:
     - `input`: the start form, with the named types put in their places
     - `graphs`: name -> `entry` (the steps it can begin with) and `steps`, each with `id`, `kind`, `stage`, `label`, `leads` (steps, null
       for the end), `stop` ("key", "every", "always", or null when it asks nobody), `reads` ("note", "items": what is said to it on
-      the way back), `runs` (the graphs it starts) and `exports` (it, or a run it starts, lets something of the result out)
+      the way back), `runs` (the graphs it starts), `exports` (it, or a run it starts, lets something of the result out) and, where
+      the form has a marked field, `when` (the kinds of run it can come up in, as the ways that ask for that field lead). Without
+      such a field a package only makes something new
     - `cloud`: `first` (steps before which nothing of worth is made) and `steps`: id -> `calculation`, `sends`, and in `values`
       for every value that is sent where it comes from ("input.<field>" or the id of a step)
     - `needs`: what has to be set up, for the choices of the form (`needs_for`)
     """
-    main = package.flows["main"]
+    main, when = package.flows["main"], _when(package)
     return {
         "format": FORMAT, "domain": package.domain, "promptField": package.prompt_field, **package.versions,
         "platforms": list(package.platforms), "modules": list(package.modules),
         "input": {name: one.written() for name, one in package.form.items()},
         "stages": [{"id": stage.id, "label": dict(stage.label)} for stage in package.stages],
-        "graphs": {name: {"entry": _targets(graph.entry), "steps": [_step(step, package) for step in graph.steps.values()]}
+        "graphs": {name: {"entry": _targets(graph.entry),
+                          "steps": [_step(step, package, when.get((name, step.id))) for step in graph.steps.values()]}
                    for name, graph in package.graphs.items()},
         "cloud": {"first": _first(main), "steps": {
             step.id: _sent(step) for graph in package.graphs.values() for step in graph.steps.values() if step.kind.on_server}},
@@ -44,13 +48,48 @@ def _targets(ways: Iterable[Any]) -> list[str | None]:
     return list(dict.fromkeys(there for way in ways for there in way.leads()))
 
 
-def _step(step: StepSpec, package: Package) -> dict[str, Any]:
+def mark(form: Mapping[str, Any]) -> str | None:
+    """The field of a start form, as the front has it, that gets what is marked in the workshop."""
+    return next((name for name, one in form.items() if one.get("box") == "mark"), None)
+
+
+def _when(package: Package) -> dict[tuple[str, str], set[RunKind]]:
+    """(graph, step) -> the kinds of run it can come up in: something new, or a change of what is marked. Empty without a marked
+    field."""
+    field = mark({name: {"box": one.box} for name, one in package.form.items()})
+    if field is None:
+        return {}
+    found: dict[tuple[str, str], set[RunKind]] = {(name, step): set() for name, graph in package.graphs.items() for step in graph.steps}
+
+    def comes_up(graph: str, name: str, kinds: set[RunKind]) -> None:
+        if kinds <= found[graph, name]:
+            return
+        found[graph, name] |= kinds
+        for child in _runs(package.graphs[graph].steps[name]):
+            for below in package.graphs[child].steps:
+                comes_up(child, below, kinds)
+
+    main = package.flows["main"]
+    for world, places in zip(main.worlds, main.places):
+        kind = world.get(f"input.{field}", package.form[field].type)
+        kinds: set[RunKind] = {"new"} if t.always_empty(kind) else {"new", "change"} if kind.null else {"change"}
+        for name in places:
+            comes_up("main", name, kinds)
+    return found
+
+
+def _runs(step: StepSpec) -> list[str]:
+    return [name for name in step.kind.runs(step.written) if name]
+
+
+def _step(step: StepSpec, package: Package, when: set[RunKind] | None) -> dict[str, Any]:
     said = {path[1] for path in step.read() if path[0] == "back" and len(path) > 1}
     if any(path == ("back",) for path in step.read()):
         said = {"note", "items"}
     return {"id": step.id, "kind": step.kind.name, "stage": step.stage, "label": dict(step.label), "leads": _targets(step.ways),
             "stop": step.kind.stop(step.written), "reads": sorted(said),
-            "runs": list(dict.fromkeys(name for name in step.kind.runs(step.written) if name)), "exports": lets_out(step, package.graphs)}
+            "runs": list(dict.fromkeys(_runs(step))), "exports": lets_out(step, package.graphs),
+            **({"when": [kind for kind in ALWAYS if kind in when]} if when is not None else {})}
 
 
 def _first(flow: Flow) -> list[str]:
@@ -116,5 +155,17 @@ def needs_for(front: Mapping[str, Any], given: Mapping[str, Any]) -> list[list[s
 
 def always_needed(front: Mapping[str, Any]) -> Needs:
     """What has to be set up whatever is chosen."""
-    every = [{tuple(group) for group in one["needs"]} for one in front["needs"]]
-    return tuple(sorted(set.intersection(*every)))
+    return _shared(front["needs"])
+
+
+def needed_for_mark(front: Mapping[str, Any]) -> Needs:
+    """What has to be set up besides, whatever else is chosen, when something is marked."""
+    field = mark(front["input"])
+    if field is None:
+        return ()
+    always = always_needed(front)
+    return tuple(group for group in _shared([one for one in front["needs"] if one["when"].get(field, {"given": True})["given"]]) if group not in always)
+
+
+def _shared(rows: Iterable[Mapping[str, Any]]) -> Needs:
+    return tuple(sorted(set.intersection(*({tuple(group) for group in one["needs"]} for one in rows))))

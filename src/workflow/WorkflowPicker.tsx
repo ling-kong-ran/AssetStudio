@@ -1,10 +1,9 @@
 import { ChevronDown } from "lucide-react";
 import { useT } from "../i18n";
-import { useWorkflowChoice, type WorkflowChoice, type WorkflowOffer } from "./definitions";
-import type { WorkflowDomain, WorkflowStarts } from "./types";
+import type { WorkflowChoice, WorkflowOffer } from "./definitions";
 
-/** Which workflow a workshop's box or button starts. There is nothing to pick while there is only one. */
-export function WorkflowSelect({ choice, disabled }: { choice: WorkflowChoice; disabled?: boolean }) {
+/** Which workflow a workshop's box starts. There is nothing to pick while the workshop has only one. */
+export default function WorkflowPicker({ choice, disabled }: { choice: WorkflowChoice; disabled?: boolean }) {
   const t = useT();
   const { offered, chosen, error } = choice;
   const shown = offered.find((o) => o.id === chosen);
@@ -27,9 +26,4 @@ export function WorkflowSelect({ choice, disabled }: { choice: WorkflowChoice; d
       {error && <span className="tag bad" role="alert" title={error}>{t("工作流没有读到")}</span>}
     </span>
   );
-}
-
-/** The picker by itself, beside a button that starts through `workflowWithoutForm(domain, starts)`. */
-export default function WorkflowPicker({ domain, starts, disabled }: { domain: WorkflowDomain; starts: WorkflowStarts; disabled?: boolean }) {
-  return <WorkflowSelect choice={useWorkflowChoice(domain, starts)} disabled={disabled} />;
 }

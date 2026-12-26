@@ -6,7 +6,7 @@ import { errorCode } from "../coreApi";
 import { messageOf } from "../useProduction";
 import { workflowApi, presenceIsOurs, type StartInput } from "./api";
 import { onWorkflowOpenRequest } from "./open";
-import { useRunUse, type UseOfRun } from "./runUse";
+import { useRunUse, type UseOfRun } from "./useRunUse";
 import type {
   PolicyMode,
   ResumeDecision,
@@ -106,6 +106,8 @@ export interface WorkflowController extends UseOfRun {
   loading: boolean;
   /** There is no run to show: none is followed and none is being read. */
   idle: boolean;
+  /** The run that was last begun in this workshop, null when none was. */
+  began: string | null;
   /** The daemon does not answer (restarting); the hook keeps trying. */
   offline: boolean;
   busy: boolean;
@@ -130,6 +132,8 @@ export interface WorkflowController extends UseOfRun {
 
 export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   const [followId, setFollowId] = useState<string | null>(null);
+  /** Counts the changes of the project: a list that was asked for in the one before says nothing about this one. */
+  const [moved, setMoved] = useState(0);
   const [run, setRun] = useState<WorkflowRunDetail | null>(null);
   const [events, setEvents] = useState<WorkflowEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -142,6 +146,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   runRef.current = run;
   const refetch = useRef<() => void>(() => {});
   const mounted = useRef(true);
+  const began = useRef<string | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -156,7 +161,15 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   // A run opened from a notification, before or after this workshop was mounted.
   useEffect(() => onWorkflowOpenRequest(domain, ({ runId }) => setFollowId(runId)), [domain]);
 
-  // Without a followed run: look for one now and again while the workshop is open (it may be started elsewhere).
+  // A run belongs to a project, and this workshop may stay open while the project changes.
+  useEffect(() => {
+    const leave = () => { setMoved((n) => n + 1); setFollowId(null); setRun(null); setEvents([]); setError(""); setLoading(true); };
+    window.addEventListener("studio-project-changed", leave);
+    return () => window.removeEventListener("studio-project-changed", leave);
+  }, []);
+
+  // Without a followed run: take the one to show when the workshop opens. After that only the run that was followed here before is
+  // taken again; one that is started elsewhere waits in the task list and does not interrupt who works here.
   useEffect(() => {
     if (followId) return;
     const ctl = new AbortController();
@@ -179,7 +192,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
       }
     })();
     return () => ctl.abort();
-  }, [domain, followId]);
+  }, [domain, followId, moved]);
 
   useEffect(() => {
     if (!run || run.domain !== domain) return;
@@ -313,6 +326,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
 
   const show = useCallback((created: WorkflowRunDetail) => {
     if (!mounted.current) return;
+    began.current = created.id;
     setEvents([]);
     setRun(created);
     setLoading(false);
@@ -401,14 +415,16 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ runId: string; domain: string }>).detail;
-      if (d?.domain === domain) follow(d.runId);
+      if (d?.domain !== domain) return;
+      began.current = d.runId;
+      follow(d.runId);
     };
     window.addEventListener(STUDIO_RUN_EVENT, on);
     return () => window.removeEventListener(STUDIO_RUN_EVENT, on);
   }, [domain, follow]);
 
   return {
-    run, definition, events, loading, idle: !run && !followId && !loading, offline, busy, error,
+    run, definition, events, loading, idle: !run && !followId && !loading, began: began.current, offline, busy, error,
     clearError: () => setError(""),
     ...use, start, restart, restartPaid, resume, setMode, setNodeStop, recover, rollback, cancel, dismiss, follow,
   };

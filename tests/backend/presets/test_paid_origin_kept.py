@@ -20,7 +20,6 @@ from core_daemon.scene_design import camera
 from core_daemon.sound_design import library as sounds
 from core_daemon.store import Problem
 from core_daemon.workflow import registry
-from core_daemon.workflow.graphs import model_3d, scene
 from core_daemon.workflow.model3d import deliver_steps
 from core_daemon.workflow.scene_steps import steps as scene_steps
 from glb_fixture import sample_glb
@@ -63,7 +62,6 @@ def clear_copies(store, data: bytes) -> list[str]:
 
 
 def test_the_modelling_workflow_does_not_take_a_paid_model_apart_in_clear(store, runtime, paid_model, tmp_path):
-    registry.register(model_3d.DEFINITION)
     data = store.read_asset_bytes(paid_model["id"], purpose="internal")
     for given in ({}, {"parts": ["body"], "prompt": "wider"}, {"deriveFromMaster": True}):
         with pytest.raises(Problem) as err:
@@ -79,7 +77,7 @@ def test_the_modelling_workflow_does_not_take_a_paid_model_apart_in_clear(store,
 
 def test_the_modelling_workflow_still_takes_ones_own_model(store, tmp_path):
     own = store.import_bytes(sample_glb(), "own.glb")
-    data = model_3d.DEFINITION.prepare(store, {"sourceAssetId": own["id"], "assetType": "rigid_assembly"})
+    data = registry.get("model_3d.standard").prepare(store, {"sourceAssetId": own["id"], "assetType": "rigid_assembly"})
     assert data["inputKind"] == "model"
     path, parent, _ = deliver_steps._resolve_arc_source(data, store, tmp_path)
     assert path.read_bytes() == sample_glb() and parent == own["id"]
@@ -108,7 +106,6 @@ def test_the_same_paid_model_saved_again_stays_sealed(store, paid_model, tmp_pat
 
 
 def test_the_motion_workflow_keeps_no_clear_copy_of_a_paid_motion(store, runtime, blender):
-    registry.register(motions.DEFN)
     clip = store.import_bytes(motions.cast_clip(), "combo.glb", source="motion", skeleton_standard="assetstudio_engine",
                               origin_presets=["motion.paid_motion_combo"])
     hero = store.import_bytes(motions.engine_character(a_pose=True), "hero.glb", skeleton_standard="assetstudio_engine")
@@ -116,9 +113,9 @@ def test_the_motion_workflow_keeps_no_clear_copy_of_a_paid_motion(store, runtime
     fix = {"edit": {"joint": "RightUpperArm", "frame": 12, "rotation": [10.0, 0.0, 0.0]}, "clean": True}
 
     def answer(nth):
-        return {"action": "revise", "note": "arm goes through the body", "formValues": {"fix": fix}} if nth == 1 else {"action": "approve"}
+        return {"action": "revise", "formValues": {"fix": fix}} if nth == 1 else {"action": "approve"}
 
-    run, _ = motions.drive(store, {"motionId": clip["id"], "modelId": hero["id"], "clean": True}, {"mode": "key"}, answer)
+    run, _ = motions.drive(store, {"assetId": clip["id"], "modelId": hero["id"]}, {"mode": "key"}, answer)
     assert run["status"] == "completed", run["error"]
     assert all(motions.operations(store, kind) for kind in ("motion_clean", "motion_edit", "motion_retarget", "pack_multiclip"))
     result = store.asset(run["output"]["digest"]["assetId"])
@@ -128,14 +125,13 @@ def test_the_motion_workflow_keeps_no_clear_copy_of_a_paid_motion(store, runtime
     assert len(given) == 1 and sorted(path.name for path in clear - given) == []
 
 
-def designed_motion(store, runtime, monkeypatch, workflow, context, answer):
+def designed_motion(store, runtime, monkeypatch, context, answer):
     """One run of the box of the motion workshop; the model that designs is a fake, everything else is real."""
     model = designs.Model()
     model.answers = [answer]
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(designing, "ask_once", model)
-    registry.load_builtin()
-    run, _ = designs.drive(runtime, workflow, {"prompt": "bend over", "context": context})
+    run, _ = designs.drive(runtime, "motion.standard", {"prompt": "bend over", "context": context})
     return designs.delivered(store, run)
 
 
@@ -154,9 +150,9 @@ def test_a_motion_designed_on_a_recorded_one_comes_from_where_that_came_from(sto
                               **({"origin_presets": [origin]} if origin else {}))
     given = clear_models(store)
     assert len(given) == (0 if origin else 1)
-    first = designed_motion(store, runtime, monkeypatch, "motion.edit", {"assetId": clip["id"]}, bending("current"))
+    first = designed_motion(store, runtime, monkeypatch, {"assetId": clip["id"]}, bending("current"))
     # A later change starts from the design and still plays the recorded motion below it.
-    second = designed_motion(store, runtime, monkeypatch, "motion.edit", {"assetId": first["id"]}, bending("current", 0.5))
+    second = designed_motion(store, runtime, monkeypatch, {"assetId": first["id"]}, bending("current", 0.5))
     for record in (first, second):
         assert bool(record["protected"]) == bool(origin) and (record.get("originPresets") or []) == ([origin] if origin else [])
     assert len(clear_models(store)) == (0 if origin else 3)
@@ -165,7 +161,7 @@ def test_a_motion_designed_on_a_recorded_one_comes_from_where_that_came_from(sto
 def test_a_motion_put_on_a_paid_character_comes_from_that_character(shop, store, runtime, monkeypatch):
     body = (ROOT / "bridges/mannequins/female_mannequin.glb").read_bytes()
     hero = store.import_bytes(body, "hero.glb", skeleton_standard="assetstudio_mannequin", origin_presets=["model.paid_model_prop"])
-    record = designed_motion(store, runtime, monkeypatch, "motion.make", {"targetModelId": hero["id"]}, bending("casual_idle_breath"))
+    record = designed_motion(store, runtime, monkeypatch, {"targetModelId": hero["id"]}, bending("casual_idle_breath"))
     assert record["category"] == "character_anim" and record["protected"] and record["originPresets"] == ["model.paid_model_prop"]
     assert clear_models(store) == []
 
@@ -174,9 +170,8 @@ def test_without_the_right_to_use_it_a_paid_motion_is_not_changed(shop, store, r
     clip = store.import_bytes(motion_library.load_preset_glb_bytes("punch_jab"), "jab.glb", source="motion", skeleton_standard=STANDARD,
                               origin_presets=["motion.paid_motion_combo"])
     lapse(shop, store)
-    registry.load_builtin()
     with pytest.raises(Problem) as err:
-        runtime.start("motion.edit", {"prompt": "bend over", "context": {"assetId": clip["id"]}})
+        runtime.start("motion.standard", {"prompt": "bend over", "context": {"assetId": clip["id"]}})
     assert err.value.code == "NOT_ENTITLED" and runtime.records.runs() == []
 
 
@@ -190,7 +185,6 @@ def scene_with(graph, origin=None) -> dict:
 @pytest.fixture
 def stage(monkeypatch):
     """The pictures of a scene are not what this is about: they are drawn in a browser."""
-    registry.register(scene.DEFINITION)
     monkeypatch.setattr(scene_steps.look, "stills", lambda store, scene, track, data, frames, **_: dict.fromkeys(frames, png()))
 
 
@@ -210,8 +204,8 @@ def packed(run) -> None:
 
 def test_a_scene_workflow_keeps_no_clear_copy_of_a_paid_effect(store, runtime, stage):
     graph = paid_dome()
-    run_id = runtime.start("scene.standard", {"target": "godot", "sampleFrames": [0, 20],
-                                              "scene": scene_with(graph, "vfx.paid_dome")}, policy={"mode": "every"})["run_id"]
+    run_id = runtime.start("scene.standard", {"deliver": {"target": "godot", "sampleFrames": [0, 20],
+                                                          "scene": scene_with(graph, "vfx.paid_dome")}}, policy={"mode": "every"})["run_id"]
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
     assert '"accountCode"' in Path(run["output"]["digest"]["manifestPath"]).read_text(encoding="utf-8")
@@ -231,7 +225,7 @@ def test_effects_made_on_the_way_are_kept_without_a_clear_copy_of_the_paid_one_b
 
     monkeypatch.setattr(scene_steps.scene_compose.scenes, "save_scene", breaks)
     dome = {"id": "dome", "assetId": "vfx.paid_dome", "originPreset": "vfx.paid_dome", "name": "Dome", "category": CATEGORY, "color": "#3366ff", "vfx": graph}
-    run_id = runtime.start("scene.standard", {"target": "godot", "sampleFrames": [0], "items": [dome, {"id": "words", "prompt": "a small flash"}]},
+    run_id = runtime.start("scene.standard", {"deliver": {"target": "godot", "sampleFrames": [0], "items": [dome, {"id": "words", "prompt": "a small flash"}]}},
                            policy={"mode": "auto"})["run_id"]
     assert drive(runtime, run_id)[0]["status"] == "failed" and len(world.questions) == 1
     assert PAID not in kept(store, runtime, run_id)
@@ -258,7 +252,7 @@ def test_a_shot_of_a_paid_effect_is_measured_even_where_the_package_goes_without
     for origin in ("vfx.paid_dome", None):
         if origin is None:
             made["items"][0] = {key: value for key, value in made["items"][0].items() if key != "originPreset"} | {"assetId": "designed.dome"}
-        run_id = runtime.start("scene.standard", {"target": "blender", "leaveOut": ["effects"], "sampleFrames": [0], "scene": made}, policy={"mode": "every"})["run_id"]
+        run_id = runtime.start("scene.standard", {"deliver": {"target": "blender", "leaveOut": ["effects"], "sampleFrames": [0], "scene": made}}, policy={"mode": "every"})["run_id"]
         run, asked = drive(runtime, run_id)
         found[origin] = [row["data"]["frameChecks"]["warnings"] for row in asked if "frameChecks" in row["data"]]
     assert found["vfx.paid_dome"] and found["vfx.paid_dome"] == found[None]
@@ -286,7 +280,7 @@ def test_a_note_on_a_frame_still_finds_the_moments_of_a_paid_effect(store, runti
     made["items"][0]["sounds"] = [{"id": "boom", "audioIds": [sound["id"]], "when": {"type": "marker", "name": "burst"}, "volume": 1, "spread": 0, "seed": 0}]
     monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **k: [{"targetId": "dome", "field": "startFrame", "op": "set", "value": 10}])
     answers = iter([{"action": "revise", "note": "later"}, {"action": "approve"}])
-    run_id = runtime.start("scene.standard", {"target": "godot", "sampleFrames": [0], "scene": made}, policy={"mode": "key"})["run_id"]
+    run_id = runtime.start("scene.standard", {"deliver": {"target": "godot", "sampleFrames": [0], "scene": made}}, policy={"mode": "key"})["run_id"]
     run, asked = drive(runtime, run_id, lambda request: next(answers))
     assert run["status"] == "completed", run["error"]
     (edit,) = asked[1]["data"]["editResults"]
@@ -301,7 +295,7 @@ def test_a_scene_run_started_again_takes_the_sealed_effect_of_the_first(shop, st
     graph = paid_dome()
     dome = {"id": "dome", "assetId": "vfx.paid_dome", "originPreset": "vfx.paid_dome", "name": "Dome", "category": CATEGORY, "color": "#3366ff", "vfx": graph}
     for given in ({"scene": scene_with(graph, "vfx.paid_dome")}, {"items": [dome]}):
-        first = runtime.start("scene.standard", {"target": "godot", "sampleFrames": [0], **given}, policy={"mode": "auto"})["run_id"]
+        first = runtime.start("scene.standard", {"deliver": {"target": "godot", "sampleFrames": [0], **given}}, policy={"mode": "auto"})["run_id"]
         assert drive(runtime, first)[0]["status"] == "completed"
         run, _ = drive(runtime, runtime.start_again(first)["run_id"])
         assert run["status"] == "completed", run["error"]

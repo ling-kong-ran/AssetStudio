@@ -426,7 +426,7 @@ def test_what_stands_behind_an_export_is_still_carried_out(shelf, rt, exporting)
 
     shelf.acting.answers["also"] = also
     shelf.on_sale()
-    run = begun(rt, stand=rt.store.import_bytes(sample_glb(), "stand.glb", source="mcp")["id"])
+    run = begun(rt, context={"assetId": rt.store.import_bytes(sample_glb(), "stand.glb", source="mcp")["id"]})
     assert ended(rt, run)["status"] == "failed" and [name for name, _ in exporting] == ["keep"]
     assert redone(rt, run, "arrange") == redone(rt, run, "also") == "WORKFLOW_EXPORTED"
     # The page learns it from the run itself, and offers to go on.
@@ -466,7 +466,7 @@ def test_an_agent_fills_in_the_form_with_paths_and_the_price(shelf, rt, monkeypa
     front = json.loads(shelf.entry["signature"]["payload"])["front"]
     account = {"signedIn": True, "commercial": True, "credits": 3}
     row = mcp_workflows._paid_row(library.listing("workflow")["presets"][0], mcp_workflows.environment(rt.store), account)
-    assert row["paid"] == {"price": PRICE, "credits": 3} and [gap["needs"] for gap in row["missing"]] == ["credits"] and set(row["options"]) == set(front["input"])
+    assert row["paid"] == {"price": PRICE, "credits": 3} and [gap["needs"] for gap in row["missing"]] == ["credits"] and set(row["options"]) == set(front["input"]) - {"stand"}
     assert row["options"]["request"]["required"] is True and "path of a file" in row["options"]["references"]["file"].lower()
     picture = tmp_path / "cup.png"
     Image.new("RGB", (8, 8), "white").save(picture)
@@ -483,3 +483,38 @@ def test_an_agent_fills_in_the_form_with_paths_and_the_price(shelf, rt, monkeypa
     given = rt.records.run(told["runId"])["input"]["input"]
     assert given["request"] == "Things in a kitchen" and [one["type"] for one in given["references"]] == ["picture"]
     settled(rt, told["runId"])
+
+
+def test_a_paid_workflow_makes_and_changes_like_the_one_of_the_app_beside_it(shelf, rt, monkeypatch):  # noqa: F811
+    """What is marked in the workshop, or named as `target` by an agent from outside, is changed; without it something new is made."""
+    monkeypatch.setattr(mcp_workflows, "_services", lambda store: types.SimpleNamespace(runtime=rt, records=rt.records))
+    monkeypatch.setattr(mcp_workflows, "_flow", lambda workshop: dataclasses.replace(registry.find("demo.voice"), domain=workshop))
+    shelf.on_sale()
+    row = mcp_workflows._paid_row(library.listing("workflow")["presets"][0], mcp_workflows.environment(rt.store),
+                                  {"signedIn": True, "commercial": True, "credits": 100})
+    assert row["takesTarget"] and "stand" not in row["options"] and "needsTarget" not in row
+    lacking = {**mcp_workflows.environment(rt.store), "agentCli": {"ok": False, "detail": "no agent"}}
+    assert [gap["needs"] for gap in mcp_workflows._paid_row(library.listing("workflow")["presets"][0], lacking, {
+        "signedIn": True, "commercial": True, "credits": 100})["missingForTarget"]] == ["agentCli"]
+
+    stand = rt.store.import_bytes(sample_glb(), "stand.glb", source="local")["id"]
+    ask = lambda **more: mcp_workflows.run(rt.store, "model_3d", "Things in a kitchen", None, None, {"binding": "folded", "spoken": True, **more.pop("options", {})},  # noqa: E731
+                                           workflow=GUIDE, expected_credits=PRICE, **more)["runId"]
+    with pytest.raises(ValueError, match="no option stand"):
+        ask(options={"stand": stand})
+    new, change = ask(), ask(target=stand)
+    rows = {name: rt.records.run(run) for name, run in (("new", new), ("change", change))}
+    assert rows["new"]["input"]["input"]["stand"] is None and "context" not in rows["new"]["input"]
+    assert rows["change"]["input"]["input"]["stand"] == stand and rows["change"]["input"]["context"] == {"assetId": stand}
+    steps = {name: {node["id"] for node in rt.detail(run)["nodes"]} for name, run in (("new", new), ("change", change))}
+    assert steps["change"] - steps["new"] == {"build", "keep", "also"} and not steps["new"] - steps["change"]
+    for run in (new, change):
+        finished(rt, run)
+    assert shelf.acting.order().count("build") == 1 and shelf.acting.order().count("hand") == 2
+
+    # Again from the start it is the same change, until something else is marked.
+    other = rt.store.import_bytes(sample_glb(), "another.glb", source="local")["id"]
+    settled(rt, again := rt.start_again(change, None, {"expectedCredits": PRICE})["run_id"])
+    assert rt.records.run(again)["input"]["context"] == {"assetId": stand}
+    settled(rt, again := rt.start_again(change, None, {"expectedCredits": PRICE, "context": {"assetId": other}})["run_id"])
+    assert rt.records.run(again)["input"]["input"]["stand"] == other

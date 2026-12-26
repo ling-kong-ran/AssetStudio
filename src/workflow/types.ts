@@ -3,10 +3,8 @@ import type { ProviderId } from "../coreApi";
 import type { PresetEntry } from "../presets";
 
 export type WorkflowDomain = "model_3d" | "vfx" | "motion" | "sfx" | "ui" | "scene";
-/** How a workflow is started: from the workshop's text box for something new ("prompt") or to change the item attached
- *  to it ("edit"), from a form of its own for something new ("form"), or by a button on something that already exists
- *  ("action"). */
-export type WorkflowStarts = "prompt" | "edit" | "form" | "action";
+/** What a run does: make something new, change what is marked, or deliver what exists. */
+export type RunKind = "new" | "change" | "deliver";
 export type RunStatus =
   | "queued" | "running" | "waiting_human" | "waiting_children" | "interrupted" | "completed" | "failed" | "cancelled";
 /** A model website. The workflow uses the ones the user is signed in to; `loggedIn` is null when nobody looked yet. */
@@ -22,6 +20,8 @@ export interface InterruptOption {
   label: string;
   style?: "primary" | "secondary" | "danger";
   requiresNote?: boolean;
+  /** The step cannot follow words with this answer and refuses them. */
+  refusesNote?: boolean;
 }
 
 export interface InterruptItem {
@@ -93,6 +93,8 @@ export interface WorkflowNode {
   label: string;
   stage: string;
   by: "ai" | "program" | "paid" | "person";
+  /** The kinds of run the step is part of; empty: only in a run that gets there. */
+  when: RunKind[];
   saves: string;
   redo: string;
   /** Whether the run stops after this node under its current policy. */
@@ -180,6 +182,8 @@ export interface WorkflowChild {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  /** Why this run cannot go on in this app, null when it can. */
+  unfit: string | null;
   /** It was stopped, and a step of it or of a part has not ended yet. */
   stopping: boolean;
   /** It has a model that hand touch-ups can be built into. */
@@ -226,11 +230,8 @@ export interface WorkflowDefinition {
   domain: WorkflowDomain;
   label: string;
   summary: string;
-  starts: WorkflowStarts;
-  /** The one its workshop uses until the person picks another; at most one per workshop and way of starting. */
-  default: boolean;
   stages: WorkflowStage[];
-  nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo" | "hears" | "exports"> & {
+  nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "when" | "saves" | "redo" | "hears" | "exports"> & {
     /** Whether the step has something to look at, so a run can stop after it. */
     canReview: boolean;
     returnsTo: string[]; nextNodes?: string[];
@@ -257,8 +258,9 @@ export interface DeclaredField {
   label: Said;
   /** What the choices are called. Numbers speak for themselves. */
   names?: Record<string, Said>;
-  /** Where the page puts it: the large text box, or the pictures beside it. */
-  box?: "text" | "pictures";
+  /** Where the page puts it: the large text box, the pictures beside it, or the line over the box, which holds what is
+   *  marked in the workshop. */
+  box?: "text" | "pictures" | "mark";
   /** What it has when it is left out. Without one it has to be filled in. */
   default?: unknown;
 }
@@ -272,7 +274,7 @@ export interface PackageFront {
   /** What its scripts may use beside the plain language. */
   modules: string[];
   input: Record<string, DeclaredField>;
-  graphs: Record<string, { steps: Array<{ id: string; label: Said }> }>;
+  graphs: Record<string, { steps: Array<{ id: string; label: Said; when?: RunKind[] }> }>;
   cloud: {
     /** Ended before one of these starts, a run costs nothing. */
     first: string[];
@@ -286,7 +288,6 @@ export interface PackageFront {
 /** A paid workflow as the catalogue describes it: enough to offer it, nothing of how it works. One start is one use. */
 export interface PaidWorkflow extends PresetEntry {
   domain: WorkflowDomain;
-  starts: WorkflowStarts;
   version: number;
   versionId: string;
   description: string;

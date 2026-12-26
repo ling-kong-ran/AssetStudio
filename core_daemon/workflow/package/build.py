@@ -27,16 +27,17 @@ from langgraph.graph import END
 from ... import agent_files
 from ...i18n import current_locale, tr
 from ...store import Problem
-from .. import gates, procs
+from .. import gates, procs, workshop_steps
 from ..kinds.base import Product, Step
 from ..types import GraphSpec, NodeSpec, ResumeDecision, StageSpec, State, WorkflowDefinition
 from . import forms as f, made, types as t, values as v
 from .flow import Way
-from .front import always_needed
+from .front import always_needed, mark, needed_for_mark
 from .read import APP, FORMAT, Outcome, Package, read_outcome
-from .types import Faults, Types
+from .types import ANY, Faults, Types
 
 SILENCE = {"note": "", "items": []}
+TARGET = "assetId"  # what a package can change is an entry of the library
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,8 @@ def _key(step: str) -> str:
 class _Builder:
     def __init__(self, front: Mapping[str, Any], opened: Callable[[], Package], before: Before, product: Product):
         self.front, self.opened, self.before, self.product = front, opened, before, product
-        self.form = f.read(front["input"], "input", Types(Faults()))
+        self.marked = mark(front["input"])
+        self.form = f.read(front["input"], "input", Types(Faults()), {**f.BOXES, "mark": ANY})
         self.outcome: Outcome = read_outcome(front["outcome"], v.Forms(Faults()))
 
     def definition(self, id: str, label: str, version: int, summary: str) -> WorkflowDefinition:
@@ -124,11 +126,11 @@ class _Builder:
                 if step["stop"]:
                     stops[step["stop"]].add(step["id"])
         return WorkflowDefinition(
-            id=id, domain=self.front["domain"], label=label, summary=summary, version=version, starts="prompt",
+            id=id, domain=self.front["domain"], label=label, summary=summary, version=version, target=TARGET if self.marked else None,
             graphs={name: self._graph(name, graph) for name, graph in self.front["graphs"].items()},
             stages=[StageSpec(stage["id"], self._said(stage["label"])) for stage in self.front["stages"]],
             key_stops=frozenset(stops["key"]), every_stops=frozenset(stops["key"] | stops["every"]),
-            prepare=self._prepare, digest=self._digest, needs=always_needed(self.front))
+            prepare=self._prepare, digest=self._digest, needs=always_needed(self.front), target_needs=needed_for_mark(self.front))
 
     @staticmethod
     def _said(texts: Mapping[str, str]) -> str:
@@ -140,7 +142,7 @@ class _Builder:
         begin = f"{name}.begin"
         first = list(self.before.steps) if name == "main" else []
         chain = [*(step.id for step in first), begin]
-        own = {"input": dict, "back": dict, "_goto": str, "_rounds": dict, "_result": dict, "_why": dict, "_memory": dict,
+        own = {"input": dict, "context": dict, "back": dict, "_goto": str, "_rounds": dict, "_result": dict, "_why": dict, "_memory": dict,
                **{_key(step["id"]): Any for step in graph["steps"]}, **(self.before.state if name == "main" else {})}
         runs = [(where, step["id"]) for where, one in self.front["graphs"].items() for step in one["steps"] if name in step["runs"]]
         return GraphSpec(
@@ -159,7 +161,7 @@ class _Builder:
         kind, key = self.product.kinds[step["kind"]], _key(step["id"])
         return NodeSpec(
             step["id"], self._said(step["label"]), step["stage"], by=kind.by, hears=tuple(step["reads"]), gives=key, delivers=kind.delivers,
-            exports=step["exports"],
+            when=tuple(step["when"]) if self.marked else ("new",), exports=step["exports"],
             entries=(lambda state: kind.entries(step["id"], state.get(key))) if kind.entries and "items" in step["reads"] else None,
             fn=self._run(graph, step["id"]), apply=self._apply(graph, step["id"]),
             route=_on, routes=tuple(there or END for there in step["leads"]),
@@ -230,17 +232,24 @@ class _Builder:
     # ------------------------------------------------------------ the start and the end
 
     def _prepare(self, store: Any, given: dict[str, Any]) -> dict[str, Any]:
+        given = dict(given)
         own = self.before.take(store, given)
-        # Of a run that is started again: what this returned for it. No field of a form has this name.
+        # Of a run that is started again: what this returned for it. No field of a form has these two names. What was marked is in
+        # the context, also of such a run.
         kept = given.pop("input") if isinstance(given.get("input"), dict) else {}
+        kept = {name: value for name, value in kept.items() if name != self.marked}
+        context = workshop_steps.context_of(given.pop("context", None), frozenset({TARGET})) if self.marked else {}
         anew = set(given)
-        given = {**kept, **given}
+        given = {**kept, **given, **({self.marked: context[TARGET]} if context else {})}
         need_platform(self.front)
         values, wrong = f.filled_in(self.form, given)
+        if self.marked in anew:
+            wrong.insert(0, (self.marked, f"is what is marked, and is given as context.{TARGET}"))
         if wrong:
             raise Problem(422, tr("表单没有填对：{fields}", fields="; ".join(f"{name}: {reason}" for name, reason in wrong)), code="WORKFLOW_FORM",
                           extra={"fields": dict(wrong)})
-        return {"input": {name: made.taken_in(store, value, self.form[name].type, kept=name not in anew) for name, value in values.items()}, **own}
+        return {"input": {name: made.taken_in(store, value, self.form[name].type, kept=name not in anew) for name, value in values.items()},
+                **({"context": context} if context else {}), **own}
 
     def _digest(self, state: State) -> dict[str, Any]:
         now = _now(None, "main", state, list(state))

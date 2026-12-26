@@ -1,5 +1,5 @@
-"""One workshop can have several workflows, all on the same base: they are found by id, run side by side, keep their own
-settings, and a run whose workflow is gone or has changed is shown but never continued on the wrong steps."""
+"""The app brings one workflow for each workshop; all are found by id, run side by side, keep their own settings, and a run
+whose workflow is gone or has changed is shown but never continued on the wrong steps."""
 from __future__ import annotations
 
 import dataclasses
@@ -19,13 +19,13 @@ from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 H = {"Authorization": "Bearer test-token"}
-SECOND = "demo.second"
+SECOND = "other.standard"
 
 
 @pytest.fixture
 def second():
-    """A second workflow of the demo workshop: the same steps under other names for the person."""
-    defn = dataclasses.replace(fx.definition(), id=SECOND, label="Second", default=False)
+    """The workflow of another workshop: the same steps under other names for the person."""
+    defn = dataclasses.replace(fx.definition(), id=SECOND, domain="other", label="Second")
     registry.register(defn)
     yield defn
     registry.unregister(SECOND)
@@ -35,14 +35,13 @@ def reversion(workflow: str, version: int) -> None:
     registry.register(dataclasses.replace(registry.get(workflow), version=version))
 
 
-def test_ids_are_checked_and_a_workshop_has_one_default_per_way_of_starting(rt, second):
+def test_ids_are_checked_and_a_workshop_has_one_workflow(rt, second):
     first = registry.get(fx.WORKFLOW)
-    registry.register(dataclasses.replace(first, default=True))
-    with pytest.raises(ValueError, match="both the default"):
-        registry.register(dataclasses.replace(second, default=True))
-    registry.register(dataclasses.replace(second, default=True, starts="action"))
-    assert registry.default("demo", "prompt").id == fx.WORKFLOW and registry.default("demo", "action").id == SECOND
-    assert [d.id for d in registry.of("demo")] == [fx.WORKFLOW, SECOND]
+    with pytest.raises(ValueError, match="has the workflow 'demo.standard' already"):
+        registry.register(dataclasses.replace(first, id="demo.edit"))
+    assert (registry.of("demo").id, registry.of("other").id) == (fx.WORKFLOW, SECOND)
+    with pytest.raises(ValueError, match="what is changed"):
+        registry.register(dataclasses.replace(first, target_needs=("project",)))
     with pytest.raises(ValueError, match="paid workflows"):
         registry.register(dataclasses.replace(first, id="workflow.demo"))
     for bad in ("demo", "Demo.x", "demo.", "demo x.y"):
@@ -54,7 +53,7 @@ def test_ids_are_checked_and_a_workshop_has_one_default_per_way_of_starting(rt, 
     assert exc.value.code == "WORKFLOW_UNKNOWN" and SECOND in exc.value.extra["allowed"]
 
 
-@pytest.mark.parametrize("workflow", ["model_3d.standard", "motion.standard", "scene.standard", "sfx.make", "vfx.standard"])
+@pytest.mark.parametrize("workflow", ["model_3d.standard", "motion.standard", "scene.standard", "sfx.standard", "ui.standard", "vfx.standard"])
 def test_every_built_in_workflow_fits_together(workflow):
     """Its steps say truthfully what they read and write, lead somewhere, and stop where there is something to confirm."""
     registry.load_builtin()
@@ -89,13 +88,13 @@ def test_a_built_in_workflow_says_what_it_is_in_the_language_of_the_request():
     assert all(defn.label and defn.summary for defn in registry.all())
 
 
-def test_two_workflows_of_one_workshop_run_at_the_same_time_and_stay_apart(rt, second):
+def test_two_workflows_run_at_the_same_time_and_stay_apart(rt, second):
     policy.save_defaults(rt.records, {"mode": "auto", "workflows": {SECOND: "every"}})
     first_id, second_id = rt.start(fx.WORKFLOW, {})["run_id"], rt.start(SECOND, {})["run_id"]
     # The second stops at its first review, as set for that workflow, while the first goes through.
     finish(rt, second_id, "waiting_human")
     finish(rt, first_id)
-    rows = {r["run_id"]: rt.summary(r) for r in rt.records.runs(domain="demo")}
+    rows = {r["run_id"]: rt.summary(r) for r in rt.records.runs()}
     assert {k: (v["workflow"], v["workflowLabel"], v["workflowVersion"]) for k, v in rows.items()} == {
         first_id: (fx.WORKFLOW, "Demo", 1), second_id: (SECOND, "Second", 1)}
     assert [r["run_id"] for r in rt.records.runs(workflow=SECOND)] == [second_id]
@@ -125,18 +124,22 @@ def test_a_run_of_a_workflow_this_app_lacks_is_listed_but_not_continued(rt, seco
     finish(rt, run_id, "waiting_human")
     other = finish(rt, rt.start(fx.WORKFLOW, {})["run_id"])
     registry.unregister(SECOND)
-    rows = {r["run_id"]: rt.summary(r) for r in rt.records.runs(domain="demo")}
+    rows = {r["run_id"]: rt.summary(r) for r in rt.records.runs()}
     assert rows[other["run_id"]]["status"] == "completed"
     assert (rows[other["run_id"]]["restartable"], rows[run_id]["restartable"]) == (True, False)
     assert (rows[run_id]["workflow"], rows[run_id]["workflowLabel"], rows[run_id]["fits"]) == (SECOND, None, False)
+    # It opens, and says what is wrong instead of asking what nobody can answer.
+    shown = rt.detail(run_id)
+    assert "重新开始" in shown["unfit"] and SECOND not in shown["unfit"] and shown["nodes"] == [] and rt.detail(other["run_id"])["unfit"] is None
     with pytest.raises(Problem) as exc:
         rt.resume(run_id, {"action": "approve"}, "in_app")
-    assert exc.value.code == "WORKFLOW_UNKNOWN"
+    assert (exc.value.code, exc.value.extra["value"]) == ("WORKFLOW_UNKNOWN", SECOND)
     # A restart must not fail over it, nor touch it.
     rt.startup()
     assert rt.records.run(run_id)["status"] == "waiting_human"
     rt.cancel(run_id)
     rt.delete(run_id)
+    assert run_id not in [row["run_id"] for row in rt.records.runs()]
 
 
 def test_a_run_of_another_version_can_be_read_and_stopped_but_not_continued(rt):
@@ -215,11 +218,11 @@ def env(tmp_path, monkeypatch, second):
 
 def test_the_api_starts_lists_and_describes_workflows_by_id(env):
     shapes = {d["id"]: d for d in env.client.get("/workflow/definitions", headers=H).json()["definitions"]}
-    assert shapes[SECOND]["domain"] == "demo" and shapes[SECOND]["version"] == 1 and shapes[SECOND]["starts"] == "prompt"
+    assert shapes[SECOND]["domain"] == "other" and shapes[SECOND]["version"] == 1 and shapes[SECOND]["target"] is None
     started = env.client.post("/workflow/runs", headers=H, json={"workflow": SECOND, "input": {}}).json()["run"]
     wait_for(lambda: env.svc.records.run(started["id"])["status"] == "completed")
     env.client.post("/workflow/runs", headers=H, json={"workflow": fx.WORKFLOW, "input": {}})
-    listed = env.client.get(f"/workflow/runs?domain=demo&workflow={SECOND}", headers=H).json()["runs"]
+    listed = env.client.get(f"/workflow/runs?domain=other&workflow={SECOND}", headers=H).json()["runs"]
     assert [r["id"] for r in listed] == [started["id"]]
     # The workshop does not name a workflow, and is no longer accepted in its place.
     for body, status in (({"domain": "demo", "input": {}}, 422), ({"workflow": "demo", "input": {}}, 404)):

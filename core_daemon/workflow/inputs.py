@@ -6,6 +6,7 @@ where a request has `attachments`; what it says about them is checked, everythin
 
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,15 @@ def is_completed(raw: dict[str, Any], request: frozenset[str], worked_out: froze
         raise Problem(422, tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="input", fields=", ".join(unknown),
                               allowed=", ".join(sorted(request))), code="WORKFLOW_BAD_INPUT")
     return completed
+
+
+def program_of(raw: dict[str, Any]) -> dict[str, Any]:
+    """The agent program an input names and, with Codex, its model (`ai.named_in_run`), as a run that goes over to another program is
+    handed them."""
+    model = raw.get("cliModel")
+    if model is not None and (raw.get("cli") != "codex" or not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", model)):
+        raise Problem(422, tr("任务参数无效"), code="WORKFLOW_BAD_INPUT")
+    return {"cli": raw.get("cli"), **({"cliModel": model} if model else {})}
 
 
 def kept_file(store: Any, path: Any) -> Path:

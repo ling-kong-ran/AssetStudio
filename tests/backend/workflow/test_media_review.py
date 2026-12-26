@@ -15,6 +15,7 @@ from PIL import Image
 from _workflow_model3d_helpers import run_context
 from core_daemon import ai
 from core_daemon.const import const
+from core_daemon.motion_design import limit
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import media_review as media
 from core_daemon.workflow.model3d import assemble
@@ -22,10 +23,11 @@ from core_daemon.workflow.motion_steps import design_steps as motions
 from core_daemon.workflow.sfx_steps import steps as sounds
 from core_daemon.workflow.vfx_steps import steps as effects
 from limits_fixture import changed as changed_limits
+from motion_designs import from_clip
 from sound_designs import PLATE, changed
 from test_vfx_review import scene  # noqa: F401
 from test_workflow_assemble import WALL, state_of
-from test_workflow_motion_design import leaning
+from test_workflow_motion_design import BENT, leaning, recording
 from test_workflow_vfx_graph import fixture
 
 ACCEPT = {"decision": "accept", "observation": "gradual end", "start": 0, "end": 0.1, "correction": ""}
@@ -203,6 +205,24 @@ def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, 
     assert sent["files"]["reference_1.png"] == given.read_bytes()
     assert "reference_1.png is a picture the person gave" in instruction and "There is no goal in words." in instruction
     assert "zh-CN" in instruction, "nothing says in which language to answer but the language of the app"
+
+
+@pytest.mark.parametrize("workshop", ["motion", "sound"])
+def test_the_reviewer_of_a_marked_part_knows_what_alone_may_change(ctx, reviewer, workshop):
+    """Otherwise it sends a version back for what the change leaves as it was."""
+    def scope(marked):
+        reviewer.requests.clear()
+        if workshop == "sound":
+            sounds.render(sound(takes=1, own=["plate"] if marked else None))
+        else:
+            before = recording(ctx.store)
+            whole = limit.marked(ctx.store, before, ["head"], None)
+            motions.preview({"prompt": "look aside", "assetId": before, "mark": whole if marked else None, "looked": True, "motion": {},
+                             "design": from_clip("casual_idle_breath", whole["seconds"], **BENT), "plan": {"planner": "model"}})
+        return reviewer.requests[-1][0]
+
+    only = 'Only the layers ["plate"] may change' if workshop == "sound" else "Only the joints neck, head may change"
+    assert only in scope(True) and "may change" not in scope(False)
 
 
 def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ctx, tmp_path, reviewer, monkeypatch):

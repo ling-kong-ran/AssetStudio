@@ -3,7 +3,7 @@ import { messageOf } from "../useProduction";
 import { workflowApi } from "./api";
 import { AGAIN_MS, useDefinition, type WorkflowOffer } from "./definitions";
 import type { WorkflowController } from "./useWorkflow";
-import type { PolicyMode, WorkflowDefaults, WorkflowDefinition, WorkflowNode, WorkflowPolicy, WorkflowRunDetail, WorkflowStage } from "./types";
+import type { PolicyMode, RunKind, WorkflowDefaults, WorkflowDefinition, WorkflowNode, WorkflowPolicy, WorkflowRunDetail, WorkflowStage } from "./types";
 
 /**
  * What the step bar and the flow chart show, in every workshop: a run, or a workflow as it would run next. Both have the
@@ -27,8 +27,8 @@ export function runFlow(wf: WorkflowController): WorkflowFlow | null {
   return run && { run, definition, stages: run.stages, nodes: run.nodes, policy: run.policy, setMode, setNodeStop };
 }
 
-/** The steps of a workflow before a run of it, stopping where `policy` says. */
-export function planNodes(def: WorkflowDefinition, policy: Pick<WorkflowPolicy, "mode" | "stops">): WorkflowNode[] {
+/** All steps of a workflow before a run of it, stopping where `policy` says. */
+function planNodes(def: WorkflowDefinition, policy: Pick<WorkflowPolicy, "mode" | "stops">): WorkflowNode[] {
   const asked = policy.mode === "key" ? def.keyStops : policy.mode === "every" ? def.everyStops : [];
   return def.nodes.map((n) => ({
     ...n, status: "pending", startedAt: null, seconds: null, times: 0, progress: null, entries: [],
@@ -58,9 +58,9 @@ export async function saveDefaults(change: Partial<WorkflowDefaults>): Promise<W
   return saved;
 }
 
-/** A workflow of the workshop as it would run next, or null while it is not there. What is set here
+/** A workflow of the workshop as a run of this kind would go next, or null while it is not there. What is set here
  *  holds for every run of it started from now on. */
-export function usePlan(offer: WorkflowOffer | null): { flow: WorkflowFlow | null; error: string } {
+export function usePlan(offer: WorkflowOffer | null, kind: RunKind): { flow: WorkflowFlow | null; error: string } {
   const id = offer?.id ?? null;
   const { definition, error: unopened } = useDefinition(id);
   const [defaults, setDefaults] = useState<WorkflowDefaults | null>(null);
@@ -96,14 +96,15 @@ export function usePlan(offer: WorkflowOffer | null): { flow: WorkflowFlow | nul
       mode: d.workflows[own] ?? d.mode, stops: d.stops[own] ?? {}, maxRework: d.maxRework, spendCap: d.spendCap,
     });
     const policy = policyOf(defaults);
+    const nodes = planNodes(definition, policy).filter((n) => n.when.includes(kind));
     return {
-      run: null, definition, stages: definition.stages, nodes: planNodes(definition, policy), policy,
+      run: null, definition, stages: definition.stages.filter((s) => nodes.some((n) => n.stage === s.id)), nodes, policy,
       setMode: (mode) => save(() => ({ workflows: { [own]: mode } })),
       setNodeStop: (nodeId, stop) => save((now) => ({
         workflows: { [own]: "custom" },
         stops: { [own]: { ...Object.fromEntries(planNodes(definition, policyOf(now)).map((n) => [n.id, n.stops])), [nodeId]: stop } },
       })),
     };
-  }, [definition, defaults, save]);
+  }, [definition, defaults, kind, save]);
   return { flow, error: unopened || error };
 }

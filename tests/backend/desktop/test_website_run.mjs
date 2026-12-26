@@ -1,5 +1,5 @@
-// A model from a website, with every part of the app in its place: the real desktop app (desktop/main.cjs), its daemon, the workflow
-// and the tool over MCP. Invented are the two websites (website_stand_in/server.mjs), which stand at the addresses of the real ones,
+// A model from a website, with every part of the app in its place: the real desktop app (desktop/main.cjs), its daemon, a run with
+// the step that wants a model (website_step.py) and the tool over MCP. Invented are the two websites (website_stand_in/server.mjs), which stand at the addresses of the real ones,
 // and the agent program (website_stand_in/agent.py). Run with Node after `npm run build`; it starts Electron itself.
 // WEBSITE_RUN_TRACE=1 prints the log of every run and what the agent program did.
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ async function launch() {
   const env = {...process.env, HOME: dir, TMPDIR: dir, XDG_CONFIG_HOME: dir, XDG_CACHE_HOME: dir, XDG_DATA_HOME: dir, PATH: path.join(dir, 'bin'),
     HTTP_PROXY: nowhere, HTTPS_PROXY: nowhere, http_proxy: nowhere, https_proxy: nowhere, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost',
     ASSET_STUDIO_DATA_DIR: path.join(dir, 'store'), ASSET_STUDIO_CORE_PORT: process.env.ASSET_STUDIO_CORE_PORT ?? '4178', ASSET_STUDIO_DEV_CLOUD: '0',
-    PYTHONDONTWRITEBYTECODE: '1', WEBSITE_RUN_DIR: dir};
+    PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: path.join(root, 'tests/backend/helpers/website_stand_in/daemon'), WEBSITE_RUN_DIR: dir};
   for (const name of ['ELECTRON_RUN_AS_NODE', 'ASSET_STUDIO_TOKEN', 'CLAUDE_CONFIG_DIR']) delete env[name];
   try {
     const child = spawn(require('electron'), ['--disable-background-networking', '--disable-gpu', '--no-proxy-server', script], {cwd: root, env, stdio: 'inherit'});
@@ -96,7 +96,7 @@ async function exercise({audit, lastModel}, websites) {
     return JSON.parse(text);
   }
   const start = async (site, prompt, more = {}) =>
-    (await ask('/workflow/runs', 'POST', {workflow: 'model_3d.website', input: {site, prompt, ...more}, title: prompt})).run.id;
+    (await ask('/workflow/runs', 'POST', {workflow: 'model_3d.standard', input: {site, prompt, ...more}, title: prompt})).run.id;
   const reaches = (id, status) => until(id + ' to be ' + status, async () => {
     const {run: now} = await ask('/workflow/runs/' + encodeURIComponent(id));
     assert.ok(now.status === status || !['failed', 'cancelled', 'interrupted', 'completed', 'waiting_human'].includes(now.status),

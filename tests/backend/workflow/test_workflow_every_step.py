@@ -11,6 +11,7 @@ import hashlib
 import os
 import pickle
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -21,28 +22,26 @@ from every_step_flows import FLOWS
 
 WORKFLOWS = {defn.id: defn for defn in registry.all()}
 
-WEBSITE = (("model_3d.website", "main", "generate"), ("model_3d.standard", "build", "website"))
+# (workflow, kind of run, graph, step, what it asked for, check): why
 NOT_YET: dict[tuple[str, ...], str] = {}
 
 SIGNED_IN = "whether the person is signed in is only looked up to save a session, and remembered: the agent sees it on the website"
 ARCHIVED = "the archive of this very model is there already"
 LIT = "the light in the middle of a set is kept with the set"
 ON_PURPOSE = {
-    **{(*step, check): SIGNED_IN for step in ((*WEBSITE[0], "agent:question"), ("model_3d.standard", "build", "ready", "model"))
-       for check in ("fail", "refuse", "redo")},
-    ("model_3d.standard", "main", "arc", "blender:assetstudio_master", "redo"): ARCHIVED,
-    ("scene.standard", "main", "export", "page:scene", "redo"): LIT,
+    **{("model_3d.standard", "new", "build", "ready", "model", check): SIGNED_IN for check in ("fail", "refuse", "redo")},
+    ("model_3d.standard", "new", "main", "arc", "blender:assetstudio_master", "redo"): ARCHIVED,
+    ("scene.standard", "deliver", "main", "export", "page:scene", "redo"): LIT,
 }
 
 
-def _steps(workflow: str) -> dict[tuple[str, str], object]:
-    return {(graph, node.id): node.fn for graph, spec in WORKFLOWS[workflow].graphs.items() for node in spec.nodes}
+def _steps(workflow: str, kind: str | None = None) -> set[tuple[str, str]]:
+    """All steps of a workflow, or those it says a run of one kind goes through."""
+    return {(graph, node.id) for graph, spec in WORKFLOWS[workflow].graphs.items() for node in spec.nodes if kind is None or kind in node.when}
 
 
 def _of(workflow: str) -> list[str]:
-    """The ways through this workflow, and through others that are made of the same steps."""
-    own = set(_steps(workflow).values())
-    return [flow.name for flow in FLOWS.values() if own & set(_steps(flow.workflow).values())]
+    return [flow.name for flow in FLOWS.values() if flow.workflow == workflow]
 
 
 def _params(names):
@@ -87,24 +86,35 @@ def _reference(name: str, shared: Path, tmp_path: Path) -> Reference:
 
 
 def _new_places(name: str, shared: Path, tmp_path: Path) -> list[Place]:
-    """Where this way asks the outside, without the places an earlier one through the same workflow has been to."""
-    been: set[Place] = set()
-    for index, other in enumerate(flow.name for flow in FLOWS.values() if flow.workflow == FLOWS[name].workflow):
-        places = _reference(other, shared, tmp_path / str(index)).places
-        if other == name:
+    """Where this way asks the outside, without the places an earlier one of the same kind has been to. With Blender, which takes
+    minutes, one of any kind counts: from there on the steps are the same."""
+    flow, been = FLOWS[name], set()
+    for index, other in enumerate(FLOWS[one] for one in _of(flow.workflow)):
+        if other.name != name and other.kind != flow.kind and not flow.needs_blender:
+            continue
+        places = _reference(other.name, shared, tmp_path / str(index)).places
+        if other.name == name:
             return [place for place in places if place not in been]
         been |= set(places)
     raise AssertionError(name)
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_there_is_a_way_for_everything_a_workflow_does(workflow):
+    """For something new, for a change of what is marked and for handing over what is there."""
+    assert {FLOWS[name].kind for name in _of(workflow)} == {kind for spec in WORKFLOWS[workflow].graphs.values() for node in spec.nodes for kind in node.when}
+
+
 @pytest.mark.parametrize("workflow", _params(WORKFLOWS))
 def test_every_step_has_a_stand_in_for_what_it_asks(workflow, shared, tmp_path):
-    been, met = set(), set()
+    been, met = defaultdict(set), set()
     for index, name in enumerate(_of(workflow)):
         reference = _reference(name, shared, tmp_path / str(index))
-        been |= reference.steps
+        been[FLOWS[name].kind] |= reference.steps
         met |= reference.met
-    assert not set(_steps(workflow)) - been
+    assert not _steps(workflow) - set().union(*been.values())
+    for kind, steps in been.items():
+        assert not _steps(workflow, kind) - steps, f"the page shows these for a run that is to {kind}, and none got there"
     assert not set(WORKFLOWS[workflow].graphs) - {"main"} - met, "two parts of the same kind were never at work at the same time"
 
 
@@ -113,7 +123,8 @@ def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(name,
     flow, reference = FLOWS[name], _reference(name, shared, tmp_path)
     places = _new_places(name, shared, tmp_path)
     asks = {(place.graph, place.node, what) for place in places for what in (place.what, BEGIN)}
-    expected = {row[1:]: why for row, why in {**NOT_YET, **ON_PURPOSE}.items() if row[0] == flow.workflow and row[1:4] in asks}
+    known = {row[2:]: why for row, why in {**NOT_YET, **ON_PURPOSE}.items() if row[:2] == (flow.workflow, flow.kind)}
+    expected = {step: why for step, why in known.items() if step[:3] in asks}  # the others have to show in the way that gets there first
     with pytest.MonkeyPatch.context() as patch:
         world = World(tmp_path / "library", patch, shared / "blender")
         flow.answers(world)
@@ -125,7 +136,7 @@ def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(name,
             run.close()
     walk.compare(reference)
     assert walk.redone == walk.steps
-    assert {step: wrong for step, wrong in walk.broken.items() if step not in expected} == {}
+    assert {step: wrong for step, wrong in walk.broken.items() if step not in known} == {}
     assert not expected.keys() - walk.broken.keys(), "these keep their promise now: take them out of the lists above"
 
 

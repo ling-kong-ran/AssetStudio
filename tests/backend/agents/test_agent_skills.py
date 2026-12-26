@@ -18,7 +18,7 @@ from core_daemon import agent_skills, mcp_scopes, motion_edit, motion_library, p
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 from core_daemon.vfx import api as effects
-from core_daemon.workflow import registry, workshop_steps
+from core_daemon.workflow import registry, workshop_instructions, workshop_steps
 from places import ROOT
 from vfx_designs import planned
 
@@ -114,6 +114,12 @@ def test_a_workshop_reads_only_about_tools_it_has():
         for ref in shop.skills:
             text = agent_skills.read_ref(None, ref, None)["content"]
             assert {tool for tool, _, _ in _written_calls(text)} <= mcp_scopes.SCOPES[scope], (scope, ref)
+
+
+def test_the_agent_of_a_workshop_is_told_of_the_tools_it_has_and_of_no_other():
+    every = set().union(*filter(None, mcp_scopes.SCOPES.values()))
+    for scope, text in workshop_instructions.TOOLS.items():
+        assert {tool for tool in every if re.search(rf"\b{tool}\b", text)} == mcp_scopes.SCOPES[scope], scope
 
 
 @pytest.mark.parametrize("ref", ["", "skill/", "skill#part", "../secret", "skill/../../x", "Skill/chapter"])

@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Annotated, Any, Callable, Literal
@@ -361,6 +362,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        started = time.time()
         async with compact_mcp.session_manager.run():
             if remote_mcp is not None:
                 await remote_mcp.start()
@@ -373,7 +375,7 @@ def create_app(
                 await asyncio.to_thread(workflow_api.start, store)
                 from . import ai
                 await asyncio.to_thread(ai.resume, store)
-                asyncio.get_running_loop().run_in_executor(None, ai.tidy, store)
+                asyncio.get_running_loop().run_in_executor(None, ai.tidy, store, started)
             try:
                 yield
             finally:

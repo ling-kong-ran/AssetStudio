@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, CircleAlert, CircleDashed, Hand, X } from "lucide-react";
 import { useT } from "../i18n";
-import { offersOf, useWorkflowChoice, useWorkflows, type WorkflowOffer } from "./definitions";
+import { kindOf, offersOf, useWorkflowChoice, useWorkflows, type WorkflowOffer } from "./definitions";
 import { usePlan, type WorkflowFlow } from "./flow";
 import { OutputStrip } from "./NodeOutputs";
 import { PaidFacts } from "./PaidFacts";
@@ -10,19 +10,20 @@ import type { WorkflowDomain, WorkflowNode } from "./types";
 import { clock, ModePicker } from "./ui";
 import { isActiveStatus, type WorkflowController } from "./useWorkflow";
 import { StepFacts, WorkflowChart, whoOf } from "./WorkflowChart";
-import { startsLabel } from "./workshops";
 
 /**
  * The flow chart over a stage, the same in every workshop: the followed run with how far each step is, or, with nothing
  * running, a workflow as it would run. The workshop's other workflows are a click away in both.
  */
-export default function WorkflowGraph({ domain, wf, live, next, viewing, onView, onClose }: {
+export default function WorkflowGraph({ domain, wf, live, next, marked, viewing, onView, onClose }: {
   domain: WorkflowDomain;
   wf: WorkflowController;
   /** The followed run. */
   live: WorkflowFlow | null;
   /** The workflow the workshop starts next. */
   next: string | null;
+  /** The item on the stage would go along with a run started now. */
+  marked: boolean;
   /** The one picked to look at; null shows the run, or else `next`. */
   viewing: string | null;
   onView: (id: string | null) => void;
@@ -34,7 +35,7 @@ export default function WorkflowGraph({ domain, wf, live, next, viewing, onView,
   const run = live?.run ?? null;
   const shown = viewing ?? run?.workflow ?? next;
   const offer = offers.find((o) => o.id === shown) ?? null;
-  const plan = usePlan(offer && offer.id !== run?.workflow ? offer : null);
+  const plan = usePlan(offer && offer.id !== run?.workflow ? offer : null, kindOf(offer?.paid, marked));
   const flow = shown === run?.workflow ? live : plan.flow;
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function WorkflowGraph({ domain, wf, live, next, viewing, onView,
   }, [onClose]);
 
   const label = offer?.label ?? run?.workflowLabel ?? shown ?? t("流程图");
-  const about = offer ? [startsLabel(offer.starts), offer.summary].filter(Boolean).join(" · ") : "";
+  const about = offer?.summary ?? "";
   const problem = error ? t("工作流没有读到：{message}", { message: error }) : plan.error;
   return (
     <section className={"wf-overlay wf-graph" + (flow?.run ? "" : " is-plan")} aria-label={t("流程图")}>
@@ -87,7 +88,7 @@ export default function WorkflowGraph({ domain, wf, live, next, viewing, onView,
 /** Makes the workflow looked at the one its workshop starts, where there is another to choose. */
 function UseIt({ offer }: { offer: WorkflowOffer }) {
   const t = useT();
-  const { offered, chosen, choose, error } = useWorkflowChoice(offer.domain, offer.starts);
+  const { offered, chosen, choose, error } = useWorkflowChoice(offer.domain);
   if (error) return <span className="tag bad" role="alert" title={error}>{t("没有保存")}</span>;
   if (offered.length < 2) return null;
   return chosen === offer.id ? <span className="tag">{t("当前使用")}</span>

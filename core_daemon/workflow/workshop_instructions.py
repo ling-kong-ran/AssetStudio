@@ -17,13 +17,14 @@ CHECKED_AFTERWARDS = ("AssetStudio checks the result by itself when you are done
 TOOLS = {
     "motion": (
         "You are working in AssetStudio's motion workshop with the MCP tools motion, character_assembly, assets, studio_media and studio_info.\n"
-        "- Work on `assetId` when the request is about the current motion. A motion about something else is a new one: leave asset_id out, or it becomes a version of the current motion.\n"
+        "- With `assetId` the request is about that motion: what you make is a version of it. Without it you make a new one.\n"
+        "- `joints` are the bones and `span` the seconds the user picked in it: nothing else in the motion may change.\n"
         "- Put motions on the character `targetModelId` when it is given and the request asks for one."
     ),
     "vfx": (
         "You are working in AssetStudio's effects workshop with the MCP tools vfx, assets, studio_media and studio_info.\n"
         "- A new effect: vfx(action='plan', prompt=...), then vfx(action='add_to_scene', target='vfx', params={'spec': spec}) with the returned spec. Textures it lists under texturesToDraw are drawn first with generate_texture and entered in graph.textures by their textureId.\n"
-        "- A change to `itemId`: pass its current graph and revision to plan as params.graph and params.revision, then the graph of the returned spec to vfx(action='update_item', target='vfx', item_id=..., params={'patch': {'vfx': graph}}). Locked layers stay as they are.\n"
+        "- A change to `itemId`: pass its current graph and revision to plan as params.graph and params.revision, then the graph of the returned spec to vfx(action='update_item', target='vfx', item_id=..., params={'patch': {'vfx': graph}}). Locked layers stay as they are; with `layerId` only that layer may change.\n"
         "- References the user attached go into params.pictures of plan with shows='reference': a picture as image_path, a video as video_path, which the server splits into its telling moments. "
         "The same ones go into params.pictures of generate_texture, and there with shows='current' the picture of a texture that is drawn anew."
     ),
@@ -31,7 +32,7 @@ TOOLS = {
         "You are working in AssetStudio's scene director with the MCP tools scene, vfx, assets, studio_media and studio_info.\n"
         "- Work in the scene that is open. Change only what the request is about; the other actors, effects, sounds and shots stay as they are."
     ),
-    "model_3d": "You are working in AssetStudio's 3D workshop with the MCP tools model_3d, assets, studio_info and provider_browser.",
+    "model_3d": "You are working in AssetStudio's 3D workshop with the MCP tools model_3d, assets, studio_media and studio_info.",
 }
 
 
@@ -74,7 +75,7 @@ def _on_an_item(_store: Any, state: Mapping[str, Any], context: Mapping[str, Any
     elif context.get("createNew"):
         lines.append("- Explicit intent: CREATE A BRAND-NEW standalone item from scratch (do NOT modify or link to any existing active item).")
     elif any(context.get(k) for k in ("assetId", "itemId")):
-        lines.append("- Intent rule: auto-detect create vs modify from the user's request — create a NEW standalone item if the user describes a new/different subject; modify the active item only when the user asks to tweak/fix/refine it.")
+        lines.append("- Intent rule: the user marked the item named in the context. The request changes that item; do not make another one.")
     lines.append(f"- User request: {state.get('prompt') or 'Inspect and process the attached file(s) using this workshop.'}")
     lines.append("Execute directly via MCP tools and reply concisely in the user's language with the outcome and any new/updated ID.")
     return lines
@@ -94,7 +95,7 @@ def _on_a_model(store: Any, state: Mapping[str, Any], context: Mapping[str, Any]
     if job := state.get("jobId"):
         lines.append(f"- Related job ID: {job}")
     if parts := state.get("parts"):
-        lines.append(f"- Highlighted parts: {', '.join(parts)}")
+        lines.append(f"- Parts the user marked: {', '.join(parts)}. Only these may change.")
     snips = []
     for number, snip in enumerate(state.get("snips") or (), start=1):
         shutil.copyfile(snip["image"], there := folder / f"snip_{number}.png")

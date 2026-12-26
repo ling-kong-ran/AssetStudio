@@ -1,6 +1,6 @@
 import { AudioWaveform, Box, Clapperboard, Footprints, PenTool, Sparkles, type LucideIcon } from "lucide-react";
 import { t } from "../i18n";
-import type { WorkflowDomain, WorkflowStarts } from "./types";
+import type { WorkflowDomain } from "./types";
 
 /** Every workshop that has workflows, in the order lists show them. */
 export const WORKSHOPS: ReadonlyArray<readonly [WorkflowDomain, LucideIcon]> = [
@@ -18,12 +18,14 @@ export function workshopName(id: WorkflowDomain): string {
   }
 }
 
-/** What a workflow begins from. */
-export function startsLabel(starts: WorkflowStarts): string {
-  switch (starts) {
-    case "prompt":
-    case "form": return t("新做");
-    case "edit": return t("修改");
-    case "action": return t("处理当前内容");
+/** What a request without a mark does there. The scene workshop has no items: it always changes the scene that is open. */
+export function unmarked(id: WorkflowDomain): { label: string; changes: boolean } {
+  switch (id) {
+    case "model_3d": return { label: t("新建模型"), changes: false };
+    case "motion": return { label: t("新建动作"), changes: false };
+    case "vfx": return { label: t("新建特效"), changes: false };
+    case "sfx": return { label: t("新建音效"), changes: false };
+    case "ui": return { label: t("新建界面"), changes: false };
+    case "scene": return { label: t("修改当前场景"), changes: true };
   }
 }

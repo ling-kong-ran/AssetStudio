@@ -622,8 +622,10 @@ class McpActivityLog:
         skill_inlined: bool | None = None,
         job_key: str | None = None,
         announce: bool = True,
+        scope: str = "all",
     ) -> dict[str, Any]:
-        """Record a call. `announce`: tell the open window about it, not only its list of calls."""
+        """Record a call. `announce`: tell the open window about it, not only its list of calls. `scope`: the workshop whose
+        session called; the window follows only one that works in all of them."""
         label = _ACTION_LABELS.get((tool, action)) or f"{tool}.{action}"
         if asset_name:
             label = f"{label}「{asset_name[:40]}」"
@@ -646,6 +648,7 @@ class McpActivityLog:
             "source": source,
             "clientName": client_name[:64] if client_name else None,
             "mutating": mutating,
+            "scope": scope,
         }
         if skill_delivered:
             entry["skillDelivered"] = skill_delivered
@@ -1469,6 +1472,7 @@ def create_compact_mcp(
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
                 announce=announce,
+                scope=req_scope,
             )
             return res
         except Problem as exc:
@@ -1516,6 +1520,7 @@ def create_compact_mcp(
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
                 announce=announce,
+                scope=req_scope,
             )
             return err_res
         except ValueError as exc:
@@ -1548,6 +1553,7 @@ def create_compact_mcp(
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
                 announce=announce,
+                scope=req_scope,
             )
             return err_res
         except Exception as exc:
@@ -1588,6 +1594,7 @@ def create_compact_mcp(
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
                 announce=announce,
+                scope=req_scope,
             )
             return err_res
 
@@ -1846,7 +1853,7 @@ def create_compact_mcp(
                     stage=str(payload.get("stage") or "MCP 构建直播"),
                     message=str(payload.get("message") or ""),
                     progress=payload.get("progress"),
-                    target_tab=str(payload.get("tab") or tab or "models"),
+                    target_tab=str(payload.get("tab") or tab or "models") if (cinfo.get("scope") or "all") == "all" else None,
                     asset_id=str(payload["assetId"]) if payload.get("assetId") else None,
                     done=bool(payload.get("done", False)),
                     client_ip=str(cinfo.get("ip") or "127.0.0.1"),
@@ -5302,6 +5309,7 @@ def create_compact_mcp(
             "design",
             "import_mocap",
             "extract_video",
+            "text_to_motion",
             "retarget",
             "apply_hand_pose",
             "stylize",
@@ -5338,7 +5346,7 @@ def create_compact_mcp(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Make, import, retarget, change and export skeletal animation of humanoids, and give a humanoid a skeleton. Not for rigid hinges and wheels (model_3d joints) or a character with several clips (character_assembly).
-        Actions: list_presets (recorded motions; category locomotion, combat or interact), generate_preset, contract (the format of a motion design and the clips it may start from), check (params.design: what is measured to be wrong, and pictures; saves nothing), design (saves params.design; name and params.category required; params.clips says where clips not in the list come from). Both with the asset_id of the motion that is changed: poses a person set on it by hand stay. import_mocap, extract_video, propose_rig (joints of a standing model; params.front is the axis its face points to), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc (its pose keys, foot contacts and design), commit_doc (params.doc), analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
+        Actions: list_presets (recorded motions; category locomotion, combat or interact), generate_preset, contract (the format of a motion design and the clips it may start from), check (params.design: what is measured to be wrong, and pictures; saves nothing), design (saves params.design; name and params.category required; params.clips says where clips not in the list come from). Both with the asset_id of the motion that is changed: poses a person set on it by hand stay. import_mocap, extract_video, text_to_motion (a motion service the person has connected, params.provider local_neural or cloud_api, makes one from prompt; params.rootMotionMode world or in_place; every other motion from words is a design), propose_rig (joints of a standing model; params.front is the axis its face points to), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc (its pose keys, foot contacts and design), commit_doc (params.doc), analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
         Skill: assetstudio-motion."""
         async def _run():
             p = dict(params or {})
@@ -5419,6 +5427,17 @@ def create_compact_mcp(
                     foot_lock=bool(p.get("footLock", True)),
                 )
                 return _ok("motion", action, {"asset": asset})
+            if action == "text_to_motion":
+                from . import motion_t2m
+                from .input_checks import sanitize_name
+                _check_params(p, "provider", "rootMotionMode")
+                mode = p.get("rootMotionMode", "world")
+                if mode not in ("world", "in_place"):
+                    raise Problem(422, "params.rootMotionMode must be world or in_place", code="MOTION_T2M")
+                asked = motion_t2m.T2MRequest(prompt=_require_str(prompt, "prompt"), root_motion_mode=mode)
+                return _ok("motion", action, await asyncio.to_thread(
+                    motion_t2m.add_text_motion, store, asked, provider=_require_str(p.get("provider"), "params.provider"), source="mcp",
+                    name=sanitize_name(name, "Motion") if name else None))
             if action == "retarget":
                 from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
@@ -6747,10 +6766,11 @@ def create_compact_mcp(
         expected_credits: int | None = None,
     ) -> dict[str, Any]:
         """Use AssetStudio's workshops through their input boxes and follow the runs.
-        list: the environment checks, each workshop with ready/missing, what its input box accepts and the workflows it
-        can start (with their options), paid ones included.
+        list: the environment checks, each workshop with ready/missing, what its input box accepts and its workflow with the
+        options. Paid workflows of the workshop follow after its own.
         run: submit a request to one workshop's input box (prompt, optional local file paths as attachments, and image,
-        workflow, options and, to change something that exists, target); returns a runId. Runs go on in parallel.
+        options, workflow for a paid one); returns a runId. With target the same workflow changes what target names,
+        without it something new is made. Runs go on in parallel.
         A workflow with `paid` costs its price once for a run: ask the person, then pass the price as expected_credits.
         runs: every run of the open project, newest first, optionally of one workshop, including runs started in the app.
         status: one run by run_id; detail=true adds its stages and steps, parts, review questions, intermediate files

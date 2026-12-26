@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
+from core_daemon import run_program
 from core_daemon.store import Store
 from core_daemon.workflow import procs
 from core_daemon.workflow.records import Records
@@ -40,6 +42,17 @@ def test_creation_time_identifies_the_process(sleepers):
     assert procs.kill_tree(proc.pid, created)
     proc.wait(10)
     assert procs.creation_time(proc.pid) is None
+
+
+def test_a_program_that_takes_a_moment_to_end_is_waited_for_and_not_killed_again(sleepers, monkeypatch):
+    """On Windows Python takes a program that is killed twice for ended while it still holds its files."""
+    proc, again = subprocess.Popen(SLEEPER), []
+    sleepers.append(proc)
+    end = proc.kill
+    monkeypatch.setattr(procs, "end_tree", lambda pid: threading.Timer(0.3, end).start())
+    monkeypatch.setattr(proc, "kill", lambda: again.append(proc.pid))
+    run_program.kill_process_tree(proc)
+    assert not again and not alive(proc.pid)
 
 
 def test_cancel_kills_the_process_tree_and_recover_finishes(rt, monkeypatch, counter):

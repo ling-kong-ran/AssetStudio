@@ -3,6 +3,7 @@ or broken, goes on from there, can be done again, gives what the package declare
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import logging
@@ -88,6 +89,16 @@ def test_the_sample_goes_from_the_first_step_to_the_delivery(shared, reference, 
     (archive,) = folder.parent.glob("*.zip")
     assert sorted(Path(name).name for name in zipfile.ZipFile(archive).namelist()) == delivered
     assert hand and left_over(shared / "undisturbed" / "library") == []
+
+
+def test_without_a_mark_the_same_package_makes_something_new(shared, reference):
+    def begin(world):
+        return {name: value for name, value in FLOW.begin(world).items() if name != "context"}
+
+    new = Reference.of(dataclasses.replace(FLOW, kind="new", begin=begin), shared / "new", shared / "blender")
+    assert reference.steps - new.steps == {("main", name) for name in ("build", "keep", "also")} and not new.steps - reference.steps
+    (folder,) = (shared / "new" / "library" / "workflow_runs").glob("*/hand/_/*/Kitchen")
+    assert sorted(path.name for path in folder.iterdir()) == ["cup.png", "jug.png", "pan.png", "reading.wav", "sheet.png", "table.json", "title.wav"]
 
 
 def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(shared, reference, tmp_path, caplog):

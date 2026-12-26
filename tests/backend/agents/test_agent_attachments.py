@@ -188,7 +188,7 @@ def test_a_model_behind_an_api_key_is_shown_the_moments_of_a_video(store, model,
     assert again == len(pictures) and not left if len(pictures) <= const("told.chat_pictures") else not again and "jump.mp4" in left[0]
 
 
-@pytest.mark.parametrize("tool, workflow", [("start_sound_task", "sfx.make"), ("start_model_task", "model_3d.standard")])
+@pytest.mark.parametrize("tool, workflow", [("start_sound_task", "sfx.standard"), ("start_model_task", "model_3d.standard")])
 def test_what_is_ordered_in_the_chat_gets_the_files_it_belongs_to(store, model, monkeypatch, tmp_path, tool, workflow):
     ordered = []
     monkeypatch.setattr(workflow_api, "services", lambda _s: SimpleNamespace(runtime=SimpleNamespace(

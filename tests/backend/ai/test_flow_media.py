@@ -206,7 +206,7 @@ def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
     prepared = vfx.prepare(store, raw)
     assert prepared["pictures"] == [] and "mediaChannel" not in prepared
     # The input of an earlier run comes back whole: its files have to be those of a run, the rest is worked out anew.
-    assert vfx.prepare(store, {**prepared, "mediaChannel": "google_flow"}) == prepared
+    assert vfx.prepare(store, {**prepared, "referencesPath": "bogus", "plan": {"planner": "forged"}}) == prepared
     with pytest.raises(Problem):
         vfx.prepare(store, {**prepared, "pictures": [{"path": str(FIXTURE), "seconds": None}]})
     with pytest.raises(Problem):

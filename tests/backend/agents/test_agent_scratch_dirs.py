@@ -136,6 +136,16 @@ def test_a_record_that_cannot_be_read_counts_as_pointing_at_the_directory(store:
     assert report["removed"] == [] and len(report["moved"]) == 1 and not folder.exists()
 
 
+def test_a_task_left_by_a_crash_is_deleted_and_the_one_of_a_running_session_is_not(store: Store) -> None:
+    """A program of the person's own gets its task as a file, and that may be the text of a paid workflow."""
+    left, now = (store.root / "workflow_runs" / "run" / name / agent_files.TASK_FILE for name in ("before", "now"))
+    for path, written in ((left, 100), (now, 300)):
+        path.parent.mkdir(parents=True)
+        path.write_text("the way of a paid workflow", encoding="utf-8")
+        os.utime(path, (written, written))
+    assert agent_files.forget_instructions(store, 200) == 1 and not left.exists() and now.exists()
+
+
 def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path, monkeypatch) -> None:
     root = agent_files.scratch_root(store)
     in_temp, in_store = _old(fake_tmp / "assetstudio_session_live"), _old(root / "assetstudio_session_live")

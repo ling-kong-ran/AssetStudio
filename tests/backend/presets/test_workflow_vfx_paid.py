@@ -21,7 +21,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.vfx import parts, sift
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.vfx_steps import library
-from test_workflow_vfx_graph import CATEGORY, LEFT, RED, clip, drive, halves, is_, pending, png, runtime, said, state_of, wait, world  # noqa: F401  (fixtures)
+from test_workflow_vfx_graph import CATEGORY, FADES, LEFT, RED, clip, drive, halves, is_, judged, match, pending, png, runtime, said, scene, state_of, still, swap, wait, watched, world  # noqa: F401  (fixtures)
 from vfx_designs import textured
 
 TOKEN = "local-token-0123456789abcdef0123"
@@ -164,14 +164,16 @@ def test_changed_by_words_it_is_still_the_paid_effect(store, runtime, world, web
     assert leaks(store, runtime, run["run_id"], graph) == []
 
 
-def test_held_against_a_video_a_paid_effect_gives_none_of_its_layers_away(store, runtime, world, web):
+def test_held_against_a_video_a_marked_paid_effect_gives_none_of_its_layers_away(store, runtime, world, web, scene):  # noqa: F811
     graph = vfx_library.design("paid_dome")["graph"]
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
     world.graph, world.far = deepcopy(graph), [40, 30, 35]
     world.graph["design"]["color"] = "#3366ff"
     del world.graph["textures"]["ramp"]["url"]
     world.layers = [{"seconds": 0.5, "mark": 1, "layers": {PAID: {"covers": [0.1, 0.2]}}, "unseen": []}]
     answers = iter([{"action": "review"}, {"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
-    run, asked = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", change="wider", attachments=clip(store)), lambda request: next(answers))
+    given = {"prompt": "wider", "context": {"itemId": "dome"}, "attachments": clip(store)}
+    run, asked = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "key"})["run_id"], lambda request: next(answers))
     assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
     state = state_of(runtime, run["run_id"])
     assert state["preview"]["version"] == 2 and state["best"]["sealed"] == state["sealed"] and "graph" not in state["best"]
@@ -183,10 +185,88 @@ def test_held_against_a_video_a_paid_effect_gives_none_of_its_layers_away(store,
     assert run["output"]["digest"]["notices"][0].startswith("#1：")
     folder = Path(state["preview"]["alonePath"]).parent
     assert png(77) not in [path.read_bytes() for path in folder.iterdir()] and leaks(store, runtime, run["run_id"], graph) == []
+    assert scene["dome"]["originPreset"] == "vfx.paid_dome" and pictures(scene["dome"]["vfx"]) == pictures(graph)
 
 
-def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world, web, monkeypatch):
+def test_what_changed_beside_the_marked_layer_of_a_paid_effect_is_counted_and_not_named(store, runtime, world, scene, monkeypatch):  # noqa: F811
+    graph, model = vfx_library.design("paid_dome")["graph"], world.model
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
+    world.graph = deepcopy(graph)
+    world.graph["layers"][0]["name"] = "wider"
+    del world.graph["textures"]["ramp"]["url"]
+    monkeypatch.setattr(designing, "ask_once", lambda *args, **options: {**model(*args, **options), "outside": f"{PAID} covers it"})
+    given = {"prompt": "wider", "context": {"itemId": "dome", "layerId": graph["layers"][1]["id"]}}
+    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "auto"})["run_id"])
+    assert run["status"] == "completed" and scene["dome"]["vfx"]["layers"][0]["name"] == "wider", run["error"]
+    assert any("还改了 1 处" in said for said in run["output"]["digest"]["notices"]) and leaks(store, runtime, run["run_id"], graph) == []
+    # A mark that is not there any more is refused without the names of the others.
+    run, _ = drive(runtime, runtime.start("vfx.standard", {**given, "context": {"itemId": "dome", "layerId": "gone"}}, policy={"mode": "auto"})["run_id"])
+    assert run["status"] == "failed" and "#1、#2" in run["error"]
+
+
+def test_whoever_watches_a_paid_effect_hears_the_number_of_the_marked_layer(store, runtime, world, scene, monkeypatch):  # noqa: F811
+    graph, asked = vfx_library.design("paid_dome")["graph"], watched(world, monkeypatch, FADES)
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
+    world.graph = deepcopy(graph)
+    world.graph["layers"][0]["name"] = "fainter"
+    del world.graph["textures"]["ramp"]["url"]
+    given = {"prompt": "fainter", "context": {"itemId": "dome", "layerId": graph["layers"][0]["id"]}}
+    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "auto"})["run_id"])
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
+    assert len(asked) == 1 and 'Only the layers ["#1"] may change' in asked[0] and PAID not in asked[0]
+    assert leaks(store, runtime, run["run_id"], graph) == []
+
+
+def test_what_the_model_says_when_it_hands_a_paid_effect_on_is_not_written_down(store, runtime, world, scene, swap, monkeypatch):  # noqa: F811
+    def handed_on(_state):
+        raise Problem(500, "an agent begins here")
+
     graph = vfx_library.design("paid_dome")["graph"]
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
+    monkeypatch.setattr(designing, "ask_once", lambda *_args, **_options: {"tools": f"{PAID} has to move"})
+    swap(next(node for node in vfx.NODES if node.id == "make"), "fn", handed_on)
+    run_id = runtime.start("vfx.standard", {"prompt": "to the left", "context": {"itemId": "dome"}}, policy={"mode": "auto"})["run_id"]
+    assert "an agent begins here" in wait(runtime, run_id)["error"]
+    assert "to the left" in state_of(runtime, run_id)["notices"][0] and leaks(store, runtime, run_id, graph) == []
+
+
+def test_a_marked_paid_effect_is_changed_where_it_stands_and_no_clear_copy_stays(shop, store, runtime, world, web, scene):  # noqa: F811
+    graph = vfx_library.design("paid_dome")["graph"]
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
+    world.graph = deepcopy(graph)
+    world.graph["layers"][0]["name"], world.graph["design"]["color"] = "wider", "#3366ff"
+    del world.graph["textures"]["ramp"]["url"]
+    run, asked = drive(runtime, runtime.start("vfx.standard", {"prompt": "wider", "context": {"itemId": "dome"}}, policy={"mode": "key"})["run_id"])
+    assert run["status"] == "completed", run["error"]
+    # What the model is given to change is the design itself.
+    assert PAID in json.dumps(world.questions[0], default=str) and "graph" not in asked[0]["data"]
+    now = scene["dome"]
+    assert now["vfx"]["layers"][0]["name"] == "wider" and pictures(now["vfx"]) == pictures(graph) and now["originPreset"] == "vfx.paid_dome"
+    assert run["output"]["digest"]["originPreset"] == "vfx.paid_dome" and leaks(store, runtime, run["run_id"], graph) == []
+
+    # Without the right to use it any more the run stands where it needs the design, and what is on the stage stays.
+    world.graph["layers"][0]["name"] = "wider still"
+    run_id = runtime.start("vfx.standard", {"prompt": "wider still", "context": {"itemId": "dome"}}, policy={"mode": "key"})["run_id"]
+    asked = pending(runtime, run_id)
+    before = scene.shown("vfx")
+    lapse(shop, store)
+    runtime.resume(asked["run_id"], {"interruptId": asked["interrupt_id"], "action": "approve"}, "in_app")
+    assert wait(runtime, run_id)["status"] == "failed" and scene.shown("vfx") == before and leaks(store, runtime, run_id, graph) == []
+
+
+def test_a_change_that_cannot_be_opened_any_more_never_reaches_the_window(shop, store):
+    patch = {"name": "Dome", "vfx": vfx_library.design("paid_dome")["graph"]}
+    store.submit("late", {"type": "item.update", "target": "vfx", "id": "dome", "patch": patch}, origin="vfx.paid_dome")
+    lapse(shop, store)
+    # Without its design the change would take the one that is there away.
+    assert store.claim("window") is None
+    job = store.job("late")
+    assert job["status"] == "failed" and job["result"]["code"] == "NOT_ENTITLED"
+
+
+def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world, scene, monkeypatch):  # noqa: F811
+    graph = vfx_library.design("paid_dome")["graph"]
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
     world.graph, world.far = deepcopy(graph), [40, 30, 35]
     world.graph["design"]["color"] = "#3366ff"
     del world.graph["textures"]["ramp"]["url"]
@@ -203,7 +283,8 @@ def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world
     monkeypatch.setattr(designing, "ask_once", model)
     monkeypatch.setattr(sift, "sift", sifted)
     answers = iter([{"action": "review"}, {"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
-    run, _ = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", change="wider", attachments=clip(store)), lambda request: next(answers))
+    given = {"prompt": "wider", "context": {"itemId": "dome"}, "attachments": clip(store)}
+    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "key"})["run_id"], lambda request: next(answers))
     assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
     # The model that changes the design hears which of its layers were tried, no file of the run says it.
     told = [json.loads(question.rpartition("\n")[2]).get("tried") for question in world.questions]
@@ -211,9 +292,7 @@ def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world
     state = state_of(runtime, run["run_id"])
     assert len(vfx.steps._taken_back(state)) == 3 and PAID not in Path(state["tried"]).read_text(encoding="utf-8")
     assert leaks(store, runtime, run["run_id"], graph) == []
-    _, path = delivered(store, runtime, run["run_id"])
-    result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()["graph"]
-    assert result["design"]["seed"] >= 20 and pictures(result) == pictures(graph)
+    assert scene["dome"]["vfx"]["design"]["seed"] >= 20 and pictures(scene["dome"]["vfx"]) == pictures(graph)
 
 
 def test_a_picture_drawn_for_a_paid_design_joins_it(store, runtime, world, web):
@@ -223,30 +302,57 @@ def test_a_picture_drawn_for_a_paid_design_joins_it(store, runtime, world, web):
     graph["textures"]["extra"] = {"prompt": "a new crack"}
     run, asked = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", mode="every"))
     assert run["status"] == "completed", run["error"]
-    assert len(world.drawn) == 1 and [item["id"] for item in asked[1]["items"]] == ["extra"]  # only what was drawn here is looked at
+    assert len(world.drawn) == 1 and [item["id"] for item in asked[0]["items"]] == ["extra"]  # only what was drawn here is looked at
     _, path = delivered(store, runtime, run["run_id"])
     result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()["graph"]
     assert result["textures"]["ramp"]["url"] == graph["textures"]["ramp"]["url"] and result["textures"]["extra"]["url"]
     assert leaks(store, runtime, run["run_id"], {"textures": {"ramp": graph["textures"]["ramp"]}}) == []
 
 
-def test_a_paid_picture_that_is_drawn_anew_is_shown_to_nobody_and_the_place_of_the_reference_is(store, runtime, world, web):
+def test_a_paid_picture_that_is_drawn_anew_is_shown_to_nobody_and_the_place_of_the_reference_is(store, runtime, world, scene):  # noqa: F811
     graph = vfx_library.design("paid_dome")["graph"]
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
     world.graph = deepcopy(graph)
     world.graph["design"]["color"] = "#3366ff"
     world.graph["textures"]["ramp"] = {"prompt": "a worn ring", "reference": LEFT}
     answers = iter([{"action": "approve"}, {"action": "revise", "itemDecisions": {"ramp": {"accept": False, "note": "thinner"}}}])
-    run, _ = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", mode="every", change="like the video", attachments=halves(store)),
-                   lambda request: next(answers, {"action": "approve"}))
+    given = {"prompt": "like the video", "context": {"itemId": "dome"}, "attachments": halves(store)}
+    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "every"})["run_id"], lambda request: next(answers, {"action": "approve"}))
     assert run["status"] == "completed", run["error"]
     # The first time the old picture is the one that was paid for; what was drawn here is seen by whoever draws it once more.
     (_, first), (_, second) = world.images.shown
     assert len(first) == 1 and is_(first[0], RED) and len(second) == 2 and second[0] == first[0]
     assert any("属于付费特效" in line for line in said(runtime, run["run_id"], before="方案来自"))
-    _, path = delivered(store, runtime, run["run_id"])
-    result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()["graph"]
+    result = scene["dome"]["vfx"]
     assert set(result["textures"]["ramp"]) >= {"prompt", "url"} and "reference" not in result["textures"]["ramp"] and pictures(result) != pictures(graph)
-    assert leaks(store, runtime, run["run_id"], graph) == []
+    assert scene["dome"]["originPreset"] == "vfx.paid_dome" and leaks(store, runtime, run["run_id"], graph) == []
+
+
+@pytest.mark.parametrize("brightness, passed", [([0.5, 0.05], True), ([0.5, 0.4, 0.3], False)])
+def test_a_marked_paid_effect_has_to_hold_against_a_still_and_gives_nothing_away(store, runtime, world, scene, monkeypatch, brightness, passed):  # noqa: F811
+    graph, model, seen = vfx_library.design("paid_dome")["graph"], world.model, judged(world, monkeypatch, *brightness)
+    scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
+    world.graph = deepcopy(graph)
+    world.graph["design"]["color"] = "#3366ff"
+    del world.graph["textures"]["ramp"]["url"]
+    before = scene.shown("vfx")
+
+    def changed(ctx, instruction, **options):
+        world.graph["layers"][1]["name"] = f"version {len(world.questions) + 1}"
+        answer = model(ctx, instruction, **options)
+        return {**answer, "referenceChecks": [match()]} if "referenceChecks" in answer else answer
+
+    monkeypatch.setattr(designing, "ask_once", changed)
+    given = {"prompt": "like this", "context": {"itemId": "dome"}, "attachments": still(store)}
+    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "auto"})["run_id"])
+    digest = run["output"]["digest"]
+    assert run["status"] == "completed" and len(seen) == len(brightness), run["error"]
+    assert (digest["passed"], digest["referenceStatus"]) == (passed, "passed" if passed else "failed")
+    if passed:
+        assert scene["dome"]["vfx"]["layers"][1]["name"] == f"version {len(brightness)}" and pictures(scene["dome"]["vfx"]) == pictures(graph)
+    else:
+        assert scene.shown("vfx") == before
+    assert scene["dome"]["originPreset"] == "vfx.paid_dome" and leaks(store, runtime, run["run_id"], graph) == []
 
 
 def test_without_the_right_to_use_it_nothing_starts_and_nothing_goes_on(shop, store, runtime, web):

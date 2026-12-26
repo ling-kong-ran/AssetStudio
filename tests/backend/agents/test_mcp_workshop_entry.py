@@ -7,9 +7,9 @@ including a url that only claims `run=app`, gets the `workflow` tool.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import json
 import urllib.parse
+import wave
 from pathlib import Path
 
 import pytest
@@ -24,7 +24,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.workflow import registry
 
 from other_programs import installed
-from scripted_websites import websites  # noqa: F401  (fixture)
+from places import TESTS
 
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
@@ -145,12 +145,7 @@ def _row(run_id: str, domain: str, status: str, created: float = 1.0, **extra) -
 
 @pytest.fixture
 def entry(tmp_path: Path, monkeypatch):
-    # The real definitions: other test modules replace or unregister them, and an imported module registers only once.
-    from core_daemon.workflow.graphs import model_3d, vfx, website, workshops
-
     registry.load_builtin()
-    for definition in (model_3d.DEFINITION, website.DEFINITION, vfx.DEFINITION, *workshops.DEFINITIONS):
-        registry.register(definition)
     store = Store(tmp_path / "data")
     svc = _Services(store, tmp_path / "runs")
     monkeypatch.setattr(mcp_workflows, "_services", lambda _store: svc)
@@ -185,27 +180,25 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     # Effects, motions, sounds and screens are designed on the agent command line or on a dialogue model: one of them is enough.
     assert {key for key, row in rows.items() if row["ready"]} == {"vfx", "motion", "sfx", "ui"}
     assert "image" in rows["model_3d"]["accepts"] and "image" not in rows["vfx"]["accepts"]
-    # Every workshop has its workflows: for something new, and for a change of what the request names.
-    assert {key: [(f["id"], f["default"], f["takesTarget"]) for f in row["workflows"]] for key, row in rows.items()} == {
-        "model_3d": [("model_3d.standard", True, False), ("model_3d.website", False, False), ("model_3d.edit", True, True)],
-        "vfx": [("vfx.standard", True, False), ("vfx.edit", True, True)],
-        "motion": [("motion.make", True, False), ("motion.tools", False, False), ("motion.edit", True, True), ("motion.tools_edit", False, True)],
-        "sfx": [("sfx.make", True, False), ("sfx.edit", True, True)],
-        "ui": [("ui.make", True, False), ("ui.edit", True, True)],
-        "scene": [("scene.make", True, False)]}
+    # Every workshop has one workflow: it makes something new, and changes what the request names. A scene run works on the open scene.
+    assert {key: [(f["id"], f["takesTarget"]) for f in row["workflows"]] for key, row in rows.items()} == {
+        key: [(f"{key}.standard", key != "scene")] for key in rows}
     assert set(rows["vfx"]["workflows"][0]["options"]) == {"engines", "referenceChecks", "assembly", "profile"} and rows["motion"]["workflows"][0]["options"] == {}
     assert "asset id" in rows["sfx"]["accepts"]["target"] and "asset id" not in rows["ui"]["accepts"]["target"]
-    assert "target" not in rows["scene"]["accepts"]
+    assert "target" not in rows["scene"]["accepts"] and not any("workflow" in row["accepts"] for row in rows.values())
     # Paid workflows are not on sale: nothing of them is listed.
     assert not any("paid" in f for row in rows.values() for f in row["workflows"])
 
 
-def test_the_workflow_for_websites_is_ready_only_when_an_agent_can_work_on_them(entry) -> None:
-    _store, _svc, checks, call = entry
-    checks["modelWebsites"] = {"ok": False, "detail": "The desktop app is not there."}
-    flows = {f["id"]: f for f in call(action="list")["data"]["workshops"][0]["workflows"]}
-    assert flows["model_3d.website"]["missing"] == [{"needs": "modelWebsites", "anyOf": ["modelWebsites"], "detail": "The desktop app is not there."}]
-    assert flows["model_3d.website"]["ready"] is False and flows["model_3d.standard"]["ready"] is True
+def test_a_change_that_needs_more_says_so_and_something_new_does_not_wait_for_it(entry) -> None:
+    _store, svc, checks, call = entry
+    checks["appWindow"] = {"ok": False, "detail": "No AssetStudio window is open."}
+    svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
+    listed = {row["workshop"]: row for row in call(action="list")["data"]["workshops"]}["vfx"]["workflows"][0]
+    assert listed["ready"] and [m["needs"] for m in listed["missingForTarget"]] == ["appWindow"]
+    refused = call(action="run", workshop="vfx", prompt="蓝一点", target="item_3")
+    assert refused["error"]["code"] == "NOT_READY" and not svc.runtime.started
+    assert call(action="run", workshop="vfx", prompt="蓝一点")["ok"]
 
 
 def test_a_workshop_that_is_not_ready_refuses_before_anything_starts(entry, tmp_path: Path) -> None:
@@ -264,55 +257,6 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
             assert taken.convert("RGB").tobytes() == wanted.convert("RGB").tobytes()
 
 
-def test_a_model_website_is_ordered_by_naming_its_workflow_and_the_site(entry, tmp_path: Path, websites) -> None:  # noqa: F811
-    store, svc, _checks, call = entry
-    websites.online(store)
-    svc.records.rows["model_3d-1"] = _row("model_3d-1", "model_3d", "queued")
-    picture = tmp_path / "stool.png"
-    Image.new("RGB", (256, 192), "white").save(picture)
-    listed = {row["workshop"]: row for row in call(action="list")["data"]["workshops"]}["model_3d"]["workflows"][1]
-    assert set(listed["options"]) == {"site"} and all(site in listed["options"]["site"] for site in ("tripo", "meshy"))
-    order = {"action": "run", "workshop": "model_3d", "workflow": "model_3d.website", "prompt": "一张木凳"}
-    assert call(**order, image=str(picture), options={"site": "meshy"})["ok"]
-    workflow, data, _title = svc.runtime.started[0]
-    assert workflow == "model_3d.website" and set(data) == {"prompt", "attachments", "imageBase64", "site"}
-    # The workflow takes it as it comes, and keeps the picture as a file of its own.
-    ready = registry.get("model_3d.website").prepare(store, data)
-    assert ready["site"] == "meshy" and ready["prompt"] == "一张木凳" and Path(ready["referencePath"]).is_file()
-    # Which site is never guessed, and one that is not known is refused with the ones that are.
-    for options in ({}, {"site": "Tripo"}):
-        svc.runtime.started.clear()
-        assert call(**order, options=options)["ok"]
-        with pytest.raises(Problem, match="tripo, meshy"):
-            registry.get("model_3d.website").prepare(store, svc.runtime.started[0][1])
-    assert "no option backend" in call(**order, options={"backend": "tripo"})["error"]["message"]
-
-
-def test_a_workshop_offers_every_workflow_it_has_with_that_workflows_own_options(entry) -> None:
-    _store, svc, _checks, call = entry
-    second = dataclasses.replace(registry.get("vfx.standard"), id="vfx.second", label="Second", default=False,
-                                 options={"frames": "How many."}, needs=())
-    text = dataclasses.replace(second, id="motion.second", domain="motion")
-    registry.register(second)
-    registry.register(text)
-    try:
-        rows = {row["workshop"]: row for row in call(action="list")["data"]["workshops"]}
-        assert [f["id"] for f in rows["vfx"]["workflows"]] == ["vfx.standard", "vfx.second", "vfx.edit"]
-        svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
-        assert call(action="run", workshop="vfx", workflow="vfx.second", prompt="x", options={"frames": 8})["ok"]
-        assert svc.runtime.started[0][0] == "vfx.second" and svc.runtime.started[0][1]["frames"] == 8
-        refused = call(action="run", workshop="vfx", workflow="vfx.second", prompt="x", options={"engines": ["godot"]})
-        assert "vfx.second has no option engines" in refused["error"]["message"]
-        svc.records.rows["motion-2"] = _row("motion-2", "motion", "running")
-        assert call(action="run", workshop="motion", workflow="motion.second", prompt="x")["ok"]
-        svc.records.rows["motion-3"] = _row("motion-3", "motion", "running")
-        assert call(action="run", workshop="motion", prompt="x")["ok"]
-        assert [started[0] for started in svc.runtime.started[1:]] == ["motion.second", "motion.make"]
-    finally:
-        registry.unregister("vfx.second")
-        registry.unregister("motion.second")
-
-
 @pytest.mark.parametrize("args, text", [
     ({"workshop": "vfx", "prompt": "x", "image": "a.png"}, "no image slot"),
     ({"workshop": "vfx", "prompt": "x", "options": {"cli": "codex"}}, "no option cli"),
@@ -322,11 +266,8 @@ def test_a_workshop_offers_every_workflow_it_has_with_that_workflows_own_options
     ({"workshop": "vfx", "prompt": "x", "workflow": "vfx.a"}, "it has: vfx.standard"),
     ({"workshop": "vfx", "prompt": "x", "expected_credits": 40}, "costs no credits"),
     ({"workshop": "vfx", "prompt": "x", "workflow": "model_3d.standard"}, "it has: vfx.standard"),
-    # Cleaning up a motion needs a motion to work on; it is not something the text box can start.
-    ({"workshop": "motion", "prompt": "x", "workflow": "motion.standard"}, "it has: motion.make"),
-    ({"workshop": "motion", "prompt": "x", "workflow": "motion.edit"}, "without a target; it has: motion.make"),
-    ({"workshop": "motion", "prompt": "x", "workflow": "motion.make", "target": "m1"}, "with a target; it has: motion.edit"),
-    ({"workshop": "scene", "prompt": "x", "target": "s1"}, "nothing that takes a target"),
+    ({"workshop": "scene", "prompt": "x", "target": "s1"}, "takes no target"),
+    ({"workshop": "ui", "prompt": "x", "target": "ui_1/ab_2", "options": {"context": {"projectId": "ui_9"}}}, "cannot be given with a target"),
     ({"workshop": "vfx", "prompt": "x", "attachments": [__file__]}, "image or video files only"),
     ({"workshop": "vfx", "prompt": "x", "attachments": ["nope.png"]}, "nope.png"),
 ])
@@ -346,13 +287,38 @@ def test_a_target_is_changed_and_without_one_something_new_is_made(entry, tmp_pa
     out = call(action="run", workshop="motion", prompt="走路循环", attachments=[str(clip)])
     assert out["ok"] and out["data"]["runId"] == "motion-1" and out["data"]["status"] == "running", out
     assert call(action="run", workshop="sfx", prompt="更重一点", target="sfx_asset_7")["ok"]
-    # A board has no asset id; the result of its run names the document and the board.
+    # A board has no asset id; the result of its run names the document and the board. Without the board nothing is changed or made.
     assert call(action="run", workshop="ui", prompt="换配色", target="ui_1/ab_2")["ok"]
     assert call(action="run", workshop="scene", prompt="镜头拉远")["ok"]
     started = [(workflow, data.get("context")) for workflow, data, _title in svc.runtime.started]
-    assert started == [("motion.make", None), ("sfx.edit", {"assetId": "sfx_asset_7"}),
-                       ("ui.edit", {"projectId": "ui_1", "artboardId": "ab_2"}), ("scene.make", None)]
+    assert started == [("motion.standard", None), ("sfx.standard", {"assetId": "sfx_asset_7"}),
+                       ("ui.standard", {"projectId": "ui_1", "artboardId": "ab_2"}), ("scene.standard", None)]
     assert svc.runtime.started[0][1]["attachments"][0]["kind"] == "video"
+
+
+@pytest.mark.parametrize("workshop, target, missing", [
+    ("ui", "ui_1", "artboardId"), ("ui", "/ab_2", "projectId"), ("ui", "", "projectId"), ("sfx", " ", "assetId"), ("vfx", "", "itemId")])
+def test_a_target_that_names_nothing_is_refused_and_not_taken_for_something_new(entry, workshop, target, missing) -> None:
+    _store, svc, _checks, call = entry
+    out = call(action="run", workshop=workshop, prompt="换配色", target=target)
+    assert not out["ok"] and missing in out["error"]["message"] and not svc.runtime.started, out
+
+
+@pytest.mark.parametrize("workshop", ["vfx", "motion", "sfx", "ui", "scene"])
+def test_the_files_that_an_input_box_says_it_takes_are_taken_by_its_workflow(entry, tmp_path: Path, workshop) -> None:
+    store, svc, _checks, call = entry
+    svc.runtime.start = lambda workflow, data, *, title=None: svc.runtime.started.append(registry.get(workflow).prepare(store, data)) or {"run_id": "r"}
+    svc.records.rows["r"] = _row("r", workshop, "running")
+    note = tmp_path / "brief.txt"
+    note.write_text("a wooden gate", encoding="utf-8")
+    files = {"image": _png(tmp_path / "ref.png"), "video": TESTS / "fixtures" / "clip.webm", "audio": tmp_path / "knock.wav", "document": note}
+    with wave.open(str(tmp_path / "knock.wav"), "wb") as sound:
+        sound.setparams((1, 2, 48000, 0, "NONE", ""))
+        sound.writeframes(b"\x00\x10\x00\xf0" * 6000)
+    said = mcp_workflows.WORKSHOPS[workshop]["attachments"]
+    for kind, file in files.items():
+        out = call(action="run", workshop=workshop, prompt="like this", attachments=[str(file)])
+        assert out["ok"] == (said == "any" or kind in said), (kind, out)
 
 
 def test_a_finished_run_says_what_it_made_and_what_is_wrong_with_it(entry) -> None:

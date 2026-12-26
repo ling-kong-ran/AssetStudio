@@ -2,6 +2,7 @@
 calls to have something done."""
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
@@ -169,7 +170,8 @@ def run_session(
     finally:
         for ours in (command.secret, command.told):
             if ours is not None:
-                ours.unlink(missing_ok=True)
+                with contextlib.suppress(OSError):  # still held open; the next start of the app deletes an instruction left behind
+                    ours.unlink(missing_ok=True)
     text, tools, _error = events.extract_output_text(ended.printed)
     if question and answer.is_file() and not answer.is_symlink() and 0 < answer.stat().st_size <= run_program.MAX_OUTPUT_BYTES:
         text = answer.read_text(encoding="utf-8-sig", errors="replace")
@@ -380,7 +382,7 @@ def _media_outcomes(happened: list[dict[str, Any]]) -> dict[str, dict[str, Any]]
 
 def own_files(folder: Path) -> list[Path]:
     """What lies in the folder of a session beside the files we put there to start the program."""
-    ours = ("mcp_config.json", "opencode.json", "copilot_mcp.json", commands.INSTRUCTION)
+    ours = ("mcp_config.json", "opencode.json", "copilot_mcp.json", agent_files.TASK_FILE)
     return sorted(path for path in folder.iterdir() if not path.name.startswith(".") and path.name not in ours)
 
 
@@ -432,10 +434,12 @@ def session_folders() -> set[str]:
         return {str(Path(e["workDir"]).resolve()) for e in _SESSIONS.values()}
 
 
-def tidy(store: Store) -> None:
-    """Clear away the working folders nobody uses any more, also those that lay in the temp folder of the system once. Nothing depends
-    on it, so a failure is only written down."""
+def tidy(store: Store, started: float) -> None:
+    """Clear away what the app before this one, begun at `started`, left behind: instructions of programs that were cut off, and the
+    working folders nobody uses any more, also those that lay in the temp folder of the system once. Nothing depends on it, so a
+    failure is only written down."""
     try:
+        agent_files.forget_instructions(store, started)
         agent_files.cleanup_legacy_temp_dirs(store, session_folders() | live_turns.work_folders())
         agent_files.sweep_stale_scratch_dirs(store, session_folders())
     except Exception:

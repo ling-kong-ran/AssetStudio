@@ -12,7 +12,7 @@ from .values import Declared, Known, Node, Now, settled
 
 LANGUAGES = ("zh-CN", "en")  # what every text for a person needs
 OPTIONAL: Any = type("Optional", (), {"__repr__": lambda self: "OPTIONAL"})()
-# Where the page puts a field: the large text box, or the pictures beside it.
+# Where the page puts a field: the large text box, or the pictures beside it. The start form also has the mark (read.MARKED).
 BOXES = {"text": t.TEXT, "pictures": t.handed("picture")}
 KEYS = ("label", "default", "box", "names")
 
@@ -57,7 +57,8 @@ class Field:
         return out
 
 
-def read(raw: Any, place: str, types: Types) -> dict[str, Field]:
+def read(raw: Any, place: str, types: Types, boxes: Mapping[str, Type] = BOXES) -> dict[str, Field]:
+    """`boxes`: name -> what a field in it has to be."""
     faults = types.faults
     if not isinstance(raw, dict) or not raw:
         faults.add(place, "must be an object: name of a field -> type with a label")
@@ -68,13 +69,13 @@ def read(raw: Any, place: str, types: Types) -> dict[str, Field]:
         if not t.NAME.fullmatch(name):
             faults.add(at, f"a field is named with {t.NAMED}")
         if isinstance(one, dict):
-            found[name] = _field(one, at, types)
+            found[name] = _field(one, at, types, boxes)
         else:
             faults.add(at, f"must be a type with a label; it may also have {listed(KEYS[1:])}")
     return found
 
 
-def _field(raw: dict[str, Any], place: str, types: Types) -> Field:
+def _field(raw: dict[str, Any], place: str, types: Types, boxes: Mapping[str, Type]) -> Field:
     faults = types.faults
     kind = types.read({key: one for key, one in raw.items() if key not in KEYS}, place)
     entry = kind.items if kind.kind == "array" and kind.items else kind
@@ -87,8 +88,8 @@ def _field(raw: dict[str, Any], place: str, types: Types) -> Field:
         elif not t.empty(default) and entry.format in (*t.FILES, *t.ASSETS):
             faults.add(f"{place}.default", "a file or an asset of the person cannot be known beforehand; only null or [] can stand here")
     box = raw.get("box")
-    if "box" in raw and (not isinstance(box, str) or box not in BOXES or t.misfit(kind.but(null=False), BOXES[box])):
-        faults.add(f"{place}.box", "must be \"text\" for a text, or \"pictures\" for a picture or a list of pictures")
+    if "box" in raw and (not isinstance(box, str) or box not in boxes or t.misfit(kind.but(null=False), boxes[box])):
+        faults.add(f"{place}.box", "must be " + ", or ".join(f"\"{name}\" for {t.called(one)}" for name, one in boxes.items()))
         box = None
     return Field(kind, label, _names(raw, entry, place, faults), box, default)
 

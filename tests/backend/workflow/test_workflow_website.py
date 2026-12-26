@@ -20,20 +20,26 @@ from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
-from core_daemon.workflow.graphs import website
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 from joint_fixtures import box, chest, write_glb
 from other_programs import installed, started_instead
 from scripted_websites import Websites, fetch, websites  # noqa: F401  (fixture)
+from website_step import STEP
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
-WORKFLOW = "model_3d.website"
+@pytest.fixture
+def step(rt):
+    """That one step in place of the workflow of the 3D workshop."""
+    registry.load_builtin()
+    product = registry.get(STEP.id)
+    registry.register(STEP)
+    yield
+    registry.register(product)
 
 
 @pytest.fixture
-def sites(rt, websites) -> Websites:  # noqa: F811
-    registry.load_builtin()
+def sites(rt, step, websites) -> Websites:  # noqa: F811
     websites.online(rt.store)
     return websites
 
@@ -56,7 +62,7 @@ def picture() -> str:
 
 
 def start(runtime, title: str = "铜铃", **over) -> str:
-    return runtime.start(WORKFLOW, {"site": "tripo", "prompt": "a bronze bell", **over}, title=title, policy={"mode": "auto"})["run_id"]
+    return runtime.start(STEP.id, {"site": "tripo", "prompt": "a bronze bell", **over}, title=title, policy={"mode": "auto"})["run_id"]
 
 
 def question(runtime, run_id: str) -> dict:
@@ -88,16 +94,16 @@ def nothing(_visit) -> None:
 # ------------------------------------------------------------------ the model
 
 
-def test_the_form_gets_a_model_and_what_the_agent_chose(rt, sites, glb) -> None:
+def test_the_step_gets_a_model_and_what_the_agent_chose(rt, sites, glb) -> None:
     sites.script = [lambda visit: visit.make(glb, "低面模型，不带贴图，页面标价 20 积分")]
     run_id = start(rt, imageBase64=picture())
     digest = finish(rt, run_id)["output"]["digest"]
     (visit,), (told,) = sites.visits, sites.told
     assert digest["assetId"] == website_task.delivered(rt.store, visit.task).asset_id and digest["passed"] is True
-    assert digest["summary"] == digest["reply"] == digest["notices"][0] == "低面模型，不带贴图，页面标价 20 积分"
+    assert digest["summary"] == "低面模型，不带贴图，页面标价 20 积分"
     task = visit.task
     assert (task.site, task.description, task.good, task.label) == ("tripo", "a bronze bell", "", "铜铃")
-    assert Image.open(task.picture).size == (256, 192) and rt.detail(run_id)["inputPicture"]
+    assert Image.open(task.picture).size == (256, 192)
     assert told["timeout"] == const.const("wait.website")
     # The rules of the workflow first, then how the tool works, as the skill in effect on this computer says it.
     skill = agent_skills.parse_frontmatter(agent_skills.files_in_effect(rt.store, website_steps.SKILL)["SKILL.md"].decode())[1]
@@ -115,36 +121,16 @@ def test_the_agent_writes_to_the_person_in_the_language_of_the_run(rt, sites, gl
     assert "in the language ja" in sites.told[0]["instruction"]
 
 
-@pytest.mark.parametrize("sent, text", [
-    ({"site": None}, "tripo, meshy"), ({"site": "unknown"}, "tripo, meshy"), ({"site": "Tripo"}, "tripo, meshy"),
-    ({"prompt": " "}, "参考图"), ({"picture": "x.png"}, "picture"), ({"attachments": [{"path": "a.png"}]}, "图片栏"),
-    ({"imageBase64": "data:image/png;base64,!!!"}, "参考图"), ({"referencePath": __file__}, "参考图"),
-])
-def test_what_the_form_cannot_have_is_refused_before_anything_starts(rt, sites, sent, text) -> None:
-    with pytest.raises(Problem, match=text) as refused:
-        start(rt, **sent)
-    assert refused.value.status == 422 and not sites.told and rt.records.runs(limit=5) == []
-
-
-def test_without_the_desktop_app_or_a_program_that_can_do_it_nothing_starts(rt, sites, monkeypatch) -> None:
+def test_what_keeps_an_agent_from_the_websites_is_said(rt, sites, monkeypatch) -> None:
+    assert website_steps.hindrance(rt.store) is None
     with monkeypatch.context() as patch:
         installed(patch, "cursor")
-        with pytest.raises(Problem, match="Cursor Agent 不能操作建模网站"):
-            start(rt)
         # A run that is set to that program does not change with the settings, so it says that too.
         assert "重新开始一次" in website_steps.hindrance(rt.store, "cursor")
-        assert "重新开始一次" not in website_steps.hindrance(rt.store)
+        now = website_steps.hindrance(rt.store)
+        assert "Cursor Agent 不能操作建模网站" in now and "重新开始一次" not in now
     sites.offline()
-    with pytest.raises(Problem, match="桌面版没有在线"):
-        start(rt)
-
-
-def test_its_own_stored_input_starts_it_again(rt, sites, glb, other) -> None:
-    sites.script = [lambda visit: visit.make(glb), lambda visit: visit.make(other)]
-    first = rt.detail(finish(rt, start(rt, imageBase64=picture(), attachments=[]))["run_id"])
-    again = rt.detail(finish(rt, rt.start(WORKFLOW, first["input"])["run_id"])["run_id"])
-    assert first["input"] == again["input"] and set(first["input"]) == {"site", "prompt", "referencePath"}
-    assert sites.visits[0].task.id != sites.visits[1].task.id, "another run wants another model"
+    assert "桌面版没有在线" in website_steps.hindrance(rt.store)
 
 
 def test_doing_the_step_again_makes_another_model(rt, sites, glb, other) -> None:
@@ -458,7 +444,7 @@ def test_a_desktop_app_that_never_comes_is_waited_for_only_once(rt, websites, mo
 
 def test_a_crash_after_the_model_was_accepted_costs_no_second_session(rt, sites, glb, monkeypatch) -> None:
     sites.script = [lambda visit: visit.make(glb)]
-    done = website.website_steps.generate
+    done = website_steps.generate
     with monkeypatch.context() as patch:
         patch.setattr(website_steps, "generate", lambda *a, **k: done(*a, **k) and 1 / 0)
         run_id = start(rt)
@@ -522,9 +508,8 @@ def test_the_same_acts_of_the_agent_give_the_same_records_whatever_things_are_ca
 
 def test_neither_the_code_nor_the_instruction_knows_a_site_or_a_button() -> None:
     names = {text for site, row in provider_login.SITES.items() for text in (site, row["label"].lower(), row["domain"])}
-    for module in (website_steps, website):
-        source = Path(module.__file__).read_text(encoding="utf-8").lower()
-        assert not [name for name in names if name in source]
+    source = Path(website_steps.__file__).read_text(encoding="utf-8").lower()
+    assert not [name for name in names if name in source]
     words = ("generate now", "create", "export", "log in", "sign up", "confirm", "image to 3d", "text to 3d", "workspace", "my models",
              "button", "menu", "tab", "click")
     said = website_steps.INSTRUCTION.lower()

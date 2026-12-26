@@ -212,6 +212,7 @@ def fortress_parts() -> dict[str, Any]:
         parts.append({
             "id": pid, "label": pid.replace("_", " "), "assembly": extra.pop("assembly", "main"),
             "description": f"A {pid.replace('_', ' ')}.", "details": [f"{pid} detail"], "material": "steel",
+            "formType": "hard_surface",
             "embedIn": extra.pop("embedIn", []), "thin": extra.pop("thin", False), "inferred": extra.pop("inferred", []),
             "cropBox": [0.1, 0.1, 0.4, 0.4], "placements": places,
         })

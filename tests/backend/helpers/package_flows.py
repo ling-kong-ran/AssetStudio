@@ -35,7 +35,9 @@ PACKAGE = fx.read_sample(product=PRODUCT)
 def register() -> None:
     """Not when this is imported: the other tests of the same worker look at everything that is registered."""
     registry.register(fx.voice())
-    registry.register(build.definition(json.loads(json.dumps(fronts.front(PACKAGE))), id=ID, label="Guide", version=1, opened=lambda: PACKAGE, product=PRODUCT))
+    # In a workshop of its own: the registry takes one workflow for each, and only that of the app.
+    registry.register(dataclasses.replace(build.definition(
+        json.loads(json.dumps(fronts.front(PACKAGE))), id=ID, label="Guide", version=1, opened=lambda: PACKAGE, product=PRODUCT), domain=ID))
 
 
 def unregister() -> None:
@@ -90,7 +92,7 @@ def begin(world: World) -> dict[str, Any]:
     uploads.mkdir(parents=True, exist_ok=True)
     (uploads / "kitchen.png").write_bytes(picture("a kitchen"))
     stand = world.store.import_bytes(sample_glb(), "stand.glb", source="local")
-    return {**fx.FORM, "references": [{"type": "picture", "path": str(uploads / "kitchen.png")}], "stand": stand["id"]}
+    return {**fx.FORM, "references": [{"type": "picture", "path": str(uploads / "kitchen.png")}], "context": {"assetId": stand["id"]}}
 
 
 def decide(request: dict[str, Any]) -> dict[str, Any]:
@@ -102,5 +104,5 @@ def decide(request: dict[str, Any]) -> dict[str, Any]:
 
 
 FLOWS = {flow.name: flow for flow in (
-    Flow("every kind of step", ID, begin, answers, stops={"agree": True, "look": True, "sample": True, "accept": True}, decide=decide, needs_blender=True),
+    Flow("every kind of step", ID, "change", begin, answers, stops={"agree": True, "look": True, "sample": True, "accept": True}, decide=decide, needs_blender=True),
 )}

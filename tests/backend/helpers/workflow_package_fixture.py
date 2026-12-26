@@ -124,5 +124,5 @@ def _speak(state: Spoken) -> dict[str, Any]:
 
 def voice() -> WorkflowDefinition:
     graph = GraphSpec("main", Spoken, "speak", (NodeSpec("speak", "Speak", "all", fn=_speak),), output=lambda state: {"sound": state["sound"]})
-    return WorkflowDefinition(id="demo.voice", domain="sfx", label="Voice", graphs={"main": graph}, stages=(StageSpec("all", "All"),),
+    return WorkflowDefinition(id="demo.voice", domain="voice", label="Voice", graphs={"main": graph}, stages=(StageSpec("all", "All"),),
                               version=VOICE.version, digest=lambda state: {"assetId": None, "passed": True, "summary": ""})

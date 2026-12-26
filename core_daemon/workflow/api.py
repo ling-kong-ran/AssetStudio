@@ -37,6 +37,7 @@ from .channels.webhook import verify as verify_signature
 from .package import api as package_api
 from .records import Records
 from .runtime import WorkflowRuntime
+from .types import END
 
 logger = logging.getLogger(__name__)
 
@@ -189,8 +190,8 @@ def _definition_shape(defn) -> dict[str, Any]:
     def destinations(graph, spec):
         targets = list(dict.fromkeys([spec.next, *spec.routes] if spec.route else [spec.next]))
         for target in targets:
-            if not target or target == "__end__":
-                if graph.parent_node and (not spec.hidden or not spec.routes or target == "__end__"):
+            if not target or target == END:
+                if graph.parent_node and (not spec.hidden or not spec.routes or target == END):
                     yield from destinations(above[graph.parent_node], specs[above[graph.parent_node].name][graph.parent_node])
             elif target in children:
                 for child in children[target]:
@@ -222,13 +223,15 @@ def _definition_shape(defn) -> dict[str, Any]:
             listed.add(spec.id)
             edges = list(dict.fromkeys(visible_successors(graph, spec)))
             back = [k for k in edges if order.get(k, 0) < order.get(spec.id, 0)]
-            nodes.append({"id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by,
+            nodes.append({"id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by, "when": list(spec.when),
                           "saves": spec.saves, "redo": spec.redo, "canReview": spec.review is not None,
                           "skills": list(spec.skills), "hears": list(spec.hears), "exports": spec.exports, "returnsTo": back,
                           "nextNodes": [k for k in edges if k not in back]})
     return {
         "id": defn.id, "version": defn.version, "domain": defn.domain, "label": defn.label, "summary": defn.summary,
-        "starts": defn.starts, "default": defn.default, "stages": [{"id": s.id, "label": s.label} for s in defn.stages],
+        "paid": defn.package is not None, "target": defn.target, "needs": [list(group) for group in defn.needs],
+        "targetNeeds": [list(group) for group in defn.target_needs], "options": dict(defn.options),
+        "stages": [{"id": s.id, "label": s.label} for s in defn.stages],
         "nodes": nodes, "keyStops": sorted(defn.key_stops), "everyStops": sorted(defn.every_stops),
     }
 

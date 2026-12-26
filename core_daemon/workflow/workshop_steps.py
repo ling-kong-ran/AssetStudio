@@ -1,33 +1,36 @@
-"""The steps of the workflows in which an agent works with a workshop's own tools: look, make, check.
+"""The steps in which an agent works with a workshop's own tools: look, make, check.
 
-All workshops share them. A workshop differs only in its `Workshop` entry below: which skills its agent gets, what
-counts as made, and how the result is checked. The agent's session is the body of the `make` step, so stopping,
-continuing, answering and going back work as in every other workflow.
+All workshops share them, as the way a run takes for what no designing model can do. A workshop differs only in its
+`Workshop` entry below: which skills its agent gets, what counts as made, and how the result is checked. The agent's session
+is the body of the `make` step, so stopping, continuing, answering and going back work as in every other step.
 """
 
 from __future__ import annotations
 
 import hashlib
+import operator
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, TypedDict
+from typing import Annotated, Any, Callable, TypedDict
 
 from .. import (
-    agent_files, ai, delivery_audit, live_turns, motion_quality, motion_tools, references, rig_linter, scenes, turn_work,
+    agent_files, ai, delivery_audit, live_turns, model_limit, motion_quality, motion_tools, references, rig_linter, scenes, turn_work,
 )
 from ..i18n import tr
 from ..motion_design import clips as motion_clips
+from ..motion_design import limit as motion_limit
 from ..motion_design import make as motion_make
 from ..motion_design import measure as motion_measure
 from ..motion_design.rig import STANDARD, write_clip
 from ..sound_design import library as sounds
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
-from . import gates, open_work, workshop_instructions
+from ..vfx import design as effect_design
+from . import gates, inputs, open_work, stages, workshop_instructions
 from .motion_steps import steps as motion_steps
 from .scene_steps import steps as scene_steps
-from .types import Cancelled, InterruptRequest, ResumeDecision, State
+from .types import Cancelled, InterruptRequest, NodeSpec, ResumeDecision, RunKind, State
 
 
 class Finding(TypedDict):
@@ -46,29 +49,28 @@ class Report(TypedDict, total=False):
     items: list[dict[str, Any]]
     # Results that are not there any more: an agent throws attempts away.
     gone: list[str]
+    # What changed besides the marked part of the item, and why nobody can tell.
+    strayed: list[str]
+    unseen: str
 
 
 class WorkshopState(TypedDict, total=False):
+    """What these steps need in the state of a workshop's graph."""
+
     prompt: str
     attachments: list[dict[str, Any]]
-    # What the box sends along with the text (Workshop.context / .target).
+    # What the box sends along with the text, the marked item under the key Workshop.target.
     context: dict[str, Any]
     cli: str | None
-    # The item an edit is about.
-    target: str | None
-    parts: list[str]
-    snips: list[dict[str, str]]
-    referencePath: str | None
-    jobId: str | None
-    budget: dict[str, Any] | None
     # What the open workspace had before the agent touched it.
     before: list[Finding]
     made: dict[str, Any]
     report: Report
     corrections: str
-    round: int
+    corrected: int
     again: bool
     passed: bool
+    notices: Annotated[list[str], operator.add]
 
 
 def _finding(code: str, text: Any) -> Finding:
@@ -113,11 +115,25 @@ def _models(store: Any, turn_id: str, key: str) -> list[str]:
 # ---------------------------------------------------------------- the checks
 
 
+def _beside_the_mark(ctx: Any, target: str, compare: Callable[[], list[str]]) -> Report:
+    """What changed besides the marked part of `target`, or why nobody can tell: the original may be deleted since."""
+    if not _present([target], ctx.store.asset):
+        return {"unseen": tr("修改前的那一份已经从资产库里删除")}
+    return {"strayed": compare()}
+
+
 def _check_motion(ctx: Any, ids: list[str], state: State) -> Report:
-    data = ctx.store.read_asset_bytes(ids[0], purpose="internal")
+    marked, target = state.get("mark"), edited("motion", state.get("context") or {})
+    beside = _beside_the_mark(ctx, target, lambda: motion_limit.strayed(ctx.store, target, ids[0], marked)) \
+        if marked and target and target != ids[0] else {}
+    return {**_motion_report(ctx, ids[0]), **beside}
+
+
+def _motion_report(ctx: Any, ident: str) -> Report:
+    data = ctx.store.read_asset_bytes(ident, purpose="internal")
     if not inspect_glb_bytes_meta(data)["mesh_count"]:
         # A clip without a body is measured and drawn on the library's own.
-        motion = motion_clips.opened(ctx.store, {"assetId": ids[0]})["motion"]
+        motion = motion_clips.opened(ctx.store, {"assetId": ident})["motion"]
         kin = motion_quality.evaluate_glb_kinematics(write_clip(motion, "check"), skeleton_standard=STANDARD)
         slides = [i for i in rig_linter.motion_issues(kin) if i["code"] == "FOOT_SKATING"]  # the rest the body's own check sees
         shown = motion_make.pictures(None, motion, ctx.new_dir(), "motion")
@@ -127,7 +143,7 @@ def _check_motion(ctx: Any, ids: list[str], state: State) -> Report:
             "items": [{"id": f"m{n:02d}", "label": tr("{n} 秒", n=f"{row['seconds']:.2f}"), "imagePath": row["path"], "status": "pending"}
                       for n, row in enumerate(shown["moments"])]}
     result = motion_tools.render_motion_audit(
-        ctx.store, ids[0], num_frames=motion_steps.AUDIT_FRAMES, make_mp4=False, include_hand_closeup=False,
+        ctx.store, ident, num_frames=motion_steps.AUDIT_FRAMES, make_mp4=False, include_hand_closeup=False,
         run_linter=True)
     linter = result.get("linter") or {}
     for warning in result.get("warnings") or []:
@@ -152,18 +168,52 @@ def _check_model(ctx: Any, ids: list[str], state: State) -> Report:
     limit = (state.get("budget") or {}).get("maxTriangles")
     if limit and found["triangles"] > limit:
         problems.append(_finding("budget", tr("有 {n} 个三角面，超过预算 {limit}", n=found["triangles"], limit=limit)))
-    return {"checked": True, "problems": problems, "items": []}
+    source, parts = edited("model_3d", state.get("context") or {}), state.get("parts")
+
+    def compare() -> list[str]:
+        with ctx.store.open_asset_path(source) as before, ctx.store.open_asset_path(ids[0]) as after:
+            return model_limit.strayed(before, after, parts)
+
+    beside: Report = {}
+    if parts and source and source != ids[0]:
+        try:
+            beside = _beside_the_mark(ctx, source, compare)
+        except (ValueError, KeyError) as exc:  # the models cannot be compared; any other failure says nothing about them
+            beside = {"unseen": str(exc)}
+    return {"checked": True, "problems": problems, "items": [], **beside}
+
+
+def placed_effect(ctx: Any, ident: str) -> dict[str, Any]:
+    """The effect with this id in the open scene of the effects workshop."""
+    for item in open_work.read(ctx, "vfx")["scene"]["items"]:
+        if item["id"] == ident:
+            return item
+    raise _fail(tr("找不到要修改的特效"))
+
+
+def opened_effect(ctx: Any, ident: str) -> dict[str, Any]:
+    """The same effect to change its design. That of a paid preset is opened for this step alone, which takes the account's
+    leave: `vfx` is None without it, and `unavailable` says why."""
+    item = placed_effect(ctx, ident)
+    if not item.get(scenes.WITHHELD):
+        return item
+    return scenes.opened_item(open_work.answer(ctx, {"type": "item.read", "target": "vfx", "id": ident}, sealed=True))
 
 
 def _check_effects(ctx: Any, ids: list[str], state: State) -> Report:
     placed = {item["id"]: item for item in open_work.read(ctx, "vfx")["scene"]["items"]}
-    problems = []
+    problems, strayed, unseen, target = [], [], "", edited("vfx", state.get("context") or {})
+    if state.get("own") is not None and target in ids and target in placed:
+        if placed[target].get("vfx") and "graph" in state:
+            strayed = effect_design.strayed(state["graph"], placed[target]["vfx"], state["own"])
+        else:
+            unseen = tr("付费特效的方案不公开")
     for item in (placed[i] for i in ids if i in placed):
         if not item.get("vfx"):
             continue  # a cloud preset that is only named; its design was checked when it was published
         problems += [_finding(f"{item['id']}:{p['path']}", f"{item['name']} · {p['path']}: {p['message']}")
                      for p in vfx_api.report(item["vfx"])["problems"]]
-    return {"checked": True, "problems": problems, "gone": [i for i in ids if i not in placed]}
+    return {"checked": True, "problems": problems, "gone": [i for i in ids if i not in placed], "strayed": strayed, "unseen": unseen}
 
 
 def _scene_findings(ctx: Any) -> list[Finding]:
@@ -189,8 +239,8 @@ def _need_asset(store: Any, _ctx: Any, ident: str) -> None:
 
 
 def _need_effect(_store: Any, ctx: Any, ident: str) -> None:
-    if ctx and all(item["id"] != ident for item in open_work.read(ctx, "vfx")["scene"]["items"]):
-        raise _fail(tr("找不到要修改的特效"))
+    if ctx:
+        placed_effect(ctx, ident)
 
 
 # ---------------------------------------------------------------- the workshops
@@ -205,14 +255,12 @@ class Workshop:
     check: Callable[[Any, list[str], State], Report]
     # What the review looks like (types.InterruptKind).
     review: str
-    # The keys the box may send for a new request, and besides them for an edit; `target` names the item to edit.
-    context: frozenset[str] = frozenset()
-    edits: frozenset[str] = frozenset()
+    # The key of the context that names the marked item.
     target: str | None = None
-    # Refuses an edit of something that is gone: before the run, without a `ctx`, and once more before the agent is paid.
+    # Refuses a change of something that is gone: before the run, without a `ctx`, and once more before the agent is paid.
     need: Callable[[Any, Any, str], None] | None = None
-    # The results are entries of the library: every version stays, and an edit's original can be checked afterwards. In the other
-    # workshops the agent changes what is open in the window (open_work).
+    # The results are entries of the library: every version stays, and the original of a change can be checked afterwards. In the
+    # other workshops the agent changes what is open in the window (open_work).
     library: bool = False
     # A picture or a video the agent has ordered is something made, also when that is all.
     media: bool = True
@@ -222,23 +270,19 @@ WORKSHOPS: dict[str, Workshop] = {
     "motion": Workshop(
         skills=("assetstudio-motion", "assetstudio-character-assembly"),
         made=lambda store, turn: _models(store, turn, "animation_count"), check=_check_motion, review="gallery_review",
-        context=frozenset({"targetModelId"}),
-        edits=frozenset({"assetId", "assetName", "currentFrame", "currentTime", "totalFrames", "selectedBone"}),
         target="assetId", need=_need_asset, library=True),
     "scene": Workshop(
         skills=("assetstudio-scene", "assetstudio-scene/direct-and-export", "assetstudio-vfx"),
         made=lambda store, turn: [p for p in turn_work.of(store, turn, "workspace") if p == "scene"],
-        check=_check_scene, review="viewport_review",
-        context=frozenset({"frame", "selectedActorId", "selectedItemId", "selectedAudioId", "selectedName"})),
+        check=_check_scene, review="viewport_review"),
     "vfx": Workshop(
         skills=("assetstudio-vfx", "assetstudio-vfx/design"),
         made=lambda store, turn: turn_work.of(store, turn, "vfx_item"),
-        check=_check_effects, review="viewport_review",
-        edits=frozenset({"itemId", "itemName", "frame", "layerId"}), target="itemId", need=_need_effect),
+        check=_check_effects, review="viewport_review", target="itemId", need=_need_effect),
     "model_3d": Workshop(
         skills=("assetstudio-modeling/edit-model", "assetstudio-modeling/geometry-and-forms"),
         made=lambda store, turn: _models(store, turn, "mesh_count"), check=_check_model, review="viewport_review",
-        edits=frozenset({"assetId"}), target="assetId", need=_need_asset, library=True, media=False),
+        target="assetId", need=_need_asset, library=True, media=False),
 }
 
 
@@ -341,11 +385,14 @@ def check(state: State) -> dict[str, Any]:
         return {"made": made, "report": {"checked": False, "known": [], "items": [], "problems": [
             _finding("not_checked", tr("没能检查结果：{reason}", reason=str(exc)))]}}
     before = {f["code"] for f in old}
+    notices = [tr("选中的部分之外也变了：{places}", places="、".join(report["strayed"]))] if report.get("strayed") else []
+    if report.get("unseen"):
+        notices.append(tr("没能核对选中的部分之外有没有变：{why}", why=report["unseen"]))
     out: dict[str, Any] = {"made": made, "report": {
         "checked": report["checked"], "items": report.get("items") or [],
         "problems": [f for f in report["problems"] if f["code"] not in before],
         "known": [f for f in report["problems"] if f["code"] in before],
-    }}
+    }, "notices": notices}
     if report.get("gone"):  # neither a correction nor a later request can be about these
         ids = [i for i in made["ids"] if i not in report["gone"]]
         out["made"] = {**made, "ids": ids, "id": ids[0] if ids else None}
@@ -371,7 +418,7 @@ def review_check(state: State) -> InterruptRequest | None:
             {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
             {"action": "abort", "label": tr("放弃"), "style": "danger"},
         ],
-        "data": {"reply": made["reply"]},
+        "data": {"reply": made["reply"], "notes": state.get("notices") or []},
     }
 
 
@@ -379,7 +426,7 @@ def judge_check(state: State) -> ResumeDecision:
     """Unattended: what the check found goes back to the agent, at most `maxRework` times."""
     report = state["report"]
     if (state["made"]["ids"] and report["checked"] and report["problems"]
-            and int(state.get("round") or 0) < int(gates.context().policy()["maxRework"])):
+            and int(state.get("corrected") or 0) < int(gates.context().policy()["maxRework"])):
         return {"action": "revise", "note": "\n".join(f"- {f['text']}" for f in report["problems"])}
     return {"action": "approve"}
 
@@ -389,8 +436,11 @@ def apply_check(state: State, decision: ResumeDecision) -> dict[str, Any]:
     if decision["action"] == "revise":
         labels = {item["id"]: item["label"] for item in state["report"]["items"]}
         notes = [f"- {labels.get(key, key)}: {row['note']}" for key, row in said.items() if row.get("note")]
-        return {"corrections": "\n".join([*filter(None, [decision.get("note")]), *notes]),
-                "round": int(state.get("round") or 0) + 1, "again": True}
+        # Places circled in the result belong to this correction. The parts of the request stay marked until others are picked.
+        pointed = {"parts": decision.get("selectedParts") or state.get("parts") or [],
+                   "snips": [{"label": f"place {i}", "image": path} for i, path in enumerate(decision.get("viewportSnips") or [], 1)]}
+        return {"corrections": "\n".join([*filter(None, [decision.get("note")]), *notes]), **(pointed if gates.context().domain == "model_3d" else {}),
+                "corrected": int(state.get("corrected") or 0) + 1, "again": True}
     accepted = decision.get("sourceChannel") != "autopilot" and bool(state["made"]["ids"])
     update: dict[str, Any] = {"again": False, "passed": accepted or not state["report"]["problems"]}
     picked = next((key for key, row in said.items() if row.get("pick")), None)
@@ -406,10 +456,23 @@ def validate_check(decision: ResumeDecision, state: State) -> None:
     if decision["action"] == "revise" and not decision.get("note") and not any(
             row.get("note") for row in (decision.get("itemDecisions") or {}).values()):
         raise Problem(422, tr("请写下要改什么"), code="WORKFLOW_BAD_DECISION")
+    if gates.context().domain != "model_3d":
+        gates.refuse_unused(decision, "selectedParts", "viewportSnips")
 
 
 def route_check(state: State) -> str | None:
     return "make" if state.get("again") else None
+
+
+def nodes(domain: str, when: tuple[RunKind, ...] = ()) -> tuple[NodeSpec, NodeSpec]:
+    """The agent's step and the check of its work, for the graph of a workshop. `when` is empty where only the answer of the
+    designing model leads there."""
+    return (
+        NodeSpec(id="make", label=tr("Agent 制作"), stage=stages.MAKE.id, by="ai", fn=make, guided=True, skills=WORKSHOPS[domain].skills, next="check", when=when,
+                 saves=tr("Agent 做出的内容和它的说明"), redo=tr("重新制作"), writes=("made",)),
+        NodeSpec(id="check", label=tr("检查结果"), stage=stages.LOOK.id, fn=check, review=review_check, judge=judge_check, apply=apply_check,
+                 route=route_check, routes=("make",), validate_decision=validate_check, when=when,
+                 saves=tr("检查报告"), redo=tr("只重新检查，不重新制作"), reads=("made",), writes=("made", "report", "passed")))
 
 
 # ---------------------------------------------------------------- input and outcome
@@ -437,7 +500,11 @@ def picture_of(store: Any, raw: Any, what: str) -> str:
     return str(path)
 
 
-def _model_input(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
+MODEL_INPUT = frozenset({"parts", "snips", "imageBase64", "referencePath", "jobId", "budget"})
+
+
+def model_input(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
+    """What goes with a change of a model beside its `context`, checked."""
     parts, snips, budget = raw.get("parts") or [], raw.get("snips") or [], raw.get("budget")
     reference = raw.get("imageBase64") or raw.get("referencePath")
     if not isinstance(parts, list) or not all(isinstance(p, str) and p.strip() for p in parts):
@@ -459,32 +526,28 @@ def attachments_of(store: Any, raw: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in raw or []]
 
 
-def prepare(domain: str, *, edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
-    """Check what the box sent and complete it."""
-    shop = WORKSHOPS[domain]
-    allowed = {"prompt", "attachments", "context", "cli"}
-    if domain == "model_3d":
-        allowed |= {"parts", "snips", "imageBase64", "referencePath", "jobId", "budget"}
-    if set(raw) - allowed:
-        raise _fail(tr("不认识的输入：{names}", names=", ".join(sorted(set(raw) - allowed))))
-    context = raw.get("context") or {}
-    keys = shop.context | (shop.edits if edit else frozenset())
-    if not isinstance(context, dict) or set(context) - keys or not all(
-            value is None or isinstance(value, (str, int, float)) for value in context.values()):
-        raise _fail(tr("输入框附带的信息无效，可以有：{names}", names=", ".join(sorted(keys)) or "-"))
-    data = {"cli": raw.get("cli"), "prompt": str(raw.get("prompt") or "").strip(), "attachments": attachments_of(store, raw.get("attachments")),
-            "context": {key: value for key, value in context.items() if value not in (None, "")},
-            **(_model_input(store, raw) if domain == "model_3d" else {})}
-    if not (data["prompt"] or data["attachments"] or data.get("snips") or data.get("referencePath")):
-        raise _fail(tr("请输入指令描述"))
-    if edit:
-        target = edited(domain, data["context"])
+def taken(domain: str, store: Any, raw: dict[str, Any], keys: frozenset[str], more: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """What the box sent for the agent, checked. `keys` are those its `context` may have, `more` further fields of the input that
+    the caller checks. Where a workshop has a target it has to be there."""
+    if unknown := {key for key in set(raw) - {"prompt", "attachments", "context", "cli", "cliModel"} - more if raw[key] is not None}:
+        raise _fail(tr("修改选中的内容时不能同时给：{names}", names=", ".join(sorted(unknown))) if WORKSHOPS[domain].target
+                    else tr("不认识的输入：{names}", names=", ".join(sorted(unknown))))
+    context, prompt = context_of(raw.get("context"), keys), raw.get("prompt")
+    if prompt is not None and not isinstance(prompt, str):
+        raise _fail(tr("提示词必须是文本"))
+    if WORKSHOPS[domain].target:
+        target = edited(domain, context)
         if not target:
-            raise _fail(tr("没有说明要修改哪一个：缺少 {key}", key=shop.target))
-        shop.need(store, None, target)
-    if data["context"].get("targetModelId"):
-        _need_asset(store, None, str(data["context"]["targetModelId"]))
-    return data
+            raise _fail(tr("没有说明要修改哪一个：缺少 {key}", key=WORKSHOPS[domain].target))
+        WORKSHOPS[domain].need(store, None, target)
+    return {**inputs.program_of(raw), "prompt": (prompt or "").strip(), "attachments": attachments_of(store, raw.get("attachments")), "context": context}
+
+
+def context_of(raw: Any, keys: frozenset[str]) -> dict[str, Any]:
+    if raw is not None and (not isinstance(raw, dict) or set(raw) - keys or not all(
+            value is None or isinstance(value, (str, int, float)) for value in raw.values())):
+        raise _fail(tr("输入框附带的信息无效，可以有：{names}", names=", ".join(sorted(keys))))
+    return {key: value for key, value in (raw or {}).items() if value not in (None, "")}
 
 
 def edited(domain: str, context: dict[str, Any]) -> str | None:
@@ -496,10 +559,13 @@ def edited(domain: str, context: dict[str, Any]) -> str | None:
 def edit_context(key: str, target: str) -> dict[str, str]:
     """The context the box would send with `target`, an asset id or the `resultId` of a finished run, selected. `key` is
     the workflow's `target`."""
-    if key == "artboardId":
-        project, _, board = target.partition("/")
-        return {"projectId": project, key: board}
-    return {key: target}
+    project, _, board = target.partition("/") if key == "artboardId" else ("", "", target)
+    context = {**({"projectId": project} if key == "artboardId" else {}), key: board}
+    # The box leaves out what is empty, and a request without its target makes something new.
+    for name, value in context.items():
+        if not value.strip():
+            raise _fail(tr("没有说明要修改哪一个：缺少 {key}", key=name))
+    return context
 
 
 def digest(domain: str, state: State) -> dict[str, Any]:
@@ -510,7 +576,7 @@ def digest(domain: str, state: State) -> dict[str, Any]:
     out: dict[str, Any] = {
         "assetId": ident if shop.library else None, "resultId": ident, "passed": passed, "reply": reply,
         "summary": reply.splitlines()[0][:160] if reply else tr("Agent 没有留下说明"),
-        "notices": [text for text in [reply, *(tr("原来就有的问题：{what}", what=f["text"]) for f in report.get("known") or [])] if text],
+        "notices": [text for text in [reply, *(state.get("notices") or []), *(tr("原来就有的问题：{what}", what=f["text"]) for f in report.get("known") or [])] if text],
     }
     if domain == "vfx" and ident:
         out["itemId"] = ident

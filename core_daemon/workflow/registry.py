@@ -1,7 +1,7 @@
-"""Registry of the workflows, keyed by workflow id. A workshop (domain) can offer any number of them.
+"""Registry of the workflows, keyed by workflow id. The app brings exactly one for each workshop (domain).
 
-The built-in ones register themselves here. Paid ones (package/paid.py) belong to an account and are not in `all` and `of`;
-`get` finds one that is offered now, and `of_run` builds the one a run was made with from what the run keeps of it."""
+The built-in ones register themselves here. Further ones are paid (package/paid.py), belong to an account and are not in `all`
+and `of`; `get` finds one that is offered now, and `of_run` builds the one a run was made with from what the run keeps of it."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Any
 from .. import store
 from ..presets import store as preset_store
 from ..i18n import SOURCE_LOCALE, current_locale, retranslate, tr, use_locale
-from .types import Starts, WorkflowDefinition
+from .types import WorkflowDefinition
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -34,8 +34,8 @@ def unknown(workflow: str) -> store.Problem:
 
 
 def register(defn: WorkflowDefinition) -> None:
-    """Add a workflow, or replace the one with the same id. Refuses a second default for the same way of starting
-    in the same workshop: which one a request without a choice gets must never depend on the import order."""
+    """Add a workflow, or replace the one with the same id. Refuses a second one for the same workshop: making and changing are
+    the same workflow, and which one a request gets must never depend on the import order."""
     if not _ID.fullmatch(defn.id):
         raise ValueError(f"workflow id {defn.id!r} must be dotted lower-case words, such as 'model_3d.standard'")
     if defn.package is not None or preset_store.family_of(defn.id) == "workflow":
@@ -44,13 +44,12 @@ def register(defn: WorkflowDefinition) -> None:
         raise ValueError(f"workflow {defn.id!r} needs a version of 1 or more")
     if not 1 <= defn.input_since <= defn.version:
         raise ValueError(f"workflow {defn.id!r}: input_since must be one of its versions, 1 to {defn.version}")
-    if (defn.starts == "edit") != bool(defn.target):
-        raise ValueError(f"workflow {defn.id!r}: one that starts as an edit, and only that, says what its target is")
+    if defn.target_needs and not defn.target:
+        raise ValueError(f"workflow {defn.id!r} says what a change needs, but not what is changed (target)")
     with _lock:
-        if defn.default:
-            for other in _definitions.values():
-                if other.id != defn.id and other.default and (other.domain, other.starts) == (defn.domain, defn.starts):
-                    raise ValueError(f"{defn.id!r} and {other.id!r} are both the default of {defn.domain!r} ({defn.starts})")
+        for other in _definitions.values():
+            if other.id != defn.id and other.domain == defn.domain:
+                raise ValueError(f"{defn.id!r}: the workshop {defn.domain!r} has the workflow {other.id!r} already")
         _definitions[defn.id] = defn
 
 
@@ -101,7 +100,8 @@ def of_run(run: dict[str, Any]) -> WorkflowDefinition:
         return paid.definition(run["package"])
     defn = find(run["workflow_id"])
     if defn is None:
-        raise unknown(run["workflow_id"])
+        raise store.Problem(409, tr("这个版本的应用里没有做这个运行的工作流，不能接着做；请重新开始一次"), code="WORKFLOW_UNKNOWN",
+                            extra={"value": run["workflow_id"]})
     return defn
 
 
@@ -123,18 +123,12 @@ def need_fit(run: dict[str, Any]) -> None:
         raise store.Problem(409, tr("这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次"), code="WORKFLOW_VERSION_CHANGED")
 
 
-def of(domain: str, starts: Starts | None = None) -> list[WorkflowDefinition]:
-    """The workflows of a workshop, its default first."""
-    found = [d for d in all() if d.domain == domain and starts in (None, d.starts)]
-    return sorted(found, key=lambda d: not d.default)
-
-
-def default(domain: str, starts: Starts) -> WorkflowDefinition:
-    """What a request of this workshop runs when it names no workflow."""
-    for defn in of(domain, starts):
-        if defn.default:
+def of(domain: str) -> WorkflowDefinition:
+    """The workflow the app brings for a workshop."""
+    for defn in all():
+        if defn.domain == domain:
             return defn
-    raise store.Problem(404, tr("这个工坊没有默认工作流：{domain}", domain=domain), code="WORKFLOW_UNKNOWN")
+    raise KeyError(domain)
 
 
 def all() -> list[WorkflowDefinition]:  # noqa: A001 - the contract names it `all`

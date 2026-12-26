@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { ChevronDown, Check, Circle, ExternalLink, LogIn, Maximize2, MessageSquarePlus, Minimize2, RotateCcw, TriangleAlert, CircleCheck, X, ZoomIn } from "lucide-react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
+import { ChevronDown, Check, Circle, ExternalLink, LogIn, Maximize2, Minimize2, RotateCcw, TriangleAlert, CircleCheck, X, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
 import { FieldControl, type Change } from "./AskedFields";
@@ -9,12 +9,14 @@ import AudioReview from "./AudioReview";
 import { FILE_ENDINGS, handedIn, isOpen, questionField, wrongWith, type AskedField, type QuestionField } from "./fields";
 import ItemPictures from "./ItemPictures";
 import { ValueShown } from "./Shown";
-import { GateBar, QuestionText, optionClass } from "./StageApprovalBar";
+import { GateBar, QuestionText, notesOf, optionClass } from "./StageApprovalBar";
 import { DaemonImage, LargePicture, Layer, Modal, runFileUrl } from "./ui";
 import { messageOf } from "../useProduction";
-import type { InterruptItem, InterruptOption, InterruptRequest, OutputFile, ResumeDecision } from "./types";
+import type { DecisionAction, InterruptItem, InterruptOption, InterruptRequest, OutputFile, ResumeDecision } from "./types";
 
 type Send = (decision: Omit<ResumeDecision, "interruptId">) => void;
+/** What the person has set on the items and fields of an open review so far, as this answer sends it. */
+export type Verdicts = (action: DecisionAction) => Pick<ResumeDecision, "itemDecisions" | "formValues">;
 interface ItemState { ok: boolean; note: string; backend?: string }
 interface BackendChoice { id: string; label: string }
 /** What a question of a workflow package asks for (core_daemon/workflow/kinds/person.py): to agree, to pick one entry, or to
@@ -29,7 +31,7 @@ const backendChoices = (item: InterruptItem): BackendChoice[] => {
 const warningsOf = (item: InterruptItem) => Array.isArray(item.meta?.warnings) ? (item.meta!.warnings as unknown[]).filter((w): w is string => typeof w === "string") : [];
 /** What was found on an entry, in a line on its card. */
 const saidOf = (item: InterruptItem) => str(item.meta?.audit) ?? warningsOf(item)[0];
-const currentBackend = (item: InterruptItem) => str(item.editableFields?.backend) ?? str(item.meta?.backend);
+const currentBackend = (item: InterruptItem) => str(item.editableFields?.backend);
 const reviewPriority = (item: InterruptItem) => item.status === "error" ? 0 : item.status === "warning" ? 1 : 2;
 
 /** Less than this, and what stands around the picture of a card leaves nothing of it: the name and the buttons share a line then. */
@@ -41,7 +43,7 @@ function ownWidth(one: HTMLElement): number {
   text.selectNodeContents(one);
   return text.getBoundingClientRect().width;
 }
-/** The place a question has: how high a card may be to be seen as a whole, and whether the foot is too narrow for the text field. */
+/** The place a question has: how high a card may be to be seen as a whole, and whether the foot is too narrow for all that stands in it. */
 function usePlace(panel: RefObject<HTMLElement | null>, large: boolean) {
   const [place, setPlace] = useState({ room: 0, tight: false });
   const measure = useRef(() => {});
@@ -50,8 +52,8 @@ function usePlace(panel: RefObject<HTMLElement | null>, large: boolean) {
     const cards = body.querySelector<HTMLElement>(".wf-cards"), above = cards ? cards.offsetTop - (body.firstElementChild as HTMLElement).offsetTop : 0;
     const room = Math.max(0, Math.floor(parseFloat(getComputedStyle(panel.current!).maxHeight) - head.offsetHeight - foot.offsetHeight - parseFloat(inner.paddingTop) - parseFloat(inner.paddingBottom) - above));
     const line = Array.from(foot.children).filter((one): one is HTMLElement => one instanceof HTMLElement && !one.matches(".spacer, [data-write]"));
-    const field = parseFloat(row.getPropertyValue("--wf-note-least")), gap = parseFloat(row.columnGap);
-    const needed = line.reduce((sum, one) => sum + ownWidth(one) + gap, field + gap) + parseFloat(row.paddingLeft) + parseFloat(row.paddingRight);
+    const gap = parseFloat(row.columnGap), field = foot.querySelector("[data-write]") ? parseFloat(row.getPropertyValue("--wf-note-least")) + gap : 0;
+    const needed = line.reduce((sum, one) => sum + ownWidth(one) + gap, field) + parseFloat(row.paddingLeft) + parseFloat(row.paddingRight);
     const tight = needed > foot.clientWidth;
     setPlace((now) => (now.room === room && now.tight === tight ? now : { room, tight }));
   };
@@ -66,7 +68,7 @@ function usePlace(panel: RefObject<HTMLElement | null>, large: boolean) {
   return { ...place, low: place.room < LOW };
 }
 
-export default function InterruptOverlay({ request: raw, given, more, ends, busy, error, onSend, onCollapse }: {
+export default function InterruptOverlay({ request: raw, given, more, ends, busy, error, box, verdicts, onSend, onCollapse }: {
   request: InterruptRequest;
   /** The answer that could not be used, when that is why the question is open again: it is there to be corrected. */
   given?: Omit<ResumeDecision, "interruptId"> | null;
@@ -75,6 +77,9 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   ends?: boolean;
   busy: boolean;
   error?: string;
+  /** The workshop's box while it answers this question. In the large window, which covers it, its text is written here. */
+  box: { text: string; write: (text: string) => void } | null;
+  verdicts: Ref<Verdicts>;
   onSend: Send;
   onCollapse: () => void;
 }) {
@@ -105,10 +110,9 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...given?.formValues }));
   const editedOutline = outline && (!!values.placement || (Array.isArray(values.strokes) && !!values.strokes.length));
   const [picked, setPicked] = useState<string | null>(() => Object.entries(given?.itemDecisions ?? {}).find(([, d]) => d.pick)?.[0] ?? null);
-  const [note, setNote] = useState(given?.note ?? "");
   const [zoom, setZoom] = useState<InterruptItem | "reference" | null>(null);
   const [large, setLarge] = useState(false);
-  const [writing, setWriting] = useState(false);
+  const note = box?.text.trim() ?? "";
   const root = useRef<HTMLElement>(null);
   const place = usePlace(root, large);
   const fields = useMemo(() => (Array.isArray(request.data?.fields) ? (request.data!.fields as QuestionField[]).map(questionField) : []), [request.data]);
@@ -118,7 +122,12 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   const referenceLabel = str(request.data?.referenceLabel) ?? t("参考图");
   const beside = reference ?? (zoom && zoom !== "reference" ? zoom.referenceUrl : undefined); // what an enlarged item is held against
 
-  useEffect(() => { root.current?.focus(); }, [large]);
+  useEffect(() => {
+    // Who is in the middle of writing goes on writing: what is typed next would be lost here.
+    const at = document.activeElement;
+    if (!large && at?.matches("input[type=text], textarea") && (at as HTMLInputElement).value) return;
+    root.current?.focus();
+  }, [large]);
   useEffect(() => {
     if (zoom || large) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape" && root.current?.contains(document.activeElement)) { e.stopPropagation(); onCollapse(); } };
@@ -130,7 +139,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   const state = (it: InterruptItem): ItemState => items[it.id] ?? { ok: !audio || it.status === "pending", note: "", backend: currentBackend(it) };
   const patch = (it: InterruptItem, p: Partial<ItemState>) => setItems((cur) => ({ ...cur, [it.id]: { ...state(it), ...p } }));
   const bad = audio || ask === "pick" || ask === "confirm" ? [] : request.items.filter((it) => !state(it).ok);
-  const missing = bad.some((it) => !state(it).note.trim());
+  const missing = !note && bad.some((it) => !state(it).note.trim());
 
   const decisions = () => Object.fromEntries(request.items.map((it) => {
     const s = state(it);
@@ -139,16 +148,15 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
     if (s.backend && s.backend !== currentBackend(it)) d.backend = s.backend;
     return [it.id, d];
   }));
-  const send = (o: InterruptOption) => {
-    const d: Omit<ResumeDecision, "interruptId"> = { action: o.action };
-    if (ask === "pick") { if (o.action === "approve") d.itemDecisions = { [picked!]: { accept: true, pick: true } }; }
-    else if (request.items.length > 0 && ask !== "confirm") d.itemDecisions = decisions();
-    if (fields.length > 0) d.formValues = Object.fromEntries(fields.map((f) => [f.id, handedIn(f, value(f))]));
-    if (audio && Object.keys(values).length) d.formValues = values;
-    if (outline && o.action === "review") d.formValues = values;
-    if (note.trim()) d.note = note.trim();
-    onSend(d);
-  };
+  const said: Verdicts = (action) => ({
+    ...(ask === "pick" ? (action === "approve" ? { itemDecisions: { [picked!]: { accept: true, pick: true } } } : {})
+      : request.items.length > 0 && ask !== "confirm" ? { itemDecisions: decisions() } : {}),
+    ...(fields.length > 0 ? { formValues: Object.fromEntries(fields.map((f) => [f.id, handedIn(f, value(f))])) }
+      : (audio && Object.keys(values).length > 0) || (outline && action === "review") ? { formValues: values } : {}),
+  });
+  useImperativeHandle(verdicts, () => said);
+  // Only a round of changes can follow words. With any other answer they stay in the box.
+  const send = (o: InterruptOption) => onSend({ action: o.action, ...said(o.action), ...(note && !o.refusesNote && (o.action === "revise" || o.action === "replan" || o.requiresNote) ? { note } : {}) });
 
   const value = (f: AskedField) => (f.id in values ? values[f.id] : f.value);
   const put = (f: AskedField): Change => (next) => setValues((now) => ({ ...now, [f.id]: typeof next === "function" ? next(f.id in now ? now[f.id] : f.value) : next }));
@@ -160,17 +168,19 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   const approve = request.options.find((o) => o.action === "approve");
   const revise = request.options.find((o) => o.action === "revise");
   const replanOnly = !revise && request.options.some((o) => o.action === "replan");
-  const rest = request.options.filter((o) => o !== approve && (audio || o !== revise));
   const kept = request.items.filter((it) => state(it).ok).length;
-  const needsNote = request.options.some((o) => o.requiresNote && o.action !== "revise") || audio || ask === "pick";
   const cols = gallery && !audio && request.items.length > 0;
+  // Changes are asked for in the box or by sending items back; where words are of no use, or the box is covered, by a button of their own.
+  const button = !!approve && !!revise && (revise.refusesNote || (large && !!box)) && !(cols && bad.length > 0);
+  const rest = request.options.filter((o) => o !== approve && (audio || o !== revise || button));
+  // Said on the takes themselves; an interval without words or a refusal says nothing to go by.
+  const heard = audio && (!!values.redesign || Object.values((values.listening ?? {}) as Record<string, { note: string; reject: boolean }>).some((one) => one.reject || !!one.note.trim()));
+  const wordless = (o: InterruptOption) => !note && (o.requiresNote || (o === revise && !o.refusesNote)) && !(heard && o === revise) && !(replanOnly && bad.length > 0 && !missing);
   // What is still to be done before the answer can be sent. It stands in the foot as long as there is place, and always on the button.
   const before = ask && open > 0 ? t("还有 {n} 项要填", { n: open }) : ask === "pick" && !picked ? t("先选一个") : "";
   const rework = missing ? t("写下修改意见后就能重做") : t("其余 {n} 项不会重做", { n: request.items.length - bad.length });
   const pictured = request.items.some((it) => it.imageUrl), noted = request.items.some(saidOf), sized = request.items.some((it) => str(it.meta?.size));
   const alone = form && (!ask || (!request.items.length && !whole.length)); // nothing but what is to be filled in
-  // Where the foot has no place for the text field, it stands below; in a low panel only once it is asked for, so that the cards keep their height.
-  const hidden = place.tight && place.low && !writing && !note;
   const together = whole.map((one, n) => <div key={n}><ValueShown runId={request.runId} value={one} onZoom={zoomFile} /></div>);
 
   const panel = (
@@ -179,7 +189,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
       <header className="wf-ov-head">
         <div className="wf-ov-titles">
           <h2 className="wf-ov-title"><i className="wf-tally" />{request.title}</h2>
-          <div className="wf-ov-sub"><QuestionText request={request} more={more} />{ends && <span className="wf-ends" role="note">{t("导出后这次制作就结束，不能再重做")}</span>}</div>
+          <div className="wf-ov-sub">{error && <span className="wf-problem" role="alert">{error}</span>}<QuestionText request={request} more={more} />{ends && <span className="wf-ends" role="note">{t("导出后这次制作就结束，不能再重做")}</span>}</div>
         </div>
         {gallery && reference && !ask && (
           <button type="button" className="wf-concept" aria-label={t("放大 {name}", { name: referenceLabel })} title={t("放大 {name}", { name: referenceLabel })} onClick={() => setZoom("reference")}>
@@ -192,12 +202,8 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
         </span>}
       </header>
       <div className="wf-ov-body">
-        {outline ? <>
-          {error && <div className="wf-audit bad" role="alert">{error}</div>}
-          <OutlineReview request={request} values={values} onChange={setValues} />
-        </> : ask ? (
+        {outline ? <OutlineReview request={request} values={values} onChange={setValues} /> : ask ? (
           <div className="wf-cards-wrap">
-            {error && <div className="wf-audit bad" role="alert">{error}</div>}
             {whole.length > 0 && !pictured && <div className="wf-whole" role="group" aria-label={t("整体")}>{together}</div>}
             {request.items.length > 0 && (
               <div className="wf-cards is-asked">
@@ -224,7 +230,6 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
               </div> : <DaemonImage src={reference} alt={t("参考图")} />)}
             <div className="wf-fields">
               {lods && <ModelInspection target={lods} runId={request.runId} />}
-              {error && <div className="wf-audit bad" role="alert">{error}</div>}
               {rows}
               {request.items.length > 0 && (
                 <div className="prop top"><span className="k">{str(request.data?.itemsLabel) ?? t("包含")}</span>
@@ -237,8 +242,8 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
           </div>
         ) : (
           <div className="wf-cards-wrap">
-            {error && <div className="wf-audit bad" role="alert">{error}</div>}
             {rows.length > 0 && <div className="wf-fields wf-gallery-fields">{rows}</div>}
+          {!audio && notesOf(request).map((one) => <p key={one} className="wf-audit">{one}</p>)}
           {audio ? <AudioReview request={request} values={values} onValues={setValues} kept={(it) => state(it).ok} onKeep={(it, ok) => patch(it, { ok })} onZoom={setZoom} /> : <div className="wf-cards is-asked">
             {(request.domain === "model_3d" && gallery
               ? [...request.items].sort((a, b) => reviewPriority(a) - reviewPriority(b))
@@ -252,13 +257,14 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
       <footer className={"wf-ov-foot" + (place.tight ? " is-tight" : "")}>
         {rest.map((o) => (
           <button key={o.action + o.label} type="button" className={optionClass(o, false)}
-            disabled={busy || (o.requiresNote && !note.trim() && !(audio && o.action === "revise" && (values.listening || values.redesign)) && !(replanOnly && bad.length && !missing)) || (o.action === "review" && (!!note.trim() || (outline && !editedOutline)))}
+            disabled={busy || wordless(o) || (audio && !!values.redesign && o !== revise && o.action !== "abort") || (o.action === "review" && (!!note || (outline && !editedOutline)))}
+            title={wordless(o) ? (large ? t("写下修改意见后就能重做") : t("在下方输入框写下要怎么改")) : undefined}
             onClick={() => send(o)}>{o.label}</button>
         ))}
         <span className="spacer" />
-        {needsNote && hidden && <button type="button" className="ibtn" data-write aria-label={t("写补充说明")} title={t("写补充说明")} onClick={() => setWriting(true)}><MessageSquarePlus className="i" /></button>}
-        {needsNote && !hidden && (
-          <label className={"input wf-note-global" + (place.tight ? " is-below" : "")} data-write><input autoFocus={writing && !note} value={note} onChange={(e) => setNote(e.target.value)} aria-label={audio ? t("修改意见") : t("补充说明")} placeholder={audio ? t("想怎么改，例如：开头更硬，尾巴短一些") : ask === "pick" ? t("都不用的话，说明想要什么（可不写）") : t("补充说明")} /></label>
+        {large && box && (
+          <label className={"input wf-note-global" + (place.tight ? " is-below" : "")} data-write><input value={box.text} onChange={(e) => box.write(e.target.value)} aria-label={t("写下这个结果要怎么改…")}
+            placeholder={audio ? t("想怎么改，例如：开头更硬，尾巴短一些") : ask === "pick" ? t("都不用的话，说明想要什么（可不写）") : t("写下这个结果要怎么改…")} /></label>
         )}
         {before && <span className="wf-tallytext" role="status">{before}</span>}
         {cols && bad.length > 0 && !replanOnly && <span className="wf-tallytext" role="status">{rework}</span>}
@@ -267,7 +273,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
             <RotateCcw className="i" />{t("{label}（{n}）", { label: revise.label, n: bad.length })}
           </button>
         ) : approve && !(replanOnly && bad.length > 0) && (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy || wrong || (ask === "pick" && !picked) || (audio && (!kept || !!note.trim() || !!values.redesign)) || editedOutline || (approve.requiresNote && !note.trim())} title={!audio ? before || undefined : note.trim() ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
+          <button type="button" className={"btn has-icon " + (note && !approve.requiresNote ? "btn-secondary" : "btn-primary")} disabled={busy || wrong || (ask === "pick" && !picked) || (audio && (!kept || !!note || !!values.redesign)) || editedOutline || (approve.requiresNote && !note)} title={!audio ? before || undefined : note ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
             <Check className="i" />{request.data?.referenceFit === "contain" && fields.some(f => f.id in values && values[f.id] !== f.value) ? t("更新预演") : audio ? t("{label}（{n}）", { label: approve.label, n: kept }) : approve.label}
           </button>
         )}
@@ -319,6 +325,7 @@ function Card({ it, s, onPatch, onZoom, noted, sized, pictures = true, answer }:
       <div className="wf-card-main">
         <div className="wf-card-head">
           <span className="wf-card-name" title={it.label}>{it.label}</span>
+          {it.meta?.formType === "organic" ? <span className="tag">{t("有机形状")}</span> : it.meta?.formType === "hard_surface" && <span className="tag">{t("硬表面")}</span>}
           {str(it.meta?.qty) && <span className="tag">{String(it.meta!.qty)}</span>}
         </div>
         {str(it.meta?.size) ? <div className="wf-size num">{String(it.meta!.size)}</div> : sized && <div className="wf-size num" aria-hidden="true">{"\u00a0"}</div>}
@@ -332,7 +339,7 @@ function Card({ it, s, onPatch, onZoom, noted, sized, pictures = true, answer }:
         {choices.length > 0 && (
           <label className="input select wf-backend">
             <span className="sel-val">{curLabel}</span>
-            {str(it.meta?.recommended) === cur && <span className="wf-rec">{t("AI 选的")}</span>}
+            {str(it.meta?.recommended) === cur && <span className="wf-rec">{t("推荐")}</span>}
             <ChevronDown className="i chev" aria-hidden="true" />
             <select aria-label={t("{name} 的做法", { name: it.label })} value={cur} onChange={(e) => onPatch({ backend: e.target.value })}>
               {!currentBackend(it) && <option value="">{t("自动")}</option>}

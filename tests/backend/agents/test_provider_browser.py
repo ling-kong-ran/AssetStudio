@@ -103,7 +103,8 @@ def test_the_steps_on_a_page_are_listed_but_not_announced(store, client, session
     listed = client.get("/mcp/activity", headers={"Authorization": "Bearer tok"}).json()["items"]
     assert [(row["tool"], row["action"]) for row in listed] == [("provider_browser", "look")]
     Tool(client, app_url(store, "model_3d"))("overview", name="studio_info")
-    assert live(since=before["seq"])["changed"], "any other call is announced"
+    # Any other call is announced, with the workshop whose session made it: by that the window knows whether to follow.
+    assert [(row["tool"], row["scope"]) for row in live(since=before["seq"])["newEvents"]] == [("studio_info", "model_3d")]
 
 
 @pytest.mark.parametrize("site", list(provider_login.SITES))

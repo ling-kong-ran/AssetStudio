@@ -75,7 +75,7 @@ Locations come from each CLI's own documentation and all use one folder per skil
 
 ## 3b. Skills of workflow nodes
 
-Which skill is used where is written on the workflow's nodes (`NodeSpec.skills` in `core_daemon/workflow/graphs/`), and `GET /workflow/definitions` returns it per node:
+Which skill is used where is written on the workflow's nodes (`NodeSpec.skills` in `core_daemon/workflow/graphs/`), and `GET /workflow/definitions` returns it per node (for a paid workflow the list is empty):
 
 - `assetstudio-motion`: a whole skill. Its SKILL.md is put into the step's instructions with the names of its other chapters; one of those comes with the first call it is about, or when the agent asks for it.
 - `assetstudio-vfx/design` or `assetstudio-modeling/workflow-nodes#highpoly`: a chapter, or one `##` section of it.

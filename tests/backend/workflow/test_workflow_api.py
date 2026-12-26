@@ -105,7 +105,7 @@ def test_definitions_and_defaults(env):
     demo = next(d for d in defs if d["domain"] == "demo")
     assert [n["id"] for n in demo["nodes"]] == ["plan", "assemble", "collect", "grind", "deliver", "draw", "check", "fin"]
     assert demo["keyStops"] == ["deliver"] and demo["everyStops"] == ["assemble", "deliver", "plan"]
-    assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "canReview", "skills", "returnsTo", "nextNodes", "hears", "exports"}
+    assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "canReview", "skills", "returnsTo", "nextNodes", "when", "hears", "exports"}
     assert {n["id"] for n in demo["nodes"] if n["canReview"]} == {"plan", "assemble", "deliver", "check"}
     assert env.client.get("/workflow/defaults", headers=H).json()["defaults"]["mode"] == "auto"
     saved = env.client.put("/workflow/defaults", headers=H, json={
@@ -115,6 +115,7 @@ def test_definitions_and_defaults(env):
     assert env.client.put("/workflow/defaults", headers=H, json={"mode": "custom"}).status_code == 422
     run = start_run(env)
     assert run["policy"]["mode"] == "every" and run["policy"]["spendCap"] == {"tokens": 50.0}
+    assert {n["id"]: n["when"] for n in run["nodes"]} == {n["id"]: n["when"] for n in demo["nodes"]}
 
 
 def test_channels_roundtrip_never_returns_the_secret_and_test_buttons(env, receiver):

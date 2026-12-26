@@ -156,6 +156,19 @@ def wait_children(specs: list[ChildSpec]) -> list[ChildResult]:
     return interrupt({"wait": "children", "children": [dict(spec) for spec in specs]})
 
 
+def refuse_unused(decision: ResumeDecision, *fields: str) -> None:
+    """Refuses what a person said where the step cannot use it: nothing they say is dropped without a word."""
+    names = {"note": tr("文字意见"), "selectedParts": tr("选中的零件"), "viewportSnips": tr("圈出的画面")}
+    if unused := [names[field] for field in fields if decision.get(field)]:
+        raise Problem(422, tr("这一步用不上{what}，请去掉再答复", what="、".join(unused)), code="WORKFLOW_BAD_DECISION")
+
+
+def said_of(decision: ResumeDecision, item: str) -> str:
+    """What a person said about one item that was sent back: on its card, and in the box about all of them."""
+    own = ((decision.get("itemDecisions") or {}).get(item) or {}).get("note")
+    return "; ".join(dict.fromkeys(filter(None, ((one or "").strip() for one in (own, decision.get("note"))))))
+
+
 def kept_charge(ctx: Any, key: str, action: Callable[[], Any], *, position: int = 0) -> Any:
     """An individually billable call in a sequence, including one in an otherwise local node.
 

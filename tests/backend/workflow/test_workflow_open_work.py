@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,7 @@ from core_daemon.workflow import gates, open_work
 
 from app_window import Window
 from scene_fixtures import effect, scene
-from test_workflow_workshops import agent  # noqa: F401  (fixture)
+from test_workflow_workshops import agent, no_design_work  # noqa: F401  (fixtures)
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
 
@@ -46,8 +47,8 @@ def _x(window, place: str) -> int:
 
 
 WHERE = pytest.mark.parametrize("workflow, place, data", [
-    ("scene.make", "scene", {"prompt": "x"}), ("vfx.edit", "vfx", {"prompt": "x", "context": {"itemId": "a"}}),
-    ("scene.make", "vfx", {"prompt": "x"})])  # the agent of a scene has the tools of the effects too
+    ("scene.standard", "scene", {"prompt": "x"}), ("vfx.standard", "vfx", {"prompt": "x", "context": {"itemId": "a"}}),
+    ("scene.standard", "vfx", {"prompt": "x"})])  # the agent of a scene has the tools of the effects too
 
 
 @WHERE
@@ -83,7 +84,7 @@ def test_what_the_person_did_since_is_not_taken_back(rt, agent, window, workflow
 def test_an_agent_that_took_back_something_older_does_not_leave_it_taken_back(rt, agent, window) -> None:  # noqa: F811
     window.change("vfx", {"y": 5})
     agent.sessions = [_moves("vfx", 1, undo=1), _moves("vfx", 2)]
-    run_id = rt.start("vfx.edit", {"prompt": "x", "context": {"itemId": "a"}})["run_id"]
+    run_id = rt.start("vfx.standard", {"prompt": "x", "context": {"itemId": "a"}})["run_id"]
     finish(rt, run_id)
     assert window.shown("vfx")["items"][0]["y"] == 0
     rt.rollback(run_id, node_id="make")
@@ -94,7 +95,7 @@ def test_an_agent_that_took_back_something_older_does_not_leave_it_taken_back(rt
 def test_a_person_who_took_everything_back_already_is_not_disturbed(rt, agent, window) -> None:  # noqa: F811
     window.change("vfx", {"y": 5})
     agent.sessions = [_moves("vfx", 1), _moves("vfx", 2)]
-    run_id = rt.start("vfx.edit", {"prompt": "x", "context": {"itemId": "a"}})["run_id"]
+    run_id = rt.start("vfx.standard", {"prompt": "x", "context": {"itemId": "a"}})["run_id"]
     finish(rt, run_id)
     window.undo("vfx")
     window.undo("vfx")
@@ -106,7 +107,7 @@ def test_a_person_who_took_everything_back_already_is_not_disturbed(rt, agent, w
 def test_only_the_rounds_that_are_done_again_are_taken_back(rt, agent, window) -> None:  # noqa: F811
     """What the window made because of a change belongs to it, and what a person did between two rounds stays."""
     agent.sessions = [_moves("scene", 1), _moves("scene", 2), _moves("scene", 3)]
-    run_id = rt.start("scene.make", {"prompt": "x"}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("scene.standard", {"prompt": "x"}, policy={"mode": "every"})["run_id"]
     finish(rt, run_id, "waiting_human")
     window.change("scene", {"y": 7})
     rt.resume(run_id, {"action": "revise", "note": "再远一点"}, "app")
@@ -127,11 +128,31 @@ def test_a_session_that_goes_on_keeps_what_it_did(rt, agent, window) -> None:  #
 
     found = []
     agent.sessions = [breaks, lambda _store, _kw: found.append(_x(window, "vfx")) or "好了"]
-    run_id = rt.start("vfx.edit", {"prompt": "x", "context": {"itemId": "a"}})["run_id"]
+    run_id = rt.start("vfx.standard", {"prompt": "x", "context": {"itemId": "a"}})["run_id"]
     finish(rt, run_id, "failed")
     rt.recover(run_id)
     finish(rt, run_id)
     assert found == [1]
+
+
+def test_what_a_step_itself_changed_in_the_window_is_taken_back_too(rt, window, tmp_path) -> None:  # noqa: F811
+    ctx = SimpleNamespace(store=rt.store, run_dir=tmp_path / "run", check_cancelled=lambda: None, log=lambda *_: None)
+    window.change("vfx", {"y": 5})
+    before = window.shown("vfx")
+    for x in (1, 2):
+        open_work.put_back(ctx, None)
+        assert window.shown("vfx") == before
+        open_work.change(ctx, {"type": "item.update", "target": "vfx", "id": "a", "patch": {"x": x}})
+        assert _x(window, "vfx") == x
+    window.change("vfx", {"y": 7})
+    with pytest.raises(Problem) as refused:
+        open_work.put_back(ctx, None)
+    assert refused.value.code == "WORKSPACE_CHANGED" and window.shown("vfx")["items"][0]["y"] == 7
+    # The app ended after it had noted what it is about to send, and before it sent it.
+    open_work.begin(ctx, "never", "vfx", "never")
+    window.undo("vfx")
+    open_work.put_back(ctx, None)
+    assert window.shown("vfx") == before
 
 
 # ---------------------------------------------------------------- interface documents

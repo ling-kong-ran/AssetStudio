@@ -15,13 +15,9 @@ from core_daemon import (
 )
 from core_daemon.ai import Outside, agent_pictures, api, channels, image_channels, net, programs
 from core_daemon.ai.flow import config, editor, provider
-from core_daemon.ai.pictures import Film
-from core_daemon.ai.work import Helper
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
 from core_daemon.workflow import pictures
-from core_daemon.workflow.graphs import motion
-from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.records import Records
 from image_channel import one
 from other_programs import installed
@@ -210,36 +206,6 @@ def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
     assert config.preferences(store).videos and not config.preferences(store).images
     assert "creditLimit" not in config.preferences(store).model_dump()
     assert channels.get_active_image_config(store) is None
-
-
-def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypatch):
-    ctx = SimpleNamespace(store=store)
-    monkeypatch.setattr(steps, "_ctx", lambda:ctx)
-    calls = []
-    def clip(ctx, prompt, **opts):
-        calls.append(opts)
-        return Film(Path("reference.mp4"), Helper("channel", "google_flow", "Google Flow", "m"), {"credits":5})
-    monkeypatch.setattr(ai, "film", clip)
-    monkeypatch.setattr(steps, "_from_video", lambda ctx,s:{"motion":{"source":s["videoPath"]}})
-    monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: "blender")
-    shown = {"mannequin":"female"}
-    state = motion.prepare(store, {"videoPrompt":"vault over a box", "seconds":4, **shown})
-    result = steps.source(state)
-    assert result["motion"]["source"] == "reference.mp4" and result["videoMedia"]["credits"] == 5
-    assert calls == [{"seconds":4,"task":"motion-reference","references":[]}]
-    # A picture of the performer reaches the video model itself. With a video there is nothing to generate.
-    short_film.write(store.root / "agent_attachments" / "vault.mp4")
-    Image.new("RGB", (31, 20), "#304050").save(store.root / "agent_attachments" / "box.png")
-    def sent(name, kind):
-        return [{"id": name, "kind": kind, "name": name, "path": str(store.root / "agent_attachments" / name)}]
-    steps.source(motion.prepare(store, {"videoPrompt":"vault over a box", "attachments":sent("box.png", "image"), **shown}))
-    (seen,) = calls[1]["references"]
-    assert Image.open(seen).size == (31, 20)
-    with pytest.raises(Problem, match="videoPath"):
-        motion.prepare(store, {"videoPrompt":"vault", "attachments":sent("vault.mp4", "video"), **shown})
-    for extra in ({"seconds":7}, {"prompt":"walk"}, {"videoPath":"manual.mp4"}):
-        with pytest.raises(Problem):
-            motion.prepare(store, {"videoPrompt":"vault", **shown, **extra})
 
 
 def test_global_choice_blocks_legacy_texture_key(store, monkeypatch, agent_draws):

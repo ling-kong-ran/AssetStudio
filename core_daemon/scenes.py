@@ -161,13 +161,27 @@ def _unprotect_scene_for_load(scene: dict) -> dict:
             _unseal(item, idx)
         except Problem as exc:
             item["vfx"] = None
-            item["unavailable"] = {
-                "code": exc.code or "CLOUD_ERROR",
-                "detail": str(exc),
-                "assetId": item["originPreset"],
-                **exc.extra,
-            }
+            item["unavailable"] = _unavailable(item["originPreset"], exc)
     return scene
+
+
+def _unavailable(origin: str, exc: Problem) -> dict:
+    return {"code": exc.code or "CLOUD_ERROR", "detail": str(exc), "assetId": origin, **exc.extra}
+
+
+def sealed_item(item: dict) -> dict:
+    """An effect of the open scene as the jobs table may keep it for a step of a run that changes it: the design of a paid
+    one sealed, or left out with the reason when the account cannot have that now."""
+    try:
+        return _protect_scene_for_storage({"items": [item]})["items"][0]
+    except Problem as exc:
+        shown = {key: value for key, value in item.items() if key not in ("vfx", "vfxProtected")}
+        return {**shown, WITHHELD: True, "unavailable": _unavailable(str(item.get("originPreset") or item["assetId"]), exc)}
+
+
+def opened_item(item: dict) -> dict:
+    """Such an effect with its design, or with the reason in `unavailable`."""
+    return _unprotect_scene_for_load({"items": [copy.deepcopy(item)]})["items"][0]
 
 
 def open_effects(items: list[dict]) -> list[str]:

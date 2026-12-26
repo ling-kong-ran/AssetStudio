@@ -95,14 +95,14 @@ def test_no_more_steps_at_once_than_the_runtime_has_workers(store, ready, place)
 
 
 @pytest.mark.parametrize("programs_used", [["claude"] * 3, ["codex", "antigravity", "gemini"]])
-def test_different_workshops(runs, ready, place, programs_used):
-    """The real workflows of the workshops: in three an agent works, two ask the channel for a design, one has a concept drawn."""
+def test_different_workshops(runs, ready, place, tmp_path, programs_used):
+    """The real workflows of the workshops: in three an agent changes a model, two ask the channel for a design, one has a concept drawn."""
     registry.load_builtin()
-    designs = ("sfx.make", "vfx.standard")
-    works = {**{f"agent {i}": ("motion.tools", cli) for i, cli in enumerate(programs_used)},
-             **{shop: (shop, None) for shop in (*designs, "model_3d.standard")}}
+    designs, marked = ("sfx.standard", "vfx.standard"), engines.model_to_change(runs.runtime.store, tmp_path)
+    works = {**{f"agent {i}": ("model_3d.standard", {**marked, "cli": cli}) for i, cli in enumerate(programs_used)},
+             **{shop: (shop, {}) for shop in (*designs, "model_3d.standard")}}
     met = place.together(len(works))
-    started = [runs.runtime.start(shop, {"prompt": f"for {name}", **({"cli": cli} if cli else {})})["run_id"] for name, (shop, cli) in works.items()]
+    started = [runs.runtime.start(shop, {"prompt": f"for {name}", **given})["run_id"] for name, (shop, given) in works.items()]
     met.wait(len(works))
     assert met.met and met.together == len(works)
     assert {name: call.name for call in met.calls for name in works if f"for {name}" in call} == {

@@ -36,8 +36,8 @@ PUBLIC_INSTRUCTIONS = (
 MAX_WAIT_SECONDS = 30.0
 FEED_LINES = 40
 
-# Each workshop's input box. The workflows a request can start come from the registry (`_flows`), with their own
-# options and needs: those that make something new, or, with a target, those that change it.
+# Each workshop's input box. The workflow behind it comes from the registry (`_flow`), with its options and needs. It makes something
+# new, or changes the target; the same holds for the paid ones of the workshop.
 WORKSHOPS: dict[str, dict[str, Any]] = {
     "model_3d": {
         "name": "3D models", "image": True, "attachments": "any",
@@ -49,7 +49,10 @@ WORKSHOPS: dict[str, dict[str, Any]] = {
         "name": "Visual effects", "image": False, "attachments": ("image", "video"),
         "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
     },
-    "motion": {"name": "Motion", "image": False, "attachments": "any"},
+    "motion": {
+        "name": "Motion", "image": False, "attachments": ("image", "video"),
+        "prompt": "What to make or change. For a new motion it may be left out when an attached picture or video shows it. The movement of the person in a video is read from it.",
+    },
     "sfx": {
         "name": "Sound effects", "image": False, "attachments": ("image", "video", "audio"),
         "prompt": "What is heard. May be left out when an attached recording, picture or video shows it.",
@@ -99,7 +102,8 @@ def environment(store) -> dict[str, dict[str, Any]]:
     checks: dict[str, dict[str, Any]] = {
         "agentCli": {"ok": at_work is not None, "detail": at_work.label if at_work else str(answering.missing["agent"])}}
     in_the_way = website_steps.hindrance(store)
-    checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
+    checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites, "
+                               "which build the organic parts of 3D models."}
     if answering.answers and answering.answers.kind == "channel":
         checks["dialogueModel"] = {"ok": True, "detail": answering.answers.model}
     else:
@@ -128,13 +132,12 @@ def environment(store) -> dict[str, dict[str, Any]]:
     return checks
 
 
-def _flows(workshop: str, *, target: bool = False) -> list[Any]:
-    """The workflows a request to this workshop can start, its default first: for something new, those of the input box
-    ("prompt") and of a form of its own ("form"); with a target, those that change what the request names ("edit")."""
+def _flow(workshop: str) -> Any:
+    """The workflow that the app brings for this workshop."""
     from .workflow import registry
 
     registry.load_builtin()
-    return [flow for starts in (("edit",) if target else ("prompt", "form")) for flow in registry.of(workshop, starts)]
+    return registry.of(workshop)
 
 
 def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -152,26 +155,37 @@ def paid(*, refresh: bool = False) -> list[dict[str, Any]]:
     return library.listing("workflow", refresh=refresh)["presets"]
 
 
-def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]], account: dict[str, Any]) -> dict[str, Any]:
-    from .workflow.package.front import always_needed
+def _readiness(needs: Any, more: Any, takes_target: bool, options: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """What a workflow takes and what is missing for it. `more`: what it needs besides to change something."""
+    gaps, for_target = missing(needs, checks), missing(more, checks)
+    return {"takesTarget": takes_target, "ready": not gaps, "missing": gaps, **({"missingForTarget": for_target} if for_target else {}),
+            "options": options}
 
-    gaps = missing(always_needed(row["front"]), checks)
+
+def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]], account: dict[str, Any]) -> dict[str, Any]:
+    from .workflow.package.front import always_needed, mark, needed_for_mark
+
+    front = row["front"]
+    marked = mark(front["input"])
+    found = _readiness(always_needed(front), needed_for_mark(front), marked is not None, _form(front), checks)
+    gaps = found["missing"]
     if account["signedIn"] and not account["commercial"]:
         gaps.append({"needs": "subscription", "detail": "It takes a running subscription; the person starts or renews it in the app."})
     if account["signedIn"] and account["credits"] < row["price"]:
         gaps.append({"needs": "credits", "detail": f"A run costs {row['price']} credits and the account has {account['credits']}."})
-    return {"id": row["id"], "name": row["name"], "summary": row["description"], "version": row["version"], "default": False,
-            "takesTarget": False, "paid": {"price": row["price"], "credits": account["credits"]}, "ready": not gaps, "missing": gaps,
-            "options": _form(row["front"])}
+    return {"id": row["id"], "name": row["name"], "summary": row["description"], "version": row["version"],
+            "paid": {"price": row["price"], "credits": account["credits"]}, **found, "ready": not gaps,
+            **({"needsTarget": True} if marked and "default" not in front["input"][marked] else {})}
 
 
 def _form(front: dict[str, Any]) -> dict[str, Any]:
-    """The start form of a paid workflow for a program: every field with its type and what it is about, in the language of the request."""
+    """The start form of a paid workflow for a program: every field with its type and what it is about, in the language of the request.
+    What a person marks in the workshop is no option: `target` names it."""
     from .i18n import current_locale
     from .workflow.package.forms import said
 
     out = {}
-    for name, field in front["input"].items():
+    for name, field in _options(front).items():
         told = {key: value for key, value in field.items() if key not in ("label", "names", "box")}
         told |= {"about": said(field["label"], current_locale()), "required": "default" not in field}
         if "names" in field:
@@ -180,6 +194,10 @@ def _form(front: dict[str, Any]) -> dict[str, Any]:
             told["file"] = "The path of a file on this machine, or a list of them where the type is a list."
         out[name] = told
     return out
+
+
+def _options(front: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {name: field for name, field in front["input"].items() if field.get("box") != "mark"}
 
 
 def _file_type(field: dict[str, Any]) -> str | None:
@@ -211,23 +229,19 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
         if spec.get("files"):
             accepts["attachments"] += " " + spec["files"]
         bought = [row for row in paid_rows or [] if row["domain"] == key]
-        accepts["workflow"] = "Optional id of one of this workshop's workflows; without it the default one runs."
+        flow = _flow(key)
         accepts["options"] = "The options of the workflow that runs, as listed under workflows."
         if bought:
+            accepts["workflow"] = f"Optional id of a paid workflow of this workshop; without it {flow.id} runs."
             accepts["expected_credits"] = ("Only for a workflow with `paid`: its price, which one run costs once. Pass it when the person has agreed "
                                            "to it. Its options are the fields of its form; prompt fills in the main text, and files are options too.")
-        edits = _flows(key, target=True)
-        if edits:
+        if flow.target:
             accepts["target"] = ("Optional: what to change instead of making something new. The resultId of a finished run"
-                                 + (", or an asset id." if edits[0].target == "assetId" else "."))
-        rows = []
-        for flow in [*_flows(key), *edits]:
-            gaps = missing(flow.needs, checks)
-            rows.append({"id": flow.id, "name": flow.label, "summary": flow.summary, "version": flow.version,
-                         "default": flow.default, "takesTarget": flow.starts == "edit", "ready": not gaps, "missing": gaps,
-                         "options": dict(flow.options)})
-        out.append({"workshop": key, "name": spec["name"], "ready": rows[0]["ready"], "missing": rows[0]["missing"],
-                    "accepts": accepts, "workflows": [*rows, *(_paid_row(row, checks, account) for row in bought)]})
+                                 + (", or an asset id." if flow.target == "assetId" else "."))
+        own = {"id": flow.id, "name": flow.label, "summary": flow.summary, "version": flow.version,
+               **_readiness(flow.needs, flow.target_needs, flow.target is not None, dict(flow.options), checks)}
+        out.append({"workshop": key, "name": spec["name"], "ready": own["ready"], "missing": own["missing"],
+                    "accepts": accepts, "workflows": [own, *(_paid_row(row, checks, account) for row in bought)]})
     return out
 
 
@@ -269,30 +283,28 @@ def run(store, workshop: str, prompt: str | None, attachments: list[str] | None,
     spec = WORKSHOPS.get(workshop)
     if spec is None:
         raise ValueError(f"unknown workshop: {workshop}")
-    flows = _flows(workshop, target=target is not None)
-    if workflow is None:
-        flow = next((f for f in flows if f.default), None)
-        if flow is None:
-            raise ValueError(f"the {workshop} input box has nothing that takes a target")
-    else:
-        flow = next((f for f in flows if f.id == workflow), None)
-        if flow is None and target is None and preset_store.family_of(workflow) == paid_workflows.FAMILY:
-            found = registry.get(workflow)  # or says why it is not offered here
-            flow = found if found.domain == workshop else None
-        if flow is None:
-            known = ", ".join(f.id for f in flows) or "none"
-            raise ValueError(f"the {workshop} input box has no workflow {workflow} {'with' if target else 'without'} a target; "
-                             f"it has: {known}. workflow(action='list') also names the paid ones")
+    flow = _flow(workshop)
+    if workflow not in (None, flow.id):
+        own = flow.id
+        if preset_store.family_of(workflow) == paid_workflows.FAMILY:
+            flow = registry.get(workflow)  # or says why it is not offered here
+        if flow.id != workflow or flow.domain != workshop:
+            raise ValueError(f"the {workshop} input box has no workflow {workflow}; it has: {own}. workflow(action='list') also names the paid ones")
+    if target is not None and not flow.target:
+        raise ValueError(f"{flow.id} takes no target: " + ("it only makes something new" if flow.package else "it works on what is open in the app"))
     options = dict(options or {})
-    allowed = flow.package["front"]["input"] if flow.package else flow.options
+    allowed = _options(flow.package["front"]) if flow.package else flow.options
     unknown = sorted(set(options) - set(allowed))
     if unknown:
         raise ValueError(f"{flow.id} has no option {', '.join(unknown)}")
     if expected_credits is not None and not flow.package:
         raise ValueError(f"{flow.id} costs no credits; leave expected_credits out")
+    if target is not None and "context" in options:
+        raise ValueError("options.context says where something new goes; it cannot be given with a target")
     if image and not spec["image"]:
         raise ValueError(f"the {workshop} input box has no image slot; pass the file in attachments")
-    gaps = missing(flow.needs, checks if checks is not None else environment(store))
+    needs = flow.needs if target is None else (*flow.needs, *flow.target_needs)
+    gaps = missing(needs, checks if checks is not None else environment(store))
     if gaps:
         raise NotReady(workshop, gaps)
     text = str(prompt or "").strip()
@@ -489,7 +501,7 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
                for r in d["interrupts"]]
     done = [n["id"] for n in d["nodes"] if n["status"] in ("done", "running", "waiting", "failed")]
     outputs = []
-    for node_id, found in svc.runtime.node_outputs(run_id, done).items():
+    for node_id, found in (svc.runtime.node_outputs(run_id, done) if done else {}).items():
         for item in found["items"]:
             entry = {"step": found["label"], "part": item["title"], "files": _files(resolve, item["files"])}
             if item.get("evaluation"):

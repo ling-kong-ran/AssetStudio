@@ -23,6 +23,7 @@ from .store import Problem, Store
 _LOG = logging.getLogger(__name__)
 
 SCRATCH_DIR = "agent_scratch"
+TASK_FILE = "instruction.txt"  # in the folder of a session: its instruction, for a program that reads it from a file
 WORKFLOW_RUNS_DIR = "workflow_runs"
 WORKFLOW_OPEN_DIR = "workflow_open"  # files of workflow packages while a step uses them, and the folders of their agents
 # Prefixes of the working directories the app used to create in the system temp directory.
@@ -407,6 +408,22 @@ def cleanup_legacy_temp_dirs(store: Store, in_use: set[str], *, dry_run: bool = 
     if not dry_run:
         marker.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     return report
+
+
+def forget_instructions(store: Store, before: float) -> int:
+    """Deletes the instructions that programs had as files when the app was killed: they may be those of a paid workflow.
+    `before` is the start of this app, whose own sessions still read theirs. Returns the count removed."""
+    removed = 0
+    for root in work_roots(store):
+        for folder, _folders, files in os.walk(root):
+            path = Path(folder) / TASK_FILE
+            try:
+                if TASK_FILE in files and path.stat().st_mtime < before:
+                    path.unlink()
+                    removed += 1
+            except OSError:
+                continue
+    return removed
 
 
 def sweep_stale_scratch_dirs(store: Store, in_use: set[str], *, min_age_s: float = 3600.0) -> int:

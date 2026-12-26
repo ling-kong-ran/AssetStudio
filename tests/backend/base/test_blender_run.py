@@ -444,7 +444,7 @@ def test_the_export_step_keeps_the_kind(monkeypatch):
     monkeypatch.setattr(motion_export, "export_motion_package", fails)
     monkeypatch.setattr(steps, "_ctx", lambda: SimpleNamespace(store=None))
     with pytest.raises(Problem) as caught:
-        steps.export({"export": {"format": "fbx"}, "motion": {"assetId": "a"}})
+        steps.export({"deliver": {"export": {"format": "fbx"}}, "clip": {"assetId": "a"}})
     assert (caught.value.status, str(caught.value), caught.value.code) == (503, "没有找到 Blender", "EDITOR_NOT_FOUND")
 
 

@@ -63,7 +63,7 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 .wf-ov-head { flex: none; display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-5); }
 .wf-ov-titles { min-width: 0; flex: 1; }
 .wf-ov-title { display: flex; align-items: center; gap: var(--sp-4); margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-body); }
-.wf-ov-sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-3); margin-top: 2px; } .wf-ends { display: block; margin-top: 2px; color: var(--text-2); }
+.wf-ov-sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-3); margin-top: 2px; white-space: pre-line; } .wf-ends { display: block; margin-top: 2px; color: var(--text-2); }
 .wf-concept { position: relative; flex: none; width: 66px; height: 44px; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); }
 .wf-concept img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wf-concept:hover { box-shadow: 0 0 0 1px var(--text-3); } .wf-concept:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -73,12 +73,17 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 .wf-ov-foot > .btn-primary:last-child { margin-left: auto; }
 .wf-ov-foot .wf-tallytext { flex: none; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
 /* a hint without place for all of it goes to a second line, which is not seen */
-.wf-ov-foot.is-tight .wf-tallytext { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; height: 18px; line-height: 18px; overflow: hidden; } .wf-ov-foot.is-tight .wf-tallytext::before { content: ""; width: 1px; height: 18px; } .wf-ov-foot.is-tight > .spacer { flex: 0 0 0; margin-left: calc(var(--sp-4) * -1); } .wf-ov-foot.is-tight > [data-write]:not(.is-below) { margin-left: auto; }
+.wf-ov-foot.is-tight .wf-tallytext { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; height: 18px; line-height: 18px; overflow: hidden; } .wf-ov-foot.is-tight .wf-tallytext::before { content: ""; width: 1px; height: 18px; } .wf-ov-foot.is-tight > .spacer { flex: 0 0 0; margin-left: calc(var(--sp-4) * -1); }
 @container wf-room (max-height: 300px) {
   .wf-ov-head, .wf-ov-foot { padding-block: var(--sp-2); }
   .wf-ov-titles { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-5); }
   .wf-ov-sub { margin-top: 0; } .wf-ov-sub .wf-ends { display: inline; }
   .wf-ov-body { padding-bottom: var(--sp-3); }
+}
+/* so low that the picture of a card needs what the frame takes */
+@container wf-room (max-height: 240px) {
+  .wf-room > .wf-overlay { inset-block-start: var(--sp-2); max-height: calc(100cqh - var(--sp-2) * 2); }
+  .wf-ov-head, .wf-ov-foot { padding-block: var(--sp-1); }
 }
 
 /* graph view */
@@ -115,7 +120,7 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
    moves beside the graph so it can't crowd out the selected node. */
 @container wf-overlay (max-height: 380px) {
   .wf-graph > .wf-ov-head { padding-block: var(--sp-2); }
-  .wf-graph .wf-ov-sub { display: none; }
+  .wf-graph .wf-ov-sub:not([role="alert"]) { display: none; }
   .wf-gcanvas { --wf-node-min: 132px; column-gap: 24px; padding-bottom: var(--sp-2); }
   .wf-gcol { gap: var(--sp-3); }
   .wf-graph > .wf-gscroll { padding-block: var(--sp-2); }
@@ -279,9 +284,6 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-form .wf-split li { display: flex; align-items: center; gap: var(--sp-3); height: 24px; } .wf-form .wf-split .meta { margin-left: auto; color: var(--text-3); }
 
 /* ---------- desk: feed, approval bar and composer in one plate ---------- */
-.ms-root > .composer.has-wf { flex-direction: column; align-items: stretch; height: auto; gap: 0; padding: 0; overflow: hidden; container: wf-desk / inline-size; }
-.ms-root > .composer.has-wf > :not(.wf-top) { margin-left: var(--sp-3); margin-right: var(--sp-3); }
-.ms-root > .composer.has-wf > .composer-row { flex: none; }
 .wf-top { display: flex; flex-direction: column; min-width: 0; }
 .wf-flow { flex: none; display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .wf-flow > .input { flex: none; width: auto; max-width: 180px; }
@@ -289,8 +291,8 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wa-composer > .wf-top { max-height: min(26vh, 200px); overflow-y: auto; overscroll-behavior: contain; }
 .wa-composer > .wf-top:has(.wf-evidence) { max-height: min(30vh, 240px); }
 .wa-composer > .wf-top > * { flex: none; }
-.ms-root > .composer.has-wf.is-gate { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
-.ms-root > .composer.has-wf.is-failed { box-shadow: 0 0 0 1px var(--danger) inset, var(--shadow-plate); }
+.ms-root > .composer.is-gate { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
+.ms-root > .composer.is-failed { box-shadow: 0 0 0 1px var(--danger) inset, var(--shadow-plate); }
 .wf-desk-row { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: calc(var(--h-control) + 16px); min-width: 0; }
 /* WorkflowLiveFeed */
 .wf-feed { box-shadow: 0 -1px 0 var(--line) inset; }
@@ -438,7 +440,6 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 
 /* ---------- the start form of a paid workflow, in the plate of the workshop's box ---------- */
 .wf-start { display: flex; flex-direction: column; flex: 1; min-width: 0; padding-top: var(--sp-3); }
-.ms-root > .composer.has-tray:has(> .wf-start) { padding-top: 0; }
 .wf-start > .banner { margin-bottom: var(--sp-3); }
 .wf-start .wa-attach-tray { padding: var(--sp-3) 0 0; }
 .wf-start-tray { display: flex; flex-direction: column; min-width: 0; box-shadow: 0 1px 0 var(--line); container: wf-start / inline-size; }
@@ -447,9 +448,9 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-start-about { flex: 1; min-width: 0; line-height: var(--lh-tight); color: var(--text-3); }
 .wf-start-balance { flex: none; font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
 /* Label, control and what is wrong with it stand in rows of the whole grid, so that neighbours line up whatever wraps. */
-.wf-start-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); column-gap: var(--sp-5); max-height: clamp(150px, 100vh - 540px, 320px); overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-3) 0; }
+.wf-start-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); column-gap: var(--sp-5); max-height: clamp(150px, 100vh - 568px, 320px); overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-3) 0; }
 /* A refused start says why above the form; the fields give way for that, not the start button below them. */
-.wf-start > .banner ~ .wf-start-tray .wf-start-fields { max-height: clamp(90px, 100vh - 630px, 320px); }
+.wf-start > .banner ~ .wf-start-tray .wf-start-fields { max-height: clamp(90px, 100vh - 658px, 320px); }
 .wf-field { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 3; min-width: 0; }
 .wf-field.is-wide { grid-column: 1 / -1; }
 .wf-field-label { display: flex; align-items: end; gap: var(--sp-3); margin-bottom: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-2); }

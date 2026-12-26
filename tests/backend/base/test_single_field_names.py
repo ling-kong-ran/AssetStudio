@@ -57,15 +57,15 @@ def test_every_scene_request_refuses_a_second_name(tmp_path, retired):
     _refused(lambda: scene_director.apply_scene_frame_patches(scene, 0, [{"targetId": "a", "field": "speed", "op": "set", "value": 2}]), name)
     _refused(lambda: deal.dealt(store, scene), name)
     _refused(lambda: scene_compose.compose_scene(store, scene), name)
-    _refused(lambda: scene_graph.prepare(store, {"scene": scene, "target": "godot"}), name)
+    _refused(lambda: scene_graph.prepare(store, {"deliver": {"scene": scene, "target": "godot"}}), name)
     assert not scenes.list_scenes(store)
 
 
 def test_scene_workflow_input_has_one_name_for_each_value(tmp_path):
     store = Store(tmp_path)
     for extra in ({"vfxItems": [EFFECT]}, {"sceneName": "Harbour"}, {"scene_id": "scene-1"}, {"cameraPreset": "top"}):
-        _refused(lambda extra=extra: scene_graph.prepare(store, {"items": [EFFECT], "target": "godot", **extra}), next(iter(extra)))
-    ready = scene_graph.prepare(store, {"name": "Harbour", "items": [EFFECT], "target": "godot", "prompt": "", "imageBase64": None})
+        _refused(lambda extra=extra: scene_graph.prepare(store, {"deliver": {"items": [EFFECT], "target": "godot", **extra}}), next(iter(extra)))
+    ready = scene_graph.prepare(store, {"deliver": {"name": "Harbour", "items": [EFFECT], "target": "godot"}})["deliver"]
     assert ready["name"] == "Harbour" and "sceneName" not in ready and ready["composeParams"]["items"] == [EFFECT]
 
 

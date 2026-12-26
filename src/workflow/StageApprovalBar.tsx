@@ -26,22 +26,28 @@ export function QuestionText({ request, more, text }: { request: InterruptReques
   </>;
 }
 
+/** What the person has to know before the answer, as what else changed beside the marked part. */
+export function notesOf(request: InterruptRequest): string[] {
+  return Array.isArray(request.data?.notes) ? [...new Set(request.data.notes as string[])] : [];
+}
+
 export function optionClass(o: InterruptOption, primary: boolean): string {
   if (o.style === "danger") return "btn btn-danger";
   return "btn " + (primary ? "btn-primary" : o.style === "primary" || o.style === "secondary" ? "btn-secondary" : "btn-quiet");
 }
 
 /**
- * Review of what the viewport shows (viewport_review). Of a model, parts are picked and snips circled in the workshop;
- * with any of them and a note the main action becomes the revise option. Without a model there is nothing to pick, and
- * a note alone is a revision. Pictures of the checks can be opened from here.
+ * Review of what the viewport shows (viewport_review). What the workshop's box says about it, and for a model the parts
+ * picked and places circled, make the revise option the main action. Pictures of the checks can be opened from here.
  */
-export default function StageApprovalBar({ request, more, parts, snips, note, busy, onSend, onClear, onTouchUp }: {
+export default function StageApprovalBar({ request, more, parts, snips, note, ready, busy, onSend, onClear, onTouchUp }: {
   request: InterruptRequest;
   more: number;
   parts: string[];
   snips: string[];
+  /** What the workshop's box says about the result, and whether that and the picks are enough for a revision. */
   note: string;
+  ready: boolean;
   busy: boolean;
   onSend: (decision: Omit<ResumeDecision, "interruptId">) => void;
   onClear: () => void;
@@ -49,52 +55,44 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
   onTouchUp?: () => void;
 }) {
   const t = useT();
-  const changes = parts.length > 0 || snips.length > 0;
   const revise = request.options.find((o) => o.action === "revise");
+  const changes = !!revise && (parts.length > 0 || snips.length > 0);
   const approve = request.options.find((o) => o.action === "approve");
   const others = request.options.filter((o) => o !== revise && o !== approve);
-  const noteMissing = !note.trim();
-  const pickable = request.assetId !== null;
   const [zoom, setZoom] = useState<InterruptItem | null>(null);
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
+  const said = [...issues, ...notesOf(request)];
   const text = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
   const bar = (
-    <GateBar title={changes ? (revise?.label ?? t("按批注返工")) : request.title}
+    <GateBar title={changes ? revise.label : request.title}
       sub={<QuestionText request={request} more={more} text={text} />}>
       {request.domain === "model_3d" && request.data && Array.isArray(request.data.versions) &&
         <ModelInspection target={request.data} runId={request.runId}
           onRestore={!busy && !changes ? (version, componentId) => onSend({ action: "revise", formValues: { restore: { version, componentId } } }) : undefined} />}
       {others.map((o) => (
-        <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || (o.action === "review" && !noteMissing)}
+        <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || (o.action === "review" && !!note)}
           onClick={() => onSend({ action: o.action })}>{o.label}</button>
       ))}
       {onTouchUp && !changes && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onTouchUp}>{t("手工微调")}</button>}
       {changes && <button type="button" className="btn btn-quiet" onClick={onClear}>{t("取消返工")}</button>}
-      {changes && revise && (
-        <button type="button" className="btn btn-primary has-icon" disabled={busy || noteMissing || parts.length === 0}
-          title={parts.length === 0 ? t("先点选要改的部件") : noteMissing ? t("在下方输入框写下要怎么改") : undefined}
-          onClick={() => onSend({ action: "revise", note: note.trim(), selectedParts: parts, viewportSnips: snips })}>
-          <RotateCcw className="i" />{revise.label}
-        </button>
-      )}
-      {!pickable && revise && (
-        <button type="button" className={"btn has-icon " + (noteMissing ? "btn-secondary" : "btn-primary")} disabled={busy || noteMissing}
-          title={noteMissing ? t("在下方输入框写下要怎么改") : undefined}
-          onClick={() => onSend({ action: "revise", note: note.trim() })}>
+      {revise && (
+        <button type="button" className={"btn has-icon " + (changes || note ? "btn-primary" : "btn-secondary")} disabled={busy || !ready}
+          title={ready ? undefined : t("在下方输入框写下要怎么改")}
+          onClick={() => onSend({ action: "revise", ...(note ? { note } : {}), ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}) })}>
           <RotateCcw className="i" />{revise.label}
         </button>
       )}
       {!changes && approve && (
-        <button type="button" className={"btn has-icon " + (!pickable && !noteMissing ? "btn-secondary" : "btn-primary")} disabled={busy} onClick={() => onSend({ action: "approve" })}>
+        <button type="button" className={"btn has-icon " + (note ? "btn-secondary" : "btn-primary")} disabled={busy} onClick={() => onSend({ action: "approve" })}>
           <Check className="i" />{approve.label}
         </button>
       )}
     </GateBar>
   );
-  if (!pictures.length && !issues.length) return bar;
+  if (!pictures.length && !said.length) return bar;
   return (
     <>
       {bar}
@@ -105,7 +103,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
             <span>{it.label}</span>
           </button>
         ))}</div>}
-        {issues.length > 0 && <ul>{issues.map((what) => <li key={what}>{what}</li>)}</ul>}
+        {said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
       </div>
       {zoom && (
         <Modal label={zoom.label} onClose={() => setZoom(null)} wide>

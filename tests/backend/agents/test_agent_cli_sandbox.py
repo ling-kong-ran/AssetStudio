@@ -108,7 +108,7 @@ def test_an_instruction_of_any_length_reaches_the_program(tmp_path: Path, cli: s
     made = (commands.build_picture(None, cli, exe, LONG, tmp_path, []) if run == "picture" else
             commands.build(Store(tmp_path / "library"), cli, exe, LONG, tmp_path, tools=(MCP_URL, "tok") if run == "job" else None))
     assert len(subprocess.list2cmdline(made.argv)) < 32_767
-    path = tmp_path.resolve() / commands.INSTRUCTION
+    path = tmp_path.resolve() / agent_files.TASK_FILE
     if made.stdin is not None:
         said = made.stdin.decode()
         assert LONG in said or json.dumps(LONG)[1:-1] in said

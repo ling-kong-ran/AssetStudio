@@ -4,7 +4,7 @@ import { useT } from "../i18n";
 import { MenuButton, type MenuEntry } from "../shell/Menu";
 import { workflowApi } from "./api";
 import { isActiveStatus } from "./useWorkflow";
-import { loadDefinitions, offersOf } from "./definitions";
+import { loadDefinitions } from "./definitions";
 import type { RunStatus, WorkflowDefinition, WorkflowDomain, WorkflowRunSummary } from "./types";
 import { WORKSHOPS, workshopName } from "./workshops";
 
@@ -53,11 +53,11 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
   const recent = all.filter((r) => !isActiveStatus(r.status) && now - r.updatedAt < RECENT_S);
   const waiting = active.filter((r) => r.pending > 0 || r.status === "waiting_human" || r.status === "interrupted");
 
-  // In a workshop with one workflow its name says nothing the workshop's does not.
-  const several = (r: WorkflowRunSummary) => defs.filter((d) => d.domain === r.domain).length > 1 || !defs.some((d) => d.id === r.workflow);
+  // The name of the app's own workflow says nothing the workshop's does not.
+  const other = (r: WorkflowRunSummary) => !defs.some((d) => d.id === r.workflow);
   const row = (r: WorkflowRunSummary): MenuEntry => ({
     label: r.title || workshopName(r.domain),
-    meta: [workshopName(r.domain), several(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
+    meta: [workshopName(r.domain), other(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
       r.status === "queued" && r.workers && r.workers.active >= r.workers.limit && r.workers.pending > 0 ? t("并发已满") : null,
       r.status === "completed" && r.passed === false ? t("未达标") : status(r.pending > 0 ? "waiting_human" : r.status)]
       .filter(Boolean).join(" · "),
@@ -78,10 +78,10 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
     entries.push({ type: "label", label: t("最近结束") }, ...recent.map(row));
   }
   if (!entries.length) entries.push({ type: "label", label: runs === null ? t("检测中") : t("现在没有在运行的工作流") });
-  const shops = WORKSHOPS.map(([domain, Icon]) => ({ domain, Icon, own: offersOf(defs, [], domain) })).filter((s) => s.own.length > 0);
+  const shops = WORKSHOPS.filter(([domain]) => defs.some((d) => d.domain === domain));
   if (shops.length) {
-    entries.push({ type: "separator" }, { type: "label", label: t("各工坊的工作流") }, ...shops.map(({ domain, Icon, own }): MenuEntry => ({
-      label: workshopName(domain), icon: <Icon className="i" />, meta: own.map((d) => d.label).join(t("、")), onSelect: () => onChart(domain),
+    entries.push({ type: "separator" }, { type: "label", label: t("各工坊的工作流") }, ...shops.map(([domain, Icon]): MenuEntry => ({
+      label: workshopName(domain), icon: <Icon className="i" />, onSelect: () => onChart(domain),
     })));
   }
 

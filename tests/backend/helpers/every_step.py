@@ -46,9 +46,9 @@ from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
 from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas, stage
-from core_daemon.workflow import gates, procs
+from core_daemon.workflow import gates, procs, registry
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
-from core_daemon.workflow.types import Cancelled
+from core_daemon.workflow.types import Cancelled, RunKind
 
 BEGIN = "begin"  # the place of a step that asks nobody outside
 BROKE = "the line broke in the middle of it"  # what a failure says that has nothing to do with the work
@@ -570,6 +570,7 @@ class Flow:
 
     name: str
     workflow: str
+    kind: RunKind  # what its input asks for: something new, a change of what is marked, or handing over what is there
     begin: Callable[[World], dict[str, Any]]
     answers: Callable[[World], None]
     stops: dict[str, bool] = field(default_factory=dict)  # steps that ask the person
@@ -621,6 +622,7 @@ class Run:
               meet: bool = False) -> Run:
         """A new run, or the run `taken_up` after the app was killed. `meet`: the first parts of a graph wait for each other."""
         given = {} if taken_up else flow.begin(world)
+        assert taken_up or registry.get(flow.workflow).kind(given) == flow.kind, flow.name
         for one in world.around:
             one.__enter__()
         runtime = WorkflowRuntime(world.store, workers=8)
@@ -799,7 +801,13 @@ class Walk:
     def back(self, visit: Visit) -> Visit:
         """The same step, there again. A part that was made anew has another name."""
         def here(other: Visit) -> bool:
-            return other.place == visit.place and (other.run_id == visit.run_id or visit.run_id not in {row["run_id"] for row in self.run.tree()})
+            if other.place != visit.place:
+                return False
+            if other.run_id == visit.run_id or visit.run_id not in {row["run_id"] for row in self.run.tree()}:
+                return True
+            if visit.place.what.startswith("page"):  # there is one browser, and the step waits until the part beside it is done with it
+                self.trap.answer(other, "pass")
+            return False
 
         again = self.next(here)
         assert again is not None, f"{visit.place}: the run ended as {self.run.row()['status']} without coming by again: {self.run.row()['error']}"
@@ -832,6 +840,8 @@ class Walk:
         for run_id, node in dict.fromkeys(reversed(self.run.finished())):
             if (graphs[run_id], node) in self.redone or (graphs[run_id], node) not in self.steps:
                 continue
+            if visit and (run_id, node) == (visit.run_id, visit.place.node):
+                continue  # sent back to it by a later step, it is at work again: its turn comes when it is done
             if self.run.row(run_id)["graph"] != "main" and run_id not in {row["run_id"] for row in self.run.tree()}:
                 continue  # replaced by the step above, done again just now
             self.redone.add((graphs[run_id], node))
@@ -985,7 +995,13 @@ class Walk:
         self.at_step(visit, verdict)
         if visit.run_id != run.id and run.row()["status"] != "waiting_children":
             self.halt(place)  # the whole run went on without this part
-        run.runtime.recover(visit.run_id)
+        try:
+            run.runtime.recover(visit.run_id)
+        except Problem as exc:
+            if exc.code != "WORKFLOW_RUN_BUSY":
+                raise
+            self.halt(place)  # it was still waiting just now
+            run.runtime.recover(visit.run_id)
         return self.back(visit)
 
     def passes(self, visit: Visit) -> Visit:

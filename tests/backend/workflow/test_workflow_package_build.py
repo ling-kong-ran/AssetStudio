@@ -36,7 +36,9 @@ class Guide:
         self.rt, self.kinds, self.closed = runtime, fx.Acting(**answers), None
         self.package = fx.read_sample(change, self.kinds.product)
         registry.register(fx.voice())
-        registry.register(build.definition(public(self.package), id=ID, label="Guide", version=1, opened=self.open, before=before, product=self.kinds.product))
+        # In a workshop of its own: the registry takes one workflow for each, and only that of the app.
+        registry.register(dataclasses.replace(build.definition(
+            public(self.package), id=ID, label="Guide", version=1, opened=self.open, before=before, product=self.kinds.product), domain=ID))
 
     def open(self) -> reader.Package:
         if self.closed:
@@ -170,6 +172,16 @@ def test_a_package_that_is_not_the_signed_one_is_refused():
         reader.read(fx.packed(doc, files), product=fx.PRODUCT, front=front)
 
 
+def test_a_package_that_changes_nothing_keeps_the_public_part_it_was_signed_with():
+    """Those were signed, and kept by runs, before a step could say which kind of run it belongs to."""
+    doc, files = fx.sample()
+    del doc["input"]["stand"]["box"]
+    front = public(reader.read(fx.packed(doc, files), product=fx.PRODUCT))
+    assert all(set(one) == {"id", "kind", "stage", "label", "leads", "stop", "reads", "runs", "exports"} for graph in front["graphs"].values() for one in graph["steps"])
+    defn = build.definition(front, id=ID, label="Guide", version=1, opened=lambda: pytest.fail("opened"), product=fx.PRODUCT)
+    assert defn.target is None and {node.when for graph in defn.graphs.values() for node in graph.nodes if not node.hidden} == {("new",)}
+
+
 # ---------------------------------------------------------------- the graph
 
 def test_the_graph_has_the_steps_ways_and_stops_of_the_package():
@@ -177,7 +189,11 @@ def test_the_graph_has_the_steps_ways_and_stops_of_the_package():
     package = fx.read_sample(product=kinds.product)
     defn = build.definition(public(package), id=ID, label="Guide", version=3, opened=lambda: pytest.fail("opened"), product=kinds.product)
     doc, _ = fx.sample()
-    assert (defn.id, defn.domain, defn.version, defn.starts) == (ID, "scene", 3, "prompt")
+    assert (defn.id, defn.domain, defn.version, defn.target) == (ID, "model_3d", 3, "assetId")
+    assert defn.needs and defn.target_needs == (("agentCli",),)
+    # The steps behind the question for what is marked are those of a change alone.
+    assert {node.id for graph in defn.graphs.values() for node in graph.nodes if node.when == ("change",)} == {"build", "keep", "also"}
+    assert all(node.when == ("new", "change") for graph in defn.graphs.values() for node in graph.nodes if not node.hidden and "new" in node.when)
     assert [stage.id for stage in defn.stages] == [stage["id"] for stage in doc["stages"]]
     assert set(defn.graphs) == set(doc["graphs"])
     for name, graph in doc["graphs"].items():
@@ -254,7 +270,7 @@ def test_a_step_gets_its_settings_worked_out(guide):
 def test_a_choice_of_the_form_changes_the_ways(guide, monkeypatch):
     one = guide()
     monkeypatch.setattr(one.rt.store, "asset", lambda ident: {"id": ident})
-    one.start(binding="ring", stand="glb-1")
+    one.start(binding="ring", context={"assetId": "glb-1"})
     one.answer(**AGREED)
     assert not one.made("back_page") and len(one.kinds.ran("build")) == 1 and len(one.kinds.ran("keep")) == 1
     assert one.digest()["assetId"] == one.state()["of_keep"]["asset"]
@@ -412,7 +428,7 @@ def test_the_page_knows_what_a_step_hears_and_which_entries_can_be_named(guide):
     one.start()
     nodes = told(one)[1]
     assert (nodes["plan"]["hears"], nodes["order"]["hears"], nodes["pages"]["hears"]) == (["note"], [], ["items"])
-    assert [name for name, node in nodes.items() if node["exports"]] == ["keep", "also", "hand"]
+    assert [name for name, node in nodes.items() if node["exports"]] == ["hand"], "the others belong to a change of what is marked"
     assert nodes["pages"]["entries"] == nodes["parts"]["entries"] == [], "nothing is made yet"
     (title, lead) = told(one)[0]["interrupts"][0]["data"]["fields"]
     assert (title["least"], title["most"], title["box"], title["value"]) == (1, 60, "text", "Guide")
@@ -475,7 +491,7 @@ def test_steps_of_the_loader_run_before_those_of_the_package(guide):
 @pytest.mark.parametrize("form, field, reason", [
     ({"binding": "glued"}, "binding", "one of folded, ring"), ({"entries": 9}, "entries", "above maximum 4"), ({"request": ""}, "request", "below minLength 1"),
     ({"colour": "red"}, "colour", "no such field"), ({"spoken": None}, "spoken", "it is null"),
-    ({"references": ["/etc/passwd"]}, "references", "a picture"),
+    ({"references": ["/etc/passwd"]}, "references", "a picture"), ({"stand": "glb-1"}, "stand", "context.assetId"),
 ])
 def test_a_form_that_is_filled_in_wrong_is_refused_before_the_run(guide, form, field, reason):
     one = guide()
@@ -506,7 +522,7 @@ def test_a_picture_of_the_person_is_kept_and_one_from_elsewhere_refused(guide, t
     (kept,) = one.kinds.ran("plan")[0]["files"]["reference"]
     assert Image.open(kept["path"]).size == (8, 8)
     with pytest.raises(Problem):
-        one.start(stand="glb-that-is-not-there")
+        one.start(context={"assetId": "glb-that-is-not-there"})
 
 
 def test_starting_again_keeps_what_was_filled_in_and_takes_what_is_new(guide):

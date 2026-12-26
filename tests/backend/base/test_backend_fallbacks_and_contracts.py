@@ -332,8 +332,8 @@ def test_a_motion_check_without_its_video_says_so_in_the_result_and_the_review(s
         "warnings": [f"Audit MP4 unavailable: {error}"], "startFrame": 1, "endFrame": 10})
     monkeypatch.setattr(motion_steps.rig_linter, "diagnose_asset", lambda *_a, **_k: {"pass": True, "healthScore": 95, "issues": []})
     monkeypatch.setattr(motion_steps.gates, "task_id", lambda: "task")
-    made = motion_steps.audit({"rigged": {"assetId": "ast_m1"}})["audit"]
-    shown = motion_steps.review_audit({"rigged": {"assetId": "ast_m1"}, "audit": made})["data"]
+    made = motion_steps.audit({"deliver": {}, "rigged": {"assetId": "ast_m1"}})["audit"]
+    shown = motion_steps.review_audit({"deliver": {}, "rigged": {"assetId": "ast_m1"}, "audit": made})["data"]
     for result in (made, shown):
         assert result["videoError"] == error and result["warnings"]
     assert any("Audit MP4 unavailable" in line for line in step.logs)

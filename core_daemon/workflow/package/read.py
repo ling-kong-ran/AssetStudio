@@ -25,6 +25,9 @@ from .types import ANY, Faults, Refused, Type, Types, listed
 FORMAT = 3
 # What this version of the app has. No built-in workflow says yet that it can be a part of another one.
 APP = Product(KINDS, OPERATIONS, {})
+# What a person marks in a workshop, where that is an entry of the library: a field of the start form with the box "mark" gets it.
+# Elsewhere the marked thing lies in what is open, and no step of a package can read it.
+MARKED = {"model_3d": t.file("model-asset"), "motion": t.file("motion")}
 PLATFORMS = ("windows-x64", "macos-arm64", "macos-x64", "linux-x64")
 
 # The only limits, each for a reason outside of the package. (`types.MOST_PARTS` and `flow.MOST_WORLDS` stop what grows exponentially.)
@@ -213,10 +216,13 @@ class _Reader:
             self.fault("format", f"this version of the app reads format {FORMAT}, not {raw.get('format')!r}")
             self.faults.stop()
         self.types.name(raw.get("types", {}), "types")
-        form = f.read(raw.get("input"), "input", self.types)
+        marked = MARKED.get(raw["domain"]) if isinstance(raw.get("domain"), str) else None
+        form = f.read(raw.get("input"), "input", self.types, {**f.BOXES, **({"mark": marked} if marked else {})})
         for name, one in form.items():
             self._no_choices(one.type, f"input.{name}")
-        for name in {"expectedCredits", "input"} & set(form):
+        if len(more := [name for name, one in form.items() if one.box == "mark"]) > 1:
+            self.fault("input", f"only one field gets what is marked, not {listed(more)}")
+        for name in {"expectedCredits", "input", "context"} & set(form):
             self.fault(f"input.{name}", "this name is taken by the app")
         if raw.get("domain") not in get_args(WorkflowDomain):
             self.fault("domain", f"must be a workshop of the app: {listed(get_args(WorkflowDomain))}")

@@ -120,7 +120,7 @@ def taken_in(store: Any, value: Any, kind: Type, *, kept: bool = False) -> Any:
         return None
     if kind.kind == "array" and kind.items:
         return [taken_in(store, one, kind.items, kept=kept) for one in value]
-    if kind.format == "model-asset":
+    if kind.format in IN_LIBRARY:
         store.asset(value)
     if kind.format not in t.FILES:
         return value

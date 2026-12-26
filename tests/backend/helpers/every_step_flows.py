@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from core_daemon import designing, mcp_compact, motion_edit, motion_library, rig_linter, ui_vector
 from core_daemon.motion_design.rig import STANDARD, Motion, read_clip, write_clip
 from core_daemon.sound_design import make
-from core_daemon.vfx import schema
+from core_daemon.vfx import parts, schema
 from core_daemon.ui_design import design as ui_design, make as ui_make
 from core_daemon.ui_design.tree import expand, walk
 from core_daemon.workflow import registry
@@ -61,6 +61,10 @@ def _chest(world: World, name: str, **more: Any) -> str:
 
 
 def _in_a_workshop(world: World) -> None:
+    """The model that designs leaves the request to the agent with the tools."""
+    world.channels()
+    world.model = lambda question: {"tools": "Rigging, not a design."}
+
     def agent(session: Session) -> str:
         if session.scope == "motion":
             _breath(world, "made")
@@ -71,16 +75,18 @@ def _in_a_workshop(world: World) -> None:
         return "done"
 
     world.agent = agent
+    world.page = _on_stage  # the marked effect is shown to whoever is asked first
     world.window = window = Window(scene_fixtures.scene(items=[scene_fixtures.effect("a")]))
     world.open = window.made_outside
 
 
 AGENTS = [
-    Flow("an agent makes a motion", "motion.tools", lambda w: {"prompt": "stand"}, _in_a_workshop),
-    Flow("an agent changes a motion", "motion.tools_edit", lambda w: {"prompt": "slower", "context": {"assetId": _breath(w, "old")}}, _in_a_workshop),
-    Flow("an agent changes a model", "model_3d.edit", lambda w: {"prompt": "thicker", "context": {"assetId": _chest(w, "old", extra=True)}}, _in_a_workshop),
-    Flow("an agent changes an effect", "vfx.edit", lambda w: {"prompt": "larger", "context": {"itemId": "a"}}, _in_a_workshop),
-    Flow("an agent works in the scene", "scene.make", lambda w: {"prompt": "a square"}, _in_a_workshop),
+    Flow("an agent makes a motion", "motion.standard", "new", lambda w: {"prompt": "stand"}, _in_a_workshop),
+    Flow("an agent changes a motion", "motion.standard", "change", lambda w: {"prompt": "slower", "context": {"assetId": _breath(w, "old")}}, _in_a_workshop),
+    Flow("an agent changes a model", "model_3d.standard", "change",
+         lambda w: {"prompt": "thicker", "context": {"assetId": _chest(w, "old", extra=True)}}, _in_a_workshop),
+    Flow("an agent changes an effect", "vfx.standard", "change", lambda w: {"prompt": "larger", "context": {"itemId": "a"}}, _in_a_workshop),
+    Flow("an agent works in the scene", "scene.standard", "new", lambda w: {"prompt": "a square"}, _in_a_workshop),
 ]
 
 # ------------------------------------------------------------------ a model designs, the app makes and shows it
@@ -151,26 +157,36 @@ def _interfaces(world: World) -> None:
     world.model = model
 
 
-def _artboard(world: World) -> dict[str, Any]:
-    """The interfaces of `_interfaces`, finished, as the document of a person."""
+def _document(world: World) -> dict[str, Any]:
+    """The interfaces of `_interfaces`, finished."""
     _, plan, drawn = postcards()
     document = {**ui_make.empty("Mail"), **{name: plan["layout"]["look"][name] for name in ("colors", "textStyles")}}
     for screen in plan["layout"]["screens"][:2]:
         one, wrong = ui_design._drawn(world.store, drawn[screen["id"]], {**document, "artboards": []}, screen, [])
         assert not wrong
         document = {**one, "artboards": [*document["artboards"], {**one["artboards"][0], "x": 700 * len(document["artboards"])}]}
-    return {"projectId": ui_vector.save_document(world.store, document)["projectId"], "artboardId": "cards", "artboardName": "Postcards"}
+    return document
 
 
-def _effects(world: World) -> None:
-    """An effect with one drawn texture."""
-    world.channels()
+def _artboard(world: World) -> dict[str, Any]:
+    """One of them, marked in the document of a person."""
+    return {"projectId": ui_vector.save_document(world.store, _document(world))["projectId"], "artboardId": "cards", "artboardName": "Postcards"}
+
+
+def _shield() -> dict[str, Any]:
+    """The design of an effect with one texture that is still to be drawn."""
     graph = json.loads((FIXTURES / "vfx/shield.json").read_text(encoding="utf-8"))["graph"]
     layer = next(row for row in graph["layers"] if (row.get("look") or {}).get("mask"))
     layer["look"]["mask"] = {"type": "image", "texture": "sign", "grid": [1, 1], "cycles": 1}
     graph["textures"] = {"sign": {"prompt": "a crack"}}
-    phase = graph["design"]["phases"][0]["id"]
-    world.model = lambda question: {"title": "Made", "category": schema.CATEGORIES[0], "graph": graph,
+    return graph
+
+
+def _effects(world: World) -> None:
+    world.channels()
+    graph = _shield()
+    phase, change = graph["design"]["phases"][0]["id"], parts.between(scene_fixtures.effect("a")["vfx"], graph)
+    world.model = lambda question: {"title": "Made", "category": schema.CATEGORIES[0], "graph": change if "currentDesign" in _task(question) else graph,
                                     "beats": [{"phase": phase, "frame": frame, "shows": "x"} for frame in (0, 2)]}
     world.page = _on_stage
 
@@ -192,7 +208,7 @@ def _effects_after_a_film(world: World) -> None:
 def _effect_of_parts(world: World) -> None:
     """An effect of two parts at work at the same time, each with a texture of its own."""
     _effects(world)
-    whole = world.model("")
+    whole = world.model("{}")  # a question about a new one
     shared, layer = whole["graph"]["design"], next(row for row in whole["graph"]["layers"] if (row.get("look") or {}).get("mask", {}).get("type") == "image")
     phase = shared["phases"][0]["id"]
 
@@ -206,6 +222,13 @@ def _effect_of_parts(world: World) -> None:
         return {**whole, "title": name, "graph": {"version": schema.VERSION, "design": shared, "layers": [own], "textures": {f"sign_{name}": {"prompt": f"a crack on the {name}"}}}}
 
     world.model = model
+
+
+def _placed_effects(world: World) -> None:
+    """The window with the scene in which the marked effect stands."""
+    _effects(world)
+    world.window = window = Window(scene_fixtures.scene(items=[scene_fixtures.effect("a")]))
+    world.open = window.made_outside
 
 
 def _on_stage(page: FakePage, code: str, argument: Any) -> Any:
@@ -223,15 +246,21 @@ def _on_stage(page: FakePage, code: str, argument: Any) -> Any:
 
 
 DESIGNS = [
-    Flow("a new sound", "sfx.make", lambda w: {"prompt": "a bell"}, _sounds),
-    Flow("a changed sound", "sfx.edit", lambda w: {"prompt": "deeper", "context": {"assetId": sound(w)}}, _sounds),
-    Flow("a new motion", "motion.make", lambda w: {"prompt": "lean"}, _motions),
-    Flow("a changed motion", "motion.edit", lambda w: {"prompt": "deeper", "context": {"assetId": _breath(w, "old")}}, _motions),
-    Flow("a new effect", "vfx.standard", lambda w: {"prompt": "a shield"}, _effects),
-    Flow("an effect after a video", "vfx.standard", lambda w: {"prompt": "a shield", "attachments": clip(w.store, 6)}, _effects_after_a_film),
-    Flow("an effect of two parts", "vfx.standard", lambda w: {"prompt": "a shield", "assembly": "plan"}, _effect_of_parts),
-    Flow("new interfaces", "ui.make", lambda w: {"prompt": "postcards"}, _interfaces),
-    Flow("a changed interface", "ui.edit", lambda w: {"prompt": "greet", "context": _artboard(w)}, _interfaces),
+    Flow("a new sound", "sfx.standard", "new", lambda w: {"prompt": "a bell"}, _sounds),
+    Flow("a changed sound", "sfx.standard", "change", lambda w: {"prompt": "deeper", "context": {"assetId": sound(w)}}, _sounds),
+    Flow("a sound that is handed over", "sfx.standard", "deliver", lambda w: {
+        "prompt": "a bell", "name": "Bell", "category": "sfx", "design": sound_designs.one({"type": "tone", "pitch": 500}, seconds=0.3)}, _sounds),
+    Flow("a new motion", "motion.standard", "new", lambda w: {"prompt": "lean"}, _motions),
+    Flow("a changed motion", "motion.standard", "change", lambda w: {"prompt": "deeper", "context": {"assetId": _breath(w, "old")}}, _motions),
+    Flow("a new effect", "vfx.standard", "new", lambda w: {"prompt": "a shield"}, _effects),
+    Flow("an effect after a video", "vfx.standard", "new", lambda w: {"prompt": "a shield", "attachments": clip(w.store, 6)}, _effects_after_a_film),
+    Flow("an effect of two parts", "vfx.standard", "new", lambda w: {"prompt": "a shield", "assembly": "plan"}, _effect_of_parts),
+    Flow("a changed effect", "vfx.standard", "change", lambda w: {"prompt": "larger", "context": {"itemId": "a"}}, _placed_effects),
+    Flow("an effect that is handed over", "vfx.standard", "deliver", lambda w: {
+        "prompt": "a shield", "name": "Shield", "category": schema.CATEGORIES[0], "graph": _shield(), "engines": ["godot"]}, _effects),
+    Flow("new interfaces", "ui.standard", "new", lambda w: {"prompt": "postcards"}, _interfaces),
+    Flow("a changed interface", "ui.standard", "change", lambda w: {"prompt": "greet", "context": _artboard(w)}, _interfaces),
+    Flow("interfaces that are handed over", "ui.standard", "deliver", lambda w: {"document": _document(w)}, _interfaces),
 ]
 
 
@@ -259,7 +288,7 @@ def _plan() -> dict[str, Any]:
     """A box with a lid on it."""
     return {"visibleKinds": len(PARTS), "targetLength": 1.0, "notes": "", "assetType": "rigid_assembly", "parts": [
         {"id": name, "label": name.title(), "assembly": "main", "description": f"the {name} of a chest", "details": ["a plain front"],
-         "material": "painted metal", "embedIn": [], "thin": False, "inferred": [], "joint": None, "primitive": None,
+         "material": "painted metal", "formType": "hard_surface", "backend": None, "embedIn": [], "thin": False, "inferred": [], "joint": None, "primitive": None,
          "cropBox": _inside(size, centre, (2, 3, 7, 6) if name == "lid" else (1, 3, 7, 5)),
          "placements": [{"id": f"{name}_1", "centerYUp": centre, "sizeYUp": size, "rotationYDeg": 0, "mirrorX": False,
                          "imageBox": [*_seen(size, centre).min(axis=0).tolist(), *_seen(size, centre).max(axis=0).tolist()]}]}
@@ -271,7 +300,7 @@ def _modules() -> dict[str, Any]:
     return {"targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal", "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}]}, "modules": {
         f"{part['id']}_group": {"title": part["label"], "members": [[
             part["id"], part["label"], part["description"], part["details"], "skin",
-            [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]]]]}
+            [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]], {"formType": "hard_surface"}]]}
         for part in _plan()["parts"]}}
 
 
@@ -364,10 +393,11 @@ def _signed_in(question: str) -> dict[str, bool]:
 
 def _scene(world: World) -> dict[str, Any]:
     model = world.store.import_bytes(sample_glb(), "prop.glb", source="local")
-    return {"name": "Altar", "target": "godot", "sampleFrames": [0, 20], "frame": {"width": 640, "height": 360},
-            "actors": [{"id": "stone", "name": "Stone", "assetId": model["id"], "x": 1.0, "startFrame": 0, "speed": 1.0}],
-            "items": [scene_fixtures.effect("light", startFrame=5)],
-            "audioClips": [{"id": "bell", "audioId": sound(world), "name": "Bell", "startFrame": 3, "volume": 1.0}]}
+    return {"deliver": {
+        "name": "Altar", "target": "godot", "sampleFrames": [0, 20], "frame": {"width": 640, "height": 360},
+        "actors": [{"id": "stone", "name": "Stone", "assetId": model["id"], "x": 1.0, "startFrame": 0, "speed": 1.0}],
+        "items": [scene_fixtures.effect("light", startFrame=5)],
+        "audioClips": [{"id": "bell", "audioId": sound(world), "name": "Bell", "startFrame": 3, "volume": 1.0}]}}
 
 
 def _scenes(world: World) -> None:
@@ -386,7 +416,7 @@ def _once_more(request: dict[str, Any]) -> dict[str, Any]:
 def _clip_on_a_figure(world: World) -> dict[str, Any]:
     clip = world.store.import_bytes(cast_clip(spike=True), "wave.glb", source="motion", skeleton_standard=STANDARD)
     model = world.store.import_bytes(engine_character(a_pose=True), "hero.glb", source="local", skeleton_standard=STANDARD)
-    return {"motionId": clip["id"], "modelId": model["id"], "export": {"format": "glb", "skeletonStandard": "unity"}}
+    return {"deliver": {"assetId": clip["id"], "modelId": model["id"], "export": {"format": "glb", "skeletonStandard": "unity"}}}
 
 
 def _figure_in_blender(world: World) -> None:
@@ -403,9 +433,9 @@ def _figure_in_blender(world: World) -> None:
 
 
 def _website(world: World, size: tuple[float, ...] = (1, 1, 1)) -> None:
+    world.model = lambda question: {"signedIn": True}
+
     def agent(session: Session) -> Any:
-        if session.scope != "website":
-            return {"signedIn": True}
         number = len(list(world.folder.glob("website-*.glb")))  # another model every time, as from the real ones
         glb = write_glb_parts(world.folder / f"website-{number}.glb", [box_part("made", size, material=0)], materials=[{"name": "grey"}],
                               extras={"number": number})
@@ -416,13 +446,21 @@ def _website(world: World, size: tuple[float, ...] = (1, 1, 1)) -> None:
     world.around.append(website_desktop.Desktop(world.store))
 
 
+def _finished_model(world: World) -> dict[str, Any]:
+    """The chest as a model that is there already, on its way to a game."""
+    parts = [box_part(name, tuple(size), tuple(centre), material=0) for name, (size, centre) in PARTS.items()]
+    made = write_glb_parts(world.folder / "finished.glb", parts, materials=[{"name": "grey"}])
+    return {"inputKind": "model", "sourceAssetId": world.store.import_path(made, source="local", name="Chest")["id"],
+            "assetType": "rigid_assembly", "name": "Chest", "engines": ["godot"], "budget": {"category": "medium_prop", "maxTriangles": 2000, "source": "user"}}
+
+
 REST = [
-    Flow("a model from a sentence", "model_3d.standard", lambda w: {"prompt": "a chest", "assetType": "rigid_assembly", "name": "Chest"},
+    Flow("a model from a sentence", "model_3d.standard", "new", lambda w: {"prompt": "a chest", "assetType": "rigid_assembly", "name": "Chest"},
          _from_nothing, stops={"blueprint": True}, decide=_lid_from_a_website, needs_blender=True),
-    Flow("a model in modules", "model_3d.standard", _from_a_picture, _from_nothing, needs_blender=True),
-    Flow("a scene that is changed once", "scene.standard", _scene, _scenes, stops={"review": True}, decide=_once_more),
-    Flow("a clip on a figure", "motion.standard", _clip_on_a_figure, _figure_in_blender, needs_blender=True),
-    Flow("a model from a website", "model_3d.website", lambda w: {"site": "tripo", "prompt": "a bell"}, _website),
+    Flow("a model in modules", "model_3d.standard", "new", _from_a_picture, _from_nothing, needs_blender=True),
+    Flow("a finished model for a game", "model_3d.standard", "deliver", _finished_model, _from_nothing, needs_blender=True),
+    Flow("a scene that is changed once", "scene.standard", "deliver", _scene, _scenes, stops={"review": True}, decide=_once_more),
+    Flow("a clip on a figure", "motion.standard", "deliver", _clip_on_a_figure, _figure_in_blender, needs_blender=True),
 ]
 
 
@@ -430,4 +468,5 @@ def sound(world: World) -> str:
     return make.save(world.store, sound_designs.one({"type": "tone", "pitch": 800}, seconds=0.2), {}, name="old", category="sfx")[0]["id"]
 
 
-FLOWS = {flow.name: flow for flow in (*AGENTS, *DESIGNS, *REST)}
+# The usual way of a workshop goes first: the agent only adds the steps that are its own.
+FLOWS = {flow.name: flow for flow in (*DESIGNS, *AGENTS, *REST)}

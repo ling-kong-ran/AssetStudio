@@ -34,10 +34,10 @@ def _changed() -> Problem:
 # ---------------------------------------------------------------- the window
 
 
-def _ask(ctx: Any, command: dict[str, Any]) -> dict[str, Any]:
-    """The window's answer. Problem when no window is open."""
-    ident = uuid.uuid4().hex
-    job = ctx.store.submit(ident, command)
+def _ask(ctx: Any, command: dict[str, Any], ident: str = "", **paid: Any) -> dict[str, Any]:
+    """The window's answer. Problem when no window is open. `ident`: the id the command gets; `paid`: see `Store.submit`."""
+    ident = ident or uuid.uuid4().hex
+    job = ctx.store.submit(ident, command, **paid)
     deadline = time.monotonic() + WINDOW_WAIT_S
     try:
         while job["status"] in ("queued", "dispatched") and time.monotonic() < deadline:
@@ -52,12 +52,24 @@ def _ask(ctx: Any, command: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def read(ctx: Any, place: str) -> dict[str, Any]:
-    """What is open in the app window: only the window has it."""
-    result = _ask(ctx, {"type": "workspace.read", "target": place})
+def answer(ctx: Any, command: dict[str, Any], ident: str = "", **paid: Any) -> Any:
+    """What the window gives for a command it could carry out. The rest as in `_ask`."""
+    result = _ask(ctx, command, ident, **paid)
     if not result["ok"]:
         raise Problem(409, result["error"], code="WORKSPACE_UNREAD")
-    return result["data"]
+    return result.get("data")
+
+
+def read(ctx: Any, place: str) -> dict[str, Any]:
+    """What is open in the app window: only the window has it."""
+    return answer(ctx, {"type": "workspace.read", "target": place})
+
+
+def change(ctx: Any, command: dict[str, Any], **paid: Any) -> None:
+    """The step itself changes something in the window, without a session. It has called `put_back` before."""
+    ident = uuid.uuid4().hex
+    begin(ctx, ident, command["target"], ident)  # before it is sent: the app can end while it is under way
+    answer(ctx, command, ident, **paid)
 
 
 def _file(ctx: Any) -> Path:
@@ -74,12 +86,13 @@ def _save(ctx: Any, tries: list[dict[str, Any]]) -> None:
     write_text(_file(ctx), json.dumps(tries))
 
 
-def begin(ctx: Any, turn_id: str, place: str) -> None:
-    """Before the first session of a turn that works in `place` most of all. One that goes on has begun already."""
+def begin(ctx: Any, turn_id: str, place: str, *commands: str) -> None:
+    """Before the first session of a turn that works in `place` most of all. One that goes on has begun already. `commands`: the ids
+    of those it is known to send."""
     tries = _tries(ctx)
     if all(row["turn"] != turn_id for row in tries):
         places = sorted(PLACES, key=lambda name: name != place)
-        _save(ctx, [*tries, {"turn": turn_id, "before": {name: read(ctx, name)["currentRevision"] for name in places}, "commands": []}])
+        _save(ctx, [*tries, {"turn": turn_id, "before": {name: read(ctx, name)["currentRevision"] for name in places}, "commands": list(commands)}])
 
 
 def end(ctx: Any, turn_id: str) -> None:
@@ -145,8 +158,17 @@ def _took_back(ctx: Any, place: str, before: str, commands: set[str]) -> bool:
 
 def _left_at(ctx: Any, commands: set[str]) -> set[str]:
     """Where the window stood after each of these commands. A state that none of them made is one they went back to."""
-    results = (ctx.store.job(ident)["result"] or {} for ident in commands)
-    return {result["revision"] for result in results if result.get("ok")}
+    found = set()
+    for ident in commands:
+        try:
+            result = ctx.store.job(ident)["result"] or {}
+        except Problem as exc:
+            if exc.status != 404:  # the app ended before the command was sent
+                raise
+            continue
+        if result.get("ok"):
+            found.add(result["revision"])
+    return found
 
 
 # ---------------------------------------------------------------- an interface document

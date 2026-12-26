@@ -598,7 +598,7 @@ def mixed(tree):
             return {"parts": result["output"]}
 
         registry.register(WorkflowDefinition(
-            id=own, domain="tree", label="Mixed", stages=(StageSpec("s", "S"),), every_stops=frozenset({"last"}), graphs={"main": GraphSpec("main", State, "part", [
+            id=own, domain="mixed", label="Mixed", stages=(StageSpec("s", "S"),), every_stops=frozenset({"last"}), graphs={"main": GraphSpec("main", State, "part", [
                 NodeSpec("part", "Part", "s", fn=ask, next="last"),
                 tree.step("last", review=lambda s: {"kind": "form_confirm", "title": "Last", "summary": ""})])}, digest=lambda s: {"passed": True}))
         return tree.rt.start(own, {}, policy={"mode": "every"})["run_id"]

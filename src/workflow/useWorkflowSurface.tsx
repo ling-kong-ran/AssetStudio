@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useT } from "../i18n";
-import { useWorkflowChoice } from "./definitions";
+import { kindOf, useWorkflowChoice } from "./definitions";
 import DeliveryCard from "./DeliveryCard";
 import DoubtList from "./DoubtList";
 import { exportsNext, runFlow, usePlan } from "./flow";
-import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
+import InterruptOverlay, { ManualActionBar, type Verdicts } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
 import { onWorkflowChartRequest } from "./open";
@@ -15,20 +15,22 @@ import WorkflowGraph from "./WorkflowGraph";
 import WorkflowProgress from "./WorkflowProgress";
 import WorkflowStepper from "./WorkflowStepper";
 import { isActiveStatus, useWorkflow, type WorkflowController } from "./useWorkflow";
-import type { Doubt, InterruptRequest, ResumeDecision, WorkflowDomain, WorkflowRunDetail, WorkflowStarts } from "./types";
+import type { Doubt, InterruptOption, InterruptRequest, ResumeDecision, WorkflowDomain, WorkflowRunDetail } from "./types";
 
 /** In place of a run's id: the chart is open while there is no run. It stays open for the run that begins next. */
 const PLAN = "plan";
 
 export interface SurfaceOptions {
   domain: WorkflowDomain;
-  /** What the workshop's box would start now: something new, or a change of the item attached to it. */
-  starts: WorkflowStarts;
+  /** The workshop's box would change the item on the stage now, instead of making something new. */
+  marked: boolean;
   /** Parts picked in the viewport and circled snips (data URLs), for viewport_review. */
   parts?: string[];
   snips?: string[];
-  /** The text in the workshop's prompt box: it is the note of a revision. */
+  /** The text in the workshop's box. While a result waits it is what the person says about it. */
   note?: string;
+  /** Writes it from the large window of a question, which covers the box. */
+  onNote?: (text: string) => void;
   partLabel?: (id: string) => string;
   /** Load this asset in the viewer. */
   onAsset?: (assetId: string, run: WorkflowRunDetail) => void;
@@ -37,11 +39,34 @@ export interface SurfaceOptions {
   /** The run came to its end while it was followed here. Called once. */
   onFinished?: (run: WorkflowRunDetail) => void;
   onDoubt?: (d: Doubt) => void;
-  onClearSelection?: () => void;
-  /** Puts a note back into the workshop's prompt box: the answer it was part of could not be used. */
-  onNote?: (note: string) => void;
+  onClearPicks?: () => void;
+  /** An answer was taken that carried this text of the box. */
+  onAnswered?: (note: string) => void;
+  /** An answer that was taken could not be used after all: its words go back into the box and its picks onto the stage. */
+  onReturned?: (decision: Omit<ResumeDecision, "interruptId">) => void;
   /** Hand touch-up of the model in a run (from the review bar or from a doubt). */
   onTouchUp?: (target: { /** Absent when the run never assembled parts: the library model itself is edited. */ runId?: string; assetId: string; tool?: "part" | "texture" | "joint"; part?: string }) => void;
+}
+
+/** The result a run waits with, where words can answer it. */
+export interface Answering {
+  title: string;
+  /** What is written in the box goes to this result. The person can put it aside to ask for something else. */
+  on: boolean;
+  set: (on: boolean) => void;
+  /** The parts picked and places circled on the stage go along. */
+  takesPicks: boolean;
+  busy: boolean;
+  /** Whether this text says enough to be sent. */
+  ready: (note: string) => boolean;
+  /** Answers with what the box holds now. False when it was not taken; the text stays then. */
+  send: (note: string) => Promise<boolean>;
+}
+
+/** The option of a request that words stand for: what is asked for another round. */
+function said(request: InterruptRequest): InterruptOption | undefined {
+  const heard = request.options.filter((o) => !o.refusesNote);
+  return heard.find((o) => o.action === "revise") ?? heard.find((o) => o.requiresNote) ?? heard.find((o) => o.action === "replan");
 }
 
 export interface WorkflowSurface {
@@ -52,21 +77,21 @@ export interface WorkflowSurface {
   topState: "" | "gate" | "failed";
   /** A run is going or waiting: a new one should not be started on top of it. */
   active: boolean;
-  /** The prompt box answers a pending viewport review. Returns true when it took the text. */
-  interceptSubmit: () => boolean;
+  /** Null while nothing waits that words can answer. */
+  answering: Answering | null;
 }
 
 export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   // Only the options a workshop set replace the defaults: WorkflowLayer passes `onAsset: undefined` when the workshop
   // gave none, and a plain spread would let that undefined wipe out the no-op and crash the page on a finished run.
   const given = Object.fromEntries(Object.entries(opts).filter(([, value]) => value !== undefined)) as Partial<SurfaceOptions>;
-  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearSelection: () => {}, onNote: () => {}, ...given, domain: opts.domain, starts: opts.starts };
+  const o = { parts: [], snips: [], note: "", onNote: () => {}, partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearPicks: () => {}, onAnswered: () => {}, onReturned: () => {}, ...given, domain: opts.domain, marked: opts.marked };
   const t = useT();
   const wf = useWorkflow(o.domain);
   const { run } = wf;
-  const { offered, chosen } = useWorkflowChoice(o.domain, o.starts);
+  const { offered, chosen } = useWorkflowChoice(o.domain);
   const next = offered.find((w) => w.id === chosen) ?? null;
-  const plan = usePlan(wf.idle ? next : null);
+  const plan = usePlan(wf.idle ? next : null, kindOf(next?.paid, o.marked));
   const [viewing, setViewing] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<string | null>(null);
   const [diagram, setDiagram] = useState<string | null>(() => {
@@ -93,7 +118,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const optsRef = useRef(o);
   optsRef.current = o;
 
-  const pending = run ? [...run.interrupts].sort((a, b) => a.createdAt - b.createdAt) : [];
+  // What a run asks that cannot go on here cannot be answered either.
+  const pending = run && !run.unfit ? [...run.interrupts].sort((a, b) => a.createdAt - b.createdAt) : [];
   const oldest: InterruptRequest | undefined = pending[0];
   // Once the result was exported nothing is sent back any more.
   const first = useMemo(() => (oldest && wf.exported ? { ...oldest, options: oldest.options.filter((one) => one.action !== "revise" && one.action !== "replan") } : oldest), [oldest, wf.exported]);
@@ -123,22 +149,49 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     }
   }, [run]);
 
-
-  // What was answered, until the run has gone on with it: the same question comes back when the answer cannot be used.
-  const answered = useRef<{ request: InterruptRequest; decision: Omit<ResumeDecision, "interruptId"> } | null>(null);
+  const answer = first && said(first);
+  const turnKey = "asset-studio.answering." + o.domain;
+  // Which question the box has met, and whether the box was turned away from it. Kept for this tab, as the words are.
+  const [turn, setTurn] = useState<{ asked: string; aside: boolean }>(() => {
+    try { return JSON.parse(sessionStorage.getItem(turnKey) ?? "null") ?? { asked: "", aside: false }; } catch { return { asked: "", aside: false }; }
+  });
+  // What the last answer said, until the run has gone on with it: the same question comes back when the answer cannot be used.
+  // `words` stood in the box for it, whether they went along or not.
+  const answered = useRef<{ request: InterruptRequest; decision: Omit<ResumeDecision, "interruptId">; words: string } | null>(null);
+  // A question that comes while something else is being written does not take these words: sending would answer it with them.
+  if (first && answer && turn.asked !== first.interruptId) {
+    const words = o.note.trim();
+    setTurn({ asked: first.interruptId, aside: !!words && words !== answered.current?.words });
+  }
+  useEffect(() => {
+    try { if (turn.asked) sessionStorage.setItem(turnKey, JSON.stringify(turn)); } catch { /* private mode */ }
+  }, [turn]);
+  const answers = !!first && !!answer && turn.asked === first.interruptId && !turn.aside;
+  // The words belong to the result only while the box answers it.
+  const note = answers ? o.note.trim() : "";
+  const verdicts = useRef<Verdicts | null>(null);
+  const sending = useRef(false);
   const again = first?.problem && answered.current && answered.current.request.interruptId !== first.interruptId
     && answered.current.request.runId === first.runId && answered.current.request.nodeId === first.nodeId ? answered.current.decision : null;
-  const send = async (decision: Omit<ResumeDecision, "interruptId">) => {
-    if (!first) return false;
-    answered.current = { request: first, decision };
-    return wf.resume({ ...decision, interruptId: first.interruptId });
+  const send = async (decision: Omit<ResumeDecision, "interruptId">): Promise<boolean> => {
+    if (!first || sending.current) return false;
+    sending.current = true;
+    answered.current = { request: first, decision, words: note };
+    try {
+      if (!(await wf.resume({ ...decision, interruptId: first.interruptId }))) return false;
+      if (decision.note) optsRef.current.onAnswered(decision.note);
+      if (decision.selectedParts?.length || decision.viewportSnips?.length) optsRef.current.onClearPicks();
+      return true;
+    } finally {
+      sending.current = false;
+    }
   };
-  const clearAfter = async (decision: Omit<ResumeDecision, "interruptId">) => {
-    if (await send(decision) && decision.action === "revise") optsRef.current.onClearSelection();
-  };
-  useEffect(() => {
-    if (first?.kind === "viewport_review" && again?.note && !optsRef.current.note.trim()) optsRef.current.onNote(again.note);
-  }, [first?.interruptId]);
+  const onSend = (decision: Omit<ResumeDecision, "interruptId">) => void send(decision);
+  useEffect(() => { if (again) optsRef.current.onReturned(again); }, [first?.interruptId]);
+  const takesPicks = first?.kind === "viewport_review" && first.assetId !== null;
+  const parts = takesPicks ? o.parts : [], snips = takesPicks ? o.snips : [];
+  // A circled place says what is meant; a picked part does not.
+  const ready = (text: string) => !!text.trim() || (snips.length > 0 && !answer?.requiresNote);
 
   // Records of a run are built into its model again; a run that started from a finished model edits the one of the library.
   const touchRun = run?.touchUp ? run.id : undefined;
@@ -150,26 +203,27 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const showsOverlay = first && (first.kind === "gallery_review" || first.kind === "form_confirm" || first.kind === "audio_review");
 
   // While the run makes things and asks nothing, what it is making is shown over the stage (until put away).
-  const making = !!run && (run.status === "running" || run.status === "queued" || run.status === "waiting_children");
+  const making = !!run && !run.unfit && (run.status === "running" || run.status === "queued" || run.status === "waiting_children");
   const progressKey = run ? `progress:${run.id}` : "";
 
   const live = runFlow(wf);
   if (graph) {
-    overlay = <WorkflowGraph domain={o.domain} wf={wf} live={live} next={next?.id ?? null} viewing={viewing} onView={setViewing} onClose={() => setGraph(false)} />;
+    overlay = <WorkflowGraph domain={o.domain} wf={wf} live={live} next={next?.id ?? null} marked={o.marked} viewing={viewing} onView={setViewing} onClose={() => setGraph(false)} />;
   }
   if (run) {
     if (!graph && showsOverlay && collapsed !== first.interruptId) {
-      overlay = <InterruptOverlay key={first.interruptId} request={first} given={again} more={more} ends={run.paid && !wf.exported && first.runId === run.id && exportsNext(live!, first.nodeId)} busy={wf.busy} error={wf.error} onSend={(d) => void send(d)} onCollapse={() => setCollapsed(first.interruptId)} />;
+      overlay = <InterruptOverlay key={first.interruptId} request={first} given={again} more={more} ends={run.paid && !wf.exported && first.runId === run.id && exportsNext(live!, first.nodeId)} busy={wf.busy} error={wf.error}
+        box={answers ? { text: o.note, write: o.onNote } : null} verdicts={verdicts} onSend={onSend} onCollapse={() => setCollapsed(first.interruptId)} />;
     } else if (!graph && !first && making && collapsed !== progressKey) {
       overlay = <WorkflowProgress wf={wf} onCollapse={() => setCollapsed(progressKey)} />;
     }
     if (first) {
       topState = "gate";
       if (first.kind === "viewport_review") {
-        bar = <StageApprovalBar request={first} more={more} parts={o.parts} snips={o.snips} note={o.note} busy={wf.busy} onSend={(d) => void clearAfter(d)} onClear={o.onClearSelection}
+        bar = <StageApprovalBar request={first} more={more} parts={parts} snips={snips} note={note} ready={ready(note)} busy={wf.busy} onSend={onSend} onClear={o.onClearPicks}
           onTouchUp={o.onTouchUp && touchRun && first.assetId ? () => o.onTouchUp!({ runId: touchRun, assetId: first.assetId! }) : undefined} />;
       } else if (first.kind === "manual_action") {
-        bar = <ManualActionBar request={first} more={more} busy={wf.busy} onSend={(d) => void send(d)} />;
+        bar = <ManualActionBar request={first} more={more} busy={wf.busy} onSend={onSend} />;
       } else if (collapsed === first.interruptId && !graph) {
         bar = (
           <GateBar title={first.title} sub={t("流程停在这里，没有时间限制。")}>
@@ -177,7 +231,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
           </GateBar>
         );
       }
-    } else if (run.status === "interrupted" || run.status === "failed" || run.status === "cancelled") {
+    } else if (run.status === "interrupted" || run.status === "failed" || run.status === "cancelled" || (run.unfit && run.status !== "completed")) {
       bar = <RecoverBar wf={wf} />;
       topState = run.status === "failed" ? "failed" : "gate";
     } else if (run.status === "completed") {
@@ -220,17 +274,19 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const flow = live ?? (wf.idle ? plan.flow : null);
   return {
     wf,
-    stepper: flow ? <WorkflowStepper key={flow.run ? "run" : next?.id} flow={flow} wf={wf} name={flow.run ? undefined : next?.label} error={flow.run ? undefined : plan.error}
+    stepper: flow ? <WorkflowStepper key={flow.run ? "run" : next?.id} flow={flow} wf={wf} name={!flow.run && offered.length > 1 ? next?.label : undefined} error={flow.run ? undefined : plan.error}
       graphOpen={graph} onToggleGraph={() => setGraph(!graph)} onOpenStage={() => { setGraph(false); setCollapsed(null); }} /> : null,
     overlay,
     top,
     topState,
     active: !!run && isActiveStatus(run.status),
-    interceptSubmit: () => {
-      if (first?.kind !== "viewport_review" || !first.options.some((x) => x.action === "revise")) return false;
-      if (!o.note.trim() || o.parts.length === 0) return false;
-      void clearAfter({ action: "revise", note: o.note.trim(), selectedParts: o.parts, viewportSnips: o.snips });
-      return true;
-    },
+    answering: first && answer ? {
+      title: first.title, on: answers, takesPicks, busy: wf.busy, ready,
+      set: (on) => setTurn({ asked: first.interruptId, aside: !on }),
+      send: (text) => send({
+        ...verdicts.current?.(answer.action), action: answer.action, ...(text.trim() ? { note: text.trim() } : {}),
+        ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}),
+      }),
+    } : null,
   };
 }

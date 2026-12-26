@@ -29,6 +29,8 @@ _WORKSPACE_SEEN: dict[str, float] = {}
 PROVIDER_COMMANDS = ("provider.browser",)
 _PROVIDER_COMMANDS_SQL = "(" + ",".join(f"'{name}'" for name in PROVIDER_COMMANDS) + ")"
 PROVIDER_SEEN_WINDOW_S = 10.0
+_SEALED = "sealedAnswer"  # field of a stored command: its answer keeps the design of a paid effect, sealed
+_CHANGED_DESIGN = "vfx-change"  # what the envelope of a paid design in an `item.update` belongs to
 # A command waits in one field of the database, and SQLite holds no more than this in one.
 MAX_COMMAND_BYTES = 1_000_000_000
 
@@ -267,6 +269,14 @@ def read_token(root: Path) -> str:
     if len(value) < 24:
         raise ValueError("本地服务凭据不完整")
     return value
+
+
+def _envelope(stored: dict) -> dict:
+    """The sealed design in a stored command or answer; empty when it has none."""
+    for place in (stored, stored.get("patch"), stored.get("data")):
+        if isinstance(place, dict) and isinstance(place.get("vfxProtected"), dict):
+            return place["vfxProtected"]
+    return {}
 
 
 def canonical(data) -> str:
@@ -1131,48 +1141,50 @@ class Store:
         return {"id": row["id"], "status": status,
                 "result": json.loads(row["result"]) if row["result"] else None}
 
-    def _seal_command_for_storage(self, command: dict) -> tuple[dict, str | None]:
+    def _seal_command_for_storage(self, command: dict, origin: str | None) -> tuple[dict, str | None]:
         """Seal any paid VFX design graph inside a queued workspace command so catalog.sqlite3 holds no clear copy."""
-        if command.get("type") != "item.add" or not isinstance(command.get("vfx"), dict):
-            return command, None
         from . import scenes
 
-        origin = scenes._item_paid_origin(command)
-        if not origin:
+        if origin is None and (command.get("type") != "item.add" or not isinstance(command.get("vfx"), dict) or not scenes._item_paid_origin(command)):
             return command, None
         plain_hash = hashlib.sha256(canonical(command).encode("utf-8")).hexdigest()
+        if origin is not None:
+            patch = dict(command["patch"])
+            envelope = scenes.seal_design(patch.pop("vfx"), origin, _CHANGED_DESIGN)
+            return {**command, "patch": {**patch, "vfxProtected": {**envelope, "plainHash": plain_hash}}}, plain_hash
         sealed_item = scenes._protect_scene_for_storage({"items": [command]})["items"][0]
         if isinstance(sealed_item.get("vfxProtected"), dict):
             sealed_item["vfxProtected"]["plainHash"] = plain_hash
         return sealed_item, plain_hash
 
-    def submit(self, ident: str, command: dict, *, provider: bool = False):
-        """Queue a command. `provider`: it is one for the pages of the model websites, which `website_task` alone sends."""
+    def submit(self, ident: str, command: dict, *, provider: bool = False, origin: str | None = None, sealed: bool = False):
+        """Queue a command. `provider`: it is one for the pages of the model websites, which `website_task` alone sends.
+        The other two are for a step of a run that changes a placed effect of a paid preset: `origin`, the preset that the design
+        in an `item.update` came from, and `sealed`, that the answer to an `item.read` keeps the design, sealed, instead of leaving it out."""
         if not ident or len(ident) > 128 or not isinstance(command.get("type"), str):
             raise Problem(422, tr("命令需要 id 与 type"))
+        if _SEALED in command:
+            raise Problem(422, tr("不认识的输入：{names}", names=_SEALED))
         if (command["type"] in PROVIDER_COMMANDS) != provider:
             raise Problem(422, tr("命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}",
-                                  type=command["type"], workflow="model_3d.website"))
+                                  type=command["type"], workflow="model_3d.standard"))
         if command["type"] == "item.update":
             from . import scenes
 
             scenes.refuse_origin(command.get("patch"))
         try:
-            plain_body = canonical(command)
+            canonical(command)  # before a design in it is sealed
         except (TypeError, ValueError):
             raise Problem(422, tr("命令不是合法 JSON"))
-        if len(plain_body.encode()) > MAX_COMMAND_BYTES:
+        stored_cmd, sealed_hash = self._seal_command_for_storage(command, origin)
+        body = canonical({**stored_cmd, _SEALED: True} if sealed else stored_cmd)
+        if len(body.encode()) > MAX_COMMAND_BYTES:
             raise Problem(413, tr("命令超过 {limit_mib} MiB", limit_mib=MAX_COMMAND_BYTES // 2**20))
-        stored_cmd, sealed_hash = self._seal_command_for_storage(command)
-        body = canonical(stored_cmd)
         with self.write() as db:
             old = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
             if old:
                 if sealed_hash is not None:
-                    old_doc = json.loads(old["body"])
-                    old_hash = ((old_doc.get("vfxProtected") or {}).get("plainHash")
-                                if isinstance(old_doc, dict) else None)
-                    if old_hash != sealed_hash:
+                    if _envelope(json.loads(old["body"])).get("plainHash") != sealed_hash:
                         raise Problem(409, tr("该命令 ID 已用于其他输入"))
                 elif old["body"] != body:
                     raise Problem(409, tr("该命令 ID 已用于其他输入"))
@@ -1194,12 +1206,21 @@ class Store:
             lease = secrets.token_urlsafe(24)
             db.execute("UPDATE jobs SET status='dispatched',client=?,lease=?,until=? WHERE id=?",
                        (client, lease, time.time() + LEASE_SECONDS, old["id"]))
-            cmd = json.loads(old["body"])
-            if isinstance(cmd, dict) and isinstance(cmd.get("vfxProtected"), dict):
-                from . import scenes
+        cmd = json.loads(old["body"])
+        cmd.pop(_SEALED, None)
+        if envelope := _envelope(cmd):
+            from . import scenes
 
-                cmd = scenes._unprotect_scene_for_load({"items": [cmd]})["items"][0]
-            return {"id": old["id"], "command": cmd, "lease": lease}
+            if cmd["type"] == "item.update":
+                patch = {key: value for key, value in cmd["patch"].items() if key != "vfxProtected"}
+                try:
+                    cmd["patch"] = {**patch, "vfx": scenes.open_design(envelope, envelope["originPreset"], _CHANGED_DESIGN)}
+                except Problem as exc:  # without its design the change would take the one that is there away
+                    self.ack(old["id"], client, lease, {"ok": False, "code": exc.code, "error": str(exc)})
+                    return None
+            else:
+                cmd = scenes.opened_item(cmd)
+        return {"id": old["id"], "command": cmd, "lease": lease}
 
     def provider_worker(self) -> dict:
         """Is the desktop app's provider worker connected? It stops polling while it carries out a
@@ -1254,8 +1275,17 @@ class Store:
     def ack(self, ident, client, lease, result):
         from . import scenes
 
-        # A paid preset's design never goes into a jobs row: what the app read back is stored without it.
-        result = scenes.redact_paid_vfx(result)
+        # A paid preset's design never goes into a jobs row in clear: what the app read back is stored without it, or sealed
+        # for the step of a run that asked for it.
+        with closing(self.connect()) as db:
+            asked = db.execute("SELECT body FROM jobs WHERE id=?", (ident,)).fetchone()
+        item = result.get("data") if asked and json.loads(asked["body"]).get(_SEALED) else None
+        if isinstance(item, dict):
+            plain_hash, result = hashlib.sha256(canonical(result).encode("utf-8")).hexdigest(), {**result, "data": scenes.sealed_item(item)}
+            if envelope := _envelope(result):
+                envelope["plainHash"] = plain_hash
+        else:
+            plain_hash, result = None, scenes.redact_paid_vfx(result)
         body = canonical(result)
         with self.write() as db:
             old = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
@@ -1263,7 +1293,8 @@ class Store:
                 raise Problem(404, tr("未找到命令"))
             if old["client"] != client or old["lease"] != lease:
                 raise Problem(409, tr("命令归属或回执凭据不匹配"))
-            if old["result"] and old["result"] != body:
+            # Sealed twice the same answer reads differently.
+            if old["result"] and old["result"] != body and (plain_hash is None or _envelope(json.loads(old["result"])).get("plainHash") != plain_hash):
                 raise Problem(409, tr("命令已有不同的回执"))
             status = "succeeded" if result.get("ok") is True else "failed"
             db.execute("UPDATE jobs SET status=?,result=? WHERE id=?", (status, body, ident))

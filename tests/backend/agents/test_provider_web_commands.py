@@ -37,10 +37,10 @@ def test_web_mcp_command_routing_and_lease(tmp_path, provider):
         store.submit(job_id, command, provider=True)
         # Nobody else sends one: neither over HTTP nor with the tool for the workspace.
         refused = client.post("/commands", json={"id": "outside", "command": command})
-        assert refused.status_code == 422 and "model_3d.website" in refused.json()["detail"]
+        assert refused.status_code == 422 and "model_3d.standard" in refused.json()["detail"]
         envelope = asyncio.run(mcp.call_tool("studio_info", {"action": "workspace_command", "command": command}))
         said = json.loads((envelope[0] if isinstance(envelope, tuple) else envelope)[0].text)
-        assert said["ok"] is False and "model_3d.website" in said["error"]["message"]
+        assert said["ok"] is False and "model_3d.standard" in said["error"]["message"]
         store.submit("ordinary", {"type": "workspace.read"})
         # The window of the editor cannot take a command for a website.
         assert client.get("/commands/next?clientId=browser").json()["job"]["id"] == "ordinary"

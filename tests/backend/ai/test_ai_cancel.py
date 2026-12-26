@@ -121,9 +121,10 @@ def test_cancelling_a_run_ends_all_its_parts(runs, ready, place):
     wait_for(lambda: runs.status(second) == "completed", WAIT_S)
 
 
-def test_cancelling_the_run_of_a_workshop(runs, ready, place):
+def test_cancelling_the_run_of_a_workshop(runs, ready, place, tmp_path):
     registry.load_builtin()
-    first, second = (runs.runtime.start("motion.tools", {"prompt": text, "cli": "claude"})["run_id"] for text in ("the first", "the second"))
+    marked = engines.model_to_change(runs.runtime.store, tmp_path)
+    first, second = (runs.runtime.start("model_3d.standard", {"prompt": text, "cli": "claude", **marked})["run_id"] for text in ("the first", "the second"))
     calls = at_work(place, 2)
     runs.runtime.cancel(first)
     ended(calls["the first"])
