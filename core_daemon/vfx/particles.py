@@ -243,6 +243,8 @@ def table(layer, sim, phase, gen, follow=None, held=0):
             r[at, 6], r[at, 7] = np.sin(a / 2), np.cos(a / 2)
             r[at, 4:6] = 0
             r[at, 8:11] = size[:, None]
+            if draw.get("aspect") is not None:
+                r[at, 9] *= curves.curve(draw["aspect"], u)
         elif draw["type"] == "streak":
             fast = np.linalg.norm(v, axis=1)
             d = np.where(fast[:, None] > 1e-4, v / np.maximum(fast, 1e-9)[:, None], [0.0, 1.0, 0.0])

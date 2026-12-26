@@ -5349,5 +5349,6 @@
   "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}": "Kaydedilmemiş ana kareler bu bilgisayarda tutulamadı ve pencere kapanınca kaybolacak. Önce uygulayın: {reason}",
   "说的是打回的 {n} 项": "Geri gönderilen {n} öğe hakkında",
   "账号里有 {n} 个工作流的信息不完整，没有列出": "Hesaptaki {n} iş akışı listelenmedi: bilgileri eksik",
-  "说的是全部 {n} 项": "{n} öğenin tümü hakkında"
+  "说的是全部 {n} 项": "{n} öğenin tümü hakkında",
+  "各方向缩放": "Eksen başına ölçek"
 }

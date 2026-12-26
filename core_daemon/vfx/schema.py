@@ -230,7 +230,10 @@ KINDS = {
         size=span(0.001, 50, "size at birth", "m"),
         grow=curve(0, 20, "size multiplier over the particle's life"),
         draw=variant({
-            "sprite": dict(turn=span(-1440, 1440, "in-plane rotation speed", "deg/s")),
+            "sprite": dict(
+                turn=span(-1440, 1440, "in-plane rotation speed", "deg/s"),
+                aspect=curve(0.02, 40, "height over width over the particle's life, before it is turned; `size` and `grow` say the width", optional=True),
+            ),
             "streak": dict(
                 aspect=number(0.2, 40, "length over width at rest"),
                 smear=number(0, 0.3, "extra length from motion, exposure time", "s"),
@@ -276,17 +279,20 @@ KINDS = {
     "surface": dict(
         source=SOURCE,
         size=vector(0.02, 200, 2, "width and depth before the scale track", "m"),
+        stretch=track(0, 100, 2, "width and depth change by these factors, each by itself, on top of `scale`", optional=True),
         relief=curve(-20, 20, "height of the brightest part of the mask above the surface", "m", optional=True),
         look=group(LOOK, "appearance"),
     ),
     "mesh": dict(
         source=SOURCE,
         shape=SHAPE,
+        stretch=track(0, 100, 3, "its own x, y and z change by these factors, each by itself, on top of `scale`", optional=True),
         look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top"),
     ),
     "volume": dict(
         source=SOURCE,
         size=vector(0.02, 200, 3, "size of the box the gas fills", "m"),
+        stretch=track(0, 100, 3, "the box and what is in it change by these factors along its own x, y and z, each by itself, on top of `scale`", optional=True),
         field=variant({
             "simulated": SIMULATED,
             "ellipsoid": dict(hollow=number(0, 0.95, "0 filled, towards 1 a shell")),
@@ -627,7 +633,7 @@ def contract() -> str:
 number, integer: a JSON number inside the range.
 curve: a number, or [time, value] pairs with rising times 0..1 over the life.
 span: a number, or [low, high] for a random value between them.
-track, track3: a value, or [time, value, ease] entries over the life; ease is optional: {', '.join(EASES)}.
+track, track2, track3: a value, or [time, value, ease] entries over the life; ease is optional: {', '.join(EASES)}.
 vector2, vector3: a list of that many numbers. points2, points3: a list of such lists.
 gradient: [time, "#RRGGBB"] pairs.
 A field marked ? may be left out or null. Every other field is needed. Unknown fields are refused.

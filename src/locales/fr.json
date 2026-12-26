@@ -5488,5 +5488,6 @@
     "many": "{n} workflows du compte ne sont pas listés : leurs informations sont incomplètes",
     "other": "{n} workflows du compte ne sont pas listés : leurs informations sont incomplètes"
   },
-  "说的是全部 {n} 项": "Porte sur les {n} éléments"
+  "说的是全部 {n} 项": "Porte sur les {n} éléments",
+  "各方向缩放": "Échelle par axe"
 }

@@ -8287,6 +8287,12 @@
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
+  "各方向缩放": {
+    "text": "各方向缩放",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "各状态的样子": {
     "text": "各状态的样子",
     "files": [

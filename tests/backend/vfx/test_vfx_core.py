@@ -374,3 +374,43 @@ def test_coplanar_surfaces_keep_geometry_with_unrelated_particles_and_when_split
     for layers in ([a, b], [a, p, b], [b]):
         c = compile_design({**g, "layers": layers})
         assert (rows(c, "second")[1][..., 1] == 0).all()
+
+
+def test_width_height_and_depth_change_each_by_itself():
+    """Every player scales the three axes by themselves already: the tables only have to say it."""
+    g = graph("area_burst")
+    flat, body, gas = (next(l for l in g["layers"] if l["kind"] == kind and not l.get("source")) for kind in ("surface", "mesh", "volume"))
+    plain = {one["id"]: rows(compile_design(g), one["id"], 28 if one is gas else 12)[1] for one in (flat, body, gas)}
+    flat["stretch"] = [[0, [1, 1]], [1, [3, 0.5]]]
+    body["stretch"] = [2, 1, 0.25]
+    gas["stretch"] = [[0, [1, 1, 1]], [1, [1, 4, 1]]]
+    out = compile_design(g)
+
+    def factors(one):
+        now = rows(out, one["id"], 28 if one is gas else 12)[1]
+        there = plain[one["id"]][..., 8] > 1e-6
+        age = now[..., 3][there]
+        assert np.array_equal(now[..., :8], plain[one["id"]][..., :8]), "where it is and how it is turned stays"
+        return age, np.divide(now[..., 8:11][there], plain[one["id"]][..., 8:11][there], where=plain[one["id"]][..., 8:11][there] > 0, out=np.ones((there.sum(), 3)))
+
+    age, by = factors(flat)
+    alive = age >= 0
+    assert np.allclose(by[alive], np.stack([1 + 2 * age[alive], np.ones(alive.sum()), 1 - 0.5 * age[alive]], 1), atol=1e-4)
+    assert np.allclose(factors(body)[1], [2, 1, 0.25], atol=1e-5)
+    age, by = factors(gas)
+    assert np.allclose(by[age >= 0], np.stack([np.ones((age >= 0).sum()), 1 + 3 * age[age >= 0], np.ones((age >= 0).sum())], 1), atol=1e-4)
+    for wrong in ([1, 1, 1], 2, [[0, [1, -1]]]):
+        with pytest.raises(SpecError, match="stretch"):
+            compile_design({**g, "layers": [{**flat, "stretch": wrong}]})
+
+
+def test_a_sprite_gets_wider_or_higher_over_its_life():
+    g = drop([0, 1, 0], [0, 0, 0], [180, 0, 0])
+    one = g["layers"][0]
+    del one["collide"]
+    _, plain = rows(compile_design(g), one["id"])
+    one["draw"]["aspect"] = [[0, 4], [1, 0.5]]
+    _, now = rows(compile_design(g), one["id"])
+    seen = now[..., 3] >= 0
+    assert np.allclose(now[..., 9][seen], plain[..., 9][seen] * (4 - 3.5 * now[..., 3][seen]), atol=1e-5)
+    assert np.array_equal(np.delete(now, 9, -1), np.delete(plain, 9, -1))

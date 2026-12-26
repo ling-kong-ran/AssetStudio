@@ -154,6 +154,14 @@ class _Build:
     def scales(self, layer, t):
         return curves.track(layer["scale"], t, 1)[:, 0] if layer.get("scale") is not None else np.ones(len(t))
 
+    def stretched(self, layer, t):
+        """The factor of a whole body along x, y and z. A surface has no height."""
+        out = np.tile(self.scales(layer, t)[:, None], (1, 3))
+        if layer.get("stretch") is not None:
+            along = [0, 2] if layer["kind"] == "surface" else [0, 1, 2]
+            out[:, along] *= curves.track(layer["stretch"], t, len(along))
+        return out
+
     def copies(self, layer):
         """Offset, turn, size and delay of each copy."""
         r = layer.get("repeat")
@@ -206,11 +214,11 @@ class _Build:
             if self.phase["loop"]:
                 age = age % total
             alive = (age >= 0) & (age <= length)
-            p, q, s = self.pose(layer, age, offsets[i], turn[i])
+            p, q, _ = self.pose(layer, age, offsets[i], turn[i])
             rows[:, i, :3] = p
             rows[:, i, 3] = np.where(alive, np.clip(age / length, 0, 1), -1)
             rows[:, i, 4:8] = q
-            rows[:, i, 8:11] = s[:, None] * size[i]
+            rows[:, i, 8:11] = self.stretched(layer, age / length) * size[i]
             rows[:, i, 11] = length / FPS
         return rows, first
 
@@ -385,7 +393,7 @@ class _Build:
         rows[..., :3] = curves.track(layer["position"], t, 3).reshape(*shape[:2], 3) + events["p"]
         rows[..., 3] = np.where((age >= 0) & (age <= length), age / length, -1)
         rows[..., 4:8] = self.turns(layer, t).reshape(*shape[:2], 4)
-        rows[..., 8:11] = self.scales(layer, t).reshape(*shape[:2], 1)
+        rows[..., 8:11] = self.stretched(layer, t).reshape(*shape[:2], 3)
         rows[..., 11] = length / FPS
         self.responses[layer["id"]] = rows, first
         return True
