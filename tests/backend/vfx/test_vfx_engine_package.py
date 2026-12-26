@@ -109,9 +109,9 @@ def test_unreal_brings_every_shader_file_it_includes():
 
 
 @pytest.mark.parametrize("target", ONE_FILE)
-def test_engines_with_one_file_get_the_compiled_tables_unchanged(target):
+def test_engines_with_one_file_get_the_compiled_tables_as_they_are(target):
     for name in ("projectile_impact", "travelling_shot"):
-        compiled = compile_design(item(name)["graph"], color=item(name).get("color"))
+        compiled = compile_design(item(name)["graph"], color=item(name).get("color"), clear=native.CLEAR)
         header, rest = one_file(unpack(name, target))
         assert len(rest) == header["bytes"]
         assert rest.startswith(compiled.data) and header["phases"] == json.loads(json.dumps(compiled.header["phases"]))
