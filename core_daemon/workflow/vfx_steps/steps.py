@@ -330,6 +330,12 @@ def _lacking(state: dict[str, Any], graph: dict[str, Any]) -> list[str]:
     return [*([str(nobody)] if nobody else []), *planning.unsimulated(graph)]
 
 
+def _made_of(state):
+    """The components of an effect some of which are delivered by themselves, None for any other one."""
+    outputs = state["assembly"]["outputs"] if state.get("members") else []
+    return {"layers": state["members"], "outputs": outputs} if outputs else None
+
+
 def _requirements(state):
     refs = _references(state)
     requirements = {}
@@ -337,6 +343,8 @@ def _requirements(state):
         requirements["stills"] = list(refs.stills)
     if state.get("componentContract"):
         requirements["componentContract"] = state["componentContract"]
+    if made_of := _made_of(state):
+        requirements["components"] = made_of
     if checks := state.get("referenceChecks") or (state.get("plan") or {}).get("referenceChecks"):
         requirements["referenceChecks"] = checks
     if rows := (state.get("preview") or {}).get("checks"):
@@ -419,6 +427,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
               "description": request, **({} if origin is None else {"originPreset": origin})}
     return {
         **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "own": result["own"], "effect": effect,
+        "members": {**(state.get("members") or {}), **(result["components"] or {})},
         # A round that nobody but the reference video asked for is looked through part by part before it counts.
         "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures", "own", "plan") if state.get(key) is not None} if asked_for == COMPARE else None,
         "plan": {**{key: result[key] for key in ("planner", "model", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
@@ -573,6 +582,8 @@ def _sifted(ctx, state: dict[str, Any]) -> dict[str, Any]:
             schema.still_checks(state["plan"]["referenceChecks"], stills, graph, out.header)
         if gas.missing(out.header["gases"]):
             raise SpecError("layers", "这样组合要另外模拟气体")
+        if made_of := _made_of(state):
+            planning.alone(graph, made_of["layers"], made_of["outputs"])
         return out
 
     if checks:
@@ -883,14 +894,11 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
     path = folder / "effect.json"
     path.write_text(_text(item), encoding="utf-8")
     outputs = []
-    if contract := state.get("assembly"):
-        for index, output in enumerate(contract["outputs"]):
-            ids = {ident for part in contract["components"] if part["id"] in output["components"] for ident in part["layers"]}
-            graph = subset(item["graph"], ids)
-            compile_design(graph)
+    if made_of := _made_of(state):
+        for index, (ident, graph) in enumerate(planning.alone(item["graph"], made_of["layers"], made_of["outputs"]).items()):
             file = folder / f"component-{index}.json"
-            file.write_text(_text(effects.source({**state["effect"], "name": output["id"], "graph": graph})), encoding="utf-8")
-            outputs.append({"id": output["id"], "type": "file", "path": str(file), "file": file.relative_to(folder.parents[2]).as_posix()})
+            file.write_text(_text(effects.source({**state["effect"], "name": ident, "graph": graph})), encoding="utf-8")
+            outputs.append({"id": ident, "type": "file", "path": str(file), "file": file.relative_to(folder.parents[2]).as_posix()})
     stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_")[:64] or "Effect", []
 
     def pack(target: str) -> dict[str, str]:
@@ -976,13 +984,6 @@ def wait_components(state):
     return {"components": done, "goto": "wait_components" if len(done) < len(contract["components"]) else ""}
 
 
-def subset(graph, ids):
-    layers = [layer for layer in graph["layers"] if layer["id"] in ids]
-    used = {(layer.get("look") or {}).get("mask", {}).get("texture") for layer in layers}
-    textures = {name: row for name, row in (graph.get("textures") or {}).items() if name in used}
-    return dict(version=graph["version"], design=graph["design"], layers=layers, textures=textures)
-
-
 def join(state):
     contract = state["assembly"]
     layers, textures, made, beats, notices = [], {}, {}, [], []
@@ -1005,7 +1006,7 @@ def join(state):
         schema.still_checks(checks, _references(state).stills, graph, compiled.header)
     return {"effect": dict(name=state.get("name") or contract["title"], description=state["prompt"], color=contract["design"]["color"],
                            category=contract["category"]),
-            "graph": graph, "textures": made, "componentContract": {"design": graph["design"], "layers": [l["id"] for l in layers]},
+            "graph": graph, "textures": made, "members": {ident: part["id"] for part in contract["components"] for ident in part["layers"]},
             "plan": dict(planner="assembly", referenceChecks=checks, beats=beats, notices=notices,
                          view=contract.get("view"), closer=contract.get("closer", [])), "goto": ""}
 

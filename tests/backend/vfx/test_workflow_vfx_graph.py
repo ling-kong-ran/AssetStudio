@@ -1803,3 +1803,63 @@ def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime,
     digest = run["output"]["digest"]
     pair = Path(store.root) / "workflow_runs" / run["run_id"] / digest["outputs"][0]["file"]
     assert [x["id"] for x in json.loads(pair.read_text(encoding="utf-8"))["graph"]["layers"]] == ["alpha", "gamma"]
+
+
+def test_what_was_made_of_components_can_get_and_lose_layers_afterwards(runtime, store, world, monkeypatch):
+    original = fixture("shield")
+    base, phase = original["design"], original["design"]["phases"][0]["id"]
+    beats = [dict(phase=phase, frame=f, shows="x") for f in (0, 1)]
+
+    def layer(ident):
+        return {**original["layers"][0], "id": ident}
+
+    def changed(components, **graph):
+        return dict(title="Combined", category=CATEGORY, beats=beats, components=components, graph=graph)
+
+    contract = dict(title="Combined", category=CATEGORY, design=base, outputs=[dict(id="own", components=["alpha"])],
+                    components=[dict(id=x, layers=[x], goal=x, after=[], locked=False) for x in ("alpha", "beta")])
+    new, turned = {"layers": [layer("delta")]}, {"seed": base["seed"] + 1}
+    answers = [changed({}, **new), changed({"delta": "beta"}, **new, remove={"layers": ["alpha"]}),
+               changed({"delta": "alpha"}, **new, design=turned, remove={"layers": ["beta"]}, order={"layers": ["delta", "alpha"]})]
+    told = []
+
+    def model(ctx, instruction, **options):
+        if '"change":' in instruction:
+            told.append(instruction)
+            return answers[len(told) - 1]
+        job = json.loads(instruction.rpartition("\n")[2])
+        assert "components" not in job
+        part = job["componentContract"]["id"]
+        return dict(title=part, category=CATEGORY, graph=dict(version=schema.VERSION, design=base, layers=[layer(part)]), beats=beats)
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    whole = iter([{"action": "revise", "note": "one more"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", assembly=contract),
+                   lambda request: next(whole) if len(world.captures) > 2 else {"action": "approve"}, timeout=120)
+    assert run["status"] == "completed", run["error"]
+    assert json.loads(told[0].rpartition("\n")[2])["components"] == {"layers": {"alpha": "alpha", "beta": "beta"}, "outputs": contract["outputs"]}
+    assert "delta" in told[1] and "own" in told[2] and len(told) == 3
+    state = state_of(runtime, run["run_id"])
+    assert [row["id"] for row in state["graph"]["layers"]] == ["delta", "alpha"] and state["graph"]["design"]["seed"] == turned["seed"]
+    own = Path(store.root) / "workflow_runs" / run["run_id"] / run["output"]["digest"]["outputs"][0]["file"]
+    kept = json.loads(own.read_text(encoding="utf-8"))["graph"]
+    assert [row["id"] for row in kept["layers"]] == ["delta", "alpha"] and kept["design"]["seed"] == turned["seed"]
+
+
+def test_a_component_that_is_delivered_alone_has_to_work_alone():
+    from core_daemon.vfx import design
+
+    graph = fixture("shield")
+    first, second = [row["id"] for row in graph["layers"]][:2]
+    belongs = {row["id"]: "rest" for row in graph["layers"]} | {first: "one"}
+    out = design.alone(graph, belongs, [{"id": "a", "components": ["one"]}, {"id": "b", "components": ["rest", "one"]}])
+    assert [row["id"] for row in out["a"]["layers"]] == [first] and out["b"]["layers"] == graph["layers"]
+    tied = {**graph, "layers": [{**row, "follow": second} if row["id"] == first else row for row in graph["layers"]]}
+    with pytest.raises(schema.SpecError, match="a 不能单独成立"):
+        design.alone(tied, belongs, [{"id": "a", "components": ["one"]}])
+    with pytest.raises(schema.SpecError, match="至少要有一个图层"):
+        design.alone(graph, belongs, [{"id": "c", "components": ["nobody"]}])
+    made_of = {"layers": {ident: part for ident, part in belongs.items() if ident != second}}
+    assert design._joined({second: "one"}, graph, made_of) == []
+    assert [one.path for wrong in ({}, {second: "other"}, {second: "one", first: "one"}) for one in design._joined(wrong, graph, made_of)] == [
+        "components", f"components.{second}", "components"]

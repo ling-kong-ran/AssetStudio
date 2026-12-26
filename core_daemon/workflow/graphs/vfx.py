@@ -32,7 +32,7 @@ NODES = (
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design", "make"), when=("new", "change"),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
-             writes=("effect", "graph", "sealed", "plan", "replaced", "own", "before"), guided=True, skills=(steps.planning.GUIDE,)),
+             writes=("effect", "graph", "sealed", "plan", "replaced", "own", "before", "members"), guided=True, skills=(steps.planning.GUIDE,)),
     *workshop_steps.nodes("vfx"),
     NodeSpec(id="textures", label=tr("准备贴图和气体"), stage="make", by="ai", fn=steps.assets, next="preview", routes=("textures",),
              saves=tr("方案要用的贴图和气体录像"), redo=tr("只做还没有的和打回的部分"), review=steps.review_textures, judge=steps.judge_textures,
@@ -48,7 +48,7 @@ NODES = (
              reads=("effect", "graph", "sealed", "plan", "preview", "looks", "best", "tried"), writes=("approved",)),
     NodeSpec(id="deliver", label=tr("入库与导出"), stage="deliver", fn=steps.deliver, saves=tr("可编辑的特效文件和引擎包"),
              redo=tr("重新写出文件"),
-             reads=("effect", "graph", "sealed", "textures", "approved"), writes=("delivered",)),
+             reads=("effect", "graph", "sealed", "textures", "approved", "assembly", "members"), writes=("delivered",)),
 )
 
 
@@ -74,7 +74,7 @@ ASSEMBLY = (
     NodeSpec(id="wait_components", label=tr("等待各零件建成"), stage="design", hidden=True, fn=steps.wait_components, next="join", when=("new",),
              route=steps.route, routes=("wait_components",), reads=("assembly",), writes=("components",)),
     NodeSpec(id="join", label=tr("装配"), stage="design", fn=steps.join, next="design", when=("new",), saves=tr("分阶段、分图层的特效方案"),
-             redo=tr("这一步"), reads=("assembly", "components"), writes=("effect", "graph", "textures", "plan")),
+             redo=tr("这一步"), reads=("assembly", "components"), writes=("effect", "graph", "textures", "plan", "members")),
 )
 
 

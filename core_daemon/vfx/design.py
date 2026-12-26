@@ -99,6 +99,8 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         "If componentContract is present, keep its shared design exactly (including phases, seed, markers and points). "
         "Produce only the assigned layers, in order. Do not reproduce upstream effects. Use their actual dimensions, poses "
         "and timing for synchronization. The complete output is checked again in composition." if counted.get("componentContract") else "",
+        "components says which component every layer belongs to, and which components are also delivered by themselves (outputs), each of these "
+        "as a design of its own: it has to keep a layer and to work without the others. The answer's components names the component of every new layer." if counted.get("components") else "",
         "referenceChecks is fixed, do not change the target, framing, time, mask or criteria. Each check sheet shows reference, "
         "actual and unaligned difference top to bottom. Correct failed metrics and preserve successful ones." if counted.get("referenceChecks") else "",
         "# Answer",
@@ -116,6 +118,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         + (f'"closer": [[from, to], ...] the stretches of the reference video, in seconds, that you want to see picture by picture beside your design; '
            f'{against.CLOSE} pictures are shared among them, [] leaves them to the stretches in which most changes, ' if film else "")
         + ('"referenceChecks": ' + schema.words(schema.STILL_CHECKS, 1) + ', ' if ask_checks else "")
+        + ('"components": {id of a layer that components.layers does not name: id of a component}, {} without a new layer, ' if counted.get("components") else "")
         + '"graph": ' + ("the design}" if previous is None else f"{parts.FORMAT}}}"),
         "A category or mainColour that is not null is fixed by the user.",
         "" if shown else "There is no reference that a texture can be painted after: leave `reference` out.",
@@ -169,6 +172,8 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, own, 
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
     if counted.get("stills") and not counted.get("referenceChecks"):
         fields.add("referenceChecks")
+    if counted.get("components"):
+        fields.add("components")
     if not isinstance(raw, dict) or set(raw) - ({"outside"} if own is not None else set()) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
     wrong = [*(_view(raw["view"], film) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
@@ -206,6 +211,10 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, own, 
                     wrong.append(SpecError("design", "需要保持 componentContract.design"))
                 if [row["id"] for row in graph["layers"]] != contract_["layers"]:
                     wrong.append(SpecError("layers", "需要保持 componentContract.layers 顺序和标识"))
+            if made_of := counted.get("components"):
+                wrong += _joined(raw["components"], graph, made_of)
+                if not wrong:
+                    alone(drawn, {**made_of["layers"], **raw["components"]}, made_of["outputs"])
         except SpecError as exc:
             wrong.append(exc if previous is None else parts.named(exc, graph))
     if not wrong:
@@ -218,7 +227,33 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, own, 
             beside = [tr("选中的部分之外还改了 {n} 处。这是付费特效，运行记录里不写改了哪些图层", n=len(strayed(previous, graph, own)))]
     if wrong:
         return None, wrong
-    return dict(referenceChecks=raw.get("referenceChecks"), title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, beside=beside, view=raw.get("view"), closer=raw.get("closer", [])), []
+    return dict(referenceChecks=raw.get("referenceChecks"), components=raw.get("components"), title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, beside=beside, view=raw.get("view"), closer=raw.get("closer", [])), []
+
+
+def _joined(named, graph, made_of):
+    """Whether every new layer of a design made of components is given to one of them."""
+    new = [layer["id"] for layer in graph["layers"] if layer["id"] not in made_of["layers"]]
+    known = list(dict.fromkeys(made_of["layers"].values()))
+    if not isinstance(named, dict) or set(named) != set(new):
+        return [SpecError("components", f"需要且只能有新图层 {', '.join(new) or '（没有新图层，写 {}）'}")]
+    return [SpecError(f"components.{ident}", f"需要 {' 或 '.join(known)}") for ident, part in named.items() if part not in known]
+
+
+def alone(graph, belongs, outputs):
+    """The components that are delivered by themselves: output id to its design. `belongs`: layer id to the component it is part of."""
+    out = {}
+    for output in outputs:
+        layers = [layer for layer in graph["layers"] if belongs[layer["id"]] in output["components"]]
+        if not layers:
+            raise SpecError("layers", f"单独交付的 {output['id']} 至少要有一个图层")
+        used = {(layer.get("look") or {}).get("mask", {}).get("texture") for layer in layers}
+        textures = {name: row for name, row in (graph.get("textures") or {}).items() if name in used}
+        out[output["id"]] = dict(version=graph["version"], design=graph["design"], layers=layers, textures=textures)
+        try:
+            compile_design(out[output["id"]])
+        except SpecError as exc:
+            raise SpecError("layers", f"单独交付的 {output['id']} 不能单独成立：{parts.named(exc, out[output['id']])}") from exc
+    return out
 
 
 def _textures(graph, previous):
@@ -342,7 +377,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     if "tools" in result:
         return {**told, **result}
     return {
-        **told, "referenceChecks": result["referenceChecks"],
+        **told, "referenceChecks": result["referenceChecks"], "components": result["components"],
         "name": input_checks.sanitize_name(result["title"], "VFX"), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"], "closer": result["closer"],
         "description": prompt, "notices": [*told["notices"], *result["beside"], *result["notes"]], "beside": result["beside"],

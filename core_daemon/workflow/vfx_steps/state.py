@@ -22,7 +22,8 @@ class VfxState(WorkshopState, total=False):
     referenceChecks: list[dict[str, Any]]
     assembly: str | dict[str, Any]
     components: dict[str, Any]
-    componentContract: dict[str, Any]
+    componentContract: dict[str, Any]  # of a component alone: the shared design and the layers it has to make
+    members: dict[str, str]  # of an effect made of components: which one every layer belongs to, also layers that are gone by now
     gasRuns: dict[str, Any]
     referencesPath: str | None  # all of them on one sheet, when there are several
     # The marked effect as it stood in the scene, and the only layers of it that may change; None: all of it.
