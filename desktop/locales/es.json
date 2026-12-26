@@ -68,5 +68,6 @@
   "{name} 没有下载完成": "La descarga de {name} no se completó",
   "资产服务启动失败。": "Error al iniciar el servicio de recursos.",
   "完整日志：{file}": "Registro completo: {file}",
-  "没能写下日志：{reason}": "No se pudo escribir el registro: {reason}"
+  "没能写下日志：{reason}": "No se pudo escribir el registro: {reason}",
+  "等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。": "No respondió ni terminó durante {n} segundos. Ocurre cuando el equipo está muy ocupado; vuelve a intentarlo dentro de un rato."
 }

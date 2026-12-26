@@ -68,5 +68,6 @@
   "{name} 没有下载完成": "O download de {name} não foi concluído",
   "资产服务启动失败。": "Falha ao iniciar o serviço de ativos.",
   "完整日志：{file}": "Log completo: {file}",
-  "没能写下日志：{reason}": "Não foi possível gravar o log: {reason}"
+  "没能写下日志：{reason}": "Não foi possível gravar o log: {reason}",
+  "等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。": "Ele não respondeu nem terminou em {n} segundos. Isso acontece quando o computador está muito ocupado; tente de novo daqui a pouco."
 }

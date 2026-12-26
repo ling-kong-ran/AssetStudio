@@ -68,5 +68,6 @@
   "{name} 没有下载完成": "Le téléchargement de {name} ne s'est pas terminé",
   "资产服务启动失败。": "Échec du démarrage du service de ressources.",
   "完整日志：{file}": "Journal complet : {file}",
-  "没能写下日志：{reason}": "Impossible d’écrire le journal : {reason}"
+  "没能写下日志：{reason}": "Impossible d’écrire le journal : {reason}",
+  "等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。": "Il n’a ni répondu ni pris fin pendant {n} secondes. Cela arrive quand l’ordinateur est très occupé ; réessayez dans un moment."
 }

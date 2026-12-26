@@ -80,8 +80,9 @@ function relaySecrets(proc,secrets,initial,onSecretError){
 function lastWords(output) {
   return output.split(/\r?\n/).filter(line => /^\S/.test(line) && !/^(INFO:|Traceback |During handling of |The above exception )/.test(line)).slice(-5).join('\n');
 }
-function startFailure(output, logDir) {
+function startFailure(output, logDir, waited) {
   const file = path.join(logDir, 'asset-service-start.log'), said = [t('资产服务启动失败。'), lastWords(output)];
+  if (waited) said.push(t('等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。', {n: waited}));
   try {
     fs.mkdirSync(logDir, {recursive:true});
     fs.writeFileSync(file, output);
@@ -89,7 +90,7 @@ function startFailure(output, logDir) {
   } catch (error) { said.push(t('没能写下日志：{reason}', {reason: error.message})); }
   return Error(said.filter(Boolean).join('\n'));
 }
-function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart,logDir=os.tmpdir()}) {
+function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart,logDir=os.tmpdir(),patience=180}) { // seconds for a start-up that neither ends nor answers. No setting: those are read from the service
   let data = dataDir || process.env.ASSET_STUDIO_DATA_DIR || (!resources ? path.join(root, '.cache', 'studio_core') : null);
   if (!data) throw Error(t('未指定资产库位置，请先选择资产库文件夹。'));
   let child, starting, closed = false;
@@ -128,17 +129,17 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
     proc.on('exit',() => {if(child===proc){child=undefined;starting=undefined;}});
     const base='http://127.0.0.1:'+port;
     try {
-      for(let i=0;i<200;i++){
-        if(closed || proc.exitCode!==null || proc.signalCode!==null) break;
+      const ended = () => closed || proc.exitCode!==null || proc.signalCode!==null, last = Date.now()+patience*1000;
+      while(!ended() && Date.now()<last){
         try {
           const token = process.env.ASSET_STUDIO_TOKEN || fs.readFileSync(path.join(data,'token'),'utf8').trim();
-          const check=await fetch(base+'/assets',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(800)});
+          const check=await fetch(base+'/assets',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(10000)});
           if(check.ok){await check.body.cancel();proc.stderr.off('data',keep).resume();return {base,token};}
         } catch {}
         await new Promise(resolve=>setTimeout(resolve,150));
       }
       if(closed) throw Error(t('资产服务已关闭'));
-      throw startFailure(stripVTControlCharacters(Buffer.concat(output).toString()),logDir);
+      throw startFailure(stripVTControlCharacters(Buffer.concat(output).toString()),logDir,ended()?0:patience);
     } catch(e){proc.kill();throw e;}
   }
   async function stop() {

@@ -68,5 +68,6 @@
   "{name} 没有下载完成": "Download di {name} non completato",
   "资产服务启动失败。": "Avvio del servizio asset non riuscito.",
   "完整日志：{file}": "Log completo: {file}",
-  "没能写下日志：{reason}": "Impossibile scrivere il log: {reason}"
+  "没能写下日志：{reason}": "Impossibile scrivere il log: {reason}",
+  "等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。": "Non ha risposto né si è chiuso per {n} secondi. Succede quando il computer è molto occupato; riprova tra un po’."
 }

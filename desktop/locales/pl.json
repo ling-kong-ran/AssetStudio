@@ -68,5 +68,6 @@
   "{name} 没有下载完成": "Pobieranie {name} nie zostało ukończone",
   "资产服务启动失败。": "Nie udało się uruchomić usługi zasobów.",
   "完整日志：{file}": "Pełny dziennik: {file}",
-  "没能写下日志：{reason}": "Nie udało się zapisać dziennika: {reason}"
+  "没能写下日志：{reason}": "Nie udało się zapisać dziennika: {reason}",
+  "等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。": "Przez {n} s nie odpowiedziała ani się nie zakończyła. Zdarza się to, gdy komputer jest bardzo zajęty; spróbuj ponownie za chwilę."
 }

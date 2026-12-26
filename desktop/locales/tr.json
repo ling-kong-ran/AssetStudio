@@ -68,5 +68,6 @@
   "{name} 没有下载完成": "{name} indirmesi tamamlanmadı",
   "资产服务启动失败。": "Varlık hizmeti başlatılamadı.",
   "完整日志：{file}": "Günlüğün tamamı: {file}",
-  "没能写下日志：{reason}": "Günlük yazılamadı: {reason}"
+  "没能写下日志：{reason}": "Günlük yazılamadı: {reason}",
+  "等了 {n} 秒，它没有回应，也没有退出。电脑很忙时会这样，过一会儿再试。": "{n} saniye boyunca ne yanıt verdi ne de sona erdi. Bilgisayar çok meşgul olduğunda böyle olur; biraz sonra yeniden deneyin."
 }

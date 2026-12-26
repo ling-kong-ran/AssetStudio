@@ -144,6 +144,10 @@ test("a service that does not start is told by its last words without colours, a
   const broken = ["Traceback (most recent call last):", '  File "store.py", line 4, in open', "    self.read()", "OSError: the disk cannot be read"];
   assert.equal(await start(broken), `The asset service failed to start.\nOSError: the disk cannot be read\nThe whole log: ${log}`);
   assert.match(await start(broken, path.join(log, "below a file")), /OSError: the disk cannot be read\nThe log could not be written: /);
+  // One that is still at it when the wait is over says nothing itself.
+  fs.writeFileSync(path.join(folder, "serve.js"), "setInterval(() => {}, 1000)");
+  const slow = createGateway({ root: folder, resources: folder, dataDir: data, logDir: logs, patience: 1 });
+  await assert.rejects(slow.ensureStarted(), { message: `The asset service failed to start.\nIt neither answered nor ended for 1 seconds. This happens when the computer is very busy; try again in a while.\nThe whole log: ${log}` });
 });
 
 test("a daemon that goes away under a request is told in words, and the next request finds the one that took its place", async () => {
