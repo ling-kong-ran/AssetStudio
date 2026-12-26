@@ -9,6 +9,7 @@ sees, and may have any of them back while it answers (`_Album`).
 from __future__ import annotations
 
 import base64
+import io
 import json
 import time
 from dataclasses import dataclass
@@ -66,12 +67,30 @@ def is_openai(base_url: str) -> bool:
 _STARTS = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"))
 
 
-def media_type(name: str, data: bytes) -> str:
+IMAGES = frozenset({kind for _, kind in _STARTS} | {"image/webp"})
+WAV, MP4 = "audio/wav", "video/mp4"
+
+
+def media_type(name: str, data: bytes, *, media: bool = False) -> str:
     """What the content is, whatever the file is called."""
+    if media and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        import soundfile
+
+        try:
+            info = soundfile.info(io.BytesIO(data))
+            if info.frames > 0 and int.from_bytes(data[4:8], "little") + 8 <= len(data):
+                return WAV
+        except (ValueError, RuntimeError) as exc:
+            raise Problem(422, tr("声音文件无法读取：{name}", name=name), code="ATTACHMENTS") from exc
+        raise Problem(422, tr("声音文件无法读取：{name}", name=name), code="ATTACHMENTS")
+    if media and data[4:8] == b"ftyp" and b"moov" in data and b"vide" in data and b"mdat" in data:
+        return MP4
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     found = next((kind for start, kind in _STARTS if data.startswith(start)), None)
     if found is None:
+        if media:
+            raise Problem(422, tr("请提供图片、WAV 或 MP4 文件：{name}", name=name), code="ATTACHMENTS")
         raise Problem(422, tr("只能给模型看图片，{name} 不是图片", name=name), code="ATTACHMENTS")
     return found
 
@@ -128,8 +147,8 @@ class _Protocol:
         raise NotImplementedError
 
 
-def _encoded(files: Sequence[File]) -> list[tuple[str, str, str]]:
-    return [(name, media_type(name, data), base64.b64encode(data).decode("ascii")) for name, data in files]
+def _encoded(files: Sequence[File], *, media: bool = False) -> list[tuple[str, str, str]]:
+    return [(name, media_type(name, data, media=media), base64.b64encode(data).decode("ascii")) for name, data in files]
 
 
 def _as_text(result: dict[str, Any]) -> str:
@@ -182,9 +201,19 @@ class _Responses(_Protocol):
                                 for tool in tools],
                       "store": False}  # the conversation stays here: every request carries all of it, the model's reasoning included
 
-    def user(self, text, files):
-        return [{"role": "user", "content": [{"type": "input_text", "text": text}, *(
-            {"type": "input_image", "image_url": f"data:{kind};base64,{data}"} for _name, kind, data in _encoded(files))]}]
+    def user(self, text, files, *, media=False):
+        parts = [{"type": "input_text", "text": text}]
+        for name, kind, data in _encoded(files, media=media):
+            if media and name:
+                parts.append({"type": "input_text", "text": name})
+            url = f"data:{kind};base64,{data}"
+            if kind == WAV:
+                parts.append({"type": "input_audio", "audio_url": url})
+            elif kind in IMAGES:
+                parts.append({"type": "input_image", "image_url": url})
+            else:
+                raise unsupported(kind)
+        return [{"role": "user", "content": parts}]
 
     def read(self, body):
         output = body.get("output") or []
@@ -238,9 +267,9 @@ class _Gemini(_Protocol):
                       **({"tools": [{"functionDeclarations": [{"name": tool.name, "description": tool.description, "parameters": tool.schema}
                                                               for tool in tools]}]} if tools else {})}
 
-    def user(self, text, files):
+    def user(self, text, files, *, media=False):
         parts: list[dict[str, Any]] = [{"text": text}]
-        for name, kind, data in _encoded(files):
+        for name, kind, data in _encoded(files, media=media):
             parts += [*([{"text": name}] if name else []), {"inline_data": {"mime_type": kind, "data": data}}]
         return [{**self._role, "parts": parts}]
 
@@ -300,12 +329,27 @@ def _cut_off(reason: str) -> Problem:
     return Problem(502, tr("模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。", reason=reason), code="ANSWER_CUT_OFF")
 
 
+def unsupported(kind: str) -> Problem:
+    return Problem(422, tr("当前通道没有可用的 {kind} 输入，未完成媒体评审。", kind=kind), code="MEDIA_UNSUPPORTED")
+
+
+def channel_types(channel: Mapping[str, Any]) -> frozenset[str]:
+    """Formats the protocol can send. The model or proxy can still refuse a request."""
+    if channel["protocol"] == "gemini":
+        return IMAGES | {WAV, MP4}
+    if channel["protocol"] == "openai" and is_openai(channel["baseUrl"]):
+        return IMAGES | {WAV}
+    return IMAGES
+
+
 def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File] = (), *, seconds: float, room: int = ROOM,
-             notes: list[str] | None = None) -> Words:
+             notes: list[str] | None = None, media: bool = False) -> Words:
     """What the model says to it. A service that is overloaded or breaks off is asked again (`net.patiently`).
 
     `notes`: a list of the caller for further questions about the same `files`. It gets what the model wrote down when it could only be
     shown one picture at a time, so that it need not look at them all again."""
+    if media:  # A video or recording must never be split up as an album of stills.
+        return _asked(ctx, channel, text, files, seconds=seconds, room=room, media=True)
     album = _Album(ctx, channel, files, seconds, room, notes, ends=None if ctx.run_id else time.monotonic() + seconds)
     if not album.needed:
         try:
@@ -316,9 +360,15 @@ def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[Fi
     return album.answer(text)
 
 
-def _asked(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File], *, seconds: float, room: int) -> Words:
-    protocol = _protocol(channel, room=room)
-    said = protocol.user(text, files)
+def _asked(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File], *, seconds: float, room: int, media: bool = False) -> Words:
+    if media and channel["protocol"] == "openai" and is_openai(channel["baseUrl"]):
+        protocol: _Protocol = _Responses(channel, "", (), room)
+    else:
+        protocol = _protocol(channel, room=room)
+    if media and isinstance(protocol, (_Gemini, _Responses)):
+        said = protocol.user(text, files, media=True)
+    else:
+        said = protocol.user(text, files)
 
     def ask(left: float) -> Words:
         answer = _answer(ctx, channel, protocol, said, timeout=left)

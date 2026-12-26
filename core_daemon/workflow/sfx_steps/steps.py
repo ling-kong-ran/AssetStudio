@@ -18,7 +18,7 @@ from ...i18n import tr
 from ...sound_design import clips as library, design as planning, look, make, measure
 from ...sound_design.files import RATE
 from ...store import Problem
-from .. import gates
+from .. import gates, media_review
 from ..types import InterruptRequest, ResumeDecision
 
 LOOK = planning.LOOK
@@ -152,6 +152,7 @@ def design(state: SoundState) -> dict[str, Any]:
         heard={**(state.get("heard") or {}), **({"CURRENT": shown["heard"]} if shown else {})},
         found=list(dict.fromkeys(issue["what"] for take in state.get("preview") or filter(None, [shown]) for issue in take["issues"])), on_call=asked)
     plan = {key: result[key] for key in ("planner", "model", "skill", "calls")}
+    plan["goal"] = media_review.goal(state, change, looking)
     if result["kept"]:
         ctx.log(tr("模型看过画面，没有需要改的"))
         return {"plan": plan, "looked": True, "change": "", "notices": result["notices"]}
@@ -163,14 +164,15 @@ def design(state: SoundState) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------------------------------------- render
 def render(state: SoundState) -> dict[str, Any]:
-    """The takes, measured and drawn. Before a person hears them, the model looks once at the first one it designed; at
-    what a person asked for it looks again only if that measures wrong."""
+    """Submit every distinct rendition to a listening channel. A still-only review uses the first take's chart."""
     ctx: Any = gates.context()
     clips, folder = make.checked(state["design"], state.get("sources") or {}, ctx.store), ctx.new_dir()
     first, sound = _take(state["design"], clips, state["seed"], 0, folder)
     for issue in first["issues"]:
         ctx.log(issue["what"])
-    if not state["looked"] and (not state.get("rounds") or _failing(first)):
+    review = media_review.prepare(ctx, media_review.AUDIO, given=state["plan"]["planner"] == "given")
+    look_again = not state["looked"] and (not state.get("rounds") or _failing(first))
+    if look_again and review.skipped:
         return {"preview": [first], "change": LOOK, "goto": "design", "passed": False}
     takes, sounds, notices = [first], [sound], []
     for number in range(1, state["takes"]):
@@ -184,6 +186,16 @@ def render(state: SoundState) -> dict[str, Any]:
         sounds.append(sound)
     if not state["design"]["loop"]:
         first["issues"] += [one.out() for one in measure.alike(sounds)]
+    for take, sound in zip(takes, sounds, strict=True):
+        check = review.assess(folder / Path(take["audioPath"]).name, count=len(sound.audio), rate=RATE,
+                              goal=state["plan"].get("goal", state["prompt"]), scope="Listen to this rendered sound.",
+                              position=take["number"])
+        take["mediaReview"] = check
+        if check["decision"] == "revise":
+            finding = tr("第 {n} 条：{note}", n=take["number"] + 1, note=check["note"])
+            take["issues"].append(measure.Finding("", check["start"], finding).out())
+    if look_again:
+        return {"preview": takes, "change": LOOK, "goto": "design", "passed": False}
     return {"preview": takes, "goto": "", "passed": False, "notices": notices}
 
 
@@ -201,13 +213,15 @@ def review_confirm(state: SoundState) -> InterruptRequest:
     bad = sum(bool(_failing(take)) for take in takes)
     before = state.get("previous") or state.get("given")
     summary = " · ".join([tr("{seconds} 秒", seconds=f"{design_['seconds']:g}"), tr("循环") if design_["loop"] else tr("播放一次"),
-                          tr("检查通过") if not bad else tr("{n} 条检查没通过", n=bad)])
+                          tr("技术检查通过") if not bad else tr("{n} 条检查没通过", n=bad)])
+    unresolved = not _eligible(takes)
     return {
         "kind": "audio_review", "title": tr("试听确认"), "summary": summary, "assetId": None,
+        "personOnly": unresolved and not _again(state),
         "items": [{"id": str(take["number"] + 1), "label": tr("第 {n} 条", n=take["number"] + 1), "imagePath": take["picturePath"],
                    "status": "warning" if _failing(take) else "pending",
                    "meta": {"audioPath": take["audioPath"], "durationSec": take["seconds"], "loudness": take["heard"].get("loudness"),
-                            "issues": [issue["what"] for issue in take["issues"]]}} for take in takes],
+                            "issues": [*[issue["what"] for issue in take["issues"]], *media_review.notes(take)]}} for take in takes],
         "options": [
             {"action": "approve", "label": tr("保留选中的，入库"), "style": "primary"},
             {"action": "review", "label": tr("让模型对照画面再改一轮"), "style": "secondary"},
@@ -215,7 +229,7 @@ def review_confirm(state: SoundState) -> InterruptRequest:
             {"action": "replan", "label": tr("同一方案换一组随机"), "style": "secondary"},
             {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": [{**issue, "from": f"take {take['number'] + 1}"} for take in takes for issue in take["issues"]],
-                 "marks": design_.get("marks") or [], "sound": state["sound"], "notes": state.get("notices") or [],
+                 "marks": design_.get("marks") or [], "sound": state["sound"], "notes": [*(state.get("notices") or []), *media_review.notes(*takes)],
                  "before": {"audioPath": before["audioPath"], "seconds": before["seconds"]} if before else None},
     }
 
@@ -242,14 +256,29 @@ def validate_confirm(decision: ResumeDecision, state: SoundState) -> None:
         raise Problem(422, tr("这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本", n=limit), code="WORKFLOW_REWORK_LIMIT")
 
 
+def _again(state: SoundState) -> bool:
+    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
+    return (state["plan"]["planner"] != "given" and state.get("rounds", 0) < limit
+            and any(map(_failing, state["preview"])))
+
+
+def _eligible(takes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    good = [take for take in takes if not _failing(take) and media_review.decision(take) not in ("revise", "unavailable")]
+    if good or any(media_review.decision(take) not in (None, "skipped") for take in takes):
+        return good
+    # Preserve offline draft delivery, with its unresolved technical findings still listed as doubts.
+    return [min(takes, key=lambda take: len(_failing(take)))]
+
+
 def judge_confirm(state: SoundState) -> ResumeDecision:
     """Without a person the model gets one more look while the measurements still find something. Then the takes nothing is
     wrong with are kept, or the one with the least; what is left is kept for the person as doubts."""
     takes = state["preview"]
-    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
-    if any(map(_failing, takes)) and state["plan"]["planner"] != "given" and state.get("rounds", 0) < limit:
+    if _again(state):
         return {"action": "review"}
-    good = [take for take in takes if not _failing(take)] or [min(takes, key=lambda take: len(_failing(take)))]
+    good = _eligible(takes)
+    if not good:
+        raise Problem(422, tr("本组没有同时通过技术检查和听审的声音，请试听后选择"), code="WORKFLOW_BAD_DECISION")
     return {"action": "approve", "itemDecisions": {str(take["number"] + 1): {"accept": take in good} for take in takes}}
 
 

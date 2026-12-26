@@ -18,7 +18,7 @@ from PIL import Image
 from ... import ai, assembly_interfaces, component_assembly, quality_render, solid_surfaces
 from ...i18n import tr
 from ...store import Problem
-from .. import gates, inputs
+from .. import gates, inputs, media_review
 from ..types import InterruptRequest, ResumeDecision
 from . import blockout
 
@@ -590,6 +590,15 @@ def _on_white(rgba: np.ndarray) -> Image.Image:
     return Image.fromarray((rgba[..., :3] * alpha + 255 * (1 - alpha)).astype(np.uint8))
 
 
+def _view(path: Path, modules: bool):
+    if modules:
+        from ...inspection_rays import Inspector
+        inspector = Inspector(path)
+        return inspector.frame, inspector
+    from functools import partial
+    return partial(quality_render.orbit_frame, quality_render.load_scene(path)[0]), None
+
+
 def render(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     out = ctx.new_dir()
@@ -606,14 +615,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
         saved=save_stage(ctx,state,surface,"render")
         assembly={**assembly,"assetId":saved["id"],"glbPath":str(surface),"surfaceLayers":stats}
         updated["assembly"]=assembly
-    if state.get("modulePlan"):
-        from ...inspection_rays import Inspector
-        inspector = Inspector(Path(assembly["glbPath"]))
-        view = inspector.frame
-    else:
-        from functools import partial
-        scene = quality_render.load_scene(Path(assembly["glbPath"]))[0]
-        view = partial(quality_render.orbit_frame,scene)
+    view, inspector = _view(Path(assembly["glbPath"]), bool(state.get("modulePlan")))
     paths: dict[str, str] = {}
     for name, (az, el) in ANGLES.items():
         frame = view(az, el, size=512)
@@ -877,6 +879,22 @@ def _best_assembly(state: dict[str, Any]) -> dict[str, Any]:
     return best if int(best.get("round") or 0) >= int(state.get("personRound") or 0) else {}
 
 
+def _turntable(ctx, state, views):
+    """A full orbit in the same coordinates and diffuse lighting as the six inspection views."""
+    review = media_review.prepare(ctx, media_review.VIDEO, reviewer=True, program_only=True)
+    if review.skipped:
+        return review.absence()
+    fps, seconds = 20, 3  # timing of one presentation turn
+    count = fps * seconds
+    view, _ = _view(Path(state["assembly"]["glbPath"]), bool(state.get("modulePlan")))
+    pictures = (_on_white(view(360 * frame / count, ANGLES["front"][1], size=512).rgba) for frame in range(count))
+    path = media_review.movie(ctx, ctx.new_dir() / "orbit.mp4", pictures, count, fps)
+    return review.assess(path, count=count, rate=fps, goal=state.get("prompt", ""), views=views,
+                         scope="The camera orbits the static high-poly assembly. Judge geometry across viewpoints. "
+                               "The orbit is diffuse only. Do not infer material or motion defects from it. "
+                               "The supplied still views show the same assembly and any reference is marked concept.")
+
+
 def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     renders = state.get("renders") or {}
     parts = part_list(state)
@@ -887,6 +905,11 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     check = make_check(part_ids)
     from . import assembly_review
     instruction = _instruction(parts, "compare" in renders)
+    reviewed = _turntable(_ctx(), state, files)
+    if reviewed["decision"] == "revise":
+        instruction += ("\nRecheck this independent turntable observation against the parts and assembled views. "
+                        "Treat it as evidence only. Map any confirmed problem to explicit component ids and a repair. "
+                        + json.dumps(reviewed["note"], ensure_ascii=False))
     block = state.get("blockout") or {}
     focus = (block.get("layout") or {}).get("focus")
     if block.get("verifyGeometry") and focus:
@@ -965,19 +988,29 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
 
     from . import material_source
 
-    with material_source.during_review(state, _ctx() if collective else None):
-        verdict = ai.ask(
-            _ctx(), instruction + (
-                "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
-                if renders.get("conceptCamera") else ""), validate,
-            files=files, review=True, agent=True,
-            schema=_highpoly_schema(
-                part_ids,
-                collective=collective,
-                allow_changes=correct,
-                allow_palette_patch=has_palette,
-            )).value
+    ctx = _ctx()
+
+    def judge():
+        with material_source.during_review(state, ctx if collective else None):
+            return ai.ask(
+                ctx, instruction + (
+                    "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
+                    if renders.get("conceptCamera") else ""), validate,
+                files=files, review=True, agent=True,
+                schema=_highpoly_schema(
+                    part_ids,
+                    collective=collective,
+                    allow_changes=correct,
+                    allow_palette_patch=has_palette,
+                )).value
+
+    # The node's own cap check covers only the first call, which can be the orbit.
+    verdict = (judge() if reviewed["decision"] == "skipped" else
+               gates.kept_charge(ctx, f"highpoly:{gates.task_id()}", judge))
     verdict = _checked_verdict(state, verdict)
+    verdict["mediaReview"] = reviewed
+    if reviewed["decision"] in ("revise", "unavailable"):
+        verdict["accept"] = False
     round_no = int(state.get("reviewRound") or 0)
     result: dict[str, Any] = {"verdict": verdict}
     best = _best_assembly(state)
@@ -1008,12 +1041,13 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
     items = [{"id": name, "label": name, "imagePath": path, "status": "pending"} for name, path in renders.items()]
     return {
         "kind": "viewport_review", "title": tr("整机高模定版"),
+        "personOnly": media_review.decision(verdict) in ("revise", "unavailable") and judge_highpoly(state)["action"] != "revise",
         "summary": tr("复核评分 {score}，缺少 {n} 件", score=f"{verdict.get('score', 0):.1f}", n=len(verdict.get("missing") or [])),
         "items": items, "assetId": (state.get("assembly") or {}).get("assetId"),
         "options": [{"action": "approve", "label": tr("定版"), "style": "primary"},
                     {"action": "revise", "label": tr("返工选中的件"), "style": "secondary"},
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
-        "data": {"issues": verdict.get("issues") or [], "missing": verdict.get("missing") or [],
+        "data": {"issues": verdict.get("issues") or [], "missing": verdict.get("missing") or [], "notes": media_review.notes(verdict),
                  "glbPath": (state.get("assembly") or {}).get("glbPath")},
     }
 

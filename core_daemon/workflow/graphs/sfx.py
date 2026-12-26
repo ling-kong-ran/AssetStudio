@@ -12,7 +12,7 @@ from ... import agent_files, input_checks
 from ...i18n import tr
 from ...sound_design import clips, design as planning, library, make, schema
 from ...store import Problem
-from .. import inputs, registry
+from .. import inputs, media_review, registry
 from ..sfx_steps import steps
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 
@@ -103,6 +103,7 @@ def digest(state: State) -> dict[str, Any]:
     issues = list(dict.fromkeys(issue["what"] for take in state.get("preview") or [] if take["number"] in kept or not made for issue in take["issues"]))
     passed = bool(made)
     summary = tr("{name}已完成并入库，共 {n} 条", name=sound["name"], n=len(made["audioIds"])) if passed else tr("声音没有入库")
+    summary = media_review.summary(summary, *(take for take in state.get("preview") or [] if take["number"] in kept or not made))
     return {"assetId": made.get("assetId"), "resultId": made.get("assetId"), "audioIds": made.get("audioIds") or [], "passed": passed, "summary": summary,
             "issues": issues, "notices": state.get("notices") or [], **({} if passed else {"reasons": [summary, *issues[:2]]})}
 

@@ -156,15 +156,31 @@ def wait_children(specs: list[ChildSpec]) -> list[ChildResult]:
     return interrupt({"wait": "children", "children": [dict(spec) for spec in specs]})
 
 
-def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
-    """Before any work of an ai/paid node: when a cap is reached, only a person may let it go on."""
-    key, asked = _asked(ctx, "cap")
+def kept_charge(ctx: Any, key: str, action: Callable[[], Any], *, position: int = 0) -> Any:
+    """An individually billable call in a sequence, including one in an otherwise local node.
+
+    Replay earlier cap questions in their original order even for calls since cached. Conversely a cached
+    call that did not ask then must never start asking now and consume a later question's answer.
+    """
+    if ctx.policy().get("spendCap"):
+        # Identical inputs in a batch share the answer, but only the first occurrence asked for budget.
+        kind = f"charge:{position}:{key}"
+        if _asked(ctx, kind)[1] or not ctx.records.once_get(ctx.run_id, key):
+            _spend_gate(ctx, kind)
+    return ctx.kept(key, action)
+
+
+def _spend_gate(ctx: Any, kind: str = "cap") -> None:
+    """Before a charge: when a cap is reached, only a person may let it go on."""
+    key, asked = _asked(ctx, kind)
     kinds = ctx.over_cap()
-    if not asked and (not kinds or ctx.marked(f"inner:{task_id()}")):
-        # An interrupt of the node itself came first; asking now would take over its answer. The next ai/paid node
-        # checks the cap again.
-        return
     if not asked:
+        # Do not insert a new outer gate ahead of a question already asked inside this node.
+        nested = f"nested-charge:{task_id()}"
+        if not kinds or ctx.marked(f"inner:{task_id()}") or (kind == "cap" and ctx.marked(nested)):
+            return
+        if kind != "cap":
+            ctx.mark(nested)
         ctx.mark(key)
     request: dict[str, Any] = {
         "kind": "form_confirm",
@@ -177,7 +193,12 @@ def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
         ],
         "data": {"reason": "spend_cap", "kinds": list(kinds), "spent": ctx.spent()},
     }
-    ctx.raise_cap(_answer(ctx, _stamp(ctx, request, "cap"), key))
+    decision = _answer(ctx, _stamp(ctx, request, "cap"), key)
+    # Replaying an earlier approval against today's spend would silently increase the cap again.
+    applied = f"raised:{key}"
+    if not ctx.marked(applied):
+        ctx.raise_cap(decision)
+        ctx.mark(applied)
 
 
 def _again(exc: Exception) -> bool:
@@ -197,7 +218,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
         try:
             ctx.enter_node(spec.id)
             if spec.by in ("ai", "paid"):
-                _spend_gate(ctx, spec)
+                _spend_gate(ctx)
             update = checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
         except GraphBubbleUp:
             raise

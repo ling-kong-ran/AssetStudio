@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from ai_stand_ins import WAIT_S, Cut, Work, good, only_this_computer, place, png  # noqa: F401
@@ -139,7 +141,15 @@ def test_a_stopped_download_is_given_up(place):
     assert waiting.result().code == "TURN_CANCELLED" and call.gone.wait(5)
 
 
-def test_nobody_waits_for_the_requests_of_others(place):
+@pytest.fixture
+def client_trust(monkeypatch):
+    """Load the normal trust store before timing the loopback traffic. On Windows loading the
+    CA bundle alone can take longer than the deadline, before the server sees any request."""
+    context = httpx.create_ssl_context()
+    monkeypatch.setattr(httpx, "AsyncClient", partial(httpx.AsyncClient, verify=context))
+
+
+def test_nobody_waits_for_the_requests_of_others(place, client_trust):
     """More than any pool of threads has."""
     held = place.hold("slow")
     slow = Work(*(lambda i=i: ask(Wanted(), place, f"slow-{i}") for i in range(60)))
@@ -194,13 +204,14 @@ def test_a_provider_that_takes_too_long(ctx, place):
     assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, Passing)
 
 
-def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place):
+def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place, client_trust):
     """Some gateways send a blank line now and then, until the model has thought."""
-    over = threading.Event()
+    started, over = threading.Event(), threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
+            started.set()
             self.send_response(200)
             self.end_headers()
             while not over.wait(0.1):
@@ -217,6 +228,7 @@ def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place):
     try:
         waiting = Work(lambda: net.send(ctx, "POST", f"http://127.0.0.1:{server.server_port}/", body={}, timeout=1))
         late = waiting.result(seconds=10)
+        assert started.is_set(), "the server saw the request before the deadline"
         assert isinstance(late, net.TimeUp) and "1 秒" in str(late) and over.wait(WAIT_S), "and the connection is closed"
     finally:
         over.set()

@@ -13,11 +13,11 @@ from typing import Annotated, Any, TypedDict
 
 from ... import designing, motion_doc, motion_edit, production
 from ...i18n import tr
-from ...motion_design import clips as library, design as planning, make
-from ...motion_design.rig import STANDARD
+from ...motion_design import clips as library, design as planning, look, make, measure
+from ...motion_design.rig import FPS, STANDARD
 from ...motion_design.schema import longest
 from ...store import Problem
-from .. import gates
+from .. import gates, media_review
 from ..types import InterruptRequest, ResumeDecision
 
 LOOK = planning.LOOK
@@ -172,6 +172,7 @@ def design(state: DesignState) -> dict[str, Any]:
         ctx.store, request, previous=current, change=change, about=_about(state, opening), looking=looking, clips=state.get("facts") or {},
         pictures=_pictures(state), found=[issue["what"] for issue in _shown(state).get("issues") or []] if current else [], on_call=asked)
     plan = {key: result[key] for key in ("planner", "model", "skill", "calls")}
+    plan["goal"] = media_review.goal(state, change, looking)
     if result["kept"]:
         ctx.log(tr("模型看过画面，没有需要改的"))
         return {"plan": plan, "looked": True, "change": "", "goto": "confirm", "notices": result["notices"]}
@@ -203,7 +204,17 @@ def preview(state: DesignState) -> dict[str, Any]:
         ctx.log(shown["left"])
     for one in found:
         ctx.log(str(one))
-    if state["looked"] or (state.get("rounds") and not found):  # what a person asked for is seen again only if it measures wrong
+    review = media_review.prepare(ctx, media_review.VIDEO, given=state["plan"]["planner"] == "given")
+    path, count = folder / "movement.mp4", solved.motion.frames
+    if not review.skipped:
+        frames = look.sequence(solved.motion, range(count), rods=look.lines(state["design"], solved))
+        media_review.movie(ctx, path, frames, count, FPS)
+    check = review.assess(path, count=count, rate=FPS, goal=state["plan"].get("goal", state["prompt"]),
+                          scope="This is the solved motion on a standard skeleton, not the final skinned character. Judge movement only.")
+    shown["mediaReview"] = check
+    if check["decision"] == "revise":
+        shown["issues"].append(measure.Finding("", check["start"], check["end"], check["note"]).out())
+    if state["looked"] or (state.get("rounds") and not shown["issues"]):
         return {"preview": shown, "goto": "", "passed": False}
     return {"preview": shown, "change": LOOK, "goto": "design", "passed": False}
 
@@ -219,9 +230,10 @@ def review_confirm(state: DesignState) -> InterruptRequest:
     views = (("motion", tr("动态预览"), shown["filmPath"]), ("before", tr("修改前"), state.get("previousPath") or (state.get("given") or {}).get("filmPath")),
              ("moments", tr("关键时刻"), shown["sheetPath"]))
     summary = " · ".join([tr("{seconds} 秒", seconds=f"{design_['seconds']:g}"), tr("循环") if design_["loop"] else tr("播放一次"),
-                          tr("检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))])
+                          tr("技术检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))])
     return {
-        "kind": "viewport_review", "title": tr("动作确认"), "summary": summary, "assetId": None,
+        "kind": "viewport_review", "title": tr("动作确认"), "summary": media_review.summary(summary, shown), "assetId": None,
+        "personOnly": media_review.decision(shown) in ("revise", "unavailable") and judge_confirm(state)["action"] != "review",
         "items": [{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],
         "options": [
             {"action": "approve", "label": tr("动作满意，入库"), "style": "primary"},

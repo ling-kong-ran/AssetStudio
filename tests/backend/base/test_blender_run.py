@@ -65,6 +65,12 @@ def start(request, job):
 def _ends(pid: int) -> bool:
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
+        if os.name == "nt":
+            # os.kill(pid, 0) can terminate a live child on Windows, invalidating this test.
+            if procs.creation_time(pid) is None:
+                return True
+            time.sleep(0.05)
+            continue
         try:
             if Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z":
                 return True

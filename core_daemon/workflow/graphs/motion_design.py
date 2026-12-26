@@ -13,7 +13,7 @@ from ... import agent_files, input_checks
 from ...i18n import tr
 from ...motion_design import clips, schema
 from ...store import Problem
-from .. import inputs, registry
+from .. import inputs, media_review, registry
 from ..motion_steps import design_steps as steps
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 
@@ -97,6 +97,7 @@ def digest(state: State) -> dict[str, Any]:
     issues = [issue["what"] for issue in shown.get("issues") or []]
     passed = bool(made)
     summary = tr("{name}已完成并入库", name=motion["name"]) if passed else tr("动作没有入库")
+    summary = media_review.summary(summary, shown)
     return {"assetId": made.get("assetId"), "resultId": made.get("assetId"), "passed": passed, "summary": summary, "issues": issues,
             "notices": state.get("notices") or [], **({} if passed else {"reasons": [summary, *issues[:2]]})}
 

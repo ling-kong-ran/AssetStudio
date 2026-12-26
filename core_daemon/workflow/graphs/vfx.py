@@ -10,7 +10,7 @@ from ... import input_checks, vfx_library, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
-from .. import inputs, registry
+from .. import inputs, media_review, registry
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 from ..vfx_steps import steps
 from ..vfx_steps.state import VfxState
@@ -114,6 +114,7 @@ def digest(state: State) -> dict[str, Any]:
     else:
         summary = tr("已保留草稿和检查意见，未入库")
     issues = [issue["what"] for issue in preview.get("issues") or []]
+    summary = media_review.summary(summary, preview)
     return {
         "assetId": None, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
         "draft": not passed, "unmetNode": None if passed else "confirm", "issues": issues,
