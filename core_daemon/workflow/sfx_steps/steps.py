@@ -188,7 +188,8 @@ def render(state: SoundState) -> dict[str, Any]:
         first["issues"] += [one.out() for one in measure.alike(sounds)]
     for take, sound in zip(takes, sounds, strict=True):
         check = review.assess(folder / Path(take["audioPath"]).name, count=len(sound.audio), rate=RATE,
-                              goal=state["plan"].get("goal", state["prompt"]), scope="Listen to this rendered sound.",
+                              goal=state["plan"].get("goal", state["prompt"]),
+                              references=state.get("pictures"), scope="Listen to this rendered sound.",
                               position=take["number"])
         take["mediaReview"] = check
         if check["decision"] == "revise":

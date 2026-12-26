@@ -889,7 +889,7 @@ def _turntable(ctx, state, views):
     view, _ = _view(Path(state["assembly"]["glbPath"]), bool(state.get("modulePlan")))
     pictures = (_on_white(view(360 * frame / count, ANGLES["front"][1], size=512).rgba) for frame in range(count))
     path = media_review.movie(ctx, ctx.new_dir() / "orbit.mp4", pictures, count, fps)
-    return review.assess(path, count=count, rate=fps, goal=state.get("prompt", ""), views=views,
+    return review.assess(path, count=count, rate=fps, goal=state.get("prompt", ""), references=state.get("pictures"), views=views,
                          scope="The camera orbits the static high-poly assembly. Judge geometry across viewpoints. "
                                "The orbit is diffuse only. Do not infer material or motion defects from it. "
                                "The supplied still views show the same assembly and any reference is marked concept.")

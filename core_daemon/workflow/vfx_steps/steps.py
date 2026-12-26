@@ -505,7 +505,7 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
                               private=lambda name, data: _private(ctx, state, folder, name, data), check_cancelled=ctx.check_cancelled, log=ctx.log,
                               **({} if check.skipped else {"record": record}))
     result = check.assess(path, count=evidence["totalFrames"], rate=schema.FPS, goal=state["plan"].get("goal", state["prompt"]),
-                          scope="This is the complete effect in its preview scene. Judge the effect, not the stage or scale figures.")
+                          references=state.get("pictures"), scope="This is the complete effect in its preview scene. Judge the effect, not the stage or scale figures.")
     evidence["mediaReview"] = result
     evidence["notes"].append(result["note"])
     if result["decision"] == "revise":

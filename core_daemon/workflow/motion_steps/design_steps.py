@@ -210,7 +210,7 @@ def preview(state: DesignState) -> dict[str, Any]:
         frames = look.sequence(solved.motion, range(count), rods=look.lines(state["design"], solved))
         media_review.movie(ctx, path, frames, count, FPS)
     check = review.assess(path, count=count, rate=FPS, goal=state["plan"].get("goal", state["prompt"]),
-                          scope="This is the solved motion on a standard skeleton, not the final skinned character. Judge movement only.")
+                          references=state.get("pictures"), scope="This is the solved motion on a standard skeleton, not the final skinned character. Judge movement only.")
     shown["mediaReview"] = check
     if check["decision"] == "revise":
         shown["issues"].append(measure.Finding("", check["start"], check["end"], check["note"]).out())

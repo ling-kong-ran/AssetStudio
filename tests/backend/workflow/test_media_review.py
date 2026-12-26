@@ -170,6 +170,30 @@ def test_effect_feedback_returns_without_a_reference_video_and_stops_at_the_budg
     assert effects.judge_confirm(state)["action"] == "retain"
 
 
+@pytest.mark.parametrize("workshop", ["effect", "motion", "sound", "model"])
+def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, workshop):
+    """Without words the goal is only in the pictures: a reviewer who does not get them passes anything."""
+    given = tmp_path / "given.png"
+    Image.new("RGB", (40, 30), "#c05020").save(given)
+    more = {"prompt": "", "pictures": [{"path": str(given), "seconds": None}]}
+    if workshop == "effect":
+        effects.preview({"graph": fixture(), "effect": {"color": "#aaaaaa"},
+                         "plan": {"planner": "model", "beats": [], "view": None, "closer": []}, **more})
+    elif workshop == "motion":
+        motions.preview({"design": leaning(), "plan": {"planner": "model"}, "motion": {}, "looked": True, **more})
+    elif workshop == "sound":
+        sounds.render(sound(takes=1, **more))
+    else:
+        state = {**state_of(tmp_path, {"wall": WALL}), **more}
+        state.update(assemble.join(state))
+        state.update(assemble.render(state))
+        assemble._turntable(ctx, state, {})
+    (instruction, sent), = reviewer.requests
+    assert sent["files"]["reference_1.png"] == given.read_bytes()
+    assert "reference_1.png is a picture the person gave" in instruction and "There is no goal in words." in instruction
+    assert "zh-CN" in instruction, "nothing says in which language to answer but the language of the app"
+
+
 def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ctx, tmp_path, reviewer, monkeypatch):
     monkeypatch.setattr(assemble.gates, "task_id", lambda: "highpoly-task")
     reviewer.response = REVISE
