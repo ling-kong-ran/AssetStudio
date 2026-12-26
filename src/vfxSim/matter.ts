@@ -4,7 +4,7 @@ import { Solver } from "./solver";
 
 const LINE = 1024; // particles in a line of their texture, as in kernels/common.wgsl
 const FULL = 8; // particles in a full cell
-const HOLDS = 32; // sweeps of hold.wgsl in a substep, as in kernels/common.wgsl
+const HOLDS = 24; // sweeps of hold.wgsl in a substep, as in kernels/common.wgsl
 const PUSHES = 24; // sweeps of relax.wgsl in a substep
 
 /**
@@ -13,7 +13,7 @@ const PUSHES = 24; // sweeps of relax.wgsl in a substep
  * together and, up to the cohesion, from being torn apart.
  */
 export class MatterSolver extends Solver {
-  readonly names = ["gather", "faces", "hold", "bounds", "relax", "project", "move", "peak", "portion", "show"] as const;
+  readonly names = ["gather", "faces", "near", "cling", "share", "hold", "bounds", "relax", "project", "move", "peak", "portion", "show"] as const;
   private lines: number;
   private parts: [GPUTexture, GPUTexture];
   private count: [GPUBuffer, GPUBuffer];
@@ -40,11 +40,17 @@ export class MatterSolver extends Solver {
     const pass = encoder.beginComputePass();
     K.run(pass, "gather", all, [this.parts[0], this.count[0], this.sums]);
     K.run(pass, "faces", d, [this.sums, this.count[0], this.vel[1], this.parts[0]]);
-    if (this.physics.heavy!.cohesion > 0)
-      for (let i = 0; i < HOLDS; i += 2) {
-        K.run(pass, "hold", d, [this.vel[1], this.vel[0]]);
-        K.run(pass, "hold", d, [this.vel[0], this.vel[1]]);
+    if (this.physics.heavy!.cohesion > 0) {
+      // p[1] is free until the pressure is solved.
+      K.run(pass, "near", d, [this.vel[1], this.p[1]]);
+      K.run(pass, "cling", d, [this.vel[1], this.p[1], this.vel[0]]);
+      this.vel.reverse();
+      for (let i = 0; i < HOLDS; i++) {
+        K.run(pass, "share", d, [this.vel[1], this.p[1]]);
+        K.run(pass, "hold", d, [this.vel[1], this.p[1], this.vel[0]]);
+        this.vel.reverse();
       }
+    }
     K.run(pass, "bounds", d, [this.vel[1], this.bounds]);
     // Starts from the pressure of the step before, which is nearly the same.
     for (let i = 0; i < PUSHES; i++) {

@@ -137,6 +137,10 @@ fn world(p: vec3<f32>) -> vec3<f32> { return (p + 0.5) * P.grid.w; }
 
 fn source_on() -> bool { return P.srcFlow.x < 0.0 || P.clock.x < P.srcFlow.x; }
 
+fn spot(w: vec3<f32>) -> f32 {
+  return vnoise(vec3<f32>(w.x, 0.0, w.z) / max(P.srcShape.w * 1.7, 1e-4) + vec3<f32>(3.1, 1.5 * P.clock.x, 7.7), seed() + 11u);
+}
+
 // Source coverage 0..1 at a position in cells, with an animated noisy edge
 // up to two cells soft. On coarse grids the source is kept at least two
 // cells in radius and two cells thick, otherwise it would barely reach a
@@ -154,8 +158,7 @@ fn source_mask(p: vec3<f32>) -> f32 {
   let r = base * (1.0 + P.srcShape.z * n);
   let soft = min(2.0 * dx, 0.5 * base);
   // Patches: the source is strong here and weak there, which splits what leaves it into strands.
-  let spot = vnoise(vec3<f32>(w.x, 0.0, w.z) / max(P.srcShape.w * 1.7, 1e-4) + vec3<f32>(3.1, 1.5 * P.clock.x, 7.7), seed() + 11u);
-  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot), P.srcFlow.w);
+  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot(w)), P.srcFlow.w);
   if (P.srcShape.x < 0.5) {
     return patches * clamp((r - length(d)) / soft, 0.0, 1.0) * hollow(length(d), soft);
   }
@@ -222,7 +225,8 @@ fn swirled(from_: vec3<f32>, i: vec3<i32>, share: f32) -> vec3<f32> {
 // what it is worth, then for x, y and z its velocity (cells/s) and how that changes along x, y and z (1/s).
 const LINE = 1024;
 const FULL = 8.0;
-const HOLDS = 32.0;  // sweeps of hold.wgsl in a substep, as in matter.ts
+const HOLDS = 24.0;  // sweeps of hold.wgsl in a substep, as in matter.ts
+const STIFF = 1.0 / 12.0;  // What a sweep takes away of a shear. More would swing.
 
 fn texel(n: i32, k: i32) -> vec2<i32> { return vec2<i32>((n % LINE) * 4 + k, n / LINE); }
 
@@ -231,6 +235,41 @@ fn texel(n: i32, k: i32) -> vec2<i32> { return vec2<i32>((n % LINE) * 4 + k, n /
 fn full_at(v: vec4<f32>) -> f32 { return v.w - 32.0 * floor(v.w / 32.0); }
 
 fn has(v: vec4<f32>, c: i32) -> bool { return ((i32(v.w) >> u32(5 + c)) & 1) == 1; }
+
+// Velocity at a face. The floor stops what falls on it and lets go of what is thrown up.
+fn matter_face(v: texture_3d<f32>, i: vec3<i32>, c: i32) -> f32 {
+  if (c == 1 && i.y < 0) { return max(0.0, load_face(v, vec3<i32>(i.x, 0, i.z), c)); }
+  return load_face(v, i, c);
+}
+
+fn cell_at(v: texture_3d<f32>, i: vec3<i32>) -> vec4<f32> {
+  return select(vec4<f32>(0.0), load_clamp(v, i), in_grid(i));
+}
+
+// How fast matter is sheared at the edge between the faces c and a of a cell on their far sides (1/s), and 1 where there is matter
+// all around it. Under the floor everything stands still.
+fn sheared(v: texture_3d<f32>, i: vec3<i32>, c: i32, a: i32) -> vec2<f32> {
+  let up = cell_at(v, i + unit(a));
+  let side = cell_at(v, i + unit(c));
+  if (i.y < 0) {
+    if (a == 1) { return select(vec2<f32>(0.0), vec2<f32>(2.0 * up[c], 1.0), has(up, c)); }
+    if (c == 1) { return select(vec2<f32>(0.0), vec2<f32>(2.0 * side[a], 1.0), has(side, a)); }
+    return vec2<f32>(0.0);
+  }
+  let here = cell_at(v, i);
+  if (!(has(here, c) && has(here, a) && has(up, c) && has(side, a))) { return vec2<f32>(0.0); }
+  return vec2<f32>(up[c] - here[c] + side[a] - here[a], 1.0);
+}
+
+// How fast the matter of a cell is stretched along x, y and z (1/s) beside what makes it swell or shrink.
+fn stretched(v: texture_3d<f32>, i: vec3<i32>) -> vec3<f32> {
+  let here = cell_at(v, i);
+  var e = vec3<f32>(0.0);
+  for (var c = 0; c < 3; c++) {
+    if (has(here, c) && ((c == 1 && i.y == 0) || has(cell_at(v, i - unit(c)), c))) { e[c] = here[c] - matter_face(v, i - unit(c), c); }
+  }
+  return e - (e.x + e.y + e.z) / 3.0;
+}
 
 // Sums of many particles are kept as whole numbers: they come out the same in whatever order the particles arrive.
 const WHOLE = 1048576.0;

@@ -27,8 +27,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var c = 0; c < 3; c++) {
     let p = vec3<f32>(i) + 0.5 * vec3<f32>(unit(c));
     let s = select(0.0, source_mask(p), source_on());
+    // A patch of the source throws hardest in its middle, which stretches what it throws.
+    let thrown = mix(1.0, clamp((spot(world(p)) + 0.1) / 0.7, 0.0, 1.0), P.srcFlow.w);
     // Half a step of weight more, as what is thrown gains half of it on average on its way through the step.
-    let goal = source_velocity(p)[c] + select(0.0, 0.5 * dt * P.air.x / P.grid.w, c == 1);
+    let goal = thrown * source_velocity(p)[c] + select(0.0, 0.5 * dt * P.air.x / P.grid.w, c == 1);
     if (m[c] > 0.0) { u[c] = (q[c] / m[c] / dt + f[c] * dt) * exp(-P.air.z * dt); } else if (source_on()) { u[c] = goal; }
     if (s > 0.0) { u[c] = mix(u[c], goal, max(s, 1.0 - m[c] / s)); }  // New matter has the speed of the source however little it is.
     if (max(m[c], s) > 0.0) { there += 32.0 * exp2(f32(c)); }

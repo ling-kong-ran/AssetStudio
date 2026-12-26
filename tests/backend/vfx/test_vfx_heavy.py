@@ -101,3 +101,20 @@ def test_cohesion_keeps_what_is_torn_apart_in_fewer_and_larger_pieces(tmp_path):
     got = real(tmp_path, [2, 2, 2], dict(loose=burst, held={**burst, "heavy": dict(cohesion=12)}))
     loose, held = got["loose"][-1], got["held"][-1]
     assert pieces(held)[0] > 3 * max(pieces(loose), default=0) and pieces(held)[0] > 0.5 * held.sum()
+
+
+@needs_card
+def test_a_round_stream_spreads_round_on_the_floor(tmp_path):
+    stream = {**THROWN, "seconds": 0.64, "source": dict(type="disc", radius=0.15, inner=0, thickness=0.1), "grain": 10, "height": 0.25, "open": 0.64, "velocity": [0, -4, 0]}
+    low = real(tmp_path, [2, 0.4, 2], dict(stream=stream))["stream"][-1][:, 0]
+    z, x = np.indices(low.shape) - (np.array(low.shape)[:, None, None] - 1) / 2
+    turn = np.abs((np.degrees(np.arctan2(z, x)) + 45) % 90 - 45)
+
+    def reach(part):
+        """Radius with 85 percent of what lies in that part of the floor."""
+        order = np.argsort(np.hypot(x, z)[part])
+        inside = np.cumsum(low[part][order])
+        return np.hypot(x, z)[part][order][np.searchsorted(inside, 0.85 * inside[-1])]
+
+    along, across = reach(turn < 15), reach(turn > 30)
+    assert along > 5 and along == pytest.approx(across, rel=0.15), "no further along the grid than across it"

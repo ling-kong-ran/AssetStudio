@@ -15,7 +15,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   // Through a face without matter flows what flows through the one opposite.
   for (var c = 0; c < 3; c++) {
     let below = i - unit(c);
-    if (has(here, c) && ((c == 1 && i.y == 0) || (below[c] >= 0 && has(textureLoad(vel, max(below, vec3<i32>(0)), 0), c)))) { d += here[c] - load_face(vel, below, c); }
+    if (has(here, c) && ((c == 1 && i.y == 0) || (below[c] >= 0 && has(textureLoad(vel, max(below, vec3<i32>(0)), 0), c)))) { d += here[c] - matter_face(vel, below, c); }
   }
   let full = full_at(here);
   var room = (1.0 - full) / dt;

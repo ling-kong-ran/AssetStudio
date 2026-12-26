@@ -1,4 +1,4 @@
-// Adds every particle to the block of clock.w^3 cells it is in. Dispatch over the lines of particles.
+// Shares every particle out between the blocks of clock.w^3 cells around it. Dispatch over the lines of particles.
 // 1 parts  texture_2d                rgba32float  particles
 // 2 count  storage buffer read_write u32 x 4      [0] = how many
 // 3 sums   storage buffer read_write i32          two for every block: matter in full blocks, and what it is worth
@@ -13,9 +13,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let at = textureLoad(parts, texel(n, 0), 0);
   let size = i32(P.clock.w);
   let o = (dims() + size - 1) / size;
-  let i = clamp(vec3<i32>(floor(at.xyz + 0.5)) / size, vec3<i32>(0), o - 1);
-  let k = (i.x + o.x * (i.y + o.y * i.z)) * 2;
-  let m = 1.0 / (FULL * P.clock.w * P.clock.w * P.clock.w);
-  atomicAdd(&sums[k], whole(m));
-  atomicAdd(&sums[k + 1], whole(m * at.w));
+  let q = (at.xyz + 0.5) / P.clock.w - 0.5;
+  let b = floor(q);
+  let f = q - b;
+  for (var k = 0; k < 8; k++) {
+    let e = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+    let i = vec3<i32>(b) + e;
+    let on = vec3<i32>(i.x, max(i.y, 0), i.z);
+    if (any(on < vec3<i32>(0)) || any(on >= o)) { continue; }
+    let a = mix(1.0 - f, f, vec3<f32>(e));
+    let m = a.x * a.y * a.z / (FULL * P.clock.w * P.clock.w * P.clock.w);
+    let n2 = (on.x + o.x * (on.y + o.y * on.z)) * 2;
+    atomicAdd(&sums[n2], whole(m));
+    atomicAdd(&sums[n2 + 1], whole(m * at.w));
+  }
 }

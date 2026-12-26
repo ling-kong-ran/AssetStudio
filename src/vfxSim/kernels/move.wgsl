@@ -27,7 +27,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       let e = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
       let a = mix(1.0 - f, f, vec3<f32>(e));
       let s = vec3<f32>(e) * 2.0 - 1.0;
-      r += load_face(vel, vec3<i32>(b) + e, c) * vec4<f32>(a.x * a.y * a.z, s * vec3<f32>(a.y * a.z, a.x * a.z, a.x * a.y));
+      r += matter_face(vel, vec3<i32>(b) + e, c) * vec4<f32>(a.x * a.y * a.z, s * vec3<f32>(a.y * a.z, a.x * a.z, a.x * a.y));
     }
     rows[c] = r;
   }

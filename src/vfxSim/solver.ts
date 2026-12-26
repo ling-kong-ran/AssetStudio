@@ -49,13 +49,14 @@ export abstract class Solver {
   }
 
   // Substeps for the next frame: the CFL limit on the last measured speed,
-  // the source speed while the source runs, and the speed body forces can
-  // add within one frame. apply.wgsl and faces.wgsl clip anything faster to cfl per substep.
+  // the source speed while the source runs, the speed body forces can
+  // add within one frame and the one at which matter holds together. apply.wgsl and faces.wgsl clip anything faster to cfl per substep.
   substepsFor(frameDt: number) {
     const s = this.physics.source, w = this.physics.swirl, v = this.physics.solver;
     const source = s.end < 0 || this.time < s.end ? (Math.hypot(...s.velocity) + s.radial) / this.dx : 0;
     const accel = (Math.abs(this.physics.air.lift) + w.disturbance + w.turbulence) / this.dx;
-    const speed = Math.max(this.peak, source) * 1.25 + accel * frameDt;
+    const held = this.physics.heavy ? this.physics.heavy.cohesion / this.dx : 0;
+    const speed = Math.max(this.peak, source) * 1.25 + held + accel * frameDt;
     return Math.min(v.maxSubsteps, Math.max(1, Math.ceil((speed * frameDt) / v.cfl)));
   }
 

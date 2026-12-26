@@ -16,6 +16,9 @@ import prolong from "./kernels/prolong.wgsl?raw";
 import exportFields from "./kernels/export.wgsl?raw";
 import gather from "./kernels/gather.wgsl?raw";
 import faces from "./kernels/faces.wgsl?raw";
+import near from "./kernels/near.wgsl?raw";
+import cling from "./kernels/cling.wgsl?raw";
+import share from "./kernels/share.wgsl?raw";
 import hold from "./kernels/hold.wgsl?raw";
 import bounds from "./kernels/bounds.wgsl?raw";
 import relax from "./kernels/relax.wgsl?raw";
@@ -28,7 +31,7 @@ export const KERNELS = {
   source, curl, cellforce, apply, divergence, jacobi, restrict, prolong, project,
   advect_back: advectBack, advect_fwd: advectFwd, maccormack, advect_vel: advectVel,
   peak, export: exportFields,
-  gather, faces, hold, bounds, relax, move, portion, show,
+  gather, faces, near, cling, share, hold, bounds, relax, move, portion, show,
 };
 export type KernelName = keyof typeof KERNELS;
 
