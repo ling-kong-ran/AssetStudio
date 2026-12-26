@@ -79,9 +79,9 @@ def upright(way):
 class _Build:
     """Compiles the layers of one phase at a time; shapes, pictures and tables are shared between phases."""
 
-    def __init__(self, graph, recolor, load):
+    def __init__(self, graph, recolor, load, clear):
         self.graph, self.design = graph, graph["design"]
-        self.recolor, self.load = recolor, load
+        self.recolor, self.load, self.clear = recolor, load, clear
         self.blob, self.images = _Blob(), {}
         self.geometries, self.gases, self.notes = [], [], []
         self.contacts = []
@@ -392,6 +392,7 @@ class _Build:
 
     def surface(self, layer):
         rows, first = self.bodies(layer)
+        rows[..., 1] += self.clear
         rows[..., 8] *= layer["size"][0]
         rows[..., 10] *= layer["size"][1]
         if layer.get("relief") is not None:
@@ -625,17 +626,18 @@ class _Build:
         return Compiled(header, b"".join(self.blob.parts), self.images, self.contacts)
 
 
-def compile_design(graph, *, color=None, load=None) -> Compiled:
-    """`color` is the main colour picked for this use of the effect, None keeps the design's own."""
+def compile_design(graph, *, color=None, load=None, clear=0.0) -> Compiled:
+    """`color` is the main colour picked for this use of the effect, None keeps the design's own. `clear`: metres by which every surface
+    is raised, the same for all of them, for a player that does not shift their depth itself."""
     raw = json.dumps(graph, sort_keys=True, separators=(",", ":"))
-    return _compile(raw, color, current_locale()) if load is None else _build(raw, color, load)
+    return _compile(raw, color, clear, current_locale()) if load is None else _build(raw, color, load, clear)
 
 
 @functools.lru_cache(maxsize=48)
-def _compile(raw, color, locale):  # its notes are in the language of `locale`
-    return _build(raw, color, None)
+def _compile(raw, color, clear, locale):  # its notes are in the language of `locale`
+    return _build(raw, color, None, clear)
 
 
-def _build(raw, color, load):
+def _build(raw, color, load, clear):
     graph = validate(json.loads(raw))
-    return _Build(graph, curves.recolorer(graph["design"]["color"], color), load).run()
+    return _Build(graph, curves.recolorer(graph["design"]["color"], color), load, clear).run()

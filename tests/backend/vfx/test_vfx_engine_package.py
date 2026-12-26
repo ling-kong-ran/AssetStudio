@@ -48,6 +48,24 @@ def test_effects_share_one_player(target):
     assert not (set(first.namelist()) & set(second.namelist())) - player
 
 
+@pytest.mark.parametrize("target", ONE_FILE)
+def test_surfaces_of_an_engine_package_clear_the_floor_by_the_same_height(target):
+    """The players of the engines test the depth of a surface where the tables say it is: at the height of a floor it goes missing."""
+    given = item("projectile_impact")
+    crack, grit = (next(row for row in given["graph"]["layers"] if row["id"] == name) for name in ("cracks", "grit"))
+    given["graph"]["layers"] = [crack, grit, {**crack, "id": "second"}]
+    header, data = one_file(zipfile.ZipFile(io.BytesIO(native.package(given, target))))
+    plain = compile_design(given["graph"], color=given["color"])
+
+    def heights(told, tables, layer):
+        draw = next(d for phase in told["phases"] for d in phase["draws"] if d["layer"] == layer and d["type"] == "instances")
+        rows = struct.unpack_from(f"<{draw['frames'] * draw['count'] * 12}f", tables, draw["rows"] * 16)
+        return [row for row in rows[1::12]]
+
+    for layer, clear in (("cracks", native.CLEAR), ("second", native.CLEAR), ("grit", 0)):
+        assert heights(header, data, layer) == pytest.approx([y + clear for y in heights(plain.header, plain.data, layer)], abs=1e-6), layer
+
+
 def test_scene_refers_only_to_packed_files():
     pack = unpack("projectile_impact")
     names = set(pack.namelist())

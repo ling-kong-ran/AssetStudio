@@ -32,6 +32,9 @@ TARGETS = ("godot", "unity", "unreal")
 PLAYER = {"godot": "addons/assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Player", "unreal": "Plugins/AssetStudioVfx"}
 EFFECTS = {"godot": "assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Effects", "unreal": "AssetStudio/Effects"}
 # What a game opens to show the effect.
+# Metres. A surface at the very height of a floor flickers or goes missing there. The player of the workshop shifts the depth it is tested
+# with (src/vfx/player.ts), those of the engines draw it where the tables say.
+CLEAR = 0.004
 ENTRY = {"godot": ".tscn", "unity": ".studioeffect", "unreal": ".studioeffect"}
 # The names of the player's functions, as each engine writes them.
 CALLS = {
@@ -91,7 +94,7 @@ def delivery(item, target, grant) -> dict:
 def _effect(item, target, stem, inside, account_code):
     """The files of an effect by their paths below its folder, the header of its tables, and a name for its content.
     `stem` names the file a game uses, and `inside` what the importers of Unity and Unreal make of it."""
-    compiled = compile_design(item["graph"], color=item["color"])
+    compiled = compile_design(item["graph"], color=item["color"], clear=CLEAR)
     packed, header, name = compiled.pack(), compiled.header, item["name"]
     lit = _lit(item["graph"])
     gases = {key: _recording(key, lit=key in lit) for key in header["gases"]}
