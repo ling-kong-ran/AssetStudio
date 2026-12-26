@@ -36,6 +36,7 @@ from scripted_websites import Visit
 from stage_quality_helpers import box_part, write_glb_parts
 from test_workflow_motion_graph import FakeBlender, cast_clip, fault
 from test_workflow_ui import postcards
+from test_workflow_vfx_graph import FILMED, clip
 
 registry.load_builtin()
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -173,6 +174,20 @@ def _effects(world: World) -> None:
     world.page = _on_stage
 
 
+def _effects_after_a_film(world: World) -> None:
+    """An effect held against a video, with two parts changed after that. The page shows the same whatever the design is, so no round brings anything."""
+    _effects(world)
+    first = world.model
+
+    def model(question: str) -> dict[str, Any]:
+        answer = {**first(question), **({"view": FILMED} if '"view": {"part"' in question else {}), **({"closer": []} if '"closer": [[' in question else {})}
+        if "currentDesign" in _task(question):
+            answer["graph"] = {"design": {"seed": 5}, "layers": [{**answer["graph"]["layers"][0], "name": "Again"}]}
+        return answer
+
+    world.model = model
+
+
 def _on_stage(page: FakePage, code: str, argument: Any) -> Any:
     """The page of the effects and scenes: a square where something is to be seen."""
     if "capture(i)" in code:
@@ -193,6 +208,7 @@ DESIGNS = [
     Flow("a new motion", "motion.make", lambda w: {"prompt": "lean"}, _motions),
     Flow("a changed motion", "motion.edit", lambda w: {"prompt": "deeper", "context": {"assetId": _breath(w, "old")}}, _motions),
     Flow("a new effect", "vfx.standard", lambda w: {"prompt": "a shield"}, _effects),
+    Flow("an effect after a video", "vfx.standard", lambda w: {"prompt": "a shield", "attachments": clip(w.store, 6)}, _effects_after_a_film),
     Flow("new interfaces", "ui.make", lambda w: {"prompt": "postcards"}, _interfaces),
     Flow("a changed interface", "ui.edit", lambda w: {"prompt": "greet", "context": _artboard(w)}, _interfaces),
 ]

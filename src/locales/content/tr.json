@@ -194,5 +194,7 @@
   "没有人确认时，对照参考视频改特效": "Kimse onaylamadığında efekti referans videoya göre düzeltme",
   "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": "Her seferinde modele bir kez sorulur ve önizleme bir kez işlenir; bu birkaç dakika ve kota harcar. Art arda iki turda belirgin biçimde yaklaşılmazsa erken durulur ve en yakın sürüm tutulur",
   "等我们的服务器": "Sunucumuzu bekleme",
-  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Ücretli iş akışlarının kredilerini, anahtarlarını ve bazı adımlarını sunucumuz işler. Ağ kesildiğinde veya sunucu yoğun olduğunda uygulama kendiliğinden yeniden dener ve ancak bu süre dolunca durur. Yapılmış olan her şey korunur"
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Ücretli iş akışlarının kredilerini, anahtarlarını ve bazı adımlarını sunucumuz işler. Ağ kesildiğinde veya sunucu yoğun olduğunda uygulama kendiliğinden yeniden dener ve ancak bu süre dolunca durur. Yapılmış olan her şey korunur",
+  "逐项比较特效的一次修改": "Bir efektteki değişiklikleri tek tek karşılaştırma",
+  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "Efekt referans videoya göre düzeltildikten sonra her değişiklik tek başına işlenir ve görüntüyü yaklaştırıyorsa kalır. Süre yetmezse daha az kare kullanılır ve son kalan değişiklikler birlikte karşılaştırılır; çalışma günlüğünde belirtilir"
 }

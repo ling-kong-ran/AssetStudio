@@ -105,6 +105,13 @@ def framing(extent) -> tuple[tuple[float, float, float], tuple[float, float, flo
     return (0.0, high * 0.42 + away * 0.3, away * 0.95), (0.0, high * 0.42, 0.0)
 
 
+def _simulated(effect: bytes, check_cancelled) -> None:
+    """Gas that was never simulated on this computer is now, before a page waits for it."""
+    for name in gas.missing(packed_header(effect)["gases"]):
+        check_cancelled()
+        gas.png(name)
+
+
 @contextmanager
 def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dict[str, tuple[bytes, str]], check_cancelled, start="open"):
     """Yields `run(operation)`, which calls `operation(page)` on the thread of a page that has these things on its stage as `view`:
@@ -120,11 +127,8 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
             path = f"/{kind}/{i}"
             files[path] = thing.data, "application/octet-stream"
             opening[kind].append({"file": path, **thing.told(i)})
-    # Gas that was never simulated on this computer is now, before the page waits for it.
     for effect in effects:
-        for name in gas.missing(packed_header(effect.data)["gases"]):
-            check_cancelled()
-            gas.png(name)
+        _simulated(effect.data, check_cancelled)
     while not _viewport.turn.acquire(timeout=0.5):
         check_cancelled()
     try:
@@ -154,6 +158,7 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
             check_cancelled()
             return _viewport.call(lambda: operation(page), page=page)
 
+        run.files = files
         try:
             yield run
         finally:
@@ -171,7 +176,8 @@ def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0),
     """A neutral place to look at effects. Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target, places of
     the figures and light of the stage hold for every shot that does not name its own; `reach` is how many metres around the
     middle belong to it, `fps` the rate of its frames; `only` shows a single layer, `without` leaves one out, `counting` shows
-    what the picture costs instead of what it is (READS in src/vfx/shaders.ts)."""
+    what the picture costs instead of what it is (READS in src/vfx/shaders.ts). `capture.change(effect, i)` puts another design in the
+    place of the effect number `i`, which takes much less time than another stage."""
     opening = {"stage": dict(figures=list(figures), eye=eye, target=target, fov=fov, daylight=daylight, reach=reach, fps=fps)}
     with _opened("vfx", opening, effects, actors, {}, check_cancelled) as run:
 
@@ -180,6 +186,13 @@ def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0),
                         counting=counting)
             return base64.b64decode(run(lambda page: ask(page, "i=>window.view.capture(i)", shot)), validate=True)
 
+        def change(effect: Effect, i: int = 0) -> None:
+            _simulated(effect.data, check_cancelled)
+            file = f"/effects/{i}"
+            run.files[file] = effect.data, "application/octet-stream"
+            run(lambda page: ask(page, "([id,file])=>window.view.change(id,file)", [effect.told(i)["id"], file]))
+
+        capture.change = change
         yield capture
 
 

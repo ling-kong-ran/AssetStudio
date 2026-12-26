@@ -194,5 +194,7 @@
   "没有人确认时，对照参考视频改特效": "Corrigir um efeito pelo vídeo de referência sem confirmação",
   "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": "Cada vez consulta o modelo uma vez e renderiza uma prévia, o que leva alguns minutos e consome cota. Depois de duas rodadas seguidas sem chegar claramente mais perto, para antes e mantém a versão mais próxima",
   "等我们的服务器": "Espera pelo nosso servidor",
-  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nosso servidor cuida dos créditos, das chaves e de parte das etapas dos fluxos de trabalho pagos. Sem rede ou com o servidor ocupado, o aplicativo tenta de novo sozinho e só para depois desse tempo. Tudo o que já foi feito é mantido"
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nosso servidor cuida dos créditos, das chaves e de parte das etapas dos fluxos de trabalho pagos. Sem rede ou com o servidor ocupado, o aplicativo tenta de novo sozinho e só para depois desse tempo. Tudo o que já foi feito é mantido",
+  "逐项比较特效的一次修改": "Comparar uma a uma as mudanças de um efeito",
+  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "Depois de revisar um efeito pelo vídeo de referência, cada mudança é renderizada sozinha e mantida se aproximar a imagem. Se faltar tempo, são usados menos quadros e as últimas mudanças são comparadas juntas; o registro informa"
 }

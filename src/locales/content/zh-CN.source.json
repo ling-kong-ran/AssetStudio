@@ -394,6 +394,11 @@
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
     ]
   },
+  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "对话渠道不保存图片，每发一句话都要把之前的图片重新发一遍，也重新算一遍钱": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -930,6 +935,11 @@
     ]
   },
   "逐帧比较特效和参考视频": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "逐项比较特效的一次修改": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]

@@ -29,6 +29,11 @@ def _held(graph: dict[str, Any], name: str):
     return holder[name]
 
 
+def rows(graph: dict[str, Any], name: str):
+    """The parts of a design called `name`, [] or {} when it has none."""
+    return (graph if name in ("layers", "textures") else graph["design"]).get(name) or ([] if name in LISTS else {})
+
+
 def _strings(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(one, str) for one in value)
 

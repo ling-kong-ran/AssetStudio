@@ -14378,6 +14378,12 @@
       "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
+  "正在逐项比较这次修改，留下让画面更接近参考视频的": {
+    "text": "正在逐项比较这次修改，留下让画面更接近参考视频的",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "正在通过 {name} 规划与调用工具…": {
     "text": "正在通过 {name} 规划与调用工具…",
     "params": [
@@ -20839,6 +20845,16 @@
       "core_daemon/production.py"
     ]
   },
+  "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": {
+    "text": "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下",
+    "params": [
+      "count",
+      "left"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "这次没有结果": {
     "text": "这次没有结果",
     "files": [
@@ -21059,6 +21075,36 @@
     "text": "逐项核对",
     "files": [
       "core_daemon/component_inspection.py"
+    ]
+  },
+  "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "count",
+      "limit"
+    ],
+    "files": [
+      "core_daemon/vfx/sift.py"
+    ]
+  },
+  "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "count",
+      "limit"
+    ],
+    "files": [
+      "core_daemon/vfx/sift.py"
+    ]
+  },
+  "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "taken"
+    ],
+    "files": [
+      "core_daemon/vfx/sift.py"
     ]
   },
   "通用 glTF 2.0：使用 OpenGL (+Y) 法线与标准 PBR 贴图，保留 KHR_materials_transmission 与 KHR_materials_volume 扩展。": {

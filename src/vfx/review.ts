@@ -40,6 +40,7 @@ export async function open(input: { stage: StageOptions } & Things) {
       stage.render(shot.frame, shot);
       return encoded(canvas);
     },
+    change: async (id: string, file: string) => stage.changeEffect(id, await bytes(file)),
     dispose: () => stage.dispose(),
   };
 }

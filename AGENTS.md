@@ -60,7 +60,7 @@
 | 从加密的素材里读单个文件，不把整个文件放进内存 | `core_daemon/presets/crypto.py` 的 `Opened` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
-| 把做出来的画面和参考视频对照：密集地取帧、按区域找差别、量运动、逐个图层看它的作用、算出差距 | `core_daemon/vfx/film.py`、`compare.py`、`movement.py` 只看画面，不认内容；特效的对照在 `vfx/against.py` |
+| 把做出来的画面和参考视频对照：密集地取帧、按区域找差别、量运动、逐个图层看它的作用、算出差距 | `core_daemon/vfx/film.py`、`compare.py`、`movement.py` 只看画面，不认内容；特效的对照在 `vfx/against.py`，一次修改里哪几处让画面更接近、只留下这些用 `vfx/sift.py` |
 | 界面稿的格式、校验、修改、绘制、测量和引擎导出 | `core_daemon/ui_design/`：格式只在 `schema.py` 声明一次，改动都经过 `operations.py`，出图和测量用 `look.py`，引擎包用 `engines/`。画面只由 `src/uivector/ArtboardContent.tsx` 画，工坊、导演台和后台出图用的是同一份 |
 | 场景的布景：天空、灯、地面、背景、摆放和散布的物体、雾，做成各处共用的一个模型、一张天空图和一张灯表 | `core_daemon/scene_design/sets.py` 的 `build`；视图、出图和引擎包都用它的文件，不另做一份。布景里从四周来的光（天空加上地面、墙壁反射回来的）给引擎用时由 `sets.around` 算成一张图。布景里的简单形体（墙、柱、石头、树干）由 `scene_design/solids.py` 按字段算出来。随软件附带的布景（`scene_design/shipped.py`）只是这套字段的一组取值，由人或模型选用，程序里不出现它们的编号。天空和材质用的图片由 `scene_design/pictures.py` 保存 |
 | 场景的画面：布景、灯和影子、角色和特效站在哪、镜头、曝光和成像、盖在上面的界面 | `src/scene/picture/`。导演台（`src/Viewport.tsx`）、后台出的图（`core_daemon/scene_design/look.py`）和缩略图都由它画，不另写灯光和后期 |

@@ -3461,5 +3461,10 @@
   "Unity 不能把声音放得比原来更响，音量超过 100% 的声音在这里是 100%。": "Unity bir sesi olduğundan yüksek çalamaz; ses düzeyi %100’ü aşan sesler burada %100’dür.",
   "界面一出现，它第一个可以操作的控件就有焦点，键盘和手柄直接能用，所以显示成有焦点的样子；应用里的画面没有焦点。": "Bir arayüz görünür görünmez ilk kullanılabilir denetimi odağı alır, böylece klavye ve oyun kolu hemen çalışır. Bu yüzden burada odaklanmış görünür; uygulamadaki görüntüde odak yoktur.",
   "和应用里不一样的地方": "Uygulamadakinden farklı olanlar",
-  "不支持的格式 {format}，可用 {names}": "{format} biçimi desteklenmiyor. Kullanılabilenler: {names}"
+  "不支持的格式 {format}，可用 {names}": "{format} biçimi desteklenmiyor. Kullanılabilenler: {names}",
+  "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Değişiklikler tek tek karşılaştırılırken her referans videodan {taken} kare kullanıldı. Daha fazlası için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
+  "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长": "Tek tek karşılaştırmak için süre yetmedi; kalan {count} değişiklik birlikte karşılaştırıldı. Tek tek karşılaştırmak için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
+  "正在逐项比较这次修改，留下让画面更接近参考视频的": "Değişiklikler tek tek karşılaştırılıyor; görüntüyü referans videoya yaklaştıranlar kalıyor",
+  "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "{count} değişiklikten {left} tanesi görüntüyü referans videodan uzaklaştırdığı veya tek başına geçerli olmadığı için tutulmadı",
+  "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "Süre yetmediği için {count} değişiklik yeniden denetlenmedi. Hepsini denetlemek için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın"
 }

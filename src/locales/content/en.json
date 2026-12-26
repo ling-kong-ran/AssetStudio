@@ -194,5 +194,7 @@
   "没有人确认时，对照参考视频改特效": "Correcting an effect after its reference video when nobody confirms",
   "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": "Each time asks the model once and renders the preview once, which costs a few minutes and some quota. It stops early after two rounds in a row without a clear improvement, and keeps the closest version",
   "等我们的服务器": "Waiting for our server",
-  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Our server handles the credits, the keys and some of the steps of paid workflows. When the network is down or the server is busy, the app tries again by itself and stops only after this time. Everything already made is kept"
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Our server handles the credits, the keys and some of the steps of paid workflows. When the network is down or the server is busy, the app tries again by itself and stops only after this time. Everything already made is kept",
+  "逐项比较特效的一次修改": "Compare the changes to an effect one by one",
+  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "After an effect was revised against the reference video, every change is rendered by itself and kept if it brings the picture closer. When time runs short, fewer frames are used and the last changes are compared together; the run log says so"
 }

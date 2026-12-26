@@ -34,6 +34,13 @@ export function createContent(scene: THREE.Object3D, gas: GasSource, fps: number
       if (player.errors.length) throw new Error(player.errors.join("; "));
       return player;
     },
+    /** Another design of an effect that is there, in its place. Gas that both show is not fetched again. */
+    async changeEffect(id: string, bytes: ArrayBuffer) {
+      const effect = effects.find((one) => one.row.id === id);
+      if (!effect) throw new Error(`no effect ${id}`);
+      await effect.player.load(bytes);
+      if (effect.player.errors.length) throw new Error(effect.player.errors.join("; "));
+    },
     /** Everything as it is at a frame, and how far the effects throw a camera at `eye`: metres, the last in degrees. */
     show(frame: number, eye: THREE.Vector3, layers: Pick<EffectView, "only" | "without" | "counting"> = {}): THREE.Vector4 {
       // Places and ways pose the actors at other moments, so they come first.

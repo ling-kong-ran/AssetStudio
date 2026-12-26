@@ -95,6 +95,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     light,
     place,
     addEffect: content.addEffect,
+    changeEffect: content.changeEffect,
     addActor: content.addActor,
     setSize(width: number, height: number) {
       renderer.setPixelRatio(1);

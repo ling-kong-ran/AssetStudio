@@ -3484,5 +3484,10 @@
   "Unity 不能把声音放得比原来更响，音量超过 100% 的声音在这里是 100%。": "Unity kann einen Klang nicht lauter abspielen, als er ist; Klänge mit mehr als 100 % Lautstärke haben hier 100 %.",
   "界面一出现，它第一个可以操作的控件就有焦点，键盘和手柄直接能用，所以显示成有焦点的样子；应用里的画面没有焦点。": "Sobald eine Oberfläche erscheint, hat ihr erstes bedienbares Element den Fokus, damit Tastatur und Gamepad sofort funktionieren. Es sieht hier deshalb fokussiert aus; das Bild in der App hat keinen Fokus.",
   "和应用里不一样的地方": "Was anders ist als in der App",
-  "不支持的格式 {format}，可用 {names}": "Unbekanntes Format {format}. Möglich: {names}"
+  "不支持的格式 {format}，可用 {names}": "Unbekanntes Format {format}. Möglich: {names}",
+  "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Beim Einzelvergleich der Änderungen wurden {taken} Bilder je Referenzvideo verwendet. Für mehr Bilder „{limit}“ unter Einstellungen → Grenzwerte erhöhen",
+  "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长": "Für den Einzelvergleich reichte die Zeit nicht, daher wurden die übrigen Änderungen ({count}) zusammen verglichen. Für den Einzelvergleich „{limit}“ unter Einstellungen → Grenzwerte erhöhen",
+  "正在逐项比较这次修改，留下让画面更接近参考视频的": "Die Änderungen werden einzeln verglichen; behalten wird, was das Bild dem Referenzvideo näher bringt",
+  "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "Änderungen insgesamt: {count}, davon nicht behalten: {left}. Sie entfernten das Bild vom Referenzvideo oder waren allein nicht möglich",
+  "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "Für eine zweite Prüfung reichte die Zeit nicht bei allen Änderungen (offen: {count}). Dafür „{limit}“ unter Einstellungen → Grenzwerte erhöhen"
 }

@@ -19,7 +19,7 @@ from core_daemon import designing
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import against, gas, parts, review, schema
+from core_daemon.vfx import against, gas, parts, review, schema, sift
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -394,11 +394,10 @@ def test_a_round_after_one_that_went_too_far_starts_from_the_nearest_version_and
     run, _ = drive(runtime, start(runtime, attachments=clip(store)))
     assert run["status"] == "completed" and seed(runtime, run) == 1 and len(world.questions) == 3, run["error"]
     first, second, third = (json.loads(question.rpartition("\n")[2]) for question in world.questions)
-    assert "tried" not in first and "tried" not in second and "tried.png" not in world.files[1]
+    assert "tried" not in first and "tried" not in second
     assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1 and third["distance"]["value"] == 40
-    (tried,) = third["tried"]
-    assert tried["change"] == {"design": {"seed": 2}} and tried["distance"]["value"] == 45 and tried["differences"]
-    assert world.files[2]["tried.png"] == png(2) and "tried.png" in third["morePictures"] and against.HELP["tried"] in world.questions[2] and against.HELP["tried"] not in world.questions[1]
+    assert third["tried"] == [{"change": {"design": {"seed": 2}}, "farther": 5.0}]
+    assert against.HELP["tried"] in world.questions[2] and against.HELP["tried"] not in world.questions[1]
 
 
 def test_what_was_tried_from_an_earlier_version_is_forgotten_with_a_nearer_one(runtime, store, world):
@@ -406,6 +405,113 @@ def test_what_was_tried_from_an_earlier_version_is_forgotten_with_a_nearer_one(r
     run, _ = drive(runtime, start(runtime, attachments=clip(store)))
     assert run["status"] == "completed" and seed(runtime, run) == 4, run["error"]
     assert ["tried" in json.loads(question.rpartition("\n")[2]) for question in world.questions] == [False, False, True, False]
+
+
+def sieve(monkeypatch, *keeps):
+    """Stands in for the stage: `keeps` are the colours, sizes and layers of each round that bring the effect closer. Returns what was asked."""
+    asked, rounds = [], iter(keeps)
+
+    def sift_(old, new, films, view, make, *, check_cancelled, log):
+        asked.append((old, new, films, view))
+        graph, left, keep = old, [], next(rounds)
+        for _, part in sift.singles(parts.between(old, new)):
+            name = next(iter(part.get("design", {}))) if "design" in part else part["layers"][0]["id"]
+            if name in keep:
+                graph, _ = parts.put(part, graph)
+            else:
+                left.append({"change": part, "farther": 3.5})
+        make(graph)
+        return sift.Sifted(graph, len(left) + len(keep), left)
+
+    monkeypatch.setattr(sift, "sift", sift_)
+    return asked
+
+
+def test_of_a_comparison_the_parts_that_help_are_kept_and_the_next_round_knows_the_others(runtime, store, world, monkeypatch):
+    asked = sieve(monkeypatch, {"seed"}, {"seed"}, {"seed"})
+    world.far, world.numbered = [40, 30, 35, 36], True
+    first, name = fixture(), fixture()["layers"][0]["id"]
+    ask, colours = world.model, iter(("#111111", "#222222", "#333333", "#444444"))
+
+    def model(ctx, instruction, **options):
+        world.graph["design"]["color"] = next(colours)
+        world.graph["layers"][0] = {**first["layers"][0], "name": f"round {len(world.questions) + 1}"}
+        return ask(ctx, instruction, **options)
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and len(world.captures) == 4, run["error"]
+    # What is filmed, kept and delivered is the first design with the seed of the second one and nothing else of it.
+    made = json.loads(Path(state_of(runtime, run["run_id"])["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]
+    assert (made["design"]["seed"], made["design"]["color"], made["layers"][0]["name"]) == (2, "#111111", "round 1")
+    assert [(old["design"]["seed"], new["design"]["seed"]) for old, new, _, _ in asked] == [(1, 2), (2, 3), (2, 4)]
+    assert all(view == FILMED and len(films) == 1 for *_, films, view in asked)
+    told = [json.loads(question.rpartition("\n")[2]) for question in world.questions]
+    colour = lambda value: {"change": {"design": {"color": value}}, "farther": 3.5}
+    assert "tried" not in told[0] and "tried" not in told[1] and told[2]["currentDesign"]["design"]["color"] == "#111111"
+    assert told[2]["tried"][0] == colour("#222222") and [row["id"] for row in told[2]["tried"][1]["change"]["layers"]] == [name] and len(told[2]["tried"]) == 2
+    # The third round did not help: what was left out of it, and what was in it.
+    assert colour("#333333") in told[3]["tried"] and {"change": {"design": {"seed": 3}}, "farther": 5.0} in told[3]["tried"] and colour("#222222") in told[3]["tried"]
+    assert any("改了 3 处" in text and "2 处" in text for text in said(runtime, run["run_id"], before="至此"))
+
+
+def test_what_a_person_asks_for_is_done_whatever_the_video_shows(runtime, store, world, monkeypatch):
+    asked = sieve(monkeypatch, ())
+    world.numbered, world.far = True, [40, 60, 70]
+    answers = iter([{"action": "revise", "note": "larger"}, {"action": "revise", "note": "and red"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
+    assert run["status"] == "completed" and seed(runtime, run) == 3 and not asked, run["error"]
+    # Going on from a version that is not the nearest, the model does not hear what was tried from that one.
+    assert all("tried" not in json.loads(question.rpartition("\n")[2]) for question in world.questions)
+
+
+def test_a_preview_that_broke_does_not_look_through_the_parts_again(runtime, store, world, monkeypatch):
+    asked, film_ = sieve(monkeypatch, {"seed"}), review.capture
+    world.numbered = True
+
+    def breaks(*given, **options):
+        if len(asked) == 1 and not broken:
+            broken.append(1)
+            raise Problem(503, "the browser is gone")
+        return film_(*given, **options)
+
+    broken: list[int] = []
+    monkeypatch.setattr(review, "capture", breaks)
+    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    run_id = start(runtime, attachments=clip(store))
+    run, _ = drive(runtime, run_id)
+    if run["status"] == "failed":
+        runtime.recover(run_id)
+        run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and broken and len(asked) == 1 and seed(runtime, run) == 2, run["error"]
+
+
+def test_a_texture_goes_with_the_part_it_was_drawn_for(runtime, store, world, monkeypatch):
+    world.graph = textured()
+    ident = next(row["id"] for row in world.graph["layers"] if ((row.get("look") or {}).get("mask") or {}).get("type") == "image")
+    ask = world.model
+
+    def model(ctx, instruction, **options):
+        if world.questions:
+            world.graph["textures"] = {"other": {"prompt": "a star"}}
+            next(row for row in world.graph["layers"] if row["id"] == ident)["look"]["mask"]["texture"] = "other"
+        return ask(ctx, instruction, **options)
+
+    kept = []
+
+    def sift_(old, new, *given, **options):
+        kept.append((set(old["textures"]), set(new["textures"]), old["textures"]["sign"]["url"]))
+        return sift.Sifted(old, 1, [{"change": {"textures": new["textures"]}, "farther": 1.0}])
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    monkeypatch.setattr(sift, "sift", sift_)
+    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    state = state_of(runtime, run["run_id"])
+    assert run["status"] == "completed" and len(world.drawn) == 2 and kept[0][:2] == ({"sign"}, {"other"}), run["error"]
+    assert set(state["textures"]) == set(state["graph"]["textures"]) == {"sign"} and "url" not in state["graph"]["textures"]["sign"]
+    assert json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["textures"]["sign"]["url"] == kept[0][2]
+    assert "base64" not in Path(state["tried"]).read_text(encoding="utf-8"), "the pictures of what was taken back say nothing to a model"
 
 
 def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store, world, monkeypatch):

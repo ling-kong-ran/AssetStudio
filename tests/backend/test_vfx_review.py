@@ -349,3 +349,20 @@ def test_people_on_a_stage_can_be_left_out_of_single_pictures(page_browser):
         empty = take(shot)
     assert np.abs(none - empty).max() <= 2 and np.abs(both - again).max() <= 2
     assert (np.abs(both - none).max(-1) > 20).sum() > 1.6 * (np.abs(one - none).max(-1) > 20).sum() > 0
+
+
+def test_another_design_takes_the_place_of_an_effect_on_an_open_stage(page_browser):
+    """Drawn for real: what is put on the stage later looks as if the stage had been opened with it, and the first one is as before after that."""
+    first, other = (stage.Effect(compile_design(json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]).pack()) for name in ("shield", "lightning"))
+    view = dict(eye=(0, 1.5, 7), target=(0, 1, 0))
+    take = lambda shot: np.asarray(Image.open(io.BytesIO(shot(12, 240, 135))).convert("RGB"), int)
+    with stage.stage(effects=[first], **view) as shot:
+        before = take(shot)
+        shot.change(other)
+        changed = take(shot)
+        shot.change(first)
+        again = take(shot)
+    with stage.stage(effects=[other], **view) as shot:
+        fresh = take(shot)
+    assert np.abs(changed - fresh).max() <= 2 and np.abs(before - again).max() <= 2
+    assert (np.abs(changed - before).max(-1) > 20).sum() > 50

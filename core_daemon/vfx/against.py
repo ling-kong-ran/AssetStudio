@@ -58,15 +58,14 @@ HELP = {  # what the numbers mean, by the name they have in the task
         "move so fast to the right and upwards, in widths of the picture a second, below 0 to the left and downwards, `reference` and `current` beside each other where both could be followed. `camera`: the camera of the video itself moves then and `goes` so far "
         "in all, on a `way` that is longer when it shakes; it is not in the other numbers."),
     "tried": (
-        "`tried` are changes of the current design that were made before and taken back, because the reference was farther away with them: `change` is what each did, `distance` and "
-        "`differences` what was counted then. Compared with those of the current design they say which part of a change was right and which one went too far or the wrong way."),
+        "`tried` are changes of the current design that were made before and taken back: with this `change` alone the reference was `farther` away by so much of `distance`. "
+        "What it was after may still have been right and only gone too far, or be right in another way. null: it could not be done without others that were taken back."),
 }
 SHOWS = {
     "compare.png": "the telling moments, above REFERENCE, below CURRENT",
     "differences.png": "the moments that differ most. The numbers in DIFFERENCE are the `mark` of `differences`, without the people who show the size",
     "close.png": "moments close together, above REFERENCE, below CURRENT",
     "alone.png": "the `layers` of the current design that change the picture at those moments, each alone, on a stage with some light",
-    "tried.png": "the last one of `tried` at the telling moments, above REFERENCE, below how it looked with that change",
 }
 
 
@@ -96,7 +95,7 @@ class Seen:
 
     seconds: list[float]
     cells: list[compare.Cells]
-    track: movement.Track
+    track: movement.Track | None  # None where nobody asks how it moves
 
 
 @dataclass
@@ -138,8 +137,8 @@ def as_filmed(view, reference: Image.Image, longer: int) -> tuple[tuple[int, int
     return size, dict(eye=(0.0, view["aim"] + away * math.sin(down), max(0.01, away * math.cos(down))), target=(0.0, view["aim"], 0.0))
 
 
-def there(header, frame) -> list[str]:
-    """The layers that have something to draw at a preview frame, in the order they are drawn."""
+def there(header, frame, *, shakes: bool = False) -> list[str]:
+    """The layers that have something to draw at a preview frame, in the order they are drawn. `shakes`: also those that only throw the camera."""
     out, begin = [], 0
     for index, phase in enumerate(header["phases"]):
         lasts, at = phase["frames"] * phase["repeats"], frame - begin
@@ -147,7 +146,7 @@ def there(header, frame) -> list[str]:
         endless = index == len(header["phases"]) - 1 and phase["loop"]
         for draw in phase["draws"]:
             on = 0 <= at < lasts + (0 if endless else phase["tail"]) if phase["loop"] else draw["first"] <= at < draw["first"] + draw["frames"]
-            if on and draw["type"] != "shake" and draw["layer"] not in out:
+            if on and (shakes or draw["type"] != "shake") and draw["layer"] not in out:
                 out.append(draw["layer"])
     return out
 
@@ -207,12 +206,17 @@ def motion(reference: Seen, current: Seen | None = None) -> dict[str, Any]:
     return {**out, "camera": goes} if goes else out
 
 
-def distance(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, Any]:
-    """How far apart two films are, from 0 to 100, and how much of that comes from what. `chosen`: which pictures of the reference `current`
+def apart(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, float]:
+    """How far apart two films are, all together from 0 to 100, by what it comes from. `chosen`: which pictures of the reference `current`
     has; `empty`: its stage with nothing on it; `quiet`: the place of the reference, if that is known."""
     found = compare.distances([reference.cells[at] for at in chosen], current.cells, compare.cells(empty), current.seconds, quiet and compare.cells(quiet))
-    there = sum(most for _, most in found.values())
-    parts = {name: 100 * apart / there if there else 0.0 for name, (apart, _) in found.items()}
+    most = sum(most for _, most in found.values())
+    return {name: 100 * far / most if most else 0.0 for name, (far, _) in found.items()}
+
+
+def distance(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, Any]:
+    """`apart` as one number and its parts, as they are shown."""
+    parts = apart(reference, current, chosen, empty, quiet)
     return {"value": round(sum(parts.values()), 1), "parts": {name: round(part, 1) for name, part in parts.items()}}
 
 
@@ -237,7 +241,7 @@ def _light(reference: Seen, quiet: Image.Image | None, take) -> float:
     return float(np.interp(place, levels, LIGHTS)) if levels[-1] > levels[0] else 0.0
 
 
-def _evenly(count: int, room: int) -> list[int]:
+def evenly(count: int, room: int) -> list[int]:
     return sorted({round(i * (count - 1) / max(1, min(count, room) - 1)) for i in range(min(count, room))})
 
 
@@ -307,7 +311,7 @@ def hold(reference: Film, view, header, shoot, *, asked=(), share: float = 1.0, 
     for i in range(1, PACE + 1):  # the first picture takes longer than those after it
         take(round(was.seconds[playing * i // (PACE + 1)] * FPS), movement.WIDE, **counted)
     pace = took[movement.WIDE]
-    chosen = _evenly(count, max(2, int(count * min(1.0, left(COUNTED) / (pace * max(1, playing))))))
+    chosen = evenly(count, max(2, int(count * min(1.0, left(COUNTED) / (pace * max(1, playing))))))
     if len(chosen) < count:
         log(tr("这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
                seconds=f"{pace:.1f}", taken=str(len(chosen)), total=str(count), limit=shown_limit("wait.effect_film")))

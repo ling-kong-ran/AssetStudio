@@ -3531,5 +3531,10 @@
   "Unity 不能把声音放得比原来更响，音量超过 100% 的声音在这里是 100%。": "Unity no puede reproducir un sonido más fuerte de lo que es; los sonidos con volumen superior al 100 % quedan aquí al 100 %.",
   "界面一出现，它第一个可以操作的控件就有焦点，键盘和手柄直接能用，所以显示成有焦点的样子；应用里的画面没有焦点。": "En cuanto aparece una interfaz, su primer control utilizable tiene el foco, para que el teclado y el mando funcionen de inmediato. Por eso aquí se ve con el foco; la imagen de la aplicación no tiene foco.",
   "和应用里不一样的地方": "Lo que cambia respecto a la aplicación",
-  "不支持的格式 {format}，可用 {names}": "Formato {format} no admitido. Disponibles: {names}"
+  "不支持的格式 {format}，可用 {names}": "Formato {format} no admitido. Disponibles: {names}",
+  "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Para comparar los cambios uno a uno se usaron {taken} fotogramas de cada vídeo de referencia. Para usar más, aumenta «{limit}» en Ajustes → Límites",
+  "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长": "No hubo tiempo para comparar todos los cambios uno a uno, así que los restantes ({count}) se compararon juntos. Para compararlos uno a uno, aumenta «{limit}» en Ajustes → Límites",
+  "正在逐项比较这次修改，留下让画面更接近参考视频的": "Comparando los cambios uno a uno; se conservan los que acercan la imagen al vídeo de referencia",
+  "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "Cambios: {count}; no conservados: {left}, porque alejaban la imagen del vídeo de referencia o no se sostenían solos",
+  "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "No hubo tiempo para revisar de nuevo todos los cambios (pendientes: {count}). Para revisarlos todos, aumenta «{limit}» en Ajustes → Límites"
 }

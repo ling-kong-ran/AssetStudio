@@ -15,9 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from cloud_fixture import _serve, make_cloud, preset_account, seed_vfx_preset
-from core_daemon import api, cloud_client, vfx_library
+from core_daemon import api, cloud_client, designing, vfx_library
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
+from core_daemon.vfx import parts, sift
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.vfx_steps import library
 from test_workflow_vfx_graph import CATEGORY, clip, drive, pending, png, runtime, state_of, wait, world  # noqa: F401  (fixtures)
@@ -182,6 +183,37 @@ def test_held_against_a_video_a_paid_effect_gives_none_of_its_layers_away(store,
     assert run["output"]["digest"]["notices"][0].startswith("#1：")
     folder = Path(state["preview"]["alonePath"]).parent
     assert png(77) not in [path.read_bytes() for path in folder.iterdir()] and leaks(store, runtime, run["run_id"], graph) == []
+
+
+def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world, web, monkeypatch):
+    graph = vfx_library.design("paid_dome")["graph"]
+    world.graph, world.far = deepcopy(graph), [40, 30, 35]
+    world.graph["design"]["color"] = "#3366ff"
+    del world.graph["textures"]["ramp"]["url"]
+    ask = world.model
+
+    def model(ctx, instruction, **options):
+        world.graph["layers"][0]["length"] = world.graph["design"]["seed"] = len(world.questions) + 20
+        return ask(ctx, instruction, **options)
+
+    def sifted(old, new, *given, **options):
+        layer = parts.between(old, new)["layers"]
+        return sift.Sifted(parts.put({"design": {"seed": new["design"]["seed"]}}, old)[0], 2, [{"change": {"layers": layer}, "farther": 2.0}])
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    monkeypatch.setattr(sift, "sift", sifted)
+    answers = iter([{"action": "review"}, {"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
+    run, _ = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", change="wider", attachments=clip(store)), lambda request: next(answers))
+    assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
+    # The model that changes the design hears which of its layers were tried, no file of the run says it.
+    told = [json.loads(question.rpartition("\n")[2]).get("tried") for question in world.questions]
+    assert told[:2] == [None, None] and [row["change"]["layers"][0]["name"] for row in told[2]] == [PAID]
+    state = state_of(runtime, run["run_id"])
+    assert len(vfx.steps._taken_back(state)) == 3 and PAID not in Path(state["tried"]).read_text(encoding="utf-8")
+    assert leaks(store, runtime, run["run_id"], graph) == []
+    _, path = delivered(store, runtime, run["run_id"])
+    result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()["graph"]
+    assert result["design"]["seed"] >= 20 and pictures(result) == pictures(graph)
 
 
 def test_a_picture_drawn_for_a_paid_design_joins_it(store, runtime, world, web):
