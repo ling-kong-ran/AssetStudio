@@ -4,7 +4,9 @@ process does startup() and finishes the run."""
 from __future__ import annotations
 
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -37,6 +39,11 @@ def baseline(tmp_path_factory) -> dict:
     return digest
 
 
+def one_part_done(root: Path) -> bool:
+    with closing(sqlite3.connect(root / "workflows.db")) as db:
+        return bool(db.execute("SELECT 1 FROM workflow_runs WHERE child_key IS NOT NULL AND status='completed'").fetchone())
+
+
 def held_killed_and_recovered(point: str, root: Path) -> tuple[Path, dict]:
     """The driver is held at the point and killed there, then a fresh process recovers."""
     if point == "rollback":
@@ -47,6 +54,8 @@ def held_killed_and_recovered(point: str, root: Path) -> tuple[Path, dict]:
         driver, marker = fx.spawn_driver("start", root, env_for(root, WF_HOLD=point)), root / f"{point}.held"
     wait_for(lambda: marker.exists() or driver.poll() is not None, 120)
     assert driver.poll() is None, f"{point}: the driver ended by itself with {driver.returncode}, before it was killed"
+    if point in fx.CHILD_NODES:  # the other part goes on meanwhile: killed in the middle of a step, it would rightly do that step again
+        wait_for(lambda: one_part_done(root), 120)
     fx.hard_kill(root, driver)
     return root, finish_in_new_process(root)
 

@@ -97,10 +97,10 @@ def hold(name: str) -> None:
         hook(gates.context().run_id)
     if os.environ.get("WF_HOLD") != name:
         return
-    marker = Path(os.environ["WF_HOLD_DIR"]) / f"{name}.held"
-    if marker.exists():
+    try:  # two parts may come here at the same moment: one is held, the other goes on
+        (Path(os.environ["WF_HOLD_DIR"]) / f"{name}.held").open("x").close()
+    except FileExistsError:
         return
-    marker.write_text("held")
     time.sleep(120)
 
 
