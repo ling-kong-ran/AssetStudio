@@ -71,7 +71,7 @@ test("isAnimatedModel uses explicit category or skin/animation counts, never nam
 
 const require = createRequire(import.meta.url);
 // What the daemon and the desktop app say to each other about the pages of the model websites.
-const contract = JSON.parse(fs.readFileSync(new URL("./backend/fixtures/website_contract.json", import.meta.url), "utf8"));
+const contract = JSON.parse(fs.readFileSync(new URL("./backend/helpers/fixtures/website_contract.json", import.meta.url), "utf8"));
 
 test("the desktop app refuses a website command that lacks something or says too much, and opens no window for it", async () => {
   const { createProviderBrowserUse, flaw } = require("../desktop/providerBrowserUse.cjs");
