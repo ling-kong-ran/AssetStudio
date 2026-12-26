@@ -103,7 +103,7 @@ def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does()
                dict(life=0.4), dict(lift=-30), dict(drag=1), dict(seed=2),
                dict(turbulence=dict(strength=21, size=0.2)), dict(turbulence=dict(strength=20, size=0.3)),
                dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(source=dict(type="sphere", radius=0.4, inner=0.1)),
-               dict(steady=False)]
+               dict(heavy=dict(cohesion=1)), dict(heavy=dict(cohesion=2)), dict(steady=False)]
     names = [drawn(design({**FLAME, **c}, emission=dict(color=[[0, "#ffffff"]], glow=1, density=1)))["gas"] for c in changes]
     assert len({base["gas"], *names}) == len(changes) + 1
     touched = {k for c in changes for k in c} | {"type", "play", "open"}
@@ -226,10 +226,11 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
         assert [gas.obstacle(again=True) for _ in range(2)] == [None, None], "a no is looked at again, a yes is not"
 
 
+@pytest.mark.parametrize("field", [STEAM, {**STEAM, "heavy": dict(cohesion=1)}], ids=["gas", "heavy"])
 @pytest.mark.parametrize("target", native.TARGETS)
-def test_engine_packages_carry_the_recording_like_any_other(runs, target):
-    pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(STEAM)}, target)))
-    name = drawn(design(STEAM))["gas"]
+def test_engine_packages_carry_the_recording_like_any_other(runs, target, field):
+    pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(field)}, target)))
+    name = drawn(design(field))["gas"]
     with Image.open(io.BytesIO(gas.png(name))) as im:
         size = im.size
 

@@ -16,6 +16,7 @@ struct Params {
   air: vec4<f32>,       // lift (world/s^2 where the value is 1), life (s), drag (1/s), cfl (cells per substep)
   swirl: vec4<f32>,     // vorticity confinement, value from which swirls act fully, disturbance (world/s^2), its block (world)
   turb: vec4<f32>,      // turbulence (world/s^2), scale (world), drift speed (world/s), unused
+  heavy: vec4<f32>,     // speed up to which matter hangs together (world/s), unused
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -136,6 +137,10 @@ fn world(p: vec3<f32>) -> vec3<f32> { return (p + 0.5) * P.grid.w; }
 
 fn source_on() -> bool { return P.srcFlow.x < 0.0 || P.clock.x < P.srcFlow.x; }
 
+fn spot(w: vec3<f32>) -> f32 {
+  return vnoise(vec3<f32>(w.x, 0.0, w.z) / max(P.srcShape.w * 1.7, 1e-4) + vec3<f32>(3.1, 1.5 * P.clock.x, 7.7), seed() + 11u);
+}
+
 // Source coverage 0..1 at a position in cells, with an animated noisy edge
 // up to two cells soft. On coarse grids the source is kept at least two
 // cells in radius and two cells thick, otherwise it would barely reach a
@@ -153,8 +158,7 @@ fn source_mask(p: vec3<f32>) -> f32 {
   let r = base * (1.0 + P.srcShape.z * n);
   let soft = min(2.0 * dx, 0.5 * base);
   // Patches: the source is strong here and weak there, which splits what leaves it into strands.
-  let spot = vnoise(vec3<f32>(w.x, 0.0, w.z) / max(P.srcShape.w * 1.7, 1e-4) + vec3<f32>(3.1, 1.5 * P.clock.x, 7.7), seed() + 11u);
-  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot), P.srcFlow.w);
+  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot(w)), P.srcFlow.w);
   if (P.srcShape.x < 0.5) {
     return patches * clamp((r - length(d)) / soft, 0.0, 1.0) * hollow(length(d), soft);
   }
@@ -184,4 +188,96 @@ fn stencil(p: texture_3d<f32>, i: vec3<i32>, n: vec3<i32>) -> vec2<f32> {
     }
   }
   return vec2<f32>(sum, diag);
+}
+
+// Speed at which the fluid leaves the source there (cells/s).
+fn source_velocity(p: vec3<f32>) -> vec3<f32> {
+  let d = world(p) - P.srcPos.xyz;
+  var radial = d / max(length(d), 1e-4);
+  if (P.srcShape.x >= 0.5) { radial = vec3<f32>(d.x, 0.0, d.z) / max(length(d.xz), 1e-4); }
+  return (P.srcVel.xyz + P.srcVel.w * radial) / P.grid.w;
+}
+
+fn potential(q: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(vnoise(q, seed() + 101u), vnoise(q + 17.3, seed() + 202u), vnoise(q - 9.1, seed() + 303u));
+}
+
+// An acceleration (cells/s^2) with what the disturbance and the curl-noise turbulence add to it in a cell, by their share.
+fn swirled(from_: vec3<f32>, i: vec3<i32>, share: f32) -> vec3<f32> {
+  var f = from_;
+  let dx = P.grid.w;
+  let p = world(vec3<f32>(i));
+  let block = vec3<i32>(floor(p / max(P.swirl.w, 1e-4)));
+  let tick = seed() * 7919u + u32(P.clock.x * 30.0) * 3u;
+  let r = vec3<f32>(hash3(block, tick), hash3(block, tick + 1u), hash3(block, tick + 2u));
+  f += r * P.swirl.z * share / dx;
+
+  let q = p / max(P.turb.y, 1e-4) - vec3<f32>(0.0, P.turb.z * P.clock.x / max(P.turb.y, 1e-4), 0.0);
+  let h = 0.1;
+  let ax = (potential(q + vec3<f32>(h, 0.0, 0.0)) - potential(q - vec3<f32>(h, 0.0, 0.0))) / (2.0 * h);
+  let ay = (potential(q + vec3<f32>(0.0, h, 0.0)) - potential(q - vec3<f32>(0.0, h, 0.0))) / (2.0 * h);
+  let az = (potential(q + vec3<f32>(0.0, 0.0, h)) - potential(q - vec3<f32>(0.0, 0.0, h))) / (2.0 * h);
+  f += P.turb.x * share / dx * vec3<f32>(ay.z - az.y, az.x - ax.z, ax.y - ay.x);
+  return f;
+}
+
+// Matter is carried by particles, eight to a full cell. A particle is four texels of a line of 1024: its place (cells) and
+// what it is worth, then for x, y and z its velocity (cells/s) and how that changes along x, y and z (1/s).
+const LINE = 1024;
+const FULL = 8.0;
+const HOLDS = 24.0;  // sweeps of hold.wgsl in a substep, as in matter.ts
+const STIFF = 1.0 / 12.0;  // What a sweep takes away of a shear. More would swing.
+
+fn texel(n: i32, k: i32) -> vec2<i32> { return vec2<i32>((n % LINE) * 4 + k, n / LINE); }
+
+// Beside the velocity at the faces of a cell stands how full it is (below 32), and which of the three faces have matter: 32, 64, 128.
+// Elsewhere the velocity means nothing.
+fn full_at(v: vec4<f32>) -> f32 { return v.w - 32.0 * floor(v.w / 32.0); }
+
+fn has(v: vec4<f32>, c: i32) -> bool { return ((i32(v.w) >> u32(5 + c)) & 1) == 1; }
+
+// Velocity at a face. The floor stops what falls on it and lets go of what is thrown up.
+fn matter_face(v: texture_3d<f32>, i: vec3<i32>, c: i32) -> f32 {
+  if (c == 1 && i.y < 0) { return max(0.0, load_face(v, vec3<i32>(i.x, 0, i.z), c)); }
+  return load_face(v, i, c);
+}
+
+fn cell_at(v: texture_3d<f32>, i: vec3<i32>) -> vec4<f32> {
+  return select(vec4<f32>(0.0), load_clamp(v, i), in_grid(i));
+}
+
+// How fast matter is sheared at the edge between the faces c and a of a cell on their far sides (1/s), and 1 where there is matter
+// all around it. Under the floor everything stands still.
+fn sheared(v: texture_3d<f32>, i: vec3<i32>, c: i32, a: i32) -> vec2<f32> {
+  let up = cell_at(v, i + unit(a));
+  let side = cell_at(v, i + unit(c));
+  if (i.y < 0) {
+    if (a == 1) { return select(vec2<f32>(0.0), vec2<f32>(2.0 * up[c], 1.0), has(up, c)); }
+    if (c == 1) { return select(vec2<f32>(0.0), vec2<f32>(2.0 * side[a], 1.0), has(side, a)); }
+    return vec2<f32>(0.0);
+  }
+  let here = cell_at(v, i);
+  if (!(has(here, c) && has(here, a) && has(up, c) && has(side, a))) { return vec2<f32>(0.0); }
+  return vec2<f32>(up[c] - here[c] + side[a] - here[a], 1.0);
+}
+
+// How fast the matter of a cell is stretched along x, y and z (1/s) beside what makes it swell or shrink.
+fn stretched(v: texture_3d<f32>, i: vec3<i32>) -> vec3<f32> {
+  let here = cell_at(v, i);
+  var e = vec3<f32>(0.0);
+  for (var c = 0; c < 3; c++) {
+    if (has(here, c) && ((c == 1 && i.y == 0) || has(cell_at(v, i - unit(c)), c))) { e[c] = here[c] - matter_face(v, i - unit(c), c); }
+  }
+  return e - (e.x + e.y + e.z) / 3.0;
+}
+
+// Sums of many particles are kept as whole numbers: they come out the same in whatever order the particles arrive.
+const WHOLE = 1048576.0;
+
+fn whole(v: f32) -> i32 { return i32(round(v * WHOLE)); }
+
+// Place of the sum `k` of a cell: 0..2 matter at its faces, 3..5 its momentum, 6 matter around its centre.
+fn sum_at(i: vec3<i32>, k: i32) -> i32 {
+  let n = dims();
+  return (i.x + n.x * (i.y + n.y * i.z)) * 7 + k;
 }

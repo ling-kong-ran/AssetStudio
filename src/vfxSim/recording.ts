@@ -1,4 +1,5 @@
 import { Kernels, NoCardError, openDevice } from "./gpu";
+import { MatterSolver } from "./matter";
 import { GasSolver } from "./solver";
 import type { Physics, Vec3 } from "./params";
 
@@ -35,9 +36,9 @@ export async function recordGas(job: GasJob, put: (frame: number, voxels: Uint16
   const { device, adapter } = await card(cells, job.emulated);
   try {
     const kernels = new Kernels(device);
-    await kernels.compile();
-    const solver = new GasSolver(device, kernels, physics, cells);
+    const solver = new (physics.heavy ? MatterSolver : GasSolver)(device, kernels, physics, cells);
     try {
+      await kernels.compile(solver.names);
       if (grid.some((n, i) => n * 2 !== solver.dims[i])) throw new Error(`Grid ${solver.dims.join("x")} does not fit pictures of ${grid.join("x")}`);
       let substeps = 0;
       for (let i = Math.round(physics.warmup * physics.fps); i > 0; i--) substeps += (await solver.advance()).substeps;
