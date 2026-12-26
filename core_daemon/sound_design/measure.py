@@ -97,7 +97,13 @@ def facts(audio: np.ndarray, loop: bool = False) -> dict[str, Any]:
     power = _octaves(audio, 2048, 1024)
     share = 10 * np.log10(power.sum(axis=0) + 1e-20)
     loudest = int(np.argmax(power.sum(axis=1)))
+    # The time holding the middle 90% of the energy survives gain changes and silent padding.
+    energy = np.cumsum(np.sum(audio ** 2, axis=1))
+    spread = np.searchsorted(energy, energy[-1] * np.array([.05, .95])) / RATE if energy[-1] else None
     return {
+        "samplePeak": round(levels.db(float(np.max(np.abs(audio)))), 2),
+        "energy90": [round(float(t), 4) for t in spread] if spread is not None else None,
+        "onsetIntervals": np.diff(starts).round(3).tolist(),
         "seconds": round(seconds, 3), "loudness": round(finish.loudness(audio, RATE, loop), 1), "peak": round(levels.true_peak(audio), 1),
         "loudestAt": round(loudest * 1024 / RATE, 2),
         "onsets": starts[:40], **({"moreOnsets": len(starts) - 40} if len(starts) > 40 else {}),
@@ -229,7 +235,17 @@ def alike(takes: list[Sound]) -> list[Finding]:
     count = min((len(m) for m in maps), default=0)
     if len(maps) < 2 or not count:
         return []
-    apart = [float(np.mean(np.abs(a[:count] - b[:count])[np.maximum(a[:count], b[:count]) > -40])) for i, a in enumerate(maps) for b in maps[i + 1:]]
+    apart = []
+    for i, a in enumerate(maps):
+        for b in maps[i + 1:]:
+            # Compare each pair through its longer tail. A shorter third take cannot erase a difference.
+            end = max(len(a), len(b))
+            left, right = (np.pad(x, ((0, end - len(x)), (0, 0)), constant_values=FLOOR) for x in (a, b))
+            delta = np.abs(left - right)[np.maximum(left, right) > -40]
+            if delta.size:
+                apart.append(float(np.mean(delta)))
+    if not apart:
+        return []
     if min(apart) >= SAME:
         return []
     return [Finding("", None, tr("各条之间只差 {db} dB，听起来几乎一样。声音会反复播放时，放宽「每条变体的差异」（vary）或「每次的差异」（scatter）", db=f"{min(apart):.1f}"), fails=False)]
@@ -237,4 +253,21 @@ def alike(takes: list[Sound]) -> list[Finding]:
 
 def levels_of(sound: Sound) -> dict[str, dict[str, float]]:
     """How loud every layer comes out and when it is loudest."""
-    return {layer.name: {"loudness": round(layer.loudness, 1), "loudestAt": round(int(np.argmax(layer.envelope)) * STEP, 2)} for layer in sound.layers}
+    return {layer.name: {"start": round(layer.start, 5), "loudness": round(layer.loudness, 1), "loudestAt": round(int(np.argmax(layer.envelope)) * STEP, 2)} for layer in sound.layers}
+
+
+def compare(current: dict, reference: dict) -> dict:
+    """Differences after removing overall gain. No ranking or inferred correspondence between events."""
+    def span(row):
+        return row["energy90"][1] - row["energy90"][0]
+
+    out = {"gainToMatchDb": round(reference["loudness"] - current["loudness"], 2),
+           "octaveShapeDeltaDb": {band: round(level - reference["octaves"][band], 1)
+                                  for band, level in current["octaves"].items()},
+           "decayDeltaSec": {level: round(t - reference["falls"][level], 3)
+                             for level, t in current["falls"].items() if level in reference["falls"]}}
+    if current["onsets"] and reference["onsets"]:
+        out["firstOnsetDeltaSec"] = round(current["onsets"][0] - reference["onsets"][0], 3)
+    if current.get("energy90") and reference.get("energy90"):
+        out["energySpanDeltaSec"] = round(span(current) - span(reference), 4)
+    return out

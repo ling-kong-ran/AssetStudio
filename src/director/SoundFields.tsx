@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, Headphones, Link2, Loader2, Music, Play, Plus, RotateCcw, Search, Shuffle, Sparkles, Trash2, X } from "lucide-react";
+import { jointLabel } from "../jointSlots";
+import { markerFrame } from "../vfx";
 import { generateId } from "../commandBus";
 import { contentIncludes, formatNumber, formatPercent, tcName, useT } from "../i18n";
 import type { LibrarySound } from "../scene/sounds";
@@ -107,6 +109,57 @@ function Wanted({ goal, words, taken, again, onWords, onPick, before }: {
 
 const ready = (sound: RowSound) => sound.audioIds.length > 0 || !!sound.request?.trim();
 
+/** Scene events use scene frames. Only measured motion contacts stretch with the clip's speed.
+ *  A named marker is always scoped to its owning row. Never infer a link from coincident frames. */
+function EventPreview({ row, sound }: { row: SceneActor | SceneItem; sound: RowSound }) {
+  const t = useT(), d = useDirectorContext();
+  const events = d.sounds.eventsOf({ row: row.id, sound: sound.id });
+  const when = sound.when;
+  const source = "events" in row && when.type === "marker" ? row.events?.find((one) => one.name === when.name) : undefined;
+  const effects = source ? d.studio.items.filter((item) => item.triggerEvent?.actorId === row.id && item.triggerEvent.eventName === source.name) : [];
+  if (!events.length || d.sounds.dealing) return null;
+  return (
+    <details>
+      <summary>{t("事件预演")} · {events.length}</summary>
+      {events.map((event) => {
+        const clip = d.studio.audioClips.find((one) => one.id === event.clip && one.by?.row === row.id && one.by.sound === sound.id);
+        if (!clip || clip.startFrame !== event.frame) return null;
+        return (
+          <div key={event.clip} className="snd-body">
+            <div className="btn-row">
+              <button className="btn btn-quiet" type="button" disabled={event.eventFrame < 0 || event.eventFrame > d.time.last} onClick={() => d.seek(event.eventFrame)}>
+                {event.slot && jointLabel(event.slot)} {when.type === "marker" && when.name} {source?.socket} F{fNum(event.eventFrame)}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => d.seek(event.frame)}>→ F{fNum(event.frame)} · {tcName(clip.name)}</button>
+              <button type="button" className="ibtn" title={t("试听")} aria-label={t("试听")} onClick={() => d.audition(clip.url, clip.volume)}><Play className="i sm" /></button>
+            </div>
+            {event.motionSeconds !== null && <small>{formatNumber(event.motionSeconds, { maximumFractionDigits: 3 })} s</small>}
+            {effects.map((effect) => {
+              const { marker, frameOffset } = effect.triggerEvent!;
+              if (marker !== undefined && !effect.vfx?.design.markers[marker]) return <p key={effect.id} role="alert">{tcName(effect.name)} · {t("{name}（方案里已经没有）", { name: marker })}</p>;
+              const frames = marker === undefined ? 0 : markerFrame(effect.vfx!.design, marker) * d.studio.fps / 30;
+              // Round ties to even, like scene_compose and the sound dealer.
+              const lead = frames % 1 === .5 && Math.floor(frames) % 2 === 0 ? Math.floor(frames) : Math.round(frames);
+              const startFrame = event.eventFrame + (frameOffset ?? 0) - lead;
+              return (
+                <div className="btn-row" key={effect.id}>
+                  <button type="button" className="btn btn-quiet" disabled={effect.startFrame + lead > d.time.last} onClick={() => d.seek(effect.startFrame + lead)}>
+                    {tcName(effect.name)} · {marker} F{fNum(effect.startFrame + lead)}
+                  </button>
+                  {startFrame !== effect.startFrame && <button type="button" className="btn btn-secondary" disabled={startFrame < 0 || startFrame > d.time.last} onClick={() => {
+                    const result = d.studio.update(effect.id, { startFrame });
+                    if (!result.ok) d.onError?.(result.error!);
+                  }}>{t("重新对齐")} → F{fNum(startFrame)}</button>}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
 /** One sound of a row: what is heard, at which moments, and how alike it is every time. */
 function SoundCard({ row, sound, moments, contacts, open, onOpen, onChange, onRemove }: {
   row: SceneActor | SceneItem;
@@ -193,6 +246,7 @@ function SoundCard({ row, sound, moments, contacts, open, onOpen, onChange, onRe
               )}
             </>
           )}
+          {ready(sound) && <EventPreview row={row} sound={sound} />}
           {notes.map((note, i) => (
             <div key={i} className="banner warning" role="alert">
               <AlertTriangle className="i" aria-hidden />

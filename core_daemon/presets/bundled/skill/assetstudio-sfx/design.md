@@ -1,13 +1,13 @@
 # Designing a sound
 
-You decide what is heard and when; a program works the design out exactly as written. It cannot be heard for you: a sound is right when its picture and its measurements show what the real thing would show. Read the whole request first. Separate what is asked for from what is excluded, and keep given lengths, orders, counts and pitches. For something that does not exist, decide what it would be made of and how it would work, and design that.
+You decide what is heard and when; a program works the design out exactly as written. Charts and measurements describe the signal. Only a listener can say whether it brings the intended sound to mind. Keep those two kinds of evidence separate. Read the whole request first. Separate what is asked for from what is excluded, and keep given lengths, orders, counts and pitches. For something that does not exist, decide what it would be made of and how it would work, and design that.
 
 ## First what happens
 
 - Write down the events before any numbers: what starts it, what answers, what comes loose, how it ends. Those are the `marks`. Things that happen seldom happen alone: a contact, the body that rings from it, the loose matter around it and the place each have their own beginning and their own end.
 - What begins within 20 ms is heard as one attack, from about 30 ms on as two things. An attack of several parts a few milliseconds apart is richer than one, and the parts need not begin at 0.
 - For each part ask what is excited (struck once, many times, rubbed, blown, driven steadily), what rings with it, what matter or air moves, and how it stops. The first gives the source, the second `modes` or `resonances`, the third noise, the last the fall.
-- One layer for each thing that could be taken away by itself; three to six are usual. A layer at the same time and in the same frequencies as a louder one is not heard. Give it its own moment or its own range, or leave it out.
+- One layer for each thing that could be taken away by itself. A continuous process need not have distinct attacks. A layer at the same time and in the same frequencies as a louder one is not heard. Give it its own moment or its own range, or leave it out.
 
 ## Sources
 
@@ -40,10 +40,12 @@ You decide what is heard and when; a program works the design out exactly as wri
 ## Looking
 
 - Top: the wave and its level in dB below the loudest moment; blue marks where something begins, yellow lines your `marks`. Middle: the spectrum, low to high in octaves, where noise of slope -3 is evenly bright. Bottom: when each layer sounds. Below 300 Hz the picture smears by some hundredths of a second, above 3000 Hz it is sharp.
-- Upright lines are clicks, level lines are tones with their fall, slanted ones moving pitches, speckle is noise. A single smooth wedge from the first moment is a filtered burst that fades: something is missing in it.
+- Upright lines are clicks, level lines are tones with their fall, slanted ones moving pitches, speckle is noise. Decide which of these features the intended sound needs and which would make it less recognizable.
 - Ask of the picture: does something begin at every mark, does the level fall as the real thing does, do bright and dark change over time, does each part have its own range, is there silence where there should be. Then read the numbers: `octaves` are dB against the strongest, `falls` seconds after the loudest moment, `tones` the ones that stand out and how long they ring, `layers` how loud each comes out.
 - A recording is measured in the same way. When it is the model for the design, bring onsets, octaves, falls and tones near to it before anything else.
 
 ## Changes
+
+Review every take separately, including the ending. Compare intervals between onsets, decay and octave balance independently when checking repeated triggers. A louder, longer or more varied signal need not be a better one. Use human notes and blind observations to locate the first point of disagreement. Check the dry contribution before changing spatial processing.
 
 When a current design is supplied, change what is asked for and what depends on it, and copy every other value exactly. When a moment moves, move the marks and all layers that belong to it. `measuredProblems` were measured on the current state: put every one right at the layer that causes it.

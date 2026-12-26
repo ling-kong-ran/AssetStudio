@@ -1,0 +1,9 @@
+.wf-audition { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); font-size: var(--fs-sm); }
+.wf-audition label, .wf-listen-details label, .is-sound .wf-card-head label { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.wf-audition input[type="number"] { width: 6em; }
+.wf-audition .btn[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.wf-listen-details { font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.wf-listen-details summary { cursor: pointer; }
+.wf-listen-details > * + * { margin-top: var(--sp-2); }
+.wf-listen-details textarea { width: 100%; }
+.is-sound .wf-card-head { flex-wrap: wrap; }

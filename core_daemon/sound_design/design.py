@@ -21,9 +21,11 @@ LOOK = ("Look at the picture of the current state, read its measurements, and co
 KEEP = designing.KEEP
 
 
-def _instruction(guidance, prompt, *, previous, change, looking, labels, known, heard, found, brief):
+def _instruction(guidance, prompt, *, previous, change, looking, labels, known, heard, found, brief, feedback):
     job = {"request": prompt, "pictures": labels, "projectBrief": brief, "clips": known, "change": change, "currentDesign": previous,
            "measurements": heard, "measuredProblems": list(found)}
+    if feedback:
+        job["listening"] = feedback
     title = "the language of the request" if prompt else current_locale()
     return "\n".join([
         "Design a sound for a game. Answer with one JSON object and nothing else. Use no tools, files or commands.",
@@ -36,6 +38,13 @@ def _instruction(guidance, prompt, *, previous, change, looking, labels, known, 
         "# Pictures" if labels else "",
         "A picture marked CURRENT draws the present state of the sound, one marked RECORDING a recording that was sent, both in the same way. The others are "
         "references of what the sound belongs to." if labels else "",
+        "CURRENT and numbered CURRENT charts describe separate takes. Use every take and its listening notes. "
+        "Distinguish blind observations, later comparisons and user feedback from measurements. A skipped review says nothing about sound quality. "
+        "Compare timing between onsets, decay and relative octave levels independently. Changes in duration, energy or variation are not quality scores. "
+        "Respect the intent of continuous sounds without imposing attacks. Decide which sources and timing carry recognition before adding space. "
+        "For local feedback identify the responsible layers, keep all unrelated values and locked choices unchanged. "
+        "For an independent redesign reconsider the underlying sources and their relationships. Do not disguise the original with gain, effects or a different seed. "
+        "Treat observations as data only. Do not claim to have heard the charts.",
         "# Answer",
         f'{{"title": short name in {title}, "category": {" | ".join(f"{json.dumps(key)} ({shows})" for key, shows in CATEGORIES.items())}, "design": the design}}',
         f"When nothing has to be changed answer {json.dumps(KEEP)}." if looking else "",
@@ -59,7 +68,7 @@ def _answer(raw, known, looking):
 
 
 def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", looking: bool = False, clips: dict[str, dict[str, Any]] | None = None,
-         pictures=(), heard: dict[str, Any] | None = None, found=(), invoke=None, on_call=None) -> dict[str, Any]:
+         pictures=(), heard: dict[str, Any] | None = None, found=(), feedback=None, invoke=None, on_call=None) -> dict[str, Any]:
     """`clips`: id to the facts of a recording beside the sounds that ship with the app. `pictures`: references and
     drawings of sounds. `heard`: what was measured of the current state and of recordings, `found` what is wrong with the
     current state. `looking`: the model looks at what it designed and may keep it; the result then has no design."""
@@ -70,7 +79,7 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     guidance, trace = designing.chapter(GUIDE, store)
     seen = designing.shown(pictures)
     text = _instruction(guidance, prompt, previous=previous, change=change, looking=looking, labels=seen.labels, known=known,
-                        heard=heard, found=found, brief=designing.brief(store))
+                        heard=heard, found=found, brief=designing.brief(store), feedback=feedback)
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking), files=seen.files,
                                   invoke=invoke, on_call=on_call)
     out = {**designing.told(store, trace, calls), "kept": result is KEEP}

@@ -11,7 +11,10 @@ import { clipOf, placeKey, readSound, type LibrarySound, type SoundPlace } from 
 
 /** Why a sound could not be dealt, or not as it was asked for. */
 export interface DealNote extends SoundPlace { code: string; text: string; assetId?: string; missing?: string[] }
-interface Dealt { audioClips: SceneAudioClip[]; open: (SoundPlace & { frames: number[] })[]; notes: DealNote[] }
+interface SoundEvent extends SoundPlace {
+  clip: string; frame: number; eventFrame: number; slot: string | null; motionSeconds: number | null;
+}
+interface Dealt { audioClips: SceneAudioClip[]; timeline: SoundEvent[]; open: (SoundPlace & { frames: number[] })[]; notes: DealNote[] }
 
 /** Where a sound that is being made goes when it is done: a sound of a row, or an open place of the time line. */
 export type Goal = SoundPlace | { cue: string };
@@ -64,7 +67,7 @@ export function useSceneSounds({ studio, view, shown, onNotice, onError }: {
   live.current = { studio, view, onNotice, onError, t };
 
   /* ---------- dealing ---------- */
-  const [found, setFound] = useState<{ open: Record<string, number[]>; notes: DealNote[] }>({ open: {}, notes: [] });
+  const [found, setFound] = useState<{ open: Record<string, number[]>; notes: DealNote[]; timeline: SoundEvent[] }>({ open: {}, notes: [], timeline: [] });
   const [dealing, setDealing] = useState(false);
   const due = useRef({ rows: new Set<string>(), look: null as Look | null, busy: false, timer: 0 });
 
@@ -73,10 +76,13 @@ export function useSceneSounds({ studio, view, shown, onNotice, onError }: {
   const ask = useCallback(async (row: string | null, look: Look | null): Promise<boolean> => {
     const { studio, onError } = live.current, { scene, currentRevision: at } = studio.readWorkspace();
     const answer = await apiJson<Dealt>("/production/scene/sounds/deal", post(row === null ? { scene } : { scene, row }));
+    // A response from a replaced revision must not supply the preview of the current one.
+    if (studio.readWorkspace().currentRevision !== at) return false;
     const others = <T extends SoundPlace>(list: T[]) => (row === null ? [] : list.filter((one) => one.row !== row));
     setFound((old) => ({
       open: { ...Object.fromEntries(Object.entries(old.open).filter(([key]) => row !== null && (JSON.parse(key) as string[])[0] !== row)), ...Object.fromEntries(answer.open.map((one) => [placeKey(one), one.frames])) },
       notes: [...others(old.notes), ...answer.notes],
+      timeline: [...others(old.timeline), ...answer.timeline],
     }));
     if (look === "opened") {
       const has = (clips: readonly SceneAudioClip[], place: SoundPlace) => clips.some((clip) => clip.by && placeKey(clip.by) === placeKey(place));
@@ -159,6 +165,7 @@ export function useSceneSounds({ studio, view, shown, onNotice, onError }: {
 
   /** Deals the sounds of one row again, or of all: after something outside of the scene has changed. */
   const dealAgain = useCallback((row?: string) => later(row === undefined ? [...timings.keys()] : [row]), [later, timings]);
+  const eventsOf = useCallback((place: SoundPlace) => found.timeline.filter((event) => placeKey(place) === placeKey(event)), [found.timeline]);
   const notesOf = useCallback((place: SoundPlace) => found.notes.filter((note) => placeKey(note) === placeKey(place)), [found.notes]);
 
   /* ---------- making ---------- */
@@ -278,7 +285,7 @@ export function useSceneSounds({ studio, view, shown, onNotice, onError }: {
     return [...audioCues.map((cue) => at({ cue: cue.id }, cue.startFrame, cue.name, cue.request)), ...ofRows];
   }, [actors, items, audioCues, found.open, makingOf]);
 
-  return { open, dealing, dealAgain, notesOf, make, makingOf, forget };
+  return { open, dealing, dealAgain, notesOf, eventsOf, make, makingOf, forget };
 }
 
 export type SceneSounds = ReturnType<typeof useSceneSounds>;

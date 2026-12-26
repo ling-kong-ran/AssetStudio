@@ -33,7 +33,7 @@ NODES = (
              apply=steps.apply_confirm, route=steps.route, routes=("design", "render"), validate_decision=steps.validate_confirm,
              saves=tr("保留的几条"), redo=tr("按意见修改方案并重新合成"), reads=("design", "preview", "sound", "plan"), writes=("kept", "passed")),
     NodeSpec(id="deliver", label=tr("入库"), stage="deliver", fn=steps.deliver, saves=tr("音效库里的一组声音，带着方案"), redo=tr("重新入库"),
-             reads=("design", "sound", "plan", "kept"), writes=("delivered",)),
+             reads=("design", "sound", "plan", "kept", "preview"), writes=("delivered",)),
 )
 
 
@@ -104,7 +104,8 @@ def digest(state: State) -> dict[str, Any]:
     passed = bool(made)
     summary = tr("{name}已完成并入库，共 {n} 条", name=sound["name"], n=len(made["audioIds"])) if passed else tr("声音没有入库")
     summary = media_review.summary(summary, *(take for take in state.get("preview") or [] if take["number"] in kept or not made))
-    return {"assetId": made.get("assetId"), "resultId": made.get("assetId"), "audioIds": made.get("audioIds") or [], "passed": passed, "summary": summary,
+    return {"requestedTakes": state.get("takes"), "deliveredTakes": len(made.get("audioIds") or []),
+            "assetId": made.get("assetId"), "resultId": made.get("assetId"), "audioIds": made.get("audioIds") or [], "passed": passed, "summary": summary,
             "issues": issues, "notices": state.get("notices") or [], **({} if passed else {"reasons": [summary, *issues[:2]]})}
 
 

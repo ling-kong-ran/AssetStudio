@@ -6,13 +6,14 @@ import copy
 import json
 import os
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from asked_pictures import marks
 from sound_designs import PIPE, PLATE, STREAM, changed, one
 
-from core_daemon import designing
+from core_daemon import ai, designing
 from core_daemon.sound_design import clips, files, library, make
 from core_daemon.sound_design import design as planning
 from core_daemon.sound_design.files import RATE, encode_wav, read_wav
@@ -50,6 +51,15 @@ def model(monkeypatch):
     fake = Model()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(designing, "ask_once", fake)
+    monkeypatch.setattr(ai, "media_types", lambda *a, **kw: {"audio/wav"})
+    monkeypatch.setattr(ai, "media_identity", lambda *a, **kw: "test")
+
+    def listen(ctx, instruction, check, **options):
+        assert options["media"] and list(options["files"]) == ["preview.wav"]
+        return SimpleNamespace(value=check({"decision": "accept", "observation": "audible", "start": 0,
+                                            "end": .05, "correction": ""}), by=SimpleNamespace(label="Listener", model="test"))
+
+    monkeypatch.setattr(ai, "ask", listen)
     return fake
 
 
@@ -140,7 +150,7 @@ def test_a_new_sound_is_designed_looked_at_once_and_its_takes_kept(runtime, stor
     assert not asked and len(model.questions) == 2 and len(rows) == 3 and len({row["group"] for row in rows}) == 1
     first, second = model.task(0), model.task(1)
     assert "currentDesign" not in first and not model.files[0] and set(first["clips"]) == set(clips.shipped())
-    assert second["currentDesign"] == PLATE and second["change"] == steps.LOOK and marks(second) == ["CURRENT"] and model.files[1]
+    assert second["currentDesign"] == PLATE and second["change"] == steps.LOOK and marks(second) == ["CURRENT", "CURRENT #2", "CURRENT #3"] and model.files[1]
     assert second["measurements"]["CURRENT"]["onsets"] and second["request"] == "a tray is put down"
     kept = make.of_asset(store, rows[2]["id"])
     assert (kept["design"], kept["seed"], kept["take"], kept["prompt"]) == (quieter, 4, 2, "a tray is put down")
@@ -204,14 +214,14 @@ def test_a_decision_that_keeps_nothing_or_names_another_take_is_refused(runtime,
     assert seen == ["WORKFLOW_BAD_DECISION"] * 2 and run["status"] == "cancelled" and not library.read(store)[0]
 
 
-def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, model):
+def test_without_a_passing_take_the_draft_waits_for_a_person(runtime, store, model):
     model.answers = [BURIED] * 5
-    run, _ = drive(runtime, "sfx.make", {"prompt": "a pipe", "takes": 2})
-    assert len(delivered(store, run)) == 1  # of takes that are all wrong the one with the least is kept
-    assert len(model.questions) == 3  # designed, looked at, and once more because a layer still cannot be heard
+    run, asked = drive(runtime, "sfx.make", {"prompt": "a pipe", "takes": 2}, lambda _: {"action": "abort"})
+    assert run["status"] == "cancelled" and not library.read(store)[0]
+    assert len(asked) == 1 and all(item["status"] == "warning" for item in asked[0]["items"])
+    assert len(model.questions) == 4  # designed, looked at, and two attempts under the current policy
     assert any("nobody hears it" in what for what in model.task(1)["measuredProblems"])
-    doubts = runtime.detail(run["run_id"])["doubts"]
-    assert [doubt["componentId"] for doubt in doubts] == ["nobody hears it"] and run["output"]["digest"]["issues"]
+    assert any("nobody hears it" in problem["what"] for problem in asked[0]["data"]["issues"])
 
 
 def test_a_design_that_never_fits_the_format_fails_the_run(runtime, store, model):
@@ -301,3 +311,28 @@ def test_a_decoder_that_broke_down_says_nothing_about_the_video(runtime, store, 
             time.sleep(0.05)
     delivered(store, run)
     assert any("does not contain any stream" in note for note in run["output"]["digest"]["notices"])
+
+
+def test_manual_feedback_is_versioned_and_can_request_a_fresh_design(runtime, store, model, monkeypatch):
+    monkeypatch.setattr(ai, "media_types", lambda *a, **kw: {"image/png"})
+    model.answers = [PLATE, planning.KEEP, PIPE]
+    calls = []
+
+    def decide(request):
+        calls.append(request)
+        if len(calls) > 1:
+            return {"action": "approve"}
+        first, second = request["items"]
+        version = second["meta"]["sha256"]
+        assert "未做声音听审" in second["meta"]["review"]
+        return {"action": "revise", "formValues": {"redesign": True,
+                "listening": {"2": {"start": .01, "end": .04, "reject": True, "note": "rough", "sha256": version}},
+                "comparison": {"a": version, "b": first["meta"]["sha256"], "choice": "neither", "note": "different attacks"}}}
+
+    run, asked = drive(runtime, "sfx.make", {"prompt": "unrelated words", "takes": 2}, decide)
+    assert len(asked) == 2 and len(asked[1]["data"]["previous"]) == 2
+    task = model.task(2)
+    assert "currentDesign" not in task and task["listening"]["human"]["listening"]["2"]["note"] == "rough"
+    assert task["listening"]["human"]["comparison"]["choice"] == "neither"
+    assert make.of_asset(store, delivered(store, run)[0]["id"])["design"] == PIPE
+    assert run["output"]["digest"]["requestedTakes"] == 2

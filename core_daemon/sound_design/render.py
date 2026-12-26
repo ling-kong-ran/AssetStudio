@@ -86,8 +86,8 @@ def render(design: dict[str, Any], clips: dict[str, np.ndarray] | None = None, *
         gain = 20 * math.log10(applied)
     top = max(float(envelope.max()) for _, envelope, _ in maps)
     return Sound(mix, loop, [
-        Layer(layer["name"], (layer.get("start") or 0), length(layer, design["seconds"]), loud + gain, envelope - top, energy, cut)
-        for layer, (loud, envelope, energy), cut in zip(design["layers"], maps, cuts, strict=True)])
+        Layer(layer["name"], begin / RATE, length(layer, design["seconds"]), loud + gain, envelope - top, energy, cut)
+        for layer, (begin, _), (loud, envelope, energy), cut in zip(design["layers"], parts, maps, cuts, strict=True)])
 
 
 # ---------------------------------------------------------------------------------------------------------------- layer

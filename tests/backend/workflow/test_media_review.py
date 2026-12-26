@@ -50,7 +50,7 @@ def reviewer(monkeypatch):
         channel.requests.append((instruction, options))
         if options.get("media"):
             assert options["identity"] == channel.key and options["program_only"] is options["review"]
-            data = channel.response
+            data = ACCEPT if "anonymous recording" in instruction and channel.response == REVISE else channel.response
         else:
             assert options["agent"] and options["review"]
             data = {"parts": {"wall": {"seen": 1}}, "score": 6, "missing": [],
@@ -75,20 +75,22 @@ def sound(**extra):
 def test_all_variations_are_heard_recovery_respects_the_input_and_the_channel(ctx, reviewer):
     state = sound()
     takes = sounds.render(state)["preview"]
-    assert len(takes) == len(reviewer.requests) == 3
-    for row, (_, sent) in zip(takes, reviewer.requests, strict=True):
+    assert len(takes) == 3 and len(reviewer.requests) == 6
+    for row, (blind, first), (goal, sent) in zip(takes, reviewer.requests[::2], reviewer.requests[1::2], strict=True):
+        assert state["prompt"] not in blind and state["prompt"] in goal and "gradual end" in goal
+        assert first["files"] == sent["files"]
         data = sent["files"]["preview.wav"]
         assert data == (ctx.run_dir / row["audioPath"]).read_bytes()
         assert row["mediaReview"]["sha256"] == hashlib.sha256(data).hexdigest()
         with wave.open(io.BytesIO(data)) as file:
             assert (row["mediaReview"]["count"], row["mediaReview"]["rate"]) == (file.getnframes(), file.getframerate())
     sounds.render(state)
-    assert len(reviewer.requests) == 3
-    sounds.render(sound(design=changed(PLATE, "loudness", -25)))
     assert len(reviewer.requests) == 6
+    sounds.render(sound(design=changed(PLATE, "loudness", -25)))
+    assert len(reviewer.requests) == 12
     reviewer.key = "two"
     sounds.render(state)
-    assert len(reviewer.requests) == 9
+    assert len(reviewer.requests) == 18
 
 
 def test_no_failed_take_can_be_accepted_by_autopilot(ctx, reviewer):
@@ -96,12 +98,14 @@ def test_no_failed_take_can_be_accepted_by_autopilot(ctx, reviewer):
     state = sound()
     state.update(sounds.render(state))
     assert sounds.judge_confirm(state)["action"] == "review"
-    state["rounds"] = 1
+    state["rounds"] = ctx.policy()["maxRework"]
     assert sounds.review_confirm(state)["personOnly"]
     with pytest.raises(Problem, match="听审"):
         sounds.judge_confirm(state)
     one = state["preview"][1]
+    assert not sounds._failing(one)  # listening failure is not a technical defect
     one["mediaReview"]["decision"] = "accept"
+    one["issues"] = [{"fails": True, "what": "technical failure"}]
     assert not sounds._eligible(state["preview"])  # failing measurements are still binding
     one["issues"] = []
     assert sounds.judge_confirm(state)["itemDecisions"] == {
@@ -217,3 +221,17 @@ def test_incomplete_media_and_invalid_reviews_are_refused(ctx, tmp_path):
                   dict(ACCEPT, decision="guess"), dict(ACCEPT, observation=" "), {"decision": "accept"}]:
         with pytest.raises(ValueError):
             media._checked(wrong, 1)
+
+
+def test_sound_review_refuses_stale_annotations_and_truncated_pcm(ctx, reviewer):
+    state = sound(takes=1)
+    state.update(sounds.render(state))
+    row, = state["preview"]
+    note = {"sha256": row["sha256"], "start": 0, "end": .01, "note": "x", "reject": True}
+    for wrong in [dict(note, sha256="other"), dict(note, end=10**6), dict(note, start=True), dict(note, start=.01)]:
+        with pytest.raises(Problem):
+            sounds.validate_confirm({"action": "revise", "formValues": {"listening": {"1": wrong}}}, state)
+    path = ctx.run_dir / row["audioPath"]
+    path.write_bytes(path.read_bytes()[:-12])
+    with pytest.raises(Problem, match="试听版本"):
+        sounds.validate_confirm({"action": "approve"}, state)

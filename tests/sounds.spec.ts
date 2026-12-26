@@ -217,8 +217,8 @@ async function serveDeal(page: Page, feet: () => number[] | string | null) {
     asked.push(body);
     const place = { row: actor.id, sound: rule.id };
     if (typeof frames === "string") return r.fulfill({ status: 503, json: { detail: frames } });
-    if (!frames) return r.fulfill({ json: { audioClips: body.scene.audioClips, open: [], notes: [{ ...place, code: "RIG_MAP_REQUIRED", text: "先给模型对应骨架", assetId: actor.assetId, missing: ["foot_l"] }] } });
-    return r.fulfill({ json: { open: [], notes: [], audioClips: frames.map((frame) => ({ id: `deal-${frame}`, audioId: BOOT.id, name: BOOT.name, url: BOOT.url, startFrame: actor.startFrame + frame, durationSec: 0.4, volume: rule.volume, muted: false, category: "sfx", by: place })) } });
+    if (!frames) return r.fulfill({ json: { audioClips: body.scene.audioClips, timeline: [], open: [], notes: [{ ...place, code: "RIG_MAP_REQUIRED", text: "先给模型对应骨架", assetId: actor.assetId, missing: ["foot_l"] }] } });
+    return r.fulfill({ json: { open: [], notes: [], timeline: frames.map((frame) => ({ ...place, clip: `deal-${frame}`, frame: actor.startFrame + frame, eventFrame: actor.startFrame + frame, slot: "left_foot", motionSeconds: frame / body.scene.fps })), audioClips: frames.map((frame) => ({ id: `deal-${frame}`, audioId: BOOT.id, name: BOOT.name, url: BOOT.url, startFrame: actor.startFrame + frame, durationSec: 0.4, volume: rule.volume, muted: false, category: "sfx", by: place })) } });
   });
   return asked;
 }
@@ -248,6 +248,8 @@ test("角色的声音配在每次脚落地：缺骨架会说明去哪里补，�
   feet = [6, 21, 36];
   await section.getByRole("button", { name: "重试" }).click();
   await expect(clips(page)).toHaveCount(3);
+  await section.getByText("事件预演", { exact: false }).click();
+  await expect(section.locator("details").getByRole("button", { name: /→ F/ })).toHaveCount(3);
   await expect(section.getByRole("alert")).toHaveCount(0);
   // The actor begins later, and its steps with it. Undone, both are where they were.
   const at = () => clips(page).evaluateAll((all) => all.map((one) => /F(\d+)/.exec(one.getAttribute("title") ?? "")?.[1]).sort());
