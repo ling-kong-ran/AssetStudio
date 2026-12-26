@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Mapping
 
-from .. import agent_files, agent_model_jobs, projects
+from .. import agent_files, projects, triangle_budget
 from ..i18n import tr
 from ..store import Problem
 
@@ -105,7 +105,7 @@ def _on_a_model(store: Any, state: Mapping[str, Any], context: Mapping[str, Any]
         shutil.copyfile(reference, there := folder / "reference.png")
         lines.append(f"- Attached reference image: {there}")
     lines += attached
-    if budget := agent_model_jobs.budget_text(state.get("budget")):
+    if budget := triangle_budget.budget_text(state.get("budget")):
         lines.append(budget)
     if corrections := state.get("corrections"):
         lines.append("- The active model is your previous result for this request. Correct it, do not start over:\n" + corrections)

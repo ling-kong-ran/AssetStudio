@@ -223,7 +223,7 @@ def extensions(parts, report, bodies, length, check, *, moved=()):
 
 
 def repair(state, report, ctx, *, moves=None, bodies=None):
-    from ... import component_assembly, component_parallel_assembly
+    from ... import assembly_interfaces, component_assembly
     from . import assemble, placement_fit, plan
 
     parts = assemble._active(state)
@@ -248,7 +248,7 @@ def repair(state, report, ctx, *, moves=None, bodies=None):
     dst = ctx.new_dir() / "spans.glb"
     mesh = component_assembly.assemble_components(items, dst)
     ctx.check_cancelled()
-    verified = component_parallel_assembly.check_assembly_interfaces(
+    verified = assembly_interfaces.check_assembly_interfaces(
         dst, assemble.interface_manifest(trial), owners
     )
     if not verified["ok"] or verified.get("clearanceStatus") != "ready" or len(verified["clearanceGroups"]) != 1:

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, TypedDict
 
 from .. import (
-    agent_files, agent_model_jobs, ai, delivery_audit, live_turns, motion_quality, motion_tools, rig_linter, scenes, turn_work,
+    agent_files, ai, delivery_audit, live_turns, motion_quality, motion_tools, references, rig_linter, scenes, turn_work,
 )
 from ..i18n import tr
 from ..motion_design import clips as motion_clips
@@ -428,7 +428,7 @@ def picture_of(store: Any, raw: Any, what: str) -> str:
             return str(path)
         raise _fail(tr("找不到{what}：{path}", what=what, path=raw))
     try:
-        picture = agent_model_jobs._decode_image(str(raw or ""))
+        picture = references.sent_picture(str(raw or ""))
     except Exception as exc:
         raise _fail(tr("{what}无法读取：{reason}", what=what, reason=exc)) from exc
     folder.mkdir(parents=True, exist_ok=True)

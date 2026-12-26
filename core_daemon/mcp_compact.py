@@ -355,7 +355,6 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("model_3d", "reference_check"): "检查四视图参考图自洽性与几何上限",
     ("model_3d", "reference_parts"): "量测四视图参考图零件尺寸、主色与简化轮廓",
     ("model_3d", "reference_outline"): "按框选区域提取单视图前景轮廓折线",
-    ("model_3d", "task_get"): "领取 Agent 建模任务与技能说明",
     ("model_3d", "fidelity_score"): "按几何、外观和轮廓结构评估模型还原度",
     ("model_3d", "delivery_audit"): "检查实际 GLB 的部件轴心、贴图接缝和投影",
     ("model_3d", "blender_session"): "交互式 Blender 建模与自动拟合流水线",
@@ -364,10 +363,6 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("model_3d", "generate_builtin"): "生成内置 PBR 模型",
     ("model_3d", "generate_variant"): "生成模型材质/形态变体",
     ("model_3d", "blender_build"): "Blender 5.2 定制建模与 Cycles AO 烘焙",
-    ("model_3d", "task_start"): "创建 Agent 建模任务",
-    ("model_3d", "task_update"): "更新 Agent 建模进度与评分",
-    ("model_3d", "task_complete"): "完成 Agent 建模交付",
-    ("model_3d", "task_fail"): "标记 Agent 建模失败",
     ("motion", "generate_preset"): "生成角色动作预设",
     ("motion", "design"): "设计动作",
     ("motion", "retarget"): "重定向 52 骨角色动作",
@@ -1334,7 +1329,7 @@ def create_compact_mcp(
     _READ_ONLY_ACTIONS = {
         "overview", "status", "editor_updates", "providers", "ai_providers", "workspace_state",
         "command_status", "list", "get", "history", "list_presets",
-        "task_get", "list_saved", "get_saved",
+        "list_saved", "get_saved",
         "list_projects", "get_state", "wait_open", "format", "projects", "draw", "measure",
         "reference_check", "fidelity_score", "concept_status", "reference_parts", "reference_outline",
     }
@@ -1623,7 +1618,8 @@ def create_compact_mcp(
             "draws front, right and top views from a concept. Poll concept_status, show viewPaths to the user and call concept_approve only when "
             "they agree. model_3d(action='reconstruct', params={'ref_4view_path': 'C:/art/sheet.png', 'target_length': 1.5, 'material_plan': {'metallic': 0.8, 'roughness': 0.4}}) "
             "works without a network. metallic and roughness (0..1) are your reading of the surface.\n"
-            "- A 4-view task: model_3d(action='task_get') claims it; blender_session builds, compares and delivers.\n"
+            "- A 2x2 sheet of four views to follow closely: model_3d(action='reference_check') says what it allows; blender_session builds, "
+            "compares and delivers.\n"
             "- A finished model: refine changes it, joints lets its parts move, delivery_audit checks it, assets(action='publish') puts it into "
             "an engine project.\n\n"
             "## Motion, effects, sound, interface, scene\n"
@@ -2076,11 +2072,6 @@ def create_compact_mcp(
             "reference_check",
             "reference_parts",
             "reference_outline",
-            "task_get",
-            "task_start",
-            "task_update",
-            "task_complete",
-            "task_fail",
             "fidelity_score",
             "reference_to_3d",
             "assemble_components",
@@ -2106,7 +2097,7 @@ def create_compact_mcp(
         - Single-concept turnaround: create_asset (start job from one concept), asset_views (generate or ingest 4 orthographic drawings), asset_preview (build Blender script and score views/oblique/joints), asset_status (poll job and budget), asset_deliver (package and archive approved revision).
         - Part sheets & game package: component_views (plan, generate, and review isolated 2x2 sheets per assembly), build_game_asset (reconstruct/assemble LODs, colliders, engine bundles), reconstruct (offline 4-view/GLB mesh rebuild), delivery_audit (verify GLB parts, pivots, projections), assemble_components (modular Blender assembly).
         - Catalog: list_presets/generate_builtin/generate_variant (cloud catalog models).
-        - Blender & 4-view tasks: blender_build (one-shot Blender script), blender_session (stateful carving, outlines, loft, auto_pipeline, audit_diff, deliver), blueprint_analyze/reference_check/reference_parts/reference_outline/fidelity_score/reference_to_3d (4-view measurement and scoring), task_get/task_start/task_update/task_complete/task_fail (tracked modeling tasks), inspect/refine (mesh audit and Blender polish), concept_views/concept_status/concept_approve (redraw single concept into reviewable views).
+        - Blender & 4-view sheets: blender_build (one-shot Blender script), blender_session (stateful carving, outlines, loft, auto_pipeline, audit_diff, deliver), blueprint_analyze/reference_check/reference_parts/reference_outline/fidelity_score/reference_to_3d (4-view measurement and scoring), inspect/refine (mesh audit and Blender polish), concept_views/concept_status/concept_approve (redraw single concept into reviewable views).
         - Articulation: joints (declare/check hinge, spin, slide, or fixed joints in glTF +Y up; {} clears).
         Skills: assetstudio-modeling, assetstudio-concept-drafts, assetstudio-part-sheets, assetstudio-joints, assetstudio-game-delivery."""
         async def _run():
@@ -2251,38 +2242,26 @@ def create_compact_mcp(
                 return _ok("model_3d", action, {**_paginate(presets, limit, offset), **_left_out(listed)})
             if action == "component_views":
                 from .component_sheets import component_views, guide as sheets_guide, kinds_rule
-                from . import agent_model_jobs as _amj
-                task_id = p.pop("task_id", None)
-                if task_id is not None:
-                    p = await asyncio.to_thread(_amj.prepare_component_task, store, str(task_id), job_id, p)
                 unknown = set(p) - {"ref_image_path", "ref_4view_path", "components", "target_length", "remove",
                                     "inventory", "replan_reason"}
                 if unknown:
                     raise Problem(422, f"Unknown component options: {sorted(unknown)}")
                 try:
                     result = await asyncio.to_thread(component_views, store, job_id=job_id, **p)
-                    if task_id is not None:
-                        await asyncio.to_thread(_amj.attach_component_set, store, str(task_id), job_id, result["id"])
-                        job_snap = await asyncio.to_thread(_amj.get_job, store, str(task_id))
-                        if job_snap.get("parallelDecision"):
-                            result["parallelDecision"] = job_snap["parallelDecision"]
                 except (OSError, ValueError) as exc:
                     raise Problem(422, str(exc)) from exc
                 hint = {
                     "planning": sheets_guide(),
-                    "generating": "Keep this MCP server running. Poll component_views with job_id=data.id, retaining params.task_id on registered tasks. Review each completed sheetPath.",
+                    "generating": "Keep this MCP server running. Poll component_views with job_id=data.id. Review each completed sheetPath.",
                     "incomplete": "Inspect errors. Call component_views with job_id and params.components for failed items only.",
                     "review": (
                         "Inspect each pendingReview sheetPath at full size against sourcePath. Reject flat fills, wrong views, leaked neighbours and missing details. "
                         "For targeted fixes use components:[{id,correction,seed}] with the previous generated sheet and full input. "
                         "Group corrections for each unit into one pass. Use redraw_views to lock good angles. "
                         "Inspect check.repairEdges for cuts. If an error repeats, change the strategy before spending another pass. "
-                        "Restart a failed part via components:[{id,description,seed}]. Record results for each unit via components:[{id,review:{accept:true/false,sheet_sha256:'<sheetSha256>',views:{iso:'...',top:'...',front:'...',right:'...'},details:['one finding per detail in order']}}] with job_id=data.id. Keep task_id on bound revisions."
-                        if result.get("pendingReview") else (
-                            "Parallel component mode selected (data.parallelDecision.mode == 'parallel'). Per-component contracts are written. Exit this planning session cleanly so AssetStudio runs each unique component in its own isolated parallel context and assembles them."
-                            if (result.get("parallelDecision") or {}).get("mode") == "parallel" else
-                            "Build from the reviewed sheets only. For precise hard surfaces create named meshes via blender_build, preserve_parts=true. Call build_game_asset with params.component_set_id=data.id and optional component_assets. See assetstudio://component-views."
-                        )
+                        "Restart a failed part via components:[{id,description,seed}]. Record results for each unit via components:[{id,review:{accept:true/false,sheet_sha256:'<sheetSha256>',views:{iso:'...',top:'...',front:'...',right:'...'},details:['one finding per detail in order']}}] with job_id=data.id."
+                        if result.get("pendingReview") else
+                        "Build from the reviewed sheets only. For precise hard surfaces create named meshes via blender_build, preserve_parts=true. Call build_game_asset with params.component_set_id=data.id and optional component_assets. See assetstudio://component-views."
                     )
                 }[result["stage"]]
                 if result.get("workflow") != "image_model_v1":
@@ -2335,7 +2314,7 @@ def create_compact_mcp(
                 result = await asyncio.to_thread(build_game_asset, store, asset_id=asset_id, name=name, **p)
                 hint = "Use data.path for LOD0, data.bundlePath for Godot, data.asset.id for scene(compose). Inspect renders, assemblyRenders (colour + clay), contactChecks and LODs. Scores do not measure unseen accuracy."
                 if result.get("componentSetId"):
-                    hint += " Inspect componentModels[].inspectionPath at close range. Fix missing geometry via component_assets. Only when every detail passes call task_complete for registered tasks with params.deliverables.componentReviews={id:{accept:true,masterSha256:'<componentModels[].masterSha256>',details:['one close-up observation per detail, in order']}}. For each uncertain clayRadialCounts view add radialReviews:{front:{count:12,observation:'what you counted on the clay render'}} to the component review."
+                    hint += " Inspect componentModels[].inspectionPath at close range. Fix missing geometry via component_assets. Compare every detail with its sheet. For each uncertain clayRadialCounts view count the repeats on the clay render yourself."
                 return _ok("model_3d", action, result, next_hint=hint)
             if action == "reconstruct":
                 from .local_reconstruction import reconstruct
@@ -2356,96 +2335,6 @@ def create_compact_mcp(
                 pid = _require_str(preset_id, "preset_id")
                 res = await asyncio.to_thread(model_library.generate_builtin_model, store, pid, params=p or None, name=name)
                 return _ok("model_3d", action, res)
-            if action == "task_get":
-                from . import agent_model_jobs as _amj
-
-                tid = str(p.get("task_id") or job_id or "").strip()
-                if not tid:
-                    raise Problem(422, "Provide params.task_id")
-                res = await asyncio.to_thread(_amj.task_get, store, tid)
-                return _ok(
-                    "model_3d",
-                    action,
-                    res,
-                    next_hint=(
-                        "Call component_views with params.task_id and use the latest componentSetId as job_id on revisions. Read assetstudio://component-views."
-                        if res.get("componentWorkflow") else
-                        "This job uses held-out reference scoring. For a multipart job start a separate task_start with params.component_workflow=true and ref_image_path. Do not bind component_views to this job."
-                    ),
-                )
-            if action == "task_start":
-                from . import agent_model_jobs as _amj
-
-                ref_img_p = _validate_local_file(
-                    p.get("ref_image_path"),
-                    "params.ref_image_path",
-                )
-                cur_turn_id = str((MCP_CLIENT_INFO.get() or {}).get("turnId") or "").strip() or None
-                raw_pmode = p.get("parallel_mode")
-                res = await asyncio.to_thread(
-                    _amj.task_start,
-                    store,
-                    ref_image_path=str(ref_img_p),
-                    component_workflow=p.get("component_workflow") is True,
-                    prompt=str(p.get("prompt") or prompt or ""),
-                    name=(str(p.get("name") or name or "").strip() or None),
-                    turn_id=cur_turn_id,
-                    parallel_mode=(str(raw_pmode).strip().lower() if raw_pmode is not None else None),
-                )
-                if res and res.get("taskId"):
-                    from . import projects
-                    projects.record_item(store, "model_job", str(res["taskId"]))
-                return _ok("model_3d", action, res, next_hint=(
-                    "Call component_views with params.task_id=data.taskId to plan from the registered source. Keep task_id on each revision."
-                    if p.get("component_workflow") is True else
-                    "Use task_get with params.task_id=data.taskId. This job uses held-out reference scoring. To plan independent parts, start a new task_start with params.component_workflow=true."
-                ))
-            if action == "task_update":
-                from . import agent_model_jobs as _amj
-
-                tid = str(p.get("task_id") or job_id or "").strip()
-                if not tid:
-                    raise Problem(422, "Provide params.task_id")
-                raw_prog = p.get("progress")
-                prog_val = _as_int(raw_prog, 0, "progress", lo=0, hi=100) if raw_prog is not None else None
-                res = await asyncio.to_thread(
-                    _amj.task_update,
-                    store,
-                    tid,
-                    stage=(str(p.get("stage")) if p.get("stage") is not None else None),
-                    progress=prog_val,
-                    message=(str(p.get("message")) if p.get("message") is not None else None),
-                    round_data=(p.get("round") if isinstance(p.get("round"), dict) else None),
-                    # deliverables are written only by the server's own `deliver` op, never from agent input
-                )
-                return _ok("model_3d", action, {"job": res})
-            if action == "task_complete":
-                from . import agent_model_jobs as _amj
-
-                tid = str(p.get("task_id") or job_id or "").strip()
-                if not tid:
-                    raise Problem(422, "Provide params.task_id")
-                aid_t = str(p.get("asset_id") or asset_id or "").strip()
-                if not aid_t:
-                    raise Problem(422, "Provide params.asset_id")
-                res = await asyncio.to_thread(
-                    _amj.task_complete,
-                    store,
-                    tid,
-                    asset_id=aid_t,
-                    component_reviews=(p["deliverables"].get("componentReviews")
-                                       if isinstance(p.get("deliverables"), dict) else None),
-                )
-                return _ok("model_3d", action, {"job": res})
-            if action == "task_fail":
-                from . import agent_model_jobs as _amj
-
-                tid = str(p.get("task_id") or job_id or "").strip()
-                if not tid:
-                    raise Problem(422, "Provide params.task_id")
-                reason_t = str(p.get("reason") or p.get("error") or "建模任务失败").strip()
-                res = await asyncio.to_thread(_amj.task_fail, store, tid, reason=reason_t)
-                return _ok("model_3d", action, {"job": res})
             if action == "generate_variant":
                 from . import model_library
                 aid = _require_str(asset_id, "asset_id")
@@ -3161,7 +3050,7 @@ def create_compact_mcp(
                             _as_bool(p.get("iso_camera_fitted"), False)
                             or (_load_saved_iso_camera() is not None)
                         )
-                    rep = _fid.fidelity_report(
+                    return _fid.fidelity_report(
                         ref_f,
                         std_map_f,
                         quadrants=quads_f,
@@ -3170,10 +3059,6 @@ def create_compact_mcp(
                         construction_views=merged_cv or None,
                         **score_kw,
                     )
-                    # Authoritative server-side score record; task_update reads rounds from here only.
-                    from . import agent_model_jobs as _amj_score
-
-                    return _amj_score.record_server_score(_sess_dir_ref, rep)
 
                 unscored: list[Problem] = []  # the reviewer that was named answered without a score
                 only_the_audit = "Everything else is done and kept, see the details. Repeat only the audit: op 'critic_audit'."
@@ -3484,7 +3369,6 @@ def create_compact_mcp(
                                     target_length=tl_val,
                                     ref_4view_path=ref_diff_img,
                                     name=out_name,
-                                    task_id=(str(p.get("task_id") or "").strip() or None),
                                 )
 
                             if op == "silhouette_fit":

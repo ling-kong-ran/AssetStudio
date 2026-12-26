@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from ... import ai, component_assembly, component_parallel_assembly, quality_render, solid_surfaces
+from ... import ai, assembly_interfaces, component_assembly, quality_render, solid_surfaces
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, inputs
@@ -490,7 +490,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     assembly = state["assembly"]
     joint_ops = [op for op in run_edits(ctx) if op.get("tool") == "joint"]
-    report = component_parallel_assembly.check_assembly_interfaces(
+    report = assembly_interfaces.check_assembly_interfaces(
         Path(assembly["glbPath"]), interface_manifest(state, joint_ops), assembly.get("owners") or {})
     update: dict[str, Any] = {"interfaces": report}
     if (state.get("modulePlan") and assembly.get("procedural") and state.get("inputKind")=="concept"

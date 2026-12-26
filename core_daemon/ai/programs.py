@@ -108,17 +108,12 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
         for cid in UNRESTRICTED_CLIS
         if isinstance(raw_allow, dict) and raw_allow.get(cid) is True
     }
-    # Off until the mode has been tried with a real agent; "auto" lets the planning step decide per model.
-    parallel_mode = str(data.get("componentParallelMode") or "off").strip().lower()
-    if parallel_mode not in ("auto", "off"):
-        parallel_mode = "off"
     return {
         "preferredCli": pref,
         "customCliName": custom_name,
         "customCliCommand": custom_cmd,
         "customCliArgs": custom_args,
         "allowUnrestricted": allow,
-        "componentParallelMode": parallel_mode,
     }
 
 
@@ -130,7 +125,6 @@ def save_cli_settings(
     custom_cli_command: str | None = None,
     custom_cli_args: str | None = None,
     allow_unrestricted: dict[str, bool] | None = None,
-    component_parallel_mode: str | None = None,
 ) -> dict[str, Any]:
     cur = damaged_files.for_saving(store, _settings_path(store), lambda: get_cli_settings(store))
     if allow_unrestricted is not None:
@@ -172,11 +166,6 @@ def save_cli_settings(
         if v == "custom" and not cur.get("customCliCommand"):
             raise Problem(422, tr("启用自定义 Agent 命令行前请先填写可执行命令"))
         cur["preferredCli"] = v
-    if component_parallel_mode is not None:
-        pm = str(component_parallel_mode).strip().lower()
-        if pm not in ("auto", "off"):
-            raise Problem(422, tr("组件并行建模模式仅支持 auto 或 off"))
-        cur["componentParallelMode"] = pm
     p = _settings_path(store)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".json.tmp")
@@ -270,7 +259,6 @@ def list_cli_capabilities(store: Store | None) -> dict[str, Any]:
         "activeCli": active,
         "activeCliLabel": clis[active]["label"] if active else None,
         "customCli": {"name": settings["customCliName"], "command": command, "args": settings["customCliArgs"]},
-        "componentParallelMode": settings["componentParallelMode"],
     }
 
 

@@ -804,7 +804,7 @@ def propose(state, report, ctx, *, translations=None):
 
     from PIL import Image
 
-    from ... import component_assembly, component_parallel_assembly
+    from ... import assembly_interfaces, component_assembly
     from . import assemble, camera_lines, plan
 
     path = Path(state.get("conceptPath") or "")
@@ -894,7 +894,7 @@ def propose(state, report, ctx, *, translations=None):
         dst = work / f"registered-{attempt}.glb"
         component_assembly.assemble_components(items, dst)
         ctx.check_cancelled()
-        verified = component_parallel_assembly.check_assembly_interfaces(
+        verified = assembly_interfaces.check_assembly_interfaces(
             dst, assemble.interface_manifest(variant), owners
         )
         if verified["ok"] and verified["clearanceStatus"] == "ready":
@@ -951,7 +951,7 @@ def normalize_world(state, report, ctx):
     import copy
     from pathlib import Path
 
-    from ... import component_assembly, component_parallel_assembly
+    from ... import assembly_interfaces, component_assembly
     from . import assemble, placement_fit
 
     if (
@@ -984,7 +984,7 @@ def normalize_world(state, report, ctx):
     dst = ctx.new_dir() / "grounded.glb"
     component_assembly.assemble_components(items, dst)
     check()
-    verified = component_parallel_assembly.check_assembly_interfaces(
+    verified = assembly_interfaces.check_assembly_interfaces(
         dst, assemble.interface_manifest(variant), owners
     )
     if (

@@ -192,3 +192,13 @@ def test_app_run_accepts_verified_cli_brain_images_but_blocks_non_images(store: 
         ):
             out = _call(mcp, tool, **args)
             assert not out["ok"] and "PATH_OUTSIDE_JOB_DIR" in json.dumps(out), (tool, args, out)
+
+
+def test_a_run_cannot_name_a_file_in_a_siblings_scratch_dir(store: Store) -> None:
+    own, sibling = (agent_files.make_scratch_dir(store, prefix) for prefix in ("comp_a_", "comp_b_"))
+    with _app_run(own):
+        for name, field in (("build.py", "script_path"), ("sheet.png", "image_path")):
+            (sibling / name).write_bytes(b"x")
+            with pytest.raises(Problem) as err:
+                agent_files.confine(store, sibling / name, field, assets=True)
+            assert err.value.code == "PATH_OUTSIDE_JOB_DIR"

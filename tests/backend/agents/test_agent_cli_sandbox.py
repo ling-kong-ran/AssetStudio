@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_files, agent_model_jobs, ai, live_turns, run_program
-from core_daemon.ai import agent, commands, programs
+from core_daemon import agent_files, ai, live_turns, run_program, single_asset_jobs
+from core_daemon.ai import agent, api, commands, programs
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 from limits_fixture import changed
@@ -338,7 +338,7 @@ def test_claude_corrupt_user_settings_raises(tmp_path: Path, monkeypatch, conten
 
 def test_every_cli_says_whether_it_can_be_restricted(store: Store) -> None:
     assert {*RESTRICTED, *UNRESTRICTED} == set(programs.PROGRAMS) and set(programs.UNRESTRICTED_CLIS) == set(UNRESTRICTED)
-    clis = agent_model_jobs.capabilities(store)["clis"]
+    clis = api.capabilities(store)["clis"]
     for cid in RESTRICTED:
         assert (clis[cid]["sandbox"], clis[cid]["runnable"], clis[cid]["sandboxReason"]) == ("restricted", True, ""), cid
     for cid in UNRESTRICTED:
@@ -362,7 +362,7 @@ def test_unrestricted_cli_needs_an_explicit_opt_in(store: Store, cli: str, label
     saved = programs.save_cli_settings(store, allow_unrestricted={cli: True})
     assert saved["allowUnrestricted"] == {cli: True}  # the switch is per CLI
     assert programs.resolve_cli(store, cli)[0] == cli
-    assert agent_model_jobs.capabilities(store)["clis"][cli]["unrestrictedAllowed"] is True
+    assert api.capabilities(store)["clis"][cli]["unrestrictedAllowed"] is True
 
     programs.save_cli_settings(store, allow_unrestricted={cli: False})
     with pytest.raises(Problem):
@@ -450,9 +450,9 @@ def test_automatic_choice_skips_a_cli_that_may_not_run(tmp_path: Path, monkeypat
 
 def test_a_job_with_an_unswitched_cli_fails_with_the_reason(store: Store) -> None:
     job_id = f"am_{uuid.uuid4().hex[:12]}"  # a cancelled id stays cancelled for the whole process
-    agent_model_jobs._job_dir(store, job_id).mkdir(parents=True)
-    agent_model_jobs._write(store, {"id": job_id, "stage": "queued", "progress": 0, "input": {}, "createdAt": 1, "updatedAt": 1})
-    result = agent_model_jobs.launch(store, job_id, cli_name="qwen")
+    single_asset_jobs._job_dir(store, job_id).mkdir(parents=True)
+    single_asset_jobs._write(store, {"id": job_id, "stage": "queued", "progress": 0, "input": {}, "createdAt": 1, "updatedAt": 1})
+    result = single_asset_jobs.launch(store, job_id, cli_name="qwen")
     assert result["stage"] == "failed"
     assert "Qwen" in result["error"] and "agent" not in result, "nothing was started"
 
@@ -462,9 +462,9 @@ def test_the_settings_window_reads_and_saves_over_http(tmp_path: Path, monkeypat
     client = TestClient(create_app(Store(tmp_path / "data"), "test-token"), headers={"Authorization": "Bearer test-token"})
     caps = client.get("/production/agent-model/capabilities").json()
     assert caps["ok"] is True and caps["available"] is False and caps["componentImageAvailable"] is False and caps["componentImageError"] is None
-    saved = client.put("/production/agent-model/settings", json={"preferredCli": "codex", "componentParallelMode": "auto"})
+    saved = client.put("/production/agent-model/settings", json={"preferredCli": "codex", "customCliName": "Mine"})
     assert saved.status_code == 200
-    assert (saved.json()["preferredCli"], saved.json()["componentParallelMode"]) == ("codex", "auto")
+    assert (saved.json()["preferredCli"], saved.json()["customCliName"]) == ("codex", "Mine")
 
 
 def test_an_agent_gets_only_the_key_of_its_own_provider(monkeypatch) -> None:

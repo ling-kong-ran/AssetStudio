@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from ... import ai, blender, component_steps, deliver, material_process, provider_login
+from ... import ai, blender, component_checks, deliver, material_process, provider_login
 from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
@@ -734,9 +734,11 @@ def _step_faults(ctx: Any, state: dict[str, Any], glb: Path, out: Path) -> tuple
     }
     faults: list[dict[str, str]] = []
     steps: dict[str, Any] = {}
-    for name, fix in (("shape_check", "shape"), ("topology_scale_check", "shape"), ("uv_material_check", "mat")):
+    for check, fix in ((component_checks.shape_check, "shape"), (component_checks.topology_scale_check, "shape"),
+                       (component_checks.uv_material_check, "mat")):
+        name = check.__name__
         try:
-            result = component_steps.get_step_handler(name)(shared)
+            result = check(shared)
         except Problem as exc:
             return [fault(name, tr("模型文件无法检查：{reason}", reason=str(exc)), "shape")], steps
         steps[name] = result

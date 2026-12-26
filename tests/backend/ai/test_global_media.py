@@ -11,9 +11,9 @@ from PIL import Image
 
 import short_film
 from core_daemon import (
-    ai, agent_model_jobs, live_turns, media, run_program, turnaround_draw, vfx_textures,
+    ai, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
-from core_daemon.ai import Outside, agent_pictures, channels, image_channels, net, programs
+from core_daemon.ai import Outside, agent_pictures, api, channels, image_channels, net, programs
 from core_daemon.ai.flow import config, editor, provider
 from core_daemon.ai.pictures import Film
 from core_daemon.ai.work import Helper
@@ -291,7 +291,7 @@ def test_the_chosen_channel_is_used_everywhere_and_a_missing_one_is_not_replaced
         with pytest.raises(Problem) as err:
             ask()
         assert err.value.code == "MEDIA_SOURCE"
-    caps = agent_model_jobs.capabilities(store)
+    caps = api.capabilities(store)
     assert caps["componentImageAvailable"] is False and caps["componentImageError"]
     assert turnaround_draw.missing(store) == caps["componentImageError"], "the reason, not that there is none"
 

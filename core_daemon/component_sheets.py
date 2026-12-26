@@ -50,8 +50,7 @@ VALID_SHEET_SOURCES = (DRAWN, "agent_image")
 
 _GUIDE = """Use the original whole concept or full reference sheet BEFORE making geometry.
 Call model_3d(action='component_views', params={'ref_image_path':'...'}), or use
-ref_4view_path for a 2x2 sheet. For registered tasks use task_id instead of a path,
-and keep task_id in every revision. Inspect sourcePath and sourceViews. Identify
+ref_4view_path for a 2x2 sheet. Inspect sourcePath and sourceViews. Identify
 complete functional units, occluded surfaces, moving parts, and symmetry.
 For every independent unit generate a NEW isolated 2x2 sheet (iso,top / front,right)
 from the entire input — either via AssetStudio's configured image extension (API Key
@@ -151,12 +150,9 @@ Inspect componentModels, assemblyRenders, contactChecks, independent pivots and
 LOD budgets. Compare the three GLBs at the same camera; a triangle target
 alone cannot detect lost structure. Check reverse, underside and clay views.
 Inspect every componentModels[].inspectionPath at close range in colour and clay.
-Rebuild if relief, seams or openings are missing or painted on. For a registered
-task use task_complete with params.deliverables.componentReviews keyed by independent
-component id, each value {masterSha256:"<componentModels[].masterSha256>",details:["one close-up finding per detail, in order"]}.
+Rebuild if relief, seams or openings are missing or painted on.
 If a model.clayRadialCounts view is uncertain, count the actual structural units
-in its clay render. Include radialReviews:{front:{count:12,observation:"specific
-evidence"}} on that component review. Never approve a mismatch.
+in its clay render. Never pass over a mismatch.
 Inferred sheets are never held-out observations."""
 
 

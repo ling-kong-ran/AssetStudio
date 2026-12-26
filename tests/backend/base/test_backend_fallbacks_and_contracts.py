@@ -15,13 +15,12 @@ import pytest
 from PIL import Image
 
 from core_daemon import (
-    agent_skills, ai, blueprint_vision, cloud_client, component_parallel, component_parallel_assembly,
-    component_steps, concept_drafts, concept_guide, editor_updates, fidelity_benchmark, inspection_rays, mcp_workflows,
+    agent_skills, ai, assembly_interfaces, blueprint_vision, cloud_client, concept_drafts, concept_guide, editor_updates, fidelity_benchmark, inspection_rays, mcp_workflows,
     mesh_clearance, model_critic, projects, reference_jobs, run_program, skill_store, stage_quality, storage,
     turnaround_draw,
 )
 from core_daemon.ai import channels, commands
-from core_daemon.store import Problem, Store, file_digest
+from core_daemon.store import Problem, Store
 from core_daemon.workflow import api as workflow_api, gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
 from core_daemon.workflow.model3d import (
@@ -47,12 +46,6 @@ def failing(error: Exception):
 # --- A question that cannot be answered is not answered with "no" -----------------------------
 
 
-def _verified(store: Store) -> bool:
-    master = store.root / "m.glb"
-    master.write_bytes(b"glTFdata")
-    return component_parallel._is_verified_done(store, {"state": "done", "masterPath": str(master), "masterSha256": file_digest(master), "assetId": "a"})
-
-
 def _dialogue_model(store: Store):
     channels.configure_ai_provider(store, "local_engine", enabled=True, set_active=True)
     return channels.get_active_llm_config(store)
@@ -62,7 +55,6 @@ QUESTIONS = {
     "are there running tasks": (Store, "connect", storage.list_active_tasks),
     "is a job running": (Store, "connect", skill_store.has_running_job),
     "how much room is left": (storage.shutil, "disk_usage", storage.storage_info),
-    "is a component finished": (Store, "asset", _verified),
     "can a picture be drawn": (channels, "get_active_image_config", concept_drafts._a_channel_draws),
     "can a view be redrawn": (channels, "get_active_image_config", lambda store: turnaround_draw.draw(
         store, _concept(store), "four views", store.root / "views.png", task="views")),
@@ -103,19 +95,6 @@ def test_an_error_while_reading_a_programs_output_reaches_the_caller(tmp_path: P
 
 
 # --- Values nobody can use are refused ----------------------------------------------------------
-
-
-@pytest.mark.parametrize("parse, file", [
-    (component_parallel_assembly._parse_assembly_result, "assembly_result.json"), (component_steps._parse_review_json, "review.json"),
-], ids=["assembly", "component"])
-def test_a_review_without_a_verdict_does_not_pass(tmp_path: Path, parse, file: str):
-    with pytest.raises(Problem) as err:
-        parse(tmp_path, "plain prose without json")
-    assert err.value.status == 422
-    (tmp_path / file).write_text("{broken", encoding="utf-8")
-    with pytest.raises(Problem) as err:
-        parse(tmp_path, "")
-    assert err.value.status == 422
 
 
 def _concept(store: Store) -> Path:
@@ -296,7 +275,7 @@ FITS = {  # what the interface check tries on an assembly: the function, whether
 @pytest.mark.parametrize("fit", FITS)
 def test_the_interface_check_keeps_the_assembly_a_fit_cannot_improve_but_stops_without_a_module(step, monkeypatch, fit):
     report = {"ok": FITS[fit][2], "clearanceStatus": "ready", "bearingContacts": [{"nodes": ["a", "b"]}]}
-    monkeypatch.setattr(component_parallel_assembly, "check_assembly_interfaces", lambda *a, **k: dict(report))
+    monkeypatch.setattr(assembly_interfaces, "check_assembly_interfaces", lambda *a, **k: dict(report))
     monkeypatch.setattr(assemble, "interface_manifest", lambda *a: {})
     for module, name, _, _ in FITS.values():
         monkeypatch.setattr(module, name, lambda *a, **k: {})

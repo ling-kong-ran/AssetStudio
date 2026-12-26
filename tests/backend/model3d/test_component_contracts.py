@@ -6,11 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import component_contracts, component_parallel
-from core_daemon.store import Problem, Store
+from core_daemon import component_contracts
+from core_daemon.store import Problem
 
-from _component_parallel_helpers import make_manifest
-from glb_fixture import sample_glb
+from component_fixtures import make_manifest
 
 
 def test_repeated_instances_share_texture_area_but_each_cost_triangles():
@@ -126,7 +125,8 @@ def test_declared_reciprocal_and_derived_interfaces_with_joints(tmp_path: Path) 
 
     # The skid only touches the hull, so that seam is derived.
     assert interfaces["hull", "skid"]["source"] == "derived_bounds"
-    assert manifest["metrics"]["totalInterfaces"] == 2 and manifest["metrics"]["totalJoints"] == 1
+    assert len(interfaces) == 4, "each of the two seams, told to both sides"
+    assert [key for key, one in interfaces.items() if one.get("joint")] == [("hatch", "hull")]
 
 
 @pytest.mark.parametrize(
@@ -144,29 +144,3 @@ def test_declared_reciprocal_and_derived_interfaces_with_joints(tmp_path: Path) 
 def test_invalid_declared_interface_is_refused(tmp_path: Path, interface: dict, field: str) -> None:
     with pytest.raises(Problem, match=field):
         _hull_and_hatch(tmp_path, interface)
-
-
-def test_collect_component_output_requires_structured_result_json(tmp_path: Path) -> None:
-    store = Store(tmp_path / "store")
-    work = tmp_path / "work"
-    work.mkdir()
-    glb = work / "output.glb"
-    glb.write_bytes(sample_glb())
-
-    def collect():
-        return component_parallel._collect_component_output(store, job_id="am_test_01", component_id="turret_01", work_dir=work)
-
-    # A GLB in the folder is not a result.
-    with pytest.raises(Problem, match="turret_01") as missing:
-        collect()
-    assert missing.value.status == 422
-
-    result = work / "component_result.json"
-    result.write_text(json.dumps({"glbPath": str(glb)}), encoding="utf-8")
-    with pytest.raises(Problem) as wrong_key:
-        collect()
-    assert wrong_key.value.status == 422
-
-    result.write_text(json.dumps({"glb_path": str(glb)}), encoding="utf-8")
-    asset_id, persisted, sha = collect()
-    assert asset_id.startswith("glb-") and persisted.is_file() and sha

@@ -12,7 +12,7 @@ import pytest
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import BRIEF_S, PROGRAMS, Cut, Work, WAIT_S, clock, needs_programs, in_turn, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import agent_model_jobs
+from core_daemon import triangle_budget
 from core_daemon.const import const
 from workflow_fixture import wait_for
 
@@ -26,8 +26,6 @@ def told(result, asked):
         return f"{result.status} {result.code or ''}".strip() + times
     if isinstance(result, BaseException):
         return type(result).__name__ + times
-    if isinstance(result, tuple):  # a part of an older 3D task: (what it broke off with, output)
-        return ("failed" if result[0] else "good") + times
     if isinstance(result, dict) and (result.get("stage") == "failed" or result.get("ok") is False):
         return "failed" + times
     return "good" + times
@@ -64,8 +62,7 @@ OUTCOMES = {
     "a 3D question":                 (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x7"),
     "a question to a program":       (FAILED, FAILED, SILENT, *("502 ANSWER_REFUSED x3",) * 2, FAILED, f"{FAILED} x3"),
     "a picture of a program":        (*("502 AGENT_NO_PICTURE",) * 6, "502 AGENT_NO_PICTURE x7"),
-    "an older 3D task":              ("failed",) * 7,  # it has succeeded only once the agent has reported a model
-    "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
+    "a job of a picture":            ("failed",) * 7,  # it has succeeded only once the agent has delivered a model
     "a critic":                      (*("502 CRITIC_NO_SCORE",) * 3, *("502 CRITIC_NO_SCORE x3",) * 2, "502 CRITIC_NO_SCORE", "502 CRITIC_NO_SCORE x3"),
 }
 
@@ -83,9 +80,6 @@ class Asking:
         folder.mkdir()
         return folder
 
-    def _part(self):
-        return engines.part_of_old_job(self.store, "do it", self._folder(), self.found[self.cli], cli=self.cli, cancel=engines.stop_event())
-
     def __call__(self, what):
         cli, store, picture = self.cli, self.store, self.tmp_path / "given.png"
         step = lambda job: lambda: engines.in_a_step(self.runs, job)  # noqa: E731
@@ -98,8 +92,7 @@ class Asking:
             "a 3D question": (answer, step(lambda: engines.model_question("do it", cli=cli))),
             "a question to a program": (answer, lambda: engines.program_question(store, "do it", cli=cli)),
             "a picture of a program": (const("wait.agent_picture"), step(lambda: engines.picture_of_a_program("do it", cli=cli))),
-            "an older 3D task": (work, lambda: engines.old_job(store, "do it", picture, cli=cli)),
-            "a part of an older 3D task": (work, self._part),
+            "a job of a picture": (work, lambda: engines.job_of_a_picture(store, "do it", picture, cli=cli)),
             "a critic": (answer, lambda: engines.critic(store, picture)),
         }[what]
 
@@ -126,7 +119,7 @@ def test_a_program_that_fails(asking, place, what, cli):
         result = Work(asked(what)[1]).result()
         found[how] = told(result, len(place.of("program")))
         if how in REASONS:
-            said = result.get("error") if isinstance(result, dict) else result[0] if isinstance(result, tuple) else str(result)
+            said = result.get("error") if isinstance(result, dict) else str(result)
             assert REASONS[how] in said
     assert found == dict(zip(PROGRAM, OUTCOMES[what]))
 
@@ -134,7 +127,7 @@ def test_a_program_that_fails(asking, place, what, cli):
 OVER_TIME = {
     "a session in a workshop": "504 AGENT_TIMEOUT", "the assistant with a program": "504 AGENT_TIMEOUT", "a session on a website": "504 AGENT_TIMEOUT",
     "a session that builds a model": "504 AGENT_TIMEOUT", "a 3D question": "504 AGENT_TIMEOUT", "a question to a program": "504 AGENT_TIMEOUT",
-    "a picture of a program": "504 AGENT_NO_PICTURE", "an older 3D task": "failed", "a part of an older 3D task": "failed"}
+    "a picture of a program": "504 AGENT_NO_PICTURE", "a job of a picture": "failed"}
 
 
 @needs_programs
@@ -214,7 +207,7 @@ def test_a_budget_nobody_can_read_is_told_in_the_language_of_the_person(asking, 
     asking("claude")
     place.answer = lambda call: "I cannot help with that."
     with pytest.raises(engines.Problem) as failed:
-        agent_model_jobs.estimate_modeling_budget(store, prompt="a crate")
+        triangle_budget.estimate(store, prompt="a crate")
     assert str(failed.value).startswith("无法取得智能体预算估算：AI 连续 3 次给出无法使用的答案，已停止。")
 
 

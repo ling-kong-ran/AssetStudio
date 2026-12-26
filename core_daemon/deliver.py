@@ -29,11 +29,13 @@ _QUAD_RETOPO_MIN_FACES = 500  # blender_refine._op_quad_retopo targetFaces lower
 VALID_PLATFORMS = ("pc", "mobile")
 
 
+BUDGETS_FILE = Path(__file__).resolve().parent / "data" / "game_budgets.json"
+
+
 def load_game_budgets() -> dict[str, Any]:
-    p = Path(__file__).resolve().parent / "data" / "game_budgets.json"
-    if not p.is_file():
-        raise Problem(500, tr("缺少面数预算配置文件：{p}", p=p))
-    return json.loads(p.read_text(encoding="utf-8"))
+    if not BUDGETS_FILE.is_file():
+        raise Problem(500, tr("缺少面数预算配置文件：{p}", p=BUDGETS_FILE))
+    return json.loads(BUDGETS_FILE.read_text(encoding="utf-8"))
 
 
 def resolve_budget(category: str | None, platform: str | None) -> dict[str, Any]:
@@ -429,7 +431,6 @@ def deliver_session(
     ref_4view_path: str | None = None,
     source_views_path: Path | None = None,
     name: str | None = None,
-    task_id: str | None = None,
 ) -> dict[str, Any]:
     """Run full M5 game-ready delivery on a Blender session (or direct GLB/blend `source_path`)."""
     from .presets import paid_export
@@ -764,7 +765,7 @@ def deliver_session(
         caps_path = out_dir / "material_capabilities.json"
         caps_path.write_text(json.dumps(engine_caps, ensure_ascii=False, indent=2), encoding="utf-8")
 
-        deliverables_payload = {
+        return {
             "ok": True,
             **licence_fields,
             "licenceNotice": licence_line,
@@ -792,28 +793,5 @@ def deliver_session(
             "notices": notices,
             "files": files_out,
         }
-
-        # Persist deliverables into the agent modeling task if task_id / session_id matches an active job
-        target_tid = task_id or (session_id if re.fullmatch(r"am_[a-f0-9]{12}", session_id or "") else None)
-        if target_tid:
-            try:
-                from . import agent_model_jobs
-
-                agent_model_jobs.task_update(
-                    store,
-                    target_tid,
-                    stage="delivering",
-                    progress=92,
-                    message=(
-                        tr("已完成 {n} 个多格式交付文件并全部通过重导核验", n=len(files_out))
-                        + (tr("；未做斜视防掉分检查") if (retopo_log.get("isoGuard") or {}).get("ran") is False else "")
-                    ),
-                    deliverables=deliverables_payload,
-                )
-            except Exception as exc:
-                notices.append(f"task_update failed: {exc}")
-                deliverables_payload["notices"] = notices
-
-        return deliverables_payload
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

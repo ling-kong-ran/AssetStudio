@@ -20,7 +20,7 @@ FAMILY = "skill"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 _HEADING_RE = re.compile(r"^##\s+([A-Z0-9_]+)\s*$", re.MULTILINE)
-_JOB_ID_PREFIXES = ("sa_", "cd_", "cs_", "r3d_", "am_", "asm_", "scn_", "rev_", "ui_")
+_JOB_ID_PREFIXES = ("sa_", "cd_", "cs_", "r3d_", "asm_", "scn_", "rev_", "ui_")
 
 
 def skills_root() -> Path:
@@ -360,7 +360,7 @@ def extract_job_key(
     """Extract a stable per-job key from a tool result, falling back to session key."""
     data = res.get("data") if isinstance(res, dict) else None
     if isinstance(data, dict):
-        for field in ("taskId", "sessionId", "componentSetId", "singleAssetJobId"):
+        for field in ("sessionId", "componentSetId", "singleAssetJobId"):
             val = data.get(field)
             if isinstance(val, str) and val.strip():
                 return f"job:{val.strip()}"
@@ -458,11 +458,9 @@ def resolve_stage_chapter(
             return "assetstudio-game-delivery/engine-import"
         if action == "delivery_audit":
             return "assetstudio-game-delivery"
-        if action in ("task_start", "task_get"):
-            if data.get("componentWorkflow"):
-                return "assetstudio-part-sheets"
+        if action == "reference_check":
             return "assetstudio-modeling/read-and-split"
-        if action in ("reference_check", "reference_parts", "reference_outline"):
+        if action in ("reference_parts", "reference_outline"):
             return "assetstudio-modeling/blockout-to-form"
         if action == "blender_session":
             op = str(data.get("op") or c.get("op") or "").strip().lower()

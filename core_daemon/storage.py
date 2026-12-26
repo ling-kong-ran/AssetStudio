@@ -162,10 +162,10 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
             "label": tr("Agent 会话 · {label}", label=label),
         })
 
-    # 3. Active Agent 3D modeling jobs
-    from . import agent_model_jobs
-    with agent_model_jobs._STATE_LOCK:
-        live_ids = sorted(agent_model_jobs._LIVE)
+    # 3. Sessions that take up a single-concept job again
+    from . import single_asset_jobs
+    with single_asset_jobs._STATE_LOCK:
+        live_ids = sorted(single_asset_jobs._LIVE)
     for jid in live_ids:
         if not (store.root / "agent_model_jobs" / str(jid)).exists():
             continue

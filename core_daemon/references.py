@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import io
 import os
@@ -66,6 +68,23 @@ def clean_image(store, path: Path, *, max_side: int = 2048) -> Path:
 def cleaned(path: Path, *, max_side: int = 2048) -> bytes:
     """The same without keeping it."""
     return _png(_opened(path), max_side)
+
+
+def sent_picture(image_base64: str) -> Image.Image:
+    """A picture the front sends inside a request, as base64 or a data URL."""
+    raw = image_base64.split(",", 1)[1] if image_base64.strip().startswith("data:") else image_base64
+    try:
+        data = base64.b64decode(raw, validate=False)
+    except (binascii.Error, ValueError) as exc:
+        raise Problem(422, tr("参考图不是有效的 base64 图片")) from exc
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception as exc:
+        raise Problem(422, tr("无法读取参考图（支持 PNG / JPG / WebP）")) from exc
+    if min(im.size) < 128:
+        raise Problem(422, tr("参考图太小：至少需要 128 像素"))
+    return im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
 
 
 def _opened(path: Path) -> Image.Image:

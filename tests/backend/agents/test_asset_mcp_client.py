@@ -13,8 +13,8 @@ from scripts import asset_mcp_client as client
 def test_polling_keeps_binding_and_publishes_every_snapshot(tmp_path, monkeypatch, terminal):
     output = tmp_path / "nested" / "result.json"
     submit = {"action": "component_views", "job_id": "parent", "detail": "full",
-              "params": {"task_id": "t", "components": [{"id": "case"}], "remove": ["base"]}}
-    poll = {"action": "component_views", "job_id": "revision", "params": {"task_id": "t"}, "detail": "full"}
+              "params": {"components": [{"id": "case"}], "remove": ["base"]}}
+    poll = {"action": "component_views", "job_id": "revision", "detail": "full"}
     results = [
         {"ok": True, "data": {"stage": stage, "id": "revision", "activeComponent": part}}
         for stage, part in [("generating", "case"), ("generating", "lid"), (terminal, None)]

@@ -174,9 +174,9 @@ def _layout():
 
 
 def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_path):
-    from _component_parallel_helpers import make_box_glb
+    from component_fixtures import make_box_glb
 
-    from core_daemon import component_assembly, component_parallel_assembly
+    from core_daemon import assembly_interfaces, component_assembly
     from core_daemon.workflow.model3d import deliver_steps
 
     def comp(name, coords, size, **options):
@@ -218,7 +218,7 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
     fallback = deliver_steps._collect_declared_joints(state)
     assert fallback["turn_2"]["parent"] == "right_1"
     assert fallback["turn_2"]["origin"] == pytest.approx([2, 1, 0])
-    report = component_parallel_assembly.check_assembly_interfaces(
+    report = assembly_interfaces.check_assembly_interfaces(
         path, assemble.interface_manifest(state), owners
     )
     assert report["ok"], report["sendBacks"]
@@ -234,7 +234,7 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
             plan.check_parts([a, b, c], 4)
     del c["placements"][1]["jointParent"]
     state["assembly"]["glbPath"] = str(path)
-    report = component_parallel_assembly.check_assembly_interfaces(
+    report = assembly_interfaces.check_assembly_interfaces(
         path, assemble.interface_manifest(state), owners
     )
     assert not report["ok"]

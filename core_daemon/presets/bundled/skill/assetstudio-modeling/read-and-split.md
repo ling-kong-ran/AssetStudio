@@ -1,6 +1,6 @@
 # Read and Split (`read-and-split`)
 
-Use this chapter as step 1 of a tracked 4-view agent modeling task (`model_3d(action="task_get")`). If `task_get` returns `componentWorkflow=true`, switch to `assetstudio-part-sheets` instead.
+Use this chapter as step 1 of modeling from a 4-view sheet with `model_3d(action="blender_session")`. When the parts need sheets of their own, switch to `assetstudio-part-sheets` instead.
 
 ## 1. Run the reference gate first
 ```json
@@ -8,7 +8,7 @@ model_3d(action="reference_check", params={"ref_image_path": "<4view.png>"})
 ```
 - Read `verdict`, `geometryCeiling`, `dimensionsRatio`, and `worstView`.
 - If `verdict == "consistent"` (`geometryCeiling >= 95`), target `>= 90` on all views.
-- Otherwise set the orthographic target to `min(90, geometryCeiling - 2)`. Resolve any view conflict using the two consistent views and document it in `model_3d(action="task_update")`.
+- Otherwise set the orthographic target to `min(90, geometryCeiling - 2)`. Resolve any view conflict using the two consistent views and name it in your answer.
 
 ## 2. Convert pixels into 3D part bounds
 ```json
@@ -42,4 +42,4 @@ model_3d(action="reference_outline", params={
 ```
 
 ## 5. Lock the budget category
-When game delivery is requested, choose the delivery category from the current task’s `gameBudgets.categories`. Proceed to `blockout-to-form`.
+When game delivery is requested, choose the `category` of the delivery (`assetstudio-game-delivery`) now: it decides the limit for triangles. Proceed to `blockout-to-form`.

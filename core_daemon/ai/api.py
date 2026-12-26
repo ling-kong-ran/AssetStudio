@@ -11,6 +11,7 @@ from ..store import Store
 from . import agent, channels, programs
 from .image_channels import ToolInputs
 from .flow import config as flow
+from .work import Outside, who
 
 
 class ToolInputsBody(RequestBody):
@@ -64,7 +65,18 @@ class ProgramsBody(RequestBody):
     customCliCommand: str | None = None
     customCliArgs: str | None = None
     allowUnrestricted: dict[str, bool] | None = None
-    componentParallelMode: Literal["auto", "off"] | None = None
+
+
+def capabilities(store: Store) -> dict[str, Any]:
+    found = who(Outside(store))
+    nobody = found.missing.get("draws")
+    return {
+        **programs.list_cli_capabilities(store),
+        "componentImageAvailable": found.draws is not None,
+        "componentImageModel": found.draws and (found.draws.model or found.draws.label),
+        # The selected image channel is gone or has no key. That says nothing about the agent itself.
+        "componentImageError": str(nobody) if nobody and nobody.code != "IMAGE_GEN_NOT_CONFIGURED" else None,
+    }
 
 
 def create_router(store: Store) -> APIRouter:
@@ -95,11 +107,15 @@ def create_router(store: Store) -> APIRouter:
             store, body.providerId, api_key=body.apiKey, base_url=body.baseUrl, protocol=body.protocol, model=body.model,
             tool_inputs=body.toolInputs.said() if body.toolInputs else None)
 
+    @routes.get("/production/agent-model/capabilities")
+    def able() -> dict[str, Any]:
+        return {"ok": True, **capabilities(store)}
+
     @routes.put("/production/agent-model/settings")
     def configure_programs(body: ProgramsBody) -> dict[str, Any]:
         return {"ok": True, **programs.save_cli_settings(
             store, preferred_cli=body.preferredCli, custom_cli_name=body.customCliName, custom_cli_command=body.customCliCommand,
-            custom_cli_args=body.customCliArgs, allow_unrestricted=body.allowUnrestricted, component_parallel_mode=body.componentParallelMode)}
+            custom_cli_args=body.customCliArgs, allow_unrestricted=body.allowUnrestricted)}
 
     @routes.delete("/production/ai/agent/session/{session_id}")
     def forget(session_id: str) -> dict[str, Any]:

@@ -84,8 +84,6 @@ async def execute(
         args = {"action": action, "job_id": data["id"]}
         if "detail" in request:
             args["detail"] = request["detail"]
-        if task_id := (request.get("params") or {}).get("task_id"):
-            args["params"] = {"task_id": task_id}
         await asyncio.sleep(interval)
 
 

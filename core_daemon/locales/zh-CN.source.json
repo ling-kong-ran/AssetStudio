@@ -222,15 +222,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "Agent 建模 {id}": {
-    "text": "Agent 建模 {id}",
-    "params": [
-      "id"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "Agent 开始在 {site} 上操作": {
     "text": "Agent 开始在 {site} 上操作",
     "params": [
@@ -1610,22 +1601,10 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "agent 已发起建模任务": {
-    "text": "agent 已发起建模任务",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "agent 已领取任务，开始建模…": {
-    "text": "agent 已领取任务，开始建模…",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "agent 提前退出": {
     "text": "agent 提前退出",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "agent 提前退出（退出码 {rc}）": {
@@ -1634,13 +1613,13 @@
       "rc"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "agent 运行超时": {
     "text": "agent 运行超时",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "budget 需要是正整数": {
@@ -1668,34 +1647,6 @@
     ],
     "files": [
       "core_daemon/sound_design/clips.py"
-    ]
-  },
-  "componentReviews.{key} 包含未知字段 {fields}": {
-    "text": "componentReviews.{key} 包含未知字段 {fields}",
-    "params": [
-      "fields",
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "componentReviews.{key} 需提交近看复核记录": {
-    "text": "componentReviews.{key} 需提交近看复核记录",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "componentReviews.{key}.accept 需为布尔值": {
-    "text": "componentReviews.{key}.accept 需为布尔值",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "component_assets 需按已审核的独立组件 id 指定资产": {
@@ -1925,12 +1876,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "parallel_mode 仅支持 auto、parallel 或 off": {
-    "text": "parallel_mode 仅支持 auto、parallel 或 off",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "params 必须是对象": {
     "text": "params 必须是对象",
     "files": [
@@ -2048,12 +1993,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "task_complete 需要提供 asset_id": {
-    "text": "task_complete 需要提供 asset_id",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "texture_budget_px 需为 128 至 4096 之间的整数": {
     "text": "texture_budget_px 需为 128 至 4096 之间的整数",
     "files": [
@@ -2108,7 +2047,7 @@
       "cli_name"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试": {
@@ -2278,15 +2217,6 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "{field} 需且仅需填写 count 和 observation": {
-    "text": "{field} 需且仅需填写 count 和 observation",
-    "params": [
-      "field"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "{field} 需要 3 个有限数值": {
     "text": "{field} 需要 3 个有限数值",
     "params": [
@@ -2348,25 +2278,6 @@
     ],
     "files": [
       "core_daemon/scene_design/engines/__init__.py"
-    ]
-  },
-  "{field}.count 需为白模实测的整数，预期 {expected} 个，数量不符请重建后复核": {
-    "text": "{field}.count 需为白模实测的整数，预期 {expected} 个，数量不符请重建后复核",
-    "params": [
-      "expected",
-      "field"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "{field}.observation 需描述该视角白模的计数依据": {
-    "text": "{field}.observation 需描述该视角白模的计数依据",
-    "params": [
-      "field"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "{file} 未通过几何与贴图回读": {
@@ -2586,15 +2497,6 @@
       "core_daemon/ui_design/engines/godot.py"
     ]
   },
-  "{key} 对照页引用的组件四视图已变化，请重新装配": {
-    "text": "{key} 对照页引用的组件四视图已变化，请重新装配",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "{key} 已退回，请先重新生成再复核": {
     "text": "{key} 已退回，请先重新生成再复核",
     "params": [
@@ -2631,15 +2533,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "{key} 没有待确认的白模计数，请移除 radialReviews": {
-    "text": "{key} 没有待确认的白模计数，请移除 radialReviews",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "{key} 的 ID 重复或超过 80 字符。": {
     "text": "{key} 的 ID 重复或超过 80 字符。",
     "params": [
@@ -2659,18 +2552,6 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "{key} 的 {view} 白模重复结构预期 {expected} 个，实际检测到 {count} 个，请重建并复核": {
-    "text": "{key} 的 {view} 白模重复结构预期 {expected} 个，实际检测到 {count} 个，请重建并复核",
-    "params": [
-      "count",
-      "expected",
-      "key",
-      "view"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "{key} 的单件轮廓偏差较大，建议替换参考或调整建模方法。": {
     "text": "{key} 的单件轮廓偏差较大，建议替换参考或调整建模方法。",
     "params": [
@@ -2688,43 +2569,6 @@
     ],
     "files": [
       "core_daemon/scene_compose.py"
-    ]
-  },
-  "{key} 缺少逐件检查图，请调整模型后重新装配": {
-    "text": "{key} 缺少逐件检查图，请调整模型后重新装配",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "{key} 请仅为白模计数不确定的视角 {views} 提交 radialReviews，逐项填写 count 和 observation": {
-    "text": "{key} 请仅为白模计数不确定的视角 {views} 提交 radialReviews，逐项填写 count 和 observation",
-    "params": [
-      "key",
-      "views"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "{key} 近看复核未通过（accept=false），请修订模型并重新装配复核": {
-    "text": "{key} 近看复核未通过（accept=false），请修订模型并重新装配复核",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "{key} 近看复核记录与组件模型版本不一致": {
-    "text": "{key} 近看复核记录与组件模型版本不一致",
-    "params": [
-      "key"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "{kinds} 已达到上限，继续将产生更多花费。": {
@@ -3580,7 +3424,7 @@
       "tail"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "{reason}。可以在「设置 → 运行限制」里把「{limit}」改长": {
@@ -3780,7 +3624,7 @@
       "view"
     ],
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "{view}无法可靠计数，需核对是否有 {expected} 个重复单元": {
@@ -5647,15 +5491,6 @@
       "core_daemon/ui_design/operations.py"
     ]
   },
-  "以下组件建模失败：{ids}": {
-    "text": "以下组件建模失败：{ids}",
-    "params": [
-      "ids"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
   "仰视": {
     "text": "仰视",
     "files": [
@@ -5675,58 +5510,25 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "任务尚未准备组件图": {
-    "text": "任务尚未准备组件图",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "任务尚未生成组件契约，无法启动组件并行建模": {
-    "text": "任务尚未生成组件契约，无法启动组件并行建模",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "任务已中断": {
     "text": "任务已中断",
     "files": [
-      "core_daemon/agent_model_jobs.py",
       "core_daemon/ai/agent.py",
       "core_daemon/concept_drafts.py",
-      "core_daemon/concept_guide.py"
-    ]
-  },
-  "任务已修订，请重新装配": {
-    "text": "任务已修订，请重新装配",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/concept_guide.py",
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "任务已取消": {
     "text": "任务已取消",
     "files": [
-      "core_daemon/agent_model_jobs.py",
       "core_daemon/ai/work.py",
       "core_daemon/live_turns.py",
       "core_daemon/production.py",
       "core_daemon/reference_jobs.py",
       "core_daemon/request_body.py",
+      "core_daemon/single_asset_jobs.py",
       "core_daemon/workflow/runtime.py"
-    ]
-  },
-  "任务已更改，请获取最新版本": {
-    "text": "任务已更改，请获取最新版本",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "任务已结束（{stage}），不能再更新。需要重做请发起新任务。": {
-    "text": "任务已结束（{stage}），不能再更新。需要重做请发起新任务。",
-    "params": [
-      "stage"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "任务执行发生内部错误：{error_type}": {
@@ -5744,23 +5546,7 @@
       "detail"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "任务显式关闭组件并行，沿用单上下文顺序建模": {
-    "text": "任务显式关闭组件并行，沿用单上下文顺序建模",
-    "files": [
-      "core_daemon/component_contracts.py"
-    ]
-  },
-  "任务显式指定组件并行模式（共 {n} 个独立组件）": {
-    "text": "任务显式指定组件并行模式（共 {n} 个独立组件）",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/component_contracts.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "任务状态文件 {job_id} 格式损坏：{exc}": {
@@ -5821,16 +5607,6 @@
       "core_daemon/ui_design/engines/unreal.py"
     ]
   },
-  "会话 {sess_id} 里没有编号为 {score_ref} 的评分记录": {
-    "text": "会话 {sess_id} 里没有编号为 {score_ref} 的评分记录",
-    "params": [
-      "score_ref",
-      "sess_id"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "会话已初始化，Agent 开始分析任务…": {
     "text": "会话已初始化，Agent 开始分析任务…",
     "files": [
@@ -5864,7 +5640,7 @@
   "估算建模预算至少需要提供文字描述、参考图或已有资产": {
     "text": "估算建模预算至少需要提供文字描述、参考图或已有资产",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/triangle_budget.py"
     ]
   },
   "估算预算需要有效的目标长度 targetLength": {
@@ -6990,13 +6766,13 @@
   "单图建模准备中": {
     "text": "单图建模准备中",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "单图建模已交付": {
     "text": "单图建模已交付",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "单图建模已交付（四向均分 {mean}）": {
@@ -7005,7 +6781,7 @@
       "mean"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "单图建模进行中（第 {n} 轮）": {
@@ -7015,13 +6791,13 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "单图模型已交付。原图回投用于自检，遮挡面为推断。": {
     "text": "单图模型已交付。原图回投用于自检，遮挡面为推断。",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "历史组件参考集仅供查阅，请用原图和图像模型重新生成各件四视图": {
@@ -7066,7 +6842,7 @@
   "原任务参考图已丢失，请重新上传参考图建模": {
     "text": "原任务参考图已丢失，请重新上传参考图建模",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "原图已变化，请重建参考集": {
@@ -7079,12 +6855,6 @@
     "text": "原图清单尚未完成。请检查 missingComponents 和 planChanges，补齐组件或说明重新划分的依据",
     "files": [
       "core_daemon/component_build.py"
-    ]
-  },
-  "原图清单未完成，请核对缺件与细节变更": {
-    "text": "原图清单未完成，请核对缺件与细节变更",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "原始参考视频文件已缺失": {
@@ -7148,19 +6918,10 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
-  "参考图不存在：{src_p}": {
-    "text": "参考图不存在：{src_p}",
-    "params": [
-      "src_p"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "参考图不是有效的 base64 图片": {
     "text": "参考图不是有效的 base64 图片",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/references.py"
     ]
   },
   "参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要": {
@@ -7178,7 +6939,7 @@
   "参考图太小：至少需要 128 像素": {
     "text": "参考图太小：至少需要 128 像素",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/references.py"
     ]
   },
   "参考图太小：至少需要 {min_size} 像素": {
@@ -7196,13 +6957,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "参考图未包含完整的四格前景视图": {
-    "text": "参考图未包含完整的四格前景视图",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/triangle_budget.py"
     ]
   },
   "参考图的传法": {
@@ -7218,12 +6973,6 @@
     ],
     "files": [
       "core_daemon/vfx/cutout.py"
-    ]
-  },
-  "参考集原图与任务不一致": {
-    "text": "参考集原图与任务不一致",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "双击 {sequence} 打开时间轴：动作、特效、声音、镜头和界面各有一条轨道，可以拖动、移动和修改。": {
@@ -7442,10 +7191,10 @@
   "右视": {
     "text": "右视",
     "files": [
-      "core_daemon/agent_model_jobs.py",
       "core_daemon/component_inspection.py",
       "core_daemon/component_sheets.py",
-      "core_daemon/delivery_audit.py"
+      "core_daemon/delivery_audit.py",
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "右视图": {
@@ -7577,16 +7326,6 @@
       "core_daemon/workflow/kinds/person.py"
     ]
   },
-  "含 {n} 类重复实例组件（一次建模多处复用）": {
-    "text": "含 {n} 类重复实例组件（一次建模多处复用）",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/component_contracts.py"
-    ]
-  },
   "启动 Blender 进程失败，请检查安装路径": {
     "text": "启动 Blender 进程失败，请检查安装路径",
     "files": [
@@ -7596,7 +7335,7 @@
   "启动 agent 失败": {
     "text": "启动 agent 失败",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "启动本地 Agent 命令行失败，请检查环境配置": {
@@ -7914,7 +7653,7 @@
   "图片尚未生成或不存在": {
     "text": "图片尚未生成或不存在",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "图片是空的": {
@@ -8413,7 +8152,7 @@
   "外部 MCP 会话超时未更新，任务已中断": {
     "text": "外部 MCP 会话超时未更新，任务已中断",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "外部传入 sheet_path 不能与局部重绘或特写参数混用": {
@@ -9485,12 +9224,6 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "已取消": {
-    "text": "已取消",
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
   "已取消（已下载的部分会保留，下次可断点续传）": {
     "text": "已取消（已下载的部分会保留，下次可断点续传）",
     "files": [
@@ -9533,12 +9266,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "已在设置中关闭组件并行建模，沿用单上下文顺序建模": {
-    "text": "已在设置中关闭组件并行建模，沿用单上下文顺序建模",
-    "files": [
-      "core_daemon/component_contracts.py"
-    ]
-  },
   "已处理，继续": {
     "text": "已处理，继续",
     "files": [
@@ -9553,26 +9280,6 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "已完成 {n} 个多格式交付文件并全部通过重导核验": {
-    "text": "已完成 {n} 个多格式交付文件并全部通过重导核验",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/deliver.py"
-    ]
-  },
-  "已完成 {n} 个组件的独立并行建模与装配": {
-    "text": "已完成 {n} 个组件的独立并行建模与装配",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "已完成操作。": {
@@ -9735,13 +9442,7 @@
       "cli_name"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "已提交组件四视图生成任务": {
-    "text": "已提交组件四视图生成任务",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "已有未经当前回执验证的同名 .blend 文件": {
@@ -9818,16 +9519,6 @@
     ],
     "files": [
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "已装配 {n} 个组件，未做独立留出评分": {
-    "text": "已装配 {n} 个组件，未做独立留出评分",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": {
@@ -9973,25 +9664,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "并行任务状态文件 {name} 已损坏：{err}": {
-    "text": "并行任务状态文件 {name} 已损坏：{err}",
-    "params": [
-      "err",
-      "name"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "并行任务状态文件 {name} 格式无效": {
-    "text": "并行任务状态文件 {name} 格式无效",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
   "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": {
     "text": "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做",
     "params": [
@@ -10051,41 +9723,6 @@
     "text": "建外形失败",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
-    ]
-  },
-  "建模任务 {id}": {
-    "text": "建模任务 {id}",
-    "params": [
-      "id"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "建模失败": {
-    "text": "建模失败",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "建模完成但未达标（斜视 {isoOverall} / 正交几何 {orthoGeometry}）": {
-    "text": "建模完成但未达标（斜视 {isoOverall} / 正交几何 {orthoGeometry}）",
-    "params": [
-      "isoOverall",
-      "orthoGeometry"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "建模完成并达标（斜视 {isoOverall} / 正交几何 {orthoGeometry}）": {
-    "text": "建模完成并达标（斜视 {isoOverall} / 正交几何 {orthoGeometry}）",
-    "params": [
-      "isoOverall",
-      "orthoGeometry"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "建模网站只收一张图片，请放进图片栏，不要当附件": {
@@ -10771,12 +10408,6 @@
     ],
     "files": [
       "core_daemon/workflow/edits.py"
-    ]
-  },
-  "找不到当前任务对应的组件图": {
-    "text": "找不到当前任务对应的组件图",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "找不到待交付的模型文件：{src}": {
@@ -12203,15 +11834,6 @@
       "core_daemon/agent_files.py"
     ]
   },
-  "无效的会话编号：{sid}": {
-    "text": "无效的会话编号：{sid}",
-    "params": [
-      "sid"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "无效的候选图编号": {
     "text": "无效的候选图编号",
     "files": [
@@ -12230,7 +11852,7 @@
   "无效的媒体文件路径": {
     "text": "无效的媒体文件路径",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "无效的审核操作：{action}": {
@@ -12275,7 +11897,7 @@
   "无效的建模任务编号": {
     "text": "无效的建模任务编号",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "无效的手势参数 {field}，可选值：{allowed}": {
@@ -12324,7 +11946,7 @@
       "platform"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/triangle_budget.py"
     ]
   },
   "无效的组件参考集编号": {
@@ -12343,16 +11965,6 @@
     "text": "无效的资产 ID",
     "files": [
       "core_daemon/api.py"
-    ]
-  },
-  "无效的阶段：{stage}。task_update 只能写进行中的阶段（{stages}）；完成请调用 task_complete，失败请调用 task_fail。": {
-    "text": "无效的阶段：{stage}。task_update 只能写进行中的阶段（{stages}）；完成请调用 task_complete，失败请调用 task_fail。",
-    "params": [
-      "stage",
-      "stages"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "无效的音频分类：{category}（可选：{allowed}）。": {
@@ -12405,7 +12017,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/triangle_budget.py"
     ]
   },
   "无法可靠计数，请放大检查结构": {
@@ -12421,33 +12033,6 @@
     ],
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "无法完成任务：尚未上报任何评分轮次，且最后一轮必须包含斜视图（iso）评分": {
-    "text": "无法完成任务：尚未上报任何评分轮次，且最后一轮必须包含斜视图（iso）评分",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "无法完成任务：最后一轮的斜视图已被用于建模（construction），不能作为考核成绩": {
-    "text": "无法完成任务：最后一轮的斜视图已被用于建模（construction），不能作为考核成绩",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "无法完成任务：最后一轮评分缺少已对齐相机的斜视图（iso）成绩，不得在未考核斜视图时完成": {
-    "text": "无法完成任务：最后一轮评分缺少已对齐相机的斜视图（iso）成绩，不得在未考核斜视图时完成",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "无法完成任务：资产库里没有 asset_id={aid} 的模型，请先交付入库": {
-    "text": "无法完成任务：资产库里没有 asset_id={aid} 的模型，请先交付入库",
-    "params": [
-      "aid"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "无法打开或解码视频文件：{video_path}": {
@@ -12622,24 +12207,14 @@
   "无法读取参考图（支持 PNG / JPG / WebP）": {
     "text": "无法读取参考图（支持 PNG / JPG / WebP）",
     "files": [
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/reference_jobs.py"
+      "core_daemon/reference_jobs.py",
+      "core_daemon/references.py"
     ]
   },
   "无法读取多视图预览图": {
     "text": "无法读取多视图预览图",
     "files": [
       "core_daemon/reference_jobs.py"
-    ]
-  },
-  "无法读取并行任务状态文件 {name}：{err}": {
-    "text": "无法读取并行任务状态文件 {name}：{err}",
-    "params": [
-      "err",
-      "name"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
     ]
   },
   "无法读取托管编辑器清单文件：{exc}": {
@@ -12687,15 +12262,6 @@
       "core_daemon/auto_rig.py"
     ]
   },
-  "无法读取游戏预算配置文件：{exc}": {
-    "text": "无法读取游戏预算配置文件：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "无法读取生成视图 {key}": {
     "text": "无法读取生成视图 {key}",
     "params": [
@@ -12721,15 +12287,6 @@
     ],
     "files": [
       "core_daemon/editors.py"
-    ]
-  },
-  "无法读取评分记录文件：{exc}": {
-    "text": "无法读取评分记录文件：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "无法读取远程 MCP 配置文件：{exc}": {
@@ -13008,7 +12565,7 @@
       "name"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "最终 GLB 的{view}轮廓重合度为 {score}%。": {
@@ -13039,7 +12596,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "有 {n} 个采样时刻超过八分之一的画面是纯白，看不出形状": {
@@ -13117,19 +12674,13 @@
   "服务重启，任务已中断，请重新发起": {
     "text": "服务重启，任务已中断，请重新发起",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "服务重启，任务已中断，请重新提交": {
     "text": "服务重启，任务已中断，请重新提交",
     "files": [
       "core_daemon/reference_jobs.py"
-    ]
-  },
-  "服务重启，并行任务已暂停，可续跑未完成组件": {
-    "text": "服务重启，并行任务已暂停，可续跑未完成组件",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "未启用 Google Flow 生图": {
@@ -13212,15 +12763,6 @@
     ],
     "files": [
       "core_daemon/ai/programs.py"
-    ]
-  },
-  "未找到建模任务：{task_id}": {
-    "text": "未找到建模任务：{task_id}",
-    "params": [
-      "task_id"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "未找到待审核请求：{review_id}": {
@@ -13322,9 +12864,8 @@
   "未找到该建模任务": {
     "text": "未找到该建模任务",
     "files": [
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/component_parallel.py",
-      "core_daemon/reference_jobs.py"
+      "core_daemon/reference_jobs.py",
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "未找到该渠道配置": {
@@ -14010,7 +13551,7 @@
   "模型中没有可见网格": {
     "text": "模型中没有可见网格",
     "files": [
-      "core_daemon/agent_model_jobs.py",
+      "core_daemon/triangle_budget.py",
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
@@ -14099,7 +13640,7 @@
   "模型未达到交付标准，没有交付": {
     "text": "模型未达到交付标准，没有交付",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "模型未达标，未送交编辑器验证": {
@@ -14291,12 +13832,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "正在复核组件四视图": {
-    "text": "正在复核组件四视图",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "正在安装…": {
     "text": "正在安装…",
     "files": [
@@ -14307,16 +13842,6 @@
     "text": "正在对照参考修改方案",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "正在并行建模 {n} 个独立组件…": {
-    "text": "正在并行建模 {n} 个独立组件…",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "正在打开已保存的 Flow 项目": {
@@ -14425,12 +13950,6 @@
       "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
-  "正在规划组件": {
-    "text": "正在规划组件",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "正在解压…": {
     "text": "正在解压…",
     "files": [
@@ -14476,10 +13995,10 @@
   "正视": {
     "text": "正视",
     "files": [
-      "core_daemon/agent_model_jobs.py",
       "core_daemon/component_inspection.py",
       "core_daemon/component_sheets.py",
-      "core_daemon/delivery_audit.py"
+      "core_daemon/delivery_audit.py",
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "正视、右视和俯视图由图像模型（{provider}）根据概念图重新绘制。背面和被遮挡的结构是模型的推断，不是观测结果，请逐张核对。": {
@@ -14495,15 +14014,6 @@
     "text": "正视图",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "步骤 {sid} 未通过": {
-    "text": "步骤 {sid} 未通过",
-    "params": [
-      "sid"
-    ],
-    "files": [
-      "core_daemon/component_steps.py"
     ]
   },
   "步骤 {step} 的结果和声明的不一致：{reason}": {
@@ -15306,7 +14816,7 @@
       "other"
     ],
     "files": [
-      "core_daemon/component_parallel_assembly.py"
+      "core_daemon/assembly_interfaces.py"
     ]
   },
   "活动关节需要提供 axis（X/Y/Z 或三维向量）": {
@@ -15318,7 +14828,7 @@
   "活动部件的关节检查未通过，没有交付": {
     "text": "活动部件的关节检查未通过，没有交付",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "测试通知": {
@@ -15378,15 +14888,6 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "渲染图只能来自本任务的建模会话或截图目录：{sp}": {
-    "text": "渲染图只能来自本任务的建模会话或截图目录：{sp}",
-    "params": [
-      "sp"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "游戏低模面数评估": {
     "text": "游戏低模面数评估",
     "files": [
@@ -15413,12 +14914,6 @@
     ],
     "files": [
       "core_daemon/ui_design/engines/unreal.py"
-    ]
-  },
-  "游戏预算配置文件格式无效": {
-    "text": "游戏预算配置文件格式无效",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "源模型文件缺失或校验失败，请重新导入": {
@@ -15748,27 +15243,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "独立复核未返回有效的 review.json 决策结果": {
-    "text": "独立复核未返回有效的 review.json 决策结果",
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
-  "独立复核结果文件 review.json 无效：{err}": {
-    "text": "独立复核结果文件 review.json 无效：{err}",
-    "params": [
-      "err"
-    ],
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
-  "独立复核结果文件 review.json 格式无效": {
-    "text": "独立复核结果文件 review.json 格式无效",
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
   "独立特写已被修改，请重新生成": {
     "text": "独立特写已被修改，请重新生成",
     "files": [
@@ -15779,29 +15253,6 @@
     "text": "独立特写缺失或重复，请重新生成",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "独立组件 {n} 个、无重复件且细节负载 {load}≤{limit}，沿用单上下文顺序建模": {
-    "text": "独立组件 {n} 个、无重复件且细节负载 {load}≤{limit}，沿用单上下文顺序建模",
-    "params": [
-      "limit",
-      "load",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/component_contracts.py"
-    ]
-  },
-  "独立组件 {n} 个（≥{limit}）": {
-    "text": "独立组件 {n} 个（≥{limit}）",
-    "params": [
-      "limit",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/component_contracts.py"
     ]
   },
   "环境变量 {env_var} 仍在生效并覆盖了这次安装，请移除后重启": {
@@ -17026,7 +16477,7 @@
       "revision"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。": {
@@ -17243,7 +16694,7 @@
       "b"
     ],
     "files": [
-      "core_daemon/component_parallel_assembly.py"
+      "core_daemon/assembly_interfaces.py"
     ]
   },
   "组件 {a} 与 {b} 存在包含式严重穿插": {
@@ -17253,7 +16704,7 @@
       "b"
     ],
     "files": [
-      "core_daemon/component_parallel_assembly.py"
+      "core_daemon/assembly_interfaces.py"
     ]
   },
   "组件 {a} 与 {b} 存在非预期穿插": {
@@ -17276,7 +16727,7 @@
       "tol"
     ],
     "files": [
-      "core_daemon/component_parallel_assembly.py"
+      "core_daemon/assembly_interfaces.py"
     ]
   },
   "组件 {a} 与 {b} 穿插体积达 {pct}%（上限 {cap}%）": {
@@ -17288,82 +16739,7 @@
       "pct"
     ],
     "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "组件 {cid} 引用的资产文件不存在：{aid}": {
-    "text": "组件 {cid} 引用的资产文件不存在：{aid}",
-    "params": [
-      "aid",
-      "cid"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件 {cid} 独立复核未通过": {
-    "text": "组件 {cid} 独立复核未通过",
-    "params": [
-      "cid"
-    ],
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
-  "组件 {cid} 的 component_result.json 缺少 asset_id 或 glb_path": {
-    "text": "组件 {cid} 的 component_result.json 缺少 asset_id 或 glb_path",
-    "params": [
-      "cid"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件 {cid} 的 glb_path 无效或文件不存在：{path}": {
-    "text": "组件 {cid} 的 glb_path 无效或文件不存在：{path}",
-    "params": [
-      "cid",
-      "path"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件 {cid} 的结果文件无法解析：{exc}": {
-    "text": "组件 {cid} 的结果文件无法解析：{exc}",
-    "params": [
-      "cid",
-      "exc"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件 {cid} 的结果文件格式无效，需要 JSON 对象": {
-    "text": "组件 {cid} 的结果文件格式无效，需要 JSON 对象",
-    "params": [
-      "cid"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件 {cid} 缺少已完成的模型文件，无法装配": {
-    "text": "组件 {cid} 缺少已完成的模型文件，无法装配",
-    "params": [
-      "cid"
-    ],
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "组件 {cid} 缺少结果文件 component_result.json": {
-    "text": "组件 {cid} 缺少结果文件 component_result.json",
-    "params": [
-      "cid"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
+      "core_daemon/assembly_interfaces.py"
     ]
   },
   "组件 {key} 包含异常三角面或无效 UV，请修订该件": {
@@ -17393,7 +16769,7 @@
       "tris"
     ],
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件三角面数 {tris} 高于预算 {budget}，装配减面阶段将压缩": {
@@ -17403,7 +16779,7 @@
       "tris"
     ],
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件互相包含：{parts}": {
@@ -17422,19 +16798,13 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件参考集为空，无法生成组件契约": {
     "text": "组件参考集为空，无法生成组件契约",
     "files": [
       "core_daemon/component_contracts.py"
-    ]
-  },
-  "组件参考集版本不匹配": {
-    "text": "组件参考集版本不匹配",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "组件参考集缺少有效的目标长度 targetLength": {
@@ -17449,12 +16819,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "组件后处理检查未通过": {
-    "text": "组件后处理检查未通过",
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
   "组件四视图": {
     "text": "组件四视图",
     "files": [
@@ -17465,12 +16829,6 @@
     "text": "组件四视图与原始整图完全一致，请传入独立组件的四视图",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "组件四视图已核对": {
-    "text": "组件四视图已核对",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "组件四视图必须由图像模型从整图生成，不接受 {fields}。请提供 description 与 details，或传入生图结果 sheet_path": {
@@ -17529,7 +16887,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件存在 {n} 个零面积贴图 UV 三角面，请重新展开 UV": {
@@ -17539,37 +16897,13 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件尚未赋予材质，建议按契约材质与色板配置 PBR 材质": {
     "text": "组件尚未赋予材质，建议按契约材质与色板配置 PBR 材质",
     "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
-  "组件并行建模失败": {
-    "text": "组件并行建模失败",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "组件并行建模未完成，可重试失败组件": {
-    "text": "组件并行建模未完成，可重试失败组件",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "组件并行建模模式仅支持 auto 或 off": {
-    "text": "组件并行建模模式仅支持 auto 或 off",
-    "files": [
-      "core_daemon/ai/programs.py"
-    ]
-  },
-  "组件建模失败": {
-    "text": "组件建模失败",
-    "files": [
-      "core_daemon/component_parallel.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件有 {n} 张贴图分辨率超过契约上限 {cap}px": {
@@ -17580,7 +16914,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件细节对照不可用。{reason}": {
@@ -17605,19 +16939,19 @@
   "组件缺少 PBR 材质定义": {
     "text": "组件缺少 PBR 材质定义",
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件网格为空（0 三角面）": {
     "text": "组件网格为空（0 三角面）",
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件网格没有有效三角面": {
     "text": "组件网格没有有效三角面",
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件轮廓与四视图平均重合率仅 {iou}%（低于 {min_iou}%），请对照 sheet.png 修正外形": {
@@ -17627,7 +16961,7 @@
       "min_iou"
     ],
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件轮廓平均重合率 {iou}%，建议检查四视图贴合度": {
@@ -17636,7 +16970,7 @@
       "iou"
     ],
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组件长宽高比例与契约 sizeYUp 偏差 {err}（实际 {actual}，目标 {target}）": {
@@ -17647,23 +16981,13 @@
       "target"
     ],
     "files": [
-      "core_daemon/component_steps.py"
+      "core_daemon/component_checks.py"
     ]
   },
   "组装前需要补充 center_y_up、size_y_up": {
     "text": "组装前需要补充 center_y_up、size_y_up",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "细节与接口负载 {load} 超过单上下文上限 {limit}": {
-    "text": "细节与接口负载 {load} 超过单上下文上限 {limit}",
-    "params": [
-      "limit",
-      "load"
-    ],
-    "files": [
-      "core_daemon/component_contracts.py"
     ]
   },
   "经验内容包含非法控制字符": {
@@ -17686,12 +17010,6 @@
     ],
     "files": [
       "core_daemon/skill_store.py"
-    ]
-  },
-  "绑定任务时自动读取原图，无需另传路径": {
-    "text": "绑定任务时自动读取原图，无需另传路径",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "绑骨、套用与导出": {
@@ -18256,7 +17574,7 @@
   "背视": {
     "text": "背视",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "背面": {
@@ -18420,15 +17738,6 @@
     "text": "自动修复改变了部件名称或轴心，已回退保留原高模",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "自动启用组件并行：{reasons}": {
-    "text": "自动启用组件并行：{reasons}",
-    "params": [
-      "reasons"
-    ],
-    "files": [
-      "core_daemon/component_contracts.py"
     ]
   },
   "自动站位 x": {
@@ -18667,39 +17976,6 @@
       "core_daemon/component_build.py"
     ]
   },
-  "装配复核未返回有效的 assembly_result.json 决策结果": {
-    "text": "装配复核未返回有效的 assembly_result.json 决策结果",
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "装配复核未通过且未指定返工组件": {
-    "text": "装配复核未通过且未指定返工组件",
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "装配复核结果文件 assembly_result.json 无效：{err}": {
-    "text": "装配复核结果文件 assembly_result.json 无效：{err}",
-    "params": [
-      "err"
-    ],
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "装配复核结果文件 assembly_result.json 格式无效": {
-    "text": "装配复核结果文件 assembly_result.json 格式无效",
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "装配复核要求返工该组件": {
-    "text": "装配复核要求返工该组件",
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
   "装配存在互不相连的结构": {
     "text": "装配存在互不相连的结构",
     "files": [
@@ -18715,41 +17991,6 @@
     ],
     "files": [
       "core_daemon/assembly_constraints.py"
-    ]
-  },
-  "装配报告与组件或库内模型不匹配": {
-    "text": "装配报告与组件或库内模型不匹配",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "装配报告或交付文件缺失": {
-    "text": "装配报告或交付文件缺失",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "装配报告路径不匹配": {
-    "text": "装配报告路径不匹配",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "装配接口在 {n} 轮返工后仍未贴合：{reasons}": {
-    "text": "装配接口在 {n} 轮返工后仍未贴合：{reasons}",
-    "params": [
-      "n",
-      "reasons"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "装配清单缺少资产类别 category": {
-    "text": "装配清单缺少资产类别 category",
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
     ]
   },
   "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": {
@@ -19087,22 +18328,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "评分日志第 {line} 行格式无效：{exc}": {
-    "text": "评分日志第 {line} 行格式无效：{exc}",
-    "params": [
-      "exc",
-      "line"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "评分记录文件格式无效": {
-    "text": "评分记录文件格式无效",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "评审图渲染失败": {
     "text": "评审图渲染失败",
     "files": [
@@ -19134,12 +18359,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "该任务采用独立留出评分，不能切换为组件装配": {
-    "text": "该任务采用独立留出评分，不能切换为组件装配",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "该历史会话缺少可重试参数，请重新发送指令": {
     "text": "该历史会话缺少可重试参数，请重新发送指令",
     "files": [
@@ -19155,7 +18374,7 @@
   "该建模任务仍在运行中": {
     "text": "该建模任务仍在运行中",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "该概念图草稿已确认并开始建模，请新建草稿": {
@@ -19218,30 +18437,12 @@
       "core_daemon/ui_design/engines/unreal.py"
     ]
   },
-  "请上传一张完整概念图或整机四视图": {
-    "text": "请上传一张完整概念图或整机四视图",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "请交付本次组件参考集装配入库的模型": {
-    "text": "请交付本次组件参考集装配入库的模型",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "请从列出的结果里选一个": {
     "text": "请从列出的结果里选一个",
     "files": [
       "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
-    ]
-  },
-  "请使用任务最新的 componentSetId 作为 job_id": {
-    "text": "请使用任务最新的 componentSetId 作为 job_id",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "请使用有效的 PNG、JPEG 或 WebP 参考图": {
@@ -19255,12 +18456,6 @@
     "files": [
       "core_daemon/references.py",
       "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "请先使用 task_id 准备并复核组件图": {
-    "text": "请先使用 task_id 准备并复核组件图",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "请先填写 API Key 再一键获取模型列表": {
@@ -19460,12 +18655,6 @@
     ],
     "files": [
       "core_daemon/workflow/website_steps.py"
-    ]
-  },
-  "请打开每件 inspectionPath，对照生成图检查彩色与白模，再提交 deliverables.componentReviews": {
-    "text": "请打开每件 inspectionPath，对照生成图检查彩色与白模，再提交 deliverables.componentReviews",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "请指定一个资产 ID 或本地 GLB": {
@@ -19680,12 +18869,6 @@
     "text": "请选择 .glb 模型文件",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "请选择一种建模流程及其质量档位": {
-    "text": "请选择一种建模流程及其质量档位",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "请选择一种输入，组件参考集、资产 ID、本地 GLB、四视图或正交视图": {
@@ -20292,7 +19475,7 @@
   "运行 agent 异常": {
     "text": "运行 agent 异常",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "运行 {cli_name} 命令行异常：{exc}": {
@@ -20302,7 +19485,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "运行失败：{title}": {
@@ -21348,12 +20531,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "部分组件需重新生成": {
-    "text": "部分组件需重新生成",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "都不是": {
     "text": "都不是",
     "files": [
@@ -21798,12 +20975,6 @@
       "core_daemon/formats.py"
     ]
   },
-  "需要一张四视图才能评分。请上传四视图。": {
-    "text": "需要一张四视图才能评分。请上传四视图。",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "需要一张概念图": {
     "text": "需要一张概念图",
     "files": [
@@ -22050,7 +21221,7 @@
   "顶视": {
     "text": "顶视",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/single_asset_jobs.py"
     ]
   },
   "项目内仍有资产，请先指定接收项目或清空后再删除": {
@@ -22333,7 +21504,6 @@
     "context": "list separator",
     "files": [
       "core_daemon/api.py",
-      "core_daemon/component_contracts.py",
       "core_daemon/scene_director.py"
     ]
   },
@@ -22344,12 +21514,6 @@
     ],
     "files": [
       "core_daemon/scene_design/camera.py"
-    ]
-  },
-  "；未做斜视防掉分检查": {
-    "text": "；未做斜视防掉分检查",
-    "files": [
-      "core_daemon/deliver.py"
     ]
   }
 }

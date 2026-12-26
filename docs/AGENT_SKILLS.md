@@ -43,7 +43,7 @@ A skill is what an agent has to know for one kind of work. A step of a workflow 
   - When a call enters or advances a workflow stage, the response carries a `skill` object next to `nextHint`:
     - First time that chapter is needed in the job/session: `{"name": "<skill>[/<chapter>]", "inlined": true, "content": "<trimmed to <= 60 lines>"}`.
     - Subsequent calls in the same job/session mapping to the same chapter: `{"name": "<skill>[/<chapter>]", "inlined": false}` (name only, avoiding duplicate token cost).
-  - Job keys (`sa_*`, `cd_*`, `cs_*`, `am_*`, `asm_*`, `scn_*`, UI `projectId`) scope delivery per job; calls without a job ID fall back to the MCP session/turn key.
+  - Job keys (`sa_*`, `cd_*`, `cs_*`, `asm_*`, `scn_*`, UI `projectId`) scope delivery per job; calls without a job ID fall back to the MCP session/turn key.
 - **Automatic error recovery**: when any tool returns `ok: false`, `extract_error_recovery` matches the stable code in `error.details.code`, then `error.code` (and known message patterns) against `assetstudio-modeling/reference-errors.md` and inlines the matching recovery section on the first occurrence in that job/session.
 - **Explicit access stays available**:
   - `studio_info(action="skill")` with no `name` lists all skills and chapters; with `params={"name": "<skill>[/<chapter>]"}` (or `params={"name": "<skill>", "chapter": "<chapter>"}`) returns the full text.

@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 import pytest
 
-from core_daemon.component_steps import get_step_handler
+from core_daemon.component_checks import uv_material_check
 from core_daemon.delivery_audit import (
     _count_hard_edges_inside_uv_islands,
     _Mapping,
@@ -224,7 +224,7 @@ def test_partial_uv_collapse_excludes_only_affected_area_of_each_map(tmp_path):
     assert result["mappedTextureAreaPct"] == surface["inferredAreaPct"] == surface["normalAreaPct"] == 20
     assert surface["roughnessAreaPct"] == surface["metallicRoughnessAreaPct"] == 100
     assert surface["invalidMapCount"] == surface["invalidUvMapCount"] == 1
-    step = get_step_handler("uv_material_check")({"contract": {}, "master_path": path, "audit": result})
+    step = uv_material_check({"contract": {}, "master_path": path, "audit": result})
     assert not step["ok"] and len(step["issues"]) == 1 and "UV" in step["issues"][0]
 
 
