@@ -305,9 +305,10 @@ def _discover_windows_registry(kind: EditorKind) -> Path | None:
 def _discover_disk_scan(kind: EditorKind) -> Path | None:
     if os.name != "nt":
         return None
-    roots = [Path(d + ":/") for d in "CDEFGH" if Path(d + ":/").is_dir()]
+    # `os.path` says no about a drive that is locked, where `Path` would raise and keep the other drives from being looked at.
+    roots = [Path(d + ":/") for d in "CDEFGH" if os.path.isdir(d + ":/")]
     local_app = os.environ.get("LOCALAPPDATA", "")
-    extra_roots = [Path(local_app)] if local_app and Path(local_app).is_dir() else []
+    extra_roots = [Path(local_app)] if os.path.isdir(local_app) else []
 
     patterns: dict[EditorKind, list[str]] = {
         "blender": [
@@ -341,9 +342,8 @@ def _discover_disk_scan(kind: EditorKind) -> Path | None:
     for base in roots + extra_roots:
         for pat in patterns[kind]:
             for match in glob.glob(str(base / pat)):
-                p = Path(match)
-                if p.is_file():
-                    found.append(p.resolve())
+                if os.path.isfile(match):
+                    found.append(Path(match).resolve())
     if not found:
         return None
     found.sort(key=_path_version_key, reverse=True)
@@ -381,7 +381,7 @@ def _unity_hub_candidates() -> list[Path]:
     exe_names = EDITOR_SPECS["unity"]["exeNames"]
     found: list[Path] = []
     hub_json = hub / "editors.json"
-    if hub_json.is_file():
+    if os.path.isfile(hub_json):
         try:
             data = json.loads(hub_json.read_text(encoding="utf-8"))
             if isinstance(data, dict):
@@ -395,7 +395,7 @@ def _unity_hub_candidates() -> list[Path]:
         except Exception:
             pass
     secondary = hub / "secondaryInstallPath.json"
-    if secondary.is_file():
+    if os.path.isfile(secondary):
         try:
             base = json.loads(secondary.read_text(encoding="utf-8"))
             if isinstance(base, str) and base.strip():
@@ -667,7 +667,7 @@ def _unity_version_from_path(exe: Path) -> str | None:
     # Unity Hub's own registry of installed editors maps install location -> version
     hub = _unity_hub_dir()
     hub_json = hub / "editors.json" if hub else None
-    if hub_json is not None and hub_json.is_file():
+    if hub_json is not None and os.path.isfile(hub_json):
         try:
             data = json.loads(hub_json.read_text(encoding="utf-8"))
             for key, item in (data.items() if isinstance(data, dict) else []):

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from core_daemon import editors
 from core_daemon.api import create_app
 from core_daemon.store import Store
 
@@ -36,3 +37,29 @@ def test_a_program_the_user_picks_is_used_until_the_choice_is_cleared(tmp_path: 
         assert row["downloadUrl"].startswith("https://") and row["purpose"], name
     blender = status["editors"]["blender"]
     assert blender["required"] is True and blender["downloadUrl"].startswith("https://www.blender.org/")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="lays the drives of Windows out as folders")
+def test_a_locked_drive_does_not_hide_a_program_on_another_one(tmp_path: Path, monkeypatch):
+    class Windows:
+        name = "nt"
+
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+    program = tmp_path / "D:" / "Program Files" / "Blender Foundation" / "Blender 5.2" / "blender.exe"
+    program.parent.mkdir(parents=True)
+    program.write_bytes(b"")
+    (tmp_path / "C:").mkdir()
+    ask = os.stat
+
+    def locked(path, *args, **options):
+        if str(path).startswith("C:"):
+            raise PermissionError(13, "Access is denied", str(path))
+        return ask(path, *args, **options)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(os, "stat", locked)
+    monkeypatch.setattr(editors, "os", Windows())
+    assert editors._discover_disk_scan("blender") == program
