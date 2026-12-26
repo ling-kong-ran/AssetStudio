@@ -3369,5 +3369,7 @@
   "模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟": "Das Modell hat nicht gesehen, wie dieser Effekt jetzt aussieht: Sein Gas wurde auf diesem Computer noch nicht simuliert",
   "已启动建模任务：{name}": "Modellierung gestartet: {name}",
   "对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录": "Das Chat-Modell „{model}“ nimmt nur ein Bild auf einmal an. Es bekommt die {n} Bilder daher nacheinander zu sehen, kann keine zwei nebeneinander vergleichen und stützt sich auf seine eigenen Notizen",
-  "模型要再看一次第 {n} 张图": "Das Modell möchte Bild {n} noch einmal ansehen"
+  "模型要再看一次第 {n} 张图": "Das Modell möchte Bild {n} noch einmal ansehen",
+  "{layer}：噪声流动 {asked} 在 {seconds} 秒的循环里接不上，改用 {used}": "{layer}: Der Rauschfluss {asked} schließt sich in der Schleife von {seconds} s nicht, daher wird {used} verwendet",
+  "{layer}：来源图层没有产生事件，这一层不会出现": "{layer}: Die Quellebene hat keine Ereignisse erzeugt, daher erscheint diese Ebene nicht"
 }

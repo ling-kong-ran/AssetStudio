@@ -2762,6 +2762,27 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "{layer}：噪声流动 {asked} 在 {seconds} 秒的循环里接不上，改用 {used}": {
+    "text": "{layer}：噪声流动 {asked} 在 {seconds} 秒的循环里接不上，改用 {used}",
+    "params": [
+      "asked",
+      "layer",
+      "seconds",
+      "used"
+    ],
+    "files": [
+      "core_daemon/vfx/compile.py"
+    ]
+  },
+  "{layer}：来源图层没有产生事件，这一层不会出现": {
+    "text": "{layer}：来源图层没有产生事件，这一层不会出现",
+    "params": [
+      "layer"
+    ],
+    "files": [
+      "core_daemon/vfx/compile.py"
+    ]
+  },
   "{locale} 没有 {key} 的翻译": {
     "text": "{locale} 没有 {key} 的翻译",
     "params": [

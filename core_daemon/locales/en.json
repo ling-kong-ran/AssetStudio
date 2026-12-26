@@ -3330,5 +3330,7 @@
   "模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟": "The model did not see how this effect looks now: its gas has not been simulated on this computer yet",
   "已启动建模任务：{name}": "Modelling task started: {name}",
   "对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录": "The chat model “{model}” takes one picture at a time, so it is shown the {n} pictures one after another. It cannot compare two side by side and works from its own notes",
-  "模型要再看一次第 {n} 张图": "The model wants to look at picture {n} again"
+  "模型要再看一次第 {n} 张图": "The model wants to look at picture {n} again",
+  "{layer}：噪声流动 {asked} 在 {seconds} 秒的循环里接不上，改用 {used}": "{layer}: the noise flow {asked} does not close within the {seconds} s loop, so {used} is used",
+  "{layer}：来源图层没有产生事件，这一层不会出现": "{layer}: its source layer produced no events, so this layer will not appear"
 }

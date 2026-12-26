@@ -3407,5 +3407,7 @@
   "模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟": "O modelo não viu como este efeito está agora: o gás dele ainda não foi simulado neste computador",
   "已启动建模任务：{name}": "Modelagem iniciada: {name}",
   "对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录": "O modelo de diálogo “{model}” aceita só uma imagem por vez, então as {n} imagens são mostradas uma após a outra. Ele não consegue comparar duas lado a lado e se baseia nas próprias anotações",
-  "模型要再看一次第 {n} 张图": "O modelo quer ver a imagem {n} de novo"
+  "模型要再看一次第 {n} 张图": "O modelo quer ver a imagem {n} de novo",
+  "{layer}：噪声流动 {asked} 在 {seconds} 秒的循环里接不上，改用 {used}": "{layer}: o fluxo de ruído {asked} não fecha no loop de {seconds} s, então é usado {used}",
+  "{layer}：来源图层没有产生事件，这一层不会出现": "{layer}: a camada de origem não gerou nenhum evento, então esta camada não vai aparecer"
 }
