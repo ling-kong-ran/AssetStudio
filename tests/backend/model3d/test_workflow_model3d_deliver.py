@@ -421,7 +421,8 @@ def checkable(ctx, monkeypatch):
     monkeypatch.setattr(material_process, "run_light_check", even_light)
 
     def state(model: Path, limit: int = 3000) -> dict:
-        state = {"name": "Crate", "assetType": "rigid_assembly", "engines": ["unity"], "budget": budget(limit), "baked": {"path": str(model)}}
+        state = {"name": "Crate", "assetType": "rigid_assembly", "engines": ["unity"], "budget": budget(limit), "baked": {"path": str(model)},
+                 "master": {"path": str(model)}}  # archived before the delivery begins
         state |= ds.lod(state)
         return state | ds.collider(state)
 

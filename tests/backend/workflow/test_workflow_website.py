@@ -141,8 +141,8 @@ def test_without_the_desktop_app_or_a_program_that_can_do_it_nothing_starts(rt, 
 
 def test_its_own_stored_input_starts_it_again(rt, sites, glb, other) -> None:
     sites.script = [lambda visit: visit.make(glb), lambda visit: visit.make(other)]
-    first = finish(rt, start(rt, imageBase64=picture(), attachments=[]))
-    again = finish(rt, rt.start(WORKFLOW, first["input"])["run_id"])
+    first = rt.detail(finish(rt, start(rt, imageBase64=picture(), attachments=[]))["run_id"])
+    again = rt.detail(finish(rt, rt.start(WORKFLOW, first["input"])["run_id"])["run_id"])
     assert first["input"] == again["input"] and set(first["input"]) == {"site", "prompt", "referencePath"}
     assert sites.visits[0].task.id != sites.visits[1].task.id, "another run wants another model"
 

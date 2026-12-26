@@ -189,6 +189,25 @@ def _effects_after_a_film(world: World) -> None:
     world.model = model
 
 
+def _effect_of_parts(world: World) -> None:
+    """An effect of two parts at work at the same time, each with a texture of its own."""
+    _effects(world)
+    whole = world.model("")
+    shared, layer = whole["graph"]["design"], next(row for row in whole["graph"]["layers"] if (row.get("look") or {}).get("mask", {}).get("type") == "image")
+    phase = shared["phases"][0]["id"]
+
+    def model(question: str) -> dict[str, Any]:
+        part = _task(question).get("componentContract")
+        if part is None:
+            return {"title": "Made", "category": schema.CATEGORIES[0], "design": shared, "outputs": [{"id": "alone", "components": ["left"]}],
+                    "components": [{"id": name, "goal": name, "layers": [name], "after": [], "locked": False} for name in ("left", "right")]}
+        name = part["id"]
+        own = {**layer, "id": name, "name": name, "phase": phase, "look": {**layer["look"], "mask": {**layer["look"]["mask"], "texture": f"sign_{name}"}}}
+        return {**whole, "title": name, "graph": {"version": schema.VERSION, "design": shared, "layers": [own], "textures": {f"sign_{name}": {"prompt": f"a crack on the {name}"}}}}
+
+    world.model = model
+
+
 def _on_stage(page: FakePage, code: str, argument: Any) -> Any:
     """The page of the effects and scenes: a square where something is to be seen."""
     if "capture(i)" in code:
@@ -210,6 +229,7 @@ DESIGNS = [
     Flow("a changed motion", "motion.edit", lambda w: {"prompt": "deeper", "context": {"assetId": _breath(w, "old")}}, _motions),
     Flow("a new effect", "vfx.standard", lambda w: {"prompt": "a shield"}, _effects),
     Flow("an effect after a video", "vfx.standard", lambda w: {"prompt": "a shield", "attachments": clip(w.store, 6)}, _effects_after_a_film),
+    Flow("an effect of two parts", "vfx.standard", lambda w: {"prompt": "a shield", "assembly": "plan"}, _effect_of_parts),
     Flow("new interfaces", "ui.make", lambda w: {"prompt": "postcards"}, _interfaces),
     Flow("a changed interface", "ui.edit", lambda w: {"prompt": "greet", "context": _artboard(w)}, _interfaces),
 ]

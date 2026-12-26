@@ -1725,7 +1725,8 @@ class WorkflowRuntime:
             "closed": closed,
             # Of a paid run: ended before one of these steps starts, its credits come back.
             "refundUntil": run["package"]["front"]["cloud"]["first"] if run["package"] else [],
-            "input": run.get("input") or {},
+            # What it was started with, as it can be handed in again. `selection` of the summary names who works on it.
+            "input": {key: value for key, value in (run.get("input") or {}).items() if key != "_selection"},
             "inputPicture": files.input_picture(run.get("input"), folder),
             "stages": [{"id": stage.id, "label": stage.label, "rerunNodeId": stage_targets.get(stage.id),
                         "seconds": _elapsed(stage_spans.get(stage.id, []))}
