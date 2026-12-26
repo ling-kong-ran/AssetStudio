@@ -299,6 +299,45 @@ def test_treadmill_walk_cycle_detects_contacts_and_stays_grounded(tmp_path, stor
     assert np.ptp(after[:, 2]) - np.ptp(before[:, 2]) < 0.03
 
 
+def test_a_motion_is_worked_out_over_all_its_frames_at_once(monkeypatch):
+    """What a frame costs in Python is paid once and not for each of them, or a motion of a few minutes takes half a minute to open."""
+    calls: list[str] = []
+    for name in ("_trs_to_mat4", "_quat_slerp"):
+        plain = getattr(edit, name)
+        monkeypatch.setattr(edit, name, lambda *a, name=name, plain=plain: calls.append(name) or plain(*a))
+
+    def cost(frames):
+        clip = edit._SampledClip(edit._load_glb(production.find_demo_walk_glb()), 0, 30.0, skeleton_standard="quaternius_ual")
+        tracks = {key: clip.track(*key) for key in clip.channels}
+        clip.times = np.arange(frames) / 30
+        for key, values in tracks.items():
+            clip.set_track(*key, values[np.arange(frames) % (len(values) - 1)])
+        data = clip.bake()
+        calls.clear()
+        edit.retarget_motion(data, production.find_mannequin_glb("female"), source_skeleton_standard="quaternius_ual", target_skeleton_standard="assetstudio_mannequin")
+        edit.default_motion_document(data, "long", 0, skeleton_standard="quaternius_ual")
+        return len(calls)
+
+    assert cost(300) == cost(30)
+
+
+@pytest.mark.parametrize("interp", ["LINEAR", "STEP"])
+def test_a_rotation_track_goes_the_short_way_and_stands_still_outside_of_its_keys(interp):
+    turns = np.random.default_rng(3).normal(size=(5, 4))
+    turns = np.vstack([turns, -turns[-1] + 1e-4])  # the last two are nearly the same turn, written the other way round
+    turns /= np.linalg.norm(turns, axis=1, keepdims=True)
+    keys = np.array([0, .1, .1, .4, 1, 1.5])  # two at one moment: the later one counts
+    moments = np.concatenate([np.linspace(-.3, 1.8, 43), keys])
+
+    def one(t):
+        after = int(np.searchsorted(keys, t, side="right"))
+        if after in (0, len(keys)):
+            return turns[max(after - 1, 0)]
+        return turns[after - 1] if interp == "STEP" else edit._quat_slerp(turns[after - 1], turns[after], (t - keys[after - 1]) / (keys[after] - keys[after - 1]))
+
+    assert edit._sample_rotation_track(keys, turns, interp, moments) == pytest.approx(np.array([one(t) for t in moments]), abs=1e-12)
+
+
 def test_a_map_read_from_the_shape_is_only_used_once_the_user_saves_it(tmp_path, store, client):
     motion_id = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]["id"]
     names = {joint: f"CustomJoint_{i:02d}" for i, joint in enumerate(motion_engine.JOINT_ORDER)}

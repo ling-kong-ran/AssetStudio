@@ -831,6 +831,74 @@ def _trs_to_mat4(t: np.ndarray, q: np.ndarray, s: np.ndarray) -> np.ndarray:
     return m
 
 
+def _quats_to_mat3s(qs: np.ndarray) -> np.ndarray:
+    x, y, z, w = _quat_normalize_batch(qs).T
+    return np.stack([
+        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y),
+        2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x),
+        2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y),
+    ], axis=1).reshape(-1, 3, 3)
+
+
+def _trs_to_mat4s(t: np.ndarray, qs: np.ndarray, s: np.ndarray) -> np.ndarray:
+    """One matrix for every rotation. The place and the scale may be one for all of them."""
+    m = np.zeros((len(qs), 4, 4), dtype=np.float64)
+    m[:, :3, :3] = _quats_to_mat3s(qs) * np.asarray(s, dtype=np.float64)[..., None, :]
+    m[:, :3, 3] = t
+    m[:, 3, 3] = 1.0
+    return m
+
+
+def _parents_first(nodes: set[int], parent_of: dict[int, int]) -> list[int]:
+    """These nodes and all above them, every parent before its children."""
+    order: dict[int, None] = {}
+    for node in sorted(nodes):
+        chain: list[int] = []
+        cur: int | None = node
+        while cur is not None and cur not in order:
+            chain.append(cur)
+            cur = parent_of.get(cur)
+        order.update(dict.fromkeys(reversed(chain)))
+    return list(order)
+
+
+def _world_over_time(order: list[int], parent_of: dict[int, int], places: dict[int, np.ndarray], turns: dict[int, np.ndarray],
+                     scales: list[np.ndarray], root: np.ndarray) -> dict[int, np.ndarray]:
+    """The matrix of every node at every frame, seen through `root`. `turns` has a rotation for each frame, `places` one place or one for each."""
+    world: dict[int, np.ndarray] = {}
+    for node in order:
+        parent = parent_of.get(node)
+        world[node] = (root if parent is None else world[parent]) @ _trs_to_mat4s(places[node], turns[node], scales[node])
+    return world
+
+
+def _turned_over_time(node: int | None, parent_of: dict[int, int], turns: dict[int, np.ndarray], frames: np.ndarray) -> np.ndarray:
+    """How a node is turned in the scene at these frames."""
+    chain: list[int] = []
+    while node is not None:
+        chain.append(node)
+        node = parent_of.get(node)
+    turned = np.tile([0.0, 0.0, 0.0, 1.0], (len(frames), 1))
+    for one in reversed(chain):
+        turned = _quat_normalize_batch(_quat_mul_batch(turned, turns[one][frames]))
+    return turned
+
+
+def _from_world(world_turns: np.ndarray, above: np.ndarray) -> np.ndarray:
+    """Turns in the scene as turns below a parent that is turned like `above`."""
+    return _quat_normalize_batch(_quat_mul_batch(_quat_mul_batch(above * [-1.0, -1.0, -1.0, 1.0], world_turns), above))
+
+
+def _dots(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.einsum("ij,ij->i", a, b)
+
+
+def _directions(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Vectors of length 1, and how long they were."""
+    lengths = np.linalg.norm(v, axis=1)
+    return v / np.maximum(lengths, 1e-12)[:, None], lengths
+
+
 def _ensure_node_trs(node: dict[str, Any]) -> None:
     """Convert a glTF node with 'matrix' to TRS so animation channels are spec-valid."""
     if "matrix" not in node:
@@ -951,28 +1019,29 @@ def _sample_rotation_track(
     interp: str,
     query_times: np.ndarray,
 ) -> np.ndarray:
-    n_keys = len(times)
-    out = np.empty((len(query_times), 4), dtype=np.float64)
-    for i, t_val in enumerate(query_times):
-        t = float(t_val)
-        if n_keys == 1 or t <= float(times[0]):
-            out[i] = quats[0]
-            continue
-        if t >= float(times[-1]):
-            out[i] = quats[-1]
-            continue
-        idx = int(np.searchsorted(times, t, side="right")) - 1
-        idx = max(0, min(n_keys - 2, idx))
-        if interp == "STEP":
-            out[i] = quats[idx]
-            continue
-        dt = float(times[idx + 1] - times[idx])
-        if dt <= 1e-12:
-            out[i] = quats[idx + 1]
-        else:
-            alpha = (t - float(times[idx])) / dt
-            out[i] = _quat_slerp(quats[idx], quats[idx + 1], alpha)
-    return out
+    lo, hi, alpha = _between_keys(times, interp, query_times)
+    a, b = _quat_normalize_batch(quats[lo]), _quat_normalize_batch(quats[hi])
+    dot = _dots(a, b)
+    b = np.where(dot[:, None] < 0.0, -b, b)
+    angle = np.arccos(np.minimum(np.abs(dot), 1.0))
+    close = np.abs(dot) > 0.999995
+    sine = np.where(close, 1.0, np.sin(angle))
+    before = np.where(close, 1.0 - alpha, np.sin((1.0 - alpha) * angle) / sine)
+    after = np.where(close, alpha, np.sin(alpha * angle) / sine)
+    out = _quat_normalize_batch(before[:, None] * a + after[:, None] * b)
+    return np.where((lo == hi)[:, None], quats[lo], out)
+
+
+def _between_keys(times: np.ndarray, interp: str, query_times: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(key before, key after, share of the way between them) for each moment. Before the first and after the last key nothing moves."""
+    query = np.asarray(query_times, dtype=np.float64)
+    last = len(times) - 1
+    lo = np.clip(np.searchsorted(times, query, side="right") - 1, 0, last)
+    lo = np.where(query <= times[0], 0, lo)
+    hi = lo if interp == "STEP" else np.minimum(lo + 1, last)
+    long = np.asarray(times[hi] - times[lo], dtype=np.float64)
+    lo = np.where(long <= 1e-12, hi, lo)
+    return lo, hi, np.clip((query - times[lo]) / np.where(lo == hi, 1.0, long), 0.0, 1.0) * (lo != hi)
 
 
 # ---------------------------------------------------------------------------
@@ -2427,29 +2496,7 @@ def _enforce_anti_clipping(
         if m3 is not None:
             relevant_leaves.add(m3)
 
-    # Build topological ancestor set for FK evaluation
-    needed: set[int] = set()
-    for leaf in relevant_leaves:
-        cur: int | None = leaf
-        while cur is not None and cur not in needed:
-            needed.add(cur)
-            cur = dst_parent_of.get(cur)
-
-    topo: list[int] = []
-    visited: set[int] = set()
-
-    def _visit(idx: int) -> None:
-        if idx in visited or idx not in needed:
-            return
-        p = dst_parent_of.get(idx)
-        if p is not None:
-            _visit(p)
-        visited.add(idx)
-        topo.append(idx)
-
-    for idx in sorted(needed):
-        _visit(idx)
-
+    order = _parents_first(relevant_leaves, dst_parent_of)
     total_corrected = 0
 
     for _side, sign, ua_idx, la_idx, ha_idx, m2_idx, m3_idx in arm_sides:
@@ -2460,7 +2507,7 @@ def _enforce_anti_clipping(
 
         # Pre-sample needed node tracks on this arm's exact timestamp grid
         sampled_qs: dict[int, np.ndarray] = {}
-        for idx in topo:
+        for idx in order:
             if idx in rot_tracks_by_dst_node:
                 rt, rq, ri = rot_tracks_by_dst_node[idx]
                 if len(rt) == n_frames and np.allclose(rt, times, atol=1e-6):
@@ -2470,185 +2517,96 @@ def _enforce_anti_clipping(
             else:
                 sampled_qs[idx] = np.tile(dst_local_qs[idx], (n_frames, 1))
 
-        sampled_hips_t: np.ndarray | None = None
+        places = dict(enumerate(dst_local_ts))
         if hips_trans_track is not None:
-            ht_t, ht_v, ht_i = hips_trans_track
-            sampled_hips_t = _sample_vec3_track(ht_t, ht_v, ht_i, times)
+            places[hips_idx] = _sample_vec3_track(*hips_trans_track, times)
+        world = _world_over_time(order, dst_parent_of, places, sampled_qs, local_scales, to_person)
+        at = {idx: matrices[:, :3, 3] for idx, matrices in world.items()}
+
+        # The body stands along these at every frame. A frame without them, with joints in one place, is left as it is.
+        up_vec, up_n = _directions(at[top_torso_idx] - at[hips_idx])
+        left_raw = at[l_sh] - at[r_sh]
+        left_vec, left_n = _directions(left_raw - _dots(left_raw, up_vec)[:, None] * up_vec)
+        fwd_vec, fwd_n = _directions(np.cross(left_vec, up_vec))
+        frames = np.flatnonzero((up_n >= 1e-4) & (left_n >= 1e-4) & (fwd_n >= 1e-4))
+
+        # What must stay outside, each with the radius around it: elbow, forearm, wrist, fingertips, and what an attached weapon brings.
+        p_el, p_ha = at[la_idx], at[ha_idx]
+        fore_u, fore_n = _directions(p_ha - p_el)
+        fore_u = np.where(fore_n[:, None] > 1e-5, fore_u, -up_vec)
+        probes: list[tuple[np.ndarray, float]] = [
+            (p_el, 0.0), (0.5 * (p_el + p_ha), 0.0), (0.25 * p_el + 0.75 * p_ha, 0.0), (p_ha, 0.0)]
+        if m2_idx is not None:
+            probes.append((at[m2_idx], 0.0))
+        if m3_idx is not None:
+            # The fingertip lies about 2 cm beyond the last joint.
+            tip_u, tip_n = _directions(at[m3_idx] - p_ha)
+            probes += [(at[m3_idx], 0.0), (at[m3_idx] + np.where(tip_n > 1e-4, 0.022, 0.0)[:, None] * tip_u, 0.0)]
+        else:
+            probes.append((p_ha + 0.10 * fore_u, 0.0))
+        for bone_i in (ha_idx, la_idx):
+            for lp, rad in (weapon_probes_by_bone or {}).get(bone_i) or ():
+                probes.append((at[bone_i] + world[bone_i][:, :3, :3] @ lp, float(rad) * to_person[0, 0]))
+        radii = [rad for _, rad in probes]
+        points = np.stack([pt for pt, _ in probes])  # [probe, frame, xyz]
+
+        # The arm is turned out of the body, in up to 3 steps when it is deep inside.
+        turned = np.tile([0.0, 0.0, 0.0, 1.0], (n_frames, 1))
+        for _pass in range(3):
+            if not len(frames):
+                break
+            here = {idx: spots[frames] for idx, spots in at.items()}
+            left, up, fwd = left_vec[frames], up_vec[frames], fwd_vec[frames]
+            worst, inside, outside = np.ones(len(frames)), np.zeros((len(frames), 3)), np.zeros((len(frames), 3))
+
+            def note(ratio: np.ndarray, pt: np.ndarray, clear: np.ndarray) -> None:
+                """Keeps what lies deepest, and where it would be clear of the body."""
+                deeper = ratio < worst
+                worst[deeper], inside[deeper], outside[deeper] = ratio[deeper], pt[deeper], clear[deeper]
+
+            def ellipsoid(pt: np.ndarray, centre: np.ndarray, r: tuple[float, float, float], target: float, beside: float, before: float | None) -> None:
+                d = pt - centre
+                x, y, z = _dots(d, left), _dots(d, up), _dots(d, fwd)
+                out_x = sign * np.maximum(np.abs(x), beside * r[0])
+                out_z = z if before is None else np.where(z >= -0.02, np.maximum(z, before * r[2]), np.minimum(z, -before * r[2]))
+                rest = np.maximum(0.20, target * target - np.minimum(0.85, (y / r[1]) ** 2))
+                grow = np.sqrt(rest / np.maximum(1e-6, (out_x / r[0]) ** 2 + (out_z / r[2]) ** 2))
+                note(np.sqrt((x / r[0]) ** 2 + (y / r[1]) ** 2 + (z / r[2]) ** 2), pt,
+                     centre + (out_x * grow)[:, None] * left + y[:, None] * up + (out_z * grow)[:, None] * fwd)
+
+            for pt, extra_r in zip(points[:, frames], radii):
+                ellipsoid(pt, 0.5 * (here[hips_idx] + here[top_torso_idx]), (rx + extra_r, ry + extra_r, rz + extra_r), 1.05, 0.35, 0.25)
+                ellipsoid(pt, here[hips_idx], (pelvis_rx + extra_r, pelvis_ry + extra_r, pelvis_rz + extra_r), 1.06, 0.55, None)
+                # The upper thighs, which get thinner downwards.
+                for hip_i, knee_i in ((l_ul, l_ll), (r_ul, r_ll)) if has_thighs else ():
+                    along = here[knee_i] - here[hip_i]
+                    long_sq = _dots(along, along)
+                    share = np.clip(_dots(pt - here[hip_i], along) / np.maximum(long_sq, 1e-6), 0.0, 0.72)
+                    closest = here[hip_i] + share[:, None] * along
+                    cap_r = thigh_r0 + (thigh_r1 - thigh_r0) * (share / 0.72)
+                    # Away from the middle of the thigh, and never across the middle of the body.
+                    push = pt - closest
+                    ratio = np.where(long_sq < 1e-6, np.inf, np.linalg.norm(push, axis=1) / np.maximum(1e-5, cap_r))
+                    beside = _dots(push, sign * left)
+                    push = push + np.where(beside < 0.03, 0.045 - beside, 0.0)[:, None] * (sign * left)
+                    push_u, push_n = _directions(push)
+                    note(ratio, pt, closest + (cap_r * 1.08)[:, None] * np.where(push_n[:, None] > 1e-5, push_u, sign * left))
+
+            deep = worst < 1.0
+            frames, shoulder = frames[deep], here[ua_idx][deep]
+            steps = np.array([_quat_from_to(a, b, max_deg=42.0) for a, b in zip(inside[deep] - shoulder, outside[deep] - shoulder)]).reshape(-1, 4)
+            helps = np.abs(steps[:, 3]) <= 0.99999
+            frames, shoulder, steps = frames[helps], shoulder[helps], steps[helps]
+            points[:, frames] = shoulder + np.einsum("nij,pnj->pni", _quats_to_mat3s(steps), points[:, frames] - shoulder)
+            turned[frames] = _quat_normalize_batch(_quat_mul_batch(steps, turned[frames]))
 
         rvecs = np.zeros((n_frames, 3), dtype=np.float64)
-        had_clip = False
-
-        for fi in range(n_frames):
-            # Forward kinematics for this frame
-            wm: dict[int, np.ndarray] = {}
-            for idx in topo:
-                tv = sampled_hips_t[fi] if (idx == hips_idx and sampled_hips_t is not None) else dst_local_ts[idx]
-                m_loc = _trs_to_mat4(tv, sampled_qs[idx][fi], local_scales[idx])
-                p = dst_parent_of.get(idx)
-                wm[idx] = (to_person if p is None else wm[p]) @ m_loc
-
-            p_hips = wm[hips_idx][:3, 3]
-            p_top = wm[top_torso_idx][:3, 3]
-            p_lsh = wm[l_sh][:3, 3]
-            p_rsh = wm[r_sh][:3, 3]
-
-            up_vec = p_top - p_hips
-            up_n = float(np.linalg.norm(up_vec))
-            if up_n < 1e-4:
-                continue
-            up_vec = up_vec / up_n
-
-            left_raw = p_lsh - p_rsh
-            left_raw = left_raw - float(np.dot(left_raw, up_vec)) * up_vec
-            ln = float(np.linalg.norm(left_raw))
-            if ln < 1e-4:
-                continue
-            left_vec = left_raw / ln
-            fwd_vec = np.cross(left_vec, up_vec)
-            fn = float(np.linalg.norm(fwd_vec))
-            if fn < 1e-4:
-                continue
-            fwd_vec = fwd_vec / fn
-
-            torso_ctr = 0.5 * (p_hips + p_top)
-            p_sh = wm[ua_idx][:3, 3]
-            p_el = wm[la_idx][:3, 3]
-            p_ha = wm[ha_idx][:3, 3]
-
-            # Build arm probe points (pt, extra_radius): elbow, forearm, wrist, fingertips, and attached weapon probes!
-            fore_dir = p_ha - p_el
-            fd_n = float(np.linalg.norm(fore_dir))
-            fore_u = (fore_dir / fd_n) if fd_n > 1e-5 else -up_vec
-            probes: list[tuple[np.ndarray, float]] = [
-                (p_el, 0.0),
-                (0.5 * (p_el + p_ha), 0.0),
-                (0.25 * p_el + 0.75 * p_ha, 0.0),
-                (p_ha, 0.0),
-            ]
-            if m2_idx is not None:
-                probes.append((wm[m2_idx][:3, 3], 0.0))
-            if m3_idx is not None:
-                p_m3 = wm[m3_idx][:3, 3]
-                probes.append((p_m3, 0.0))
-                # Extrapolate distal fingertip ~2cm past DIP joint
-                tip_dir = p_m3 - p_ha
-                td_n = float(np.linalg.norm(tip_dir))
-                if td_n > 1e-4:
-                    probes.append((p_m3 + 0.022 * (tip_dir / td_n), 0.0))
-            else:
-                probes.append((p_ha + 0.10 * fore_u, 0.0))
-
-            if weapon_probes_by_bone:
-                for bone_i in (ha_idx, la_idx):
-                    w_list = weapon_probes_by_bone.get(bone_i)
-                    if w_list and bone_i in wm:
-                        bm = wm[bone_i]
-                        rot_b = bm[:3, :3]
-                        pos_b = bm[:3, 3]
-                        for lp, rad in w_list:
-                            probes.append((pos_b + rot_b @ lp, float(rad) * to_person[0, 0]))
-
-            thigh_segs: list[tuple[np.ndarray, np.ndarray]] = []
-            if has_thighs:
-                thigh_segs.append((wm[l_ul][:3, 3], wm[l_ll][:3, 3]))
-                thigh_segs.append((wm[r_ul][:3, 3], wm[r_ll][:3, 3]))
-
-            # Evaluate torso + pelvis + thigh clearance (iterate up to 3 passes if deep clip)
-            q_accum = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
-            cur_probes = [(pt.copy(), rad) for pt, rad in probes]
-            for _pass in range(3):
-                worst_ratio = 1.0
-                worst_pt: np.ndarray | None = None
-                worst_clear: np.ndarray | None = None
-
-                for pt, extra_r in cur_probes:
-                    # 1) Torso ellipsoid check (inflated by weapon capsule radius when applicable)
-                    erx = rx + extra_r
-                    ery = ry + extra_r
-                    erz = rz + extra_r
-                    d = pt - torso_ctr
-                    lx = float(np.dot(d, left_vec))
-                    ly = float(np.dot(d, up_vec))
-                    lz = float(np.dot(d, fwd_vec))
-                    e_torso = math.sqrt((lx / erx) ** 2 + (ly / ery) ** 2 + (lz / erz) ** 2)
-                    if e_torso < worst_ratio:
-                        worst_ratio = e_torso
-                        worst_pt = pt
-                        target_e = 1.05
-                        out_x = sign * max(abs(lx), 0.35 * erx)
-                        out_z = (max(lz, 0.25 * erz) if lz >= -0.02 else min(lz, -0.25 * erz))
-                        ly_term = min(0.85, (ly / ery) ** 2)
-                        rem_sq = max(0.20, target_e * target_e - ly_term)
-                        scale_xz = math.sqrt(rem_sq / max(1e-6, (out_x / erx) ** 2 + (out_z / erz) ** 2))
-                        worst_clear = (
-                            torso_ctr + (out_x * scale_xz) * left_vec + ly * up_vec + (out_z * scale_xz) * fwd_vec
-                        )
-
-                    # 2) Pelvis ellipsoid check (prevents hands/weapons grazing hips/glutes)
-                    prx = pelvis_rx + extra_r
-                    pry = pelvis_ry + extra_r
-                    prz = pelvis_rz + extra_r
-                    dp = pt - p_hips
-                    px = float(np.dot(dp, left_vec))
-                    py = float(np.dot(dp, up_vec))
-                    pz = float(np.dot(dp, fwd_vec))
-                    e_pelvis = math.sqrt((px / prx) ** 2 + (py / pry) ** 2 + (pz / prz) ** 2)
-                    if e_pelvis < worst_ratio:
-                        worst_ratio = e_pelvis
-                        worst_pt = pt
-                        target_e = 1.06
-                        out_x = sign * max(abs(px), 0.55 * prx)
-                        out_z = pz
-                        py_term = min(0.85, (py / pry) ** 2)
-                        rem_sq = max(0.20, target_e * target_e - py_term)
-                        scale_xz = math.sqrt(
-                            rem_sq / max(1e-6, (out_x / prx) ** 2 + (out_z / prz) ** 2)
-                        )
-                        worst_clear = (
-                            p_hips + (out_x * scale_xz) * left_vec + py * up_vec + (out_z * scale_xz) * fwd_vec
-                        )
-
-                    # 3) Left & right tapered upper-thigh capsule checks (prevents walk/combo thigh grazing!)
-                    for seg_a, seg_b in thigh_segs:
-                        ab = seg_b - seg_a
-                        ab_len_sq = float(np.dot(ab, ab))
-                        if ab_len_sq < 1e-6:
-                            continue
-                        t_proj = float(np.clip(np.dot(pt - seg_a, ab) / ab_len_sq, 0.0, 0.72))
-                        closest = seg_a + t_proj * ab
-                        cap_r = thigh_r0 + (thigh_r1 - thigh_r0) * (t_proj / 0.72)
-                        diff = pt - closest
-                        dist = float(np.linalg.norm(diff))
-                        ratio = dist / max(1e-5, cap_r)
-                        if ratio < worst_ratio:
-                            worst_ratio = ratio
-                            worst_pt = pt
-                            # Push laterally outward away from thigh centerline (never across midline)
-                            push = diff.copy()
-                            lat = float(np.dot(push, sign * left_vec))
-                            if lat < 0.03:
-                                push = push + (0.045 - lat) * (sign * left_vec)
-                            p_n = float(np.linalg.norm(push))
-                            push_u = (push / p_n) if p_n > 1e-5 else (sign * left_vec)
-                            worst_clear = closest + (cap_r * 1.08) * push_u
-
-                if worst_pt is None or worst_clear is None or worst_ratio >= 1.0:
-                    break
-
-                q_step = _quat_from_to(worst_pt - p_sh, worst_clear - p_sh, max_deg=42.0)
-                if abs(float(q_step[3])) > 0.99999:
-                    break
-                r_step = _quat_to_mat3(q_step)
-                cur_probes = [(p_sh + r_step @ (pt - p_sh), rad) for pt, rad in cur_probes]
-                q_accum = _quat_normalize(_quat_mul(q_step, q_accum))
-
-            rv = _quat_to_rotvec(q_accum)
-            if float(np.linalg.norm(rv)) > 1e-4:
-                rvecs[fi] = rv
-                had_clip = True
-                total_corrected += 1
-
-        if not had_clip:
+        for fi in np.flatnonzero(np.any(turned[:, :3] != 0.0, axis=1)):
+            rvecs[fi] = _quat_to_rotvec(turned[fi])
+        rvecs[np.linalg.norm(rvecs, axis=1) <= 1e-4] = 0.0
+        corrected = int(np.count_nonzero(np.any(rvecs != 0.0, axis=1)))
+        total_corrected += corrected
+        if not corrected:
             continue
 
         # Temporal smoothing across frames (zero pop/jitter) while preserving peak clearance
@@ -2658,38 +2616,16 @@ def _enforce_anti_clipping(
                 nxt = sm.copy()
                 nxt[1:-1] = 0.25 * sm[:-2] + 0.5 * sm[1:-1] + 0.25 * sm[2:]
                 sm = nxt
-            for fi in range(n_frames):
-                raw_n = float(np.linalg.norm(rvecs[fi]))
-                sm_n = float(np.linalg.norm(sm[fi]))
-                if raw_n > 1e-4 and sm_n < raw_n:
-                    rvecs[fi] = 0.5 * rvecs[fi] + 0.5 * (sm[fi] * (raw_n / max(1e-6, sm_n)))
-                else:
-                    rvecs[fi] = sm[fi]
+            raw_n, sm_n = np.linalg.norm(rvecs, axis=1), np.linalg.norm(sm, axis=1)
+            peak = 0.5 * rvecs + 0.5 * (sm * (raw_n / np.maximum(1e-6, sm_n))[:, None])
+            rvecs = np.where(((raw_n > 1e-4) & (sm_n < raw_n))[:, None], peak, sm)
 
         # Apply smoothed world-space deflection to upper_arm local rotation track
-        ua_parent = dst_parent_of.get(ua_idx)
+        bent = np.flatnonzero(np.linalg.norm(rvecs, axis=1) >= 1e-5)
+        above = _turned_over_time(dst_parent_of.get(ua_idx), dst_parent_of, sampled_qs, bent)
         updated_ua = ua_quats.copy()
-        for fi in range(n_frames):
-            if float(np.linalg.norm(rvecs[fi])) < 1e-5:
-                continue
-            q_defl_world = _rotvec_to_quat(rvecs[fi])
-            if ua_parent is not None:
-                chain_p: list[int] = []
-                cur_p: int | None = ua_parent
-                while cur_p is not None:
-                    chain_p.append(cur_p)
-                    cur_p = dst_parent_of.get(cur_p)
-                chain_p.reverse()
-                q_pw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
-                for idx in chain_p:
-                    q_pw = _quat_normalize(_quat_mul(q_pw, sampled_qs[idx][fi]))
-            else:
-                q_pw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
-            q_local_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_pw), q_defl_world), q_pw))
-            updated_ua[fi] = _quat_normalize(_quat_mul(q_local_pre, updated_ua[fi]))
-
-        updated_ua = _align_quat_hemisphere(updated_ua)
-        rot_tracks_by_dst_node[ua_idx] = (times, updated_ua, ua_interp)
+        updated_ua[bent] = _quat_mul_batch(_from_world(np.array([_rotvec_to_quat(rv) for rv in rvecs[bent]]).reshape(-1, 4), above), updated_ua[bent])
+        rot_tracks_by_dst_node[ua_idx] = (times, _align_quat_hemisphere(updated_ua), ua_interp)
 
     return total_corrected
 
@@ -2716,31 +2652,10 @@ def _compute_source_foot_heights(
 
     to_person = _to_person(src_world_mats, src_map)
     rest_floor = min(float((to_person @ src_world_mats[fn])[1, 3]) for fn in all_feet)
-    needed: set[int] = set()
-    for fn in all_feet:
-        cur: int | None = fn
-        while cur is not None and cur not in needed:
-            needed.add(cur)
-            cur = src_parent_of.get(cur)
-
-    topo: list[int] = []
-    visited: set[int] = set()
-
-    def _visit(idx: int) -> None:
-        if idx in visited or idx not in needed:
-            return
-        p = src_parent_of.get(idx)
-        if p is not None:
-            _visit(p)
-        visited.add(idx)
-        topo.append(idx)
-
-    for idx in sorted(needed):
-        _visit(idx)
-
+    order = _parents_first(set(all_feet), src_parent_of)
     n_frames = len(t_times)
     sampled_qs: dict[int, np.ndarray] = {}
-    for idx in topo:
+    for idx in order:
         if idx in src_rot_sampler_by_node:
             rt, rq, ri = get_src_rot_track(idx)
             sampled_qs[idx] = _sample_rotation_track(rt, rq, ri, t_times)
@@ -2748,24 +2663,13 @@ def _compute_source_foot_heights(
             sampled_qs[idx] = np.broadcast_to(src_local_qs[idx], (n_frames, 4))
 
     local_scales = [np.asarray(_node_local_trs(n)[2], dtype=np.float64) for n in src_nodes]
-    min_h = np.full(n_frames, np.inf, dtype=np.float64)
-    left_h = np.full(n_frames, np.inf, dtype=np.float64) if left_nodes else None
-    right_h = np.full(n_frames, np.inf, dtype=np.float64) if right_nodes else None
+    places = {**dict(enumerate(src_local_ts)), src_hips: src_trans}
+    world = _world_over_time(order, src_parent_of, places, sampled_qs, local_scales, to_person)
 
-    for fi in range(n_frames):
-        wm: dict[int, np.ndarray] = {}
-        for idx in topo:
-            tv = src_trans[fi] if idx == src_hips else src_local_ts[idx]
-            m_loc = _trs_to_mat4(tv, sampled_qs[idx][fi], local_scales[idx])
-            p = src_parent_of.get(idx)
-            wm[idx] = (to_person if p is None else wm[p]) @ m_loc
-        if left_h is not None:
-            left_h[fi] = min(float(wm[fn][1, 3]) for fn in left_nodes) - rest_floor
-        if right_h is not None:
-            right_h[fi] = min(float(wm[fn][1, 3]) for fn in right_nodes) - rest_floor
-        min_h[fi] = min(float(wm[fn][1, 3]) for fn in all_feet) - rest_floor
+    def lowest(feet: list[int]) -> np.ndarray:
+        return np.min([world[fn][:, 1, 3] for fn in feet], axis=0) - rest_floor
 
-    return min_h, left_h, right_h
+    return lowest(all_feet), lowest(left_nodes) if left_nodes else None, lowest(right_nodes) if right_nodes else None
 
 
 def _solve_2bone_leg_deltas(
@@ -2895,34 +2799,13 @@ def _apply_retarget_foot_grounding(
         if k in dst_map:
             eval_leaves.add(dst_map[k])
 
-    needed: set[int] = set()
-    for leaf in eval_leaves:
-        cur: int | None = leaf
-        while cur is not None and cur not in needed:
-            needed.add(cur)
-            cur = dst_parent_of.get(cur)
-
-    topo: list[int] = []
-    visited: set[int] = set()
-
-    def _visit(idx: int) -> None:
-        if idx in visited or idx not in needed:
-            return
-        p = dst_parent_of.get(idx)
-        if p is not None:
-            _visit(p)
-        visited.add(idx)
-        topo.append(idx)
-
-    for idx in sorted(needed):
-        _visit(idx)
-
+    order = _parents_first(eval_leaves, dst_parent_of)
     rest_floor_y = min(float(dst_world_mats[fn][1, 3]) for fn in foot_nodes)
     n_frames = len(t_times)
 
     # Pre-sample rotation tracks on all needed nodes at t_times
     sampled_qs: dict[int, np.ndarray] = {}
-    for n in topo:
+    for n in order:
         if n in rot_tracks_by_dst_node:
             rt, rq, ri = rot_tracks_by_dst_node[n]
             sampled_qs[n] = _sample_rotation_track(rt, rq, ri, t_times)
@@ -2931,14 +2814,8 @@ def _apply_retarget_foot_grounding(
 
     local_scales = [np.asarray(_node_local_trs(node)[2], dtype=np.float64) for node in dst_nodes]
 
-    def _eval_frame_world(fi: int, hips_t_local: np.ndarray) -> dict[int, np.ndarray]:
-        wm: dict[int, np.ndarray] = {}
-        for idx in topo:
-            t_vec = hips_t_local if idx == hips_idx else dst_local_ts[idx]
-            m_loc = _trs_to_mat4(t_vec, sampled_qs[idx][fi], local_scales[idx])
-            p = dst_parent_of.get(idx)
-            wm[idx] = (to_person if p is None else wm[p]) @ m_loc
-        return wm
+    def world_with(hips: np.ndarray) -> dict[int, np.ndarray]:
+        return _world_over_time(order, dst_parent_of, {**dict(enumerate(dst_local_ts)), hips_idx: hips}, sampled_qs, local_scales, to_person)
 
     # Pass 1: Source-driven foot grounding (preserves genuine jumps while eliminating leg-ratio hover!)
     src_min_h = src_foot_heights[0] if src_foot_heights is not None else None
@@ -2953,68 +2830,40 @@ def _apply_retarget_foot_grounding(
         rn = float(np.linalg.norm(rdv))
         foot_toe_rest_dy[(fi_n, ti_n)] = float(rdv[1] / rn) if rn > 1e-4 else 0.0
 
-    def _min_foot_y_with_toe_tip(wm: dict[int, np.ndarray]) -> float:
-        y_min = min(float(wm[fn][1, 3]) for fn in foot_nodes)
-        for fi_n, ti_n in foot_toe_pairs:
-            p_ft = wm[fi_n][:3, 3]
-            p_to = wm[ti_n][:3, 3]
-            dv = p_to - p_ft
-            dn = float(np.linalg.norm(dv))
-            if dn > 1e-4:
-                cur_sin = float(dv[1] / dn)
-                rest_sin = foot_toe_rest_dy[(fi_n, ti_n)]
-                extra_down = max(0.0, rest_sin - cur_sin)
-                if extra_down > 0.05:
-                    p_tip_y = float(p_to[1] - 0.055 * extra_down)
-                    y_min = min(y_min, p_tip_y)
-        return y_min
+    world = world_with(dst_trans)
+    lowest = np.min([world[fn][:, 1, 3] for fn in foot_nodes], axis=0)
+    for fi_n, ti_n in foot_toe_pairs:
+        toe_u, toe_n = _directions(world[ti_n][:, :3, 3] - world[fi_n][:, :3, 3])
+        extra_down = np.maximum(0.0, foot_toe_rest_dy[(fi_n, ti_n)] - toe_u[:, 1])
+        lowest = np.where((toe_n > 1e-4) & (extra_down > 0.05), np.minimum(lowest, world[ti_n][:, 1, 3] - 0.055 * extra_down), lowest)
+    dst_height = lowest - rest_floor_y
 
-    dy_corr = np.zeros(n_frames, dtype=np.float64)
-    for fi in range(n_frames):
-        wm = _eval_frame_world(fi, dst_trans[fi])
-        min_foot_y = _min_foot_y_with_toe_tip(wm)
-        dst_height = min_foot_y - rest_floor_y
+    def pulled(height: np.ndarray, start: float, fade: float) -> np.ndarray:
+        """The way down to the floor, all of it below `start` and nothing once `fade` higher."""
+        u = np.clip((height - start) / fade, 0.0, 1.0)
+        return -dst_height * (1.0 - u * u * (3.0 - 2.0 * u))
 
-        if src_min_h is not None and fi < len(src_min_h) and math.isfinite(float(src_min_h[fi])):
-            sh = float(src_min_h[fi])
-            # When source is grounded (< 4.5cm), pull target lowest foot firmly to rest_floor_y
-            # even if leg-ratio differences elevated dst_height to 9-15cm; fade cleanly to 0 at 8.5cm.
-            u = float(np.clip((sh - 0.045) / 0.040, 0.0, 1.0))
-            w_ground = 1.0 - u * u * (3.0 - 2.0 * u)
-            corr = -dst_height * w_ground
-            if dst_height < 0.0:
-                corr = max(corr, -dst_height)
-            dy_corr[fi] = corr
-        else:
-            # Fallback when source foot heights unavailable
-            u = float(np.clip((dst_height - 0.04) / 0.04, 0.0, 1.0))
-            dy_corr[fi] = -dst_height * (1.0 - u * u * (3.0 - 2.0 * u))
+    if src_min_h is not None:
+        # When source is grounded (< 4.5cm), pull target lowest foot firmly to rest_floor_y
+        # even if leg-ratio differences elevated dst_height to 9-15cm; fade cleanly to 0 at 8.5cm.
+        down = pulled(src_min_h, 0.045, 0.040)
+        dy_corr = np.where(dst_height < 0.0, np.maximum(down, -dst_height), down)
+    else:
+        # Fallback when source foot heights unavailable
+        dy_corr = pulled(dst_height, 0.04, 0.04)
 
     out = dst_trans + dy_corr[:, None] * up
 
     # Pass 2: Orientation-aware full-body floor collision clamp (skull crown + dorsal torso/pelvis!)
     if body_floor_margins:
-        floor_lift = np.zeros(n_frames, dtype=np.float64)
-        for fi in range(n_frames):
-            wm = _eval_frame_world(fi, out[fi])
-            needed_lift = 0.0
-            for node_idx, margin in body_floor_margins:
-                min_allowed = rest_floor_y + margin
-                jy = float(wm[node_idx][1, 3])
-                if jy < min_allowed:
-                    needed_lift = max(needed_lift, min_allowed - jy)
-            # Orientation-aware skull crown probe (~22cm along neck -> head axis + 4cm scalp margin)
-            if head_idx is not None and neck_idx is not None:
-                p_h = wm[head_idx][:3, 3]
-                p_n = wm[neck_idx][:3, 3]
-                hv = p_h - p_n
-                hn = float(np.linalg.norm(hv))
-                if hn > 1e-4:
-                    crown_y = float(p_h[1] + 0.22 * (hv[1] / hn))
-                    crown_min = rest_floor_y + 0.045
-                    if crown_y < crown_min:
-                        needed_lift = max(needed_lift, crown_min - crown_y)
-            floor_lift[fi] = needed_lift
+        world = world_with(out)
+        floor_lift = np.max([rest_floor_y + margin - world[node_idx][:, 1, 3] for node_idx, margin in body_floor_margins], axis=0)
+        # Orientation-aware skull crown probe (~22cm along neck -> head axis + 4cm scalp margin)
+        if head_idx is not None and neck_idx is not None:
+            crown_u, crown_n = _directions(world[head_idx][:, :3, 3] - world[neck_idx][:, :3, 3])
+            crown_y = world[head_idx][:, 1, 3] + 0.22 * crown_u[:, 1]
+            floor_lift = np.where(crown_n > 1e-4, np.maximum(floor_lift, rest_floor_y + 0.045 - crown_y), floor_lift)
+        floor_lift = np.maximum(floor_lift, 0.0)
 
         if float(floor_lift.max()) > 1e-4:
             sm_lift = floor_lift.copy()
@@ -3035,6 +2884,7 @@ def _apply_retarget_foot_grounding(
         and len(src_left_h) == n_frames
         and len(src_right_h) == n_frames
     ):
+        world = world_with(out)
         for side, side_feet, src_side_h, src_other_h in (
             ("left", left_foot_nodes, src_left_h, src_right_h),
             ("right", right_foot_nodes, src_right_h, src_left_h),
@@ -3060,23 +2910,15 @@ def _apply_retarget_foot_grounding(
             knee_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
             any_ik = False
 
-            for fi in range(n_frames):
-                # Trigger only when BOTH source feet are simultaneously grounded (< 3.5 cm)
-                if float(src_side_h[fi]) >= 0.035 or float(src_other_h[fi]) >= 0.035:
-                    continue
-                wm = _eval_frame_world(fi, out[fi])
-                sole_y = min(float(wm[fn][1, 3]) for fn in side_feet)
-                hover = sole_y - rest_floor_y
-                if hover <= 0.015:
-                    continue
+            # Trigger only when BOTH source feet are simultaneously grounded (< 3.5 cm)
+            hover = np.min([world[fn][:, 1, 3] for fn in side_feet], axis=0) - rest_floor_y
+            for fi in np.flatnonzero((src_side_h < 0.035) & (src_other_h < 0.035) & (hover > 0.015)):
                 # Smooth blend factor as source dual-stance transitions near 3.5cm threshold
                 s_max = max(float(src_side_h[fi]), float(src_other_h[fi]))
                 blend = float(np.clip((0.035 - s_max) / 0.015, 0.0, 1.0))
-                p_hip = wm[ul_idx][:3, 3]
-                p_knee = wm[ll_idx][:3, 3]
-                p_ankle = wm[ft_idx][:3, 3]
+                p_hip, p_knee, p_ankle = (world[idx][fi, :3, 3] for idx in (ul_idx, ll_idx, ft_idx))
                 target_ankle = p_ankle.copy()
-                target_ankle[1] -= hover * blend
+                target_ankle[1] -= hover[fi] * blend
                 ik_res = _solve_2bone_leg_deltas(p_hip, p_knee, p_ankle, target_ankle)
                 if ik_res is None:
                     continue
@@ -3095,38 +2937,12 @@ def _apply_retarget_foot_grounding(
                     sm[1:-1] = 0.25 * arr[:-2] + 0.5 * arr[1:-1] + 0.25 * arr[2:]
                     arr[:] = sm
 
-            ul_parent = dst_parent_of.get(ul_idx)
-            ll_parent = dst_parent_of.get(ll_idx)
-            new_ul_q = ul_q.copy()
-            new_ll_q = ll_q.copy()
-
-            def _world_q_of(node_i: int | None, fi_i: int, overrides: dict[int, np.ndarray]) -> np.ndarray:
-                if node_i is None:
-                    return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
-                ch_p: list[int] = []
-                cp: int | None = node_i
-                while cp is not None:
-                    ch_p.append(cp)
-                    cp = dst_parent_of.get(cp)
-                ch_p.reverse()
-                qw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
-                for idx in ch_p:
-                    q_loc = overrides.get(idx, sampled_qs[idx][fi_i])
-                    qw = _quat_normalize(_quat_mul(qw, q_loc))
-                return qw
-
-            for fi in range(n_frames):
-                if float(np.linalg.norm(hip_rvecs[fi])) < 1e-5 and float(np.linalg.norm(knee_rvecs[fi])) < 1e-5:
-                    continue
-                dq_h = _rotvec_to_quat(hip_rvecs[fi])
-                dq_k = _rotvec_to_quat(knee_rvecs[fi])
-                q_ul_pw = _world_q_of(ul_parent, fi, {})
-                q_ul_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_ul_pw), dq_h), q_ul_pw))
-                new_ul_q[fi] = _quat_normalize(_quat_mul(q_ul_pre, new_ul_q[fi]))
-
-                q_ll_pw = _world_q_of(ll_parent, fi, {ul_idx: new_ul_q[fi]})
-                q_ll_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_ll_pw), dq_k), q_ll_pw))
-                new_ll_q[fi] = _quat_normalize(_quat_mul(q_ll_pre, new_ll_q[fi]))
+            bent = np.flatnonzero((np.linalg.norm(hip_rvecs, axis=1) >= 1e-5) | (np.linalg.norm(knee_rvecs, axis=1) >= 1e-5))
+            new_ul_q, new_ll_q = ul_q.copy(), ll_q.copy()
+            for node, bends, new_q, turns in ((ul_idx, hip_rvecs, new_ul_q, sampled_qs), (ll_idx, knee_rvecs, new_ll_q, {**sampled_qs, ul_idx: new_ul_q})):
+                above = _turned_over_time(dst_parent_of.get(node), dst_parent_of, turns, bent)
+                deltas = np.array([_rotvec_to_quat(rv) for rv in bends[bent]]).reshape(-1, 4)
+                new_q[bent] = _quat_normalize_batch(_quat_mul_batch(_from_world(deltas, above), new_q[bent]))
 
             rot_tracks_by_dst_node[ul_idx] = (ul_t, _align_quat_hemisphere(new_ul_q), ul_interp)
             rot_tracks_by_dst_node[ll_idx] = (ll_t, _align_quat_hemisphere(new_ll_q), ll_interp)
@@ -3600,17 +3416,17 @@ CORE_HUMANOID_SLOTS: tuple[dict[str, str], ...] = (
     {"canonical": "chest", "label": "胸腔 (Chest)", "group": "躯干"},
     {"canonical": "neck", "label": "颈部 (Neck)", "group": "躯干"},
     {"canonical": "head", "label": "头部 (Head)", "group": "躯干"},
-    {"canonical": "left_upper_arm", "label": "左大臂 (L UpperArm)", "group": "左臂"},
-    {"canonical": "left_lower_arm", "label": "左小臂 (L LowerArm)", "group": "左臂"},
-    {"canonical": "left_hand", "label": "左手掌 (L Hand)", "group": "左臂"},
-    {"canonical": "right_upper_arm", "label": "右大臂 (R UpperArm)", "group": "右臂"},
-    {"canonical": "right_lower_arm", "label": "右小臂 (R LowerArm)", "group": "右臂"},
-    {"canonical": "right_hand", "label": "右手掌 (R Hand)", "group": "右臂"},
-    {"canonical": "left_upper_leg", "label": "左大腿 (L UpperLeg)", "group": "左腿"},
-    {"canonical": "left_lower_leg", "label": "左小腿 (L LowerLeg)", "group": "左腿"},
+    {"canonical": "left_upper_arm", "label": "左肩 (L UpperArm)", "group": "左臂"},
+    {"canonical": "left_lower_arm", "label": "左肘 (L LowerArm)", "group": "左臂"},
+    {"canonical": "left_hand", "label": "左手腕 (L Hand)", "group": "左臂"},
+    {"canonical": "right_upper_arm", "label": "右肩 (R UpperArm)", "group": "右臂"},
+    {"canonical": "right_lower_arm", "label": "右肘 (R LowerArm)", "group": "右臂"},
+    {"canonical": "right_hand", "label": "右手腕 (R Hand)", "group": "右臂"},
+    {"canonical": "left_upper_leg", "label": "左髋 (L UpperLeg)", "group": "左腿"},
+    {"canonical": "left_lower_leg", "label": "左膝 (L LowerLeg)", "group": "左腿"},
     {"canonical": "left_foot", "label": "左脚踝 (L Foot)", "group": "左腿"},
-    {"canonical": "right_upper_leg", "label": "右大腿 (R UpperLeg)", "group": "右腿"},
-    {"canonical": "right_lower_leg", "label": "右小腿 (R LowerLeg)", "group": "右腿"},
+    {"canonical": "right_upper_leg", "label": "右髋 (R UpperLeg)", "group": "右腿"},
+    {"canonical": "right_lower_leg", "label": "右膝 (R LowerLeg)", "group": "右腿"},
     {"canonical": "right_foot", "label": "右脚踝 (R Foot)", "group": "右腿"},
 )
 
@@ -4441,11 +4257,7 @@ def retarget_motion(
                 dst_quats[idx_tail] = _quat_slerp(dst_quats[idx_tail], dst_quats[0], s_w)
 
         # Enforce shortest-path hemisphere continuity for clean SLERP playback.
-        for k in range(1, len(dst_quats)):
-            if float(np.dot(dst_quats[k], dst_quats[k - 1])) < 0.0:
-                dst_quats[k] = -dst_quats[k]
-
-        rot_tracks_by_dst_node[dst_idx] = (times, dst_quats, interp)
+        rot_tracks_by_dst_node[dst_idx] = (times, _align_quat_hemisphere(dst_quats), interp)
         src_sampler_by_dst_node[dst_idx] = src_sampler_idx
 
     # Apply explicit hand poses when requested; absent leaves fingers untouched.
@@ -4614,28 +4426,8 @@ def _sample_vec3_track(
     interp: str,
     query_times: np.ndarray,
 ) -> np.ndarray:
-    n_keys = len(times)
-    out = np.empty((len(query_times), 3), dtype=np.float64)
-    for i, t_val in enumerate(query_times):
-        t = float(t_val)
-        if n_keys == 1 or t <= float(times[0]):
-            out[i] = values[0]
-            continue
-        if t >= float(times[-1]):
-            out[i] = values[-1]
-            continue
-        idx = int(np.searchsorted(times, t, side="right")) - 1
-        idx = max(0, min(n_keys - 2, idx))
-        if interp == "STEP":
-            out[i] = values[idx]
-            continue
-        dt = float(times[idx + 1] - times[idx])
-        if dt <= 1e-12:
-            out[i] = values[idx + 1]
-        else:
-            alpha = (t - float(times[idx])) / dt
-            out[i] = (1.0 - alpha) * values[idx] + alpha * values[idx + 1]
-    return out
+    lo, hi, alpha = _between_keys(times, interp, query_times)
+    return (1.0 - alpha)[:, None] * values[lo] + alpha[:, None] * values[hi]
 
 
 _CHANNEL_TYPES = {"rotation": "VEC4", "translation": "VEC3", "scale": "VEC3", "weights": "SCALAR"}
@@ -5108,7 +4900,7 @@ class _SampledClip:
         def visit(node: int) -> np.ndarray:
             if node not in world:
                 tracks = [self.track(node, p) for p in ("translation", "rotation", "scale")]
-                local = np.stack([_trs_to_mat4(*trs) for trs in zip(*tracks)])
+                local = _trs_to_mat4s(*tracks)
                 parent = self.parents.get(node)
                 world[node] = local if parent is None else visit(parent) @ local
             return world[node]
@@ -5487,10 +5279,9 @@ def apply_motion_document(
 
 
 def _align_quat_hemisphere(qs: np.ndarray) -> np.ndarray:
-    out = _quat_normalize_batch(qs).copy()
-    for i in range(1, len(out)):
-        if float(np.dot(out[i], out[i - 1])) < 0.0:
-            out[i] = -out[i]
+    """The same turns, each written the way that is nearest to the one before."""
+    out = _quat_normalize_batch(qs)
+    out[1:] *= np.cumprod(np.where(_dots(out[1:], out[:-1]) < 0.0, -1.0, 1.0))[:, None]
     return out
 
 

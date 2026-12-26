@@ -1,12 +1,17 @@
 {
-  "slots": [
-    "hips", "spine", "chest", "upper_chest", "neck", "head", "jaw", "left_shoulder", "left_upper_arm", "left_lower_arm", "left_hand", "left_upper_leg",
-    "left_lower_leg", "left_foot", "left_toes", "right_shoulder", "right_upper_arm", "right_lower_arm", "right_hand", "right_upper_leg", "right_lower_leg",
-    "right_foot", "right_toes", "left_thumb_1", "left_thumb_2", "left_thumb_3", "left_index_1", "left_index_2", "left_index_3", "left_middle_1",
-    "left_middle_2", "left_middle_3", "left_ring_1", "left_ring_2", "left_ring_3", "left_little_1", "left_little_2", "left_little_3", "right_thumb_1",
-    "right_thumb_2", "right_thumb_3", "right_index_1", "right_index_2", "right_index_3", "right_middle_1", "right_middle_2", "right_middle_3",
-    "right_ring_1", "right_ring_2", "right_ring_3", "right_little_1", "right_little_2", "right_little_3"
-  ],
+  "slots": {
+    "hips": "骨盆", "spine": "脊柱", "chest": "胸腔", "upper_chest": "上胸", "neck": "颈部", "head": "头部", "jaw": "下颌", "left_shoulder": "左锁骨",
+    "left_upper_arm": "左肩", "left_lower_arm": "左肘", "left_hand": "左手腕", "right_shoulder": "右锁骨", "right_upper_arm": "右肩", "right_lower_arm": "右肘",
+    "right_hand": "右手腕", "left_upper_leg": "左髋", "left_lower_leg": "左膝", "left_foot": "左脚踝", "left_toes": "左脚掌", "right_upper_leg": "右髋",
+    "right_lower_leg": "右膝", "right_foot": "右脚踝", "right_toes": "右脚掌", "left_thumb_1": "左手拇指第 1 节", "left_thumb_2": "左手拇指第 2 节",
+    "left_thumb_3": "左手拇指第 3 节", "left_index_1": "左手食指第 1 节", "left_index_2": "左手食指第 2 节", "left_index_3": "左手食指第 3 节", "left_middle_1": "左手中指第 1 节",
+    "left_middle_2": "左手中指第 2 节", "left_middle_3": "左手中指第 3 节", "left_ring_1": "左手无名指第 1 节", "left_ring_2": "左手无名指第 2 节", "left_ring_3": "左手无名指第 3 节",
+    "left_little_1": "左手小指第 1 节", "left_little_2": "左手小指第 2 节", "left_little_3": "左手小指第 3 节", "right_thumb_1": "右手拇指第 1 节",
+    "right_thumb_2": "右手拇指第 2 节", "right_thumb_3": "右手拇指第 3 节", "right_index_1": "右手食指第 1 节", "right_index_2": "右手食指第 2 节",
+    "right_index_3": "右手食指第 3 节", "right_middle_1": "右手中指第 1 节", "right_middle_2": "右手中指第 2 节", "right_middle_3": "右手中指第 3 节",
+    "right_ring_1": "右手无名指第 1 节", "right_ring_2": "右手无名指第 2 节", "right_ring_3": "右手无名指第 3 节", "right_little_1": "右手小指第 1 节",
+    "right_little_2": "右手小指第 2 节", "right_little_3": "右手小指第 3 节"
+  },
   "influence": [
     {"about": "a reach on each side", "last": 30, "marks": [{"frame": 10, "ease": "linear", "before": 4, "after": 8}],
      "at": {"5": [], "6": [], "8": [[0, 0.5]], "10": [[0, 1]], "12.5": [[0, 0.6875]], "14": [[0, 0.5]], "18": []}},

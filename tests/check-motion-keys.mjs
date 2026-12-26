@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { JOINT_SLOTS } from "../src/jointSlots.ts";
+import { JOINT_SLOTS, jointLabel } from "../src/jointSlots.ts";
 import { corrected, correction, influence, product } from "../src/motion/poseKeys.ts";
 
 const table = JSON.parse(fs.readFileSync(new URL("./motion-keys.json", import.meta.url), "utf8"));
@@ -13,7 +13,8 @@ const turn = (steps) => steps.reduce((q, [axis, degrees]) => {
   return product(q, [..."xyz"].map((name) => (name === axis ? Math.sin(half) : 0)).concat(Math.cos(half)));
 }, [0, 0, 0, 1]);
 
-test("both languages know the same joints", () => assert.deepEqual([...JOINT_SLOTS].sort(), [...table.slots].sort()));
+test("both languages know the same joints by the same names", () =>
+  assert.deepEqual(Object.fromEntries(JOINT_SLOTS.map((slot) => [slot, jointLabel(slot)])), table.slots));
 
 for (const row of table.influence) {
   test(`what acts at a frame: ${row.about}`, () => {

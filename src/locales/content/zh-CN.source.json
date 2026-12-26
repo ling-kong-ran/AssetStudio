@@ -274,27 +274,17 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.placeholder"
     ]
   },
-  "右大腿 (R UpperLeg)": {
+  "右手腕 (R Hand)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
-  "右大臂 (R UpperArm)": {
+  "右肘 (R LowerArm)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
-  "右小腿 (R LowerLeg)": {
-    "sources": [
-      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
-    ]
-  },
-  "右小臂 (R LowerArm)": {
-    "sources": [
-      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
-    ]
-  },
-  "右手掌 (R Hand)": {
+  "右肩 (R UpperArm)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
@@ -309,9 +299,19 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
+  "右膝 (R LowerLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
   "右臂": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "右髋 (R UpperLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
   "合成时整段声音都在内存里，2 分钟大约占 3 GB": {
@@ -424,27 +424,17 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
-  "左大腿 (L UpperLeg)": {
+  "左手腕 (L Hand)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
-  "左大臂 (L UpperArm)": {
+  "左肘 (L LowerArm)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
-  "左小腿 (L LowerLeg)": {
-    "sources": [
-      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
-    ]
-  },
-  "左小臂 (L LowerArm)": {
-    "sources": [
-      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
-    ]
-  },
-  "左手掌 (L Hand)": {
+  "左肩 (L UpperArm)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
@@ -459,9 +449,19 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
+  "左膝 (L LowerLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
   "左臂": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "左髋 (L UpperLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
   "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": {
