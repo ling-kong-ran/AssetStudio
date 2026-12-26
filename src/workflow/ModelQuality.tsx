@@ -1,4 +1,5 @@
 import { useT } from "../i18n";
+import ModelInspection from "../model/ModelInspection";
 import { GateBar } from "./StageApprovalBar";
 import { clock } from "./ui";
 
@@ -9,7 +10,7 @@ type ScoreCard = {
   hardChecks: Record<string, boolean>;
 };
 
-export default function ModelQuality({ target }: { target: Record<string, unknown> }) {
+export default function ModelQuality({ target, runId }: { target: Record<string, unknown>; runId: string }) {
   const t = useT();
   const card = target.card as ScoreCard | undefined;
   const ready = card?.version === 1 && card.axes && card.hardChecks;
@@ -54,5 +55,5 @@ export default function ModelQuality({ target }: { target: Record<string, unknow
         ))}</dl>
       </div>
     </details>
-  ) : <span title={details}>{details}</span>} />;
+  ) : <span title={details}>{details}</span>}><ModelInspection runId={runId} target={target} /></GateBar>;
 }

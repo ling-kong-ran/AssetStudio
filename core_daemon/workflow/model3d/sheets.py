@@ -113,6 +113,20 @@ def ask_picture(
     return drawn
 
 
+def _registration(comp):
+    """Only declared projections and mounts are correspondences."""
+    import json
+
+    facts = {k: comp[k] for k in ("id", "joint", "mountOn", "inferred") if comp.get(k)}
+    facts["instances"] = [{k: p[k] for k in ("id", "imageBox", "centerYUp", "sizeYUp", "rotationYDeg",
+                                             "rotationXDeg", "rotationZDeg", "mirrorX", "jointParent") if k in p}
+                          for p in comp.get("placements") or []]
+    return ("\nCheck relative scale, axis, visible landmarks and declared interfaces against these instances. "
+            "Use imageBox only for its marked copy. Separate observed and inferred surfaces. Never report "
+            "a hidden side as measured. In the checklist notes identify the conflicting view and landmark, "
+            "or mark it unsure if occluded. Placements (metres, Y up): " + json.dumps(facts, ensure_ascii=False))
+
+
 def _sheet_prompt(comp: dict[str, Any], description: str, cropped: bool) -> str:
     x, y, z = size_of(comp)
     text = (f"{comp.get('label') or comp['id']} - {description}. Details: {'; '.join(_details(comp))}. "
@@ -385,7 +399,7 @@ def blueprint(state: State) -> dict[str, Any]:
     answer = ai.ask(
         ctx,
         BLUEPRINT_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
-                                details="; ".join(f'"{d}"' for d in details)) + given,
+                                details="; ".join(f'"{d}"' for d in details)) + _registration(comp) + given,
         check_blueprint(details), files=files, review=True, agent=True,
     ).value
     return {"sheet": {**sheet, "verdict": verdict_of(answer)}}
@@ -529,6 +543,8 @@ def wait_sheets(state: State) -> dict[str, Any]:
         references, updates = {}, {}
         folder, concept = ctx.new_dir(), Path(state["conceptPath"])
         for i, cid in enumerate(state["order"]):
+            if state.get("rebuild") and cid not in state["rebuild"] and (state.get("sheets") or {}).get(cid):
+                continue
             box = _crop_box(state["components"][cid])
             path = None
             if box:

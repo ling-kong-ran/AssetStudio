@@ -58,7 +58,7 @@ MAIN_NODES = (
     _node(plan, "split", tr("拆件规划"), "plan", by="ai", next="blockout", routes=("split",),
           saves=tr("零件清单"), redo=tr("一次规划"),
           writes=("components", "order", "targetLength"), skills=("assetstudio-part-sheets/workflow-nodes#split",)),
-    _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split",),
+    _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split", "blockout"),
           saves=tr("粗模、对比图"), redo=tr("这一步"),
           reads=("components", "order", "targetLength"), writes=("blockout",)),
     _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract",
@@ -301,13 +301,17 @@ def quality_target(state: State) -> dict[str, Any]:
                     and active and not unresolved and verdict.get("accept") and not verdict.get("missing")
                     and not verdict.get("issues")
                     and interface.get("ok") and not interface.get("sendBacks"))
-    from ..model3d import assembly_review, quality_card
+    from ..model3d import assembly_review, inspection, quality_card
     card = None
     if (state.get("modulePlan") or {}).get("reviewMode") == assembly_review.MODE:
         card = quality_card.assess(state)
         complete = complete and all(card["hardChecks"].values())
     return {"visualScore": score, "minimumScore": 90, "reviewScore": verdict.get("score"),
             **({"card": card} if card is not None else {}),
+            "inspection": (state.get("lods") or {}).get("inspection"),
+            "versions": inspection.public_versions(state),
+            "engineVerified": (state.get("engine") or {}).get("verified"),
+            "selectedSha256": (state.get("master") or {}).get("sha256"),
             "unresolvedParts": unresolved, "checksPassed": complete,
             "qualityMet": complete and score is not None and score >= 90 and (verdict.get("score") or 0) >= 9
                           and (card is None or card["passed"]),

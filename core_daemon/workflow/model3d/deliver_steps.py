@@ -2148,9 +2148,12 @@ def lod(state: Model3DState) -> dict[str, Any]:
                                           analytic=(state.get("low") or {}).get("method")=="analytic")
     except (OSError,ValueError,RuntimeError,KeyError,ArithmeticError) as exc:
         # QA measures again and settles what a chain that cannot be measured means.
-        ctx.log(f"lod: visual inspection unavailable ({str(exc)})")
+        ctx.doubt({"nodeId": "lod", "what": tr("表面测量失败：{reason}", reason=str(exc))})
         lod_quality=None
 
+    from . import inspection
+
+    evidence = inspection.delivery(ctx, state, out_dir, lod_paths)
     ctx.log(
         f"lod: built {len(levels)} levels ({[lv['triangles'] for lv in levels]} tris, "
         f"droppedThin={dropped_thin})"
@@ -2169,6 +2172,7 @@ def lod(state: Model3DState) -> dict[str, Any]:
             "materialIssues": transparent_check["issues"],
             "editorCompatible": bool(base_report.get("editorCompatible")) and not dropped_thin,
             "lodQuality": lod_quality,
+            "inspection": evidence,
             "warnings": list(dict.fromkeys(warnings)),
         },
         "history": [{"node": "lod", "levels": len(levels), "droppedThin": len(dropped_thin)}],

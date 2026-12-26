@@ -128,6 +128,10 @@ def validate_parents(components):
         resolved.update(path)
 
 
+def bearing_tolerance(length):
+    return max(0.002, length * 0.003)
+
+
 def distant_bearings(components, length):
     """Find impossible seats at blockout. Only a new plan can change the owner."""
     issues = []
@@ -137,7 +141,7 @@ def distant_bearings(components, length):
         for p in c["placements"]:
             choices = parent_choices(components, c, p)
             distance = min(signed_gap(p, host) for host in choices)
-            if distance <= max(0.002, length * 0.003):
+            if distance <= bearing_tolerance(length):
                 continue
             candidates = [
                 other["id"]

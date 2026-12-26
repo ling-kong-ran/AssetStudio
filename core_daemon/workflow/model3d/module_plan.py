@@ -431,6 +431,7 @@ def spatial_context(state):
     return {
         cid: {
             "module": c["assembly"],
+            "instanceIds": [p["id"] for p in c["placements"]],
             "role": c.get("description", ""),
             "finishes": c.get("material", ""),
             "copies": [

@@ -836,7 +836,39 @@ def _previews(state, drafts, out):
         sheet.paste(assemble._on_white(frame.rgba), (i % 2 * 448, i // 2 * 448))
     path = out / "review.png"
     sheet.save(path)
+    progress = {}
+    if cam.get("image") and cam.get("target") and cam.get("distance"):
+        # Keep every explicitly bound copy in the whole object's frame.
+        # Empty regions show no synthetic geometry and never enter the checks.
+        from . import reference_fit
+
+        all_components = _components_from_layout(state)
+        known = {**(state.get("siblingBuilt") or {}), **drafts}
+        available, bound, pending = assemble.assembly_items({"components": all_components, "built": known})
+        with tempfile.TemporaryDirectory(dir=out) as temporary:
+            partial = Path(temporary) / "partial.glb"
+            component_assembly.assemble_components(available, partial)
+            scene = Inspector(partial, texture_side=640)
+        size = np.asarray(cam["image"]["aspect"], dtype=float)
+        w, h = np.maximum(1, np.rint(640 * size / max(size))).astype(int)
+        eye, rays = reference_fit._rays(np.asarray(cam["target"]), reference_fit.camera_values(cam), (w, h))
+        hit = scene._tree.hit(np.broadcast_to(eye - scene.anchor, rays.shape), rays)
+        # The same neutral clay light as the geometry inspection. Missing members
+        # remain transparent. Keep the module's own full-resolution hero alongside.
+        from ...quality_render import Frame, _unit
+        mask = (hit["primID"] >= 0).reshape(h, w)
+        rgba = np.zeros((h, w, 4), np.uint8)
+        rgba[..., 3] = mask * 255
+        right, up, eye_axis = reference_fit._basis(cam["azimuthDeg"], cam["elevationDeg"])
+        normals = np.zeros((h, w, 3), np.float32)
+        n = _unit(hit["Ng"][mask.ravel()] @ np.column_stack([right, -up, eye_axis]))
+        normals[mask] = n * np.where(n[:, 2:] < 0, -1, 1)
+        cover = out / "progress.png"
+        Image.fromarray(Frame(rgba, np.zeros_like(mask), normals).clay()).save(cover)
+        progress = {"progressPath": str(cover), "bound": bound, "pending": [c for c in pending if c not in known],
+                    "missing": [c for c in pending if c in known]}
     return {
+        **progress,
         "sheet": str(path),
         "hero": str(hero),
         "glbPath": str(combined),
@@ -941,7 +973,8 @@ def _components_from_layout(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 else {"rotationYDeg": float(rot)}
             )
             placements.append({
-                "id": f"{cid}_{idx + 1}",
+                "id": info["instanceIds"][idx] if "instanceIds" in info else f"{cid}_{idx + 1}",
+                **({"jointParent": info["parents"][idx]} if "parents" in info else {}),
                 "centerYUp": [float(v) for v in entry[:3]],
                 "sizeYUp": [float(v) for v in entry[3:6]],
                 **rot_fields,
@@ -1215,10 +1248,13 @@ def route_module_review(state):
 
 def module_output(state):
     best = state.get("best") or {}
-    preview = (state.get("previews") or {}).get("hero")
+    views = state.get("previews") or {}
+    preview = views["progressPath"] if "progressPath" in views else views.get("hero")
     patch = state.get("palettePatch") or {}
     return {
         "parts": best,
-        "renders": {"iso_color": preview},
+        "renders": {"iso_color": preview, "hero": views.get("hero")},
+        "progress": {k: v for k, v in (state.get("previews") or {}).items()
+                     if k in ("progressPath", "bound", "pending", "missing")},
         **({"palettePatch": patch} if patch else {}),
     }

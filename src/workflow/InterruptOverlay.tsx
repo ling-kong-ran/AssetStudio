@@ -3,6 +3,7 @@ import { ChevronDown, Check, Circle, ExternalLink, LogIn, Maximize2, MessageSqua
 import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
 import { FieldControl, type Change } from "./AskedFields";
+import OutlineReview from "../model/OutlineReview";
 import AudioReview from "./AudioReview";
 import { FILE_ENDINGS, handedIn, isOpen, questionField, wrongWith, type AskedField, type QuestionField } from "./fields";
 import ItemPictures from "./ItemPictures";
@@ -91,6 +92,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   }), [raw]);
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
+  const outline = request.domain === "model_3d" && !!request.data?.outline;
   const ask = request.data?.ask as Ask | undefined;
   const whole = Array.isArray(request.data?.whole) ? (request.data!.whole as unknown[]) : [];
   const [items, setItems] = useState<Record<string, ItemState>>(() => Object.fromEntries(
@@ -99,6 +101,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
       return [id, { ok: d.accept, note: d.note ?? "", backend: d.backend ?? (it && currentBackend(it)) }];
     })));
   const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...given?.formValues }));
+  const editedOutline = outline && (!!values.placement || (Array.isArray(values.strokes) && !!values.strokes.length));
   const [picked, setPicked] = useState<string | null>(() => Object.entries(given?.itemDecisions ?? {}).find(([, d]) => d.pick)?.[0] ?? null);
   const [note, setNote] = useState(given?.note ?? "");
   const [zoom, setZoom] = useState<InterruptItem | "reference" | null>(null);
@@ -140,6 +143,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
     else if (request.items.length > 0 && ask !== "confirm") d.itemDecisions = decisions();
     if (fields.length > 0) d.formValues = Object.fromEntries(fields.map((f) => [f.id, handedIn(f, value(f))]));
     if (audio && Object.keys(values).length) d.formValues = values;
+    if (outline && o.action === "review") d.formValues = values;
     if (note.trim()) d.note = note.trim();
     onSend(d);
   };
@@ -186,7 +190,10 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
         </span>}
       </header>
       <div className="wf-ov-body">
-        {ask ? (
+        {outline ? <>
+          {error && <div className="wf-audit bad" role="alert">{error}</div>}
+          <OutlineReview request={request} values={values} onChange={setValues} />
+        </> : ask ? (
           <div className="wf-cards-wrap">
             {error && <div className="wf-audit bad" role="alert">{error}</div>}
             {whole.length > 0 && !pictured && <div className="wf-whole" role="group" aria-label={t("整体")}>{together}</div>}
@@ -242,7 +249,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
       <footer className={"wf-ov-foot" + (place.tight ? " is-tight" : "")}>
         {rest.map((o) => (
           <button key={o.action + o.label} type="button" className={optionClass(o, false)}
-            disabled={busy || (o.requiresNote && !note.trim() && !(audio && o.action === "revise" && values.listening) && !(replanOnly && bad.length && !missing)) || (o.action === "review" && !!note.trim())}
+            disabled={busy || (o.requiresNote && !note.trim() && !(audio && o.action === "revise" && (values.listening || values.redesign)) && !(replanOnly && bad.length && !missing)) || (o.action === "review" && (!!note.trim() || (outline && !editedOutline)))}
             onClick={() => send(o)}>{o.label}</button>
         ))}
         <span className="spacer" />
@@ -257,7 +264,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
             <RotateCcw className="i" />{t("{label}（{n}）", { label: revise.label, n: bad.length })}
           </button>
         ) : approve && !(replanOnly && bad.length > 0) && (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy || wrong || (ask === "pick" && !picked) || (audio && (!kept || !!note.trim())) || (approve.requiresNote && !note.trim())} title={!audio ? before || undefined : note.trim() ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
+          <button type="button" className="btn btn-primary has-icon" disabled={busy || wrong || (ask === "pick" && !picked) || (audio && (!kept || !!note.trim() || !!values.redesign)) || editedOutline || (approve.requiresNote && !note.trim())} title={!audio ? before || undefined : note.trim() ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
             <Check className="i" />{request.data?.referenceFit === "contain" && fields.some(f => f.id in values && values[f.id] !== f.value) ? t("更新预演") : audio ? t("{label}（{n}）", { label: approve.label, n: kept }) : approve.label}
           </button>
         )}
