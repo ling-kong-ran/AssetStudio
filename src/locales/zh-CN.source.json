@@ -2869,6 +2869,12 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆": {
+    "text": "上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆",
+    "files": [
+      "src/motion/usePoseKeys.ts"
+    ]
+  },
   "上次的草稿要先转换成现在的格式，这次没有成功，重新打开时再试：{reason}": {
     "text": "上次的草稿要先转换成现在的格式，这次没有成功，重新打开时再试：{reason}",
     "params": [
@@ -20512,6 +20518,15 @@
       "src/uivector/labels.ts"
     ]
   },
+  "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}": {
+    "text": "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "src/motion/usePoseKeys.ts"
+    ]
+  },
   "没成功": {
     "text": "没成功",
     "files": [
@@ -25640,6 +25655,26 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "说的是全部 {n} 项": {
+    "text": "说的是全部 {n} 项",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
+  "说的是打回的 {n} 项": {
+    "text": "说的是打回的 {n} 项",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
   "说说当前声音要怎么改，例如：低频再重一点，尾巴短一半": {
     "text": "说说当前声音要怎么改，例如：低频再重一点，尾巴短一半",
     "files": [
@@ -25938,6 +25973,16 @@
     "text": "账号授权已失效，请联网登录后再试",
     "files": [
       "src/presets.tsx"
+    ]
+  },
+  "账号里有 {n} 个工作流的信息不完整，没有列出": {
+    "text": "账号里有 {n} 个工作流的信息不完整，没有列出",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/WorkflowGraph.tsx"
     ]
   },
   "账号里的工作流没有读到：{message}": {

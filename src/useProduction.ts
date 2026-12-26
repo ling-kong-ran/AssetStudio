@@ -260,5 +260,10 @@ export function useProduction(mode:"model"|"motion", onMade?:(assetId:string)=>v
     }catch(err){if(alive.current){setError(messageOf(err));setProgress("")}return null}
     finally{busy.current=false;if(alive.current)setSubmitting(false)}
   }
-  return {assets,allAssets,selected,setSelected,previewWorkflowAsset,loaded,refresh,start,/** The last job that came to its end, with the asset it made. */ended,busy:!!job||submitting,progress,error,setError,notice,setNotice};
+  /** Goes on with a job that a window started which is closed by now. */
+  const resume=useCallback((id:string,label:string)=>setJob(running=>{
+    if(!running)persistJob(key,{id,label});
+    return running??{id,label};
+  }),[key]);
+  return {assets,allAssets,selected,setSelected,previewWorkflowAsset,loaded,refresh,start,resume,/** The last job that came to its end, with the asset it made. */ended,busy:!!job||submitting,progress,error,setError,notice,setNotice};
 }

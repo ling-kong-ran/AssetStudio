@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from "react";
 import {
   ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Component, Copy, Crosshair, Download, Edit3, Eye, FolderKanban, FolderOpen, Frame, Group, Languages, Layers, LayoutTemplate, ListChecks, Maximize2,
   Moon, Palette, PenLine, Plus, Shapes, Sun, Trash2, Ungroup,
@@ -13,6 +13,7 @@ import Rail, { type RailEntry } from "./shell/Rail";
 import { Select, useSections } from "./shell/Plate";
 import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import { useMark } from "./workflow/Marks";
+import { readChoice } from "./workflow/tabChoice";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import type { WorkflowRunDetail } from "./workflow/types";
 import { StatusSlot } from "./shell/StatusLine";
@@ -117,16 +118,23 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   const [loading, setLoading] = useState(true);
   /** It is known which document is open, or that none is. Until then a request could not say where its screens go. */
   const [read, setRead] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState(0);
+  /** Something is being saved, and nothing else can be done on top of what is seen until it is. Writing goes on. */
+  const busy = running > 0;
+  const setBusy = useCallback((on: boolean) => setRunning((n) => n + (on ? 1 : -1)), []);
+  /** Another document is being opened: what is typed now would belong to neither. */
+  const [opening, setOpening] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   const picks = useSelection(doc);
-  const mark = useMark(projectDraftKey("asset-studio.mark.ui"), picks.board?.id);
+  // Artboards of different documents can have the same id.
+  const markScope = projectDraftKey("asset-studio.mark.ui"), markOf = (ab: { id: string }, of = doc!.projectId) => `${of}/${ab.id}`;
+  const mark = useMark(markScope, picks.board && markOf(picks.board));
   // What the person selects is on a marked artboard; the one the canvas falls back to is not marked.
   const selection: Selection = {
     ...picks,
-    select: (ab, next) => { mark.set(ab.id); picks.select(ab, next); },
-    open: (ab, instance, id) => { mark.set(ab.id); picks.open(ab, instance, id); },
+    select: (ab, next) => { mark.set(markOf(ab)); picks.select(ab, next); },
+    open: (ab, instance, id) => { mark.set(markOf(ab)); picks.open(ab, instance, id); },
   };
   const { board: selectedArtboard, setBoardId, placed, places, ids: chosen, subjects, subject, isRoot, inside, state: shownState, setState, item, setItem, subjectFor, select, setSelected, clear: clearSelection, open: openInstance, leave: leaveComponent } = selection;
   /** What a request to the model may change: an instance or a repeat is the smallest thing the artboard itself has. */
@@ -193,62 +201,78 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   }, []);
   const refusedRef = useRef<(refusal: Refusal) => void>(() => {});
   const goneRef = useRef<(message: string) => void>(() => {});
-  const { flush, enqueue, nextStep, status: saveStatus, version, restore } = useUiDraft(doc, setDoc, told, onError,
+  /** A scene that is open beside the workshop shows the interfaces as they are now. */
+  const telling = useRef(false);
+  const tellScene = useCallback(() => {
+    telling.current = true;
+    window.dispatchEvent(new CustomEvent("studio-ui-changed"));
+    telling.current = false;
+  }, []);
+  const saved = useCallback((reply: Omit<UiReply, "document">) => { told(reply); tellScene(); }, [told, tellScene]);
+  const { flush, alone, enqueue, nextStep, status: saveStatus, version, restore } = useUiDraft(doc, setDoc, saved, onError,
     useCallback((refusal: Refusal) => refusedRef.current(refusal), []), useCallback((message: string) => goneRef.current(message), []));
   const projectId = doc?.projectId;
 
   const stillThere = useCallback((next: UiDocument | null) => setSoloAbId((cur) => (cur && next?.artboards.some((ab) => ab.id === cur) ? cur : null)), []);
 
-  /** Shows a document. What was selected, shown or found in another one means nothing here. */
+  /** Shows a document, at first with its marked artboard. What was selected, shown or found in another one means nothing here. */
   const show = useCallback((next: UiDocument | null) => {
     if (next?.projectId !== docRef.current?.projectId) {
       clearSelection();
-      setBoardId(null);
+      setBoardId(next?.artboards.find((ab) => `${next.projectId}/${ab.id}` === readChoice(markScope, ""))?.id ?? null);
       setPicking(null);
       setLocale(undefined);
       setChecked(null);
       setSoloAbId(null);
     }
     setDoc(next);
-  }, [clearSelection, setBoardId]);
+  }, [clearSelection, markScope, setBoardId]);
 
   /** What had the keyboard when the request that runs began, as long as nothing else was pressed since. */
   const parked = useRef<HTMLElement | null>(null);
 
-  /** Saves what is still open, then runs a request that answers with a document. */
-  const send = useCallback(async (route: string, options: RequestInit): Promise<UiReply | null> => {
+  /** Saves what is still open, then runs a request that answers with a document. `done`: the operations it carries out. */
+  const send = useCallback(async (route: string, options: RequestInit, done?: UiOperation[]): Promise<UiReply | null> => {
     parked.current = window.document.activeElement as HTMLElement | null;
     setBusy(true);
     try {
-      if (!(await flush())) return null;
-      version.current++;
-      const reply = await apiJson<UiReply>(route, options);
-      const next = restore(reply.document);
-      show(next);
-      setRefused(null);
-      told(reply);
-      stillThere(next);
-      return reply;
+      return await alone(async () => {
+        const reply = await apiJson<UiReply>(route, options), next = restore(reply.document, done);
+        show(next);
+        setRefused(null);
+        saved(reply);
+        stillThere(next);
+        return reply;
+      });
     } finally {
       setBusy(false);
     }
-  }, [flush, restore, show, stillThere, told, version]);
-  // Nothing can have the keyboard while a request runs; it goes back to where it was as soon as the page can take it again.
+  }, [alone, restore, saved, setBusy, show, stillThere]);
+  // A button cannot have the keyboard while a request runs; it goes back to where it was as soon as the page can take it again.
   useEffect(() => {
     const at = parked.current, now = window.document.activeElement;
-    if (!busy && at?.isConnected && (now === window.document.body || now === rootRef.current)) at.focus({ preventScroll: true });
-  }, [busy]);
+    if (!busy && !opening && at?.isConnected && (now === window.document.body || now === rootRef.current)) at.focus({ preventScroll: true });
+  }, [busy, opening]);
   /** Shows what the daemon has. */
   const reload = useRef(() => {});
-  const request = useCallback(async (route: string, options: RequestInit, otherwise: string): Promise<UiReply | null> => {
+  const request = useCallback(async (route: string, options: RequestInit, otherwise: string, done?: UiOperation[]): Promise<UiReply | null> => {
     try {
-      return await send(route, options);
+      return await send(route, options, done);
     } catch (e) {
       failed(e instanceof Error ? e.message : otherwise);
       if (errorCode(e) === "UI_PROJECT") reload.current();
       return null;
     }
   }, [failed, send]);
+  /** Another document takes the place of this one. */
+  const openWith = async (route: string, options: RequestInit, otherwise: string) => {
+    setOpening(true);
+    try {
+      return (await request(route, options, otherwise))?.document;
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const loadState = useCallback(async () => {
     try {
@@ -289,7 +313,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   }, [projectId, projects]);
 
   useEffect(() => {
-    const changed = () => void loadState();
+    const changed = () => { if (!telling.current) void loadState(); };
     const events = ["studio-ui-changed", "studio-project-changed", "studio-project-items-changed"];
     for (const name of events) window.addEventListener(name, changed);
     return () => { for (const name of events) window.removeEventListener(name, changed); };
@@ -318,7 +342,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
 
   // ------------------------------------------------------------------------------------------------ changes
   const mutate = useCallback(async (operations: UiOperation[], toast?: string) => {
-    const reply = await request("/ui/operations", post({ operations, projectId: docRef.current?.projectId }), t("UI 节点更新失败"));
+    const reply = await request("/ui/operations", post({ operations, projectId: docRef.current?.projectId }), t("UI 节点更新失败"), operations);
     if (reply && toast) onNoticeRef.current?.(toast);
     return reply;
   }, [request, t]);
@@ -334,7 +358,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     // A field that is left hands the keyboard to the next one first; that one gets it back afterwards.
     await new Promise((done) => setTimeout(done));
     try {
-      const reply = await send("/ui/operations", post({ operations, projectId: docRef.current?.projectId }));
+      const reply = await send("/ui/operations", post({ operations, projectId: docRef.current?.projectId }), operations);
       return reply ? null : { problems: [], message: t("还有改动没有保存") };
     } catch (e) {
       const problems = errorCode(e) === "UI_FORMAT" ? ((errorPayload(e)?.problems as UiProblem[] | undefined) ?? []) : [];
@@ -352,36 +376,41 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   }, [projectId, busy, history.canRedo, request, t]);
 
   const createNewProject = async () => {
-    const made = (await request("/ui/projects", post({ ...newProject, name: newProject.name.trim(), gameTag: newProject.gameTag.trim() }), t("创建界面稿失败")))?.document;
+    const made = await openWith("/ui/projects", post({ ...newProject, name: newProject.name.trim(), gameTag: newProject.gameTag.trim() }), t("创建界面稿失败"));
     if (!made) return;
     setCreating(false);
     setNewProject(NEW_PROJECT);
     onNotice?.(t("已新建界面稿「{name}」", { name: made.name }));
   };
   const openExample = async (id: string) => {
-    const made = (await request(`/ui/examples/${encodeURIComponent(id)}/open`, post({}), t("示例操作失败")))?.document;
+    const made = await openWith(`/ui/examples/${encodeURIComponent(id)}/open`, post({}), t("示例操作失败"));
     if (made) onNotice?.(t("已新建界面稿「{name}」", { name: made.name }));
   };
   const addExample = async (id: string) => {
     const reply = await request(`/ui/examples/${encodeURIComponent(id)}/add`, post({ projectId }), t("示例操作失败"));
     const first = reply?.document.artboards.find((ab) => ab.id === reply.addedArtboardIds?.[0]);
     if (!first) return;
-    setSoloAbId(null);
-    select(first, [first.root.id]);
-    setTimeout(() => focus(first), 40);
     onNotice?.(t("已向当前界面稿追加 {n} 个画板", { n: reply!.addedArtboardIds!.length }));
+    showBoard(first);
+  };
+  /** An artboard that was just made. */
+  const showBoard = (ab: UiArtboard) => {
+    if (writes()) return;
+    setSoloAbId(null);
+    select(ab, [ab.root.id]);
+    setTimeout(() => focus(ab), 40);
   };
   const activateProject = async (id: string) => {
-    const opened = (await request(`/ui/projects/${encodeURIComponent(id)}/activate`, post({}), t("切换 UI 套件失败")))?.document;
+    const opened = await openWith(`/ui/projects/${encodeURIComponent(id)}/activate`, post({}), t("切换 UI 套件失败"));
     if (opened) onNotice?.(t("已切换至「{name}」", { name: opened.name }));
   };
   const duplicateProject = async (id: string) => {
-    const made = (await request(`/ui/projects/${encodeURIComponent(id)}/duplicate`, post({}), t("复制 UI 套件失败")))?.document;
+    const made = await openWith(`/ui/projects/${encodeURIComponent(id)}/duplicate`, post({}), t("复制 UI 套件失败"));
     if (made) onNotice?.(t("已复制 UI 套件：{name}", { name: made.name }));
   };
   const deleteProject = async (id: string) => {
     setDeleting(null);
-    if (await request(`/ui/projects/${encodeURIComponent(id)}`, { method: "DELETE" }, t("删除失败"))) onNotice?.(t("已删除 UI 套件"));
+    if (await openWith(`/ui/projects/${encodeURIComponent(id)}`, { method: "DELETE" }, t("删除失败"))) onNotice?.(t("已删除 UI 套件"));
   };
 
   const commitRenameDialog = async () => {
@@ -391,13 +420,15 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     } else {
       setBusy(true);
       try {
-        if (!(await flush())) return;
-        version.current++;
-        const reply = await apiJson<UiReply>(`/ui/projects/${encodeURIComponent(renameDialog.id)}`,
-          { ...post({ name: renameDialog.name.trim(), gameTag: renameDialog.gameTag.trim() }), method: "PATCH" });
-        // Renaming a document that is not open does not open it.
-        if (renameDialog.id === projectId) setDoc(reply.document);
-        told(renameDialog.id === projectId ? reply : { projects: reply.projects });
+        const reply = await alone(async () => {
+          const reply = await apiJson<UiReply>(`/ui/projects/${encodeURIComponent(renameDialog.id)}`,
+            { ...post({ name: renameDialog.name.trim(), gameTag: renameDialog.gameTag.trim() }), method: "PATCH" });
+          // Renaming a document that is not open does not open it.
+          if (renameDialog.id === projectId) setDoc(restore(reply.document));
+          told(renameDialog.id === projectId ? reply : { projects: reply.projects });
+          return reply;
+        });
+        if (!reply) return;
         onNotice?.(t("已更新界面稿名称与游戏标签"));
       } catch (e) {
         failed(e instanceof Error ? e.message : t("重命名失败"));
@@ -476,8 +507,8 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   /** The row or button that was used may be gone with what it stood for; the next key still belongs to the workshop. */
   const holdFocus = () => {
     const at = window.document.activeElement;
-    // What is inert while a change is saved loses the keyboard a moment later.
-    if (at === window.document.body || (at?.closest("[inert]") && rootRef.current?.contains(at))) rootRef.current?.focus({ preventScroll: true });
+    // What is inert or disabled while a change is saved loses the keyboard a moment later.
+    if (at === window.document.body || (at?.closest(":disabled,[inert]") && rootRef.current?.contains(at))) rootRef.current?.focus({ preventScroll: true });
   };
   const keepFocus = () => requestAnimationFrame(holdFocus);
   /** Whether the last click or focus was in the workshop. */
@@ -497,7 +528,12 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     void mutate([{ on: "artboard", op: "remove", artboardId: ab.id }], t("已删除画板「{name}」", { name: ab.name })).then(keepFocus);
   };
   const duplicateArtboard = (ab: UiArtboard) => void mutate([{ on: "artboard", op: "duplicate", artboardId: ab.id }], t("已复制画板「{name}」", { name: ab.name }));
-  const actions = useActions({ document: doc, selection, stageRef, mutate, onWrite: writing, notice, onGone: keepFocus, onRemoveBoard: deleteArtboard, onDuplicateBoard: duplicateArtboard });
+  /** Somebody writes in the workshop: what was made is not selected then, which would take the field away. */
+  const writes = () => {
+    const at = window.document.activeElement as HTMLElement | null;
+    return !!at && isTyping(at) && !!rootRef.current?.contains(at) && !at.closest(".uiv-composer");
+  };
+  const actions = useActions({ document: doc, selection, stageRef, mutate, onMade: (ab, ids) => { if (!writes()) select(ab, ids); }, onWrite: writing, notice, onGone: keepFocus, onRemoveBoard: deleteArtboard, onDuplicateBoard: duplicateArtboard });
 
   /** An instance of a component on the artboards, the selected one first. */
   const instanceOf = (component: string): { ab: UiArtboard; id: string } | null => {
@@ -521,9 +557,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     if (!doc) return;
     const artboard = emptyArtboard(doc, t("画板 {index}", { index: String(doc.artboards.length + 1) }), selectedArtboard ?? NEW_PROJECT, at);
     if (!(await mutate([{ on: "artboard", op: "add", artboard }], t("已新建空白画板")))) return;
-    setSoloAbId(null);
-    select(artboard, [artboard.root.id]);
-    setTimeout(() => focus(artboard), 40);
+    showBoard(artboard);
   };
 
   // ------------------------------------------------------------------------------------------------ texts and languages
@@ -600,10 +634,11 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     if (exportModal || delivering || renameDialog) return;
     const key = e.key.toLowerCase(), words = key === "c" && !!window.getSelection()?.toString(); // copied by the browser
     if (busy) {
-      if (isTyping(at) || words || !(e.ctrlKey || e.metaKey ? "zydgkxcv".includes(key) : ["delete", "backspace", "escape"].includes(key) || key.startsWith("arrow"))) return;
+      const shortcut = e.ctrlKey || e.metaKey ? "zydgkxcv".includes(key) : ["delete", "backspace", "escape"].includes(key) || key.startsWith("arrow");
+      if (isTyping(at) || words || !(shortcut || ["enter", " ", "home", "end", "pageup", "pagedown"].includes(key))) return;
       taken();
       // Keys meant for a field that had the keyboard, or that was clicked meanwhile, are not shortcuts.
-      if (!e.repeat && parked.current && rootRef.current.contains(parked.current) && !isTyping(parked.current)) early.current.push(e);
+      if (shortcut && !e.repeat && parked.current && rootRef.current.contains(parked.current) && !isTyping(parked.current)) early.current.push(e);
       return;
     }
     if (e.key === "Enter") nextStep();
@@ -937,13 +972,17 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
 
   const showFinishedRun = async (run: WorkflowRunDetail) => {
     const next = await loadState();
+    tellScene();
     // Made in another document than the one that is open, or while somebody writes or drags in this one: leave them where they are.
-    const at = window.document.activeElement as HTMLElement | null, works = held.current || (!!at && isTyping(at) && !!rootRef.current?.contains(at) && !at.closest(".uiv-composer"));
-    const made = next && !works && next.projectId === run.digest?.projectId ? next.artboards.find((ab) => ab.id === run.digest?.artboardId) : undefined;
-    if (made && made.id !== selectedArtboard?.id) {
-      select(made, [made.root.id]);
-      setTimeout(() => focus(made), 50);
-    } else if (made) mark.set(made.id);
+    const made = next && !held.current && !writes() && next.projectId === run.digest?.projectId ? next.artboards.find((ab) => ab.id === run.digest?.artboardId) : undefined;
+    if (next && made) {
+      // What stands here now is of the document that was shown before the run ended, if there was one.
+      if (next.projectId !== projectId || made.id !== selectedArtboard?.id) {
+        picks.select(made, [made.root.id]);
+        setTimeout(() => focus(made), 50);
+      }
+      mark.set(markOf(made, next.projectId));
+    }
     onNotice?.(runNotice(run, t("UI 设计已更新")));
   };
 
@@ -974,6 +1013,13 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     )
   );
 
+  /** For everything in the workshop but the fields somebody can write in. */
+  const wait = busy ? (e: SyntheticEvent) => {
+    if (isTyping(e.target as HTMLElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  } : undefined;
+
   return (
     <div className="dr uiv-root" ref={rootRef} tabIndex={-1}
       onFocusCapture={() => {
@@ -1000,7 +1046,9 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
       <div
         ref={layout.ref}
         className="work uiv-work"
-        inert={busy}
+        inert={opening}
+        aria-busy={busy}
+        onPointerDownCapture={wait} onMouseDownCapture={wait} onClickCapture={wait} onDoubleClickCapture={wait} onContextMenuCapture={wait}
         style={{ gridTemplateColumns: columns.join(" "), gridTemplateRows: "minmax(0, 1fr) auto", gridTemplateAreas: areas }}
       >
         <Rail
@@ -1190,7 +1238,8 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
           placeholderNew={t("说明需要哪些界面、玩家在上面做什么、看起来是什么感觉，也可以附上参考图…")}
           prompt={aiPrompt}
           onPrompt={setAiPrompt}
-          disabled={busy || !(doc || read)}
+          disabled={!(doc || read)}
+          waits={busy}
           context={{ projectId: doc?.projectId }}
           markContext={{
             artboardId: selectedArtboard?.id,
@@ -1198,7 +1247,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
             nodeIds: changeable.length ? changeable : undefined,
           }}
           mark={mark}
-          item={selectedArtboard && { id: selectedArtboard.id, label: selectedArtboard.name, badge: `${selectedArtboard.width}×${selectedArtboard.height}` }}
+          item={selectedArtboard && { id: markOf(selectedArtboard), label: selectedArtboard.name, badge: `${selectedArtboard.width}×${selectedArtboard.height}` }}
           things={changeable.map((id) => ({ key: id, label: placeLabel(places!.get(id)!), onClear: () => dropNodes([id]) }))}
           onClearThings={() => dropNodes(changeable)}
           menuGroups={[

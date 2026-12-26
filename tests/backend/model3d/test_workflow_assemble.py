@@ -338,6 +338,10 @@ def test_mixed_rework_preserves_the_geometry_of_material_only_parts(tmp_path):
     specs = plan.part_children({**state, **update})
     assert {child["key"]: child["input"]["start"] for child in specs} == {"skirt": "shape", "wall": "mat"}
     assert update["buildFeedback"]["wall"] == "too dark; keep ice"
+    # Words on one of the pictures count as those in the box do, and a picture that is only marked takes nothing away.
+    for note, wanted in (("greener", "too dark; - left: greener"), ("", "too dark")):
+        update = assemble.apply_highpoly(state, {"action": "revise", "selectedParts": ["wall"], "itemDecisions": {"left": {"accept": False, "note": note}}})
+        assert update["buildFeedback"]["wall"] == wanted
 
 
 def test_what_a_person_circles_on_the_model_reaches_whoever_builds_the_part_again(tmp_path, store):

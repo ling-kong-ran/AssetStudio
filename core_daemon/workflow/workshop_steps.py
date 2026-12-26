@@ -8,7 +8,6 @@ is the body of the `make` step, so stopping, continuing, answering and going bac
 from __future__ import annotations
 
 import hashlib
-import operator
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +29,7 @@ from ..vfx import design as effect_design
 from . import gates, inputs, open_work, stages, workshop_instructions
 from .motion_steps import steps as motion_steps
 from .scene_steps import steps as scene_steps
-from .types import Cancelled, InterruptRequest, NodeSpec, ResumeDecision, RunKind, State
+from .types import Cancelled, InterruptRequest, NodeSpec, ResumeDecision, RunKind, State, said_once
 
 
 class Finding(TypedDict):
@@ -70,7 +69,7 @@ class WorkshopState(TypedDict, total=False):
     corrected: int
     again: bool
     passed: bool
-    notices: Annotated[list[str], operator.add]
+    notices: Annotated[list[str], said_once]
 
 
 def _finding(code: str, text: Any) -> Finding:
@@ -188,7 +187,7 @@ def placed_effect(ctx: Any, ident: str) -> dict[str, Any]:
     for item in open_work.read(ctx, "vfx")["scene"]["items"]:
         if item["id"] == ident:
             return item
-    raise _fail(tr("找不到要修改的特效"))
+    raise _fail(tr("打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求"))
 
 
 def opened_effect(ctx: Any, ident: str) -> dict[str, Any]:
@@ -435,11 +434,10 @@ def apply_check(state: State, decision: ResumeDecision) -> dict[str, Any]:
     said = decision.get("itemDecisions") or {}
     if decision["action"] == "revise":
         labels = {item["id"]: item["label"] for item in state["report"]["items"]}
-        notes = [f"- {labels.get(key, key)}: {row['note']}" for key, row in said.items() if row.get("note")]
         # Places circled in the result belong to this correction. The parts of the request stay marked until others are picked.
         pointed = {"parts": decision.get("selectedParts") or state.get("parts") or [],
                    "snips": [{"label": f"place {i}", "image": path} for i, path in enumerate(decision.get("viewportSnips") or [], 1)]}
-        return {"corrections": "\n".join([*filter(None, [decision.get("note")]), *notes]), **(pointed if gates.context().domain == "model_3d" else {}),
+        return {"corrections": gates.in_words(decision, labels), **(pointed if gates.context().domain == "model_3d" else {}),
                 "corrected": int(state.get("corrected") or 0) + 1, "again": True}
     accepted = decision.get("sourceChannel") != "autopilot" and bool(state["made"]["ids"])
     update: dict[str, Any] = {"again": False, "passed": accepted or not state["report"]["problems"]}
@@ -453,8 +451,7 @@ def validate_check(decision: ResumeDecision, state: State) -> None:
     picked = [key for key, row in (decision.get("itemDecisions") or {}).items() if row.get("pick")]
     if len(picked) > 1 or not set(picked) <= set(state["made"]["ids"]):
         raise Problem(422, tr("请从列出的结果里选一个"), code="WORKFLOW_BAD_DECISION")
-    if decision["action"] == "revise" and not decision.get("note") and not any(
-            row.get("note") for row in (decision.get("itemDecisions") or {}).values()):
+    if decision["action"] == "revise" and not gates.in_words(decision):
         raise Problem(422, tr("请写下要改什么"), code="WORKFLOW_BAD_DECISION")
     if gates.context().domain != "model_3d":
         gates.refuse_unused(decision, "selectedParts", "viewportSnips")

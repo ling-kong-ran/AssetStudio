@@ -231,7 +231,7 @@ def fortress_parts() -> dict[str, Any]:
     part("crates", 4, [1, 1, 1], 5)
     part("ice_skirt", 1, [16, 1, 16], 0, embedIn=["wall"])
     part("ice_spikes", 12, [0.6, 2, 0.6], 8, embedIn=["ice_skirt"])
-    return {"visibleKinds": 14, "targetLength": 20.0, "notes": "ice fortress", "parts": parts}
+    return {"title": "Ice fortress", "visibleKinds": 14, "targetLength": 20.0, "notes": "ice fortress", "parts": parts}
 
 
 def fake_sheet_png(size: list[float], *, wrong_top: bool = False, n: int = 512) -> bytes:

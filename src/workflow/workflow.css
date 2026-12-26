@@ -220,6 +220,7 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .is-low .is-asked .wf-note textarea { field-sizing: content; min-height: 1lh !important; max-height: 2lh; }
 /* WorkflowProgress: what a running step is making. A card shimmers over its blurred crop of the concept until its
    picture arrives, then the picture fades in sharp. */
+.wf-progress { left: auto; width: min(236px, 48%); } /* beside what is on the stage, which stays in sight and can be turned */
 .wf-progress .wf-ov-title .spinner { flex: none; }
 .wf-progress .wf-ov-sub .num { color: var(--text-2); }
 .wf-pcards { margin: 0; padding: 0; list-style: none; }

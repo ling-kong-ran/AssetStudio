@@ -292,3 +292,8 @@ def test_a_person_may_approve_a_failed_blockout_or_send_it_back_with_a_note():
     update = B.apply_blockout(state, {"action": "replan", "note": "towers are too thin", "sourceChannel": "in_app"})
     assert update["planFeedback"] == "towers are too thin" and update["planRound"] == 2
     assert "planFeedback" not in B.apply_blockout(state, {"action": "replan", "note": "x", "sourceChannel": "autopilot"})
+    # The picture is only marked: what was measured says enough.
+    marked = {"action": "replan", "itemDecisions": {"overlay": {"accept": False}}, "sourceChannel": "in_app"}
+    assert "planFeedback" not in B.apply_blockout(state, marked)
+    marked["itemDecisions"]["overlay"]["note"] = "the gate is missing"
+    assert "the gate is missing" in B.apply_blockout(state, marked)["planFeedback"]

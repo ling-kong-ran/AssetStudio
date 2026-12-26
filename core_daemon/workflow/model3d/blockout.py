@@ -759,8 +759,8 @@ def apply_blockout(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
     # passed on as their wish.
     update: dict[str, Any] = {"planRound": int(state.get("planRound") or 0) + 1,
                               "history": [{"node": "blockout", "decision": "replan"}]}
-    if decision.get("sourceChannel") != "autopilot" and decision.get("note"):
-        update["planFeedback"] = decision["note"]
+    if decision.get("sourceChannel") != "autopilot" and (words := gates.in_words(decision)):
+        update["planFeedback"] = words
     if decision.get("sourceChannel") == "autopilot" and (state.get("blockout") or {}).get("layout"):
         update["layoutPrior"] = {"order": state["order"], "length": state["targetLength"],
                                  "components": {k: state["components"][k] for k in state["order"]},

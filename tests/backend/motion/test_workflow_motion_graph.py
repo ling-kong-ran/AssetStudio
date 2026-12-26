@@ -263,12 +263,11 @@ def test_an_attended_run_stops_to_be_looked_at(store, assets, blender, mode, sto
         assert image.width == 2 * image.height  # front and side side by side
 
 
-def test_notes_and_marked_frames_come_back_and_the_rounds_are_capped(store, assets, blender):
+def test_notes_and_marked_frames_come_back_and_a_person_gets_every_round(store, assets, blender):
     blender.faults = [[fault("GROUND_PENETRATION", [27])]]
-    run, seen = drive(store, assets, {"mode": "key", "maxRework": 2},
+    run, seen = drive(store, assets, {"mode": "key", "maxRework": 0},
                       lambda nth: {"action": "revise", "itemDecisions": {"f05": {"note": f"left foot sinks {nth}"}},
-                                   "formValues": {"fix": {"clean": True}}})
-    # Two reworks, then the third ask is out of rounds: the result is delivered as it is.
+                                   "formValues": {"fix": {"clean": True}}} if nth < 3 else {"action": "approve"})
     assert [item["node_id"] for item in seen] == ["audit"] * 3 and blender.calls.count("audit") == 3
     assert len(operations(store, "motion_clean")) == 2
     # Cleaning is offered once; after that only who asks for it by name gets it.

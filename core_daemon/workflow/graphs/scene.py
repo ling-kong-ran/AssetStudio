@@ -68,6 +68,7 @@ def _node(
         review=getattr(module, f"review_{node_id}", None),
         judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None),
+        validate_decision=getattr(module, f"validate_{node_id}", None),
         route=route or getattr(module, f"route_{node_id}", None),
         reads=reads,
         writes=writes,
@@ -282,12 +283,6 @@ def unmet_reasons(state: State) -> list[str]:
         what = str(issue.get("what") or "").strip()
         if what:
             reasons.append(what)
-    for entry in reversed(state.get("history") or []):
-        if entry.get("node") == "review" and entry.get("decision") == "capped":
-            reasons.append(
-                tr("已达到最大返工次数（{n} 次）", n=int(entry.get("maxRework") or entry.get("reworkCount") or 0))
-            )
-            break
     return reasons or [tr("场景未通过抽帧审阅，详情见没把握清单")]
 
 

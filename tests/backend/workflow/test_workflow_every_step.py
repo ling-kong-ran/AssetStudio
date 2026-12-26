@@ -118,6 +118,12 @@ def test_every_step_has_a_stand_in_for_what_it_asks(workflow, shared, tmp_path):
     assert not set(WORKFLOWS[workflow].graphs) - {"main"} - met, "two parts of the same kind were never at work at the same time"
 
 
+@pytest.mark.parametrize("name", _params(name for name, flow in FLOWS.items() if flow.kind != "deliver" and WORKFLOWS[flow.workflow].target))
+def test_what_a_run_made_can_be_changed_by_a_later_request(name, shared, tmp_path):
+    """An agent outside the app knows a result only by what the run says of it."""
+    assert _reference(name, shared, tmp_path).named, "the finished run names nothing that a request for a change could take"
+
+
 @pytest.mark.parametrize("name", _params(FLOWS))
 def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(name, shared, tmp_path):
     flow, reference = FLOWS[name], _reference(name, shared, tmp_path)

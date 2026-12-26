@@ -925,12 +925,6 @@
   "已确认开始建模的草稿不能再追加候选图": "No se pueden añadir más imágenes candidatas a un borrador ya aprobado para modelar",
   "已确认开始建模的草稿不能再退回": "No se puede rechazar un borrador ya aprobado para modelar",
   "已编译 30FPS 动作「{name}」入库": "Se compiló el movimiento a 30 FPS «{name}» en la biblioteca",
-  "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": "Se alcanzó el límite de correcciones ({max_rework}) y aún quedan notas de fotograma o problemas sin resolver: {detail}",
-  "已达到最大返工次数（{n} 次）": {
-    "many": "Se alcanzó el límite máximo de correcciones ({n} veces)",
-    "one": "Se alcanzó el límite máximo de correcciones ({n} vez)",
-    "other": "Se alcanzó el límite máximo de correcciones ({n} veces)"
-  },
   "已达到花费上限": "Se alcanzó el límite de gasto",
   "已达到花费上限：{title}": "Límite de gasto alcanzado: {title}",
   "已达到设备上限（{n} 台），请先移除一台设备": {
@@ -1029,7 +1023,6 @@
   "打回重画": "Rechazar y volver a dibujar",
   "打开 Epic Games Launcher": "Abrir Epic Games Launcher",
   "托管编辑器清单文件格式无效": "El archivo de manifiesto de editores gestionados tiene un formato no válido",
-  "批注指向了不存在的帧：{frame}": "La nota apunta a un fotograma que no existe: {frame}",
   "批注没能改掉：{note}": "No se pudo corregir la nota: {note}",
   "批量导出": "Exportación por lotes",
   "找不到 {kind} 编辑器": "No se encontró el editor {kind}.",
@@ -1079,7 +1072,6 @@
   "技能压缩包超过大小限制": "El archivo ZIP de habilidades supera el límite de tamaño.",
   "技能名无效": "Nombre de habilidad no válido.",
   "技能目录缺少 SKILL.md": "Falta SKILL.md en el directorio de la habilidad.",
-  "抽帧审阅仍有未解决的修改意见": "La revisión de fotogramas aún tiene comentarios sin resolver",
   "抽帧审阅结论与批注记录": "Conclusión de revisión de fotogramas y notas",
   "抽帧批注修改": "Editar fotogramas según notas",
   "抽检帧列表必须是非空整数数组": "La lista de fotogramas muestreados debe ser un arreglo no vacío de números enteros",
@@ -2049,7 +2041,6 @@
   "重新编排并保存场景": "Volver a organizar y guardar la escena",
   "重新采样并渲染关键帧": "Volver a muestrear y renderizar fotogramas clave",
   "重画为干净概念图": "Volver a dibujar como imagen conceptual limpia",
-  "重画部件需要提供修改意见": "Volver a dibujar una pieza requiere notas de revisión",
   "镜像共用 {id}": "Refleja {id}",
   "镜像实例共用源件的生成图和复核记录，请只修订源件": "Una instancia simétrica comparte la imagen generada y el registro de revisión de la pieza de origen. Corrige solo la pieza de origen.",
   "镜像实例共用源件的细节检查，请只修订源件": "Una instancia simétrica comparte las comprobaciones de detalles de la pieza de origen. Corrige solo la pieza de origen.",
@@ -2188,7 +2179,6 @@
   },
   "正在按参考和需求设计方案": "Diseñando según los requisitos y referencias",
   "正在画贴图 {name}": "Dibujando textura {name}",
-  "没有名为 {name} 的贴图，可用 {names}": "No existe ninguna textura llamada {name}. Disponibles: {names}",
   "渲染与检查": "Renderizado y comprobación",
   "特效方案不符合格式：{problem}": "El diseño del efecto no cumple con el formato: {problem}",
   "特效没有触发点 {name}，可用 {names}": "El efecto no tiene el marcador {name}. Disponibles: {names}",
@@ -2201,15 +2191,9 @@
   "设计特效": "Diseñar efecto",
   "请写一句话说明贴图画的是什么": "Describe en una frase qué muestra la textura",
   "请写下修改意见": "Indica qué cambiar",
-  "请给要重画的贴图写下修改说明": "Indica qué cambiar en las texturas que se volverán a dibujar",
   "贴图": "Texturas",
   "贴图 {name} 还没有画好，请回到贴图步骤": "La textura {name} aún no está dibujada. Vuelve al paso de texturas.",
   "贴图 {name} 需要恰好一种帧格布局，现在是 {grids}": "La textura {name} necesita exactamente una cuadrícula de flipbook, pero tiene {grids}",
-  "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
-    "one": "Este paso se repitió {n} vez, el límite configurado. Aumenta el límite o usa la versión actual.",
-    "many": "Este paso se repitió {n} veces, el límite configurado. Aumenta el límite o usa la versión actual.",
-    "other": "Este paso se repitió {n} veces, el límite configurado. Aumenta el límite o usa la versión actual."
-  },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
     "one": "Este equipo tarda {seconds} s en renderizar un fotograma, por lo que la vista previa animada solo tiene {n} fotograma",
     "many": "Este equipo tarda {seconds} s en renderizar un fotograma, por lo que la vista previa animada solo tiene {n} fotogramas",
@@ -2423,7 +2407,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "La información del recurso {id} está incompleta; falta: {names}",
   "「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改": "«{name}» dura {seconds} s y una animación puede durar {limit} s como máximo, así que solo se puede usar una parte. Para conservarla entera, córtala antes en varias partes y modifica cada una",
   "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": "Esta ejecución se hizo con otra versión del flujo de trabajo y su entrada no sirve para esta versión. Inicia una nueva desde el cuadro de texto",
-  "找不到要修改的特效": "No se encuentra el efecto que se quiere modificar",
   "“{step}”没能自动决定，留给你确认：{reason}": "«{step}» no se pudo decidir automáticamente y queda para que lo confirmes: {reason}",
   "clips 里每个片段只写一个来源，来源是 {kinds} 中的一个": "Cada clip de clips debe tener una sola fuente, una de {kinds}",
   "「{name}」里没有声音": "«{name}» no contiene sonido",
@@ -2710,7 +2693,6 @@
   "按意见修改结构": "Cambiar la estructura según las notas",
   "没有改成，还是之前的样子：{reason}": "No se cambió, sigue como antes: {reason}",
   "没有画出来：{reason}": "No se dibujó: {reason}",
-  "请选出要改的画板，并写下每个要改什么": "Elige las mesas de trabajo que hay que cambiar y escribe qué cambiar en cada una",
   "正在按意见修改界面结构": "Cambiando la estructura según las notas",
   "正在规划界面结构": "Planificando la estructura de las pantallas",
   "被停止了": "Se detuvo",
@@ -3457,5 +3439,7 @@
   "{format} 文件里写不下「{model}」这些材质的部分效果，用它导入时看起来会和应用里不同：{names}。": "Un archivo {format} no puede guardar algunos efectos de estos materiales de {model}. Al importarlos desde él, se ven distintos que en la aplicación: {names}.",
   "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": "Unity (URP/pipeline de renderizado integrado): usa normales OpenGL (+Y), MetallicSmoothness (RGB=metalizado, A=suavidad) y un mapa AO independiente; conserva las tangentes originales al importar.",
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "El modelo «{name}» tiene una textura en un formato que los motores de juego no pueden usar y que no se puede convertir. Convierte antes sus texturas a PNG o JPEG.",
-  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Estos materiales de {model} usan efectos que el importador de {engine} no tiene y se ven distintos que en la aplicación: {names}."
+  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Estos materiales de {model} usan efectos que el importador de {engine} no tiene y se ven distintos que en la aplicación: {names}.",
+  "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Para convertir un modelo existente en un asset de juego hacen falta un límite de triángulos y una categoría: falta {names} (category puede ser {categories})",
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "La escena abierta no tiene el efecto que se quiere cambiar. Ábrelo primero desde la biblioteca del taller de efectos y vuelve a pedirlo"
 }

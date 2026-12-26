@@ -157,6 +157,8 @@ export interface Workflows {
   error: string;
   /** The paid workflows could not be read; the others work. */
   paidError: string;
+  /** How many paid workflows are left out because their entry cannot be read. */
+  skipped: number;
 }
 
 /** The workflows of every workshop, kept up to date after a login or a renewal. */
@@ -164,19 +166,20 @@ export function useWorkflows(): Workflows {
   const [locale] = useLocale();
   const { all, error } = useOwnDefinitions();
   const [paid, setPaid] = useState<PaidWorkflow[] | null>(null);
+  const [skipped, setSkipped] = useState(0);
   const [paidError, setPaidError] = useState("");
   useEffect(() => {
     let alive = true;
     const read = () => {
       void loadPaid()
-        .then((got) => { if (alive) { setPaid(got.presets); setPaidError(""); } })
+        .then((got) => { if (alive) { setPaid(got.presets); setSkipped(got.skipped); setPaidError(""); } })
         .catch((err) => { if (alive) setPaidError(messageOf(err)); });
     };
     read();
     window.addEventListener(CHOICE_EVENT, read);
     return () => { alive = false; window.removeEventListener(CHOICE_EVENT, read); };
   }, [locale]);
-  return { all, paid, error, paidError };
+  return { all, paid, error, paidError, skipped };
 }
 
 export interface WorkflowChoice {

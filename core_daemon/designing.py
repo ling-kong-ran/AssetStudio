@@ -17,7 +17,6 @@ from .ai import Unreadable, ask_once, here, refuse, task_for, who
 from .formats import SpecError
 from .const import const
 from .i18n import tr
-from .store import Problem
 
 RULES = "Answer with one JSON object and nothing else. Use no tools, files or commands."
 KEEP = {"keep": True}  # the answer when nothing has to be changed after a look
@@ -261,20 +260,6 @@ def told(store, trace: dict[str, Any], calls: int) -> dict[str, Any]:
     """What a run keeps of where a design came from."""
     cli, model = channel(store)
     return {"skill": trace, "notices": [tr("方案退回修改了 {n} 次才符合格式", n=calls - 1)] if calls > 1 else [], "calls": calls, "planner": cli, "model": model}
-
-
-def may_go_on(rounds: int) -> bool:
-    """Whether the settings of the run allow another round of changes."""
-    from .workflow import gates
-
-    return rounds < int(gates.context().policy()["maxRework"])
-
-
-def check_rounds(rounds: int) -> None:
-    from .workflow import gates
-
-    if not may_go_on(rounds):
-        raise Problem(422, tr("这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本", n=int(gates.context().policy()["maxRework"])), code="WORKFLOW_REWORK_LIMIT")
 
 
 def brief(store) -> str:

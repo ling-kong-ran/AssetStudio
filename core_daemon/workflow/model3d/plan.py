@@ -12,7 +12,7 @@ from typing import Any, Callable, Mapping, Sequence, TypeVar
 
 from PIL import Image
 
-from ... import ai, blueprint_vision, component_assembly, component_contracts, joints, provider_login, quality_render
+from ... import ai, blueprint_vision, component_assembly, component_contracts, input_checks, joints, provider_login, quality_render
 from ...const import const
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
@@ -276,6 +276,8 @@ def intake(state: State) -> dict[str, Any]:
         update["conceptPath"] = str(_concept_for_text(ctx, state, folder))
     if kind == "edit":
         update.update(load_source(ctx, {**state, **update}, folder))
+    if kind in ("edit", "model") and not update["name"]:
+        update["name"] = str(ctx.store.asset(str(state["sourceAssetId"]))["name"]).removesuffix(".glb")
     if asset_type is None and kind in ("edit", "model"):
         # An existing model keeps the type its own run decided; one made elsewhere needs it from the caller.
         asset_type = requested_asset_type(update.get("assetType")) or recorded_asset_type(
@@ -665,7 +667,8 @@ part that moves on its own apart as long as there is room for it. Preserve each 
 Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
 "targetLength" is the longest side of the whole model in metres.
 {feedback}
-Return one JSON object with visibleKinds, targetLength, notes and a parts array."""
+{title}
+Return one JSON object with title, visibleKinds, targetLength, notes and a parts array."""
 
 SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part types somebody planned for it:
 {listing}
@@ -940,6 +943,10 @@ def check_parts(parts: list[dict[str, Any]], length: float) -> None:
     _check_bounds(parts, length)
 
 
+def _title_request(state: State) -> str:
+    return f'"title" is a short name for the whole model in {"the language of the request" if state.get("prompt") else current_locale()}.'
+
+
 def _check_kinds(count: int, most: int) -> None:
     if count > most:
         raise ValueError(f"the plan has {count} part types; at most {most} are allowed. Join fixed neighbours into one part and "
@@ -951,7 +958,9 @@ def check_split(raw: dict[str, Any], most: int) -> dict[str, Any]:
     parts_raw = raw.get("parts")
     if not isinstance(parts_raw, list):
         raise ValueError('"parts" must be a list')
-    length = raw.get("targetLength")
+    title, length = input_checks.sanitize_name(raw.get("title"), ""), raw.get("targetLength")
+    if not title:
+        raise ValueError('"title" must be a short name for the whole model')
     if not isinstance(length, (int, float)) or isinstance(length, bool) or not 0.001 <= length <= 10000:
         raise ValueError('"targetLength" must be the longest side of the model in metres')
     _check_kinds(len(parts_raw), most)  # first, because joining parts takes a new plan and makes other corrections useless
@@ -962,7 +971,8 @@ def check_split(raw: dict[str, Any], most: int) -> dict[str, Any]:
     if len(parts) < min(counted, most):
         raise ValueError(f"you counted {counted} visible kinds but listed only {len(parts)} part types of {most}; add the rest")
     check_parts(parts, float(length))
-    out: dict[str, Any] = {"parts": parts, "targetLength": float(length), "notes": str(raw.get("notes") or "")}
+    out: dict[str, Any] = {"title": title, "parts": parts, "targetLength": float(length),
+                           "notes": str(raw.get("notes") or "")}
     if raw.get("assetType") is not None:
         if raw["assetType"] not in ASSET_TYPES:
             raise ValueError(f'"assetType" must be one of {", ".join(ASSET_TYPES)}')
@@ -1110,6 +1120,7 @@ MODULE_SPLIT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "freeform": {"type": "boolean"},
+        "title": {"type": "string"},
         "assetType": {"type": "string", "enum": list(ASSET_TYPES)},
         "targetLength": {"type": "number", "exclusiveMinimum": 0},
         "style": {"type": "string"},
@@ -1182,8 +1193,9 @@ PART_SCHEMA: dict[str, Any] = {
 
 SPLIT_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "required": ["visibleKinds", "targetLength", "notes", "parts"],
+    "required": ["title", "visibleKinds", "targetLength", "notes", "parts"],
     "properties": {
+        "title": {"type": "string", "minLength": 1},
         "assetType": {"type": "string", "enum": list(ASSET_TYPES)},
         "visibleKinds": {"type": "integer", "minimum": 1},
         "targetLength": {"type": "number", "exclusiveMinimum": 0},
@@ -1330,7 +1342,8 @@ def _module_split(state, files, most, drawable, given_pictures=""):
         )
     return _ask_once(
         gates.context(), _split_name(state),
-        module_plan.lead_request(capacity, most, prior, outline, organic=not drawable) + extra_note + "\n" + _feedback(state) + given_pictures,
+        module_plan.lead_request(capacity, most, prior, outline, organic=not drawable) + extra_note + "\n" + _title_request(state) + "\n" + _feedback(state)
+        + given_pictures,
         check, files=files, schema=MODULE_SPLIT_SCHEMA,
     )
 
@@ -1364,7 +1377,7 @@ def _split_by_part(state: State, files: dict[str, Path], asset_type: str | None,
     checked = check_split if asset_type else _check_split_with_type
     plan = _ask_once(
         gates.context(), _split_name(state),
-        SPLIT_PROMPT.format(most=most, feedback=_feedback(state), primitives=", ".join(PRIMITIVES), form_types=FORM_TYPE_MEANING,
+        SPLIT_PROMPT.format(most=most, feedback=_feedback(state), title=_title_request(state), primitives=", ".join(PRIMITIVES), form_types=FORM_TYPE_MEANING,
                             backends=", ".join(BACKEND_IDS)) + guidance + given,
         _only_fields("parts", lambda raw: checked(raw, most)), files=files, schema=SPLIT_SCHEMA,
     )
@@ -1499,7 +1512,10 @@ def split(state: State) -> dict[str, Any]:
     order = [p["id"] for p in parts]
     prior = set(old) | set(state.get("sheets") or {}) | set(state.get("built") or {})
     removed = dict.fromkeys(sorted(prior - set(order)))
+    title = plan.get("title") or state.get("title")
     return {
+        # The name a person gave stays. Of a corrected plan the title stays as well.
+        "title": title, "name": state["name"] if state.get("name") and state["name"] != state.get("title") else title,
         "components": {**removed, **{p["id"]: p for p in parts}}, "order": order, "targetLength": length,
         "assetType": resolved_asset_type,
         "modulePlan": design,
@@ -1556,6 +1572,8 @@ def validate_split(decision: ResumeDecision, state: State) -> None:
         for item in choices.values()
     ):
         raise Problem(422, tr("任务参数无效"), code="WORKFLOW_BAD_INPUT")
+    if decision.get("action") == "replan" and not gates.in_words(decision):
+        raise Problem(422, tr("请写下要改什么"), code="WORKFLOW_NOTE_REQUIRED")
 
 
 def apply_split(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
@@ -1568,8 +1586,7 @@ def apply_split(state: State, decision: ResumeDecision) -> dict[str, Any] | None
     if parts and state.get("modulePlan"):  # the workers that construct modules build nothing the way a person chose
         update["modulePlan"] = None
     if decision.get("action") == "replan":
-        notes = [f"{cid}: {item['note']}" for cid, item in choices.items() if item.get("note")]
-        update.update(planFeedback="\n".join(filter(None, [decision.get("note"), *notes])), order=[])
+        update.update(planFeedback=gates.in_words(decision), order=[])
     return update or None
 
 

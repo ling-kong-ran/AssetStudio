@@ -44,7 +44,6 @@ import { openContextMenu } from "./ContextMenu";
 import { projectDraftKey } from "./projects";
 import { buildMoveToProjectEntry } from "./projectMenu";
 import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
-import type { ActorRole } from "./types";
 import { formatFixed, formatNumber, tRich, useT } from "./i18n";
 import Rail, { useRailCollapsed, type RailEntry } from "./shell/Rail";
 import { PlateHead } from "./shell/Plate";
@@ -105,7 +104,7 @@ export default function MotionStudio({
 }: {
   /** Show a finished character where models are delivered to the engines. */
   onDeliver?: (assetId: string) => void;
-  onSendToScene?: (assetId: string, name: string, role: ActorRole) => void;
+  onSendToScene?: (assetId: string, name: string) => void;
   openPresetsReq?: { seq: number; presetId?: string } | null;
 } = {}) {
   const t = useT();
@@ -185,7 +184,7 @@ export default function MotionStudio({
     () => (previewModelId && !previewPreset ? { modelId: previewModelId } : { mannequin }),
     [previewModelId, previewPreset, mannequin],
   );
-  const poseKeys = usePoseKeys(previewReloadSeq, prod.setError);
+  const poseKeys = usePoseKeys(previewReloadSeq, prod.setError, (job) => prod.resume(job, t("应用视口姿态修改")));
   /** The keys are not part of the picture: the viewer lays them on. */
   const [keysOn, setKeysOn] = useState(false);
   /** The next motion on the stage is the saved version of the one there now. */
@@ -718,6 +717,8 @@ export default function MotionStudio({
     if (clip === clipId({ assetId })) setPreviewReloadSeq((n) => n + 1);
     else saved.current = true;
   }, [prod.ended]);
+  // One job is watched at a time, and the one that is over is settled by now: a job that was left has its turn.
+  useEffect(() => { if (!prod.busy) poseKeys.takeUpGone(); }, [prod.busy]);
 
   async function restoreVersion(id: string) {
     if (!stageAsset || hasUnsaved()) return;

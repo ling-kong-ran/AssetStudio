@@ -1352,13 +1352,13 @@ export default function App() {
   }
   const lastVfxRequest = useRef("");
   /** Opens the design that was approved. Following the same run again must not add a second instance. */
-  async function openFinishedVfx(effect: Pick<FinishedEffect, "runId" | "file">) {
+  async function openFinishedVfx(effect: Pick<FinishedEffect, "runId" | "file" | "itemId">) {
     const key = effect.runId + "/" + effect.file;
     if (lastVfxRequest.current === key) return;
     lastVfxRequest.current = key;
     try {
       const source = await readFinishedEffect(effect);
-      if (lastVfxRequest.current === key) await openEffect(source);
+      if (lastVfxRequest.current === key) await openEffect(source, effect.itemId ?? undefined);
     } catch (error) {
       if (lastVfxRequest.current === key)
         reportError(error instanceof Error ? error.message : t("无法读取这个特效的源文件"));
@@ -1367,8 +1367,9 @@ export default function App() {
     }
   }
 
-  /** Puts an effect on the stage alone and plays it once. One that stands there with this very design is not added again. */
-  async function openEffect(source: EffectSource) {
+  /** Puts an effect on the stage alone and plays it once, a new one under the id `as` while no other version of it has that.
+   *  One that stands there with this very design is not added again. */
+  async function openEffect(source: EffectSource, as?: string) {
     await rememberTextures(source.graph);
     const same = studio.customAssets.find((a) => a.name === source.name && a.color === source.color && jsonEqual(a.vfx, source.graph));
     let assetId = same?.id;
@@ -1378,7 +1379,9 @@ export default function App() {
       if (!created.ok) return reportError(created.error || t("特效创建失败"));
       assetId = (created.data as { assetId: string }).assetId;
     }
-    const id = studio.items.find((i) => i.assetId === assetId && jsonEqual(i.vfx, source.graph))?.id ?? studio.add(assetId);
+    const there = studio.items.filter((i) => (i.id === as || i.assetId === assetId) && jsonEqual(i.vfx, source.graph));
+    const id = (there.find((i) => i.id === as) ?? there[0])?.id
+      ?? studio.add(assetId, 0, 0, undefined, { id: studio.items.some((i) => i.id === as) ? undefined : as });
     if (!id) return reportError(t("已生成源文件，加入场景失败"));
     pickEffect(id);
     setSoloDesign(id);
@@ -1959,7 +1962,7 @@ export default function App() {
               if (run.digest?.itemId) {
                 if (run.digest.itemId === studio.selectedId) effectMark.set(studio.selectedId);
                 notify(runNotice(run, t("特效已更新")));
-              } else if (run.digest?.passed === true && typeof file === "string") void openFinishedVfx({ runId: run.id, file });
+              } else if (run.digest?.passed === true && typeof file === "string") void openFinishedVfx({ runId: run.id, file, itemId: run.digest.resultId as string | undefined });
             }}>
           <main className="stage-column">
             <div className="stage-header">

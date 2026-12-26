@@ -892,11 +892,6 @@
   "已确认开始建模的草稿不能再追加候选图": "Modelleme için onaylanmış taslağa yeni aday görsel eklenemez",
   "已确认开始建模的草稿不能再退回": "Modelleme için onaylanmış taslak reddedilemez",
   "已编译 30FPS 动作「{name}」入库": "30 FPS \"{name}\" hareketi derlenip kütüphaneye eklendi",
-  "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": "Maksimum yeniden işleme sayısına ({max_rework}) ulaşıldı; çözülmemiş kare notları veya kontrol sorunları var: {detail}",
-  "已达到最大返工次数（{n} 次）": {
-    "one": "Maksimum yeniden işleme sayısına ulaşıldı ({n})",
-    "other": "Maksimum yeniden işleme sayısına ulaşıldı ({n})"
-  },
   "已达到花费上限": "Harcama sınırına ulaşıldı",
   "已达到花费上限：{title}": "Harcama sınırına ulaşıldı: {title}",
   "已达到设备上限（{n} 台），请先移除一台设备": {
@@ -991,7 +986,6 @@
   "打回重画": "Reddet ve yeniden çiz",
   "打开 Epic Games Launcher": "Epic Games Launcher'ı aç",
   "托管编辑器清单文件格式无效": "Yönetilen düzenleyici bildirim dosyasının biçimi geçersiz",
-  "批注指向了不存在的帧：{frame}": "Not var olmayan bir kareye işaret ediyor: {frame}",
   "批注没能改掉：{note}": "Not uygulanamadı: {note}",
   "批量导出": "Toplu dışa aktar",
   "找不到 {kind} 编辑器": "{kind} düzenleyicisi bulunamadı.",
@@ -1041,7 +1035,6 @@
   "技能压缩包超过大小限制": "Beceri ZIP arşivi boyut sınırını aşıyor.",
   "技能名无效": "Geçersiz beceri adı.",
   "技能目录缺少 SKILL.md": "Beceri dizininde SKILL.md eksik.",
-  "抽帧审阅仍有未解决的修改意见": "Örnek kare incelemesinde hâlâ çözülmemiş düzenleme notları var",
   "抽帧审阅结论与批注记录": "Örnek kare inceleme sonucu ve not kayıtları",
   "抽帧批注修改": "Örnek kare notu düzenlemesi",
   "抽检帧列表必须是非空整数数组": "Örnek kare listesi boş olmayan bir tam sayı dizisi olmalıdır",
@@ -1998,7 +1991,6 @@
   "重新编排并保存场景": "Sahneyi yeniden düzenle ve kaydet",
   "重新采样并渲染关键帧": "Anahtar kareleri yeniden örnekle ve render et",
   "重画为干净概念图": "Temiz konsept görseli olarak yeniden çiz",
-  "重画部件需要提供修改意见": "Bir parçayı yeniden çizmek için revizyon notu gerekir",
   "镜像共用 {id}": "{id} ile aynalanmış",
   "镜像实例共用源件的生成图和复核记录，请只修订源件": "Aynalanmış örnek, kaynak parçanın oluşturulan görselini ve inceleme kaydını paylaşır. Yalnızca kaynak parçayı güncelleyin.",
   "镜像实例共用源件的细节检查，请只修订源件": "Aynalanmış örnek, kaynak parçanın detay kontrollerini paylaşır. Yalnızca kaynak parçayı güncelleyin.",
@@ -2130,7 +2122,6 @@
   },
   "正在按参考和需求设计方案": "Referanslara ve gereksinimlere göre tasarım hazırlanıyor",
   "正在画贴图 {name}": "{name} dokusu çiziliyor",
-  "没有名为 {name} 的贴图，可用 {names}": "{name} adında bir doku yok. Kullanılabilir: {names}",
   "渲染与检查": "Render ve kontrol",
   "特效方案不符合格式：{problem}": "Efekt tasarımı biçime uymuyor: {problem}",
   "特效没有触发点 {name}，可用 {names}": "Efektte {name} tetik noktası yok. Kullanılabilir: {names}",
@@ -2143,14 +2134,9 @@
   "设计特效": "Efekti tasarla",
   "请写一句话说明贴图画的是什么": "Dokunun ne gösterdiğini tek cümleyle açıklayın",
   "请写下修改意见": "Nelerin değişeceğini yazın",
-  "请给要重画的贴图写下修改说明": "Yeniden çizilecek dokular için değişiklik notlarını yazın",
   "贴图": "Dokular",
   "贴图 {name} 还没有画好，请回到贴图步骤": "{name} dokusu henüz çizilmedi. Doku adımına geri dönün.",
   "贴图 {name} 需要恰好一种帧格布局，现在是 {grids}": "{name} dokusu tam olarak bir kare ızgarası düzeni gerektirir, şu anki değer: {grids}",
-  "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
-    "one": "Bu adım {n} kez yinelendi ve ayarlardaki sınıra ulaştı. Sınırı yükseltebilir veya mevcut sürümü kullanabilirsiniz",
-    "other": "Bu adım {n} kez yinelendi ve ayarlardaki sınıra ulaştı. Sınırı yükseltebilir veya mevcut sürümü kullanabilirsiniz"
-  },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
     "one": "Bu bilgisayarda bir kareyi render etmek {seconds} sn sürüyor, bu nedenle hareketli önizlemede yalnızca {n} kare alınır",
     "other": "Bu bilgisayarda bir kareyi render etmek {seconds} sn sürüyor, bu nedenle hareketli önizlemede yalnızca {n} kare alınır"
@@ -2363,7 +2349,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "{id} varlığının bilgileri eksik: {names} yok",
   "「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改": "\"{name}\" {seconds} sn uzunluğunda, bir hareket ise en fazla {limit} sn sürebilir; bu yüzden yalnızca bir bölümü kullanılabilir. Tamamını korumak için önce birkaç parçaya kesip her birini ayrı değiştirin",
   "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": "Bu çalıştırma iş akışının başka bir sürümüyle yapıldı ve girdisi bu sürüme uymuyor. Giriş kutusundan yeni bir tane başlatın",
-  "找不到要修改的特效": "Değiştirilecek efekt bulunamadı",
   "“{step}”没能自动决定，留给你确认：{reason}": "\"{step}\" için otomatik karar verilemedi, onay size bırakıldı: {reason}",
   "clips 里每个片段只写一个来源，来源是 {kinds} 中的一个": "clips içindeki her klibin tek bir kaynağı olmalı: {kinds}",
   "「{name}」里没有声音": "“{name}” içinde ses yok",
@@ -2650,7 +2635,6 @@
   "按意见修改结构": "Yapıyı notlara göre değiştir",
   "没有改成，还是之前的样子：{reason}": "Değiştirilemedi, eskisi gibi: {reason}",
   "没有画出来：{reason}": "Çizilemedi: {reason}",
-  "请选出要改的画板，并写下每个要改什么": "Değiştirilecek çalışma yüzeylerini seçin ve her biri için ne değişeceğini yazın",
   "正在按意见修改界面结构": "Yapı notlara göre değiştiriliyor",
   "正在规划界面结构": "Ekranların yapısı planlanıyor",
   "被停止了": "Durduruldu",
@@ -3396,5 +3380,7 @@
   "{format} 文件里写不下「{model}」这些材质的部分效果，用它导入时看起来会和应用里不同：{names}。": "{format} dosyası {model} modelinin şu malzemelerindeki bazı efektleri taşıyamaz. Bu dosyadan içe aktarıldıklarında uygulamadakinden farklı görünürler: {names}.",
   "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": "Unity (URP/yerleşik işleme hattı): OpenGL (+Y) normalleri, MetallicSmoothness (RGB=metaliklik, A=pürüzsüzlük) ve ayrı AO dokusu kullanır; içe aktarımda orijinal teğetleri koruyun.",
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "“{name}” modelinde oyun motorlarının kullanamadığı ve dönüştürülemeyen biçimde bir doku var. Önce dokularını PNG ya da JPEG yap.",
-  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "{model} modelinin bu malzemeleri {engine} içe aktarıcısında olmayan efektler kullanır ve uygulamadakinden farklı görünür: {names}."
+  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "{model} modelinin bu malzemeleri {engine} içe aktarıcısında olmayan efektler kullanır ve uygulamadakinden farklı görünür: {names}.",
+  "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Var olan bir modeli oyun varlığına dönüştürmek için üçgen sınırı ve varlık kategorisi gerekir: {names} eksik (category seçenekleri: {categories})",
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "Açık sahnede değiştirilecek efekt yok. Önce efekt atölyesinin kitaplığından açın, sonra isteği yineleyin"
 }

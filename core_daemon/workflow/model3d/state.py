@@ -105,7 +105,8 @@ class Part(TypedDict, total=False):
 
 class Model3DState(TypedDict, total=False):
     # input, completed by `intake`
-    name: str
+    name: str                        # given by a person, else the `title`
+    title: str | None                # the planner's name for the model
     prompt: str
     conceptPath: str | None
     sheetPath: str | None            # a ready four-view sheet given by the user

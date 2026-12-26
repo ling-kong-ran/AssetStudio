@@ -1449,7 +1449,7 @@ def test_a_picture_that_cannot_be_used_is_drawn_anew(runtime, world, monkeypatch
 # ------------------------------------------------------------------------------------------------------------- decisions
 def test_an_answer_that_cannot_be_carried_out_leaves_the_question_open(runtime, world):
     world.graph = textured()
-    run_id = start(runtime, "every", policy={"mode": "every", "maxRework": 1})
+    run_id = start(runtime, "every", policy={"mode": "every", "maxRework": 0})
     refused = {
         "design": [{"action": "revise"}],
         "textures": [{"action": "revise"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False}}},
@@ -1480,19 +1480,24 @@ def test_words_from_the_box_are_about_the_pictures_that_are_sent_back(runtime, w
     assert state_of(runtime, run["run_id"])["textures"]["sign"]["prompt"].endswith("thinner; less contrast rounder")
 
 
-def test_rework_ends_at_the_limit_with_a_reason(runtime, world):
-    run_id = start(runtime, policy={"mode": "key", "maxRework": 1})
-    item = pending(runtime, run_id)
-    runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "revise", "note": "slower"}, "in_app")
-    end = time.monotonic() + 20
-    while time.monotonic() < end and len(world.questions) < 2:
-        time.sleep(0.02)
-    item = pending(runtime, run_id)
-    with pytest.raises(Problem) as err:
-        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "revise", "note": "again"}, "in_app")
-    assert err.value.code == "WORKFLOW_REWORK_LIMIT"
-    run, _ = drive(runtime, run_id, lambda request: {"action": "retain"})
-    assert run["status"] == "completed" and run["output"]["digest"]["draft"] and not run["output"]["digest"]["passed"]
+def test_a_person_gets_another_round_whatever_the_limit(runtime, world):
+    answers = iter([{"action": "revise", "note": "slower"}, {"action": "revise", "itemDecisions": {"moments": {"note": "longer"}}}])
+    run, asked = drive(runtime, start(runtime, policy={"mode": "key", "maxRework": 0}), lambda request: next(answers, {"action": "retain"}))
+    assert run["status"] == "completed" and len(asked) == len(world.questions) == 3, run["error"]
+    assert "slower" in world.questions[1] and "- moments: longer" in world.questions[2]
+    assert run["output"]["digest"]["draft"] and not run["output"]["digest"]["passed"]
+
+
+def test_a_new_effect_has_the_name_it_can_be_changed_by_once_it_is_placed(runtime, store, world, scene):
+    run, _ = drive(runtime, start(runtime))
+    (row,), named = library.finished(store, runtime.records, None)["items"], run["output"]["digest"]["resultId"]
+    assert row["itemId"] == named and named != drive(runtime, start(runtime))[0]["output"]["digest"]["resultId"]
+    change = {"prompt": "slower", "context": {"itemId": named}}
+    run, _ = drive(runtime, start(runtime, **change))
+    assert run["status"] == "failed" and "资产库" in run["error"], "nothing has placed it yet"
+    scene.place(world.graph, named)
+    run, _ = drive(runtime, start(runtime, **change))
+    assert run["status"] == "completed" and run["output"]["digest"]["itemId"] == named, run["error"]
 
 
 def test_an_effect_nobody_can_see_is_never_delivered(runtime, store, world):

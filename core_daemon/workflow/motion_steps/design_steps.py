@@ -243,11 +243,8 @@ def review_confirm(state: MotionState) -> InterruptRequest:
 
 
 def validate_confirm(decision: ResumeDecision, state: MotionState) -> None:
-    if decision.get("action") not in ("revise", "review"):
-        return
-    if decision["action"] == "revise" and not (decision.get("note") or "").strip():
+    if decision.get("action") == "revise" and not gates.in_words(decision):
         raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-    designing.check_rounds(state.get("rounds", 0))
 
 
 def judge_confirm(state: MotionState) -> ResumeDecision:
@@ -263,7 +260,7 @@ def apply_confirm(state: MotionState, decision: ResumeDecision) -> dict[str, Any
     action = decision["action"]
     history = [{"node": "confirm", "decision": action}]
     if action in ("revise", "review"):
-        return {"change": LOOK if action == "review" else decision["note"].strip(), "goto": "design", "rounds": state.get("rounds", 0) + 1,
+        return {"change": LOOK if action == "review" else gates.in_words(decision), "goto": "design", "rounds": state.get("rounds", 0) + 1,
                 "previousPath": state["preview"]["filmPath"], "history": history}
     for issue in state["preview"]["issues"]:
         gates.context().doubt({"componentId": issue["part"], "what": issue["what"], "tried": state.get("rounds", 0), "nodeId": "confirm"})

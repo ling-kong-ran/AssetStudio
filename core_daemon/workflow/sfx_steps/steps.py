@@ -19,7 +19,7 @@ from ...sound_design import clips as library, design as planning, finish, look, 
 from ...sound_design.files import RATE
 from ...store import Problem
 from .. import gates, media_review
-from ..types import InterruptRequest, ResumeDecision
+from ..types import InterruptRequest, ResumeDecision, said_once
 from . import listening
 
 LOOK = planning.LOOK
@@ -57,7 +57,7 @@ class SoundState(TypedDict, total=False):
     kept: list[int]                     # numbers of the takes to deliver
     passed: bool
     delivered: dict[str, Any]
-    notices: Annotated[list[str], operator.add]
+    notices: Annotated[list[str], said_once]
     history: Annotated[list[dict[str, Any]], operator.add]
 
 
@@ -247,6 +247,12 @@ def _kept(state: SoundState, decision: ResumeDecision) -> list[int]:
     return [take["number"] for take in state["preview"] if not said or (said.get(str(take["number"] + 1)) or {}).get("accept") is True]
 
 
+def _words(decision: ResumeDecision) -> str:
+    """What has to change in the design, which all takes come from. A take that is not accepted is left out, not sent back."""
+    said = {f"take {key}": {"note": row["note"]} for key, row in (decision.get("itemDecisions") or {}).items() if row.get("note")}
+    return gates.in_words({**decision, "itemDecisions": said})
+
+
 def validate_confirm(decision: ResumeDecision, state: SoundState) -> None:
     action = decision.get("action")
     feedback = listening.human(decision, state)
@@ -254,20 +260,13 @@ def validate_confirm(decision: ResumeDecision, state: SoundState) -> None:
         for take in state["preview"]:
             if take["number"] in _kept(state, decision):
                 listening.verify(take, gates.context().run_dir / take["audioPath"])
-        if set(decision.get("itemDecisions") or {}) - {str(take["number"] + 1) for take in state["preview"]}:
-            raise Problem(422, tr("请从列出的结果里选一个"), code="WORKFLOW_BAD_DECISION")
         if not _kept(state, decision):
             raise Problem(422, tr("请至少选一条要保留的"), code="WORKFLOW_BAD_DECISION")
-    if action not in ("revise", "review", "replan"):
-        return
     if action == "replan":
-        gates.refuse_unused(decision, "note")  # the design stays, so words change nothing
-    if (action == "revise" and not (decision.get("note") or "").strip() and not feedback.get("redesign")
+        gates.refuse_unused({**decision, "note": _words(decision)}, "note")  # the design stays, so words change nothing
+    if (action == "revise" and not _words(decision) and not feedback.get("redesign")
             and not any(row["note"].strip() or row["reject"] for row in feedback.get("listening", {}).values())):
         raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-    limit = int(gates.context().policy()["maxRework"])
-    if state.get("rounds", 0) >= limit:
-        raise Problem(422, tr("这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本", n=limit), code="WORKFLOW_REWORK_LIMIT")
 
 
 def _again(state: SoundState) -> bool:
@@ -303,7 +302,7 @@ def apply_confirm(state: SoundState, decision: ResumeDecision) -> dict[str, Any]
                 "versions": {str(take["number"] + 1): take.get("sha256") for take in state["preview"]}}]
     if action in ("revise", "review", "replan"):
         again = {"seed": state["seed"] + 1, "goto": "render"} if action == "replan" else \
-            {"change": LOOK if action == "review" else (decision.get("note") or "").strip() or "Revise according to the human listening notes.", "goto": "design"}
+            {"change": LOOK if action == "review" else _words(decision) or "Revise according to the human listening notes.", "goto": "design"}
         return {**again, "rounds": state.get("rounds", 0) + 1, "beforeTakes": state["preview"], "feedback": feedback, "history": history}
     kept = _kept(state, decision)
     for issue in {issue["what"]: issue for take in state["preview"] if take["number"] in kept for issue in _failing(take)}.values():
@@ -323,7 +322,8 @@ def deliver(state: SoundState) -> dict[str, Any]:
             prompt=state.get("request") or state["prompt"], seed=state["seed"], takes=state["kept"],
             reviewed={take["number"]: take.get("sha256") for take in state["preview"]},
             made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)}, group=group)
-        return {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": group}
+        return {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": group,
+                "results": [{"id": record["id"], "name": record["name"]} for record in records]}
 
     return {"delivered": ctx.kept(f"save:{gates.task_id()}", save)}
 

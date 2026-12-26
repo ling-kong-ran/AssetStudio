@@ -1188,7 +1188,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         from . import visible_review
 
         observations = ((verdict.get("evidence") or {}).get("local") or {}).get("members") or {}
-        feedback = {c: "; ".join(filter(None, [*(i["what"] for i in rows.get(c, [])), decision.get("note"),
+        feedback = {c: "; ".join(filter(None, [*(i["what"] for i in rows.get(c, [])), gates.in_words(decision),
                                                 visible_review.note(observations.get(c)) if rows.get(c) else None]))
                     for c in chosen}
         starts = {c: "mat" if ((rows.get(c) and all(i["from"] == "mat" for i in rows[c])) or (not rows.get(c) and patched_keys))

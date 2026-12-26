@@ -7,7 +7,7 @@ import threading
 import time
 from operator import add
 from pathlib import Path
-from typing import Annotated, Any, Iterator, TypedDict
+from typing import Annotated, Any, Iterator, TypedDict, get_type_hints
 
 import pytest
 from PIL import Image
@@ -19,6 +19,7 @@ from core_daemon.store import Passing, Problem
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.runtime import RunCtx
+from core_daemon.workflow.scene_steps import steps as scene
 from core_daemon.workflow.types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 from workflow_fixture import counter, rt, wait_for  # noqa: F401  (fixtures)
 
@@ -468,6 +469,82 @@ def test_a_question_answered_with_stop_is_asked_again_when_the_run_is_taken_up(r
     assert mini.settled(run_id) == "completed"
     assert len(set(seen)) == 3 and mini.ran.count("before") == 1
     assert mini.state(run_id).get("note") == (None if where == "cap" else "yes")
+
+
+@pytest.mark.parametrize("said, wanted", [
+    ({"note": "darker"}, {"a": "darker", "b": "darker"}),
+    ({"note": "darker", "itemDecisions": {"a": {"accept": True}}}, {"a": "darker", "b": "darker"}),
+    ({"note": "darker", "itemDecisions": {"a": {"accept": False}, "b": {"accept": True}}}, {"a": "darker"}),
+    ({"note": "darker", "itemDecisions": {"a": {"note": "larger"}, "b": {"accept": False, "note": "darker"}}}, {"a": "larger; darker", "b": "darker"}),
+    ({"itemDecisions": {"b": {"note": "larger"}}}, {"b": "larger"}),
+    ({}, None), ({"note": " "}, None), ({"itemDecisions": {"a": {"accept": False}}}, None),
+    ({"itemDecisions": {"a": {"accept": False}, "b": {"note": "larger"}}}, None),
+])
+def test_words_in_the_box_are_about_what_was_sent_back_and_otherwise_about_everything(said, wanted):
+    if wanted is None:
+        with pytest.raises(Problem) as err:
+            gates.wishes(said, ["a", "b"])
+        assert err.value.code == "WORKFLOW_NOTE_REQUIRED"
+        # A step that can go on without words hears that there are none, and never that only some are missing.
+        if any(row.get("note") for row in (said.get("itemDecisions") or {}).values()):
+            with pytest.raises(Problem):
+                gates.in_words(said)
+        else:
+            assert gates.in_words(said) == ""
+        return
+    assert gates.wishes(said, ["a", "b"]) == wanted
+    told = gates.in_words(said, {"a": "Cup"}).splitlines()
+    assert told == (["darker"] if len(gates.sent_back(said)) == 0 else [f"- {({'a': 'Cup'}).get(key, key)}: {words}" for key, words in wanted.items()])
+
+
+@pytest.mark.parametrize("workflow, step, action, state", [
+    ("vfx.standard", "design", "revise", {}), ("vfx.standard", "confirm", "revise", {"preview": {"motionPath": "a.mp4"}}),
+    ("ui.standard", "layout", "replan", {}), ("ui.standard", "confirm", "replan", {}),
+    ("motion.standard", "confirm", "revise", {"preview": {"filmPath": "a.mp4"}}),
+])
+def test_words_on_one_item_are_an_answer_and_reach_whoever_works_again(workflow, step, action, state):
+    registry.load_builtin()
+    node = next(one for one in registry.get(workflow).graphs["main"].nodes if one.id == step)
+    marked = {"action": action, "itemDecisions": {"glow": {"accept": False}}}
+    with pytest.raises(Problem) as err:
+        node.validate_decision(marked, state)
+    assert err.value.code == "WORKFLOW_NOTE_REQUIRED"
+    said = {"action": action, "itemDecisions": {"glow": {"accept": False, "note": "darker"}, "rim": {"accept": True}}}
+    node.validate_decision(said, state)
+    update = node.apply(state, said)
+    assert update["change"] == "- glow: darker"
+    assert [one["words"] for one in update.get("wishes", [])] == (["- glow: darker"] if workflow == "vfx.standard" else [])
+
+
+def test_no_state_that_gathers_notices_keeps_one_twice():
+    registry.load_builtin()
+    gathering = {}
+    for defn in registry.all():
+        for graph in defn.graphs.values():
+            kept = get_type_hints(graph.state, include_extras=True).get("notices")
+            if reducers := getattr(kept, "__metadata__", ()):
+                gathering[f"{defn.id} {graph.name}"] = reducers[0](["a", "b"], ["b", "c"])
+    assert {"ui.standard main", "ui.standard screen", "sfx.standard main"} <= set(gathering)
+    assert all(notices == ["a", "b", "c"] for notices in gathering.values()), gathering
+
+
+def test_a_frame_of_a_scene_that_is_only_marked_is_not_sent_back_without_words():
+    state = {"frames": [{"id": "f1", "frame": 0}, {"id": "f2", "frame": 30}]}
+    with pytest.raises(Problem) as err:
+        scene.validate_review({"action": "revise", "itemDecisions": {"f2": {"accept": False}}}, state)
+    assert err.value.code == "WORKFLOW_NOTE_REQUIRED"
+    scene.validate_review({"action": "revise", "itemDecisions": {"f2": {"accept": False, "note": "closer"}}}, state)
+
+
+def test_a_word_about_something_the_question_did_not_show_is_refused(rt, mini):
+    shown = [{"id": "cup", "label": "Cup", "status": "ok"}]
+    mini.define(mini.step("one", review=lambda s: {**request(), "items": shown}, next="two"), mini.step("two"), stops=("one",))
+    run_id = mini.start(mode="every")
+    with pytest.raises(Problem, match="pan") as err:
+        mini.answer(run_id, itemDecisions={"cup": {"accept": True}, "pan": {"accept": False}})
+    assert err.value.code == "WORKFLOW_BAD_DECISION" and rt.records.run(run_id)["status"] == "waiting_human"
+    mini.answer(run_id, itemDecisions={"cup": {"accept": True}})
+    assert mini.settled(run_id) == "completed"
 
 
 def test_an_answer_the_state_does_not_allow_is_refused_and_the_question_stays_open(rt, mini):

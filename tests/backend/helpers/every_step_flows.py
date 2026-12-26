@@ -286,7 +286,7 @@ def _inside(size: list[float], centre: list[float], face: tuple[int, ...]) -> li
 
 def _plan() -> dict[str, Any]:
     """A box with a lid on it."""
-    return {"visibleKinds": len(PARTS), "targetLength": 1.0, "notes": "", "assetType": "rigid_assembly", "parts": [
+    return {"title": "Chest", "visibleKinds": len(PARTS), "targetLength": 1.0, "notes": "", "assetType": "rigid_assembly", "parts": [
         {"id": name, "label": name.title(), "assembly": "main", "description": f"the {name} of a chest", "details": ["a plain front"],
          "material": "painted metal", "formType": "hard_surface", "backend": None, "embedIn": [], "thin": False, "inferred": [], "joint": None, "primitive": None,
          "cropBox": _inside(size, centre, (2, 3, 7, 6) if name == "lid" else (1, 3, 7, 5)),
@@ -297,7 +297,7 @@ def _plan() -> dict[str, Any]:
 
 def _modules() -> dict[str, Any]:
     """The same model for the two agents that each build a group of its parts at the same time."""
-    return {"targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal", "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}]}, "modules": {
+    return {"title": "Chest", "targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal", "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}]}, "modules": {
         f"{part['id']}_group": {"title": part["label"], "members": [[
             part["id"], part["label"], part["description"], part["details"], "skin",
             [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]], {"formType": "hard_surface"}]]}

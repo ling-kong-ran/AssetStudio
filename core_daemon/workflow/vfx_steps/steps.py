@@ -173,16 +173,6 @@ def _rounds(state: dict[str, Any], node: str) -> dict[str, int]:
     return {**(state.get("rounds") or {}), node: (state.get("rounds") or {}).get(node, 0) + 1}
 
 
-def _check_rounds(state: dict[str, Any], node: str) -> None:
-    limit = int(gates.context().policy()["maxRework"])
-    if (state.get("rounds") or {}).get(node, 0) >= limit:
-        raise Problem(422, tr("这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本", n=limit), code="WORKFLOW_REWORK_LIMIT")
-
-
-def _note(decision: ResumeDecision) -> str:
-    return (decision.get("note") or "").strip()
-
-
 # ------------------------------------------------------------------------------------------------------------- open
 def _on_stage(item: dict[str, Any]) -> str:
     """What says whether somebody else has changed a placed effect."""
@@ -460,10 +450,8 @@ def review_design(state: dict[str, Any]) -> InterruptRequest | None:
 
 
 def validate_design(decision: ResumeDecision, state: dict[str, Any]) -> None:
-    if decision.get("action") == "revise":
-        if not _note(decision):
-            raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-        _check_rounds(state, "design")
+    if decision.get("action") == "revise" and not gates.in_words(decision):
+        raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
 
 
 def judge_design(state: dict[str, Any]) -> ResumeDecision:
@@ -473,7 +461,7 @@ def judge_design(state: dict[str, Any]) -> ResumeDecision:
 def apply_design(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     if decision.get("action") != "revise":
         return {"history": [{"node": "design", "decision": "approve"}]}
-    return {"change": _note(decision), "goto": "design", "rounds": _rounds(state, "design"), "wishes": _wished(state, _note(decision)),
+    return {"change": gates.in_words(decision), "goto": "design", "rounds": _rounds(state, "design"), "wishes": _wished(state, gates.in_words(decision)),
             "history": [{"node": "design", "decision": "revise"}]}
 
 
@@ -548,26 +536,12 @@ def review_textures(state: dict[str, Any]) -> InterruptRequest | None:
     }
 
 
-def _rejected(decision: ResumeDecision, state: dict[str, Any]) -> dict[str, str]:
-    """The pictures a person sent back, with what they said. Words without a verdict are about the picture when there is only one."""
-    refused = [name for name, row in (decision.get("itemDecisions") or {}).items() if row.get("accept") is False]
-    made = list(state["textures"])
-    return {name: gates.said_of(decision, name) for name in refused or (made if len(made) == 1 else [])}
-
-
 def validate_textures(decision: ResumeDecision, state: dict[str, Any]) -> None:
     if decision.get("action") != "revise":
         return
-    rejected = _rejected(decision, state)
-    if not rejected or not all(rejected.values()):
-        raise Problem(422, tr("请给要重画的贴图写下修改说明"), code="WORKFLOW_NOTE_REQUIRED")
-    unknown = sorted(set(rejected) - set(state["textures"]))
-    if unknown:
-        raise Problem(422, tr("没有名为 {name} 的贴图，可用 {names}", name="、".join(unknown), names="、".join(state["textures"])), code="WORKFLOW_BAD_INPUT")
     graph = _design(state)
-    for name in rejected:
+    for name in gates.wishes(decision, state["textures"]):
         vfx_textures.grid_of(graph, name)  # a picture that no layer uses, or in two ways, cannot be drawn again
-    _check_rounds(state, "textures")
 
 
 def judge_textures(state: dict[str, Any]) -> ResumeDecision:
@@ -577,7 +551,7 @@ def judge_textures(state: dict[str, Any]) -> ResumeDecision:
 def apply_textures(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     if decision.get("action") != "revise":
         return {"goto": "", "history": [{"node": "textures", "decision": "approve"}]}
-    rejected = _rejected(decision, state)
+    rejected = gates.wishes(decision, state["textures"])
     # What the person asks for here stays, however far it is from a reference video: the round is not looked through any more.
     return {"redraw": rejected, "goto": "textures", "rounds": _rounds(state, "textures"), "before": None,
             "wishes": _wished(state, "; ".join(f"{name}: {note}" for name, note in rejected.items())),
@@ -837,14 +811,11 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
         raise Problem(422, " · ".join(_check_label(row) for row in state["preview"]["checks"] if row["status"] != "passed"), code="VFX_CHECK")
     if action == "approve" and state["preview"]["blocked"]:
         raise Problem(422, tr("预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿"), code="WORKFLOW_BAD_INPUT")
-    if action == "revise":
-        if not _note(decision):
-            raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-        _check_rounds(state, "confirm")
-    if action == "review":
-        if not state["preview"]["pairs"] and not _still_failed(state["preview"]) and media_review.decision(state["preview"]) != "revise":
-            raise Problem(422, tr("没有参考视频可以对照。请写下修改意见"), code="WORKFLOW_BAD_INPUT")
-        _check_rounds(state, "confirm")
+    if action == "revise" and not gates.in_words(decision):
+        raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
+    if (action == "review" and not state["preview"]["pairs"] and not _still_failed(state["preview"])
+            and media_review.decision(state["preview"]) != "revise"):
+        raise Problem(422, tr("没有参考视频可以对照。请写下修改意见"), code="WORKFLOW_BAD_INPUT")
     if action == "fallback" and not _worse(state):
         raise Problem(422, tr("现在这一版就是最接近参考视频的"), code="WORKFLOW_BAD_INPUT")
 
@@ -873,8 +844,8 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
     if action in ("revise", "review"):
         # Going on from here, a nearer version without the person's last words is none to return to.
         here = {key: state[key] for key in VERSION if state.get(key) is not None} if _worse(state) and not _too_far(state) else None
-        said = {"wishes": _wished(state, _note(decision))} if action == "revise" else {"best": here, "tried": None} if here else {}
-        change = _note(decision)
+        said = {"wishes": _wished(state, gates.in_words(decision))} if action == "revise" else {"best": here, "tried": None} if here else {}
+        change = gates.in_words(decision)
         if action == "review":
             change = COMPARE if state["preview"]["pairs"] or _still_failed(state["preview"]) else state["preview"]["mediaReview"]["note"]
         return {**said, "change": change, "goto": "design", "rounds": _rounds(state, "confirm"),
@@ -933,7 +904,10 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
         ctx.check_cancelled()
         packages.append(ctx.kept(f"package:{task}:{target}", lambda target=target: pack(target)))
     placed = _put_back(ctx, state, item) if state.get("placed") else {}
-    return {**placed, "delivered": {"outputs": outputs, "path": str(path), "file": path.relative_to(folder.parents[2]).as_posix(), "packages": packages}, "goto": ""}
+    # The window places the new effect under this id, so a later request can name it.
+    new = {} if state.get("placed") or state["plan"]["planner"] == "given" else {
+        "itemId": "fx-" + hashlib.sha256(f"{ctx.run_id}:{task}".encode()).hexdigest()[:16]}
+    return {**placed, "delivered": {**new, "outputs": outputs, "path": str(path), "file": path.relative_to(folder.parents[2]).as_posix(), "packages": packages}, "goto": ""}
 
 
 def _put_back(ctx: Any, state: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:

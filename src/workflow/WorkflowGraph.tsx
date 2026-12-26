@@ -30,7 +30,7 @@ export default function WorkflowGraph({ domain, wf, live, next, marked, viewing,
   onClose: () => void;
 }) {
   const t = useT();
-  const { all, paid, error, paidError } = useWorkflows();
+  const { all, paid, error, paidError, skipped } = useWorkflows();
   const offers = useMemo(() => offersOf(all ?? [], paid ?? [], domain), [all, paid, domain]);
   const run = live?.run ?? null;
   const shown = viewing ?? run?.workflow ?? next;
@@ -69,6 +69,7 @@ export default function WorkflowGraph({ domain, wf, live, next, marked, viewing,
           ) : <h2 className="wf-ov-title">{label}</h2>}
           <div className="wf-ov-sub">{flow?.run ? (offer ? "" : label + " · ") + t("每个节点做完就保存结果。点一个节点，查看它保存什么、中断后从哪里接着做。") : about}</div>
           {paidError && <div className="wf-ov-sub" role="alert">{t("账号里的工作流没有读到：{message}", { message: paidError })}</div>}
+          {skipped > 0 && <div className="wf-ov-sub" role="status">{t("账号里有 {n} 个工作流的信息不完整，没有列出", { n: skipped })}</div>}
         </div>
         {offer && !flow?.run && <UseIt offer={offer} />}
         {flow?.run && <StopButton wf={wf} />}

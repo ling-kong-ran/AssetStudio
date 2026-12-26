@@ -5475,5 +5475,18 @@
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Répondre à « {name} »",
   "快捷修改": "Modifications rapides",
-  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "La nouvelle version n’utilise plus ces matériaux et textures. Ils restent dans le projet : {names}"
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "La nouvelle version n’utilise plus ces matériaux et textures. Ils restent dans le projet : {names}",
+  "上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆": "Les images clés non enregistrées la dernière fois sont endommagées et illisibles. Il faut les refaire",
+  "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}": "Les images clés non enregistrées n’ont pas pu être conservées sur cet ordinateur et seront perdues à la fermeture de la fenêtre. Appliquez-les d’abord : {reason}",
+  "说的是打回的 {n} 项": {
+    "one": "Porte sur l’élément renvoyé",
+    "many": "Porte sur les {n} éléments renvoyés",
+    "other": "Porte sur les {n} éléments renvoyés"
+  },
+  "账号里有 {n} 个工作流的信息不完整，没有列出": {
+    "one": "{n} workflow du compte n’est pas listé : ses informations sont incomplètes",
+    "many": "{n} workflows du compte ne sont pas listés : leurs informations sont incomplètes",
+    "other": "{n} workflows du compte ne sont pas listés : leurs informations sont incomplètes"
+  },
+  "说的是全部 {n} 项": "Porte sur les {n} éléments"
 }

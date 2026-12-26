@@ -331,6 +331,20 @@ def test_only_the_rejected_entries_are_made_again(guide):
     assert one.digest()["passed"] is True
 
 
+def test_words_on_an_entry_send_it_back_like_a_mark_does(guide):
+    one = guide(judge=lambda step: {"answer": {"score": 9, "changes": []}, "by": "made up"})
+    one.start(policy={"mode": "key", "stops": {}, "maxRework": 0, "spendCap": {}})
+    one.answer(**AGREED)
+    while one.waits_at() != "accept":
+        one.answer(action="approve")
+    said = {"pan": {"note": "larger"}}
+    with pytest.raises(Problem) as err:
+        one.answer(action="approve", itemDecisions=said)
+    assert err.value.code == "WORKFLOW_BAD_DECISION"
+    one.answer(action="revise", itemDecisions=said)
+    assert one.made("pages")[-1] == ["pan"] and one.kinds.ran("paint")[-1]["prompt"].splitlines()[1] == "larger"
+
+
 def test_an_answer_that_cannot_be_used_leaves_the_question_open(guide):
     one = guide()
     one.start()

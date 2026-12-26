@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { ChevronDown, Check, Circle, ExternalLink, LogIn, Maximize2, Minimize2, RotateCcw, TriangleAlert, CircleCheck, X, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
@@ -6,22 +6,17 @@ import { FieldControl, type Change } from "./AskedFields";
 import OutlineReview from "../model/OutlineReview";
 import ModelInspection from "../model/ModelInspection";
 import AudioReview from "./AudioReview";
-import { FILE_ENDINGS, handedIn, isOpen, questionField, wrongWith, type AskedField, type QuestionField } from "./fields";
+import { FILE_ENDINGS, isOpen, wrongWith, type AskedField } from "./fields";
 import ItemPictures from "./ItemPictures";
+import { askOf, asksOutline, currentBackend, fieldsOf, sentBack, stateOf, valueOf, verdictsOf, type ItemState, type Review } from "./review";
 import { ValueShown } from "./Shown";
 import { GateBar, QuestionText, notesOf, optionClass } from "./StageApprovalBar";
 import { DaemonImage, LargePicture, Layer, Modal, runFileUrl } from "./ui";
 import { messageOf } from "../useProduction";
-import type { DecisionAction, InterruptItem, InterruptOption, InterruptRequest, OutputFile, ResumeDecision } from "./types";
+import type { InterruptItem, InterruptOption, InterruptRequest, OutputFile, ResumeDecision } from "./types";
 
 type Send = (decision: Omit<ResumeDecision, "interruptId">) => void;
-/** What the person has set on the items and fields of an open review so far, as this answer sends it. */
-export type Verdicts = (action: DecisionAction) => Pick<ResumeDecision, "itemDecisions" | "formValues">;
-interface ItemState { ok: boolean; note: string; backend?: string }
 interface BackendChoice { id: string; label: string }
-/** What a question of a workflow package asks for (core_daemon/workflow/kinds/person.py): to agree, to pick one entry, or to
- *  accept or send back single ones. Beside it `data` has `whole`, values to look at together. */
-type Ask = "confirm" | "pick" | "accept";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 const backendChoices = (item: InterruptItem): BackendChoice[] => {
@@ -31,7 +26,6 @@ const backendChoices = (item: InterruptItem): BackendChoice[] => {
 const warningsOf = (item: InterruptItem) => Array.isArray(item.meta?.warnings) ? (item.meta!.warnings as unknown[]).filter((w): w is string => typeof w === "string") : [];
 /** What was found on an entry, in a line on its card. */
 const saidOf = (item: InterruptItem) => str(item.meta?.audit) ?? warningsOf(item)[0];
-const currentBackend = (item: InterruptItem) => str(item.editableFields?.backend);
 const reviewPriority = (item: InterruptItem) => item.status === "error" ? 0 : item.status === "warning" ? 1 : 2;
 
 /** Less than this, and what stands around the picture of a card leaves nothing of it: the name and the buttons share a line then. */
@@ -68,10 +62,11 @@ function usePlace(panel: RefObject<HTMLElement | null>, large: boolean) {
   return { ...place, low: place.room < LOW };
 }
 
-export default function InterruptOverlay({ request: raw, given, more, ends, busy, error, box, verdicts, onSend, onCollapse }: {
+export default function InterruptOverlay({ request: raw, review, onReview, more, ends, busy, error, box, onSend, onCollapse }: {
   request: InterruptRequest;
-  /** The answer that could not be used, when that is why the question is open again: it is there to be corrected. */
-  given?: Omit<ResumeDecision, "interruptId"> | null;
+  review: Review;
+  /** Changes what the review is by then: a file that was picked may arrive later. */
+  onReview: (next: (now: Review) => Review) => void;
   more: number;
   /** Going on from here exports the result of a paid run, which ends it: said before the person does it. */
   ends?: boolean;
@@ -79,7 +74,6 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   error?: string;
   /** The workshop's box while it answers this question. In the large window, which covers it, its text is written here. */
   box: { text: string; write: (text: string) => void } | null;
-  verdicts: Ref<Verdicts>;
   onSend: Send;
   onCollapse: () => void;
 }) {
@@ -98,24 +92,19 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   }), [raw]);
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
-  const outline = request.domain === "model_3d" && !!request.data?.outline;
+  const outline = asksOutline(request);
   const lods = request.domain === "model_3d" && request.nodeId === "lod" ? request.data?.lods as Record<string, unknown> | undefined : undefined;
-  const ask = request.data?.ask as Ask | undefined;
+  const ask = askOf(request);
   const whole = Array.isArray(request.data?.whole) ? (request.data!.whole as unknown[]) : [];
-  const [items, setItems] = useState<Record<string, ItemState>>(() => Object.fromEntries(
-    Object.entries(given?.itemDecisions ?? {}).map(([id, d]) => {
-      const it = raw.items.find((one) => one.id === id);
-      return [id, { ok: d.accept, note: d.note ?? "", backend: d.backend ?? (it && currentBackend(it)) }];
-    })));
-  const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...given?.formValues }));
+  const { values, picked } = review;
+  const setValues = (next: Record<string, unknown>) => onReview((now) => ({ ...now, values: next }));
   const editedOutline = outline && (!!values.placement || (Array.isArray(values.strokes) && !!values.strokes.length));
-  const [picked, setPicked] = useState<string | null>(() => Object.entries(given?.itemDecisions ?? {}).find(([, d]) => d.pick)?.[0] ?? null);
   const [zoom, setZoom] = useState<InterruptItem | "reference" | null>(null);
   const [large, setLarge] = useState(false);
   const note = box?.text.trim() ?? "";
   const root = useRef<HTMLElement>(null);
   const place = usePlace(root, large);
-  const fields = useMemo(() => (Array.isArray(request.data?.fields) ? (request.data!.fields as QuestionField[]).map(questionField) : []), [request.data]);
+  const fields = useMemo(() => fieldsOf(request), [request]);
   const [alternate, setAlternate] = useState(false);
   const altPath = str(request.data?.alternateUrl);
   const reference = alternate && altPath ? runFileUrl(raw.runId, altPath) : str(request.data?.referenceUrl);
@@ -135,31 +124,16 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
     return () => window.removeEventListener("keydown", key);
   }, [zoom, large, onCollapse]);
 
-  // A take the measurements found nothing on is kept until the person says otherwise.
-  const state = (it: InterruptItem): ItemState => items[it.id] ?? { ok: !audio || it.status === "pending", note: "", backend: currentBackend(it) };
-  const patch = (it: InterruptItem, p: Partial<ItemState>) => setItems((cur) => ({ ...cur, [it.id]: { ...state(it), ...p } }));
-  const bad = audio || ask === "pick" || ask === "confirm" ? [] : request.items.filter((it) => !state(it).ok);
+  const state = (it: InterruptItem) => stateOf(request, review, it);
+  const patch = (it: InterruptItem, p: Partial<ItemState>) => onReview((now) => ({ ...now, items: { ...now.items, [it.id]: { ...stateOf(request, now, it), ...p } } }));
+  const bad = sentBack(request, review);
   const missing = !note && bad.some((it) => !state(it).note.trim());
 
-  const decisions = () => Object.fromEntries(request.items.map((it) => {
-    const s = state(it);
-    const d: { accept: boolean; note?: string; backend?: string } = { accept: s.ok };
-    if (!audio && !s.ok && s.note.trim()) d.note = s.note.trim();
-    if (s.backend && s.backend !== currentBackend(it)) d.backend = s.backend;
-    return [it.id, d];
-  }));
-  const said: Verdicts = (action) => ({
-    ...(ask === "pick" ? (action === "approve" ? { itemDecisions: { [picked!]: { accept: true, pick: true } } } : {})
-      : request.items.length > 0 && ask !== "confirm" ? { itemDecisions: decisions() } : {}),
-    ...(fields.length > 0 ? { formValues: Object.fromEntries(fields.map((f) => [f.id, handedIn(f, value(f))])) }
-      : (audio && Object.keys(values).length > 0) || (outline && action === "review") ? { formValues: values } : {}),
-  });
-  useImperativeHandle(verdicts, () => said);
   // Only a round of changes can follow words. With any other answer they stay in the box.
-  const send = (o: InterruptOption) => onSend({ action: o.action, ...said(o.action), ...(note && !o.refusesNote && (o.action === "revise" || o.action === "replan" || o.requiresNote) ? { note } : {}) });
+  const send = (o: InterruptOption) => onSend({ action: o.action, ...verdictsOf(request, review, o.action), ...(note && !o.refusesNote && (o.action === "revise" || o.action === "replan" || o.requiresNote) ? { note } : {}) });
 
-  const value = (f: AskedField) => (f.id in values ? values[f.id] : f.value);
-  const put = (f: AskedField): Change => (next) => setValues((now) => ({ ...now, [f.id]: typeof next === "function" ? next(f.id in now ? now[f.id] : f.value) : next }));
+  const value = (f: AskedField) => valueOf(review, f);
+  const put = (f: AskedField): Change => (next) => onReview((now) => ({ ...now, values: { ...now.values, [f.id]: typeof next === "function" ? next(valueOf(now, f)) : next } }));
   const open = fields.filter((f) => isOpen(f, value(f))).length, wrong = fields.some((f) => wrongWith(f, value(f)));
   const rows = fields.map((f) => <FieldRow key={f.id} f={f} value={value(f)} said={f.id in values ? wrongWith(f, value(f)) : ""} disabled={busy} onChange={put(f)} />);
   // A picture beside the list opens as the entries do.
@@ -210,7 +184,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
                 {whole.length > 0 && pictured && <div className={"wf-card wf-whole" + (whole.length > 1 ? " is-more" : "")} role="group" aria-label={t("整体")}><div className="wf-card-head"><span className="wf-card-name">{t("整体")}</span></div><div className="wf-whole-in">{together}</div></div>}
                 <div className="wf-row" role={ask === "pick" ? "radiogroup" : undefined} aria-label={ask === "pick" ? request.title : undefined}>
                   {request.items.map((it) => <Card key={it.id} it={it} s={state(it)} onPatch={(p) => patch(it, p)} onZoom={() => setZoom(it)} noted={noted} sized={sized} pictures={pictured}
-                    answer={ask === "accept" && revise ? undefined : ask !== "pick" ? null : { picked: picked === it.id, onPick: () => setPicked(it.id) }} />)}
+                    answer={ask === "accept" && revise ? undefined : ask !== "pick" ? null : { picked: picked === it.id, onPick: () => onReview((now) => ({ ...now, picked: it.id })) }} />)}
                 </div>
               </div>
             )}

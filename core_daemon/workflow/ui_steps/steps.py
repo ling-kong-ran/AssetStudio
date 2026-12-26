@@ -16,7 +16,7 @@ from ...i18n import tr
 from ...store import Problem
 from ...ui_design import layout as planning, look, make, measure, scope
 from .. import gates, open_work
-from ..types import InterruptRequest, ResumeDecision
+from ..types import InterruptRequest, ResumeDecision, said_once
 from .screen import ALWAYS, NEVER, WHEN_WRONG
 
 SAMPLES = 2  # pictures of what is there already, for a look that fits
@@ -53,7 +53,7 @@ class UiState(TypedDict, total=False):
     goto: str
     passed: bool
     delivered: dict[str, Any]
-    notices: Annotated[list[str], operator.add]
+    notices: Annotated[list[str], said_once]
     history: Annotated[list[dict[str, Any]], operator.add]
 
 
@@ -181,16 +181,9 @@ def review_layout(state: UiState) -> InterruptRequest:
     }
 
 
-def _note(decision: ResumeDecision) -> str:
-    return (decision.get("note") or "").strip()
-
-
 def validate_layout(decision: ResumeDecision, state: UiState) -> None:
-    if decision.get("action") != "replan":
-        return
-    if not _note(decision):
+    if decision.get("action") == "replan" and not gates.in_words(decision):
         raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-    designing.check_rounds(state.get("rounds", 0))
 
 
 def judge_layout(state: UiState) -> ResumeDecision:
@@ -200,7 +193,7 @@ def judge_layout(state: UiState) -> ResumeDecision:
 def apply_layout(state: UiState, decision: ResumeDecision) -> dict[str, Any]:
     history = [{"node": "layout", "decision": decision["action"]}]
     if decision["action"] == "replan":
-        return {"change": _note(decision), "goto": "layout", "rounds": state.get("rounds", 0) + 1, "history": history}
+        return {"change": gates.in_words(decision), "goto": "layout", "rounds": state.get("rounds", 0) + 1, "history": history}
     return {"goto": "", "history": history}
 
 
@@ -362,27 +355,11 @@ def review_confirm(state: UiState) -> InterruptRequest:
     }
 
 
-def _revised(decision: ResumeDecision, state: UiState) -> dict[str, str]:
-    """What a person wants to have changed, by screen. A note without a verdict is about the screen when there is only one."""
-    names, said = _names(state), decision.get("itemDecisions") or {}
-    unknown = sorted(set(said) - set(names))
-    if unknown:
-        raise Problem(422, tr("没有画板 {id}", id=", ".join(unknown)), code="UI_ARTBOARD")
-    refused = [name for name in names if name in said and said[name].get("accept") is False] or (list(names) if len(names) == 1 else [])
-    return {name: gates.said_of(decision, name) for name in refused}
-
-
 def validate_confirm(decision: ResumeDecision, state: UiState) -> None:
-    action = decision.get("action")
-    if action not in ("revise", "review", "replan"):
-        return
-    if action == "revise":
-        changes = _revised(decision, state)
-        if not changes or not all(changes.values()):
-            raise Problem(422, tr("请选出要改的画板，并写下每个要改什么"), code="WORKFLOW_NOTE_REQUIRED")
-    if action == "replan" and not _note(decision):
+    if decision.get("action") == "revise":
+        gates.wishes(decision, _names(state))
+    if decision.get("action") == "replan" and not gates.in_words(decision):
         raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
-    designing.check_rounds(state.get("rounds", 0))
 
 
 def judge_confirm(state: UiState) -> ResumeDecision:
@@ -397,7 +374,7 @@ def judge_confirm(state: UiState) -> ResumeDecision:
 
 def _again(state: UiState, decision: ResumeDecision) -> list[dict[str, Any]]:
     if decision["action"] == "revise":
-        return [{"id": name, "change": note} for name, note in _revised(decision, state).items()]
+        return [{"id": name, "change": words} for name, words in gates.wishes(decision, _names(state)).items()]
     failed = _failed(state)
     return [*(state["screens"][name]["failed"] for name in failed), *({"id": name, "looking": True} for name in _wrong(state) if name not in failed)]
 
@@ -406,7 +383,7 @@ def apply_confirm(state: UiState, decision: ResumeDecision) -> dict[str, Any]:
     action, rounds = decision["action"], state.get("rounds", 0)
     history = [{"node": "confirm", "decision": action}]
     if action == "replan":
-        return {"change": _note(decision), "goto": "layout", "rounds": rounds + 1, "history": history}
+        return {"change": gates.in_words(decision), "goto": "layout", "rounds": rounds + 1, "history": history}
     if action in ("revise", "review"):
         return {"todo": _again(state, decision), "goto": "wait_screens", "rounds": rounds + 1, "history": history}
     for name, what in left(state):
@@ -444,7 +421,10 @@ def deliver(state: UiState) -> dict[str, Any]:
     done = ctx.kept(f"deliver:{gates.task_id()}", put)
     for said in done["notices"]:
         ctx.log(said)
-    return {"delivered": {"projectId": done["projectId"], "artboardIds": done["artboardIds"]}, "notices": done["notices"]}
+    names = {board["id"]: board["name"] for board in ui_vector.load_document(ctx.store, done["projectId"])["artboards"]}
+    return {"delivered": {"projectId": done["projectId"], "artboardIds": done["artboardIds"],
+                          "results": [{"id": f"{done['projectId']}/{one}", "name": names[one]} for one in done["artboardIds"] if one in names]},
+            "notices": done["notices"]}
 
 
 def route(state: UiState) -> str | None:

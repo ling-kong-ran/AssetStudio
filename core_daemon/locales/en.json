@@ -889,11 +889,6 @@
   "已确认开始建模的草稿不能再追加候选图": "An approved draft cannot take new candidates",
   "已确认开始建模的草稿不能再退回": "An approved draft cannot be declined",
   "已编译 30FPS 动作「{name}」入库": "Compiled 30 FPS motion \"{name}\" into the library",
-  "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": "Reached the max rework limit ({max_rework}); unresolved frame notes or check issues remain: {detail}",
-  "已达到最大返工次数（{n} 次）": {
-    "one": "Reached the max rework limit ({n} time)",
-    "other": "Reached the max rework limit ({n} times)"
-  },
   "已达到花费上限": "Spending cap reached",
   "已达到花费上限：{title}": "Spending cap reached: {title}",
   "已达到设备上限（{n} 台），请先移除一台设备": {
@@ -985,7 +980,6 @@
   "打回重画": "Reject & redraw",
   "打开 Epic Games Launcher": "Open Epic Games Launcher",
   "托管编辑器清单文件格式无效": "Managed editor manifest file has invalid format",
-  "批注指向了不存在的帧：{frame}": "Note refers to a non-existent frame: {frame}",
   "批注没能改掉：{note}": "Could not resolve note: {note}",
   "批量导出": "Batch export",
   "找不到 {kind} 编辑器": "The {kind} editor was not found.",
@@ -1035,7 +1029,6 @@
   "技能压缩包超过大小限制": "Skill ZIP archive exceeds the size limit.",
   "技能名无效": "Invalid skill name.",
   "技能目录缺少 SKILL.md": "Skill directory is missing SKILL.md.",
-  "抽帧审阅仍有未解决的修改意见": "Frame review still has unresolved revision notes",
   "抽帧审阅结论与批注记录": "Frame review verdict and notes",
   "抽帧批注修改": "Frame review & notes",
   "抽检帧列表必须是非空整数数组": "Sample frames list must be a non-empty array of integers",
@@ -1982,7 +1975,6 @@
   "重新编排并保存场景": "Re-compose and save scene",
   "重新采样并渲染关键帧": "Re-sample and render keyframes",
   "重画为干净概念图": "Redraw as clean concept",
-  "重画部件需要提供修改意见": "Redrawing a part requires revision feedback notes",
   "镜像共用 {id}": "Mirrors {id}",
   "镜像实例共用源件的生成图和复核记录，请只修订源件": "A mirrored instance shares the source part's generated image and review record. Revise the source part only.",
   "镜像实例共用源件的细节检查，请只修订源件": "A mirrored instance shares the source part's detail checks. Revise the source part only.",
@@ -2114,7 +2106,6 @@
   },
   "正在按参考和需求设计方案": "Designing from the brief and references",
   "正在画贴图 {name}": "Drawing texture {name}",
-  "没有名为 {name} 的贴图，可用 {names}": "There is no texture named {name}. Available: {names}",
   "渲染与检查": "Render and check",
   "特效方案不符合格式：{problem}": "The effect design does not follow the format: {problem}",
   "特效没有触发点 {name}，可用 {names}": "The effect has no marker {name}. Available: {names}",
@@ -2127,14 +2118,9 @@
   "设计特效": "Design the effect",
   "请写一句话说明贴图画的是什么": "Describe in one sentence what the texture shows",
   "请写下修改意见": "Write what to change",
-  "请给要重画的贴图写下修改说明": "Write what to change for the textures to redraw",
   "贴图": "Textures",
   "贴图 {name} 还没有画好，请回到贴图步骤": "Texture {name} is not drawn yet. Go back to the texture step.",
   "贴图 {name} 需要恰好一种帧格布局，现在是 {grids}": "Texture {name} needs exactly one flipbook layout, but has {grids}",
-  "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
-    "one": "This step was redone {n} time, the limit in the settings. Raise the limit or use the current version.",
-    "other": "This step was redone {n} times, the limit in the settings. Raise the limit or use the current version."
-  },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
     "one": "This computer needs {seconds} s to render a frame, so the animated preview has only {n} frame",
     "other": "This computer needs {seconds} s to render a frame, so the animated preview has only {n} frames"
@@ -2347,7 +2333,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "The information for asset {id} is incomplete: {names} missing",
   "「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改": "\"{name}\" is {seconds} s long and a motion can last {limit} s at most, so only a part of it can be used. To keep all of it, cut it into several parts first and change each one",
   "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": "This run was made with a different version of the workflow, and its input does not fit this version. Start a new one from the input box",
-  "找不到要修改的特效": "The effect to edit was not found",
   "“{step}”没能自动决定，留给你确认：{reason}": "\"{step}\" could not be decided automatically and was left for you to confirm: {reason}",
   "clips 里每个片段只写一个来源，来源是 {kinds} 中的一个": "Give every clip in clips exactly one source, one of {kinds}",
   "「{name}」里没有声音": "There is no sound in “{name}”",
@@ -2634,7 +2619,6 @@
   "按意见修改结构": "Change the structure as noted",
   "没有改成，还是之前的样子：{reason}": "Not changed, it still looks as before: {reason}",
   "没有画出来：{reason}": "Not drawn: {reason}",
-  "请选出要改的画板，并写下每个要改什么": "Pick the artboards to change and write what to change on each",
   "正在按意见修改界面结构": "Changing the structure as noted",
   "正在规划界面结构": "Planning the screens",
   "被停止了": "It was stopped",
@@ -3380,5 +3364,7 @@
   "{format} 文件里写不下「{model}」这些材质的部分效果，用它导入时看起来会和应用里不同：{names}。": "A {format} file cannot hold some effects of these materials of {model}. Imported from it, they look different from the app: {names}.",
   "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": "Unity (URP/built-in render pipeline): uses OpenGL (+Y) normals, MetallicSmoothness (RGB=Metallic, A=Smoothness), and a separate AO map; preserve original tangents on import.",
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "The model “{name}” has a texture in a format that game engines cannot use and that cannot be converted. Turn its textures into PNG or JPEG first.",
-  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "These materials of {model} use effects that the importer of {engine} does not have, and look different from the app: {names}."
+  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "These materials of {model} use effects that the importer of {engine} does not have, and look different from the app: {names}.",
+  "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Turning a finished model into a game asset needs a triangle limit and an asset category: {names} missing (category is one of {categories})",
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "The open scene does not have the effect to change. Open it from the library of the effects workshop first, then ask again"
 }

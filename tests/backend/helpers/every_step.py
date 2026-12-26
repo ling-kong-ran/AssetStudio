@@ -46,7 +46,7 @@ from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
 from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas, stage
-from core_daemon.workflow import gates, procs, registry
+from core_daemon.workflow import gates, procs, registry, workshop_steps
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
 from core_daemon.workflow.types import Cancelled, RunKind
 
@@ -726,6 +726,7 @@ class Reference:
     done: Counter[tuple[str, str, str]]
     library: dict[str, int]
     met: set[str]  # the graphs whose parts were at work side by side
+    named: dict[str, Any] | None  # what a request for a change of the result is prepared to, for a workflow with a target
 
     @property
     def steps(self) -> set[tuple[str, str]]:
@@ -742,8 +743,11 @@ class Reference:
                 run.ended_well()
                 places = list(dict.fromkeys(asked.place for asked in world.trap.known))
                 asks = {(place.graph, place.node) for place in places if place.what != BEGIN}
+                target, result = registry.get(flow.workflow).target, run.row()["output"]["digest"].get("resultId")
+                named = {"prompt": "another colour", "context": workshop_steps.edit_context(target, result)} if target and result else None
                 return cls([place for place in places if place.what != BEGIN or (place.graph, place.node) not in asks],
-                           run.steps(), run.done(), run.library(), world.trap.met)
+                           run.steps(), run.done(), run.library(), world.trap.met,
+                           named and registry.get(flow.workflow).prepare(world.store, named))
             finally:
                 run.close()
 

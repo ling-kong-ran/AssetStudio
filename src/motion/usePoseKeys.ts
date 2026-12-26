@@ -68,11 +68,14 @@ const EMPTY: Draft = { doc: null, saved: NOTHING, now: NOTHING, past: [], future
 
 /** The drafts of each project. They outlive the workshop, which goes when the person looks into another one. */
 const DRAFTS = new Map<string, Map<string, Draft>>();
-function draftsOfProject(): Map<string, Draft> {
-  const project = projectDraftKey("motion-keys"), drafts = DRAFTS.get(project) ?? new Map<string, Draft>();
+function draftsOf(project: string): Map<string, Draft> {
+  const drafts = DRAFTS.get(project) ?? new Map<string, Draft>();
   DRAFTS.set(project, drafts);
   return drafts;
 }
+
+/** What outlives the page: the changes on every clip of a project that are not saved, without the steps that led there. */
+type Kept = Record<string, Pick<Draft, "now" | "saving">>;
 
 export const clipId = (clip: StageClip) => JSON.stringify(clip);
 const bodyId = (body: StageBody) => body.modelId ?? `mannequin ${body.mannequin}`;
@@ -103,11 +106,14 @@ export function anglesOf(motion: Quat, pose: Quat): Vec3 {
 export const turnedBy = (motion: Quat, degrees: Vec3): Quat =>
   product(motion, new Quaternion().setFromEuler(new Euler(...degrees.map(MathUtils.degToRad) as Vec3, "XYZ")).toArray() as Quat);
 
-/** Pose keys of the motion on the stage. `reload` counts up when a rig map or a document may have changed behind them. */
-export function usePoseKeys(reload: number, onError: (message: string) => void) {
+/** Pose keys of the motion on the stage. `reload` counts up when a rig map or a document may have changed behind them. `resume` is
+ * given the job of a page that is gone, which saves keys of a clip; `settle` is to be called when it is over. It does nothing while
+ * the page watches another job: `takeUpGone` is to be called when that one is settled. */
+export function usePoseKeys(reload: number, onError: (message: string) => void, resume: (job: string) => void) {
+  const [project] = useState(() => projectDraftKey("asset-studio.v1.motion-keys"));
   const drafts = useRef<Map<string, Draft>>(null!);
   if (!drafts.current) {
-    drafts.current = draftsOfProject();
+    drafts.current = draftsOf(project);
     forgetSaved(drafts.current);
   }
   const stages = useRef(new Map<string, Omit<OnBody, "keys">>());
@@ -141,12 +147,90 @@ export function usePoseKeys(reload: number, onError: (message: string) => void) 
     return found;
   }, []);
 
+  const unkept = useRef(false);
+  const readKept = useCallback((): Kept => {
+    let text: string | null = null;
+    try {
+      text = localStorage.getItem(project);
+      return JSON.parse(text ?? "{}");
+    } catch {
+      if (text !== null) { // without storage there is nothing to read, and the next change says that it cannot be kept
+        localStorage.removeItem(project);
+        onError(t("上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆"));
+      }
+      return {};
+    }
+  }, []);
+  const rewriteKept = useCallback((next: (all: Kept) => void) => {
+    try {
+      const all = readKept();
+      next(all);
+      if (Object.keys(all).length) localStorage.setItem(project, JSON.stringify(all));
+      else localStorage.removeItem(project);
+      unkept.current = false;
+    } catch (err) {
+      if (!unkept.current) onError(t("没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}", { reason: err instanceof Error ? err.message : String(err) }));
+      unkept.current = true;
+    }
+  }, []);
+  /** Every change of a draft goes through here: it is kept as it is made. */
+  const keep = useCallback((id: string, draft: Draft) => {
+    drafts.current.set(id, draft);
+    rewriteKept((all) => {
+      if (isDirty(draft)) all[id] = { now: draft.now, saving: draft.saving };
+      else delete all[id];
+    });
+  }, []);
+
+  const put = useCallback((id: string, changed: Draft) => {
+    keep(id, changed);
+    if (id === shownId.current) setDraftState(changed);
+  }, []);
+
+  /** A job that saved the keys of a clip is over: they are done with, or open again. */
+  const settleKept = useCallback((job: string, done: boolean) => rewriteKept((all) => {
+    for (const [id, one] of Object.entries(all)) {
+      if (one.saving !== job) continue;
+      if (done) delete all[id];
+      else one.saving = null;
+    }
+  }), []);
+
+  const settle = useCallback((job: string, done: boolean): string | null => {
+    settleKept(job, done);
+    const [id, current] = [...drafts.current].find(([, one]) => one.saving === job) ?? [];
+    if (!id || !current) return null;
+    if (done) drafts.current.delete(id);
+    else put(id, { ...current, saving: null });
+    return id;
+  }, []);
+
+  /** Jobs that a page which is gone started. The clip they save keys of may never be on the stage again: its saved version takes its place. */
+  const settleGone = useCallback(async () => {
+    for (const [id, { saving: job }] of Object.entries(readKept())) {
+      if (!job) continue;
+      const status = await apiJson<{ status: string }>("/production/jobs/" + encodeURIComponent(job)).then((found) => found.status, (err) => {
+        if (err.status === 404) return "gone";
+        throw err;
+      });
+      if (readKept()[id]?.saving !== job) continue; // it was settled in the meantime
+      if (status === "gone") settle(job, false);
+      // The stage hears from `resume` when a clip that is open here has been saved.
+      else if ((status === "succeeded" || status === "failed") && !drafts.current.has(id)) settleKept(job, status === "succeeded");
+      else resume(job);
+    }
+  }, []);
+  const takeUpGone = useCallback(() => void settleGone().catch((err) => onError(err instanceof Error ? err.message : String(err))), []);
+
   const load = useCallback(async (clip: StageClip): Promise<Draft> => {
     const id = clipId(clip), known = drafts.current.get(id);
     if (known) return known;
+    await settleGone();
     const doc = "assetId" in clip ? await apiJson<MotionDocument>("/production/motion/doc/" + encodeURIComponent(clip.assetId) + "?clipIndex=0") : null;
     const saved: Changes = doc ? { keys: doc.overrides, physics: { on: doc.autoPhysics, blend: doc.physicsBlend } } : NOTHING;
-    const opened: Draft = { ...EMPTY, doc, saved, now: saved };
+    const kept = readKept()[id];
+    // An empty job is one that had not started when the page went.
+    const opened: Draft = { ...EMPTY, doc, saved, now: kept?.now ?? saved, saving: kept?.saving || null };
     drafts.current.set(id, opened);
     return opened;
   }, []);
@@ -169,7 +253,7 @@ export function usePoseKeys(reload: number, onError: (message: string) => void) 
       const keys = opened.now.keys.filter((key) => key.body?.modelId !== gone);
       if (!gone || keys.length === opened.now.keys.length) throw err;
       onError(t("有 {n} 个没保存的关键帧是在一个已经删除的角色身上摆的，不能再用，已经去掉", { n: opened.now.keys.length - keys.length }));
-      drafts.current.set(id, { ...opened, now: { ...opened.now, keys }, past: [], future: [] });
+      keep(id, { ...opened, now: { ...opened.now, keys }, past: [], future: [] });
       return open(clip, body);
     }
     return () => {
@@ -181,10 +265,6 @@ export function usePoseKeys(reload: number, onError: (message: string) => void) 
     };
   }, [load, carry]);
 
-  const put = (id: string, changed: Draft) => {
-    drafts.current.set(id, changed);
-    if (id === shownId.current) setDraftState(changed);
-  };
   const update = (next: (draft: Draft) => Draft) => {
     if (!stage) return;
     const id = clipId(stage.clip), current = drafts.current.get(id) ?? draft;
@@ -285,13 +365,8 @@ export function usePoseKeys(reload: number, onError: (message: string) => void) 
       if (current) put(id, { ...current, saving: job });
     },
     /** A job is over. When it saved keys, their draft is done with, or open again when it failed; gives the clip they were on. */
-    settle: (job: string, done: boolean): string | null => {
-      const [id, current] = [...drafts.current].find(([, one]) => one.saving === job) ?? [];
-      if (!id || !current) return null;
-      if (done) drafts.current.delete(id);
-      else put(id, { ...current, saving: null });
-      return id;
-    },
+    settle,
+    takeUpGone,
   };
 }
 

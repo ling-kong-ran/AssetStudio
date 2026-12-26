@@ -51,7 +51,7 @@ Choose colours and surface responses from the current brief and visual evidence 
 Return compact JSON, one independent record per prototype. Use short snake_case IDs, concise
 human-readable names in the user's language. Put dimensions and interfaces in the form. Keep details as
 short concrete phrases with location, shape and depth. Avoid restating coordinates or shared style in prose.
-{ "targetLength": longest world dimension in metres, "style": "surface treatment, proportions and detailing rules",
+{ "title": "short name of the whole asset", "targetLength": longest world dimension in metres, "style": "surface treatment, proportions and detailing rules",
   "palette": {"finish_id":["rrggbb",roughness01,metallic01,surface,emission0to8,coverage01,variation0to2]},
   "groups": {"module_id":"label"},
   "layout": {
@@ -268,7 +268,7 @@ def expand(raw):
     titles = {gid: str(raw["modules"][gid].get("title") or gid) for gid in sections}
     parts = [member(row, gid, palette) for gid, rows in sections.items() for row in rows]
     style = str(raw.get("style") or "")
-    return {"targetLength": raw.get("targetLength"), "parts": parts, "visibleKinds": len(parts), "notes": style}, {
+    return {"title": raw.get("title"), "targetLength": raw.get("targetLength"), "parts": parts, "visibleKinds": len(parts), "notes": style}, {
         "palette": palette,
         "titles": titles,
         "style": style,

@@ -31,7 +31,6 @@ import {
 import { collapseAssetLineages, jsonPost, messageOf, useProduction, type ProductionAsset } from "./useProduction";
 import { jointKindLabel } from "./modelJoints";
 import type { InspectionMode } from "./modelInspection";
-import type { ActorRole } from "./types";
 import Rail, { useRailCollapsed, type RailEntry } from "./shell/Rail";
 import { PlateHead, useSections } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
@@ -73,7 +72,7 @@ export default function ModelStudio({
   onOpenEnv,
   openPresetsSeq,
 }: {
-  onSendToScene?: (assetId: string, name: string, role: ActorRole) => void;
+  onSendToScene?: (assetId: string, name: string) => void;
   onOpenEnv?: () => void;
   openPresetsSeq?: number;
 } = {}) {
@@ -757,11 +756,7 @@ export default function ModelStudio({
 
   const sendSelectedToScene = prod.selected && onSendToScene ? () => {
     const asset = prod.assets.find((a) => a.id === prod.selected);
-    onSendToScene(
-      prod.selected!,
-      asset?.name || t("3D 模型"),
-      modelInfo?.bones.length ? "character" : "environment",
-    );
+    onSendToScene(prod.selected!, asset?.name || t("3D 模型"));
   } : undefined;
 
   // ---------- grid tracks ----------
@@ -964,11 +959,7 @@ export default function ModelStudio({
                   onSendToScene
                     ? (assetId, name) => {
                         const matched = prod.assets.find((a) => a.id === assetId);
-                        const role: ActorRole =
-                          matched?.id === prod.selected && modelInfo?.bones.length
-                            ? "character"
-                            : "environment";
-                        onSendToScene(assetId, matched?.name || name || t("3D 模型"), role);
+                        onSendToScene(assetId, matched?.name || name || t("3D 模型"));
                       }
                     : undefined
                 }

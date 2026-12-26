@@ -522,6 +522,41 @@ test("特效：改完的特效就在原来的位置，不会再加一个", async
   await expect(state(page)).toHaveText("修改");
 });
 
+test("特效：新做的特效放进场景时用的是运行给的编号，外面的 Agent 用这个编号就能要求修改", async ({ page }) => {
+  const { fake, say } = await openOn(page, shopOf("vfx"));
+  await say("一道闪电");
+  await expect.poll(() => fake.started.length).toBe(1);
+  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
+  await page.route("**/__studio/api/workflow/runs/*/files/**", (route) => route.fulfill({ json: { ...fields("lightning"), graph: design("lightning") } }));
+  fake.finish({ resultId: "fx-0123456789abcdef", passed: true, summary: "闪电做好了", file: "runs/run-1/deliver/effect.json", notices: [] });
+  await expect(page.getByRole("button", { name: "落雷", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("asset-studio.v1.vfx-lab-draft"))).toContain("fx-0123456789abcdef");
+});
+
+test("特效：资产库里同一个特效的几个版本，点哪一个就打开哪一个，已经在场景里的不会再加", async ({ page }) => {
+  const versions = { new: "lightning", old: "weather" } as const;
+  await openOn(page, shopOf("vfx"));
+  await page.route("**/__studio/api/workflow/vfx/finished", (route) => route.fulfill({ json: { missing: 0, items: Object.entries(versions).map(([id, name]) => ({
+    id, runId: id, itemId: "fx-0123456789abcdef", projectId: "default", name: `${id} version`, brief: "", category: "战斗特效", file: "effect.json", preview: "preview", updatedAt: 1 })) } }));
+  // What has been through the daemon has its keys in another order; it is the same version all the same.
+  const turned = (v: unknown): unknown => Array.isArray(v) ? v.map(turned) : v && typeof v === "object"
+    ? Object.fromEntries(Object.entries(v).reverse().map(([key, one]) => [key, turned(one)])) : v;
+  for (const [id, name] of Object.entries(versions)) {
+    let reads = 0;
+    await page.route(`**/__studio/api/workflow/runs/${id}/files/**`, (route) =>
+      route.fulfill({ json: { ...fields(name), graph: reads++ ? turned(design(name)) : design(name) } }));
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("studio-finished-vfx")));
+  const placed = () => page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!).items.length);
+  for (const [id, count] of [["new", 2], ["old", 3], ["new", 3], ["old", 3]] as const) {
+    await page.getByRole("button", { name: `打开特效 ${id} version` }).click();
+    await expect(page.getByText(`已打开分层特效 ${fields(versions[id]).name}`).first()).toBeVisible();
+    await expect.poll(placed).toBe(count);
+    await expect(state(page)).toHaveText("修改");
+    await expect(row(page)).toContainText(fields(versions[id]).name);
+  }
+});
+
 test("音效和界面：选中的图层和节点一起发出去，去掉时画面里也去掉", async ({ page }) => {
   const sound = await openOn(page, shopOf("sfx"));
   const lane = page.locator(".sfx-track").filter({ hasText: "dust" });

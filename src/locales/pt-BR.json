@@ -5476,5 +5476,18 @@
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Responder a “{name}”",
   "快捷修改": "Alterações rápidas",
-  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "A nova versão não usa mais estes materiais e texturas. Eles continuam no projeto: {names}"
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "A nova versão não usa mais estes materiais e texturas. Eles continuam no projeto: {names}",
+  "上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆": "O registro dos quadros-chave não salvos da última vez está danificado e não pode ser lido. É preciso refazê-los",
+  "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}": "Os quadros-chave não salvos não puderam ser mantidos neste computador e serão perdidos ao fechar a janela. Aplique-os antes: {reason}",
+  "说的是打回的 {n} 项": {
+    "one": "Sobre o devolvido",
+    "many": "Sobre os {n} devolvidos",
+    "other": "Sobre os {n} devolvidos"
+  },
+  "账号里有 {n} 个工作流的信息不完整，没有列出": {
+    "one": "{n} fluxo da conta não aparece: as informações estão incompletas",
+    "many": "{n} fluxos da conta não aparecem: as informações estão incompletas",
+    "other": "{n} fluxos da conta não aparecem: as informações estão incompletas"
+  },
+  "说的是全部 {n} 项": "Sobre todos os {n} itens"
 }

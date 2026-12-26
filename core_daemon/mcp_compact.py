@@ -6782,9 +6782,11 @@ def create_compact_mcp(
                 listed: dict[str, Any] = {"environment": checks}
                 try:
                     paid = await asyncio.to_thread(mcp_workflows.paid)
+                    if paid["skipped"]:
+                        listed["paidWorkflowsError"] = f"{paid['skipped']} paid workflows are left out: their entries cannot be read"
                 except Problem as exc:
-                    paid, listed["paidWorkflowsError"] = [], str(exc)
-                listed["workshops"] = mcp_workflows.listing(checks, paid, await asyncio.to_thread(mcp_workflows.account, store))
+                    paid, listed["paidWorkflowsError"] = {"presets": []}, str(exc)
+                listed["workshops"] = mcp_workflows.listing(checks, paid["presets"], await asyncio.to_thread(mcp_workflows.account, store))
                 return _ok("workflow", action, listed)
             if action == "runs":
                 return _ok("workflow", action, {"runs": await asyncio.to_thread(mcp_workflows.runs, store, workshop, limit)})

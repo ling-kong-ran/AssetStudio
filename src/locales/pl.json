@@ -5608,5 +5608,15 @@
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Odpowiedz na „{name}”",
   "快捷修改": "Szybkie zmiany",
-  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "Nowa wersja nie używa już tych materiałów i tekstur. Nadal są w projekcie: {names}"
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "Nowa wersja nie używa już tych materiałów i tekstur. Nadal są w projekcie: {names}",
+  "上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆": "Zapis klatek kluczowych, których ostatnio nie zapisano, jest uszkodzony i nieczytelny. Trzeba je ustawić od nowa",
+  "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}": "Niezapisanych klatek kluczowych nie udało się zachować na tym komputerze i przepadną po zamknięciu okna. Najpierw je zastosuj: {reason}",
+  "说的是打回的 {n} 项": "Dotyczy zwróconych: {n}",
+  "账号里有 {n} 个工作流的信息不完整，没有列出": {
+    "one": "Nie wymieniono {n} przepływu z konta: jego dane są niepełne",
+    "few": "Nie wymieniono {n} przepływów z konta: ich dane są niepełne",
+    "many": "Nie wymieniono {n} przepływów z konta: ich dane są niepełne",
+    "other": "Nie wymieniono {n} przepływów z konta: ich dane są niepełne"
+  },
+  "说的是全部 {n} 项": "Dotyczy wszystkich: {n}"
 }

@@ -30,7 +30,6 @@ from ..types import InterruptItem, InterruptRequest, ResumeDecision, State
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MAX_REWORK = 2
 MAX_AUTO_SAMPLE_FRAMES = 6
 
 
@@ -587,7 +586,7 @@ def review_review(state: State) -> InterruptRequest:
         "expiresAt": None,
         "options": [
             {"action": "approve", "label": tr("通过并导出"), "style": "primary"},
-            {"action": "revise", "label": tr("按批注改帧"), "style": "secondary", "requiresNote": False},
+            {"action": "revise", "label": tr("按批注改帧"), "style": "secondary", "requiresNote": True},
             {"action": "abort", "label": tr("放弃"), "style": "danger"},
         ],
         "data": {
@@ -600,10 +599,12 @@ def review_review(state: State) -> InterruptRequest:
 
 
 def judge_review(state: State) -> ResumeDecision:
-    """Pure unattended judge: approve unless existing frame checks report a problem."""
+    """Unattended: what the frame checks found goes back, at most `maxRework` times."""
     checks = state.get("frameChecks") or {}
     issues = list(checks.get("issues") or [])
     if checks.get("passed", True) and not issues:
+        return {"action": "approve"}
+    if int(state.get("reworkCount") or 0) >= int(gates.context().policy()["maxRework"]):
         return {"action": "approve"}
 
     structured: list[dict[str, Any]] = []
@@ -624,68 +625,32 @@ def judge_review(state: State) -> ResumeDecision:
     }
 
 
-def _collect_pending_edits(state: State, decision: ResumeDecision) -> list[dict[str, Any]]:
-    frames = list(state.get("frames") or [])
-    by_id = {str(f["id"]): int(f["frame"]) for f in frames if isinstance(f, dict) and "id" in f and "frame" in f}
-    edits: list[dict[str, Any]] = []
+def _wanted(decision: ResumeDecision, state: State) -> list[dict[str, Any]]:
+    """What a person wants changed: an edit for every frame that was sent back, or one of the whole scene (`frame` None) for words about all
+    of them."""
+    numbers = {frame["id"]: frame["frame"] for frame in state["frames"]}
+    words = gates.wishes(decision, numbers)
+    if not gates.sent_back(decision):
+        return [{"frameId": "", "frame": None, "instruction": decision["note"].strip()}]
+    return [{"frameId": key, "frame": numbers[key], "instruction": one} for key, one in words.items()]
 
-    raw_items = decision.get("itemDecisions") or {}
-    if isinstance(raw_items, dict):
-        for frame_id, item_dec in raw_items.items():
-            if not isinstance(item_dec, dict):
-                continue
-            note = str(item_dec.get("note") or "").strip()
-            item_issues = item_dec.get("issues") if isinstance(item_dec.get("issues"), list) else []
-            if not note and not item_issues:
-                continue
-            fid = str(frame_id)
-            if fid not in by_id:
-                # A note on a frame this review did not show cannot be placed; never move it to another frame.
-                raise Problem(422, tr("批注指向了不存在的帧：{frame}", frame=fid), code="WORKFLOW_BAD_SELECTION")
-            frame_num = by_id[fid]
-            entry: dict[str, Any] = {
-                "frameId": fid,
-                "frame": frame_num,
-                "instruction": note,
-            }
-            if item_issues:
-                entry["issues"] = [dict(i) for i in item_issues if isinstance(i, dict)]
-            for key in ("selectedItemId", "selectedActorId", "selectedAudioId"):
-                if item_dec.get(key):
-                    entry[key] = str(item_dec[key])
-            edits.append(entry)
 
-    global_note = str(decision.get("note") or "").strip()
-    raw_issues = decision.get("issues")  # type: ignore[typeddict-item]
-    structured_issues = [dict(i) for i in raw_issues if isinstance(i, dict)] if isinstance(raw_issues, list) else []
-    if structured_issues:
-        by_frame: dict[int | None, list[dict[str, Any]]] = {}
-        for iss in structured_issues:
-            fval = iss.get("frame")
-            fkey = int(fval) if isinstance(fval, int) and not isinstance(fval, bool) else None
-            by_frame.setdefault(fkey, []).append(iss)
-        for fkey, group in by_frame.items():
-            fid = str(group[0].get("frameId") or (f"frame_{fkey:03d}" if fkey is not None else ""))
-            edits.append({
-                "frameId": fid,
-                "frame": fkey,
-                "instruction": global_note,
-                "issues": group,
-            })
-    elif global_note:
-        # A note without a frame is a whole-scene note, also beside notes on frames: pass frame=None to the planner.
-        edits.append({
-            "frameId": "",
-            "frame": None,
-            "instruction": global_note,
-        })
-    return edits
+def validate_review(decision: ResumeDecision, state: State) -> None:
+    if decision.get("action") == "revise":
+        _wanted(decision, state)
+
+
+def _found(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An edit for every frame that the checks found something on."""
+    by_frame: dict[int, list[dict[str, Any]]] = {}
+    for issue in issues:
+        by_frame.setdefault(issue["frame"], []).append(issue)
+    return [{"frameId": rows[0]["frameId"], "frame": frame, "instruction": "", "issues": rows} for frame, rows in by_frame.items()]
 
 
 def apply_review(state: State, decision: ResumeDecision) -> dict[str, Any]:
-    """Enforce `maxRework`, stage per-frame edits on revise, or finalize pass/doubt status."""
+    """Stage the edits of a revise, or finalize pass/doubt status."""
     ctx: Any = gates.context()
-    max_rework = int(ctx.policy().get("maxRework", DEFAULT_MAX_REWORK))
     rework_count = int(state.get("reworkCount") or 0)
     raw_action = decision.get("action")
     action = "approve" if raw_action is None or str(raw_action).strip() == "" else str(raw_action).strip()
@@ -694,34 +659,8 @@ def apply_review(state: State, decision: ResumeDecision) -> dict[str, Any]:
     checks = state.get("frameChecks") or {}
 
     if action == "revise":
-        pending_edits = _collect_pending_edits(state, decision)
-        if rework_count >= max_rework:
-            reasons = [str(i.get("what") or "") for i in checks.get("issues") or [] if i.get("what")]
-            reasons.extend(e["instruction"] for e in pending_edits if e.get("instruction"))
-            detail = "；".join(dict.fromkeys(r for r in reasons if r)) or tr("抽帧审阅仍有未解决的修改意见")
-            ctx.doubt({
-                "componentId": str(state.get("sceneId") or ""),
-                "anchor": None,
-                "what": tr(
-                    "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}",
-                    max_rework=max_rework,
-                    detail=detail,
-                ),
-                "tried": rework_count,
-                "tool": "scene",
-                "nodeId": "review",
-            })
-            return {
-                "passed": False,
-                "pendingEdits": [],
-                "history": [{
-                    "node": "review",
-                    "decision": "capped",
-                    "reworkCount": rework_count,
-                    "maxRework": max_rework,
-                    "passed": False,
-                }],
-            }
+        issues = decision.get("issues")  # of the judge
+        pending_edits = _found(issues) if issues else _wanted(decision, state)  # type: ignore[arg-type]
         return {
             "reworkCount": rework_count + 1,
             "pendingEdits": pending_edits,
@@ -816,9 +755,6 @@ def edit_frames(state: State) -> dict[str, Any]:
                                for row in [row for row in shown if row["frame"] == frame] or shown]
         if edit_issues:
             payload["issues"] = edit_issues
-        for key in ("selectedItemId", "selectedActorId", "selectedAudioId"):
-            if edit.get(key):
-                payload[key] = edit[key]
 
         digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
         answer = _ask_edit(ctx, f"{state.get('reworkCount') or 0}:{index}:{frame_id}:{digest}", payload)

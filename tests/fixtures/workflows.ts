@@ -22,6 +22,8 @@ export class Fake {
   motions: Row[] = [];
   /** What the catalogue answers instead of a list. */
   paidFails = false;
+  /** How many of its entries cannot be read. */
+  paidSkipped = 0;
   opened: string[] = [];
   again: string[] = [];
   answers: Array<Record<string, unknown>> = [];
@@ -119,7 +121,7 @@ export async function openWith(page: Page, fake: Fake, tab: string) {
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
   await page.route("**/__studio/api/workflow/**", (r) => fake.handle(r));
   const asked = await servePresets(page, () => ({
-    rows: { workflow: fake.paid, motion: fake.motions },
+    rows: { workflow: fake.paid, motion: fake.motions }, skipped: fake.paidSkipped,
     ...(fake.paidFails ? { fails: { status: 502, code: "BAD", detail: "目录打不开" } } : {}),
   }));
   await page.goto("/");

@@ -1228,6 +1228,20 @@ def test_a_fault_goes_back_to_its_step_and_wipes_everything_after_it(harness, tm
     assert update["best"]["glbPath"] == state["shape"]["glbPath"]
 
 
+@pytest.mark.parametrize("node", ["partcheck", "partreview"])
+def test_words_on_a_picture_of_a_part_reach_its_rework_and_a_mark_alone_leaves_the_faults(harness, tmp_path, node):
+    state = failing(tmp_path, fault("uv", "mat"))
+    if node == "partreview":
+        state = {**state, "best": {"glbPath": state["shape"]["glbPath"], "attempts": 1}, "review": {
+            "accept": False, "score": 4, "corrections": [{"what": "uv is wrong", "from": "mat"}]}}
+    told = []
+    for note in ("darker", ""):
+        with harness.node(node):
+            said = {"action": "revise", "itemDecisions": {"side": {"accept": False, "note": note}}, "formValues": {"goto": "mat"}, "sourceChannel": "in_app"}
+            told.append(getattr(surface, f"apply_{node}")(state, said)["feedback"])
+    assert "side: darker" in told[0] and "uv is wrong" in told[1]
+
+
 def test_warnings_alone_never_cause_a_rework(harness, tmp_path):
     state = failing(tmp_path, fault("aspect", "shape", "warning"))
     decision, update, route, ctx = decide(harness, state)

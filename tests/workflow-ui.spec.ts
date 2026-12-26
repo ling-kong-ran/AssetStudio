@@ -577,6 +577,11 @@ test("画四视图时舞台上每个零件一张卡片，画好的显示图，�
   expect(await cards.nth(1).locator(".wf-gen").evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("wf-sheen");
   await expect(cards.nth(2)).toHaveClass(/is-wait/);
   await expect(cards.nth(2)).toContainText("排队中");
+  // What is on the stage can be seen and turned beside it, also in the middle and at the top.
+  expect(await panel.evaluate((el: HTMLElement) => {
+    const stage = el.offsetParent!.getBoundingClientRect();
+    return [0.1, 0.5].flatMap((x) => [0.1, 0.5, 0.9].map((y) => el.contains(document.elementFromPoint(stage.x + stage.width * x, stage.y + stage.height * y))));
+  })).not.toContain(true);
   await panel.getByRole("button", { name: "收起，先看视口" }).click();
   await expect(panel).toBeHidden();
   await page.getByRole("button", { name: "看生成进度" }).click();

@@ -958,13 +958,6 @@
   "已确认开始建模的草稿不能再追加候选图": "Do szkicu zatwierdzonego do modelowania nie można dodawać kolejnych propozycji",
   "已确认开始建模的草稿不能再退回": "Szkicu zatwierdzonego do modelowania nie można już odrzucić",
   "已编译 30FPS 动作「{name}」入库": "Skompilowano ruch 30 FPS „{name}” do biblioteki",
-  "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": "Osiągnięto maksymalną liczbę poprawek ({max_rework}); nadal pozostają nierozwiązane notatki klatek lub problemy z kontroli: {detail}",
-  "已达到最大返工次数（{n} 次）": {
-    "few": "Osiągnięto maksymalną liczbę poprawek ({n} razy)",
-    "many": "Osiągnięto maksymalną liczbę poprawek ({n} razy)",
-    "one": "Osiągnięto maksymalną liczbę poprawek ({n} raz)",
-    "other": "Osiągnięto maksymalną liczbę poprawek ({n} razu)"
-  },
   "已达到花费上限": "Osiągnięto limit kosztów",
   "已达到花费上限：{title}": "Osiągnięto limit kosztów: {title}",
   "已达到设备上限（{n} 台），请先移除一台设备": {
@@ -1067,7 +1060,6 @@
   "打回重画": "Odrzuć i przerysuj",
   "打开 Epic Games Launcher": "Otwórz Epic Games Launcher",
   "托管编辑器清单文件格式无效": "Plik manifestu zarządzanych edytorów ma nieprawidłowy format",
-  "批注指向了不存在的帧：{frame}": "Notatka wskazuje nieistniejącą klatkę: {frame}",
   "批注没能改掉：{note}": "Nie udało się zastosować poprawki z notatki: {note}",
   "批量导出": "Eksport wsadowy",
   "找不到 {kind} 编辑器": "Nie znaleziono edytora {kind}.",
@@ -1117,7 +1109,6 @@
   "技能压缩包超过大小限制": "Archiwum ZIP umiejętności przekracza limit rozmiaru.",
   "技能名无效": "Nieprawidłowa nazwa umiejętności.",
   "技能目录缺少 SKILL.md": "W katalogu umiejętności brakuje pliku SKILL.md.",
-  "抽帧审阅仍有未解决的修改意见": "W przeglądzie próbek klatek pozostały nierozwiązane uwagi",
   "抽帧审阅结论与批注记录": "Wynik przeglądu próbek klatek i rejestr notatek",
   "抽帧批注修改": "Poprawki z notatek klatek",
   "抽检帧列表必须是非空整数数组": "Lista próbkowanych klatek musi być niepustą tablicą liczb całkowitych",
@@ -2100,7 +2091,6 @@
   "重新编排并保存场景": "Ułóż i zapisz scenę ponownie",
   "重新采样并渲染关键帧": "Próbkuj i wyrenderuj klatki kluczowe ponownie",
   "重画为干净概念图": "Narysuj ponownie jako czystą grafikę koncepcyjną",
-  "重画部件需要提供修改意见": "Przerysowanie części wymaga podania uwag do poprawek",
   "镜像共用 {id}": "Odbicie lustrzane {id}",
   "镜像实例共用源件的生成图和复核记录，请只修订源件": "Instancja odbita współdzieli wygenerowany obraz i zapis weryfikacji z częścią źródłową. Popraw tylko część źródłową.",
   "镜像实例共用源件的细节检查，请只修订源件": "Instancja odbita współdzieli sprawdzanie szczegółów z częścią źródłową. Popraw tylko część źródłową.",
@@ -2246,7 +2236,6 @@
   },
   "正在按参考和需求设计方案": "Projektowanie na podstawie opisu i referencji",
   "正在画贴图 {name}": "Rysowanie tekstury {name}",
-  "没有名为 {name} 的贴图，可用 {names}": "Brak tekstury o nazwie {name}. Dostępne: {names}",
   "渲染与检查": "Renderowanie i sprawdzenie",
   "特效方案不符合格式：{problem}": "Projekt efektu nie spełnia wymagań formatu: {problem}",
   "特效没有触发点 {name}，可用 {names}": "Efekt nie ma znacznika {name}. Dostępne: {names}",
@@ -2259,16 +2248,9 @@
   "设计特效": "Zaprojektuj efekt",
   "请写一句话说明贴图画的是什么": "Opisz w jednym zdaniu, co przedstawia tekstura",
   "请写下修改意见": "Opisz, co należy zmienić",
-  "请给要重画的贴图写下修改说明": "Opisz, co zmienić w teksturach do ponownego narysowania",
   "贴图": "Tekstury",
   "贴图 {name} 还没有画好，请回到贴图步骤": "Tekstura {name} nie jest jeszcze narysowana. Wróć do kroku tekstur.",
   "贴图 {name} 需要恰好一种帧格布局，现在是 {grids}": "Tekstura {name} wymaga dokładnie jednego układu flipbooka, a ma: {grids}",
-  "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
-    "one": "Ten krok został powtórzony {n} raz, osiągając limit w ustawieniach. Zwiększ limit lub użyj bieżącej wersji.",
-    "few": "Ten krok został powtórzony {n} razy, osiągając limit w ustawieniach. Zwiększ limit lub użyj bieżącej wersji.",
-    "many": "Ten krok został powtórzony {n} razy, osiągając limit w ustawieniach. Zwiększ limit lub użyj bieżącej wersji.",
-    "other": "Ten krok został powtórzony {n} raza, osiągając limit w ustawieniach. Zwiększ limit lub użyj bieżącej wersji."
-  },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
     "one": "Ten komputer potrzebuje {seconds} s na wyrenderowanie klatki, więc animowany podgląd ma tylko {n} klatkę",
     "few": "Ten komputer potrzebuje {seconds} s na wyrenderowanie klatki, więc animowany podgląd ma tylko {n} klatki",
@@ -2483,7 +2465,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "Informacje o zasobie {id} są niepełne, brakuje: {names}",
   "「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改": "„{name}” trwa {seconds} s, a ruch może trwać najwyżej {limit} s, więc można użyć tylko fragmentu. Aby zachować całość, najpierw podziel go na kilka części i zmień każdą osobno",
   "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": "To uruchomienie wykonano w innej wersji przepływu pracy, a jego dane wejściowe nie pasują do tej wersji. Rozpocznij nowe z pola wprowadzania",
-  "找不到要修改的特效": "Nie znaleziono efektu do zmiany",
   "“{step}”没能自动决定，留给你确认：{reason}": "„{step}” nie dało się rozstrzygnąć automatycznie, potwierdzenie należy do Ciebie: {reason}",
   "clips 里每个片段只写一个来源，来源是 {kinds} 中的一个": "Każdy klip w clips musi mieć dokładnie jedno źródło, jedno z {kinds}",
   "「{name}」里没有声音": "„{name}” nie zawiera dźwięku",
@@ -2770,7 +2751,6 @@
   "按意见修改结构": "Zmień układ według uwag",
   "没有改成，还是之前的样子：{reason}": "Nie zmieniono, wygląda jak wcześniej: {reason}",
   "没有画出来：{reason}": "Nie narysowano: {reason}",
-  "请选出要改的画板，并写下每个要改什么": "Wybierz obszary robocze do zmiany i napisz przy każdym, co zmienić",
   "正在按意见修改界面结构": "Zmienianie układu według uwag",
   "正在规划界面结构": "Planowanie układu ekranów",
   "被停止了": "Zatrzymano",
@@ -3518,5 +3498,7 @@
   "{format} 文件里写不下「{model}」这些材质的部分效果，用它导入时看起来会和应用里不同：{names}。": "Plik {format} nie może zapisać niektórych efektów tych materiałów modelu {model}. Po zaimportowaniu z niego wyglądają inaczej niż w aplikacji: {names}.",
   "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": "Unity (URP/wbudowany potok renderowania): używa normalnych OpenGL (+Y), mapy MetallicSmoothness (RGB=metaliczność, A=gładkość) i osobnej mapy AO; podczas importu zachowaj oryginalne styczne.",
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "Model „{name}” ma teksturę w formacie, którego silniki gier nie obsługują i którego nie da się przekonwertować. Najpierw zamień jego tekstury na PNG lub JPEG.",
-  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Te materiały modelu {model} używają efektów, których nie ma importer {engine}, i wyglądają inaczej niż w aplikacji: {names}."
+  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Te materiały modelu {model} używają efektów, których nie ma importer {engine}, i wyglądają inaczej niż w aplikacji: {names}.",
+  "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Aby zrobić z gotowego modelu zasób do gry, potrzebny jest limit trójkątów i kategoria: brakuje {names} (category to jedno z {categories})",
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "W otwartej scenie nie ma efektu do zmiany. Najpierw otwórz go w bibliotece warsztatu efektów, a potem ponów prośbę"
 }

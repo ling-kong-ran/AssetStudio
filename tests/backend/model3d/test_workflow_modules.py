@@ -41,6 +41,7 @@ HARD = {"formType": "hard_surface"}
 
 def _plan():
     return {
+        "title": "Relay",
         "targetLength": 8,
         "style": "satin alloy, brushed metal edges",
         "palette": {"skin": ["#65718b", 0.54, 0.32, {}], "edge": ["8c9499", 0.25, 0.82, {}]},
@@ -213,7 +214,7 @@ def _jobs(tmp_path, monkeypatch):
             state.update(delta)
         jobs = plan.part_children(state)
     assert len(jobs) == 4 and all(j["graph"] == "module" for j in jobs)
-    assert len(planner.calls) == 2
+    assert len(planner.calls) == 2 and state["name"] == "Relay"
     assert all(s["source"] == "module_context" and not s.get("approved") for s in state["sheets"].values())
     return state, jobs
 

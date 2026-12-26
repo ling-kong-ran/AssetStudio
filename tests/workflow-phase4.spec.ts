@@ -129,6 +129,8 @@ class Daemon {
   calls: Array<{ method: string; path: string; body: any }> = [];
   /** The run comes back to the same stop after that many answers, with these changes to what it asks. */
   rounds: Array<Partial<InterruptRequest>> = [];
+  /** What the run is after the last answer, where that is not that it goes on. */
+  ends: Partial<WorkflowRunDetail> = {};
   /** Why the next answer is not taken. */
   refuse = "";
 
@@ -181,7 +183,7 @@ class Daemon {
     if (m[2] === "resume" && this.refuse) return route.fulfill({ status: 422, json: { detail: this.refuse } });
     if (m[2] === "resume") {
       const next = this.rounds.shift();
-      Object.assign(this.run, next ? { interrupts: [{ ...this.s.request(), interruptId: body.interruptId + "~", ...next }] } : { interrupts: [], pending: 0, status: "running" });
+      Object.assign(this.run, next ? { interrupts: [{ ...this.s.request(), interruptId: body.interruptId + "~", ...next }] } : { interrupts: [], pending: 0, status: "running", ...this.ends });
     }
     return json({ run: this.run });
   }
@@ -218,6 +220,9 @@ for (const key of ["vfx", "motion", "sfx", "scene", "ui"] as const) {
     const row = page.getByRole("group", { name: "这次要做什么" }), state = row.getByRole("status"), { title, options } = STUDIOS[key].request();
     await expect(state).toHaveText("答复", { timeout: 90_000 });
     await expect(row).toContainText(title);
+    // Of several things it is said which of them the words are about. The effect is one.
+    if (key === "vfx") await expect(row).not.toContainText("说的是");
+    else await expect(row).toContainText(`说的是全部 ${STUDIOS[key].request().items.length} 项`);
     await expect(row.getByRole("button", { name: /^不修改它/ })).toHaveCount(0);
     await box(page).fill("整体再亮一些");
     await box(page).press("Enter");
@@ -254,6 +259,48 @@ for (const key of ["vfx", "motion", "sfx", "scene", "ui"] as const) {
     expect(answers()).toHaveLength(3);
   });
 }
+
+for (const [key, title, back] of [["ui", "界面确认", "船闸"], ["scene", "看看这 6 个抽样帧", "第 30 帧"], ["motion", "审阅 12 帧姿态", "第 4 帧"]] as const) {
+  test(`${STUDIOS[key].tab}：输入框里的话在发送前就写明说的是打回的几项还是全部，收起再打开也不变`, async ({ page }) => {
+    const d = await openStudio(page, key), ov = overlay(page, title), row = page.getByRole("group", { name: "这次要做什么" });
+    const { items } = STUDIOS[key].request();
+    d.rounds = [{}];
+    await expect(row).toContainText(`说的是全部 ${items.length} 项`, { timeout: 90_000 });
+    await box(page).fill("整体再亮一些");
+    await box(page).press("Enter");
+    await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1", action: "revise", note: "整体再亮一些" });
+    expect(Object.values(d.resume().itemDecisions as Record<string, { accept: boolean }>).filter((one) => !one.accept)).toEqual([]);
+
+    const n = items.findIndex((item) => item.label === back);
+    await ov.getByRole("radio", { name: /打回重做/ }).nth(n).click();
+    await expect(row).toContainText("说的是打回的 1 项");
+    await ov.getByRole("button", { name: "收起，先看视口" }).click();
+    await expect(row).toContainText("说的是打回的 1 项");
+    await page.getByRole("button", { name: "打开确认" }).click();
+    await expect(ov.getByRole("radio", { name: /打回重做/ }).nth(n)).toBeChecked();
+    // What the line says is what is sent, also while the cards are out of sight.
+    await ov.getByRole("button", { name: "收起，先看视口" }).click();
+    await box(page).fill("往左一点");
+    await box(page).press("Enter");
+    await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1~", action: "revise", note: "往左一点", itemDecisions: { [items[n].id]: { accept: false } } });
+    expect(d.resume().itemDecisions[items[n].id]).not.toHaveProperty("note");
+  });
+}
+
+test("场景：看过抽帧再导出，也写明场景包在哪里、和直接导出一样", async ({ page }) => {
+  const d = await openStudio(page, "scene");
+  d.ends = { status: "completed", passed: true, digest: {
+    summary: "祭坛：已导出 godot 场景包", target: "godot", path: "/tmp/altar", open: "/tmp/altar/project.godot", notes: ["雾比这里淡一些"],
+    counts: { models: 2, vfx: 1, audio: 3, interfaces: 0, shots: 4 },
+  } };
+  await overlay(page, "看看这 6 个抽样帧").getByRole("button", { name: "没问题，导出" }).click({ timeout: 90_000 });
+  await page.getByRole("tab", { name: "导出" }).click();
+  const made = page.locator(".export-result");
+  await expect(made).toContainText("/tmp/altar/project.godot", { timeout: 30_000 });
+  await expect(made).toContainText("模型 2 · 特效 1 · 音频 3 · 界面 0 · 镜头 4");
+  await expect(made).toContainText("雾比这里淡一些");
+  await expect(made.getByRole("button", { name: "复制路径" })).toBeVisible();
+});
 
 test("音效试听：没有问题的几条先留着，可以多留也可以不要，修改前的能放来比较", async ({ page }) => {
   const d = await openStudio(page, "sfx");

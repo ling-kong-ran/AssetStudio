@@ -186,6 +186,11 @@ test("界面缺的图片补上以后，导演台不再说它缺", async ({ page 
   await ask("put", "/document", { projectId, document: { ...whole, artboards: empty.artboards } });
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-ui-changed")));
   await expect(said).toHaveCount(0);
+  // Somebody changes it in the workshop beside the scene.
+  await page.keyboard.press("Control+\\");
+  await page.getByRole("button", { name: "UI 矢量", exact: true }).click({ timeout: SLOW });
+  await page.locator(".uiv-root").getByRole("button", { name: "撤销", exact: true }).click({ timeout: SLOW });
+  await expect(said).toBeVisible();
 });
 
 test("保存更新同一个场景，另存为才多出一个", async ({ page }) => {

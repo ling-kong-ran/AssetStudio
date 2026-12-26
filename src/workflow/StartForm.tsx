@@ -124,12 +124,14 @@ export function useStartForm(choice: WorkflowChoice, box: {
 }
 
 /** The start form in the plate of a workshop's box: the tray with the fields, and below it the row that starts. */
-export default function StartForm({ state: s, prompt, onPrompt, inputRef, disabled }: {
+export default function StartForm({ state: s, prompt, onPrompt, inputRef, disabled, waits }: {
   state: StartFormState;
   prompt: string;
   onPrompt: (text: string) => void;
   inputRef: RefObject<HTMLInputElement | null>;
   disabled?: boolean;
+  /** It can be filled in, but not started yet. */
+  waits?: boolean;
 }) {
   const t = useT();
   const { paid, form, pictures, files } = s;
@@ -198,7 +200,7 @@ export default function StartForm({ state: s, prompt, onPrompt, inputRef, disabl
           </label>
         ) : <span className="spacer" />}
         <WorkflowPicker choice={s.choice} disabled={off} />
-        <PaidStart paid={paid} credits={s.credits.credits} starting={s.starting} disabled={disabled || files.busy} />
+        <PaidStart paid={paid} credits={s.credits.credits} starting={s.starting} disabled={disabled || waits || files.busy} />
       </form>
     </div>
   );

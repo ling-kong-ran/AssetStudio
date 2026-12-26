@@ -137,16 +137,18 @@ def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, m
     assert read_clip(store.read_asset_bytes(record["id"])).frames == 25
 
 
-def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model):
+@pytest.mark.parametrize("said, change", [({"note": "lean further"}, "lean further"),
+                                          ({"itemDecisions": {"moments": {"note": "lean further"}}}, "- moments: lean further")], ids=["box", "picture"])
+def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model, said, change):
     model.answers = [leaning(), planning.KEEP, leaning(20)]
-    answers = iter([{"action": "revise", "note": "lean further"}, {"action": "approve"}])
+    answers = iter([{"action": "revise", **said}, {"action": "approve"}])
     run, asked = drive(runtime, "motion.standard", {"prompt": "stand and lean"}, lambda request: next(answers), mode="key")
     assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning(20)
     assert [item["id"] for item in asked[0]["items"]] == ["motion", "moments"]
     assert [item["id"] for item in asked[1]["items"]] == ["motion", "before", "moments"]
     assert all((store.root / "workflow_runs" / run["run_id"] / item["imageUrl"]).is_file() for request in asked for item in request["items"])
     # What a person asked for is not looked at again when nothing is measured as wrong.
-    assert len(model.questions) == 3 and model.task(2)["change"] == "lean further" and model.task(2)["currentDesign"] == leaning()
+    assert len(model.questions) == 3 and model.task(2)["change"] == change and model.task(2)["currentDesign"] == leaning()
 
 
 def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, model):

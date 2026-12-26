@@ -15,6 +15,7 @@ from ...store import Problem
 from ...ui_design import design as planning, make
 from ...ui_design.scope import Scope
 from .. import gates
+from ..types import said_once
 
 # When the model looks at the screen once more after it was drawn or changed.
 ALWAYS, WHEN_WRONG, NEVER = "always", "when_wrong", "never"
@@ -48,7 +49,7 @@ class ScreenState(TypedDict, total=False):
     operations: Annotated[list[dict[str, Any]], operator.add]
     plan: dict[str, Any]
     goto: str
-    notices: Annotated[list[str], operator.add]
+    notices: Annotated[list[str], said_once]
 
 
 def first(state: ScreenState) -> str | None:

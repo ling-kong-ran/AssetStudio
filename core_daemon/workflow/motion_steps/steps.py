@@ -320,7 +320,7 @@ def apply_audit(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
     report = state.get("audit") or {}
     round_no = int(state.get("auditRound") or 0)
     notes = [*(state.get("feedback") or []), *_frame_notes(state, decision)]
-    if decision.get("action") == "revise" and round_no < _max_rework():
+    if decision.get("action") == "revise":
         asked = (decision.get("formValues") or {}).get("fix")
         fix = _clean_fix(asked) if asked else plan_fix(state)
         overrides = {**(state.get("retargetOverrides") or {}), **fix.get("retarget", {})}
@@ -331,7 +331,7 @@ def apply_audit(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
             "history": [{"node": "audit", "decision": "revise", "route": again}],
         }
     update: dict[str, Any] = {"feedback": notes, "history": [{"node": "audit", "decision": "approve"}]}
-    if report.get("pass") is not True or decision.get("action") == "revise":
+    if report.get("pass") is not True:
         _doubts(state, notes, round_no)
         update["passed"] = False
     else:

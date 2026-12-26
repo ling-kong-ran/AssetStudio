@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from ...i18n import current_locale, tr
 from ...store import Problem
+from .. import gates
 from ..files import portable_ref
 from ..package import forms, made, types as t, values as v
 from ..types import InterruptRequest, ResumeDecision
@@ -155,7 +156,8 @@ def _answered(step: Step, decision: ResumeDecision) -> dict[str, Any]:
     if unknown := set(said) - set(entries):
         raise _wrong(tr("没有这些内容：{names}", names=t.listed(unknown)))
     # In the order the entries are shown in, whatever order the answer has.
-    rejected = [{"key": key, "note": said[key].get("note") or ""} for key in entries if key in said and said[key].get("accept") is False]
+    back = gates.sent_back(decision)
+    rejected = [{"key": key, "note": said[key].get("note") or ""} for key in entries if key in back]
     if approved and rejected and ask == "accept":
         raise _wrong(tr("有打回的内容，不能同时全部通过"))
     result: dict[str, Any] = {"action": "approve" if approved else "again", "note": decision.get("note") or "",

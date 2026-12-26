@@ -54,7 +54,8 @@ function Switch({ words, name, waits, disabled, onClick }: { words: (name: strin
 
 /**
  * The line over the input box of every workshop. It says before sending whether the request makes something new, changes
- * what is marked or answers the result that waits, and every one of these is one click away from the others.
+ * what is marked or answers the result that waits, and every one of these is one click away from the others. An answer to
+ * several items says which of them it is about.
  */
 export default function Marks({ domain, paid = null, refused = false, mark, item, things = [], pictures = [], answering, onClearThings, disabled, children }: {
   domain: WorkflowDomain;
@@ -89,6 +90,9 @@ export default function Marks({ domain, paid = null, refused = false, mark, item
       </span>
       <div className="mark-chips">
         {answers && <Chip label={answering.title} clear={t("不答复它，改为提新的要求")} disabled={disabled} onClear={() => answering.set(false)} />}
+        {answers && answering.about && (
+          <span className="tag" aria-live="polite">{answering.about.back ? t("说的是打回的 {n} 项", { n: answering.about.n }) : t("说的是全部 {n} 项", { n: answering.about.n })}</span>
+        )}
         {!answers && mark.on && takes && item && (
           <Chip label={item.label} badge={inside ? item.badge : undefined} clear={use?.needed ? t("取消选中「{name}」", { name: item.label }) : t("不修改它，改为新建")} disabled={disabled} onClear={() => { onClearThings(); mark.set(null); }} />
         )}

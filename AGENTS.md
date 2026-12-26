@@ -51,6 +51,7 @@
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
+| 人对一步结果的答复：打回了哪几项、每项要改什么、输入框里的话说的是谁 | 步骤用 `core_daemon/workflow/gates.py`：逐项重做用 `wishes`，一起重做用 `in_words`，只看打回了哪些用 `sent_back`；提问里没有的项在收下答复时统一拒绝。页面用 `src/workflow/review.ts` |
 | 工坊输入框上方那一行：这次是新建、修改标记的内容，还是答复等着的结果 | `src/workflow/Marks.tsx`：`useMark` 记住标记，`Marks` 显示它和里面选中的东西；输入框是 `src/WorkshopComposer.tsx`，建模的是 `src/model/Composer.tsx`；写了还没发送的文字和附件由 `src/workflow/useBoxDraft.ts` 保存 |
 | 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画；要方形、横的、竖的或背景透明的图时用 `Look`，画不了的渠道用 `cannot_draw` 事先问出来；参考图多过渠道一次能收的张数时，它自己把最后一张换成编号总图 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`，这次运行里已经画好的用 `drawn` 取。工作流的步骤事先看由谁来画、把渠道的提醒写给用户，用 `core_daemon/workflow/pictures.py` 的 `drawer` 和 `warn` |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |

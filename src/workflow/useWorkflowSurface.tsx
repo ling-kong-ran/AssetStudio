@@ -5,11 +5,12 @@ import { kindOf, useWorkflowChoice } from "./definitions";
 import DeliveryCard from "./DeliveryCard";
 import DoubtList from "./DoubtList";
 import { exportsNext, runFlow, usePlan } from "./flow";
-import InterruptOverlay, { ManualActionBar, type Verdicts } from "./InterruptOverlay";
+import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
 import { onWorkflowChartRequest } from "./open";
 import RecoverBar from "./RecoverBar";
+import { aboutOf, reviewOf, verdictsOf, type About, type Review } from "./review";
 import StageApprovalBar, { GateBar } from "./StageApprovalBar";
 import WorkflowGraph from "./WorkflowGraph";
 import WorkflowProgress from "./WorkflowProgress";
@@ -56,6 +57,8 @@ export interface Answering {
   set: (on: boolean) => void;
   /** The parts picked and places circled on the stage go along. */
   takesPicks: boolean;
+  /** What the text is said about when the result has several items. */
+  about: About | null;
   busy: boolean;
   /** Whether this text says enough to be sent. */
   ready: (note: string) => boolean;
@@ -135,10 +138,10 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     loaded.current = key;
     optsRef.current.onAsset(id, run);
   }, [run, first]);
-  const review = first?.kind === "viewport_review" ? first : null;
+  const onStage = first?.kind === "viewport_review" ? first : null;
   useEffect(() => {
-    optsRef.current.onReview(review);
-  }, [review?.interruptId]);
+    optsRef.current.onReview(onStage);
+  }, [onStage?.interruptId]);
   const active = useRef("");
   useEffect(() => {
     if (!run) return;
@@ -169,13 +172,17 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const answers = !!first && !!answer && turn.asked === first.interruptId && !turn.aside;
   // The words belong to the result only while the box answers it.
   const note = answers ? o.note.trim() : "";
-  const verdicts = useRef<Verdicts | null>(null);
   const sending = useRef(false);
   const again = first?.problem && answered.current && answered.current.request.interruptId !== first.interruptId
     && answered.current.request.runId === first.runId && answered.current.request.nodeId === first.nodeId ? answered.current.decision : null;
+  // What is set on a question stays while it is out of sight, and is there again when the person comes back to it.
+  const [reviews, setReviews] = useState<Record<string, Review>>({});
+  const review = first && (reviews[first.interruptId] ?? reviewOf(first, again));
+  const change = (next: (now: Review) => Review) => setReviews((all) => ({ ...all, [first!.interruptId]: next(all[first!.interruptId] ?? review!) }));
   const send = async (decision: Omit<ResumeDecision, "interruptId">): Promise<boolean> => {
     if (!first || sending.current) return false;
     sending.current = true;
+    change((now) => now); // as it is shown: what an earlier answer had set is not known after the next line
     answered.current = { request: first, decision, words: note };
     try {
       if (!(await wf.resume({ ...decision, interruptId: first.interruptId }))) return false;
@@ -212,8 +219,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   }
   if (run) {
     if (!graph && showsOverlay && collapsed !== first.interruptId) {
-      overlay = <InterruptOverlay key={first.interruptId} request={first} given={again} more={more} ends={run.paid && !wf.exported && first.runId === run.id && exportsNext(live!, first.nodeId)} busy={wf.busy} error={wf.error}
-        box={answers ? { text: o.note, write: o.onNote } : null} verdicts={verdicts} onSend={onSend} onCollapse={() => setCollapsed(first.interruptId)} />;
+      overlay = <InterruptOverlay key={first.interruptId} request={first} review={review!} onReview={change} more={more} ends={run.paid && !wf.exported && first.runId === run.id && exportsNext(live!, first.nodeId)} busy={wf.busy} error={wf.error}
+        box={answers ? { text: o.note, write: o.onNote } : null} onSend={onSend} onCollapse={() => setCollapsed(first.interruptId)} />;
     } else if (!graph && !first && making && collapsed !== progressKey) {
       overlay = <WorkflowProgress wf={wf} onCollapse={() => setCollapsed(progressKey)} />;
     }
@@ -281,10 +288,10 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     topState,
     active: !!run && isActiveStatus(run.status),
     answering: first && answer ? {
-      title: first.title, on: answers, takesPicks, busy: wf.busy, ready,
+      title: first.title, on: answers, takesPicks, about: aboutOf(first, review!), busy: wf.busy, ready,
       set: (on) => setTurn({ asked: first.interruptId, aside: !on }),
       send: (text) => send({
-        ...verdicts.current?.(answer.action), action: answer.action, ...(text.trim() ? { note: text.trim() } : {}),
+        ...(showsOverlay ? verdictsOf(first, review!, answer.action) : {}), action: answer.action, ...(text.trim() ? { note: text.trim() } : {}),
         ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}),
       }),
     } : null,

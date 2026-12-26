@@ -70,7 +70,7 @@ def save(monkeypatch, tmp_path):
 
     def check(_ctx, ids, _state):
         return {"checked": True, "problems": [{"code": code, "text": f"wrong: {code}"} for code in wrong[ids[0]]],
-                "items": [{"id": ident, "label": ident, "status": "pending"} for ident in ids]}
+                "items": [{"id": ident, "label": f"clip {ident}", "status": "pending"} for ident in ids]}
 
     monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion", dataclasses.replace(
         workshop_steps.WORKSHOPS["motion"], check=check,
@@ -476,7 +476,7 @@ def test_a_person_can_pick_ask_for_changes_or_accept_what_the_check_dislikes(rt,
     rt.resume(run_id, {"action": "revise", "itemDecisions": {made[0][0]: {"note": "再低沉一点"}}}, "app")
     wait_for(lambda: len(agent.calls) == 2)
     finish(rt, run_id, "waiting_human")
-    assert "再低沉一点" in agent.calls[1]["instruction"]
+    assert f"clip {made[0][0]}: 再低沉一点" in agent.calls[1]["instruction"]
     rt.resume(run_id, {"action": "approve", "itemDecisions": {made[1][0]: {"pick": True}}}, "app")
     done = _digest(finish(rt, run_id))
     assert done["assetId"] == made[1][0] and done["passed"] is True
@@ -669,6 +669,7 @@ class World:
 REQUESTS: list[tuple[str, Callable[[World], dict[str, Any]]]] = [
     ("model_3d.standard", lambda w: {"prompt": "a chair", "imageBase64": _picture(), "maxTriangles": 5000, "category": "small_prop", "engines": ["unity"]}),
     ("model_3d.standard", lambda w: {"prompt": "thicker", "inputKind": "edit", "sourceAssetId": w.model(), "parts": ["Lid"]}),
+    ("model_3d.standard", lambda w: {"sourceAssetId": w.model(), "maxTriangles": 5000, "category": "small_prop", "assetType": "rigid_assembly"}),
     ("model_3d.standard", lambda w: {"prompt": "thicker", "context": {"assetId": w.model()}, "parts": ["Lid"], "imageBase64": _picture(),
                                  "snips": [{"label": "1", "image": _picture()}], "attachments": w.pictures()}),
     ("motion.standard", lambda w: {"prompt": "wave", "cli": "codex", "attachments": w.pictures(), "context": {"targetModelId": w.model()}}),
@@ -766,6 +767,20 @@ def test_the_mark_decides_between_new_and_change_and_the_words_never_do(tmp_path
         assert began({"context": mark(world)}) == ("change", change)
 
 
+@pytest.mark.parametrize("value", ["", "x"], ids=repr)
+@pytest.mark.parametrize("domain", MARKED)
+def test_a_field_nobody_knows_is_refused_also_when_it_is_empty(tmp_path, domain, value) -> None:
+    from core_daemon.store import Store
+
+    world = World(Store(tmp_path / "lib"))
+    more, mark, _, _ = MARKED[domain]
+    for given in (more, *([{"context": mark(world)}] if mark else [])):
+        registry.of(domain).prepare(world.store, {"prompt": "x", **given})
+        with pytest.raises(Problem, match="nobodyKnows") as err:
+            registry.of(domain).prepare(world.store, {"prompt": "x", **given, "nobodyKnows": value})
+        assert err.value.status == 422
+
+
 def test_no_workflow_is_left_out_of_the_test_above() -> None:
     registry.load_builtin()
     covered = {row[0] for row in REQUESTS}
@@ -834,7 +849,7 @@ def test_an_edit_of_something_that_is_gone_by_now_costs_no_session(rt, agent, sa
 
     monkeypatch.setattr(open_work, "read", lambda _ctx, place: {"scene": {"items": [{"id": "kept"}]}})
     run = finish(rt, rt.start("vfx.standard", {"prompt": "x", "context": {"itemId": "taken away"}})["run_id"], "failed")
-    assert len(agent.calls) == 2 and "特效" in run["error"]
+    assert len(agent.calls) == 2 and "特效工坊的资产库" in run["error"]  # where it can be opened
 
 
 @pytest.mark.parametrize("left, corrected", [({"old", "new"}, "new"), ({"old"}, "old"), (set(), None)])

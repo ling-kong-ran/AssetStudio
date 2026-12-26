@@ -84,8 +84,16 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
     assert ok["inputKind"] == "concept" and ok["platform"] == "pc" and ok["engines"] == ["generic"] and ok["name"] == "fort"
     assert ok["budget"] == {"maxTriangles": 9000, "category": "architecture", "source": "user", "platform": "pc"}
     model = store.import_path(chest(tmp_path / "chest.glb"), source="test")["id"]
-    for given, kind in (({"prompt": "an ice fort"}, "text"), ({"sourceAssetId": model, "parts": ["Lid"]}, "edit"), ({"sourceAssetId": model}, "model")):
+    for given, kind in (({"prompt": "an ice fort"}, "text"), ({"sourceAssetId": model, "parts": ["Lid"]}, "edit")):
         assert DEFN.prepare(store, {**given, **RIGID})["inputKind"] == kind
+    # A finished model is delivered with a budget that a person gives, in either way of writing it. What is prepared can be prepared again.
+    limits = {"maxTriangles": 9000, "category": "medium_prop"}
+    for given in (limits, {"budget": limits}):
+        ready = DEFN.prepare(store, {"sourceAssetId": model, **RIGID, **given})
+        assert ready["inputKind"] == "model" and ready["budget"].items() >= limits.items() and DEFN.prepare(store, ready)["budget"] == ready["budget"]
+    for given, missing in (({}, "maxTriangles, category"), ({"budget": {"maxTriangles": 9000}}, "缺少 category")):
+        with pytest.raises(Problem, match=missing):
+            DEFN.prepare(store, {"sourceAssetId": model, **RIGID, **given})
     # The workshop's own input carries no structural type: it is left for the split planner, not defaulted.
     assert DEFN.prepare(store, {"prompt": "an ice fort"})["assetType"] is None
     picture = BytesIO()
@@ -181,13 +189,14 @@ def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, mo
 def test_digest():
     done = DEFN.digest({"name": "fort", "master": {"assetId": "m1"}, "low": {"triangles": 8000}})
     assert done == {"assetId": "m1", "passed": True, "summary": "fort：8000 面", "triangles": 8000, "notices": [],
-                    "master": {"assetId": "m1"}}
+                    "resultId": "m1", "master": {"assetId": "m1"}}
     low = DEFN.digest({"name": "fort", "passed": False, "assembly": {"triangles": 5}})
     assert low["passed"] is False and low["summary"].endswith("（未达标）") and low["assetId"] is None
     assert low["reasons"] == ["没有达到质量门槛，详情见没把握清单"]
     why = DEFN.digest({"passed": False, "verdict": {"accept": False, "score": 4, "missing": ["gate"]},
                        "qa": {"passed": False}, "blockout": {"passed": False}})
     assert why["reasons"] == ["整机复核没有通过（4 分）", "整机里缺少：gate", "交付体检没有通过", "粗模和概念图对不上"]
+    assert DEFN.digest({"master": {"assetId": "m1"}, "low": {"triangles": 8000}})["summary"] == "模型：8000 面"
 
 
 # ---------------------------------------------------------------- a whole run
@@ -310,7 +319,7 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime
     registry.register(_with_main(offline, **{n.id: n for n in DEFN.graphs["main"].nodes if n.id in ("split", "budget")}))
     part = {"id": "wheel", "label": "wheel", "details": ["a tyre"], "inferred": [],
             "placements": [{"id": "wheel_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}]}
-    answers = iter([{"parts": [part], "targetLength": 2, "notes": ""}, [part]])  # after the checks
+    answers = iter([{"title": "Wheel", "parts": [part], "targetLength": 2, "notes": ""}, [part]])  # after the checks
     monkeypatch.setattr(plan.ai, "ask", lambda *a, **kw: answered(next(answers)))
     run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "maxTriangles": 1000, "category": "small_prop"},
                            policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
@@ -541,7 +550,7 @@ class Crew:
             return json.dumps({"freeform": True})
         if "Look again for visible geometry" in instruction:
             return json.dumps({"missing": []})
-        return json.dumps({"visibleKinds": len(self.parts), "targetLength": 1.0, "notes": "", "parts": self.parts})
+        return json.dumps({"title": "Kit", "visibleKinds": len(self.parts), "targetLength": 1.0, "notes": "", "parts": self.parts})
 
     def start(self, mode: str, parts: list[dict], *stops: str) -> str:
         self.parts = parts

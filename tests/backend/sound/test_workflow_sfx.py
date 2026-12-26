@@ -184,6 +184,7 @@ def test_a_person_keeps_some_asks_for_a_change_or_for_another_chance(runtime, st
     run, asked = drive(runtime, "sfx.standard", {"prompt": "a tray"}, lambda request: next(answers), mode="key")
     rows = delivered(store, run)
     assert [make.of_asset(store, row["id"])["take"] for row in rows] == [1, 2]
+    assert run["output"]["digest"]["results"] == [{"id": row["id"], "name": row["name"]} for row in rows]
     first, chance, after = asked
     assert [item["id"] for item in first["items"]] == ["1", "2", "3", "4"] and first["data"]["before"] is None
     folder = store.root / "workflow_runs" / run["run_id"]
@@ -194,6 +195,14 @@ def test_a_person_keeps_some_asks_for_a_change_or_for_another_chance(runtime, st
     # What a person asked for is not looked at again when nothing is measured as wrong.
     assert len(model.questions) == 3 and model.task(2)["change"] == "blown, not struck" and model.task(2)["currentDesign"] == PLATE
     assert run["output"]["digest"]["issues"] == []
+
+
+@pytest.mark.parametrize("said, change", [
+    ({"note": "drier", "itemDecisions": {"1": {"accept": False}, "2": {"accept": True}}}, "drier"),
+    ({"itemDecisions": {"1": {"accept": False, "note": "drier"}, "2": {"accept": True}}}, "- take 1: drier"),
+])
+def test_words_about_one_take_reach_the_design_and_leaving_a_take_out_says_nothing(said, change):
+    assert steps.apply_confirm({"preview": [{"number": 0}, {"number": 1}]}, {"action": "revise", **said})["change"] == change
 
 
 def test_a_decision_that_keeps_nothing_or_names_another_take_is_refused(runtime, store, model):
@@ -207,8 +216,9 @@ def test_a_decision_that_keeps_nothing_or_names_another_take_is_refused(runtime,
             seen.append(err.value.code)
         # Another chance keeps the design. Words with it would be lost, so the box keeps them and the step refuses them.
         assert [option["action"] for option in request["options"] if option.get("refusesNote")] == ["replan"]
-        with pytest.raises(Problem, match="用不上文字意见"):
-            runtime.resume(request["runId"], {"interruptId": pending["interrupt_id"], "action": "replan", "note": "lower"}, "in_app")
+        for words in ({"note": "lower"}, {"itemDecisions": {"1": {"note": "lower"}}}):
+            with pytest.raises(Problem, match="用不上文字意见"):
+                runtime.resume(request["runId"], {"interruptId": pending["interrupt_id"], "action": "replan", **words}, "in_app")
         return {"action": "abort"}
 
     run, _ = drive(runtime, "sfx.standard", {"prompt": "x", "design": PLATE, "name": "n", "category": "sfx", "takes": 2}, decide, mode="key")
@@ -237,6 +247,15 @@ def test_a_given_design_needs_no_model_and_equal_takes_become_one(runtime, store
     run, _ = drive(runtime, "sfx.standard", {"prompt": "", "name": "Mine", "category": "sfx", "design": still} | {"prompt": "x"})
     row, = delivered(store, run)
     assert row["name"] == "Mine" and not model.questions and run["output"]["digest"]["notices"]
+
+
+def test_what_a_round_says_again_is_shown_once(runtime, store, model):
+    still = one({"type": "tone", "pitch": 500, "partials": [{"ratio": 1, "gain": 0, "fade": 0.4}]})
+    model.answers = [still, planning.KEEP, changed(still, "loudness", -20)]
+    answers = iter([{"action": "revise", "note": "quieter"}])
+    run, asked = drive(runtime, "sfx.standard", {"prompt": "x"}, lambda request: next(answers, {"action": "approve"}), mode="key")
+    first, second = (request["data"]["notes"] for request in asked)
+    assert first and second == first and run["output"]["digest"]["notices"] == first
 
 
 # ------------------------------------------------------------------------------------------------------- a change

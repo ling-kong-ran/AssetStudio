@@ -22,7 +22,7 @@ import contextlib
 import contextvars
 import sys
 import time
-from typing import Any, Callable, Iterator, get_type_hints
+from typing import Any, Callable, Iterable, Iterator, Mapping, get_type_hints
 
 import numpy as np
 from langgraph.errors import GraphBubbleUp
@@ -163,10 +163,34 @@ def refuse_unused(decision: ResumeDecision, *fields: str) -> None:
         raise Problem(422, tr("这一步用不上{what}，请去掉再答复", what="、".join(unused)), code="WORKFLOW_BAD_DECISION")
 
 
-def said_of(decision: ResumeDecision, item: str) -> str:
-    """What a person said about one item that was sent back: on its card, and in the box about all of them."""
-    own = ((decision.get("itemDecisions") or {}).get(item) or {}).get("note")
-    return "; ".join(dict.fromkeys(filter(None, ((one or "").strip() for one in (own, decision.get("note"))))))
+def refuse_unknown(decision: ResumeDecision, request: Mapping[str, Any]) -> None:
+    """Refuses words and verdicts about items that the question did not show."""
+    if unknown := set(decision.get("itemDecisions") or {}) - {item["id"] for item in request.get("items") or []}:
+        raise Problem(422, tr("没有这些内容：{names}", names=", ".join(sorted(unknown))), code="WORKFLOW_BAD_DECISION")
+
+
+def sent_back(decision: ResumeDecision) -> list[str]:
+    """The items a person sent back: those marked so, and those with words of their own."""
+    return [item for item, row in (decision.get("itemDecisions") or {}).items() if row.get("accept") is False or (row.get("note") or "").strip()]
+
+
+def wishes(decision: ResumeDecision, items: Iterable[str]) -> dict[str, str]:
+    """What a person wants changed, by item. Words in the box are about the items that are sent back, and while none is, about all of them."""
+    said, back = decision.get("itemDecisions") or {}, sent_back(decision)
+    wanted = {item: "; ".join(dict.fromkeys(filter(None, ((one or "").strip() for one in ((said.get(item) or {}).get("note"), decision.get("note"))))))
+              for item in items if item in back or not back}
+    if not wanted or not all(wanted.values()):
+        raise Problem(422, tr("请写下要改什么"), code="WORKFLOW_NOTE_REQUIRED")
+    return wanted
+
+
+def in_words(decision: ResumeDecision, labels: Mapping[str, str] | None = None) -> str:
+    """The same as one text, for a step that makes all its items in one go. `labels`: what the maker knows them by.
+    Empty when nothing was said, also where items are only marked: a step that measured what is wrong can go on with that."""
+    back = sent_back(decision)
+    if back and any((row.get("note") or "").strip() for row in (decision, *decision["itemDecisions"].values())):
+        return "\n".join(f"- {(labels or {}).get(item, item)}: {words}" for item, words in wishes(decision, back).items())
+    return (decision.get("note") or "").strip()
 
 
 def kept_charge(ctx: Any, key: str, action: Callable[[], Any], *, position: int = 0) -> Any:

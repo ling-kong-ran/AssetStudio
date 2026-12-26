@@ -152,6 +152,10 @@ test("在流程图里看一个工作流不等于选它；选了它，步骤条�
   await open(page, fake, "特效工坊");
   await expect(pick(page)).toHaveValue("vfx.standard", { timeout: SLOW });
   await openChart(page);
+  await expect(chart(page).getByText("没有列出")).toHaveCount(0);
+  fake.paidSkipped = 2;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-presets-changed")));
+  await expect(chart(page)).toContainText("账号里有 2 个工作流的信息不完整，没有列出");
   await tab(page, /^像素爆炸/).click();
   await expect(pick(page)).toHaveValue("vfx.standard");
   await expect(words(page)).toHaveCount(0);

@@ -109,7 +109,8 @@ def digest(state: State) -> dict[str, Any]:
     summary = tr("{name}已完成并入库，共 {n} 条", name=sound["name"], n=len(made["audioIds"])) if passed else tr("声音没有入库")
     summary = media_review.summary(summary, *(take for take in state.get("preview") or [] if take["number"] in kept or not made))
     return {"requestedTakes": state.get("takes"), "deliveredTakes": len(made.get("audioIds") or []),
-            "assetId": made.get("assetId"), "resultId": made.get("assetId"), "audioIds": made.get("audioIds") or [], "passed": passed, "summary": summary,
+            "assetId": made.get("assetId"), "resultId": made.get("assetId"), "results": made.get("results"), "audioIds": made.get("audioIds") or [],
+            "passed": passed, "summary": summary,
             "issues": issues, "notices": state.get("notices") or [], **({} if passed else {"reasons": [summary, *issues[:2]]})}
 
 

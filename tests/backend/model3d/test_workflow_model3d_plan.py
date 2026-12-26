@@ -453,6 +453,14 @@ def test_split_review_and_replan_route(tmp_path):
     update = plan.apply_split(state, {"action": "replan", "note": "add a gate"})
     assert update == {"planFeedback": "add a gate", "order": []}
     assert plan.route_split({**state, **update}) == "split"
+    # A note on a part reaches the planner as well, and a mark alone tells it nothing.
+    assert "with a flag" in plan.apply_split(state, {"action": "replan", "itemDecisions": {"a": {"accept": False, "note": "with a flag"}}})["planFeedback"]
+    for said in ({}, {"itemDecisions": {"a": {"accept": False}}}):
+        with pytest.raises(Problem) as err:
+            plan.validate_split({"action": "replan", **said}, state)
+        assert err.value.code == "WORKFLOW_NOTE_REQUIRED"
+    plan.validate_split({"action": "approve"}, state)
+    plan.validate_split({"action": "replan", "note": "add a gate"}, state)
 
 
 def test_replanning_replaces_only_changed_drawings(store, concept, monkeypatch):
@@ -900,7 +908,7 @@ class EditStore(FakeStore):
     def asset(self, ident):
         if ident != "a1":
             raise Problem(404, "x")
-        return {"id": ident}
+        return {"id": ident, "name": "chest.glb"}
 
     def asset_path(self, ident):
         return self.glb
@@ -930,7 +938,7 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
     chosen = names[0]
     update = edit(store, parts=[chosen], prompt="make it red")
     assert sorted(update["components"]) == names and update["order"] == names
-    assert update["rebuild"] == [chosen] and update["buildFeedback"] == {chosen: "make it red"}
+    assert update["rebuild"] == [chosen] and update["buildFeedback"] == {chosen: "make it red"} and update["name"] == "chest"
     assert update["buildFrom"] == "mat" and "make it red" in cli.calls[0]["instruction"]
     for cid in names:
         part, (place,) = update["built"][cid], update["components"][cid]["placements"]
@@ -1176,7 +1184,7 @@ class _LineageStore(FakeStore):
         self.rows = rows
 
     def asset(self, ident):
-        return {"id": ident}
+        return {"id": ident, "name": "Old tower.glb"}
 
     def history(self, ident):
         return self.rows
@@ -1203,4 +1211,18 @@ def test_an_existing_model_without_a_recorded_type_needs_one_from_the_caller(tmp
     assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT"
     with run_context(lineage):
         out = plan.intake({"inputKind": "model", "sourceAssetId": "glb-a", **RIGID})
-    assert out["assetType"] == "rigid_assembly"
+    assert (out["assetType"], out["name"]) == ("rigid_assembly", "Old tower")
+
+
+@pytest.mark.parametrize("typed, names", [("", ["Ice fortress", "Frost keep"]), ("Fort Nine", ["Fort Nine", "Fort Nine"])])
+def test_the_planner_names_the_model_unless_a_person_did(store, concept, monkeypatch, typed, names):
+    first, unnamed = fortress_parts(), {**fortress_parts(), "title": " / "}
+    cli = install_cli(monkeypatch, [answer(unnamed), answer(first), answer({"missing": []}), answer({**first, "title": "Frost keep"}), answer({"missing": []})])
+    state, called = {"conceptPath": concept, "name": typed, "prompt": "a fort", **RIGID}, []
+    with run_context(store):
+        for wish in (None, "a keep instead"):
+            state = {**state, "planFeedback": wish}
+            state.update(plan.split(state))
+            called.append(state["name"])
+    assert called == names and '"title" must be' in cli.calls[1]["instruction"] and len(cli.calls) == 5
+    assert model_3d.digest({**state, "low": {"triangles": 24}})["summary"].startswith(f"{names[-1]}：24")

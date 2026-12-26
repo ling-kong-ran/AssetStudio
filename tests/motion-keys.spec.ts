@@ -245,6 +245,55 @@ test("没保存的关键帧换了工坊、存不进去都还在；循环的首�
   expect(apart(pose, await still(page)).degrees).toBeLessThan(0.05);
 });
 
+test("没保存的关键帧在页面重新载入、窗口关掉再开以后还在，关掉时正在保存的也接着存完", async ({ page }) => {
+  await jobAsset(page, "/production/motion/preset", { presetId: "run_cycle", targetModelId: null });
+  await openMotion(page);
+  await paused(page);
+  await goTo(page, 6);
+  await pull(page, "left_hand", 30, -40);
+  await expect(keys(page, 6)).toHaveCount(1);
+  const pose = await still(page), apply = (at: Page) => at.getByRole("button", { name: /^应用( · \d+)?$/ });
+  const asBefore = async (at: Page) => {
+    await openMotion(at);
+    await paused(at);
+    await at.getByLabel("关节", { exact: true }).selectOption("left_hand");
+    await expect(keys(at, 6)).toHaveCount(1);
+    await goTo(at, 6);
+    expect(apart(pose, await still(at)).degrees).toBeLessThan(0.05);
+  };
+  await asBefore(page);
+  await expect(apply(page)).toBeEnabled();
+
+  // The window goes while they are being saved, and the next one knows nothing of the job but what was kept.
+  let held = true, other = "running";
+  await page.context().route("**/production/jobs/*", async (r) => {
+    if (r.request().url().endsWith("/another")) return r.fulfill({ json: { status: other, asset: null, error: "没做成" } });
+    const response = await r.fetch(), job = await response.json();
+    await r.fulfill({ response, json: held ? { ...job, status: "running", asset: null } : job });
+  });
+  await Promise.all([page.waitForResponse((r) => r.url().includes("/commit") && r.ok()), apply(page).click()]);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("asset-studio.v1.motion-keys"))).toMatch(/"saving":"./);
+  const next = await page.context().newPage();
+  await page.goto("about:blank");
+  // It watches a job of its own: when that is over, the one that was left has its turn.
+  await next.addInitScript(() => {
+    localStorage.setItem("assetstudio.locale", "zh-CN");
+    sessionStorage.setItem("asset-studio.pending.motion", JSON.stringify({ id: "another", label: "别的任务" }));
+  });
+  await openMotion(next);
+  await expect(next.locator(".mo-dope")).toBeVisible();
+  await expect(apply(next)).toBeDisabled();
+  other = "failed";
+  await expect(next.getByText("没做成").first()).toBeVisible();
+  await expect(next.getByText("应用视口姿态修改 · 处理中").first()).toBeVisible();
+  await expect(apply(next)).toBeDisabled();
+  held = false;
+  await expect.poll(() => next.evaluate(() => localStorage.getItem("asset-studio.v1.motion-keys")), { timeout: 120_000 }).toBeNull();
+  await asBefore(next);
+  await expect(apply(next)).toBeDisabled();
+  await next.close();
+});
+
 test("没有骨骼映射的动作说明缺什么，补上以后关节就在", async ({ page }) => {
   const file = anotherFile(readFileSync("core_daemon/presets/bundled/motion/punch_jab/payload.glb"));
   const sent = await page.request.post("/__studio/api/assets?category=motion_clip&name=" + encodeURIComponent("外来动作.glb"),

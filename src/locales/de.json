@@ -5473,5 +5473,16 @@
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Auf „{name}“ antworten",
   "快捷修改": "Schnelle Änderungen",
-  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "Die neue Version verwendet diese Materialien und Texturen nicht mehr. Sie sind noch im Projekt: {names}"
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "Die neue Version verwendet diese Materialien und Texturen nicht mehr. Sie sind noch im Projekt: {names}",
+  "上次没保存的关键帧，记录已经损坏，读不出来，只能重新摆": "Die Aufzeichnung der zuletzt nicht gespeicherten Keyframes ist beschädigt und nicht lesbar. Sie müssen neu gesetzt werden",
+  "没保存的关键帧没能存在这台电脑上，关掉窗口就会丢失，请先应用：{reason}": "Die nicht gespeicherten Keyframes konnten auf diesem Computer nicht aufbewahrt werden und gehen beim Schließen des Fensters verloren. Wende sie zuerst an: {reason}",
+  "说的是打回的 {n} 项": {
+    "one": "Gilt für das eine zurückgegebene",
+    "other": "Gilt für die {n} zurückgegebenen"
+  },
+  "账号里有 {n} 个工作流的信息不完整，没有列出": {
+    "one": "{n} Workflow des Kontos fehlt in der Liste: Seine Angaben sind unvollständig",
+    "other": "{n} Workflows des Kontos fehlen in der Liste: Ihre Angaben sind unvollständig"
+  },
+  "说的是全部 {n} 项": "Gilt für alle {n}"
 }

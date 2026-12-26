@@ -130,7 +130,7 @@ test("一份可以制作的物品清单：改一项、改组件、改状态，�
   const waits = new Promise<void>((resolve) => { answer = resolve; });
   await page.route("**/ui/operations", async (route) => { await waits; await route.continue(); }, { times: 1 });
   await page.getByRole("button", { name: "空白画板" }).click();
-  await expect(page.locator(".uiv-work")).toHaveAttribute("inert");
+  await expect(page.locator(".uiv-work")).toHaveAttribute("aria-busy", "true");
   await page.waitForTimeout(200);
   await page.keyboard.press("Control+v");
   answer();
@@ -265,7 +265,7 @@ test("一个对话框：焦点走向、译文，以及不合格式的改动在�
   const waits = new Promise<void>((resolve) => { answer = resolve; });
   await page.route("**/ui/operations", async (route) => { await waits; await route.continue(); }, { times: 1 });
   await page.keyboard.press("Control+d");
-  await expect(page.locator(".uiv-work")).toHaveAttribute("inert");
+  await expect(page.locator(".uiv-work")).toHaveAttribute("aria-busy", "true");
   await page.keyboard.press("Control+c");
   await page.keyboard.press("Control+v");
   answer();
@@ -281,27 +281,141 @@ test("一个对话框：焦点走向、译文，以及不合格式的改动在�
   await expect(page.locator(".uiv-save")).toHaveText("已保存");
 });
 
+test("结构改动还在保存时继续写字：字都留下，别的操作等它存完", async ({ page }) => {
+  await open(page, { ...CRAFTING, colors: { night: "#101418" } });
+  let answer = () => {};
+  /** The next change waits at the daemon until `answer`; resolved as soon as it is on its way. */
+  const held = async () => {
+    const waits = new Promise<void>((resolve) => { answer = resolve; });
+    const sent = page.waitForRequest("**/ui/operations");
+    await page.route("**/ui/operations", async (route) => { await waits; await route.continue(); }, { times: 1 });
+    return sent;
+  };
+  /** Like a hand: it does not wait until the page can take it. */
+  const press = async (place: Locator) => {
+    const box = (await place.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  const texts = async () => find((await saved(page)).artboards[0].root, "craft")!.children!.map((child) => child.text);
+
+  // A copy of the text is made. Meanwhile somebody writes in the text itself, longer than a pause in which it would be saved.
+  await node(page, "craft-text").dblclick();
+  const words = field(page, "text.text").getByRole("textbox"), copy = page.locator(".uiv-insp").getByRole("button", { name: "复制节点" });
+  let sent = held();
+  await copy.click();
+  await sent;
+  await press(words);
+  await page.keyboard.press("End");
+  await page.keyboard.type(" it all");
+  await page.waitForTimeout(400);
+  await press(copy);
+  await page.keyboard.type(" now");
+  // The answer does not know the words yet, and the screen keeps showing them until they are saved as well.
+  const copied = answer;
+  sent = held();
+  copied();
+  await sent;
+  await expect(node(page, "craft-text")).toHaveText("Craft it all now");
+  answer();
+  await expect.poll(texts).toEqual(["Craft it all now", "Craft"]);
+  // What was made does not take the field away.
+  await expect(words).toBeFocused();
+  await page.keyboard.type("!");
+  await expect.poll(texts).toEqual(["Craft it all now!", "Craft"]);
+
+  // A color gets another name, and its value is written at once: it belongs to the color under its new name.
+  await drawer(page, "样式");
+  await page.getByRole("textbox", { name: "night 的名称" }).fill("dusk");
+  sent = held();
+  await press(page.getByRole("textbox", { name: "$night的色值" }));
+  await sent;
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("#203040");
+  await page.waitForTimeout(400);
+  answer();
+  await expect.poll(async () => (await saved(page)).colors).toEqual({ dusk: "#203040" });
+});
+
+test("重新打开以后，标着的画板还在眼前；别的界面稿里同名的画板没有标着", async ({ page }) => {
+  const two = { ...DIALOGUE, artboards: [...DIALOGUE.artboards, { ...screen([text("farewell", "Go in peace")]), id: "second", name: "Second", x: 900 }] };
+  await page.goto("/");
+  await call(page, "/documents", { document: two });
+  const enter = () => page.getByRole("button", { name: "UI 矢量", exact: true }).click({ timeout: SLOW }), chip = page.locator(".uiv-composer .mark-chip");
+  await enter();
+  await page.locator('[data-node="farewell"]').click({ timeout: SLOW });
+  await expect(chip.first()).toContainText("Second");
+  await page.reload();
+  await enter();
+  await expect(chip).toContainText("Second", { timeout: SLOW });
+
+  await call(page, "/documents", { document: { ...two, name: "At the well" } });
+  await page.getByRole("button", { name: "刷新同步后端最新 MCP 修改" }).click();
+  await expect(page.locator(".uiv-root").getByText("At the well", { exact: true }).first()).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await expect(page.locator(".uiv-composer").getByRole("button", { name: "改为修改「Screen」" })).toBeVisible();
+});
+
+const workflow = async (page: Page, route: string, data?: unknown) => {
+  const reply = await page.request.fetch(`/__studio/api/workflow/runs${route}`, { method: data ? "POST" : "GET", headers: { "X-Studio-Client": "workspace" }, data });
+  expect(reply.ok(), await reply.text()).toBe(true);
+  return (await reply.json()).run;
+};
+/** Opens the run that waits. One that began elsewhere is only in the task list. */
+const openWaiting = async (page: Page) => {
+  const tasks = page.getByRole("button", { name: "工作流任务" });
+  await expect(tasks).toContainText("1", { timeout: 20_000 });
+  await tasks.click();
+  await page.getByRole("menuitem", { name: /UI 矢量.*等你确认/ }).click();
+  await expect(page.locator(".wf-overlay")).toBeVisible({ timeout: 20_000 });
+};
+
+for (const [before, here] of [["还没有界面稿", null], ["开着另一份画板同名的界面稿", DIALOGUE]] as const) {
+  test(`新做的界面做好以后就标着，接着提的要求改的就是它：${before}`, async ({ page }) => {
+    if (!here) await page.route("**/ui/state", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), document: null } });
+    }, { times: 1 });
+    await page.goto("/");
+    if (here) await call(page, "/documents", { document: here });
+    await page.getByRole("button", { name: "UI 矢量", exact: true }).click({ timeout: SLOW });
+    const words = page.locator(".uiv-composer").getByRole("textbox");
+    if (here) {
+      await node(page, "voice").click({ timeout: SLOW });
+      await expect(page.locator(".uiv-composer .mark-state")).toHaveText("修改");
+    } else await expect(page.getByText("还没有界面稿")).toBeVisible({ timeout: SLOW });
+    await words.fill("再加一个返回按钮");
+    const { id } = await workflow(page, "", { workflow: "ui.standard", policy: { mode: "key" }, input: { document: CRAFTING } });
+    try {
+      await expect.poll(async () => (await workflow(page, `/${id}`)).interrupts.length, { timeout: SLOW }).toBe(1);
+      await openWaiting(page);
+      await workflow(page, `/${id}/resume`, { interruptId: (await workflow(page, `/${id}`)).interrupts[0].interruptId, action: "approve" });
+      await expect(node(page, "craft")).toBeVisible({ timeout: SLOW });
+      await expect(page.locator(".uiv-composer .mark-chip")).toHaveText(/Screen/);
+      await expect(page.locator(".uiv-composer .mark-state")).toHaveText("修改");
+      // What was being written goes along to it.
+      await expect(words).toHaveValue("再加一个返回按钮");
+    } finally {
+      // The workshop would open on it in the next test, and words written beside a run stay with that run.
+      if (!["completed", "cancelled", "failed"].includes((await workflow(page, `/${id}`)).status)) await workflow(page, `/${id}/cancel`, {});
+      await page.request.delete(`/__studio/api/workflow/runs/${id}`, { headers: { "X-Studio-Client": "workspace" } });
+    }
+  });
+}
+
 test("制作好的画板放进正在改的界面稿时，正在写字的人留在原处", async ({ page }) => {
   await open(page, DIALOGUE);
   await node(page, "line").click();
   const { projectId } = await saved(page), writes = field(page, "text.text").getByRole("textbox");
   await writes.fill("Who drinks");
-  const runs = async (route: string, data?: unknown) => {
-    const reply = await page.request.fetch(`/__studio/api/workflow/runs${route}`, { method: data ? "POST" : "GET", headers: { "X-Studio-Client": "workspace" }, data });
-    expect(reply.ok(), await reply.text()).toBe(true);
-    return (await reply.json()).run;
-  };
+  const runs = (route: string, data?: unknown) => workflow(page, route, data);
   const { id } = await runs("", { workflow: "ui.standard", policy: { mode: "key" }, input: { document: CRAFTING, context: { projectId } } });
   try {
     await expect.poll(async () => (await runs(`/${id}`)).interrupts.length, { timeout: SLOW }).toBe(1);
     // A run that began elsewhere waits in the task list and does not take the workshop from the person who works in it.
-    const tasks = page.getByRole("button", { name: "工作流任务" });
-    await expect(tasks).toContainText("1", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "工作流任务" })).toContainText("1", { timeout: 20_000 });
     await expect(page.locator(".wf-overlay")).toHaveCount(0);
     await expect(writes).toBeFocused();
-    await tasks.click();
-    await page.getByRole("menuitem", { name: /UI 矢量.*等你确认/ }).click();
-    await expect(page.locator(".wf-overlay")).toBeVisible({ timeout: 20_000 });
+    await openWaiting(page);
     await writes.focus();
     await runs(`/${id}/resume`, { interruptId: (await runs(`/${id}`)).interrupts[0].interruptId, action: "approve" });
     await expect(page.locator(".uiv-ab-frame")).toHaveCount(2, { timeout: SLOW });

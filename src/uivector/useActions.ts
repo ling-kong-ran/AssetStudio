@@ -20,6 +20,8 @@ interface Work {
   stageRef: RefObject<HTMLElement | null>;
   /** Null when it was refused, which was said already. */
   mutate: (operations: UiOperation[], toast?: string) => Promise<UiReply | null>;
+  /** Selects what came out of a change that was saved. */
+  onMade: (board: UiArtboard, ids: string[]) => void;
   /** Changes one thing, so that a refusal can be shown at its field. */
   onWrite: (subject: Subject, names: string[], operations: UiOperation[]) => void;
   notice: (message: string) => void;
@@ -30,7 +32,7 @@ interface Work {
 }
 
 /** What a person does with what is selected. Everything is one step of undo. */
-export function useActions({ document, selection, stageRef, mutate, onWrite, notice, onGone, onRemoveBoard, onDuplicateBoard }: Work) {
+export function useActions({ document, selection, stageRef, mutate, onMade, onWrite, notice, onGone, onRemoveBoard, onDuplicateBoard }: Work) {
   const t = useT();
   const { board, subjects, subject, isRoot, inside, subjectFor, select, seenAs, setItem, setSelected, ids } = selection;
 
@@ -70,7 +72,7 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
       ...emptied(some, measure),
       ...some.map((one) => ({ on: "node", op: "remove", ...homeOf(one.home), id: one.own })),
     ]).then((reply) => {
-      if (reply) select(board, [above]);
+      if (reply) onMade(board, [above]);
       onGone();
     });
   };
@@ -85,7 +87,7 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
     const some = ownOnes();
     if (!some) return partOf();
     void mutate(some.map((one) => ({ on: "node", op: "duplicate", ...homeOf(one.home), id: one.own }))).then((reply) => {
-      if (reply) select(board, reply.applied!.map((done) => seenAs(first.home, done.id!)));
+      if (reply) onMade(board, reply.applied!.map((done) => seenAs(first.home, done.id!)));
     });
   };
 
@@ -101,7 +103,7 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
   const insert = async (into: Subject | null, make: (box: UiNode, into: Subject) => { id: string; operations: UiOperation[] }, toast?: string) => {
     if (!into) return nowhere();
     const { id, operations } = make(findNode(into.home.root, into.own!)!, into);
-    if (await mutate(operations, toast)) select(board!, [seenAs(into.home, id)]);
+    if (await mutate(operations, toast)) onMade(board!, [seenAs(into.home, id)]);
   };
   const addPart = (kind: PartKind, from?: Subject) => insert(target(from), (box, into) => adding(document!, into.home, box, kind), t("已添加 {name}", { name: kindLabel(kind) }));
   const placeComponent = (component: string) => insert(target(), (box, into) => using(into.home, box, component));
@@ -134,7 +136,7 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
       ...(box.layout ? [] : [{ on: "node", op: "set", ...homeOf(home), id: box.id, fields: { layout: "column" } }]),
       ...nodes.map((node) => ({ on: "node", op: "add", ...homeOf(home), parent: box.id, node, ...(leaves ? { source } : {}) })),
     ]);
-    if (reply) select(board, nodes.map((node) => seenAs(home, node.id)));
+    if (reply) onMade(board, nodes.map((node) => seenAs(home, node.id)));
   };
 
   const together = () => {
@@ -146,13 +148,13 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
   };
   const group = async () => {
     const made = together();
-    if (made && (await mutate(made.operations))) select(board!, [seenAs(made.home, made.id)]);
+    if (made && (await mutate(made.operations))) onMade(board!, [seenAs(made.home, made.id)]);
   };
   const ungroup = async () => {
     const operations = document && subject?.own ? ungrouped(document, subject, (id) => subjectFor(board!, id), measure) : null;
     if (!operations) return notice(t("选中一块装着东西的面板，才能拆开编组"));
     const inner = findNode(subject!.home.root, subject!.own!)!.children!.map((child) => seenAs(subject!.home, child.id));
-    if (await mutate(operations)) select(board!, inner);
+    if (await mutate(operations)) onMade(board!, inner);
   };
 
   /** What is selected becomes a component; several things are put into a box first. */
@@ -164,11 +166,11 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
     const taken = new Set(document!.components.map((one) => one.id)), component = taken.has(made.id) ? free(made.id.replace(/-\d+$/, ""), taken) : made.id;
     const name = some.length > 1 ? t("组件 {index}", { index: String(document!.components.length + 1) }) : placeLabel(some[0].place);
     const reply = await mutate([...made.operations, { on: "node", op: "extract", ...homeOf(made.home), id: made.id, component, name }], t("已做成组件。以后改组件，用到它的地方一起变"));
-    if (reply) select(board!, [seenAs(made.home, made.id)]);
+    if (reply) onMade(board!, [seenAs(made.home, made.id)]);
   };
   const detach = async () => {
     if (!subject?.own) return partOf();
-    if (await mutate([{ on: "node", op: "detach", ...homeOf(subject.home), id: subject.own }])) select(board!, [subject.id]);
+    if (await mutate([{ on: "node", op: "detach", ...homeOf(subject.home), id: subject.own }])) onMade(board!, [subject.id]);
   };
 
   /** A row of the layers was let go at another one. */

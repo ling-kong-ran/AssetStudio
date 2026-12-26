@@ -179,8 +179,9 @@ def digest(state: State) -> dict[str, Any]:
     summary = media_review.summary(summary, preview)
     # The marked effect was changed where it stands: there is no new one to add.
     changed = {"itemId": state["context"]["itemId"], "resultId": state["context"]["itemId"]} if passed and state.get("placed") else {}
+    new = {"resultId": delivered["itemId"]} if delivered.get("itemId") else {}
     return {
-        "assetId": None, **changed, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
+        "assetId": None, **changed, **new, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
         "referenceStatus": preview.get("referenceStatus", "unverified"),
         "checks": [{k: v for k, v in row.items() if k != "path"} for row in preview.get("checks", [])],
         "draft": not passed, "unmetNode": None if passed else "confirm", "issues": issues,

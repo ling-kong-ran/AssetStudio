@@ -190,6 +190,15 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     assert not any("paid" in f for row in rows.values() for f in row["workflows"])
 
 
+def test_paid_workflows_that_cannot_be_read_are_counted_and_said(entry, monkeypatch) -> None:
+    from core_daemon.presets import library
+
+    call = entry[3]
+    assert "paidWorkflowsError" not in call(action="list")["data"]
+    monkeypatch.setattr(library, "listing", lambda family, **_: {"presets": [], "skipped": 2})
+    assert "2 paid workflows" in call(action="list")["data"]["paidWorkflowsError"]
+
+
 def test_a_change_that_needs_more_says_so_and_something_new_does_not_wait_for_it(entry) -> None:
     _store, svc, checks, call = entry
     checks["appWindow"] = {"ok": False, "detail": "No AssetStudio window is open."}
@@ -328,7 +337,10 @@ def test_a_finished_run_says_what_it_made_and_what_is_wrong_with_it(entry) -> No
         "summary": "背包做好了"}})
     told = call(action="status", run_id="ui-1")["data"]
     assert (told["reply"], told["resultId"], told["reasons"]) == ("背包做好了", "ui_1/ab_2", ["标题超出画板"])
-    assert told["notices"] == ["字体换过"]
+    assert told["notices"] == ["字体换过"] and "results" not in told
+    made = [{"id": "s1", "name": "Bell 1"}, {"id": "s2", "name": "Bell 2"}]
+    svc.records.rows["sfx-1"] = _row("sfx-1", "sfx", "completed", output={"digest": {"resultId": "s1", "results": made, "summary": ""}})
+    assert call(action="status", run_id="sfx-1")["data"]["results"] == made
 
 
 def test_runs_lists_parallel_runs_of_every_kind_newest_first(entry) -> None:

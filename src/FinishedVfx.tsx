@@ -7,9 +7,10 @@ import { runFileUrl } from "./workflow/ui";
 import { STUDIO_RUN_EVENT } from "./workflow/start";
 import type { EffectSource } from "./types";
 
-/** A finished run of the effect workflow. `file` and `preview` are paths in the folder of the run. */
+/** A finished run of the effect workflow. `file` and `preview` are paths in the folder of the run, `itemId` is the id a new
+ *  effect gets on the stage: what a later request names it by. */
 export type FinishedEffect = {
-  id: string; runId: string; projectId: string; name: string; brief: string;
+  id: string; runId: string; itemId?: string | null; projectId: string; name: string; brief: string;
   referenceStatus?: "passed" | "manual" | "failed" | "unverified";
   category: string; file: string; preview: string; updatedAt: number;
 };

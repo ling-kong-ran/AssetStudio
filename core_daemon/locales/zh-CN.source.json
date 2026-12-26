@@ -9542,26 +9542,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": {
-    "text": "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}",
-    "params": [
-      "detail",
-      "max_rework"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "已达到最大返工次数（{n} 次）": {
-    "text": "已达到最大返工次数（{n} 次）",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
   "已达到花费上限": {
     "text": "已达到花费上限",
     "files": [
@@ -10347,6 +10327,12 @@
       "core_daemon/workflow/open_work.py"
     ]
   },
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": {
+    "text": "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": {
     "text": "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长",
     "params": [
@@ -10373,15 +10359,6 @@
     "text": "批注内容不能为空",
     "files": [
       "core_daemon/frame_notes.py"
-    ]
-  },
-  "批注指向了不存在的帧：{frame}": {
-    "text": "批注指向了不存在的帧：{frame}",
-    "params": [
-      "frame"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "批注没能改掉：{note}": {
@@ -10577,12 +10554,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "找不到要修改的特效": {
-    "text": "找不到要修改的特效",
-    "files": [
-      "core_daemon/workflow/workshop_steps.py"
-    ]
-  },
   "找不到要导入的 GLB 文件": {
     "text": "找不到要导入的 GLB 文件",
     "files": [
@@ -10717,6 +10688,16 @@
       "core_daemon/workflow/kinds/run.py"
     ]
   },
+  "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": {
+    "text": "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）",
+    "params": [
+      "categories",
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "把模型 {id} 转换成 FBX 后，这些部件不在原来的位置：{names}。没有导出。": {
     "text": "把模型 {id} 转换成 FBX 后，这些部件不在原来的位置：{names}。没有导出。",
     "params": [
@@ -10762,12 +10743,6 @@
     "text": "投影差异",
     "files": [
       "core_daemon/workflow/model3d/blockout.py"
-    ]
-  },
-  "抽帧审阅仍有未解决的修改意见": {
-    "text": "抽帧审阅仍有未解决的修改意见",
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "抽帧审阅结论与批注记录": {
@@ -13640,6 +13615,7 @@
   "模型": {
     "text": "模型",
     "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/website_steps.py"
     ]
   },
@@ -14554,16 +14530,6 @@
       "core_daemon/vfx/api.py"
     ]
   },
-  "没有名为 {name} 的贴图，可用 {names}": {
-    "text": "没有名为 {name} 的贴图，可用 {names}",
-    "params": [
-      "name",
-      "names"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "没有图片 {id}，先把它加进来": {
     "text": "没有图片 {id}，先把它加进来",
     "params": [
@@ -14944,6 +14910,7 @@
       "names"
     ],
     "files": [
+      "core_daemon/workflow/gates.py",
       "core_daemon/workflow/kinds/person.py"
     ]
   },
@@ -18731,7 +18698,6 @@
     "text": "请从列出的结果里选一个",
     "files": [
       "core_daemon/workflow/kinds/person.py",
-      "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -18868,7 +18834,9 @@
   "请写下要改什么": {
     "text": "请写下要改什么",
     "files": [
+      "core_daemon/workflow/gates.py",
       "core_daemon/workflow/kinds/person.py",
+      "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -19080,12 +19048,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "请给要重画的贴图写下修改说明": {
-    "text": "请给要重画的贴图写下修改说明",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "请至少提供一个要导出的 motionId 或 motionIds": {
     "text": "请至少提供一个要导出的 motionId 或 motionIds",
     "files": [
@@ -19158,12 +19120,6 @@
     "text": "请连接已授权的本地工作区",
     "files": [
       "core_daemon/api.py"
-    ]
-  },
-  "请选出要改的画板，并写下每个要改什么": {
-    "text": "请选出要改的画板，并写下每个要改什么",
-    "files": [
-      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "请选择 .glb 模型文件": {
@@ -19919,18 +19875,6 @@
     ],
     "files": [
       "core_daemon/workflow/package/paid.py"
-    ]
-  },
-  "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
-    "text": "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/designing.py",
-      "core_daemon/workflow/sfx_steps/steps.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "这一步用不上{what}，请去掉再答复": {
@@ -21315,12 +21259,6 @@
     "text": "重画打回的贴图",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "重画部件需要提供修改意见": {
-    "text": "重画部件需要提供修改意见",
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
     ]
   },
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": {

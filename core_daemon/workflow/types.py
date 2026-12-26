@@ -34,6 +34,11 @@ EventKind = Literal[
 ]
 
 
+def said_once(before: list[str], more: list[str]) -> list[str]:
+    """How `notices` grow in the state of a run: another round does not repeat what was said already."""
+    return list(dict.fromkeys([*before, *more]))
+
+
 class InterruptOption(TypedDict, total=False):
     action: DecisionAction
     label: str

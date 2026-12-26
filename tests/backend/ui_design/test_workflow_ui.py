@@ -294,6 +294,7 @@ def test_new_screens_are_drawn_looked_at_once_and_become_a_project(runtime, stor
     assert document["name"] == "Postcards" and len({board["x"] for board in document["artboards"]}) == 3
     # A picture that is not there stays an open item with its description.
     assert digest["passed"] and any(one.startswith("The shelf") and MISSING in one for one in digest["issues"]) and digest["resultId"] == f"{document['projectId']}/cards"
+    assert digest["results"] == [{"id": f"{document['projectId']}/{board['id']}", "name": board["name"]} for board in document["artboards"]]
     assert ui_vector.history_status(store, document["projectId"])["undoCount"] == 0
 
 
@@ -339,13 +340,13 @@ def test_a_person_sees_all_screens_and_decides_for_each(runtime, store, model):
         assert all((store.root / "workflow_runs" / run_of(runtime) / view["path"]).is_file() for view in cards["cards"]["meta"]["views"])
         return {"action": "revise", "note": "shorter words", "itemDecisions": {"cards": {"accept": False, "note": "say all cards"}, "write": {"accept": True}}}
 
-    run, asked = drive(runtime, "ui.standard", {"prompt": "x"}, answering(first, {"action": "review"}, {"action": "replan", "note": "the shelf taller"}, APPROVE), mode="key", maxRework=3)
+    run, asked = drive(runtime, "ui.standard", {"prompt": "x"}, answering(first, {"action": "review"}, {"action": "replan", "itemDecisions": {"shelf": {"note": "taller"}}}, APPROVE), mode="key", maxRework=3)
     digest, document = delivered(store, run)
     assert digest["passed"] and [board["height"] for board in document["artboards"]] == [360, 360, 480]
     assert text_of(document, "cards", "heading") == "All cards" and model.of("change", "cards")[0][0]["change"] == "say all cards; shorter words"
     # What came back the same from the layout is not drawn again, and what a person asked for is not looked at again when nothing is wrong.
     assert (len(model.of("draw", "cards")), len(model.of("draw", "write")), len(model.of("draw", "shelf")), len(model.of("look", "cards"))) == (1, 1, 3, 1)
-    assert model.of("layout", None)[1][0]["change"] == "the shelf taller" and model.of("draw", "shelf")[2][0]["change"] == "the shelf taller"
+    assert model.of("layout", None)[1][0]["change"] == "- shelf: taller" and model.of("draw", "shelf")[2][0]["change"] == "- shelf: taller"
     # Whoever changes the layout or draws a screen anew sees what the person saw.
     assert "pictures" not in model.of("layout", None)[0][0] and marks(model.of("layout", None)[1][0]) == ["CURRENT Postcards", "CURRENT Write one", "CURRENT The shelf"]
     assert ["EARLIER DRAWING" in marks(job) for job, _ in model.of("draw", "shelf")] == [False, False, True] and "The picture EARLIER DRAWING shows this one" in model.of("draw", "shelf")[2][1]
@@ -382,19 +383,20 @@ def test_a_person_confirms_the_layout_when_every_step_asks(runtime, store, model
     assert not ui_vector.list_projects(store)["projects"]
 
 
-def test_a_decision_without_words_or_about_another_screen_is_refused(runtime, store, model):
+def test_a_decision_without_words_is_refused_and_words_alone_are_about_every_screen(runtime, store, model):
     model.give(postcards())
+    model.answers |= {("change", name): [{"operations": []}] for name in ("cards", "write", "shelf")}
     run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "key"})["run_id"]
 
     def refused(request):
-        for wrong in ({"action": "revise"}, {"action": "revise", "note": "larger"}, {"action": "revise", "itemDecisions": {"cards": {"accept": False}}},
-                      {"action": "revise", "itemDecisions": {"nobody": {"accept": False, "note": "larger"}}}, {"action": "replan"}):
+        for wrong in ({"action": "revise"}, {"action": "revise", "itemDecisions": {"cards": {"accept": False}}}, {"action": "replan"}):
             with pytest.raises(Problem) as err:
                 runtime.resume(run_id, wrong, "in_app")
             assert err.value.status == 422
-        return {"action": "abort"}
+        return {"action": "revise", "note": "larger", "itemDecisions": {"write": {"accept": True}}}
 
-    assert follow(runtime, run_id, refused)[0]["status"] == "cancelled" and not ui_vector.list_projects(store)["projects"]
+    assert follow(runtime, run_id, answering(refused, {"action": "abort"}))[0]["status"] == "cancelled" and not ui_vector.list_projects(store)["projects"]
+    assert [model.of("change", name)[0][0]["change"] for name in ("cards", "write", "shelf")] == ["larger"] * 3
 
 
 # ------------------------------------------------------------------------------------------------------------- into a project
@@ -636,17 +638,11 @@ def test_what_was_drawn_before_a_person_stopped_at_the_cap_is_delivered(runtime,
     assert [board["id"] for board in document["artboards"]] == ["cards"] and not digest["passed"] and len(runtime.detail(run["run_id"])["doubts"]) == 2
 
 
-def test_rounds_end_at_the_limit_of_the_settings(runtime, store, model):
+def test_a_person_gets_another_round_whatever_the_limit(runtime, store, model):
     before = card_project(store)
     model.answers = {("change", "cards"): [{"operations": [patched("heading", text=words)]} for words in ("One", "Two", "Three")]}
-    run_id = runtime.start("ui.standard", {"prompt": "x", "context": {"projectId": before["projectId"], "artboardId": "cards"}}, policy={"mode": "key", "maxRework": 1})["run_id"]
-
-    def enough(request):
-        with pytest.raises(Problem) as err:
-            runtime.resume(run_id, {"action": "revise", "note": "again"}, "in_app")
-        assert err.value.code == "WORKFLOW_REWORK_LIMIT"
-        return APPROVE
-
-    run, _ = follow(runtime, run_id, answering({"action": "revise", "note": "again"}, enough))
+    run_id = runtime.start("ui.standard", {"prompt": "x", "context": {"projectId": before["projectId"], "artboardId": "cards"}}, policy={"mode": "key", "maxRework": 0})["run_id"]
+    again = {"action": "revise", "note": "again"}
+    run, _ = follow(runtime, run_id, answering(again, again, APPROVE))
     _, after = delivered(store, run)
-    assert text_of(after, "cards", "heading") == "Two" and len(model.of("change", "cards")) == 2
+    assert text_of(after, "cards", "heading") == "Three" and len(model.of("change", "cards")) == 3

@@ -310,6 +310,11 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             raise _fail(tr("面数预算需要是数字"))
         data["budget"] = {"maxTriangles": plan.triangle_budget(given), "category": category or "character", "source": "user",
                           "platform": platform}
+    needed = ("maxTriangles",) if asset_type == "organic_character" else ("maxTriangles", "category")
+    if kind == "model" and (missing := [key for key in needed if not (data.get("budget") or {}).get(key)]):
+        # A finished model has no plan that a number of triangles could be estimated from.
+        raise _fail(tr("把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）",
+                       names=", ".join(missing), categories=", ".join(plan.CATEGORIES)))
     data.update(
         inputKind=kind,
         assetType=asset_type,
@@ -362,10 +367,8 @@ def digest(state: State) -> dict[str, Any]:
     low = state.get("low") or {}
     triangles = low.get("triangles") or (state.get("assembly") or {}).get("triangles")
     passed = bool(state.get("passed", True))
-    summary = (
-        tr("{name}：{n} 面", name=state.get("name") or "", n=triangles) if triangles
-        else tr("{name}已完成", name=state.get("name") or "")
-    )
+    name = state.get("name") or tr("模型")
+    summary = tr("{name}：{n} 面", name=name, n=triangles) if triangles else tr("{name}已完成", name=name)
     if not passed:
         summary += tr("（未达标）")
     target = quality_target(state) if state.get("conceptPath") else None
@@ -375,7 +378,8 @@ def digest(state: State) -> dict[str, Any]:
     spec = package.get("deliverySpec")
     if not spec and package.get("assetId") and (state.get("budget") or {}).get("maxTriangles"):
         spec = deliver_steps.delivery_spec(state)
-    return {"assetId": package.get("assetId") or master.get("assetId"),
+    made = package.get("assetId") or master.get("assetId")
+    return {"assetId": made, "resultId": made,
             **({"deliverySpec": spec} if spec else {}),
             "passed": passed, "summary": summary, "triangles": triangles,
             **({"qualityTarget": target} if target else {}),

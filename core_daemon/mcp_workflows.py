@@ -148,11 +148,11 @@ def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]
     return out
 
 
-def paid(*, refresh: bool = False) -> list[dict[str, Any]]:
-    """The paid workflows that are offered now, as the catalogue lists them (never their content)."""
+def paid(*, refresh: bool = False) -> dict[str, Any]:
+    """The paid workflows that are offered now, as the catalogue lists them (never their content): see `library.listing`."""
     from .presets import library
 
-    return library.listing("workflow", refresh=refresh)["presets"]
+    return library.listing("workflow", refresh=refresh)
 
 
 def _readiness(needs: Any, more: Any, takes_target: bool, options: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -236,8 +236,8 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
             accepts["expected_credits"] = ("Only for a workflow with `paid`: its price, which one run costs once. Pass it when the person has agreed "
                                            "to it. Its options are the fields of its form; prompt fills in the main text, and files are options too.")
         if flow.target:
-            accepts["target"] = ("Optional: what to change instead of making something new. The resultId of a finished run"
-                                 + (", or an asset id." if flow.target == "assetId" else "."))
+            accepts["target"] = ("Optional: what to change instead of making something new. The resultId of a finished run, or the id of one "
+                                 "of its results" + (", or an asset id." if flow.target == "assetId" else "."))
         own = {"id": flow.id, "name": flow.label, "summary": flow.summary, "version": flow.version,
                **_readiness(flow.needs, flow.target_needs, flow.target is not None, dict(flow.options), checks)}
         out.append({"workshop": key, "name": spec["name"], "ready": own["ready"], "missing": own["missing"],
@@ -394,8 +394,11 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     if summary["passed"] is not None:
         out["passed"] = summary["passed"]
     digest = (record.get("output") or {}).get("digest") or {}
-    # What the run's agent said, what the checks still object to, and what a later request can name as its target.
+    # What the run's agent said, what the checks still object to, and what a later request can name as its target: `results` has
+    # each of several.
     out.update({key: digest[key] for key in ("reply", "reasons", "notices", "resultId") if digest.get(key)})
+    if len(digest.get("results") or []) > 1:
+        out["results"] = digest["results"]
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])
     if pending:
         # `problem`: why the last answer could not be used, when the question is still open because of it.

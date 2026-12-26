@@ -257,10 +257,7 @@ def _revise(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
     cid = (state.get("component") or {}).get("id", "")
     mine = (decision.get("itemDecisions") or {}).get(cid) or {}
     if decision.get("action") in ("revise", "replan") or mine.get("accept") is False:
-        notes = list(dict.fromkeys(filter(None, [decision.get("note"), mine.get("note")])))
-        if not notes:
-            raise Problem(422, tr("重画部件需要提供修改意见"), code="WORKFLOW_BAD_INPUT")
-        sheet["feedback"] = " ".join(notes)
+        sheet["feedback"] = gates.wishes(decision, [cid])[cid]
         return {"sheet": sheet}
     return None
 

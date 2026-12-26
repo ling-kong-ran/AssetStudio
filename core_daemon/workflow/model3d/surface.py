@@ -1037,7 +1037,7 @@ def apply_partcheck(state: dict[str, Any], decision: ResumeDecision) -> dict[str
         update["best"] = promote(state.get("best"), candidate)
     goto = _goto(state, decision)
     if goto is not None:
-        note = decision.get("note") or _feedback(checks.get("faults") or [], [goto])
+        note = gates.in_words(decision) or _feedback(checks.get("faults") or [], [goto])
         return {**update, **prepare_rework(state, goto, note, "checks")}
     validate_partcheck(decision, state)
     best = update.get("best") or state.get("best") or {}
@@ -1263,7 +1263,7 @@ def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[st
     if decision.get("action") == "revise" and goto is None:
         goto = (_targets(_review_faults(review), state) or [None])[0]
     if decision.get("action") == "revise" and goto in ("shape", "mat") and not (goto == "shape" and _locked(state)):
-        note = decision.get("note") or _feedback(_review_faults(review), [goto])
+        note = gates.in_words(decision) or _feedback(_review_faults(review), [goto])
         return {"best": best, **prepare_rework(state, goto, note, "review")}
     final = {k: v for k, v in best.items() if k != "others"}
     # The selected version can be an earlier, higher-scoring attempt.

@@ -492,7 +492,7 @@ def test_a_character_is_planned_as_one_mesh_and_not_as_modules(tmp_path, monkeyp
     assert "module" in model_3d._inactive_graphs(state)
     body = {"id": "body", "label": "Body", "assembly": "main", "description": "Continuous body", "details": ["head"], "material": "cloth", "formType": "organic",
             "embedIn": [], "thin": False, "inferred": [], "placements": [placement("body_1", [0, 0.9, 0], [0.6, 1.8, 0.4])]}
-    install_cli(monkeypatch, [json.dumps({"visibleKinds": 1, "targetLength": 1.8, "notes": "", "parts": [body]}), json.dumps({"missing": []})])
+    install_cli(monkeypatch, [json.dumps({"title": "Body", "visibleKinds": 1, "targetLength": 1.8, "notes": "", "parts": [body]}), json.dumps({"missing": []})])
     with run_context(store) as ctx:
         for step in (plan.intake, plan.split):
             ctx.node_id = step.__name__

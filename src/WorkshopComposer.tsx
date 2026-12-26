@@ -37,6 +37,7 @@ export function WorkshopComposer({
   prompt,
   onPrompt,
   disabled = false,
+  waits = false,
   mark = NO_MARK,
   item = null,
   things = [],
@@ -55,6 +56,8 @@ export function WorkshopComposer({
   prompt: string;
   onPrompt: (text: string) => void;
   disabled?: boolean;
+  /** The workshop saves something the request may be about: it can be written, and sent as soon as that is done. */
+  waits?: boolean;
   mark?: Mark;
   /** What is on the stage, marked or not. */
   item?: MarkItem | null;
@@ -92,7 +95,7 @@ export function WorkshopComposer({
   const inParts = workflow.chosen === STANDARD_VFX && makesNew;
   const shownPlaceholder = answers ? t("写下这个结果要怎么改…") : makesNew && placeholderNew ? placeholderNew : placeholder;
   const filesStay = answers && files.attachments.length > 0;
-  const canSubmit = !disabled && !starting && !files.uploading && (answers
+  const canSubmit = !disabled && !waits && !starting && !files.uploading && (answers
     ? answering.ready(prompt) && !answering.busy && !filesStay
     : Boolean(prompt.trim()) || files.attachments.length > 0);
 
@@ -188,7 +191,7 @@ export function WorkshopComposer({
       <Marks domain={workshop} paid={form?.paid} refused={form?.unmarked} mark={mark} item={item} things={things} answering={answering} onClearThings={onClearThings} disabled={starting || form?.starting}>
         {!answers && mark.on && (!form || form.mark) && notice && <span className="tag warn" title={notice.title}>{notice.label}</span>}
       </Marks>
-      {form ? <StartForm state={form} prompt={prompt} onPrompt={onPrompt} inputRef={inputRef} disabled={disabled} /> : <>
+      {form ? <StartForm state={form} prompt={prompt} onPrompt={onPrompt} inputRef={inputRef} disabled={disabled} waits={waits} /> : <>
         <input
           ref={fileInputRef}
           type="file"

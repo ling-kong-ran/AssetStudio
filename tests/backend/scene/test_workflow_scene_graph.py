@@ -11,6 +11,7 @@ import sys
 import time
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -174,7 +175,6 @@ def test_graph_compiles_labels_stops_and_routes():
 
     assert steps.route_review({"history": [{"node": "review", "decision": "revise"}]}) == "edit_frames"
     assert steps.route_review({"history": [{"node": "review", "decision": "approve"}]}) is None
-    assert steps.route_review({"history": [{"node": "review", "decision": "capped"}]}) is None
 
 
 # ------------------------------------------------------------------ prepare, digest & pure judges
@@ -259,47 +259,41 @@ def test_digest_passed_and_unpassed():
         "target": "unity",
         "passed": False,
         "frameChecks": {"passed": False, "issues": [{"what": "图层无像素"}]},
-        "history": [{"node": "review", "decision": "capped", "maxRework": 2}],
+        "history": [{"node": "review", "decision": "approve"}],
     })
     assert failed["assetId"] == "scene-2"
     assert failed["passed"] is False
     assert failed["summary"].endswith("（未达标）")
-    assert len(failed["reasons"]) == 2
+    assert failed["reasons"] == ["图层无像素"]
 
 
-def test_pure_judges_run_without_workflow_context():
-    with pytest.raises(RuntimeError):
-        gates.context()
+def test_what_the_checks_find_goes_back_until_the_limit_and_what_a_person_wants_always():
+    doubts: list[Any] = []
+    ring = {"code": "VFX_MISSING_LAYERS", "targetId": "light", "frame": 20, "frameId": "frame_020", "kind": "vfx", "what": "ring"}
+    bell = {"code": "SILENT", "targetId": "cue_a", "frame": 30, "frameId": "frame_030", "kind": "audio", "what": "bell"}
+    state = {"sceneId": "s", "frames": [{"id": "frame_020", "frame": 20}, {"id": "frame_030", "frame": 30}], "reworkCount": 1,
+             "frameChecks": {"passed": False, "issues": [ring, bell]}}
 
-    assert steps.judge_compose({}) == {"action": "approve"}
-    assert steps.judge_sample({}) == {"action": "approve"}
-    assert steps.judge_export({}) == {"action": "approve"}
-    assert steps.judge_review({"frameChecks": {"passed": True, "issues": []}}) == {"action": "approve"}
+    def decided(limit, decision=None):
+        token = gates.set_context(SimpleNamespace(policy=lambda: {"maxRework": limit}, doubt=doubts.append))  # type: ignore[arg-type]
+        try:
+            made = steps.apply_review(state, decision or steps.judge_review(state))
+        finally:
+            gates.reset_context(token)
+        return steps.route_review(made), made
 
-    bad_state = {
-        "frameChecks": {
-            "passed": False,
-            "issues": [{"code": "VFX_MISSING_LAYERS", "targetId": "light", "frame": 20, "frameId": "frame_020", "kind": "vfx", "what": "特效「light」存在未绘制像素的图层：ring"}],
-        },
-    }
-    decision = steps.judge_review(bad_state)
-    assert decision["action"] == "revise"
-    assert "note" not in decision and "itemDecisions" not in decision
-    assert decision["issues"] == [{
-        "code": "VFX_MISSING_LAYERS",
-        "targetId": "light",
-        "frame": 20,
-        "frameId": "frame_020",
-        "kind": "vfx",
-        "message": "特效「light」存在未绘制像素的图层：ring",
-    }]
+    route, made = decided(2)
+    assert route == "edit_frames" and not doubts
+    assert [(one["frame"], one["instruction"], [i["code"] for i in one["issues"]]) for one in made["pendingEdits"]] == [(20, "", ["VFX_MISSING_LAYERS"]), (30, "", ["SILENT"])]
+    route, made = decided(1)
+    assert route is None and made["passed"] is False and doubts
 
-    # A note without a frame is a whole-scene note (frame=None), not silently the first sampled frame.
-    whole_scene = steps._collect_pending_edits(
-        {"frames": [{"id": "frame_010", "frame": 10}, {"id": "frame_030", "frame": 30}]},
-        {"action": "revise", "note": "increase brightness across scene"},
-    )
-    assert whole_scene == [{"frameId": "", "frame": None, "instruction": "increase brightness across scene"}]
+    back = {"itemDecisions": {"frame_030": {"accept": False, "note": "a larger light"}, "frame_020": {"accept": True}}}
+    for said, wanted in (({"note": "darker"}, [(None, "darker")]),
+                         ({"note": "darker", "itemDecisions": {"frame_020": {"accept": True}}}, [(None, "darker")]),
+                         ({"note": "darker", **back}, [(30, "a larger light; darker")])):
+        route, made = decided(0, {"action": "revise", **said})
+        assert route == "edit_frames" and [(one["frame"], one["instruction"]) for one in made["pendingEdits"]] == wanted
 
 
 # ------------------------------------------------------------------ end-to-end runtime tests
@@ -409,50 +403,6 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatc
     assert detail["doubts"] == []
 
 
-def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monkeypatch):
-    store, model, audio = library
-    patches_by_round = iter([
-        [{"targetId": "marker", "field": "speed", "op": "set", "value": 1.25}],
-        [{"targetId": "cue_a", "field": "volume", "op": "scale", "value": 0.8}],
-        [{"targetId": "light", "field": "scale", "op": "set", "value": 1.5}],
-    ])
-    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **kw: next(patches_by_round))
-
-    notes_by_round = [
-        {"frame_000": {"note": "speed up marker"}},
-        {"frame_020": {"note": "lower bell volume"}},
-        {"frame_060": {"note": "scale up light"}},
-    ]
-
-    def always_revise(item: dict[str, Any], count: int) -> dict[str, Any]:
-        return {"action": "revise", "itemDecisions": notes_by_round[min(count - 1, len(notes_by_round) - 1)]}
-
-    final, detail, interrupts = _drive(
-        store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, always_revise
-    )
-
-    assert final["status"] == "completed", final.get("error")
-    assert [it["node_id"] for it in interrupts] == ["review", "review", "review"]
-
-    by_id = {n["id"]: n for n in detail["nodes"]}
-    assert by_id["sample"]["times"] == 3
-    assert by_id["review"]["times"] == 3
-
-    digest = final["output"]["digest"]
-    assert digest["passed"] is False
-    assert digest["summary"].endswith("（未达标）")
-    assert Path(digest["manifestPath"]).is_file()
-    assert len(detail["doubts"]) >= 1
-    assert any(d.get("nodeId") == "review" for d in detail["doubts"])
-
-    # First two reworks were genuinely applied; the third was blocked by maxRework=2.
-    saved = scenes.get_scene(store, digest["sceneId"])["scene"]
-    manifest = json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))
-    assert saved["actors"][0]["speed"] == pytest.approx(1.25)
-    assert manifest["sounds"][0]["volume"] == saved["audioClips"][0]["volume"] == pytest.approx(0.8)
-    assert manifest["effects"][0]["scale"] == saved["items"][0]["scale"] == pytest.approx(1.0)
-
-
 def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
     store, model, audio = library
     seen_issues: list[Any] = []
@@ -545,20 +495,6 @@ def test_every_mode_stops_at_compose_review_and_export(library):
     assert final["output"]["digest"]["passed"] is True
 
 
-def test_a_note_on_a_frame_the_review_did_not_show_is_asked_for_again_with_the_reason(library):
-    store, model, audio = library
-    said: list[Any] = []
-
-    def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
-        said.append(item["payload"].get("problem"))
-        return {"action": "revise", "itemDecisions": {"frame_999": {"note": "放大"}}} if count == 1 else {"action": "approve"}
-
-    final, detail, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
-    assert final["status"] == "completed", final["error"]
-    assert said[0] is None and "frame_999" in said[1] and len(said) == 2
-    assert {n["id"]: n["times"] for n in detail["nodes"]}["sample"] == 1, "nothing was drawn again for it"
-
-
 def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
     store, model, audio = library
     calls: list[int] = []
@@ -588,26 +524,27 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
     assert final["status"] == "completed" and calls == [(20, 20, judged[20])], "with the picture the note is about"
 
 
-def test_words_for_the_whole_scene_count_beside_notes_on_frames_and_say_when_they_were_refused(library, monkeypatch):
+def test_the_page_knows_that_a_frame_is_sent_back_with_words():
+    asked = steps.review_review({"frames": [], "frameChecks": {}})
+    assert [(one["action"], one.get("requiresNote", False)) for one in asked["options"]] == [("approve", False), ("revise", True), ("abort", False)]
+
+
+def test_words_about_the_whole_scene_that_were_refused_are_said_at_the_next_look(library, monkeypatch):
     store, model, audio = library
-    asked, seen, real = [], [], scene_director.ai_edit_scene_frame
-    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **kw: [{"targetId": "light", "field": "scale", "op": "set", "value": 1.4}])
+    asked, seen = [], []
 
     def edit(store_, payload):
         asked.append((payload["at"], payload["instruction"]))
-        if payload["at"] is None:
-            raise Problem(422, "nothing in it can be darker")
-        return real(store_, payload)
+        raise Problem(422, "nothing in it can be darker")
 
     monkeypatch.setattr(scene_director, "ai_edit_scene_frame", edit)
 
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
         seen.append([card["meta"]["warnings"] for card in item["payload"]["items"]])
-        note = {"note": "darker", "itemDecisions": {"frame_020": {"accept": False, "note": "a larger light"}}}
-        return {"action": "revise", **note} if count == 1 else {"action": "approve"}
+        return {"action": "revise", "note": "darker"} if count == 1 else {"action": "approve"}
 
     final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
-    assert final["status"] == "completed" and asked == [(20, "a larger light"), (None, "darker")], final["error"]
+    assert final["status"] == "completed" and asked == [(None, "darker")], final["error"]
     assert not any("darker" in text for card in seen[0] for text in card)
     assert all("nothing in it can be darker" in card for card in seen[1])
 

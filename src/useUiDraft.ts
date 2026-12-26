@@ -54,6 +54,13 @@ function runs(queue: Assignment[], by: "step" | "together"): Assignment[][] {
   }
   return out;
 }
+/** What was typed while `done` was carried out, for the entries as they are called now. Those that are gone take it with them. */
+function followed(edits: Assignment[], done: UiOperation[]): Assignment[] {
+  return edits.flatMap((edit) => {
+    const now = edit.name === undefined ? undefined : done.find(({ on, op, name }) => on === edit.on && name === edit.name && (op === "rename" || op === "remove"));
+    return !now ? [edit] : now.op === "rename" ? [{ ...edit, name: now.to as string }] : [];
+  });
+}
 const plain = ({ step: _step, together: _together, about: _about, ...op }: Assignment): UiOperation => op;
 
 export function useUiDraft(
@@ -78,9 +85,14 @@ export function useUiDraft(
   /** What is changed from now on is a step of its own. */
   const nextStep = useCallback(() => { gesture.current++; }, []);
 
-  const restore = useCallback((server: UiDocument) => {
+  /** The document as it is shown: with what is not saved yet. `done`: the changes that the daemon answers with it. */
+  const restore = useCallback((server: UiDocument, done: UiOperation[] = []) => {
     const edits = failedEdits.get(server.projectId);
-    if (!edits?.length) return server;
+    if (!edits?.length) {
+      if (project.current !== server.projectId || !pending.current.length) return server;
+      pending.current = followed(pending.current, done);
+      return replay(server, pending.current);
+    }
     const next = replay(server, edits);
     if (next === server) {
       clearFailure(server.projectId);
@@ -160,6 +172,16 @@ export function useUiDraft(
     return inFlight.current;
   }, [setDoc]);
 
+  /** Runs a request that does more than assign values: after everything that was changed before it, and before what is typed
+   * meanwhile is saved. Null when something could not be saved. */
+  const alone = useCallback(async <T,>(work: () => Promise<T>): Promise<T | null> => {
+    if (!(await flush())) return null;
+    version.current++;
+    const done = previousSave.then(work);
+    previousSave = done.then(() => true, () => true);
+    return done;
+  }, [flush]);
+
   const enqueue = useCallback((operations: UiOperation[], about?: About) => {
     if (!doc) return;
     if (!operations.every(isAssignment)) throw new Error("Only assignments can be shown before they are saved");
@@ -187,5 +209,5 @@ export function useUiDraft(
       save();
     };
   }, [flush]);
-  return { status, flush, enqueue, nextStep, version, restore };
+  return { status, flush, alone, enqueue, nextStep, version, restore };
 }
