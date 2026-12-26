@@ -4,6 +4,7 @@ process does startup() and finishes the run."""
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -36,30 +37,26 @@ def baseline(tmp_path_factory) -> dict:
     return digest
 
 
+def held_killed_and_recovered(point: str, root: Path) -> tuple[Path, dict]:
+    """The driver is held at the point and killed there, then a fresh process recovers."""
+    if point == "rollback":
+        driver, marker = fx.spawn_driver("rollback", root, env_for(root), "assemble"), root / "assemble.held"
+    elif point in RETURNS:
+        driver, marker = fx.spawn_driver("part", root, env_for(root), point), root / f"{point}.held"
+    else:
+        driver, marker = fx.spawn_driver("start", root, env_for(root, WF_HOLD=point)), root / f"{point}.held"
+    wait_for(lambda: marker.exists() or driver.poll() is not None, 120)
+    assert driver.poll() is None, f"{point}: the driver ended by itself with {driver.returncode}, before it was killed"
+    fx.hard_kill(root, driver)
+    return root, finish_in_new_process(root)
+
+
 @pytest.fixture(scope="module")
 def killed(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
-    """Every scenario runs in its own folder and its own processes, all at the same time to keep the suite short:
-    start the driver held at the point, kill it, then let a fresh process recover."""
+    """Every scenario runs in its own folder and its own processes, a few of them at a time: each takes the memory of the whole daemon."""
     roots = {point: tmp_path_factory.mktemp(point.replace("_", "")) for point in (*POINTS, "rollback", *RETURNS)}
-    drivers = {}
-    for point, root in roots.items():
-        if point == "rollback":
-            drivers[point] = fx.spawn_driver("rollback", root, env_for(root), "assemble")
-        elif point in RETURNS:
-            drivers[point] = fx.spawn_driver("part", root, env_for(root), point)
-        else:
-            drivers[point] = fx.spawn_driver("start", root, env_for(root, WF_HOLD=point))
-    for point, root in roots.items():
-        marker = root / ("assemble.held" if point == "rollback" else f"{point}.held")
-        wait_for(lambda: marker.exists(), 120)
-        assert drivers[point].poll() is None
-        fx.hard_kill(root, drivers[point])
-    recoveries = {point: fx.spawn_driver("recover", root, env_for(root)) for point, root in roots.items()}
-    results = {}
-    for point, proc in recoveries.items():
-        assert proc.wait(180) == 0, point
-        results[point] = (roots[point], json.loads((roots[point] / "result.json").read_text()))
-    return results
+    with ThreadPoolExecutor(4) as pool:
+        return dict(zip(roots, pool.map(held_killed_and_recovered, roots, roots.values())))
 
 
 @pytest.mark.parametrize("point", POINTS)
