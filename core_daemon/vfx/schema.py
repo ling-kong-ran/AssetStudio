@@ -177,8 +177,8 @@ PATHS = {
     ),
 }
 
-# ------------------------------------------------------------------------------------------------ simulated gas
-# The box is the layer's `size`: its floor is solid, gas leaves through the sides and the top. One second and one metre
+# ------------------------------------------------------------------------------------------------ simulated gas and matter
+# The box is the layer's `size`: its floor is solid, what is in it leaves through the sides and the top. One second and one metre
 # of the simulation are one of the layer while `play` runs once over `seconds` and the scale is 1.
 SIMULATED = dict(
     play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
@@ -203,6 +203,9 @@ SIMULATED = dict(
         strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart", "m/s2"),
         size=number(0.02, 20, "size of the swirls, about a third of the source", "m"),
     ), "air that tears the gas"),
+    heavy=group(dict(
+        cohesion=number(0, 40, "speed up to which parts that fly apart still hang together: 0 falls into drops and runs out flat on the floor, a tenth to a half of the speed of the throw tears into sheets, threads and lumps, the higher the fewer and larger, and more than that speed keeps it one lump. From about 1 on a heap of it sinks slowly", "m/s"),
+    ), "what leaves the source is matter heavier than the air instead of gas: it flies its own way, keeps its volume, stretches, tears, and falls on the floor of the box. All of it has the acceleration `lift`, whatever it is worth: -9.8 is its weight on earth. Without this it is a gas as light as the air, which carries it and curls it", optional=True),
     seed=integer(0, 65535, "another number gives another course of the same gas"),
 )
 

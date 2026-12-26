@@ -1,4 +1,4 @@
-"""Gas that a design describes by numbers: simulated once on the graphics card, then a recording like any other.
+"""Gas, or matter heavier than the air, that a design describes by numbers: simulated once on the graphics card, then a recording like any other.
 
 The compiler names the recording after everything that shapes it, so the same numbers never run twice and a change of
 one number never shows an old picture. The physics are those of src/vfxSim, run by the page behind stage.py in a browser
@@ -49,24 +49,27 @@ def folder() -> Path:
     return _folder[0] if _folder else default_root() / "vfx_gas"
 
 
-def cells(size) -> tuple[int, list[int]]:
-    """Simulated cells along the longest side, and along every side, as GasSolver lays them out."""
-    step = max((math.prod(size) / CELLS) ** (1 / 3), max(size) / LONGEST)
+def cells(size, heavy: float = 0) -> tuple[int, list[int]]:
+    """Simulated cells along the longest side, and along every side, as the solvers of src/vfxSim lay them out. `heavy`: share of
+    the box that is full of matter. A full cell of it takes as much memory as eleven cells of gas, an empty one less than one."""
+    step = max((math.prod(size) * max(1, 0.75 + 11 * heavy) / CELLS) ** (1 / 3), max(size) / LONGEST)
     longest = max(8, math.floor(max(size) / step / 8 + 1e-6) * 8)
     step = max(size) / longest
     return longest, [max(8, 8 * math.floor(side / step / 8 + 0.5)) for side in size]
 
 
 def job(size, field) -> dict:
-    """The run behind one gas: the numbers of a design as the physics of src/vfxSim/params.ts."""
-    longest, sides = cells(size)
-    source, swirl, steady = field["source"], field["turbulence"], field["steady"]
+    """The run behind one recording: the numbers of a design as the physics of src/vfxSim/params.ts."""
+    source, swirl, steady, heavy = field["source"], field["turbulence"], field["steady"], field.get("heavy")
     pictures = min(PICTURES[1], max(PICTURES[0], round(field["seconds"] * RATE)))
     fastest = max(math.hypot(*field["velocity"]) + field["outward"], math.sqrt(2 * abs(field["lift"]) * size[1]), 0.5)
+    # Long enough for the gas to cross the box a few times.
+    warmup = min(4.0, max(0.4, 2.5 * max(size) / fastest)) if steady else 0
+    fed = min(field["life"], warmup + 2 * field["seconds"] if steady else field["open"] * field["seconds"])
+    longest, sides = cells(size, _poured(size, field, fed) / math.prod(size) if heavy else 0)
     return dict(cells=longest, grid=[n // 2 for n in sides], physics=dict(
         domain=list(size), fps=pictures / field["seconds"], frames=pictures, loop=steady, overlap=OVERLAP if steady else 0,
-        # Long enough for the gas to cross the box a few times.
-        warmup=min(4.0, max(0.4, 2.5 * max(size) / fastest)) if steady else 0, seed=field["seed"],
+        warmup=warmup, seed=field["seed"],
         source=dict(shape=source["type"], centre=[size[0] / 2, field["height"], size[2] / 2], radius=source["radius"],
                     halfHeight=source.get("thickness", 0) / 2, inner=source["inner"], patches=field["patches"], edgeNoise=0.8,
                     noiseScale=field["grain"], velocity=list(field["velocity"]), radial=field["outward"], expansion=field["swell"],
@@ -74,7 +77,21 @@ def job(size, field) -> dict:
         air=dict(lift=field["lift"], life=field["life"], drag=field["drag"]),
         swirl=dict(vorticity=0.2, reference=0.6, disturbance=0.25 * swirl["strength"], disturbanceBlock=0.3 * swirl["size"],
                    turbulence=swirl["strength"], turbulenceScale=swirl["size"], turbulenceSpeed=0.5),
+        **(dict(heavy=dict(cohesion=heavy["cohesion"], volume=_poured(size, field, fed, 2 * max(size) / longest))) if heavy else {}),
         solver=dict(cfl=1.5, maxSubsteps=24, vcycles=2, smooth=2, coarseSweeps=16)))
+
+
+def _poured(size, field, seconds, least=0.0) -> float:
+    """The most matter that can be in the box at once, in cubic metres: what fills the source, and what leaves it while it feeds
+    the box for so long. No source is smaller than `least`."""
+    source, speed, r = field["source"], field["velocity"], max(field["source"]["radius"], least)
+    level = math.hypot(speed[0], speed[2])
+    if source["type"] == "disc":
+        high = max(source["thickness"], least)
+        filled, flows = math.pi * r * r * high, math.pi * r * r * abs(speed[1]) + 2 * r * high * level + 2 * math.pi * r * high * field["outward"]
+    else:
+        filled, flows = 4 / 3 * math.pi * r ** 3, math.pi * r * r * math.hypot(level, speed[1]) + 4 * math.pi * r * r * field["outward"]
+    return min(math.prod(size), filled + (flows + field["swell"] * filled) * seconds)
 
 
 def entry(name: str, run: dict) -> dict:

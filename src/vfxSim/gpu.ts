@@ -14,12 +14,21 @@ import peak from "./kernels/peak.wgsl?raw";
 import restrict from "./kernels/restrict.wgsl?raw";
 import prolong from "./kernels/prolong.wgsl?raw";
 import exportFields from "./kernels/export.wgsl?raw";
+import gather from "./kernels/gather.wgsl?raw";
+import faces from "./kernels/faces.wgsl?raw";
+import hold from "./kernels/hold.wgsl?raw";
+import bounds from "./kernels/bounds.wgsl?raw";
+import relax from "./kernels/relax.wgsl?raw";
+import move from "./kernels/move.wgsl?raw";
+import portion from "./kernels/portion.wgsl?raw";
+import show from "./kernels/show.wgsl?raw";
 import { PARAMS } from "./params";
 
 export const KERNELS = {
   source, curl, cellforce, apply, divergence, jacobi, restrict, prolong, project,
   advect_back: advectBack, advect_fwd: advectFwd, maccormack, advect_vel: advectVel,
   peak, export: exportFields,
+  gather, faces, hold, bounds, relax, move, portion, show,
 };
 export type KernelName = keyof typeof KERNELS;
 
@@ -112,7 +121,7 @@ export class Kernels {
     this.uniform = device.createBuffer({ size: PARAMS, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
-  async compile(names = Object.keys(KERNELS) as KernelName[]) {
+  async compile(names: readonly KernelName[]) {
     const device = this.device;
     device.pushErrorScope("validation");
     for (const name of names) {

@@ -104,7 +104,7 @@ def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does()
                dict(life=0.4), dict(lift=-30), dict(drag=1), dict(seed=2),
                dict(turbulence=dict(strength=21, size=0.2)), dict(turbulence=dict(strength=20, size=0.3)),
                dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(source=dict(type="sphere", radius=0.4, inner=0.1)),
-               dict(steady=False)]
+               dict(heavy=dict(cohesion=1)), dict(heavy=dict(cohesion=2)), dict(steady=False)]
     names = [drawn(design({**FLAME, **c}, emission=dict(color=[[0, "#ffffff"]], glow=1, density=1)))["gas"] for c in changes]
     assert len({base["gas"], *names}) == len(changes) + 1
     touched = {k for c in changes for k in c} | {"type", "play", "open"}

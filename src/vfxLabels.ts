@@ -162,6 +162,8 @@ const FIELDS: Record<string, () => string> = {
   "simulated.life": () => t("消散时间"),
   lift: () => t("上升力"),
   "turbulence.size": () => t("涡流大小"),
+  heavy: () => t("比空气重"),
+  cohesion: () => t("内聚"),
   detailScale: () => t("细节密度"),
   drift: () => t("细节飘动"),
   emission: () => t("发光气体"),

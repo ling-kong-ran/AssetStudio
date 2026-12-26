@@ -16,6 +16,7 @@ struct Params {
   air: vec4<f32>,       // lift (world/s^2 where the value is 1), life (s), drag (1/s), cfl (cells per substep)
   swirl: vec4<f32>,     // vorticity confinement, value from which swirls act fully, disturbance (world/s^2), its block (world)
   turb: vec4<f32>,      // turbulence (world/s^2), scale (world), drift speed (world/s), unused
+  heavy: vec4<f32>,     // speed up to which matter hangs together (world/s), unused
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -184,4 +185,60 @@ fn stencil(p: texture_3d<f32>, i: vec3<i32>, n: vec3<i32>) -> vec2<f32> {
     }
   }
   return vec2<f32>(sum, diag);
+}
+
+// Speed at which the fluid leaves the source there (cells/s).
+fn source_velocity(p: vec3<f32>) -> vec3<f32> {
+  let d = world(p) - P.srcPos.xyz;
+  var radial = d / max(length(d), 1e-4);
+  if (P.srcShape.x >= 0.5) { radial = vec3<f32>(d.x, 0.0, d.z) / max(length(d.xz), 1e-4); }
+  return (P.srcVel.xyz + P.srcVel.w * radial) / P.grid.w;
+}
+
+fn potential(q: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(vnoise(q, seed() + 101u), vnoise(q + 17.3, seed() + 202u), vnoise(q - 9.1, seed() + 303u));
+}
+
+// An acceleration (cells/s^2) with what the disturbance and the curl-noise turbulence add to it in a cell, by their share.
+fn swirled(from_: vec3<f32>, i: vec3<i32>, share: f32) -> vec3<f32> {
+  var f = from_;
+  let dx = P.grid.w;
+  let p = world(vec3<f32>(i));
+  let block = vec3<i32>(floor(p / max(P.swirl.w, 1e-4)));
+  let tick = seed() * 7919u + u32(P.clock.x * 30.0) * 3u;
+  let r = vec3<f32>(hash3(block, tick), hash3(block, tick + 1u), hash3(block, tick + 2u));
+  f += r * P.swirl.z * share / dx;
+
+  let q = p / max(P.turb.y, 1e-4) - vec3<f32>(0.0, P.turb.z * P.clock.x / max(P.turb.y, 1e-4), 0.0);
+  let h = 0.1;
+  let ax = (potential(q + vec3<f32>(h, 0.0, 0.0)) - potential(q - vec3<f32>(h, 0.0, 0.0))) / (2.0 * h);
+  let ay = (potential(q + vec3<f32>(0.0, h, 0.0)) - potential(q - vec3<f32>(0.0, h, 0.0))) / (2.0 * h);
+  let az = (potential(q + vec3<f32>(0.0, 0.0, h)) - potential(q - vec3<f32>(0.0, 0.0, h))) / (2.0 * h);
+  f += P.turb.x * share / dx * vec3<f32>(ay.z - az.y, az.x - ax.z, ax.y - ay.x);
+  return f;
+}
+
+// Matter is carried by particles, eight to a full cell. A particle is four texels of a line of 1024: its place (cells) and
+// what it is worth, then for x, y and z its velocity (cells/s) and how that changes along x, y and z (1/s).
+const LINE = 1024;
+const FULL = 8.0;
+const HOLDS = 32.0;  // sweeps of hold.wgsl in a substep, as in matter.ts
+
+fn texel(n: i32, k: i32) -> vec2<i32> { return vec2<i32>((n % LINE) * 4 + k, n / LINE); }
+
+// Beside the velocity at the faces of a cell stands how full it is (below 32), and which of the three faces have matter: 32, 64, 128.
+// Elsewhere the velocity means nothing.
+fn full_at(v: vec4<f32>) -> f32 { return v.w - 32.0 * floor(v.w / 32.0); }
+
+fn has(v: vec4<f32>, c: i32) -> bool { return ((i32(v.w) >> u32(5 + c)) & 1) == 1; }
+
+// Sums of many particles are kept as whole numbers: they come out the same in whatever order the particles arrive.
+const WHOLE = 1048576.0;
+
+fn whole(v: f32) -> i32 { return i32(round(v * WHOLE)); }
+
+// Place of the sum `k` of a cell: 0..2 matter at its faces, 3..5 its momentum, 6 matter around its centre.
+fn sum_at(i: vec3<i32>, k: i32) -> i32 {
+  let n = dims();
+  return (i.x + n.x * (i.y + n.y * i.z)) * 7 + k;
 }

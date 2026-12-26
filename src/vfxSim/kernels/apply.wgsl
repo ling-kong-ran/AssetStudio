@@ -11,7 +11,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = vec3<i32>(id);
   if (!in_grid(i)) { return; }
   let dt = P.clock.y;
-  let dx = P.grid.w;
   let here = textureLoad(force, i, 0).xyz;
   let limit = P.air.w / max(dt, 1e-6);
   var u = textureLoad(vel, i, 0).xyz;
@@ -22,11 +21,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = vec3<f32>(i) + 0.5 * vec3<f32>(unit(c));
     let m = select(0.0, source_mask(p), source_on());
     if (m > 0.0) {
-      let d = world(p) - P.srcPos.xyz;
-      var radial = d / max(length(d), 1e-4);
-      if (P.srcShape.x >= 0.5) { radial = vec3<f32>(d.x, 0.0, d.z) / max(length(d.xz), 1e-4); }
-      let goal = (P.srcVel[c] + P.srcVel.w * radial[c]) / dx;
-      v = mix(v, goal, m);
+      v = mix(v, source_velocity(p)[c], m);
     }
     u[c] = clamp(v, -limit, limit);
   }

@@ -10,10 +10,6 @@
 
 fn mag(i: vec3<i32>) -> f32 { return load_clamp(curl, i).w; }
 
-fn potential(q: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(vnoise(q, seed() + 101u), vnoise(q + 17.3, seed() + 202u), vnoise(q - 9.1, seed() + 303u));
-}
-
 @compute @workgroup_size(4, 4, 4)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = vec3<i32>(id);
@@ -31,19 +27,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   f += eps * cross(g / (length(g) + 1e-5), w);
 
   let mask = clamp(value / P.swirl.y, 0.0, 1.0);
-  if (mask > 0.0) {
-    let p = world(vec3<f32>(i));
-    let block = vec3<i32>(floor(p / max(P.swirl.w, 1e-4)));
-    let tick = seed() * 7919u + u32(P.clock.x * 30.0) * 3u;
-    let r = vec3<f32>(hash3(block, tick), hash3(block, tick + 1u), hash3(block, tick + 2u));
-    f += r * P.swirl.z * mask / dx;
-
-    let q = p / max(P.turb.y, 1e-4) - vec3<f32>(0.0, P.turb.z * P.clock.x / max(P.turb.y, 1e-4), 0.0);
-    let h = 0.1;
-    let ax = (potential(q + vec3<f32>(h, 0.0, 0.0)) - potential(q - vec3<f32>(h, 0.0, 0.0))) / (2.0 * h);
-    let ay = (potential(q + vec3<f32>(0.0, h, 0.0)) - potential(q - vec3<f32>(0.0, h, 0.0))) / (2.0 * h);
-    let az = (potential(q + vec3<f32>(0.0, 0.0, h)) - potential(q - vec3<f32>(0.0, 0.0, h))) / (2.0 * h);
-    f += P.turb.x * mask / dx * vec3<f32>(ay.z - az.y, az.x - ax.z, ax.y - ay.x);
-  }
+  if (mask > 0.0) { f = swirled(f, i, mask); }
   textureStore(dst, i, vec4<f32>(f, 0.0));
 }

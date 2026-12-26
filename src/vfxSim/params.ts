@@ -21,6 +21,8 @@ export type Physics = {
     end: number;
   };
   air: { lift: number; life: number; drag: number };
+  /** Only when the fluid is heavier than the air: up to which speed it hangs together, and the most of it that can be in the box (world units). */
+  heavy?: { cohesion: number; volume: number };
   swirl: { vorticity: number; reference: number; disturbance: number; disturbanceBlock: number; turbulence: number; turbulenceScale: number; turbulenceSpeed: number };
   solver: { cfl: number; maxSubsteps: number; vcycles: number; smooth: number; coarseSweeps: number };
 };
@@ -36,7 +38,7 @@ export function gridOf(physics: Physics, size: number): { dims: Vec3; dx: number
 }
 
 /** Bytes of the uniform block of kernels/common.wgsl. */
-export const PARAMS = 9 * 16;
+export const PARAMS = 10 * 16;
 
 export function packParams(physics: Physics, dims: Vec3, dx: number, clock: Clock, downsample: number) {
   const s = physics.source, a = physics.air, w = physics.swirl;
@@ -50,5 +52,6 @@ export function packParams(physics: Physics, dims: Vec3, dx: number, clock: Cloc
     a.lift, a.life, a.drag, physics.solver.cfl,
     w.vorticity, w.reference, w.disturbance, w.disturbanceBlock,
     w.turbulence, w.turbulenceScale, w.turbulenceSpeed, 0,
+    physics.heavy?.cohesion ?? 0, 0, 0, 0,
   ]);
 }
