@@ -427,7 +427,7 @@ TOOL = {"name": "draw", "description": "Draws a picture.", "inputSchema": {"type
 TOOL_INPUTS = {"description": "prompt", "size": ["size"], "references": "reference_images", "form": "path"}  # as the person sets them
 
 
-def _local_only(monkeypatch):
+def local_only(monkeypatch):
     # An empty environment can still pick up a Windows system proxy. Requests for
     # stand-ins must reach the local transport even when the two fixtures nest.
     for name in [key for key in os.environ if key.lower().endswith("_proxy")]:
@@ -437,7 +437,7 @@ def _local_only(monkeypatch):
 
 @pytest.fixture
 def place(monkeypatch):
-    _local_only(monkeypatch)
+    local_only(monkeypatch)
     here = Place()
     yield here
     here.close()
