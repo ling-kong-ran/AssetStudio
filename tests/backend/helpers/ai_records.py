@@ -176,6 +176,8 @@ def of_program(call: Any, plain: Plain, *, limit: float | None = None) -> dict[s
     env = call.env
     given = {name: value for name, value in env.items()
              if os.environ.get(name) != value and name not in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING")}
+    for name in {"NO_PROXY", "no_proxy"} & given.keys():
+        given[name] = given[name].removeprefix("*,")  # of the stand-ins (`local_only`); the rest is what the app adds
     return {
         "command": _temporary(plain(call.argv)),
         **({"input": plain(call.stdin)} if call.stdin else {}),
