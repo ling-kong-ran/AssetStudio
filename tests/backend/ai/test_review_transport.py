@@ -190,3 +190,14 @@ assert sys.stdin.readline() == ''
     with pytest.raises(Problem) as failed:
         ai.ask(ctx, "?", dict, files={"x": wav()}, media=True)
     assert failed.value.code == "MEDIA_UNSUPPORTED"
+
+
+def test_a_program_that_ends_at_once_says_why_itself(ctx, tmp_path, monkeypatch):
+    # An older version without this mode, or one that refuses to start. The broken pipe is not the reason.
+    script = tmp_path / "old.py"
+    script.write_text("import sys\nsys.exit('unknown command: listen')\n", encoding="utf-8")
+    monkeypatch.setattr(programs, "resolve_cli", lambda *_: ("old", sys.executable))
+    monkeypatch.setitem(programs.PROGRAMS, "old", programs.Program("Old", ("old",), acp=("-I", str(script))))
+    with pytest.raises(Problem, match="unknown command: listen") as failed:
+        ai.ask(ctx, "?" * 1_000_000, dict, files={"x": wav()}, media=True, program_only=True)
+    assert failed.value.code == "MEDIA_REVIEW_FAILED"

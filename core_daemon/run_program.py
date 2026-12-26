@@ -242,11 +242,10 @@ def run(
                 while (reply := pending.get()) is not None:
                     proc.stdin.write(reply)
                     proc.stdin.flush()
+        except OSError:
+            pass  # it ended or closed its input: its exit code and what it wrote say why, the pipe does not
         except Exception as exc:
-            if exchange is not None:
-                _record_reader_error(exc)
-            elif not isinstance(exc, (BrokenPipeError, OSError)):
-                _record_reader_error(exc)
+            _record_reader_error(exc)
         finally:
             try:
                 proc.stdin.close()
