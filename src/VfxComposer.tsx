@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { ChevronRight, Copy, Download, Eye, EyeOff, Focus, ImagePlus, Loader2, Lock, LockOpen, PackageCheck, Paperclip, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { useAgentAttachments } from "./agentAttachments";
 import { AttachmentChip } from "./AttachmentChip";
@@ -19,6 +19,7 @@ import { FormProvider, Fields, Num, TextInput, type FormContext } from "./vfxFie
 import { compileNotes, useVfxFormat, type VfxFormat } from "./vfxFormat";
 import { fieldLabel, kindLabel, problemPlace, unitLabel } from "./vfxLabels";
 import { drawTexture, importTexture } from "./vfxTextures";
+import { inspection, type Inspection } from "./vfx/output";
 import "./vfxComposer.css";
 
 export const engineName = (target: string) => (ENGINE_LABELS as Record<string, string>)[target] ?? target;
@@ -124,6 +125,31 @@ function renamedMarker(graph: VfxGraph, from: string, to: string): VfxGraph {
   };
 }
 
+function InspectionControls() {
+  const t = useT();
+  const view = useSyncExternalStore(inspection.listen, inspection.current);
+  useEffect(() => inspection.reset, []);
+  return <>
+    <div className="prop"><span className="k">{t("预览")}</span><div className="v">
+      <Select label={t("检查")} value={view.channel}
+        onChange={channel => inspection.set({ ...view, channel: channel as Inspection["channel"] })}
+        options={[
+          { value: "final", label: t("预览") },
+          { value: "rgb", label: "RGB" },
+          { value: "alpha", label: t("不透明度") },
+          { value: "depth", label: t("不透明物体深度") },
+        ]} />
+    </div></div>
+    {(view.channel === "rgb" || view.channel === "final") && <div className="prop">
+      <span className="k">{t("曝光")}</span><div className="v">
+        {/* The shader receives 2^EV as a normalized 32-bit float. */}
+        <Num label={t("曝光")} value={view.ev} unit="EV" min={-126} max={127}
+          onChange={v => v !== null && inspection.set({ ...view, ev: v as number })} />
+      </div>
+    </div>}
+  </>;
+}
+
 export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelectLayer, onSoloLayer, onSeek, onUpdate }: {
   item: SceneItem & { vfx: VfxGraph };
   /** Frame of the effect that is shown, counted from its start. */
@@ -158,6 +184,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
           <button type="button" className="btn btn-secondary" onClick={reset}>{t("放弃这次修改")}</button>
         </div>
       )}
+      <FormProvider value={context}><InspectionControls /></FormProvider>
       <Section id="layers" title={t("图层")} count={graph.layers.length} collapsed={sections.collapsed("layers")} onToggle={() => sections.toggle("layers")}>
         <div className="vfx-layers">
           {graph.layers.map((layer, index) => (

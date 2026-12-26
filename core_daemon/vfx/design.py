@@ -15,7 +15,7 @@ from typing import Any
 from .. import designing, input_checks, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
-from . import against, cutout, gas, measure, parts
+from . import against, cutout, gas, measure, parts, schema
 from .compile import compile_design
 from .schema import CATEGORIES, TEXTURE, SpecError, contract, problems
 
@@ -84,6 +84,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         job.update(change=revision, currentDesign=without_pictures(previous))
         if found:
             job["measuredProblems"] = list(found)
+    ask_checks = counted.get("stills") and not counted.get("referenceChecks")
     job.update(counted)
     if view:
         job["view"] = view
@@ -93,6 +94,11 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         guidance,
         "# Format",
         contract(),
+        "If componentContract is present, keep its shared design exactly (including phases, seed, markers and points). "
+        "Produce only the assigned layers, in order. Do not reproduce upstream effects. Use their actual dimensions, poses "
+        "and timing for synchronization. The complete output is checked again in composition." if counted.get("componentContract") else "",
+        "referenceChecks is fixed, do not change the target, framing, time, mask or criteria. Each check sheet shows reference, "
+        "actual and unaligned difference top to bottom. Correct failed metrics and preserve successful ones." if counted.get("referenceChecks") else "",
         "# Answer",
         '{"title": short name in ' + ("the language of the request, " if prompt else f"{current_locale()}, ") +
         f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in CATEGORIES)}, '
@@ -105,6 +111,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
            if filmed else "")
         + (f'"closer": [[from, to], ...] the stretches of the reference video, in seconds, that you want to see picture by picture beside your design; '
            f'{against.CLOSE} pictures are shared among them, [] leaves them to the stretches in which most changes, ' if film else "")
+        + ('"referenceChecks": ' + schema.words(schema.STILL_CHECKS, 1) + ', ' if ask_checks else "")
         + '"graph": ' + ("the design}" if previous is None else f"{parts.FORMAT}}}"),
         "A category or mainColour that is not null is fixed by the user.",
         "" if shown else "There is no reference that a texture can be painted after: leave `reference` out.",
@@ -137,9 +144,12 @@ def _closer(rows, film):
     return []
 
 
-def _answer(raw, previous, category, color, points, markers, filmed, film, shown=None, paid=False):
+def _answer(raw, previous, category, color, points, markers, filmed, film, shown=None, paid=False, counted=None):
     """The checked parts of an answer, and what is wrong with it. `paid`: its notes are kept as they are, so they name no layer."""
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
+    counted = counted or {}
+    if counted.get("stills") and not counted.get("referenceChecks"):
+        fields.add("referenceChecks")
     if not isinstance(raw, dict) or set(raw) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
     wrong = [*(_view(raw["view"], film) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
@@ -168,7 +178,15 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, shown
     notes = []
     if not wrong:
         try:
-            notes = compile_design(nameless(drawn) if paid else drawn).header["notes"]
+            header = compile_design(nameless(drawn) if paid else drawn).header
+            notes = header["notes"]
+            if counted.get("stills"):
+                schema.still_checks(raw.get("referenceChecks", counted.get("referenceChecks")), counted["stills"], graph, header)
+            if contract_ := counted.get("componentContract"):
+                if graph["design"] != contract_["design"]:
+                    wrong.append(SpecError("design", "需要保持 componentContract.design"))
+                if [row["id"] for row in graph["layers"]] != contract_["layers"]:
+                    wrong.append(SpecError("layers", "需要保持 componentContract.layers 顺序和标识"))
         except SpecError as exc:
             wrong.append(exc if previous is None else parts.named(exc, graph))
     if not wrong:
@@ -177,7 +195,7 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, shown
             wrong += [SpecError(f"design.{key}", f"需要名为 {name} 的一项") for name in wanted if name not in graph["design"].get(key, {})]
     if wrong:
         return None, wrong
-    return dict(title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, view=raw.get("view"), closer=raw.get("closer", [])), []
+    return dict(referenceChecks=raw.get("referenceChecks"), title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, view=raw.get("view"), closer=raw.get("closer", [])), []
 
 
 def _textures(graph, previous):
@@ -293,11 +311,11 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     seen = designing.shown(pictures)
     text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
                         labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, shown=shown, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, shown, origin is not None),
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, shown, origin is not None, counted),
                                   files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
     return {
-        **told,
+        **told, "referenceChecks": result["referenceChecks"],
         "name": input_checks.sanitize_name(result["title"], "VFX"), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"], "closer": result["closer"],
         "description": prompt, "notices": [*told["notices"], *result["notes"]],

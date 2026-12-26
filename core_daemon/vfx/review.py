@@ -76,11 +76,16 @@ def _pixels(png):
 
 
 def _layer_frames(header, draws):
-    """Three moments at which a layer has something to draw."""
+    """Sample each populated interval separately, including isolated frames and loop repeats."""
     begin = starts(header)
-    first = min(begin[phase] + d["first"] for phase, d in draws)
-    last = max(begin[phase] + d["first"] + d["frames"] - 1 for phase, d in draws)
-    return [round(first + (last - first) * share) for share in (0.5, 0.2, 0.8)]
+    phases = {p["id"]: p for p in header["phases"]}
+    result = set()
+    for phase, draw in draws:
+        for n in range(phases[phase]["repeats"]):
+            offset = begin[phase] + n * phases[phase]["frames"]
+            for first, last in draw.get("intervals", [(draw["first"], draw["first"] + draw["frames"] - 1)]):
+                result.update(offset + round(first + (last - first) * share) for share in (0.5, 0.2, 0.8))
+    return sorted(f for f in result if f < header["total"])
 
 
 def room(change, extent) -> tuple[float, float]:
@@ -199,7 +204,7 @@ def moments(compiled, check_cancelled=lambda: None) -> list[tuple[float, bytes]]
 
 
 def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None,
-            log=lambda text: None, record=None) -> dict:
+            log=lambda text: None, record=None, checks=(), stills=None) -> dict:
     """`layers` are the visible layers of the design, `films` the reference videos (against.Film), `view` how they were filmed (design.VIEW)
     if that is known, `closer` the stretches of them that whoever designs wants to see closely. `private(name, data)` keeps in place of a
     plain file what shows single layers, and returns where.
@@ -207,6 +212,12 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
     header = compiled.header
     total = header["total"]
     issues, keys = [], key_frames(header, beats)
+    samples, volumes = [], []
+
+    def save(name, data):
+        (folder / name).write_bytes(data)
+        return str(folder / name)
+
     with _on_stage(compiled, check_cancelled) as standing:
         shown, change = {}, {}
         shot, film, nothing, changed = standing.shot, standing.film, standing.nothing, standing.changed
@@ -234,6 +245,11 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
                 return against.opened(film(frame, WIDE, empty=over, **front, **options))
             return against.opened(shot(-1 if over else frame, *size, **{"figures": front["figures"], **camera, **options}))
 
+        def comparison(i, data):
+            keep = private if private and checks[i]["target"]["type"] == "layer" else save
+            return keep(f"check-{i}.png", data)
+
+        checked = against.snapshots(checks, stills, shot, comparison)
         held = [against.hold(one, view, header, shoot, asked=closer, share=1 / len(films), check_cancelled=check_cancelled, log=log) for one in films]
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))
         moving = sorted({*keys, *(round(i * (total - 1) / max(1, count - 1)) for i in range(count))})
@@ -257,30 +273,45 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
                 seconds=round(dearest / FPS, 1), spent=spending(spent[dearest]),
                 layers="、".join(tr("「{name}」{ms} 毫秒", name=layer["name"], ms=f"{ms:.1f}") for ms, layer in shares))})
 
-        def shows(layer, draws, frame, daylight):
-            """A layer that bends what is behind it changes nothing on an empty stage: it is compared with the rest."""
-            bends = any((d.get("look") or {}).get("blend") == "refract" for _, d in draws)
-            by = {**front, "daylight": daylight}
-            alone = film(frame, SMALL, **by, **({} if bends else {"only": layer["id"]}))
-            rest = _pixels(film(frame, SMALL, **by, without=layer["id"])) if bends else nothing(frame, SMALL, **by)
-            return bool((np.abs(_pixels(alone) - rest) > SEEN).any())
-
         for layer in layers:
-            draws = [(phase["id"], d) for phase in header["phases"] for d in phase["draws"] if d["layer"] == layer["id"]]
-            if draws and draws[0][1]["type"] == "shake":
+            ident = layer["id"]
+            draws = [(phase["id"], d) for phase in header["phases"] for d in phase["draws"] if d["layer"] == ident]
+            if layer["kind"] == "shake":
                 continue
-            # A dark layer, such as a stain on the ground, only stands out by day.
-            if not draws or not any(shows(layer, draws, f, light) for light in (0.0, 1.0) for f in _layer_frames(header, draws)):
-                issues.append({"code": "LAYER_UNSEEN", "layerId": layer["id"],
+            bends = any((d.get("look") or {}).get("blend") == "refract" for _, d in draws)
+            seen, contributions = False, []
+            for f in _layer_frames(header, draws):
+                check_cancelled()
+                # Screen at low resolution, then measure at preview resolution with identical camera and seed.
+                for light in (0.0, 1.0):
+                    by = {**front, "daylight": light}
+                    if not bends and not light and changed(f, film(f, SMALL, **by, only=ident), SMALL, **by).max() <= SEEN:
+                        continue
+                    full = _pixels(shown[f] if not light and f in shown else film(f, WIDE, **by))
+                    less = _pixels(film(f, WIDE, **by, without=ident))
+                    coverage = float((np.abs(full - less).max(-1) > SEEN).mean())
+                    alone = None if bends else float((changed(f, film(f, WIDE, **by, only=ident), WIDE, **by) > SEEN).mean())
+                    contributions.append(dict(frame=f, daylight=light, alone=alone, composite=coverage))
+                    if (coverage if bends else alone):
+                        seen = True
+                        break
+            samples.append(dict(layer=ident, samples=contributions, status="visible" if seen else "unseen" if contributions else "unverified"))
+            if not seen:
+                issues.append({"code": "LAYER_UNSEEN", "layerId": ident,
                                "what": tr("图层「{name}」在采样的时刻看不见", name=layer["name"])})
         for layer in layers:
             if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
-                name, _ = gas.remember(layer["size"], layer["field"])
+                name, entry = gas.remember(layer["size"], layer["field"])
                 share = gas.at_sides(name)
+                volumes.append(dict(layer=layer["id"], method="simulated", cache=name, grid=entry["size"],
+                                    frames=entry["frames"], sideFraction=share, bytes=len(gas.png(name)),
+                                    voxels=math.prod(entry["size"]) * entry["frames"]))
                 if share > SIDES:
                     issues.append({"code": "GAS_AT_SIDES", "layerId": layer["id"], "what": tr(
                         "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度",
                         name=layer["name"], share=round(100 * share))})
+            elif layer["kind"] == "volume":
+                volumes.append(dict(layer=layer["id"], method=layer["field"]["type"]))
     if count < min(total, 60):
         log(tr("这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧", seconds=round(pace, 1), n=len(moving)))
 
@@ -297,16 +328,14 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
         issues.append({"code": "CUT_OFF", "layerId": "", "what": tr(
             "最后一帧还有 {share}% 的画面没有消失，结束时会突然断掉", share=round(100 * visible[moving[-1]], 1))})
 
-    def save(name, data):
-        (folder / name).write_bytes(data)
-        return str(folder / name)
-
     frames = [Image.open(io.BytesIO(shown[f])).convert("RGB").resize((480, 270), Image.Resampling.LANCZOS) for f in moving]
     gaps = [b - a for a, b in zip(moving, moving[1:])] + [1]
     motion = io.BytesIO()
     frames[0].save(motion, "WEBP", save_all=True, append_images=frames[1:], duration=[round(1000 * g / FPS) for g in gaps],
                    loop=0, quality=88, method=2)
     return {
+        "checks": checked, "contributions": samples, "volumes": volumes,
+        "contactsPath": (private or save)("contacts.json", json.dumps(compiled.contacts).encode()) if compiled.contacts else None,
         "moments": [{"seconds": round(f / FPS, 2), "path": save(f"moment-{f:04}.png", shown[f])} for f in keys],
         **_compared(held, save, private or save),
         "heroPath": save("stage.png", hero), "motionPath": save("sequence.webp", motion.getvalue()),
@@ -315,3 +344,24 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
         "keyFrames": keys, "peakFrame": peak, "totalFrames": total, "blocked": blocked, "issues": issues,
         "notes": list(header["notes"]), "cost": {**cost(header), "milliseconds": round(spent[dearest], 2)},
     }
+
+
+def profile(compiled, frames, request, check_cancelled):
+    """Synchronized co-located instances. The browser reports unavailable counters as null."""
+    from .particles import fits
+    eye, target = stage.framing(compiled.header["extent"])
+    packed, tests = compiled.pack(), []
+    for item in request["counts"]:
+        check_cancelled()
+        n = item["instances"]
+        fits("profile.counts", (n, math.ceil(len(packed) / 4)))
+        with stage.stage(effects=[stage.Effect(packed)] * n, eye=eye, target=target, check_cancelled=check_cancelled) as shot:
+            measured = shot.profile(frames, WIDE)
+        if [sample["frame"] for sample in measured["samples"]] != frames:
+            raise ValueError("profile.frames")
+        times = [sample["gpuMs"] for sample in measured["samples"]]
+        complete = all(t is not None and t > 0 and math.isfinite(t) for t in times)
+        p95 = float(np.percentile(times, 95)) if complete else None
+        tests.append({**item, **measured, "gpuP50Ms": float(np.median(times)) if complete else None, "gpuP95Ms": p95,
+                      "overBudget": p95 > request["budgetMs"] if complete and "budgetMs" in request else None})
+    return {"frameSize": WIDE, "eye": eye, "target": target, "budgetMs": request.get("budgetMs"), "runs": tests}

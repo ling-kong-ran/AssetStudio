@@ -193,7 +193,7 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
         "sfx": [("sfx.make", True, False), ("sfx.edit", True, True)],
         "ui": [("ui.make", True, False), ("ui.edit", True, True)],
         "scene": [("scene.make", True, False)]}
-    assert set(rows["vfx"]["workflows"][0]["options"]) == {"engines"} and rows["motion"]["workflows"][0]["options"] == {}
+    assert set(rows["vfx"]["workflows"][0]["options"]) == {"engines", "referenceChecks", "assembly", "profile"} and rows["motion"]["workflows"][0]["options"] == {}
     assert "asset id" in rows["sfx"]["accepts"]["target"] and "asset id" not in rows["ui"]["accepts"]["target"]
     assert "target" not in rows["scene"]["accepts"]
     # Paid workflows are not on sale: nothing of them is listed.
@@ -216,6 +216,17 @@ def test_a_workshop_that_is_not_ready_refuses_before_anything_starts(entry, tmp_
     assert "No agent command line" in out["error"]["message"]
     assert not svc.runtime.started
     assert not (store.exports / "agent_attachments").exists()  # nothing staged for a refused run
+
+
+def test_vfx_workshop_passes_explicit_checks_and_component_request(entry, tmp_path: Path):
+    store, svc, _checks, call = entry
+    svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
+    ref = _png(tmp_path / "ref.png")
+    options = {"assembly": "plan", "referenceChecks": [{"type": "style", "picture": 1}],
+               "profile": {"counts": [{"instances": 3}]}}
+    assert call(action="run", workshop="vfx", prompt="Layers", options=options, attachments=[str(ref)])["ok"]
+    workflow, data, _ = svc.runtime.started[0]
+    assert workflow == "vfx.standard" and {k: data[k] for k in options} == options
 
 
 def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) -> None:

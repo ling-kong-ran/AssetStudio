@@ -145,7 +145,7 @@ export default function Viewport(props: ViewportProps) {
       });
     }
     const setLook: SetLook | null = whole ? createSetLook(renderer, latest.current.scene!.quality) : null;
-    const look: Look = setLook ?? createWorkshopLook(renderer);
+    const look: Look = setLook ?? createWorkshopLook(renderer, invalidate);
     const view = createViewCamera(canvas, invalidate), labels = createLabels(host, view);
     const content = createStageContent(look.scene, invalidate, (id, meta) => latest.current.onActorMeta?.(id, meta));
     const gizmo = createMoveGizmo(), ring = createSelectionRing(), anchor = createPreviewAnchor(host);

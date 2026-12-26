@@ -376,3 +376,27 @@ test("把特效直接发送进游戏工程：再发送会更新，改过的文�
   await expect(said).toContainText("已发送到 Godot 工程：");
   expect(files(folder)).toBe(first);
 });
+
+test("诊断视图和曝光只改变观察方式，保留源设计", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await openWorkshop(page);
+  await openDesign(page, "melee_slash");
+  const editor = page.locator(".vfx-editor");
+  const channel = editor.getByRole("combobox", { name: "检查", exact: true });
+  await expect(channel).toHaveValue("final");
+  const before = await placed(page);
+  const canvas = page.getByLabel("可旋转的三维特效预览场景");
+  for (const mode of ["rgb", "alpha", "depth", "final"]) {
+    const count = Number(await canvas.getAttribute("data-render-count"));
+    await channel.selectOption(mode);
+    await expect(channel).toHaveValue(mode);
+    await expect.poll(async () => Number(await canvas.getAttribute("data-render-count"))).toBeGreaterThan(count);
+  }
+  const ev = editor.getByRole("textbox", { name: "曝光", exact: true });
+  await ev.fill("-2");
+  await ev.press("Enter");
+  await expect(ev).toHaveValue("-2");
+  expect(await placed(page)).toEqual(before);
+  expect(errors).toEqual([]);
+});

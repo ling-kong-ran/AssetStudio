@@ -14,7 +14,7 @@ from typing import Any
 
 from ..const import const
 from ..formats import (EASES, SpecError, check, check_fields, choice, curve, fail, fields_in_words, flag, gradient, group,
-                       integer, keys_of, noting, number, options_in_words, points, real, ref, span, text, track, variant,
+                       integer, keys_of, noting, number, options_in_words, points, real, ref, rows, span, text, track, variant,
                        vector, words)
 
 FPS = 30
@@ -206,14 +206,16 @@ SIMULATED = dict(
 )
 
 # ------------------------------------------------------------------------------------------------ layer kinds
+SOURCE = group(dict(
+    layer=ref("layer", LAYER_ID, "particle layer in this phase"),
+    on=choice(("land", "death"), "first plane contact or end of each source particle"),
+), "one emission per event in a non-looping phase; position relative to event. No follow, repeat or attached. "
+   "For whole bodies start is delay from event, no marker. Particle release times count from event.", optional=True)
 KINDS = {
     "particles": dict(
         count=integer(1, 4000, "particles released in total, or per source event when `source` is set"),
         release=vector(0, 1, 2, "share of the layer's length in which they are released, [0, 0] is one burst", rising=True),
-        source=group(dict(
-            layer=ref("layer", LAYER_ID, "particle layer whose events release these"),
-            on=choice(("land", "death"), "event of each source particle"),
-        ), "release at events of another particle layer", optional=True),
+        source=SOURCE,
         area=variant({
             "point": {},
             "sphere": dict(radius=number(0, 50, "radius", "m"), shell=flag("only on the surface")),
@@ -238,9 +240,13 @@ KINDS = {
             "solid": dict(shape=SHAPE, spin=span(0, 3000, "tumbling speed", "deg/s")),
         }, "how each particle is drawn: a picture facing the camera, a picture stretched along its motion, or a body"),
         collide=group(dict(
-            bounce=number(0, 1, "vertical speed kept"),
-            friction=number(0, 1, "horizontal speed lost at each contact"),
-        ), "contact with the ground plane", optional=True),
+            bounce=number(0, 1, "fraction of speed along the normal kept on rebound"),
+            friction=number(0, 1, "fraction of tangential speed lost at each contact"),
+            plane=group(dict(
+                position=vector(-200, 200, 3, "point on the plane", "m"),
+                normal=vector(-1, 1, 3, "non-zero direction towards the permitted half-space"),
+            ), "oriented contact plane in particle simulation space (relative to emitter if attached)", optional=True),
+        ), "contact with y=0 unless a plane is specified", optional=True),
         turbulence=group(dict(
             strength=number(0, 100, "acceleration", "m/s2"),
             scale=number(0.05, 50, "size of the swirls", "m"),
@@ -270,15 +276,18 @@ KINDS = {
         look=group(LOOK, "appearance, the picture runs along the ribbon"),
     ),
     "surface": dict(
+        source=SOURCE,
         size=vector(0.02, 200, 2, "width and depth before the scale track", "m"),
         relief=curve(-20, 20, "height of the brightest part of the mask above the surface", "m", optional=True),
         look=group(LOOK, "appearance"),
     ),
     "mesh": dict(
+        source=SOURCE,
         shape=SHAPE,
         look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top"),
     ),
     "volume": dict(
+        source=SOURCE,
         size=vector(0.02, 200, 3, "size of the box the gas fills", "m"),
         field=variant({
             "simulated": SIMULATED,
@@ -301,6 +310,7 @@ KINDS = {
         ), "gas that catches light", optional=True),
     ),
     "light": dict(
+        source=SOURCE,
         color=gradient("colour over the layer's life"),
         intensity=curve(0, 5000, "candela; divided by the square of the distance in metres, 10 clearly lights dark ground and 100 washes it out"),
         range=number(0.1, 200, "distance at which it has faded out", "m"),
@@ -403,55 +413,10 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
     if graph["version"] != VERSION:
         fail("version", f"只支持版本 {VERSION}")
     design = graph["design"]
-    keys_of(design, (*DESIGN, *LISTS, "locks"), ("phases", "markers"), "design")
-    for key, spec in DESIGN.items():
-        with noting(found):
-            keys_of(design, design, (key,), "design")
-            check(design[key], spec, f"design.{key}", dict(null=True))
-    before = len(found or ())
-    phases = design["phases"]
-    if not isinstance(phases, list) or not phases:
-        fail("design.phases", "需要至少 1 个阶段")
-    names = []
-    for i, phase in enumerate(phases):
-        path = f"design.phases[{i}]"
-        keys_of(phase, ("id", *PHASE), ("id", *PHASE), path)
-        if not isinstance(phase["id"], str) or not ID.fullmatch(phase["id"]) or phase["id"] in names:
-            fail(f"{path}.id", "需要唯一的小写英文标识")
-        names.append(phase["id"])
-        for key, spec in PHASE.items():
-            with noting(found):
-                check(phase[key], spec, f"{path}.{key}", dict(null=True))
-        if phase["repeats"] != 1 and not phase["loop"]:
-            fail(f"{path}.repeats", "只播一次的阶段 repeats 为 1")
-        if phase["fade"] and not phase["loop"]:
-            fail(f"{path}.fade", "只播一次的阶段 fade 为 0，淡入淡出写在图层的 opacity 里")
-    if len(found or ()) > before:
-        return graph  # Layers are measured against the phases, which have to be right first.
-    markers = design["markers"]
-    if not isinstance(markers, dict):
-        fail("design.markers", "需要对象")
-    for name, marker in markers.items():
-        path = f"design.markers.{name}"
-        if not ID.fullmatch(name):
-            fail(path, "名称用小写字母、数字和下划线")
-        keys_of(marker, ("phase", "frame"), ("phase", "frame"), path)
-        if marker["phase"] not in names:
-            fail(f"{path}.phase", f"没有阶段 {marker['phase']}")
-        real(marker["frame"], 0, phase_of(design, marker["phase"])["frames"] - 1, f"{path}.frame", True)
-    points = design.get("points", {})
-    if not isinstance(points, dict):
-        fail("design.points", "需要对象")
-    for name, point in points.items():
-        path = f"design.points.{name}"
-        if not ID.fullmatch(name):
-            fail(path, "名称用小写字母、数字和下划线")
-        check_fields(point, POINT, path, dict(refs=REFS, null=True, phases=names, found=found))
-        if len(found or ()) == before and point["start"] >= phase_of(design, point["phase"])["frames"]:
-            fail(f"{path}.start", f"需要在 0 到 {phase_of(design, point['phase'])['frames'] - 1} 之间")
-    locks = design.get("locks") or []
-    if not isinstance(locks, list) or any(k not in (*DESIGN, *LISTS) for k in locks):
-        fail("design.locks", f"只能锁定 {', '.join((*DESIGN, *LISTS))}")
+    names = shared_design(design, found)
+    if names is None:
+        return graph
+    markers, points = design["markers"], design.get("points", {})
     textures = graph.get("textures") or {}
     if not isinstance(textures, dict):
         fail("textures", "需要对象")
@@ -513,6 +478,7 @@ def _layer(layer, layers, fields, path, ctx, design):
     begin, frames = start_of(layer, design), phase_of(design, layer["phase"])["frames"]
     if not 0 <= begin < frames:
         fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")
+    _source(layer, layers, path, design)
     if layer["kind"] == "volume" and not (layer.get("emission") or layer.get("scattering")):
         fail(path, "体积图层需要 emission 或 scattering")
     if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
@@ -593,8 +559,17 @@ def _particles(layer, layers, path, design):
         top = layer["life"][1] if isinstance(layer["life"], list) else layer["life"]
         if top * FPS > phase["frames"]:
             fail(f"{path}.life", f"循环阶段里粒子寿命不能超过一圈（{phase['frames'] / FPS:.2f} 秒）")
+    plane = (layer.get("collide") or {}).get("plane")
+    if plane and math.hypot(*plane["normal"]) < 1e-9:
+        fail(f"{path}.collide.plane.normal", "需要非零方向")
+
+
+def _source(layer, layers, path, design):
     source = layer.get("source")
     if source:
+        phase = phase_of(design, layer["phase"])
+        if layer.get("follow") or layer.get("repeat") or layer.get("attached") or (layer["kind"] != "particles" and layer.get("marker")):
+            fail(f"{path}.source", "事件位置不能同时跟随、重复或附着，整体触发也不能使用 marker")
         parent = next(l for l in layers if l["id"] == source["layer"])
         if parent["kind"] != "particles":
             fail(f"{path}.source.layer", "只能来自粒子图层")
@@ -688,3 +663,195 @@ MASK, object with type
 {options_in_words(MASKS, 1)}
 SHAPE, object with type
 {options_in_words(GEOMETRY, 1)}"""
+
+# A still establishes spatial constraints only. No motion, guessed crop, threshold, camera or target.
+STILL_CHECKS = rows(dict(type=choice(("style", "match"), "style: manual comparison only; match: measure a specified frame"),
+                         picture=integer(1, math.inf, "REFERENCE number of a still")), None,
+                    "Cover each still explicitly. Use style only for style guidance. Never infer motion from one picture.",
+                    kinds={"style": {}, "match": dict(
+                        target=variant({"composite": {}, "layer": dict(id=text(None, "exact visible layer id"))}, "what to render"),
+                        frame=integer(0, math.inf, "absolute frame of the preview at 30 fps"),
+                        required=flag("must pass for delivery"),
+                        part=vector(0, 1, 4, "left, top, right, bottom fractions of the reference from the top left"),
+                        mask=choice(("none", "alpha"), "whether to weight pixels by reference alpha"),
+                        down=number(-20, 90, "camera pitch down, degrees"),
+                        aim=number(-5, 50, "camera target height at origin in metres"),
+                        width=number(0.5, 200, "width of the crop at the target in metres"),
+                        daylight=number(0, 1, "stage illumination"),
+                        limits=group(dict(
+                            brightness=number(0, 1, "maximum mean absolute luminance error", optional=True),
+                            colour=number(0, 1, "maximum mean absolute RGB error", optional=True),
+                            position=number(0, 1, "maximum luminance centroid shift as a fraction of the diagonal", optional=True),
+                            shape=number(0, 1, "maximum spatial variation distance between normalized luminance maps", optional=True),
+                        ), "choose one or more explicit tolerances justified by the goal"))})
+
+
+def draws_at(header, frame):
+    """A phase's tail may remain visible beside the following phase."""
+    begin = 0
+    for phase in header["phases"]:
+        lasts, local = phase["frames"] * phase["repeats"], frame - begin
+        if local < 0:
+            break
+        begin += lasts
+        if local > lasts + phase["tail"]:
+            continue
+        if phase["loop"]:
+            local %= phase["frames"]
+        for draw in phase["draws"]:
+            intervals = draw.get("intervals", [(draw["first"], draw["first"] + draw["frames"] - 1)])
+            if any(first <= local <= last for first, last in intervals):
+                yield draw
+
+
+def still_checks(value, stills, graph=None, header=None):
+    check(value, STILL_CHECKS, "referenceChecks", dict(null=False))
+    for i, row in enumerate(value):
+        path = f"referenceChecks[{i}]"
+        if row["picture"] not in stills:
+            fail(path + ".picture", f"可用 REFERENCE {sorted(stills)}")
+        if row["type"] == "style":
+            continue
+        l, t, r, b = row["part"]
+        if l >= r or t >= b:
+            fail(path + ".part", "需要左、上、右、下边界，宽高大于零")
+        if not row["limits"]:
+            fail(path + ".limits", "需要至少一项验收判据")
+        if graph and row["target"]["type"] == "layer":
+            if row["target"]["id"] not in [x["id"] for x in graph["layers"] if x.get("visible", True)]:
+                fail(path + ".target.id", f"需要可见的图层，找不到 {row['target']['id']}")
+        if header and row["frame"] >= header["total"]:
+            fail(path + ".frame", f"需要 0 到 {header['total'] - 1} 的帧")
+        if header and row["target"]["type"] == "layer":
+            if not any(draw["layer"] == row["target"]["id"] for draw in draws_at(header, row["frame"])):
+                fail(path + ".frame", f"图层 {row['target']['id']} 在第 {row['frame']} 帧没有绘制记录")
+    if missing := set(stills) - {row["picture"] for row in value}:
+        fail("referenceChecks", f"缺少 REFERENCE {sorted(missing)}，请在 referenceChecks 指定比对关系或明确为 style")
+
+
+def shared_design(design, found=None):
+    """Validate the time and space contract before any component is commissioned."""
+    keys_of(design, (*DESIGN, *LISTS, "locks"), ("phases", "markers"), "design")
+    for key, spec in DESIGN.items():
+        with noting(found):
+            keys_of(design, design, (key,), "design")
+            check(design[key], spec, f"design.{key}", dict(null=True))
+    before = len(found or ())
+    phases = design["phases"]
+    if not isinstance(phases, list) or not phases:
+        fail("design.phases", "需要至少 1 个阶段")
+    names = []
+    for i, phase in enumerate(phases):
+        path = f"design.phases[{i}]"
+        keys_of(phase, ("id", *PHASE), ("id", *PHASE), path)
+        if not isinstance(phase["id"], str) or not ID.fullmatch(phase["id"]) or phase["id"] in names:
+            fail(f"{path}.id", "需要唯一的小写英文标识")
+        names.append(phase["id"])
+        for key, spec in PHASE.items():
+            with noting(found):
+                check(phase[key], spec, f"{path}.{key}", dict(null=True))
+        if phase["repeats"] != 1 and not phase["loop"]:
+            fail(f"{path}.repeats", "只播一次的阶段 repeats 为 1")
+        if phase["fade"] and not phase["loop"]:
+            fail(f"{path}.fade", "只播一次的阶段 fade 为 0，淡入淡出写在图层的 opacity 里")
+    if len(found or ()) > before:
+        return None  # Layers are measured against the phases, which have to be right first.
+    markers = design["markers"]
+    if not isinstance(markers, dict):
+        fail("design.markers", "需要对象")
+    for name, marker in markers.items():
+        path = f"design.markers.{name}"
+        if not ID.fullmatch(name):
+            fail(path, "名称用小写字母、数字和下划线")
+        keys_of(marker, ("phase", "frame"), ("phase", "frame"), path)
+        if marker["phase"] not in names:
+            fail(f"{path}.phase", f"没有阶段 {marker['phase']}")
+        real(marker["frame"], 0, phase_of(design, marker["phase"])["frames"] - 1, f"{path}.frame", True)
+    points = design.get("points", {})
+    if not isinstance(points, dict):
+        fail("design.points", "需要对象")
+    for name, point in points.items():
+        path = f"design.points.{name}"
+        if not ID.fullmatch(name):
+            fail(path, "名称用小写字母、数字和下划线")
+        check_fields(point, POINT, path, dict(refs=REFS, null=True, phases=names, found=found))
+        if len(found or ()) == before and point["start"] >= phase_of(design, point["phase"])["frames"]:
+            fail(f"{path}.start", f"需要在 0 到 {phase_of(design, point['phase'])['frames'] - 1} 之间")
+    locks = design.get("locks") or []
+    if not isinstance(locks, list) or any(k not in (*DESIGN, *LISTS) for k in locks):
+        fail("design.locks", f"只能锁定 {', '.join((*DESIGN, *LISTS))}")
+    return names
+
+
+ASSEMBLY = ("Use 'plan' to request component design, or provide an explicit object: "
+            "{title, category, design: DESIGN, components: [{id, goal, layers: [layer ids in drawing order], after: [upstream component ids], "
+            "locked: boolean}], outputs: [{id, components: [component ids]}], referenceChecks if still pictures, view and closer if videos}. "
+            "All ids unique lower-case identifiers. Each component is independently renderable, has unique texture names and receives "
+            "the shared design verbatim (same origin, metres, +Y up, phases, seed, markers, points and 30fps time base). "
+            "Use after for information needed from a finished upstream component. Never invent undeclared dependencies. "
+            "Specify concrete spatial and temporal interfaces in each goal. Components draw in list order even when execution differs. "
+            "Outputs are independently reusable files in addition to the checked full composition. Use [] for only the composition.")
+
+
+def assembly(value, *, stills, films, checks, category, color):
+    keys = ["title", "category", "design", "components", "outputs"]
+    if stills and not checks:
+        keys.append("referenceChecks")
+    if films:
+        keys.extend(["view", "closer"])
+    keys_of(value, keys, keys, "assembly")
+    check(value["title"], text(None, ""), "assembly.title", dict(null=False))
+    check(value["category"], choice([category] if category else CATEGORIES, ""), "assembly.category", dict(null=False))
+    shared_design(value["design"])
+    if color and value["design"]["color"] != color:
+        fail("assembly.design.color", f"需要 {color}")
+    if not isinstance(value["components"], list) or not value["components"]:
+        fail("assembly.components", "需要组件清单")
+    if not isinstance(value["outputs"], list):
+        fail("assembly.outputs", "需要交付清单")
+
+    def ids(items, where, allow_empty=False):
+        if (not isinstance(items, list) or not (allow_empty or items)
+                or not all(isinstance(i, str) and ID.fullmatch(i) for i in items) or len(set(items)) != len(items)):
+            fail(where, "需要不重复的小写英文标识列表")
+        return items
+
+    layers, waits = [], {}
+    for i, part in enumerate(value["components"]):
+        path = f"assembly.components[{i}]"
+        keys = ("id", "goal", "layers", "after", "locked")
+        keys_of(part, keys, keys, path)
+        check(part["goal"], text(None, ""), path + ".goal", dict(null=False))
+        check(part["locked"], flag(""), path + ".locked", dict(null=False))
+        layers.extend(ids(part["layers"], path + ".layers"))
+        ids([*waits, part["id"]], path + ".id")
+        waits[part["id"]] = set(ids(part["after"], path + ".after", True))
+    ids(layers, "assembly.components.layers")
+    done = set()
+    while waiting := set(waits) - done:
+        ready = {name for name in waiting if waits[name] <= done}
+        if not ready:
+            fail("assembly.components.after", f"缺少来源或循环依赖 {sorted(waiting)}")
+        done |= ready
+    names = []
+    for i, output in enumerate(value["outputs"]):
+        path = f"assembly.outputs[{i}]"
+        keys_of(output, ("id", "components"), ("id", "components"), path)
+        names.append(output["id"])
+        ids(names, path + ".id")
+        if unknown := set(ids(output["components"], path + ".components")) - done:
+            fail(path + ".components", f"没有组件 {sorted(unknown)}")
+    if stills:
+        rows_ = checks or value["referenceChecks"]
+        still_checks(rows_, stills)
+        for row in rows_:
+            if row["type"] == "match" and row["target"]["type"] == "layer" and row["target"]["id"] not in layers:
+                fail("referenceChecks.target.id", f"可用 {layers}")
+
+
+PROFILE = group(dict(
+    counts=rows(dict(instances=integer(1, math.inf, "synchronized instances at the same origin")), None,
+                "one run per count with the same design seed and camera", once="instances"),
+    budgetMs=number(0, math.inf, "maximum P95 GPU frame time in milliseconds", optional=True),
+), "Opt-in playback measurement on the preview machine at 640x360 over the preview key frames. "
+   "No budget judgement without an explicit budget and a complete set of GPU timings.")

@@ -313,3 +313,29 @@ def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str,
         draw.text((left + 7 + 20 * sum((b[1].start, b[2].start) == (high.start, wide.start) for _, b in boxes[:i]), top + 4), mark, fill=(255, 255, 255),
                   font=font, stroke_width=2, stroke_fill=(0, 0, 0))
     return image
+
+
+def still(reference, current, mask, limits):
+    """Unregistered, normalized errors. No centroid exists on a frame with zero light."""
+    rgb, now = [np.asarray(im.convert("RGB"), dtype=float) / 255 for im in (reference, current)]
+    weight = np.asarray(reference.getchannel("A"), float) / 255 if mask == "alpha" else np.ones(rgb.shape[:2])
+    if not weight.any():
+        return {}, None
+    weight /= weight.sum()
+    a, b = [side @ LUMA for side in (rgb, now)]
+    errors = {}
+    if "brightness" in limits:
+        errors["brightness"] = float((weight * abs(a - b)).sum())
+    if "colour" in limits:
+        errors["colour"] = float((weight * abs(rgb - now).mean(-1)).sum())
+    displacement = None
+    if "shape" in limits or "position" in limits:
+        a, b = a * weight, b * weight
+        if a.any() and b.any():
+            delta = b / b.sum() - a / a.sum()
+            if "shape" in limits:
+                errors["shape"] = float(np.abs(delta).sum() / 2)
+            if "position" in limits:
+                displacement = [float(delta.sum(axis) @ np.arange(side)) for axis, side in enumerate(reference.size)]
+                errors["position"] = float(np.linalg.norm(displacement) / np.linalg.norm(reference.size))
+    return errors, displacement

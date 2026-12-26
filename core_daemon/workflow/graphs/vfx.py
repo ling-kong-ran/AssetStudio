@@ -3,6 +3,7 @@ workshop's own player, let a person confirm or change it, then deliver it as a f
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,9 @@ from ..vfx_steps.state import VfxState
 
 DOMAIN = "vfx"
 STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图与气体")), StageSpec("look", tr("预览与确认")), StageSpec("deliver", tr("交付")))
-KEY_STOPS = frozenset({"confirm"})
-EVERY_STOPS = frozenset({"design", "textures", "confirm"})
-INPUT = frozenset({"prompt", "graph", "originPreset", "change", "color", "name", "category", "engines", "attachments"})
+KEY_STOPS = frozenset({"confirm", "component_confirm"})
+EVERY_STOPS = frozenset({"design", "textures", "confirm", "component_design", "component_textures", "component_confirm"})
+INPUT = frozenset({"prompt", "graph", "originPreset", "change", "color", "name", "category", "engines", "attachments", "referenceChecks", "assembly", "profile"})
 WORKED_OUT = frozenset({"pictures", "referencesPath", "textures", "effect", "sealed",
                         "mediaChannel"})  # runs that began before every step looked for its channel itself still have it
 
@@ -44,6 +45,29 @@ NODES = (
     NodeSpec(id="deliver", label=tr("入库与导出"), stage="deliver", fn=steps.deliver, saves=tr("可编辑的特效文件和引擎包"),
              redo=tr("重新写出文件"),
              reads=("effect", "graph", "sealed", "textures", "approved"), writes=("delivered",)),
+)
+
+
+def _component_node(ident):
+    if not ident or ident == "__end__" or ident == "deliver":
+        return "__end__" if ident == "deliver" else ident
+    return f"component_{ident}"
+
+
+def _route_component(state):
+    return _component_node(steps.route(state))
+
+
+COMPONENT = tuple(replace(node, id=_component_node(node.id), next=_component_node(node.next),
+                          routes=tuple(dict.fromkeys(map(_component_node, node.routes))),
+                          route=_route_component if node.route else None) for node in NODES if node.id != "deliver")
+ASSEMBLY = (
+    NodeSpec(id="split", label=tr("拆件规划"), stage="design", by="ai", fn=steps.split, next="wait_components",
+             saves=tr("组件契约"), redo=tr("重新规划"), guided=True, skills=(steps.planning.GUIDE,), writes=("assembly", "components")),
+    NodeSpec(id="wait_components", label=tr("等待各零件建成"), stage="design", hidden=True, fn=steps.wait_components, next="join",
+             route=steps.route, routes=("wait_components",), reads=("assembly",), writes=("components",)),
+    NodeSpec(id="join", label=tr("装配"), stage="design", fn=steps.join, next="design", saves=tr("分阶段、分图层的特效方案"),
+             redo=tr("这一步"), reads=("assembly", "components"), writes=("effect", "graph", "textures", "plan")),
 )
 
 
@@ -85,7 +109,28 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         "prompt": prompt, "category": category, "color": color, "name": name.strip() if name else None,
         "change": change.strip(), "engines": list(dict.fromkeys(engines)), **references,
     }
+    if "profile" in raw:
+        try:
+            schema.check(raw["profile"], schema.PROFILE, "profile", dict(null=False))
+        except schema.SpecError as exc:
+            raise _fail(tr("特效方案不符合格式：{problem}", problem=str(exc))) from exc
+        data["profile"] = raw["profile"]
     graph = raw.get("graph")
+    refs = steps._references(data)
+    if "assembly" in raw:
+        if graph is not None:
+            raise _fail(tr("特效方案不符合格式：{problem}", problem="assembly + graph"))
+        if raw["assembly"] != "plan":
+            found = steps.assembly_problems(raw["assembly"], {**data, "referenceChecks": raw.get("referenceChecks")})
+            if found:
+                raise _fail(tr("特效方案不符合格式：{problem}", problem=str(found[0])))
+        data["assembly"] = raw["assembly"]
+    if "referenceChecks" in raw or (graph and not change and refs and refs.stills):
+        try:
+            schema.still_checks(raw.get("referenceChecks"), refs.stills if refs else {})
+        except schema.SpecError as exc:
+            raise _fail(tr("特效方案不符合格式：{problem}", problem=str(exc))) from exc
+        data["referenceChecks"] = raw["referenceChecks"]
     if graph is None:
         if data["change"]:
             raise _fail(tr("修改意见需要和现有方案 graph 一起提供"))
@@ -97,6 +142,11 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     found = [*schema.problems(steps.planning.with_blanks(graph)), *steps.places(graph, data)] if isinstance(graph, dict) else [tr("需要对象")]
     if found:
         raise _fail(tr("特效方案不符合格式：{problem}", problem=str(found[0])))
+    if data.get("referenceChecks") and not change:
+        try:
+            schema.still_checks(data["referenceChecks"], refs.stills, graph, steps.compile_design(steps.planning.with_blanks(graph)).header)
+        except schema.SpecError as exc:
+            raise _fail(tr("特效方案不符合格式：{problem}", problem=str(exc))) from exc
     data["effect"] = {"name": data["name"], "category": category, "color": color or graph["design"]["color"], "description": prompt}
     paid = None if origin is None else vfx_library.paid_origin(origin.strip())
     if paid is None:
@@ -117,11 +167,13 @@ def digest(state: State) -> dict[str, Any]:
     summary = media_review.summary(summary, preview)
     return {
         "assetId": None, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
+        "referenceStatus": preview.get("referenceStatus", "unverified"),
+        "checks": [{k: v for k, v in row.items() if k != "path"} for row in preview.get("checks", [])],
         "draft": not passed, "unmetNode": None if passed else "confirm", "issues": issues,
         "notices": [*((state.get("plan") or {}).get("notices") or []), *(steps.compared(state) if passed else [])],
         **({"name": state["effect"]["name"], "category": state["effect"]["category"],
             "originPreset": state["effect"].get("originPreset"), "file": delivered["file"],
-            "preview": preview["folder"], "native": [p["target"] for p in delivered["packages"]],
+            "outputs": [{"id": row["id"], "file": row["file"]} for row in delivered.get("outputs", [])], "preview": preview["folder"], "native": [p["target"] for p in delivered["packages"]],
             "packages": [Path(p["path"]).name for p in delivered["packages"]]} if passed else {"native": []}),
     }
 
@@ -132,12 +184,16 @@ DEFINITION = WorkflowDefinition(
     starts="prompt",
     default=True,
     version=2,
-    options={"engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
+    options={"profile": steps.schema.words(steps.schema.PROFILE, 1), "assembly": steps.schema.ASSEMBLY, "referenceChecks": steps.schema.words(steps.schema.STILL_CHECKS, 1),
+             "engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
                         "always delivered."},
     needs=(("agentCli", "dialogueModel"),),
     label=tr("制作特效"),
     summary=tr("按文字、参考图或参考视频设计一个分层特效，确认效果后入库，需要时导出引擎包"),
-    graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES,
+    graphs={"component": GraphSpec(name="component", state=VfxState, entry="component_design", nodes=COMPONENT,
+                                   parent_node="wait_components", output=steps.component_output),
+            "main": GraphSpec(name="main", state=VfxState, entry="design", nodes=(*NODES, *ASSEMBLY),
+                              enter=lambda state: "split" if state.get("assembly") else "design", enters=("split",),
                               output=lambda state: {"passed": bool(state.get("passed") and state.get("delivered")), "assetId": None})},
     stages=STAGES,
     key_stops=KEY_STOPS,

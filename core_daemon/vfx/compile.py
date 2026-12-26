@@ -23,7 +23,6 @@ from .schema import FPS, SpecError, length_of, phase_of, start_of, validate
 
 LUT = 64
 NOISE_CHANNEL = {"clouds": 0, "cells": 1, "streaks": 2, "veins": 3}
-LIFT = 0.004  # metres between ground layers, so they never share a depth
 BEYOND = 1200  # frames a path is known past its phase, for particles that outlive it
 
 
@@ -32,6 +31,7 @@ class Compiled:
     header: dict
     data: bytes
     images: dict = field(default_factory=dict)
+    contacts: list = field(default_factory=list)  # measured facts for review, players need only the baked tables
 
     def pack(self) -> bytes:
         """AVX2 container: magic, header length, header, then the blocks the header points at."""
@@ -84,6 +84,7 @@ class _Build:
         self.recolor, self.load = recolor, load
         self.blob, self.images = _Blob(), {}
         self.geometries, self.gases, self.notes = [], [], []
+        self.contacts = []
         self.by_id = {layer["id"]: layer for layer in graph["layers"]}
         self.sims, self.paths, self.shapes = {}, {}, {}
         self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
@@ -191,8 +192,10 @@ class _Build:
         p = self.at(layer, start_of(layer, self.design) + np.clip(age, 0, layer["length"])) + curves.rotate(q, offset)
         return p, curves.quat_mul(q, np.tile(turn, (len(t), 1))), self.scales(layer, t)
 
-    def bodies(self, layer, lift=0.0):
+    def bodies(self, layer):
         """Rows of a layer that is drawn as whole copies."""
+        if layer.get("source"):
+            return self.responses[layer["id"]]
         offsets, turn, size, delay = self.copies(layer)
         first, last = self.window(layer, int(delay.max()))
         frames = np.arange(first, last + 1)
@@ -204,7 +207,7 @@ class _Build:
                 age = age % total
             alive = (age >= 0) & (age <= length)
             p, q, s = self.pose(layer, age, offsets[i], turn[i])
-            rows[:, i, :3] = p + [0, lift, 0]
+            rows[:, i, :3] = p
             rows[:, i, 3] = np.where(alive, np.clip(age / length, 0, 1), -1)
             rows[:, i, 4:8] = q
             rows[:, i, 8:11] = s[:, None] * size[i]
@@ -274,6 +277,9 @@ class _Build:
         if kind in ("instances", "volume"):
             seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
             self.cover(seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
+            active = np.any(rows[..., 3] >= 0, axis=1)
+            edges = np.flatnonzero(np.diff(np.r_[False, active, False])).reshape(-1, 2)
+            more["intervals"] = [[first + int(a), first + int(b) - 1] for a, b in edges]
         self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type=kind, first=first,
                                frames=len(rows), count=rows.shape[1], rows=self.blob.add(rows) // 4, length=layer["length"],
                                attached=layer["attached"] if layer["kind"] == "particles" else True,
@@ -333,6 +339,16 @@ class _Build:
         if len(births):
             at = None if owner is None else events["p"][owner] + curves.track(layer["position"], t, 3)
             sim = particles.simulate(layer, gen, births, origin, turn, scale, at)
+            if layer.get("collide"):
+                ids = np.flatnonzero(sim["landed"] >= 0)
+                frame = births[ids] + sim["landed"][ids]
+                position = sim["contact"][ids]
+                if layer["attached"] and len(ids):
+                    position += self.at(layer, frame)
+                self.contacts.extend(dict(layer=ident, particle=int(i), plane=layer["collide"].get("plane"),
+                                          phase=layer["phase"], frame=float(f), position=p.tolist(),
+                                          normal=sim["normal"].tolist(), relativeVelocity=sim["incoming"][i].tolist())
+                                     for i, f, p in zip(ids, frame, position))
         else:
             sim = dict(births=births, life=np.zeros(0, int))
         self.sims[ident] = sim
@@ -345,16 +361,37 @@ class _Build:
             return dict(frame=np.zeros(0), p=np.zeros((0, 3)))
         age = sim["landed"] if on == "land" else sim["life"]
         ok = age >= 0
-        p = sim["p"][np.minimum(age[ok], len(sim["p"]) - 1), np.arange(n)[ok]]
+        p = sim["contact"][ok] if on == "land" else sim["p"][age[ok], np.arange(n)[ok]]
         if parent["attached"]:
             p = p + self.at(parent, sim["births"][ok] + age[ok])
         frame = sim["births"][ok] + age[ok]
         inside = frame < self.phase["frames"]
         return dict(frame=frame[inside], p=p[inside])
 
+    def respond(self, layer):
+        source = layer["source"]
+        events = self.events(self.by_id[source["layer"]], source["on"])
+        if not len(events["frame"]):
+            self.notes.append(tr("{layer}：来源图层没有产生事件，这一层不会出现", layer=layer["name"]))
+            return False
+        start = events["frame"] + layer["start"]
+        length = layer["length"]
+        first, last = int(np.floor(start.min())), int(np.ceil(start.max())) + length
+        shape = (last - first + 1, len(start), 12)
+        particles.fits(f"layers.{layer['id']}.source", (*shape[:2], 28 if layer["kind"] == "volume" else 12), self.blob.size)
+        rows = np.zeros(shape, "f4")
+        age = np.arange(first, last + 1)[:, None] - start
+        t = np.clip(age.ravel() / length, 0, 1)
+        rows[..., :3] = curves.track(layer["position"], t, 3).reshape(*shape[:2], 3) + events["p"]
+        rows[..., 3] = np.where((age >= 0) & (age <= length), age / length, -1)
+        rows[..., 4:8] = self.turns(layer, t).reshape(*shape[:2], 4)
+        rows[..., 8:11] = self.scales(layer, t).reshape(*shape[:2], 1)
+        rows[..., 11] = length / FPS
+        self.responses[layer["id"]] = rows, first
+        return True
+
     def surface(self, layer):
-        order = self.graph["layers"].index(layer)
-        rows, first = self.bodies(layer, LIFT * (1 + order))
+        rows, first = self.bodies(layer)
         rows[..., 8] *= layer["size"][0]
         rows[..., 10] *= layer["size"][1]
         if layer.get("relief") is not None:
@@ -557,12 +594,14 @@ class _Build:
 
     def play(self, phase):
         self.phase, self.lights, self.draws = phase, [], []
-        self.sims, self.paths = {}, {}
+        self.sims, self.paths, self.responses = {}, {}, {}
         layers = [l for l in self.graph["layers"] if l.get("visible", True) and l["phase"] == phase["id"]]
         # Lights first: volumes catch the light of the same effect.
         for layer in sorted(layers, key=lambda l: l["kind"] != "light"):
             if phase["loop"] and start_of(layer, self.design) + layer["length"] > phase["frames"]:
                 raise SpecError(f"layers.{layer['id']}.length", "循环阶段里图层不能超出阶段长度")
+            if layer["kind"] != "particles" and layer.get("source") and not self.respond(layer):
+                continue
             getattr(self, layer["kind"])(layer)
         self.draws.sort(key=lambda d: d["order"])
         if phase["loop"]:
@@ -583,7 +622,7 @@ class _Build:
         header = dict(version=3, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], low=round(self.low, 3), memory=self.memory, markers=d["markers"],
                       points=points, phases=phases,
                       geometries=self.geometries, gases=self.gases, notes=self.notes)
-        return Compiled(header, b"".join(self.blob.parts), self.images)
+        return Compiled(header, b"".join(self.blob.parts), self.images, self.contacts)
 
 
 def compile_design(graph, *, color=None, load=None) -> Compiled:

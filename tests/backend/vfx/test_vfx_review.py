@@ -377,3 +377,58 @@ def test_another_design_takes_the_place_of_an_effect_on_an_open_stage(page_brows
         fresh = take(shot)
     assert np.abs(changed - fresh).max() <= 2 and np.abs(before - again).max() <= 2
     assert (np.abs(changed - before).max(-1) > 20).sum() > 50
+
+
+def test_disjoint_draws_are_sampled_in_their_own_intervals():
+    header = dict(total=120, phases=[dict(id="a", frames=120, repeats=1)])
+    assert review._layer_frames(header, [("a", dict(first=1, frames=110, intervals=[[1, 1], [110, 110]]))]) == [1, 110]
+
+
+def test_explicit_reference_crops_and_unaligned_metrics(tmp_path, scene):
+    from test_workflow_vfx_graph import match
+
+    image = Image.new("RGB", (240, 120), (10, 10, 10))
+    image.paste((200, 200, 200), (0, 0, 60, 60))
+    image.save(tmp_path / "source.png")
+    limits = {"position": 0.05, "brightness": 0.05, "shape": 0.05}
+    left = match(part=[0, 0, 0.5, 1], limits=limits)
+    right = match(frame=3, part=[0.5, 0, 1, 1], limits=limits)
+    _, _, seen = look(tmp_path, checks=[left, right], stills={1: str(tmp_path / "source.png")})
+    bad, good = seen["checks"]
+    assert bad["status"] == "failed" and bad["frame"] == 3
+    assert good["status"] == "passed" and set(good["measured"]) == set(limits)
+    assert bad["alignment"] == "none" and bad["rawOffsetPx"][0] < 0
+    assert Path(good["path"]).is_file() and Path(bad["path"]).is_file()
+
+
+def test_playback_profile_never_substitutes_submit_time_for_gpu_time(monkeypatch):
+    @contextlib.contextmanager
+    def measured(*, effects, **params):
+        def capture():
+            pass
+
+        def profile(frames, size):
+            assert size == review.WIDE
+            return {"samples": [{"frame": f, "submitMs": 1, "gpuMs": None if len(effects) == 1 and f == 3 else len(effects)}
+                                for f in frames]}
+
+        capture.profile = profile
+        yield capture
+
+    monkeypatch.setattr(stage, "stage", measured)
+    compiled = compile_design(json.loads((FIXTURES / "melee_slash.json").read_text(encoding="utf8"))["graph"])
+    counts = [{"instances": n} for n in (1, 10, 30)]
+    runs = review.profile(compiled, [3, 6], {"counts": counts, "budgetMs": 15}, lambda: None)["runs"]
+    assert [r["overBudget"] for r in runs] == [None, False, True]
+    assert [r["gpuP95Ms"] for r in runs] == [None, 10, 30]
+    assert all(r["overBudget"] is None for r in review.profile(compiled, [3, 6], {"counts": counts}, lambda: None)["runs"])
+
+
+def test_reference_layer_respects_the_last_tail_and_gaps():
+    phase = dict(frames=3, repeats=1, loop=False)
+    header = dict(phases=[dict(phase, tail=2, draws=[dict(type="instances", layer="out", first=1, frames=5,
+                                                          intervals=[[1, 1], [4, 5]])]),
+                          dict(phase, tail=0, draws=[dict(type="instances", layer="in", first=0, frames=3)])])
+    assert against.there(header, 2) == []
+    assert against.there(header, 3) == ["in"]
+    assert against.there(header, 5) == ["out", "in"]

@@ -17,6 +17,12 @@ class VfxState(TypedDict, total=False):
     name: str | None
     engines: list[str]
     pictures: list[dict[str, Any]]  # references: {"path", "seconds"}, a moment of a video also {"film"}: the video itself
+    profile: dict[str, Any]
+    referenceChecks: list[dict[str, Any]]
+    assembly: str | dict[str, Any]
+    components: dict[str, Any]
+    componentContract: dict[str, Any]
+    gasRuns: dict[str, Any]
     referencesPath: str | None  # all of them on one sheet, when there are several
     # The effect: name, category, colour, the paid preset it came from (`originPreset`), if any, and its design.
     effect: dict[str, Any]

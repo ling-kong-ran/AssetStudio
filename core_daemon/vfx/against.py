@@ -16,7 +16,7 @@ from ..const import const, shown as shown_limit
 from ..designing import Picture
 from ..i18n import tr
 from . import compare, film, measure, movement, stage
-from .schema import FPS
+from .schema import FPS, draws_at
 
 WIDE = 400  # longer side of a picture that stands beside its reference
 LARGE = 640  # of one that is shown with its differences
@@ -139,16 +139,7 @@ def as_filmed(view, reference: Image.Image, longer: int) -> tuple[tuple[int, int
 
 def there(header, frame, *, shakes: bool = False) -> list[str]:
     """The layers that have something to draw at a preview frame, in the order they are drawn. `shakes`: also those that only throw the camera."""
-    out, begin = [], 0
-    for index, phase in enumerate(header["phases"]):
-        lasts, at = phase["frames"] * phase["repeats"], frame - begin
-        begin += lasts
-        endless = index == len(header["phases"]) - 1 and phase["loop"]
-        for draw in phase["draws"]:
-            on = 0 <= at < lasts + (0 if endless else phase["tail"]) if phase["loop"] else draw["first"] <= at < draw["first"] + draw["frames"]
-            if on and (shakes or draw["type"] != "shake") and draw["layer"] not in out:
-                out.append(draw["layer"])
-    return out
+    return list(dict.fromkeys(draw["layer"] for draw in draws_at(header, frame) if shakes or draw["type"] != "shake"))
 
 
 def _within(shape, box) -> tuple[slice, slice]:
@@ -382,3 +373,35 @@ def _marked(moment: Moment, at: int, found: list[compare.Difference], loud: floa
     boxes = [(str(i), one.box) for i, one in enumerate(found, 1) if one.box[0].start <= at < one.box[0].stop]
     return Picture(f"{moment.seconds:g} s: REFERENCE, CURRENT, DIFFERENCE",
                    encoded(_joined([reference, moment.current, compare.picture(reference, moment.current, boxes, loud, places)], down=False)))
+
+
+def snapshots(checks, stills, shot, save=None):
+    """Fixed camera in stage space. Each sample keeps its actual crop and frame beside the unaligned error image."""
+    rows = []
+    for i, check in enumerate(checks):
+        path = stills[check["picture"]]
+        if check["type"] == "style":
+            if save:
+                rows.append({**check, "status": "manual", "path": save(i, encoded(Image.open(path).convert("RGBA")))})
+            continue
+        with Image.open(path) as image:
+            crop = wanted(image.convert("RGBA"), check)
+        if min(crop.size) < 1:
+            raise ValueError(f"referenceChecks[{i}].part: {crop.size} px")
+        size, camera = as_filmed(check, crop, LARGE)
+        reference = crop.resize(size, Image.Resampling.LANCZOS)
+        layer = check["target"].get("id")
+        current = opened(shot(check["frame"], *size, **camera, only=layer, figures=(), daylight=check["daylight"]))
+        values, shift = compare.still(reference, current, check["mask"], check["limits"])
+        missing = sorted(set(check["limits"]) - values.keys())
+        failed = [key for key, value in values.items() if value > check["limits"][key]]
+        row = {**check, "status": "unverified" if missing else "failed" if failed else "passed",
+               "missing": missing, "failed": failed, "measured": values, "size": size, "camera": camera,
+               "rawOffsetPx": shift, "alignment": "none"}
+        if save:
+            diff = compare.picture(reference, current)
+            if check["mask"] == "alpha":
+                diff = Image.composite(diff, Image.new("RGB", size), reference.getchannel("A"))
+            row["path"] = save(i, encoded(_joined([reference.convert("RGB"), current, diff], down=True)))
+        rows.append(row)
+    return sorted(rows, key=lambda row: max(row.get("measured", {}).values(), default=-1), reverse=True)
