@@ -98,6 +98,7 @@ FORMS = [
     {"cases": [{"when": {"any": [{"value": F("input.kind"), "in": ["a"]}, {"not": {"value": F("input.left"), "given": True}}]}, "use": []}, {"use": F("input.left")}]},
     {"cases": [{"when": {"all": [{"value": F("input.more"), "given": True}, {"value": F("input.more.note"), "given": True}]}, "use": [F("input.more.picture")]}, {"use": []}]},
     {"join": [F("input.left"), F("input.right")], "by": "key"}, {"join": [F("input.left"), [{"key": "k9", "note": "own"}]], "by": "key"},
+    {"join": [F("input.left"), F("input.right")], "by": None}, {"join": [["x"], F("input.left.*.key"), []], "by": None},
     {"fill": "prompts/a.md", "values": {"name": F("input.name"), "count": F("input.count"), "more": F("input.more.note")}},
 ]
 
@@ -200,6 +201,18 @@ def test_joined_lists_keep_what_both_say():
     node, _ = form({"join": [F("input.left"), F("input.right")], "by": "key"})
     now = v.Now({"input": {"left": [{"key": "a", "note": "larger"}, {"key": "b", "note": ""}], "right": [{"key": "b", "note": "darker"}, {"key": "a", "note": "redder"}]}}, str, str)
     assert node.value(now) == [{"key": "a", "note": "larger\nredder"}, {"key": "b", "note": "darker"}]
+
+
+def test_lists_without_a_key_stand_one_after_the_other():
+    node, faults = form({"join": [["x"], F("input.left.*.key"), F("input.right.*.key")], "by": None})
+    now = v.Now({"input": {"left": [{"key": "a"}, {"key": "b"}], "right": [{"key": "a"}]}}, str, str)
+    assert node.value(now) == ["x", "a", "b", "a"]
+    kind = node.type(known(faults))
+    assert (kind.kind, kind.items.kind, kind.least, kind.most) == ("array", "string", 1, 7) and not faults.found
+    for wrong, said in ((F("input.name"), "must be a list"), ([1], "of one type")):
+        node, faults = form({"join": [["x"], wrong], "by": None})
+        node.type(known(faults))
+        assert said in str(faults.found)
 
 
 def test_a_step_that_has_not_run_is_never_read_as_nothing():

@@ -356,6 +356,9 @@ def test_a_person_sees_all_screens_and_decides_for_each(runtime, store, model):
     # What came back the same from the layout is not drawn again, and what a person asked for is not looked at again when nothing is wrong.
     assert (len(model.of("draw", "cards")), len(model.of("draw", "write")), len(model.of("draw", "shelf")), len(model.of("look", "cards"))) == (1, 1, 3, 1)
     assert model.of("layout", None)[1][0]["change"] == "the shelf taller" and model.of("draw", "shelf")[2][0]["change"] == "the shelf taller"
+    # Whoever changes the layout or draws a screen anew sees what the person saw.
+    assert "pictures" not in model.of("layout", None)[0][0] and model.of("layout", None)[1][0]["pictures"] == ["CURRENT Postcards", "CURRENT Write one", "CURRENT The shelf"]
+    assert ["EARLIER DRAWING" in job.get("pictures", []) for job, _ in model.of("draw", "shelf")] == [False, False, True] and "The picture EARLIER DRAWING shows this one" in model.of("draw", "shelf")[2][1]
 
 
 def test_other_values_of_the_look_reach_every_screen_without_drawing_it_again(runtime, store, model):
@@ -385,6 +388,7 @@ def test_a_person_confirms_the_layout_when_every_step_asks(runtime, store, model
 
     run, _ = drive(runtime, "ui.make", {"prompt": "x"}, answering(plan, {"action": "abort"}), mode="every")
     assert run["status"] == "cancelled" and model.kinds() == [("layout", None)] * 2 and model.of("layout", None)[1][0]["change"] == "fewer words"
+    assert "pictures" not in model.of("layout", None)[1][0]  # nothing is drawn yet
     assert not ui_vector.list_projects(store)["projects"]
 
 

@@ -37,6 +37,7 @@ class ScreenState(TypedDict, total=False):
     pictures: list[dict[str, Any]]   # references: {"path", "seconds"}
     beside: list[dict[str, str]]     # {"label", "path"}: finished screens this one stands beside
     change: str                      # what a person asked for
+    earlier: str | None              # the picture of this screen before its layout changed
     known: list[dict[str, Any]]      # issues that were there before this work
     without: list[str]               # elements of the layout a person had taken away
     words: bool                      # the texts are still those of the layout
@@ -59,6 +60,11 @@ def _beside(state: ScreenState) -> list[designing.Picture]:
     return [designing.Picture(f"SCREEN {row['label']}", Path(row["path"]).read_bytes()) for row in state.get("beside") or []]
 
 
+def _earlier(state: ScreenState) -> designing.Picture | None:
+    path = state.get("earlier")
+    return designing.Picture("EARLIER DRAWING", Path(path).read_bytes()) if path else None
+
+
 def draw(state: ScreenState) -> dict[str, Any]:
     ctx: Any = gates.context()
     document, looking = state["document"], bool(state.get("looking"))
@@ -73,7 +79,7 @@ def draw(state: ScreenState) -> dict[str, Any]:
     common: dict[str, Any] = {"others": state.get("others") or [], "files_": state.get("files"), "on_call": asked}
     if new:
         result = planning.draw(ctx.store, state["request"], state["screen"], state["look"], document=document, parts=state.get("parts") or [], languages=state.get("languages") or [],
-                               change=state.get("change") or "", pictures=[*references, *_beside(state)], **common)
+                               change=state.get("change") or "", earlier=_earlier(state), pictures=[*references, *_beside(state)], **common)
         return {"document": result["document"], "change": "", "plan": _plan(result), "goto": "", "notices": result["notices"]}
     limits = Scope(tuple(state.get("nodes") or ()), state.get("fixed") or {}, frame=bool(state.get("screen")))
     try:

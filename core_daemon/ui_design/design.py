@@ -190,17 +190,22 @@ def _both(texts, new):
 
 
 def draw(store, request: str, screen: dict[str, Any], look: str, *, document: dict[str, Any], parts=(), others=(), languages=(), files_=None, change: str = "",
-         pictures=(), invoke=None, on_call=None) -> dict[str, Any]:
+         earlier: designing.Picture | None = None, pictures=(), invoke=None, on_call=None) -> dict[str, Any]:
     """A new screen. `document`: tables and components it draws with, without artboards. `parts`: rows of the layout this screen is made from; the ones the
-    document lacks are made along with it. `others`: the other screens of the layout, as rows with id, name and purpose. `change`: what a person said."""
+    document lacks are made along with it. `others`: the other screens of the layout, as rows with id, name and purpose. `change`: what a person said,
+    who had seen `earlier`, the screen as it was drawn from the layout before this one."""
     guidance, trace = designing.chapter(GUIDE, store)
+    pictures = [*pictures, *([earlier] if earlier else [])]
     labels = [picture.label for picture in pictures]
     job = {"request": request, "look": look, "screen": screen, "parts": list(parts), "otherScreens": list(others), "languages": list(languages), "document": _known(document),
            "files": files_, "pictures": labels, "projectBrief": designing.brief(store), "change": change}
-    answer = [NEW_ANSWER, "`change` is what a person said about an earlier drawing of this screen, which is not kept." if change else "",
+    said = (f"`change` is what a person said about the screens as they were drawn before the layout was changed. The picture {earlier.label} shows this one. Its nodes are gone, "
+            "so draw all of it again; where neither `change` nor the layout asks for something else it looks as it did.") if earlier else \
+        "`change` is what a person said about the screens drawn before. This one is new." if change else ""
+    answer = [NEW_ANSWER, said,
               "Every text with letters in it gets a `key`, also a name that stays the same, and `new.texts` has it in each of `languages`." if languages else ""]
     question = _instruction(guidance, "Draw one interface screen of a game from its layout.", answer, labels, job)
-    result, calls = designing.ask(store, question, lambda raw: _drawn(store, raw, document, screen, parts, languages), study=designing.sheet(list(pictures)), invoke=invoke, on_call=on_call)
+    result, calls = designing.ask(store, question, lambda raw: _drawn(store, raw, document, screen, parts, languages), study=designing.sheet(pictures), invoke=invoke, on_call=on_call)
     return {**designing.told(store, trace, calls), "document": result}
 
 
