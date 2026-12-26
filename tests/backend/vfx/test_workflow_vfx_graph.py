@@ -552,7 +552,7 @@ def after(*places, prompts=("the ring", "the other ring")):
     for number, (place, prompt) in enumerate(zip(places, prompts)):
         graph["layers"].append({**copy.deepcopy(layer), "id": f"copy_{number}"})
         graph["layers"][-1]["look"]["mask"]["texture"] = f"ring_{number}"
-        graph["textures"][f"ring_{number}"] = {"prompt": prompt, **({"reference": place} if place else {})}
+        graph["textures"][f"ring_{number}"] = {"prompt": prompt, **({"reference": copy.deepcopy(place)} if place else {})}
     layer["look"]["mask"]["texture"] = "ring_0"
     return graph
 
