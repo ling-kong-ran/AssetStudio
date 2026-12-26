@@ -147,7 +147,9 @@ export function belongsToMode(asset: ProductionAsset, mode: "model" | "motion"):
   return MODEL_CATEGORIES.has(cat);
 }
 
-export function useProduction(mode:"model"|"motion"){
+/** `onMade` hears of an asset that a job started here has just made. */
+export function useProduction(mode:"model"|"motion", onMade?:(assetId:string)=>void){
+  const made=useRef(onMade);made.current=onMade;
   const key=projectDraftKey("asset-studio.pending."+mode);
   const [loaded,setLoaded]=useState(false);
   const selectionKey=projectDraftKey("asset-studio.selection."+mode);
@@ -229,6 +231,7 @@ export function useProduction(mode:"model"|"motion"){
           if(data.status==="succeeded"&&data.asset?.id){
             setNotice([t("{label}完成",{label:job!.label}),...(data.asset.warnings??[])].join(" · "));
             window.dispatchEvent(new Event("studio-assets-changed"));
+            made.current?.(data.asset.id);
             void refresh(data.asset.id);
           } else setError(data.error||t("任务结束，未收到资产结果"));
           return;

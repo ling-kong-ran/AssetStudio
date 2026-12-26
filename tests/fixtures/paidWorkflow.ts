@@ -7,7 +7,14 @@ import { servePresets, type Row } from "./presets";
 // they are refused with, and one run with its use. The public part is that of the sample package of the backend tests
 // (tests/backend/helpers/data/workflow_package); tests/backend/workflow/test_workflow_package_build.py keeps the file the same as what the daemon makes of it.
 
-export const FRONT = JSON.parse(readFileSync("tests/fixtures/workflowPackageFront.json", "utf8")) as PackageFront;
+/** The sample as it is: its form has a field for what is marked in the 3D workshop, and its steps say in which kind of run they come up. */
+export const MARKED = JSON.parse(readFileSync("tests/fixtures/workflowPackageFront.json", "utf8")) as PackageFront;
+/** The same as a package of any workshop, which takes nothing that is marked: the field is one like the others, and no step says more. */
+export const FRONT: PackageFront = {
+  ...MARKED,
+  input: Object.fromEntries(Object.entries(MARKED.input).map(([id, { box, ...field }]) => [id, box && box !== "mark" ? { ...field, box } : field])),
+  graphs: Object.fromEntries(Object.entries(MARKED.graphs).map(([id, graph]) => [id, { ...graph, steps: graph.steps.map(({ when: _, ...step }) => step) }])) as PackageFront["graphs"],
+};
 export const PRICE = 40;
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
@@ -31,7 +38,7 @@ export function paidRow(extra: Partial<Row> & { front?: PackageFront } = {}): Ro
   return {
     id: "workflow.guide", assetId: "workflow.guide", family: "workflow", name, description, i18n: { "zh-CN": { name, description } },
     tags: [], tagLabels: [], drop: null, thumb: false, bundled: false, delisted: false, tier: "paid", price: PRICE, access: "per_use", state: "locked", unlocked: false,
-    subscriptionRequired: false, subscriptionLapsed: false, progress: null, domain: "vfx", starts: "prompt", version: 1, versionId: "v1", front: FRONT, ...extra,
+    subscriptionRequired: false, subscriptionLapsed: false, progress: null, domain: "vfx", version: 1, versionId: "v1", front: FRONT, ...extra,
   } as Row;
 }
 
@@ -63,22 +70,22 @@ export class PaidDaemon {
 
   constructor(public domain: WorkflowDomain = "vfx", rows: Row[] = [paidRow({ domain })]) {
     this.rows = rows;
-    this.free = [["prompt", ".make", "交给 Agent 做"], ["edit", ".edit", "修改"]].map(([starts, end, label]) => ({
-      id: domain + end, domain, label, starts, default: true, version: 1, summary: "", stages: [{ id: "make", label: "制作" }], keyStops: [], everyStops: [],
-      nodes: [{ id: "make", label: "制作", stage: "make", by: "ai", saves: "", redo: "", canReview: false, skills: [], returnsTo: [], nextNodes: [], hears: [], exports: false }],
-    }) as unknown as WorkflowDefinition);
+    this.free = [{
+      id: domain + ".standard", domain, label: "自带的", version: 1, summary: "", stages: [{ id: "make", label: "制作" }], keyStops: [], everyStops: [],
+      nodes: [{ id: "make", label: "制作", stage: "make", by: "ai", saves: "", redo: "", when: ["new", "change"], canReview: false, skills: [], returnsTo: [], nextNodes: [], hears: [], exports: false }],
+    } as unknown as WorkflowDefinition];
   }
 
   definition(row: Row): WorkflowDefinition {
-    const front = row.front as PackageFront, steps = front.graphs.main.steps as Array<{ id: string; kind: string; stage: string; label: Said; leads: Array<string | null>; stop: string | null; reads: string[]; exports: boolean }>;
+    const front = row.front as PackageFront, steps = front.graphs.main.steps as Array<{ id: string; kind: string; stage: string; label: Said; leads: Array<string | null>; stop: string | null; reads: string[]; when?: string[]; exports: boolean }>;
     const said = (texts: Said) => texts[this.locale] ?? texts.en;
     const by: Record<string, string> = { person: "person", ask: "ai", draw: "ai", agent: "ai" };
     return {
-      id: row.id, domain: row.domain, label: row.name, summary: row.description, starts: "prompt", default: false, version: row.version,
+      id: row.id, domain: row.domain, label: row.name, summary: row.description, version: row.version,
       stages: (front as unknown as { stages: Array<{ id: string; label: Said }> }).stages.map((stage) => ({ id: stage.id, label: said(stage.label) })),
       keyStops: steps.filter((s) => s.stop === "key" || s.stop === "always").map((s) => s.id), everyStops: steps.filter((s) => s.stop).map((s) => s.id),
       nodes: steps.map((s, n) => ({
-        id: s.id, label: said(s.label), stage: s.stage, by: by[s.kind] ?? "program", saves: "", redo: "", canReview: s.stop !== null, skills: [], hears: s.reads, exports: s.exports,
+        id: s.id, label: said(s.label), stage: s.stage, by: by[s.kind] ?? "program", saves: "", redo: "", when: s.when ?? ["new"], canReview: s.stop !== null, skills: [], hears: s.reads, exports: s.exports,
         returnsTo: s.leads.filter((to) => to && steps.findIndex((one) => one.id === to) < n), nextNodes: s.leads.filter((to) => to && steps.findIndex((one) => one.id === to) > n),
       })),
     } as unknown as WorkflowDefinition;
@@ -94,7 +101,7 @@ export class PaidDaemon {
     })) as unknown as WorkflowNode[];
     const over = status === "completed";
     this.run = {
-      id: "p1", workflow: defn.id, workflowVersion: 1, workflowLabel: defn.label, fits: true, domain: this.domain, title: "厨房里的东西", status, currentNode: at,
+      id: "p1", workflow: defn.id, workflowVersion: 1, workflowLabel: defn.label, fits: true, unfit: null, domain: this.domain, title: "厨房里的东西", status, currentNode: at,
       currentLabel: defn.nodes[place]?.label ?? null, assetId: null, error: null, createdAt: now - 90, updatedAt: now, mode: "key", paid: !free, ended: false, closed: false, recoverable: !over, restartable: true,
       pending: 0, passed: over ? true : null, touchUp: false, deliveries: [], stopping: false, refundUntil: free ? [] : (row.front as PackageFront).cloud.first, input: {}, stages: defn.stages, nodes, children: [],
       interrupts: [], history: [], doubts: [], spent: {}, policy: { mode: "key", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0, ...more,

@@ -1123,8 +1123,8 @@ export function useDirector(input: DirectorInput) {
       const asked = exported(target);
       setExportResult(null);
       try {
-        const workflow = await workflowWithoutForm("scene", "action");
-        await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { ...asked, ...agreed }, asked.name));
+        const workflow = await workflowWithoutForm("scene");
+        await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { deliver: { ...asked, ...agreed } }, asked.name));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));
       }

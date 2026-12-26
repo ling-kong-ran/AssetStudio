@@ -67,7 +67,7 @@ const samePlaces = async (page: Page, artboard = "screen") => {
 test("一份可以制作的物品清单：改一项、改组件、改状态，每次改动撤销一步", async ({ page }) => {
   await open(page, CRAFTING);
   // The steps of the workflow are there while nothing runs.
-  await expect(page.locator(".uiv-root").getByText("修改界面").first()).toBeVisible();
+  await expect(page.locator(".uiv-root").getByRole("list", { name: /工作流/ })).toContainText("预览与确认");
   const items = async () => (await saved(page)).artboards[0].root.children![0].items!.map((item) => (item.title?.text ?? null) as string | null);
 
   await node(page, "list/1/title").click();
@@ -291,16 +291,28 @@ test("制作好的画板放进正在改的界面稿时，正在写字的人留�
     expect(reply.ok(), await reply.text()).toBe(true);
     return (await reply.json()).run;
   };
-  const { id } = await runs("", { workflow: "ui.make", policy: { mode: "key" }, input: { document: CRAFTING, context: { projectId } } });
-  await expect.poll(async () => (await runs(`/${id}`)).interrupts.length, { timeout: SLOW }).toBe(1);
-  await expect(page.locator(".wf-overlay")).toBeVisible({ timeout: 20_000 });
-  await writes.focus();
-  await runs(`/${id}/resume`, { interruptId: (await runs(`/${id}`)).interrupts[0].interruptId, action: "approve" });
-  await expect(page.locator(".uiv-ab-frame")).toHaveCount(2, { timeout: SLOW });
-  await page.waitForTimeout(300);
-  await expect(writes).toBeFocused();
-  await writes.press("End");
-  await page.keyboard.type(" here?");
-  await expect.poll(async () => [(await saved(page)).artboards.length, find((await saved(page)).artboards[0].root, "line")!.text]).toEqual([2, "Who drinks here?"]);
-  await page.request.delete(`/__studio/api/workflow/runs/${id}`, { headers: { "X-Studio-Client": "workspace" } });
+  const { id } = await runs("", { workflow: "ui.standard", policy: { mode: "key" }, input: { document: CRAFTING, context: { projectId } } });
+  try {
+    await expect.poll(async () => (await runs(`/${id}`)).interrupts.length, { timeout: SLOW }).toBe(1);
+    // A run that began elsewhere waits in the task list and does not take the workshop from the person who works in it.
+    const tasks = page.getByRole("button", { name: "工作流任务" });
+    await expect(tasks).toContainText("1", { timeout: 20_000 });
+    await expect(page.locator(".wf-overlay")).toHaveCount(0);
+    await expect(writes).toBeFocused();
+    await tasks.click();
+    await page.getByRole("menuitem", { name: /UI 矢量.*等你确认/ }).click();
+    await expect(page.locator(".wf-overlay")).toBeVisible({ timeout: 20_000 });
+    await writes.focus();
+    await runs(`/${id}/resume`, { interruptId: (await runs(`/${id}`)).interrupts[0].interruptId, action: "approve" });
+    await expect(page.locator(".uiv-ab-frame")).toHaveCount(2, { timeout: SLOW });
+    await page.waitForTimeout(300);
+    await expect(writes).toBeFocused();
+    await writes.press("End");
+    await page.keyboard.type(" here?");
+    await expect.poll(async () => [(await saved(page)).artboards.length, find((await saved(page)).artboards[0].root, "line")!.text]).toEqual([2, "Who drinks here?"]);
+  } finally {
+    // A run that is left waiting would cover the canvas of every test after this one.
+    if (!["completed", "cancelled", "failed"].includes((await runs(`/${id}`)).status)) await runs(`/${id}/cancel`, {});
+    await page.request.delete(`/__studio/api/workflow/runs/${id}`, { headers: { "X-Studio-Client": "workspace" } });
+  }
 });

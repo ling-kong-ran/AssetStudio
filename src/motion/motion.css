@@ -104,6 +104,7 @@
 .mo-insp .prop > .v > .btn-quiet.mo-inline-btn { margin-left: calc(var(--sp-3) * -1); }
 .mo-insp .prop > .v > .nf { flex: 0 1 96px; }
 .mo-frame-row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.mo-frame-row > .nf { flex: 1 1 56px; }
 .mo-hand-presets { margin: var(--sp-1) 0 var(--sp-3); }
 .mo-checks { display: flex; flex-direction: column; min-width: 0; }
 .mo-insp .check-row { align-items: flex-start; padding: 5px 0; min-height: var(--h-row); line-height: var(--lh-tight); }

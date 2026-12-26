@@ -1,4 +1,5 @@
 import { test, type Page } from "@playwright/test";
+import { unmappedClip } from "./fixtures/motionClip";
 import { expect, openDesign, openWorkshop, SLOW } from "./fixtures/vfxWorkshop";
 
 /* A request that fails, or lacks something, must leave the user able to go on. */
@@ -25,30 +26,6 @@ test("批注没有保存成功时，写好的文字留在输入框里", async ({
   await add.click();
   await expect(comment).toHaveValue("");
 });
-
-/** Three joints with a colon in their names and no rig map: a clip as it comes out of another program. The library keeps
- *  one asset per content, so the name is part of the file. */
-function unmappedClip(name: string): Buffer {
-  const values = Buffer.from(new Float32Array([0, 0.5, 1, 0, 0, 0, 1, 0, 0.1, 0, 0.995, 0, 0, 0, 1]).buffer);
-  const json = {
-    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }],
-    nodes: [{ name: "rig:Root", children: [1] }, { name: "rig:Pelvis", translation: [0, 1, 0], children: [2] }, { name: "rig:Chest", translation: [0, 0.4, 0] }],
-    buffers: [{ byteLength: values.length }],
-    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 12 }, { buffer: 0, byteOffset: 12, byteLength: 48 }],
-    accessors: [
-      { bufferView: 0, componentType: 5126, count: 3, type: "SCALAR", min: [0], max: [1] },
-      { bufferView: 1, componentType: 5126, count: 3, type: "VEC4" },
-    ],
-    animations: [{ name, samplers: [{ input: 0, output: 1 }], channels: [{ sampler: 0, target: { node: 2, path: "rotation" } }] }],
-  };
-  let text = Buffer.from(JSON.stringify(json));
-  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
-  const head = Buffer.alloc(12), a = Buffer.alloc(8), b = Buffer.alloc(8);
-  head.write("glTF"); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + text.length + values.length, 8);
-  a.writeUInt32LE(text.length, 0); a.write("JSON", 4);
-  b.writeUInt32LE(values.length, 0); b.write("BIN\0", 4);
-  return Buffer.concat([head, a, text, b, values]);
-}
 
 async function addClip(page: Page, name: string) {
   const base64 = unmappedClip(name).toString("base64");
@@ -85,9 +62,6 @@ test("没有骨骼映射的动作能打开、先要求映射，审核时说明�
   await expect(page.getByText(/所以不能套到角色上/)).toBeVisible({ timeout: SLOW });
   await page.getByRole("button", { name: "审核后导出" }).click();
   await expect.poll(() => runs.length).toBe(1);
-  const input = (runs[0].input ?? runs[0]) as Record<string, unknown>;
-  expect(input.motionId).toBe(clip.id);
-  expect(["female", "male"]).toContain(input.mannequin);
-  expect(input.modelId ?? null).toBeNull();
+  expect(runs[0]).toEqual({ workflow: "motion.standard", input: { deliver: { assetId: clip.id, mannequin: expect.stringMatching(/^(fe)?male$/) } } });
   await expect(page.getByText("测试到此为止").first()).toBeVisible();
 });

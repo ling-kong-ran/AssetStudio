@@ -68,7 +68,6 @@
     "src/main.tsx",
     "src/model/Composer.tsx",
     "src/model/ConceptDraftCard.tsx",
-    "src/model/EngineDrawer.tsx",
     "src/model/ImportDrawer.tsx",
     "src/model/ModelDialogs.tsx",
     "src/model/ModelInspector.tsx",

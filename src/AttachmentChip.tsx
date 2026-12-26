@@ -12,7 +12,7 @@ export function AttachmentChip({ file, onRemove }: { file: AgentAttachment; onRe
       <span className="trunc">{file.name}</span>
       {file.kind === "video" && file.seconds !== undefined && <span className="wa-attach-time">{t("{seconds} 秒", { seconds: file.seconds.toFixed(1) })}</span>}
       {onRemove && (
-        <button type="button" className="wa-composer-tag-x" aria-label={t("移除 {name}", { name: file.name })} onClick={onRemove}>
+        <button type="button" className="tag-x" aria-label={t("移除 {name}", { name: file.name })} onClick={onRemove}>
           <X className="i" />
         </button>
       )}

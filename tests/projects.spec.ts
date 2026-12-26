@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { touchupGlb } from "./fixtures/touchupGlb";
+import { Fake, openWith, SLOW, STANDARD } from "./fixtures/workflows";
 
 const headers = { "X-Studio-Client": "workspace" };
 
@@ -123,4 +124,26 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   await expect(switcher).toContainText("默认项目");
   if (!(await libList.isVisible())) await libraryRailBtn.click();
   await expect(libList).toContainText("测试模型");
+});
+
+test("换了项目，特效工坊里不再是上一个项目的工作流；切回来又是它", async ({ page, request }) => {
+  await onlyTheDefaultProject(request);
+  const { activeProjectId } = await (await request.get("/__studio/api/projects", { headers })).json();
+  const fake = new Fake(STANDARD);
+  fake.runs.push(fake.run("run-home", "vfx.standard", { projectId: activeProjectId }));
+  await openWith(page, fake, "特效工坊");
+  const switcher = page.getByTestId("project-switcher"), progress = page.getByRole("list", { name: "工作流进度" });
+  await expect(progress).toBeVisible({ timeout: SLOW });
+
+  await switcher.click();
+  await page.getByTestId("project-action-new").click();
+  await page.getByTestId("project-inline-input").fill("星穹远征");
+  await page.getByTestId("project-inline-input").press("Enter");
+  await expect(switcher).toContainText("星穹远征");
+  await expect(progress).toHaveCount(0);
+
+  await switcher.click();
+  await page.getByTestId("project-switcher-menu").getByRole("menuitemradio", { name: "默认项目" }).click();
+  await expect(switcher).toContainText("默认项目");
+  await expect(progress).toBeVisible();
 });

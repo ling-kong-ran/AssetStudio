@@ -32,7 +32,9 @@ test("放不下的内容先列出来问一次，同意后才带着这份清单�
   });
   await page.route(/\/__studio\/api\/workflow\/runs$/, async (r) => {
     if (r.request().method() !== "POST") return r.fallback();
-    sent.review.push(r.request().postDataJSON().input.leaveOut);
+    const { workflow, input } = r.request().postDataJSON();
+    expect([workflow, input.deliver.target]).toEqual(["scene.standard", "blender"]);
+    sent.review.push(input.deliver.leaveOut);
     await r.fulfill(refuse);
   });
   const asked: string[] = [];

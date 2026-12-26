@@ -12,6 +12,7 @@ import { StatusSlot } from "./shell/StatusLine";
 import { useWorkshopLayout } from "./shell/useWorkshopLayout";
 import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
 import { workflowWithoutForm } from "./workflow/definitions";
+import { useMark } from "./workflow/Marks";
 import { startStudioRun } from "./workflow/start";
 import type { WorkflowRunDetail } from "./workflow/types";
 import WorkflowLayer from "./workflow/WorkflowLayer";
@@ -72,20 +73,17 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     setDrawerState(next);
     writePref(DRAWER_KEY, next ?? "none");
   }, []);
-  const [picked, setSelected] = useState(0);
+  /** The layer the person picked. Without one the inspector shows the first. */
+  const [picked, setSelected] = useState<number | null>(null);
   const [chosen, setChosen] = useState<number[]>([sound?.take ?? 0]);
   const [loop, setLoop] = useState(sound?.design.loop ?? false);
   const [autoplay, setAutoplay] = useState(() => readPref(AUTOPLAY_KEY) !== "0");
   const [dialog, setDialog] = useState<Shown | null>(null);
   const [importing, setImporting] = useState<{ busy: boolean; text: string; bad?: boolean } | null>(null);
-  const [prompt, setPrompt] = useState(() => sessionStorage.getItem(projectDraftKey("sfx:description")) ?? "");
+  const [prompt, setPrompt] = useState("");
   const [comparing, setComparing] = useState(false);
   const player = useSfxPlayer({ loop, onError });
   const { play, stop, load, playing, envelopes } = player;
-
-  useEffect(() => {
-    try { sessionStorage.setItem(projectDraftKey("sfx:description"), prompt); } catch { /* The draft only spares typing it again. */ }
-  }, [prompt]);
 
   /* ---------- what there is ---------- */
   const readFormat = useCallback(async () => {
@@ -121,6 +119,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     return () => events.forEach((name) => window.removeEventListener(name, again));
   }, [readFormat, readLibrary]);
   const entry = library.find((item) => item.id === sound?.entry) ?? null;
+  const mark = useMark(projectDraftKey("asset-studio.mark.sfx"), entry?.id);
   useEffect(() => reportOpenItemProject(entry?.projectId ?? null), [entry?.projectId]);
 
   const [themeRev, setThemeRev] = useState(0);
@@ -185,7 +184,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   /* ---------- opening ---------- */
   const leaves = () => !desk.changed || window.confirm(t("「{name}」的修改还没有存，打开别的声音会丢掉它们。继续吗？", { name: tcName(sound!.name) }));
   const began = (design: SoundDesign, take: number) => {
-    setSelected(0);
+    setSelected(null);
     setChosen([take]);
     setLoop(design.loop);
     setComparing(false);
@@ -193,6 +192,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   // What was asked for last is what opens, in whatever order the answers come.
   const asked = useRef(0);
   const openEntry = async (item: SfxRecord, quiet = false) => {
+    if (!quiet && item.id === sound?.entry) mark.set(item.id);
     if (item.id === desk.entry) return quiet ? undefined : void play({ key: `file:${item.id}`, route: fileRoute(item.id) });
     if (!leaves()) return;
     const mine = ++asked.current;
@@ -200,6 +200,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
       const got = await apiJson<Opened>(`/production/sfx/${encodeURIComponent(item.id)}/design`);
       if (mine !== asked.current) return;
       playNext.current = !quiet;
+      if (!quiet) mark.set(item.id);
       began(got.design, got.take);
       desk.open({ name: got.title, category: got.category, prompt: got.prompt, design: got.design, clips: got.clips, seed: got.seed, take: got.take, entry: item.id, preset: null });
       // The file is there already: nobody waits for it to be rendered again.
@@ -243,19 +244,24 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
       setFetching(null);
     }
   };
-  // The newest sound of one's own is there when nothing was open before; it is not played.
+  // The newest sound of one's own is there when nothing was open or asked for before; it is not played.
   const greeted = useRef(false);
   useEffect(() => {
     if (greeted.current || !library.length) return;
     greeted.current = true;
-    if (!sound) void openEntry(library[0], true);
+    if (!sound && !asked.current) void openEntry(library[0], true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [library]);
 
   /* ---------- changing ---------- */
   const design = sound?.design ?? null;
   // What is undone may have been the layer that was selected.
-  const selected = Math.min(picked, (design?.layers.length ?? 1) - 1);
+  const selected = Math.min(picked ?? 0, (design?.layers.length ?? 1) - 1);
+  const pickedLayer = picked === null ? undefined : design?.layers[selected];
+  const pickLayer = (index: number) => {
+    setSelected(index);
+    if (entry) mark.set(entry.id);
+  };
   const change = (next: SoundDesign, clips?: Clips) => {
     hearNext();
     setComparing(false);
@@ -271,7 +277,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const putLayer = (index: number, layer: SoundLayer) => change({ ...design!, layers: design!.layers.map((old, i) => (i === index ? layer : old)) }, withClip(layer));
   const addLayer = (layer: SoundLayer, after = design!.layers.length - 1) => {
     const named = { ...layer, name: freeName(layer.name, design!.layers.map((one) => one.name)) };
-    setSelected(after + 1);
+    pickLayer(after + 1);
     sections.set("layer", false);
     change({ ...design!, layers: [...design!.layers.slice(0, after + 1), named, ...design!.layers.slice(after + 1)] }, withClip(named));
   };
@@ -280,7 +286,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     addLayer({ name, seconds: length, gain: 0, width: 1, source: { type: "clip", clip: id, from: 0, to: length } });
   };
   const dropLayer = (index: number) => {
-    setSelected(Math.max(0, Math.min(index, design!.layers.length - 2)));
+    setSelected(null);
     change({ ...design!, layers: design!.layers.filter((_, i) => i !== index) });
   };
   const canAdd = !!design;
@@ -305,6 +311,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     const { audio, clips } = await apiJson<{ audio: SfxRecord[]; clips: Clips }>("/production/sfx/save", saveBody(sound!, name, category, chosen));
     const first = audio[0];
     desk.stored(first.id, name, category, chosen[0], clips);
+    mark.set(first.id);
     setChosen([chosen[0]]);
     setDialog(null);
     await readLibrary();
@@ -373,7 +380,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const foreign = Object.values(desk.request()?.clips ?? {}).some((source) => !("presetId" in source));
   const pickRun = async () => {
     try {
-      const workflow = await workflowWithoutForm("sfx", "prompt");
+      const workflow = await workflowWithoutForm("sfx");
       // Asked for to choose from, so it stops for that even where the approval settings let a run go on by itself.
       await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: sound!.name, category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
         undefined, true, { mode: "key" });
@@ -419,7 +426,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const alone = (name: string) => { hearNext(); desk.alone(name); };
   const laneMenu = (e: ReactMouseEvent, index: number) => {
     const layer = design!.layers[index];
-    setSelected(index);
+    pickLayer(index);
     openContextMenu(e, [
       { type: "header", label: layer.name },
       { label: t("静音"), icon: <Volume2 size={12} />, checked: desk.muted.includes(layer.name), onClick: () => mute(layer.name) },
@@ -539,11 +546,14 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
             placeholder={t("说说当前声音要怎么改，例如：低频再重一点，尾巴短一半")}
             placeholderNew={t("写出想听到的声音，例如：木门慢慢打开，吱呀一声后撞上石墙")}
             prompt={prompt} onPrompt={setPrompt}
-            editContext={{ assetId: sound?.entry ?? undefined, assetName: entry ? tcName(entry.name) : undefined }}
-            activeTarget={entry ? { key: entry.id, label: tcName(entry.name), title: tcName(entry.name) } : null}
-            tags={entry && desk.changed ? [{ key: "unsaved", label: t("未存的修改不会带上"), title: t("AI 从存下的版本改起。要带上现在的修改，请先存下来。") }] : []}
+            markContext={{ assetId: entry?.id, assetName: entry ? tcName(entry.name) : undefined, layer: pickedLayer?.name }}
+            mark={mark}
+            item={entry && { id: entry.id, label: tcName(entry.name), badge: `${formatFixed(entry.durationSec, 2)} s` }}
+            things={pickedLayer ? [{ key: "layer", label: pickedLayer.name, onClear: () => setSelected(null) }] : []}
+            onClearThings={() => setSelected(null)}
+            notice={entry && desk.changed ? { label: t("未存的修改不会带上"), title: t("AI 从存下的版本改起。要带上现在的修改，请先存下来。") } : undefined}
             menuGroups={[
-              ...(entry ? [{ label: t("修改当前声音"), items: [
+              ...(mark.on ? [{ label: t("修改当前声音"), items: [
                 { label: t("更有冲击力"), text: t("开头更有冲击力，低频更重，其他不变") },
                 { label: t("更短更干脆"), text: t("去掉拖长的尾音，更短更干脆") },
                 { label: t("听起来更远"), text: t("像从很远的地方传来，高频更少，回声更多") },
@@ -557,9 +567,9 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
           />
 
           <LayerDesk design={design} seconds={Math.max(design?.seconds ?? 0, desk.made?.seconds ?? 0)} heard={desk.made?.heard ?? null} active={desk.active} muted={desk.muted} solo={desk.solo}
-            selected={design?.layers[selected]?.name ?? null} playback={player.playback} playing={!!playing} hint={hint} collapsed={collapsed}
+            selected={pickedLayer?.name ?? null} playback={player.playback} playing={!!playing} hint={hint} collapsed={collapsed}
             onCollapse={(next) => { setDeskClosed(next); writePref(DESK_KEY, next ? "1" : "0"); }}
-            onSelect={(name) => { setSelected(design!.layers.findIndex((layer) => layer.name === name)); sections.set("layer", false); }}
+            onSelect={(name) => { pickLayer(design!.layers.findIndex((layer) => layer.name === name)); sections.set("layer", false); }}
             onLayer={putLayer} onMute={mute} onSolo={alone} onAdd={addMenu} onLaneMenu={laneMenu} />
 
           <SfxInspector sections={sections} strip={layout.inspStrip} forced={layout.inspForced}
@@ -577,7 +587,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
             onPickRun={() => void pickRun()}
             onIssue={(issue: SoundIssue) => {
               const index = design!.layers.findIndex((layer) => layer.name === issue.part);
-              if (index >= 0) setSelected(index);
+              if (index >= 0) pickLayer(index);
               if (issue.at !== null && shown) void play(shown, issue.at);
             }}
             onReusePrompt={() => setPrompt(sound!.prompt)} onSave={() => setDialog({ kind: "save" })} onRevert={() => { hearNext(); desk.revert(); }} />

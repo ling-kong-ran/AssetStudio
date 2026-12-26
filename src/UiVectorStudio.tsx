@@ -12,6 +12,7 @@ import { useUiDraft, type About, type Refusal } from "./useUiDraft";
 import Rail, { type RailEntry } from "./shell/Rail";
 import { Select, useSections } from "./shell/Plate";
 import { runNotice, WorkshopComposer } from "./WorkshopComposer";
+import { useMark } from "./workflow/Marks";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import type { WorkflowRunDetail } from "./workflow/types";
 import { StatusSlot } from "./shell/StatusLine";
@@ -35,7 +36,7 @@ import { findNode, walk } from "./uivector/tree";
 import { hasCopy, useActions } from "./uivector/useActions";
 import { nudged, rectOf, reveal, useCanvasEdit } from "./uivector/useCanvasEdit";
 import { useCanvasView } from "./uivector/useCanvasView";
-import { useSelection } from "./uivector/useSelection";
+import { useSelection, type Selection } from "./uivector/useSelection";
 import UiStage, { type ArtboardView } from "./uivector/UiStage";
 import UiInspector from "./uivector/UiInspector";
 import { ArtboardsDrawer, ExamplesDrawer, NodeIcon, ProjectsDrawer, type NewProject } from "./uivector/UiDrawers";
@@ -119,10 +120,22 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   const [busy, setBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const selection = useSelection(doc);
+  const picks = useSelection(doc);
+  const mark = useMark(projectDraftKey("asset-studio.mark.ui"), picks.board?.id);
+  // What the person selects is on a marked artboard; the one the canvas falls back to is not marked.
+  const selection: Selection = {
+    ...picks,
+    select: (ab, next) => { mark.set(ab.id); picks.select(ab, next); },
+    open: (ab, instance, id) => { mark.set(ab.id); picks.open(ab, instance, id); },
+  };
   const { board: selectedArtboard, setBoardId, placed, places, ids: chosen, subjects, subject, isRoot, inside, state: shownState, setState, item, setItem, subjectFor, select, setSelected, clear: clearSelection, open: openInstance, leave: leaveComponent } = selection;
   /** What a request to the model may change: an instance or a repeat is the smallest thing the artboard itself has. */
   const changeable = [...new Set(chosen.map((id) => id.split("/")[0]))].filter((id) => id !== selectedArtboard?.root.id);
+  /** Takes picks back; an artboard without any is selected as a whole. */
+  const dropNodes = (outer: string[]) => {
+    const left = chosen.filter((id) => !outer.includes(id.split("/")[0]));
+    if (selectedArtboard) picks.select(selectedArtboard, left.length ? left : [selectedArtboard.root.id]);
+  };
   const [locale, setLocale] = useState<string>();
   const [sizes, setSizes] = useState<Record<string, [number, number]>>({});
   const [showsFocus, setShowsFocus] = useState(false);
@@ -930,7 +943,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     if (made && made.id !== selectedArtboard?.id) {
       select(made, [made.root.id]);
       setTimeout(() => focus(made), 50);
-    }
+    } else if (made) mark.set(made.id);
     onNotice?.(runNotice(run, t("UI 设计已更新")));
   };
 
@@ -1129,7 +1142,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
             </>
           )}
           onStagePointerDown={handleStagePointerDown}
-          onStageClick={() => { if (!edit.dragged.current) clearSelection(); }}
+          onStageClick={() => { if (!edit.dragged.current) { clearSelection(); mark.set(null); } }}
           onStageDoubleClick={() => {
             if (soloAbId) exitSoloArtboard();
           }}
@@ -1179,27 +1192,17 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
           onPrompt={setAiPrompt}
           disabled={busy || !(doc || read)}
           context={{ projectId: doc?.projectId }}
-          editContext={{
-            projectId: doc?.projectId,
+          markContext={{
             artboardId: selectedArtboard?.id,
             artboardName: selectedArtboard?.name,
-            nodeIds: changeable,
+            nodeIds: changeable.length ? changeable : undefined,
           }}
-          activeTarget={
-            selectedArtboard
-              ? { key: selectedArtboard.id, label: selectedArtboard.name, title: selectedArtboard.name }
-              : null
-          }
-          tags={
-            changeable.length > 0
-              ? [{
-                  key: "node", label: changeable.length > 1 ? t("{n} 个节点", { n: changeable.length }) : placeLabel(places!.get(changeable[0])!), title: t("只修改选中的部分"),
-                  onClear: () => select(selectedArtboard!, [selectedArtboard!.root.id]), clearLabel: t("取消节点选择"),
-                }]
-              : []
-          }
+          mark={mark}
+          item={selectedArtboard && { id: selectedArtboard.id, label: selectedArtboard.name, badge: `${selectedArtboard.width}×${selectedArtboard.height}` }}
+          things={changeable.map((id) => ({ key: id, label: placeLabel(places!.get(id)!), onClear: () => dropNodes([id]) }))}
+          onClearThings={() => dropNodes(changeable)}
           menuGroups={[
-            ...(selectedArtboard
+            ...(mark.on
               ? [{
                   label: t("快捷修改当前界面"),
                   items: [

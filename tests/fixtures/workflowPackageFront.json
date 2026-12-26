@@ -1,6 +1,6 @@
 {
  "format": 3,
- "domain": "scene",
+ "domain": "model_3d",
  "promptField": "request",
  "kinds": {
   "agent": 1,
@@ -101,9 +101,10 @@
    ],
    "format": "model-asset",
    "label": {
-    "zh-CN": "摆放用的底座",
-    "en": "A stand to put it on"
+    "zh-CN": "标记的底座，做好的书放在它上面",
+    "en": "The marked stand, which the book is put on"
    },
+   "box": "mark",
    "default": null
   },
   "spoken": {
@@ -159,7 +160,11 @@
       "note"
      ],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "order",
@@ -177,7 +182,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "agree",
@@ -195,7 +204,11 @@
      "stop": "always",
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "measure",
@@ -211,7 +224,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "title_read",
@@ -227,7 +244,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "looks",
@@ -245,7 +266,11 @@
       "note"
      ],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "look",
@@ -263,7 +288,11 @@
      "stop": "every",
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "pages",
@@ -284,7 +313,11 @@
      "runs": [
       "page"
      ],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "sample",
@@ -302,7 +335,11 @@
      "stop": "key",
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "parts",
@@ -323,7 +360,11 @@
      "runs": [
       "cover"
      ],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "back_page",
@@ -341,7 +382,11 @@
      "runs": [
       "cover"
      ],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "arrange",
@@ -357,7 +402,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "judge",
@@ -373,7 +422,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "accept",
@@ -391,7 +444,11 @@
      "stop": "key",
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "build",
@@ -409,7 +466,10 @@
       "note"
      ],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "change"
+     ]
     },
     {
      "id": "keep",
@@ -425,7 +485,10 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": true
+     "exports": true,
+     "when": [
+      "change"
+     ]
     },
     {
      "id": "also",
@@ -441,7 +504,10 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": true
+     "exports": true,
+     "when": [
+      "change"
+     ]
     },
     {
      "id": "hand",
@@ -457,7 +523,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": true
+     "exports": true,
+     "when": [
+      "new",
+      "change"
+     ]
     }
    ]
   },
@@ -482,7 +552,11 @@
       "note"
      ],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "frame",
@@ -498,7 +572,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     },
     {
      "id": "look_at",
@@ -515,7 +593,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     }
    ]
   },
@@ -538,7 +620,11 @@
      "stop": null,
      "reads": [],
      "runs": [],
-     "exports": false
+     "exports": false,
+     "when": [
+      "new",
+      "change"
+     ]
     }
    ]
   }

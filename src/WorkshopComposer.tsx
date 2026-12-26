@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import { Loader2, Paperclip, Plus, Send, Sparkles, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { Loader2, Paperclip, Send, X } from "lucide-react";
 import { AttachmentChip } from "./AttachmentChip";
-import { extractFilesFromTransfer, hasDraggedFiles, toAttachmentPayloads, useAgentAttachments } from "./agentAttachments";
+import { extractFilesFromTransfer, hasDraggedFiles, toAttachmentPayloads } from "./agentAttachments";
 import { useT } from "./i18n";
-import { projectDraftKey } from "./projects";
+import { CheckRow } from "./shell/Plate";
 import { STANDARD_VFX, chosenWorkflow, useWorkflowChoice } from "./workflow/definitions";
+import Marks, { type Mark, type MarkedThing, type MarkItem } from "./workflow/Marks";
+import QuickMenu, { type QuickGroup } from "./workflow/QuickMenu";
 import { startStudioRun } from "./workflow/start";
-import { useTabChoice } from "./workflow/tabChoice";
-import type { WorkflowDomain, WorkflowRunDetail } from "./workflow/types";
-import { useFollowedRun, useStartsNext, WorkflowSlot } from "./workflow/WorkflowLayer";
-import { WorkflowSelect } from "./workflow/WorkflowPicker";
 import StartForm, { useStartForm } from "./workflow/StartForm";
+import type { WorkflowDomain, WorkflowRunDetail } from "./workflow/types";
+import { useBoxDraft } from "./workflow/useBoxDraft";
+import { useAnswering, useFollowed, WorkflowSlot } from "./workflow/WorkflowLayer";
+import WorkflowPicker from "./workflow/WorkflowPicker";
 
 /** One line about a finished run, for the workshop's notice. */
 export function runNotice(run: WorkflowRunDetail, fallback: string): string {
@@ -18,34 +20,13 @@ export function runNotice(run: WorkflowRunDetail, fallback: string): string {
   return said ? said.slice(0, 72) : fallback;
 }
 
-export interface WorkshopComposerTag {
-  key: string;
-  label: string;
-  title?: string;
-  mono?: boolean;
-  onClear?: () => void;
-  clearLabel?: string;
-}
-
-export interface WorkshopComposerMenuGroup {
-  label: string;
-  items: Array<{ label: string; text: string }>;
-}
-
-export interface WorkshopComposerActiveTarget {
-  /** Stable identifier of the currently selected item; changing it re-attaches automatically. */
-  key: string;
-  /** Short visible label shown inside the detachable context pill (e.g. item name or frame). */
-  label: string;
-  /** Optional secondary monospace badge (e.g. F021). */
-  badge?: string;
-  title?: string;
-}
+/** The mark of a workshop that has no items to mark. */
+const NO_MARK: Mark = { on: false, id: null, set: () => {} };
 
 /**
- * The input box at the bottom of every workshop. A request about the attached item starts the workshop's workflow for
- * changes, a request without one (or with the item detached) its workflow for something new. The run itself is shown
- * by the workshop's WorkflowLayer.
+ * The input box at the bottom of every workshop but the 3D one, which has more to attach. The line over it says what the
+ * request will do (Marks); the request goes to the same workflow either way, with the marked item or without. A paid
+ * workflow has its start form in the box's place. The run itself is shown by the workshop's WorkflowLayer.
  */
 export function WorkshopComposer({
   workshop,
@@ -56,12 +37,14 @@ export function WorkshopComposer({
   prompt,
   onPrompt,
   disabled = false,
+  mark = NO_MARK,
+  item = null,
+  things = [],
+  onClearThings = () => {},
+  notice,
   context,
-  editContext,
-  activeTarget = null,
-  tags = [],
+  markContext,
   menuGroups = [],
-  associationKey,
   menuTitle,
 }: {
   workshop: WorkflowDomain;
@@ -72,124 +55,82 @@ export function WorkshopComposer({
   prompt: string;
   onPrompt: (text: string) => void;
   disabled?: boolean;
-  /** What the run is told besides the text, and what only a change of the attached item is told (the item first of all). */
+  mark?: Mark;
+  /** What is on the stage, marked or not. */
+  item?: MarkItem | null;
+  /** What is marked inside the item, and how all of it is taken back. */
+  things?: MarkedThing[];
+  onClearThings?: () => void;
+  /** Something to know before the marked item is changed. */
+  notice?: { label: string; title: string };
+  /** What the run is told besides the text, and what only a change is told (the marked item first of all). */
   context?: Record<string, unknown>;
-  editContext?: Record<string, unknown>;
-  associationKey?: string;
-  activeTarget?: WorkshopComposerActiveTarget | null;
-  tags?: WorkshopComposerTag[];
-  menuGroups?: WorkshopComposerMenuGroup[];
+  markContext?: Record<string, unknown>;
+  menuGroups?: QuickGroup[];
   menuTitle?: string;
 }) {
   const t = useT();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
   const [assembly, setAssembly] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const target = activeTarget?.key;
-  const [detachedFor, setDetachedFor] = useTabChoice(associationKey, "");
-  const detached = !!target && detachedFor === target;
-  const setDetached = (value:boolean) => setDetachedFor(value && target ? target : "");
-  const priorTarget = useRef(target);
   const [drag, setDrag] = useState(false);
-  const menuHostRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typed = useRef(prompt);
   typed.current = prompt;
-  const run = useFollowedRun();
-  const draftKey = projectDraftKey("composer." + JSON.stringify([workshop, run ?? null, detached ? null : target ?? null]));
-  const files = useAgentAttachments({ onError: setStartError, draftKey });
-  const priorKey = useRef<string | null>(null);
-  const activeKey = useRef(draftKey);
-  activeKey.current = draftKey;
-  // Restore on explicit changes of task/target. Never rewrite a controlled input on a status update.
-  useEffect(() => {
-    const previous = priorKey.current;
-    priorKey.current = draftKey;
-    try {
-      if (previous !== draftKey) {
-        const saved = sessionStorage.getItem(draftKey);
-        if (saved !== null || previous !== null) {
-          onPrompt(saved ?? "");
-          return;
-        }
-      }
-      if (prompt) sessionStorage.setItem(draftKey, prompt);
-      else sessionStorage.removeItem(draftKey);
-    } catch (error) { setStartError(String(error)); }
-  }, [draftKey, prompt, onPrompt]);
+  const files = useBoxDraft({ domain: workshop, wf: useFollowed(), marked: mark.id, prompt, onPrompt, onError: setStartError });
+  const sending = useRef(false);
+  const answering = useAnswering(mark.on, prompt, { taken: files.sent, returned: (text) => { if (!typed.current.trim()) onPrompt(text); }, write: onPrompt });
+  const answers = !!answering?.on;
   const hasAttachments = files.attachments.length > 0 || files.uploading;
-  const nonEmptyGroups = menuGroups.filter((g) => g.items.length > 0);
-  const effectiveDetached = !activeTarget || detached;
-  const starts = effectiveDetached ? "prompt" : "edit";
-  const workflow = useWorkflowChoice(workshop, starts);
-  useStartsNext(starts);
-  // A paid workflow has a start form of its own in place of what the free ones take.
-  const paid = useStartForm(workflow, { prompt, onPrompt });
-  const takeFiles = (picked: File[]) => { if (paid) paid.files.take(picked); else void files.addFiles(picked); };
-  const effectivePlaceholder = effectiveDetached && placeholderNew ? placeholderNew : placeholder;
-  const canSubmit = !disabled && !starting && !files.uploading && (Boolean(prompt.trim()) || files.attachments.length > 0);
+  const workflow = useWorkflowChoice(workshop);
+  // A paid workflow has a start form of its own in place of what the free ones take. An answer goes to its run, whatever is picked.
+  const paid = useStartForm(workflow, { prompt, sent: files.sent, marked: mark.id });
+  const form = answers ? null : paid;
+  const takeFiles = (picked: File[]) => { if (form) form.files.take(picked); else void files.addFiles(picked); };
+  const makesNew = !answers && !mark.on;
+  const inParts = workflow.chosen === STANDARD_VFX && makesNew;
+  const shownPlaceholder = answers ? t("写下这个结果要怎么改…") : makesNew && placeholderNew ? placeholderNew : placeholder;
+  const filesStay = answers && files.attachments.length > 0;
+  const canSubmit = !disabled && !starting && !files.uploading && (answers
+    ? answering.ready(prompt) && !answering.busy && !filesStay
+    : Boolean(prompt.trim()) || files.attachments.length > 0);
 
-  useEffect(() => {
-    // A reload hydrates the scene asynchronously. Only clear an explicit
-    // "new" choice after leaving its actual target for a different asset.
-    if (target && priorTarget.current && priorTarget.current !== target && priorTarget.current === detachedFor) setDetachedFor("");
-    if (target) priorTarget.current = target;
-  }, [target, detachedFor, setDetachedFor]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (menuHostRef.current && !menuHostRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
-
-  const pickPrompt = (text: string, forceNew?: boolean) => {
-    if (forceNew !== undefined) setDetached(forceNew);
-    onPrompt(text);
-    setMenuOpen(false);
-    inputRef.current?.focus();
+  const start = async () => {
+    const chosen = await chosenWorkflow(workshop);
+    if (chosen === null) return; // its start form has opened meanwhile, with the price
+    const text = prompt.trim();
+    const attachments = toAttachmentPayloads(files.attachments);
+    const about = Object.fromEntries(Object.entries({ ...context, ...(mark.on ? markContext : {}) })
+      .filter(([, value]) => value !== undefined && value !== null && value !== ""));
+    await startStudioRun(chosen, {
+      prompt: text,
+      attachments,
+      ...(chosen === STANDARD_VFX && !mark.on && assembly ? { assembly: "plan" } : {}),
+      ...(Object.keys(about).length > 0 ? { context: about } : {}),
+    }, (text || attachments[0].name).slice(0, 40));
+    files.sent(text, attachments);
   };
 
   const submit = async () => {
-    const text = prompt.trim();
-    const attachments = toAttachmentPayloads(files.attachments);
-    const about = Object.fromEntries(Object.entries({ ...context, ...(effectiveDetached ? {} : editContext) })
-      .filter(([, value]) => value !== undefined && value !== null && value !== ""));
+    if (sending.current) return;
+    sending.current = true;
     setStarting(true);
     setStartError("");
     try {
-      const chosen = await chosenWorkflow(workshop, starts);
-      if (chosen === null) return; // its start form has opened meanwhile, with the price
-      await startStudioRun(chosen, {
-        prompt: text,
-        attachments,
-        ...(chosen === STANDARD_VFX && assembly ? { assembly: "plan" } : {}),
-        ...(Object.keys(about).length > 0 ? { context: about } : {}),
-      }, (text || attachments[0].name).slice(0, 40));
-      // What was typed in the meantime stays.
-      if (activeKey.current === draftKey && typed.current.trim() === text) onPrompt("");
-      for (const file of attachments) files.remove(file.id);
+      if (answers) await answering.send(prompt);
+      else await start();
     } catch (err) {
       setStartError(err instanceof Error ? err.message : String(err));
     } finally {
+      sending.current = false;
       setStarting(false);
     }
   };
 
   return (
     <section
-      className={`plate composer wa-composer${hasAttachments ? " has-files" : ""}${drag ? " is-drag" : ""}${className ? " " + className : ""}`}
+      className={`plate composer wa-composer${!form && hasAttachments ? " has-files" : ""}${drag ? " is-drag" : ""}${className ? " " + className : ""}`}
       aria-label={ariaLabel}
       onDragOver={(e) => {
         if (hasDraggedFiles(e.dataTransfer)) {
@@ -221,29 +162,33 @@ export function WorkshopComposer({
       }}
     >
       <WorkflowSlot name="top" />
-      {paid ? <StartForm state={paid} prompt={prompt} onPrompt={onPrompt} inputRef={inputRef} disabled={disabled} /> : <>
-        {startError && (
-          <div className="banner error" role="alert">
-            <div className="fill"><div className="b">{startError}</div></div>
-            <button type="button" className="ibtn" aria-label={t("关闭提示")} onClick={() => setStartError("")}><X className="i sm" /></button>
-          </div>
-        )}
-        {hasAttachments && (
-          <div className="wa-attach-tray">
-            {files.attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={() => files.remove(att.id)} />)}
-            {files.uploading && (
-              <span className="tag outline wa-attach-chip">
-                <Loader2 className="i xs spin" aria-hidden="true" />
-                <span>{t("正在添加文件…")}</span>
-              </span>
-            )}
-            {files.attachments.length > 1 && (
-              <button type="button" className="btn btn-quiet" onClick={files.clear}>
-                {t("清空")}
-              </button>
-            )}
-          </div>
-        )}
+      {!form && startError && (
+        <div className="banner error" role="alert">
+          <div className="fill"><div className="b">{startError}</div></div>
+          <button type="button" className="ibtn" aria-label={t("关闭提示")} onClick={() => setStartError("")}><X className="i sm" /></button>
+        </div>
+      )}
+      {!form && hasAttachments && (
+        <div className="wa-attach-tray">
+          {files.attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={() => files.remove(att.id)} />)}
+          {files.uploading && (
+            <span className="tag outline wa-attach-chip">
+              <Loader2 className="i xs spin" aria-hidden="true" />
+              <span>{t("正在添加文件…")}</span>
+            </span>
+          )}
+          {files.attachments.length > 1 && (
+            <button type="button" className="btn btn-quiet" onClick={files.clear}>
+              {t("清空")}
+            </button>
+          )}
+          {filesStay && <span className="tag warn" role="status">{t("答复不能带附件：移除附件，或把它改成新的要求")}</span>}
+        </div>
+      )}
+      <Marks domain={workshop} paid={form?.paid} refused={form?.unmarked} mark={mark} item={item} things={things} answering={answering} onClearThings={onClearThings} disabled={starting || form?.starting}>
+        {!answers && mark.on && (!form || form.mark) && notice && <span className="tag warn" title={notice.title}>{notice.label}</span>}
+      </Marks>
+      {form ? <StartForm state={form} prompt={prompt} onPrompt={onPrompt} inputRef={inputRef} disabled={disabled} /> : <>
         <input
           ref={fileInputRef}
           type="file"
@@ -255,12 +200,6 @@ export function WorkshopComposer({
             e.target.value = "";
           }}
         />
-        {workflow.chosen === STANDARD_VFX && (
-          <label className="wa-composer-option">
-            <input type="checkbox" checked={assembly} onChange={(event) => setAssembly(event.target.checked)} />
-            {t("分组件设计（会增加模型调用）")}
-          </label>
-        )}
         <form
           className="wa-composer-row"
           onSubmit={(e) => {
@@ -278,107 +217,14 @@ export function WorkshopComposer({
           >
             {files.uploading ? <Loader2 className="i spin" /> : <Paperclip className="i" />}
           </button>
-          {nonEmptyGroups.length > 0 && (
-            <div className="wa-composer-quick" ref={menuHostRef}>
-              <button
-                type="button"
-                className={"ibtn" + (menuOpen ? " is-active" : "")}
-                title={menuTitle ?? t("快捷修改或新建示例")}
-                aria-label={menuTitle ?? t("快捷修改或新建示例")}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                disabled={disabled || starting}
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                <Sparkles className="i" />
-              </button>
-              {menuOpen && (
-                <div className="menu wa-composer-menu" role="menu">
-                  {nonEmptyGroups.map((group, gi) => (
-                    <div key={group.label}>
-                      {gi > 0 && <div className="menu-sep" role="separator" />}
-                      <div className="menu-label">{group.label}</div>
-                      {group.items.map((item) => (
-                        <button
-                          key={item.label}
-                          type="button"
-                          role="menuitem"
-                          className="menu-item"
-                          title={item.text}
-                          onClick={() => pickPrompt(item.text)}
-                        >
-                          <span>{item.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTarget && !detached && (
-            <span
-              className="tag wa-composer-tag has-clear"
-              title={t("已关联「{name}」（Agent 会自动判断新建或修改；点 × 解除关联并强制全新创建）", {
-                name: activeTarget.title ?? activeTarget.label,
-              })}
-            >
-              <span className="trunc">{activeTarget.label}</span>
-              {activeTarget.badge && <span className="num dim">{activeTarget.badge}</span>}
-              <button
-                type="button"
-                className="wa-composer-tag-x"
-                title={t("解除关联，改为全新创建")}
-                aria-label={t("解除关联，改为全新创建")}
-                onClick={() => {
-                  setDetached(true);
-                  inputRef.current?.focus();
-                }}
-              >
-                <X className="i" />
-              </button>
-            </span>
-          )}
-          {activeTarget && detached && (
-            <button
-              type="button"
-              className="tag wa-composer-new"
-              title={t("当前为全新创建模式（不会修改现有项）；点击重新关联「{name}」", {
-                name: activeTarget.title ?? activeTarget.label,
-              })}
-              onClick={() => {
-                setDetached(false);
-                inputRef.current?.focus();
-              }}
-            >
-              <Plus className="i" />
-              <span>{t("新建")}</span>
-            </button>
-          )}
-
-          {!detached && tags.map((tag) => (
-            <span key={tag.key} className={"tag wa-composer-tag" + (tag.onClear ? " has-clear" : "")} title={tag.title ?? tag.label}>
-              <span className={tag.mono ? "num" : "trunc"}>{tag.label}</span>
-              {tag.onClear && (
-                <button
-                  type="button"
-                  className="wa-composer-tag-x"
-                  aria-label={tag.clearLabel ?? t("移除")}
-                  onClick={tag.onClear}
-                >
-                  <X className="i" />
-                </button>
-              )}
-            </span>
-          ))}
+          <QuickMenu groups={menuGroups} title={menuTitle} disabled={disabled || starting} onPick={(text) => { onPrompt(text); inputRef.current?.focus(); }} />
 
           <label className="input fill">
             <input
               ref={inputRef}
               type="text"
               aria-label={ariaLabel}
-              placeholder={effectivePlaceholder}
+              placeholder={shownPlaceholder}
               value={prompt}
               disabled={disabled || starting}
               onChange={(e) => onPrompt(e.target.value)}
@@ -391,11 +237,16 @@ export function WorkshopComposer({
             />
           </label>
 
-          <WorkflowSelect choice={workflow} disabled={disabled || starting} />
+          {inParts && (
+            <div className="composer-views" title={t("分组件设计（会增加模型调用）")}>
+              <CheckRow checked={assembly} onChange={setAssembly} disabled={disabled || starting}>{t("分组件设计（会增加模型调用）")}</CheckRow>
+            </div>
+          )}
+          {!answers && <WorkflowPicker choice={workflow} disabled={disabled || starting} />}
           <button type="submit" className="btn btn-primary has-icon" disabled={!canSubmit}>
             {starting ? <Loader2 className="i spin" aria-hidden="true"/> : <Send className="i" />}
             {starting ? <span role="status">{t("提交中")}</span>
-              : t("交给 Agent")}
+              : answers ? t("答复") : t("交给 Agent")}
           </button>
         </form>
       </>}

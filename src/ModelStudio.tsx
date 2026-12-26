@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
-  AlertTriangle, Box, Focus, Grid3x3, ImagePlus, Import, Layers, Library, RotateCcw, Sparkles, Upload, WandSparkles, X,
+  AlertTriangle, Box, Focus, Grid3x3, ImagePlus, Import, Layers, Library, RotateCcw, Sparkles, Upload, X,
 } from "lucide-react";
 import AssetLibraryPanel from "./AssetLibraryPanel";
 import { readGameSpec, type GameSpec, type BudgetCategory } from "./ModelDelivery";
@@ -35,14 +35,13 @@ import type { ActorRole } from "./types";
 import Rail, { useRailCollapsed, type RailEntry } from "./shell/Rail";
 import { PlateHead, useSections } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
-import EngineDrawer, { useEngineGenerate } from "./model/EngineDrawer";
 import ImportDrawer, { MODEL_IMPORT_ACCEPT, useModelImport } from "./model/ImportDrawer";
 import PartsDrawerBody from "./model/PartsDrawer";
 import { ENGINE_LABELS } from "./model/EngineDelivery";
 import ModelInspector, { type InspectReport } from "./model/ModelInspector";
 import { useAutoRig } from "./model/AutoRig";
 import Composer from "./model/Composer";
-import { isRasterImageFile, toAttachmentPayloads, useAgentAttachments } from "./agentAttachments";
+import { isRasterImageFile, readDataUrl, toAttachmentPayloads } from "./agentAttachments";
 import { parseAgentLogEvents, type AgentLiveTurn, type AgentTurnEvent } from "./agentTurn";
 import ModelStage from "./model/ModelStage";
 import type { TouchUpTarget } from "./workflow/touchup/api";
@@ -50,14 +49,16 @@ import type { Tool as TouchUpTool } from "./workflow/touchup/viewer";
 
 import ConceptDraftList from "./model/ConceptDraftCard";
 import { SnipLightbox } from "./model/ModelDialogs";
+import { useBoxDraft } from "./workflow/useBoxDraft";
 import { useWorkflowSurface } from "./workflow/useWorkflowSurface";
-import { chosenWorkflow, STANDARD_MODEL } from "./workflow/definitions";
+import { chosenWorkflow, STANDARD_MODEL, workflowWithoutForm } from "./workflow/definitions";
+import { useMark } from "./workflow/Marks";
 import { runNotice } from "./WorkshopComposer";
 import "./model/model.css";
 
 const monoNum = (text: string) => <span className="num">{text}</span>;
 
-type LeftDrawerTab = "jobs" | "library" | "generate" | "import";
+type LeftDrawerTab = "jobs" | "library" | "import";
 
 const STAGE_MIN_W = 480;
 const DRAWER_W = 296;
@@ -76,9 +77,9 @@ export default function ModelStudio({
   onOpenEnv?: () => void;
   openPresetsSeq?: number;
 } = {}) {
-  const prod = useProduction("model");
-  const engine = useEngineGenerate(prod);
-  const imp = useModelImport(prod);
+  const prod = useProduction("model", (id) => mark.set(id));
+  const mark = useMark(projectDraftKey("asset-studio.mark.model_3d"), prod.selected);
+  const imp = useModelImport(prod, mark.set);
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   const [previewPreset, setPreviewPreset] = useState<PresetEntry | null>(null);
   const [showPresets, setShowPresets] = useState(() => Boolean(openPresetsSeq));
@@ -98,12 +99,7 @@ export default function ModelStudio({
   const [leftDrawer, setLeftDrawer] = useState<LeftDrawerTab | null>(null);
   const [clickPickMode, setClickPickMode] = useState(false);
   const [jointApi, setJointApi] = useState<ViewerJointApi | null>(null);
-  const [quickPrompt, setQuickPrompt] = useState(() => {
-    try { return sessionStorage.getItem(projectDraftKey("asset-studio.model.prompt")) || ""; } catch { return ""; }
-  });
-  useEffect(() => {
-    try { sessionStorage.setItem(projectDraftKey("asset-studio.model.prompt"),quickPrompt); } catch { /* private tabs */ }
-  }, [quickPrompt]);
+  const [quickPrompt, setQuickPrompt] = useState("");
 
   // ---------- shell layout: rail, drawer, stage, dock, composer, inspector (SPEC §3, §7 collapse priority) ----------
   const shellRef = useRef<HTMLDivElement>(null);
@@ -146,8 +142,6 @@ export default function ModelStudio({
     if (inspForced && fullWidth(railW, !!leftDrawer, INSP_W) < STAGE_MIN_W - 120) setInspForced(false);
   }, [shellSize.w]);
 
-  const [quickRefImage, setQuickRefImage] = useState<{ name: string; dataUrl: string } | null>(null);
-  const modelAttachments = useAgentAttachments({ onError: prod.setError, draftKey: projectDraftKey("asset-studio.model.prompt." + (prod.selected ?? "")) });
   const [quickCreating, setQuickCreating] = useState(false);
   const [forceFourViews, setForceFourViews] = useState(false);
   const [agentCaps, setAgentCaps] = useState<{
@@ -265,12 +259,13 @@ export default function ModelStudio({
   useEffect(() => {
     const onShow = (e: Event) => {
       const id = (e as CustomEvent<{ assetId: string }>).detail.assetId;
+      mark.set(id);
       prod.setSelected(id);
       void prod.refresh(id);
     };
     window.addEventListener("studio-show-model", onShow);
     return () => window.removeEventListener("studio-show-model", onShow);
-  }, [prod.refresh, prod.setSelected]);
+  }, [prod.refresh, prod.setSelected, mark.set]);
 
   function handleQuickRefFile(file: File | null | undefined) {
     if (!file) return;
@@ -286,42 +281,26 @@ export default function ModelStudio({
       return;
     }
     prod.setError("");
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setQuickRefImage({ name: file.name || "参考图.png" /* i18n-ignore: file name */, dataUrl: reader.result });
-      }
-    };
-    reader.readAsDataURL(file);
+    modelAttachments.setPicture(readDataUrl(file).then((dataUrl) => ({ name: file.name || "参考图.png" /* i18n-ignore: file name */, dataUrl })));
   }
 
   function handleComposerFiles(files: File[]) {
     if (!files.length) return;
-    if (
-      files.length === 1 &&
-      !quickRefImage &&
-      modelAttachments.attachments.length === 0 &&
-      isRasterImageFile(files[0])
-    ) {
-      handleQuickRefFile(files[0]);
-      return;
-    }
-    void modelAttachments.addFiles(files);
+    // The first picture beside a marked model, with nothing picked on it, is most likely of another one. The line over the
+    // box says so, and one click there makes it a reference for the marked one.
+    const picturesBefore = Boolean(quickRefImage) || modelAttachments.attachments.some((a) => a.kind === "image");
+    // Taken off before the files are added: they belong to what the box is about then.
+    if (mark.on && !hasPicks && !surface.answering?.on && !picturesBefore && files.some(isRasterImageFile)) flushSync(() => mark.set(null));
+    const single = files.length === 1 && !quickRefImage && modelAttachments.attachments.length === 0 && isRasterImageFile(files[0]);
+    if (single) handleQuickRefFile(files[0]);
+    else void modelAttachments.addFiles(files);
   }
-
-  // A reference image without explicit picks or annotations describes another model, not a change of the selected one.
-  const submitSingle = !!quickRefImage && !viewportSnips.length && !viewportSelectedParts.length;
-
-  const startsNew = submitSingle || !prod.selected;
 
   async function handleQuickCapsuleSubmit() {
     const txt = quickPrompt.trim();
-    const hasQuickRef = Boolean(quickRefImage);
-    const hasExtraFiles = modelAttachments.attachments.length > 0;
-    if ((!txt && !hasQuickRef && !hasExtraFiles && viewportSnips.length === 0) || quickCreating) return;
-    if (surface.interceptSubmit()) return;
+    const answering = surface.answering?.on ? surface.answering : null;
     // Several models can be worked on at once: the new run is shown here, the others go on and stay in the task list.
-    if (agentCaps && !agentCaps.available) {
+    if (!answering && agentCaps && !agentCaps.available) {
       prod.setError(t("请先安装或配置本地 Agent 命令行。"));
       return;
     }
@@ -329,7 +308,7 @@ export default function ModelStudio({
     startingWorkflow.current = true;
     setQuickCreating(true);
     try {
-      await (startsNew ? startWorkflowModel(txt) : startModelEdit(txt));
+      await (answering ? answering.send(txt) : mark.on ? startModelEdit(txt) : startWorkflowModel(txt));
     } finally {
       startingWorkflow.current = false;
       setQuickCreating(false);
@@ -404,10 +383,11 @@ export default function ModelStudio({
     (assetId: string) => {
       if (!assetId) return;
       setShowPresets(false);
+      mark.set(assetId);
       prod.setSelected(assetId);
       void prod.refresh(assetId);
     },
-    [prod.setSelected, prod.refresh],
+    [prod.setSelected, prod.refresh, mark.set],
   );
 
   useEffect(() => {
@@ -561,6 +541,7 @@ export default function ModelStudio({
   const activePart = selectedJoint?.name ?? (viewportSelectedParts.length > 0 ? viewportSelectedParts[viewportSelectedParts.length - 1] : null);
   const applyPartSelection = useCallback((next: string[], syncPickMode: boolean) => {
     setViewportSelectedParts(next);
+    if (next.length > 0) mark.set(prod.selected);
     if (syncPickMode) {
       setClickPickMode(next.length > 0);
     }
@@ -569,7 +550,7 @@ export default function ModelStudio({
     } else {
       tryout.select(null);
     }
-  }, [tryout]);
+  }, [tryout, mark.set, prod.selected]);
   const selectPart = (name: string, opts: { ctrl: boolean; shift: boolean }) => {
     const prev = viewportSelectedParts;
     let next: string[];
@@ -599,12 +580,14 @@ export default function ModelStudio({
     applyPartSelection(next, true);
   };
 
-  const hasSnipOrPartSelection = viewportSnips.length > 0 || viewportSelectedParts.length > 0;
+  const hasPicks = viewportSnips.length > 0 || viewportSelectedParts.length > 0;
 
+  /** An answer that could not be used brings its circled places back. */
+  const clearedSnips = useRef<ViewportVisualSnip[]>([]);
   function clearViewportPicks() {
+    clearedSnips.current = viewportSnips;
     setViewportSnips([]);
-    setViewportSelectedParts([]);
-    setClickPickMode(false);
+    applyPartSelection([], true);
     lastPartAnchorRef.current = null;
   }
 
@@ -612,10 +595,11 @@ export default function ModelStudio({
   const surface = useWorkflowSurface({
     onTouchUp: (r) => setTouchUp({ target: r.runId ? { kind: "run", runId: r.runId, assetId: r.assetId } : { kind: "asset", assetId: r.assetId }, tool: r.tool ?? "part", part: r.part ?? null }),
     domain: "model_3d",
-    starts: startsNew ? "prompt" : "edit",
+    marked: mark.on,
     parts: viewportSelectedParts,
     snips: viewportSnips.map((s) => s.imageDataUrl),
     note: quickPrompt,
+    onNote: setQuickPrompt,
     partLabel: friendlyPartLabel,
     onAsset: (id) => {
       setShowPresets(false);
@@ -627,16 +611,23 @@ export default function ModelStudio({
       if (partNames.includes(part)) applyPartSelection([part], true);
       setViewRequest((r) => ({ kind: "focus", part, seq: (r?.seq ?? 0) + 1 }));
     },
-    onClearSelection: () => {
-      clearViewportPicks();
-      setQuickPrompt("");
+    onClearPicks: clearViewportPicks,
+    onAnswered: (note) => modelAttachments.sent(note),
+    onReturned: ({ note = "", selectedParts = [], viewportSnips: pictures = [] }) => {
+      setQuickPrompt((now) => (now.trim() ? now : note));
+      if (hasPicks) return;
+      setViewportSnips(clearedSnips.current.filter((s) => pictures.includes(s.imageDataUrl)));
+      const parts = selectedParts.filter((name) => partNames.includes(name));
+      if (parts.length > 0) applyPartSelection(parts, true);
     },
-    onNote: setQuickPrompt,
     onFinished: (done) => {
+      if (done.assetId) mark.set(done.assetId);
       window.dispatchEvent(new CustomEvent("studio-assets-changed"));
       prod.setNotice(runNotice(done, t("模型已完成")));
     },
   });
+  const modelAttachments = useBoxDraft({ domain: "model_3d", wf: surface.wf, marked: mark.id, prompt: quickPrompt, onPrompt: setQuickPrompt, onError: prod.setError });
+  const quickRefImage = modelAttachments.picture;
   // The active run may be unrelated to the asset selected in the library.
   // A user edit takes precedence even if history or a workflow poll arrives late.
   const run = surface.wf.run;
@@ -674,13 +665,13 @@ export default function ModelStudio({
     if (showingParent) estimateRequest.current?.abort();
   }, [showingParent]);
 
-  /** A new model from a concept image or text. */
+  /** A new model from pictures or text. */
   async function startWorkflowModel(txt: string) {
-    const image = quickRefImage?.dataUrl ?? null;
+    const image = quickRefImage?.dataUrl ?? null, files = toAttachmentPayloads(modelAttachments.attachments);
     const targets = engines.filter(target => ["godot", "unity", "unreal"].includes(target));
     let workflow: string | null;
     try {
-      workflow = await chosenWorkflow("model_3d", "prompt");
+      workflow = await chosenWorkflow("model_3d");
     } catch (err) {
       prod.setError(messageOf(err));
       return;
@@ -693,22 +684,19 @@ export default function ModelStudio({
       cli: agentCaps?.activeCli || undefined,
       imageBase64: image,
       ...(workflow === STANDARD_MODEL && forceFourViews ? { forceFourViews: true } : {}),
-      attachments: toAttachmentPayloads(modelAttachments.attachments),
+      attachments: files,
       budget: null,
       platform: budgetPlatform,
-    }, txt.slice(0, 40) || quickRefImage?.name);
-    if (started) {
-      setQuickPrompt("");
-      setQuickRefImage(null);
-      modelAttachments.clear();
-    }
+    }, txt.slice(0, 40) || quickRefImage?.name || files[0]?.name);
+    if (started) modelAttachments.sent(txt, files, quickRefImage);
   }
 
   /** Change the selected model, at the picked parts and circled places if there are any. */
   async function startModelEdit(txt: string) {
+    const files = toAttachmentPayloads(modelAttachments.attachments);
     let workflow: string | null;
     try {
-      workflow = await chosenWorkflow("model_3d", "edit");
+      workflow = await chosenWorkflow("model_3d");
     } catch (err) {
       prod.setError(messageOf(err));
       return;
@@ -721,13 +709,11 @@ export default function ModelStudio({
       parts: viewportSelectedParts,
       snips: viewportSnips.map((s) => ({ label: s.label, image: s.imageDataUrl })),
       imageBase64: quickRefImage?.dataUrl ?? null,
-      attachments: toAttachmentPayloads(modelAttachments.attachments),
+      attachments: files,
       jobId: activeMasterJob?.id ?? null,
     }, txt.slice(0, 40) || t("按视口红圈标注修改模型"));
     if (started) {
-      setQuickPrompt("");
-      setQuickRefImage(null);
-      modelAttachments.clear();
+      modelAttachments.sent(txt, files, quickRefImage);
       clearViewportPicks();
     }
   }
@@ -910,7 +896,6 @@ export default function ModelStudio({
 
   const railItems: RailEntry[] = [
     { id: "library", icon: <Library className="i" />, label: t("模型库"), tip: t("3D 模型库（带预览图：我的作品与内置资产库）"), active: leftDrawer === "library", drawer: true, onClick: () => toggleLeftDrawer("library") },
-    { id: "generate", icon: <WandSparkles className="i" />, label: t("引擎"), tip: t("高级生成底座（Tripo / Meshy）"), active: leftDrawer === "generate", drawer: true, onClick: () => toggleLeftDrawer("generate") },
     { id: "import", icon: <Import className="i" />, label: t("导入"), tip: t("导入本地 3D 模型（GLB / FBX / OBJ / USDZ / BLEND 等）"), active: leftDrawer === "import", drawer: true, onClick: () => toggleLeftDrawer("import") },
     ...(activeMasterJob || hasConceptJobs || leftDrawer === "jobs"
       ? [{ id: "jobs", icon: <Layers className="i" />, label: t("任务"), tip: t("查看 Agent 建模进度与运行日志"), active: leftDrawer === "jobs", dot: masterJobRunning && leftDrawer !== "jobs", separated: true, drawer: true, onClick: () => toggleLeftDrawer("jobs") }]
@@ -932,6 +917,11 @@ export default function ModelStudio({
   })() : null;
 
   const notice = prod.error || prod.notice || (receipt ? t("已导出 [{engine}]：{path}", { engine: receipt.target.toUpperCase(), path: receipt.path }) : "");
+
+  // A model a run shows is not in the library before the run is through.
+  const itemName = tcName(selectedAssetName) || (prod.selected && (run?.assetId === prod.selected || run?.interrupts.some((i) => i.assetId === prod.selected))
+    ? [t("工作流"), t("预览")].join(" · ") : "");
+  const title = previewPreset ? presetName(previewPreset) : itemName || t("未选择模型");
 
   return (
     <div className="dr ms-scope">
@@ -993,6 +983,7 @@ export default function ModelStudio({
               selected={selectedCanonicalId}
               onSelect={(id) => {
                 setShowPresets(false);
+                mark.set(id);
                 prod.setSelected(id);
               }}
               onRefresh={prod.refresh}
@@ -1003,19 +994,13 @@ export default function ModelStudio({
             />
           </div>
         )}
-        {leftDrawer === "generate" && (
-          <div className="ms-drawer-pane"><EngineDrawer engine={engine} onClose={() => setLeftDrawer(null)} /></div>
-        )}
         {leftDrawer === "import" && (
           <div className="ms-drawer-pane"><ImportDrawer imp={imp} onClose={() => setLeftDrawer(null)} /></div>
         )}
       </section>
 
       <ModelStage
-        title={previewPreset ? presetName(previewPreset) : tcName(selectedAssetName)
-          || (prod.selected && (surface.wf.run?.assetId === prod.selected
-            || surface.wf.run?.interrupts.some(i => i.assetId === prod.selected))
-            ? [t("工作流"), t("预览")].join(" · ") : t("未选择模型"))}
+        title={title}
         meta={stageMeta}
         progress={prod.progress}
         inspection={inspection}
@@ -1049,6 +1034,7 @@ export default function ModelStudio({
               }}
               triggerSnipSeq={triggerSnipSeq}
               onCaptureSnip={(snip) => {
+                mark.set(prod.selected);
                 setViewportSnips((prev) => [...prev, snip]);
               }}
               onInfo={(info) => {
@@ -1149,57 +1135,44 @@ export default function ModelStudio({
       />
       {showComposer && (
         <Composer
-          hasModel={!!prod.selected && !!bytes}
           prompt={quickPrompt}
           onPrompt={setQuickPrompt}
+          onSent={modelAttachments.sent}
           inputRef={quickPromptInputRef}
           refImage={quickRefImage}
           onPickImage={() => quickRefInputRef.current?.click()}
-          onClearImage={() => setQuickRefImage(null)}
+          onClearImage={() => modelAttachments.setPicture(null)}
           onFiles={handleComposerFiles}
           attachments={modelAttachments.attachments}
           uploadingFiles={modelAttachments.uploading}
           onRemoveAttachment={modelAttachments.remove}
           onClearAttachments={modelAttachments.clear}
           busy={quickCreating}
-          submitLabel={
-            quickCreating
-                ? t("启动中…")
-                : viewportSnips.length > 0
-                  ? t("按图修改")
-                  : viewportSelectedParts.length > 0
-                    ? t("修改选中组件")
-                    : submitSingle
-                      ? t("开始建模")
-                      : t("交给 Agent")
-          }
-          submitTitle={submitSingle ? t("从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产") : undefined}
           onSubmit={() => void handleQuickCapsuleSubmit()}
-          startsNew={startsNew}
           forceFourViews={forceFourViews}
           onForceFourViews={setForceFourViews}
+          mark={mark}
+          item={prod.selected && itemName ? { id: prod.selected, label: itemName } : null}
+          parts={bytes ? viewportSelectedParts.map((pid) => ({
+            key: pid, label: friendlyPartLabel(pid), title: pid,
+            onClear: () => {
+              const next = viewportSelectedParts.filter((x) => x !== pid);
+              if (lastPartAnchorRef.current === pid) lastPartAnchorRef.current = next[next.length - 1] ?? null;
+              applyPartSelection(next, true);
+            },
+          })) : []}
+          snips={bytes ? viewportSnips.map((snip) => ({
+            key: snip.id, label: snip.label, src: snip.imageDataUrl,
+            onOpen: () => setSnipLightboxUrl(snip.imageDataUrl),
+            onClear: () => setViewportSnips((prev) => prev.filter((x) => x.id !== snip.id)),
+          })) : []}
+          onClearPicks={clearViewportPicks}
+          answering={surface.answering}
           onOpenJobs={activeMasterJob ? () => setLeftDrawer("jobs") : undefined}
           canSnip={!!prod.selected && !!bytes}
           onSnip={() => setTriggerSnipSeq((s) => s + 1)}
           pickMode={clickPickMode}
           onPickMode={() => setClickPickMode((v) => !v)}
-          snips={bytes ? viewportSnips : []}
-          onRemoveSnip={(id) => setViewportSnips((prev) => prev.filter((x) => x.id !== id))}
-          onClearSnips={() => setViewportSnips([])}
-          onZoomSnip={setSnipLightboxUrl}
-          pickedParts={bytes && hasSnipOrPartSelection ? viewportSelectedParts : []}
-          partLabel={friendlyPartLabel}
-          onRemovePart={(pid) => {
-            const next = viewportSelectedParts.filter((x) => x !== pid);
-            if (lastPartAnchorRef.current === pid) {
-              lastPartAnchorRef.current = next[next.length - 1] ?? null;
-            }
-            applyPartSelection(next, true);
-          }}
-          onClearParts={() => {
-            lastPartAnchorRef.current = null;
-            applyPartSelection([], true);
-          }}
           top={surface.top}
           topState={surface.topState}
           liveTurn={masterJobLiveTurn}
@@ -1244,7 +1217,7 @@ export default function ModelStudio({
               startingWorkflow.current = true;
               try {
                 const targets = engines.filter(target => target !== "blender");
-                await surface.wf.start(STANDARD_MODEL, {
+                await surface.wf.start(await workflowWithoutForm("model_3d"), {
                   inputKind: "model",
                   sourceAssetId: prod.selected,
                   deriveFromMaster: true,
@@ -1254,6 +1227,8 @@ export default function ModelStudio({
                   budget: { category: gameSpec.category, maxTriangles, source: "user" },
                   engines: targets.length ? targets : ["generic"],
                 }, t("从高模母版派生游戏资产"));
+              } catch (err) {
+                prod.setError(messageOf(err));
               } finally {
                 startingWorkflow.current = false;
               }
@@ -1288,7 +1263,7 @@ export default function ModelStudio({
             revisions,
             history: currentModelHistory,
             selected: prod.selected,
-            onSelect: (id) => prod.setSelected(id),
+            onSelect: (id) => { mark.set(id); prod.setSelected(id); },
             parentName: parent ? parent.name : undefined,
             compareParent,
             showingParent,

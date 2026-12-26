@@ -192,7 +192,7 @@ export function useSceneSounds({ studio, view, shown, onNotice, onError }: {
       const frame = at ?? heardAt(goal), seen = await view(frame);
       if (!seen) throw new Error(t("没有截到场景的画面，请等画面显示出来再试。"));
       const picture = await uploadAgentAttachment(pictureFile(seen, `F${frame}.png`));
-      const run = await startStudioRun(await workflowWithoutForm("sfx", "prompt"), { prompt: words.trim(), attachments: toAttachmentPayloads([picture]) });
+      const run = await startStudioRun(await workflowWithoutForm("sfx"), { prompt: words.trim(), attachments: toAttachmentPayloads([picture]) });
       const before = Object.entries(storedGoals()).filter(([, one]) => goalKey(one) !== goalKey(goal));
       storeGoals({ ...Object.fromEntries(before), [run.id]: goal });
       setMaking((old) => ({ ...Object.fromEntries(Object.entries(old).filter(([, one]) => goalKey(one.goal) !== goalKey(goal))), [run.id]: { run: run.id, goal, state: "making" } }));

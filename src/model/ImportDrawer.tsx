@@ -10,7 +10,7 @@ type Production = ReturnType<typeof useProduction>;
 export const MODEL_IMPORT_ACCEPT = ".glb,.gltf,.fbx,.obj,.stl,.ply,.usd,.usda,.usdc,.usdz,.dae,.blend";
 
 /** Local 3D model import state (supports GLB directly and auto-converts FBX/OBJ/STL/PLY/USD/DAE/BLEND via Blender). */
-export function useModelImport(prod: Production) {
+export function useModelImport(prod: Production, onImported: (assetId: string) => void) {
   const [importing, setImporting] = useState(false);
 
   async function importFile(file: File | null | undefined) {
@@ -20,6 +20,7 @@ export function useModelImport(prod: Production) {
     try {
       const created = await uploadAsset(file, "local");
       prod.setNotice(t("已导入模型：{name}", { name: created.name }));
+      onImported(created.id);
       await prod.refresh(created.id);
     } catch (err) {
       prod.setError(messageOf(err));

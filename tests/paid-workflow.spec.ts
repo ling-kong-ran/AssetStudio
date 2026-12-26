@@ -28,6 +28,9 @@ const field = (page: Page, id: string) => page.locator(`.wf-start [data-field="$
 const start = (page: Page) => page.getByRole("button", { name: START });
 const chip = (page: Page) => page.locator(".wf-use");
 const asked = (page: Page) => page.getByRole("dialog");
+/** The box of the workshop: what is written there answers a question that waits. */
+const words = (page: Page) => page.getByRole("textbox", { name: "特效 AI 指令栏" });
+const line = (page: Page) => page.getByRole("group", { name: "这次要做什么" });
 async function choose(page: Page, name = NAME) {
   await expect(picker(page)).toBeVisible({ timeout: SLOW });
   await picker(page).selectOption({ label: name });
@@ -58,7 +61,7 @@ test("没有付费工作流时，工坊里没有任何价格、点数和表单�
   await page.keyboard.press("Escape");
   await box.fill("一团火");
   await box.press("Enter");
-  await expect.poll(() => starts(daemon).map((one) => one.body)).toEqual([{ workflow: "vfx.make", title: "一团火", input: { prompt: "一团火", attachments: [], context: expect.anything() } }].map((one) => {
+  await expect.poll(() => starts(daemon).map((one) => one.body)).toEqual([{ workflow: "vfx.standard", title: "一团火", input: { prompt: "一团火", attachments: [], context: expect.anything() } }].map((one) => {
     const { context: _, ...input } = one.input;
     return { ...one, input: expect.objectContaining(input) };
   }));
@@ -71,8 +74,8 @@ test("选中付费工作流后出现它的表单；开始之前看得到价格�
   // One of another workshop is on sale as well: it is not in this one.
   const daemon = new PaidDaemon("vfx", [paidRow(), paidRow({ id: "workflow.elsewhere", assetId: "workflow.elsewhere", name: "别处的", domain: "sfx" })]);
   await open(page, daemon);
-  await expect(picker(page)).toHaveValue("vfx.make", { timeout: SLOW });
-  expect(await picker(page).locator("option").allTextContents()).toEqual(["交给 Agent 做", NAME]);
+  await expect(picker(page)).toHaveValue("vfx.standard", { timeout: SLOW });
+  expect(await picker(page).locator("option").allTextContents()).toEqual(["自带的", NAME]);
   await expect(tray(page)).toHaveCount(0);
   await choose(page);
   await expect(tray(page)).toContainText("按条目画出一本小图鉴");
@@ -133,7 +136,7 @@ test("收起表单时写明还有几项要填；收起、换工作流、换工�
   await field(page, "entries").getByRole("spinbutton").fill("9");
   await field(page, "entries").getByRole("spinbutton").blur();
   await expect(field(page, "entries")).toContainText("要在这个范围里：1–4");
-  await picker(page).selectOption({ label: "交给 Agent 做" });
+  await picker(page).selectOption({ label: "自带的" });
   await expect(tray(page)).toHaveCount(0);
   await go(page, "动作工坊");
   await go(page, "特效工坊");
@@ -428,7 +431,7 @@ test("导出结束这次制作：原来能重做的地方只有一行说明，�
   await expect(stage.getByRole("button", { name: /重新运行|重做/ })).toHaveCount(0);
 
   // What costs nothing is done again after it was handed over as before.
-  daemon.begin("completed", null, { ...handed, workflow: "vfx.make" });
+  daemon.begin("completed", null, { ...handed, workflow: "vfx.standard" });
   await page.reload();
   await go(page, "特效工坊");
   await expect(page.locator(".wf-bar", { hasText: "已交付：图鉴" })).toBeVisible({ timeout: SLOW });
@@ -580,7 +583,7 @@ test("选一个：选定之前不能通过，只交出选中的那一个；都�
   daemon.begin("waiting_human", "look", { pending: 1, interrupts: [{ ...ask, interruptId: "q-2" }] });
   await page.reload();
   await go(page, "特效工坊");
-  await box.getByPlaceholder("都不用的话，说明想要什么（可不写）").fill("要水彩的");
+  await words(page).fill("要水彩的");
   await box.getByRole("button", { name: "都不用，重新做" }).click();
   await expect.poll(() => daemon.posts(/\/resume$/).map((one) => one.body)).toEqual([expect.objectContaining({ action: "replan", note: "要水彩的" })]);
   expect(daemon.posts(/\/resume$/)[0].body).not.toHaveProperty("itemDecisions");
@@ -607,6 +610,38 @@ test("逐个通过或打回：打回一个以后不能全部通过，意见跟�
   await box.getByRole("button", { name: "重做打回的" }).click();
   await expect.poll(() => daemon.posts(/\/resume$/).map((one) => one.body)).toEqual([expect.objectContaining({
     action: "revise", itemDecisions: { "1": expect.objectContaining({ accept: true }), "2": expect.objectContaining({ accept: false, note: "把手画圆" }) } })]);
+});
+
+test("有结果等着答复时，选着付费工作流，输入框写的也是答复，没有表单和价格；点掉它，表单和写的话都在", async ({ page }) => {
+  const daemon = new PaidDaemon();
+  await open(page, daemon);
+  await choose(page);
+  daemon.begin("waiting_human", "look", { pending: 1, interrupts: [PICK()] });
+  await page.reload();
+  await go(page, "特效工坊");
+  await expect(line(page).getByRole("status")).toHaveText("答复", { timeout: SLOW });
+  await expect(line(page)).toContainText("所有书页都照哪一张画");
+  await expect(page.locator(".wf-start")).toHaveCount(0);
+  await expect(picker(page)).toHaveCount(0);
+  await expect(start(page)).toHaveCount(0);
+  await words(page).fill("要水彩的");
+  daemon.declines = { status: 422, code: "BAD", detail: "模型现在不在线" };
+  await words(page).press("Enter");
+  await expect(asked(page).getByRole("alert")).toContainText("模型现在不在线");
+  await expect(words(page)).toHaveValue("要水彩的");
+  daemon.declines = null;
+  const answers = () => daemon.posts(/\/resume$/).map((one) => one.body);
+  expect(answers()).toEqual([expect.objectContaining({ interruptId: "q-look", action: "replan", note: "要水彩的" })]);
+
+  await line(page).getByRole("button", { name: "不答复它，改为提新的要求" }).click();
+  await expect(line(page).getByRole("status")).not.toHaveText("答复");
+  await expect(tray(page)).toContainText(RULE);
+  await tray(page).getByRole("button", { name: /展开表单/ }).click();
+  await expect(page.getByRole("textbox", { name: "这本图鉴讲什么" })).toHaveValue("要水彩的");
+  await fill(page);
+  await start(page).click();
+  await expect.poll(() => starts(daemon).map((one) => one.body.input.request)).toEqual(["厨房里的东西"]);
+  expect(answers()).toHaveLength(1);
 });
 
 /** The part of the panel the cards are in. */
@@ -638,7 +673,7 @@ for (const [width, height, locale, tab] of [[1100, 720, "zh-CN", "特效工坊"]
       await expect.poll(() => within(page, box.getByRole("radio").nth(n))).toBe(true);
       expect((await box.locator(".wf-sheet").nth(n).boundingBox())!.height).toBeGreaterThan(60);
     }
-    // One line of buttons below them; what is to be written gives way before a button does.
+    // One line of buttons below them.
     expect((await foot.boundingBox())!.height).toBeLessThan(50);
 
     daemon.begin("waiting_human", "accept", { pending: 1, interrupts: [ACCEPT()] });
@@ -685,7 +720,7 @@ test("提问可以在大窗口里看：选好的、写好的、打回的两边�
   await page.keyboard.press("Escape");
   await expect(large).toHaveCount(0);
   await expect(box.getByRole("radio", { name: "选「锅」" })).toBeChecked();
-  await expect(box.getByPlaceholder("都不用的话，说明想要什么（可不写）")).toHaveValue("要水彩的");
+  await expect(words(page)).toHaveValue("要水彩的");
 
   daemon.begin("waiting_human", "accept", { pending: 1, interrupts: [ACCEPT()] });
   await page.reload();

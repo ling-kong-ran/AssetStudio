@@ -26,6 +26,7 @@ import WorkflowLayer from "./workflow/WorkflowLayer";
 import type { WorkflowRunDetail } from "./workflow/types";
 import { startStudioRun } from "./workflow/start";
 import { workflowWithoutForm } from "./workflow/definitions";
+import { useMark } from "./workflow/Marks";
 import { PoseRigController, type GizmoTransformMode, type JointPose, type PoseGizmoOptions } from "./poseGizmo";
 import { JOINT_SLOTS, jointLabel, posedWith } from "./jointSlots";
 import {
@@ -75,7 +76,6 @@ const NO_KEYS: PoseKey[] = [];
 
 const DRAFT_KEY = "assetstudio.motion.draft.v1";
 type MotionDraft = {
-  prompt: string;
   sequenceName: string;
   sequenceItems: SequenceEntry[];
   sequenceLoop: boolean;
@@ -84,7 +84,7 @@ type MotionDraft = {
 function readMotionDraft(): Partial<MotionDraft> {
   try {
     const draft = JSON.parse(sessionStorage.getItem(projectDraftKey(DRAFT_KEY)) ?? "{}");
-    return draft && typeof draft.prompt === "string" && Array.isArray(draft.sequenceItems) ? draft : {};
+    return draft && Array.isArray(draft.sequenceItems) ? draft : {};
   } catch {
     return {};
   }
@@ -109,9 +109,9 @@ export default function MotionStudio({
   openPresetsReq?: { seq: number; presetId?: string } | null;
 } = {}) {
   const t = useT();
-  const prod = useProduction("motion");
+  const prod = useProduction("motion", (id) => mark.set(id));
   const [draft] = useState(readMotionDraft);
-  const [prompt, setPrompt] = useState(draft.prompt ?? "");
+  const [prompt, setPrompt] = useState("");
   const [footLock, setFootLock] = useState(true);
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   const [previewPreset, setPreviewPreset] = useState<MotionPreset | null>(null);
@@ -180,6 +180,7 @@ export default function MotionStudio({
     [previewPreset, prod.selected],
   );
   const stageAsset = previewPreset ? "" : prod.selected;
+  const mark = useMark(projectDraftKey("asset-studio.mark.motion"), stageAsset);
   const body = useMemo<StageBody>(
     () => (previewModelId && !previewPreset ? { modelId: previewModelId } : { mannequin }),
     [previewModelId, previewPreset, mannequin],
@@ -218,18 +219,21 @@ export default function MotionStudio({
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(projectDraftKey(DRAFT_KEY), JSON.stringify({ prompt, sequenceName, sequenceItems, sequenceLoop }));
+      sessionStorage.setItem(projectDraftKey(DRAFT_KEY), JSON.stringify({ sequenceName, sequenceItems, sequenceLoop }));
     } catch {
       // Editing remains available when browser storage is disabled.
     }
-  }, [prompt, sequenceName, sequenceItems, sequenceLoop]);
+  }, [sequenceName, sequenceItems, sequenceLoop]);
 
   const showFinishedRun = async (run: WorkflowRunDetail) => {
+    const kept = poseKeys.dirty && !!run.assetId && run.assetId !== stageAsset;
+    // It is on the stage before the library has it, and what is sent meanwhile changes it.
+    if (run.assetId) mark.set(run.assetId);
     await prod.refresh(run.assetId || undefined);
     if (run.assetId) prod.setSelected(run.assetId);
     setPreviewReloadSeq((s) => s + 1);
     window.dispatchEvent(new CustomEvent("studio-assets-changed"));
-    prod.setNotice(runNotice(run, t("动作已更新")));
+    prod.setNotice([runNotice(run, t("动作已更新")), kept && t("没有应用的姿态修改留在原来的版本上，回到那个版本就能接着改")].filter(Boolean).join(" · "));
   };
 
   useEffect(() => {
@@ -603,6 +607,12 @@ export default function MotionStudio({
   const duration = modelInfo?.clipDurations?.[clipIndex] ?? 2;
   const totalFrames = Math.max(1, Math.round(duration * 30));
   const displayTime = scrubTime !== undefined ? scrubTime : liveTime;
+  /** The person picks a motion of the library as what the next request changes. */
+  const pickMotion = (id: string) => {
+    setPreviewPreset(null);
+    mark.set(id);
+    prod.setSelected(id);
+  };
   const loopRange: [number, number] | null =
     trimStart > 0 || trimEnd < totalFrames ? [trimStart / 30, Math.min(duration, trimEnd / 30)] : null;
 
@@ -646,10 +656,19 @@ export default function MotionStudio({
     }
   }
 
+  // What is picked inside a motion of the library marks it: the next request is about that.
+  const markStage = () => { if (stageAsset) mark.set(stageAsset); };
   function chooseJoint(slot: string | null) {
     setJoint(slot);
-    if (slot && playing) scrubTo(currentFrame / 30);
+    if (!slot) return;
+    markStage();
+    if (playing) scrubTo(currentFrame / 30);
   }
+  function chooseRange(range: [number, number] | null) {
+    setTimeRange(range);
+    if (range) markStage();
+  }
+  const secondsAt = (at: number) => Number(Math.min(duration, at / 30).toFixed(3));
 
   function handlePoseCommit(poses: JointPose[]) {
     scrubTo(currentFrame / 30);
@@ -704,6 +723,7 @@ export default function MotionStudio({
     if (!stageAsset || hasUnsaved()) return;
     try {
       const { asset } = await apiJson<{ asset: ProductionAsset }>("/production/motion/versions/" + encodeURIComponent(id) + "/restore", jsonPost({ inPlaceOf: stageAsset }));
+      mark.set(asset.id);
       window.dispatchEvent(new CustomEvent("studio-assets-changed", { detail: { selectAssetId: asset.id } }));
       prod.setNotice(t("已换回这个版本；刚才的版本留在修订历史里"));
     } catch (err) {
@@ -1008,7 +1028,7 @@ export default function MotionStudio({
       });
       openContextMenu(e, [
         { type: "header", label: title },
-        { label: t("预览此动作"), icon: <Eye size={13} />, onClick: () => prod.setSelected(asset.id) },
+        { label: t("预览此动作"), icon: <Eye size={13} />, onClick: () => pickMotion(asset.id) },
         {
           label: t("发送到场景合成（并切换）"),
           icon: <Film size={13} />,
@@ -1040,7 +1060,7 @@ export default function MotionStudio({
     if (!it) return;
     openContextMenu(e, [
       { type: "header", label: t("拼接序列 #{index} · {name}", { index: String(idx + 1), name: motionTitle(it.name) }) },
-      { label: t("在 3D 舞台预览此段动作"), icon: <Eye size={13} />, onClick: () => prod.setSelected(it.assetId) },
+      { label: t("在 3D 舞台预览此段动作"), icon: <Eye size={13} />, onClick: () => pickMotion(it.assetId) },
       { label: t("上移一位"), icon: <ArrowUp size={13} />, disabled: idx === 0, onClick: () => moveSequenceItem(idx, -1) },
       { label: t("下移一位"), icon: <ArrowDown size={13} />, disabled: idx === sequenceItems.length - 1, onClick: () => moveSequenceItem(idx, 1) },
       {
@@ -1092,10 +1112,7 @@ export default function MotionStudio({
       category={libCat}
       onCategory={setLibCat}
       selected={previewPreset ? null : selectedCanonicalMotionId}
-      onSelect={(id) => {
-        setPreviewPreset(null);
-        prod.setSelected(id);
-      }}
+      onSelect={pickMotion}
       onAddToSequence={addToSequence}
       onDelete={(asset) => void handleDeleteMotion(asset)}
       rowProps={libraryRowProps}
@@ -1209,8 +1226,8 @@ export default function MotionStudio({
           onReview={stageAsset ? () => {
             if (hasUnsaved()) return;
             // The agent made or edited the motion; the workflow takes it from here (retarget, check, export).
-            workflowWithoutForm("motion", "action")
-              .then((workflow) => startStudioRun(workflow, { motionId: stageAsset, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) }))
+            workflowWithoutForm("motion")
+              .then((workflow) => startStudioRun(workflow, { deliver: { assetId: stageAsset, ...body } }))
               .catch((e) => prod.setError(e instanceof Error ? e.message : t("动作审核没有开始")));
           } : undefined}
         >
@@ -1302,37 +1319,29 @@ export default function MotionStudio({
           className="mo-composer"
           workshop="motion"
           ariaLabel={t("动作 AI 指令栏")}
-          placeholder={t("描述新建动作，或说明要修改当前动作哪里（如加快下砸、修复滑步）…")}
-          placeholderNew={t("描述要全新创建的动作（不影响当前动作）…")}
+          placeholder={t("说明要怎么改这个动作（如加快下砸、修复滑步）…")}
+          placeholderNew={t("描述要新建的动作…")}
           prompt={prompt}
           onPrompt={setPrompt}
           disabled={prod.busy}
-          context={{ targetModelId: previewModelId }}
-          editContext={{
+          context={{ targetModelId: body.modelId }}
+          markContext={{
             assetId: stageAsset,
             assetName: selectedAsset ? motionTitle(selectedAsset.name) : undefined,
-            currentFrame,
             currentTime: Number(displayTime.toFixed(3)),
-            totalFrames,
-            selectedBone: joint && jointLabel(joint),
+            joints: joint ? [joint] : undefined,
+            span: timeRange ? { from: secondsAt(timeRange[0]), to: secondsAt(timeRange[1]) } : undefined,
           }}
-          activeTarget={
-            selectedAsset
-              ? {
-                  key: selectedAsset.id,
-                  label: motionTitle(selectedAsset.name),
-                  badge: frameLabel(currentFrame),
-                  title: motionTitle(selectedAsset.name),
-                }
-              : null
-          }
-          tags={
-            joint
-              ? [{ key: "bone", label: jointLabel(joint), onClear: () => setJoint(null), clearLabel: t("取消骨骼焦点") }]
-              : []
-          }
+          mark={mark}
+          item={selectedAsset ? { id: selectedAsset.id, label: motionTitle(selectedAsset.name), badge: frameLabel(currentFrame) } : null}
+          things={[
+            ...(joint ? [{ key: "joint", label: jointLabel(joint), onClear: () => setJoint(null) }] : []),
+            ...(timeRange ? [{ key: "span", label: t("{from}–{to} 秒", { from: formatFixed(secondsAt(timeRange[0]), 2), to: formatFixed(secondsAt(timeRange[1]), 2) }), onClear: () => setTimeRange(null) }] : []),
+          ]}
+          onClearThings={() => { setJoint(null); setTimeRange(null); }}
+          notice={poseKeys.dirty || hasStyleChanges ? { label: t("未存的修改不会带上"), title: t("AI 从存下的版本改起。要带上现在的修改，请先存下来。") } : undefined}
           menuGroups={[
-            ...(selectedAsset
+            ...(mark.on
               ? [{
                   label: t("快捷修改当前动作"),
                   items: [
@@ -1390,7 +1399,7 @@ export default function MotionStudio({
             onKey: keyHere,
             onRemoveKey: () => poseKeys.remove(keyedHere),
             range: timeRange,
-            setRange: setTimeRange,
+            setRange: chooseRange,
             notes: [
               poseBlocked,
               poseKeys.doc?.keysInClip ? t("这段动作里已经合并了以前的姿态修改，不能再单独调整；新的关键帧叠加在它上面") : null,
@@ -1418,10 +1427,7 @@ export default function MotionStudio({
           revisions={effectiveRevisions}
           selected={stageAsset}
           onRestoreRevision={(id) => void restoreVersion(id)}
-          onSelectRevision={(id) => {
-            setPreviewPreset(null);
-            prod.setSelected(id);
-          }}
+          onSelectRevision={pickMotion}
           bind={{
             targetId: retargetModelId,
             onTarget: (nextId) => {
@@ -1512,7 +1518,7 @@ export default function MotionStudio({
             onDeleteKeys={poseKeys.remove}
             onReach={poseKeys.reach}
             range={timeRange}
-            onRange={setTimeRange}
+            onRange={chooseRange}
             contacts={contacts}
             dirty={poseKeys.dirty}
             savesCopy={!stageAsset}

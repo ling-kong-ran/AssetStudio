@@ -460,7 +460,7 @@ a.btn, a.ibtn { text-decoration: none; }
 button:disabled { opacity: 1; cursor: default; }
 .chip:disabled, .pill:disabled, .seg > button:disabled, .rail-item:disabled, .section-toggle:disabled { color: var(--text-disabled); background: none; }
 .stage-btn:disabled { color: var(--stage-text-dim); opacity: 0.6; }
-.ibtn:focus-visible, .chip:focus-visible, .card:focus-visible, .row:focus-visible, .rail-item:focus-visible,
+.ibtn:focus-visible, .tag-x:focus-visible, .mark-switch:focus-visible, .chip:focus-visible, .card:focus-visible, .row:focus-visible, .rail-item:focus-visible,
 .seg > button:focus-visible, .tab:focus-visible, .section-toggle:focus-visible, .stage-btn:focus-visible,
 .wsnav > button:focus-visible, .syscluster .cell:focus-visible, .menu-item:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 2px;
@@ -596,16 +596,39 @@ button.ver:hover { background: var(--bg-hover); }
 .wa-attach-chip { max-width: 240px; height: 28px; gap: var(--sp-2); }
 .wa-attach-thumb { width: 32px; height: 20px; border-radius: var(--r-inner); object-fit: cover; flex: none; }
 .wa-attach-time { flex: none; color: var(--text-3); }
-.wa-composer-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: calc(var(--h-control) + 16px); }
-.wa-composer-row > .input.fill { flex: 1; min-width: 0; }
-.wa-composer-row > .btn { flex: none; }
+/* where the stage is narrow the buttons go below the words, which stay readable */
+.wa-composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; padding: 8px 0; }
+.wa-composer-row > .input.fill { flex: 1 1 140px; min-width: 0; }
+.wa-composer-row > .btn { flex: none; margin-left: auto; }
+/* a switch of what is started, in either box */
+.composer-views { min-width: 0; max-width: 26%; }
+.composer-views .check-row { max-width: 100%; cursor: pointer; }
+.composer-views .check-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wa-composer-quick { position: relative; flex: none; }
 .wa-composer-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; min-width: 220px; }
-.wa-composer-tag { flex: none; max-width: 168px; gap: var(--sp-1); }
-.wa-composer-tag-x { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: -3px; color: var(--text-3); }
-.wa-composer-tag-x .i { width: 10px; height: 10px; }
-.wa-composer-new { flex: none; gap: var(--sp-1); color: var(--accent-ink); background: var(--accent-soft); cursor: pointer; }
-.wa-composer-new .i { width: 11px; height: 11px; }
+.tag-x { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -5px; border-radius: var(--r-inner); color: var(--text-3); }
+.tag-x:hover { color: var(--text-1); background: var(--bg-hover); }
+.tag-x .i { width: 10px; height: 10px; }
+/* the line over the box that says what the next request does (workflow/Marks.tsx) */
+.marks { --h-mark: 22px; display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding-top: var(--sp-3); }
+.marks > *, .mark-chips > * { height: var(--h-mark); }
+.mark-state { gap: var(--sp-2); font-weight: var(--fw-medium); color: var(--text-1); }
+.mark-state.is-new { color: var(--accent-ink); background: var(--accent-soft); }
+/* a third line shows halfway, so that one sees there is more */
+.marks > .mark-chips { flex: 1; min-width: 0; height: auto; max-height: calc(2.5 * var(--h-mark) + 2 * var(--sp-2)); overflow-y: auto; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.mark-chip { max-width: min(220px, 100%); }
+.mark-chip > .trunc { color: var(--text-1); }
+.mark-switch { flex: none; max-width: min(260px, 100%); min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border-radius: var(--r-inner); font-size: var(--fs-xs); color: var(--text-2); box-shadow: 0 0 0 1px var(--line) inset; }
+.mark-chips > .mark-note { display: flex; align-items: center; height: auto; min-height: var(--h-mark); font-size: var(--fs-xs); color: var(--text-2); }
+.mark-chips > .mark-note.is-refused { color: var(--danger); }
+.mark-words { display: flex; min-width: 0; white-space: pre; }
+.mark-switch:hover { background: var(--bg-hover); color: var(--text-1); }
+.mark-switch:disabled { color: var(--text-disabled); background: transparent; }
+.mark-picture { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.mark-picture > button:first-child { position: relative; width: 34px; height: 100%; overflow: hidden; border-radius: var(--r-inner); box-shadow: 0 0 0 1px var(--line-strong) inset; cursor: zoom-in; }
+.mark-picture img { width: 100%; height: 100%; object-fit: cover; }
+.mark-picture .num { position: absolute; left: 1px; bottom: 1px; padding: 0 2px; border-radius: var(--r-inner); font-size: 9px; line-height: 1.2; color: var(--stage-text); background: var(--stage-chip); }
+.mark-picture > .tag-x { margin-right: 0; }
 .vfx-composer-host { flex: none; margin: 6px 8px 0; }
 
 /* modal layer and spinner motion */

@@ -55,7 +55,7 @@ test("质检视图切换和父版本预览保留当前精修目标", async ({ pa
     const back = inspector.getByRole("button", { name: "返回当前" });
     await expect(back).toHaveAttribute("aria-pressed", "true");
     await expect(inspector.getByRole("button", { name: "Master", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "移除 LOD" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "取消选中「LOD」" })).toBeVisible();
     await back.click();
     await expect(part).toHaveAttribute("aria-pressed", "true");
   }
@@ -81,23 +81,6 @@ test("图层显隐写进设计，历史分支可追溯", async ({ page }) => {
   await histDialog.getByRole("button", { name: "创建分支" }).click();
   await expect(histDialog).toContainText("分支 · 冰霜变体");
   await histDialog.getByRole("button", { name: "关闭历史面板" }).click();
-});
-
-test("浏览器里的引擎面板说明只有桌面版能操作建模网站", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "3D 模型" }).click();
-  await page.getByRole("button", { name: /^引擎 · 高级生成底座/ }).click();
-  const providerSelect = page.getByLabel("模型生成底座");
-  await expect(providerSelect).toHaveValue("tripo");
-  await expect(providerSelect.locator("option")).toHaveText(["Tripo", "Meshy"]);
-  // Only the desktop app can work on the websites: a browser says so, opens them, and offers no generation that must fail.
-  await page.getByLabel("3D 模型描述").fill("一只铜铃");
-  for (const [site, name] of [["tripo", "Tripo"], ["meshy", "Meshy"]]) {
-    await providerSelect.selectOption(site);
-    await expect(page.getByText("只有桌面版能让 Agent 操作网页")).toBeVisible();
-    await expect(page.getByRole("button", { name: `打开 ${name} 网页登录` })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "生成 3D 模型", exact: true })).toBeDisabled();
-  }
 });
 
 test("时间轴只看一个图层、拖动图层的时间，视口拖动特效，横向对比与居中叠合", async ({ page }) => {

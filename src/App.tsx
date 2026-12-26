@@ -50,7 +50,8 @@ import { effectPicture } from "./effectThumb";
 import { compileNotes, useVfxFormat } from "./vfxFormat";
 import WorkflowLayer, { WorkflowSlot } from "./workflow/WorkflowLayer";
 import { startStudioRun } from "./workflow/start";
-import { STANDARD_VFX } from "./workflow/definitions";
+import { workflowWithoutForm } from "./workflow/definitions";
+import { useMark } from "./workflow/Marks";
 import { useVfxPresets } from "./useVfxPresets";
 import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets";
 import { previewAnchorAt } from "./anchor";
@@ -63,7 +64,7 @@ import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
 import { FPS } from "./sceneLimits";
 import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver";
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
-import { emptyDraft, jsonEqual, skippedRowsText } from "./commandBus";
+import { emptyDraft, jsonEqual, skippedRowsText, type WorkspaceCommand } from "./commandBus";
 import { clipOf, readSound } from "./scene/sounds";
 import { useSceneSounds } from "./scene/useSceneSounds";
 import { useStudio } from "./useStudio";
@@ -354,7 +355,19 @@ export default function App() {
   const mcpBroadcastSeqRef = useRef<number>(0);
   const [agentOpen, setAgentOpen] = useState(false);
   const [vfxPrompt, setVfxPrompt] = useState("");
-  const composerKey = projectsSnap.loaded ? projectDraftKey("asset-studio.vfx.composer") : undefined;
+  const effectMark = useMark(projectDraftKey("asset-studio.mark.vfx"), studio.selectedId);
+  /** The person picks an effect, or a layer of it, as what the next request changes. */
+  const pickEffect = (id: string | null, layerId: string | null = null) => {
+    studio.select(id);
+    setActiveLayer(id && layerId ? { itemId: id, layerId } : null);
+    effectMark.set(id);
+  };
+  /** A command of the person. The copy it makes is marked, like the effect it was made of. */
+  const dispatchOwn = (command: WorkspaceCommand) => {
+    const result = studio.dispatchCommand(command);
+    if (result.ok && command.type === "item.duplicate") effectMark.set((result.data as { id: string }).id);
+    return result;
+  };
   const [activeLlmLabel, setActiveLlmLabel] = useState<string | null>(null);
   const [activeCliLabel, setActiveCliLabel] = useState<string | null>(null);
   const [preferredCli, setPreferredCli] = useState<string>("auto");
@@ -722,13 +735,14 @@ export default function App() {
       seek(note.frame);
       if (note.itemId && studio.items.some((i) => i.id === note.itemId)) {
         studio.select(note.itemId);
+        effectMark.set(note.itemId);
         setActiveLayer(
           note.layerId ? { itemId: note.itemId, layerId: note.layerId } : null,
         );
       }
       setNotesOpen(true);
     },
-    [seek, studio],
+    [seek, studio, effectMark.set],
   );
 
   const vfxFrameNotes = frameNotes.notes.filter((n) => (n.scope ?? "vfx") === "vfx");
@@ -776,7 +790,7 @@ export default function App() {
             label?: string;
             durationMs?: number;
             assetId?: string | null;
-            targetTab?: string | null;
+            scope?: string;
             mutating?: boolean;
             clientIp?: string;
             source?: string;
@@ -853,7 +867,10 @@ export default function App() {
 
         for (const ev of [...newEvents].reverse()) {
           if (!ev.ok) continue;
-          if (ev.assetId) {
+          // The agent of a workflow step has the tools of its workshop and uses others for it: its run is shown where it belongs, and
+          // the person stays there. The assistant works in all workshops and shows what it does.
+          const leads = ev.scope === "all";
+          if (ev.assetId && (leads || ev.scope === "model_3d" || ev.scope === "motion")) {
             latestModelAssetId = ev.assetId;
             shouldRefreshAssets = true;
           }
@@ -861,16 +878,16 @@ export default function App() {
             if (ev.tool === "assets" || ev.tool === "model_3d") {
               shouldRefreshAssets = true;
               if (ev.action.startsWith("task_")) shouldRefreshMaster3d = true;
-              focusTab = "models";
+              if (leads) focusTab = "models";
             } else if (ev.tool === "motion" || ev.tool === "character_assembly") {
               shouldRefreshAssets = true;
-              focusTab = "motion";
+              if (leads) focusTab = "motion";
             } else if (ev.tool === "sfx") {
               shouldRefreshAudio = true;
-              focusTab = "sfx";
+              if (leads) focusTab = "sfx";
             } else if (ev.tool === "ui") {
               shouldRefreshUi = true;
-              focusTab = "ui";
+              if (leads) focusTab = "ui";
             }
           }
         }
@@ -1305,6 +1322,7 @@ export default function App() {
     }
     const id = studio.add(assetId, x, z, anchor);
     if (id) {
+      effectMark.set(id);
       setReplay({ id, frame: 0, seq: ++seq.current });
       setMobilePane(null);
       notify(t("已添加场景实例"));
@@ -1362,7 +1380,7 @@ export default function App() {
     }
     const id = studio.items.find((i) => i.assetId === assetId && jsonEqual(i.vfx, source.graph))?.id ?? studio.add(assetId);
     if (!id) return reportError(t("已生成源文件，加入场景失败"));
-    studio.select(id);
+    pickEffect(id);
     setSoloDesign(id);
     seek(0);
     setReplay({ id, frame: 0, seq: ++seq.current });
@@ -1377,8 +1395,7 @@ export default function App() {
 
   function toggleLayerSolo(itemId: string, layerId: string) {
     const off = studio.selectedId === itemId && activeSoloLayerId === layerId;
-    studio.select(itemId);
-    setActiveLayer({ itemId, layerId });
+    pickEffect(itemId, layerId);
     setLayerSolo(!off);
   }
 
@@ -1934,12 +1951,15 @@ export default function App() {
               }
             />
           </aside>
-          <WorkflowLayer domain="vfx" note={vfxPrompt} onClearSelection={() => setVfxPrompt("")} onNote={setVfxPrompt} onReview={showReviewed}
+          <WorkflowLayer domain="vfx" onReview={showReviewed}
             onFinished={(run) => {
               window.dispatchEvent(new Event(FINISHED_VFX_EVENT));
               const file = run.digest?.file;
-              if (run.digest?.passed === true && typeof file === "string") void openFinishedVfx({ runId: run.id, file });
-              else if (run.digest?.itemId) notify(runNotice(run, t("特效已更新")));
+              // A changed effect is already back where it stands; its file must not add it a second time.
+              if (run.digest?.itemId) {
+                if (run.digest.itemId === studio.selectedId) effectMark.set(studio.selectedId);
+                notify(runNotice(run, t("特效已更新")));
+              } else if (run.digest?.passed === true && typeof file === "string") void openFinishedVfx({ runId: run.id, file });
             }}>
           <main className="stage-column">
             <div className="stage-header">
@@ -1973,7 +1993,7 @@ export default function App() {
                   onClick={()=>{
                     if (!guardVfxExport([selected])) return;
                     // The agent made or edited the effect; the workflow takes it from here (check, confirm, library).
-                    startStudioRun(STANDARD_VFX, { prompt: tc(selected.name), graph: selected.vfx, name: tc(selected.name), color: selected.color, category: selected.category }, tc(selected.name))
+                    workflowWithoutForm("vfx").then((workflow) => startStudioRun(workflow, { prompt: tc(selected.name), graph: selected.vfx, name: tc(selected.name), color: selected.color, category: selected.category }, tc(selected.name)))
                       .catch((e) => reportError(e instanceof Error ? e.message : t("特效审核没有开始")));
                   }}>{t("检查并入库")}</button>}
                 {selected?.vfx && <div className="vfx-quick-publish">
@@ -2021,8 +2041,7 @@ export default function App() {
                     setSelectedActorId(null);
                     setSelectedAudioId(null);
                   }
-                  studio.select(id);
-                  if (!id || id !== activeLayer?.itemId) setActiveLayer(null);
+                  pickEffect(id, id && id === activeLayer?.itemId ? activeLayer.layerId : null);
                 }}
                 onSelectActor={(id) => {
                   setSelectedAudioId(null);
@@ -2182,33 +2201,21 @@ export default function App() {
               <WorkshopComposer
                 className="vfx-composer"
                 ariaLabel={t("特效 AI 指令栏")}
-                placeholder={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("说明要修改的地方，可附上参考图片、视频…")}
-                placeholderNew={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要新建的特效，或放入参考图片、视频…")}
+                placeholder={t("说明要修改的地方，可附上参考图片、视频…")}
+                placeholderNew={t("描述要新建的特效，或放入参考图片、视频…")}
                 prompt={vfxPrompt}
                 onPrompt={setVfxPrompt}
-                editContext={{
+                markContext={{
                   itemId: selected?.id,
                   itemName: selected ? tc(selected.name) : undefined,
                   frame,
                   layerId: activeLayerId,
                 }}
-                activeTarget={
-                  selected
-                    ? {
-                        key: selected.id,
-                        label: tc(selected.name),
-                        badge: `F${String(frame).padStart(3, "0")}`,
-                        title: tc(selected.name),
-                      }
-                    : null
-                }
-                tags={
-                  activeLayerMeta
-                    ? [{ key: "layer", label: activeLayerMeta.name, onClear: () => setActiveLayer(null), clearLabel: t("取消选中图层") }]
-                    : []
-                }
+                mark={effectMark}
+                item={selected && { id: selected.id, label: tc(selected.name), badge: `F${String(frame).padStart(3, "0")}` }}
+                things={activeLayerMeta ? [{ key: "layer", label: activeLayerMeta.name, onClear: () => setActiveLayer(null) }] : []}
+                onClearThings={() => setActiveLayer(null)}
                 workshop="vfx"
-                associationKey={composerKey && composerKey + ".detached"}
               />
             </div>
             <Timeline
@@ -2225,10 +2232,10 @@ export default function App() {
               seek={seek}
               togglePlay={togglePlay}
               toggleLoop={() => setLoop(!loop)}
-              select={studio.select}
+              select={(id) => pickEffect(id, id && id === activeLayer?.itemId ? activeLayer.layerId : null)}
               toggleVisible={(item) => studio.update(item.id, { visible: !item.visible })}
-              onDispatchCommand={studio.dispatchCommand}
-              onSelectLayer={(itemId, layerId) => setActiveLayer(layerId ? { itemId, layerId } : null)}
+              onDispatchCommand={dispatchOwn}
+              onSelectLayer={pickEffect}
               onSoloLayer={toggleLayerSolo}
               onSetLayer={(id, layerId, field, value) => void setLayerField(id, layerId, field, value)}
               onArrangeCompare={arrangeCompare}
@@ -2262,11 +2269,7 @@ export default function App() {
               activeLayerId={activeLayerId}
               soloLayerId={activeSoloLayerId}
               onSoloLayer={(layerId) => selected && toggleLayerSolo(selected.id, layerId)}
-              onSelectLayer={(layerId) =>
-                setActiveLayer(
-                  layerId && selected ? { itemId: selected.id, layerId } : null,
-                )
-              }
+              onSelectLayer={(layerId) => selected && pickEffect(selected.id, layerId)}
               currentFrame={frame}
               lastFrame={effectsEnd}
               onSeekFrame={seek}
@@ -2293,7 +2296,7 @@ export default function App() {
               onCommitEdit={studio.commitEdit}
               onDispatchCommand={studio.dispatchCommand}
               onRemove={studio.remove}
-              onDuplicate={studio.duplicate}
+              onDuplicate={(id) => dispatchOwn({ type: "item.duplicate", id })}
               onDetachAnchor={() => {
                 if (selected?.anchor !== "preview") return;
                 const anchor = previewAnchorAt(frameRef.current);

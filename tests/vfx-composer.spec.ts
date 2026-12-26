@@ -1,4 +1,4 @@
-import { test, type Page } from "@playwright/test";
+import { test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { composer, expect, openDesign, openWorkshop, runCommand, SLOW } from "./fixtures/vfxWorkshop";
@@ -315,6 +315,12 @@ test("模拟的流体：模拟时有提示，失败时说明原因并能重试�
   await expect.poll(() => asked.at(-1), { timeout: SLOW }).not.toBe(before);
 });
 
+/** The page remembers what was open, and what is in there may still be on its way: only the header says whether it is open. */
+async function unfold(section: Locator): Promise<void> {
+  const header = section.getByRole("button", { name: "导出", exact: true });
+  if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+}
+
 test("导出 Unreal 包时说明谁不用编译、其他系统要先装什么，别的引擎不提", async ({ page }) => {
   test.setTimeout(400_000);
   let compiled: Record<string, string | null> = { unreal: "9.7" };
@@ -328,7 +334,7 @@ test("导出 Unreal 包时说明谁不用编译、其他系统要先装什么，
     await openDesign(page, "shield");
     const section = page.locator(".vfx-editor .section", { has: page.getByText("导出", { exact: true }) });
     const engine = section.getByRole("combobox", { name: "引擎资源包" });
-    if (!(await engine.isVisible())) await section.getByRole("button", { name: "导出", exact: true }).click();
+    await unfold(section);
     await engine.selectOption("unity");
     await expect(section).not.toContainText("编译");
     await engine.selectOption("unreal");
@@ -355,7 +361,7 @@ test("把特效直接发送进游戏工程：再发送会更新，改过的文�
   await page.evaluate((folder) => { (window as unknown as Record<string, unknown>).assetStudio = { chooseProject: async () => folder }; }, game);
   const section = page.locator(".vfx-editor .section", { has: page.getByText("导出", { exact: true }) });
   const engine = section.getByRole("combobox", { name: "引擎资源包" }), send = section.getByRole("button", { name: "发送到工程" });
-  const open = async () => { if (!(await engine.isVisible())) await section.getByRole("button", { name: "导出", exact: true }).click(); };
+  const open = () => unfold(section);
   const said = section.getByRole("status");
   await open();
   await engine.selectOption("godot");

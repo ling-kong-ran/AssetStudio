@@ -6,7 +6,6 @@ import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "../model/EngineDeliv
 import { useDeliveredVersions } from "../model/deliveredVersions";
 import { useDeliveryPrefs } from "../model/deliveryPrefs";
 import { Select } from "../shell/Plate";
-import WorkflowPicker from "../workflow/WorkflowPicker";
 import { Prop, Section } from "./controls";
 import { ENGINE_EXPORT_TARGETS, type SceneWay } from "./model";
 import { useDirectorContext } from "./useDirector";
@@ -119,7 +118,6 @@ export default function SceneExport() {
             {t("先审阅再导出")}
           </button>
         </div>
-        <WorkflowPicker domain="scene" starts="action" disabled={busy || unreviewed} />
         {r && (
           <div className="banner success export-result">
             <PackageCheck className="i" aria-hidden />

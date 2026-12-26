@@ -132,27 +132,18 @@
 }
 
 /* ---------- composer ---------- */
-.ms-root > .composer { padding: 0 var(--sp-3); }
-.ms-root > .composer.has-tray { flex-direction: column; align-items: stretch; height: auto; padding-top: var(--sp-3); }
+.ms-root > .composer { flex-direction: column; align-items: stretch; height: auto; gap: 0; padding: 0; container: wf-desk / inline-size; }
+.ms-root > .composer > :not(.wf-top) { margin-left: var(--sp-3); margin-right: var(--sp-3); }
+.ms-root > .composer > .wa-attach-tray { padding-top: var(--sp-3); }
 .ms-root > .composer.is-drag { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
-.composer-row { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; height: calc(var(--h-control) + 16px); }
-.composer-row > .input.fill { flex: 1; min-width: 0; }
-.composer-row > .btn { flex: none; }
-.composer-views { min-width: 0; max-width: 26%; }
-.composer-views .check-row { max-width: 100%; cursor: pointer; }
-.composer-views .check-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* where the stage is narrow the buttons go below the words, which stay readable */
+.composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); flex: none; min-width: 0; padding: 8px 0; }
+.ms-root .composer-row > .input.fill { flex: 1 1 140px; min-width: 0; }
+.composer-row > .btn { flex: none; margin-left: auto; }
 .composer-ref { position: relative; width: var(--h-control); height: var(--h-control); flex: none; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong) inset; }
 .composer-ref img { width: 100%; height: 100%; object-fit: cover; }
 .composer-ref-x { position: absolute; right: 1px; top: 1px; width: 14px; height: 14px; display: grid; place-items: center; border-radius: var(--r-inner); background: var(--stage-chip); color: var(--stage-text); }
 .composer-ref-x .i { width: 10px; height: 10px; }
-.composer-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); min-width: 0; }
-.composer-snip { display: inline-flex; align-items: center; gap: 2px; }
-.composer-snip-img { position: relative; width: 44px; height: 32px; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong) inset; }
-.composer-snip-img img { width: 100%; height: 100%; object-fit: cover; }
-.composer-snip-img .num { position: absolute; left: 2px; bottom: 1px; font-size: 10px; color: var(--stage-text); background: var(--stage-chip); padding: 0 3px; border-radius: var(--r-inner); }
-.composer-tray-label { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--text-3); }
-.composer-tag-x { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: -3px; color: var(--text-3); }
-.composer-tag-x .i { width: 10px; height: 10px; }
 .composer-session { display: flex; flex-direction: column; border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; overflow: hidden; margin-bottom: var(--sp-2); }
 .composer-session-head { display: flex; align-items: center; gap: var(--sp-3); min-height: 28px; padding: 0 var(--sp-2) 0 var(--sp-4); font-size: var(--fs-xs); min-width: 0; }
 .composer-session-title { font-weight: var(--fw-semibold); color: var(--text-1); white-space: nowrap; }

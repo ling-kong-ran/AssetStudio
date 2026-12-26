@@ -96,7 +96,14 @@ function DirectorWorkspace() {
   const d = useDirectorContext();
   const [scenePrompt, setScenePrompt] = useState("");
   // Full screen owns the status line; in split view the workshop on the left does.
-  const selectedName = d.selectedActor?.name ?? d.selectedItem?.name ?? d.selectedAudio?.name ?? d.selectedCue?.name ?? d.selectedShot?.name;
+  const picked = [
+    { key: "actor", name: d.selectedActor?.name, clear: () => d.selectActor(null) },
+    { key: "item", name: d.selectedItem?.name, clear: () => d.selectVfx(null) },
+    { key: "audio", name: d.selectedAudio?.name, clear: () => d.selectAudio(null) },
+    { key: "cue", name: d.selectedCue?.name, clear: () => d.selectCue(null) },
+    { key: "shot", name: d.selectedShot?.name, clear: () => d.setSelectedShotId(null) },
+  ].flatMap(({ name, ...one }) => (name === undefined ? [] : [{ ...one, name }]));
+  const selectedName = picked[0]?.name;
   const drawer =
     d.drawer === "outline" ? (
       <DirectorOutline />
@@ -138,12 +145,11 @@ function DirectorWorkspace() {
             selectedItemId: d.selectedItem?.id,
             selectedAudioId: d.selectedAudio?.id,
             selectedShotId: d.selectedShot?.id,
+            selectedCueId: d.selectedCue?.id,
             selectedName: selectedName ? tcName(selectedName) : undefined,
           }}
-          tags={[
-            { key: "frame", label: `F${String(d.frame).padStart(3, "0")}`, mono: true },
-            ...(selectedName ? [{ key: "sel", label: tcName(selectedName), title: tcName(selectedName) }] : []),
-          ]}
+          things={picked.map(({ key, name, clear }) => ({ key, label: key === "shot" ? t("镜头 · {name}", { name }) : tcName(name), onClear: clear }))}
+          onClearThings={() => picked.forEach((one) => one.clear())}
           menuGroups={[
             {
               label: t("常用导演指令"),

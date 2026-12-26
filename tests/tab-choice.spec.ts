@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readChoice } from "../src/workflow/tabChoice";
 
-test("the detached editing target stays local to this tab and project", () => {
+test("a choice kept for this tab is read back by its key; none, a broken one and a blocked storage read as the fallback", () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   const data = new Map([["vfx.1","instance-id"],["vfx.2","x".repeat(221)]]);
   Object.defineProperty(globalThis,"sessionStorage",{configurable:true, value:{

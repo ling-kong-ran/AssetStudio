@@ -128,12 +128,6 @@
       "src/ModelStudio.tsx"
     ]
   },
-  "3D 模型描述": {
-    "text": "3D 模型描述",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "3D 模型角色缺少有效的 assetId。": {
     "text": "3D 模型角色缺少有效的 assetId。",
     "files": [
@@ -245,6 +239,7 @@
   "AI 从存下的版本改起。要带上现在的修改，请先存下来。": {
     "text": "AI 从存下的版本改起。要带上现在的修改，请先存下来。",
     "files": [
+      "src/MotionStudio.tsx",
       "src/SfxStudio.tsx"
     ]
   },
@@ -464,25 +459,10 @@
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
-  "AI 选的": {
-    "text": "AI 选的",
-    "files": [
-      "src/workflow/InterruptOverlay.tsx"
-    ]
-  },
   "AI 音效轨道": {
     "text": "AI 音效轨道",
     "files": [
       "src/Inspector.tsx"
-    ]
-  },
-  "Agent 会用你在 {provider} 上的账号操作网页，做好后自动下载并入库。登录一次，重启后还在。": {
-    "text": "Agent 会用你在 {provider} 上的账号操作网页，做好后自动下载并入库。登录一次，重启后还在。",
-    "params": [
-      "provider"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": {
@@ -1167,6 +1147,16 @@
     "plural": true,
     "files": [
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "{from}–{to} 秒": {
+    "text": "{from}–{to} 秒",
+    "params": [
+      "from",
+      "to"
+    ],
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "{id} 已经用过了。": {
@@ -2499,8 +2489,7 @@
     "files": [
       "src/DopeSheet.tsx",
       "src/shell/FormatFields.tsx",
-      "src/workflow/WorkflowGraph.tsx",
-      "src/workflow/WorkflowTasks.tsx"
+      "src/workflow/WorkflowGraph.tsx"
     ]
   },
   "「{name}」做好了，但它在场景里的位置已经没有了。声音在音效库里。": {
@@ -3130,6 +3119,12 @@
       "src/settings/ToolInputFields.tsx"
     ]
   },
+  "不修改它，改为新建": {
+    "text": "不修改它，改为新建",
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
   "不再使用这个工程目录": {
     "text": "不再使用这个工程目录",
     "files": [
@@ -3221,6 +3216,12 @@
     "text": "不碰撞",
     "files": [
       "src/JointTryout.tsx"
+    ]
+  },
+  "不答复它，改为提新的要求": {
+    "text": "不答复它，改为提新的要求",
+    "files": [
+      "src/workflow/Marks.tsx"
     ]
   },
   "不绑定（自由场景坐标）": {
@@ -3589,8 +3590,8 @@
   "交给 Agent": {
     "text": "交给 Agent",
     "files": [
-      "src/ModelStudio.tsx",
-      "src/WorkshopComposer.tsx"
+      "src/WorkshopComposer.tsx",
+      "src/model/Composer.tsx"
     ]
   },
   "产出": {
@@ -3756,12 +3757,6 @@
     "text": "从动作库选择，或用文字描述来生成。",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产": {
-    "text": "从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产",
-    "files": [
-      "src/ModelStudio.tsx"
     ]
   },
   "从场景移除模型": {
@@ -4565,7 +4560,7 @@
     "text": "修改",
     "files": [
       "src/settings/AccountPane.tsx",
-      "src/workflow/workshops.ts"
+      "src/workflow/Marks.tsx"
     ]
   },
   "修改前": {
@@ -4574,16 +4569,16 @@
       "src/workflow/AudioReview.tsx"
     ]
   },
+  "修改当前场景": {
+    "text": "修改当前场景",
+    "files": [
+      "src/workflow/workshops.ts"
+    ]
+  },
   "修改当前声音": {
     "text": "修改当前声音",
     "files": [
       "src/SfxStudio.tsx"
-    ]
-  },
-  "修改意见": {
-    "text": "修改意见",
-    "files": [
-      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "修改没有生效": {
@@ -4602,12 +4597,6 @@
     "text": "修改记录",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
-    ]
-  },
-  "修改选中组件": {
-    "text": "修改选中组件",
-    "files": [
-      "src/ModelStudio.tsx"
     ]
   },
   "修的程度": {
@@ -5032,12 +5021,6 @@
     "text": "先点选一个关节，再打关键帧 (K)",
     "files": [
       "src/DopeSheet.tsx"
-    ]
-  },
-  "先点选要改的部件": {
-    "text": "先点选要改的部件",
-    "files": [
-      "src/workflow/StageApprovalBar.tsx"
     ]
   },
   "先给角色起一个名字": {
@@ -5735,10 +5718,24 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "写下要改什么，或圈出要改的地方": {
+    "text": "写下要改什么，或圈出要改的地方",
+    "files": [
+      "src/model/Composer.tsx"
+    ]
+  },
   "写下这一帧要让 AI 改什么（如：第 24 帧冰锥压低，地表换哥特血纹贴图）…": {
     "text": "写下这一帧要让 AI 改什么（如：第 24 帧冰锥压低，地表换哥特血纹贴图）…",
     "files": [
       "src/FrameNotesDrawer.tsx"
+    ]
+  },
+  "写下这个结果要怎么改…": {
+    "text": "写下这个结果要怎么改…",
+    "files": [
+      "src/WorkshopComposer.tsx",
+      "src/model/Composer.tsx",
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "写了修改意见：按意见修改，或清空后再入库": {
@@ -5763,12 +5760,6 @@
     "text": "写明什么会变",
     "files": [
       "src/scene/shots.ts"
-    ]
-  },
-  "写补充说明": {
-    "text": "写补充说明",
-    "files": [
-      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "冰川蓝": {
@@ -7383,12 +7374,6 @@
       "src/settings/ToolInputFields.tsx"
     ]
   },
-  "参考图（图生 3D 可选）": {
-    "text": "参考图（图生 3D 可选）",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "参考图：{name}": {
     "text": "参考图：{name}",
     "params": [
@@ -7620,12 +7605,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "取消节点选择": {
-    "text": "取消节点选择",
-    "files": [
-      "src/UiVectorStudio.tsx"
-    ]
-  },
   "取消迁移": {
     "text": "取消迁移",
     "files": [
@@ -7638,10 +7617,13 @@
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
-  "取消选中图层": {
-    "text": "取消选中图层",
+  "取消选中「{name}」": {
+    "text": "取消选中「{name}」",
+    "params": [
+      "name"
+    ],
     "files": [
-      "src/App.tsx"
+      "src/workflow/Marks.tsx"
     ]
   },
   "取消锁定「{name}」": {
@@ -7659,12 +7641,6 @@
       "src/commandBus.ts",
       "src/director/DirectorOutline.tsx",
       "src/director/useDirector.tsx"
-    ]
-  },
-  "取消骨骼焦点": {
-    "text": "取消骨骼焦点",
-    "files": [
-      "src/MotionStudio.tsx"
     ]
   },
   "取背后的颜色": {
@@ -7808,12 +7784,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "只修改选中的部分": {
-    "text": "只修改选中的部分",
-    "files": [
-      "src/UiVectorStudio.tsx"
-    ]
-  },
   "只发送这里列出的内容，其他的都留在这台电脑上。": {
     "text": "只发送这里列出的内容，其他的都留在这台电脑上。",
     "files": [
@@ -7925,12 +7895,6 @@
     "text": "只有文字描述时先绘制白底四视图、概念图与参考素材",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "只有桌面版能让 Agent 操作网页。在这里可以点上方按钮打开官网，自己做好并下载 GLB，再从「导入」放进来。": {
-    "text": "只有桌面版能让 Agent 操作网页。在这里可以点上方按钮打开官网，自己做好并下载 GLB，再从「导入」放进来。",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "只有绑定了邮箱的账号可以自助重置密码；没有绑定邮箱请联系客服。": {
@@ -8577,7 +8541,6 @@
   "启动中…": {
     "text": "启动中…",
     "files": [
-      "src/ModelStudio.tsx",
       "src/model/ConceptDraftCard.tsx"
     ]
   },
@@ -8603,12 +8566,6 @@
     "text": "告诉 Agent 编排镜头、灯光、角色站位、特效时机或声音…",
     "files": [
       "src/SceneDirectorStudio.tsx"
-    ]
-  },
-  "告诉 Agent 要修改当前模型哪里，或直接描述新建、粘贴/拖入文件…": {
-    "text": "告诉 Agent 要修改当前模型哪里，或直接描述新建、粘贴/拖入文件…",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "命中、落地这类时刻的名字。图层可以从它开始计时，游戏和音效也按它对齐。": {
@@ -8654,12 +8611,6 @@
     "text": "哪里不对？",
     "files": [
       "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "哪里不满意？写在这里，再点「按意见修改」": {
-    "text": "哪里不满意？写在这里，再点「按意见修改」",
-    "files": [
-      "src/App.tsx"
     ]
   },
   "唯一原图": {
@@ -9124,6 +9075,7 @@
   "在下方输入框写下要怎么改": {
     "text": "在下方输入框写下要怎么改",
     "files": [
+      "src/workflow/InterruptOverlay.tsx",
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
@@ -9794,12 +9746,6 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
-  "处理当前内容": {
-    "text": "处理当前内容",
-    "files": [
-      "src/workflow/workshops.ts"
-    ]
-  },
   "复位": {
     "text": "复位",
     "files": [
@@ -10451,18 +10397,6 @@
     ],
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "它是用另一个版本的工作流做的，不能接着做，可以从头重建": {
-    "text": "它是用另一个版本的工作流做的，不能接着做，可以从头重建",
-    "files": [
-      "src/workflow/RecoverBar.tsx"
-    ]
-  },
-  "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": {
-    "text": "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次",
-    "files": [
-      "src/workflow/RecoverBar.tsx"
     ]
   },
   "它是组件的一部分。先「编辑组件」，再移动、复制或删除里面的东西": {
@@ -11976,15 +11910,6 @@
       "src/AssetLibrary.tsx"
     ]
   },
-  "已关联「{name}」（Agent 会自动判断新建或修改；点 × 解除关联并强制全新创建）": {
-    "text": "已关联「{name}」（Agent 会自动判断新建或修改；点 × 解除关联并强制全新创建）",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
   "已关闭 MCP 直播条，可在 MCP 中心重新打开": {
     "text": "已关闭 MCP 直播条，可在 MCP 中心重新打开",
     "files": [
@@ -13131,15 +13056,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "已清除 {provider} 的登录，下次使用要重新登录": {
-    "text": "已清除 {provider} 的登录，下次使用要重新登录",
-    "params": [
-      "provider"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "已清除 {provider} 网页登录状态": {
     "text": "已清除 {provider} 网页登录状态",
     "params": [
@@ -13542,12 +13458,6 @@
     "files": [
       "src/settings/AccountPane.tsx",
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "已高亮组件：": {
-    "text": "已高亮组件：",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "布景": {
@@ -14074,12 +13984,6 @@
       "src/director/model.ts"
     ]
   },
-  "开始建模": {
-    "text": "开始建模",
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
   "开始播放": {
     "text": "开始播放",
     "files": [
@@ -14119,7 +14023,6 @@
   "引擎": {
     "text": "引擎",
     "files": [
-      "src/ModelStudio.tsx",
       "src/model/ModelInspector.tsx",
       "src/uivector/UiInspector.tsx"
     ]
@@ -14241,15 +14144,6 @@
       "src/model/ModelInspector.tsx",
       "src/settings/PlansPane.tsx",
       "src/settings/ProjectsPane.tsx"
-    ]
-  },
-  "当前为全新创建模式（不会修改现有项）；点击重新关联「{name}」": {
-    "text": "当前为全新创建模式（不会修改现有项）；点击重新关联「{name}」",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/WorkshopComposer.tsx"
     ]
   },
   "当前使用": {
@@ -14661,6 +14555,12 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "快捷修改": {
+    "text": "快捷修改",
+    "files": [
+      "src/model/Composer.tsx"
+    ]
+  },
   "快捷修改当前动作": {
     "text": "快捷修改当前动作",
     "files": [
@@ -14676,7 +14576,7 @@
   "快捷修改或新建示例": {
     "text": "快捷修改或新建示例",
     "files": [
-      "src/WorkshopComposer.tsx"
+      "src/workflow/QuickMenu.tsx"
     ]
   },
   "快捷创作与看图微调": {
@@ -15086,15 +14986,6 @@
     ],
     "files": [
       "src/workflow/InterruptOverlay.tsx"
-    ]
-  },
-  "打开 {provider} 网页登录": {
-    "text": "打开 {provider} 网页登录",
-    "params": [
-      "provider"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "打开 {scene} 就能用键盘控制这个角色": {
@@ -15886,12 +15777,6 @@
       "src/UiVectorStudio.tsx"
     ]
   },
-  "按图修改": {
-    "text": "按图修改",
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
   "按帧 AI 修改执行失败": {
     "text": "按帧 AI 修改执行失败",
     "files": [
@@ -15914,12 +15799,6 @@
     "text": "按年",
     "files": [
       "src/settings/PlansPane.tsx"
-    ]
-  },
-  "按批注返工": {
-    "text": "按批注返工",
-    "files": [
-      "src/workflow/StageApprovalBar.tsx"
     ]
   },
   "按文件内网格合计，含多级细节和碰撞体。实际开销以引擎为准。": {
@@ -16168,6 +16047,7 @@
   "推荐": {
     "text": "推荐",
     "files": [
+      "src/workflow/InterruptOverlay.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
@@ -16204,12 +16084,6 @@
       "src/model/Composer.tsx"
     ]
   },
-  "描述新建动作，或说明要修改当前动作哪里（如加快下砸、修复滑步）…": {
-    "text": "描述新建动作，或说明要修改当前动作哪里（如加快下砸、修复滑步）…",
-    "files": [
-      "src/MotionStudio.tsx"
-    ]
-  },
   "描述新贴图的内容": {
     "text": "描述新贴图的内容",
     "files": [
@@ -16222,8 +16096,14 @@
       "src/VfxComposer.tsx"
     ]
   },
-  "描述要全新创建的动作（不影响当前动作）…": {
-    "text": "描述要全新创建的动作（不影响当前动作）…",
+  "描述要怎么改这个模型…": {
+    "text": "描述要怎么改这个模型…",
+    "files": [
+      "src/model/Composer.tsx"
+    ]
+  },
+  "描述要新建的动作…": {
+    "text": "描述要新建的动作…",
     "files": [
       "src/MotionStudio.tsx"
     ]
@@ -16239,6 +16119,7 @@
     "files": [
       "src/FrameNotesDrawer.tsx",
       "src/WorkshopComposer.tsx",
+      "src/model/Composer.tsx",
       "src/workflow/PaidStart.tsx"
     ]
   },
@@ -16694,7 +16575,6 @@
       "src/AssetLibraryPanel.tsx",
       "src/ModelStudio.tsx",
       "src/MotionStudio.tsx",
-      "src/model/EngineDrawer.tsx",
       "src/model/ImportDrawer.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/uivector/UiDrawers.tsx"
@@ -16735,6 +16615,15 @@
     "text": "改为交付到应用的导出文件夹",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "改为修改「{name}」": {
+    "text": "改为修改「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/Marks.tsx"
     ]
   },
   "改为固定值": {
@@ -16904,6 +16793,7 @@
       "src/workflow/AudioReview.tsx",
       "src/workflow/DeliveryCard.tsx",
       "src/workflow/InterruptOverlay.tsx",
+      "src/workflow/Marks.tsx",
       "src/workflow/NodeOutputs.tsx",
       "src/workflow/Shown.tsx",
       "src/workflow/StageApprovalBar.tsx",
@@ -17201,12 +17091,6 @@
       "src/uivector/labels.ts"
     ]
   },
-  "新做": {
-    "text": "新做",
-    "files": [
-      "src/workflow/workshops.ts"
-    ]
-  },
   "新增": {
     "text": "新增",
     "files": [
@@ -17280,8 +17164,8 @@
     "text": "新建",
     "files": [
       "src/UiVectorStudio.tsx",
-      "src/WorkshopComposer.tsx",
-      "src/uivector/UiDrawers.tsx"
+      "src/uivector/UiDrawers.tsx",
+      "src/workflow/Marks.tsx"
     ]
   },
   "新建分支名称": {
@@ -17290,16 +17174,40 @@
       "src/HistoryDrawer.tsx"
     ]
   },
+  "新建动作": {
+    "text": "新建动作",
+    "files": [
+      "src/workflow/workshops.ts"
+    ]
+  },
   "新建场景": {
     "text": "新建场景",
     "files": [
       "src/commandBus.ts"
     ]
   },
+  "新建模型": {
+    "text": "新建模型",
+    "files": [
+      "src/workflow/workshops.ts"
+    ]
+  },
   "新建游戏 UI": {
     "text": "新建游戏 UI",
     "files": [
       "src/uivector/UiDrawers.tsx"
+    ]
+  },
+  "新建特效": {
+    "text": "新建特效",
+    "files": [
+      "src/workflow/workshops.ts"
+    ]
+  },
+  "新建界面": {
+    "text": "新建界面",
+    "files": [
+      "src/workflow/workshops.ts"
     ]
   },
   "新建界面示例": {
@@ -17312,6 +17220,12 @@
     "text": "新建空场景",
     "files": [
       "src/SceneDialog.tsx"
+    ]
+  },
+  "新建音效": {
+    "text": "新建音效",
+    "files": [
+      "src/workflow/workshops.ts"
     ]
   },
   "新建项目": {
@@ -18634,6 +18548,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "有机形状": {
+    "text": "有机形状",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "有没保存的修改": {
     "text": "有没保存的修改",
     "files": [
@@ -18747,6 +18667,7 @@
   "未存的修改不会带上": {
     "text": "未存的修改不会带上",
     "files": [
+      "src/MotionStudio.tsx",
       "src/SfxStudio.tsx"
     ]
   },
@@ -19821,12 +19742,6 @@
       "src/model/AutoRig.tsx"
     ]
   },
-  "模型生成底座": {
-    "text": "模型生成底座",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "模型编号": {
     "text": "模型编号",
     "files": [
@@ -20063,12 +19978,6 @@
     "text": "正在导出…",
     "files": [
       "src/MotionExportModal.tsx"
-    ]
-  },
-  "正在开始…": {
-    "text": "正在开始…",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "正在打开工作区…": {
@@ -20693,6 +20602,12 @@
     "text": "没有已保存的场景在用它。",
     "files": [
       "src/sfx/SfxDialogs.tsx"
+    ]
+  },
+  "没有应用的姿态修改留在原来的版本上，回到那个版本就能接着改": {
+    "text": "没有应用的姿态修改留在原来的版本上，回到那个版本就能接着改",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "没有截到场景的画面，请等画面显示出来再试。": {
@@ -21333,12 +21248,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "清空截图": {
-    "text": "清空截图",
-    "files": [
-      "src/model/Composer.tsx"
-    ]
-  },
   "清空搜索": {
     "text": "清空搜索",
     "files": [
@@ -21366,16 +21275,15 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "清除": {
-    "text": "清除",
+  "清空选择": {
+    "text": "清空选择",
     "files": [
-      "src/model/EngineDrawer.tsx"
+      "src/workflow/Marks.tsx"
     ]
   },
   "清除中…": {
     "text": "清除中…",
     "files": [
-      "src/model/EngineDrawer.tsx",
       "src/settings/EnvironmentPane.tsx"
     ]
   },
@@ -21390,12 +21298,6 @@
     "text": "清除全部音效空位",
     "files": [
       "src/commandBus.ts"
-    ]
-  },
-  "清除参考图": {
-    "text": "清除参考图",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "清除后需重新登录 {provider} 网页。": {
@@ -21417,7 +21319,6 @@
   "清除登录": {
     "text": "清除登录",
     "files": [
-      "src/model/EngineDrawer.tsx",
       "src/settings/EnvironmentPane.tsx"
     ]
   },
@@ -21653,12 +21554,6 @@
     "text": "点击放大全屏核对细节",
     "files": [
       "src/McpReviewModal.tsx"
-    ]
-  },
-  "点击放大查看红圈标注特写": {
-    "text": "点击放大查看红圈标注特写",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "点击放置或向上拖拽到 3D 导演监视器（支持右键菜单）": {
@@ -22204,12 +22099,6 @@
       "src/workflow/needs.tsx"
     ]
   },
-  "生成 3D 模型": {
-    "text": "生成 3D 模型",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "生成一款高度 1.5 倍的科幻能量传送门框模型并放入场景": {
     "text": "生成一款高度 1.5 倍的科幻能量传送门框模型并放入场景",
     "files": [
@@ -22232,12 +22121,6 @@
     "text": "生成单手剑三连斩击 30FPS 动作并入库",
     "files": [
       "src/StudioAgentDrawer.tsx"
-    ]
-  },
-  "生成底座": {
-    "text": "生成底座",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "生成融合动作": {
@@ -22918,6 +22801,12 @@
       "src/scene/setLabels.ts"
     ]
   },
+  "硬表面": {
+    "text": "硬表面",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "确定": {
     "text": "确定",
     "files": [
@@ -23216,7 +23105,6 @@
   "移除": {
     "text": "移除",
     "files": [
-      "src/WorkshopComposer.tsx",
       "src/director/DirectorInspector.tsx",
       "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx",
@@ -23233,8 +23121,8 @@
     "files": [
       "src/AttachmentChip.tsx",
       "src/commandBus.ts",
-      "src/model/Composer.tsx",
-      "src/workflow/AskedFields.tsx"
+      "src/workflow/AskedFields.tsx",
+      "src/workflow/Marks.tsx"
     ]
   },
   "移除参考图": {
@@ -23623,6 +23511,30 @@
     "text": "等待秒数",
     "files": [
       "src/workflow/ChannelSettings.tsx"
+    ]
+  },
+  "答复": {
+    "text": "答复",
+    "files": [
+      "src/WorkshopComposer.tsx",
+      "src/model/Composer.tsx",
+      "src/workflow/Marks.tsx"
+    ]
+  },
+  "答复「{name}」": {
+    "text": "答复「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
+  "答复不能带附件：移除附件，或把它改成新的要求": {
+    "text": "答复不能带附件：移除附件，或把它改成新的要求",
+    "files": [
+      "src/WorkshopComposer.tsx",
+      "src/model/Composer.tsx"
     ]
   },
   "筛选 Agent 会话": {
@@ -24951,14 +24863,8 @@
       "src/McpReviewModal.tsx"
     ]
   },
-  "补充说明": {
-    "text": "补充说明",
-    "files": [
-      "src/workflow/InterruptOverlay.tsx"
-    ]
-  },
-  "补充说明或留空直接发送给 Agent（可继续粘贴/拖入文件）…": {
-    "text": "补充说明或留空直接发送给 Agent（可继续粘贴/拖入文件）…",
+  "补充说明，或留空直接按参考图做…": {
+    "text": "补充说明，或留空直接按参考图做…",
     "files": [
       "src/model/Composer.tsx"
     ]
@@ -25114,12 +25020,6 @@
     "text": "视口叠加",
     "files": [
       "src/motion/MotionStage.tsx"
-    ]
-  },
-  "视口圈选看图微调": {
-    "text": "视口圈选看图微调",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "视口微调标注工具": {
@@ -25349,12 +25249,6 @@
     ],
     "files": [
       "src/VfxComposer.tsx"
-    ]
-  },
-  "解除关联，改为全新创建": {
-    "text": "解除关联，改为全新创建",
-    "files": [
-      "src/WorkshopComposer.tsx"
     ]
   },
   "解除骨骼绑定 ({bone})": {
@@ -25717,6 +25611,12 @@
     "text": "说明要修改的地方，可附上参考图片、视频…",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "说明要怎么改这个动作（如加快下砸、修复滑步）…": {
+    "text": "说明要怎么改这个动作（如加快下砸、修复滑步）…",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "说明这个画板要改什么，选中图层就只改那一部分…": {
@@ -26698,8 +26598,8 @@
       "src/HistoryDrawer.tsx"
     ]
   },
-  "输入对高亮组件的修改意见…": {
-    "text": "输入对高亮组件的修改意见…",
+  "输入对选中部件的修改意见…": {
+    "text": "输入对选中部件的修改意见…",
     "files": [
       "src/model/Composer.tsx"
     ]
@@ -26727,12 +26627,6 @@
     "text": "输入模型名或点击右侧一键获取",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "输入模型描述：外形、材质与风格": {
-    "text": "输入模型描述：外形、材质与风格",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "输入邮箱地址": {
@@ -27264,6 +27158,24 @@
       "src/workflow/PaidStart.tsx"
     ]
   },
+  "这个工作流只能修改，先选中要修改的内容": {
+    "text": "这个工作流只能修改，先选中要修改的内容",
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
+  "这个工作流只能新建，选中的内容不会用到": {
+    "text": "这个工作流只能新建，选中的内容不会用到",
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
+  "这个工作流改的是整个内容，里面选中的部分不会用到": {
+    "text": "这个工作流改的是整个内容，里面选中的部分不会用到",
+    "files": [
+      "src/workflow/Marks.tsx"
+    ]
+  },
   "这个工作流现在不提供了，不能再开始新的制作。": {
     "text": "这个工作流现在不提供了，不能再开始新的制作。",
     "files": [
@@ -27310,15 +27222,6 @@
     "text": "这个模型打不开。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
-    ]
-  },
-  "这个版本的客户端没有它用的工作流（{workflow}），只能查看": {
-    "text": "这个版本的客户端没有它用的工作流（{workflow}），只能查看",
-    "params": [
-      "workflow"
-    ],
-    "files": [
-      "src/workflow/RecoverBar.tsx"
     ]
   },
   "这个版本的应用填不了「{type}」类型的内容": {
@@ -27439,6 +27342,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "这次任务不能接着做": {
+    "text": "这次任务不能接着做",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "这次修改没有生效，听到的还是之前的声音": {
     "text": "这次修改没有生效，听到的还是之前的声音",
     "files": [
@@ -27452,6 +27361,12 @@
     ],
     "files": [
       "src/workflow/RunControls.tsx"
+    ]
+  },
+  "这次要做什么": {
+    "text": "这次要做什么",
+    "files": [
+      "src/workflow/Marks.tsx"
     ]
   },
   "这次要有什么不同": {
@@ -28746,6 +28661,7 @@
       "name"
     ],
     "files": [
+      "src/SceneDirectorStudio.tsx",
       "src/director/ShotTrack.tsx"
     ]
   },
@@ -29976,18 +29892,6 @@
     "text": "高模母版文件为空",
     "files": [
       "src/coreApi.ts"
-    ]
-  },
-  "高级生成底座（Tripo / Meshy）": {
-    "text": "高级生成底座（Tripo / Meshy）",
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
-  "高级生成引擎": {
-    "text": "高级生成引擎",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "高角度": {

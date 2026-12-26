@@ -16,7 +16,7 @@ test("修改特效：在工坊里跟着运行，查询失败两次也照常给�
   await openWorkshop(page);
   await openDesign(page, "shield", "测试护盾");
   await expect(page.getByRole("button", { name: "选中轨道 测试护盾", exact: true })).toBeVisible();
-  await expect(page.locator(".wa-composer-tag").filter({ hasText: "测试护盾" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "这次要做什么" })).toContainText(/修改\s*测试护盾/);
   const send = page.getByRole("button", { name: "交给 Agent" });
   await expect(send).toBeDisabled();
   const prompt = "调亮外圈层次，保持当前节奏";
@@ -24,7 +24,7 @@ test("修改特效：在工坊里跟着运行，查询失败两次也照常给�
   await expect(send).toBeEnabled();
   await composer(page).press("Enter");
   await expect.poll(() => runs.started.length).toBe(1);
-  expect(runs.started[0]).toMatchObject({ workflow: "vfx.edit", title: prompt, input: { prompt, context: { itemName: "测试护盾", itemId: expect.any(String) } } });
+  expect(runs.started[0]).toMatchObject({ workflow: "vfx.standard", title: prompt, input: { prompt, context: { itemName: "测试护盾", itemId: expect.any(String) } } });
   await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible({ timeout: SLOW });
   // The run goes on by itself: the box is free for the next request.
   await expect(composer(page)).toBeEnabled();
@@ -33,9 +33,9 @@ test("修改特效：在工坊里跟着运行，查询失败两次也照常给�
   runs.finish({ digest: { passed: true, itemId: "x", resultId: "x", summary: "外圈已调亮", notices: ["外圈已调亮"] } });
   await expect(page.locator(".wa-composer")).toContainText("外圈已调亮", { timeout: SLOW });
 
-  // Untied, the same bar starts a new effect and leaves the selected one alone.
-  await page.getByRole("button", { name: "解除关联，改为全新创建" }).click();
-  await expect(page.getByRole("button", { name: "新建", exact: true })).toBeVisible();
+  // With the mark taken off, the same bar and the same workflow make a new effect and leave this one alone.
+  await page.getByRole("button", { name: "不修改它，改为新建" }).click();
+  await expect(page.getByRole("group", { name: "这次要做什么" })).toContainText("新建特效");
   await composer(page).fill("青色传送门，循环");
   await composer(page).press("Enter");
   await expect.poll(() => runs.started.length).toBe(2);

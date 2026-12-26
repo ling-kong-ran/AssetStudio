@@ -188,7 +188,7 @@ export async function serveRuns(page: Page) {
       const now = Date.now() / 1000;
       const run = {
         id: "run-test-" + started.length, domain: body.workflow.split(".")[0], workflow: body.workflow, workflowVersion: 1,
-        workflowLabel: "测试工作流", fits: true, title: body.title ?? "", status: "running", currentNode: "make", currentLabel: "Agent 制作",
+        workflowLabel: "测试工作流", fits: true, unfit: null, stopping: false, title: body.title ?? "", status: "running", currentNode: "make", currentLabel: "Agent 制作",
         assetId: null, error: null, createdAt: now, updatedAt: now, mode: "auto", recoverable: false, restartable: true, pending: 0, passed: null,
         input: body.input, stages: [{ id: "make", label: "制作" }],
         nodes: [{ id: "make", label: "Agent 制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null, hears: [], entries: [] }],

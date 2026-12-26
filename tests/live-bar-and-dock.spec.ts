@@ -35,6 +35,28 @@ test("MCP 直播条关掉后不再自己弹出，可在 MCP 中心重新打开",
   await expect(bar).toBeVisible();
 });
 
+test("工作流步骤里的 Agent 用别的工坊的工具时，窗口停在用户所在的工坊；AI 助手的操作仍会带过去", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
+  let seq = 1, events: object[] = [], told = 0;
+  const imported = (scope: string) => [{ id: "e" + ++seq, seq, tool: "assets", action: "import_glb", ok: true, mutating: true, scope, assetId: null }];
+  await page.route("**/__studio/api/mcp/live?*", (r) => {
+    const since = Number(new URL(r.request().url()).searchParams.get("since"));
+    if (since >= seq) told++;
+    return r.fulfill({ json: { ok: true, seq, totalCalls: seq, newEvents: since < seq ? events : [], recent: [], active: [], broadcast: null, pendingReview: null } });
+  });
+  await page.goto("/");
+  const stage = page.getByRole("button", { name: "场景导演台", exact: true });
+  await expect.poll(() => told).toBeGreaterThan(0);
+  await stage.click();
+  await expect(stage).toHaveAttribute("aria-current", "page");
+  events = imported("scene");
+  told = 0;
+  await expect.poll(() => told).toBeGreaterThan(1);
+  await expect(stage).toHaveAttribute("aria-current", "page");
+  events = imported("all");
+  await expect(page.getByRole("button", { name: "3D 模型", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
 test("供应商窗口收在左下角，点击才展开", async ({ page }, info) => {
   await page.addInitScript(() => {
     localStorage.setItem("assetstudio.locale", "zh-CN");

@@ -1,23 +1,19 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { apart, headers, jobAsset, joints, openMotion, posable } from "./motion-stage";
+import { anotherFile } from "./fixtures/motionClip";
+import { apart, forget, headers, jobAsset, joints, library, openMotion, posable, still } from "./motion-stage";
 
 const RUN = "敏捷慢跑循环";
 const rows = (page: Page) => page.locator(".mo-lib-row").filter({ hasText: RUN });
 const keys = (page: Page, frame?: number) => page.locator(".mo-joint-lane .key" + (frame === undefined ? "[data-frame]" : `[data-frame="${frame}"]`));
 
-const library = async (page: Page): Promise<string[]> =>
-  (await (await page.request.get("/__studio/api/assets?project=all", { headers })).json()).assets.map((asset: { id: string }) => asset.id);
 
 let before: string[] = [];
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
   before = await library(page);
 });
-test.afterEach(async ({ page }) => {
-  const ids = (await library(page)).filter((id) => !before.includes(id));
-  if (ids.length) expect((await page.request.post("/__studio/api/assets/batch-delete", { headers, data: { ids } })).ok()).toBe(true);
-});
+test.afterEach(({ page }) => forget(page, before));
 
 async function paused(page: Page) {
   await posable(page);
@@ -31,18 +27,6 @@ async function goTo(page: Page, frame: number) {
   await page.mouse.click(ruler.x + (ruler.width * frame) / frames, ruler.y + 3);
   await expect(page.locator(".timecode .f")).toHaveText("F" + String(frame).padStart(3, "0"));
   await still(page);
-}
-
-/** The pose once two pictures in a row have the same one. */
-async function still(page: Page) {
-  await posable(page);
-  let last = await joints(page);
-  await expect.poll(async () => {
-    const now = await joints(page), same = apart(last, now).degrees < 1e-3;
-    last = now;
-    return same;
-  }, { intervals: [200] }).toBe(true);
-  return last;
 }
 
 async function pull(page: Page, slot: string, dx: number, dy: number) {
@@ -261,19 +245,8 @@ test("没保存的关键帧换了工坊、存不进去都还在；循环的首�
   expect(apart(pose, await still(page)).degrees).toBeLessThan(0.05);
 });
 
-/** The same motion as a file nobody has seen: a map is remembered for the content of a file, also from an earlier run of the tests. */
-function unseen(path: string): Buffer {
-  const file = readFileSync(path), end = 20 + file.readUInt32LE(12);
-  const text = JSON.stringify({ ...JSON.parse(file.toString("utf8", 20, end)), extras: { imported: Date.now() } });
-  const json = Buffer.from(text.padEnd(text.length + ((4 - (Buffer.byteLength(text) % 4)) % 4)));
-  const head = Buffer.from(file.subarray(0, 20)), rest = file.subarray(end);
-  head.writeUInt32LE(20 + json.length + rest.length, 8);
-  head.writeUInt32LE(json.length, 12);
-  return Buffer.concat([head, json, rest]);
-}
-
 test("没有骨骼映射的动作说明缺什么，补上以后关节就在", async ({ page }) => {
-  const file = unseen("core_daemon/presets/bundled/motion/punch_jab/payload.glb");
+  const file = anotherFile(readFileSync("core_daemon/presets/bundled/motion/punch_jab/payload.glb"));
   const sent = await page.request.post("/__studio/api/assets?category=motion_clip&name=" + encodeURIComponent("外来动作.glb"),
     { headers: { ...headers, "Content-Type": "model/gltf-binary" }, data: file });
   expect(sent.ok()).toBe(true);

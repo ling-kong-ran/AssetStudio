@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apiJson } from "./coreApi";
 import { t } from "./i18n";
 
@@ -145,52 +145,72 @@ function readDraft(key?: string): { files: AgentAttachment[]; error?: string } {
   } catch (error) { return { files: [], error: String(error) }; }
 }
 
-export function useAgentAttachments(options?: { onError?: (msg: string) => void; draftKey?: string }) {
+/** The files of one box as they are now, for uploads that are still running too. */
+interface FilesDraft { key?: string; files: AgentAttachment[]; running: number }
+
+export function useAgentAttachments(options?: {
+  onError?: (msg: string) => void;
+  /** Where the list is kept for this tab. Under another key another list comes up. */
+  draftKey?: string;
+  /** With a new `draftKey` this list goes along to it and joins what is there. */
+  along?: boolean;
+}) {
   const onErrorRef = useRef(options?.onError);
   onErrorRef.current = options?.onError;
-  const key = options?.draftKey && options.draftKey + ".files";
-  const draft = useMemo(() => {
-    const value = readDraft(key);
-    return { current: value.files, error: value.error, running: 0 };
-  }, [key]);
+  const key = options?.draftKey && options.draftKey + ".files", along = !!options?.along;
   const [, refresh] = useState(0);
-  const kept = draft;
-  const attachments = draft.current;
-  const uploading = draft.running > 0;
+  const held = useRef<FilesDraft>({ files: [], running: 0 });
+  const keep = useCallback((draft: FilesDraft, files: AgentAttachment[]) => {
+    draft.files = files;
+    refresh((n) => n + 1);
+    if (!draft.key) return;
+    try {
+      if (files.length) sessionStorage.setItem(draft.key, JSON.stringify(toAttachmentPayloads(files)));
+      else sessionStorage.removeItem(draft.key);
+      window.dispatchEvent(new CustomEvent("studio:draft-files", { detail: { key: draft.key, source: draft, files } }));
+    } catch (error) { onErrorRef.current?.(String(error)); }
+  }, []);
+  // Before the screen is painted: the files of another draft are never seen under this one.
+  useLayoutEffect(() => {
+    const before = held.current;
+    if (before.key === key) return;
+    const there = readDraft(key);
+    if (there.error) onErrorRef.current?.(there.error);
+    if (along) {
+      const files = before.files;
+      keep(before, []);
+      before.key = key;
+      keep(before, [...there.files, ...files.filter((a) => !there.files.some((b) => b.id === a.id))]);
+    } else {
+      held.current = { key, files: there.files, running: 0 };
+      refresh((n) => n + 1);
+    }
+  }, [key, along, keep]);
   useEffect(() => {
-    if (draft.error) onErrorRef.current?.(draft.error);
     if (!key) return;
     const reload = (event: Event) => {
       const change = (event as CustomEvent).detail;
-      if (change.key === key && change.source !== draft) {
-        draft.current = change.files;
+      if (change.key === key && change.source !== held.current) {
+        held.current.files = change.files;
         refresh((n) => n + 1);
       }
     };
     window.addEventListener("studio:draft-files", reload);
     return () => window.removeEventListener("studio:draft-files", reload);
-  }, [key, draft]);
-  const keep = useCallback((files: AgentAttachment[]) => {
-    kept.current = files;
-    refresh((n) => n + 1);
-    if (!key) return;
-    try {
-      if (files.length) sessionStorage.setItem(key, JSON.stringify(toAttachmentPayloads(files)));
-      else sessionStorage.removeItem(key);
-      window.dispatchEvent(new CustomEvent("studio:draft-files", { detail: { key, source: kept, files } }));
-    } catch (error) { onErrorRef.current?.(String(error)); }
-  }, [key, kept]);
+  }, [key]);
+  const { files: attachments, running } = held.current, uploading = running > 0;
 
   const addFiles = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
+      const draft = held.current;
       draft.running += 1;
       refresh((n) => n + 1);
       const problems: string[] = [];
       for (const f of files) {
         try {
           const added = await uploadAgentAttachment(f);
-          keep([...kept.current, added]);
+          keep(draft, [...draft.files, added]);
         } catch (err) {
           problems.push(err instanceof Error ? err.message : String(err));
         }
@@ -203,16 +223,16 @@ export function useAgentAttachments(options?: { onError?: (msg: string) => void;
   );
 
   const remove = useCallback((id: string) => {
-    keep(kept.current.filter((a) => a.id !== id));
+    keep(held.current, held.current.files.filter((a) => a.id !== id));
   }, [keep]);
 
   const clear = useCallback(() => {
-    keep([]);
+    keep(held.current, []);
   }, [keep]);
 
   /** Puts files back that a request did not take, for the next try. */
   const restore = useCallback((files: AgentAttachment[]) => {
-    keep([...files, ...kept.current.filter((a) => !files.some((f) => f.id === a.id))]);
+    keep(held.current, [...files, ...held.current.files.filter((a) => !files.some((f) => f.id === a.id))]);
   }, [keep]);
 
   return { attachments, uploading, addFiles, remove, clear, restore };
