@@ -7,9 +7,9 @@
 @group(0) @binding(2) var share: texture_3d<f32>;
 @group(0) @binding(3) var dst: texture_storage_3d<rgba32float, write>;
 
-// The part of a cell that holds: how full it is, and its share. Beside the floor only what is above it counts.
+// The part of a cell that holds: how full it is, and its share.
 fn part(i: vec3<i32>) -> vec2<f32> {
-  if (i.y < 0 || !in_grid(i)) { return vec2<f32>(select(0.0, 1.0, i.y < 0), 1.0); }
+  if (!in_grid(i)) { return vec2<f32>(0.0, 1.0); }
   return vec2<f32>(full_at(textureLoad(vel, i, 0)), textureLoad(share, i, 0).x);
 }
 
@@ -35,9 +35,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var c = 0; c < 3; c++) {
     if (!has(here, c)) { continue; }
     let matter = clamp(0.5 * (full_at(here) + full_at(cell_at(vel, i + unit(c)))), 1e-3, 1.0);
-    let a = (c + 1) % 3;
-    let b = (c + 2) % 3;
-    let force = centre(i + unit(c), c) - centre(i, c) + edge(i, c, a) - edge(i - unit(a), c, a) + edge(i, c, b) - edge(i - unit(b), c, b);
+    var force = centre(i + unit(c), c) - centre(i, c);
+    for (var k = 1; k < 3; k++) {
+      let a = (c + k) % 3;
+      force += edge(i, c, a);
+      if (a == 1 && i.y == 0) {
+        // The floor holds a thin film as strongly as a thick one, so it stops the sooner.
+        u[c] -= here[c] * min(0.5, 2.0 * STIFF * min(part(i).y, part(i + unit(c)).y) / matter);
+      } else {
+        force -= edge(i - unit(a), c, a);
+      }
+    }
     u[c] += force / matter;
   }
   textureStore(dst, i, u);

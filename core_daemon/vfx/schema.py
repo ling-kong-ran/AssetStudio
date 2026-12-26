@@ -205,7 +205,7 @@ SIMULATED = dict(
     ), "air that tears the gas"),
     heavy=group(dict(
         cohesion=number(0, 40, "speed up to which parts that fly apart still hang together: 0 falls into drops and runs out flat on the floor, a tenth to a half of the speed of the throw tears into sheets, threads and lumps, the higher the fewer and larger, and more than that speed keeps it one lump. From about 1 on a heap of it sinks slowly", "m/s"),
-    ), "what leaves the source is matter heavier than the air instead of gas: it flies its own way, keeps its volume, stretches, tears, and falls on the floor of the box. All of it has the acceleration `lift`, whatever it is worth: -9.8 is its weight on earth. Without this it is a gas as light as the air, which carries it and curls it", optional=True),
+    ), "what leaves the source is matter heavier than the air instead of gas: it flies its own way, keeps its volume, stretches, tears, and falls on the floor of the box. All of it has the acceleration `lift`, whatever it is worth: -9.8 is its weight on earth. With `patches` the middle of a patch leaves at the full speed and its edge more slowly, which draws it out; without them everything is thrown alike and flies on in one piece. Without `heavy` it is a gas as light as the air, which carries it and curls it", optional=True),
     seed=integer(0, 65535, "another number gives another course of the same gas"),
 )
 
