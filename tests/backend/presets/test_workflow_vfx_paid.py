@@ -21,7 +21,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.vfx import parts, sift
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.vfx_steps import library
-from test_workflow_vfx_graph import CATEGORY, clip, drive, pending, png, runtime, state_of, wait, world  # noqa: F401  (fixtures)
+from test_workflow_vfx_graph import CATEGORY, LEFT, RED, clip, drive, halves, is_, pending, png, runtime, said, state_of, wait, world  # noqa: F401  (fixtures)
 from vfx_designs import textured
 
 TOKEN = "local-token-0123456789abcdef0123"
@@ -228,6 +228,25 @@ def test_a_picture_drawn_for_a_paid_design_joins_it(store, runtime, world, web):
     result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()["graph"]
     assert result["textures"]["ramp"]["url"] == graph["textures"]["ramp"]["url"] and result["textures"]["extra"]["url"]
     assert leaks(store, runtime, run["run_id"], {"textures": {"ramp": graph["textures"]["ramp"]}}) == []
+
+
+def test_a_paid_picture_that_is_drawn_anew_is_shown_to_nobody_and_the_place_of_the_reference_is(store, runtime, world, web):
+    graph = vfx_library.design("paid_dome")["graph"]
+    world.graph = deepcopy(graph)
+    world.graph["design"]["color"] = "#3366ff"
+    world.graph["textures"]["ramp"] = {"prompt": "a worn ring", "reference": LEFT}
+    answers = iter([{"action": "approve"}, {"action": "revise", "itemDecisions": {"ramp": {"accept": False, "note": "thinner"}}}])
+    run, _ = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", mode="every", change="like the video", attachments=halves(store)),
+                   lambda request: next(answers, {"action": "approve"}))
+    assert run["status"] == "completed", run["error"]
+    # The first time the old picture is the one that was paid for; what was drawn here is seen by whoever draws it once more.
+    (_, first), (_, second) = world.images.shown
+    assert len(first) == 1 and is_(first[0], RED) and len(second) == 2 and second[0] == first[0]
+    assert any("属于付费特效" in line for line in said(runtime, run["run_id"], before="方案来自"))
+    _, path = delivered(store, runtime, run["run_id"])
+    result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()["graph"]
+    assert set(result["textures"]["ramp"]) >= {"prompt", "url"} and "reference" not in result["textures"]["ramp"] and pictures(result) != pictures(graph)
+    assert leaks(store, runtime, run["run_id"], graph) == []
 
 
 def test_without_the_right_to_use_it_nothing_starts_and_nothing_goes_on(shop, store, runtime, web):

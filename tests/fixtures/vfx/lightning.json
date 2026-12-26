@@ -214,12 +214,11 @@
      ],
      "opacity": 1,
      "mask": {
-      "type": "branches",
-      "arms": 8,
-      "splits": 5,
-      "wander": 0.9,
-      "width": 0.016,
-      "glow": 0.9
+      "type": "rays",
+      "count": 11,
+      "width": 0.35,
+      "variation": 0.8,
+      "core": 0.15
      },
      "reveal": [
       [

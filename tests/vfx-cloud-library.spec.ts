@@ -1,6 +1,7 @@
 import { test, type Page } from "@playwright/test";
 import { expect, openWorkshop, serveCatalogue, SLOW } from "./fixtures/vfxWorkshop";
 import { design } from "./fixtures/vfxDesigns";
+import { png } from "./fixtures/touchupGlb";
 
 // The cloud preset library in the workshop (src/AssetLibrary.tsx): finished presets come from the cloud catalogue
 // (docs/PRESET_DELIVERY.md). The daemon's catalogue routes are served by the test, signed out and signed in, with the
@@ -142,6 +143,21 @@ test("付费预设：先确认价格，取消不扣点；确认后按云端价�
   await expect.poll(async () => (await items(page))[0]?.originPreset).toBe("vfx.paid_shield");
   expect((await items(page))[0].vfx).toBeUndefined();
   await expect(page.locator(".timeline-subrow").filter({ hasText: "底环" })).toHaveCount(1);
+
+  // Whoever draws one of its pictures anew does not get the picture that is there, and the button says so.
+  const asked: unknown[] = [];
+  await page.route("**/vfx/textures/generate", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: { textureId: String(asked.length).padStart(16, "0"), prompt: "一圈纹样", url: `data:image/png;base64,${png(16 * asked.length).toString("base64")}` } });
+  });
+  const editor = page.locator(".vfx-editor");
+  await editor.getByRole("button", { name: /^贴图/ }).click();
+  await editor.getByRole("textbox", { name: "新贴图的内容" }).fill("一圈纹样");
+  await editor.getByRole("button", { name: "AI 画一张" }).click();
+  const redraw = editor.getByRole("button", { name: "重画", exact: true });
+  await expect(redraw).toHaveAttribute("title", "原来的图片属于付费特效，不交给画图的模型看");
+  await redraw.click();
+  await expect.poll(() => asked).toEqual(Array(2).fill({ prompt: "一圈纹样", attachments: [] }));
 });
 
 test("离线时说明哪些预设还能用", async ({ page }) => {

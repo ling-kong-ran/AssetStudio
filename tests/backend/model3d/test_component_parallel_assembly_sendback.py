@@ -234,7 +234,13 @@ def test_assembly_run_is_isolated_and_sends_back_only_the_mismatched_component(t
     # One run per component however many copies are placed; only the turret is reworked, with the measured mismatch.
     starts = job.events("component_start")
     assert sorted(e["component_id"] for e in starts) == ["base", "turret", "turret"]
-    assert mismatch in [e for e in starts if e["component_id"] == "turret"][1]["instruction"]
+    first, again = [e for e in starts if e["component_id"] == "turret"]
+    assert mismatch in again["instruction"]
+    # It sees itself and the assembly it did not fit into; whoever builds a part for the first time gets neither.
+    shown = {"assembly_1.png", "assembly_2.png", "last_version_front.png", "last_version_behind.png"}
+    assert shown <= set(again["files"]) and not shown & set(first["files"])
+    assert "`assembly_1.png`, `assembly_2.png`" in again["instruction"] and "the whole assembly with the version that was sent back" in again["instruction"]
+    assert final["components"]["turret"]["assemblyViews"] is None
 
     runs = job.events("assembly")
     assert len(runs) == 2

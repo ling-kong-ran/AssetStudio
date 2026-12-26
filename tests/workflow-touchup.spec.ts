@@ -33,15 +33,30 @@ const ops = (page: Page) => page.evaluate(() => window.__touchup!.ops());
 
 test("资产库微调可以请求 AI 建议，确认前不会应用", async ({ page }) => {
   const fake = await openModel(page);
-  await page.route("**/__studio/api/assets/hp/edits/agent", (route) => route.fulfill({ json: { ops: [{
+  let asked: { text: string; picture: string } | undefined;
+  await page.route("**/__studio/api/assets/hp/edits/agent", (route) => { asked = route.request().postDataJSON(); return route.fulfill({ json: { ops: [{
     id: "proposal", tool: "part", label: "升高盖子", target: { part: "lid" },
     params: { translate: [0, .1, 0] }, enabled: true, by: "agent", status: "ok", strokes: [],
-  }] } }));
+  }] } }); });
   await page.getByLabel("说一句话让 AI 改", { exact: true }).fill("升高盖子");
   await page.getByRole("button", { name: "交给 AI", exact: true }).click();
   await expect.poll(() => fake.edits[0]?.by).toBe("agent");
   expect(fake.edits[0].target.part).toBe("lid");
   expect(fake.applied).toBe(0);
+  // The model is asked with what is on the stage, not with words alone.
+  if (process.env.TOUCHUP_SHOTS_DIR) writeFileSync(`${process.env.TOUCHUP_SHOTS_DIR}/asked.png`, Buffer.from(asked!.picture.split(",")[1], "base64"));
+  const colours = await page.evaluate(async (src) => {
+    const picture = new Image();
+    picture.src = src;
+    await picture.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: picture.width, height: picture.height });
+    const ink = canvas.getContext("2d")!;
+    ink.drawImage(picture, 0, 0);
+    const at = (x: number, y: number) => [...ink.getImageData(Math.floor(picture.width * x), Math.floor(picture.height * y), 1, 1).data];
+    return { corner: at(.01, .5), centre: at(.5, .5) };
+  }, asked!.picture);
+  expect(colours.corner).toEqual([235, 235, 235, 255]);
+  expect(colours.centre).not.toEqual(colours.corner);
 });
 const partBox = (page: Page, name: string) =>
   page.evaluate((n) => {

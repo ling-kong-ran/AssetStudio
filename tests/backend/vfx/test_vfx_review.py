@@ -292,6 +292,16 @@ def test_pictures_checks_and_people_follow_what_shows(tmp_path, scene):
     assert max(abs(x) for x, _ in beside) < 0.6 * compiled.header["extent"][0]
 
 
+def test_the_look_of_a_design_that_is_to_be_changed_is_that_of_its_review(tmp_path, scene):
+    scene.middle, scene.shows = True, staticmethod(lambda frame, only, without, daylight: 0.2)
+    compiled, _, seen = look(tmp_path, "area_burst")
+    near = scene.cameras[review.WIDE]
+    scene.cameras.clear()
+    rows = review.moments(compiled)
+    assert scene.cameras[review.WIDE] == near and [round(at * review.FPS) for at, _ in rows] == review.key_frames(compiled.header)
+    assert [Image.open(io.BytesIO(data)).size for _, data in rows] == [review.WIDE] * len(rows) and seen["keyFrames"]
+
+
 def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
     scene.shows = staticmethod(lambda frame, only, without, daylight: 0.0)
     _, _, seen = look(tmp_path, "area_burst")

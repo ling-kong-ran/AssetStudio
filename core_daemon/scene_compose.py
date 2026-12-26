@@ -7,6 +7,7 @@ import json
 import math
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from . import ai, designing, input_checks, references, scenes, vfx_textures
@@ -202,18 +203,19 @@ def _nothing_missing(store, rows, opened, target):
                for name in design.to_simulate(found["graph"])], again=True)
 
 
-def _picture_task(row, name: str, prompt: str, grid: list[int]) -> str:
+def _picture_task(row, name: str, prompt: str, grid: list[int], shown: list[dict[str, Any]]) -> str:
     """What a picture is asked for under: in a run the same while its step goes on, and another one when the step is run again."""
     from .workflow import gates
 
-    asked = [gates.task_id() if gates.current() else "", row["id"], name, prompt, grid]
+    asked = [gates.task_id() if gates.current() else "", row["id"], name, prompt, grid, [Path(one["path"]).name for one in shown]]
     return "scene-texture:" + hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()
 
 
 def _make(store, rows, opened, target, keep, seen):
     """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
-    themselves, after what their pictures show (`seen`, by the id of the row). Neither a matching title nor an available preset authorizes substituting a design. `keep` is called after
-    every part that was made. Returns the notes about pictures that came out smaller than they should be."""
+    themselves and after what the pictures of a row show (`seen`, by its id). Neither a matching title nor an available
+    preset authorizes substituting a design. `keep` is called after every part that was made. Returns the notes about
+    pictures that came out smaller than they should be."""
     from .vfx import api as vfx_api, design
 
     _nothing_missing(store, rows, opened, target)
@@ -235,7 +237,7 @@ def _make(store, rows, opened, target, keep, seen):
     for row, name, prompt, grid in todo:
         procs.check_stop()
         try:
-            made = vfx_textures.draw(ai.here(store), prompt, grid, task=_picture_task(row, name, prompt, grid))
+            made = vfx_textures.draw(ai.here(store), prompt, grid, task=_picture_task(row, name, prompt, grid, seen[row["id"]]), references=seen[row["id"]])
         except Problem as exc:
             raise Problem(exc.status, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)), code=exc.code, extra={**exc.extra, "texture": name}) from exc
         if made.get("warning"):
@@ -385,8 +387,9 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
         else:
             found = _open(store, row)
             if row.get("vfx") is not None:
-                graph = found["graph"]
-                found["graph"] = vfx_api.checked(design.with_blanks(graph) if isinstance(graph, dict) else graph)
+                found["graph"], wrong = vfx_api.described(found["graph"])
+                if wrong:
+                    raise vfx_api.refusal(wrong[0])
                 try:
                     design.to_simulate(found["graph"])  # compiles it, which finds what the format alone does not show
                 except vfx_schema.SpecError as exc:

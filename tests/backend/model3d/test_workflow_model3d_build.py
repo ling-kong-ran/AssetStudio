@@ -16,7 +16,7 @@ import image_channel
 import numpy as np
 import pytest
 from PIL import Image
-from _workflow_model3d_helpers import said
+from _workflow_model3d_helpers import assert_shown, given_pictures, said
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
 from other_programs import installed
@@ -428,6 +428,73 @@ def test_a_rework_gets_the_last_model_the_script_and_the_fixes(harness, agent, t
     call = agent.calls[0]
     assert {"previous.glb", "previous_build.py"} <= set(call["files"])
     assert "REQUIRED FIXES" in call["instruction"] and "the hatch is missing" in call["instruction"]
+
+
+def rendered(tmp: Path, name: str, shade: int) -> dict:
+    views = {}
+    for view, blue in (("iso_color", 0), ("back_color", 99)):
+        views[view] = str(tmp / f"{name}_{view}.png")
+        Image.new("RGB", (64, 48), (shade, 0, blue)).save(views[view])
+    return views
+
+
+def contents(folder: Path, renders: dict) -> bool:
+    return all((folder / f"last_version_{view}.png").read_bytes() == Path(path).read_bytes() for view, path in renders.items())
+
+
+def test_a_rebuild_sees_the_version_in_which_the_faults_were_found(harness, agent, tmp_path):
+    """The check sends the second attempt back, while the first one stays the best: the pictures are of the second."""
+    agent.when("Build the 3D part", builder)
+    agent.when("Author the PBR material recipe", ICE)
+    first, second = rendered(tmp_path, "first", 40), rendered(tmp_path, "second", 200)
+    kept = {"glbPath": good_shape(tmp_path, "kept.glb")["glbPath"], "attempts": 1, "renders": first,
+            "checks": {"ok": True, "score": 9.0}, "review": {"accept": False, "score": 5.0}}
+    state = failing(tmp_path, fault("names", "shape"), attempt=2, best=kept, renders=second)
+    _, update, route, _ = decide(harness, state)
+    assert route == "shape" and update["best"]["attempts"] == 1
+    state.update(update)
+    for step in ("shape", "mat"):
+        with harness.node(step):
+            state.update(getattr(build, step)(state))
+        call = agent.calls[-1]
+        assert contents(call["dir"], second)
+        assert "last_version_back_color.png shows the last version of this part" in call["instruction"]
+    assert "previous.glb is attempt 1, which was better than the last version, attempt 2" in agent.calls[0]["instruction"]
+    # What the reviewer refused is the version the reviewer looked at.
+    with harness.node("partreview"):
+        update = surface.apply_partreview({**state, "best": {**kept, "glbPath": state["shape"]["glbPath"]}, "review": REJECTED},
+                                          {"action": "revise", "note": "x", "formValues": {"goto": "shape"}, "sourceChannel": "autopilot"})
+    assert update["refused"] == {"attempts": 1, "renders": first}
+
+
+def test_a_part_sent_back_by_the_review_of_the_whole_sees_itself_and_the_whole(harness, agent, monkeypatch, tmp_path):
+    agent.when("Build the 3D part", builder)
+    agent.when("Author the PBR material recipe", ICE)
+    renders, whole = rendered(tmp_path, "part", 90), rendered(tmp_path, "whole", 150)["iso_color"]
+    previous = {"glbPath": good_shape(tmp_path, "before.glb")["glbPath"], "attempts": 1, "renders": renders, "materials": ICE}
+    asked = {"request": "the hatch is too small", "previous": previous, "assemblyComparison": whole, "assemblyRevision": 1}
+    asked["circled"] = circled = list(rendered(tmp_path, "circled", 210).values())
+    for step, state in (("shape", part_state(tmp_path, **asked)), ("mat", unwrapped_state(tmp_path, **asked))):
+        with harness.node(step):
+            getattr(build, step)(state)
+        call = agent.calls[-1]
+        assert contents(call["dir"], renders)
+        assert (call["dir"] / "assembly_comparison.png").read_bytes() == Path(whole).read_bytes()
+        assert [(call["dir"] / f"circled_{number}.png").read_bytes() for number in (1, 2)] == [Path(path).read_bytes() for path in circled]
+    painter = Painter(monkeypatch, png((10, 20, 30)))
+    with harness.node("picture"):
+        build.picture({**site_state(tmp_path), **asked, "singlePath": None})
+    assert painter.refs[0][-5:] == [Path(path).read_bytes() for path in (*renders.values(), whole, *circled)]
+    # A part that is built for the first time has none, and the shape a person sends back is the model that is handed over.
+    with harness.node("shape"):
+        build.shape(part_state(tmp_path))
+    assert not [name for name in agent.calls[-1]["files"] if name.startswith(("last_version", "assembly_comparison", "circled"))]
+    state = part_state(tmp_path, shape=good_shape(tmp_path, "sent_back.glb"), best={**previous, "attempts": 1}, attempt=2)
+    state.update(build.apply_shape(state, {"action": "revise", "note": "wider"}))
+    with harness.node("shape"):
+        build.shape(state)
+    assert (agent.calls[-1]["dir"] / "previous.glb").read_bytes() == (tmp_path / "sent_back.glb").read_bytes()
+    assert not [name for name in agent.calls[-1]["files"] if name.startswith("last_version")]
 
 
 @pytest.mark.parametrize("node, apply, route", [("shape", build.apply_shape, build.route_shape),
@@ -1340,6 +1407,52 @@ def test_a_person_at_the_gate_can_accept_rework_or_switch(harness, tmp_path):
     assert accepted["best"]["glbPath"] == state["shape"]["glbPath"] and "attempt" not in accepted
     assert redo["checks"]["next"] == "mat" and redo["feedback"] == "the hatch"
     assert switch["checks"]["next"] == "choose"
+
+
+# ------------------------------------------------------------------ what the person gave
+
+
+def test_a_part_without_a_picture_of_its_own_is_judged_by_the_whole_concept(harness, agent, tmp_path):
+    concept = tmp_path / "whole.png"
+    Image.new("RGB", (90, 60), (0, 0, 220)).save(concept)
+    agent.when("Author the PBR material recipe", ICE)
+    agent.when("Review the 3D part", answers())
+    agent.when("Build the 3D part", builder)
+    for step, state in (("shape", part_state(tmp_path)), ("mat", unwrapped_state(tmp_path)), ("partreview", reviewable(tmp_path))):
+        with_crop = {**state, "conceptPath": str(concept)}
+        state = {**with_crop, "sheet": {"direct": True}, "component": {**state["component"], "cropPath": None}}
+        for given in (state, with_crop):
+            with harness.node(step):
+                getattr(build, step)(given)
+        alone, usual = agent.calls[-2:]
+        assert (alone["dir"] / "concept.png").read_bytes() == concept.read_bytes()
+        assert "concept.png" not in usual["files"] and "sheet.png" in usual["files"]
+
+
+def test_every_question_about_a_part_shows_what_the_person_gave_besides(harness, agent, monkeypatch, tmp_path):
+    given = given_pictures(tmp_path)
+    harness.online()
+    agent.when("Decide how the 3D part", choose_reply("tripo"))
+    agent.when("Build the 3D part", builder)
+    agent.when("Author the PBR material recipe", ICE)
+    agent.when("Review the 3D part", answers())
+    for step, state in (("choose", part_state(tmp_path)), ("shape", part_state(tmp_path)),
+                        ("shape", part_state(tmp_path, attempt=2, feedback="- the hatch is missing")),
+                        ("mat", unwrapped_state(tmp_path)), ("partreview", reviewable(tmp_path))):
+        with harness.node(step):
+            getattr(build, step)({**state, "pictures": given})
+        assert_shown(agent.calls[-1], given)
+    assert len(agent.calls) == 5
+    painter, before = Painter(monkeypatch, png((10, 20, 30))), tmp_path / "before.png"
+    before.write_bytes(png((1, 2, 3)))
+    state = {**site_state(tmp_path), "singlePath": None, "previous": {"glbPath": "x", "singlePath": str(before)},
+             "request": "a longer barrel", "pictures": given}
+    with harness.node("picture"):
+        build.picture(state)
+    (refs,), (prompt,) = painter.refs, painter.prompts
+    assert refs[-3:] == [Path(row["path"]).read_bytes() for row in given]
+    assert f"Reference {refs.index(before.read_bytes()) + 1} is the picture of this part so far" in prompt
+    assert f"Reference {len(refs)} is the moment at 1.5 s of a video the person gave." in prompt
 
 
 # ------------------------------------------------------------------ partreview

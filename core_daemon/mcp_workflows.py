@@ -39,7 +39,12 @@ FEED_LINES = 40
 # Each workshop's input box. The workflows a request can start come from the registry (`_flows`), with their own
 # options and needs: those that make something new, or, with a target, those that change it.
 WORKSHOPS: dict[str, dict[str, Any]] = {
-    "model_3d": {"name": "3D models", "image": True, "attachments": "any"},
+    "model_3d": {
+        "name": "3D models", "image": True, "attachments": "any",
+        "prompt": "What to make or change. For a new model it may be left out when the image or an attached picture or video shows it.",
+        "files": "For a new model: pictures and videos only, which every step sees beside the concept image. Without an image the first picture is "
+                 "the concept image. For a change (with a target): any files.",
+    },
     "vfx": {
         "name": "Visual effects", "image": False, "attachments": ("image", "video"),
         "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
@@ -203,6 +208,8 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
             accepts["image"] = "Path of a concept image on this machine (the box's picture slot)."
         kinds = spec["attachments"]
         accepts["attachments"] = "Paths of files on this machine dropped onto the box" + ("." if kinds == "any" else f" ({' or '.join(kinds)} files only).")
+        if spec.get("files"):
+            accepts["attachments"] += " " + spec["files"]
         bought = [row for row in paid_rows or [] if row["domain"] == key]
         accepts["workflow"] = "Optional id of one of this workshop's workflows; without it the default one runs."
         accepts["options"] = "The options of the workflow that runs, as listed under workflows."
@@ -477,7 +484,8 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
               "picture": resolve(c.get("preview"))} for c in d["children"]]
     reviews = [{"title": r.get("title") or "", "summary": r.get("summary") or "", "problem": r.get("problem"),
                 "items": [{"label": item.get("label") or "", "status": item.get("status"),
-                           "picture": resolve(item.get("imageUrl"))} for item in r.get("items") or []]}
+                           "picture": resolve(item.get("imageUrl")),
+                           **({"reference": resolve(item["referenceUrl"])} if item.get("referenceUrl") else {})} for item in r.get("items") or []]}
                for r in d["interrupts"]]
     done = [n["id"] for n in d["nodes"] if n["status"] in ("done", "running", "waiting", "failed")]
     outputs = []

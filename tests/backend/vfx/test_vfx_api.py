@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from places import TESTS
 
+from core_daemon import vfx_textures
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
@@ -107,6 +108,42 @@ def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_pat
         assert plan(pictures=[{"video_path": str(attached), "shows": "reference"}])["ok"]
     finally:
         MCP_CLIENT_INFO.reset(token)
+
+
+def test_whoever_changes_an_effect_sees_how_it_looks_now(tmp_path, monkeypatch):
+    """Asked for by an agent and over HTTP: the design is photographed unless pictures of it came along. What cannot be shown yet is said."""
+    from vfx_designs import planned
+
+    from core_daemon.vfx import api as effects, design, review
+
+    store, asked, shot = Store(tmp_path / "studio"), [], []
+    monkeypatch.setattr(effects, "planned", lambda store, **request: asked.append(request["pictures"]) or planned("shield"))
+    seen = [io.BytesIO(), io.BytesIO()]
+    for n, png in enumerate(seen):
+        Image.new("RGB", (32, 18), (90 * n,) * 3).save(png, "PNG")
+    monkeypatch.setattr(review, "moments", lambda compiled: shot.append(compiled) or [(0.0, seen[0].getvalue()), (0.5, seen[1].getvalue())])
+    client, server = TestClient(create_app(store, "t"), headers={"Authorization": "Bearer t"}), create_compact_mcp(store)
+
+    def by_agent(**params):
+        out = asyncio.run(server.call_tool("vfx", {"action": "plan", "prompt": "slower", "params": {"revision": "slower", **params}}))
+        out = json.loads((out[0] if isinstance(out, tuple) else out)[0].text)
+        assert out["ok"], out
+        return out["data"]["notices"]
+
+    def by_http(**body):
+        return client.post("/production/vfx", json={"prompt": "slower", "revision": "slower", **body}).json()["notices"]
+
+    known, gaseous = fixture("lightning"), fixture("shield")
+    monkeypatch.setattr(design, "to_simulate", lambda graph: ["gas"] if graph == gaseous else [])
+    for ask in (by_agent, by_http):
+        asked.clear(), shot.clear()
+        assert ask(graph=known) == [] and [(p.label, p.png, p.series) for p in asked[0]] == [
+            ("CURRENT at 0 s", seen[0].getvalue(), "current"), ("CURRENT at 0.5 s", seen[1].getvalue(), "current")]
+        assert ask() == [] and asked[1] == [], "a new effect has no look yet"
+        assert any("气体" in note for note in ask(graph=gaseous)) and asked[2] == [] and len(shot) == 1
+    asked.clear(), shot.clear()
+    by_http(graph=known, pictures=[{"shows": "current", "image": vfx_textures.data_url(seen[1].getvalue())}])
+    assert [p.label for p in asked[0]] == ["CURRENT 1"] and not shot, "what came along is what the person sees"
 
 
 def test_a_plan_over_http_names_the_textures_that_are_still_to_be_drawn(tmp_path, monkeypatch):

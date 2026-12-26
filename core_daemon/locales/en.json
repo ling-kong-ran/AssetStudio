@@ -2935,7 +2935,6 @@
   "返回的评分不完整": "the scores that came back are incomplete",
   "这些音效标记还没有声音，包里也不会有：{names}。": "These sound markers have no sound yet, and the package will not have one either: {names}.",
   "不支持的图片尺寸：{size}（可选：{allowed}）": "Unsupported image size: {size} (allowed: {allowed})",
-  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "The chat model \"{model}\" can only view pictures (PNG, JPEG, WebP, BMP) and videos, so it cannot open {names}. Remove it before sending, or add it to the input box of the matching workshop, where the local agent opens files.",
   "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": "The workflows use these sections of this chapter. Keep their headings and their text: {sections}",
   "找不到附件 {names}。请移除后重新添加，再发送": "Attachment not found: {names}. Remove it, add it again, then send.",
   "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。": "The skill {skill} (version {version}) has no \"{part}\", and the workflow cannot go on without these instructions. Add it back in Settings → Agent Skills, or restore the official version of this chapter, then retry.",
@@ -3430,10 +3429,19 @@
   "正在逐项比较这次修改，留下让画面更接近参考视频的": "Comparing the changes one by one and keeping those that bring the picture closer to the reference video",
   "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "Of {count} changes, {left} were not kept: they moved the picture away from the reference video or could not stand alone",
   "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "There was not enough time to check every change a second time ({count} left). To check them all, raise “{limit}” in Settings → Limits",
+  "除概念图外还收到 {stills} 张参考图、{moments} 个视频画面，拆件、画图、建模和复核时都会一起看": "Also received besides the concept image: {stills} reference images, {moments} video frames. Splitting into parts, drawing, modelling and review all look at them",
+  "从已有模型派生游戏资产时不看参考图，请去掉附件": "Reference images are not used when a game asset is derived from an existing model. Remove the attachments",
+  "参考视频在第 {seconds} 秒没有画面": "The reference video has no picture at {seconds} s",
+  "贴图 {name} 要重画。它原来的图片属于付费特效，不交给画图的模型看": "Texture {name} is drawn again. Its current picture belongs to a paid effect and is not shown to the image model",
+  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "The chat model \"{model}\" can only view pictures (PNG, JPEG, WebP, BMP) and videos, so it cannot open {names}. Remove it before sending, or add it to the input box of the matching workshop, where the local agent opens files.",
   "动作来源「{provider}」只读文字，看不到参考图。请改用 {design}，或去掉参考图": "The motion source “{provider}” reads words only and cannot see reference pictures. Use {design} instead, or remove the pictures",
   "特效的 {field} 应为图片或视频文件的路径列表": "{field} of an effect must be a list of paths of picture or video files",
   "{field} 用来设计一个新特效或画它的贴图，这个特效已经做好了": "{field} is for designing a new effect or painting its textures; this effect is already finished",
   "修改指令需要附上场景的画面：pictures 是一个列表，每项有 frame（帧号）和 image（图片的 data URL）。": "An edit needs pictures of the scene: pictures is a list whose rows have frame (the frame number) and image (the picture as a data URL).",
   "参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要": "Reference pictures and videos are only used when a motion is made from a description; this motion source has no use for them",
-  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "If you already have a video, use videoPath to take the motion from it directly; there is no need to generate another one"
+  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "If you already have a video, use videoPath to take the motion from it directly; there is no need to generate another one",
+  "模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟": "The model did not see how this effect looks now: its gas has not been simulated on this computer yet",
+  "已启动建模任务：{name}": "Modelling task started: {name}",
+  "对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录": "The chat model “{model}” takes one picture at a time, so it is shown the {n} pictures one after another. It cannot compare two side by side and works from its own notes",
+  "模型要再看一次第 {n} 张图": "The model wants to look at picture {n} again"
 }

@@ -15,7 +15,7 @@ from PIL import Image
 from ... import ai, component_assembly, solid_surfaces, stage_quality
 from ...solid_surfaces import export_glb
 from ...store import Problem
-from .. import gates
+from .. import gates, inputs
 from . import assemble, module_lods, plan, surface
 from .module_plan import compact
 
@@ -29,8 +29,10 @@ class ModuleState(TypedDict, total=False):
     palettePatch: dict
     layout: dict
     conceptPath: str
+    pictures: list
     overlayPath: str | None
     assemblyComparison: str
+    circled: list
     camera: dict
     platform: str
     round: int
@@ -148,7 +150,8 @@ CREATE = 'Output {"members":{"member_id":[solid,solid,...]}} for each required n
 BUILD = CONTEXT + CREATE + OPERATIONS
 
 REVISE = """Local repair. Prior operations are already retained by the editor. Do not reprint them.
-Use assembly_comparison.png when supplied (concept left, last assembly right), previous_unit images
+Use assembly_comparison.png when supplied (concept left, last assembly right), circled images when supplied
+(what the person circled on the last assembly when they asked for the change), previous_unit images
 and feedback together. Verify which profile, gap or finish needs changing before selecting an edit.
 Visible-copy statistics pool the first surfaces in the concept view. Use them to locate a reported
 discrepancy. Values include lighting and occlusion. Never use lit RGB as albedo, bake shadows into a
@@ -617,15 +620,16 @@ def _sources_for_cli(state, active):
         files["assembly_comparison.png"] = Path(comparison)
     elif state.get("overlayPath") and Path(state["overlayPath"]).is_file():
         files["layout.png"] = Path(state["overlayPath"])
+    files.update({f"circled_{number}.png": Path(path) for number, path in enumerate(state.get("circled") or [], 1)})
     if not state.get("previews"):
         for cid in active:
             prior = state["members"][cid].get("previous") or {}
             sheet = (prior.get("renders") or {}).get("sheet")
-            if sheet and len(files) < 5 and Path(sheet).is_file() and Path(sheet) not in files.values():
+            if sheet and Path(sheet).is_file() and Path(sheet) not in files.values():
                 files[f"previous_unit_{cid}.png"] = Path(sheet)
     for cid in active:
         path = state["members"][cid]["component"].get("cropPath")
-        if path and Path(path).is_file() and len(files) < 8:
+        if path and Path(path).is_file():
             files[f"crop_{cid}.png"] = Path(path)
     return files
 
@@ -686,10 +690,11 @@ def module_shape(state):
     files = _sources_for_cli(state, active)
     if state.get("previews"):
         files["previous_preview.png"] = Path(state["previews"]["sheet"])
+    given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
     asked = ai.task_for(ctx, f"modules:{int(state.get('round') or 0)}")
     recipes = ctx.kept(asked, lambda: ai.ask(
         ctx,
-        _instructions(state, active, previous),
+        _instructions(state, active, previous) + given,
         lambda data: _validate_answer(data, state, active, previous),
         files=files,
         schema=_module_shape_schema(active, previous),

@@ -3041,7 +3041,6 @@
   "返回的评分不完整": "les notes renvoyées sont incomplètes",
   "这些音效标记还没有声音，包里也不会有：{names}。": "Ces marqueurs sonores n'ont pas encore de son, le paquet n'en aura pas non plus : {names}.",
   "不支持的图片尺寸：{size}（可选：{allowed}）": "Taille d'image non prise en charge : {size} (autorisé : {allowed})",
-  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "Le modèle de conversation « {model} » ne peut voir que des images (PNG, JPEG, WebP, BMP) et des vidéos et ne peut pas ouvrir {names}. Retirez ce fichier avant l'envoi, ou ajoutez-le dans la zone de saisie de l'atelier concerné, où l'agent local ouvre les fichiers.",
   "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": "Les workflows utilisent ces sections du chapitre. Conservez leurs titres et leur contenu : {sections}",
   "找不到附件 {names}。请移除后重新添加，再发送": "Pièce jointe introuvable : {names}. Retirez-la, ajoutez-la à nouveau, puis envoyez.",
   "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。": "La compétence {skill} (version {version}) ne contient pas « {part} », et le workflow ne peut pas continuer sans ces instructions. Rétablissez ce texte dans Paramètres → Compétences de l'agent, ou restaurez la version officielle du chapitre, puis réessayez.",
@@ -3537,10 +3536,19 @@
   "正在逐项比较这次修改，留下让画面更接近参考视频的": "Comparaison des modifications une à une ; celles qui rapprochent l'image de la vidéo de référence sont gardées",
   "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "Modifications : {count}, dont non gardées : {left}, car elles éloignaient l'image de la vidéo de référence ou ne tenaient pas seules",
   "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "Le temps n'a pas suffi pour revérifier toutes les modifications (restantes : {count}). Pour toutes les revérifier, augmentez « {limit} » dans Paramètres → Limites",
+  "除概念图外还收到 {stills} 张参考图、{moments} 个视频画面，拆件、画图、建模和复核时都会一起看": "Reçu en plus de l'image conceptuelle : images de référence : {stills}, images de vidéo : {moments}. Elles servent au découpage, au dessin, à la modélisation et à la vérification",
+  "从已有模型派生游戏资产时不看参考图，请去掉附件": "Les images de référence ne servent pas lorsqu'un asset de jeu est dérivé d'un modèle existant. Retirez les pièces jointes",
+  "参考视频在第 {seconds} 秒没有画面": "La vidéo de référence n'a pas d'image à {seconds} s",
+  "贴图 {name} 要重画。它原来的图片属于付费特效，不交给画图的模型看": "La texture {name} est redessinée. Son image actuelle appartient à un effet payant et n'est pas montrée au modèle d'image",
+  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "Le modèle de conversation « {model} » ne peut voir que des images (PNG, JPEG, WebP, BMP) et des vidéos et ne peut pas ouvrir {names}. Retirez ce fichier avant l'envoi, ou ajoutez-le dans la zone de saisie de l'atelier concerné, où l'agent local ouvre les fichiers.",
   "动作来源「{provider}」只读文字，看不到参考图。请改用 {design}，或去掉参考图": "La source de mouvement « {provider} » ne lit que du texte et ne voit pas les images de référence. Utilisez {design} ou retirez les images",
   "特效的 {field} 应为图片或视频文件的路径列表": "{field} d’un effet doit être une liste de chemins de fichiers image ou vidéo",
   "{field} 用来设计一个新特效或画它的贴图，这个特效已经做好了": "{field} sert à concevoir un nouvel effet ou à peindre ses textures ; cet effet est déjà terminé",
   "修改指令需要附上场景的画面：pictures 是一个列表，每项有 frame（帧号）和 image（图片的 data URL）。": "Une modification a besoin d’images de la scène : pictures est une liste dont chaque élément contient frame (le numéro de l’image) et image (l’image sous forme de data URL).",
   "参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要": "Les images et vidéos de référence ne servent que lorsqu’un mouvement est créé à partir d’une description ; cette source n’en a pas besoin",
-  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "Si vous avez déjà une vidéo, utilisez videoPath pour en tirer directement le mouvement ; inutile d’en générer une autre"
+  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "Si vous avez déjà une vidéo, utilisez videoPath pour en tirer directement le mouvement ; inutile d’en générer une autre",
+  "模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟": "Le modèle n’a pas vu à quoi ressemble cet effet actuellement : son gaz n’a pas encore été simulé sur cet ordinateur",
+  "已启动建模任务：{name}": "Modélisation lancée : {name}",
+  "对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录": "Le modèle de dialogue « {model} » n’accepte qu’une image à la fois : les {n} images lui sont montrées l’une après l’autre. Il ne peut pas en comparer deux côte à côte et s’appuie sur ses propres notes",
+  "模型要再看一次第 {n} 张图": "Le modèle veut revoir l’image {n}"
 }

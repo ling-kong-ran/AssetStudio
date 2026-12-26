@@ -107,12 +107,12 @@ def test_a_large_photo_is_sent_in_a_size_the_providers_take(store, model):
 def test_an_attached_picture_still_goes_to_a_tool(store, model, monkeypatch):
     picture = staged(store, "box.png")
     call = {"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "c1", "function": {
-        "name": "start_model_task", "arguments": json.dumps({"prompt": "a box", "refImagePath": picture["path"]})}}]}}]}
+        "name": "start_model_task", "arguments": json.dumps({"prompt": "a box", "attachments": [picture["path"]]})}}]}}]}
     model("openai", call, DONE["openai"])
     asked = []
     monkeypatch.setattr(studio_agent, "_exec_tool", lambda store, name, args, *rest: (asked.append((name, args)), {"ok": True})[1])
     studio_agent.run_studio_agent(store, message="build it", context={"attachments": [picture]})
-    assert asked == [("start_model_task", {"prompt": "a box", "refImagePath": picture["path"]})]
+    assert asked == [("start_model_task", {"prompt": "a box", "attachments": [picture["path"]]})]
 
 
 def test_the_provider_says_that_its_model_takes_no_pictures(store, model):
@@ -188,22 +188,23 @@ def test_a_model_behind_an_api_key_is_shown_the_moments_of_a_video(store, model,
     assert again == len(pictures) and not left if len(pictures) <= const("told.chat_pictures") else not again and "jump.mp4" in left[0]
 
 
-def test_a_sound_ordered_in_the_chat_gets_the_files_it_belongs_to(store, model, monkeypatch, tmp_path):
+@pytest.mark.parametrize("tool, workflow", [("start_sound_task", "sfx.make"), ("start_model_task", "model_3d.standard")])
+def test_what_is_ordered_in_the_chat_gets_the_files_it_belongs_to(store, model, monkeypatch, tmp_path, tool, workflow):
     ordered = []
     monkeypatch.setattr(workflow_api, "services", lambda _s: SimpleNamespace(runtime=SimpleNamespace(
         start=lambda kind, given, title: ordered.append((kind, given)) or {"run_id": "r"})))
     film = {"name": "jump.mp4", "path": str(short_film.write(store.exports / "agent_attachments" / "jump.mp4")), "kind": "video"}
     call = lambda paths: {"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "c", "function": {  # noqa: E731
-        "name": "start_sound_task", "arguments": json.dumps({"prompt": "the landing", "attachments": paths})}}]}}]}
+        "name": tool, "arguments": json.dumps({"prompt": "the landing", "attachments": paths})}}]}}]}
     secret = tmp_path / "secret.png"
     Image.new("RGB", (9, 9)).save(secret)
     orders = ([film["path"]], [], [str(secret)])
     model("openai", *(said for paths in orders for said in (call(paths), DONE["openai"])))
     for _ in orders:
-        answer = studio_agent.run_studio_agent(store, message="a sound for this", context={"attachments": [film]})
+        answer = studio_agent.run_studio_agent(store, message="this one, please", context={"attachments": [film]})
     (kind, given), (_, bare) = ordered
     [sent] = given["attachments"]
-    assert kind == "sfx.make" and sent["kind"] == "video" and sent["name"].endswith("jump.mp4")
+    assert kind == workflow and sent["kind"] == "video" and sent["name"].endswith("jump.mp4")
     assert open(sent["path"], "rb").read() == open(film["path"], "rb").read() and "attachments" not in bare
     assert not answer["toolLogs"][-1]["ok"], "a file from elsewhere is refused"
 

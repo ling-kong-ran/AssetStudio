@@ -17,7 +17,7 @@ from core_daemon.ai import channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import schema
+from core_daemon.vfx import against, cutout, schema
 from image_channel import artist
 from vfx_designs import synthetic, textured
 
@@ -41,6 +41,22 @@ def provider(monkeypatch):
     calls = []
     artist(monkeypatch, lambda prompt, task: (calls.append(prompt), noise())[1])
     return calls
+
+
+@pytest.fixture
+def painted(monkeypatch):
+    """What whoever draws was asked for, each with the pictures that went with it."""
+    return artist(monkeypatch, lambda prompt, task: noise()).shown
+
+
+def dropped(client, name, data):
+    """A file as dropping it onto an input box hands it over."""
+    return client.post("/production/agent-attachments", params={"name": name}, content=data).json()["attachment"]
+
+
+def shows(data, colour):
+    with Image.open(BytesIO(data)) as image:
+        return any(max(abs(a - b) for a, b in zip(pixel, colour)) < 12 for _, pixel in image.convert("RGB").getcolors(1 << 24))
 
 
 @pytest.fixture
@@ -105,6 +121,45 @@ def test_the_words_reach_the_provider_unchanged(client, provider):
         assert prompt in provider[-1]
     client.post("/vfx/textures/generate", json={"prompt": "smoke", "grid": [4, 2]})
     assert "4 columns and 2 rows" in provider[-1] and len(provider) == 4
+
+
+def test_a_person_orders_a_texture_with_pictures_and_with_the_one_it_replaces(client, painted):
+    red, blue = (Image.new("RGB", (40, 30), colour) for colour in ("red", "blue"))
+    one, two = dropped(client, "one.png", encode(red)), dropped(client, "two.png", encode(blue))
+    order = lambda **more: client.post("/vfx/textures/generate", json={"prompt": "a leaf", **more})
+    assert order(attachments=[one]).status_code == 200
+    words, (given,) = painted[-1]
+    assert shows(given, (255, 0, 0)) and f"Picture 1 is {vfx_textures.GIVEN}." in words
+    # Half transparent: whoever draws sees it as dark as the effect shows it.
+    pattern = Image.new("RGBA", (20, 20), (255, 255, 255, 128))
+    assert order(attachments=[one, two], soFar=vfx_textures.data_url(encode(pattern))).status_code == 200
+    words, (first, second, last) = painted[-1]
+    assert shows(first, (255, 0, 0)) and not shows(first, (0, 0, 255)) and shows(second, (0, 0, 255)) and shows(last, (128, 128, 128))
+    assert all(f"Picture {n} is {what}." in words for n, what in enumerate((vfx_textures.GIVEN, vfx_textures.GIVEN, vfx_textures.SO_FAR), 1))
+    assert order().status_code == 200 and painted[-1][1] == [] and "Picture" not in painted[-1][0]
+    told = order(attachments=[dropped(client, "notes.txt", b"words")])
+    assert told.status_code == 422 and "notes.txt" in told.json()["detail"] and len(painted) == 3
+    assert order(soFar="data:image/png;base64,AAAA").status_code == 422 and len(painted) == 3
+
+
+def test_an_agent_orders_a_texture_with_pictures_a_video_and_the_one_it_replaces(tmp_path, painted):
+    from test_workflow_vfx_graph import film
+
+    store, still, video, last = Store(tmp_path / "studio"), tmp_path / "still.png", tmp_path / "clip.mp4", tmp_path / "last.png"
+    still.write_bytes(encode(Image.new("RGB", (40, 30), "red")))
+    last.write_bytes(encode(Image.new("RGB", (16, 16), (90, 90, 90))))
+    film(video, [40] * 15 + [200] * 15)
+    order = lambda *pictures: tool(store, action="generate_texture", prompt="a leaf", params={"pictures": list(pictures)})
+    assert order({"image_path": str(still), "shows": "reference"}, {"video_path": str(video), "shows": "reference"}, {"image_path": str(last), "shows": "current"})["ok"]
+    words, (red, *moments, so_far) = painted[0]
+    assert shows(red, (255, 0, 0)) and shows(moments[0], (40,) * 3) and shows(moments[-1], (200,) * 3) and shows(so_far, (90,) * 3)
+    kinds = [vfx_textures.GIVEN, *[vfx_textures.MOMENTS] * len(moments), vfx_textures.SO_FAR]
+    assert len(moments) == 2 and all(f"Picture {n} is {what}." in words for n, what in enumerate(kinds, 1))
+    current = {"image_path": str(last), "shows": "current"}
+    for wrong in ([current, current], [{"video_path": str(video), "shows": "current"}], [{**current, "shows": "wish"}], [{**current, "seconds": 1}],
+                  [{"image_path": str(tmp_path / "gone.png"), "shows": "reference"}]):
+        assert not order(*wrong)["ok"], wrong
+    assert len(painted) == 1
 
 
 @pytest.mark.parametrize("answers", [False, True])
@@ -197,3 +252,111 @@ def test_agents_change_a_placed_effect_with_a_checked_design(tmp_path):
     for params in ({"patch": {"vfx": graph}}, {"scale": 2}, {"patch": {}}):
         assert not tool(store, action="update_item", item_id="a", params={"waitSeconds": 0, **params})["ok"]
     assert store.claim("app") is None
+
+
+# ------------------------------------------------------------------------------------------------ the place of a reference
+
+VIEW = {"part": [0, 0, 1, 1], "down": 35.0, "width": 8.0, "aim": 0.4, "quiet": None}
+SIZE = (1280, 720)
+
+
+def ground(view, size, *, tiles=1.0):
+    """A chessboard on the ground, 6 by 4 metres around the middle, as the camera of the comparison sees it."""
+    _, camera = against.as_filmed(view, Image.new("L", size), size[0])
+    eye, target = np.array(camera["eye"]), np.array(camera["target"])
+    ahead = (target - eye) / np.linalg.norm(target - eye)
+    right = np.cross(ahead, (0, 1, 0)) / np.linalg.norm(np.cross(ahead, (0, 1, 0)))
+    x, y = np.meshgrid((np.arange(size[0]) + 0.5) / size[1] * 2 - size[0] / size[1], 1 - (np.arange(size[1]) + 0.5) / size[1] * 2)
+    slope = np.tan(np.radians(against.stage.FOV / 2))
+    ray = ahead + slope * (x[..., None] * right + y[..., None] * np.cross(right, ahead))
+    there = eye - ray * (eye[1] / np.where(ray[..., 1] < 0, ray[..., 1], np.nan))[..., None]
+    white = (np.floor(there[..., 0] / tiles) + np.floor(there[..., 2] / tiles)) % 2 == 0
+    inside = (np.abs(there[..., 0]) < 3) & (np.abs(there[..., 2]) < 2)
+    return Image.fromarray(np.where(inside, np.where(white, 255, 90), 0).astype("u1")).convert("RGB")
+
+
+def references(tmp_path, *stills, films=1, view=None):
+    paths = {}
+    for number, picture in stills:
+        picture.save(tmp_path / f"{number}.png")
+        paths[number] = str(tmp_path / f"{number}.png")
+    Image.new("RGB", SIZE).save(tmp_path / "moment.png")
+    return cutout.References(paths, [against.Film("clip.mp4", [(0.0, str(tmp_path / "moment.png")), (2.0, str(tmp_path / "moment.png"))])] * films, view)
+
+
+def place(**changes):
+    return {"seconds": 1.0, "across": [-0.3, 0.3], "up": [-0.2, 0.05], "flat": False, **changes}
+
+
+@pytest.mark.parametrize("view, up", [(VIEW, [-0.28, 0.12]), ({**VIEW, "down": 20.0, "width": 14.0, "aim": 1.5}, [-0.28, 0.12]), ({**VIEW, "down": 90.0, "aim": 0.0}, [-0.28, 0.28])])
+def test_what_lies_on_the_ground_is_straightened_to_how_it_looks_from_above(monkeypatch, tmp_path, view, up):
+    monkeypatch.setattr(cutout.film, "at", lambda path, seconds, part: ground(view, SIZE))
+    shown, where = references(tmp_path, view=view), place(across=[-0.5, 0.5], up=up, flat=True)
+    assert not cutout.problems({"a": {"prompt": "x", "reference": where}}, shown)
+    seen = np.asarray(cutout.cut(where, shown).convert("L")).astype(int)
+    # The board is 6 metres wide and 4 deep: every tile is a square of one size, wherever it lay in the picture.
+    board = seen > 45
+    rows, columns = np.flatnonzero(board.any(1)), np.flatnonzero(board.any(0))
+    deep, wide = rows[-1] - rows[0] + 1, columns[-1] - columns[0] + 1
+    tile = wide / 6
+    assert deep / tile == pytest.approx(4, abs=0.12)
+    centres = [[seen[int(rows[0] + (z + 0.5) * tile), int(columns[0] + (x + 0.5) * tile)] for x in range(6)] for z in range(4)]
+    assert [[value > 170 for value in row] for row in centres] == [[(x - 3 + z - 2) % 2 == 0 for x in range(6)] for z in range(4)]
+
+
+def test_a_place_that_does_not_lie_flat_is_cut_out_as_it_is_and_another_place_is_another_picture(tmp_path):
+    picture = Image.new("RGB", (400, 200), "black")
+    picture.paste("red", (0, 0, 200, 100))
+    picture.paste("blue", (200, 100, 400, 200))
+    shown = references(tmp_path, (3, picture))
+    cut = lambda across, up: cutout.cut({"picture": 3, "across": across, "up": up, "flat": False}, shown)
+    left, right = cut([-0.5, 0], [0, 0.25]), cut([0, 0.5], [-0.25, 0])
+    assert left.size == right.size == (200, 100)
+    assert left.getcolors() == [(20000, (255, 0, 0))] and right.getcolors() == [(20000, (0, 0, 255))]
+
+
+def test_a_place_that_is_not_there_is_named_with_what_there_is(tmp_path):
+    still = Image.new("RGB", (400, 200))
+    all_, video = references(tmp_path, (2, still), (5, still), view=VIEW), references(tmp_path)
+    assert not cutout.problems({"a": {"prompt": "x", "reference": place(flat=True)}, "b": {"prompt": "x"}}, all_)
+    for shown, where, at, words in (
+        (None, place(), "", "去掉 reference"),
+        (cutout.References(), place(), "", "去掉 reference"),
+        (all_, place(seconds=None, picture=3), ".picture", "2, 5"),
+        (video, place(seconds=None, picture=1), ".picture", "写 seconds"),
+        (all_, place(seconds=2.5), ".seconds", "0 到 2 "),
+        (references(tmp_path, (2, still), films=0), place(), ".seconds", "写 picture，可用的参考图片是 2"),
+        (references(tmp_path, films=2), place(), ".seconds", "2 段"),
+        (all_, place(up=[-0.3, 0]), ".up", "-0.281 到 0.281"),
+        (all_, place(seconds=None, picture=2, up=[0, 0.26]), ".up", "-0.25 到 0.25"),
+        (all_, place(seconds=None, picture=2, flat=True), ".flat", "写 false"),
+        (video, place(flat=True), ".flat", "写 false"),
+        (references(tmp_path, view={**VIEW, "down": 10.0}), place(up=[-0.2, 0.2], flat=True), ".up", "最高 0.108"),
+        (references(tmp_path, view={**VIEW, "down": -20.0, "aim": 0.0}), place(flat=True), ".flat", "写 false"),
+        (references(tmp_path, view={**VIEW, "down": -18.0, "aim": 9.0}), place(up=[-0.28, -0.2], flat=True), ".flat", "写 false"),
+    ):
+        (found,) = cutout.problems({"a": {"prompt": "x", "reference": where}}, shown)
+        assert found.path == f"textures.a.reference{at}" and words in found.message, (where, str(found))
+
+
+@pytest.mark.parametrize("where, at", [
+    (place(picture=1), ""), (place(seconds=None), ""), (place(seconds=-1), ".seconds"), (place(seconds=None, picture=0), ".picture"), (place(across=[-0.6, 0]), ".across[0]"),
+    (place(across=[0.2, 0.2]), ".across"), (place(up=[0.1, -0.1]), ".up"), (place(flat="yes"), ".flat"), (place(where="left"), ""),
+    ({key: value for key, value in place().items() if key != "flat"}, ""), ("the left", ""),
+])
+def test_a_place_that_does_not_fit_the_format_is_a_problem_of_the_design(where, at):
+    graph = textured()["graph"]
+    graph["textures"]["ramp"]["reference"] = where
+    assert [one.path for one in schema.problems(graph)] == ["textures.ramp.reference" + at]
+    graph["textures"]["ramp"]["reference"] = place()
+    assert schema.validate(graph)
+
+
+def test_a_design_that_names_a_place_is_refused_where_nobody_has_the_reference(tmp_path, painted):
+    store, item = Store(tmp_path), textured()
+    item["graph"]["textures"]["ramp"] = {"prompt": "a leaf", "reference": place()}
+    found = tool(store, action="check", params={"graph": item["graph"]})["data"]
+    assert not found["ok"] and [one["path"] for one in found["problems"]] == ["textures.ramp.reference"] and found["texturesToDraw"] == {}
+    item["graph"]["textures"]["ramp"].pop("reference")
+    assert tool(store, action="check", params={"graph": item["graph"]})["data"]["ok"]
+    assert not painted

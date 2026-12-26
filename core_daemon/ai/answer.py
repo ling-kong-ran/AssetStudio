@@ -237,6 +237,7 @@ class Channel:
 
     def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[chat.File], seconds: float | None = None, *, room: int = chat.ROOM):
         self._ctx, self._channel, self._files, self._room = ctx, channel, files, room
+        self._notes: list[str] = []  # of a model that is shown one picture at a time
         self._time = _Time(ctx, seconds)
         self.by = work.by_channel(channel)
 
@@ -247,7 +248,7 @@ class Channel:
         if schema is not None:
             text += "\n\nReply with one JSON object that fits this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         with self._time.left() as seconds:
-            return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=seconds, room=self._room)
+            return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=seconds, room=self._room, notes=self._notes)
 
     def close(self) -> None:
         pass

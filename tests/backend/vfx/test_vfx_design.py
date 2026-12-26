@@ -11,7 +11,7 @@ from places import TESTS
 
 from core_daemon import const, designing, input_checks
 from core_daemon.store import Problem
-from core_daemon.vfx import design, gas, measure, parts, schema
+from core_daemon.vfx import against, cutout, design, gas, measure, parts, schema
 
 FIXTURES = TESTS / "fixtures/vfx"
 
@@ -211,6 +211,63 @@ def test_textures_keep_their_picture_until_their_description_changes():
     other = change(before, star)
     out = design.plan(None, "x", revision="a star", previous=before, invoke=Model(other))["graph"]
     assert design.missing_textures(out) == {"burst": "a star"}
+
+
+PLACE = {"seconds": 0.5, "across": [-0.2, 0.3], "up": [-0.2, 0], "flat": False}
+
+
+@pytest.fixture
+def filmed(tmp_path):
+    """A reference video of two seconds, as a run has it."""
+    Image.new("RGB", (320, 180)).save(tmp_path / "moment.png")
+    return cutout.References({}, [against.Film("clip.mp4", [(0.0, str(tmp_path / "moment.png")), (2.0, str(tmp_path / "moment.png"))])])
+
+
+def placed(where):
+    from vfx_designs import textured
+
+    graph = textured("lightning")["graph"]
+    graph["textures"]["ramp"] = {"prompt": "a leaf", **({} if where is None else {"reference": where})}
+    return graph
+
+
+def test_the_place_of_a_reference_is_kept_as_the_answer_gives_it_and_what_is_wrong_with_it_goes_back(filmed):
+    view = {"part": [0, 0, 1, 1], "down": 35, "width": 9.5, "aim": 1, "quiet": None}
+    say = lambda where: {**answer(placed(where)), "view": view, "closer": []}
+    ask = lambda model, shown: design.plan(None, "x", filmed=True, film=2.0, shown=shown, invoke=model)
+    for words in ("x", "no leaf"):  # what is asked for in words changes nothing about it
+        out = design.plan(None, words, filmed=True, film=2.0, shown=filmed, invoke=(model := Model(say(PLACE))))
+        assert out["calls"] == 1 and out["graph"]["textures"] == {"ramp": {"prompt": "a leaf", "reference": PLACE}}
+        assert design.missing_textures(out["graph"]) == {"ramp": "a leaf"} and "leave `reference` out" not in model.questions[0]
+    assert ask(Model(say({**PLACE, "flat": True})), filmed)["calls"] == 1, "the camera comes with the same answer"
+    for wrong, at in (({**PLACE, "seconds": 7}, "textures.ramp.reference.seconds"), ({**PLACE, "up": [-0.2, 0.4]}, "textures.ramp.reference.up"),
+                      ({**PLACE, "seconds": None, "picture": 1}, "textures.ramp.reference.picture"), ({**PLACE, "where": "left"}, "textures.ramp.reference")):
+        model = Model(say(wrong), say(PLACE))
+        assert ask(model, filmed)["calls"] == 2 and at in model.questions[1].split("# Correction")[1], wrong
+    # A word the format does not have is not left out in silence.
+    model = Model(say(None), say(None))
+    model.answers[0]["graph"]["textures"]["ramp"]["after"] = PLACE
+    assert ask(model, filmed)["calls"] == 2 and "prompt, reference" in model.questions[1].split("# Correction")[1]
+
+
+def test_without_a_reference_to_paint_after_the_model_is_told_and_held_to_it():
+    model = Model(answer(placed(PLACE)), answer(placed(None)))
+    out = design.plan(None, "x", invoke=model)
+    assert out["calls"] == 2 and "leave `reference` out" in model.questions[0] and "textures.ramp.reference" in model.questions[1].split("# Correction")[1]
+    assert out["graph"]["textures"] == {"ramp": {"prompt": "a leaf"}}
+
+
+def test_a_drawn_texture_keeps_its_picture_until_its_place_changes(filmed):
+    shown = cutout.References({}, filmed.films, {"part": [0, 0, 1, 1], "down": 35, "width": 9.5, "aim": 1, "quiet": None})
+    before = placed(PLACE)
+    before["textures"]["ramp"]["textureId"] = "0" * 16
+    before["textures"]["ramp"]["url"] = design.BLANK
+    ask = lambda after: design.plan(None, "x", revision="closer", previous=before, shown=shown, invoke=Model(change(before, after)))["graph"]["textures"]["ramp"]
+    louder = copy.deepcopy(before)
+    louder["design"]["radius"] = 7
+    assert ask(louder) == before["textures"]["ramp"]
+    for where in ({**PLACE, "across": [-0.2, 0.31]}, {**PLACE, "flat": True}, None):
+        assert ask(placed(where)) == placed(where)["textures"]["ramp"]
 
 
 def test_the_model_may_always_ask_for_pictures_and_for_simulated_gas():

@@ -70,13 +70,47 @@ def drop_films(store: Any, run: dict[str, Any]) -> None:
 def overview(store: Any, pictures: list[dict[str, Any]]) -> str | None:
     """All references with their seconds on one sheet: what the run page shows, so a person sees which moments of a video
     were taken."""
-    from ..references import clean_image
-
     if len(pictures) < 2:
         return None
     rows = [designing.Picture(str(i) if row["seconds"] is None else f"{row['seconds']:g} s", Path(row["path"]).read_bytes())
             for i, row in enumerate(pictures, 1)]
+    return str(_archived(store, designing.sheet(rows)))
+
+
+def _archived(store: Any, sheet: bytes) -> Path:
+    from ..references import clean_image
+
     with tempfile.TemporaryDirectory(dir=store.stage) as folder:
         path = Path(folder) / "references.png"
-        path.write_bytes(designing.sheet(rows))
-        return str(clean_image(store, path))
+        path.write_bytes(sheet)
+        return clean_image(store, path)
+
+
+def _as_files(store: Any, pictures: list[dict[str, Any]]) -> list[tuple[Path, str]]:
+    """The references as files, each with what it is: a still by itself and as large as it is, the moments of a video together."""
+    given = designing.references(pictures)
+    single = {one.label: (Path(row["path"]), "a picture the person gave" if row["seconds"] is None
+                          else f"the moment at {row['seconds']:g} s of a video the person gave") for one, row in zip(given, pictures)}
+    shown = designing.shown(given)
+    return [(_archived(store, shown.files[name]), f"{len(label)} moments of a video the person gave, one after another, each with its second above it")
+            if isinstance(label, list) else single[label] for name, label in shown.labels.items()]
+
+
+def add_to_question(store: Any, pictures: list[dict[str, Any]] | None, files: dict[str, Path]) -> str:
+    """Lays the references beside the other `files` of a question. Returns what the question has to say about them."""
+    said = []
+    for number, (path, what) in enumerate(_as_files(store, pictures or []), 1):
+        name = f"reference_{number}{path.suffix}"
+        files[name] = path
+        said.append(f"{name} is {what}.")
+    return ("\nThe person gave more pictures with the request. " + " ".join(said) + " They count like the words of the request. Boxes and "
+            "positions in an image never refer to them.") if said else ""
+
+
+def add_to_drawing(store: Any, pictures: list[dict[str, Any]] | None, references: list[Path]) -> str:
+    """Puts the references behind the other `references` of a drawing, where a file has no name but a place."""
+    said = []
+    for path, what in _as_files(store, pictures or []):
+        references.append(path)
+        said.append(f"Reference {len(references)} is {what}.")
+    return " " + " ".join(said) + " Draw no labels from them." if said else ""

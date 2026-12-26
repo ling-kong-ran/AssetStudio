@@ -22,9 +22,10 @@ export const editsApi = {
   apply: (t: TouchUpTarget) => apiJson<ApplyResult>(base(t) + "/apply", { method: "POST" }),
   layer: (dataUrl: string) =>
     apiJson<{ layerPath: string }>("/workflow/edits/layer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl }) }),
-  agent: (t: TouchUpTarget, text: string, selection: string[]) =>
+  /** `picture`: what the person has in view, a PNG data URL. */
+  agent: (t: TouchUpTarget, text: string, selection: string[], picture: string) =>
     apiJson<{ ops: EditOp[] }>(base(t) + "/agent", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, selection }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, selection, picture }),
     }),
   edges: (t: TouchUpTarget, part: string) => apiJson<{ edges: SoftEdge[] }>(`${base(t)}/inspect/edges?part=${enc(part)}`).then((r) => r.edges),
   bend: (t: TouchUpTarget) => apiJson<{ joints: BendJoint[] }>(`${base(t)}/inspect/bend`).then((r) => r.joints),

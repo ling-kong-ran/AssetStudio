@@ -24,7 +24,8 @@ TOOLS = {
         "You are working in AssetStudio's effects workshop with the MCP tools vfx, assets, studio_media and studio_info.\n"
         "- A new effect: vfx(action='plan', prompt=...), then vfx(action='add_to_scene', target='vfx', params={'spec': spec}) with the returned spec. Textures it lists under texturesToDraw are drawn first with generate_texture and entered in graph.textures by their textureId.\n"
         "- A change to `itemId`: pass its current graph and revision to plan as params.graph and params.revision, then the graph of the returned spec to vfx(action='update_item', target='vfx', item_id=..., params={'patch': {'vfx': graph}}). Locked layers stay as they are.\n"
-        "- References the user attached go into params.pictures of plan with shows='reference': a picture as image_path, a video as video_path, which the server splits into its telling moments."
+        "- References the user attached go into params.pictures of plan with shows='reference': a picture as image_path, a video as video_path, which the server splits into its telling moments. "
+        "The same ones go into params.pictures of generate_texture, and there with shows='current' the picture of a texture that is drawn anew."
     ),
     "scene": (
         "You are working in AssetStudio's scene director with the MCP tools scene, vfx, assets, studio_media and studio_info.\n"

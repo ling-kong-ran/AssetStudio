@@ -71,6 +71,13 @@ def test_data_driven_post_steps_fresh_review_retry_and_custom_material_step_slot
     # The delivered model is the one the added bake step returned.
     assert row["masterSha256"] == file_digest(baked_glb)
 
+    # The second attempt is shown the version that the review refused, the first one has nothing to be shown.
+    first, second = job.events("component_start")
+    for side in ("front", "behind"):
+        name = f"last_version_{side}.png"
+        assert name not in first["files"] and name in second["files"]
+        assert f"`{name}` shows the last finished version" in second["instruction"] and name not in first["instruction"]
+
     reviews, bakes = job.events("review"), job.events("fresh_custom_step")
     assert len(reviews) == len(bakes) == 2
     # Every fresh run has its own scratch dir, deleted before the component completes.

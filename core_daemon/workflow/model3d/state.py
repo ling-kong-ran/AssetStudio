@@ -105,6 +105,8 @@ class Model3DState(TypedDict, total=False):
     prompt: str
     conceptPath: str | None
     sheetPath: str | None            # a ready four-view sheet given by the user
+    pictures: list[dict[str, Any]]   # {"path", "seconds"}: what the person gave besides, for every step that asks a model
+    referencesPath: str | None       # the concept and all of them on one sheet, for the person
     forceFourViews: bool             # new concepts/text: require a sheet per part type, even unattended
     sourceAssetId: str | None        # edit / import: the model to start from
     parts: list[str]                 # edit: selected part names
@@ -135,6 +137,7 @@ class Model3DState(TypedDict, total=False):
     built: Annotated[dict[str, Part], replace_artifacts]
     rebuild: list[str]               # component ids to build (again)
     buildFeedback: dict[str, str]
+    circled: list[str]               # the views on which the person circled what they mean when they sent parts back
     buildFromByPart: dict[str, str]
     buildFrom: str                   # first node of a rebuild: "shape", "mat" or "maps"
     reviewRound: int
@@ -171,6 +174,7 @@ class SheetState(TypedDict, total=False):
     component: ComponentSpec
     forceFourViews: bool
     conceptPath: str
+    pictures: list[dict[str, Any]]
     prompt: str
     sheet: Sheet
     round: int
@@ -183,10 +187,14 @@ class PartState(TypedDict, total=False):
     contract: dict[str, Any]
     sheet: Sheet
     conceptPath: str | None
+    pictures: list[dict[str, Any]]
     assetType: AssetType
     platform: str
     request: str | None              # what this build has to change: an edit, or what the review of the whole found
     feedback: str | None             # what was wrong with the last version of this very run
+    refused: dict[str, Any]          # that version: {"attempts", "renders"}
+    assemblyComparison: str          # the concept beside the whole model, when its review sent this part back
+    circled: list[str]               # the views of the whole model on which the person circled what they mean
     start: Literal["shape", "mat", "maps", "uv"]
     previous: Part | None
     assemblyRevision: int           # Parent review round, zero for first builds and standalone edits

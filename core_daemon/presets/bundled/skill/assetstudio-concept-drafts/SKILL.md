@@ -21,7 +21,7 @@ description: Use when the user describes a 3D model without a concept image or p
    model_3d(action="concept_draft", prompt="weathered brass lantern with glass globe", params={"notes": "3/4 view from slightly above", "count": 1})
    ```
    - `count` defaults to `1` (max `4` per round).
-   - If `data.candidates` is empty and `data.channelAvailable` is `false`, generate the image using your own image tool with `data.prompt`, save locally, and attach it:
+   - If `data.channelMessage` is set, there is no image channel: generate the image using your own image tool with `data.prompt` and the pictures in `data.references`, save locally, and attach it:
      ```json
      model_3d(action="concept_draft", job_id="<cd_id>", params={"images": ["/abs/path/candidate.png"]})
      ```
@@ -32,7 +32,7 @@ description: Use when the user describes a 3D model without a concept image or p
    ```
    - `state == "waiting"`: stop and wait for the user to inspect in the desktop app.
    - `data.drawError` is set: the image channel drew nothing, and the text says why. The draft shows it to the user with a button to try again. Ask for it again with `concept_draft(job_id="<cd_id>", operation="propose")`, attach a picture from your own image tool, or tell the user and wait.
-   - `state == "declined"`: read `data.declineNote`, revise, and submit a new round with `concept_draft(job_id="<cd_id>", params={"notes": "...", "images": [...]})`.
+   - `state == "declined"`: read `data.declineNote`, open the pictures in `data.references` (the last one is the candidate the note is about), revise, and submit a new round with `concept_draft(job_id="<cd_id>", params={"notes": "...", "images": [...]})`.
    - `state == "approved"`: the product automatically creates `data.singleAssetJobId`. Continue with `model_3d(action="asset_status", job_id="<singleAssetJobId>")` and switch to `assetstudio-modeling`.
 
 ## Complete worked example

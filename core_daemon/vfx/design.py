@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 from .. import designing, input_checks, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
-from . import against, gas, measure, parts
+from . import against, cutout, gas, measure, parts
 from .compile import compile_design
-from .schema import CATEGORIES, SpecError, contract, problems
+from .schema import CATEGORIES, TEXTURE, SpecError, contract, problems
 
 FIELDS = {"title", "category", "beats", "graph"}
 VIEW = {"down": (-20, 90), "width": (0.5, 200), "aim": (-5, 50)}  # how a reference video was filmed, next to `part`
@@ -63,7 +64,13 @@ def missing_textures(graph) -> dict[str, str]:
     return {name: entry["prompt"] for name, entry in (graph.get("textures") or {}).items() if "url" not in entry}
 
 
-def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, labels, sheets, filmed, film, brief, found, counted, view):
+def undrawn(graph) -> dict[str, Any]:
+    """The entries that have no picture anywhere, neither in the design nor under a `textureId`. It may be any answer."""
+    entries = graph.get("textures")
+    return {name: entry for name, entry in entries.items() if isinstance(entry, dict) and "url" not in entry and "textureId" not in entry} if isinstance(entries, dict) else {}
+
+
+def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, labels, sheets, filmed, film, brief, found, counted, view, shown):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
     if sheets:
         job["morePictures"] = {one.name: one.shows for one in sheets}
@@ -100,6 +107,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
            f'{against.CLOSE} pictures are shared among them, [] leaves them to the stretches in which most changes, ' if film else "")
         + '"graph": ' + ("the design}" if previous is None else f"{parts.FORMAT}}}"),
         "A category or mainColour that is not null is fixed by the user.",
+        "" if shown else "There is no reference that a texture can be painted after: leave `reference` out.",
         "requiredPoints and requiredMarkers are names the game refers to: design.points and design.markers must have them."
         if points or markers else "",
         measure.HELP if counted.get("measured") else "",
@@ -129,7 +137,7 @@ def _closer(rows, film):
     return []
 
 
-def _answer(raw, previous, category, color, points, markers, filmed, film, paid=False):
+def _answer(raw, previous, category, color, points, markers, filmed, film, shown=None, paid=False):
     """The checked parts of an answer, and what is wrong with it. `paid`: its notes are kept as they are, so they name no layer."""
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
     if not isinstance(raw, dict) or set(raw) != fields:
@@ -149,6 +157,8 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, paid=
         if graph is None:
             return None, wrong
     wrong += _textures(graph, previous)
+    if not any(one.path.startswith("view") for one in wrong):  # the places are measured on its part
+        wrong += cutout.problems(undrawn(graph), replace(shown, view=raw["view"]) if shown and filmed else shown)
     if previous is not None:
         wrong += _keep_locked(graph, previous)
     if color is not None and isinstance(graph.get("design"), dict) and graph["design"].get("color") != color:
@@ -179,12 +189,17 @@ def _textures(graph, previous):
         return [SpecError("textures", "需要对象")]
     wrong, known = [], (previous or {}).get("textures") or {}
     for name, entry in entries.items():
+        if entry == known.get(name):
+            continue  # the answer left it alone, so it is here with its picture
         if not isinstance(entry, dict) or not isinstance(entry.get("prompt"), str) or not entry["prompt"].strip():
             wrong.append(SpecError(f"textures.{name}", "需要 prompt"))
-        elif name in known and known[name].get("prompt") == entry["prompt"]:
+        elif extra := sorted(set(entry) - {*TEXTURE, "textureId"}):
+            wrong.append(SpecError(f"textures.{name}", f"不认识的字段 {', '.join(extra)}；可用 {', '.join(TEXTURE)}"))
+        elif name in known and all(known[name].get(key) == entry.get(key) for key in TEXTURE):
             entries[name] = copy.deepcopy(known[name])
         else:
-            entries[name] = {"prompt": entry["prompt"].strip()}
+            entries[name] = {key: entry[key] for key in TEXTURE if entry.get(key) is not None}
+            entries[name]["prompt"] = entry["prompt"].strip()
     return wrong
 
 
@@ -199,6 +214,14 @@ def _to_draw(graph):
         except Problem as exc:
             wrong.append(SpecError(f"textures.{name}", str(exc)))
     return wrong
+
+
+def settled(graph):
+    """A finished design. Where its pictures were painted after means nothing away from the references of the run."""
+    out = copy.deepcopy(graph)
+    for entry in (out.get("textures") or {}).values():
+        entry.pop("reference", None)
+    return out
 
 
 def with_blanks(graph):
@@ -253,11 +276,12 @@ def _beats(beats, phases):
 
 
 def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, origin=None, pictures=(), found=(), sheets=(), counted=None, view=None,
-         filmed=False, film=0.0, invoke=None, on_call=None):
+         filmed=False, film=0.0, shown=None, invoke=None, on_call=None):
     """`pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `sheets` further pictures (Sheet), `counted` what was counted on them: `measured`, rows of `measure.picture` for moments of the reference
     and of the current state, `differences` and `layers` of `against.hold`. `film`: how many seconds the reference video lasts, 0 without one.
-    `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
+    `view` how the reference was filmed once that is known. `shown`: what a texture can be painted after (cutout.References), None where
+    nobody paints after a reference. `points` and `markers` are names the design has to have.
     `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
     prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or sheets) else ""
@@ -268,8 +292,8 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     guidance, trace = designing.chapter(GUIDE, store)
     seen = designing.shown(pictures)
     text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
-                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, origin is not None),
+                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, shown=shown, brief=designing.brief(store))
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, shown, origin is not None),
                                   files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
     return {

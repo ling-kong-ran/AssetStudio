@@ -12,7 +12,7 @@ from PIL import Image
 from ... import ai, component_sheets
 from ...i18n import tr
 from ...store import Problem
-from .. import gates, pictures
+from .. import gates, inputs, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
 from .plan import BACKENDS, PRIMITIVES, _file_sha, backend_options, reference_ref, representative, size_text
 
@@ -169,8 +169,13 @@ def draw(state: State) -> dict[str, Any]:
         except (Problem, ValueError) as exc:
             raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=comp["id"], errors=exc), code="WORKFLOW_DRAW_FAILED") from exc
 
-    drawn = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", _sheet_prompt(comp, description, bool(crop)),
-                        [concept, *([crop] if crop else [])], check)
+    refs = [concept, *([crop] if crop else [])]
+    prompt = _sheet_prompt(comp, description, bool(crop))
+    if feedback and state["sheet"].get("path"):
+        refs.append(Path(state["sheet"]["path"]))
+        prompt += f" Reference {len(refs)} is the last drawing of this sheet, which was refused for the reasons above. Correct those and keep the rest."
+    prompt += inputs.add_to_drawing(ctx.store, state.get("pictures"), refs)
+    drawn = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", prompt, refs, check)
     return {"sheet": {**base, **drawn.checked}, "round": round_no}
 
 
@@ -376,10 +381,11 @@ def blueprint(state: State) -> dict[str, Any]:
         files["concept.png"] = Path(state["conceptPath"])
     if sheet.get("cropPath"):
         files["crop.png"] = Path(sheet["cropPath"])
+    given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
     answer = ai.ask(
         ctx,
         BLUEPRINT_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
-                                details="; ".join(f'"{d}"' for d in details)),
+                                details="; ".join(f'"{d}"' for d in details)) + given,
         check_blueprint(details), files=files, review=True, agent=True,
     ).value
     return {"sheet": {**sheet, "verdict": verdict_of(answer)}}
@@ -487,7 +493,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
     return [
         {
             "graph": "sheet", "key": cid, "title": components[cid].get("label") or cid, "required": True,
-            "input": {"component": components[cid], "conceptPath": state.get("conceptPath"),
+            "input": {"component": components[cid], "conceptPath": state.get("conceptPath"), "pictures": state.get("pictures") or [],
                       "forceFourViews": state.get("forceFourViews", False),
                       "prompt": state.get("prompt") or "", "sheet": given, "round": 0},
         }

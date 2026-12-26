@@ -152,6 +152,50 @@ def test_a_reference_is_handed_to_google_flow_and_no_copy_of_it_stays(runs, stor
 
 
 
+@pytest.mark.parametrize("protocol, most", [("google_flow", 8), ("openai_image", 16), ("gemini_image", 14)])
+def test_references_beyond_what_a_provider_takes_stand_on_a_sheet_of_all(store, monkeypatch, tmp_path, protocol, most):
+    given = []
+    for number in range(most + 1):
+        given.append(tmp_path / f"{number}.png")
+        Image.new("RGB", (40, 40), (200, 10 * number, 7)).save(given[-1])
+    asked = []
+
+    def answer(prompt, references):
+        asked.append((prompt, [Image.open(io.BytesIO(data)).convert("RGB") for data in references]))
+
+    monkeypatch.setattr(image_channels, "request", lambda ctx, protocol, address, key, model, prompt, *, references, **_: (
+        answer(prompt, references), image_channels.Drawn(png(1024), "brush"))[1])
+    (tmp_path / "drawn.png").write_bytes(png(1024))
+    monkeypatch.setattr(flow, "image", lambda ctx, prompt, *, references, **_: (
+        answer(prompt, [path.read_bytes() for path in references]), SimpleNamespace(path=tmp_path / "drawn.png", details={"model": "brush"}))[1])
+    channel = {"id": "x", "name": "x", "protocol": protocol, "baseUrl": "x", "apiKey": "x", "model": "brush"}
+    for references in (given[:most], given):
+        pictures.from_channel(Outside(store), channel, "a crate", references, "crate")
+    (plain, all_), (told, some) = asked
+    assert plain == "a crate" and [one.getpixel((20, 20))[1] for one in all_] == [10 * number for number in range(most)]
+    assert len(some) == most and [one.getpixel((20, 20))[1] for one in some[:-1]] == [10 * number for number in range(most - 1)]
+    assert f"Reference {most} is therefore one sheet with all {most + 1} of them" in told
+    assert {(200, 10 * number, 7) for number in range(most + 1)} <= {colour for _, colour in some[-1].getcolors(1 << 24)}
+
+
+def test_a_video_after_more_references_than_fit_gets_the_sheet_too(store, monkeypatch, tmp_path):
+    given = []
+    for number in range(9):
+        given.append(tmp_path / f"{number}.png")
+        given[-1].write_bytes(png(40, 10 * number))
+    asked = []
+
+    def video(ctx, prompt, *, references, **_):
+        asked.append((prompt, [path.read_bytes() for path in references]))
+        return SimpleNamespace(path=tmp_path / "film.mp4", details={"model": "brush"})
+
+    monkeypatch.setattr(flow, "video", video)
+    pictures.film(Outside(store), "a crate falls", task="crate", seconds=4, references=given)
+    ((prompt, handed),) = asked
+    assert handed[:7] == [path.read_bytes() for path in given[:7]] and len(handed) == 8
+    assert "Reference 8 is therefore one sheet with all 9 of them" in prompt
+
+
 @pytest.mark.parametrize("where, tries", [("a run", 7), ("elsewhere", 3)])
 def test_a_failure_that_passes_is_waited_for(store, painter, where, tries):
     said = []

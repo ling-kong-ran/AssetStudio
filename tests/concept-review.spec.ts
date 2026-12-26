@@ -175,3 +175,21 @@ test("确认概念图之前就能看到没有生图渠道", async ({ page }) => 
   warning = null;
   await expect(card.getByRole("status")).toHaveCount(0);
 });
+
+test("说哪里不对、再来一张时，带上正在看的那张候选图", async ({ page }) => {
+  const two = { candidates: [candidate("c1"), candidate("c2")], selectedCandidateId: "c2", roundCandidateCount: 2 };
+  const card = await openDraft(page, () => draft(two));
+  const sent: unknown[] = [];
+  await page.route(/concept-drafts\/cd_1\/(another|decline)$/, r => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ json: { ok: true, draft: draft(two) } });
+  });
+  await card.getByRole("group", { name: "切换候选图" }).getByRole("button").first().click();
+  await card.getByRole("button", { name: "不合适…" }).click();
+  await card.getByRole("textbox", { name: "哪里不对？" }).fill("盖子要平");
+  await card.getByRole("button", { name: "发送" }).click();
+  await expect.poll(() => sent).toEqual([{ note: "盖子要平", candidateId: "c1" }]);
+  await card.getByRole("group", { name: "切换候选图" }).getByRole("button").first().click();
+  await card.getByRole("button", { name: "再来一张" }).click();
+  await expect.poll(() => sent[1]).toEqual({ candidateId: "c1" });
+});

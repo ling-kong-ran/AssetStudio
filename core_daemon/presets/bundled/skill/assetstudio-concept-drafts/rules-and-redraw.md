@@ -22,5 +22,5 @@
 
 ## When no server image channel is configured
 If `concept_draft` returns `channelAvailable: false` and empty `candidates`:
-- Use `data.prompt` (which already embeds the active project brief and all 9 rules) with your own image generation tool, save the PNG locally, and attach it via `model_3d(action="concept_draft", job_id="<cd_id>", params={"images": ["/abs/path/img.png"]})`.
+- Use `data.prompt` (which already embeds the active project brief and all 9 rules) with the pictures in `data.references` and your own image generation tool, save the PNG locally, and attach it via `model_3d(action="concept_draft", job_id="<cd_id>", params={"images": ["/abs/path/img.png"]})`.
 - If you also lack an image tool, ask the user to configure an image channel in Settings -> AI Channels or upload a concept image directly.

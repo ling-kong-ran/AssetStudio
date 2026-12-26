@@ -21,6 +21,7 @@ from core_daemon.workflow.graphs.model_3d import DEFINITION as DEFN
 from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.runtime import WorkflowRuntime
 from joint_fixtures import chest
+from places import TESTS
 from workflow_fixture import wait_for
 
 ID = DEFN.id
@@ -106,6 +107,58 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
         with pytest.raises(Problem) as err:
             DEFN.prepare(store, bad)
         assert err.value.status == 422, bad
+
+
+CLIP = TESTS / "fixtures/clip.webm"
+
+
+def dropped(store, *files):
+    """Files dropped onto the input box, as the app and the MCP entry hand them in. A number is the shade of a picture."""
+    rows = []
+    for number, file in enumerate(files):
+        target = store.exports / "agent_attachments" / f"{number}_{file if isinstance(file, int) else file.name}"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(file, int):
+            target = target.with_suffix(".png")
+            Image.new("RGB", (120, 80), (file, 0, 0)).save(target)
+        else:
+            target.write_bytes(file.read_bytes())
+        rows.append({"path": str(target), "name": target.name})
+    return rows
+
+
+def shade(path):
+    with Image.open(path) as image:
+        return image.convert("RGB").getpixel((5, 5))[0]
+
+
+def test_every_picture_and_video_dropped_onto_the_box_is_taken_over(store, concept):
+    two = DEFN.prepare(store, {"prompt": "a gate", "imageBase64": None, "attachments": dropped(store, 40, 90, CLIP)})
+    assert two["inputKind"] == "concept" and shade(two["conceptPath"]) == 40, "the first picture is the concept when the slot is empty"
+    assert "attachments" not in two and two["pictures"][0]["seconds"] is None and shade(two["pictures"][0]["path"]) == 90
+    moments = [row["seconds"] for row in two["pictures"][1:]]
+    assert len(moments) > 1 and moments == sorted(moments) and all(Path(row["path"]).is_file() for row in two["pictures"])
+    assert Path(two["referencesPath"]).is_file()
+    assert DEFN.prepare(store, two) == two, "the same run started again has the same pictures"
+
+    slot = DEFN.prepare(store, {"conceptPath": concept, "attachments": dropped(store, 40, 90)})
+    assert slot["conceptPath"] == str(Path(concept).resolve()) and [shade(row["path"]) for row in slot["pictures"]] == [40, 90]
+    film = DEFN.prepare(store, {"prompt": "", "attachments": dropped(store, CLIP)})
+    assert film["inputKind"] == "text" and film["pictures"] and not film.get("conceptPath"), "its concept is drawn after the video"
+    plain = DEFN.prepare(store, {"conceptPath": concept, "attachments": []})
+    assert plain["pictures"] == [] and plain["referencesPath"] is None
+
+
+def test_what_a_new_model_cannot_use_is_refused_before_anything_starts(store, concept, tmp_path):
+    notes = tmp_path / "notes.txt"
+    notes.write_text("no picture")
+    with pytest.raises(Problem, match="notes.txt"):
+        DEFN.prepare(store, {"conceptPath": concept, "attachments": dropped(store, 40, notes)})
+    with pytest.raises(Problem, match="有效的 PNG"):
+        DEFN.prepare(store, {"conceptPath": str(notes), "attachments": dropped(store, 40)})
+    model = store.import_path(chest(tmp_path / "chest.glb"), source="test")["id"]
+    with pytest.raises(Problem, match="不看参考图"):
+        DEFN.prepare(store, {"sourceAssetId": model, **RIGID, "attachments": dropped(store, 40)})
 
 
 def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, monkeypatch):
@@ -286,6 +339,22 @@ def flow(runtime, concept):
         return runtime, runtime.start(ID, {"conceptPath": concept, **RIGID}, policy={"mode": "auto"})["run_id"]
 
     return start
+
+
+def test_a_person_sees_what_was_taken_over_and_every_part_gets_it(runtime, store, concept):
+    registry.register(_fake_definition(concept, intake=None))
+    run_id = runtime.start(ID, {"prompt": "fort", **RIGID, "attachments": dropped(store, 40, 90, CLIP)}, policy={"mode": "auto"})["run_id"]
+    assert _settled(runtime, run_id) == "completed", runtime.records.run(run_id)["error"]
+    taken = runtime.records.run(run_id)["input"]
+    shown = runtime.tree_dir(run_id) / runtime.detail(run_id)["inputPicture"]
+    assert shown.read_bytes() == Path(taken["referencesPath"]).read_bytes(), "the run page shows all of them, not the concept alone"
+    (step,) = runtime.node_outputs(run_id, ["intake"])["intake"]["items"]
+    assert {"concept.png", "references.png"} <= {file["name"] for file in step["files"]}
+    moments = len(taken["pictures"]) - 1
+    assert any(f"1 张参考图、{moments} 个视频画面" in str(row) for row in runtime.records.events(run_id))
+    children = runtime.records.children(run_id)
+    assert {child["graph"] for child in children} == {"sheet", "build"}
+    assert all(child["input"]["pictures"] == taken["pictures"] for child in children)
 
 
 def _settled(runtime, run_id):

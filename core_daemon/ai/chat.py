@@ -2,11 +2,15 @@
 
 `question` asks it one thing, `converse` lets it call our functions. A turn that was not finished is an error in a conversation, where
 half a call would be carried out; for a question whoever reads the answer decides (`reading.read`).
+
+All pictures go along at once. A model that refuses that and takes a single one is handed them one after another: it writes down what it
+sees, and may have any of them back while it answers (`_Album`).
 """
 from __future__ import annotations
 
 import base64
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, NamedTuple, Sequence
@@ -15,12 +19,14 @@ from urllib.parse import urlsplit
 from ..const import const
 from ..i18n import tr
 from ..store import Problem
-from . import channels, net, work
+from . import channels, net, reading, work
 from .agent import Reply
 
 # Tokens for an answer and for each turn of a conversation, where a provider wants to be told. Thinking counts too.
 ROOM, TURN_ROOM = 24_000, 16_000
 REACHED_S = 20.0  # until a provider is reached at all
+
+REFUSED = "LLM_REQUEST_REFUSED"  # the service took the request for none it can answer
 
 File = tuple[str, bytes]  # its name, "" when nobody speaks of it by name
 
@@ -268,7 +274,7 @@ def _answer(ctx: Any, channel: Mapping[str, Any], protocol: _Protocol, said: lis
                      body={**protocol.fixed, protocol.listed: said}, timeout=timeout, connect=connect)
     unusable = tr("LLM 接口返回 HTTP {code}：{body}", code=reply.status, body=reply.said)
     if reply.status in (400, 404, 413, 415, 422):  # the request itself was not taken, as by a model that sees no pictures
-        raise Problem(503, unusable, code="LLM_REQUEST_REFUSED")
+        raise Problem(503, unusable, code=REFUSED)
     if not reply.ok:
         raise reply.problem(503, unusable, "CHANNEL_UNUSABLE")
     _count(ctx, protocol, reply.body)
@@ -294,8 +300,23 @@ def _cut_off(reason: str) -> Problem:
     return Problem(502, tr("模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。", reason=reason), code="ANSWER_CUT_OFF")
 
 
-def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File] = (), *, seconds: float, room: int = ROOM) -> Words:
-    """What the model says to it. A service that is overloaded or breaks off is asked again (`net.patiently`)."""
+def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File] = (), *, seconds: float, room: int = ROOM,
+             notes: list[str] | None = None) -> Words:
+    """What the model says to it. A service that is overloaded or breaks off is asked again (`net.patiently`).
+
+    `notes`: a list of the caller for further questions about the same `files`. It gets what the model wrote down when it could only be
+    shown one picture at a time, so that it need not look at them all again."""
+    album = _Album(ctx, channel, files, seconds, room, notes, ends=None if ctx.run_id else time.monotonic() + seconds)
+    if not album.needed:
+        try:
+            return _asked(ctx, channel, text, files, seconds=seconds, room=room)
+        except Problem as exc:
+            if not album.instead_of(exc, text):
+                raise
+    return album.answer(text)
+
+
+def _asked(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File], *, seconds: float, room: int) -> Words:
     protocol = _protocol(channel, room=room)
     said = protocol.user(text, files)
 
@@ -309,6 +330,103 @@ def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[Fi
     return net.patiently(ctx, channel["name"], seconds, ask)
 
 
+_SINGLE: set[tuple[str, str]] = set()  # models that refused several pictures and took one of them, since the application was started
+
+
+class _Album:
+    """Pictures for a model that takes only one with a request. It is handed each, with the request it belongs to, and writes down what it
+    sees. It answers from its notes, and may have any picture in front of it again."""
+
+    def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[File], seconds: float, room: int, notes: list[str] | None = None,
+                 *, ends: float | None = None):
+        """`seconds` are for each answer; `ends`: when all of them have to be there."""
+        self._ctx, self._channel, self._files, self._room = ctx, channel, files, room
+        self._notes = [] if notes is None else notes
+        self._model, self._seconds, self._ends = (channel["baseUrl"], channel["model"]), seconds, ends
+        self._names = [f"picture {number}" + (f" ({name})" if name else "") for number, (name, _) in enumerate(files, 1)]
+
+    @property
+    def needed(self) -> bool:
+        return len(self._files) > 1 and self._model in _SINGLE
+
+    def instead_of(self, refusal: Problem, text: str) -> bool:
+        """Whether the model took one picture after it refused the request with all of them."""
+        if refusal.code != REFUSED or len(self._files) < 2 or self.needed:
+            return False
+        try:
+            self._look(text)
+        except Problem as exc:
+            if exc.code == REFUSED:  # not for the number of its pictures
+                return False
+            raise
+        _SINGLE.add(self._model)
+        return True
+
+    def see(self, text: str) -> str:
+        """The notes on all pictures, for the request `text`."""
+        while len(self._notes) < len(self._files):
+            self._look(text)
+        told = "\n\n".join(f"Your notes on {name}:\n{note}" for name, note in zip(self._names, self._notes))
+        return f"This request comes with {len(self._files)} pictures. You were shown them one at a time and wrote down what you saw.\n\n{told}"
+
+    def answer(self, text: str) -> Words:
+        text, shown = f"{text}\n\n{self.see(text)}", ()
+        for _ in self._files:
+            said = self._ask(f"{text}\n\n{_BACK}", shown)
+            number = _wanted(said, len(self._files))
+            if number is None:
+                return said
+            shown = (self._files[number - 1],)
+            self._ctx.log(tr("模型要再看一次第 {n} 张图", n=number))
+        return self._ask(text, shown)
+
+    def tool(self) -> Tool:
+        """For a conversation: a look at one of the pictures with a question that comes up in it."""
+        def look(asked: dict[str, Any]) -> dict[str, Any]:
+            number, what = asked.get("number"), asked.get("question")
+            if not isinstance(number, int) or isinstance(number, bool) or not 1 <= number <= len(self._files):
+                return {"ok": False, "error": f"number has to be a whole number from 1 to {len(self._files)}"}
+            if not isinstance(what, str) or not what.strip():
+                return {"ok": False, "error": "question has to say what you want to know about the picture"}
+            return {"ok": True, "seen": self._ask(f"This is {self._names[number - 1]}. {what}", (self._files[number - 1],)).text}
+
+        return Tool("look_at_picture", "Look at one of the pictures of this request again, to see what your notes do not say.", {
+            "type": "object", "properties": {"number": {"type": "integer", "description": "which picture, counted from 1"},
+                                             "question": {"type": "string", "description": "what you want to know about it"}},
+            "required": ["number", "question"]}, look)
+
+    def _look(self, text: str) -> None:
+        here = len(self._notes)
+        if not here:
+            self._ctx.log(tr("对话模型「{model}」一次只收一张图，改为把 {n} 张图逐张给它看。它不能把两张图放在一起比，只能靠自己的记录",
+                             model=self._channel["model"], n=len(self._files)))
+        before = "".join(f"\n\nYour notes on {name}:\n{note}" for name, note in zip(self._names, self._notes))
+        self._notes.append(self._ask(
+            f"The request below comes with {len(self._files)} pictures, and you can be shown only one at a time: {', '.join(self._names)}. "
+            f"This is {self._names[here]}. Do not answer the request yet. Write down what this picture shows of all that the request is about, "
+            "exactly enough to work from your notes when the picture is gone: what is where, how large, its shape, colours, light and "
+            f"material, and what is different from the pictures before it.{before}\n\nThe request:\n{text}", (self._files[here],)).text)
+
+    def _ask(self, text: str, files: Sequence[File]) -> Words:
+        left = self._seconds if self._ends is None else self._ends - time.monotonic()
+        if left <= 0:
+            raise net.no_answer(TimeoutError(), "", self._seconds)
+        return _asked(self._ctx, self._channel, text, files, seconds=left, room=self._room)
+
+
+_BACK = 'To look at one of the pictures again before you answer, reply with nothing but {"look_at": its number}. Otherwise answer the request now.'
+
+
+def _wanted(said: Words, most: int) -> int | None:
+    """The number of the picture the model wants to see again; None when this is its answer."""
+    try:
+        data = reading.read(*said)
+    except ValueError:
+        return None
+    number = data.get("look_at") if len(data) == 1 else None
+    return number if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= most else None
+
+
 def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence[Tool]) -> Reply:
     """A conversation with the dialogue channel the person chose, in which the model calls our functions. For the assistant.
 
@@ -318,14 +436,35 @@ def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence
     channel = channels.get_active_llm_config(ctx.store)
     if channel is None:
         raise Problem(503, tr("还没有设置对话渠道，请在「AI 渠道」里添加"), code="CHANNEL_UNUSABLE")
-    protocol = _protocol(channel, system, tools, room=TURN_ROOM)
     *before, now = messages
-    said = protocol.user(_after(before, now.text), contents(("", one) for one in now.pictures))
-    known, used = {tool.name: tool for tool in tools}, []
+    pictures = contents(("", one) for one in now.pictures)
+    album = _Album(ctx, channel, pictures, const("wait.answer"), TURN_ROOM)
+    look = album.tool()
+    known, used = {tool.name: tool for tool in (*tools, look)}, []
+
+    def begin(text: str, pictures: Sequence[File], tools: Sequence[Tool]) -> tuple[_Protocol, list[Any]]:
+        protocol = _protocol(channel, system, tools, room=TURN_ROOM)
+        return protocol, protocol.user(_after(before, text), pictures)
+
+    def from_notes() -> tuple[_Protocol, list[Any]]:
+        with net.limited("wait.answer"):
+            return begin(f"{now.text}\n\n{album.see(now.text)}", (), (*tools, look))
+
+    def turn() -> _Said:
+        with net.limited("wait.answer") as seconds:
+            return _answer(ctx, channel, protocol, said, timeout=seconds, connect=REACHED_S)
+
+    protocol, said = from_notes() if album.needed else begin(now.text, pictures, tools)
     most = const("again.tools")
     for _ in range(most):
-        with net.limited("wait.answer") as seconds:
-            answer = _answer(ctx, channel, protocol, said, timeout=seconds, connect=REACHED_S)
+        try:
+            answer = turn()
+        except Problem as exc:
+            with net.limited("wait.answer"):
+                if used or not album.instead_of(exc, now.text):
+                    raise
+            protocol, said = from_notes()
+            answer = turn()
         if answer.end is not None:
             raise _cut_off(answer.end)
         if not answer.calls:

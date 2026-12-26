@@ -92,6 +92,7 @@ class ConceptDraftApproveRequest(RequestBody):
 
 class ConceptDraftDeclineRequest(RequestBody):
     note: str = Field(min_length=1)
+    candidateId: str | None = None
 
 
 class ProjectSettings(RequestBody):
@@ -122,6 +123,7 @@ class AssetThumbnail(RequestBody):
 
 class ConceptDraftAnotherRequest(RequestBody):
     notes: str | None = None
+    candidateId: str | None = None
 
 
 _LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
@@ -656,7 +658,7 @@ def create_app(
     def concept_draft_decline(draft_id: str, body: ConceptDraftDeclineRequest):
         """User-only route: decline the current candidates with feedback for the agent's next round."""
         from . import concept_drafts
-        draft = concept_drafts.decline(store, draft_id, note=body.note)
+        draft = concept_drafts.decline(store, draft_id, note=body.note, candidate_id=body.candidateId)
         return {"ok": True, "draft": draft}
 
     @app.post("/concept-drafts/{draft_id}/another", dependencies=auth)
@@ -664,7 +666,7 @@ def create_app(
         """User-only route: request one additional candidate in the current round (max 4)."""
         from . import concept_drafts
         req = body or ConceptDraftAnotherRequest()
-        draft = await run_in_threadpool(concept_drafts.another, store, draft_id, notes=req.notes)
+        draft = await run_in_threadpool(concept_drafts.another, store, draft_id, notes=req.notes, candidate_id=req.candidateId)
         return {"ok": True, "draft": draft}
 
     @app.post("/mcp/config", dependencies=auth)

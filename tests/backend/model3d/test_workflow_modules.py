@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _workflow_model3d_helpers import FakeStore, allow_kinds, answered, install_cli, run_context
+from _workflow_model3d_helpers import FakeStore, allow_kinds, answered, assert_shown, given_pictures, install_cli, run_context
 from PIL import Image
 
 from core_daemon.ai import Repair, programs
@@ -588,7 +588,37 @@ def test_revision_sees_failed_assembly_and_prior_unit_once(tmp_path, monkeypatch
     files = worker._sources_for_cli(job["input"], ["case", "cover"])
     assert files["assembly_comparison.png"] == compare
     assert list(files.values()).count(unit) == 1
-    assert "assemblyComparison" not in jobs[0]["input"]
+    assert "assemblyComparison" not in jobs[0]["input"] and "circled_1.png" not in files
+    (job,) = plan.part_children({**state, "circled": [str(unit), str(compare)]})
+    files = worker._sources_for_cli(job["input"], ["case", "cover"])
+    assert (files["circled_1.png"], files["circled_2.png"]) == (unit, compare)
+
+
+def test_a_worker_of_many_modules_sees_the_picture_of_each(tmp_path):
+    pictures = [tmp_path / f"{number}.png" for number in range(24)]
+    for path in pictures:
+        path.touch()
+    members = {f"m{number}": {"component": {"cropPath": str(crop)}, "previous": {"renders": {"sheet": str(last)}}}
+               for number, (crop, last) in enumerate(zip(pictures[::2], pictures[1::2]))}
+    files = worker._sources_for_cli({"conceptPath": str(tmp_path / "concept.png"), "members": members}, list(members))
+    assert set(files.values()) == {tmp_path / "concept.png", *pictures}
+
+
+def test_the_worker_of_a_module_sees_what_the_person_gave_besides(tmp_path, monkeypatch):
+    state, _ = _jobs(tmp_path, monkeypatch)
+    state["pictures"] = given = given_pictures(tmp_path)
+    job = plan.part_children(state)[0]["input"]
+    solids = [["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3}]]
+    agent = install_cli(monkeypatch, [json.dumps({"members": {"case": solids, "cover": solids}})] * 2)
+    with run_context(Store(tmp_path / "catalog"), program="codex"):
+        job.update(worker.module_shape(job))
+        assert_shown(agent.calls[-1], given)
+        # In the next round there is a picture of the round before as well.
+        sheet = tmp_path / "round1.png"
+        Image.new("RGB", (64, 64), "red").save(sheet)
+        worker.module_shape({**job, "previews": {"sheet": str(sheet)}})
+    assert_shown(agent.calls[-1], given)
+    assert "previous_preview.png" in agent.calls[-1]["files"]
 
 
 def test_surface_only_edits_keep_original_form_and_reject_unused_paint():

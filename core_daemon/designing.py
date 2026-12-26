@@ -102,6 +102,11 @@ def sheet(pictures: list[Picture], *, columns: int | None = None, across: int = 
     return data.getvalue()
 
 
+def numbered(paths) -> bytes:
+    """All of them on one sheet, each under its number, for whoever takes fewer pictures at once than there are."""
+    return sheet([Picture(str(number), Path(path).read_bytes()) for number, path in enumerate(paths, 1)])
+
+
 def _grid(images, columns, across):
     given = columns
     columns, width = (columns, across // columns) if columns else _columns([im.size for _, im in images], across)

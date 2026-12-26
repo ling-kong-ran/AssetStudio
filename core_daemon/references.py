@@ -95,7 +95,8 @@ def _archive(store, image: Image.Image, max_side: int) -> Path:
     return target
 
 
-def _uploaded(store, attachments) -> list[Path]:
+def uploaded(store, attachments) -> list[Path]:
+    """The files that a request names, all of them uploaded before."""
     if not attachments:
         return []
     if not isinstance(attachments, list):
@@ -141,6 +142,15 @@ def _telling_moments(changes: list[float], count: int) -> list[int]:
 def is_video(path: Path) -> bool:
     import cv2
 
+    # Where OpenCV has no decoder for a picture, as on Windows, it opens "p1.png" as a film of all the pictures numbered like it.
+    try:
+        with Image.open(path) as picture:
+            if not getattr(picture, "is_animated", False):
+                return False
+    except Image.DecompressionBombError:
+        return False
+    except (OSError, ValueError):
+        pass
     video = cv2.VideoCapture(str(path))
     try:
         return video.isOpened() and int(video.get(cv2.CAP_PROP_FRAME_COUNT)) >= 2 and video.get(cv2.CAP_PROP_FPS) > 0
@@ -225,7 +235,7 @@ def _moments(store, path: Path, count: int) -> list[dict]:
 def workshop_pictures(store, attachments, *, keep_videos: bool = False) -> list[dict]:
     """Uploaded pictures and videos as pictures with the second they show, None for a still. A moment of a video also has the
     number of its video, and with `keep_videos` the file `film`, which is kept with the inputs."""
-    return pictures_of(store, _uploaded(store, attachments), keep_videos=keep_videos)
+    return pictures_of(store, uploaded(store, attachments), keep_videos=keep_videos)
 
 
 def pictures_of(store, paths: Sequence[Path], *, keep_videos: bool = False) -> list[dict]:

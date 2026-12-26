@@ -19,7 +19,7 @@ from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
 from ...store import Problem, file_digest
-from .. import gates
+from .. import gates, inputs
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,42 @@ def wishes(state: dict[str, Any]) -> str:
     """What the version to build has to change: what this build was started for, which a rework still has to meet, and what
     was wrong with the last version."""
     return "\n".join(dict.fromkeys(text for text in (state.get("request"), state.get("feedback")) if text))
+
+
+def reference_files(state: dict[str, Any]) -> dict[str, Path]:
+    """What this part is to look like: its crop of the concept and its sheet, or the whole concept when it has neither."""
+    crop, sheet = (state.get("component") or {}).get("cropPath"), (state.get("sheet") or {}).get("path")
+    files = {name: Path(path) for name, path in (("concept_crop.png", crop), ("sheet.png", sheet)) if path and Path(path).is_file()}
+    if not files and state.get("conceptPath") and Path(state["conceptPath"]).is_file():
+        files["concept.png"] = Path(state["conceptPath"])
+    return files
+
+
+def _faulty(state: dict[str, Any]) -> dict[str, Any]:
+    """The version that `wishes` are about, {"attempts", "renders"}: the one this run sent back last, else the one it was started to change."""
+    return state["refused"] if state.get("refused") else (state.get("previous") or {}) if state.get("request") else {}
+
+
+def faulty_pictures(state: dict[str, Any]) -> list[tuple[str, Path, str]]:
+    """The pictures in which the faults were seen that this step has to correct: name, file and what it shows."""
+    found = []
+    for name, path in (_faulty(state).get("renders") or {}).items():
+        if Path(path).is_file():
+            found.append((f"last_version_{name}.png", Path(path), f"the last version of this part, in which the faults were seen ({name})"))
+    whole = state.get("assemblyComparison")
+    if whole and Path(whole).is_file():
+        found.append(("assembly_comparison.png", Path(whole), "the concept beside the whole model, with an earlier version of this part in it, "
+                      "as the review of the whole model saw it"))
+    for number, path in enumerate(state.get("circled") or [], 1):
+        found.append((f"circled_{number}.png", Path(path), "what the person circled on the whole model when they asked for this change"))
+    return found
+
+
+def add_faulty(state: dict[str, Any], files: dict[str, Path]) -> str:
+    """Lays them beside the `files` of a question. Returns what the question has to say about them."""
+    found = faulty_pictures(state)
+    files.update({name: path for name, path, _ in found})
+    return "".join(f"\n{name} shows {what}." for name, _, what in found)
 
 
 def earlier_picture(state: dict[str, Any]) -> Path | None:
@@ -333,7 +369,8 @@ def _mat_instruction(state: dict[str, Any], parts: list[str]) -> str:
     comp = state.get("component") or {}
     lines = [
         f"Author the PBR material recipe of the 3D part `{component_id(state)}` ({part_label(state)}).",
-        "Look at concept_crop.png and sheet.png (when present) and write, for EVERY part listed in parts.json, a stack "
+        "Look at concept_crop.png and sheet.png (when present; concept.png is the whole concept, when there is no picture of the part alone) "
+        "and write, for EVERY part listed in parts.json, a stack "
         "of layers taken from the vocabulary in vocabulary.json (layer types, mask sources, parameter ranges). "
         "Every required parameter of a layer must be given. No stack names, no wildcard '*'.",
         'A mask has either "source" (a name from mask_sources) or "op" (a name from mask_ops), never "type": '
@@ -409,13 +446,7 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
     parts_file = out / "parts.json"
     # Full domain metadata stays in the program. The model needs each exact surface name only once.
     parts_file.write_text(json.dumps({"parts": dict(enumerate(parts))}, ensure_ascii=False), encoding="utf-8")
-    files = {"parts.json": parts_file, "vocabulary.json": material_process.MATERIALS_JSON}
-    for name, path in (
-        ("concept_crop.png", (state.get("component") or {}).get("cropPath")),
-        ("sheet.png", (state.get("sheet") or {}).get("path")),
-    ):
-        if path and Path(path).is_file():
-            files[name] = Path(path)
+    files = {"parts.json": parts_file, "vocabulary.json": material_process.MATERIALS_JSON, **reference_files(state)}
     instruction = _mat_instruction(state, parts)
     prior = state.get("best") or state.get("previous") or {}
     groups = _recipe_groups(parts, prior.get("materials")) if wishes(state) else []
@@ -441,6 +472,7 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
                 'a matching group after edits. Omit edits if only adding surfaces. Check original '
                 'materials against the concept and feedback before retaining them.'
             )
+    instruction += add_faulty(state, files) + inputs.add_to_question(ctx.store, state.get("pictures"), files)
     recipe = ai.ask(ctx, instruction, lambda raw: _revise_recipe(raw, parts, groups), files=files, agent=True).value
     (out / "materials.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"materials": recipe, "checks": checks, "textured": {}}
@@ -459,6 +491,7 @@ def apply_mat(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]
         return {}
     return {
         "feedback": decision.get("note") or "",
+        "refused": {"attempts": attempt_of(state), "renders": {}},  # nothing was drawn of it yet
         "attempt": attempt_of(state) + 1,
         "checks": {**(state.get("checks") or {}), "next": "mat"},
     }
@@ -934,7 +967,9 @@ def _wipe(goto: str) -> dict[str, Any]:
 
 def prepare_rework(state: dict[str, Any], goto: str, feedback: str, marker_key: str) -> dict[str, Any]:
     """State update that sends the part back to `goto`; `marker_key` ("checks" or "review") carries the route."""
-    update: dict[str, Any] = {"attempt": attempt_of(state) + 1, "feedback": feedback, **_wipe(goto)}
+    seen = state.get("best") if marker_key == "review" else {"attempts": attempt_of(state), "renders": state.get("renders")}
+    update: dict[str, Any] = {"attempt": attempt_of(state) + 1, "feedback": feedback, **_wipe(goto),
+                              "refused": {key: (seen or {}).get(key) for key in ("attempts", "renders")}}
     update[marker_key] = {**(state.get(marker_key) or {}), "next": goto}
     if goto == "choose":
         comp = state.get("component") or {}
@@ -1111,18 +1146,14 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
         json.dumps({"items": [{"id": c["id"], "text": c["text"]} for c in checklist]}, indent=2), encoding="utf-8"
     )
     files = {"checklist.json": listing}
-    for name, path in list((best.get("renders") or {}).items())[:7]:
+    for name, path in (best.get("renders") or {}).items():
         if Path(path).is_file():
             files[f"{name}.png"] = Path(path)
-    for name, path in (
-        ("concept_crop.png", (state.get("component") or {}).get("cropPath")),
-        ("sheet.png", (state.get("sheet") or {}).get("path")),
-    ):
-        if path and Path(path).is_file():
-            files[name] = Path(path)
+    files.update(reference_files(state))
     instruction = (
         f"Review the 3D part `{component_id(state)}` ({part_label(state)}) as someone who did not build it. "
-        "The pictures are renders of the model (clay and colour); concept_crop.png and sheet.png are the reference. "
+        "The pictures are renders of the model (clay and colour); concept_crop.png and sheet.png are the reference, or the whole "
+        "concept.png when there is no picture of the part alone. "
         "Do NOT judge whether it looks similar overall. Only assess this part's contract and checklist. "
         "Exclude neighbouring attachments, background and separately built components visible in the reference. "
         "Use lit.png for finish, emission and transparency if supplied. Other colour images are diffuse previews "
@@ -1147,6 +1178,7 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
             "review. Rebuilding locally cannot change the contracted box. Internal silhouette or relative "
             "feature sizes still require shape. Do not count a box conflict twice."
         )
+    instruction += inputs.add_to_question(ctx.store, state.get("pictures"), files)
     review = ai.ask(ctx, instruction, lambda raw: _check_review(raw, checklist), files=files, review=True, agent=True).value
     return {"review": review}
 

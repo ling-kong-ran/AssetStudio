@@ -443,7 +443,7 @@ export function ConceptDraftCard({
     try {
       const res = await apiJson<{ ok: boolean; draft: ConceptDraft }>(
         `/concept-drafts/${encodeURIComponent(draft.id)}/another`,
-        post({}),
+        post({ candidateId: activeCandidate?.id }),
       );
       if (res?.draft) {
         onUpdated?.(res.draft);
@@ -468,7 +468,7 @@ export function ConceptDraftCard({
     try {
       const res = await apiJson<{ ok: boolean; draft: ConceptDraft }>(
         `/concept-drafts/${encodeURIComponent(draft.id)}/decline`,
-        post({ note }),
+        post({ note, candidateId: activeCandidate?.id }),
       );
       if (res?.draft) {
         onUpdated?.(res.draft);

@@ -166,9 +166,9 @@ def entry(tmp_path: Path, monkeypatch):
     return store, svc, checks, call
 
 
-def _png(path: Path) -> Path:
+def _png(path: Path, shade: int = 255) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (8, 8), "white").save(path)
+    Image.new("RGB", (8, 8), (shade, shade, shade)).save(path)
     return path
 
 
@@ -241,6 +241,16 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     assert data["imageBase64"].startswith("data:image/png;base64,") and data["engines"] == ["godot"]
     assert data["forceFourViews"] is True
     assert data["prompt"] == "" and title is None
+
+    # Pictures and videos beside the slot arrive as files; what becomes of them is up to the workflow, as in the app.
+    second = _png(tmp_path / "second.png", 90)
+    svc.records.rows["model_3d-3"] = _row("model_3d-3", "model_3d", "queued")
+    assert call(action="run", workshop="model_3d", prompt="a gate", attachments=[str(ref), str(second)])["ok"]
+    prepared = registry.get("model_3d.standard").prepare(store, svc.runtime.started[2][1])
+    assert prepared["inputKind"] == "concept" and len(prepared["pictures"]) == 1
+    for path, given in ((prepared["conceptPath"], ref), (prepared["pictures"][0]["path"], second)):
+        with Image.open(path) as taken, Image.open(given) as wanted:
+            assert taken.convert("RGB").tobytes() == wanted.convert("RGB").tobytes()
 
 
 def test_a_model_website_is_ordered_by_naming_its_workflow_and_the_site(entry, tmp_path: Path, websites) -> None:  # noqa: F811

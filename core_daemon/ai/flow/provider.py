@@ -34,6 +34,7 @@ _browser_lock = threading.Lock()
 LIMITS = {"image": 96 * 1024 * 1024, "video": 120 * 1024 * 1024}
 WAIT_S = {"image": 300, "video": 720}  # for a result, from the click on
 LOOK_S = 45  # at least this long for the page of an earlier request to show what it has
+REFERENCES = 8  # the most pictures that can go along with one request
 PASSES = {"profile_busy", "site_unreachable"}  # goes away by itself, and nothing was submitted yet
 
 
@@ -336,7 +337,7 @@ def prune_standalone_receipts(
 
 
 def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
-    if not req.prompt.strip() or len(req.prompt) > 16000 or len(req.references) > 8:
+    if not req.prompt.strip() or len(req.prompt) > 16000 or len(req.references) > REFERENCES:
         raise Problem(422, tr("Google Flow 提示词或参考图数量无效"), code="FLOW_INPUT")
     receipt = Receipt(ctx, req, task)
     try:

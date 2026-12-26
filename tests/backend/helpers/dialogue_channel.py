@@ -12,7 +12,7 @@ def answers(monkeypatch, *replies):
 
     asked, left = [], list(replies)
 
-    def question(ctx, channel, text, files=(), *, seconds, room):
+    def question(ctx, channel, text, files=(), *, seconds, room, notes=None):
         asked.append(SimpleNamespace(text=text, files=dict(files), seconds=seconds))
         reply = left.pop(0) if len(left) > 1 else left[0]
         if isinstance(reply, BaseException):

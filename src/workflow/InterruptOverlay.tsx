@@ -80,7 +80,11 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   // The daemon names pictures by their path in the run's folder; the page fetches them through the run's file route.
   const request = useMemo<InterruptRequest>(() => ({
     ...raw,
-    items: raw.items.map((it) => (it.imageUrl ? { ...it, imageUrl: runFileUrl(raw.runId, it.imageUrl) } : it)),
+    items: raw.items.map((it) => ({
+      ...it,
+      ...(it.imageUrl ? { imageUrl: runFileUrl(raw.runId, it.imageUrl) } : {}),
+      ...(it.referenceUrl ? { referenceUrl: runFileUrl(raw.runId, it.referenceUrl) } : {}),
+    })),
     data: raw.data && typeof raw.data.referenceUrl === "string"
       ? { ...raw.data, referenceUrl: runFileUrl(raw.runId, raw.data.referenceUrl) }
       : raw.data,
@@ -107,6 +111,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   const altPath = str(request.data?.alternateUrl);
   const reference = alternate && altPath ? runFileUrl(raw.runId, altPath) : str(request.data?.referenceUrl);
   const referenceLabel = str(request.data?.referenceLabel) ?? t("参考图");
+  const beside = reference ?? (zoom && zoom !== "reference" ? zoom.referenceUrl : undefined); // what an enlarged item is held against
 
   useEffect(() => { root.current?.focus(); }, [large]);
   useEffect(() => {
@@ -266,8 +271,8 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
       {large ? <Layer onClose={() => { if (!zoom) setLarge(false); }}>{panel}</Layer> : <div className="wf-room">{panel}</div>}
       {zoom && (
         <Modal label={zoom === "reference" ? referenceLabel : zoom.label} onClose={() => setZoom(null)} wide>
-          <div className={"lb-grid" + (zoom === "reference" || !reference ? " one" : "")}>
-            {reference && <LargePicture src={reference} label={referenceLabel}><figcaption>{referenceLabel}</figcaption></LargePicture>}
+          <div className={"lb-grid" + (zoom === "reference" || !beside ? " one" : "")}>
+            {beside && <LargePicture src={beside} label={referenceLabel}><figcaption>{referenceLabel}</figcaption></LargePicture>}
             {zoom !== "reference" && (audio ? <LargePicture src={zoom.imageUrl} label={zoom.label} /> : <ItemPictures item={zoom} runId={request.runId} />)}
           </div>
         </Modal>
@@ -307,7 +312,8 @@ function Card({ it, s, onPatch, onZoom, noted, sized, pictures = true, answer }:
         </div>
         {str(it.meta?.size) ? <div className="wf-size num">{String(it.meta!.size)}</div> : sized && <div className="wf-size num" aria-hidden="true">{"\u00a0"}</div>}
         {it.imageUrl ? (
-          <button type="button" className="wf-sheet" aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
+          <button type="button" className={"wf-sheet" + (it.referenceUrl ? " is-pair" : "")} aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
+            {it.referenceUrl && <DaemonImage src={it.referenceUrl} alt={t("参考图")} />}
             <DaemonImage src={it.imageUrl} alt={it.label} /><span className="wf-zoom"><ZoomIn className="i sm" /></span>
           </button>
         ) : pictures && <div className="wf-sheet is-empty"><span>{t("没有预览图")}</span></div>}

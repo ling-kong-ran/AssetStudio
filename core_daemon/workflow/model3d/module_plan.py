@@ -650,6 +650,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                 "design": spec,
                 "assetType": asset_type,
                 "conceptPath": state["conceptPath"],
+                "pictures": state.get("pictures") or [],
                 "camera": state.get("camera") or {},
                 "platform": state.get("platform") or "pc",
                 "overlayPath": (state.get("blockout") or {}).get("overlayPath"),
@@ -663,6 +664,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                     if state.get("rebuild") and (state.get("renders") or {}).get("compare")
                     else {}
                 ),
+                **({"circled": state["circled"]} if state.get("rebuild") and state.get("circled") else {}),
             },
         }
         for gid, title, group in _balanced(groups, spec)

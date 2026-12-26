@@ -28,11 +28,11 @@ NODES = (
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design",),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
-             writes=("effect", "graph", "sealed", "plan", "before"), guided=True, skills=(steps.planning.GUIDE,)),
+             writes=("effect", "graph", "sealed", "plan", "replaced", "before"), guided=True, skills=(steps.planning.GUIDE,)),
     NodeSpec(id="textures", label=tr("准备贴图和气体"), stage="art", by="ai", fn=steps.assets, next="preview", routes=("textures",),
              saves=tr("方案要用的贴图和气体录像"), redo=tr("只做还没有的和打回的部分"), review=steps.review_textures, judge=steps.judge_textures,
              apply=steps.apply_textures, route=steps.route, validate_decision=steps.validate_textures,
-             reads=("graph", "sealed"), writes=("textures",)),
+             reads=("graph", "sealed", "plan", "replaced"), writes=("textures",)),
     NodeSpec(id="preview", label=tr("渲染与检查"), stage="look", fn=steps.preview, next="confirm",
              saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览"),
              reads=("effect", "graph", "sealed", "plan", "textures", "before", "best", "tried"),
@@ -94,7 +94,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("自带特效方案时需要写明 name 和 category"))
     # Textures that were not drawn yet are drawn by the run; everything else has to be right.
     graph = vfx_textures.with_pictures(store, graph)
-    found = schema.problems(steps.planning.with_blanks(graph)) if isinstance(graph, dict) else [tr("需要对象")]
+    found = [*schema.problems(steps.planning.with_blanks(graph)), *steps.places(graph, data)] if isinstance(graph, dict) else [tr("需要对象")]
     if found:
         raise _fail(tr("特效方案不符合格式：{problem}", problem=str(found[0])))
     data["effect"] = {"name": data["name"], "category": category, "color": color or graph["design"]["color"], "description": prompt}

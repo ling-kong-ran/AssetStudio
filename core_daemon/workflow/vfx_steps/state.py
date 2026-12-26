@@ -22,7 +22,8 @@ class VfxState(TypedDict, total=False):
     effect: dict[str, Any]
     graph: dict[str, Any]
     sealed: str
-    textures: dict[str, Any]  # name in the design to {"path", "textureId", "source", "prompt"}; for a sealed one what was drawn here
+    textures: dict[str, Any]  # name in the design to {"path", "textureId", "source", "prompt"} and the place of a reference it was painted after, "cutout"; for a sealed one what was drawn here
+    replaced: dict[str, str]  # name in the design to the picture that is painted anew because the design changed what it shows
     plan: dict[str, Any]
     # What the next pass has to change, and the step it begins with.
     change: str

@@ -8,14 +8,14 @@ import json
 import re
 from pathlib import Path
 import struct
-from typing import Any
+from typing import Any, Sequence
 from uuid import uuid4
 
 from PIL import Image, ImageOps
 
-from . import ai
+from . import ai, designing
 from .i18n import tr
-from .references import archive_once, open_picture
+from .references import archive_once, open_picture, workshop_pictures
 from .store import Problem, Store, default_root
 
 
@@ -118,14 +118,23 @@ def import_vfx_texture(store: Store, *, image_path: str | None = None, image_bas
     return archive_texture_png(store, png, source=source, prompt=prompt.strip())
 
 
-def texture_prompt(prompt: str, grid: list[int]) -> str:
-    """White on black: the brightness of the picture is the pattern, the effect brings the colours."""
+PLACE = ("a place cut out of a reference, which shows this very pattern. Draw what the brief names in it: alone, complete and seen from the front, "
+         "with its uneven strength, its gaps and its breaks. Go on with it where something covers it and where the picture ends in black")
+GIVEN = "what the person gave as a reference. Follow it where it shows what the brief names, and draw nothing else of it"
+MOMENTS = "moments of a video the person gave as a reference, in their order, each below its second. Follow them where they show what the brief names, and draw nothing else of them"
+SO_FAR = "the drawing of this pattern so far, which is not accepted. The brief says what is wanted now"
+
+
+def texture_prompt(prompt: str, grid: list[int], shown: Sequence[str] = ()) -> str:
+    """White on black: the brightness of the picture is the pattern, the effect brings the colours. `shown`: what the pictures are that go
+    with it, one after another."""
     layout = "One centred shape that stays clear of the borders."
     if grid != [1, 1]:
         layout = (f"A flipbook of {grid[0]} columns and {grid[1]} rows with equal square cells and no lines between them. "
                   "The cells show one motion from first to last, read left to right and top to bottom, each shape centred in its cell.")
     return ("One square greyscale picture for a game effect: white and grey shapes on pure black, no colour, no text, "
-            f"no frame, no background scene. {layout} " + json.dumps({"brief": prompt}, ensure_ascii=False))
+            f"no frame, no background scene. {layout} " + json.dumps({"brief": prompt}, ensure_ascii=False)
+            + "".join(f"\nPicture {number} is {what}." for number, what in enumerate(shown, 1)))
 
 
 def nobody_draws(ctx: Any, count: int) -> Problem | None:
@@ -135,10 +144,29 @@ def nobody_draws(ctx: Any, count: int) -> Problem | None:
     return why and Problem(why.status, tr("方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}", n=count, reason=str(why)), code=why.code)
 
 
-def draw(ctx: Any, prompt: str, grid: list[int], *, task: str) -> dict:
+def _on_black(source: Path, target: Path) -> Path:
+    """A pattern as the effect shows it: what is transparent in it is dark."""
+    with Image.open(source) as image:
+        pattern = image.convert("RGBA")
+    Image.alpha_composite(Image.new("RGBA", pattern.size, (0, 0, 0, 255)), pattern).convert("L").save(target, "PNG")
+    return target
+
+
+def draw(ctx: Any, prompt: str, grid: list[int], *, task: str, place: Path | None = None, references: Sequence[dict[str, Any]] = (),
+         so_far: Path | None = None) -> dict:
     """The pattern `prompt` from whoever draws, in the archive. A step of a run gets the finished picture `task` again. `warning`: it came
-    out smaller than asked for, and the pattern is smaller for that reason."""
-    drawn = ai.draw(ctx, texture_prompt(prompt, grid), task=task, check=process_texture_bytes)
+    out smaller than asked for, and the pattern is smaller for that reason.
+
+    Whoever draws has in view what there is of these, and is told which is which: `place`, the pattern itself, cut out of a reference;
+    `references`, the pictures and moments of the person as `references.workshop_pictures` gives them, each picture by itself; `so_far`, the
+    drawing that this one is to replace. A channel that takes no pictures refuses them, and nothing is drawn without them."""
+    given, folder = designing.shown(designing.references(references)), ctx.new_dir()
+    for name, data in given.files.items():
+        (folder / name).write_bytes(data)
+    last = None if so_far is None else _on_black(so_far, folder / "so_far.png")
+    shown = [*([] if place is None else [(place, PLACE)]), *((folder / name, GIVEN if isinstance(label, str) else MOMENTS) for name, label in given.labels.items()),
+             *([] if last is None else [(last, SO_FAR)])]
+    drawn = ai.draw(ctx, texture_prompt(prompt, grid, [what for _, what in shown]), task=task, references=[path for path, _ in shown], check=process_texture_bytes)
     png, width, height = drawn.checked
     texture = archive_texture_png(ctx.store, png, source=drawn.by.id, prompt=prompt)
     if drawn.warning and max(width, height) < PATTERN_SIDE:
@@ -146,15 +174,20 @@ def draw(ctx: Any, prompt: str, grid: list[int], *, task: str) -> dict:
     return texture
 
 
-def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None) -> dict:
-    """A texture that a person or an agent orders by itself. Each order is a new picture."""
+def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None, attachments: Any = None, so_far: bytes | None = None) -> dict:
+    """A texture that a person or an agent orders by itself. Each order is a new picture. `attachments`: uploaded pictures and videos that
+    show what is wanted; `so_far`: the picture that the new one is to replace."""
     from .input_checks import InputError, validate_prompt
 
     try:
         prompt = validate_prompt(prompt)
     except InputError as exc:
         raise Problem(422, exc.user_message) from exc
-    return draw(ai.here(store), prompt, grid or [1, 1], task=f"vfx-texture:{uuid4().hex}")
+    ctx, references, last = ai.here(store), workshop_pictures(store, attachments), None
+    if so_far is not None:
+        last = ctx.new_dir() / "given.png"
+        last.write_bytes(process_texture_bytes(so_far)[0])
+    return draw(ctx, prompt, grid or [1, 1], task=f"vfx-texture:{uuid4().hex}", references=references, so_far=last)
 
 
 def with_pictures(store: Store, graph: Any) -> Any:

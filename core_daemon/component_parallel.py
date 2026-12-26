@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_files, ai, gltf_guard
+from . import agent_files, ai, gltf_guard, quality_render
 from .component_contracts import isolated_contract_payload
 from .const import const
 from .i18n import current_locale, tr, use_locale
@@ -264,10 +264,12 @@ def build_component_instruction(
     contract: dict[str, Any],
     *,
     feedback: str | None = None,
+    pictures: str = "",
     attempt: int = 1,
     step_prompt: str | None = None,
 ) -> str:
-    """Build the self-contained instruction for ONE component run (contains ONLY its contract)."""
+    """Build the self-contained instruction for ONE component run (contains ONLY its contract). `pictures`: what `_show_what_was_refused`
+    says about the pictures behind the feedback."""
     cid = contract["id"]
     label = contract.get("label") or cid
     bounds = contract.get("bounds") or {}
@@ -282,7 +284,7 @@ def build_component_instruction(
         f"- Interfaces count: {len(contract.get('interfaces') or [])} (read exact coordinates and joint constraints from `contract.json`).",
     ]
     if feedback:
-        lines.append(f"- REQUIRED FIXES FROM PREVIOUS ATTEMPT / INTERFACE CHECK:\n{feedback}")
+        lines.append(f"- REQUIRED FIXES FROM PREVIOUS ATTEMPT / INTERFACE CHECK:\n{feedback}{pictures}")
     if step_prompt:
         lines.append(step_prompt)
     lines.append(_component_skill_excerpt())
@@ -310,6 +312,24 @@ def _stage_component_workdir(
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_path, dst)
     return work_dir
+
+
+def _show_what_was_refused(work_dir: Path, row: dict[str, Any]) -> str:
+    """Lays the pictures behind the feedback into the folder of the next attempt and returns the sentences about them."""
+    said = ""
+    if row.get("masterPath") and Path(row["masterPath"]).is_file():
+        try:
+            for side, picture in quality_render.both_sides(Path(row["masterPath"])).items():
+                (work_dir / f"last_version_{side}.png").write_bytes(picture)
+                said += f"\n`last_version_{side}.png` shows the last finished version of this component from {'in front' if side == 'front' else side}."
+        except ValueError:
+            said += "\nThe last finished version of this component has no visible surface."
+    names = [f"assembly_{number}.png" for number in range(1, len(row.get("assemblyViews") or []) + 1)]
+    for name, view in zip(names, row.get("assemblyViews") or []):
+        shutil.copyfile(view, work_dir / name)
+    if names:
+        said += f"\n{', '.join(f'`{name}`' for name in names)}: the whole assembly with the version that was sent back in it, from one side each."
+    return said
 
 
 def _run_isolated_cli_process(
@@ -441,7 +461,8 @@ def run_single_component(
 
         work_dir = _stage_component_workdir(store, job_id, contract)
         log_path = component_export_dir(store, job_id, cid) / f"attempt_{cur_attempt}.log"
-        instruction = build_component_instruction(contract, feedback=feedback, attempt=cur_attempt)
+        shown = _show_what_was_refused(work_dir, state["components"][cid]) if feedback else ""
+        instruction = build_component_instruction(contract, feedback=feedback, pictures=shown, attempt=cur_attempt)
 
         try:
             failure, _said = _run_isolated_cli_process(
@@ -527,6 +548,7 @@ def run_single_component(
                 masterSha256=master_sha,
                 stepResults=step_results,
                 feedback=None,
+                assemblyViews=None,
                 error=None,
                 finishedAt=finished_at,
                 elapsedSec=round(finished_at - comp_started, 2),

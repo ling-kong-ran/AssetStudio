@@ -44,8 +44,12 @@ class PlanBody(RequestBody):
 
 
 class TextureBody(RequestBody):
+    """`attachments`: uploaded pictures and videos that show what is wanted. `soFar`: the picture that the new one is to replace, as a data URL."""
+
     prompt: str
     grid: list[int] | None = Field(default=None, min_length=2, max_length=2)
+    attachments: list[dict[str, Any]] | None = None
+    soFar: str | None = None
 
 
 class TextureImportBody(RequestBody):
@@ -75,9 +79,20 @@ def checked(graph: Any) -> dict[str, Any]:
         raise refusal(exc) from exc
 
 
-def report(graph: Any) -> dict[str, Any]:
-    """Everything that is wrong with a design, each with its place, or what the compiler had to round."""
-    found, notes = schema.problems(graph), []
+def described(graph: Any) -> tuple[Any, list[schema.SpecError]]:
+    """A design from outside whose textures may still have to be drawn, with something in their place, and what is wrong with it. Nobody
+    here has the references that a place of one could be in."""
+    from . import cutout, design
+
+    if not isinstance(graph, dict):
+        return graph, schema.problems(graph)
+    out = design.with_blanks(graph)
+    return out, [*schema.problems(out), *cutout.problems(design.undrawn(graph), None)]
+
+
+def report(graph: Any, found: list[schema.SpecError] | None = None) -> dict[str, Any]:
+    """Everything that is wrong with a design, each with its place, or what the compiler had to round. `found`: what is known to be wrong."""
+    found, notes = schema.problems(graph) if found is None else found, []
     if not found:
         try:
             notes = compile_design(graph).header["notes"]
@@ -124,8 +139,8 @@ def as_pictures(rows) -> list:
     for i, row in enumerate(rows, 1):
         raw = vfx_textures.decode_image_base64(row["image"])
         vfx_textures.read_texture_image(raw)
-        when = f"at {row['seconds']:g} s" if row.get("seconds") is not None else str(i)
-        out.append(Picture(f"{row['shows'].upper()} {when}", raw))
+        moment = row.get("seconds") is not None
+        out.append(Picture(f"{row['shows'].upper()} " + (f"at {row['seconds']:g} s" if moment else str(i)), raw, row["shows"] if moment else ""))
     return out
 
 
@@ -141,6 +156,22 @@ def counted(rows) -> list[dict[str, Any]]:
             with Image.open(io.BytesIO(vfx_textures.decode_image_base64(row["image"]))) as image:
                 moments.setdefault(row["seconds"], {"seconds": row["seconds"]})[row["shows"]] = measure.picture(image)
     return list(moments.values())
+
+
+def looks_now(graph: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Rows for `as_pictures` that show how a checked design looks now, for the model that is to change it, unless `rows` show that
+    already. And in words why nothing of it can be shown: there is no picture of a design while one of its gases is missing."""
+    from . import design, review
+
+    if any(row["shows"] == "current" for row in rows):
+        return [], []
+    try:
+        if design.to_simulate(graph):
+            return [], [tr("模型没有看到这个特效现在的样子：它的气体还没有在这台电脑上模拟")]
+        return [{"shows": "current", "seconds": seconds, "image": vfx_textures.data_url(png)}
+                for seconds, png in review.moments(compile_design(graph))], []
+    except schema.SpecError as exc:
+        raise refusal(exc) from exc
 
 
 def words(prompt: str, rows, previous) -> str:
@@ -182,12 +213,15 @@ async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     from .design import missing_textures, unsimulated
 
     previous = checked(body.graph) if body.graph is not None else None
-    rows = [p.model_dump() for p in body.pictures]
+    rows, unseen = [p.model_dump() for p in body.pictures], []
+    if previous is not None:
+        now, unseen = await run_in_threadpool(looks_now, previous, rows)
+        rows += now
     prompt, pictures = words(body.prompt, rows, previous), as_pictures(rows)
     out = await run_in_threadpool(
         planned, request.app.state.store, prompt=prompt, category=body.category, color=body.color, revision=body.revision,
         previous=previous, pictures=pictures, counted={"measured": await run_in_threadpool(counted, rows)})
-    return {**out, "notices": [*out["notices"], *await run_in_threadpool(unsimulated, out["graph"])], "texturesToDraw": missing_textures(out["graph"])}
+    return {**out, "notices": [*unseen, *out["notices"], *await run_in_threadpool(unsimulated, out["graph"])], "texturesToDraw": missing_textures(out["graph"])}
 
 
 @router.post("/production/vfx/source")
@@ -234,7 +268,9 @@ async def send_to_project(target: str, body: SendBody, request: Request) -> dict
 
 @router.post("/vfx/textures/generate")
 async def generate_texture(body: TextureBody, request: Request) -> dict[str, Any]:
-    texture = await run_in_threadpool(vfx_textures.generate_vfx_texture, request.app.state.store, prompt=body.prompt, grid=body.grid)
+    so_far = None if body.soFar is None else vfx_textures.decode_image_base64(body.soFar)
+    texture = await run_in_threadpool(vfx_textures.generate_vfx_texture, request.app.state.store, prompt=body.prompt, grid=body.grid,
+                                      attachments=body.attachments, so_far=so_far)
     return {k: v for k, v in texture.items() if k != "path"}
 
 

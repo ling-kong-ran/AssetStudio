@@ -18,7 +18,7 @@ from PIL import Image
 from ... import ai, component_assembly, component_parallel_assembly, quality_render, solid_surfaces
 from ...i18n import tr
 from ...store import Problem
-from .. import gates
+from .. import gates, inputs
 from ..types import InterruptRequest, ResumeDecision
 from . import blockout
 
@@ -940,6 +940,10 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             "at most 25% of that instance's longest side, sizeYUp per axis within 20%, rotationYDeg/XDeg/ZDeg within "
             "20 degrees of current. If uncertain omit changes. " + json.dumps(instances, separators=(",", ":")))
 
+    from .plan import add_whole_sheet
+
+    instruction += add_whole_sheet(state, files) + inputs.add_to_question(_ctx().store, state.get("pictures"), files)
+
     def validate(raw):
         if collective:
             assembly_review.repair_fields(raw,lists,validate)
@@ -1130,7 +1134,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         return {**({"components": moves} if moves else {}),
                 **({"modulePlan": module_plan_update} if module_plan_update is not None else {}),
                 **({} if decision.get("sourceChannel") == "autopilot" else {"personRound": round_no}),
-                "rebuild": chosen, "buildFeedback": feedback, "buildFromByPart": starts,
+                "rebuild": chosen, "buildFeedback": feedback, "buildFromByPart": starts, "circled": decision.get("viewportSnips") or [],
                 "buildFrom": "shape" if "shape" in starts.values() else "mat",
                 "reviewRound": round_no,
                 "history": [{"node": "highpoly", "decision": "revise" if chosen else ("reposition" if moves else "approve"),

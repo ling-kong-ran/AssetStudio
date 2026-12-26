@@ -5,6 +5,7 @@ what comes back is text for a session, the JSON for a question, bytes or a path 
 """
 from __future__ import annotations
 
+import base64
 import copy
 import threading
 from pathlib import Path
@@ -24,7 +25,7 @@ from core_daemon.workflow.model3d import build_session
 from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.types import ChildSpec, GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 
-from ai_stand_ins import TOOL_INPUTS
+from ai_stand_ins import PICTURE, TOOL_INPUTS
 
 # ------------------------------------------------------------------------------------------------ sessions of agent programs
 
@@ -83,7 +84,8 @@ def model_question(text, *, cli=None, files={}, schema=None, check=lambda answer
 
 def edits_of_a_library_model(store, text, *, parts, materials) -> dict[str, Any]:
     """Proposed for the model of a person who changes it by hand, so without a run."""
-    return workflow_api._propose_edits(ai.Outside(store), {"text": text}, parts, materials)
+    view = "data:image/png;base64," + base64.b64encode(PICTURE).decode()
+    return workflow_api._propose_edits(ai.Outside(store), {"text": text, "picture": view}, parts, materials)
 
 
 def program_question(store, text, *, cli=None, picture=None, schema=None) -> dict[str, Any]:

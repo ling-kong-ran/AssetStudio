@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import designing
+from core_daemon import designing, vfx_textures
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
@@ -514,6 +514,168 @@ def test_a_texture_goes_with_the_part_it_was_drawn_for(runtime, store, world, mo
     assert set(state["textures"]) == set(state["graph"]["textures"]) == {"sign"} and "url" not in state["graph"]["textures"]["sign"]
     assert json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["textures"]["sign"]["url"] == kept[0][2]
     assert "base64" not in Path(state["tried"]).read_text(encoding="utf-8"), "the pictures of what was taken back say nothing to a model"
+
+
+RED, BLUE, GREEN = (220, 20, 20), (20, 20, 220), (20, 200, 20)
+
+
+def halves(store, name="halves.mp4"):
+    """A video whose first half second is red on the left and blue on the right, and green after that."""
+    import cv2
+    import numpy as np
+
+    video = cv2.VideoWriter(str(attachment(store, name)), cv2.VideoWriter_fourcc(*"mp4v"), 30, (320, 180))
+    for number in range(30):
+        frame = np.full((180, 320, 3), GREEN[::-1], np.uint8)
+        if number < 15:
+            frame[:, :160], frame[:, 160:] = RED[::-1], BLUE[::-1]
+        video.write(frame)
+    video.release()
+    return [{"path": str(attachment(store, name))}]
+
+
+def colour(data):
+    """Size and mean colour of a picture."""
+    with Image.open(io.BytesIO(data)) as image:
+        return image.size, image.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+
+
+def is_(data, wanted):
+    return max(abs(a - b) for a, b in zip(colour(data)[1], wanted)) < 25
+
+
+def after(*places, prompts=("the ring", "the other ring")):
+    """A design with one texture for every place of a reference; None leaves the place out."""
+    graph = textured()
+    layer = next(row for row in graph["layers"] if (row.get("look") or {}).get("mask", {}).get("type") == "image")
+    graph["textures"] = {}
+    for number, (place, prompt) in enumerate(zip(places, prompts)):
+        graph["layers"].append({**copy.deepcopy(layer), "id": f"copy_{number}"})
+        graph["layers"][-1]["look"]["mask"]["texture"] = f"ring_{number}"
+        graph["textures"][f"ring_{number}"] = {"prompt": prompt, **({"reference": place} if place else {})}
+    layer["look"]["mask"]["texture"] = "ring_0"
+    return graph
+
+
+LEFT = {"seconds": 0.2, "across": [-0.45, -0.05], "up": [-0.2, 0.2], "flat": False}
+RIGHT = {**LEFT, "across": [0.05, 0.45]}
+
+
+def test_a_texture_is_painted_after_the_place_of_the_video_the_design_names(runtime, store, world):
+    world.graph = after(LEFT, RIGHT)
+    run_id = start(runtime, "every", attachments=halves(store))
+    asked = pending(runtime, run_id)
+    assert asked["payload"]["title"] == "特效方案" and not world.drawn
+    runtime.resume(run_id, {"interruptId": asked["interrupt_id"], "action": "approve"}, "in_app")
+    asked = pending(runtime, run_id)
+    shown = {prompt.split('"brief": "')[1].split('"')[0]: given for prompt, given in world.images.shown}
+    assert {name: len(given) for name, given in shown.items()} == {"the ring": 1, "the other ring": 1}
+    assert is_(shown["the ring"][0], RED) and is_(shown["the other ring"][0], BLUE), "each has its own place"
+    assert all(side in (128, 129) for side in colour(shown["the ring"][0])[0]), "in the size of the video"
+    assert all(f"Picture 1 is {vfx_textures.PLACE}." in prompt and "Picture 2" not in prompt for prompt, _ in world.images.shown)
+    # The person sees the place beside what was painted after it.
+    folder = store.root / "workflow_runs" / run_id
+    assert all(is_((folder / row["referenceUrl"]).read_bytes(), wanted) and (folder / row["imageUrl"]).is_file()
+               for row, wanted in zip(asked["payload"]["items"], (RED, BLUE))), asked["payload"]["items"]
+    runtime.resume(run_id, {"interruptId": asked["interrupt_id"], "action": "approve"}, "in_app")
+    run, _ = drive(runtime, run_id)
+    state = state_of(runtime, run_id)
+    assert run["status"] == "completed" and state["graph"]["textures"]["ring_0"]["reference"] == LEFT, run["error"]
+    delivered = json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["textures"]
+    assert all(set(entry) == {"prompt", "textureId", "url"} for entry in delivered.values()), "the references stay with the run"
+
+
+def test_a_place_on_the_ground_is_straightened_with_the_camera_the_design_gives_with_it(runtime, store, world):
+    world.graph = after({**LEFT, "up": [-0.25, 0.0], "flat": True})
+    run, _ = drive(runtime, start(runtime, attachments=halves(store)))
+    (made,) = state_of(runtime, run["run_id"])["textures"].values()
+    (_, (place,)), = world.images.shown
+    wide, high = colour(place)[0]
+    assert run["status"] == "completed" and high > 1.5 * 0.25 * 320, "seen from above it is deeper than on the slanted ground"
+    assert Path(made["cutout"]).read_bytes() == place
+    # A design handed in without a word on the camera cannot ask for it.
+    given = {"prompt": "x", "name": "n", "category": CATEGORY, "attachments": halves(store)}
+    with pytest.raises(Problem, match="textures.ring_0.reference.flat"):
+        vfx.prepare(store, {**given, "graph": world.graph})
+    assert vfx.prepare(store, {**given, "graph": after(LEFT)})["graph"]["textures"]["ring_0"]["reference"] == LEFT
+
+
+def test_a_changed_place_is_painted_anew_and_what_did_not_change_keeps_its_picture(runtime, store, world):
+    world.graph = after(LEFT, RIGHT)
+    changes, seen = iter([{"seconds": 0.8}, {}]), []
+
+    def decide(request):
+        if request["nodeId"] != "confirm":
+            return {"action": "approve"}
+        seen.append(state_of(runtime, request["runId"])["textures"])
+        if (change := next(changes, None)) is None:
+            return {"action": "approve"}
+        world.graph["textures"]["ring_0"]["reference"].update(change)
+        return {"action": "revise", "note": "closer"}
+
+    run, _ = drive(runtime, start(runtime, "key", attachments=halves(store)), decide)
+    first, second, third = seen
+    assert run["status"] == "completed" and len(world.drawn) == 3 and second == third, run["error"]
+    assert first["ring_1"] == second["ring_1"] and first["ring_0"]["textureId"] != second["ring_0"]["textureId"]
+    asked, (place, so_far) = world.images.shown[2]
+    assert is_(place, GREEN) and "the ring" in asked
+    with Image.open(first["ring_0"]["path"]) as before, Image.open(io.BytesIO(so_far)) as shown:
+        assert shown.convert("L").tobytes() == before.convert("L").tobytes()
+    assert f"Picture 2 is {vfx_textures.SO_FAR}." in asked
+
+
+def test_whoever_paints_a_rejected_texture_again_sees_it(runtime, store, world):
+    world.graph = after(LEFT, None)
+    answers = iter([{"action": "approve"}, {"action": "revise", "itemDecisions": {"ring_0": {"accept": False, "note": "thinner"}, "ring_1": {"accept": True}}}])
+    run, asked = drive(runtime, start(runtime, "every", attachments=halves(store)), lambda request: next(answers, {"action": "approve"}))
+    assert run["status"] == "completed" and len(world.drawn) == 3, run["error"]
+    again, (place, so_far) = world.images.shown[2]
+    assert is_(place, RED) and [place] in [given for _, given in world.images.shown[:2]]
+    first = next(row for row in asked if row["title"] == "特效贴图")["items"][0]
+    with Image.open(store.root / "workflow_runs" / run["run_id"] / first["imageUrl"]) as before, Image.open(io.BytesIO(so_far)) as shown:
+        assert shown.convert("L").tobytes() == before.convert("L").tobytes()
+    assert all(said in again for said in ("the ring thinner", f"Picture 1 is {vfx_textures.PLACE}.", f"Picture 2 is {vfx_textures.SO_FAR}."))
+
+
+def test_a_texture_without_a_place_is_painted_with_all_references_in_view(runtime, store, world):
+    world.graph = textured()
+    drive(runtime, start(runtime))
+    (words, given), = world.images.shown
+    assert given == [] and "Picture" not in words, "there is nothing to see"
+    drive(runtime, start(runtime, attachments=still(store)))
+    words, (one,) = world.images.shown[1]
+    assert colour(one) == ((64, 64), (200,) * 3) and f"Picture 1 is {vfx_textures.GIVEN}." in words
+    run, _ = drive(runtime, start(runtime, attachments=[*still(store), *halves(store)]))
+    words, (picture, *moments) = world.images.shown[2]
+    assert run["status"] == "completed" and colour(picture) == ((64, 64), (200,) * 3), run["error"]
+    assert all(f"Picture {n} is {what}." in words for n, what in enumerate((vfx_textures.GIVEN, *[vfx_textures.MOMENTS] * len(moments)), 1))
+    seen = []
+    for sheet in moments:
+        with Image.open(io.BytesIO(sheet)) as image:
+            seen += [one for _, one in image.convert("RGB").getcolors(1 << 24)]
+    assert all(any(max(abs(a - b) for a, b in zip(one, wanted)) < 25 for one in seen) for wanted in (RED, BLUE, GREEN)), "all of the video"
+
+
+def test_a_painter_that_takes_no_pictures_stops_the_run_and_paints_nothing_from_words(runtime, store, world, monkeypatch):
+    from types import SimpleNamespace
+
+    from core_daemon.ai import image_channels
+
+    called = []
+    tool = image_channels.read(SimpleNamespace(name="draw", inputSchema={"properties": {"prompt": {"type": "string"}}}))
+
+    def request(ctx, protocol, address, key, model, prompt, *, size, references=(), **more):
+        called.append(image_channels._arguments(tool, image_channels.ToolInputs(), prompt, size, references))
+        return image_channels.Drawn(png(), model)
+
+    monkeypatch.setattr(pictures, "from_channel", FROM_CHANNEL)
+    monkeypatch.setattr(image_channels, "request", request)
+    world.images.chosen, world.graph = {**MINE, "protocol": "mcp_image"}, after(LEFT)
+    run, _ = drive(runtime, start(runtime, attachments=halves(store)))
+    assert run["status"] == "failed" and "不收参考图" in run["error"] and not called
+    world.graph = textured()
+    run, _ = drive(runtime, start(runtime))
+    assert run["status"] == "completed" and len(called) == 1, run["error"]
 
 
 def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store, world, monkeypatch):

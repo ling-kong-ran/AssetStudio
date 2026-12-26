@@ -26,7 +26,7 @@ from ...i18n import tr
 from ...motion_edit import _load_glb, _save_glb
 from ...publish import bridge_scripts
 from ...store import Problem, file_digest
-from .. import gates, pictures, website_steps
+from .. import gates, inputs, pictures, website_steps
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
 from . import build_session, sheets
 from .surface import (  # noqa: F401  (re-exported)
@@ -38,7 +38,9 @@ from .surface import (  # noqa: F401  (re-exported)
     approve_redo_abort,
     attempt_of,
     component_id,
+    add_faulty,
     earlier_picture,
+    faulty_pictures,
     first_glb,
     glb_summary,
     judge_partcheck,
@@ -49,6 +51,7 @@ from .surface import (  # noqa: F401  (re-exported)
     part_output,
     partcheck,
     partreview,
+    reference_files,
     request,
     review_maps,
     review_mat,
@@ -198,11 +201,13 @@ def choose(state: dict[str, Any]) -> dict[str, Any]:
         if len(candidates) == 1:
             backend, reason = candidates[0], tr("只有 {backend} 可用", backend=candidates[0])
         else:
+            files = reference_files(state)
+            given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
             answer = ai.ask(
                 ctx,
-                _choice_instruction(state, facts, candidates),
+                _choice_instruction(state, facts, candidates) + given,
                 lambda raw: _check_choice(raw, candidates),
-                files=_reference_files(state),
+                files=files,
                 agent=True,
                 schema={
                     "type": "object",
@@ -224,17 +229,6 @@ def choose(state: dict[str, Any]) -> dict[str, Any]:
 
 def route_choose(state: dict[str, Any]) -> str:
     return "shape" if (state.get("backend") or "blender") == "blender" else "ready"
-
-
-def _reference_files(state: dict[str, Any]) -> dict[str, Path]:
-    files = {}
-    for name, path in (
-        ("part_crop.png", (state.get("component") or {}).get("cropPath")),
-        ("sheet.png", (state.get("sheet") or {}).get("path")),
-    ):
-        if path and Path(path).is_file():
-            files[name] = Path(path)
-    return files
 
 
 # ---------------------------------------------------------------- shape (Blender)
@@ -311,16 +305,15 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
 
 
 def _shape_inputs(state: dict[str, Any], folder: Path) -> tuple[dict[str, Path], bool]:
-    inputs = folder / "_inputs"
-    inputs.mkdir(exist_ok=True)
-    (inputs / "contract.json").write_text(
+    own = folder / "_inputs"
+    own.mkdir(exist_ok=True)
+    (own / "contract.json").write_text(
         json.dumps(isolated_contract_payload(state.get("contract") or {}), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    files = {"contract.json": inputs / "contract.json", **_reference_files(state)}
-    if len(files) == 1 and state.get("conceptPath") and Path(state["conceptPath"]).is_file():
-        files["concept.png"] = Path(state["conceptPath"])
-    earlier = state.get("best") or state.get("previous") or {}
+    files = {"contract.json": own / "contract.json", **reference_files(state)}
+    # The shape of this run is only still there when the person sent back that very one.
+    earlier = next((part for part in (state.get("shape"), state.get("best"), state.get("previous")) if (part or {}).get("glbPath")), {})
     baseline = bool(earlier.get("glbPath") and Path(earlier["glbPath"]).is_file())
     if baseline:
         files["previous.glb"] = Path(earlier["glbPath"])
@@ -392,7 +385,12 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
         result = {"glbPath": str(glb), "scriptPath": str(script), "dir": str(folder)}
     else:
         try:
-            result = build_session.build(ctx, _shape_instruction(state, baseline), folder, title=part_label(state), files=files, earlier=resume)
+            seen = add_faulty(state, files)
+            refused, kept = (state.get("refused") or {}).get("attempts"), (state.get("best") or {}).get("attempts")
+            if files.get("previous.glb") == Path((state.get("best") or {}).get("glbPath") or "") and refused not in (None, kept):
+                seen += f"\nprevious.glb is attempt {kept}, which was better than the last version, attempt {refused}."
+            seen += inputs.add_to_question(ctx.store, state.get("pictures"), files)
+            result = build_session.build(ctx, _shape_instruction(state, baseline) + seen, folder, title=part_label(state), files=files, earlier=resume)
         except Problem as exc:
             if not _broke_off(exc) or not _built(folder):
                 raise
@@ -446,6 +444,7 @@ def apply_shape(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
         return {}
     return {
         "feedback": decision.get("note") or "",
+        "refused": {"attempts": attempt_of(state), "renders": {}},  # nothing was drawn of it yet: it is there as previous.glb
         "attempt": attempt_of(state) + 1,
         "checks": {**(state.get("checks") or {}), "next": "shape"},
     }
@@ -520,7 +519,11 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
         text += f"\nRequired change, which goes before the references: {change}"
         if earlier:
             refs.append(earlier)
-            text += "\nThe last reference is the picture of this part so far. Keep everything the change does not mention."
+            text += f"\nReference {len(refs)} is the picture of this part so far. Keep everything the change does not mention."
+        for _, path, what in faulty_pictures(state):
+            refs.append(path)
+            text += f"\nReference {len(refs)} shows {what}. It is a 3D model and no example of how to draw."
+    text += inputs.add_to_drawing(ctx.store, state.get("pictures"), refs)
     # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
     name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
 

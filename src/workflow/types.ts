@@ -29,6 +29,8 @@ export interface InterruptItem {
   label: string;
   /** Path on the daemon, loaded with the app's authorised request. */
   imageUrl?: string;
+  /** The part of a reference that this item was made after: shown beside it. */
+  referenceUrl?: string;
   status?: "pending" | "warning" | "error";
   meta?: Record<string, unknown>;
   editableFields?: Record<string, unknown>;

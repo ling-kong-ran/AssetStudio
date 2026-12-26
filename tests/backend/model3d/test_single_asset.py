@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import os
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from dialogue_channel import answers
-from image_channel import channel, flow, flow_model
+from image_channel import MINE, channel, flow, flow_model, painter
 from other_programs import installed, started_instead
 from PIL import Image, ImageDraw
 from playwright.sync_api import Error as BrowserError
@@ -839,6 +840,38 @@ def test_the_picture_budget_counts_the_sheets_that_were_drawn(studio, monkeypatc
             drawn += 1
     state = single_asset.run(store, "asset_status", key, {})
     assert drawn == len(asked) == state["maxImageCalls"] == state["usage"]["imageCalls"]
+
+
+def test_notes_on_the_drawings_come_with_the_drawings_they_are_about(studio, monkeypatch, tmp_path):
+    store, config = studio
+    key = single_asset.create(store, dict(config, quality="premium"))["id"]
+    sheets, asked = [Path(_sheet(tmp_path / f"{number}.png")) for number in range(6)], []
+    for number, sheet in enumerate(sheets):  # as different as the drawings of a real model are
+        with Image.open(sheet) as image:
+            image.putpixel((0, 0), (250 - number, 255, 255))
+            image.save(sheet)
+
+    def draw(prompt, references):
+        asked.append((prompt, references))
+        return sheets[len(asked) - 1].read_bytes()
+
+    monkeypatch.setattr(channels, "get_active_image_config", lambda *_: MINE)
+    painter(monkeypatch, draw)
+    views = lambda **params: single_asset.run(store, "asset_views", key, params)  # noqa: E731
+    views(generate=True)
+    views(generate=True, notes="a round handle")
+    views(sheet_path=str(sheets[5]))
+    views(swap_front_rear=True)
+    views(generate=True, notes="a longer spout")
+    key = single_asset.create(store, dict(config, quality="premium"))["id"]
+    views(generate=True)
+    views(generate=True)
+    handed = [references for _, references in asked]
+    assert [len(references) for references in handed] == [1, 2, 2, 1, 1], "without notes it is a new drawing of the concept"
+    for given, sheet in ((handed[1], sheets[0]), (handed[2], sheets[5])):
+        with Image.open(io.BytesIO(given[1])) as shown, Image.open(sheet) as last:
+            assert shown.convert("RGB").tobytes() == last.convert("RGB").tobytes()
+    assert ["last drawings of its views" in prompt for prompt, _ in asked] == [False, True, True, False, False]
 
 
 def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio, monkeypatch, tmp_path):
