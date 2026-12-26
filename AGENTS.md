@@ -58,6 +58,9 @@
 | 付费工作流：核对、付费、按步骤取密钥和打开、云端步骤、导出、退回 | `core_daemon/workflow/package/paid.py`；会交出成品的步骤先调用它的 `export`，约定见 `docs/WORKFLOW.md` 的「付费工作流」 |
 | 核对我们的签名（技能更新、付费工作流），读公钥清单 | `core_daemon/signed.py`；每种内容有自己的用途和前缀，一种内容的签名不能用在另一种上 |
 | 从加密的素材里读单个文件，不把整个文件放进内存 | `core_daemon/presets/crypto.py` 的 `Opened` |
+| 人在表单里填的一项：文字、数字、选项、颜色、图片、声音、视频、文件、素材库里的模型、动作和场景，以及它们的列表 | 界面用 `src/workflow/AskedFields.tsx` 的 `FieldControl`（控件）和 `src/workflow/fields.ts`（由声明得到字段、检查填得对不对、交给后端的样子）；付费工作流的开始表单和运行中的提问用的是同一份，不认识的类型写明名称 |
+| 在页面上显示运行里的一个文件或一个值：图片、模型、声音、视频、表格、文字、记录，以及保存到用户的电脑 | `src/workflow/Shown.tsx` 的 `ValueShown`、`FileShown`、`saveRunFile`；步骤的产出、提问里要看的内容和交付的文件用的是同一份 |
+| 付费工作流的开始：表单、价格、余额、发送的内容、被拒绝的原因 | `src/workflow/StartForm.tsx`（两个输入框共用）、`PaidFacts.tsx`、`PaidStart.tsx`；一次制作的状态和退回点数在 `RunUse.tsx` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
 | 把做出来的画面和参考视频对照：密集地取帧、按区域找差别、量运动、逐个图层看它的作用、算出差距 | `core_daemon/vfx/film.py`、`compare.py`、`movement.py` 只看画面，不认内容；特效的对照在 `vfx/against.py`，一次修改里哪几处让画面更接近、只留下这些用 `vfx/sift.py` |

@@ -28,6 +28,7 @@ import { useT } from "../i18n";
 import { AttachmentChip } from "../AttachmentChip";
 import { CheckRow } from "../shell/Plate";
 import { STANDARD_MODEL, useWorkflowChoice } from "../workflow/definitions";
+import StartForm, { useStartForm } from "../workflow/StartForm";
 import { WorkflowSelect } from "../workflow/WorkflowPicker";
 import type { ViewportVisualSnip } from "../ModelViewer";
 
@@ -90,8 +91,11 @@ export interface ComposerProps {
 export default function Composer(p: ComposerProps) {
   const t = useT();
   const [drag, setDrag] = useState(false);
-  const choice = useWorkflowChoice("model_3d", p.startsNew ? "prompt" : "edit");
   const feedRef = useRef<HTMLDivElement>(null);
+  const workflow = useWorkflowChoice("model_3d", p.startsNew ? "prompt" : "edit");
+  // A paid workflow has a start form of its own in place of what the free ones take.
+  const paid = useStartForm(workflow, p);
+  const takeFiles = paid ? paid.files.take : p.onFiles;
   const local = p.snips.length > 0 || p.pickedParts.length > 0;
   const attachments = p.attachments ?? [];
   const hasAttachments = attachments.length > 0 || Boolean(p.uploadingFiles);
@@ -148,7 +152,7 @@ export default function Composer(p: ComposerProps) {
 
   return (
     <section
-      className={"plate composer" + (p.top ? " has-wf" + (p.topState ? " is-" + p.topState : "") : local || hasAttachments || hasSession ? " has-tray" : "") + (drag ? " is-drag" : "")}
+      className={"plate composer" + (p.top ? " has-wf" + (p.topState ? " is-" + p.topState : "") : paid || local || hasAttachments || hasSession ? " has-tray" : "") + (drag ? " is-drag" : "")}
       aria-label={local ? t("视口圈选看图微调") : t("快捷创作与看图微调")}
       onDragOver={(e) => {
         if (hasDraggedFiles(e.dataTransfer)) {
@@ -169,13 +173,13 @@ export default function Composer(p: ComposerProps) {
         e.stopPropagation();
         setDrag(false);
         const files = extractFilesFromTransfer(e.dataTransfer);
-        if (files.length > 0) p.onFiles(files);
+        if (files.length > 0) takeFiles(files);
       }}
       onPaste={(e) => {
         const files = extractFilesFromTransfer(e.clipboardData);
         if (files.length > 0) {
           e.preventDefault();
-          p.onFiles(files);
+          takeFiles(files);
         }
       }}
     >
@@ -275,131 +279,133 @@ export default function Composer(p: ComposerProps) {
           )}
         </div>
       )}
-      {hasAttachments && (
-        <div className="composer-tray wa-attach-tray">
-          {attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={p.onRemoveAttachment && (() => p.onRemoveAttachment?.(att.id))} />)}
-          {p.uploadingFiles && (
-            <span className="tag outline wa-attach-chip">
-              <Loader2 className="i xs spin" aria-hidden="true" />
-              <span>{t("正在添加文件…")}</span>
-            </span>
-          )}
-          {attachments.length > 1 && p.onClearAttachments && (
-            <button type="button" className="btn btn-quiet" onClick={p.onClearAttachments}>
-              {t("清空")}
-            </button>
-          )}
-        </div>
-      )}
-      {local && (
-        <div className="composer-tray">
-          {p.snips.map((snip, idx) => (
-            <span key={snip.id} className="composer-snip">
-              <button type="button" className="composer-snip-img" title={t("点击放大查看红圈标注特写")} onClick={() => p.onZoomSnip(snip.imageDataUrl)}>
-                <img src={snip.imageDataUrl} alt={snip.label} />
-                <span className="num">#{idx + 1}</span>
+      {paid ? <StartForm state={paid} prompt={p.prompt} onPrompt={p.onPrompt} inputRef={p.inputRef} disabled={p.busy} /> : <>
+        {hasAttachments && (
+          <div className="composer-tray wa-attach-tray">
+            {attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={p.onRemoveAttachment && (() => p.onRemoveAttachment?.(att.id))} />)}
+            {p.uploadingFiles && (
+              <span className="tag outline wa-attach-chip">
+                <Loader2 className="i xs spin" aria-hidden="true" />
+                <span>{t("正在添加文件…")}</span>
+              </span>
+            )}
+            {attachments.length > 1 && p.onClearAttachments && (
+              <button type="button" className="btn btn-quiet" onClick={p.onClearAttachments}>
+                {t("清空")}
               </button>
-              <button type="button" className="ibtn cmp" aria-label={t("移除 {name}", { name: snip.label })} onClick={() => p.onRemoveSnip(snip.id)}>
-                <X className="i sm" />
-              </button>
-            </span>
-          ))}
-          {p.snips.length > 0 && (
-            <button type="button" className="chip outline" title={t("旋转到另一个角度（如背面）后再追加一张标注特写")} onClick={p.onSnip}>
-              <Plus className="i sm" />{t("再截一张")}
-            </button>
-          )}
-          {p.snips.length > 0 && <button type="button" className="btn btn-quiet" onClick={p.onClearSnips}>{t("清空截图")}</button>}
-          {p.pickedParts.length > 0 && (
-            <>
-              <span className="composer-tray-label"><Sparkles className="i sm" />{t("已高亮组件：")}</span>
-              {p.pickedParts.map((pid) => (
-                <span key={pid} className="tag outline" title={pid}>
-                  {p.partLabel(pid)}
-                  <button type="button" className="composer-tag-x" aria-label={t("移除 {name}", { name: pid })} onClick={() => p.onRemovePart(pid)}>
-                    <X className="i" />
-                  </button>
-                </span>
-              ))}
-              <button type="button" className="btn btn-quiet" onClick={p.onClearParts}>{t("清空")}</button>
-            </>
-          )}
-          <span className="spacer" />
-          <div className="chips">
-            {quick.map((q) => (
-              <button key={q.label} type="button" className="chip outline" disabled={p.busy} onClick={() => p.onPrompt(q.text)}>
-                {q.label}
-              </button>
+            )}
+          </div>
+        )}
+        {local && (
+          <div className="composer-tray">
+            {p.snips.map((snip, idx) => (
+              <span key={snip.id} className="composer-snip">
+                <button type="button" className="composer-snip-img" title={t("点击放大查看红圈标注特写")} onClick={() => p.onZoomSnip(snip.imageDataUrl)}>
+                  <img src={snip.imageDataUrl} alt={snip.label} />
+                  <span className="num">#{idx + 1}</span>
+                </button>
+                <button type="button" className="ibtn cmp" aria-label={t("移除 {name}", { name: snip.label })} onClick={() => p.onRemoveSnip(snip.id)}>
+                  <X className="i sm" />
+                </button>
+              </span>
             ))}
+            {p.snips.length > 0 && (
+              <button type="button" className="chip outline" title={t("旋转到另一个角度（如背面）后再追加一张标注特写")} onClick={p.onSnip}>
+                <Plus className="i sm" />{t("再截一张")}
+              </button>
+            )}
+            {p.snips.length > 0 && <button type="button" className="btn btn-quiet" onClick={p.onClearSnips}>{t("清空截图")}</button>}
+            {p.pickedParts.length > 0 && (
+              <>
+                <span className="composer-tray-label"><Sparkles className="i sm" />{t("已高亮组件：")}</span>
+                {p.pickedParts.map((pid) => (
+                  <span key={pid} className="tag outline" title={pid}>
+                    {p.partLabel(pid)}
+                    <button type="button" className="composer-tag-x" aria-label={t("移除 {name}", { name: pid })} onClick={() => p.onRemovePart(pid)}>
+                      <X className="i" />
+                    </button>
+                  </span>
+                ))}
+                <button type="button" className="btn btn-quiet" onClick={p.onClearParts}>{t("清空")}</button>
+              </>
+            )}
+            <span className="spacer" />
+            <div className="chips">
+              {quick.map((q) => (
+                <button key={q.label} type="button" className="chip outline" disabled={p.busy} onClick={() => p.onPrompt(q.text)}>
+                  {q.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
-      <form
-        className="composer-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          p.onSubmit();
-        }}
-      >
-        {p.refImage ? (
-          <span className="composer-ref" title={t("参考图：{name}", { name: p.refImage.name })}>
-            <img src={p.refImage.dataUrl} alt={p.refImage.name} />
-            <button type="button" className="composer-ref-x" aria-label={t("移除参考图")} onClick={p.onClearImage}>
-              <X className="i" />
+        )}
+        <form
+          className="composer-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            p.onSubmit();
+          }}
+        >
+          {p.refImage ? (
+            <span className="composer-ref" title={t("参考图：{name}", { name: p.refImage.name })}>
+              <img src={p.refImage.dataUrl} alt={p.refImage.name} />
+              <button type="button" className="composer-ref-x" aria-label={t("移除参考图")} onClick={p.onClearImage}>
+                <X className="i" />
+              </button>
+            </span>
+          ) : (
+            <button type="button" className="ibtn" disabled={p.busy || p.uploadingFiles}
+              title={t("附加图片或文件（也可直接 Ctrl+V 粘贴或拖入输入框）")} aria-label={t("附加文件")} onClick={p.onPickImage}>
+              {p.uploadingFiles ? <Loader2 className="i spin" /> : <Paperclip className="i" />}
             </button>
-          </span>
-        ) : (
-          <button type="button" className="ibtn" disabled={p.busy || p.uploadingFiles}
-            title={t("附加图片或文件（也可直接 Ctrl+V 粘贴或拖入输入框）")} aria-label={t("附加文件")} onClick={p.onPickImage}>
-            {p.uploadingFiles ? <Loader2 className="i spin" /> : <Paperclip className="i" />}
+          )}
+          <button type="button" data-testid="start-snip-btn" className="ibtn" disabled={!p.canSnip}
+            title={t("冻结当前特写角度，画红圈或拉红框让 AI 按图局部修改")} aria-label={t("圈选局部修改")} onClick={p.onSnip}>
+            <Scissors className="i" />
           </button>
-        )}
-        <button type="button" data-testid="start-snip-btn" className="ibtn" disabled={!p.canSnip}
-          title={t("冻结当前特写角度，画红圈或拉红框让 AI 按图局部修改")} aria-label={t("圈选局部修改")} onClick={p.onSnip}>
-          <Scissors className="i" />
-        </button>
-        <button type="button" className={"ibtn" + (p.pickMode ? " is-on" : "")} disabled={!p.canSnip} aria-pressed={p.pickMode}
-          title={t("开启后点击 3D 部件即可高亮选中")} aria-label={p.pickMode ? t("点选组件 · 开") : t("点选组件")} onClick={p.onPickMode}>
-          <MousePointerClick className="i" />
-        </button>
-        {p.onOpenJobs && (
-          <button type="button" className="ibtn" title={t("建模任务与质检")} aria-label={t("建模任务与质检")} onClick={p.onOpenJobs}>
-            <Wand2 className="i" />
+          <button type="button" className={"ibtn" + (p.pickMode ? " is-on" : "")} disabled={!p.canSnip} aria-pressed={p.pickMode}
+            title={t("开启后点击 3D 部件即可高亮选中")} aria-label={p.pickMode ? t("点选组件 · 开") : t("点选组件")} onClick={p.onPickMode}>
+            <MousePointerClick className="i" />
           </button>
-        )}
-        <label className="input fill">
-          <input
-            ref={p.inputRef}
-            type="text"
-            name="quickModelPrompt"
-            autoComplete="off"
-            aria-label={t("向 3D 建模 Agent 发送新建或修改指令")}
-            value={p.prompt}
-            onChange={(e) => p.onPrompt(e.target.value)}
-            placeholder={placeholder}
-            disabled={p.busy}
-          />
-          <span className="kbd" aria-hidden="true">↵</span>
-        </label>
-        {!local && p.components && (
-          <button type="button" className="btn btn-secondary has-icon" disabled={!!p.components.blocker || p.busy}
-            title={p.components.blocker || t("通过已配置的生图扩展逐件生成四视图，核对后分件建模")} onClick={p.components.onStart}>
-            <Layers className="i" />{t("Agent 拆件")}
+          {p.onOpenJobs && (
+            <button type="button" className="ibtn" title={t("建模任务与质检")} aria-label={t("建模任务与质检")} onClick={p.onOpenJobs}>
+              <Wand2 className="i" />
+            </button>
+          )}
+          <label className="input fill">
+            <input
+              ref={p.inputRef}
+              type="text"
+              name="quickModelPrompt"
+              autoComplete="off"
+              aria-label={t("向 3D 建模 Agent 发送新建或修改指令")}
+              value={p.prompt}
+              onChange={(e) => p.onPrompt(e.target.value)}
+              placeholder={placeholder}
+              disabled={p.busy}
+            />
+            <span className="kbd" aria-hidden="true">↵</span>
+          </label>
+          {!local && p.components && (
+            <button type="button" className="btn btn-secondary has-icon" disabled={!!p.components.blocker || p.busy}
+              title={p.components.blocker || t("通过已配置的生图扩展逐件生成四视图，核对后分件建模")} onClick={p.components.onStart}>
+              <Layers className="i" />{t("Agent 拆件")}
+            </button>
+          )}
+          {p.startsNew && workflow.chosen === STANDARD_MODEL && (
+            <div className="composer-views" title={t("每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。")}>
+              <CheckRow checked={p.forceFourViews} onChange={p.onForceFourViews} disabled={p.busy}>
+                {t("强制生成四视图")}
+              </CheckRow>
+            </div>
+          )}
+          <WorkflowSelect choice={workflow} disabled={p.busy} />
+          <button type="submit" className="btn btn-secondary has-icon" title={p.submitTitle} disabled={!canSubmit}>
+            {local ? <Sparkles className="i" /> : <Send className="i" />}
+            {p.submitLabel}
           </button>
-        )}
-        {p.startsNew && choice.chosen === STANDARD_MODEL && (
-          <div className="composer-views" title={t("每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。")}>
-            <CheckRow checked={p.forceFourViews} onChange={p.onForceFourViews} disabled={p.busy}>
-              {t("强制生成四视图")}
-            </CheckRow>
-          </div>
-        )}
-        <WorkflowSelect choice={choice} disabled={p.busy} />
-        <button type="submit" className="btn btn-secondary has-icon" title={p.submitTitle} disabled={!canSubmit}>
-          {local ? <Sparkles className="i" /> : <Send className="i" />}
-          {p.submitLabel}
-        </button>
-      </form>
+        </form>
+      </>}
     </section>
   );
 }

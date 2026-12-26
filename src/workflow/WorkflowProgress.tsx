@@ -81,7 +81,7 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
   const parts = run.status === "waiting_children" && graph ? run.children.filter((c) => c.graph === graph) : [];
   const done = parts.filter((c) => c.status === "completed").length;
   const running = parts.filter((c) => c.status === "running").length;
-  const parallel = parts.length && graph === "module" && run.workerCapacity
+  const parallel = parts.length > 1 && run.workerCapacity
     ? t("运行中 {active}，并发上限 {limit}", { active: String(running), limit: String(run.workerCapacity) })
     : "";
   const lines = wf.events.map((e) => eventLine(e, run.nodes, t)).filter((l): l is { text: string; bad: boolean } => !!l);

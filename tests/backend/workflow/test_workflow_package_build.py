@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -120,6 +122,21 @@ def test_the_front_holds_nothing_of_the_package_that_is_not_public():
     assert len(text.encode()) < 8_000
 
 
+def test_the_page_tests_have_the_front_of_this_sample():
+    kept = Path(__file__).parents[2] / "fixtures/workflowPackageFront.json"
+    assert json.loads(kept.read_text(encoding="utf-8")) == public(fx.read_sample())
+
+
+def test_a_step_exports_what_the_runs_it_starts_let_out():
+    def step(exports, *runs):
+        return SimpleNamespace(written=None, kind=SimpleNamespace(exports=lambda written: exports, runs=lambda written: runs))
+
+    graphs = {"page": SimpleNamespace(steps={"paint": step(False), "store": step(True)}), "cover": SimpleNamespace(steps={"front": step(False)}),
+              "book": SimpleNamespace(steps={"pages": step(False, "page")})}
+    assert [reader.lets_out(step(False, *runs), graphs) for runs in ((), ("cover",), ("page",), ("cover", "book"))] == [False, False, True, True]
+    assert reader.lets_out(step(True, "cover"), graphs)
+
+
 def test_the_front_says_where_steps_lead_stop_and_what_is_sent():
     front = public(fx.read_sample())
     main = {one["id"]: one for one in front["graphs"]["main"]["steps"]}
@@ -127,6 +144,7 @@ def test_the_front_says_where_steps_lead_stop_and_what_is_sent():
     assert {name: one["stop"] for name, one in main.items() if one["stop"]} == {"agree": "always", "look": "every", "sample": "key", "accept": "key"}
     assert main["plan"]["reads"] == ["note"] and main["pages"]["reads"] == ["items"] and main["order"]["reads"] == []
     assert main["parts"]["runs"] == ["cover"] and main["pages"]["runs"] == ["page"]
+    assert [name for name, one in main.items() if one["exports"]] == ["keep", "also", "hand"]
     assert front["cloud"]["first"] == ["measure"] and set(front["cloud"]["steps"]) == {"measure"}
     sent = front["cloud"]["steps"]["measure"]
     assert set(sent) == {"calculation", "sends", "values"} and sent["calculation"] == "layout-1" and sent["values"] == {
@@ -380,6 +398,62 @@ def test_going_back_to_a_list_without_naming_an_entry_makes_all_again():
     with pytest.raises(Problem) as refused:
         build.reopen(front, "main", "order", {}, latest, {"note": "darker"})
     assert refused.value.code == "WORKFLOW_SAID_UNREAD"
+
+
+# ---------------------------------------------------------------- what the page is told of a run
+
+def told(one: Guide) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    detail = one.rt.detail(one.run)
+    return detail, {node["id"]: node for node in detail["nodes"]}
+
+
+def test_the_page_knows_what_a_step_hears_and_which_entries_can_be_named(guide):
+    one = guide()
+    one.start()
+    nodes = told(one)[1]
+    assert (nodes["plan"]["hears"], nodes["order"]["hears"], nodes["pages"]["hears"]) == (["note"], [], ["items"])
+    assert [name for name, node in nodes.items() if node["exports"]] == ["keep", "also", "hand"]
+    assert nodes["pages"]["entries"] == nodes["parts"]["entries"] == [], "nothing is made yet"
+    (title, lead) = told(one)[0]["interrupts"][0]["data"]["fields"]
+    assert (title["least"], title["most"], title["box"], title["value"]) == (1, 60, "text", "Guide")
+    assert (lead["type"], [option["id"] for option in lead["options"]], lead["value"]) == ("select", ["cup", "pan", "jug"], None)
+    one.answer(**AGREED)
+    nodes = told(one)[1]
+    assert nodes["pages"]["entries"] == [{"key": key, "title": f"A {key}"} for key in ("cup", "pan", "jug")]
+    assert [entry["key"] for entry in nodes["parts"]["entries"]] == ["cover", "voice"] and nodes["parts"]["entries"][0]["title"] in ("封面", "Cover")
+    assert nodes["looks"]["entries"] == [], "it hears a note alone"
+
+
+def test_the_page_is_shown_what_a_step_made_and_what_was_handed_over(guide, tmp_path):
+    def handed(step):
+        folder = step.ctx.new_dir() / "Kitchen"
+        folder.mkdir()
+        for name in ("sheet.png", "table.json", "title.wav"):
+            (folder / name).write_bytes(b"made up")
+        (folder.parent / "Kitchen.zip").write_bytes(b"made up")
+        return {"folder": str(folder), "archive": {"type": "file", "path": str(folder.parent / "Kitchen.zip")}}
+
+    remarks = [{"key": str(n), "note": "too close to the edge " * 20} for n in range(6)]
+
+    def longer(doc, files):
+        doc["types"]["remark"]["properties"]["note"]["maxLength"] = 600
+
+    one = guide(longer, hand=handed, order=lambda step: {**fx.GOOD["order"](step), "remarks": remarks})
+    one.start()
+    assert told(one)[0]["deliveries"] == []
+    one.answer(**AGREED)
+    assert one.status() == "completed", one.settled()["error"]
+    (delivery,) = told(one)[0]["deliveries"]
+    assert (delivery["name"], [(file["name"], file["kind"]) for file in delivery["files"]]) == (
+        "Kitchen", [("sheet.png", "picture"), ("table.json", "file"), ("title.wav", "sound")])
+    base = one.rt.tree_dir(one.run)
+    assert all((base / path).is_file() for path in (delivery["archive"], *(file["src"] for file in delivery["files"])))
+    # The result alone, not how the base keeps it, and all of it.
+    (made,) = one.rt.node_outputs(one.run, ["order"])["order"]["items"]
+    assert set(made["values"]) == {"entries", "paper", "faults", "remarks"} and made["values"]["remarks"] == remarks
+    # Gone from the folder, it is said to be gone.
+    (base / delivery["archive"]).unlink()
+    assert told(one)[0]["deliveries"][0]["archive"] is None
 
 
 # ---------------------------------------------------------------- what the loader puts in front, and the form

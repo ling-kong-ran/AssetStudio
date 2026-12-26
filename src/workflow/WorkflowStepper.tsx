@@ -3,8 +3,10 @@ import { Check, CircleAlert, CircleDashed, Hand, LayoutGrid, Pause, Play, Rotate
 import { useT } from "../i18n";
 import { Popover } from "./Popover";
 import { clock, ModePicker, modeLabel } from "./ui";
+import GoBack, { hearsAnything } from "./GoBack";
 import { StageOutputs } from "./NodeOutputs";
 import { PartList, partsWith } from "./PartActions";
+import { ExportedNote, UseChip } from "./RunUse";
 import { whoOf } from "./WorkflowChart";
 import type { WorkflowFlow } from "./flow";
 import type { WorkflowController } from "./useWorkflow";
@@ -85,18 +87,17 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
           const reached = s.state !== "todo";
           const mark = s.state === "done" ? <Check className="i" /> : s.state === "run" ? (run?.status === "cancelled" ? <Pause className="i" /> : <span className="spinner sm is-spinning" aria-hidden="true" />)
             : s.state === "wait" ? <i className="wf-tally" /> : s.state === "fail" ? <CircleAlert className="i" /> : run ? <CircleDashed className="i" /> : <span className="num">{i + 1}</span>;
+          const word = s.state === "wait" ? (s.hold === "interrupted" ? t("已中断") : s.hold === "action" ? t("等你操作") : t("待确认"))
+            : s.state === "fail" ? t("没通过") : s.state === "skipped" ? t("已跳过") : "";
           const say = s.state === "done" ? <span className="num">{clock(s.seconds)}</span>
             : s.state === "run" ? <span className="num">{s.done}/{s.nodes.length}</span>
-              : s.state === "wait" ? (s.hold === "interrupted" ? t("已中断") : s.hold === "action" ? t("等你操作") : t("待确认"))
-                : s.state === "fail" ? t("没通过") : s.state === "skipped" ? t("已跳过")
-                  : s.nodes.some((n) => n.stops) ? <Hand className="i xs wf-hand" aria-label={t("会停下等你确认")} /> : null;
+              : word || (s.nodes.some((n) => n.stops) ? <Hand className="i xs wf-hand" aria-label={t("会停下等你确认")} /> : null);
           const open = pop?.kind === "stage" && pop.id === s.stage.id;
           const card = s.state !== "wait";
           const inner = (
             <>
-              <span className="wf-mark">{mark}</span>
-              <span className="wf-lbl">{s.stage.label}</span>
-              {say && <span className="wf-say">{say}</span>}
+              <span className="wf-mark" title={word || undefined}>{mark}</span>
+              <span className="wf-said" title={[s.stage.label, word].filter(Boolean).join(" · ")}><span className="wf-lbl">{s.stage.label}</span>{say && <span className="wf-say">{say}</span>}</span>
             </>
           );
           const cls = `wf-step is-${s.state}${open ? " is-open" : ""}`;
@@ -120,6 +121,7 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
       </ol>
       {error && <span className="tag bad" role="alert" title={error}>{t("没有保存")}</span>}
       {wf.offline && <span className="wf-offline" role="status"><span className="spinner sm is-spinning" aria-hidden="true" />{t("正在重新连接…")}</span>}
+      <UseChip wf={wf} />
       <label className="check-row wf-hands" title={run ? t("AI 自己审核和返工，中途不停") : t("AI 自己审核和返工，中途不停。以后用它开始的都这样")}>
         <span>{t("无人托管")}</span>
         <input type="checkbox" aria-label={t("无人托管")} checked={hands} onChange={(e) => void flow.setMode(e.target.checked ? "auto" : "key")} />
@@ -147,16 +149,12 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
             : picked?.state === "todo" ? <AheadBody info={picked} />
             : picked && <StageBody wf={wf} info={picked} disabled={running || wf.busy}
                 onOutputs={() => { setOutputs(picked); setPop(null); }}
-                onRerun={() => {
-                  setPop(null);
-                  const target = picked.stage.rerunNodeId === undefined ? picked.nodes[0]?.id : picked.stage.rerunNodeId;
-                  if (target) void wf.rollback(target);
-                }} />}
+                onSent={() => setPop(null)} />}
         </Popover>
       )}
       {run && outputs && (
         <StageOutputs runId={run.id} nodes={outputs.nodes.map((n) => n.id)} title={t("{name}的产出", { name: outputs.stage.label })}
-          stamp={outputs.nodes.map((n) => `${n.status}${n.times}${n.progress?.done ?? ""}`).join("|")} onClose={() => setOutputs(null)} />
+          stamp={outputs.nodes.map((n) => `${n.status}${n.times}${n.progress?.done ?? ""}`).join("|")} done={outputs.state === "done"} onClose={() => setOutputs(null)} />
       )}
     </div>
   );
@@ -184,9 +182,12 @@ function AheadBody({ info }: { info: StepInfo }) {
   );
 }
 
-function StageBody({ wf, info, onRerun, onOutputs, disabled }: { wf: WorkflowController; info: StepInfo; onRerun: () => void; onOutputs: () => void; disabled: boolean }) {
+function StageBody({ wf, info, onSent, onOutputs, disabled }: { wf: WorkflowController; info: StepInfo; onSent: () => void; onOutputs: () => void; disabled: boolean }) {
   const t = useT();
-  const done = info.state === "done" && info.stage.rerunNodeId !== null;
+  const [saying, setSaying] = useState(false);
+  const target = info.stage.rerunNodeId === undefined ? info.nodes[0]?.id : info.stage.rerunNodeId;
+  const node = info.nodes.find((n) => n.id === target);
+  const done = info.state === "done" && info.stage.rerunNodeId !== null && !wf.run?.ended && !wf.exported;
   const steps = info.nodes.map((n) => n.id);
   const parts = partsWith(wf, steps).length > 0;
   return (
@@ -195,10 +196,11 @@ function StageBody({ wf, info, onRerun, onOutputs, disabled }: { wf: WorkflowCon
       <p>{t("{done}/{total} 个步骤已完成", { done: info.done, total: info.nodes.length })}</p>
       <button type="button" className="btn btn-primary has-icon" onClick={onOutputs}><LayoutGrid className="i" />{t("查看产出")}</button>
       {info.state === "fail" && wf.run?.recoverable && <button type="button" className="btn btn-secondary has-icon" disabled={wf.busy} onClick={() => void wf.recover()}><Play className="i" />{t("重试")}</button>}
-      {done && <button type="button" className="btn btn-secondary has-icon" disabled={disabled} onClick={onRerun}><RotateCcw className="i" />{t("从这一步重新运行")}</button>}
-      {done && <div className="wf-fine">{disabled ? t("正在运行时不能回退，先停止或等它停下来。") : t("这一步和后面的步骤会重跑，前面的结果保留。")}</div>}
-      {parts && <><PartList wf={wf} steps={steps} />
-        <div className="wf-fine">{t("只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。")}</div></>}
+      {done && saying && node ? <GoBack wf={wf} node={node} disabled={disabled} onSent={onSent} />
+        : done && <button type="button" className="btn btn-secondary has-icon" disabled={disabled} onClick={() => { if (hearsAnything(node)) setSaying(true); else { onSent(); if (target) void wf.rollback(target); } }}><RotateCcw className="i" />{t("从这一步重新运行")}</button>}
+      {done && !(saying && node) && <div className="wf-fine">{disabled ? t("正在运行时不能回退，先停止或等它停下来。") : t("这一步和后面的步骤会重跑，前面的结果保留。")}</div>}
+      {parts && <PartList wf={wf} steps={steps} />}
+      {wf.exported ? (info.state === "done" || parts) && <ExportedNote /> : parts && <div className="wf-fine">{t("只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。")}</div>}
     </>
   );
 }

@@ -76,7 +76,7 @@ export default function AudioReview({ request, kept, onKeep, onZoom }: { request
           return (
             <article key={item.id} className={"wf-card" + (keep ? " is-kept" : "")} data-item={item.id}>
               <div className="wf-card-head">
-                <span className="wf-card-name">{item.label}</span>
+                <span className="wf-card-name" title={item.label}>{item.label}</span>
                 {typeof loudness === "number" && <span className="wf-size num" title={t("响度")}>{formatNumber(loudness, { maximumFractionDigits: 1 })} LUFS</span>}
                 <button type="button" className={"btn has-icon wf-keep " + (keep ? "is-on" : "btn-secondary")} aria-pressed={keep} onClick={() => onKeep(item, !keep)}>
                   {keep ? <SquareCheckBig className="i" /> : <Square className="i" />}{t("留下这条")}

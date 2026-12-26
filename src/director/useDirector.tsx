@@ -59,7 +59,7 @@ import { useBuiltSet } from "../scene/useBuiltSet";
 import { useInterfaces } from "../scene/useInterfaces";
 import { useTrack } from "../scene/useTrack";
 import { startStudioRun } from "../workflow/start";
-import { chosenWorkflow } from "../workflow/definitions";
+import { workflowWithoutForm } from "../workflow/definitions";
 import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
 import { askWhatToLeaveOut } from "./leaveOut";
 import type { UnreadableSfx } from "../sfx/model";
@@ -1108,7 +1108,7 @@ export function useDirector(input: DirectorInput) {
     async (target: PublishTarget) => {
       const asked = exported(target);
       try {
-        const workflow = await chosenWorkflow("scene", "action");
+        const workflow = await workflowWithoutForm("scene", "action");
         await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { ...asked, ...agreed }, asked.name));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));

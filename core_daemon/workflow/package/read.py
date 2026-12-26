@@ -817,14 +817,8 @@ class _Reader:
         A way back is said once, where it begins, and not for every step that would run again because of it."""
         behind = {name: {step: _behind(graph, step) for step in graph.steps} for name, graph in self.graphs.items()}
         without = {name: {step: _reached(graph, graph.entry, step) for step in graph.steps} for name, graph in self.graphs.items()}
-        letting_out: dict[str, bool] = {}
         found: dict[str, str] = {}
         whole: set[str] = set()
-
-        def lets_out(name: str) -> bool:
-            if name not in letting_out:
-                letting_out[name] = any(step.kind.exports(step.written) or any(map(lets_out, _runs(step))) for step in self.graphs[name].steps.values())
-            return letting_out[name]
 
         def hold(graph: Graph, names: Iterable[str], by: str) -> None:
             for step in (graph.steps[name] for name in names):
@@ -841,7 +835,7 @@ class _Reader:
 
         for graph in self.graphs.values():
             for step in graph.steps.values():
-                beside = any(map(lets_out, _runs(step)))
+                beside = _runs_let_out(step, self.graphs)
                 if beside or step.kind.exports(step.written):
                     after, before = behind[graph.name], without[graph.name][step.id]
                     hold(graph, [*([step.id] if beside else []),
@@ -884,6 +878,15 @@ class _Reader:
 def _runs(step: StepSpec) -> list[str]:
     """The graphs of the package this step runs."""
     return [name for name in step.kind.runs(step.written) if name]
+
+
+def _runs_let_out(step: StepSpec, graphs: Mapping[str, Graph]) -> bool:
+    return any(lets_out(one, graphs) for name in _runs(step) for one in graphs[name].steps.values())
+
+
+def lets_out(step: StepSpec, graphs: Mapping[str, Graph]) -> bool:
+    """Whether this step, or a run it starts, lets something of the result out."""
+    return step.kind.exports(step.written) or _runs_let_out(step, graphs)
 
 
 def _behind(graph: Graph, start: str) -> dict[str, None]:

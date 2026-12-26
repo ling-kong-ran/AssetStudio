@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../useProduction";
 import { workflowApi } from "./api";
-import { AGAIN_MS, paidBlock, useDefinition, type WorkflowOffer } from "./definitions";
+import { AGAIN_MS, useDefinition, type WorkflowOffer } from "./definitions";
 import type { WorkflowController } from "./useWorkflow";
 import type { PolicyMode, WorkflowDefaults, WorkflowDefinition, WorkflowNode, WorkflowPolicy, WorkflowRunDetail, WorkflowStage } from "./types";
 
@@ -31,9 +31,22 @@ export function runFlow(wf: WorkflowController): WorkflowFlow | null {
 export function planNodes(def: WorkflowDefinition, policy: Pick<WorkflowPolicy, "mode" | "stops">): WorkflowNode[] {
   const asked = policy.mode === "key" ? def.keyStops : policy.mode === "every" ? def.everyStops : [];
   return def.nodes.map((n) => ({
-    ...n, status: "pending", startedAt: null, seconds: null, times: 0, progress: null,
+    ...n, status: "pending", startedAt: null, seconds: null, times: 0, progress: null, entries: [],
     stops: n.canReview && (policy.mode === "custom" ? policy.stops[n.id] === true : asked.includes(n.id)),
   }));
+}
+
+/** Whether a run goes on from a step to letting its result out without asking the person once more. */
+export function exportsNext({ definition, nodes }: WorkflowFlow, nodeId: string): boolean {
+  const ways = new Map(definition?.nodes.map((n) => [n.id, n.nextNodes ?? []]));
+  const seen = new Set<string>();
+  const from = (id: string): boolean => (ways.get(id) ?? []).some((next) => {
+    if (seen.has(next)) return false;
+    seen.add(next);
+    const node = nodes.find((n) => n.id === next);
+    return !!node && (node.exports || (!node.stops && from(next)));
+  });
+  return from(nodeId);
 }
 
 const DEFAULTS_EVENT = "assetstudio:workflow-defaults";
@@ -45,10 +58,10 @@ export async function saveDefaults(change: Partial<WorkflowDefaults>): Promise<W
   return saved;
 }
 
-/** A workflow of the workshop as it would run next, or null while it is not there or cannot be used. What is set here
+/** A workflow of the workshop as it would run next, or null while it is not there. What is set here
  *  holds for every run of it started from now on. */
 export function usePlan(offer: WorkflowOffer | null): { flow: WorkflowFlow | null; error: string } {
-  const id = offer && !(offer.paid && paidBlock(offer.paid)) ? offer.id : null;
+  const id = offer?.id ?? null;
   const { definition, error: unopened } = useDefinition(id);
   const [defaults, setDefaults] = useState<WorkflowDefaults | null>(null);
   const [error, setError] = useState("");

@@ -613,6 +613,12 @@
       "src/main.tsx"
     ]
   },
+  "Blender": {
+    "text": "Blender",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
   "Blender {version} 已就绪": {
     "text": "Blender {version} 已就绪",
     "params": [
@@ -1144,6 +1150,16 @@
       "src/App.tsx"
     ]
   },
+  "{field}：{reason}": {
+    "text": "{field}：{reason}",
+    "params": [
+      "field",
+      "reason"
+    ],
+    "files": [
+      "src/workflow/StartForm.tsx"
+    ]
+  },
   "{fps} FPS · {n} 帧": {
     "text": "{fps} FPS · {n} 帧",
     "params": [
@@ -1375,6 +1391,16 @@
       "src/Inspector.tsx"
     ]
   },
+  "{name} · {price} 点": {
+    "text": "{name} · {price} 点",
+    "params": [
+      "name",
+      "price"
+    ],
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
+    ]
+  },
   "{name} · 拖到场景里使用": {
     "text": "{name} · 拖到场景里使用",
     "params": [
@@ -1464,6 +1490,7 @@
       "name"
     ],
     "files": [
+      "src/workflow/GoBack.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
@@ -1801,6 +1828,7 @@
     ],
     "plural": true,
     "files": [
+      "src/workflow/DeliveryCard.tsx",
       "src/workflow/NodeOutputs.tsx"
     ]
   },
@@ -2364,7 +2392,45 @@
     "files": [
       "src/AssetLibrary.tsx",
       "src/ModelPresets.tsx",
-      "src/presets.tsx"
+      "src/presets.tsx",
+      "src/workflow/PaidFacts.tsx",
+      "src/workflow/WorkflowPicker.tsx"
+    ]
+  },
+  "{price} 点 · 可退回": {
+    "text": "{price} 点 · 可退回",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "{price} 点 · 已使用": {
+    "text": "{price} 点 · 已使用",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "{price} 点 · 已导出": {
+    "text": "{price} 点 · 已导出",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "{price} 点 · 正在计算": {
+    "text": "{price} 点 · 正在计算",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "{rate} 倍速播放": {
@@ -2650,6 +2716,16 @@
       "src/scene/useSceneSounds.ts"
     ]
   },
+  "「{name}」用不了，这里要的是 {endings}": {
+    "text": "「{name}」用不了，这里要的是 {endings}",
+    "params": [
+      "name",
+      "endings"
+    ],
+    "files": [
+      "src/workflow/AskedFields.tsx"
+    ]
+  },
   "「{name}」的修改还没有存，打开别的声音会丢掉它们。继续吗？": {
     "text": "「{name}」的修改还没有存，打开别的声音会丢掉它们。继续吗？",
     "params": [
@@ -2675,6 +2751,15 @@
     ],
     "files": [
       "src/sfx/LayerDesk.tsx"
+    ]
+  },
+  "「{name}」的表单": {
+    "text": "「{name}」的表单",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/StartForm.tsx"
     ]
   },
   "「{name}」跟着「{row}」走": {
@@ -2715,6 +2800,15 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "「{step}」开始之前结束会退回点数，之后不退。": {
+    "text": "「{step}」开始之前结束会退回点数，之后不退。",
+    "params": [
+      "step"
+    ],
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "「{text}」的 {language} 译文": {
     "text": "「{text}」的 {language} 译文",
     "params": [
@@ -2729,6 +2823,12 @@
     "text": "一个 .blend 文件，打开就能播放",
     "files": [
       "src/director/SceneExport.tsx"
+    ]
+  },
+  "一个 Agent 程序": {
+    "text": "一个 Agent 程序",
+    "files": [
+      "src/workflow/needs.tsx"
     ]
   },
   "一句话说明适用情境": {
@@ -3156,6 +3256,15 @@
       "src/presets.tsx"
     ]
   },
+  "下面任何一步开始之前结束会退回点数，之后不退：{steps}。": {
+    "text": "下面任何一步开始之前结束会退回点数，之后不退：{steps}。",
+    "params": [
+      "steps"
+    ],
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "下颌": {
     "text": "下颌",
     "files": [
@@ -3219,6 +3328,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "不指定": {
+    "text": "不指定",
+    "files": [
+      "src/workflow/AskedFields.tsx"
+    ]
+  },
   "不支持的属性或值：{key}": {
     "text": "不支持的属性或值：{key}",
     "params": [
@@ -3259,6 +3374,12 @@
     "text": "不绑定（自由场景坐标）",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "不结束": {
+    "text": "不结束",
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "不能修改图层的 {field}。": {
@@ -3383,6 +3504,12 @@
     "text": "中景",
     "files": [
       "src/scene/framings.ts"
+    ]
+  },
+  "中途重试、重画不另收。": {
+    "text": "中途重试、重画不另收。",
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "中间平地半径": {
@@ -3579,6 +3706,12 @@
     "text": "交付的内容",
     "files": [
       "src/uivector/DeliverDialog.tsx"
+    ]
+  },
+  "交付的文件已经不在了": {
+    "text": "交付的文件已经不在了",
+    "files": [
+      "src/workflow/DeliveryCard.tsx"
     ]
   },
   "交换 .glb": {
@@ -3877,6 +4010,7 @@
   "从这一步重新运行": {
     "text": "从这一步重新运行",
     "files": [
+      "src/workflow/GoBack.tsx",
       "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
@@ -3964,6 +4098,22 @@
     "text": "价格",
     "files": [
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "价格从 {before} 点变成了 {now} 点，还没有开始。同意新价格就再点一次开始。": {
+    "text": "价格从 {before} 点变成了 {now} 点，还没有开始。同意新价格就再点一次开始。",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "src/workflow/PaidStart.tsx"
+    ]
+  },
+  "价格和说明": {
+    "text": "价格和说明",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "价格已变更，请刷新后重新选择": {
@@ -4186,7 +4336,15 @@
     "plural": true,
     "files": [
       "src/settings/DropsPane.tsx",
-      "src/settings/PlansPane.tsx"
+      "src/settings/PlansPane.tsx",
+      "src/workflow/RunUse.tsx",
+      "src/workflow/StartForm.tsx"
+    ]
+  },
+  "余额没有读到": {
+    "text": "余额没有读到",
+    "files": [
+      "src/workflow/StartForm.tsx"
     ]
   },
   "作为新场景加入": {
@@ -4238,6 +4396,15 @@
     ],
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "使用 Python 模块 {name}": {
+    "text": "使用 Python 模块 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "使用 {n} 次": {
@@ -4325,6 +4492,15 @@
       "src/workflow/WorkflowChart.tsx"
     ]
   },
+  "保存 {name}": {
+    "text": "保存 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/Shown.tsx"
+    ]
+  },
   "保存中…": {
     "text": "保存中…",
     "files": [
@@ -4348,6 +4524,12 @@
     "text": "保存到 3D 模型库",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "保存压缩包": {
+    "text": "保存压缩包",
+    "files": [
+      "src/workflow/DeliveryCard.tsx"
     ]
   },
   "保存场景": {
@@ -4998,6 +5180,12 @@
       "src/motion/CharacterSet.tsx"
     ]
   },
+  "先选一个": {
+    "text": "先选一个",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "先选声音的种类": {
     "text": "先选声音的种类",
     "files": [
@@ -5427,6 +5615,12 @@
       "src/McpReviewModal.tsx"
     ]
   },
+  "关闭大窗口": {
+    "text": "关闭大窗口",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "关闭对照": {
     "text": "关闭对照",
     "files": [
@@ -5477,6 +5671,7 @@
       "src/MotionStudio.tsx",
       "src/WorkshopComposer.tsx",
       "src/settings/shared.tsx",
+      "src/workflow/PaidStart.tsx",
       "src/workflow/useWorkflowSurface.tsx"
     ]
   },
@@ -5707,6 +5902,12 @@
     "text": "写明什么会变",
     "files": [
       "src/scene/shots.ts"
+    ]
+  },
+  "写补充说明": {
+    "text": "写补充说明",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "冰川蓝": {
@@ -6020,6 +6221,15 @@
     "text": "列数",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "列表没有重新读到：{message}": {
+    "text": "列表没有重新读到：{message}",
+    "params": [
+      "message"
+    ],
+    "files": [
+      "src/workflow/PaidStart.tsx"
     ]
   },
   "列表里有不能用的内容": {
@@ -6495,6 +6705,15 @@
       "src/settings/StoragePane.tsx",
       "src/shell/FormatFields.tsx",
       "src/uivector/UiFields.tsx"
+    ]
+  },
+  "到 {date} 还没有接着做，它会自动结束，点数也会退回。": {
+    "text": "到 {date} 还没有接着做，它会自动结束，点数也会退回。",
+    "params": [
+      "date"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "到「{name}」时": {
@@ -7245,6 +7464,12 @@
       "src/director/SoundFields.tsx"
     ]
   },
+  "去设置": {
+    "text": "去设置",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
   "去试听": {
     "text": "去试听",
     "files": [
@@ -7431,6 +7656,12 @@
       "src/director/SceneExport.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
+    ]
+  },
+  "发送到服务器的内容": {
+    "text": "发送到服务器的内容",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "发送前确认——以下为将发送给官方的全部内容：": {
@@ -7733,6 +7964,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "只发送这里列出的内容，其他的都留在这台电脑上。": {
+    "text": "只发送这里列出的内容，其他的都留在这台电脑上。",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "只听「{name}」": {
     "text": "只听「{name}」",
     "params": [
@@ -7930,6 +8167,13 @@
     "files": [
       "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
+  "可不填": {
+    "text": "可不填",
+    "files": [
+      "src/workflow/AskedFields.tsx",
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "可以，永久有效": {
@@ -8451,6 +8695,13 @@
       "src/vfxLabels.ts"
     ]
   },
+  "否": {
+    "text": "否",
+    "files": [
+      "src/workflow/Shown.tsx",
+      "src/workflow/fields.ts"
+    ]
+  },
   "含蒙皮": {
     "text": "含蒙皮",
     "files": [
@@ -8501,6 +8752,12 @@
     "text": "启动更新失败",
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "启动程序": {
+    "text": "启动程序",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "吸管": {
@@ -8733,6 +8990,12 @@
     "text": "固定机位",
     "files": [
       "src/director/ShotInspector.tsx"
+    ]
+  },
+  "固定的值": {
+    "text": "固定的值",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "固定距离": {
@@ -9117,6 +9380,12 @@
     "text": "在哪里停",
     "files": [
       "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
+  "在大窗口里看": {
+    "text": "在大窗口里看",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "在工坊中打开": {
@@ -9602,7 +9871,7 @@
   "填写": {
     "text": "填写",
     "files": [
-      "src/workflow/InterruptOverlay.tsx"
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "填写世界观、美术风格、比例基准或命名约定": {
@@ -10406,6 +10675,12 @@
       "src/director/SoundFields.tsx"
     ]
   },
+  "它的脚本会": {
+    "text": "它的脚本会",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "它还没有声音。加一个，再选它在动作的哪一刻响，例如每次脚落地。": {
     "text": "它还没有声音。加一个，再选它在动作的哪一刻响，例如每次脚落地。",
     "files": [
@@ -10752,6 +11027,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "对话模型": {
+    "text": "对话模型",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
   "对象操作": {
     "text": "对象操作",
     "files": [
@@ -10915,6 +11196,12 @@
       "src/SceneDialog.tsx"
     ]
   },
+  "导出之前结束会退回点数，之后不退。": {
+    "text": "导出之前结束会退回点数，之后不退。",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "导出云端动作「{name}」需要登录账号。": {
     "text": "导出云端动作「{name}」需要登录账号。",
     "params": [
@@ -10952,6 +11239,13 @@
     "text": "导出动作",
     "files": [
       "src/MotionExportModal.tsx"
+    ]
+  },
+  "导出后这次制作就结束，不能再重做": {
+    "text": "导出后这次制作就结束，不能再重做",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx",
+      "src/workflow/WorkflowGraph.tsx"
     ]
   },
   "导出场景": {
@@ -11263,7 +11557,8 @@
   "展开": {
     "text": "展开",
     "files": [
-      "src/uivector/UiLayers.tsx"
+      "src/uivector/UiLayers.tsx",
+      "src/workflow/StartForm.tsx"
     ]
   },
   "展开 Sequencer": {
@@ -11350,6 +11645,22 @@
     "text": "展开时间轴",
     "files": [
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "展开表单": {
+    "text": "展开表单",
+    "files": [
+      "src/workflow/StartForm.tsx"
+    ]
+  },
+  "展开表单，还有 {n} 项要填": {
+    "text": "展开表单，还有 {n} 项要填",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/StartForm.tsx"
     ]
   },
   "展开试动": {
@@ -11758,6 +12069,15 @@
     "text": "已交付",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "已交付：{name}": {
+    "text": "已交付：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/DeliveryCard.tsx"
     ]
   },
   "已从整图生成单件特写，再根据特写和原图生成四视图": {
@@ -12472,6 +12792,12 @@
     "text": "已导出，在别的软件里改完后点「导入改好的」。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "已导出，这次制作结束。导出的文件可以用别的工具修改；要重新做请再开始一次": {
+    "text": "已导出，这次制作结束。导出的文件可以用别的工具修改；要重新做请再开始一次",
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "已将 {n} 组特效发送到场景导演台": {
@@ -13227,6 +13553,12 @@
       "src/Timeline.tsx"
     ]
   },
+  "已结束，点数已退回": {
+    "text": "已结束，点数已退回",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "已解锁": {
     "text": "已解锁",
     "files": [
@@ -13328,7 +13660,8 @@
   "已选": {
     "text": "已选",
     "files": [
-      "src/settings/PlansPane.tsx"
+      "src/settings/PlansPane.tsx",
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "已选 {name}": {
@@ -13971,6 +14304,21 @@
       "src/sfx/labels.ts"
     ]
   },
+  "开始 · {price} 点": {
+    "text": "开始 · {price} 点",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/PaidStart.tsx"
+    ]
+  },
+  "开始之前还要准备好：": {
+    "text": "开始之前还要准备好：",
+    "files": [
+      "src/workflow/PaidStart.tsx"
+    ]
+  },
   "开始后留在原地": {
     "text": "开始后留在原地",
     "files": [
@@ -14006,6 +14354,12 @@
     ],
     "files": [
       "src/workflow/LiveFeed.tsx"
+    ]
+  },
+  "开着的 AssetStudio 窗口": {
+    "text": "开着的 AssetStudio 窗口",
+    "files": [
+      "src/workflow/needs.tsx"
     ]
   },
   "开通商业授权": {
@@ -14840,6 +15194,18 @@
       "src/scene/setLabels.ts"
     ]
   },
+  "我们的服务器已经算出了结果，点数不再退回。": {
+    "text": "我们的服务器已经算出了结果，点数不再退回。",
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "我们的服务器正在计算。算出来以后点数不再退回；没有算出来，就还能退回。": {
+    "text": "我们的服务器正在计算。算出来以后点数不再退回；没有算出来，就还能退回。",
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
   "我的作品": {
     "text": "我的作品",
     "files": [
@@ -15087,6 +15453,12 @@
     "text": "打开模型后可以拖动部件试试。",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "打开浏览器": {
+    "text": "打开浏览器",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "打开源文件": {
@@ -15858,6 +16230,12 @@
       "src/settings/PlansPane.tsx"
     ]
   },
+  "按表单的选择还需要": {
+    "text": "按表单的选择还需要",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "按视口红圈标注修改模型": {
     "text": "按视口红圈标注修改模型",
     "files": [
@@ -16162,7 +16540,8 @@
     "text": "提交中",
     "files": [
       "src/FrameNotesDrawer.tsx",
-      "src/WorkshopComposer.tsx"
+      "src/WorkshopComposer.tsx",
+      "src/workflow/PaidStart.tsx"
     ]
   },
   "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。": {
@@ -16540,6 +16919,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "支持的电脑": {
+    "text": "支持的电脑",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "收尖": {
     "text": "收尖",
     "files": [
@@ -16550,7 +16935,8 @@
     "text": "收起",
     "files": [
       "src/motion/MotionInspector.tsx",
-      "src/settings/EngineFoldersSection.tsx"
+      "src/settings/EngineFoldersSection.tsx",
+      "src/workflow/StartForm.tsx"
     ]
   },
   "收起 AI 助手": {
@@ -16630,6 +17016,12 @@
     "text": "收起自定义",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "收起表单": {
+    "text": "收起表单",
+    "files": [
+      "src/workflow/StartForm.tsx"
     ]
   },
   "收起试动": {
@@ -16810,9 +17202,12 @@
     ],
     "files": [
       "src/workflow/AudioReview.tsx",
+      "src/workflow/DeliveryCard.tsx",
       "src/workflow/InterruptOverlay.tsx",
       "src/workflow/NodeOutputs.tsx",
-      "src/workflow/StageApprovalBar.tsx"
+      "src/workflow/Shown.tsx",
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/ui.tsx"
     ]
   },
   "放大{label}": {
@@ -16982,6 +17377,12 @@
     "plural": true,
     "files": [
       "src/uivector/DeliverDialog.tsx"
+    ]
+  },
+  "整体": {
+    "text": "整体",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "整体缩放 ({scale}x)": {
@@ -17750,6 +18151,13 @@
       "src/Inspector.tsx"
     ]
   },
+  "是": {
+    "text": "是",
+    "files": [
+      "src/workflow/Shown.tsx",
+      "src/workflow/fields.ts"
+    ]
+  },
   "是否前往登录页面？": {
     "text": "是否前往登录页面？",
     "files": [
@@ -17831,6 +18239,16 @@
     ],
     "files": [
       "src/settings/EngineFoldersSection.tsx"
+    ]
+  },
+  "显示全部 {n} 行": {
+    "text": "显示全部 {n} 行",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/Shown.tsx"
     ]
   },
   "显示前后几帧的姿态": {
@@ -17962,8 +18380,7 @@
   "暂不可用": {
     "text": "暂不可用",
     "files": [
-      "src/sceneActors.ts",
-      "src/workflow/definitions.ts"
+      "src/sceneActors.ts"
     ]
   },
   "暂不登录": {
@@ -18339,6 +18756,37 @@
       "src/sfx/labels.ts"
     ]
   },
+  "最多 {n} 个字": {
+    "text": "最多 {n} 个字",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/fields.ts"
+    ]
+  },
+  "最多 {n} 个文件，没有加入：{names}": {
+    "text": "最多 {n} 个文件，没有加入：{names}",
+    "params": [
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/AskedFields.tsx"
+    ]
+  },
+  "最多 {n} 项": {
+    "text": "最多 {n} 项",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/fields.ts"
+    ]
+  },
   "最多三句话说明具体经验": {
     "text": "最多三句话说明具体经验",
     "files": [
@@ -18500,6 +18948,12 @@
     "plural": true,
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "有一项还空着": {
+    "text": "有一项还空着",
+    "files": [
+      "src/workflow/fields.ts"
     ]
   },
   "有动作已从素材库删除，请移除它": {
@@ -19168,6 +19622,15 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
+  "来自：{names}": {
+    "text": "来自：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "松手入舞台": {
     "text": "松手入舞台",
     "files": [
@@ -19268,6 +19731,12 @@
       "src/workflow/NodeOutputs.tsx"
     ]
   },
+  "查看全部文件": {
+    "text": "查看全部文件",
+    "files": [
+      "src/workflow/DeliveryCard.tsx"
+    ]
+  },
   "查看全部资产": {
     "text": "查看全部资产",
     "files": [
@@ -19295,13 +19764,19 @@
   "查看方案": {
     "text": "查看方案",
     "files": [
-      "src/workflow/GetWorkflow.tsx"
+      "src/workflow/PaidStart.tsx"
     ]
   },
   "查看日志": {
     "text": "查看日志",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "查看模型": {
+    "text": "查看模型",
+    "files": [
+      "src/workflow/Shown.tsx"
     ]
   },
   "查看示例": {
@@ -19866,6 +20341,12 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
+  "正在保存…": {
+    "text": "正在保存…",
+    "files": [
+      "src/workflow/DeliveryCard.tsx"
+    ]
+  },
   "正在做": {
     "text": "正在做",
     "files": [
@@ -20105,7 +20586,8 @@
     "files": [
       "src/StudioAgentDrawer.tsx",
       "src/WorkshopComposer.tsx",
-      "src/model/Composer.tsx"
+      "src/model/Composer.tsx",
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "正在清理…": {
@@ -20150,6 +20632,12 @@
       "src/settings/StoragePane.tsx"
     ]
   },
+  "正在结束…": {
+    "text": "正在结束…",
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
   "正在统计存储空间…": {
     "text": "正在统计存储空间…",
     "files": [
@@ -20172,6 +20660,7 @@
     "text": "正在读取…",
     "files": [
       "src/settings/AgentSkillsPane.tsx",
+      "src/workflow/RunUse.tsx",
       "src/workflow/WorkflowGraph.tsx"
     ]
   },
@@ -20448,6 +20937,16 @@
     "text": "每次减弱",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "每次制作 {price} 点，到导出为止；中途重试、重画不另收。{rule}": {
+    "text": "每次制作 {price} 点，到导出为止；中途重试、重画不另收。{rule}",
+    "params": [
+      "price",
+      "rule"
+    ],
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "每次的差异": {
@@ -20928,6 +21427,7 @@
   "流程图": {
     "text": "流程图",
     "files": [
+      "src/workflow/StartForm.tsx",
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
@@ -21061,7 +21561,8 @@
     "text": "添加",
     "files": [
       "src/motion/CharacterSet.tsx",
-      "src/motion/MotionInspector.tsx"
+      "src/motion/MotionInspector.tsx",
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "添加 {name}": {
@@ -21080,7 +21581,8 @@
     ],
     "files": [
       "src/UiVectorStudio.tsx",
-      "src/uivector/UiStage.tsx"
+      "src/uivector/UiStage.tsx",
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "添加{name}到场景": {
@@ -21262,6 +21764,15 @@
     "files": [
       "src/WorkshopComposer.tsx",
       "src/model/Composer.tsx"
+    ]
+  },
+  "清空「{name}」": {
+    "text": "清空「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "清空对话": {
@@ -21645,6 +22156,18 @@
     "text": "点数包",
     "files": [
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "点数已退回": {
+    "text": "点数已退回",
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "点数状态没有读到": {
+    "text": "点数状态没有读到",
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "点数用来解锁付费内容，每个素材只收一次。": {
@@ -22114,6 +22637,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "生图渠道": {
+    "text": "生图渠道",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
   "生成 3D 模型": {
     "text": "生成 3D 模型",
     "files": [
@@ -22234,6 +22763,12 @@
     "text": "用到的技能",
     "files": [
       "src/workflow/WorkflowChart.tsx"
+    ]
+  },
+  "用同样的输入重新做一次。这是新的一次制作。": {
+    "text": "用同样的输入重新做一次。这是新的一次制作。",
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "用哪种工作流来做": {
@@ -22585,7 +23120,7 @@
       "src/presets.tsx",
       "src/settings/AccountPane.tsx",
       "src/viewport/stageContent.ts",
-      "src/workflow/GetWorkflow.tsx"
+      "src/workflow/PaidStart.tsx"
     ]
   },
   "登录 Google Flow": {
@@ -22615,6 +23150,12 @@
       "src/settings/DropsPane.tsx"
     ]
   },
+  "登录好的建模网站": {
+    "text": "登录好的建模网站",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
   "登录已失效，请重新登录": {
     "text": "登录已失效，请重新登录",
     "files": [
@@ -22631,7 +23172,8 @@
   "登录账号": {
     "text": "登录账号",
     "files": [
-      "src/settings/AccountPane.tsx"
+      "src/settings/AccountPane.tsx",
+      "src/workflow/needs.tsx"
     ]
   },
   "登录账号后使用": {
@@ -22671,6 +23213,12 @@
     "text": "直径",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "直接使用操作系统的功能": {
+    "text": "直接使用操作系统的功能",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
     ]
   },
   "直接切换": {
@@ -23121,7 +23669,8 @@
     "files": [
       "src/AttachmentChip.tsx",
       "src/commandBus.ts",
-      "src/model/Composer.tsx"
+      "src/model/Composer.tsx",
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "移除参考图": {
@@ -23224,6 +23773,12 @@
     "text": "程序",
     "files": [
       "src/workflow/WorkflowChart.tsx"
+    ]
+  },
+  "空": {
+    "text": "空",
+    "files": [
+      "src/workflow/Shown.tsx"
     ]
   },
   "空心半径": {
@@ -23635,6 +24190,21 @@
       "src/vfxLabels.ts"
     ]
   },
+  "素材库里还没有可以选的": {
+    "text": "素材库里还没有可以选的",
+    "files": [
+      "src/workflow/AskedFields.tsx"
+    ]
+  },
+  "素材没有读到：{message}": {
+    "text": "素材没有读到：{message}",
+    "params": [
+      "message"
+    ],
+    "files": [
+      "src/workflow/AskedFields.tsx"
+    ]
+  },
   "紧凑列表视图": {
     "text": "紧凑列表视图",
     "files": [
@@ -24005,6 +24575,36 @@
     "text": "结尾会无缝接回开头。",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "结束以后，这次制作不能再接着做。{price} 点会回到账号。": {
+    "text": "结束以后，这次制作不能再接着做。{price} 点会回到账号。",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "结束并退回点数": {
+    "text": "结束并退回点数",
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "结束这次制作": {
+    "text": "结束这次制作",
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "结果在 {date} 导出，点数不再退回。": {
+    "text": "结果在 {date} 导出，点数不再退回。",
+    "params": [
+      "date"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
     ]
   },
   "结果已保存，可以预览，但没有自动发布到引擎工程。": {
@@ -24384,6 +24984,18 @@
       "src/jointSlots.ts"
     ]
   },
+  "能画指定画幅的生图渠道": {
+    "text": "能画指定画幅的生图渠道",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
+  "能画透明背景的生图渠道": {
+    "text": "能画透明背景的生图渠道",
+    "files": [
+      "src/workflow/needs.tsx"
+    ]
+  },
   "能量亮度 ({percent})": {
     "text": "能量亮度 ({percent})",
     "params": [
@@ -24656,6 +25268,26 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "至少要 {n} 个字": {
+    "text": "至少要 {n} 个字",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/fields.ts"
+    ]
+  },
+  "至少要 {n} 项": {
+    "text": "至少要 {n} 项",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/fields.ts"
+    ]
+  },
   "舞台视图": {
     "text": "舞台视图",
     "files": [
@@ -24735,6 +25367,12 @@
     "text": "获取官方地址与校验和…",
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "获取点数": {
+    "text": "获取点数",
+    "files": [
+      "src/workflow/PaidStart.tsx"
     ]
   },
   "获得奖励时的提示音，两个上行的清脆音，不到一秒": {
@@ -24885,6 +25523,21 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "要在这个范围里：{range}": {
+    "text": "要在这个范围里：{range}",
+    "params": [
+      "range"
+    ],
+    "files": [
+      "src/workflow/fields.ts"
+    ]
+  },
+  "要填整数": {
+    "text": "要填整数",
+    "files": [
+      "src/workflow/fields.ts"
     ]
   },
   "要增加新的图层，在下方输入框告诉 AI；也可以复制一个图层再改。": {
@@ -25158,8 +25811,7 @@
     "text": "解锁",
     "files": [
       "src/VfxComposer.tsx",
-      "src/settings/DropsPane.tsx",
-      "src/workflow/GetWorkflow.tsx"
+      "src/settings/DropsPane.tsx"
     ]
   },
   "解锁 · {cost} 点": {
@@ -25528,6 +26180,7 @@
   "说明哪里要改": {
     "text": "说明哪里要改",
     "files": [
+      "src/workflow/GoBack.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
@@ -25648,7 +26301,8 @@
       "src/sfx/SfxDrawers.tsx",
       "src/shell/FormatFields.tsx",
       "src/uivector/UiFields.tsx",
-      "src/vfxFields.tsx"
+      "src/vfxFields.tsx",
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "请选择 glTF 2.0 二进制模型（.glb）": {
@@ -25705,7 +26359,8 @@
     "files": [
       "src/Master3DStudioPanel.tsx",
       "src/model/ModelInspector.tsx",
-      "src/workflow/NodeOutputs.tsx"
+      "src/workflow/NodeOutputs.tsx",
+      "src/workflow/Shown.tsx"
     ]
   },
   "读取图像": {
@@ -25860,6 +26515,7 @@
       "message"
     ],
     "files": [
+      "src/workflow/RunUse.tsx",
       "src/workflow/WorkflowGraph.tsx"
     ]
   },
@@ -26786,6 +27442,16 @@
       "src/viewport/stageContent.ts"
     ]
   },
+  "还差 {n} 点": {
+    "text": "还差 {n} 点",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/PaidStart.tsx"
+    ]
+  },
   "还有 {n} 处在用，先换掉再删除": {
     "text": "还有 {n} 处在用，先换掉再删除",
     "params": [
@@ -26815,6 +27481,17 @@
     "plural": true,
     "files": [
       "src/workflow/StageApprovalBar.tsx"
+    ]
+  },
+  "还有 {n} 项要填": {
+    "text": "还有 {n} 项要填",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/InterruptOverlay.tsx",
+      "src/workflow/StartForm.tsx"
     ]
   },
   "还有图层、触发点或外部点在这一段里": {
@@ -26965,8 +27642,15 @@
   "这一步和后面的步骤会重跑，前面的结果保留。": {
     "text": "这一步和后面的步骤会重跑，前面的结果保留。",
     "files": [
+      "src/workflow/GoBack.tsx",
       "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
+  "这一步没有产出文件": {
+    "text": "这一步没有产出文件",
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
     ]
   },
   "这一步没有改动数据": {
@@ -27050,16 +27734,22 @@
       "src/commandBus.ts"
     ]
   },
-  "这个工作流还没有适配当前版本的客户端，暂时不能用": {
-    "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
+  "这个工作流刚更新过，列表已经重新读取，还没有开始。请看一眼表单再开始。": {
+    "text": "这个工作流刚更新过，列表已经重新读取，还没有开始。请看一眼表单再开始。",
     "files": [
-      "src/workflow/definitions.ts"
+      "src/workflow/PaidStart.tsx"
     ]
   },
-  "这个工作流需要新版客户端，请先更新 AssetStudio": {
-    "text": "这个工作流需要新版客户端，请先更新 AssetStudio",
+  "这个工作流现在不提供了，不能再开始新的制作。": {
+    "text": "这个工作流现在不提供了，不能再开始新的制作。",
     "files": [
-      "src/workflow/definitions.ts"
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "这个工作流的表单里没有放图片的地方": {
+    "text": "这个工作流的表单里没有放图片的地方",
+    "files": [
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "这个工具不收尺寸": {
@@ -27089,7 +27779,7 @@
   "这个文件读不出来": {
     "text": "这个文件读不出来",
     "files": [
-      "src/workflow/NodeOutputs.tsx"
+      "src/workflow/Shown.tsx"
     ]
   },
   "这个模型打不开。": {
@@ -27105,6 +27795,15 @@
     ],
     "files": [
       "src/workflow/RecoverBar.tsx"
+    ]
+  },
+  "这个版本的应用填不了「{type}」类型的内容": {
+    "text": "这个版本的应用填不了「{type}」类型的内容",
+    "params": [
+      "type"
+    ],
+    "files": [
+      "src/workflow/AskedFields.tsx"
     ]
   },
   "这个特效已经在工程里，发送会更新它，对它的引用都会保留。": {
@@ -27226,6 +27925,27 @@
     "text": "这次修改没有生效，听到的还是之前的声音",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "这次制作已经结束，{price} 点已经回到账号。它不能再接着做，可以重新开始。": {
+    "text": "这次制作已经结束，{price} 点已经回到账号。它不能再接着做，可以重新开始。",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/workflow/RunUse.tsx"
+    ]
+  },
+  "这次要有什么不同": {
+    "text": "这次要有什么不同",
+    "files": [
+      "src/workflow/GoBack.tsx"
+    ]
+  },
+  "这次要有什么不同（可不写）": {
+    "text": "这次要有什么不同（可不写）",
+    "files": [
+      "src/workflow/GoBack.tsx"
     ]
   },
   "这段动作不含角色网格，已用演示人偶预览和导出。可在动作工坊绑定自己的角色。": {
@@ -27390,6 +28110,12 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
+  "连接网络": {
+    "text": "连接网络",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "连续组合动作": {
     "text": "连续组合动作",
     "files": [
@@ -27459,6 +28185,15 @@
     "text": "适用情境",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "选「{name}」": {
+    "text": "选「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "选一个会换掉整个布景，之后每一项都能单独改。": {
@@ -27648,7 +28383,18 @@
   "选择文件": {
     "text": "选择文件",
     "files": [
-      "src/sfx/SfxDrawers.tsx"
+      "src/sfx/SfxDrawers.tsx",
+      "src/workflow/AskedFields.tsx"
+    ]
+  },
+  "选择文件：{name}": {
+    "text": "选择文件：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/AskedFields.tsx",
+      "src/workflow/StartForm.tsx"
     ]
   },
   "选择格式、骨架标准与目标引擎": {
@@ -27692,6 +28438,18 @@
     "text": "选择角色模型",
     "files": [
       "src/motion/CharacterSet.tsx"
+    ]
+  },
+  "选要重做的，其他的保留。一个都不选就全部重做。": {
+    "text": "选要重做的，其他的保留。一个都不选就全部重做。",
+    "files": [
+      "src/workflow/GoBack.tsx"
+    ]
+  },
+  "选这个": {
+    "text": "选这个",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "选颜色": {
@@ -27921,6 +28679,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "都不用的话，说明想要什么（可不写）": {
+    "text": "都不用的话，说明想要什么（可不写）",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "配置 AI 渠道": {
     "text": "配置 AI 渠道",
     "files": [
@@ -28004,6 +28768,16 @@
     "text": "重做姿态修改",
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "重做选中的 {n} 项": {
+    "text": "重做选中的 {n} 项",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/GoBack.tsx"
     ]
   },
   "重力": {
@@ -28191,6 +28965,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "重新开始": {
+    "text": "重新开始",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "重新打开": {
     "text": "重新打开",
     "files": [
@@ -28283,7 +29063,6 @@
       "src/settings/DropsPane.tsx",
       "src/settings/LimitsPane.tsx",
       "src/viewport/stageContent.ts",
-      "src/workflow/GetWorkflow.tsx",
       "src/workflow/PartActions.tsx",
       "src/workflow/RecoverBar.tsx",
       "src/workflow/WorkflowStepper.tsx",
@@ -28873,6 +29652,12 @@
       "src/uivector/UiFindings.tsx"
     ]
   },
+  "需要准备": {
+    "text": "需要准备",
+    "files": [
+      "src/workflow/PaidFacts.tsx"
+    ]
+  },
   "需要商业授权": {
     "text": "需要商业授权",
     "files": [
@@ -28903,6 +29688,12 @@
       "src/scene/format.ts"
     ]
   },
+  "需要填写": {
+    "text": "需要填写",
+    "files": [
+      "src/workflow/fields.ts"
+    ]
+  },
   "需要对象": {
     "text": "需要对象",
     "files": [
@@ -28931,12 +29722,6 @@
     "text": "需要文字",
     "files": [
       "src/scene/format.ts"
-    ]
-  },
-  "需要更新客户端": {
-    "text": "需要更新客户端",
-    "files": [
-      "src/workflow/definitions.ts"
     ]
   },
   "需要本机安装主流 Agent 命令行或配置自定义 CLI，也可直接调用 MCP。": {

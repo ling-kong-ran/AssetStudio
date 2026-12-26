@@ -91,8 +91,8 @@ export function ModePicker({ value, onChange, label, width, extra, disabled }: {
   );
 }
 
-export function Modal({ label, onClose, children, wide }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  const t = useT();
+/** What lies over the whole page: Escape or a click beside it closes it. */
+export function Layer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
     window.addEventListener("keydown", key, true);
@@ -101,14 +101,37 @@ export function Modal({ label, onClose, children, wide }: { label: string; onClo
   return createPortal(
     <div className="dr"><div className="modal-layer" style={{ zIndex: 85 }}>
       <div className="scrim" onClick={onClose} aria-hidden="true" />
+      {children}
+    </div></div>,
+    document.body,
+  );
+}
+
+export function Modal({ label, onClose, children, wide }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const t = useT();
+  return (
+    <Layer onClose={onClose}>
       <div className="wf-lightbox" role="dialog" aria-modal="true" aria-label={label} style={wide ? undefined : { width: "min(720px, 94vw)" }}>
         <div className="lb-head">{label}<span className="spacer" />
           <button type="button" className="ibtn" aria-label={t("关闭")} onClick={onClose} autoFocus><X className="i" /></button>
         </div>
         {children}
       </div>
-    </div></div>,
-    document.body,
+    </Layer>
+  );
+}
+
+/** An enlarged picture: it fits the window, and a click shows it in its own size. `children` stand below it. */
+export function LargePicture({ src, label, children }: { src?: string | null; label: string; children?: ReactNode }) {
+  const t = useT();
+  const [whole, setWhole] = useState(true);
+  return (
+    <figure className={whole ? undefined : "is-own-size"}>
+      <button type="button" aria-pressed={!whole} aria-label={t("放大 {name}", { name: label })} onClick={() => setWhole(!whole)}>
+        <DaemonImage src={src} alt={label} />
+      </button>
+      {children}
+    </figure>
   );
 }
 

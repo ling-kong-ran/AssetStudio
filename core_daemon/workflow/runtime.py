@@ -525,6 +525,11 @@ class WorkflowRuntime:
             return False
         return True
 
+    def _ended(self, run: dict[str, Any]) -> bool:
+        """It was ended for good, which is more than stopped: no step of it goes on or is done again."""
+        defn = registry.known(run)
+        return bool(defn and defn.ended and defn.ended(self.store, run["root_run_id"] or run["run_id"]))
+
     def _config(self, run_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": run_id}, "recursion_limit": RECURSION_LIMIT}
 
@@ -1453,7 +1458,7 @@ class WorkflowRuntime:
         fits = self._fits(run)
         root = run["root_run_id"] or run["run_id"]
         node = defn.node(run.get("current_node") or "") if defn else None
-        status = run["status"]
+        status, ended = run["status"], self._ended(run)
         if status == "waiting_children" and any(c["status"] == "interrupted" for c in tree or self._latest_tree(run)):
             status = "interrupted"
         digest = (run.get("output") or {}).get("digest") if run["status"] == "completed" else None
@@ -1464,7 +1469,8 @@ class WorkflowRuntime:
             "currentNode": run.get("current_node"), "currentLabel": node.label if node else None,
             "assetId": run.get("final_asset_id"), "error": run.get("error"), "createdAt": run["created_at"],
             "updatedAt": run["updated_at"], "mode": self._policy_of(root)["mode"],
-            "recoverable": fits and status in RECOVERABLE,
+            "paid": run["package"] is not None,
+            "recoverable": fits and status in RECOVERABLE and not ended, "ended": ended,
             "restartable": defn is not None and defn.takes_input_of(run["workflow_version"]),
             "pending": len(self.records.pending_interrupts(root)),
             "passed": digest.get("passed") if digest else None,
@@ -1472,7 +1478,7 @@ class WorkflowRuntime:
 
     def node_outputs(self, run_id: str, node_ids: list[str]) -> dict[str, dict[str, Any]]:
         """What each step wrote the last time it finished, for the run and for every part that runs the step: the
-        state keys it changed (cut down for reading) and the files those point at."""
+        result it declares, or without one the state keys it changed (cut down for reading), and the files those point at."""
         run = self._need(run_id)
         root_id = run["root_run_id"] or run_id
         defn = registry.of_run(run)
@@ -1492,14 +1498,15 @@ class WorkflowRuntime:
                     continue
                 for before, after in (reversed(done) if spec.evaluation else done[-1:]):
                     evaluated = spec.evaluation(after.values) if spec.evaluation else None
-                    changed = {key: value for key, value in after.values.items() if before.values.get(key) != value}
+                    changed = ((after.values.get(spec.gives) or {}) if spec.gives else
+                               {key: value for key, value in after.values.items() if before.values.get(key) != value})
                     evidence = dict(evaluated or {})
                     pictures = evidence.pop("pictures", {}) if evaluated else changed
                     items.append({
                         "runId": member["run_id"], "title": member["title"], "status": member["status"],
                         "componentId": member.get("component_id"), "at": _iso_to_epoch(after.created_at),
                         "times": 1 if evaluated else len(done), "files": files.found_files(pictures, folder),
-                        "values": {} if evaluated else files.brief(changed),
+                        "values": {} if evaluated else changed if spec.gives else files.brief(changed),
                         **({"evaluation": evidence} if evaluated else {}),
                     })
             out[node_id] = {"nodeId": node_id, "label": spec.label if spec else node_id, "items": items}
@@ -1613,7 +1620,7 @@ class WorkflowRuntime:
                     states = ["skipped"]
                 nodes.append({
                     "id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by, "saves": spec.saves,
-                    "redo": spec.redo, "canReview": spec.review is not None,
+                    "redo": spec.redo, "hears": list(spec.hears), "exports": spec.exports, "canReview": spec.review is not None,
                     "stops": spec.review is not None and policy_rules.stops_at(policy, defn, spec.id),
                     "status": self._aggregate(states),
                     "startedAt": min((started[(m["run_id"], spec.id)] for m in members
@@ -1624,8 +1631,11 @@ class WorkflowRuntime:
                 })
         hidden = {spec.id for graph in defn.graphs.values() for spec in graph.nodes if spec.hidden}
         again = {item["run_id"]: self._steps_to_do_again(item, flows[item["run_id"]][0]) for item in tree}
+        titles = {child["child_key"]: child["title"] for child in tree[1:] if child["parent_run_id"] == run["run_id"]}
         for node in nodes:
             node["canRedo"] = node["id"] in again[run["run_id"]]
+            named = defn.node(node["id"]).entries
+            node["entries"] = [{"key": key, "title": titles.get(child, key)} for key, child in named(lineage[-1].values).items()] if named and lineage else []
         reached, closed = {key for snap in lineage for key in snap.next}, self._closed(run) is not None
         stage_targets: dict[str, str] = {}
         for spec in defn.graphs[run["graph"]].nodes:
@@ -1648,7 +1658,7 @@ class WorkflowRuntime:
                 "currentLabel": node.label if node else None, "error": child.get("error"),
                 "updatedAt": child["updated_at"],
                 "stopping": self._stopping(child),
-                "recoverable": self._fits(child) and child["status"] in RECOVERABLE and self._can_wait_again(child),
+                "recoverable": self._fits(child) and child["status"] in RECOVERABLE and self._can_wait_again(child) and not self._ended(child),
                 "steps": [{"id": spec.id, "label": spec.label, "status": self._node_state(child, spec.id, ran, ahead),
                            "canRedo": spec.id in again[child["run_id"]]}
                           for spec in defn.graphs[child["graph"]].nodes if not spec.hidden],
@@ -1656,10 +1666,19 @@ class WorkflowRuntime:
             })
         # A run that failed over it says so itself.
         unread = [{"what": str(exc)} for item in tree if item["status"] != "failed" for exc in flows[item["run_id"]][3]]
-        output = run.get("output") or {}
+        first = {step: n for n, step in enumerate(defn.doubts_first)}
         return {
             **self.summary(run, tree=tree),
+            # It has a model that hand touch-ups can be built into.
+            "touchUp": defn.touch_step is not None and any(step["nodeId"] == defn.touch_step for step in history),
+            # What it has handed over as files.
+            "deliveries": [files.delivery(made["folder"], made["archive"]["path"], folder) for spec in defn.graphs[run["graph"]].nodes
+                           if spec.delivers and lineage and (made := lineage[-1].values.get(spec.gives))],
             "stopping": any(self._stopping(item) for item in tree),
+            # The making is over: what was done is not done again, what is left is still carried out.
+            "closed": closed,
+            # Of a paid run: ended before one of these steps starts, its credits come back.
+            "refundUntil": run["package"]["front"]["cloud"]["first"] if run["package"] else [],
             "input": run.get("input") or {},
             "inputPicture": files.input_picture(run.get("input"), folder),
             "stages": [{"id": stage.id, "label": stage.label, "rerunNodeId": stage_targets.get(stage.id),
@@ -1670,13 +1689,14 @@ class WorkflowRuntime:
             # Again on reading: a request recorded before its pictures were made portable still shows them.
             "interrupts": [files.portable_request(record["payload"], folder)
                            for record in self.records.pending_interrupts(root_id)],
-            "history": history, "doubts": [*self.records.doubts(root_id), *unread], "spent": self.records.spent(root_id),
-            "policy": policy, "digest": output.get("digest"), "lastSeq": cursor,
+            "history": history,
+            "doubts": sorted([*self.records.doubts(root_id), *unread], key=lambda doubt: first.get(doubt.get("nodeId"), len(first))),
+            "spent": self.records.spent(root_id), "policy": policy, "digest": (run.get("output") or {}).get("digest"), "lastSeq": cursor,
         }
 
     def _steps_to_do_again(self, run: dict[str, Any], lineage: list[Any]) -> set[str]:
         """The steps `rollback` would go back to now, in this run itself."""
-        if not self._fits(run) or self._at_work(run) or not self._can_wait_again(run) or self._closed(run):
+        if not self._fits(run) or self._at_work(run) or not self._can_wait_again(run) or self._ended(run) or self._closed(run):
             return set()
         return {name for snap in lineage for name in snap.next}
 

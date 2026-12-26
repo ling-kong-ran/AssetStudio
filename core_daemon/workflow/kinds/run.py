@@ -158,13 +158,25 @@ def _made_now(step: Step, parts: Mapping[str, tuple[Part, dict[str, Any]]], befo
 
 def _child(step: Step, key: str, part: Part, words: dict[str, Any]) -> ChildSpec:
     title, given = part["title"].value(**words), part["input"].value(**words)
-    spec: ChildSpec = {"key": f"{step.id}.{_plain(key)}" if key else step.id, "title": title, "required": step.settings["failed"] == "stop", "asks": step.settings["asks"]}
+    spec: ChildSpec = {"key": _child_key(step.id, key), "title": title, "required": step.settings["failed"] == "stop", "asks": step.settings["asks"]}
     if part["graph"]:
         return {**spec, "graph": part["graph"], "input": {"input": given}}
     workflow = registry.get(part["workflow"])
     prepare = workflow.prepare
     ready = step.ctx.kept(f"{gates.task_id()}:{key}", lambda: prepare(step.ctx.store, given)) if prepare else given
     return {**spec, "workflow": workflow.id, "graph": workflow.main, "input": ready}
+
+
+def _entries(step: str, result: Any) -> dict[str, str]:
+    """What can be named in `again`: the entries of a list, or the parts by their names."""
+    if not result:
+        return {}
+    keys = [one["key"] for one in result["items"]] if isinstance(result.get("items"), list) else list(result)
+    return {key: _child_key(step, key) for key in keys}
+
+
+def _child_key(step: str, key: str) -> str:
+    return f"{step}.{_plain(key)}" if key else step
 
 
 def _plain(key: str) -> str:
@@ -189,6 +201,6 @@ RUN = StepKind(
         # Whether questions of the child runs reach the person as the run's own do, or are never asked.
         "asks": Setting(Fixed(t.choice("same", "never")), default="same"),
     },
-    result=_result, words=_words, rules=_rules, needs=_needs, runs=_made_by, must_read=_errors,
+    result=_result, words=_words, rules=_rules, needs=_needs, runs=_made_by, must_read=_errors, entries=_entries,
     silent=lambda written: written.plain("asks") == "never", run=_run,
 )

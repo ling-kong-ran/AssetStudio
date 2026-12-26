@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getLocale, t, useLocale } from "../i18n";
-import { presetBlockLabel, presetDescription, presetName, presetStateHint, type PresetEntry } from "../presets";
 import { messageOf } from "../useProduction";
 import { workflowApi } from "./api";
 import type { PaidWorkflow, PaidWorkflows, WorkflowDefinition, WorkflowDomain, WorkflowStarts } from "./types";
@@ -38,8 +37,8 @@ function useOwnDefinitions(): { all: WorkflowDefinition[] | null; error: string 
   return { all, error };
 }
 
-/** One workflow by its id. One that does not ship with the app (a paid one) is opened for this account when `open`, and
- *  again when `version` changes. Null while it is not there. */
+/** One workflow by its id. One that does not ship with the app (a paid one) is asked for by itself when `open`, and again
+ *  when `version` changes. Null while it is not there. */
 export function useDefinition(id: string | null, open = true, version: number | null = null): { definition: WorkflowDefinition | null; error: string } {
   const [locale] = useLocale();
   const { all, error } = useOwnDefinitions();
@@ -59,19 +58,26 @@ export function useDefinition(id: string | null, open = true, version: number | 
   return { definition: own ?? (opened?.id === id ? opened : null), error: error || refused };
 }
 
-let paidCache: Promise<PaidWorkflows> | null = null;
+let paidCache: { locale: string; job: Promise<PaidWorkflows> } | null = null;
 let watching = false;
-/** The paid workflows and what this account may do with each; read again after a login, an unlock or a renewal. */
+/** The paid workflows and what this account may do with each; read again after a login or a renewal. */
 export function loadPaid(refresh = false): Promise<PaidWorkflows> {
   if (!watching) {
     watching = true;
     window.addEventListener("studio-presets-changed", () => { paidCache = null; window.dispatchEvent(new Event(CHOICE_EVENT)); });
   }
-  if (!paidCache || refresh) {
-    const job: Promise<PaidWorkflows> = workflowApi.paid(refresh).catch((err) => { if (paidCache === job) paidCache = null; throw err; });
-    paidCache = job;
+  const locale = getLocale();
+  if (paidCache?.locale !== locale || refresh) {
+    const own: { locale: string; job: Promise<PaidWorkflows> } = { locale, job: workflowApi.paid(refresh).catch((err) => { if (paidCache === own) paidCache = null; throw err; }) };
+    paidCache = own;
   }
-  return paidCache;
+  return paidCache.job;
+}
+
+/** Asks our server for the paid workflows once more, and has every place that shows them follow. */
+export async function readPaidAgain(): Promise<void> {
+  await loadPaid(true);
+  window.dispatchEvent(new Event(CHOICE_EVENT));
 }
 
 /** Tests and settings that changed the registered workflows start from a clean cache. */
@@ -89,17 +95,6 @@ export interface WorkflowOffer {
   paid?: PaidWorkflow;
 }
 
-const asPreset = (w: PaidWorkflow): PresetEntry => ({ ...w, state: w.access === "login" ? "login" : w.state });
-
-/** Why a paid workflow cannot be used now: a word for the picker and a sentence. Null when it can. */
-export function paidBlock(w: PaidWorkflow): { label: string; hint: string } | null {
-  if (w.fits === "client_outdated") return { label: t("需要更新客户端"), hint: t("这个工作流需要新版客户端，请先更新 AssetStudio") };
-  if (w.fits === "pack_outdated") return { label: t("暂不可用"), hint: t("这个工作流还没有适配当前版本的客户端，暂时不能用") };
-  const preset = asPreset(w);
-  const label = presetBlockLabel(preset);
-  return label ? { label, hint: presetStateHint(preset) } : null;
-}
-
 const STARTS: readonly WorkflowStarts[] = ["prompt", "form", "edit", "action"];
 
 /** Every workflow of a workshop, or only those that start the given way: those that make something new first, a default
@@ -109,7 +104,7 @@ export function offersOf(all: WorkflowDefinition[], paid: PaidWorkflow[], domain
   const free = all.filter(here).sort((a, b) => STARTS.indexOf(a.starts) - STARTS.indexOf(b.starts) || Number(b.default) - Number(a.default));
   return [
     ...free.map(({ id, label, summary, starts: own, default: isDefault }) => ({ id, domain, starts: own, label, summary, default: isDefault })),
-    ...paid.filter(here).map((w) => ({ id: w.id, domain, starts: w.starts, label: presetName(w), summary: presetDescription(w), default: false, paid: w })),
+    ...paid.filter(here).map((w) => ({ id: w.id, domain, starts: w.starts, label: w.name, summary: w.description, default: false, paid: w })),
   ];
 }
 
@@ -123,9 +118,9 @@ function choiceIn(offered: WorkflowOffer[], picked: string | null): string | nul
   return offered.find((d) => d.default)?.id ?? null;
 }
 
-/** The workflow a make button starts: what the workshop's picker shows. Throws when the workshop has none, or when the
- *  one picked is a paid one this account cannot use now. */
-export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowStarts): Promise<string> {
+/** The workflow a make button starts: what the workshop's picker shows. Null when that is a paid one, which only its
+ *  start form starts: the price stands there. Throws when the workshop has none. */
+export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowStarts): Promise<string | null> {
   const picked = stored(domain, starts);
   const free = await loadDefinitions();
   // Only a pick that is not one of the app's own needs the catalogue.
@@ -133,9 +128,14 @@ export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowSta
   const offered = offersOf(free, paid, domain, starts);
   const id = choiceIn(offered, picked);
   if (!id) throw new Error(t("这个工坊没有可用的工作流"));
-  const own = offered.find((o) => o.id === id)?.paid;
-  const block = own && paidBlock(own);
-  if (block) throw new Error(block.hint);
+  return offered.find((o) => o.id === id)!.paid ? null : id;
+}
+
+/** The workflow of a button that has neither the picker nor a start form beside it: one of the app's own, the one picked
+ *  or else the workshop's default. */
+export async function workflowWithoutForm(domain: WorkflowDomain, starts: WorkflowStarts): Promise<string> {
+  const id = choiceIn(offersOf(await loadDefinitions(), [], domain, starts), stored(domain, starts));
+  if (!id) throw new Error(t("这个工坊没有可用的工作流"));
   return id;
 }
 
@@ -155,8 +155,9 @@ export interface Workflows {
   paidError: string;
 }
 
-/** The workflows of every workshop, kept up to date after a login, an unlock or a renewal. */
+/** The workflows of every workshop, kept up to date after a login or a renewal. */
 export function useWorkflows(): Workflows {
+  const [locale] = useLocale();
   const { all, error } = useOwnDefinitions();
   const [paid, setPaid] = useState<PaidWorkflow[] | null>(null);
   const [paidError, setPaidError] = useState("");
@@ -170,12 +171,11 @@ export function useWorkflows(): Workflows {
     read();
     window.addEventListener(CHOICE_EVENT, read);
     return () => { alive = false; window.removeEventListener(CHOICE_EVENT, read); };
-  }, []);
+  }, [locale]);
   return { all, paid, error, paidError };
 }
 
 export interface WorkflowChoice {
-  /** What can be started now, and the one picked earlier even when it cannot be any more. */
   offered: WorkflowOffer[];
   /** A workflow id, or null while the workflows are not there. */
   chosen: string | null;
@@ -197,8 +197,7 @@ export function useWorkflowChoice(domain: WorkflowDomain, starts: WorkflowStarts
     return () => { window.removeEventListener(CHOICE_EVENT, read); window.removeEventListener("storage", read); };
   }, [domain, starts]);
 
-  const offered = useMemo(() => offersOf(all ?? [], paid ?? [], domain, starts)
-    .filter((o) => !o.paid || o.id === picked || !paidBlock(o.paid)), [all, paid, domain, starts, picked]);
+  const offered = useMemo(() => offersOf(all ?? [], paid ?? [], domain, starts), [all, paid, domain, starts]);
   const choose = useCallback((id: string) => {
     setPicked(id);
     try { chooseWorkflow(domain, starts, id); setFailed(""); } catch (err) { setFailed(messageOf(err)); }

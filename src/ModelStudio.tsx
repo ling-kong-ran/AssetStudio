@@ -682,13 +682,14 @@ export default function ModelStudio({
   async function startWorkflowModel(txt: string) {
     const image = quickRefImage?.dataUrl ?? null;
     const targets = engines.filter(target => ["godot", "unity", "unreal"].includes(target));
-    let workflow: string;
+    let workflow: string | null;
     try {
       workflow = await chosenWorkflow("model_3d", "prompt");
     } catch (err) {
       prod.setError(messageOf(err));
       return;
     }
+    if (workflow === null) return; // its start form has opened meanwhile, with the price
     const started = await surface.wf.start(workflow, {
       engines: targets.length ? targets : ["generic"],
       ...(targets.length === 1 && engineFolders[targets[0]] ? { projectPath: engineFolders[targets[0]] } : {}),
@@ -709,13 +710,14 @@ export default function ModelStudio({
 
   /** Change the selected model, at the picked parts and circled places if there are any. */
   async function startModelEdit(txt: string) {
-    let workflow: string;
+    let workflow: string | null;
     try {
       workflow = await chosenWorkflow("model_3d", "edit");
     } catch (err) {
       prod.setError(messageOf(err));
       return;
     }
+    if (workflow === null) return; // its start form has opened meanwhile, with the price
     const started = await surface.wf.start(workflow, {
       prompt: txt,
       cli: agentCaps?.activeCli || undefined,

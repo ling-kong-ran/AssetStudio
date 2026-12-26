@@ -57,7 +57,7 @@ export interface ResumeDecision {
   interruptId: string;
   action: DecisionAction;
   note?: string;
-  itemDecisions?: Record<string, { accept: boolean; note?: string; backend?: string }>;
+  itemDecisions?: Record<string, { accept: boolean; note?: string; backend?: string; /** The one that is chosen, where one is to be picked. */ pick?: boolean }>;
   selectedParts?: string[];
   /** Data URLs; the daemon stores them in the run's folder and hands paths to the graph. */
   viewportSnips?: string[];
@@ -82,6 +82,10 @@ export interface Doubt {
 
 export interface WorkflowStage { id: string; label: string; rerunNodeId?: string | null; seconds?: number }
 
+/** What is said on the way back to a step: what is to change, and which entries of its result are meant. */
+export type Heard = "note" | "items";
+export interface SaidBack { note?: string; items?: { key: string; note?: string }[] }
+
 export interface WorkflowNode {
   id: string;
   label: string;
@@ -99,6 +103,12 @@ export interface WorkflowNode {
   times: number;
   /** Component nodes: how many components are through, out of how many. */
   progress: { done: number; total: number } | null;
+  /** What it takes from a person who sends the run back to it. */
+  hears: Heard[];
+  /** It lets something of the result out, itself or in a run it starts; that ends the making of a paid run. */
+  exports: boolean;
+  /** The entries of its last result that can be named on the way back to it. */
+  entries: Array<{ key: string; title: string }>;
   /** The run can go back to it now. Of a step of the parts, each part says so itself. */
   canRedo?: boolean;
 }
@@ -125,6 +135,10 @@ export interface WorkflowRunSummary {
   createdAt: number;
   updatedAt: number;
   mode: PolicyMode;
+  /** It is one use of a paid workflow (`RunUse`). */
+  paid: boolean;
+  /** Ended for good, which is more than stopped: nothing of it goes on any more. */
+  ended: boolean;
   recoverable: boolean;
   /** A new run can be started from this one's input. Files or the item to change may still turn out to be gone. */
   restartable: boolean;
@@ -157,6 +171,14 @@ export interface WorkflowChild {
 export interface WorkflowRunDetail extends WorkflowRunSummary {
   /** It was stopped, and a step of it or of a part has not ended yet. */
   stopping: boolean;
+  /** It has a model that hand touch-ups can be built into. */
+  touchUp: boolean;
+  /** What it has handed over as files: the ones of the folder, and the archive of them all. */
+  deliveries: Delivery[];
+  /** The making is over, as after the export of a paid run: what was done is not done again, what is left is still carried out. */
+  closed: boolean;
+  /** Of a paid run: ended before one of these steps starts, its credits come back. */
+  refundUntil: string[];
   input: Record<string, unknown>;
   /** The picture the run started from (concept, reference), as a path in the run's folder. */
   inputPicture?: string | null;
@@ -197,7 +219,7 @@ export interface WorkflowDefinition {
   /** The one its workshop uses until the person picks another; at most one per workshop and way of starting. */
   default: boolean;
   stages: WorkflowStage[];
-  nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo"> & {
+  nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo" | "hears" | "exports"> & {
     /** Whether the step has something to look at, so a run can stop after it. */
     canReview: boolean;
     returnsTo: string[]; nextNodes?: string[];
@@ -208,16 +230,72 @@ export interface WorkflowDefinition {
   everyStops: string[];
 }
 
-/** A paid workflow as the catalogue describes it: enough to offer it, nothing of how it works. */
-export interface PaidWorkflow extends Omit<PresetEntry, "access"> {
+/** A text for a person in several languages. */
+export type Said = Record<string, string>;
+
+/** A field of the start form as a package declares it (core_daemon/workflow/package/forms.py). */
+export interface DeclaredField {
+  /** With "null" beside it the field may be left empty. */
+  type: string | string[];
+  format?: string;
+  enum?: Array<string | number>;
+  items?: DeclaredField;
+  minLength?: number; maxLength?: number;
+  minimum?: number; maximum?: number;
+  minItems?: number; maxItems?: number;
+  label: Said;
+  /** What the choices are called. Numbers speak for themselves. */
+  names?: Record<string, Said>;
+  /** Where the page puts it: the large text box, or the pictures beside it. */
+  box?: "text" | "pictures";
+  /** What it has when it is left out. Without one it has to be filled in. */
+  default?: unknown;
+}
+
+/** The public part of a paid workflow (core_daemon/workflow/package/front.py), as far as the page uses it. */
+export interface PackageFront {
+  /** The field that is the text box of the workshop. */
+  promptField: string | null;
+  /** The computers it has programs for; empty when it runs on every one. */
+  platforms: string[];
+  /** What its scripts may use beside the plain language. */
+  modules: string[];
+  input: Record<string, DeclaredField>;
+  graphs: Record<string, { steps: Array<{ id: string; label: Said }> }>;
+  cloud: {
+    /** Ended before one of these starts, a run costs nothing. */
+    first: string[];
+    /** `values`: for each value that is sent where it comes from, "input.<field>" or the id of a step. */
+    steps: Record<string, { sends: Said; values: Record<string, string[]> }>;
+  };
+  /** What has to be set up, by the choices of the form: groups of which any one will do. */
+  needs: Array<{ when: Record<string, unknown>; needs: string[][] }>;
+}
+
+/** A paid workflow as the catalogue describes it: enough to offer it, nothing of how it works. One start is one use. */
+export interface PaidWorkflow extends PresetEntry {
   domain: WorkflowDomain;
   starts: WorkflowStarts;
   version: number;
+  versionId: string;
   description: string;
-  access: NonNullable<PresetEntry["access"]> | "login";
-  /** Whether this app has the steps it is made of, in the version it was made for. */
-  fits: "ok" | "client_outdated" | "pack_outdated";
+  price: number;
+  /** "per_use" when it can be started, else what is missing: an account, or a running subscription. */
+  access: "per_use" | "plan" | "login";
+  front: PackageFront;
 }
+
+/** One use of a paid workflow, as our server has it. Only the state is there while nothing was paid. */
+export type RunUse = { state: "unpaid" } | {
+  state: "paid" | "computing" | "used" | "refunded";
+  price: number;
+  /** The balance of the account. */
+  credits: number;
+  /** When it ends by itself if nothing happens, in seconds; null when it is over. */
+  closesAt: number | null;
+  /** When the result was first exported, in seconds: from then on no step is done again, and nothing comes back by itself. Null before. */
+  exportedAt: number | null;
+};
 
 /** Empty where this app has no paid workflows. `skipped`: how many the catalogue has that this app cannot read. */
 export interface PaidWorkflows { presets: PaidWorkflow[]; skipped: number }
@@ -325,6 +403,9 @@ export interface BendFix {
 }
 
 export interface OutputFile { src: string | null; name: string; kind: "picture" | "model" | "sound" | "video" | "table" | "file"; key: string }
+
+/** The files a step has handed over. `archive` is a path the run's file route serves, null when it is gone. */
+export interface Delivery { name: string; archive: string | null; files: Array<Omit<OutputFile, "key">> }
 
 /** What a step wrote the last time it finished, for the run or one of its parts. */
 export interface NodeOutputItem {

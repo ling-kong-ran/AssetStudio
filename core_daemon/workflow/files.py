@@ -184,6 +184,15 @@ def found_files(value: Any, folder: Path) -> list[dict[str, Any]]:
     return found
 
 
+def delivery(folder: str, archive: str, base: Path) -> dict[str, Any]:
+    """What a step has handed over, for the page: the files of the folder, each with what its ending says it is, and the archive.
+    `src` is a path below `base` that the run's file route serves."""
+    place = Path(folder)
+    rows = sorted(path for path in place.iterdir() if path.is_file()) if place.is_dir() else []
+    return {"name": place.name, "archive": portable_ref(archive, base) if os.path.isfile(archive) else None,
+            "files": [{"src": portable_ref(str(path), base), "name": path.name, "kind": _KIND_OF.get(path.suffix.lower(), "file")} for path in rows]}
+
+
 def brief(value: Any, depth: int = 0) -> Any:
     """A step's output cut down for reading: long text shortened, long lists cut, deep nesting folded."""
     if depth > 3:

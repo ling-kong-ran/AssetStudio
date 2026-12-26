@@ -94,12 +94,12 @@ class Daemon {
       status: idx < 0 ? "done" : i < idx ? "done" : i === idx ? (interrupts.length ? "waiting" : status === "failed" ? "failed" : "running") : "pending",
       startedAt: 1, seconds: i < idx ? 5 + i : null,
       progress: id === "draw" ? { done: 3, total: 3 } : null,
-      canRedo: id !== "draw" && i < idx && status !== "running",
+      canRedo: id !== "draw" && i < idx && status !== "running", hears: [], exports: false, entries: [],
     }));
     const policy: WorkflowPolicy = { mode: "key", stops: {}, maxRework: 2, spendCap: {} };
     return {
       id: "r1", domain: "model_3d", workflow: "model_3d.standard", workflowVersion: 1, workflowLabel: "3D 建模", fits: true, title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
-      assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key", stopping: false,
+      assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key", stopping: false, paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [],
       recoverable: status !== "completed", restartable: true, pending: interrupts.length, passed: status === "completed" ? true : null,
       input: { prompt: "塔" }, stages: STAGES, nodes, children: [], interrupts, history: [], doubts: [], spent: {}, policy, digest: null, lastSeq: 0,
     };
@@ -123,7 +123,7 @@ class Daemon {
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
       return json({ definitions: [{ id: "model_3d.standard", version: 1, summary: "", starts: "prompt", default: true, domain: "model_3d", label: "3D 建模", stages: STAGES, keyStops: STOPS, everyStops: ["budget", "blueprint"],
-        nodes: NODE_DEFS.map(([id, label, stage, by]) => ({ id, label, stage, by, saves: "", redo: "", canReview: true, skills: [], returnsTo: id === "blueprint" ? ["draw"] : [] })) }] });
+        nodes: NODE_DEFS.map(([id, label, stage, by]) => ({ id, label, stage, by, saves: "", redo: "", canReview: true, skills: [], returnsTo: id === "blueprint" ? ["draw"] : [], hears: [] })) }] });
     }
     if (path === "/workflow/defaults") { if (method === "PUT") this.defaults = { ...this.defaults, ...body }; return json({ defaults: this.defaults }); }
     if (path.startsWith("/workflow/providers")) {
@@ -512,7 +512,7 @@ test("在流程图里点节点、在进度条上点阶段都能看到产出，�
   await expect(gallery).toContainText("5/6");
   await gallery.getByRole("button", { name: "全部" }).click();
   await gallery.locator(".wf-out-item").first().getByText("数据").click();
-  await expect(gallery.locator("pre").first()).toContainText("attempts");
+  await expect(gallery.locator(".wf-out-values").first()).toContainText("attempts");
   await page.keyboard.press("Escape");
   await expect(gallery).toHaveCount(0);
 
@@ -521,7 +521,7 @@ test("在流程图里点节点、在进度条上点阶段都能看到产出，�
   const planned = page.getByRole("dialog", { name: "规划拆件的产出" });
   await expect(planned.getByRole("region", { name: "预算评估" })).toContainText("冰霜磁轨要塞");
   await planned.getByText("数据").click();
-  await expect(planned.locator("pre")).toContainText("8000");
+  await expect(planned.locator(".wf-out-values")).toContainText("8000");
 });
 
 test("产出里的声音和视频能播放，表格和其他文件列出名字", async ({ page }) => {
@@ -669,18 +669,20 @@ test("建模目标：没有评分的项不显示分数，复核没通过时已�
   await expect(evidence.locator("dl div").filter({ hasText: "整机复核" }).locator("dd")).toHaveText("未通过");
 });
 
-test("很长的诊断列表收起时只留开头，展开后交付检查排在最前", async ({ page }) => {
+// Which doubts come first is said by the workflow (`doubts_first`, tests/backend/workflow/test_workflow_back.py); the page keeps that order.
+test("很长的诊断列表收起时只留开头，展开后按给出的顺序全部列出", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.passed = false;
   d.run.doubts = [
-    ...Array.from({ length: 12 }, (_, i) => ({ componentId: "panel", what: "细节 " + i, nodeId: "shape" })),
     { what: "未能完成交付检查", nodeId: "qa" },
+    ...Array.from({ length: 12 }, (_, i) => ({ componentId: "panel", what: "细节 " + i, nodeId: "shape" })),
   ];
   await open(page, d);
   const details = page.getByRole("group", { name: "做完了，有 13 处 AI 没把握" });
   await expect(details.getByText("未能完成交付检查")).toBeHidden();
   await details.locator("summary").click();
   await expect(details.locator("li").first()).toHaveText("未能完成交付检查");
+  await expect(details.locator("li").last()).toHaveText("panel：细节 11");
   await expect(details.locator("li")).toHaveCount(13);
 });
 
@@ -833,6 +835,8 @@ test("离开工坊后不再轮询事件", async ({ page }) => {
   await expect(page.locator(".wf-feed")).toBeVisible();
   await page.getByRole("button", { name: "动作工坊" }).click();
   await expect(page.getByRole("list", { name: "工作流进度" })).toHaveCount(0);
+  // Until the other workshop is loaded, the one that was left is only hidden.
+  await expect(page.getByText("正在打开工作区")).toHaveCount(0, { timeout: 90_000 });
   await page.waitForTimeout(600);
   const polls = d.eventPolls;
   await page.waitForTimeout(1500);
@@ -895,7 +899,7 @@ for (const assembled of [true, false]) {
   test(`从没把握清单进入微调：${assembled ? "装配过的运行改运行里的模型" : "没有装配步骤的运行改资产库里的模型"}`, async ({ page }) => {
     const d = new Daemon("completed", null);
     d.run.doubts = [{ componentId: "door", anchor: null, what: "离墙面有缝", tried: 2, tool: "part", nodeId: "shape" }];
-    if (assembled) d.run.history = [{ nodeId: "join", label: "装配", checkpointId: "c", at: 1 } as never];
+    d.run.touchUp = assembled;
     const asked: string[] = [];
     const record = (r: Route) => { asked.push(new URL(r.request().url()).pathname.replace("/__studio/api", "")); return r; };
     await open(page, d, async (p) => {

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, CircleAlert, CircleDashed, Hand, X } from "lucide-react";
 import { useT } from "../i18n";
-import { offersOf, paidBlock, useWorkflowChoice, useWorkflows, type WorkflowOffer } from "./definitions";
+import { offersOf, useWorkflowChoice, useWorkflows, type WorkflowOffer } from "./definitions";
 import { usePlan, type WorkflowFlow } from "./flow";
-import GetWorkflow from "./GetWorkflow";
 import { OutputStrip } from "./NodeOutputs";
+import { PaidFacts } from "./PaidFacts";
 import { StepActions, StopButton } from "./PartActions";
 import type { WorkflowDomain, WorkflowNode } from "./types";
 import { clock, ModePicker } from "./ui";
@@ -50,7 +50,6 @@ export default function WorkflowGraph({ domain, wf, live, next, viewing, onView,
 
   const label = offer?.label ?? run?.workflowLabel ?? shown ?? t("流程图");
   const about = offer ? [startsLabel(offer.starts), offer.summary].filter(Boolean).join(" · ") : "";
-  const block = !flow?.run && offer?.paid && paidBlock(offer.paid);
   const problem = error ? t("工作流没有读到：{message}", { message: error }) : plan.error;
   return (
     <section className={"wf-overlay wf-graph" + (flow?.run ? "" : " is-plan")} aria-label={t("流程图")}>
@@ -58,32 +57,28 @@ export default function WorkflowGraph({ domain, wf, live, next, viewing, onView,
         <div className="wf-ov-titles">
           {offers.length > 1 ? (
             <nav className="wf-flows" aria-label={t("这个工坊的工作流")}>
-              {offers.map((o) => {
-                const stop = o.paid && paidBlock(o.paid);
-                return (
-                  <button key={o.id} type="button" className={"wf-flowtab" + (o.id === shown ? " is-active" : "")} aria-current={o.id === shown || undefined}
-                    title={o.summary || undefined} onClick={() => onView(o.id === run?.workflow ? null : o.id)}>
-                    {o.id === run?.workflow && isActiveStatus(run.status) && <i className="wf-tally" role="img" aria-label={t("进行中")} />}
-                    {o.label}
-                    {stop && <span className="tag">{stop.label}</span>}
-                  </button>
-                );
-              })}
+              {offers.map((o) => (
+                <button key={o.id} type="button" className={"wf-flowtab" + (o.id === shown ? " is-active" : "")} aria-current={o.id === shown || undefined}
+                  title={o.summary || undefined} onClick={() => onView(o.id === run?.workflow ? null : o.id)}>
+                  {o.id === run?.workflow && isActiveStatus(run.status) && <i className="wf-tally" role="img" aria-label={t("进行中")} />}
+                  <span className="trunc" title={o.label}>{o.label}</span>
+                </button>
+              ))}
             </nav>
           ) : <h2 className="wf-ov-title">{label}</h2>}
           <div className="wf-ov-sub">{flow?.run ? (offer ? "" : label + " · ") + t("每个节点做完就保存结果。点一个节点，查看它保存什么、中断后从哪里接着做。") : about}</div>
           {paidError && <div className="wf-ov-sub" role="alert">{t("账号里的工作流没有读到：{message}", { message: paidError })}</div>}
         </div>
-        {offer && !flow?.run && !block && <UseIt offer={offer} />}
+        {offer && !flow?.run && <UseIt offer={offer} />}
         {flow?.run && <StopButton wf={wf} />}
         {flow && <ModePicker label={t("审批方式")} width={132} value={flow.policy.mode} onChange={(v) => void flow.setMode(v as "auto")} />}
         <button type="button" className="ibtn" aria-label={t("关闭流程图")} title={t("关闭流程图")} onClick={onClose}><X className="i" /></button>
       </header>
-      {flow ? <Steps key={flow.run?.id ?? shown} wf={wf} flow={flow} error={flow.run ? "" : plan.error} />
+      {flow ? <Steps key={flow.run?.id ?? shown} wf={wf} flow={flow} error={flow.run ? "" : plan.error} head={offer?.paid && !flow.run && <PaidFacts paid={offer.paid} />} />
         : <div className="wf-ov-body">
-          {block && offer.paid ? <GetWorkflow paid={offer.paid} hint={block.hint} />
-            : problem ? <p className="wf-raw-msg" role="alert">{problem}</p>
-              : <p className="wf-fine" role="status">{shown ? t("正在读取…") : t("选一个工作流，看它的步骤")}</p>}
+          {offer?.paid && <PaidFacts paid={offer.paid} />}
+          {problem ? <p className="wf-raw-msg" role="alert">{problem}</p>
+            : <p className="wf-fine" role="status">{shown ? t("正在读取…") : t("选一个工作流，看它的步骤")}</p>}
         </div>}
     </section>
   );
@@ -99,7 +94,7 @@ function UseIt({ offer }: { offer: WorkflowOffer }) {
     : <button type="button" className="btn btn-secondary" onClick={() => choose(offer.id)}>{t("用这个工作流")}</button>;
 }
 
-function Steps({ wf, flow, error }: { wf: WorkflowController; flow: WorkflowFlow; error: string }) {
+function Steps({ wf, flow, error, head }: { wf: WorkflowController; flow: WorkflowFlow; error: string; head: ReactNode }) {
   const t = useT();
   const { run, definition, nodes } = flow;
   const unmet = run?.passed === false ? run.digest?.unmetNode : undefined;
@@ -122,7 +117,7 @@ function Steps({ wf, flow, error }: { wf: WorkflowController; flow: WorkflowFlow
 
   return (
     <>
-      <WorkflowChart stages={flow.stages} steps={nodes} links={definition?.nodes} picked={pick?.id} onPick={setPicked}
+      <WorkflowChart head={head} stages={flow.stages} steps={nodes} links={definition?.nodes} picked={pick?.id} onPick={setPicked}
         stamp={(run?.id ?? "") + nodes.map((n) => n.id + n.status + (n.progress ? n.progress.done + "/" + n.progress.total : "")).join("|")}
         went={(from, to) => to.status !== "pending" && to.status !== "skipped" && from.status === "done"}
         look={(n) => {
@@ -138,12 +133,13 @@ function Steps({ wf, flow, error }: { wf: WorkflowController; flow: WorkflowFlow
           };
         }} />
       {pick && who && (
-        <footer className="wf-ginfo" aria-label={pick.label}>
+        <footer key={pick.id} className="wf-ginfo" aria-label={pick.label}>
           <div>
             <div className="wf-ginfo-t">{pick.label}
               <span className="wf-who"><who.Icon className="i xs" />{who.label}{pick.progress?.total ? ` · ${pick.progress.done}/${pick.progress.total}` : ""}</span>
             </div>
             <p>{statusText(pick)}{pick.seconds != null && pick.status === "done" ? " · " + clock(pick.seconds) : ""}{pick.times > 1 ? " · " + t("跑过 {n} 次", { n: pick.times }) : ""}</p>
+            {pick.exports && (run ? run.paid && !run.ended && !wf.exported : !!head) && <p role="note">{t("导出后这次制作就结束，不能再重做")}</p>}
             {run && <StepActions key={pick.id} wf={wf} node={pick} />}
           </div>
           <StepFacts saves={pick.saves} redo={pick.redo} uses={definition?.nodes.find((n) => n.id === pick.id)?.skills}
@@ -156,7 +152,7 @@ function Steps({ wf, flow, error }: { wf: WorkflowController; flow: WorkflowFlow
             </div>
             {error && <span className="tag bad" role="alert" title={error}>{t("没有保存")}</span>}
           </div>}
-          {run && pick.status !== "pending" && pick.status !== "skipped" && <OutputStrip key={pick.id} runId={run.id} nodeId={pick.id} label={pick.label} stamp={`${pick.status}${pick.times}${pick.progress?.done ?? ""}`} />}
+          {run && pick.status !== "pending" && pick.status !== "skipped" && <OutputStrip key={pick.id} runId={run.id} nodeId={pick.id} label={pick.label} stamp={`${pick.status}${pick.times}${pick.progress?.done ?? ""}`} done={pick.status === "done"} />}
         </footer>
       )}
     </>

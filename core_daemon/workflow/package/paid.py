@@ -195,7 +195,7 @@ def definition(package: Mapping[str, Any]) -> WorkflowDefinition:
             package["front"], id=package["asset"], label=name, version=package["version"], opened=lambda: _open(package),
             summary=_text(package, "description"), before=build.Before([begin], {"_terms": dict}, _agreed), product=PRODUCT, shown=True)
         prepared = made.prepare
-        made = dataclasses.replace(made, package=package, on_delete=_on_delete, closed=_closed, prepare=lambda store, given: _ready(package, store, prepared(store, given)))
+        made = dataclasses.replace(made, package=package, on_delete=_on_delete, ended=_ended, closed=_closed, prepare=lambda store, given: _ready(package, store, prepared(store, given)))
         with _lock:
             found = _built.setdefault(key, made)
     return found
@@ -316,7 +316,14 @@ def _end(store: Any, run: str) -> dict[str, Any]:
 def use_of(store: Any, run: str) -> dict[str, Any]:
     """The state of a use as the cloud has it: "unpaid", "paid", "computing", "used" (the credits do not come back by themselves) or
     "refunded", with price, balance and dates."""
-    return cloud_client.call(store, "GET", f"/cloud/workflows/runs/{run}")
+    use = cloud_client.call(store, "GET", f"/cloud/workflows/runs/{run}")
+    if use["state"] == "refunded":  # also by the cloud itself, when nobody went on with it
+        Records(store).once_begin(run, ENDED, lasting=True)
+    return use
+
+
+def _ended(store: Any, run: str) -> bool:
+    return Records(store).once_get(run, ENDED) is not None
 
 
 def _on_delete(store: Any, run: dict[str, Any]) -> None:

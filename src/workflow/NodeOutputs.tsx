@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, ChevronLeft, ChevronRight, File, Images, LayoutGrid, Table } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
 import { workflowApi } from "./api";
-import { DaemonImage, Modal, runFileUrl, useDaemonImageState } from "./ui";
+import { FileShown, isShown, NamedFile, ValueShown } from "./Shown";
+import { DaemonImage, Modal, runFileUrl } from "./ui";
 import type { NodeOutput, NodeOutputItem, OutputFile } from "./types";
 
 function scoreLabel(result: NonNullable<NodeOutputItem["evaluation"]>) {
@@ -34,7 +35,7 @@ function shotsOf(outputs: NodeOutput[]): Shot[] {
 }
 
 /** A row of the step's pictures under the flow chart's node card, and a way into all of them. */
-export function OutputStrip({ runId, nodeId, label, stamp }: { runId: string; nodeId: string; label: string; stamp: string }) {
+export function OutputStrip({ runId, nodeId, label, stamp, done }: { runId: string; nodeId: string; label: string; stamp: string; done: boolean }) {
   const t = useT();
   const { data, error, loading } = useNodeOutputs(runId, [nodeId], stamp);
   const [open, setOpen] = useState<number | null>(null);
@@ -53,7 +54,7 @@ export function OutputStrip({ runId, nodeId, label, stamp }: { runId: string; no
       <span className="k">{t("产出")}</span>
       {loading ? <span className="dim">{t("读取中…")}</span>
         : error ? <span className="bad">{error}</span>
-        : !out || out.items.length === 0 ? <span className="dim">{t("这一步还没有产出")}</span>
+        : !out || out.items.length === 0 ? <span className="dim">{done ? t("这一步没有产出文件") : t("这一步还没有产出")}</span>
         : (
           <>
             {out.items[0]?.evaluation && <span className={"num " + (out.items[0].evaluation.passed ? "" : "bad")}>{scoreLabel(out.items[0].evaluation)}</span>}
@@ -76,40 +77,24 @@ export function OutputStrip({ runId, nodeId, label, stamp }: { runId: string; no
 }
 
 /** Opens the gallery for the steps of a stage (from the stepper's stage card). */
-export function StageOutputs({ runId, nodes, title, stamp, onClose }: { runId: string; nodes: string[]; title: string; stamp: string; onClose: () => void }) {
+export function StageOutputs({ runId, nodes, title, stamp, done, onClose }: { runId: string; nodes: string[]; title: string; stamp: string; done: boolean; onClose: () => void }) {
   const t = useT();
   const { data, error } = useNodeOutputs(runId, nodes, stamp);
-  if (!data) {
+  const outputs = data && nodes.map((n) => data[n]).filter((one) => one?.items.length);
+  if (!outputs?.length) {
     return (
       <Modal label={title} onClose={onClose} wide>
-        <p className="wf-outs-empty">{error ?? t("读取中…")}</p>
+        <p className="wf-outs-empty">{error ?? (!data ? t("读取中…") : done ? t("这一步没有产出文件") : t("这一步还没有产出"))}</p>
       </Modal>
     );
   }
-  return <OutputGallery runId={runId} outputs={nodes.map((n) => data[n]).filter(Boolean)} title={title} start={null} onClose={onClose} />;
+  return <OutputGallery runId={runId} outputs={outputs} title={title} start={null} onClose={onClose} />;
 }
-
-/** A sound or a video of the run, to be played in place. */
-function Playable({ runId, file }: { runId: string; file: OutputFile }) {
-  const t = useT();
-  const { url, failed } = useDaemonImageState(runFileUrl(runId, file.src));
-  return (
-    <figure className="wf-out-play" title={file.key}>
-      {failed ? <span role="alert" className="bad">{t("这个文件读不出来")}</span>
-        : !url ? <span className="dim">{t("读取中…")}</span>
-        : file.kind === "sound" ? <audio controls src={url} aria-label={file.name} /> : <video controls src={url} aria-label={file.name} />}
-      <figcaption>{file.name}</figcaption>
-    </figure>
-  );
-}
-
-const NAMED = { model: Box, table: Table, file: File, sound: File, video: File, picture: File };
 
 function ItemCard({ runId, item, shots, onZoom }: { runId: string; item: NodeOutputItem; shots: Shot[]; onZoom: (i: number) => void }) {
   const t = useT();
   const pics = item.files.filter((f) => f.kind === "picture" && f.src);
-  const played = item.files.filter((f) => (f.kind === "sound" || f.kind === "video") && f.src);
-  const named = item.files.filter((f) => !pics.includes(f) && !played.includes(f));
+  const others = item.files.filter((f) => !pics.includes(f)), named = others.filter((f) => !isShown(f));
   const hasValues = Object.keys(item.values).length > 0;
   return (
     <article className="wf-out-item">
@@ -141,20 +126,20 @@ function ItemCard({ runId, item, shots, onZoom }: { runId: string; item: NodeOut
             return (
               <button key={f.src! + f.key} type="button" className="wf-out-pic" title={f.key} aria-label={t("放大 {name}", { name: `${item.title} · ${f.name}` })} onClick={() => onZoom(i)}>
                 <DaemonImage src={runFileUrl(runId, f.src)} alt="" />
-                <span className="wf-out-cap">{f.name}</span>
+                <span className="wf-out-cap" title={f.name}>{f.name}</span>
               </button>
             );
           })}
         </div>
       )}
-      {played.map((f) => <Playable key={f.src! + f.key} runId={runId} file={f} />)}
+      {others.filter(isShown).map((f) => <FileShown key={f.src! + f.key} runId={runId} file={f} />)}
       {named.length > 0 && (
-        <div className="wf-out-files">{named.map((f) => { const Icon = NAMED[f.kind]; return <span key={f.key + f.name} className="tag outline" title={f.key}><Icon className="i xs" />{f.name}</span>; })}</div>
+        <div className="wf-out-files">{named.map((f) => <NamedFile key={f.key + f.name} runId={runId} file={f} />)}</div>
       )}
       {hasValues && (
         <details className="wf-out-data">
           <summary>{t("数据")}</summary>
-          <pre>{JSON.stringify(item.values, null, 2)}</pre>
+          <div className="wf-out-values"><ValueShown runId={runId} value={item.values} named /></div>
         </details>
       )}
       {item.files.length === 0 && !hasValues && <p className="wf-outs-empty">{t("这一步没有改动数据")}</p>}
@@ -180,7 +165,6 @@ export function OutputGallery({ runId, outputs, title, start, onClose }: { runId
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [at, shots.length]);
-  const total = outputs.reduce((n, o) => n + o.items.length, 0);
   return (
     <Modal label={title} onClose={onClose} wide>
       {at !== null ? (
@@ -195,11 +179,9 @@ export function OutputGallery({ runId, outputs, title, start, onClose }: { runId
           </div>
           <figure><DaemonImage src={runFileUrl(runId, shots[at].src)} alt={`${shots[at].title} · ${shots[at].name}`} /></figure>
         </div>
-      ) : total === 0 ? (
-        <p className="wf-outs-empty">{t("这一步还没有产出")}</p>
       ) : (
         <div className="wf-out-body">
-          {outputs.filter((o) => o.items.length > 0).map((o) => (
+          {outputs.map((o) => (
             <section key={o.nodeId} className="wf-out-node" aria-label={o.label}>
               {outputs.length > 1 && <h3>{o.label}</h3>}
               <div className="wf-out-items">

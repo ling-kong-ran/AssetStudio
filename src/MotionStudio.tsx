@@ -25,7 +25,7 @@ import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import type { WorkflowRunDetail } from "./workflow/types";
 import { startStudioRun } from "./workflow/start";
-import { chosenWorkflow } from "./workflow/definitions";
+import { workflowWithoutForm } from "./workflow/definitions";
 import { PoseRigController, type GizmoTransformMode, type JointPose, type PoseGizmoOptions } from "./poseGizmo";
 import { JOINT_SLOTS, jointLabel, posedWith } from "./jointSlots";
 import {
@@ -1209,7 +1209,7 @@ export default function MotionStudio({
           onReview={stageAsset ? () => {
             if (hasUnsaved()) return;
             // The agent made or edited the motion; the workflow takes it from here (retarget, check, export).
-            chosenWorkflow("motion", "action")
+            workflowWithoutForm("motion", "action")
               .then((workflow) => startStudioRun(workflow, { motionId: stageAsset, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) }))
               .catch((e) => prod.setError(e instanceof Error ? e.message : t("动作审核没有开始")));
           } : undefined}

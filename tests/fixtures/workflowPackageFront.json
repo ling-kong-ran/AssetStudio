@@ -1,0 +1,687 @@
+{
+ "format": 3,
+ "domain": "scene",
+ "promptField": "request",
+ "kinds": {
+  "agent": 1,
+  "ask": 1,
+  "cloud": 1,
+  "deliver": 1,
+  "draw": 1,
+  "person": 1,
+  "run": 1,
+  "script": 1,
+  "tool": 1
+ },
+ "operations": {
+  "save_asset": 1
+ },
+ "workflows": {
+  "demo.voice": 4
+ },
+ "platforms": [
+  "windows-x64",
+  "linux-x64"
+ ],
+ "modules": [
+  "subprocess"
+ ],
+ "input": {
+  "request": {
+   "type": "string",
+   "minLength": 1,
+   "maxLength": 2000,
+   "label": {
+    "zh-CN": "这本图鉴讲什么",
+    "en": "What the guide is about"
+   },
+   "box": "text"
+  },
+  "references": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "format": "picture"
+   },
+   "maxItems": 3,
+   "label": {
+    "zh-CN": "参考图",
+    "en": "Reference pictures"
+   },
+   "box": "pictures",
+   "default": []
+  },
+  "binding": {
+   "type": "string",
+   "enum": [
+    "folded",
+    "ring"
+   ],
+   "label": {
+    "zh-CN": "装订方式",
+    "en": "How it is bound"
+   },
+   "names": {
+    "folded": {
+     "zh-CN": "折页",
+     "en": "Folded"
+    },
+    "ring": {
+     "zh-CN": "活页",
+     "en": "Ring binder"
+    }
+   }
+  },
+  "entries": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 4,
+   "label": {
+    "zh-CN": "条目数",
+    "en": "Number of entries"
+   },
+   "default": 2
+  },
+  "paper": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "format": "color",
+   "label": {
+    "zh-CN": "纸张颜色（留空则由方案给出）",
+    "en": "Colour of the paper (left empty, the plan proposes one)"
+   },
+   "default": null
+  },
+  "stand": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "format": "model-asset",
+   "label": {
+    "zh-CN": "摆放用的底座",
+    "en": "A stand to put it on"
+   },
+   "default": null
+  },
+  "spoken": {
+   "type": "boolean",
+   "label": {
+    "zh-CN": "配朗读",
+    "en": "Read aloud"
+   }
+  }
+ },
+ "stages": [
+  {
+   "id": "plan",
+   "label": {
+    "zh-CN": "方案",
+    "en": "Plan"
+   }
+  },
+  {
+   "id": "pages",
+   "label": {
+    "zh-CN": "书页",
+    "en": "Pages"
+   }
+  },
+  {
+   "id": "result",
+   "label": {
+    "zh-CN": "成品",
+    "en": "Result"
+   }
+  }
+ ],
+ "graphs": {
+  "main": {
+   "entry": [
+    "plan"
+   ],
+   "steps": [
+    {
+     "id": "plan",
+     "kind": "ask",
+     "stage": "plan",
+     "label": {
+      "zh-CN": "设计条目",
+      "en": "Plan the entries"
+     },
+     "leads": [
+      "order"
+     ],
+     "stop": null,
+     "reads": [
+      "note"
+     ],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "order",
+     "kind": "script",
+     "stage": "plan",
+     "label": {
+      "zh-CN": "核对方案",
+      "en": "Check the plan"
+     },
+     "leads": [
+      "plan",
+      null,
+      "agree"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "agree",
+     "kind": "person",
+     "stage": "plan",
+     "label": {
+      "zh-CN": "确认条目",
+      "en": "Agree on the entries"
+     },
+     "leads": [
+      "plan",
+      null,
+      "measure"
+     ],
+     "stop": "always",
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "measure",
+     "kind": "cloud",
+     "stage": "plan",
+     "label": {
+      "zh-CN": "计算版面",
+      "en": "Work out the layout"
+     },
+     "leads": [
+      "title_read"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "title_read",
+     "kind": "run",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "朗读书名",
+      "en": "Read the title aloud"
+     },
+     "leads": [
+      "looks"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "looks",
+     "kind": "draw",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "画三种画风",
+      "en": "Draw three looks"
+     },
+     "leads": [
+      "look"
+     ],
+     "stop": null,
+     "reads": [
+      "note"
+     ],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "look",
+     "kind": "person",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "选画风",
+      "en": "Choose the look"
+     },
+     "leads": [
+      "looks",
+      null,
+      "pages"
+     ],
+     "stop": "every",
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "pages",
+     "kind": "run",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "制作书页",
+      "en": "Make the pages"
+     },
+     "leads": [
+      "sample",
+      "parts"
+     ],
+     "stop": null,
+     "reads": [
+      "items"
+     ],
+     "runs": [
+      "page"
+     ],
+     "exports": false
+    },
+    {
+     "id": "sample",
+     "kind": "person",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "看第一页",
+      "en": "Look at the first page"
+     },
+     "leads": [
+      "pages",
+      null,
+      "parts"
+     ],
+     "stop": "key",
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "parts",
+     "kind": "run",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "制作封面和朗读",
+      "en": "Make the cover and the reading"
+     },
+     "leads": [
+      "back_page",
+      "arrange"
+     ],
+     "stop": null,
+     "reads": [
+      "items"
+     ],
+     "runs": [
+      "cover"
+     ],
+     "exports": false
+    },
+    {
+     "id": "back_page",
+     "kind": "run",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "制作封底",
+      "en": "Make the back"
+     },
+     "leads": [
+      "arrange"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [
+      "cover"
+     ],
+     "exports": false
+    },
+    {
+     "id": "arrange",
+     "kind": "script",
+     "stage": "result",
+     "label": {
+      "zh-CN": "排版",
+      "en": "Lay out the pages"
+     },
+     "leads": [
+      "judge"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "judge",
+     "kind": "ask",
+     "stage": "result",
+     "label": {
+      "zh-CN": "检查书页",
+      "en": "Judge the pages"
+     },
+     "leads": [
+      "accept"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "accept",
+     "kind": "person",
+     "stage": "result",
+     "label": {
+      "zh-CN": "逐页确认",
+      "en": "Accept the pages"
+     },
+     "leads": [
+      "pages",
+      "hand",
+      "build"
+     ],
+     "stop": "key",
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "build",
+     "kind": "agent",
+     "stage": "result",
+     "label": {
+      "zh-CN": "制作立体书",
+      "en": "Build the book as a model"
+     },
+     "leads": [
+      "keep"
+     ],
+     "stop": null,
+     "reads": [
+      "note"
+     ],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "keep",
+     "kind": "tool",
+     "stage": "result",
+     "label": {
+      "zh-CN": "存进素材库",
+      "en": "Keep the models"
+     },
+     "leads": [
+      "also"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": true
+    },
+    {
+     "id": "also",
+     "kind": "tool",
+     "stage": "result",
+     "label": {
+      "zh-CN": "存进附带的盒子",
+      "en": "Keep the box, too"
+     },
+     "leads": [
+      "hand"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": true
+    },
+    {
+     "id": "hand",
+     "kind": "deliver",
+     "stage": "result",
+     "label": {
+      "zh-CN": "交付",
+      "en": "Hand it over"
+     },
+     "leads": [
+      null
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": true
+    }
+   ]
+  },
+  "page": {
+   "entry": [
+    "paint"
+   ],
+   "steps": [
+    {
+     "id": "paint",
+     "kind": "draw",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "画插图",
+      "en": "Draw the picture"
+     },
+     "leads": [
+      "frame"
+     ],
+     "stop": null,
+     "reads": [
+      "note"
+     ],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "frame",
+     "kind": "script",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "加边框",
+      "en": "Put a border around it"
+     },
+     "leads": [
+      "look_at"
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    },
+    {
+     "id": "look_at",
+     "kind": "ask",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "检查插图",
+      "en": "Judge the picture"
+     },
+     "leads": [
+      "paint",
+      null
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    }
+   ]
+  },
+  "cover": {
+   "entry": [
+    "front"
+   ],
+   "steps": [
+    {
+     "id": "front",
+     "kind": "draw",
+     "stage": "pages",
+     "label": {
+      "zh-CN": "画封面",
+      "en": "Draw the cover"
+     },
+     "leads": [
+      null
+     ],
+     "stop": null,
+     "reads": [],
+     "runs": [],
+     "exports": false
+    }
+   ]
+  }
+ },
+ "cloud": {
+  "first": [
+   "measure"
+  ],
+  "steps": {
+   "measure": {
+    "calculation": "layout-1",
+    "sends": {
+     "zh-CN": "每个条目的分量和编号、纸张颜色、装订方式",
+     "en": "The weight and id of every entry, the colour of the paper, how it is bound"
+    },
+    "values": {
+     "weights": [
+      "order"
+     ],
+     "paper": [
+      "order"
+     ],
+     "binding": [
+      "input.binding"
+     ],
+     "ids": [
+      "order"
+     ]
+    }
+   }
+  }
+ },
+ "needs": [
+  {
+   "when": {
+    "stand": {
+     "given": true
+    }
+   },
+   "needs": [
+    [
+     "agentCli"
+    ],
+    [
+     "blender"
+    ],
+    [
+     "dialogueModel"
+    ],
+    [
+     "dialogueModel",
+     "agentCli"
+    ],
+    [
+     "imageChannel"
+    ],
+    [
+     "imageChannelClear"
+    ],
+    [
+     "imageChannelShape"
+    ],
+    [
+     "signedIn"
+    ]
+   ]
+  },
+  {
+   "when": {
+    "stand": {
+     "given": false
+    }
+   },
+   "needs": [
+    [
+     "blender"
+    ],
+    [
+     "dialogueModel"
+    ],
+    [
+     "dialogueModel",
+     "agentCli"
+    ],
+    [
+     "imageChannel"
+    ],
+    [
+     "imageChannelClear"
+    ],
+    [
+     "imageChannelShape"
+    ],
+    [
+     "signedIn"
+    ]
+   ]
+  }
+ ],
+ "outcome": {
+  "passed": {
+   "all": [
+    {
+     "value": {
+      "from": "hand"
+     },
+     "given": true
+    },
+    {
+     "any": [
+      {
+       "value": {
+        "from": "judge.answer.changes"
+       },
+       "given": false
+      },
+      {
+       "value": {
+        "from": "accept.by"
+       },
+       "is": "person"
+      }
+     ]
+    }
+   ]
+  },
+  "reasons": {
+   "from": "judge.answer.changes.*.note"
+  },
+  "asset": {
+   "from": "keep.asset"
+  },
+  "summary": {
+   "zh-CN": "{{title}}：{{pages}} 页",
+   "en": "{{title}}: {{pages}} pages"
+  },
+  "values": {
+   "title": {
+    "from": "agree.fields.title"
+   },
+   "pages": {
+    "from": "arrange.table.pages"
+   }
+  }
+ }
+}

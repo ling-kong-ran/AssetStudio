@@ -381,6 +381,8 @@ DEFINITION = WorkflowDefinition(
     stages=STAGES,
     key_stops=KEY_STOPS,
     every_stops=EVERY_STOPS,
+    touch_step="join",
+    doubts_first=("qa", "retopo"),
     prepare=prepare,
     digest=digest,
 )

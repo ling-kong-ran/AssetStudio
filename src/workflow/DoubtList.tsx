@@ -2,23 +2,21 @@ import { useT } from "../i18n";
 import { GateBar } from "./StageApprovalBar";
 import type { Doubt } from "./types";
 
-/** What the AI could not settle by itself, shown once the run is done. Each line opens that place. */
+/** What the AI could not settle by itself, shown once the run is done, in the order the daemon gives. Each line opens that place. */
 export default function DoubtList({ doubts, label, onOpen, onTouchUp }: { doubts: Doubt[]; label: (id: string) => string; onOpen?: (d: Doubt) => void; onTouchUp?: (d: Doubt) => void }) {
   const t = useT();
-  const priority = (d: Doubt) => d.nodeId === "qa" ? 0 : d.nodeId === "retopo" ? 1 : 2;
-  const ordered = [...doubts].sort((a, b) => priority(a) - priority(b));
-  const partDoubts = ordered.filter((d): d is Doubt & { componentId: string } =>
+  const partDoubts = doubts.filter((d): d is Doubt & { componentId: string } =>
     typeof d.componentId === "string" && !!d.componentId.trim());
   const actions = partDoubts.filter((d, i) => partDoubts.findIndex((p) => p.componentId === d.componentId) === i).slice(0, 3);
   const lines = <ul className="wf-list-line wf-doubts">
-    {ordered.map((d, i) => <li key={i}>{typeof d.componentId === "string" && d.componentId.trim()
+    {doubts.map((d, i) => <li key={i}>{typeof d.componentId === "string" && d.componentId.trim()
       ? t("{part}：{what}", { part: label(d.componentId), what: d.what }) : d.what}</li>)}
   </ul>;
   return (
     <GateBar title={t("做完了，有 {n} 处 AI 没把握", { n: doubts.length })}
-      sub={ordered.length <= 6 ? lines : (
+      sub={doubts.length <= 6 ? lines : (
         <details className="wf-doubt-details">
-          <summary>{t("全部")} · {ordered.length}</summary>
+          <summary>{t("全部")} · {doubts.length}</summary>
           {lines}
         </details>
       )}>

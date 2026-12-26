@@ -204,7 +204,7 @@ def test_the_workflow_for_websites_is_ready_only_when_an_agent_can_work_on_them(
     _store, _svc, checks, call = entry
     checks["modelWebsites"] = {"ok": False, "detail": "The desktop app is not there."}
     flows = {f["id"]: f for f in call(action="list")["data"]["workshops"][0]["workflows"]}
-    assert flows["model_3d.website"]["missing"] == [{"needs": "modelWebsites", "detail": "The desktop app is not there."}]
+    assert flows["model_3d.website"]["missing"] == [{"needs": "modelWebsites", "anyOf": ["modelWebsites"], "detail": "The desktop app is not there."}]
     assert flows["model_3d.website"]["ready"] is False and flows["model_3d.standard"]["ready"] is True
 
 

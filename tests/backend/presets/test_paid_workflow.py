@@ -319,6 +319,35 @@ def test_naming_a_part_stops_the_whole_run(shelf, rt, monkeypatch):  # noqa: F81
     assert shelf.asked.count(f"/cloud/workflows/runs/{run}/end") == 0  # a stop is no end: what was paid for stays paid
 
 
+def test_the_page_is_told_what_a_paid_run_is_and_that_a_refunded_one_is_over(shelf, rt):  # noqa: F811
+    shelf.on_sale()
+    run = begun(rt)
+    told = rt.detail(run)
+    assert (told["paid"], told["ended"], told["closed"], told["refundUntil"]) == (True, False, False, ["measure"])
+    rt.cancel(run)
+    settled(rt, run)
+    assert rt.summary(rt.records.run(run))["recoverable"] is True
+    # The cloud has given the credits back by itself; the app learns of it when it asks.
+    shelf.paid[run]["state"] = "refunded"
+    assert paid.use_of(rt.store, run)["state"] == "refunded"
+    told = rt.detail(run)
+    assert (told["paid"], told["ended"], told["recoverable"], told["restartable"]) == (True, True, False, True)
+    assert not [node["id"] for node in told["nodes"] if node["canRedo"]]
+    # One that nobody pays for says nothing of it.
+    registry.register(fx.voice())
+    free = rt.start("demo.voice", {"text": "a", "aloud": True})["run_id"]
+    assert settled(rt, free)["status"] == "completed"
+    told = rt.detail(free)
+    assert (told["paid"], told["ended"], told["closed"], told["refundUntil"]) == (False, False, False, [])
+
+
+def test_what_is_missing_names_every_way_to_get_it():
+    nothing = {name: {"ok": False, "detail": f"no {name}"} for name in ("agentCli", "dialogueModel", "blender")}
+    assert mcp_workflows.missing((("dialogueModel", "agentCli"), ("blender",)), nothing) == [
+        {"needs": "dialogueModel or agentCli", "anyOf": ["dialogueModel", "agentCli"], "detail": "no dialogueModel / no agentCli"},
+        {"needs": "blender", "anyOf": ["blender"], "detail": "no blender"}]
+
+
 def test_deleting_ends_the_use_and_no_answer_keeps_the_run(shelf, rt):  # noqa: F811
     shelf.on_sale()
     run = begun(rt)
@@ -378,6 +407,7 @@ def test_an_export_ends_the_making_and_before_it_everything_is_free(shelf, rt, e
     finished(rt, run)
     asked, ran, status = len(shelf.asked), len(shelf.acting.calls), rt.records.run(run)["status"]
     detail = rt.detail(run)
+    assert detail["closed"] is True and detail["ended"] is False
     assert not [step for step in (*detail["nodes"], *(one for part in detail["children"] for one in part["steps"])) if step["canRedo"]]
     page = next(part["id"] for part in detail["children"] if part["graph"] == "page")
     assert {redone(rt, *one) for one in ((run, "plan"), (run, "arrange"), (run, "hand"), (run, "paint"), (page, "paint"))} == {"WORKFLOW_EXPORTED"}
@@ -399,6 +429,9 @@ def test_what_stands_behind_an_export_is_still_carried_out(shelf, rt, exporting)
     run = begun(rt, stand=rt.store.import_bytes(sample_glb(), "stand.glb", source="mcp")["id"])
     assert ended(rt, run)["status"] == "failed" and [name for name, _ in exporting] == ["keep"]
     assert redone(rt, run, "arrange") == redone(rt, run, "also") == "WORKFLOW_EXPORTED"
+    # The page learns it from the run itself, and offers to go on.
+    told = rt.detail(run)
+    assert told["closed"] and told["recoverable"] and not any(node["canRedo"] for node in told["nodes"])
     rt.recover(run)
     finished(rt, run)
     assert [name for name, _ in exporting] == ["keep", "also", "hand"] and len({at for _, at in exporting}) == 1 and len(exports(shelf)) == 1
