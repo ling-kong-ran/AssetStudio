@@ -123,6 +123,22 @@ def test_no_silent_fallback(ctx, monkeypatch):
     assert failed.value.code == "AI_OFFLINE"
 
 
+def test_program_only_review_cannot_switch_to_a_configured_channel(ctx, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("must not resolve a different service")
+
+    monkeypatch.setattr(channels, "get_reviewer_config", forbidden)
+    monkeypatch.setattr(channels, "get_active_llm_config", forbidden)
+    ctx.program = "peer"
+    monkeypatch.setitem(programs.PROGRAMS, "peer", programs.Program("Peer", ("peer",)))
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, requested: (requested, sys.executable))
+    where = dict(review=True, program_only=True)
+    assert "video/mp4" not in ai.media_types(ctx, **where)
+    with pytest.raises(Problem) as failed:
+        ai.ask(ctx, "?", dict, files={"x": wav()}, media=True, identity=ai.media_identity(ctx, **where), **where)
+    assert failed.value.code == "MEDIA_UNSUPPORTED"
+
+
 def test_acp_refuses_before_sending_media(tmp_path):
     task = acp._Question(tmp_path, "wanted", "?", [("a", wav())])
     with pytest.raises(Problem) as failed:

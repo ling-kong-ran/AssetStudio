@@ -59,14 +59,15 @@ class _MediaTarget:
     exe: str = ""
 
 
-def _target(ctx: Any, review: bool) -> _MediaTarget:
+def _target(ctx: Any, review: bool, program_only: bool) -> _MediaTarget:
     work.require_models()
-    channel = (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
+    channel = None if program_only else (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
     if channel:
         by = work.by_channel(channel)
         key = [by.kind, by.id, by.model, channel["protocol"], channel["baseUrl"]]
         return _MediaTarget(hashlib.sha256(json.dumps(key).encode()).hexdigest(), chat.channel_types(channel), by, channel)
-    name, exe = programs.resolve_cli(ctx.store, ctx.program)
+    chosen = work.reviewing_program(ctx) if program_only and review else ctx.program
+    name, exe = programs.resolve_cli(ctx.store, chosen)
     model = ctx.models.get(name) or programs.default_model(name)
     by = Helper("program", name, programs.active_cli_label(ctx.store, name), model or "")
     args = programs.PROGRAMS[name].acp
@@ -75,18 +76,19 @@ def _target(ctx: Any, review: bool) -> _MediaTarget:
     return _MediaTarget(hashlib.sha256(json.dumps(key).encode()).hexdigest(), kinds, by, exe=exe)
 
 
-def media_identity(ctx: Any, *, review: bool = False) -> str:
+def media_identity(ctx: Any, *, review: bool = False, program_only: bool = False) -> str:
     """Bind a media question and its saved answer to the selected endpoint, transport and model, without storing credentials."""
-    return _target(ctx, review).identity
+    return _target(ctx, review, program_only).identity
 
 
-def media_types(ctx: Any, *, review: bool = False) -> frozenset[str]:
+def media_types(ctx: Any, *, review: bool = False, program_only: bool = False) -> frozenset[str]:
     """Media the selected question transport can encode. Not proof of delivery or model support.
 
     The session checks capabilities again before sending and propagates refusals. Never choose
-    another program for media simply because the first one cannot accept it.
+    another program for media simply because the first one cannot accept it. `program_only` keeps
+    an agent's review on its original program even when a dialogue channel is configured.
     """
-    return _target(ctx, review).types
+    return _target(ctx, review, program_only).types
 
 
 def ask(
@@ -99,6 +101,7 @@ def ask(
     review: bool = False,
     media: bool = False,
     identity: str | None = None,
+    program_only: bool = False,
     agent: bool = False,
     background: str = "",
     seconds: float | None = None,
@@ -109,7 +112,7 @@ def ask(
     end of ANSWER_REFUSED. `reading.Unusable` has another reason for the person, `Repair` and `Patch` send back only a part of the answer.
     `files` are pictures, recognised by their content and announced by name. `media` also permits WAV and MP4
         through a question transport that accepts them. Pass the previously checked `media_identity` as `identity`
-        to reject a changed selection. Media questions never enable tools or change the program.
+        to reject a changed selection. `program_only` keeps the selection of an agent task without enabling its tools.
     `schema`: the JSON Schema of the answer; it is told to the model, `check` still has to look.
     `review`: judges pictures. Asks the vision channel; a program that reviews in a run is another one than the builder when the
         person named none.
@@ -122,10 +125,10 @@ def ask(
     work.require_models()
     if media and agent:
         raise ValueError("media questions cannot run tools")
-    if identity is not None and not media:
-        raise ValueError("identity requires a media question")
+    if (identity is not None or program_only) and not media:
+        raise ValueError("identity and program_only require a media question")
     if media:
-        target = _target(ctx, review)
+        target = _target(ctx, review, program_only)
         if identity is not None and target.identity != identity:
             raise Problem(409, tr("媒体评审通道或模型已更改，请重新确认后再试。"), code="MEDIA_CHANGED")
         supplied = chat.contents(files.items())
