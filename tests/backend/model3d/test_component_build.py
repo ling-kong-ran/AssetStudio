@@ -1,4 +1,4 @@
-"""Integration across task registration, sheet review, modelling and delivery receipts."""
+"""Integration across sheet review, modelling and what a delivery says about it."""
 
 import asyncio
 import json
@@ -7,11 +7,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import component_sheets
-from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, file_digest
 from image_channel import MINE, artist, drawn
@@ -67,11 +65,7 @@ def pipeline(tmp_path, monkeypatch):
         assert data["ok"], data.get("error")
         return data["data"]
 
-    app = create_app(store, "test-token")
-    with TestClient(
-        app, headers={"Authorization": "Bearer test-token", "X-Studio-Client": "workspace"}
-    ) as client:
-        yield store, invoke, generated, client
+    return store, invoke, generated
 
 
 def _wait_for_sheets(call, draft):
@@ -96,13 +90,11 @@ def _review(draft):
     }
 
 
-def _submit_review(call, tid, draft, review, *, error=None):
-    return call(
-        "component_views", draft["id"], task_id=tid, components=[{"id": "a", "review": review}], error=error
-    )
+def _submit_review(call, draft, review, *, error=None):
+    return call("component_views", draft["id"], components=[{"id": "a", "review": review}], error=error)
 
 
-def _assert_closeup_gate(call, tid, package):
+def _assert_closeups(package):
     model = package["componentModels"][0]
     assert file_digest(Path(model["masterPath"])) == model["masterSha256"]
     assert Path(model["inspectionPath"]).is_file() and not model["inspectionWarnings"]
@@ -110,48 +102,17 @@ def _assert_closeup_gate(call, tid, package):
     for view in model["inspectionRenders"].values():
         assert set(view) == {"clay", "color"} and all(Path(path).is_file() for path in view.values())
 
-    findings = {
-        "masterSha256": model["masterSha256"],
-        "details": ["俯视白模的长边突出", "正面彩色与白模轮廓吻合"],
-    }
-    complete = {"task_id": tid, "asset_id": package["asset"]["id"]}
-    call("task_complete", **complete, error=422)
-    for record, code in [
-        ({"b": findings}, 422),
-        ({"a": dict(findings, masterSha256=model["sheetSha256"])}, 409),
-        ({"a": dict(findings, details=findings["details"][:1])}, 422),
-    ]:
-        call("task_complete", **complete, deliverables={"componentReviews": record}, error=code)
-    for extra, field in [
-        ({"accept": False}, "accept=false"),
-        ({"accept": 1}, "accept"),
-        ({"accepted": True}, "accepted"),
-        ({"radialReviews": {"front": {"count": 12, "observation": "正面检查"}}}, "radialReviews"),
-    ]:
-        record = {"a": {**findings, **extra}}
-        error = call("task_complete", **complete, deliverables={"componentReviews": record}, error=422)
-        assert field in error["message"]
-    return {"componentReviews": {"a": findings}}
 
-
-def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypatch):
-    store, call, generated, client = pipeline
+def test_assembly_revision_and_delivery(pipeline, tmp_path):
+    store, call, generated = pipeline
     whole = _sheet(tmp_path / "whole.png", 50)
     part = _sheet(tmp_path / "piece.png", 170)
-    tid = call("task_start", ref_image_path=whole, component_workflow=True)["taskId"]
-    info = call("task_get", task_id=tid)
-    assert info["componentWorkflow"] and info["inputKind"] == "sheet"
-    assert "component_views" in info["componentInstructions"] and not info["passCriteria"]["heldOut"]
-    assert (
-        info["passCriteria"]["requiresGeneratedSheets"] and info["passCriteria"]["requiresComponentReviews"]
-    )
-    start = call("component_views", task_id=tid, target_length=2.0)
+    start = call("component_views", ref_image_path=whole, target_length=2.0)
     assert start["stage"] == "planning"
     assert start["workflow"] == "image_model_v1" and start["imageRedrawAvailable"]
-    call("component_views", task_id=tid, ref_image_path=part, target_length=2.0, error=409)
-    call("component_views", start["id"], task_id=tid, components=[{"id": "a", "sheet_path": part}], error=422)
+    call("component_views", start["id"], components=[{"id": "a", "sheet_path": part}], error=422)
     parts = [_piece(), {"id": "b", "mirror_of": "a"}]
-    draft = _wait_for_sheets(call, call("component_views", start["id"], task_id=tid, components=parts))
+    draft = _wait_for_sheets(call, call("component_views", start["id"], components=parts))
     assert draft["pendingReview"] == ["a"]
     assert len(generated) == 1
     source_sha, prompt, seed = generated[0]
@@ -165,30 +126,17 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     assert generation["model"] == draft["imageModel"] == "test-image-model"
     assert generation["seed"] == seed and generation["description"] == parts[0]["description"]
     assert all(v["source"] == "channel_redraw" for v in sheet["views"].values())
-    call("component_views", start["id"], task_id=tid, components=parts, error=409)
-    status_url = f"/production/agent-model/jobs/{tid}/components"
-    result = client.get(status_url).json()["data"]
-    assert result["id"] == draft["id"]
-    a, b = result["components"]
-    assert "sheetPath" not in a and b["mirrorOf"] == "a"
-    assert result["pendingReview"] == ["a"] and a["details"] == parts[0]["details"]
-    assert a["generation"]["sourceSha256"] == source_sha and "review" not in a
-    assert client.get(b["sheetUrl"]).content == Path(sheet["sheetPath"]).read_bytes()
-    assert client.get(a["sheetUrl"].replace(draft["id"], start["id"])).status_code == 404
     call("build_game_asset", component_set_id=draft["id"], error=422)
     review = _review(draft)
-    _submit_review(call, tid, draft, dict(review, sheet_sha256=source_sha), error=409)
-    _submit_review(call, tid, draft, dict(review, details=review["details"][:1]), error=422)
-    _submit_review(call, tid, draft, dict(review, views={"iso": "局部"}), error=422)
+    _submit_review(call, draft, dict(review, sheet_sha256=source_sha), error=409)
+    _submit_review(call, draft, dict(review, details=review["details"][:1]), error=422)
+    _submit_review(call, draft, dict(review, views={"iso": "局部"}), error=422)
     assert not store.list_assets()
-    reviewed = _submit_review(call, tid, draft, review)
+    reviewed = _submit_review(call, draft, review)
     assert reviewed["parentId"] == draft["id"] and not reviewed["pendingReview"]
     assert reviewed["components"][0]["generation"] == generation and len(generated) == 1
     assert call("component_views", draft["id"]) == draft
-    assert client.get(b["sheetUrl"]).status_code == 404
-    result = client.get(status_url).json()["data"]
-    assert result["id"] == reviewed["id"] and not result["pendingReview"]
-    assert result["components"][0]["review"]["details"] == review["details"]
+    assert reviewed["components"][0]["review"]["details"] == review["details"]
     kwargs = {**BUILD, "component_set_id": reviewed["id"]}
     package = call("build_game_asset", **kwargs)
     assert len(package["components"]) == 2 and len(package["componentModels"]) == 1
@@ -204,43 +152,8 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     model = package["componentModels"][0]
     assert model["details"] == parts[0]["details"]
     assert model["generation"] == generation and model["sheetReview"] == review
-    receipt = Path(package["reportPath"])
-    original = receipt.read_bytes()
+    _assert_closeups(package)
     aid = package["asset"]["id"]
-    deliverables = _assert_closeup_gate(call, tid, package)
-    complete = {"task_id": tid, "asset_id": aid, "deliverables": deliverables}
-    receipt.write_bytes(original.replace(reviewed["id"].encode(), start["id"].encode()))
-    call("task_complete", **complete, error=409)
-    inconsistent = json.loads(original)
-    inconsistent["componentModels"][0]["clayRadialCounts"] = {
-        "front": {"expected": 12, "count": 10, "status": "mismatch"}
-    }
-    receipt.write_text(json.dumps(inconsistent), encoding="utf8")
-    history = store.history(aid)
-    for row in history:
-        if row["operation"].get("kind") == "build_game_asset":
-            row["operation"]["reportSha256"] = file_digest(receipt)
-    with monkeypatch.context() as patch:
-        patch.setattr(store, "history", lambda _: history)
-        call("task_complete", **complete, error=422)
-    receipt.write_bytes(original)
-    for key in ("masterPath", "sheetPath"):
-        asset = Path(model[key])
-        prior = asset.read_bytes()
-        asset.write_bytes(b"changed")
-        call("task_complete", **complete, error=409)
-        asset.write_bytes(prior)
-    for missing in (model["inspectionPath"], model["inspectionRenders"]["underside"]["clay"]):
-        path = Path(missing)
-        saved = path.read_bytes()
-        path.unlink()
-        call("task_complete", **complete, error=422)
-        path.write_bytes(saved)
-    final = call("task_complete", **complete)["job"]
-    assert final["stage"] == "completed" and not final["best"]["passed"] and not final["best"]["heldOut"]
-    assert final["deliverables"]["reportPath"] == str(receipt)
-    assert final["deliverables"]["componentReviews"] == deliverables["componentReviews"]
-    call("component_views", reviewed["id"], task_id=tid, components=parts, error=409)
     # A finished asset can stand in for a reviewed component, and its mirrored copy follows.
     for binding in (
         {"b": aid},
@@ -259,70 +172,36 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     assert all(c["pivotMode"] == "source_nodes" for c in upgraded["components"])
 
 
-def test_uncertain_clay_counts_need_per_view_observations(pipeline, tmp_path, monkeypatch):
-    _, call, _, _ = pipeline
+def test_clay_counts_that_cannot_be_made_out_are_reported_as_uncertain(pipeline, tmp_path, monkeypatch):
+    _, call, _ = pipeline
     monkeypatch.setattr("core_daemon.component_repeat.radial_repeat", lambda *_: None)
     source = _sheet(tmp_path / "whole.png", 50)
-    tid = call("task_start", ref_image_path=source, component_workflow=True)["taskId"]
-    assert "radialReviews" in call("task_get", task_id=tid)["componentInstructions"]
     piece = dict(_piece(), radial_counts={"front": 12, "top": 6})
-    draft = _wait_for_sheets(call, call("component_views", task_id=tid, target_length=2.0, components=[piece]))
-    reviewed = _submit_review(call, tid, draft, _review(draft))
+    draft = _wait_for_sheets(call, call("component_views", ref_image_path=source, target_length=2.0, components=[piece]))
+    reviewed = _submit_review(call, draft, _review(draft))
     package = call("build_game_asset", component_set_id=reviewed["id"], **BUILD)
     model = package["componentModels"][0]
     assert {view: row["status"] for view, row in model["clayRadialCounts"].items()} == {
         "front": "uncertain", "top": "uncertain",
     }
-    findings = {
-        "accept": True,
-        "masterSha256": model["masterSha256"],
-        "details": ["俯视白模的长边突出", "正面彩色与白模轮廓吻合"],
-    }
-    complete = {"task_id": tid, "asset_id": package["asset"]["id"]}
-    front = {"count": 12, "observation": "正面沿外圈逐一检查，四个象限各三个凸起"}
-    top = {"count": 6, "observation": "俯视可见左右各三处间隔"}
-    for evidence, field in [
-        ({}, "radialReviews"),
-        ({"front": front}, "top"),
-        ({"right": front, "top": top}, "front"),
-        ({"front": dict(front, count=11), "top": top}, "count"),
-        ({"front": dict(front, count=12.0), "top": top}, "count"),
-        ({"front": dict(front, observation=" "), "top": top}, "observation"),
-        ({"front": dict(front, accept=False), "top": top}, "front"),
-    ]:
-        record = dict(findings, radialReviews=evidence) if evidence else findings
-        result = call("task_complete", **complete, deliverables={"componentReviews": {"a": record}}, error=422)
-        assert field in result["message"]
-
-    record = dict(findings, radialReviews={"front": front, "top": top})
-    final = call("task_complete", **complete, deliverables={"componentReviews": {"a": record}})["job"]
-    assert final["stage"] == "completed"
-    assert final["deliverables"]["componentReviews"] == {"a": record}
 
 
 def test_single_concept_and_tampered_references(pipeline, tmp_path):
-    store, call, generated, client = pipeline
+    store, call, generated = pipeline
     path = tmp_path / "concept.png"
     pixels = np.zeros((200, 200, 4), np.uint8)
     pixels[22:52, 30:72] = [120, 30, 128, 255]
     Image.fromarray(pixels).save(path)
-    tid = call("task_start", ref_image_path=str(path), component_workflow=True)["taskId"]
     draft = call(
         "component_views",
-        task_id=tid,
+        ref_image_path=str(path),
         target_length=2.0,
         components=[dict(_piece(), center_y_up=[0, 0.5, 0])],
     )
     draft = _wait_for_sheets(call, draft)
     assert draft["inputKind"] == "concept"
     assert len(generated) == 1 and generated[0][0] == file_digest(path)
-    reviewed = _submit_review(call, tid, draft, _review(draft))
-    foreign = call("task_start", ref_image_path=str(path))["taskId"]
-    call("component_views", task_id=foreign, target_length=2.0, error=422)
-    assert (
-        client.get(f"/production/agent-model/jobs/{foreign}/components/{reviewed['id']}/a.png").status_code
-        == 404
-    )
+    reviewed = _submit_review(call, draft, _review(draft))
     # Simulate a previous build or external edits to the on-disk snapshot.
     # Changing only provenance must be rejected even when image bytes are intact.
     manifest = Path(reviewed["manifestPath"])

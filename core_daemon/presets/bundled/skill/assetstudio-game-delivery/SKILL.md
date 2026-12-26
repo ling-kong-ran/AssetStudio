@@ -10,8 +10,8 @@ Keep the high-poly model and its textures as they are and derive the game model 
 ## Which call
 
 - A single-concept job (`sa_...`): `model_3d(action="asset_deliver", job_id="<id>", params={"review": {"<part>": "what you checked; what is inferred"}})`. Every key of the preview's `inventory` needs an entry.
-- A 4-view task (`am_...`): delete helper objects, put the origin at the centre of the base, then
-  `model_3d(action="blender_session", params={"session_id": "<task>", "op": "deliver", "category": "medium_prop", "platform": "pc", "target_length": 1.2, "ref_4view_path": "<sheet>", "task_id": "<task>", "name": "..."})` and `model_3d(action="task_complete", params={"task_id": "<task>", "asset_id": "<assetId of the delivery>", "deliverables": {...}})`. Without `ref_4view_path` the reduced model is not compared with the original.
+- A model built in a `blender_session` from a 4-view sheet: delete helper objects, put the origin at the centre of the base, then
+  `model_3d(action="blender_session", params={"session_id": "<session>", "op": "deliver", "category": "medium_prop", "platform": "pc", "target_length": 1.2, "ref_4view_path": "<sheet>", "name": "..."})`. Without `ref_4view_path` the reduced model is not compared with the original.
 - A component set or any other model: `model_3d(action="build_game_asset", params={"component_set_id": "<id>", "category": "medium_prop", "platform": "pc"})`, or `asset_id` in place of the set.
 
 `category` and `platform` decide the limits for triangles, LODs and textures. The answer names the limits it used; a limit the user gave goes into `params.budget`.

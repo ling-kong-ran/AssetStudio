@@ -127,7 +127,7 @@ def contract(state):
 
 
 def mounts(ctx, paths, manifest):
-    from ... import component_parallel_assembly, mesh_clearance
+    from ... import assembly_interfaces, mesh_clearance
 
     owners = {p["id"]: c["id"] for c in manifest["components"] for p in c["placements"]}
     failures = []
@@ -135,7 +135,7 @@ def mounts(ctx, paths, manifest):
     for level, path in enumerate(paths):
         ctx.check_cancelled()
         with mesh_clearance.inspection():
-            result = component_parallel_assembly.check_assembly_interfaces(path, manifest, owners)
+            result = assembly_interfaces.check_assembly_interfaces(path, manifest, owners)
         errors = [r["mismatch"] for r in result.get("sendBacks") or []]
         if not result["ok"] and not errors:
             errors = ["Incomplete interface or motion check"]

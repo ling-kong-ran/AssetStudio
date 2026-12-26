@@ -64,7 +64,7 @@ function isMasterAIAsset(asset: ProductionAsset): boolean {
     asset.operation && typeof asset.operation === "object"
       ? String((asset.operation as Record<string, unknown>).kind || "")
       : "";
-  return asset.source === "agent_model" || opKind === "agent_model" || opKind === "blender_build";
+  return opKind === "blender_build";
 }
 
 function renderAssetIcon(asset: ProductionAsset) {

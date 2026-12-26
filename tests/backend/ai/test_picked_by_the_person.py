@@ -9,6 +9,7 @@ import time
 import pytest
 from PIL import Image
 
+from ai_stand_ins import local_only
 from image_channel import one
 from core_daemon.ai import channels, image_channels
 from core_daemon.store import Problem, Store
@@ -50,10 +51,11 @@ def store(tmp_path):
 
 
 @pytest.fixture
-def painter(store, tmp_path):
+def painter(store, tmp_path, monkeypatch):
     """A picture server with the tools `render_image`, which takes no references and explains itself, and `sketch`, whose `prompt` is a
     number. `painter(tool, **inputs)` chooses one in the settings and says what its inputs take; what it was asked for is in the file it
     returns."""
+    local_only(monkeypatch)
     script, log = tmp_path / "server.py", tmp_path / "asked.json"
     script.write_text(SERVER)
     with socket.create_server(("127.0.0.1", 0)) as free:

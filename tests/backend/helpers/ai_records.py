@@ -108,6 +108,7 @@ class Plain:
         text = re.sub(r"\b(runKey|project)=[^&\"\s]+", r"\1=<\1>", text)
         text = re.sub(r"turn_[0-9a-f]{8,24}", "<turn>", text)
         text = re.sub(r"\bam_[0-9a-f]{12}\b", "<task>", text)
+        text = re.sub(r"\bsa_[0-9a-f]{20}\b", "<job>", text)
         text = re.sub(r"\bPID \d+", "PID <number>", text)
         text = re.sub(re.escape(tempfile.gettempdir()) + r"[\\/]\w+[\\/]", "<temporary folder>/", text)
         text = re.sub(r"(?<=>)(?:\\[\w.-]+)+", lambda path: path[0].replace("\\", "/"), text)  # behind a folder: Windows writes it this way
@@ -175,6 +176,8 @@ def of_program(call: Any, plain: Plain, *, limit: float | None = None) -> dict[s
     env = call.env
     given = {name: value for name, value in env.items()
              if os.environ.get(name) != value and name not in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING")}
+    for name in {"NO_PROXY", "no_proxy"} & given.keys():
+        given[name] = given[name].removeprefix("*,")  # of the stand-ins (`local_only`); the rest is what the app adds
     return {
         "command": _temporary(plain(call.argv)),
         **({"input": plain(call.stdin)} if call.stdin else {}),

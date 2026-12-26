@@ -21,7 +21,7 @@ from test_turnaround import _TONGUE, _drawn
 
 from core_daemon import const, model_critic, single_asset
 from core_daemon.ai import channels
-from core_daemon import agent_model_jobs as jobs
+from core_daemon import single_asset_jobs as jobs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.single_review import recent
@@ -344,6 +344,7 @@ def test_cli_single_image_uses_new_job(studio, monkeypatch):
         store,
         ref_image_path=config["reference"],
         single_quality="quick",
+        name="Panel",
         run_async=False,
     )
     assert (
@@ -353,13 +354,6 @@ def test_cli_single_image_uses_new_job(studio, monkeypatch):
     status = single_asset.run(store, "asset_status", job["singleAssetId"], {})
     assert status["quality"] == "quick" and status["turnaround"]["status"] == "needed"
     assert "asset_views" in captured[0]
-    with pytest.raises(Problem):
-        jobs.start_job(
-            store,
-            component_workflow=True,
-            single_quality="quick",
-            ref_image_path=config["reference"],
-        )
 
 
 def test_launcher_says_why_nothing_was_delivered(studio, monkeypatch, tmp_path):
@@ -1109,7 +1103,7 @@ def test_a_retry_goes_on_at_the_drawings_when_a_channel_was_added(studio, monkey
 
     monkeypatch.setattr(single_asset, "create", create)
     told = _agent(monkeypatch, (draw, draw))
-    first = jobs.start_job(store, ref_image_path=config["reference"], single_quality="premium", run_async=False)
+    first = jobs.start_job(store, ref_image_path=config["reference"], single_quality="premium", name="Panel", run_async=False)
     # The person reads what is missing, not that a program ended early.
     assert first["stage"] == "failed" and held["refused"] == "IMAGE_GEN_NOT_CONFIGURED" and "AI 渠道" in first["error"]
     assert "skip" not in told[0] and "Nothing is modelled without the drawings" in told[0]
@@ -1200,7 +1194,7 @@ def test_a_second_retry_is_refused_while_an_agent_works_on_the_job(studio, monke
         assert finish.wait(60)
 
     _agent(monkeypatch, (lambda: None, work))
-    first = jobs.start_job(store, ref_image_path=config["reference"], single_quality="quick", run_async=False)
+    first = jobs.start_job(store, ref_image_path=config["reference"], single_quality="quick", name="Panel", run_async=False)
     assert first["stage"] == "failed"
     again = jobs.retry_job(store, first["id"])
     try:
@@ -1237,7 +1231,7 @@ def test_an_agent_that_failed_itself_is_named_before_the_missing_channel(studio,
     store, config = studio
     started_instead(monkeypatch, "claude", lambda *_: [
         sys.executable, "-c", f"print('Invalid API key. Please run /login'); raise SystemExit({code})"])
-    error = jobs.start_job(store, ref_image_path=config["reference"], single_quality="quick", run_async=False)["error"]
+    error = jobs.start_job(store, ref_image_path=config["reference"], single_quality="quick", name="Panel", run_async=False)["error"]
     assert "没有可用的生图渠道" in error
     # One that ended normally stopped for the missing channel, and that is all there is to say.
     assert ("Invalid API key" in error) is bool(code)

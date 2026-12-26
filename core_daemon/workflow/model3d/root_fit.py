@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from ...assembly_interfaces import MAX_ALLOWED_PENETRATION_PCT as LIMIT
 from ...component_assembly import placement_rotation
-from ...component_parallel_assembly import MAX_ALLOWED_PENETRATION_PCT as LIMIT
 from . import mount_fit as mf
 
 

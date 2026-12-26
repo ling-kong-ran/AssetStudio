@@ -2474,7 +2474,7 @@ async def generate_asset_variant_endpoint(
 
 
 # ---------------------------------------------------------------------------
-# Agent-driven 3D Modeling Jobs & Local CLI Launcher (M4)
+# The task list of the model workshop: single-concept jobs and the sessions that take one up again
 # ---------------------------------------------------------------------------
 
 class AgentBudgetEstimateRequest(RequestBody):
@@ -2486,18 +2486,11 @@ class AgentBudgetEstimateRequest(RequestBody):
 
 @router.post("/production/agent-model/estimate-budget")
 async def agent_model_estimate_budget_endpoint(body: AgentBudgetEstimateRequest, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
+    from . import triangle_budget
 
     return await while_connected(
-        request, agent_model_jobs.estimate_modeling_budget, _get_store(request), prompt=body.prompt, platform=body.platform,
+        request, triangle_budget.estimate, _get_store(request), prompt=body.prompt, platform=body.platform,
         image_base64=body.imageBase64, asset_id=body.assetId)
-
-
-@router.get("/production/agent-model/capabilities")
-async def agent_model_capabilities_endpoint(request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
-
-    return {"ok": True, **(await run_in_threadpool(agent_model_jobs.capabilities, _get_store(request)))}
 
 
 class EngineFolderRemoveRequest(RequestBody):
@@ -2535,10 +2528,10 @@ async def placed_endpoint(
 
 @router.get("/production/agent-model/jobs")
 async def agent_model_list_endpoint(request: Request, limit: int = 30, project: str | None = None) -> dict[str, Any]:
-    from . import agent_model_jobs, projects
+    from . import projects, single_asset_jobs
 
     store = _get_store(request)
-    raw = await run_in_threadpool(agent_model_jobs.list_jobs, store, max(limit * 4, 120))
+    raw = await run_in_threadpool(single_asset_jobs.list_jobs, store, max(limit * 4, 120))
     am_jobs = projects.filter_items(store, "model_job", [j for j in raw if not str(j.get("id", "")).startswith("sa_")], project=project)
     sa_jobs = projects.filter_items(store, "single_asset", [j for j in raw if str(j.get("id", "")).startswith("sa_")], project=project)
     merged = sorted([*am_jobs, *sa_jobs], key=lambda j: float(j.get("createdAt") or 0), reverse=True)[: max(1, int(limit))]
@@ -2547,99 +2540,53 @@ async def agent_model_list_endpoint(request: Request, limit: int = 30, project: 
 
 @router.get("/production/agent-model/jobs/{job_id}")
 async def agent_model_get_endpoint(job_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
+    from . import single_asset_jobs
 
-    job = await run_in_threadpool(agent_model_jobs.get_job, _get_store(request), job_id)
+    job = await run_in_threadpool(single_asset_jobs.get_job, _get_store(request), job_id)
     return {"job": job}
-
-
-@router.get("/production/agent-model/jobs/{job_id}/components")
-def agent_model_components_endpoint(job_id: str, request: Request):
-    from .agent_model_jobs import component_status
-
-    return {"ok": True, "data": component_status(_get_store(request), job_id)}
-
-
-@router.get("/production/agent-model/jobs/{job_id}/components/{set_id}/{component_id}.png")
-def agent_model_component_image(job_id: str, set_id: str, component_id: str, request: Request):
-    from .agent_model_jobs import component_image
-
-    path = component_image(_get_store(request), job_id, set_id, component_id)
-    return FileResponse(path, media_type="image/png")
 
 
 @router.get("/production/agent-model/jobs/{job_id}/log")
 async def agent_model_log_endpoint(job_id: str, request: Request, tail: int = 200) -> dict[str, Any]:
-    from . import agent_model_jobs
+    from . import single_asset_jobs
 
-    return await run_in_threadpool(agent_model_jobs.read_job_log, _get_store(request), job_id, tail)
+    return await run_in_threadpool(single_asset_jobs.read_job_log, _get_store(request), job_id, tail)
 
 
 @router.delete("/production/agent-model/jobs/{job_id}")
 async def agent_model_delete_endpoint(job_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs, projects
+    from . import projects, single_asset_jobs
 
     store = _get_store(request)
-    res = await run_in_threadpool(agent_model_jobs.delete_job, store, job_id)
+    res = await run_in_threadpool(single_asset_jobs.delete_job, store, job_id)
     projects.remove_item(store, "single_asset" if job_id.startswith("sa_") else "model_job", job_id)
     return res
 
 
 @router.post("/production/agent-model/jobs/{job_id}/cancel")
 async def agent_model_cancel_endpoint(job_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
+    from . import single_asset_jobs
 
-    job = await run_in_threadpool(agent_model_jobs.cancel_job, _get_store(request), job_id)
+    job = await run_in_threadpool(single_asset_jobs.cancel_job, _get_store(request), job_id)
     return {"ok": True, "job": job}
 
 
 @router.post("/production/agent-model/jobs/{job_id}/retry")
 async def agent_model_retry_endpoint(job_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs, projects
+    from . import projects, single_asset_jobs
 
     store = _get_store(request)
-    job = await run_in_threadpool(agent_model_jobs.retry_job, store, job_id)
+    job = await run_in_threadpool(single_asset_jobs.retry_job, store, job_id)
     if job and job.get("id"):
         projects.record_item(store, "model_job", str(job["id"]))
     return {"ok": True, "job": job}
 
 
-@router.post("/production/agent-model/jobs/{job_id}/resume")
-async def agent_model_resume_endpoint(job_id: str, request: Request) -> dict[str, Any]:
-    import threading
-
-    from . import agent_model_jobs, projects
-    from .i18n import current_locale, use_locale
-
-    store = _get_store(request)
-    locale = current_locale()
-
-    def _run() -> None:
-        with use_locale(locale):
-            try:
-                agent_model_jobs.run_component_parallel_job(store, job_id, resume=True)
-            except Exception as exc:
-                logger.exception("Failed to resume component parallel job %s", job_id)
-                try:
-                    agent_model_jobs.task_fail(store, job_id, reason=str(exc) or type(exc).__name__)
-                except Problem:
-                    pass  # job already transitioned to a terminal stage inside run_component_parallel_job
-
-    job = await run_in_threadpool(agent_model_jobs.get_job, store, job_id)
-    threading.Thread(
-        target=projects.copy_project_context(store).run,
-        args=(_run,),
-        daemon=True,
-        name=f"agent-parallel-resume-{job_id}",
-    ).start()
-    return {"ok": True, "job": job}
-
-
 @router.get("/production/agent-model/media/{job_id}/{filename}")
 def agent_model_media_endpoint(job_id: str, filename: str, request: Request):
-    from . import agent_model_jobs
+    from . import single_asset_jobs
 
-    path = agent_model_jobs.get_media_path(_get_store(request), job_id, filename)
+    path = single_asset_jobs.get_media_path(_get_store(request), job_id, filename)
     media_type = "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else ("image/webp" if path.suffix.lower() == ".webp" else "image/png")
     return FileResponse(path, media_type=media_type)
 

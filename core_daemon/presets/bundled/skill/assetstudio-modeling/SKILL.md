@@ -10,9 +10,9 @@ Follow the assigned section of `workflow-nodes.md` and the supplied component co
 
 ## Standalone tools
 - You have an approved single concept image and need a textured, budget-checked 3D model via `model_3d(action="create_asset")`.
-- You are working a registered 4-view modeling task via `model_3d(action="task_get")` and `model_3d(action="blender_session")`.
+- You have a 2x2 sheet of four views to follow closely and build it step by step via `model_3d(action="blender_session")`; start with `read-and-split`.
 - Do not start here if the user has no concept picture yet — use `assetstudio-concept-drafts` first.
-- For multi-assembly props needing isolated 2x2 sheets per assembly, use `assetstudio-part-sheets` (complex splits automatically run each unique component in its own isolated agent context from a per-component contract; pass `parallel_mode: "parallel"|"off"|"auto"` on `task_start` to override for one job).
+- For multi-assembly props needing isolated 2x2 sheets per assembly, use `assetstudio-part-sheets`.
 
 ## Standalone single-concept job
 1. **Start the job**: `model_3d(action="create_asset", params={"reference": "/abs/path/concept.png", "quality": "balanced"})`.
@@ -43,5 +43,5 @@ Follow the assigned section of `workflow-nodes.md` and the supplied component co
 - `geometry-and-forms`: choosing `form`, `trace`, `tubes`, `turn`, primitives, and clean part splits.
 - `review-and-iterate`: inspecting `check.jpg`, fixing `hints`, oblique defects, and warnings.
 - `edit-model`: changing a finished model.
-- `read-and-split`, `blockout-to-form`, `hard-surface-detail`, `materials`, `score-and-iterate`: 4-view `blender_session` tasks. Their delivery is in `assetstudio-game-delivery`.
+- `read-and-split`, `blockout-to-form`, `hard-surface-detail`, `materials`, `score-and-iterate`: work on a 4-view sheet with `blender_session`. Its delivery is in `assetstudio-game-delivery`.
 - `reference-kernel`, `reference-materials`, `reference-errors`: lookup tables for `studio_forms`, material authoring vocabulary, and error recovery.

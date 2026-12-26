@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_model_jobs, damaged_files, reference_jobs, shared_files, single_asset
+from core_daemon import damaged_files, reference_jobs, shared_files, single_asset, single_asset_jobs
 from core_daemon.production import ProductionJobManager
 from core_daemon.store import Problem, Store
 
@@ -23,8 +23,8 @@ def _reference(store):
 
 def _agent(store):
     job = {"id": "am_" + "a" * 12, "stage": "completed", "note": TEXT}
-    folder = agent_model_jobs._job_dir(store, job["id"])
-    return folder / "job.json", lambda: agent_model_jobs._write(store, dict(job)), lambda: agent_model_jobs._read_raw(store, job["id"])
+    folder = single_asset_jobs._job_dir(store, job["id"])
+    return folder / "job.json", lambda: single_asset_jobs._write(store, dict(job)), lambda: single_asset_jobs._read_raw(store, job["id"])
 
 
 def _single(store):

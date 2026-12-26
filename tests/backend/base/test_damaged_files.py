@@ -14,10 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon import (
-    agent_model_jobs, cloud_client, commercial, component_contracts, component_parallel, component_sheets,
-    component_steps, concept_drafts, damaged_files, editor_updates, editors, engine_projects, fidelity, i18n, live_turns,
-    local_secrets, model_import, production, projects, publish, remote_mcp, shared_files, single_review, skill_packages,
-    skill_store, store as store_module, ui_vector,
+    cloud_client, commercial, component_checks, component_sheets, concept_drafts, damaged_files, deliver, editor_updates,
+    editors, engine_projects, fidelity, i18n, live_turns, local_secrets, model_import, production, projects, publish, remote_mcp,
+    shared_files, single_asset_jobs, single_review, skill_packages, skill_store, store as store_module, ui_vector,
 )
 from core_daemon.ai import channels, programs
 from core_daemon.api import create_app
@@ -58,11 +57,11 @@ LISTS = {
                     lambda s: live_turns.list_turns(s), lambda s, d: live_turns.get(d.name, store=s)),
     "agent models": (lambda s: s.root / "agent_model_jobs", "job.json", "am_bbbbbbbbbbbb",
                      {"id": "am_aaaaaaaaaaaa", "name": "crate", "stage": "completed", "createdAt": NOW},
-                     lambda s: agent_model_jobs.list_jobs(s), lambda s, d: agent_model_jobs._read_raw(s, d.name)),
+                     lambda s: single_asset_jobs.list_jobs(s), lambda s, d: single_asset_jobs._read_raw(s, d.name)),
     "single assets": (lambda s: s.exports / "single_assets", "job.json", SINGLE, None,
                       lambda s: single_review.recent(s), lambda s, d: single_review._read(d)),
     "single assets among the models": (lambda s: s.exports / "single_assets", "job.json", SINGLE, None,
-                                       lambda s: agent_model_jobs.list_jobs(s), lambda s, d: skill_store.extract_job_evidence(s, d.name)),
+                                       lambda s: single_asset_jobs.list_jobs(s), lambda s, d: skill_store.extract_job_evidence(s, d.name)),
 }
 
 
@@ -93,7 +92,7 @@ def test_a_single_asset_record_with_missing_fields_is_skipped_and_reported(tmp_p
     _write(bad, {"id": SINGLE, "stage": "planning", "revisions": []})
     stopped = time.time() - const("wait.outside_agent") - 30
     os.utime(bad, (stopped, stopped))
-    assert single_review.recent(store) == [] and agent_model_jobs.list_jobs(store) == []
+    assert single_review.recent(store) == [] and single_asset_jobs.list_jobs(store) == []
     assert [row["path"] for row in damaged_files.listed(store)] == [str(bad)]
 
 
@@ -153,7 +152,7 @@ def _aside(path):
 
 SETTINGS = {
     "agent": (lambda s: programs._settings_path(s), lambda s: programs.get_cli_settings(s),
-              lambda s: programs.save_cli_settings(s, component_parallel_mode="auto")["componentParallelMode"] == "auto"),
+              lambda s: programs.save_cli_settings(s, preferred_cli="codex")["preferredCli"] == "codex"),
     "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
                       lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),
     "editors": (lambda s: editors._config_path(s), lambda s: editors.load_saved_editors(s),
@@ -236,10 +235,7 @@ def _app_folder(patch, file) -> None:
 
 # Files that come with the app or belong to another program: the name, how to point the app at one, and its reader.
 OUTSIDE = {
-    "game budgets": ("game_budgets.json", lambda patch, f: patch.setattr(agent_model_jobs, "_budgets_path", lambda: f),
-                     agent_model_jobs._load_game_budgets),
-    "component budgets": ("budgets.json", lambda patch, f: patch.setattr(component_contracts, "_budgets_file", lambda: f),
-                          component_contracts.load_parallel_thresholds),
+    "game budgets": ("game_budgets.json", lambda patch, f: patch.setattr(deliver, "BUDGETS_FILE", f), deliver.load_game_budgets),
     "account service": ("cloud.json", lambda patch, f: patch.setattr(cloud_client, "BUILD_FILE", f), cloud_client._build_config),
     "translations": ("en.json", lambda patch, f: patch.setattr(i18n, "LOCALE_DIR", f.parent), lambda: i18n._catalog.__wrapped__("en")),
     "app version": ("package.json", _app_folder, skill_packages.app_version),
@@ -263,7 +259,6 @@ RECORDS = {
     "skill keys": (skill_store._pinned_keys_file, lambda s, f: skill_store.pinned_skill_keys(s)),
     "interface list": (ui_vector._index_path, lambda s, f: ui_vector.list_projects(s)),
     "interface count": (ui_vector._index_path, lambda s, f: projects._collect_counts(s, {"default"}, "default")),
-    "component build": (lambda s: s.root / "parallel_state.json", lambda s, f: component_parallel.load_parallel_state(f.parent)),
     "component sheet": (lambda s: component_sheets._folder(s, "cs_" + "a" * 20) / "manifest.json",
                         lambda s, f: component_sheets.load_set(s, "cs_" + "a" * 20)),
     "construction": (lambda s: s.root / "construction.json", lambda s, f: fidelity.load_construction_record(f.parent)),
@@ -303,7 +298,7 @@ def test_a_damaged_field_or_model_file_is_an_error(tmp_path):
         lambda: runtime._iso_to_epoch("not-a-timestamp"),
         lambda: skill_store._row_to_lesson({"evidence_json": "{bad"}, "default"),
         lambda: publish._read_glb_json(model),
-        lambda: component_steps._inspect_glb_texture_sizes(model),
+        lambda: component_checks._inspect_glb_texture_sizes(model),
         lambda: model_import.is_glb_magic(tmp_path / "missing.glb"),
     ):
         _is_refused(read)

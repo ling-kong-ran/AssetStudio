@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ... import component_assembly, component_parallel_assembly, joints, quality_render
+from ... import assembly_interfaces, component_assembly, joints, quality_render
 
 
 def _bodies(file):
@@ -216,7 +216,7 @@ def _seat_repair(row, bodies, locked, deadline, check):
             if time.monotonic() > deadline:
                 break
             ratio = _overlap(a.solid(), b.solid(), delta)
-            if ratio < best and ratio < component_parallel_assembly.MAX_ALLOWED_PENETRATION_PCT * 0.45:
+            if ratio < best and ratio < assembly_interfaces.MAX_ALLOWED_PENETRATION_PCT * 0.45:
                 if row.get("contactRequired") and _distance(a, b, delta)[0] > row["toleranceM"]:
                     continue
                 change = {left: delta}
@@ -351,7 +351,7 @@ def evaluate(state, moves, destination, *, bodies=None):
     if missing:
         raise ValueError("incomplete assembly")
     component_assembly.assemble_components(items, destination)
-    result = component_parallel_assembly.check_assembly_interfaces(
+    result = assembly_interfaces.check_assembly_interfaces(
         destination, assemble.interface_manifest(variant), owners
     )
     return updates, result, cam, transform
@@ -671,7 +671,7 @@ def resolve_supports(state, report, ctx):
     assembly = state["assembly"]
     # This is the flat, world-space preview. Parenting is written later at
     # archive and export, after the bearing hierarchy passes a fresh sweep.
-    checked = component_parallel_assembly.check_assembly_interfaces(
+    checked = assembly_interfaces.check_assembly_interfaces(
         Path(assembly["glbPath"]), assemble.interface_manifest(candidate), assembly["owners"]
     )
     ctx.check_cancelled()

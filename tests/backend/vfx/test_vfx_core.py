@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 from places import ROOT, TESTS
 
+from core_daemon.i18n import use_locale
 from core_daemon.vfx import schema
 from core_daemon.vfx.compile import compile_design
 from core_daemon.vfx.schema import SpecError
@@ -301,3 +302,15 @@ def test_a_faint_rim_stays_smooth_under_a_strong_glow():
     assert faint.any() and np.abs(drawn - exact)[faint].max() * 60 < 0.02, "no visible step at the brightest glow"
     for player in ("src/vfx/shaders.ts", "bridges/vfx/godot/effect_surface.gdshaderinc"):
         assert "max(m.r, m.a / 16." in (ROOT / player).read_text(encoding="utf-8") and images.FAINT == 16
+
+
+def test_a_note_comes_in_the_language_of_whoever_asks():
+    g = graph("lasting_aura")
+    noisy = next(x for x in g["layers"] if (x.get("look") or {}).get("noise"))
+    noisy["name"], noisy["look"]["noise"]["flow"] = "Halo", [0.01, 0]
+    told = {}
+    for locale in ("zh-CN", "en", "zh-CN"):
+        with use_locale(locale):
+            told.setdefault(locale, []).append([n for n in compile_design(g).header["notes"] if n.startswith("Halo")])
+    assert told["zh-CN"][0] == told["zh-CN"][1] and "接不上" in told["zh-CN"][0][0] and "[0.01, 0]" in told["zh-CN"][0][0]
+    assert "does not close" in told["en"][0][0] and "[0.01, 0]" in told["en"][0][0]

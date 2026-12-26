@@ -204,7 +204,7 @@ test("顶栏 Agent 切换器、缺 Blender 提示、网页登录与 Agent 会话
   await agentPill.click();
   await page.getByRole("menuitem", { name: "管理与自定义 Agent…" }).click();
   await expect(page.locator('.sw-window[data-pane="ai"]')).toBeVisible();
-  await expect(page.getByLabel("旧版组件并行")).toBeVisible();
+  await expect(page.getByLabel("指定本地 Agent 命令行")).toHaveValue("codex");
   await page.keyboard.press("Escape");
 
   // 2. Top bar Blender-missing chip opens 运行环境 pane -> 网页登录 section with Tripo/Meshy.

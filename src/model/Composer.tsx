@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Layers,
   Loader2,
   MousePointerClick,
   Paperclip,
@@ -50,8 +49,6 @@ export interface ComposerProps {
   submitLabel: string;
   submitTitle?: string;
   onSubmit: () => void;
-  /** Agent part-splitting from the attached image (shown while an image is attached). */
-  components?: { blocker: string; onStart: () => void };
   /** Submitting starts a new model instead of a change of the shown one. */
   startsNew?: boolean;
   forceFourViews: boolean;
@@ -386,12 +383,6 @@ export default function Composer(p: ComposerProps) {
             />
             <span className="kbd" aria-hidden="true">↵</span>
           </label>
-          {!local && p.components && (
-            <button type="button" className="btn btn-secondary has-icon" disabled={!!p.components.blocker || p.busy}
-              title={p.components.blocker || t("通过已配置的生图扩展逐件生成四视图，核对后分件建模")} onClick={p.components.onStart}>
-              <Layers className="i" />{t("Agent 拆件")}
-            </button>
-          )}
           {p.startsNew && workflow.chosen === STANDARD_MODEL && (
             <div className="composer-views" title={t("每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。")}>
               <CheckRow checked={p.forceFourViews} onChange={p.onForceFourViews} disabled={p.busy}>

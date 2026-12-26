@@ -25,7 +25,6 @@ from ...i18n import tr
 from ...references import cleaned
 from ...store import Passing, Problem, Store
 from ...workflow.records import Records
-from .. import net
 from . import browser, editor
 from .browser import FlowError
 from .config import _write_login, preferences

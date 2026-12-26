@@ -175,29 +175,11 @@ def test_stopping_a_turn(store, ready, place, tmp_path, what):
     assert "parts" in good([turns.result(1)])[0]
 
 
-def test_stopping_a_part_of_an_older_3d_task(store, ready, place, tmp_path):
-    stops = engines.stop_event(), engines.stop_event()
-
-    def part(text, stop):
-        folder = tmp_path / text
-        folder.mkdir()
-        return engines.part_of_old_job(store, text, folder, ready["claude"], cli="claude", cancel=stop)
-
-    parts = Work(*(lambda text=text, stop=stop: part(text, stop) for text, stop in zip(("the first", "the second"), stops)))
-    calls = at_work(place, 2)
-    stops[0].set()
-    assert good([parts.result(0)])
-    untouched(calls["the second"])
-    place.go_on.set()
-    assert good([parts.result(1)])[0][0] is None
-    ended(calls["the first"])
-
-
-def test_stopping_an_older_3d_task(store, ready, place, tmp_path):
+def test_stopping_the_job_of_a_picture(store, ready, place, tmp_path):
     (tmp_path / "given.png").write_bytes(png())
-    task = Work(lambda: engines.old_job(store, "a crate", tmp_path / "given.png", cli="claude"))
+    task = Work(lambda: engines.job_of_a_picture(store, "a crate", tmp_path / "given.png", cli="claude"))
     wait_for(lambda: len(place.of("child", "stay")) == 2, WAIT_S)
-    engines.stop_old_jobs(store)
+    engines.stop_jobs_of_pictures(store)
     assert good(task.results())[0]["stage"] == "cancelled"
     ended(place.of("child", "stay"))
 

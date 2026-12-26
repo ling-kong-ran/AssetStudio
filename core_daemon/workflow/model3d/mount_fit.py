@@ -12,7 +12,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from ...component_parallel_assembly import MAX_ALLOWED_PENETRATION_PCT as LIMIT
+from ...assembly_interfaces import MAX_ALLOWED_PENETRATION_PCT as LIMIT
 from ...solid_bake import _Scene
 
 

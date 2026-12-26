@@ -38,6 +38,8 @@
   "mcp_servers.assetstudio.default_tools_approval_mode=\"approve\"",
   "-c",
   "mcp_servers.assetstudio.tool_timeout_sec=3600",
+  "-i",
+  "<folder>/reference.png",
   "--",
   "-"
  ],
@@ -46,8 +48,7 @@
   "",
   "To read one of the skills listed for you, call studio_info(action=\"skill\", params={\"name\": \"<skill>\"}), with \"chapter\" for one of its chapters. Their files cannot be opened in this session.",
   "",
-  "Make a crate.",
-  "It is \"old\" & made of 100% oak."
+  "Claim the job via AssetStudio MCP model_3d(action=\"asset_status\", job_id=\"<job>\") and follow its suggestedStep: a job taken up again keeps its drawings and revisions. While turnaround.status is needed, inspect conceptPath and decide yourself how to complete missing/invalid views: if 1 concept image -> generate full 4-view turnaround; if 3-view sheet -> preserve the 3 views and generate only the missing view via params.images; if 4-view sheet fails consistency/layout checks -> regenerate a clean 4-view sheet. Use asset_views(generate=true) or any image tool/MCP you have. Nothing is modelled without the drawings. If neither AssetStudio nor you can draw them, stop and say that an image channel in AI Channels or four drawings from the user are needed. Follow conceptPath on any conflict."
  ],
  "environment": {
   "ASSETSTUDIO_JOB_DIR": "<folder>",
@@ -76,7 +77,33 @@
  ],
  "files": {
   ".agents/skills": "<all>",
-  "session.log": ""
+  "agent.log": "",
+  "job.json": {
+   "id": "<task>",
+   "name": [
+    "Make a crate.",
+    "It is \"old\" & made of 100% oak."
+   ],
+   "createdAt": "<number>",
+   "updatedAt": "<number>",
+   "singleQuality": "balanced",
+   "input": {
+    "referenceFile": "reference.png"
+   },
+   "stage": "launching",
+   "progress": 5,
+   "message": "codex 已启动，等待领取任务…",
+   "agent": {
+    "cli": "codex",
+    "log": "agent.log",
+    "startedAt": "<number>"
+   },
+   "assetId": null,
+   "deliverables": {},
+   "error": null,
+   "singleAssetId": "<job>"
+  },
+  "reference.png": "<picture 64x64>"
  },
  "limit": 3600
 }

@@ -10,10 +10,11 @@ import pytest
 
 import workflow_fixture as fx
 from scene_fixtures import actor, scene, shown
+from other_programs import installed
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, blender, run_program, scene_director
-from core_daemon.ai import channels
+from core_daemon import blender, run_program, scene_director
+from core_daemon.ai import api, channels
 from core_daemon.ai.flow import config
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
@@ -166,8 +167,8 @@ def test_a_stopped_run_is_deleted_only_after_its_step_returned(rt):  # noqa: F81
 
 def test_a_lost_image_channel_does_not_hide_the_agent(store, monkeypatch):
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="gone").model_dump())
-    monkeypatch.setattr(agent_model_jobs.ai, "list_programs", lambda *a, **k: {"available": True})
-    caps = agent_model_jobs.capabilities(store)
+    installed(monkeypatch, "claude")
+    caps = api.capabilities(store)
     assert caps["available"] is True and caps["componentImageAvailable"] is False
     assert caps["componentImageError"]
     with pytest.raises(Problem):

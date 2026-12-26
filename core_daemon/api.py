@@ -601,10 +601,10 @@ def create_app(
 
     @app.post("/mcp/concepts/{job_id}/accept", dependencies=auth)
     def concept_accept(job_id: str, revision: int = Query(ge=1)):
-        from . import agent_model_jobs
+        from . import single_asset_jobs
         from .single_asset import accept
         accept(store, job_id, revision)
-        agent_model_jobs.refresh_single(store, job_id)
+        single_asset_jobs.refresh_single(store, job_id)
         return {"ok": True}
 
     @app.get("/mcp/concepts/{job_id}/{variant}", dependencies=auth)

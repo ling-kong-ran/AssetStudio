@@ -6,12 +6,11 @@ import json
 import os
 import stat
 import sys
-import threading
 from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_files, agent_model_jobs, agent_skills, ai, component_parallel, run_program, skill_store
+from core_daemon import agent_files, agent_skills, ai, run_program, single_asset_jobs, skill_store
 from core_daemon.ai import agent, commands, programs
 from core_daemon.ai.skill_files import install_native_skills
 from core_daemon.mcp_compact import create_compact_mcp
@@ -407,17 +406,11 @@ def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(stor
     assert set(second["assetstudio-joints"]) == {"SKILL.md"} and "# v2" in second["assetstudio-joints"]["SKILL.md"]
 
 
-def test_a_modelling_job_gets_the_skills_as_they_are_in_effect(store: Store, tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("cli", ["claude", "codex"])
+def test_a_modelling_job_gets_the_skills_as_they_are_in_effect(store: Store, tmp_path: Path, monkeypatch, cli: str) -> None:
     skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
-    starts = started_instead(monkeypatch, "claude", lambda *_: [sys.executable, "-c", "pass"])
-    agent_model_jobs.start_job(store, ref_image_path=_sheet(_views(_shape()), tmp_path / "ref.png"), run_async=False)
-    there = _skills_of("claude", starts[0]["made"].argv, tmp_path) / "assetstudio-modeling"
+    starts = started_instead(monkeypatch, cli, lambda *_: [sys.executable, "-c", "pass"])
+    single_asset_jobs.start_job(store, ref_image_path=_sheet(_views(_shape()), tmp_path / "ref.png"), single_quality="quick", name="Crate",
+                                run_async=False)
+    there = _skills_of(cli, starts[0]["made"].argv, starts[0]["folder"]) / "assetstudio-modeling"
     assert _read(there) == {**_bundled("assetstudio-modeling"), "materials.md": "# My materials\n"}
-
-
-def test_an_agent_that_builds_one_part_gets_the_skills_as_they_are_in_effect(store: Store, job: Path, tmp_path: Path, monkeypatch) -> None:
-    started_instead(monkeypatch, "codex", lambda *_: [sys.executable, "-c", "pass"])
-    skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
-    component_parallel._run_isolated_cli_process(
-        store, work_dir=job, instruction="build", cli_name="codex", cancel_event=threading.Event(), log_path=tmp_path / "part.log")
-    assert _read(job / ".agents" / "skills" / "assetstudio-modeling")["materials.md"] == "# My materials\n"

@@ -29,15 +29,6 @@
     "default": [1.0, 0.5, 0.25, 0.1],
     "small_prop": [1.0, 0.5]
   },
-  "componentParallel": {
-    "minDistinctComponents": 4,
-    "triggerOnRepeatedComponent": true,
-    "maxSingleContextDetailLoad": 12,
-    "detailWeightPerComponent": 1,
-    "detailWeightPerDetail": 1,
-    "detailWeightPerInterface": 1,
-    "detailWeightPerJoint": 2
-  },
   "stageQuality": {
     "scalePivots": {
       "unitScaleTol": 0.001,

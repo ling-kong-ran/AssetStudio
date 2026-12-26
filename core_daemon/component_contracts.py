@@ -1,6 +1,6 @@
-"""Per-component contracts, repeated-instance collapsing, and complexity evaluation.
+"""Per-component contracts, with repeated instances collapsed into one component.
 
-Produced by the planning step before any isolated component run starts. Each component
+Produced by the planning step before any component is built. Each component
 receives only its own contract (`contracts/<component_id>.json`) and its own reference
 sheet (`sheet.png`), never any other component's work or files.
 """
@@ -18,16 +18,6 @@ from .store import Problem
 
 CONTRACT_SCHEMA_VERSION = 1
 
-DEFAULT_COMPLEXITY_THRESHOLDS: dict[str, Any] = {
-    "minDistinctComponents": 4,
-    "triggerOnRepeatedComponent": True,
-    "maxSingleContextDetailLoad": 12,
-    "detailWeightPerComponent": 1,
-    "detailWeightPerDetail": 1,
-    "detailWeightPerInterface": 1,
-    "detailWeightPerJoint": 2,
-}
-
 _VALID_JOINT_TYPES = ("hinge", "spin", "slide", "fixed")
 _VALID_MATING_SHAPES = (
     "flat_seam",
@@ -40,24 +30,6 @@ _VALID_MATING_SHAPES = (
     "rail_slot",
     "custom",
 )
-
-
-def _budgets_file() -> Path:
-    return Path(__file__).resolve().parent / "data" / "game_budgets.json"
-
-
-def load_parallel_thresholds(budgets: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Read parallel complexity thresholds from `game_budgets.json` (data, not code)."""
-    if budgets is None:
-        p = _budgets_file()
-        budgets = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-    raw = budgets.get("componentParallel") if isinstance(budgets, dict) else None
-    merged = dict(DEFAULT_COMPLEXITY_THRESHOLDS)
-    if isinstance(raw, dict):
-        for k, v in raw.items():
-            if k in merged and v is not None:
-                merged[k] = v
-    return merged
 
 
 def _vec3(val: Any, field: str, *, positive: bool = False) -> list[float]:
@@ -365,7 +337,6 @@ def build_contracts_from_component_set(
     overall_budget: int | None = None,
     platform: str = "pc",
     category: str | None = None,
-    budgets_data: dict[str, Any] | None = None,
     include_budget: bool = True,
 ) -> dict[str, Any]:
     """Derive isolated per-component contracts from a reviewed component set.
@@ -374,9 +345,9 @@ def build_contracts_from_component_set(
     collapsed into a single unique component contract with a `placements` list so they
     are modelled ONCE and instanced at assembly.
     """
-    if budgets_data is None:
-        p = _budgets_file()
-        budgets_data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    from .deliver import load_game_budgets
+
+    budgets_data = load_game_budgets()
     plat = "mobile" if str(platform or "").lower() == "mobile" else "pc"
     cats = budgets_data.get("categories") or {}
     cat = str(category or "").strip().lower()
@@ -606,15 +577,6 @@ def build_contracts_from_component_set(
 
     repeated_ids = [u["id"] for u in unique_list if len(u["placements"]) > 1]
     total_instances = sum(len(u["placements"]) for u in unique_list)
-    total_details = sum(len(u.get("details") or []) for u in unique_list)
-    iface_pairs = {
-        (min(u["id"], str(inf.get("neighbourId") or "")), max(u["id"], str(inf.get("neighbourId") or "")))
-        for u in unique_list
-        for inf in (u.get("interfaces") or [])
-        if inf.get("neighbourId")
-    }
-    total_interfaces = len(iface_pairs)
-    total_joints = sum(1 for u in unique_list for inf in (u.get("interfaces") or []) if inf.get("joint"))
 
     result: dict[str, Any] = {
         "schemaVersion": CONTRACT_SCHEMA_VERSION,
@@ -625,14 +587,6 @@ def build_contracts_from_component_set(
         "uniqueComponentCount": len(unique_list),
         "totalInstanceCount": total_instances,
         "repeatedComponents": repeated_ids,
-        "metrics": {
-            "distinctComponents": len(unique_list),
-            "repeatedComponents": len(repeated_ids),
-            "totalInstances": total_instances,
-            "totalDetails": total_details,
-            "totalInterfaces": total_interfaces,
-            "totalJoints": total_joints,
-        },
         "components": unique_list,
     }
     if cat:
@@ -640,99 +594,6 @@ def build_contracts_from_component_set(
     if include_budget and eff_budget is not None:
         result["overallTriangleBudget"] = eff_budget
     return result
-
-
-def decide_parallel_mode(
-    manifest: dict[str, Any],
-    *,
-    setting_mode: str = "auto",
-    job_mode_override: str | None = None,
-    budgets: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Decide whether to build components in isolated parallel contexts or serially, with a one-line reason."""
-    thresholds = load_parallel_thresholds(budgets)
-    m = dict(manifest.get("metrics") or {})
-    distinct = int(m.get("distinctComponents") or manifest.get("uniqueComponentCount") or len(manifest.get("components") or []))
-    repeated = int(m.get("repeatedComponents") or len(manifest.get("repeatedComponents") or []))
-    total_details = int(m.get("totalDetails") or 0)
-    total_interfaces = int(m.get("totalInterfaces") or 0)
-    total_joints = int(m.get("totalJoints") or 0)
-    detail_load = (
-        distinct * int(thresholds["detailWeightPerComponent"])
-        + total_details * int(thresholds["detailWeightPerDetail"])
-        + total_interfaces * int(thresholds["detailWeightPerInterface"])
-        + total_joints * int(thresholds["detailWeightPerJoint"])
-    )
-    metrics_out = {
-        "distinctComponents": distinct,
-        "repeatedComponents": repeated,
-        "totalInstances": int(m.get("totalInstances") or distinct),
-        "totalDetails": total_details,
-        "totalInterfaces": total_interfaces,
-        "totalJoints": total_joints,
-        "detailLoad": detail_load,
-    }
-
-    override = str(job_mode_override or "").strip().lower()
-    if override in ("parallel", "on"):
-        return {
-            "mode": "parallel",
-            "source": "job_override",
-            "reason": tr("任务显式指定组件并行模式（共 {n} 个独立组件）", n=distinct),
-            "metrics": metrics_out,
-            "thresholds": thresholds,
-        }
-    if override in ("off", "serial"):
-        return {
-            "mode": "serial",
-            "source": "job_override",
-            "reason": tr("任务显式关闭组件并行，沿用单上下文顺序建模"),
-            "metrics": metrics_out,
-            "thresholds": thresholds,
-        }
-
-    eff_setting = str(setting_mode or "auto").strip().lower()
-    if eff_setting == "off":
-        return {
-            "mode": "serial",
-            "source": "setting",
-            "reason": tr("已在设置中关闭组件并行建模，沿用单上下文顺序建模"),
-            "metrics": metrics_out,
-            "thresholds": thresholds,
-        }
-
-    min_distinct = int(thresholds["minDistinctComponents"])
-    trigger_repeated = bool(thresholds["triggerOnRepeatedComponent"])
-    max_load = int(thresholds["maxSingleContextDetailLoad"])
-
-    reasons: list[str] = []
-    if distinct >= min_distinct:
-        reasons.append(tr("独立组件 {n} 个（≥{limit}）", n=distinct, limit=min_distinct))
-    if trigger_repeated and repeated > 0:
-        reasons.append(tr("含 {n} 类重复实例组件（一次建模多处复用）", n=repeated))
-    if detail_load > max_load:
-        reasons.append(tr("细节与接口负载 {load} 超过单上下文上限 {limit}", load=detail_load, limit=max_load))
-
-    if reasons:
-        return {
-            "mode": "parallel",
-            "source": "auto",
-            "reason": tr("自动启用组件并行：{reasons}", reasons=tr("；", _="list separator").join(reasons)),
-            "metrics": metrics_out,
-            "thresholds": thresholds,
-        }
-    return {
-        "mode": "serial",
-        "source": "auto",
-        "reason": tr(
-            "独立组件 {n} 个、无重复件且细节负载 {load}≤{limit}，沿用单上下文顺序建模",
-            n=distinct,
-            load=detail_load,
-            limit=max_load,
-        ),
-        "metrics": metrics_out,
-        "thresholds": thresholds,
-    }
 
 
 def isolated_contract_payload(contract: dict[str, Any]) -> dict[str, Any]:
@@ -744,18 +605,10 @@ def isolated_contract_payload(contract: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def write_component_contracts(
-    job_dir: Path,
-    manifest: dict[str, Any],
-    *,
-    decision: dict[str, Any] | None = None,
-) -> Path:
+def write_component_contracts(folder: Path, manifest: dict[str, Any]) -> Path:
     """Persist `contracts/manifest.json` and one isolated `contracts/<id>.json` per unique component."""
-    cdir = Path(job_dir) / "contracts"
+    cdir = Path(folder) / "contracts"
     cdir.mkdir(parents=True, exist_ok=True)
-    to_save = dict(manifest)
-    if decision is not None:
-        to_save["decision"] = decision
     for comp in manifest.get("components") or []:
         cid = str(comp["id"])
         single = isolated_contract_payload(comp)
@@ -764,6 +617,6 @@ def write_component_contracts(
         tmp.replace(cdir / f"{cid}.json")
     manifest_path = cdir / "manifest.json"
     tmp_m = cdir / "manifest.json.tmp"
-    tmp_m.write_text(json.dumps(to_save, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_m.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp_m.replace(manifest_path)
     return manifest_path

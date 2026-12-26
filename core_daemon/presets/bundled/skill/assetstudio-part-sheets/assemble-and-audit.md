@@ -30,8 +30,7 @@ model_3d(action="build_game_asset", params={
    ```
    `preserve_nodes: true` keeps separate roots and pivots per mesh (check `components[].nodes[].pivotYUp`), while mirroring updates both donor and mirror automatically.
 
-## 4. Complete a tracked task
-Call `model_3d(action="task_complete")` with the assembled `asset_id` and `params.deliverables.componentReviews`:
-- Map each independent component ID to `{"accept": true, "masterSha256": "<componentModels[].masterSha256>", "details": ["close-up finding per detail in order"]}`.
-- For every `uncertain` view in `clayRadialCounts`, add `"radialReviews": {"front": {"count": 8, "observation": "counted 8 distinct cutouts clockwise on clay render"}}`. Never approve a count mismatch.
-- Note that inferred sheets are never held-out observations.
+## 4. Check every component before you call it done
+- Take each component's `details` in order and compare the close-up of the model with its sheet.
+- For every `uncertain` view in `clayRadialCounts`, count the repeats on the clay render yourself. Never pass over a count mismatch.
+- Inferred sheets are never held-out observations.

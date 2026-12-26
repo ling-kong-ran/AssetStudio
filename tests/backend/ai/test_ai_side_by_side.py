@@ -123,12 +123,6 @@ def outside(store, ready, place, tmp_path):
     engines.channel(store, "reader", place.at("reader", "/v1"), protocol="openai", model="model-b")
     engines.channel(store, "own", place.at("own"), protocol="anthropic")
 
-    def part(i):
-        folder = tmp_path / f"part-{i}"
-        folder.mkdir()
-        failure, _ = engines.part_of_old_job(store, f"part {i}", folder, ready["claude"], cli="claude", cancel=engines.stop_event())
-        assert failure is None
-
     return {
         "a session in a workshop": lambda i: engines.workshop_session(store, f"session {i}", cli="claude", folder=tmp_path / f"work-{i}", turn=turn(store)),
         "the assistant with a program": lambda i: engines.assistant_session(store, f"talk {i}", cli="codex", talk=f"talk-{i}"),
@@ -138,7 +132,6 @@ def outside(store, ready, place, tmp_path):
         "a picture": lambda i: engines.picture(store, f"picture {i}"),
         "a picture after a reference": lambda i: engines.picture(store, f"picture {i}", references=[tmp_path / "given.png"]),
         "a picture a session orders": lambda i: engines.ordered_picture(store, turn(store), f"picture {i}"),
-        "a part of an older 3D task": part,
     }
 
 
@@ -149,7 +142,7 @@ def test_everything_else_at_once(outside, place):
 
 
 @pytest.mark.parametrize("what", ["a session in a workshop", "the assistant with a program", "a question to a program", "a question to the channel",
-                                  "the assistant with the channel", "a picture", "a picture after a reference", "a part of an older 3D task"])
+                                  "the assistant with the channel", "a picture", "a picture after a reference"])
 def test_several_of_a_kind(outside, place, what):
     met = place.together(8)
     good(Work(*(lambda i=i: outside[what](i) for i in range(8))).results(WAIT_S * 2))
@@ -261,7 +254,7 @@ def test_google_flow_draws_one_picture_at_a_time_and_holds_up_nothing_else(store
     drawing = Work(*(lambda i=i: engines.picture(store, f"picture {i}") for i in range(3)))
     wait_for(lambda: flow.inside)
     others = ["a session in a workshop", "the assistant with a program", "a question to a program", "a question to the channel",
-              "the assistant with the channel", "a part of an older 3D task"]
+              "the assistant with the channel"]
     met = place.together(len(others))
     good(Work(*(lambda what=what: outside[what](1) for what in others)).results(WAIT_S))
     assert met.met and flow.inside == 1 and not any(drawing.over(i) for i in range(3))
@@ -299,7 +292,7 @@ def test_pictures_ordered_by_different_sessions(store, outside, place):
     at_once(met)
 
 
-def test_the_part_drawings_of_two_older_3d_tasks(store, outside, place, tmp_path):
+def test_the_part_drawings_of_two_component_sets(store, outside, place, tmp_path):
     """The image channel makes them in the background."""
     met = place.together(2, seconds=BRIEFLY)
     for i in range(2):
@@ -311,9 +304,9 @@ def test_the_part_drawings_of_two_older_3d_tasks(store, outside, place, tmp_path
     at_once(met)
 
 
-def test_two_older_3d_tasks(store, outside, place, tmp_path):
+def test_the_jobs_of_two_pictures(store, outside, place, tmp_path):
     met = place.together(2, seconds=BRIEFLY)
-    good(Work(*(lambda i=i: engines.old_job(store, f"crate {i}", tmp_path / "given.png", cli="claude") for i in range(2))).results())
+    good(Work(*(lambda i=i: engines.job_of_a_picture(store, f"crate {i}", tmp_path / "given.png", cli="claude") for i in range(2))).results())
     at_once(met)
 
 

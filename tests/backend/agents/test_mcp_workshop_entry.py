@@ -64,7 +64,7 @@ def test_only_the_key_the_app_hands_out_opens_the_internal_tools(tmp_path: Path)
         assert sorted(_tool_names(client, app_url)) == ["assets", "studio_info", "vfx"]
 
         sess = _session(client, "/mcp?run=app")
-        for name, args in (("vfx", {"action": "list_presets"}), ("model_3d", {"action": "task_get"})):
+        for name, args in (("vfx", {"action": "list_presets"}), ("model_3d", {"action": "asset_status"})):
             out = _rpc(client, "/mcp?run=app", sess, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                                        "params": {"name": name, "arguments": args}})
             assert out["result"]["isError"] is True, out

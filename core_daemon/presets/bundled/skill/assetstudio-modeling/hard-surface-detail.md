@@ -27,6 +27,6 @@ When cutting holes, slots, or bevels via boolean difference in `op="exec"`:
 
 ## 5. Interface contact self-check
 ```json
-model_3d(action="blender_session", params={"session_id": "<task_id>", "op": "audit_interfaces"})
+model_3d(action="blender_session", params={"session_id": "<session>", "op": "audit_interfaces"})
 ```
 - Eliminate unintended floating gaps larger than `0.005 * L` between adjacent parts, then proceed to `materials`.

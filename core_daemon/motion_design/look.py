@@ -122,12 +122,18 @@ def moments(motion: Motion, seconds: list[float], *, rods=None, size=(340, 340))
     return out
 
 
+def sequence(motion: Motion, frames, *, rods=None, size=(440, 440)):
+    """Same view and timing for every consumer, without keeping a full-length movie in memory."""
+    boxes = _boxes(motion, frames, "angle", rods, size[0] / size[1])
+    for frame, box in zip(frames, boxes, strict=True):
+        yield picture(motion, frame, "angle", size=size, box=box, rods=rods[frame] if rods else (), fine=1)
+
+
 def film(motion: Motion, *, rods=None, size=(440, 440), most=90) -> bytes:
     """The motion as a moving picture from in front of its left, in real time. A long one shows fewer pictures a second."""
     step = max(2, -(-motion.frames // most))
     frames = list(range(0, motion.frames, step))
-    boxes = _boxes(motion, frames, "angle", rods, size[0] / size[1])
-    shots = [picture(motion, frame, "angle", size=size, box=box, rods=rods[frame] if rods else (), fine=1) for frame, box in zip(frames, boxes)]
+    shots = list(sequence(motion, frames, rods=rods, size=size))
     data = io.BytesIO()
     shots[0].save(data, "WEBP", save_all=True, append_images=shots[1:], duration=round(1000 * step / FPS), loop=0, quality=80, method=2)
     return data.getvalue()

@@ -12,7 +12,7 @@ from collections import defaultdict
 import numpy as np
 
 from ... import joints
-from ...component_parallel_assembly import MAX_ALLOWED_PENETRATION_PCT
+from ...assembly_interfaces import MAX_ALLOWED_PENETRATION_PCT
 
 
 def _touch(a, b, tol):

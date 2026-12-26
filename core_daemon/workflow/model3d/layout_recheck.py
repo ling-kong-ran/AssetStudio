@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from ... import component_assembly, component_parallel_assembly
+from ... import assembly_interfaces, component_assembly
 from . import assemble, blockout, contour_fit, layout_fit, mesh_camera, placement_fit, plan, reference_fit as rf
 
 
@@ -112,7 +112,7 @@ def recover(state, update, geo, ref, ctx):
         if not after:
             return None
         ctx.check_cancelled()
-        checked = component_parallel_assembly.check_assembly_interfaces(
+        checked = assembly_interfaces.check_assembly_interfaces(
             path, assemble.interface_manifest(variant), owners
         )
         previous = report.get("worldTransform") or {"scale": 1., "origin": [0., 0., 0.]}

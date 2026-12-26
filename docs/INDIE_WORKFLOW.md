@@ -75,9 +75,7 @@
 
 #### 读取整图并保留会话
 
-在工作台选择「Agent 拆件」并附图，或调用 `task_start`，在 `params` 传 `ref_image_path` 和 `component_workflow=true`。用 `task_get` 领取任务。首次调用 `component_views` 只传 `params.task_id`，已有 `componentSetId` 时同时用它作顶层 `job_id`。后续查询和修订都保留 `params.task_id`，用最新返回的 `data.id` 更新 `job_id`。
-
-独立运行可跳过任务登记，首次改传 `ref_image_path` 或 `ref_4view_path`。在 Windows 仓库根目录中，将一条请求保存为 UTF-8 的 `request.json`，替换示例路径后运行脚本。
+首次调用 `component_views` 传 `ref_image_path` 或 `ref_4view_path`，后续查询和修订用最新返回的 `data.id` 更新顶层 `job_id`。在 Windows 仓库根目录中，将一条请求保存为 UTF-8 的 `request.json`，替换示例路径后运行脚本。
 
 ```json
 {"action":"component_views","params":{"ref_image_path":"C:/art/source.png"},"detail":"full"}
@@ -87,7 +85,7 @@
 .\.venv\Scripts\python.exe scripts/asset_mcp_client.py --data-dir C:\work\studio-data --request request.json --output result.json --interval 10
 ```
 
-脚本通过 stdio 启动当前工作树的服务。每次响应都会原子替换 `result.json`。仅 `component_views` 在 `data.stage=generating` 时自动轮询，保留 `task_id` 和 `detail`，默认间隔 10 秒。等待脚本退出后再发修订。检查 `ok` 和 `data.stage`，`planning` 表示可以提交拆件方案，`incomplete` 时按 `data.errors` 修复出错的组件，`review` 时逐件看图。其他操作只调用一次。
+脚本通过 stdio 启动当前工作树的服务。每次响应都会原子替换 `result.json`。仅 `component_views` 在 `data.stage=generating` 时自动轮询，保留 `detail`，默认间隔 10 秒。等待脚本退出后再发修订。检查 `ok` 和 `data.stage`，`planning` 表示可以提交拆件方案，`incomplete` 时按 `data.errors` 修复出错的组件，`review` 时逐件看图。其他操作只调用一次。
 
 #### 按原图列清单，再分批生成
 
@@ -99,7 +97,7 @@
 
 需要保留活动件时，在 Blender 中把各活动件的原点设在转轴处，固定细节可合并。用 `blender_build` 的 `preserve_parts=true` 保留各网格，再对相应的 `component_assets` 项指定 `preserve_nodes=true`。整组按同一包围盒变换，导出的节点各自独立，名称带组件前缀。旋转和缩放烘入几何，不保留父子层级。此时总成的 `pivotYUp` 仅作参考，实际枢轴见 `components[].nodes[].pivotYUp`。
 
-查看 `sourcePath`、`sourceViews` 和 `assetstudio://component-views`。在 `params.inventory` 里按组件 ID 记录原图证据，包含连接件、活动件和镜像实例。ID 忽略大小写后须唯一。可以先只提交清单，再分批提交 `params.components`。下例合并这两步，数值和特征按实际原图替换。已登记任务还需在 `params` 中加入 `task_id`。
+查看 `sourcePath`、`sourceViews` 和 `assetstudio://component-views`。在 `params.inventory` 里按组件 ID 记录原图证据，包含连接件、活动件和镜像实例。ID 忽略大小写后须唯一。可以先只提交清单，再分批提交 `params.components`。下例合并这两步，数值和特征按实际原图替换。
 
 ```json
 {
@@ -169,24 +167,7 @@
 
 逐件打开 `componentModels[].inspectionPath`，对照四视图检查实际 GLB 的六向彩色图和白模图。确认孔、凹槽和凸起在关闭贴图后仍可见。查看每件的 `clayRadialCounts`。`mismatch` 必须返工，`uncertain` 需放大该视角白模逐个计数。无法确认或数量不符时先修模再装配。
 
-登记任务用 `task_complete` 提交本次装配的资产。`params.deliverables.componentReviews` 必须覆盖所有独立件，排除镜像实例。每件绑定当前 `masterSha256`，按原顺序填写近看结果。仅对所有 `uncertain` 的白模视角填写 `radialReviews`。每格只填实测整数 `count` 和计数依据 `observation`，实测值须与预期一致。没有待确认视角时省略该字段。下例假设只有正视白模的计数不确定。
-
-```json
-{
-  "action": "task_complete",
-  "params": {
-    "task_id": "<任务 ID>",
-    "asset_id": "<装配资产 ID>",
-    "deliverables": {"componentReviews": {"unit_a": {
-      "masterSha256": "<该件 masterSha256>",
-      "details": ["正视孔口贯通，斜视可见内壁", "白模右视可辨认凸缘台阶"],
-      "radialReviews": {"front": {"count": 8, "observation": "从最上方孔口顺时针数一圈，八个孔口之间均有实体分隔"}}
-    }}}
-  }
-}
-```
-
-所有参考图都可参与建模。任务完成表示已提交核对记录，不能据此报告独立留出评分。
+所有参考图都可参与建模，不能据此报告独立留出评分。
 
 ### 直接交付游戏资产
 

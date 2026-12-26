@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import shlex
 import subprocess
@@ -99,6 +100,7 @@ def run(
     *,
     cwd: Path,
     stdin_bytes: bytes | None = None,
+    exchange: Callable[[str], bytes | None] | None = None,
     timeout: float = 120.0,
     env: Mapping[str, str] | None = None,
     max_output_bytes: int = MAX_OUTPUT_BYTES,
@@ -119,6 +121,11 @@ def run(
 
     `output_to_file` is for a program that leaves others behind, such as a game editor its crash reporter: they would go on holding a
     pipe. It writes both streams into one file instead; the end of that is the first stream, the second is empty. Nobody reads along."""
+    # A line protocol starts with stdin_bytes. Its replies go through the writer thread so a large
+    # request cannot block reading or cancellation. None closes stdin, b"" waits for the next line.
+    if exchange and (stdin_bytes is None or output_to_file):
+        raise ValueError("exchange requires an opening request and piped output")
+    pending: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
     if output_to_file and (stop_on_result_event or on_stdout_line or on_stderr_line):
         raise ValueError("output that goes to a file is not read before the end")
     run_stop = procs.stop_event() if cancel_event is None else None
@@ -166,10 +173,15 @@ def run(
                     break
                 out.add(line)
                 decoded: str | None = None
-                if on_stdout_line is not None:
+                if on_stdout_line is not None or exchange is not None:
                     decoded = text(line)
                     try:
-                        on_stdout_line(decoded)
+                        if on_stdout_line is not None:
+                            on_stdout_line(decoded)
+                        if exchange is not None:
+                            reply = exchange(decoded)
+                            if reply != b"":
+                                pending.put(reply)
                     except BaseException as exc:  # it is raised where the program is waited for
                         _record_reader_error(exc)
                         break
@@ -226,8 +238,15 @@ def run(
             if stdin_bytes:
                 proc.stdin.write(stdin_bytes)
                 proc.stdin.flush()
-        except Exception:
-            pass
+            if exchange is not None:
+                while (reply := pending.get()) is not None:
+                    proc.stdin.write(reply)
+                    proc.stdin.flush()
+        except Exception as exc:
+            if exchange is not None:
+                _record_reader_error(exc)
+            elif not isinstance(exc, (BrokenPipeError, OSError)):
+                _record_reader_error(exc)
         finally:
             try:
                 proc.stdin.close()
@@ -244,7 +263,7 @@ def run(
     ends_at: float | None = None
     try:
         while proc.poll() is None:
-            if stop is not None and stop.is_set():
+            if (stop is not None and stop.is_set()) or (exchange is not None and reader_errors):
                 kill_process_tree(proc)
                 break
             now = time.monotonic()
@@ -266,6 +285,8 @@ def run(
         if proc.poll() is None:
             kill_process_tree(proc)
         procs.ended(proc.pid)
+        if exchange is not None:
+            pending.put(None)
         if t_in is not None:
             t_in.join(timeout=1.0)
         for reader in readers:

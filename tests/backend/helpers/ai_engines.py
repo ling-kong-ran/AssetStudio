@@ -14,7 +14,7 @@ from typing import Any, Callable, TypedDict
 import pytest
 
 from core_daemon import (
-    agent_model_jobs, ai, blueprint_vision, component_parallel, media, studio_agent,
+    ai, blueprint_vision, media, single_asset_jobs, studio_agent,
 )
 from core_daemon.ai import answer, channels, image_channels, net, pictures, programs
 from core_daemon.ai.work import Helper
@@ -59,19 +59,14 @@ def website_session(text, folder, *, cli=None, limit=600.0) -> str:
     return ai.run_session(ctx, text, folder, scope="website", seconds=limit, models=ctx.models, patient=True).text
 
 
-def old_job(store, text, picture, *, cli) -> dict[str, Any]:
-    """The older kind of 3D task; it tells of a failure in what it returns."""
-    return agent_model_jobs.start_job(store, ref_image_path=picture, prompt=text, cli=cli, component_workflow=True, run_async=False)
+def job_of_a_picture(store, name, picture, *, cli) -> dict[str, Any]:
+    """A session that builds the model of a single concept; it tells of a failure in what it returns."""
+    return single_asset_jobs.start_job(store, ref_image_path=picture, single_quality="balanced", name=name, cli=cli, run_async=False)
 
 
-def stop_old_jobs(store) -> None:
-    for job in agent_model_jobs.list_jobs(store):
-        agent_model_jobs.cancel_job(store, job["id"])
-
-
-def part_of_old_job(store, text, folder, program, *, cli, cancel) -> tuple[str | None, str]:
-    """(what it broke off with, what it printed)"""
-    return component_parallel._run_isolated_cli_process(store, work_dir=folder, instruction=text, cli_name=cli, cancel_event=cancel, log_path=folder / "session.log")
+def stop_jobs_of_pictures(store) -> None:
+    for job in single_asset_jobs.list_jobs(store):
+        single_asset_jobs.cancel_job(store, job["id"])
 
 
 # ------------------------------------------------------------------------------------------------ questions

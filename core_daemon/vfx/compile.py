@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..i18n import current_locale, tr
 from . import curves, gas as simulation, geometry, images, particles
 from .schema import FPS, SpecError, length_of, phase_of, start_of, validate
 
@@ -255,7 +256,8 @@ class _Build:
                 asked = flow
                 flow = [np.sign(v) * max(1, round(abs(v) * seconds)) / seconds if v else 0.0 for v in asked]
                 if any(abs(a - b) > 0.5 * abs(a) for a, b in zip(asked, flow)):
-                    self.notes.append(f"{layer['name']}：噪声流动 {asked} 在 {seconds:g} 秒的循环里接不上，改用 {[round(float(v), 3) for v in flow]}")
+                    self.notes.append(tr("{layer}：噪声流动 {asked} 在 {seconds} 秒的循环里接不上，改用 {used}", layer=layer["name"], asked=asked,
+                                         seconds=f"{seconds:g}", used=[round(float(v), 3) for v in flow]))
             weights = [0, 0, 0, 0]
             weights[NOISE_CHANNEL[noise["type"]]] = 1
             out.update(noise=weights, scale=noise["scale"], flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
@@ -281,7 +283,7 @@ class _Build:
     def particles(self, layer):
         sim = self.simulation(layer)
         if not len(sim["births"]):
-            self.notes.append(f"{layer['name']}：来源图层没有产生事件，这一层不会出现")
+            self.notes.append(tr("{layer}：来源图层没有产生事件，这一层不会出现", layer=layer["name"]))
             return
         design = self.design
         follow = self.path_of(layer) if layer["attached"] else None
@@ -587,11 +589,11 @@ class _Build:
 def compile_design(graph, *, color=None, load=None) -> Compiled:
     """`color` is the main colour picked for this use of the effect, None keeps the design's own."""
     raw = json.dumps(graph, sort_keys=True, separators=(",", ":"))
-    return _compile(raw, color) if load is None else _build(raw, color, load)
+    return _compile(raw, color, current_locale()) if load is None else _build(raw, color, load)
 
 
 @functools.lru_cache(maxsize=48)
-def _compile(raw, color):
+def _compile(raw, color, locale):  # its notes are in the language of `locale`
     return _build(raw, color, None)
 
 

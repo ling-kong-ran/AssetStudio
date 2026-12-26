@@ -9,7 +9,7 @@ from pathlib import Path
 from .model_critic import localize_reason
 from .single_asset import _folder, _public, _read, not_reviewed_reason, waiting_for
 from . import damaged_files, turnaround_draw
-from .agent_model_jobs import _is_single_asset_lock_live
+from .single_asset_jobs import _is_single_asset_lock_live
 from .store import Problem
 
 _DOWNLOADS = {

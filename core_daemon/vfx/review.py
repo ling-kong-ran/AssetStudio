@@ -198,7 +198,8 @@ def moments(compiled, check_cancelled=lambda: None) -> list[tuple[float, bytes]]
         return [(round(frame / FPS, 2), standing.film(frame, WIDE, **standing.front)) for frame in keys]
 
 
-def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None, log=lambda text: None) -> dict:
+def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None,
+            log=lambda text: None, record=None) -> dict:
     """`layers` are the visible layers of the design, `films` the reference videos (against.Film), `view` how they were filmed (design.VIEW)
     if that is known, `closer` the stretches of them that whoever designs wants to see closely. `private(name, data)` keeps in place of a
     plain file what shows single layers, and returns where.
@@ -239,6 +240,9 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
         for frame in moving:
             if frame not in shown:
                 look(frame)
+        if record is not None:
+            # Reuse the shots already rendered for the gallery. Keep only one extra full-size frame at a time.
+            record((against.opened(shown[f] if f in shown else film(f, WIDE, **front)) for f in range(total)), total, FPS)
         peak = max(moving, key=lambda f: int(change[f].sum()))
         poses = sorted({peak, *(min(keys, key=lambda f, w=wanted: abs(f - w)) for wanted in (total * 0.25, total * 0.75))})
         angles = [Picture(f"{name} F{frame:03}", film(frame, WIDE, **view)) for name, view in views.items() for frame in poses]

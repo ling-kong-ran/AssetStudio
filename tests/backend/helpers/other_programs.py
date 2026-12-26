@@ -3,6 +3,7 @@ script runs in its folder, with its environment and its limits."""
 from __future__ import annotations
 
 import sys
+import textwrap
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
@@ -41,3 +42,11 @@ def command(cli: str, folder: Path, text: str = "do the job", *, store: Store | 
     made = commands.build(store or Store(folder.parent / "data"), cli, f"/bin/{cli}", text, folder,
                           **{"tools": (url, "tok"), "native_skills": True, **options})
     return made.argv, made.env, made.secret
+
+
+def chosen_script(store: Store, tmp_path: Path, name: str, code: str) -> None:
+    """Makes a Python script the custom CLI the user has chosen and allowed."""
+    script = tmp_path / f"{name}.py"
+    script.write_text(textwrap.dedent(code), encoding="utf-8")
+    programs.save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name=name,
+                              custom_cli_command=sys.executable, custom_cli_args=f'"{script}" --prompt {{prompt}}')

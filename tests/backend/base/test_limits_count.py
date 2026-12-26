@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from motion_designs import from_clip
 from sound_designs import one
 from vfx_designs import synthetic
 
-from core_daemon import agent_model_jobs, const, formats, live_turns, skill_store
+from core_daemon import const, formats, live_turns, single_asset_jobs, skill_store
 from core_daemon.motion_design import schema as motions
 from core_daemon.production import ProductionJobManager
 from core_daemon.solid_model import construct
@@ -116,13 +117,14 @@ def test_how_many_jobs_run_at_once_follows_the_settings_from_the_next_one_on(tmp
 
 def test_how_long_an_outside_agent_may_be_quiet_follows_the_settings(tmp_path):
     store = Store(tmp_path / "library")
-    key = "am_" + "a" * 12
-    file = store.root / "agent_model_jobs" / key / "job.json"
+    key = "sa_" + "a" * 20
+    file = store.exports / "single_assets" / key / "job.json"
     file.parent.mkdir(parents=True)
-    file.write_text(json.dumps({"id": key, "source": "agent", "stage": "modeling", "name": "Crate", "updatedAt": time.time() - 300}), encoding="utf-8")
-    assert agent_model_jobs.get_job(store, key)["stage"] == "modeling"
+    file.write_text(json.dumps({"id": key, "stage": "planning", "name": "Crate", "revisions": [], "turnaround": {"status": "needed"}}), encoding="utf-8")
+    os.utime(file, (time.time() - 300,) * 2)
+    assert single_asset_jobs.get_job(store, key)["stage"] == "modeling"
     with changed(tmp_path, wait__outside_agent=4):
-        assert agent_model_jobs.get_job(store, key)["stage"] == "failed"
+        assert single_asset_jobs.get_job(store, key)["stage"] == "failed"
 
 
 def test_how_many_pictures_a_step_draws_at_once_follows_the_settings(tmp_path, monkeypatch):

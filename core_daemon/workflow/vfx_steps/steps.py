@@ -27,7 +27,7 @@ from ...references import archive_once
 from ...store import Problem
 from ...vfx import against, api, cutout, design as planning, film, gas, item as effects, measure, parts, review, schema, sift
 from ...vfx.compile import compile_design
-from .. import gates, inputs, pictures
+from .. import gates, inputs, media_review, pictures
 from ..types import InterruptRequest, ResumeDecision
 
 
@@ -322,7 +322,8 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
         **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "effect": effect,
         # A round that nobody but the reference video asked for is looked through part by part before it counts.
         "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures") if state.get(key) is not None} if change == COMPARE else None,
-        "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls", "closer")}, "view": view or result["view"]},
+        "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
+                 "goal": media_review.goal(state, change, bool(state.get("history") and state["history"][-1]["decision"] == "review"))},
         "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
     }
 
@@ -493,9 +494,22 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
         state = {**state, **changed}
     graph = planning.nameless(whole(state)) if state.get("sealed") else whole(state)
     folder = ctx.new_dir()
+    check = media_review.prepare(ctx, media_review.VIDEO, given=state["plan"]["planner"] == "given")
+    path = folder / "sequence.mp4"
+
+    def record(frames, count, fps):
+        media_review.movie(ctx, path, frames, count, fps)
+
     evidence = review.capture(compile_design(graph, color=state["effect"]["color"]), folder, layers=_visible(graph),
                               beats=state["plan"]["beats"], films=_films(state), view=state["plan"]["view"], closer=state["plan"]["closer"],
-                              private=lambda name, data: _private(ctx, state, folder, name, data), check_cancelled=ctx.check_cancelled, log=ctx.log)
+                              private=lambda name, data: _private(ctx, state, folder, name, data), check_cancelled=ctx.check_cancelled, log=ctx.log,
+                              **({} if check.skipped else {"record": record}))
+    result = check.assess(path, count=evidence["totalFrames"], rate=schema.FPS, goal=state["plan"].get("goal", state["prompt"]),
+                          scope="This is the complete effect in its preview scene. Judge the effect, not the stage or scale figures.")
+    evidence["mediaReview"] = result
+    evidence["notes"].append(result["note"])
+    if result["decision"] == "revise":
+        evidence["issues"].append({"code": "MEDIA_REVIEW", "layerId": "", "what": result["note"]})
     ctx.log(tr("预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}", frames=evidence["totalFrames"],
                calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"], spent=review.spending(evidence["cost"]["milliseconds"])))
     # <runs>/<run>/<node>/<component>/<n>: the gallery finds the pictures from the folder of the run.
@@ -563,7 +577,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
              ("alone", tr("单个图层"), None if state.get("sealed") else shown["alonePath"]),
              ("stage", tr("最强的一刻"), shown["heroPath"]), ("moments", tr("关键时刻"), shown["sheetPath"]),
              ("angles", tr("侧面、俯视与亮背景"), shown["anglesPath"]))
-    summary = tr("检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))
+    summary = tr("技术检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))
     summary += " · " + review.spending(shown["cost"]["milliseconds"])
     looks, options = state.get("looks") or [], []
     if shown["distance"]:
@@ -574,6 +588,8 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
         options.append({"action": "approve", "label": tr("效果满意，完成"), "style": "primary"})
     if shown["pairs"]:
         options.append({"action": "review", "label": tr("对照参考再改一轮"), "style": "secondary"})
+    elif media_review.decision(shown) == "revise":
+        options.append({"action": "review", "label": tr("按视频复核意见再改一轮"), "style": "secondary"})
     if _worse(state):
         nearest = state["best"]["preview"]
         options.append({"action": "fallback", "label": tr("回到第 {number} 版（差距 {distance}）", number=str(nearest["version"]), distance=nearest["distance"]["value"]), "style": "secondary"})
@@ -596,7 +612,7 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
             raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
         _check_rounds(state, "confirm")
     if action == "review":
-        if not state["preview"]["pairs"]:
+        if not state["preview"]["pairs"] and media_review.decision(state["preview"]) != "revise":
             raise Problem(422, tr("没有参考视频可以对照。请写下修改意见"), code="WORKFLOW_BAD_INPUT")
         _check_rounds(state, "confirm")
     if action == "fallback" and not _worse(state):
@@ -613,13 +629,19 @@ def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
     limit = const("again.effect_look") if int(gates.context().policy()["maxRework"]) else 0  # a run without any rework has none of this either
     if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (_in_vain(looks) < PATIENCE if looks else not rounds):
         return {"action": "review"}
-    return {"action": "retain" if state["preview"]["blocked"] else "approve"}
+    decision = media_review.decision(state["preview"])
+    if decision == "revise" and not state["preview"]["pairs"] and rounds < int(gates.context().policy()["maxRework"]):
+        return {"action": "review"}
+    return {"action": "retain" if state["preview"]["blocked"] or decision in ("revise", "unavailable") else "approve"}
 
 
 def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     action = decision.get("action")
     if action in ("revise", "review"):
-        return {"change": COMPARE if action == "review" else _note(decision), "goto": "design", "rounds": _rounds(state, "confirm"),
+        change = _note(decision)
+        if action == "review":
+            change = COMPARE if state["preview"]["pairs"] else state["preview"]["mediaReview"]["note"]
+        return {"change": change, "goto": "design", "rounds": _rounds(state, "confirm"),
                 "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": action}]}
     if action == "fallback":
         best = state["best"]
