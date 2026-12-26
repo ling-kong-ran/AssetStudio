@@ -181,7 +181,7 @@ def test_godot_draws_every_picture_where_the_model_says(tmp_path, monkeypatch):
         with packed(panes(worked_in=worked_in), tmp_path / name) as package:
             package.extractall(game / name, [file for file in package.namelist() if file not in ("project.godot", "main.gd", "main.tscn")])
         scenes.append(f"res://{name}/asset.tscn")
-    ran = subprocess.run([GODOT, "--path", str(game), *(["--rendering-driver", "opengl3_angle"] if sys.platform == "win32" else []),
+    ran = subprocess.run([GODOT, "--audio-driver", "Dummy", "--path", str(game), *(["--rendering-driver", "opengl3_angle"] if sys.platform == "win32" else []),
                           "--script", str(HELPERS / "godot_model_probe.gd"), "--", str(tmp_path), *scenes], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     assert "ERROR" not in ran.stderr, ran.stderr[-3000:]
     delivered, wanted, package, wanted_package = (np.asarray(Image.open(tmp_path / f"{index}.png").convert("RGB")).astype(int) for index in range(4))
