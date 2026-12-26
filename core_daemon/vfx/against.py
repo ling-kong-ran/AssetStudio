@@ -59,7 +59,10 @@ HELP = {  # what the numbers mean, by the name they have in the task
         "in all, on a `way` that is longer when it shakes; it is not in the other numbers."),
     "tried": (
         "`tried` are changes of the current design that were made before and taken back: with this `change` alone the reference was `farther` away by so much of `distance`. "
-        "What it was after may still have been right and only gone too far, or be right in another way. null: it could not be done without others that were taken back."),
+        "What it was after may still have been right and only gone too far, or be right in another way. null: it could not be done without others that were taken back. "
+        "`moments` say when, one list for every reference video: in these `seconds` the change took the reference `farther` away, or below 0 brought it nearer, and where it shows "
+        "the picture was `brighter` than the reference by so much of 1, below 0 darker. What is nearer at one time and farther at another is right there and wrong in its course: "
+        "the same thing with another course may be what is missing."),
 }
 SHOWS = {
     "compare.png": "the telling moments, above REFERENCE, below CURRENT",
@@ -197,17 +200,17 @@ def motion(reference: Seen, current: Seen | None = None) -> dict[str, Any]:
     return {**out, "camera": goes} if goes else out
 
 
-def apart(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, float]:
-    """How far apart two films are, all together from 0 to 100, by what it comes from. `chosen`: which pictures of the reference `current`
-    has; `empty`: its stage with nothing on it; `quiet`: the place of the reference, if that is known."""
+def apart(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, np.ndarray]:
+    """How far apart two films are, all together from 0 to 100, by what it comes from and for every moment what it has of it. `chosen`: which
+    pictures of the reference `current` has; `empty`: its stage with nothing on it; `quiet`: the place of the reference, if that is known."""
     found = compare.distances([reference.cells[at] for at in chosen], current.cells, compare.cells(empty), current.seconds, quiet and compare.cells(quiet))
-    most = sum(most for _, most in found.values())
-    return {name: 100 * far / most if most else 0.0 for name, (far, _) in found.items()}
+    most = sum(most.sum() for _, most in found.values())
+    return {name: 100 * far / most if most else np.zeros(len(far)) for name, (far, _) in found.items()}
 
 
 def distance(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, Any]:
     """`apart` as one number and its parts, as they are shown."""
-    parts = apart(reference, current, chosen, empty, quiet)
+    parts = {name: float(part.sum()) for name, part in apart(reference, current, chosen, empty, quiet).items()}
     return {"value": round(sum(parts.values()), 1), "parts": {name: round(part, 1) for name, part in parts.items()}}
 
 

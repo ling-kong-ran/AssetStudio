@@ -116,6 +116,21 @@ def test_what_helped_at_first_and_is_too_much_beside_what_came_after_it_goes_aga
     assert out.graph == wanted and [one["change"] for one in out.left] == [{"layers": [new["layers"][1]]}] and out.left[0]["farther"] > 1
 
 
+def test_of_what_goes_again_it_is_told_when_it_was_nearer_and_when_farther(filmed):
+    """What stays too long is right while the reference shows it. What the reference never shows is never right."""
+    wanted = design(layer("left", 1), layer("middle", 4, first=10, frames=10), layer("right", 7))
+    new = design(layer("left", 1), layer("middle", 4, first=10, frames=30), layer("right", 7), layer("flood", 2, first=25, frames=15, bright=0.6))
+    out = sifted(design(layer("left", 1)), new, filmed(wanted))
+    told = {one["change"]["layers"][0]["id"]: one for one in out.left}
+    assert set(told) == {"middle", "flood"} and ids(out.graph) == ["left", "right"]
+    (nearer, farther), = told["middle"]["moments"]
+    assert nearer["farther"] < 0 < farther["farther"] and nearer["farther"] + farther["farther"] == pytest.approx(told["middle"]["farther"], abs=0.3)
+    assert nearer["seconds"] == pytest.approx([10 / FRAMES, 19 / FRAMES], abs=0.05) and farther["seconds"] == pytest.approx([20 / FRAMES, 39 / FRAMES], abs=0.05)
+    assert abs(nearer["brighter"]) < 0.02 and farther["brighter"] > 0.2
+    (always,), = told["flood"]["moments"]
+    assert always["seconds"] == pytest.approx([25 / FRAMES, 39 / FRAMES], abs=0.05) and always["farther"] > 0 and always["brighter"] > 0.1
+
+
 def test_what_a_part_is_called_makes_no_difference(filmed):
     names = {"left": "zz", "right": "a flood that is far too bright", "flood": "right"}
     called = lambda graph: {**graph, "layers": [{**row, "id": names.get(row["id"], row["id"]), "name": "good"} for row in graph["layers"]]}

@@ -23,13 +23,15 @@ SIZE = 160  # longer side of a picture: compare.cells sees as much in it as in a
 FEWEST = 12  # pictures of a film that still show what a part does
 TURNS = 2  # times that a part is looked at: beside others that came in after it, one that did not help may do so and one that did may be too much
 NOTICED = 0.01  # of the distance: it is not more exact than that, and within that whoever designed the change is right
+SLIGHT = 0.1  # of what a part does to the distance: what it does at a time in less than that is not told
 
 
 @dataclass
 class Sifted:
     graph: dict[str, Any]
     parts: int  # in the change
-    left: list[dict[str, Any]] = field(default_factory=list)  # {"change": a part as parts.FORMAT says it, "farther": the reference is with it}
+    # {"change": a part as parts.FORMAT says it, "farther": the reference is with it, "moments": of every film, as `_Beside.course`}
+    left: list[dict[str, Any]] = field(default_factory=list)
 
 
 def singles(change: dict[str, Any]) -> Iterator[tuple[str | None, dict[str, Any]]]:
@@ -106,10 +108,28 @@ class _Beside:
         frame = self.frame(at)
         return compare.cells(self._take(self.light, frame if frame < header["total"] else -1, travelled(header, frame)))
 
-    def distance(self, cells: dict[int, compare.Cells]) -> float:
-        """How far the reference is from the design with these pictures in place of its own."""
+    def distances(self, cells: dict[int, compare.Cells]) -> np.ndarray:
+        """How far the reference is from the design with these pictures in place of its own, for every chosen moment what it has of the sum."""
         seen = against.Seen([self.was.seconds[at] for at in self.chosen], [cells[at] if at in cells else self.now[at] for at in self.chosen], None)
         return sum(against.apart(self.was, seen, self.chosen, self.empty, self.quiet).values())
+
+    def course(self, having: dict[int, compare.Cells], lacking: dict[int, compare.Cells]) -> list[dict[str, Any]]:
+        """When a part takes the reference farther away and when it brings it nearer, from pictures of the same moments with it and without it:
+        {"seconds": [first, last], "farther", "brighter": than the reference the picture is where the part changes it}."""
+        does = self.distances(having) - self.distances(lacking)
+        told = np.flatnonzero(np.abs(does) > SLIGHT * np.abs(does).max())
+        places = (self.quiet and compare.cells(self.quiet), compare.cells(self.empty))
+        out = []
+        for run in np.split(told, np.flatnonzero(np.diff(np.sign(does[told]))) + 1):
+            if not len(run) or abs(much := does[run[0]:run[-1] + 1].sum()) < SLIGHT * np.abs(does).sum():
+                continue
+            shows, lighter = [], []
+            for at in (self.chosen[i] for i in run if self.chosen[i] in having):
+                shows.append(np.abs(having[at].mean - lacking[at].mean))
+                lighter.append(compare.brighter(self.was.cells[at], having[at], places))
+            brighter = float(np.average(lighter, weights=shows)) if np.sum(shows) > 0 else 0.0
+            out.append({"seconds": [round(self.was.seconds[self.chosen[i]], 2) for i in (run[0], run[-1])], "farther": round(float(much), 2), "brighter": round(brighter, 2)})
+        return out
 
 
 def _names(value: Any, words: set[str]) -> bool:
@@ -176,7 +196,8 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
 
     with stage.stage(effects=[stage.Effect(compiled.pack())], check_cancelled=check_cancelled) as shot:
         beside = [_Beside(one, view, shot, check_cancelled) for one in films]
-        mean = lambda cells: sum(one.distance(those) for one, those in zip(beside, cells)) / len(beside)
+        mean = lambda cells: float(sum(one.distances(those).sum() for one, those in zip(beside, cells)) / len(beside))
+        course = lambda having, lacking: [one.course(*both) for one, *both in zip(beside, having, lacking)]
         for one in beside:
             one.chosen = against.evenly(len(one.was.seconds), FEWEST)
         now = [{at: one.look(at, compiled.header) for at in one.chosen} for one in beside]
@@ -202,25 +223,27 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
         far, whole = mean(now), mean(full)
         nearest = far
 
-        def tried(layer: str | None, part: dict[str, Any], most: float) -> float | None:
-            """How far the reference is with the part, which is taken in when that is not more than `most`. None: it cannot be done alone."""
+        def tried(layer: str | None, part: dict[str, Any], most: float) -> tuple[float | None, list, list]:
+            """How far the reference is with the part, which is taken in when that is not more than `most`, and the pictures with it and those
+            of the same moments without it. None: it cannot be done alone."""
             nonlocal graph, compiled, far, nearest
             check_cancelled()
             made = put(part)
             if made is None:
-                return None
+                return None, [], []
             shot.change(stage.Effect(made[1].pack()))
             both = _shows(compiled.header, graph, layer), _shows(made[1].header, made[0], layer)
             cells = [{at: one.look(at, made[1].header) for at in one.chosen if any(shows(one.frame(at)) for shows in both)} for one in beside]
-            found = mean(cells)
+            found, without = mean(cells), [{at: one.now[at] for at in those} for one, those in zip(beside, cells)]
             if found <= most:
                 (graph, compiled), far, nearest = made, found, min(found, nearest)
                 for one, those in zip(beside, cells):
                     one.now.update(those)
-            return found
+            return found, cells, without
 
         no_farther = lambda: nearest * (1 + NOTICED)
-        waiting: dict[int, float | None] = dict.fromkeys(range(count))  # the parts that are not in the design, by how much farther the reference is with them
+        # The parts that are not in the design, with how much farther the reference is with them and when.
+        waiting: dict[int, tuple[float | None, list]] = dict.fromkeys(range(count), (None, []))
         late: list[int] = []
         for turn in range(TURNS):
             for at, (layer, part) in enumerate(tries):
@@ -229,19 +252,22 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
                     break
                 before, most, along = far, no_farther(), []
                 if at not in waiting:  # it is in, or came in with one that names it
-                    if turn and far and (back := _back(part, old)) and (found := tried(layer, back, far * (1 - NOTICED))) is not None and found <= before * (1 - NOTICED):
-                        waiting[at] = before - found
+                    if turn and far and (back := _back(part, old)):
+                        found, lacking, having = tried(layer, back, far * (1 - NOTICED))
+                        if found is not None and found <= before * (1 - NOTICED):
+                            waiting[at] = before - found, course(having, lacking)
                     continue
-                found = tried(layer, part, most)
+                found, having, lacking = tried(layer, part, most)
                 if found is None:  # perhaps with the other changes that it names
                     others = {one: other for other in waiting for one in _called(tries[other][1])}
                     along = list({others[one] for one in _joined(part, {one: tries[other][1] for one, other in others.items()})})
-                    found = tried(None, _together([*(tries[other][1] for other in along), part]), most) if along else None
+                    if along:
+                        found, having, lacking = tried(None, _together([*(tries[other][1] for other in along), part]), most)
                 if found is not None and found <= most:
                     for one in (at, *along):
                         del waiting[one]
                 else:
-                    waiting[at] = None if found is None else found - before
+                    waiting[at] = (None, []) if found is None else (found - before, course(having, lacking))
             if late or len(waiting) == count:
                 break
         if late and turn:
@@ -251,11 +277,11 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
             log(tr("逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长",
                    count=str(len(late)), limit=shown_limit("wait.effect_parts")))
             before, most, rest = far, no_farther(), _together(tries[at][1] for at in late)
-            found = tried(None, rest, most)
+            found, having, lacking = tried(None, rest, most)
             waiting = {at: farther for at, farther in waiting.items() if at not in late}
             if found is None or found > most:
                 tries.append((None, rest))
-                waiting[count] = None if found is None else found - before
+                waiting[count] = (None, []) if found is None else (found - before, course(having, lacking))
         for name in parts.LISTS:
             ids = [row["id"] for row in parts.rows(graph, name)]
             wanted = _in_order(ids, [row["id"] for row in parts.rows(new, name)])
@@ -267,7 +293,8 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
     for part in fresh.values():
         if "textures" not in part and not any(set(rows) <= set(parts.rows(graph, name)) for name, rows in part.items()) and (made := put(part)):
             graph = made[0]
-    return Sifted(graph, count, [{"change": tries[at][1], "farther": farther and round(farther, 2)} for at, farther in waiting.items()])
+    return Sifted(graph, count, [{"change": tries[at][1], "farther": farther and round(farther, 2), **({"moments": when} if when else {})}
+                                 for at, (farther, when) in waiting.items()])
 
 
 def snapshots(old, new, checks, stills, make, *, check_cancelled, log):

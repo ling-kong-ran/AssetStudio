@@ -101,6 +101,11 @@ def _apart(reference: Cells, current: Cells, places: tuple[Cells | None, Cells |
     return {kind: _nearer(value, value - place[kind], kind == "colour") for kind, value in seen.items()}
 
 
+def brighter(reference: Cells, current: Cells, places: tuple[Cells | None, Cells | None]) -> np.ndarray:
+    """By how much every cell of the current picture is brighter than in the reference, below 0 darker. `places` as in `_apart`."""
+    return _apart(reference, current, places)["brightness"]
+
+
 def lasts(seconds) -> np.ndarray:
     """How long every moment stands for the film: halfway to its neighbours."""
     if len(seconds) < 2:
@@ -244,15 +249,16 @@ def _levels(fine: np.ndarray, by: int) -> np.ndarray:
     return ranked.reshape(*ranked.shape[:2], LEVELS, -1).mean(-1)
 
 
-def _size(value: np.ndarray, weights: np.ndarray) -> float:
-    """Within a picture a large difference at one place counts for more than a small one everywhere; quiet moments count beside loud ones."""
-    return float(np.average(np.sqrt((value.reshape(len(value), -1) ** 2).mean(1)), weights=weights))
+def _sizes(value: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """What every moment has of the whole. Within a picture a large difference at one place counts for more than a small one everywhere; quiet
+    moments count beside loud ones."""
+    return np.sqrt((value.reshape(len(value), -1) ** 2).mean(1)) * weights / weights.sum()
 
 
-def distances(reference: list[Cells], current: list[Cells], empty: Cells, seconds: list[float], quiet: Cells | None = None) -> dict[str, tuple[float, float]]:
+def distances(reference: list[Cells], current: list[Cells], empty: Cells, seconds: list[float], quiet: Cells | None = None) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """How far two films are apart in brightness and colour and in how the brightness changes from one moment to the next, each with how far
-    both together are from an empty one, which nothing goes beyond. Measured in what counts. `empty`: the place of the current film with
-    nothing in it; `quiet`: that of the reference. While nobody knows it the two are taken for the same.
+    both together are from an empty one, which nothing goes beyond. Measured in what counts, and for every moment what it has of the sum.
+    `empty`: the place of the current film with nothing in it; `quiet`: that of the reference. While nobody knows it the two are taken for the same.
 
     Films are compared in windows of several sizes, and in a window by how much of it is how bright, not by where: something of the right
     kind that is a little off or a little too large is nearer than something that is missing. What moves is seen in windows of half the
@@ -260,12 +266,13 @@ def distances(reference: list[Cells], current: list[Cells], empty: Cells, second
     weights, at, films, places = lasts(seconds), np.asarray(seconds), (reference, current), ([quiet or empty], [empty])
     after = np.searchsorted(at, at + STEP - 1e-6)
     before = np.flatnonzero(after < len(at))
-    out = dict.fromkeys(("brightness", "colour", "change"), (0.0, 0.0))
+    out = {kind: (np.zeros(len(at)), np.zeros(len(at))) for kind in ("brightness", "colour", "change")}
 
-    def add(kind, apart, both, weights=weights):
+    def add(kind, apart, both, weights=weights, to=np.arange(len(at))):
         counts = COUNTS["colour" if kind == "colour" else "brightness"] * len(WINDOWS)
-        far, most = _size(apart, weights), sum(_size(one, weights) for one in both)
-        out[kind] = (out[kind][0] + far / counts, out[kind][1] + most / counts)
+        far, most = out[kind]
+        np.add.at(far, to, _sizes(apart, weights) / counts)
+        np.add.at(most, to, sum(_sizes(one, weights) for one in both) / counts)
 
     for by in WINDOWS:
         light, still = ([_levels(np.stack([one.fine for one in cells]), by) for cells in both] for both in (films, places))
@@ -281,7 +288,7 @@ def distances(reference: list[Cells], current: list[Cells], empty: Cells, second
         if len(before):
             seen = [_windows(np.stack([one.mean for one in cells]), by // 2).mean(-1) for cells in films]
             change = [value[after[before]] - value[before] for value in seen]
-            add("change", change[1] - change[0], change, weights[before])
+            add("change", change[1] - change[0], change, weights[before], after[before])  # the moment that it leads to has it
     return out
 
 
