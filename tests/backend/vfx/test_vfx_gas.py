@@ -226,10 +226,11 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
         assert [gas.obstacle(again=True) for _ in range(2)] == [None, None], "a no is looked at again, a yes is not"
 
 
+@pytest.mark.parametrize("field", [STEAM, {**STEAM, "heavy": dict(cohesion=1)}], ids=["gas", "heavy"])
 @pytest.mark.parametrize("target", native.TARGETS)
-def test_engine_packages_carry_the_recording_like_any_other(runs, target):
-    pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(STEAM)}, target)))
-    name = drawn(design(STEAM))["gas"]
+def test_engine_packages_carry_the_recording_like_any_other(runs, target, field):
+    pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(field)}, target)))
+    name = drawn(design(field))["gas"]
     with Image.open(io.BytesIO(gas.png(name))) as im:
         size = im.size
 
