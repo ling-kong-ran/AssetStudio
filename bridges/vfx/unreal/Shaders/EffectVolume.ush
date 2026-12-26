@@ -176,9 +176,12 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         return 0.0;
     }
     float4 dose = lerp(av_texel(AV_PASS, o.a + 3), av_texel(AV_PASS, o.b + 3), o.f);
-    float3 smoke_color = lerp(av_texel(AV_PASS, o.a + 4).rgb, av_texel(AV_PASS, o.b + 4).rgb, o.f) * av_tint;
+    float4 smoke_at = lerp(av_texel(AV_PASS, o.a + 4), av_texel(AV_PASS, o.b + 4), o.f);
+    float4 shine = lerp(av_texel(AV_PASS, o.a + 6), av_texel(AV_PASS, o.b + 6), o.f);
+    float3 smoke_color = smoke_at.rgb * av_tint;
+    float3 glow = float3(dose.y, smoke_at.w, shine.w);
     float4 lamp_at = lerp(av_texel(AV_PASS, o.a + 5), av_texel(AV_PASS, o.b + 5), o.f);
-    float4 lamp = float4(lerp(av_texel(AV_PASS, o.a + 6).rgb, av_texel(AV_PASS, o.b + 6).rgb, o.f) * av_tint, lamp_at.w);
+    float4 lamp = float4(shine.rgb * av_tint, lamp_at.w);
     float3 lamp_way = lamp_at.xyz - o.centre;
     float3 lamp_box = float3(dot(lamp_way, av_rotate(o.q, float3(1.0, 0.0, 0.0))), dot(lamp_way, av_rotate(o.q, float3(0.0, 1.0, 0.0))),
         dot(lamp_way, av_rotate(o.q, float3(0.0, 0.0, 1.0)))) * o.whole;
@@ -187,7 +190,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
     float along = length(ray * metres) * (stop - start);
     float finest = min(metres.x, min(metres.y, metres.z));
     // The less light gas gives and takes on the way through, the fewer steps show it as well.
-    float strength = finest * (dose.z * dose.y * av_intensity + 0.2 * dose.w);
+    float strength = finest * (dose.z * max(glow.r, max(glow.g, glow.b)) * av_intensity + 0.2 * dose.w);
     float count = clamp(ceil(along / finest * clamp(24.0 + 24.0 * strength, 24.0, 72.0) * av_step_share), 8.0, 150.0);
     float dt = (stop - start) / count;
     float thickness = along / (stop - start);
@@ -235,7 +238,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         }
         float3 source = 0.0;
         if (fire > 0.0) {
-            source += fire * av_lut(AV_PASS, AV_INT(av_ramp_base), 0, heat).rgb * av_tint * dose.y * av_intensity * lerp(0.05, 1.0, heat * heat) * shows;
+            source += fire * av_lut(AV_PASS, AV_INT(av_ramp_base), 0, heat).rgb * av_tint * glow * av_intensity * lerp(0.05, 1.0, heat * heat) * shows;
         }
         if (smoke > 0.0) {
             float3 arrive = av_base * shows;

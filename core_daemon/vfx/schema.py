@@ -306,6 +306,7 @@ KINDS = {
         emission=group(dict(
             color=gradient("colours from thin gas at 0 to full gas at 1; in a simulation from used up to fresh out of the source"),
             glow=curve(0, 60, "brightness of full gas, 1 is a white sheet of paper; more burns out towards white"),
+            tint=gradient("over the layer's life `color` is multiplied by this: white leaves it as it is, any other colour takes from it what that one lacks", optional=True),
             density=curve(0, 40, "opacity per metre of full gas"),
         ), "gas that emits light", optional=True),
         scattering=group(dict(

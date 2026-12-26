@@ -368,7 +368,7 @@ ${data}${rowReader}
 varying vec3 eye, ray, metres, vKey, vLampBox, eyePlace, rayPlace;
 varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
-flat varying vec3 smokeColor, lampColor;
+flat varying vec3 glow, smokeColor, lampColor;
 flat varying float lampRange, show, seed;
 uniform vec3 keyDirection;
 void main() {
@@ -381,9 +381,11 @@ void main() {
   float life = ageBetween(pa.w, pb.w);
   show = presence(life, sa.w);
   dose = mix(texel(a + 3), texel(b + 3), f);
-  smokeColor = mix(texel(a + 4).rgb, texel(b + 4).rgb, f);
+  vec4 smoke = mix(texel(a + 4), texel(b + 4), f), shine = mix(texel(a + 6), texel(b + 6), f);
+  smokeColor = smoke.rgb;
   vec4 lamp = mix(texel(a + 5), texel(b + 5), f);
-  lampColor = mix(texel(a + 6).rgb, texel(b + 6).rgb, f);
+  lampColor = shine.rgb;
+  glow = vec3(dose.y, smoke.w, shine.w);
   lampRange = lamp.w;
   seed = fract(float(gl_InstanceID) * .618034);
   mat3 r = mat3(turn(q, vec3(1., 0., 0.)), turn(q, vec3(0., 1., 0.)), turn(q, vec3(0., 0., 1.)));
@@ -416,7 +418,7 @@ precision highp sampler3D;
 varying vec3 eye, ray, metres, vKey, vLampBox, eyePlace, rayPlace;
 varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
-flat varying vec3 smokeColor, lampColor;
+flat varying vec3 glow, smokeColor, lampColor;
 flat varying float lampRange, show, seed;
 uniform sampler3D gasA, gasB, lattice;
 uniform float gasMix, param, detail, detailScale, seconds, loopSeconds, intensity, cameraNear, cameraFar;
@@ -522,7 +524,7 @@ void main() {
   float along = length(ray * metres) * (exit - start);
   float finest = min(metres.x, min(metres.y, metres.z));
   // The less light gas gives and takes on the way through, the fewer steps show it as well.
-  float strength = finest * (dose.z * dose.y * intensity + .2 * dose.w);
+  float strength = finest * (dose.z * max(glow.r, max(glow.g, glow.b)) * intensity + .2 * dose.w);
   float count = clamp(ceil(along / finest * clamp(24. + 24. * strength, 24., 72.)), 8., 150.);
   float dt = (exit - start) / count, thickness = along / (exit - start);
   float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
@@ -560,7 +562,7 @@ void main() {
     stride = i == 0 || depth < .01 ? dt : depth < .08 ? min(dt, stride * 2.) : stride;
     if (!within) continue;
     vec3 source = vec3(0.);
-    if (fire > 0.) source += fire * lut(rampBase, 0, heat).rgb * dose.y * intensity * mix(.05, 1., heat * heat);
+    if (fire > 0.) source += fire * lut(rampBase, 0, heat).rgb * glow * intensity * mix(.05, 1., heat * heat);
     if (smoke > 0.) {
       reads += any(greaterThan(lampColor, vec3(0.))) ? 8. : 4.;
       vec3 arrive = ambient;

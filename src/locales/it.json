@@ -5489,5 +5489,6 @@
     "other": "{n} flussi dell’account non sono elencati: le informazioni sono incomplete"
   },
   "说的是全部 {n} 项": "Vale per tutti e {n}",
-  "各方向缩放": "Scala per asse"
+  "各方向缩放": "Scala per asse",
+  "随时间变色": "Colore nel tempo"
 }

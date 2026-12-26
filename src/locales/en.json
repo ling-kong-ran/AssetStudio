@@ -5425,5 +5425,6 @@
     "other": "{n} workflows of the account are not listed: their information is incomplete"
   },
   "说的是全部 {n} 项": "About all {n}",
-  "各方向缩放": "Scale per axis"
+  "各方向缩放": "Scale per axis",
+  "随时间变色": "Colour over time"
 }

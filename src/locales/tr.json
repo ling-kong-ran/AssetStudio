@@ -5350,5 +5350,6 @@
   "说的是打回的 {n} 项": "Geri gönderilen {n} öğe hakkında",
   "账号里有 {n} 个工作流的信息不完整，没有列出": "Hesaptaki {n} iş akışı listelenmedi: bilgileri eksik",
   "说的是全部 {n} 项": "{n} öğenin tümü hakkında",
-  "各方向缩放": "Eksen başına ölçek"
+  "各方向缩放": "Eksen başına ölçek",
+  "随时间变色": "Zamana göre renk"
 }

@@ -558,7 +558,10 @@ class _Build:
         ramp = np.zeros((LUT, 4), "f4")
         if emission:
             ramp[:, :3] = curves.gradient(emission["color"], np.linspace(0, 1, LUT), self.recolor)
-            out[..., 13] = curves.curve(emission["glow"], life)
+            # Red where the row had room for one number, green and blue at the ends of two others.
+            out[..., [13, 19, 27]] = curves.curve(emission["glow"], life)[..., None]
+            if tint := emission.get("tint"):
+                out[..., [13, 19, 27]] *= curves.gradient(tint, life, self.recolor)
             out[..., 14] = curves.curve(emission["density"], life)
         if scattering:
             out[..., 15] = curves.curve(scattering["density"], life)

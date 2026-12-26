@@ -28960,6 +28960,12 @@
       "src/shell/FormatFields.tsx"
     ]
   },
+  "随时间变色": {
+    "text": "随时间变色",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "随机": {
     "text": "随机",
     "files": [

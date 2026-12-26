@@ -5489,5 +5489,6 @@
     "other": "{n} flujos de la cuenta no aparecen: su información está incompleta"
   },
   "说的是全部 {n} 项": "Sobre los {n} elementos",
-  "各方向缩放": "Escala por eje"
+  "各方向缩放": "Escala por eje",
+  "随时间变色": "Color a lo largo del tiempo"
 }

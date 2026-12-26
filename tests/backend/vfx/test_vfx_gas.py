@@ -358,6 +358,25 @@ def test_a_stage_shows_the_gas_where_the_simulation_put_it(runs, monkeypatch, pa
     assert work[150:170, 150:170].mean() > 2 * work[70:85, 150:170].mean() > 0 == work[:40].max(), "empty space is leapt over, and nothing else is counted"
 
 
+def test_a_stage_shows_shining_gas_in_the_colour_it_has_at_that_time(runs, monkeypatch, page_browser):
+    """White gas that dims is grey. With a tint it ends in another colour, and until then it is as white."""
+    from core_daemon.vfx import stage
+
+    monkeypatch.setattr(gas, "CELLS", 600_000)
+    white = {"color": [[0, "#ffffff"], [1, "#ffffff"]], "glow": [[0, 3], [1, 0.6]], "density": 8}
+    seen = []
+    for tint in ({}, {"tint": [[0, "#ffffff"], [0.3, "#ffffff"], [0.8, "#ff0000"], [1, "#ff0000"]]}):
+        g = design(FLAME, emission={**white, **tint})
+        total = compile_design(g).header["total"]
+        with stage.stage(effects=[stage.Effect(compile_design(g).pack())], eye=(0, 1.5, 7), target=(0, 1.5, 0)) as shot:
+            see = lambda frame, only: np.asarray(Image.open(io.BytesIO(shot(frame, 320, 320, only=only))).convert("RGB"), float)
+            seen.append([(see(frame, "gas") - see(frame, "none"))[140:180, 140:180].mean((0, 1)) for frame in (round(total * 0.2), round(total * 0.85))])
+    (early, late), (early_tinted, late_tinted) = seen
+    assert np.allclose(early, early_tinted, atol=1.5) and early.min() > 40
+    assert late.min() > 0.8 * late.max() > 10, "without one it is grey"
+    assert late_tinted[0] > 10 and late_tinted[1:].max() < 0.2 * late_tinted[0]
+
+
 @pytest.mark.skipif(not (os.environ.get("ASSET_STUDIO_BROWSER") and shutil.which("xvfb-run")), reason="needs ASSET_STUDIO_BROWSER and xvfb-run")
 def test_the_solver_in_the_page_answers_with_rising_gas(tmp_path):
     field = {**copy.deepcopy(STEAM), "seconds": 0.2, "life": 0.5, "lift": 60, "velocity": [0, 5, 0]}

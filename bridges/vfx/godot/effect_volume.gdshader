@@ -26,6 +26,7 @@ varying vec3 lamp_box;
 varying vec2 depths;
 varying flat vec4 dose;
 varying flat vec3 smoke_color;
+varying flat vec3 glow;
 varying flat vec4 lamp;
 varying flat vec2 shown;
 
@@ -43,9 +44,12 @@ void vertex() {
 	float life = age_between(pa.w, pb.w);
 	shown = vec2(presence(life, sa.w), fract(float(id) * 0.618034));
 	dose = mix(texel(a + 3), texel(b + 3), f);
-	smoke_color = mix(texel(a + 4).rgb, texel(b + 4).rgb, f) * tint;
+	vec4 smoke = mix(texel(a + 4), texel(b + 4), f);
+	vec4 shine = mix(texel(a + 6), texel(b + 6), f);
+	smoke_color = smoke.rgb * tint;
+	glow = vec3(dose.y, smoke.w, shine.w);
 	vec4 at = mix(texel(a + 5), texel(b + 5), f);
-	lamp = vec4(mix(texel(a + 6).rgb, texel(b + 6).rgb, f) * tint, at.w);
+	lamp = vec4(shine.rgb * tint, at.w);
 	mat3 r = mat3(turn(q, vec3(1.0, 0.0, 0.0)), turn(q, vec3(0.0, 1.0, 0.0)), turn(q, vec3(0.0, 0.0, 1.0)));
 	mat4 box = MODEL_MATRIX * mat4(vec4(r[0] * scale.x, 0.0), vec4(r[1] * scale.y, 0.0), vec4(r[2] * scale.z, 0.0), vec4(centre, 1.0));
 	metres = vec3(length(box[0].xyz), length(box[1].xyz), length(box[2].xyz));
@@ -151,7 +155,7 @@ void fragment() {
 	float along = length(ray * metres) * (stop - start);
 	float finest = min(metres.x, min(metres.y, metres.z));
 	// The less light gas gives and takes on the way through, the fewer steps show it as well.
-	float strength = finest * (dose.z * dose.y * intensity + 0.2 * dose.w);
+	float strength = finest * (dose.z * max(glow.r, max(glow.g, glow.b)) * intensity + 0.2 * dose.w);
 	float count = clamp(ceil(along / finest * clamp(24.0 + 24.0 * strength, 24.0, 72.0) * step_share), 8.0, 150.0);
 	float dt = (stop - start) / count;
 	float thickness = along / (stop - start);
@@ -195,7 +199,7 @@ void fragment() {
 		}
 		vec3 source = vec3(0.0);
 		if (fire > 0.0) {
-			source += fire * lut(ramp_base, 0, heat).rgb * tint * dose.y * intensity * mix(0.05, 1.0, heat * heat);
+			source += fire * lut(ramp_base, 0, heat).rgb * tint * glow * intensity * mix(0.05, 1.0, heat * heat);
 		}
 		if (smoke > 0.0) {
 			vec3 arrive = ambient;

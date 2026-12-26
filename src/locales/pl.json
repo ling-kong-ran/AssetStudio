@@ -5619,5 +5619,6 @@
     "other": "Nie wymieniono {n} przepływów z konta: ich dane są niepełne"
   },
   "说的是全部 {n} 项": "Dotyczy wszystkich: {n}",
-  "各方向缩放": "Skala na osi"
+  "各方向缩放": "Skala na osi",
+  "随时间变色": "Kolor w czasie"
 }

@@ -159,6 +159,7 @@ const FIELDS: Record<string, () => string> = {
   detailScale: () => t("细节密度"),
   drift: () => t("细节飘动"),
   emission: () => t("发光气体"),
+  tint: () => t("随时间变色"),
   scattering: () => t("受光气体"),
   density: () => t("浓度"),
   intensity: () => t("光强"),

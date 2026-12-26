@@ -5485,5 +5485,6 @@
     "other": "{n} Workflows des Kontos fehlen in der Liste: Ihre Angaben sind unvollständig"
   },
   "说的是全部 {n} 项": "Gilt für alle {n}",
-  "各方向缩放": "Skalierung je Achse"
+  "各方向缩放": "Skalierung je Achse",
+  "随时间变色": "Farbe im Zeitverlauf"
 }

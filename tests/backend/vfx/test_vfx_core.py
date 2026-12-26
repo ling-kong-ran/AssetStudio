@@ -404,6 +404,24 @@ def test_width_height_and_depth_change_each_by_itself():
             compile_design({**g, "layers": [{**flat, "stretch": wrong}]})
 
 
+def test_gas_that_shines_changes_its_colour_over_its_life():
+    g = graph("area_burst")
+    gas = next(one for one in g["layers"] if one["kind"] == "volume")
+    gas["emission"] = {"color": [[0, "#804020"], [1, "#ffffff"]], "glow": [[0, 8], [1, 2]], "density": 3}
+    gas["scattering"] = {"color": [[0, "#405060"], [1, "#102030"]], "density": 2}
+    shine = [13, 19, 27]
+    _, plain = rows(compile_design(g), gas["id"], 28)
+    age = np.maximum(plain[..., 3], 0)
+    assert np.allclose(plain[..., shine], (8 - 6 * age)[..., None], atol=1e-4), "without a tint all three colours are as bright"
+    gas["emission"]["tint"] = [[0, "#ffffff"], [1, "#ff0000"]]
+    _, now = rows(compile_design(g), gas["id"], 28)
+    assert np.allclose(now[..., 13], plain[..., 13], atol=1e-4) and np.allclose(now[..., [19, 27]], ((8 - 6 * age) * (1 - age))[..., None], atol=1e-4)
+    assert np.array_equal(np.delete(now, shine, -1), np.delete(plain, shine, -1)), "what the gas catches from lights is as it was"
+    _, turned = rows(compile_design({**g, "design": {**g["design"], "color": "#ff0000"}}, color="#0000ff"), gas["id"], 28)
+    late = age > 0.9
+    assert late.any() and (turned[late][:, 27] > 4 * turned[late][:, 13]).all(), "it is turned with the other colours of a design"
+
+
 def test_a_sprite_gets_wider_or_higher_over_its_life():
     g = drop([0, 1, 0], [0, 0, 0], [180, 0, 0])
     one = g["layers"][0]

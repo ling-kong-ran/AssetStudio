@@ -25,6 +25,7 @@ struct Seen {
     nointerpolation float3 smoke_color : TEXCOORD8;
     nointerpolation float4 lamp : TEXCOORD9;
     nointerpolation float2 shown : TEXCOORD10;
+    nointerpolation float3 glow : TEXCOORD11;
 };
 
 Seen vert(Box v) {
@@ -42,9 +43,12 @@ Seen vert(Box v) {
     float life = age_between(pa.w, pb.w);
     o.shown = float2(presence(life, sa.w), frac((float)id * 0.618034));
     o.dose = lerp(texel(a + 3), texel(b + 3), f);
-    o.smoke_color = lerp(texel(a + 4).rgb, texel(b + 4).rgb, f) * av_tint.rgb;
+    float4 smoke = lerp(texel(a + 4), texel(b + 4), f);
+    float4 shine = lerp(texel(a + 6), texel(b + 6), f);
+    o.smoke_color = smoke.rgb * av_tint.rgb;
+    o.glow = float3(o.dose.y, smoke.w, shine.w);
     float4 at = lerp(texel(a + 5), texel(b + 5), f);
-    o.lamp = float4(lerp(texel(a + 6).rgb, texel(b + 6).rgb, f) * av_tint.rgb, at.w);
+    o.lamp = float4(shine.rgb * av_tint.rgb, at.w);
     // The edges of the box in the world. They stay at right angles: an effect is only ever scaled as a whole.
     float whole = length(float3(av_model._m00, av_model._m10, av_model._m20));
     float3 x = turn(q, float3(1.0, 0.0, 0.0));
@@ -175,7 +179,7 @@ float4 frag(Seen i) : SV_Target {
     float along = length(i.ray * metres) * (stop - start);
     float finest = min(metres.x, min(metres.y, metres.z));
     // The less light gas gives and takes on the way through, the fewer steps show it as well.
-    float strength = finest * (i.dose.z * i.dose.y * av_intensity + 0.2 * i.dose.w);
+    float strength = finest * (i.dose.z * max(i.glow.r, max(i.glow.g, i.glow.b)) * av_intensity + 0.2 * i.dose.w);
     float count = clamp(ceil(along / finest * clamp(24.0 + 24.0 * strength, 24.0, 72.0) * av_step_share), 8.0, 150.0);
     float dt = (stop - start) / count;
     float thickness = along / (stop - start);
@@ -220,7 +224,7 @@ float4 frag(Seen i) : SV_Target {
         }
         float3 source = 0.0;
         if (fire > 0.0) {
-            source += fire * lut(AV_INT(av_ramp_base), 0, heat).rgb * av_tint.rgb * i.dose.y * av_intensity * lerp(0.05, 1.0, heat * heat);
+            source += fire * lut(AV_INT(av_ramp_base), 0, heat).rgb * av_tint.rgb * i.glow * av_intensity * lerp(0.05, 1.0, heat * heat);
         }
         if (smoke > 0.0) {
             float3 arrive = av_ambient.rgb;

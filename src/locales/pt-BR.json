@@ -5490,5 +5490,6 @@
     "other": "{n} fluxos da conta não aparecem: as informações estão incompletas"
   },
   "说的是全部 {n} 项": "Sobre todos os {n} itens",
-  "各方向缩放": "Escala por eixo"
+  "各方向缩放": "Escala por eixo",
+  "随时间变色": "Cor ao longo do tempo"
 }
