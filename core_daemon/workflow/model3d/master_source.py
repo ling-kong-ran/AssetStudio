@@ -68,8 +68,8 @@ def preserved(fn):
     return run
 
 
-def _publish(path, data):
-    """Concurrent runs may publish identical content, never replace content."""
+def _claim(path, data):
+    """What lies there now: `data`, or what another run has put there before."""
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
@@ -92,7 +92,12 @@ def _publish(path, data):
                     pass
         finally:
             candidate.unlink(missing_ok=True)
-    if path.read_bytes() != data:
+    return path.read_bytes()
+
+
+def _publish(path, data):
+    """Concurrent runs may publish identical content, never replace content."""
+    if _claim(path, data) != data:
         raise _failure()
 
 

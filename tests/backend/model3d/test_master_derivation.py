@@ -1,6 +1,9 @@
 """Source integrity and real analytic mesh, atlas and atlas sampling through a fresh run."""
 
 import json
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -179,6 +182,27 @@ def test_rederive_from_archived_sources_without_worker_files(tmp_path, monkeypat
             assert stage_quality.check_uvs(glb, platform=platform)["metrics"]["bakeAtlases"][0]["ok"]
             assert not x["baked"]["pendingPaint"]
             assert original == {k: file_digest(p) for k, p in paths.items()}
+
+
+def test_two_runs_that_take_in_the_same_model_go_on_with_one_project(tmp_path, monkeypatch):
+    both = threading.Barrier(2)
+
+    def native(_store, folder, _scene):
+        both.wait(20)
+        made = folder / "project.blend"
+        made.write_bytes(os.urandom(64))  # Blender never writes the same file twice
+        return made
+
+    monkeypatch.setattr(engineering, "_run", native)
+    store, source = Store(tmp_path / "studio"), tmp_path / "model.glb"
+    source.write_bytes(solid_surfaces.export_glb(module_lods.detail_shells({
+        "size": [0.5, 0.5, 0.5], "density": 1024, "tileSize": 512, "purpose": "highpoly",
+        "palette": (palette := solid_surfaces.validate_palette({"steel": ["#777777", 0.4, 1.0, {}]})),
+        "solids": [["box", "steel", 0, 0, 0, 100, 100, 100]]}), palette, tile_size=512))
+    with ThreadPoolExecutor(2) as pool:
+        one, other = pool.map(lambda _: engineering.imported(store, tmp_path / "master", source), range(2))
+    assert one == other and Path(one["engineeringPath"]).stat().st_size == 64
+    assert engineering.imported(store, tmp_path / "master", source) == one
 
 
 def test_invalid_ambiguous_or_overwritten_asset_cannot_be_silently_used(tmp_path, monkeypatch):

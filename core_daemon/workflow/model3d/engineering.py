@@ -320,7 +320,8 @@ def imported(store, root, source):
             shutil.copyfile(source, staged)
             native = _run(store, Path(tmp), {"import": str(staged)})
             project = _commit(root, native)
-        master_source._publish(marker, material_source._json({"file": exchange, "project": project}))
+        # Blender never writes the same project twice. Of two runs with the same model both go on with the one that was first.
+        master_source._claim(marker, material_source._json({"file": exchange, "project": project}))
     bindings = json.loads(marker.read_bytes())
     if bindings["file"] != exchange:
         raise master_source._failure()
