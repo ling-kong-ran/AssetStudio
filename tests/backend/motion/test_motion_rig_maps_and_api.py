@@ -89,7 +89,7 @@ def test_a_character_with_other_bone_names_moves_the_same_by_its_map(tmp_path):
 def test_a_saved_map_that_cannot_be_read_is_reported(store):
     model = kept(store, lift())
     motion_doc.save_bone_map(store, model, {"version": 2, "rigType": "humanoid", "slotMap": {"hips": "Hips"}})
-    with motion_doc._connect(store) as connection:
+    with motion_doc._open(store) as connection, connection:
         connection.execute("UPDATE bone_maps SET payload = '{bad json' WHERE model_id = ?", (model,))
         connection.commit()
     with pytest.raises(Problem) as refused:

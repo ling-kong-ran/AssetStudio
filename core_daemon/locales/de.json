@@ -3408,5 +3408,7 @@
   "无法恢复部件 {id}，文件或依赖已变化": "Teil {id} kann nicht wiederhergestellt werden. Datei oder Abhängigkeiten wurden geändert.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "Take {n} weicht von der Vorschau ab. Erneut rendern und anhören.",
   "请检查试听版本和起止时间": "Vorschauversion sowie Start- und Endzeit prüfen.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Das Gas der Ebene „{name}“ stößt an die Seiten seines Kastens: Auf {share} % der Seitenwände ist noch Gas, was als gerade Kante sichtbar wird. Kasten verbreitern, Quelle verkleinern oder die Geschwindigkeit nach außen senken"
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Das Gas der Ebene „{name}“ stößt an die Seiten seines Kastens: Auf {share} % der Seitenwände ist noch Gas, was als gerade Kante sichtbar wird. Kasten verbreitern, Quelle verkleinern oder die Geschwindigkeit nach außen senken",
+  "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "Die Datei {path} mit den Keyframes und Knochenzuordnungen ist beschädigt und kann nicht gelesen werden ({reason}).",
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Die Datei mit den Keyframes und Knochenzuordnungen war beschädigt. Sie liegt unter dem Namen {path} weiter daneben; die App hat eine neue angelegt und alle noch lesbaren Einträge übernommen, ein neuer Versuch genügt also. Die Bewegungsdateien sind nicht betroffen. Bei Bewegungen mit unlesbaren Einträgen lassen sich frühere Keyframes nicht mehr einzeln bearbeiten, und von Hand gespeicherte Knochenzuordnungen müssen neu gespeichert werden."
 }

@@ -3446,5 +3446,7 @@
   "无法恢复部件 {id}，文件或依赖已变化": "Impossible de restaurer la pièce {id}. Son fichier ou ses dépendances ont changé.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "La prise {n} diffère de l’aperçu. Refaites le rendu et écoutez à nouveau.",
   "请检查试听版本和起止时间": "Vérifiez la version écoutée et les heures de début et de fin.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Le gaz du calque « {name} » atteint les côtés de sa boîte : {share} % des parois portent encore du gaz, ce qui laisse voir des bords droits. Élargissez la boîte, réduisez la source ou la vitesse vers l'extérieur"
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Le gaz du calque « {name} » atteint les côtés de sa boîte : {share} % des parois portent encore du gaz, ce qui laisse voir des bords droits. Élargissez la boîte, réduisez la source ou la vitesse vers l'extérieur",
+  "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "Le fichier {path}, qui contient les images clés et les correspondances d’os, est endommagé et illisible ({reason}).",
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Le fichier qui contient les images clés et les correspondances d’os était endommagé. Il est conservé à côté sous le nom {path} ; l’application en a créé un nouveau et y a repris tout ce qui était encore lisible : réessayez pour continuer. Les fichiers d’animation ne sont pas touchés. Pour les animations dont les données étaient illisibles, les anciennes images clés ne peuvent plus être modifiées une à une et les correspondances d’os enregistrées à la main doivent l’être de nouveau."
 }

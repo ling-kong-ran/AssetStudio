@@ -69,6 +69,14 @@ def listed(store: Any) -> list[dict[str, str]]:
         return [{"path": row["path"], "detail": row["detail"]} for _, row in sorted(rows.items())]
 
 
+def set_aside(store: Any, path: Path, error: Exception) -> Path:
+    """Moves a file that nobody can read next to its place, so that a new one can take it, and lists it. OSError: it cannot be moved."""
+    kept = path.with_name(f"{path.name}.damaged-{int(time.time())}")
+    os.replace(path, kept)
+    skipped(store, kept, error)
+    return kept
+
+
 def for_saving(store: Any, path: Path, read: Callable[[], T]) -> T:
     """`read()`: the settings or cache in `path` that the caller is about to change and write back.
 
@@ -93,10 +101,8 @@ def for_saving(store: Any, path: Path, read: Callable[[], T]) -> T:
     except Problem as exc:
         if occupied(exc):
             raise
-        kept = path.with_name(f"{path.name}.damaged-{int(time.time())}")
         try:
-            os.replace(path, kept)
+            set_aside(store, path, exc)
         except OSError:
             raise exc from None
-        skipped(store, kept, exc)
         return read()

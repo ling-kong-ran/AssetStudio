@@ -3446,5 +3446,7 @@
   "无法恢复部件 {id}，文件或依赖已变化": "No se puede restaurar la pieza {id}. El archivo o las dependencias cambiaron.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "La toma {n} difiere de la vista previa. Vuelve a generarla y escucharla.",
   "请检查试听版本和起止时间": "Comprueba la versión y los tiempos de inicio y fin.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "El gas de la capa «{name}» llega a los lados de su caja: el {share} % de las paredes laterales aún tiene gas, y se ven bordes rectos. Ensancha la caja, reduce la fuente o baja la velocidad hacia fuera"
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "El gas de la capa «{name}» llega a los lados de su caja: el {share} % de las paredes laterales aún tiene gas, y se ven bordes rectos. Ensancha la caja, reduce la fuente o baja la velocidad hacia fuera",
+  "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "El archivo {path}, que guarda los fotogramas clave y las asignaciones de huesos, está dañado y no se puede leer ({reason}).",
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "El archivo que guarda los fotogramas clave y las asignaciones de huesos estaba dañado. Se conserva al lado con el nombre {path}; la aplicación ha creado uno nuevo y ha pasado todo lo que aún se podía leer, así que basta con volver a intentarlo. Los archivos de movimiento no se han visto afectados. En los movimientos cuyos datos no se pudieron leer, los fotogramas clave anteriores ya no se pueden editar por separado y hay que volver a guardar las asignaciones de huesos hechas a mano."
 }

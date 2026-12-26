@@ -1,7 +1,6 @@
 """Pose keys: the rule that lays them on a clip, and that a pose set on a body is the one seen on it after saving."""
 import asyncio
 import json
-from contextlib import closing
 
 import numpy as np
 import pytest
@@ -11,7 +10,7 @@ from motion_designs import from_clip
 from motion_fixtures import asset_of, job_of
 from places import TESTS
 
-from core_daemon import motion_doc, motion_edit as edit, motion_engine, motion_keys, motion_library, production
+from core_daemon import damaged_files, motion_doc, motion_edit as edit, motion_engine, motion_keys, motion_library, production
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.motion_design import clips, make
@@ -37,8 +36,10 @@ def mark(given):
     return motion_keys.Mark(given["frame"], given["ease"], given.get("before"), given.get("after"))
 
 
-def test_both_languages_know_the_same_joints():
+def test_both_languages_know_the_same_joints_by_the_same_names():
     assert {slot for standard in edit.SKELETON_STANDARD_MAPS.values() for slot in standard} == set(TABLE["slots"])
+    for row in edit.CORE_HUMANOID_SLOTS:
+        assert row["label"].split(" (")[0] == TABLE["slots"][row["canonical"]]
 
 
 @pytest.mark.parametrize("case", named(TABLE["influence"]))
@@ -256,12 +257,51 @@ def test_going_back_to_the_keys_of_an_earlier_version(store, client):
 def test_a_document_that_cannot_be_read_does_not_keep_motions_from_being_deleted(store, client):
     origin = recorded(store)
     keyed = asset_of(client, commit(client, origin, [ARM]))["id"]
-    with closing(motion_doc._connect(store)) as db, db:
+    with motion_doc._open(store) as db, db:
         db.execute("INSERT INTO motion_docs VALUES (?, 0, 99, '{broken')", (keyed,))
     assert client.delete(f"/assets/{origin}").status_code == 200
     # Its last readable document still lies on that clip.
     assert store.asset(origin)["replaced"] and client.delete(f"/assets/{keyed}").status_code == 200
     assert listed(client) == set()
+
+
+@pytest.mark.parametrize("readable", [0, 4096], ids=["nothing", "no row"])
+def test_a_damaged_database_of_documents_blocks_no_deletion_and_no_saving(store, client, readable):
+    """Said once, wherever it is met first; the app goes on with what of it can still be read."""
+    file = store.root / "production" / "motion_docs.db"
+    character, origin = own_character(store)["modelId"], recorded(store)
+    keyed = asset_of(client, commit(client, origin, [ARM]))["id"]
+
+    def damage():
+        file.write_bytes(file.read_bytes()[:readable] + b"\xff" * 16384)
+
+    damage()
+    refused = client.get(f"/production/motion/doc/{keyed}")
+    assert (refused.status_code, refused.json()["code"]) == (500, "MOTION_DOCS_DAMAGED")
+    assert doc_of(client, keyed)["assetId"] == keyed
+    damage()
+    slots = {"hips": "Hips", "left_foot": "LeftFoot"}
+    assert client.post(f"/production/motion/rig-map/{character}", json={"boneMap": slots}).status_code == 200
+    assert motion_doc.load_rig_profile(store, character)["slotMap"] == slots
+    damage()
+    assert job_of(client, commit(client, origin, [ARM]))["errorCode"] == "MOTION_DOCS_DAMAGED"
+    again = asset_of(client, commit(client, origin, [{**ARM, "frame": 11}]))["id"]
+    assert [key["frame"] for key in doc_of(client, again)["overrides"]] == [11]
+    damage()
+    assert client.delete(f"/assets/{origin}").status_code == 200 and origin not in listed(client)
+    assert any("motion_docs.db" in row["path"] for row in damaged_files.listed(store))
+
+
+def test_what_a_damaged_database_still_holds_is_kept(store):
+    file = store.root / "production" / "motion_docs.db"
+    for n in range(400):  # over many pages
+        motion_doc.save_doc(store, {"assetId": f"motion-{n}", "baseAssetId": "clip", "overrides": [ARM]})
+    motion_doc.save_bone_map(store, "model", {"hips": "Hips"})
+    data = bytearray(file.read_bytes())
+    data[-4096:] = b"\xff" * 4096
+    file.write_bytes(data)
+    assert len(motion_doc.bases(store)["clip"]) > 200
+    assert motion_doc.load_rig_profile(store, "model")["slotMap"] == {"hips": "Hips"}
 
 
 def test_the_clip_under_the_keys_outlives_its_own_deletion(store, client):

@@ -1084,7 +1084,7 @@ async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request:
             skel_std = cleaned_std
             store.update_asset_meta(model_id, skeleton_standard=cleaned_std)
 
-        existing_profile = motion_doc.load_rig_profile(store, model_id)
+        existing_profile = motion_doc.profile_to_replace(store, model_id)
         has_v2_fields = any(
             v is not None for v in (body.rigType, body.rootBone, body.directPairs, body.chains, body.skeletonStandard)
         )

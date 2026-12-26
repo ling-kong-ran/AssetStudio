@@ -3385,5 +3385,7 @@
   "无法恢复部件 {id}，文件或依赖已变化": "{id} parçası geri yüklenemiyor. Dosya veya bağımlılıklar değişti.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "{n}. kayıt önizlemeden farklı. Yeniden oluşturup dinleyin.",
   "请检查试听版本和起止时间": "Önizleme sürümünü ve başlangıç ile bitiş zamanlarını kontrol edin.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "\"{name}\" katmanındaki gaz kutusunun yanlarına ulaşıyor: yan duvarların %{share} kadarında hâlâ gaz var ve düz kenarlar görünüyor. Kutuyu genişletin, kaynağı küçültün ya da dışa doğru hızı azaltın"
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "\"{name}\" katmanındaki gaz kutusunun yanlarına ulaşıyor: yan duvarların %{share} kadarında hâlâ gaz var ve düz kenarlar görünüyor. Kutuyu genişletin, kaynağı küçültün ya da dışa doğru hızı azaltın",
+  "记着关键帧和骨骼对应的文件 {path} 已经损坏，读不出来（{reason}）。": "Ana kareleri ve kemik eşlemelerini tutan {path} dosyası bozuk ve okunamıyor ({reason}).",
+  "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Ana kareleri ve kemik eşlemelerini tutan dosya bozulmuştu. {path} adıyla yanında bırakıldı; uygulama yeni bir dosya oluşturdu ve hâlâ okunabilen tüm kayıtları taşıdı, yeniden denemeniz yeterli. Hareket dosyaları etkilenmedi. Kayıtları okunamayan hareketlerde önceki ana kareler artık tek tek düzenlenemez ve elle kaydedilmiş kemik eşlemelerinin yeniden kaydedilmesi gerekir."
 }
