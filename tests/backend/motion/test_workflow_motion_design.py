@@ -9,6 +9,7 @@ import time
 
 import numpy as np
 import pytest
+from asked_pictures import marks
 from motion_designs import design, from_clip
 from places import ROOT
 
@@ -33,11 +34,11 @@ def leaning(degrees=8.0):
 
 class Model:
     def __init__(self):
-        self.answers, self.questions, self.sheets = [], [], []
+        self.answers, self.questions, self.files = [], [], []
 
     def __call__(self, ctx, instruction, **options):
         self.questions.append(instruction)
-        self.sheets.append(options["files"].get("study.png"))
+        self.files.append(options["files"])
         given = self.answers.pop(0) if self.answers else planning.KEEP
         return copy.deepcopy(given if given == planning.KEEP or "design" in given else {"title": "A title", "category": "combat", "design": given})
 
@@ -132,8 +133,8 @@ def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, m
     record = delivered(store, run)
     assert not asked and len(model.questions) == 2
     first, second = model.task(0), model.task(1)
-    assert "currentDesign" not in first and not model.sheets[0] and second["currentDesign"] == leaning() and second["change"] == steps.LOOK
-    assert model.sheets[1] and all(label.startswith("CURRENT at") for label in second["pictures"])
+    assert "currentDesign" not in first and not model.files[0] and second["currentDesign"] == leaning() and second["change"] == steps.LOOK
+    assert model.files[1] and all(label.startswith("CURRENT at") for label in marks(second))
     kept = make.of_asset(store, record["id"])
     assert kept["design"] == leaning(12) and kept["prompt"] == "stand and lean" and record["skeletonStandard"] == STANDARD
     assert record["motionCategory"] == "combat" and record["name"] == "A title.glb"
@@ -221,7 +222,7 @@ def test_a_recorded_motion_is_the_clip_its_change_starts_from(runtime, store, mo
     record = delivered(store, run)
     kept = make.of_asset(store, record["id"])
     assert kept["clips"] == {"current": {"assetId": given["id"]}} and record["name"] == "jab.glb" and not run["output"]["digest"]["notices"]
-    assert "current" in model.task(0)["clips"] and model.sheets[0] and len(model.questions) == 2
+    assert "current" in model.task(0)["clips"] and model.files[0] and len(model.questions) == 2
     # The words are the person's alone; what they refer to is said beside them, also when the model looks at its design.
     assert kept["prompt"] == words.strip()
     for task in (model.task(0), model.task(1)):
@@ -303,7 +304,7 @@ def test_the_movement_in_a_video_becomes_a_clip(runtime, store, model, tmp_path,
     model.answers = [from_clip("video1", 0.6)]
     run, _ = drive(runtime, "motion.make", {"prompt": "", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     kept = make.of_asset(store, delivered(store, run)["id"])
-    assert "video1" in model.task(0)["clips"] and "REFERENCE at 0 s" in model.task(0)["pictures"]
+    assert "video1" in model.task(0)["clips"] and "REFERENCE at 0 s" in marks(model.task(0))
     assert list(kept["clips"]) == ["video1"] and "assetId" in kept["clips"]["video1"]
 
 
@@ -319,7 +320,7 @@ def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runt
     model.answers = [leaning()]
     run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     delivered(store, run)
-    assert "video1" not in model.task(0)["clips"] and "REFERENCE at 0 s" in model.task(0)["pictures"]
+    assert "video1" not in model.task(0)["clips"] and "REFERENCE at 0 s" in marks(model.task(0))
     assert [LOOK_AT_THE_VIDEO in note for note in run["output"]["digest"]["notices"] if "no person in it" in note] == [advice]
     assert set(state_of(runtime, run)) <= set(steps.DesignState.__annotations__)
 

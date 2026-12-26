@@ -70,7 +70,7 @@
 | 画面上的骨骼：关节点、连线、点选；关节的名称、部位和肢体 | `src/jointMarkers.ts` 的 `JointMarkers`、`src/jointSlots.ts`。槽位和后端的骨架标准表由测试对照 |
 | 声明一种让模型填写的设计格式，并逐字段校验 | `core_daemon/formats.py`：字段用 `number`、`choice`、`color` 等声明，`check` 校验并列出全部错误，模型看到的字段说明由同一份声明生成。列表里每一行有哪些字段由它的类型决定时用 `kinds` |
 | 按格式声明显示和编辑设计的表单：数值、曲线、区间、选项、分组、列表、多选一 | `src/shell/FormatFields.tsx`；工坊只给字段名称、哪些字段能并存和自己格式独有的编辑器（`FieldForm`），可拖动的曲线在 `src/shell/CurvePlot.tsx` |
-| 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问 | `core_daemon/designing.py` |
+| 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问。给它看的图片用 `shown` 准备：每张是单独的文件、不缩小，同一段视频的画面几张排在一起；用户发来的参考图用 `references` 标名称 | `core_daemon/designing.py` |
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
 | 整个场景放进游戏引擎：模型、动作、特效、声音、界面、灯、天空和镜头都是引擎自己的对象，排在引擎自己的时间轴上 | `core_daemon/scene_design/engines/`。`manifest.py` 把场景一次读成一份各引擎共用的描述，单位、坐标轴和时间只在它的开头写一次；`__init__.py` 负责检查、授权、导出和发送；每个引擎一个模块，只写怎样在那个引擎里造出来。各部分的导出仍由各自的模块做，这里只引用 |
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |

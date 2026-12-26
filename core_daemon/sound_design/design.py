@@ -27,7 +27,7 @@ def _instruction(guidance, prompt, *, previous, change, looking, labels, known, 
     title = "the language of the request" if prompt else current_locale()
     return "\n".join([
         "Design a sound for a game. Answer with one JSON object and nothing else. Use no tools, files or commands.",
-        designing.LOOK if labels else "",
+        designing.look(labels),
         guidance,
         "# Format",
         contract(),
@@ -68,9 +68,10 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     known = {**material.catalogue(), **(clips or {})}
     guidance, trace = designing.chapter(GUIDE, store)
-    text = _instruction(guidance, prompt, previous=previous, change=change, looking=looking, labels=[p.label for p in pictures], known=known,
+    seen = designing.shown(pictures)
+    text = _instruction(guidance, prompt, previous=previous, change=change, looking=looking, labels=seen.labels, known=known,
                         heard=heard, found=found, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking), study=designing.sheet(list(pictures)),
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking), files=seen.files,
                                   invoke=invoke, on_call=on_call)
     out = {**designing.told(store, trace, calls), "kept": result is KEEP}
     return out if result is KEEP else {

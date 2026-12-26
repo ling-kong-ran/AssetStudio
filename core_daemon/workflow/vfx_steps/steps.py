@@ -191,18 +191,13 @@ def _films(state: dict[str, Any]) -> list[against.Film]:
 
 
 def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
-    """The sheet the model looks at first: the references and, once there is one, the current state. Next to a reference video that has a
-    sheet of its own (`_sheets`)."""
+    """What the model looks at first: the references and, once there is one, the current state. Next to a reference video that has
+    sheets of its own (`_sheets`)."""
     seen = state.get("preview") or {}
-    out = []
-    for i, row in enumerate(state.get("pictures") or [], 1):
-        if row["seconds"] is None:
-            out.append((f"REFERENCE {i}", row["path"]))
-        elif not seen:
-            out.append((f"REFERENCE at {row['seconds']:g} s", row["path"]))
+    out = [picture for picture in designing.references(state.get("pictures") or []) if not (seen and picture.series)]
     if not seen.get("pairs"):
-        out += [(f"CURRENT at {row['seconds']:g} s", row["path"]) for row in seen.get("moments") or []]
-    return [designing.Picture(label, Path(path).read_bytes()) for label, path in out]
+        out += [designing.Picture(f"CURRENT at {row['seconds']:g} s", Path(row["path"]).read_bytes(), "current") for row in seen.get("moments") or []]
+    return out
 
 
 def _sheets(state: dict[str, Any]) -> list[planning.Sheet]:

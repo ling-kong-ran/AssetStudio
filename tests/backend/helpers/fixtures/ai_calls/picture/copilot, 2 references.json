@@ -4,6 +4,7 @@
   [
    "Make exactly one picture for the brief at the end, with a picture generation tool you have: one built into you, or one that a plugin, skill or server of yours adds.",
    "- The brief speaks of these references, in this order. Hand them to the tool: <folder>/references/1.png, <folder>/references/2.png",
+   "- If the tool takes fewer pictures at once, look at all of them yourself. Then hand it the first ones singly and, as the last it takes, <folder>/references/all.png: there all of them stand on one sheet with their numbers. Tell it which picture is which.",
    "- Only a picture that such a tool generated counts. Do not draw it with code, search for one, download one or hand a reference back.",
    "- If the tool lets you choose, save it as picture.png in the current directory. If it stores the file somewhere by itself, leave it there.",
    "- If you have no such tool, or it fails, make nothing. Do not try another way.",
@@ -44,7 +45,8 @@
  ],
  "files": {
   "references/1.png": "<picture 32x32>",
-  "references/2.png": "<picture 33x33>"
+  "references/2.png": "<picture 33x33>",
+  "references/all.png": "<picture 2048x319>"
  },
  "limit": 600
 }

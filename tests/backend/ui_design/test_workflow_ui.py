@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import ui_answers
 import ui_documents
+from asked_pictures import marks
 from PIL import Image
 
 from core_daemon import designing, ui_vector
@@ -71,7 +72,7 @@ class Model:
     used up one by one, its last one stays; without any a look keeps everything."""
 
     def __init__(self):
-        self.answers, self.asked, self.sheets, self.hooks, self._lock = {}, [], [], {}, threading.Lock()
+        self.answers, self.asked, self.files, self.hooks, self._lock = {}, [], [], {}, threading.Lock()
 
     def give(self, sample, **more):
         _, plan, drawn = sample
@@ -88,7 +89,7 @@ class Model:
             kind = ("look" if job["change"] in (design.LOOK, design.LOOK_AT_CHANGE) else "change", job["currentDocument"]["artboards"][0]["id"])
         with self._lock:
             self.asked.append((kind, job, instruction))
-            self.sheets.append(options["files"].get("study.png"))
+            self.files.append(options["files"])
             answers = self.answers.get(kind) or [KEEP]
             answer = answers.pop(0) if len(answers) > 1 else answers[0]
         if hook := self.hooks.get(kind):
@@ -299,7 +300,7 @@ def test_new_screens_are_drawn_looked_at_once_and_become_a_project(runtime, stor
     assert not asked and kinds[:3] == [("layout", None), ("draw", "cards"), ("look", "cards")]
     assert sorted(kinds[3:]) == [("draw", "shelf"), ("draw", "write"), ("look", "shelf"), ("look", "write")]
     assert [part["id"] for part in model.of("draw", "write")[0][0]["document"]["components"]] == ["plate"]
-    assert model.of("draw", "write")[0][0]["pictures"] == ["SCREEN Postcards"] and any(one.startswith("CURRENT") for one in model.of("look", "write")[0][0]["pictures"])
+    assert marks(model.of("draw", "write")[0][0]) == ["SCREEN Postcards"] and any(one.startswith("CURRENT") for one in marks(model.of("look", "write")[0][0]))
     assert [board["id"] for board in document["artboards"]] == ["cards", "write", "shelf"] and [part["id"] for part in document["components"]] == ["plate"]
     assert document["name"] == "Postcards" and len({board["x"] for board in document["artboards"]}) == 3
     # A picture that is not there stays an open item with its description.
@@ -357,8 +358,8 @@ def test_a_person_sees_all_screens_and_decides_for_each(runtime, store, model):
     assert (len(model.of("draw", "cards")), len(model.of("draw", "write")), len(model.of("draw", "shelf")), len(model.of("look", "cards"))) == (1, 1, 3, 1)
     assert model.of("layout", None)[1][0]["change"] == "the shelf taller" and model.of("draw", "shelf")[2][0]["change"] == "the shelf taller"
     # Whoever changes the layout or draws a screen anew sees what the person saw.
-    assert "pictures" not in model.of("layout", None)[0][0] and model.of("layout", None)[1][0]["pictures"] == ["CURRENT Postcards", "CURRENT Write one", "CURRENT The shelf"]
-    assert ["EARLIER DRAWING" in job.get("pictures", []) for job, _ in model.of("draw", "shelf")] == [False, False, True] and "The picture EARLIER DRAWING shows this one" in model.of("draw", "shelf")[2][1]
+    assert "pictures" not in model.of("layout", None)[0][0] and marks(model.of("layout", None)[1][0]) == ["CURRENT Postcards", "CURRENT Write one", "CURRENT The shelf"]
+    assert ["EARLIER DRAWING" in marks(job) for job, _ in model.of("draw", "shelf")] == [False, False, True] and "The picture EARLIER DRAWING shows this one" in model.of("draw", "shelf")[2][1]
 
 
 def test_other_values_of_the_look_reach_every_screen_without_drawing_it_again(runtime, store, model):
@@ -418,8 +419,8 @@ def test_new_screens_fit_the_open_project_and_leave_it_as_it_was(runtime, store,
     run, _ = drive(runtime, "ui.make", {"prompt": "x", "context": {"projectId": before["projectId"]}, "attachments": [picture]})
     _, after = delivered(store, run)
     asked = model.of("layout", None)[0][0]
-    assert asked["pictures"] == ["REFERENCE 1", "PROJECT Settings"] and asked["project"]["colors"] == before["colors"] and asked["project"]["artboards"] == [{"id": "settings", "name": "Settings"}]
-    assert asked["files"][asset]["sentAs"] == "REFERENCE 1" and model.sheets[0]
+    assert marks(asked) == ["REFERENCE 1", "PROJECT Settings"] and asked["project"]["colors"] == before["colors"] and asked["project"]["artboards"] == [{"id": "settings", "name": "Settings"}]
+    assert asked["files"][asset]["sentAs"] == "REFERENCE 1" and model.files[0]["picture-1.png"] == Path(workshop_pictures(store, [picture])[0]["path"]).read_bytes()  # as it is, not made small
     assert after["artboards"][0] == before["artboards"][0] and all(after["colors"][name] == value for name, value in before["colors"].items())
     assert [board["id"] for board in after["artboards"]] == ["settings", "cards", "write", "shelf"] and [part["id"] for part in after["components"]] == [*(part["id"] for part in before["components"]), "plate"]
     # One step of undo takes all of it back.

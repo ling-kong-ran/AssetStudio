@@ -125,7 +125,7 @@ def _shown(state: DesignState) -> dict[str, Any]:
 def _pictures(state: DesignState) -> list[designing.Picture]:
     """The references, and the current state once there is one."""
     return [*designing.references(state.get("pictures") or []),
-            *(designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes()) for row in _shown(state).get("moments") or [])]
+            *(designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes(), "current") for row in _shown(state).get("moments") or [])]
 
 
 def _keyed(state: DesignState) -> motion_doc.MotionDocumentModel | None:

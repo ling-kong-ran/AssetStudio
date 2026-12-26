@@ -150,9 +150,22 @@ def test_references_reach_the_program_in_their_order(store, program, tmp_path):
             + leaves())
     starts = program("codex", look, "done")
     assert shows(one(store, references, "the same crate, open"), png())
-    assert json.loads(seen.read_text()) == [png(10).hex(), png(20).hex()]
+    *single, together = [bytes.fromhex(one) for one in json.loads(seen.read_text())]
+    assert single == [png(10), png(20)]
+    with Image.open(io.BytesIO(together)) as sheet:  # for a tool that takes fewer than there are: both of them, larger than they are
+        shades = {shade for _, (shade, *rest) in sheet.convert("RGB").getcolors(1 << 22) if rest == [0, 0]}
+    assert {10, 20} <= shades and sheet.width > 64
     args = starts()[0]["args"]
     assert [os.path.basename(args[i + 1]) for i, arg in enumerate(args) if arg == "-i"] == ["1.png", "2.png"]
+    assert "all of them stand on one sheet" in starts()[0]["read"]
+
+
+def test_one_reference_needs_no_sheet(store, program, tmp_path):
+    path = tmp_path / "one.png"
+    path.write_bytes(png(10))
+    starts = program("codex", "assert [p.name for p in pathlib.Path('references').iterdir()] == ['1.png']\n" + leaves(), "done")
+    assert shows(one(store, [path], "the same crate, open"), png())
+    assert "on one sheet" not in starts()[0]["read"] and "1.png" in starts()[0]["read"]
 
 
 class Run(SimpleNamespace):

@@ -9,6 +9,7 @@ import time
 
 import numpy as np
 import pytest
+from asked_pictures import marks
 from sound_designs import PIPE, PLATE, STREAM, changed, one
 
 from core_daemon import designing
@@ -27,11 +28,11 @@ BURIED = {**PIPE, "layers": [*PIPE["layers"], {"name": "nobody hears it", "gain"
 
 class Model:
     def __init__(self):
-        self.answers, self.questions, self.sheets = [], [], []
+        self.answers, self.questions, self.files = [], [], []
 
     def __call__(self, ctx, instruction, **options):
         self.questions.append(instruction)
-        self.sheets.append(options["files"].get("study.png"))
+        self.files.append(options["files"])
         given = self.answers.pop(0) if self.answers else planning.KEEP
         return copy.deepcopy(given if given == planning.KEEP or "design" in given else {"title": "A title", "category": "voice", "design": given})
 
@@ -138,8 +139,8 @@ def test_a_new_sound_is_designed_looked_at_once_and_its_takes_kept(runtime, stor
     rows = delivered(store, run)
     assert not asked and len(model.questions) == 2 and len(rows) == 3 and len({row["group"] for row in rows}) == 1
     first, second = model.task(0), model.task(1)
-    assert "currentDesign" not in first and not model.sheets[0] and set(first["clips"]) == set(clips.shipped())
-    assert second["currentDesign"] == PLATE and second["change"] == steps.LOOK and second["pictures"] == ["CURRENT"] and model.sheets[1]
+    assert "currentDesign" not in first and not model.files[0] and set(first["clips"]) == set(clips.shipped())
+    assert second["currentDesign"] == PLATE and second["change"] == steps.LOOK and marks(second) == ["CURRENT"] and model.files[1]
     assert second["measurements"]["CURRENT"]["onsets"] and second["request"] == "a tray is put down"
     kept = make.of_asset(store, rows[2]["id"])
     assert (kept["design"], kept["seed"], kept["take"], kept["prompt"]) == (quieter, 4, 2, "a tray is put down")
@@ -235,7 +236,7 @@ def test_a_designed_sound_is_changed_in_its_design(runtime, store, model):
     run, _ = drive(runtime, "sfx.edit", {"prompt": "more of them", "takes": 1, "context": {"assetId": first["id"], "assetName": "Grains"}})
     row, = delivered(store, run)
     task, kept = model.task(0), make.of_asset(store, row["id"])
-    assert task["currentDesign"] == STREAM and task["request"] == "grains fall" and task["change"] == "more of them" and task["pictures"] == ["CURRENT"]
+    assert task["currentDesign"] == STREAM and task["request"] == "grains fall" and task["change"] == "more of them" and marks(task) == ["CURRENT"]
     assert kept["design"] == denser and kept["seed"] == 9 and kept["prompt"] == "grains fall"
     assert row["name"] == "Grains" and row["loop"] and library.get(store, first["id"])  # the old one stays
 
@@ -248,7 +249,7 @@ def test_a_recording_is_changed_as_a_layer(runtime, store, model):
     run, _ = drive(runtime, "sfx.edit", {"prompt": "with some air", "takes": 1, "context": {"assetId": old["id"]}})
     row, = delivered(store, run)
     task = model.task(0)
-    assert "current" in task["clips"] and task["measurements"]["current"]["tones"] and "RECORDING current" in task["pictures"]
+    assert "current" in task["clips"] and task["measurements"]["current"]["tones"] and "RECORDING current" in marks(task)
     library.delete(store, old["id"])
     again = make.to_change(store, row["id"])
     assert again["design"] == fuller and make.checked(again["design"], again["clips"], store)["current"].shape[0] == round(0.6 * RATE)
@@ -282,7 +283,7 @@ def test_a_file_that_is_no_recording_fails_and_a_silent_video_is_said(runtime, s
     model.answers = [PIPE]
     run, _ = drive(runtime, "sfx.make", {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", film(tmp_path), "video")]})
     delivered(store, run)
-    assert "REFERENCE at 0 s" in model.task(0)["pictures"] and "recording1" not in model.task(0)["clips"]
+    assert "REFERENCE at 0 s" in marks(model.task(0)) and "recording1" not in model.task(0)["clips"]
     assert any("clip.mp4" in note for note in run["output"]["digest"]["notices"])
 
 

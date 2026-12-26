@@ -281,9 +281,10 @@ def test_whoever_designs_is_told_to_look_at_the_pictures_and_not_with_what():
     for pictures in ([], [designing.Picture("REFERENCE 1", drawn.getvalue())]):
         design.plan(None, "x", pictures=pictures, invoke=asked)
     without, shown = asked.questions
-    assert designing.LOOK in shown and designing.LOOK not in without
+    look = designing.look(["picture-1.png"])
+    assert look in shown and "belongs to this request" not in without and '"pictures":{"picture-1.png":"REFERENCE 1"}' in shown.replace('": ', '":')
     assert "no tools, files or commands" in without and "no tools, files or commands" in shown
-    assert "view_file" not in shown and "study.png" not in shown and "Read tool" not in shown
+    assert "view_file" not in shown and "Read tool" not in shown
 
 
 def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():

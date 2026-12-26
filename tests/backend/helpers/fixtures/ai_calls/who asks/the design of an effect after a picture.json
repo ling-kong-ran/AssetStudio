@@ -36,7 +36,7 @@
    }
   },
   "files": {
-   "study.png": "<picture 2026x86>"
+   "picture-1.png": "<picture 64x64>"
   },
   "limit": 420
  },
@@ -65,7 +65,7 @@
   ],
   "input": "<text>",
   "files": {
-   "study.png": "<picture 2026x86>"
+   "picture-1.png": "<picture 64x64>"
   },
   "limit": 420
  },
@@ -98,13 +98,13 @@
    "-C",
    "<folder>",
    "-i",
-   "<folder>/study.png",
+   "<folder>/picture-1.png",
    "--",
    "-"
   ],
   "input": "<text>",
   "files": {
-   "study.png": "<picture 2026x86>"
+   "picture-1.png": "<picture 64x64>"
   },
   "limit": 420
  },
@@ -120,14 +120,14 @@
      "content": [
       {
        "type": "text",
-       "text": "study.png"
+       "text": "picture-1.png"
       },
       {
        "type": "image",
        "source": {
         "type": "base64",
         "media_type": "image/png",
-        "data": "<picture 2026x86>"
+        "data": "<picture 64x64>"
        }
       },
       {

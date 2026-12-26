@@ -61,7 +61,7 @@ class World:
     """Everything outside the workflow, with what it was asked."""
 
     def __init__(self):
-        self.graph, self.questions, self.sheets, self.files = fixture(), [], [], []
+        self.graph, self.questions, self.files = fixture(), [], []
         self.drawn, self.captures, self.views, self.blocked, self.issues = [], [], [], False, []
         self.closer, self.asks, self.layers = [], [], [{"seconds": 0.5, "mark": 1, "layers": {}, "unseen": []}]
         self.named = []  # what the preview calls the layers in the texts of its checks
@@ -69,7 +69,6 @@ class World:
 
     def model(self, ctx, instruction, **options):
         self.questions.append(instruction)
-        self.sheets.append(options["files"].get("study.png"))
         self.files.append(options["files"])
         phase = self.graph["design"]["phases"][0]["id"]
         filmed = {**({"view": FILMED} if '"view": {"part"' in instruction else {}), **({"closer": self.asks} if '"closer": [[' in instruction else {})}
@@ -274,15 +273,17 @@ def test_references_and_the_current_view_reach_the_model(runtime, store, world):
     run, _ = drive(runtime, start(runtime, "key", attachments=still(store)), lambda request: next(answers))
     assert run["status"] == "completed", run["error"]
     first, second = world.questions
-    assert '"pictures":["REFERENCE 1"]' in first and '"pictures":["REFERENCE 1","CURRENT at 0 s",' in second
+    assert '"pictures":{"picture-1.png":"REFERENCE 1"}' in first and '"pictures":{"picture-1.png":"REFERENCE 1","picture-2.png":["CURRENT at 0 s",' in second
     assert '"change":"slower"' in second and '"currentDesign"' in second and '"change"' not in first
-    assert all(world.sheets)
+    assert all(world.files)
 
 
 def test_a_reference_video_becomes_moments_with_their_time(store, world):
     import numpy as np
 
-    pictures = vfx.prepare(store, {"prompt": "x", "attachments": clip(store, 60)})["pictures"]
+    ready = vfx.prepare(store, {"prompt": "x", "attachments": clip(store, 60)})
+    pictures = ready["pictures"]
+    assert vfx.prepare(store, ready)["pictures"] == pictures  # the same run once more
     times = [p["seconds"] for p in pictures]
     assert len(times) == 16 and times[0] == 0 and times[-1] == 1.97 and times == sorted(times)
     shades = [np.asarray(Image.open(p["path"]).convert("L")).mean() for p in pictures]
@@ -317,7 +318,7 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert all("compare" in items for items in seen)
     first, second = world.questions
     assert "REFERENCE at 0 s" in first and "above REFERENCE, below CURRENT" in second and "REFERENCE at" not in second
-    assert set(world.files[0]) == {"study.png", "close-1.png", "close-2.png", "close-3.png"}  # the stretches and what happens between them
+    assert set(world.files[0]) == {"picture-1.png", "picture-2.png", "close-1.png", "close-2.png", "close-3.png"}  # the stretches and what happens between them
     assert set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"} and '"morePictures":{"compare.png":' in second
     # How the video was filmed is asked for once and holds for every later look.
     asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1,"quiet":0}'
