@@ -427,8 +427,17 @@ TOOL = {"name": "draw", "description": "Draws a picture.", "inputSchema": {"type
 TOOL_INPUTS = {"description": "prompt", "size": ["size"], "references": "reference_images", "form": "path"}  # as the person sets them
 
 
+def _local_only(monkeypatch):
+    # An empty environment can still pick up a Windows system proxy. Requests for
+    # stand-ins must reach the local transport even when the two fixtures nest.
+    for name in [key for key in os.environ if key.lower().endswith("_proxy")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("NO_PROXY", "*")
+
+
 @pytest.fixture
-def place():
+def place(monkeypatch):
+    _local_only(monkeypatch)
     here = Place()
     yield here
     here.close()
@@ -458,8 +467,6 @@ def only_this_computer(monkeypatch, place):
     the app speaks another protocol, and the port of Ollama. Gives how long each request may take, in their order; with `shorten`
     a request really gets only that many seconds. A proxy of this computer would carry a request past all this."""
     limits = Limits()
-    for name in [name for name in os.environ if name.lower().endswith("_proxy")]:
-        monkeypatch.delenv(name)
 
     def here(request: httpx.Request) -> None:
         if request.url.host == "api.openai.com":
@@ -508,8 +515,7 @@ def programs(tmp_path, monkeypatch, place, agent_draws):
         Path(value).mkdir(parents=True, exist_ok=True)
         monkeypatch.setenv(name, str(value))
     for name in ("ASSET_STUDIO_PLANNER_MODE", "ASSET_STUDIO_AGY_MODEL", "ASSET_STUDIO_CORE_PORT",
-                 "PYTHONUNBUFFERED",
-                 *(name for name in os.environ if name.lower().endswith("_proxy"))):
+                 "PYTHONUNBUFFERED"):
         monkeypatch.delenv(name, raising=False)
 
     def install(*names: str) -> dict[str, str]:
