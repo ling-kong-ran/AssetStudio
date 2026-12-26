@@ -456,8 +456,10 @@ OLLAMA = 11434  # one question of the app goes to this fixed port of this comput
 def only_this_computer(monkeypatch, place):
     """A request that would leave this computer is an error. Two fixed addresses are led to the place: `api.openai.com`, with which
     the app speaks another protocol, and the port of Ollama. Gives how long each request may take, in their order; with `shorten`
-    a request really gets only that many seconds."""
+    a request really gets only that many seconds. A proxy of this computer would carry a request past all this."""
     limits = Limits()
+    for name in [name for name in os.environ if name.lower().endswith("_proxy")]:
+        monkeypatch.delenv(name)
 
     def here(request: httpx.Request) -> None:
         if request.url.host == "api.openai.com":

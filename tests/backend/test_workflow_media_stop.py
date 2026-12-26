@@ -130,6 +130,15 @@ def test_what_a_program_says_with_its_exit_code_is_no_crash(code, windows, crash
     assert run_program.crashed(code, windows=windows) == crash
 
 
+@pytest.mark.parametrize("line, windows, posix", [
+    (r"C:\tools\mine.py {prompt_file}", [r"C:\tools\mine.py", "{prompt_file}"], ["C:toolsmine.py", "{prompt_file}"]),
+    (r"\\server\share\x.py 'C:\a b\c'", [r"\\server\share\x.py", r"C:\a b\c"], [r"\serversharex.py", r"C:\a b\c"]),
+    (r'"C:\a b\\" --x="" -c "say \"hi\"" #1', ["C:\\a b\\", "--x=", "-c", 'say "hi"', "#1"], ["C:\\a b\\", "--x=", "-c", 'say "hi"', "#1"]),
+])
+def test_a_command_line_somebody_typed_becomes_its_words(line, windows, posix):
+    assert (run_program.words(line, windows=True), run_program.words(line, windows=False)) == (windows, posix)
+
+
 @pytest.mark.parametrize("code, status", [(4294967274, 422), (3199971767, 422), (0xC0000005, 502)])
 def test_ffmpeg_on_windows_can_say_that_a_video_has_no_sound(store, tmp_path, monkeypatch, code, status):
     monkeypatch.setattr(run_program, "crashed", functools.partial(run_program.crashed, windows=True))

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 import tomllib
 import urllib.parse
@@ -13,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import damaged_files, projects
+from .. import damaged_files, projects, run_program
 from ..i18n import tr
 from ..store import Problem, Store, read_token
 
@@ -76,7 +75,7 @@ def split_custom_args(template: str) -> list[str]:
     if not template.strip():
         return []
     try:
-        return shlex.split(template, posix=True)
+        return run_program.words(template)
     except ValueError as exc:
         raise Problem(422, tr("自定义 Agent 参数格式无效（引号未闭合）：{exc}", exc=exc)) from exc
 

@@ -110,7 +110,8 @@ class Plain:
         text = re.sub(r"turn_[0-9a-f]{8,24}", "<turn>", text)
         text = re.sub(r"\bam_[0-9a-f]{12}\b", "<task>", text)
         text = re.sub(r"\bPID \d+", "PID <number>", text)
-        text = re.sub(re.escape(tempfile.gettempdir()) + r"/\w+/", "<temporary folder>/", text)
+        text = re.sub(re.escape(tempfile.gettempdir()) + r"[\\/]\w+[\\/]", "<temporary folder>/", text)
+        text = re.sub(r"(?<=>)(?:\\[\w.-]+)+", lambda path: path[0].replace("\\", "/"), text)  # behind a folder: Windows writes it this way
         text = re.sub(r"^(可用内置.*) \(\d+\)：.*", r"\1", text)  # the presets there are
         text = re.sub(r"claude_skills_[0-9a-f]{16}", "claude_skills_<hash>", text)
         return re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<uuid>", text)

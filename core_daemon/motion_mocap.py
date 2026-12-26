@@ -17,7 +17,6 @@ import json
 import math
 import os
 from pathlib import Path
-import shlex
 import sys
 import tempfile
 from typing import Any, Literal, Protocol
@@ -465,7 +464,7 @@ class GVHMRBackend:
     def _resolve_command(self) -> tuple[list[str] | None, str]:
         cmd_env = (os.environ.get("ASSET_STUDIO_GVHMR_CMD") or "").strip()
         if cmd_env:
-            return shlex.split(cmd_env, posix=(os.name != "nt")), tr("已就绪")
+            return run_program.words(cmd_env), tr("已就绪")
 
         gvhmr_dir_raw = (os.environ.get("ASSET_STUDIO_GVHMR_DIR") or "").strip()
         if not gvhmr_dir_raw:

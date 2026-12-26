@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import tempfile
 import threading
@@ -63,6 +65,17 @@ def crashed(code: int, *, windows: bool = os.name == "nt") -> bool:
     had started it. On Windows it is a status of the kind error (0xC0000005: access violation). The largest numbers there are negative
     ones that a program gave: ffmpeg ends with -22, 4294967274, when a video has no sound."""
     return 0xC0000000 <= code < 0xD0000000 if windows else code < 0 or 128 < code < 160
+
+
+def words(line: str, *, windows: bool = os.name == "nt") -> list[str]:
+    """The words of a command line that a person has typed; quotes hold several together. An open quote raises ValueError.
+
+    On Windows a backslash stands in paths and means something only in front of a double quote."""
+    if not windows:
+        return shlex.split(line)
+    lexer = shlex.shlex(re.sub(r'\\+(?![\\"])', lambda run: 2 * run[0], line), posix=True)
+    lexer.whitespace_split, lexer.commenters, lexer.escapedquotes = True, "", "\"'"
+    return list(lexer)
 
 
 # So long a program may still say a last word after `done_event`. What it used up is reported after that word.
