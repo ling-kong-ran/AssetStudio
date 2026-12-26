@@ -30,6 +30,7 @@ Choose the kind by how the thing exists in space. Gas that has depth is a `volum
 - What shines goes from near white in the core over a saturated middle to a dark, saturated rim, and the same way in time as it fades. Do not end a glowing gradient in grey. Give a glow or a flash of one sprite its colours by `value`: one colour over the whole sprite reads as a paper disc.
 - Bright `add` layers disappear on bright ground, dark `mix` layers disappear at night. An effect that must read everywhere needs both a bright and a dark part.
 - `light` is in candela. What arrives is the intensity divided by the square of the distance in metres: on dark grey ground 3 is a faint glow, 10 a clearly lit patch, 30 strong light, 100 and more washes the ground out to near white and belongs to a flash of a few frames. So a lamp 2 m above the ground needs 40 for a clearly lit patch, one at 1 m needs 10. Lights add up: count all that shine at the same time. `range` is where it ends, two to four times the radius of the effect.
+- A `light` shows only on what it meets: the ground, bodies, and gas with `scattering`. Empty air stays as dark as it was, however strong the light is. Where the air itself is seen to brighten, that is a layer of its own.
 - `shadows` are hard edged, as from a small bright source: a point or a lamp. A large shining body casts hardly any: leave them off there.
 - What has no light of its own is lit by the scene and by the lights of the effect. Do not make it glow to be seen.
 
