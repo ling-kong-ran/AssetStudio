@@ -5679,12 +5679,6 @@
       "src/AssetLibraryPanel.tsx"
     ]
   },
-  "内聚": {
-    "text": "内聚",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "内边距": {
     "text": "内边距",
     "files": [
@@ -5805,6 +5799,12 @@
     "text": "减细",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "凝聚力": {
+    "text": "凝聚力",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "几何体": {
@@ -15870,12 +15870,6 @@
       "src/UiVectorStudio.tsx"
     ]
   },
-  "按参数模拟": {
-    "text": "按参数模拟",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "按图修改": {
     "text": "按图修改",
     "files": [
@@ -20548,12 +20542,6 @@
       "src/scene/setLabels.ts"
     ]
   },
-  "比空气重": {
-    "text": "比空气重",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "气体分布": {
     "text": "气体分布",
     "files": [
@@ -20567,30 +20555,6 @@
     ],
     "files": [
       "src/vfx/gas.ts"
-    ]
-  },
-  "气源": {
-    "text": "气源",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
-  "气源开启占比": {
-    "text": "气源开启占比",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
-  "气源疏密": {
-    "text": "气源疏密",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
-  "气源高度": {
-    "text": "气源高度",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "水平靠": {
@@ -20950,6 +20914,12 @@
     "plural": true,
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "流体模拟": {
+    "text": "流体模拟",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "流动细节": {
@@ -21478,6 +21448,30 @@
   },
   "湍流": {
     "text": "湍流",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "源头": {
+    "text": "源头",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "源头开启占比": {
+    "text": "源头开启占比",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "源头疏密": {
+    "text": "源头疏密",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "源头高度": {
+    "text": "源头高度",
     "files": [
       "src/vfxLabels.ts"
     ]

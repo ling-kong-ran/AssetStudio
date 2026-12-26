@@ -308,7 +308,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
                                     voxels=math.prod(entry["size"]) * entry["frames"]))
                 if share > SIDES:
                     issues.append({"code": "GAS_AT_SIDES", "layerId": layer["id"], "what": tr(
-                        "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度",
+                        "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度",
                         name=layer["name"], share=round(100 * share))})
             elif layer["kind"] == "volume":
                 volumes.append(dict(layer=layer["id"], method=layer["field"]["type"]))

@@ -2244,7 +2244,6 @@
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": "The speed of “{name}” cannot be measured: the feet do not push back over the floor. Use another clip or enter its speed in m/s",
   "授权：可用于商业项目，永久有效": "Licence: may be used in commercial projects, for good",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Use the Forward+ renderer to match the workshop. The Compatibility renderer adds light in display colors, so fire and light look redder and harsher.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "The gas of layer \"{name}\" reaches the sides of its box: {share}% of the side walls still carry gas, which shows as straight edges. Widen the box, make the source smaller, or lower the outward speed",
   "对照参考再改一轮": "Compare with the reference and revise once more",
   "没有参考视频可以对照。请写下修改意见": "There is no reference video to compare with. Write down what to change",
   "正在对照参考修改方案": "Comparing with the reference and revising the design",
@@ -3369,5 +3368,6 @@
   "表面测量失败：{reason}": "Surface measurement failed: {reason}",
   "无法恢复部件 {id}，文件或依赖已变化": "Cannot restore part {id}. Its file or dependencies changed.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "Take {n} differs from the preview. Render and listen again.",
-  "请检查试听版本和起止时间": "Check the preview version and start and end times."
+  "请检查试听版本和起止时间": "Check the preview version and start and end times.",
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "The gas of layer \"{name}\" reaches the sides of its box: {share}% of the side walls still carry gas, which shows as straight edges. Widen the box, make the source smaller, or lower the outward speed"
 }

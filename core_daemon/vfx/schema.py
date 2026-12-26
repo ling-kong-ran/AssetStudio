@@ -173,36 +173,34 @@ PATHS = {
     ),
 }
 
-# ------------------------------------------------------------------------------------------------ simulated gas and matter
+# ------------------------------------------------------------------------------------------------ simulated fluid
 # The box is the layer's `size`: its floor is solid, what is in it leaves through the sides and the top. One second and one metre
 # of the simulation are one of the layer while `play` runs once over `seconds` and the scale is 1.
 SIMULATED = dict(
     play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
     seconds=number(0.1, 4, "length of the recording. It keeps 28 pictures at most, so what moves fast needs a short one", "s"),
-    steady=flag("true: the gas has been flowing for a while and the recording loops, gas that rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go, within a few frames for a burst. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front"),
+    cohesion=number(0, 40, "what holds the fluid together: the speed up to which parts that fly apart stay joined. 0 nothing: it has no volume of its own, the air carries it and curls it, it mixes with the air and thins out. Above 0 it is heavier than the air: it flies its own way, keeps its volume, stretches, tears and comes down on the floor of the box. From there on the number says into what it tears: far below the speed of the throw into drops that run out flat on the floor, a tenth to a half of that speed into sheets, threads and lumps, the higher the fewer and larger, and more than that speed keeps it one lump. From about 1 on a heap of it sinks slowly", "m/s"),
+    steady=flag("true: the fluid has been flowing for a while and the recording loops, what rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go, within a few frames for a burst. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front when nothing holds it together"),
     source=variant({
         "sphere": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m")),
         "disc": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m"),
                      thickness=number(0.02, 20, "height of the disc", "m")),
-    }, "where the gas comes from, in the middle of the box"),
+    }, "where the fluid comes from, in the middle of the box"),
     height=number(0, 100, "middle of the source above the floor of the box", "m"),
     open=number(0.02, 1, "share of the recording in which the source is open, 1 when steady"),
-    patches=number(0, 1, "0 an even source, 1 strong here and closed there, which splits the gas into strands"),
+    patches=number(0, 1, "0 an even source, 1 strong here and closed there, which splits the fluid into strands. With `cohesion` the middle of a patch leaves at the full speed and its edge more slowly, which draws it out; without patches everything is thrown alike and flies on in one piece"),
     grain=number(0.02, 10, "size of the patches and of the ragged rim of the source", "m"),
-    velocity=vector(-60, 60, 3, "speed at which the gas leaves the source", "m/s"),
+    velocity=vector(-60, 60, 3, "speed at which the fluid leaves the source", "m/s"),
     outward=number(0, 60, "speed away from the middle on top of that, over the ground for a disc", "m/s"),
-    swell=number(0, 60, "how fast the gas expands in the source and pushes away what is around it: 0 not at all, 10 strongly, 30 violently", "1/s"),
-    life=number(0.03, 20, "time in which the gas is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
-    lift=number(-400, 400, "upward acceleration of gas that is worth 1, negative sinks: 5 is slow, 100 to 200 draws it out far", "m/s2"),
+    swell=number(0, 60, "how fast the fluid expands in the source and pushes away what is around it: 0 not at all, 10 strongly, 30 violently", "1/s"),
+    life=number(0.03, 20, "time in which the fluid is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
+    lift=number(-400, 400, "upward acceleration, negative sinks. Without `cohesion` it is that of fluid worth 1: 5 is slow, 100 to 200 draws it out far. With it all of the fluid has it, whatever it is worth: -9.8 is its weight on earth", "m/s2"),
     drag=number(0, 10, "air resistance per second"),
     turbulence=group(dict(
         strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart", "m/s2"),
         size=number(0.02, 20, "size of the swirls, about a third of the source", "m"),
-    ), "air that tears the gas"),
-    heavy=group(dict(
-        cohesion=number(0, 40, "speed up to which parts that fly apart still hang together: 0 falls into drops and runs out flat on the floor, a tenth to a half of the speed of the throw tears into sheets, threads and lumps, the higher the fewer and larger, and more than that speed keeps it one lump. From about 1 on a heap of it sinks slowly", "m/s"),
-    ), "what leaves the source is matter heavier than the air instead of gas: it flies its own way, keeps its volume, stretches, tears, and falls on the floor of the box. All of it has the acceleration `lift`, whatever it is worth: -9.8 is its weight on earth. With `patches` the middle of a patch leaves at the full speed and its edge more slowly, which draws it out; without them everything is thrown alike and flies on in one piece. Without `heavy` it is a gas as light as the air, which carries it and curls it", optional=True),
-    seed=integer(0, 65535, "another number gives another course of the same gas"),
+    ), "air that tears the fluid"),
+    seed=integer(0, 65535, "another number gives another course of the same fluid"),
 )
 
 # ------------------------------------------------------------------------------------------------ layer kinds
@@ -295,7 +293,7 @@ KINDS = {
             "column": dict(top=number(0, 3, "width at the top relative to the bottom")),
             "slab": dict(falloff=number(0.05, 1, "share of the height that thins out")),
             "torus": dict(thickness=number(0.03, 0.9, "tube radius over ring radius")),
-        }, "where there is gas: a simulation run from numbers, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit gas that hardly moves"),
+        }, "where there is gas: a simulated fluid run from numbers, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit gas that hardly moves"),
         detail=number(0, 1, "fine structure carved by noise"),
         detailScale=number(0.2, 16, "size of that structure, higher is finer"),
         drift=vector(-20, 20, 3, "how the fine structure moves", "m/s"),
@@ -498,13 +496,13 @@ def _simulated(layer, path):
     if source["inner"] >= source["radius"]:
         fail(f"{path}.source.inner", f"需要小于 radius（{source['radius']:g}）")
     if source["radius"] > min(size[0], size[2]) / 2:
-        fail(f"{path}.source.radius", f"气源超出了图层的盒子，最大 {min(size[0], size[2]) / 2:g}")
+        fail(f"{path}.source.radius", f"源头超出了图层的盒子，最大 {min(size[0], size[2]) / 2:g}")
     if field["height"] >= size[1]:
-        fail(f"{path}.height", f"气源超出了图层的盒子，需要小于 {size[1]:g}")
+        fail(f"{path}.height", f"源头超出了图层的盒子，需要小于 {size[1]:g}")
     if max(size) > 16 * min(size):
         fail(f"{path[:-6]}.size", "模拟的盒子最长边不能超过最短边的 16 倍")
     if field["steady"] and field["open"] != 1:
-        fail(f"{path}.open", "steady 为 true 时气源一直开着，写 1")
+        fail(f"{path}.open", "steady 为 true 时源头一直开着，写 1")
 
 
 def _ribbon(layer, path):

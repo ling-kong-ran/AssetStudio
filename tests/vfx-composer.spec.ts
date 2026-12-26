@@ -243,7 +243,7 @@ test("检查并入库：把整份设计和它的名称、分类、颜色交给�
   expect(started[0]).toEqual({ workflow: "vfx.standard", title: "测试护盾", input: { prompt: "测试护盾", name: "测试护盾", color, category, graph: design("shield") } });
 });
 
-test("按参数模拟的气体：模拟时有提示，失败时说明原因并能重试，改一个数就换一段录像", async ({ page }) => {
+test("模拟的流体：模拟时有提示，失败时说明原因并能重试，改一个数就换一段录像", async ({ page }) => {
   test.setTimeout(400_000);
   // The recordings come from the test: whether a computer can simulate depends on its graphics card.
   const asked: string[] = [];
@@ -260,7 +260,7 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
   const graph = structuredClone(design("projectile_impact")) as unknown as { layers: Record<string, unknown>[] };
   const gas = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "ellipsoid")!;
   gas.field = {
-    type: "simulated", play: [[0, 0], [1, 1]], seconds: 0.4, steady: false, source: { type: "sphere", radius: 0.6, inner: 0 }, height: 1, open: 0.2, patches: 0.4, grain: 0.3,
+    type: "simulated", play: [[0, 0], [1, 1]], seconds: 0.4, cohesion: 0, steady: false, source: { type: "sphere", radius: 0.6, inner: 0 }, height: 1, open: 0.2, patches: 0.4, grain: 0.3,
     velocity: [0, 6, 0], outward: 2, swell: 12, life: 0.6, lift: 40, drag: 0.2, turbulence: { strength: 30, size: 0.4 }, seed: 3,
   };
   graph.layers = [gas];
@@ -280,7 +280,7 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
   await page.locator(".vfx-layer-name").first().click();
   const body = page.locator(".vfx-layer-body");
   await body.getByText("气体分布", { exact: true }).click();
-  for (const name of ["气源高度", "气源开启占比", "消散时间", "上升力"]) await expect(body.getByRole("textbox", { name, exact: true })).toBeVisible();
+  for (const name of ["凝聚力", "源头高度", "源头开启占比", "消散时间", "上升力"]) await expect(body.getByRole("textbox", { name, exact: true })).toBeVisible();
   const life = body.getByRole("textbox", { name: "消散时间", exact: true });
   const before = asked.at(-1);
   await life.fill("0.9");

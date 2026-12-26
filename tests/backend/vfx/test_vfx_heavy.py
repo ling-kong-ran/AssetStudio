@@ -15,12 +15,12 @@ from scipy import ndimage
 from core_daemon.vfx import gas, schema
 
 THROWN = dict(type="simulated", play=1, seconds=1.2, steady=False, source=dict(type="sphere", radius=0.3, inner=0), height=0.5, open=0.02, patches=0,
-              grain=0.6, velocity=[0.8, 4, 0], outward=0, swell=0, life=20, lift=-9.8, drag=0, turbulence=dict(strength=0, size=0.2), seed=1, heavy=dict(cohesion=1))
+              grain=0.6, velocity=[0.8, 4, 0], outward=0, swell=0, life=20, lift=-9.8, drag=0, turbulence=dict(strength=0, size=0.2), seed=1, cohesion=1)
 BOX = [3, 2, 1.5]
 
 
-def test_only_what_is_heavy_has_matter_and_a_gas_stays_what_it_was():
-    light = gas.job(BOX, {k: v for k, v in THROWN.items() if k != "heavy"})
+def test_only_what_holds_together_has_matter_and_the_rest_stays_what_it_was():
+    light = gas.job(BOX, {**THROWN, "cohesion": 0})
     heavy = gas.job(BOX, THROWN)
     assert "heavy" not in light["physics"], "the name of a gas is made of its run and has to stay the same"
     told = heavy["physics"].pop("heavy")
@@ -38,7 +38,7 @@ def test_the_more_matter_there_is_the_fewer_cells_it_gets():
     assert endless["physics"]["heavy"]["volume"] == 64, "never more than the box holds"
 
 
-def test_cohesion_belongs_to_matter_and_is_asked_for():
+def test_cohesion_is_always_asked_for():
     row = dict(id="a", name="a", kind="volume", phase="all", marker=None, start=0, length=30, position=[0, 1, 0], size=BOX, field=THROWN, detail=0, detailScale=1,
                drift=[0, 0, 0], scattering=dict(color=[[0, "#808890"]], density=40))
     phase = dict(id="all", frames=30, loop=False, repeats=1, fade=0, travel=[0, 0, 0])
@@ -48,8 +48,8 @@ def test_cohesion_belongs_to_matter_and_is_asked_for():
         return [p.path.split("].", 1)[-1] for p in schema.problems(graph)]
 
     assert places(THROWN) == []
-    assert places({**THROWN, "heavy": {}}) == ["field.heavy"] and places({**THROWN, "heavy": dict(cohesion=-1)}) == ["field.heavy.cohesion"]
-    assert places({**{k: v for k, v in THROWN.items() if k != "heavy"}, "cohesion": 1}) == ["field"]
+    assert places({**THROWN, "cohesion": 0}) == [] and places({**THROWN, "cohesion": -1}) == ["field.cohesion"]
+    assert places({k: v for k, v in THROWN.items() if k != "cohesion"}) == ["field"], "nobody chooses it silently"
 
 
 REAL = """
@@ -98,7 +98,7 @@ def test_thrown_matter_flies_its_parabola_whole_and_lands_on_the_floor(tmp_path)
 @needs_card
 def test_cohesion_keeps_what_is_torn_apart_in_fewer_and_larger_pieces(tmp_path):
     burst = {**THROWN, "seconds": 0.32, "source": dict(type="sphere", radius=0.35, inner=0), "height": 1, "velocity": [0, 0, 0], "outward": 4, "lift": 0, "grain": 0.2}
-    got = real(tmp_path, [2, 2, 2], dict(loose=burst, held={**burst, "heavy": dict(cohesion=12)}))
+    got = real(tmp_path, [2, 2, 2], dict(loose=burst, held={**burst, "cohesion": 12}))
     loose, held = got["loose"][-1], got["held"][-1]
     assert pieces(held)[0] > 3 * max(pieces(loose), default=0) and pieces(held)[0] > 0.5 * held.sum()
 

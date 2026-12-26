@@ -2260,7 +2260,6 @@
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": "“{name}” hızı ölçülemiyor: ayaklar zeminde geriye doğru gitmiyor. Başka bir hareket kullanın veya hızını m/s olarak girin",
   "授权：可用于商业项目，永久有效": "Lisans: ticari projelerde süresiz kullanılabilir",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Atölyedeki görüntüyle aynı olması için Forward+ işleyicisini kullanın. Compatibility işleyicisi ışığı ekran renklerinde toplar; ateş ve ışık daha kırmızı ve sert görünür.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "\"{name}\" katmanındaki gaz kutusunun yanlarına ulaşıyor: yan duvarların %{share} kadarında hâlâ gaz var ve düz kenarlar görünüyor. Kutuyu genişletin, kaynağı küçültün ya da dışa doğru hızı azaltın",
   "对照参考再改一轮": "Referansla karşılaştırıp bir kez daha düzelt",
   "没有参考视频可以对照。请写下修改意见": "Karşılaştırılacak referans video yok. Neyin değişeceğini yazın",
   "正在对照参考修改方案": "Referansla karşılaştırılıp tasarım düzeltiliyor",
@@ -3385,5 +3384,6 @@
   "表面测量失败：{reason}": "Yüzey ölçümü başarısız: {reason}",
   "无法恢复部件 {id}，文件或依赖已变化": "{id} parçası geri yüklenemiyor. Dosya veya bağımlılıklar değişti.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "{n}. kayıt önizlemeden farklı. Yeniden oluşturup dinleyin.",
-  "请检查试听版本和起止时间": "Önizleme sürümünü ve başlangıç ile bitiş zamanlarını kontrol edin."
+  "请检查试听版本和起止时间": "Önizleme sürümünü ve başlangıç ile bitiş zamanlarını kontrol edin.",
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "\"{name}\" katmanındaki gaz kutusunun yanlarına ulaşıyor: yan duvarların %{share} kadarında hâlâ gaz var ve düz kenarlar görünüyor. Kutuyu genişletin, kaynağı küçültün ya da dışa doğru hızı azaltın"
 }

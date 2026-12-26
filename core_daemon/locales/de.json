@@ -2283,7 +2283,6 @@
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": "Das Tempo von „{name}“ lässt sich nicht messen: Die Füße bewegen sich nicht über den Boden nach hinten. Nimm eine andere Bewegung oder gib das Tempo in m/s an",
   "授权：可用于商业项目，永久有效": "Lizenz: unbefristet in kommerziellen Projekten nutzbar",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Mit dem Forward+-Renderer sieht der Effekt aus wie in der Werkstatt. Der Compatibility-Renderer addiert Licht in Anzeigefarben, dadurch wirken Feuer und Licht röter und härter.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "Das Gas der Ebene „{name}“ stößt an die Seiten seines Kastens: Auf {share} % der Seitenwände ist noch Gas, was als gerade Kante sichtbar wird. Kasten verbreitern, Quelle verkleinern oder die Geschwindigkeit nach außen senken",
   "对照参考再改一轮": "Mit der Referenz vergleichen und noch einmal überarbeiten",
   "没有参考视频可以对照。请写下修改意见": "Es gibt kein Referenzvideo zum Vergleichen. Bitte schreiben Sie, was geändert werden soll",
   "正在对照参考修改方案": "Entwurf wird mit der Referenz verglichen und überarbeitet",
@@ -3408,5 +3407,6 @@
   "表面测量失败：{reason}": "Oberflächenmessung fehlgeschlagen: {reason}",
   "无法恢复部件 {id}，文件或依赖已变化": "Teil {id} kann nicht wiederhergestellt werden. Datei oder Abhängigkeiten wurden geändert.",
   "第 {n} 条与试听版本不一致，请重新合成并试听": "Take {n} weicht von der Vorschau ab. Erneut rendern und anhören.",
-  "请检查试听版本和起止时间": "Vorschauversion sowie Start- und Endzeit prüfen."
+  "请检查试听版本和起止时间": "Vorschauversion sowie Start- und Endzeit prüfen.",
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小源头、减小向外的速度": "Das Gas der Ebene „{name}“ stößt an die Seiten seines Kastens: Auf {share} % der Seitenwände ist noch Gas, was als gerade Kante sichtbar wird. Kasten verbreitern, Quelle verkleinern oder die Geschwindigkeit nach außen senken"
 }

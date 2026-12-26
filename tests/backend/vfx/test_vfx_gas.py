@@ -26,7 +26,7 @@ from core_daemon.vfx import compile as compiling, gas, native, schema
 from core_daemon.vfx.compile import compile_design
 
 FLAME = dict(
-    type="simulated", play=[[0, 0], [1, 2]], seconds=0.6, steady=True, source=dict(type="disc", radius=0.4, inner=0.1, thickness=0.1),
+    type="simulated", play=[[0, 0], [1, 2]], seconds=0.6, cohesion=0, steady=True, source=dict(type="disc", radius=0.4, inner=0.1, thickness=0.1),
     height=0.1, open=1, patches=0.5, grain=0.1, velocity=[0, 4, 0], outward=0, swell=0, life=0.3, lift=60, drag=0,
     turbulence=dict(strength=20, size=0.2), seed=1)
 STEAM = {**FLAME, "steady": False, "play": 1, "seconds": 1, "open": 0.4, "source": dict(type="sphere", radius=0.3, inner=0), "height": 0.4,
@@ -103,7 +103,7 @@ def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does()
                dict(life=0.4), dict(lift=-30), dict(drag=1), dict(seed=2),
                dict(turbulence=dict(strength=21, size=0.2)), dict(turbulence=dict(strength=20, size=0.3)),
                dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(source=dict(type="sphere", radius=0.4, inner=0.1)),
-               dict(heavy=dict(cohesion=1)), dict(heavy=dict(cohesion=2)), dict(steady=False)]
+               dict(cohesion=1), dict(cohesion=2), dict(steady=False)]
     names = [drawn(design({**FLAME, **c}, emission=dict(color=[[0, "#ffffff"]], glow=1, density=1)))["gas"] for c in changes]
     assert len({base["gas"], *names}) == len(changes) + 1
     touched = {k for c in changes for k in c} | {"type", "play", "open"}
@@ -226,7 +226,7 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
         assert [gas.obstacle(again=True) for _ in range(2)] == [None, None], "a no is looked at again, a yes is not"
 
 
-@pytest.mark.parametrize("field", [STEAM, {**STEAM, "heavy": dict(cohesion=1)}], ids=["gas", "heavy"])
+@pytest.mark.parametrize("field", [STEAM, {**STEAM, "cohesion": 1}], ids=["loose", "held together"])
 @pytest.mark.parametrize("target", native.TARGETS)
 def test_engine_packages_carry_the_recording_like_any_other(runs, target, field):
     pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(field)}, target)))

@@ -1,4 +1,4 @@
-"""Gas, or matter heavier than the air, that a design describes by numbers: simulated once on the graphics card, then a recording like any other.
+"""The fluid that a design describes by numbers, a gas or, with cohesion, matter heavier than the air: simulated once on the graphics card, then a recording like any other.
 
 The compiler names the recording after everything that shapes it, so the same numbers never run twice and a change of
 one number never shows an old picture. The physics are those of src/vfxSim, run by the page behind stage.py in a browser
@@ -60,7 +60,7 @@ def cells(size, heavy: float = 0) -> tuple[int, list[int]]:
 
 def job(size, field) -> dict:
     """The run behind one recording: the numbers of a design as the physics of src/vfxSim/params.ts."""
-    source, swirl, steady, heavy = field["source"], field["turbulence"], field["steady"], field.get("heavy")
+    source, swirl, steady, heavy = field["source"], field["turbulence"], field["steady"], field["cohesion"] > 0
     pictures = min(PICTURES[1], max(PICTURES[0], round(field["seconds"] * RATE)))
     fastest = max(math.hypot(*field["velocity"]) + field["outward"], math.sqrt(2 * abs(field["lift"]) * size[1]), 0.5)
     # Long enough for the gas to cross the box a few times.
@@ -77,7 +77,7 @@ def job(size, field) -> dict:
         air=dict(lift=field["lift"], life=field["life"], drag=field["drag"]),
         swirl=dict(vorticity=0.2, reference=0.6, disturbance=0.25 * swirl["strength"], disturbanceBlock=0.3 * swirl["size"],
                    turbulence=swirl["strength"], turbulenceScale=swirl["size"], turbulenceSpeed=0.5),
-        **(dict(heavy=dict(cohesion=heavy["cohesion"], volume=_poured(size, field, fed, 2 * max(size) / longest))) if heavy else {}),
+        **(dict(heavy=dict(cohesion=field["cohesion"], volume=_poured(size, field, fed, 2 * max(size) / longest))) if heavy else {}),
         solver=dict(cfl=1.5, maxSubsteps=24, vcycles=2, smooth=2, coarseSweeps=16)))
 
 

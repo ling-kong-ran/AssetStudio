@@ -40,16 +40,14 @@ export class MatterSolver extends Solver {
     const pass = encoder.beginComputePass();
     K.run(pass, "gather", all, [this.parts[0], this.count[0], this.sums]);
     K.run(pass, "faces", d, [this.sums, this.count[0], this.vel[1], this.parts[0]]);
-    if (this.physics.heavy!.cohesion > 0) {
-      // p[1] is free until the pressure is solved.
-      K.run(pass, "near", d, [this.vel[1], this.p[1]]);
-      K.run(pass, "cling", d, [this.vel[1], this.p[1], this.vel[0]]);
+    // p[1] is free until the pressure is solved.
+    K.run(pass, "near", d, [this.vel[1], this.p[1]]);
+    K.run(pass, "cling", d, [this.vel[1], this.p[1], this.vel[0]]);
+    this.vel.reverse();
+    for (let i = 0; i < HOLDS; i++) {
+      K.run(pass, "share", d, [this.vel[1], this.p[1]]);
+      K.run(pass, "hold", d, [this.vel[1], this.p[1], this.vel[0]]);
       this.vel.reverse();
-      for (let i = 0; i < HOLDS; i++) {
-        K.run(pass, "share", d, [this.vel[1], this.p[1]]);
-        K.run(pass, "hold", d, [this.vel[1], this.p[1], this.vel[0]]);
-        this.vel.reverse();
-      }
     }
     K.run(pass, "bounds", d, [this.vel[1], this.bounds]);
     // Starts from the pressure of the step before, which is nearly the same.
