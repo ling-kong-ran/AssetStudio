@@ -302,7 +302,7 @@ test('播放首个 RAF 时间戳早于开始时间时不显示负帧', async ({ 
       } else cb(timestamp)
     })
   })
-  await openWorkshop(page)
+  await withEffect(page)
   await page.getByRole('button', { name: '跳到开头' }).click()
   const output = page.getByLabel('当前时间码')
   await expect(output).toContainText('00:00')
