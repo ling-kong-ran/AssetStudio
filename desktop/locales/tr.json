@@ -46,7 +46,6 @@
   "请选择目标引擎": "Hedef motor seçin",
   "资产库文件夹": "Kütüphane klasörü",
   "资产库迁移正在进行中。": "Varlık kütüphanesi taşıma işlemi sürüyor.",
-  "资产服务启动失败。{detail}": "Varlık hizmeti başlatılamadı. {detail}",
   "资产服务已关闭": "Varlık hizmeti kapandı",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Taşıma doğrulaması başarısız oldu: hedef dosya sayısı veya toplam boyut özgün kütüphaneyle eşleşmiyor.",
   "这是系统盘，本机未检测到其他固定磁盘。": "Bu sistem diskidir; bu cihazda başka sabit disk algılanmadı.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Dil ayarı dosyası bozulmuş. Bu kez sistem dili kullanılıyor; Ayarlar'dan yeniden seçebilirsiniz. Dosya: {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Varlık hizmeti kesildi, bu isteğin sonucu alınamadı. Kontrol edip yeniden deneyin.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} bir GLB modeli değil, varlık kütüphanesine eklenmedi",
-  "{name} 没有下载完成": "{name} indirmesi tamamlanmadı"
+  "{name} 没有下载完成": "{name} indirmesi tamamlanmadı",
+  "资产服务启动失败。": "Varlık hizmeti başlatılamadı.",
+  "完整日志：{file}": "Günlüğün tamamı: {file}",
+  "没能写下日志：{reason}": "Günlük yazılamadı: {reason}"
 }

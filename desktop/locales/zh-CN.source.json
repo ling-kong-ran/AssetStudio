@@ -86,6 +86,15 @@
       "desktop/main.cjs"
     ]
   },
+  "完整日志：{file}": {
+    "text": "完整日志：{file}",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "desktop/service.cjs"
+    ]
+  },
   "定位现有资产库文件夹": {
     "text": "定位现有资产库文件夹",
     "files": [
@@ -293,6 +302,15 @@
       "desktop/library.cjs"
     ]
   },
+  "没能写下日志：{reason}": {
+    "text": "没能写下日志：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "desktop/service.cjs"
+    ]
+  },
   "目标文件夹不为空，请选择空文件夹用于迁入资产库。": {
     "text": "目标文件夹不为空，请选择空文件夹用于迁入资产库。",
     "files": [
@@ -371,11 +389,8 @@
       "desktop/service.cjs"
     ]
   },
-  "资产服务启动失败。{detail}": {
-    "text": "资产服务启动失败。{detail}",
-    "params": [
-      "detail"
-    ],
+  "资产服务启动失败。": {
+    "text": "资产服务启动失败。",
     "files": [
       "desktop/service.cjs"
     ]

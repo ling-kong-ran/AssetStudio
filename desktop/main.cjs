@@ -213,7 +213,7 @@ async function setup(){
       devCloud.start();
     }
   }
-  gateway=createGateway({root,resources:app.isPackaged?process.resourcesPath:null,dataDir:selectedLibraryDir,secrets:sealedAccountSecrets(configDir),onSecretError:(err)=>{dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),err instanceof Error?err.message:String(err));},beforeStart:devCloud?()=>devCloud.ready():undefined});
+  gateway=createGateway({root,resources:app.isPackaged?process.resourcesPath:null,dataDir:selectedLibraryDir,secrets:sealedAccountSecrets(configDir),onSecretError:(err)=>{dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),err instanceof Error?err.message:String(err));},beforeStart:devCloud?()=>devCloud.ready():undefined,logDir:app.getPath('logs')});
   updates=createUpdates({app,configDir:app.getPath('userData'),onChange:s=>main?.webContents.send('studio:update-state',s)});
   websites=createProviderViews({sites:providers,sessions:providerSessions,gateway,tempRoot:app.getPath('temp'),icon:appIcon,parent:()=>main,
     // While the window closes its page goes first, and the windows of the sites, which report that they close, before it.

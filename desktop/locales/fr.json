@@ -46,7 +46,6 @@
   "请选择目标引擎": "Sélectionnez un moteur cible",
   "资产库文件夹": "Dossier de la bibliothèque",
   "资产库迁移正在进行中。": "Un déplacement de la bibliothèque de ressources est déjà en cours.",
-  "资产服务启动失败。{detail}": "Échec du démarrage du service de ressources. {detail}",
   "资产服务已关闭": "Le service de ressources s'est arrêté",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Échec de la vérification du déplacement : le nombre de fichiers ou la taille totale ne correspond pas à la bibliothèque d'origine.",
   "这是系统盘，本机未检测到其他固定磁盘。": "Il s'agit du disque système ; aucun autre disque fixe n'a été détecté sur cet appareil.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Le fichier de réglage de la langue est endommagé. La langue du système est utilisée cette fois-ci ; vous pouvez la choisir à nouveau dans les paramètres. Fichier : {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Le service de ressources s'est interrompu et n'a renvoyé aucun résultat pour cette requête. Vérifiez, puis réessayez.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} n'est pas un modèle GLB et n'a pas été ajouté à la bibliothèque de ressources",
-  "{name} 没有下载完成": "Le téléchargement de {name} ne s'est pas terminé"
+  "{name} 没有下载完成": "Le téléchargement de {name} ne s'est pas terminé",
+  "资产服务启动失败。": "Échec du démarrage du service de ressources.",
+  "完整日志：{file}": "Journal complet : {file}",
+  "没能写下日志：{reason}": "Impossible d’écrire le journal : {reason}"
 }

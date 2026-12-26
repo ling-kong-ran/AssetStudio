@@ -46,7 +46,6 @@
   "请选择目标引擎": "Wybierz silnik docelowy",
   "资产库文件夹": "Folder biblioteki",
   "资产库迁移正在进行中。": "Przenoszenie biblioteki zasobów jest już w toku.",
-  "资产服务启动失败。{detail}": "Nie udało się uruchomić usługi zasobów. {detail}",
   "资产服务已关闭": "Usługa zasobów została zatrzymana",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Weryfikacja przenoszenia nie powiodła się: liczba plików lub łączny rozmiar nie zgadza się z oryginalną biblioteką.",
   "这是系统盘，本机未检测到其他固定磁盘。": "To jest dysk systemowy; na tym urządzeniu nie wykryto innych dysków stałych.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Plik z ustawieniem języka jest uszkodzony. Tym razem użyto języka systemu; możesz wybrać go ponownie w ustawieniach. Plik: {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Usługa zasobów została przerwana i wynik tego żądania nie dotarł. Sprawdź i spróbuj ponownie.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} nie jest modelem GLB i nie dodano go do biblioteki zasobów",
-  "{name} 没有下载完成": "Pobieranie {name} nie zostało ukończone"
+  "{name} 没有下载完成": "Pobieranie {name} nie zostało ukończone",
+  "资产服务启动失败。": "Nie udało się uruchomić usługi zasobów.",
+  "完整日志：{file}": "Pełny dziennik: {file}",
+  "没能写下日志：{reason}": "Nie udało się zapisać dziennika: {reason}"
 }

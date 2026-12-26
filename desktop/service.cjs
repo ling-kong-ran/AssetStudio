@@ -4,6 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
+const {stripVTControlCharacters} = require('node:util');
 const {spawn} = require('node:child_process');
 const {Readable, pipeline} = require('node:stream');
 const {t, setLocale} = require('./i18n.cjs');
@@ -13,7 +14,7 @@ function validRoute(route, method) {
   if (!['GET','POST','PUT','PATCH','DELETE'].includes(method) || typeof route !== 'string' || !route.startsWith('/') ||
       route.startsWith('//') || /[\\#\x00-\x1f]/.test(route) || route.length > 12000) return false;
   const url = new URL(route, 'http://localhost');
-  return url.origin === 'http://localhost' && /^\/(?:health$|mcp(?:\/|$)|concept-drafts(?:\/|$)|projects(?:\/|$)|ui(?:\/|$)|assets(?:\/|$)|commands(?:\/|$)|production\/|public\/|storage(?:\/|$)|vfx\/textures\/|notes(?:\/|$)|scenes(?:\/|$)|workflow(?:\/|$))/.test(url.pathname);
+  return url.origin === 'http://localhost' && /^\/(?:health$|mcp(?:\/|$)|concept-drafts(?:\/|$)|projects(?:\/|$)|ui(?:\/|$)|assets(?:\/|$)|commands(?:\/|$)|production\/|public\/|requests\/|storage(?:\/|$)|vfx\/textures\/|notes(?:\/|$)|scenes(?:\/|$)|workflow(?:\/|$))/.test(url.pathname);
 }
 // How long an answer takes is up to the service: sending a large model to an engine takes many minutes. `fetch` gives up
 // after five without one. The connection is used once, but the service may not close it while it still refuses a body.
@@ -75,10 +76,23 @@ function relaySecrets(proc,secrets,initial,onSecretError){
     }
   });
 }
-function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart}) {
+/** Of the output of a service that did not start the last lines that say something: no notices, no stack frames. */
+function lastWords(output) {
+  return output.split(/\r?\n/).filter(line => /^\S/.test(line) && !/^(INFO:|Traceback |During handling of |The above exception )/.test(line)).slice(-5).join('\n');
+}
+function startFailure(output, logDir) {
+  const file = path.join(logDir, 'asset-service-start.log'), said = [t('资产服务启动失败。'), lastWords(output)];
+  try {
+    fs.mkdirSync(logDir, {recursive:true});
+    fs.writeFileSync(file, output);
+    said.push(t('完整日志：{file}', {file}));
+  } catch (error) { said.push(t('没能写下日志：{reason}', {reason: error.message})); }
+  return Error(said.filter(Boolean).join('\n'));
+}
+function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart,logDir=os.tmpdir()}) {
   let data = dataDir || process.env.ASSET_STUDIO_DATA_DIR || (!resources ? path.join(root, '.cache', 'studio_core') : null);
   if (!data) throw Error(t('未指定资产库位置，请先选择资产库文件夹。'));
-  let child, starting, closed = false, recentError = '';
+  let child, starting, closed = false;
   async function start() {
     if (closed) throw Error(t('资产服务已关闭'));
     if (beforeStart) await beforeStart();
@@ -108,8 +122,9 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
     const proc = spawn(exe,[...args,'serve','--port',String(port),'--data-dir',data],{cwd:resources||root,windowsHide:true,stdio:secrets?['pipe','pipe','pipe']:['ignore','ignore','pipe'],env});
     child = proc;
     if(secrets) relaySecrets(proc,secrets,initialSecrets,onSecretError);
-    proc.stderr.on('data', b => {recentError=(recentError+b.toString()).slice(-1800);});
-    proc.on('error', e => {recentError=e.message;});
+    const output = [], keep = b => output.push(b); // until it answers
+    proc.stderr.on('data', keep);
+    proc.on('error', e => {output.push(Buffer.from(e.message));});
     proc.on('exit',() => {if(child===proc){child=undefined;starting=undefined;}});
     const base='http://127.0.0.1:'+port;
     try {
@@ -118,11 +133,12 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
         try {
           const token = process.env.ASSET_STUDIO_TOKEN || fs.readFileSync(path.join(data,'token'),'utf8').trim();
           const check=await fetch(base+'/assets',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(800)});
-          if(check.ok){await check.body.cancel();return {base,token};}
+          if(check.ok){await check.body.cancel();proc.stderr.off('data',keep).resume();return {base,token};}
         } catch {}
         await new Promise(resolve=>setTimeout(resolve,150));
       }
-      throw Error(t('资产服务启动失败。{detail}',{detail:recentError.slice(-400)}).trim());
+      if(closed) throw Error(t('资产服务已关闭'));
+      throw startFailure(stripVTControlCharacters(Buffer.concat(output).toString()),logDir);
     } catch(e){proc.kill();throw e;}
   }
   async function stop() {

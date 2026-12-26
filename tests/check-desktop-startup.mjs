@@ -126,6 +126,26 @@ test("account secrets that cannot be read stop the start, and ones that cannot b
   assert.throws(() => relay(locked), /keychain locked/);
 });
 
+test("a service that does not start is told by its last words without colours, and by where the whole log lies", async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "as-core-")), data = path.join(folder, "library"), logs = path.join(folder, "logs");
+  const { createGateway, CORE_EXE } = require("../desktop/service.cjs");
+  require("../desktop/i18n.cjs").init({ userDataDir: folder, systemLanguages: ["en-US"] });
+  // Node itself in the place of the service; its first argument is `serve`.
+  fs.mkdirSync(path.join(folder, "core"));
+  fs.copyFileSync(process.execPath, path.join(folder, "core", CORE_EXE));
+  const start = (lines, logDir = logs) => {
+    fs.writeFileSync(path.join(folder, "serve.js"), `process.stderr.write(${JSON.stringify(lines.join("\r\n") + "\r\n")}, () => process.exit(3))`);
+    return createGateway({ root: folder, resources: folder, dataDir: data, logDir }).ensureStarted().then(() => assert.fail("it started"), (error) => error.message);
+  };
+  const log = path.join(logs, "asset-service-start.log");
+  const port = ["\x1b[32mINFO\x1b[0m:     Waiting for application startup.", "\x1b[31mERROR\x1b[0m:    [Errno 10048] the port is taken: 用过", "\x1b[32mINFO\x1b[0m:     Application shutdown complete."];
+  assert.equal(await start(port), `The asset service failed to start.\nERROR:    [Errno 10048] the port is taken: 用过\nThe whole log: ${log}`);
+  assert.equal(fs.readFileSync(log, "utf8"), "INFO:     Waiting for application startup.\r\nERROR:    [Errno 10048] the port is taken: 用过\r\nINFO:     Application shutdown complete.\r\n");
+  const broken = ["Traceback (most recent call last):", '  File "store.py", line 4, in open', "    self.read()", "OSError: the disk cannot be read"];
+  assert.equal(await start(broken), `The asset service failed to start.\nOSError: the disk cannot be read\nThe whole log: ${log}`);
+  assert.match(await start(broken, path.join(log, "below a file")), /OSError: the disk cannot be read\nThe log could not be written: /);
+});
+
 test("a daemon that goes away under a request is told in words, and the next request finds the one that took its place", async () => {
   const http = await import("node:http");
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "as-gateway-"));

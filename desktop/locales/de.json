@@ -46,7 +46,6 @@
   "请选择目标引擎": "Wählen Sie eine Ziel-Engine aus",
   "资产库文件夹": "Bibliotheksordner",
   "资产库迁移正在进行中。": "Die Asset-Bibliothek wird bereits verschoben.",
-  "资产服务启动失败。{detail}": "Der Asset-Dienst konnte nicht gestartet werden. {detail}",
   "资产服务已关闭": "Der Asset-Dienst ist geschlossen",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Prüfung fehlgeschlagen: Dateianzahl oder Gesamtgröße weichen von der ursprünglichen Bibliothek ab.",
   "这是系统盘，本机未检测到其他固定磁盘。": "Dies ist das Systemlaufwerk; auf diesem Computer wurde keine weitere lokale Festplatte erkannt.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Die Datei mit der Spracheinstellung ist beschädigt. Dieses Mal wird die Systemsprache verwendet; in den Einstellungen können Sie neu wählen. Datei: {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Der Asset-Dienst wurde unterbrochen, zu dieser Anfrage kam kein Ergebnis. Bitte prüfen und erneut versuchen.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} ist kein GLB-Modell und wurde nicht zur Asset-Bibliothek hinzugefügt",
-  "{name} 没有下载完成": "Der Download von {name} wurde nicht abgeschlossen"
+  "{name} 没有下载完成": "Der Download von {name} wurde nicht abgeschlossen",
+  "资产服务启动失败。": "Der Asset-Dienst konnte nicht gestartet werden.",
+  "完整日志：{file}": "Vollständiges Protokoll: {file}",
+  "没能写下日志：{reason}": "Das Protokoll konnte nicht geschrieben werden: {reason}"
 }

@@ -46,7 +46,6 @@
   "请选择目标引擎": "Selecione uma engine de destino",
   "资产库文件夹": "Pasta da biblioteca",
   "资产库迁移正在进行中。": "A migração da biblioteca de ativos já está em andamento.",
-  "资产服务启动失败。{detail}": "Falha ao iniciar o serviço de ativos. {detail}",
   "资产服务已关闭": "O serviço de ativos foi encerrado",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Falha na verificação da migração: a quantidade de arquivos ou o tamanho total no destino não corresponde à biblioteca original.",
   "这是系统盘，本机未检测到其他固定磁盘。": "Esta é a unidade do sistema; nenhum outro disco fixo foi detectado neste dispositivo.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "O arquivo de configuração de idioma está danificado. Desta vez é usado o idioma do sistema; você pode escolher de novo nas configurações. Arquivo: {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "O serviço de ativos foi interrompido e o resultado desta solicitação não chegou. Verifique e tente novamente.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} não é um modelo GLB e não foi adicionado à biblioteca de ativos",
-  "{name} 没有下载完成": "O download de {name} não foi concluído"
+  "{name} 没有下载完成": "O download de {name} não foi concluído",
+  "资产服务启动失败。": "Falha ao iniciar o serviço de ativos.",
+  "完整日志：{file}": "Log completo: {file}",
+  "没能写下日志：{reason}": "Não foi possível gravar o log: {reason}"
 }

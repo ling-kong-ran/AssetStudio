@@ -46,7 +46,6 @@
   "请选择目标引擎": "Choose a target engine",
   "资产库文件夹": "Library folder",
   "资产库迁移正在进行中。": "An asset library move is already in progress.",
-  "资产服务启动失败。{detail}": "The asset service failed to start. {detail}",
   "资产服务已关闭": "The asset service has stopped",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Verification failed: file count or total size does not match the original library.",
   "这是系统盘，本机未检测到其他固定磁盘。": "This is the system drive; no other fixed disk was detected on this computer.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "The language settings file is damaged. The system language is used this time; you can choose again in Settings. File: {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "The asset service stopped, so no result came back for this request. Check whether it went through, then try again.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} is not a GLB model and was not added to the library",
-  "{name} 没有下载完成": "The download of {name} did not finish"
+  "{name} 没有下载完成": "The download of {name} did not finish",
+  "资产服务启动失败。": "The asset service failed to start.",
+  "完整日志：{file}": "The whole log: {file}",
+  "没能写下日志：{reason}": "The log could not be written: {reason}"
 }

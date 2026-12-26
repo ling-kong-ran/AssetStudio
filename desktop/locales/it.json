@@ -46,7 +46,6 @@
   "请选择目标引擎": "Seleziona un motore di destinazione",
   "资产库文件夹": "Cartella della libreria",
   "资产库迁移正在进行中。": "Spostamento della libreria di asset già in corso.",
-  "资产服务启动失败。{detail}": "Avvio del servizio asset non riuscito. {detail}",
   "资产服务已关闭": "Il servizio asset è stato arrestato",
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": "Verifica dello spostamento non riuscita: il numero di file o la dimensione totale non corrispondono alla libreria originale.",
   "这是系统盘，本机未检测到其他固定磁盘。": "Questa è l'unità di sistema; non sono stati rilevati altri dischi fissi su questo dispositivo.",
@@ -66,5 +65,8 @@
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Il file delle impostazioni della lingua è danneggiato. Per ora si usa la lingua di sistema; puoi sceglierla di nuovo nelle impostazioni. File: {file}",
   "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Il servizio asset si è interrotto e il risultato di questa richiesta non è arrivato. Controlla e riprova.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} non è un modello GLB e non è stato aggiunto alla libreria di asset",
-  "{name} 没有下载完成": "Download di {name} non completato"
+  "{name} 没有下载完成": "Download di {name} non completato",
+  "资产服务启动失败。": "Avvio del servizio asset non riuscito.",
+  "完整日志：{file}": "Log completo: {file}",
+  "没能写下日志：{reason}": "Impossibile scrivere il log: {reason}"
 }
