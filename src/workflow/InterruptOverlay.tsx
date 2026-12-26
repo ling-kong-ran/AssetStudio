@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
 import { FieldControl, type Change } from "./AskedFields";
 import OutlineReview from "../model/OutlineReview";
+import ModelInspection from "../model/ModelInspection";
 import AudioReview from "./AudioReview";
 import { FILE_ENDINGS, handedIn, isOpen, questionField, wrongWith, type AskedField, type QuestionField } from "./fields";
 import ItemPictures from "./ItemPictures";
@@ -93,6 +94,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
   const outline = request.domain === "model_3d" && !!request.data?.outline;
+  const lods = request.domain === "model_3d" && request.nodeId === "lod" ? request.data?.lods as Record<string, unknown> | undefined : undefined;
   const ask = request.data?.ask as Ask | undefined;
   const whole = Array.isArray(request.data?.whole) ? (request.data!.whole as unknown[]) : [];
   const [items, setItems] = useState<Record<string, ItemState>>(() => Object.fromEntries(
@@ -221,6 +223,7 @@ export default function InterruptOverlay({ request: raw, given, more, ends, busy
               </div>}
               </div> : <DaemonImage src={reference} alt={t("参考图")} />)}
             <div className="wf-fields">
+              {lods && <ModelInspection target={lods} runId={request.runId} />}
               {error && <div className="wf-audit bad" role="alert">{error}</div>}
               {rows}
               {request.items.length > 0 && (
