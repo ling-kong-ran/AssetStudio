@@ -38,6 +38,19 @@ def selection_for_run(store: Any, data: dict[str, Any]) -> dict[str, Any]:
     return selected
 
 
+def confirmed(store: Any, saved: dict[str, Any], cli: str | None) -> dict[str, Any]:
+    """The selection of a run that a person continues or starts again, which confirms anew who works on it: the program `cli` they have
+    selected now in the place of another one, and today's channels in the place of those that are gone or lead somewhere else.
+    What can still be used stays, whatever has become the default since."""
+    listed = {row["id"]: row for row in channels.list_ai_providers(store)["providers"]}
+    now = selection_for_run(store, {"cli": cli} if cli else {})
+    kept = {role: saved[role] if saved[role] is None or (saved[role]["id"] in listed and
+                                                          endpoint(listed[saved[role]["id"]])["identity"] == saved[role]["identity"])
+            else now[role] for role in ("answers", "reviews")}
+    program = now if cli and saved.get("cli") not in (None, cli) else saved
+    return {**{key: value for key, value in program.items() if key not in kept}, **kept}
+
+
 def channel_for(ctx: Any, review: bool) -> dict[str, Any] | None:
     """Find a pinned channel by id even if the global default changed. Read its key only now."""
     selection = getattr(ctx, "selection", None)

@@ -983,11 +983,11 @@ class WorkflowRuntime:
         saved = given.get("_selection")
         if "_selection" in (input or {}):
             raise Problem(422, tr("任务参数无效"))
-        given = {**_handed_over(given, None if saved else cli), **(input or {})}
+        given = {**_handed_over(given, cli), **(input or {})}
         given.pop("_selection", None)
         prepared = defn.prepare(self.store, given) if defn.prepare else given
         if saved:
-            prepared = {**prepared, "_selection": saved}
+            prepared = {**prepared, "_selection": ai.confirmed(self.store, saved, cli)}
         return self._begin(defn, prepared, policy_rules.clean_policy(_json_field(run, "policy", {}), defn),
                            run["title"], projects.resolve_write_project(self.store, run["project_id"]), run.get("locale"))
 
@@ -1109,6 +1109,15 @@ class WorkflowRuntime:
             self._child_finished(target)
         return target
 
+    def _taken_over(self, now: dict[str, Any], before: dict[str, Any]) -> str:
+        """Who works on a run that goes on in the place of whom it named before: its program and the models of its channels."""
+        pinned, last = now.get("_selection") or {}, before.get("_selection") or {}
+        names = [row["model"] for role in ("answers", "reviews") if (row := pinned.get(role)) and row != last[role]]
+        lost = any(last.get(role) and not pinned[role] for role in ("answers", "reviews"))  # the program answers in its place
+        if (cli := now.get("cli") or pinned.get("cli")) and (lost or cli != (before.get("cli") or last.get("cli"))):
+            names.insert(0, ai.list_programs(self.store)["clis"][cli]["label"])
+        return ", ".join(dict.fromkeys(names))
+
     @_tree_control
     def recover(self, run_id: str, cli: str | None = None) -> dict[str, Any]:
         """Goes on with a run that stopped. `cli` is the agent program selected now: a run that was started with another one
@@ -1120,9 +1129,14 @@ class WorkflowRuntime:
         if any(move.index is not None for move in moves):  # the runs above are past this part and would go back
             self._need_open(run)
         given = _json_field(root, "input", {})
-        if run["status"] in RECOVERABLE and "_selection" not in given and (changed := _handed_over(given, cli)) != given:
-            self.records.update_run(root["run_id"], input=changed)
-            self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=ai.list_programs(self.store)["clis"][cli]["label"])})
+        if run["status"] in RECOVERABLE:
+            changed, saved = _handed_over(given, cli), given.get("_selection")
+            if saved:
+                changed = {**changed, "_selection": ai.confirmed(self.store, saved, cli)}
+            if changed != given:
+                self.records.update_run(root["run_id"], input=changed)
+                if label := self._taken_over(changed, given):
+                    self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=label)})
         if moves:
             self._go_back(moves)
         # A parent waiting on interrupted parts must not resurrect a failed or cancelled sibling.
