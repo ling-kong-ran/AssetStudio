@@ -70,6 +70,7 @@ HINGE = {"type": "hinge", "parent": "Base", "axis": "X", "origin": [0.0, 0.52, -
 # ---------------------------------------------------------------- arc
 
 
+@pytest.mark.blender
 def test_the_master_is_archived_once_even_across_a_crash(ctx, tmp_path):
     source = box(tmp_path / "assembled.glb")
     digest = file_digest(source)
@@ -807,6 +808,7 @@ def test_the_reason_an_import_was_refused_for_is_told_with_the_run_and_does_not_
 # ---------------------------------------------------------------- a whole delivery
 
 
+@pytest.mark.blender
 def test_an_imported_model_goes_through_every_delivery_step(tmp_path, monkeypatch):
     monkeypatch.setattr(ds, "_run_export_roundtrip_probe", same_after_export)
     monkeypatch.setattr(material_process, "run_light_check", even_light)

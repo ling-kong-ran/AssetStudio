@@ -122,17 +122,23 @@ def _a_computer_that_can_simulate():
 
 
 @pytest.fixture(autouse=True)
-def _no_agent_program_of_this_computer():
-    """The agent programs of whoever runs the tests are never started: a stand-in that sits in the wrong place would otherwise ask a
-    real model with their account. They are still seen as installed, but nothing can be started where they are said to lie. The
-    stand-ins a test puts on PATH work."""
+def _the_same_agent_program_everywhere():
+    """Which agent programs whoever runs the tests has installed changes nothing: every test finds one, the same on every computer, and
+    nothing can be started where it is said to lie, so no stand-in in the wrong place lets a real model answer with their account. The
+    stand-ins a test puts on PATH work, and then they are the only ones."""
     from core_daemon.ai import programs
 
     names = [name for program in programs.PROGRAMS.values() for name in program.binaries]
-    theirs = {path for name in names if (path := shutil.which(name))}
-    look = programs._which_cli
+    theirs, path = {found for name in names if (found := shutil.which(name))}, os.environ.get("PATH")
+    look, there = programs._which_cli, programs.PROGRAMS["claude"].binaries[0]
+
+    def find(name):
+        if (found := look(name)) and found not in theirs:
+            return found
+        return f"/never/started/{name}" if name == there and os.environ.get("PATH") == path else None
+
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(programs, "_which_cli", lambda name: f"/never/started/{name}" if (path := look(name)) in theirs else path)
+        patch.setattr(programs, "_which_cli", find)
         yield
 
 
