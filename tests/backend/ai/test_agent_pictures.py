@@ -140,6 +140,22 @@ def test_a_service_that_hiccups_is_asked_again(store, program, tmp_path, monkeyp
     assert shows(one(store), png()) and len(starts()) == 2
 
 
+@pytest.mark.parametrize("passes, times", [(True, 2), (False, 1), ("true", 1)])
+def test_a_program_says_whether_the_service_behind_its_tool_will_be_back(store, program, tmp_path, monkeypatch, passes, times):
+    monkeypatch.setattr(net, "SHORT_PAUSES", (0.0, 0.0))
+    once = tmp_path / "once"
+    refusal = json.dumps({"problem": "No capacity for the picture model.", "passes": passes})
+    starts = program("claude", f"once = pathlib.Path({str(once)!r})\nif not once.exists():\n    once.touch(); print(json.dumps({{'type': 'result', 'result': {refusal!r}}})); sys.exit(0)\n"
+                     + leaves(), '{"picture": "picture.png"}')
+    if times == 2:
+        assert shows(one(store), png())
+    else:
+        with pytest.raises(Problem, match="No capacity") as err:
+            one(store)
+        assert err.value.code == agent_pictures.NOT_DRAWN
+    assert len(starts()) == times
+
+
 def test_references_reach_the_program_in_their_order(store, program, tmp_path):
     references = []
     for number, shade in enumerate((10, 20)):

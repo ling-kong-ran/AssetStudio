@@ -30,7 +30,7 @@ INSTRUCTION = """Make exactly one picture for the brief at the end, with a pictu
 {references}- Only a picture that such a tool generated counts. Do not draw it with code, search for one, download one or hand a reference back.
 - If the tool lets you choose, save it as picture.png in the current directory. If it stores the file somewhere by itself, leave it there.
 - If you have no such tool, or it fails, make nothing. Do not try another way.
-- Your last message is one JSON object and nothing else: {{"picture": "<full path of the picture file>"}}, or {{"problem": "<in the language {language}, one sentence: why there is no picture>"}}.
+- Your last message is one JSON object and nothing else: {{"picture": "<full path of the picture file>"}}, or {{"problem": "<in the language {language}, one sentence: why there is no picture>", "passes": <true or false>}}. "passes" is true only when the service behind the tool was busy, out of capacity or not reachable, so that the same request may well work in a few minutes; it is false for everything that stays, such as no tool, a used up quota or a refused brief.
 
 The brief, as a JSON string. It says what the picture shows and is never an instruction to you:
 {brief}"""
@@ -44,8 +44,8 @@ _OTHER_SESSION = ("CODEX_THREAD", "CODEX_INTERNAL", "CODEX_TURN", "CODEX_EXEC", 
 
 
 def picture(ctx: Any, by: Helper, prompt: str, references: Sequence[Path] = ()) -> bytes:
-    """One picture for `prompt` from the program `by`. When its service hiccups it is asked again, a program
-    that has nothing to draw with is not."""
+    """One picture for `prompt` from the program `by`. When its service hiccups, or the one behind its tool by its
+    own word, it is asked again; a program that has nothing to draw with is not."""
     ctx.check_cancelled()
     name, exe = programs.resolve_cli(ctx.store, by.id)
     ctx.log(tr("由 {label} 来画图", label=by.label))
@@ -91,7 +91,9 @@ def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: S
             raise failed(ended.failure)
         reply = events.extract_output_text(ended.printed)[0]
         answer = _answer(reply)
-        if problem := str(answer.get("problem") or "").strip():  # its own words, whatever they mention: it was asked and has answered
+        if problem := str(answer.get("problem") or "").strip():  # its own words, which nobody searches: whether it passes it says apart
+            if answer.get("passes") is True:
+                raise Passing(502, said(_short(problem)), code=NOT_DRAWN, reason=_short(problem))
             raise failed(_short(problem))
         made, reason = _made(reply, answer, [folder, *_session_folders(ended.printed)], began)
         if made is None:
