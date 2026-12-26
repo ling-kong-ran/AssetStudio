@@ -3448,5 +3448,8 @@
   "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "El archivo que guarda los fotogramas clave y las asignaciones de huesos estaba dañado. Se conserva al lado con el nombre {path}; la aplicación ha creado uno nuevo y ha pasado todo lo que aún se podía leer, así que basta con volver a intentarlo. Los archivos de movimiento no se han visto afectados. En los movimientos cuyos datos no se pudieron leer, los fotogramas clave anteriores ya no se pueden editar por separado y hay que volver a guardar las asignaciones de huesos hechas a mano.",
   "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Las partes del componente nuevo no pueden compartir grupo con interruptores de fuera; {groups} se dividió en varios grupos",
   "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Si se modifican directamente los archivos de aquí, el siguiente envío desde AssetStudio se detiene y no los sobrescribe: muévelos a otro lugar para conservarlos o elimínalos y vuelve a enviar.",
-  "画板背景的图片 {id} 不在了": "La imagen {id} del fondo de la mesa de trabajo ya no está"
+  "画板背景的图片 {id} 不在了": "La imagen {id} del fondo de la mesa de trabajo ya no está",
+  "模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里": "El modelo {name} no tiene superficie, solo líneas, puntos o huesos, y no se puede repartir por el decorado",
+  "散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现": "Los modelos repartidos «{names}» contienen líneas o puntos. Como no tienen superficie, no aparecerán en el decorado",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "El modelo {id} ya no está en la biblioteca y no se puede poner en el decorado. Elige otro o quita este elemento."
 }

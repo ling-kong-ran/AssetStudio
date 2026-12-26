@@ -20,7 +20,8 @@ import { previewLength } from "../vfx";
 import { HOLD_MODES, aiDirectorSuggestions, fNum } from "./model";
 import SceneExport from "./SceneExport";
 import { SceneInspector, ShotInspector } from "./ShotInspector";
-import { NumField, Prop, RangeField, Section, Switch } from "./controls";
+import NumField from "../shell/NumField";
+import { Prop, RangeField, Section, Switch } from "./controls";
 import { ClipOwner, CueInspector, RowSounds } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import type { ActorRole, PointBinding, SceneActor, SceneAudioClip, SceneItem } from "../types";
@@ -79,7 +80,7 @@ function SizeFields({ actor, ready }: { actor: SceneActor; ready: boolean }) {
       <Prop label={t("轴心")}>
         <div className="vec fill">
           {(["x", "y", "z"] as const).map((axis, i) => (
-            <NumField key={axis} axis={axis} label={t("轴心 {axis}", { axis: axis.toUpperCase() })} value={actor.pivot[i]} {...limits("pivot")}
+            <NumField key={axis} axis={axis} label={t("轴心 {axis}", { axis: axis.toUpperCase() })} value={actor.pivot[i]} digits={2} step={0.1} {...limits("pivot")}
               onChange={(v) => studio.updateActor(actor.id, { pivot: actor.pivot.map((o, k) => (k === i ? v : o)) as SceneActor["pivot"] })} />
           ))}
         </div>
@@ -108,14 +109,14 @@ function ActorInspector() {
   const sec = (id: string) => Boolean(d.collapsedSections[id]);
   return (
     <>
-      <ObjHead icon={<Box className="i" aria-hidden />} tone="motion" title={tcName(actor.name)} sub={ROLES[actor.role]()} />
+      <ObjHead icon={<Box className="i" aria-hidden />} tone="motion" title={tcName(actor.name)} sub={actor.role ? ROLES[actor.role]() : t("模型")} />
       <Section id="actor.transform" title={t("变换")} collapsed={sec("actor.transform")} onToggle={d.toggleSection}
         summary={`${formatFixed(actor.x, 2)}, ${formatFixed(actor.y, 2)}, ${formatFixed(actor.z, 2)}`}>
         <Prop label={t("位置")}>
           <div className="vec fill">
-            <NumField axis="x" label={t("位置 X")} value={actor.x} onChange={(x) => studio.updateActor(actor.id, { x })} />
-            <NumField axis="y" label={t("位置 Y")} value={actor.y} onChange={(y) => studio.updateActor(actor.id, { y })} />
-            <NumField axis="z" label={t("位置 Z")} value={actor.z} onChange={(z) => studio.updateActor(actor.id, { z })} />
+            <NumField axis="x" label={t("位置 X")} value={actor.x} digits={2} step={0.1} onChange={(x) => studio.updateActor(actor.id, { x })} />
+            <NumField axis="y" label={t("位置 Y")} value={actor.y} digits={2} step={0.1} onChange={(y) => studio.updateActor(actor.id, { y })} />
+            <NumField axis="z" label={t("位置 Z")} value={actor.z} digits={2} step={0.1} onChange={(z) => studio.updateActor(actor.id, { z })} />
           </div>
         </Prop>
         <Prop label={t("旋转")}>
@@ -126,8 +127,9 @@ function ActorInspector() {
         </Prop>
         <SizeFields actor={actor} ready={!!meta} />
         <Prop label={t("身份")}>
-          <select className="fill" value={actor.role} aria-label={t("身份")} title={t("没有指定主体的镜头会拍角色和道具，不拍布景")}
-            onChange={(e) => studio.updateActor(actor.id, { role: e.target.value as ActorRole })}>
+          <select className="fill" value={actor.role ?? ""} aria-label={t("身份")} title={t("没有指定主体的镜头会拍身份不是布景的所有模型")}
+            onChange={(e) => studio.updateActor(actor.id, { role: e.target.value ? (e.target.value as ActorRole) : null })}>
+            <option value="">{t("未指定")}</option>
             {(Object.keys(ROLES) as ActorRole[]).map((role) => <option key={role} value={role}>{ROLES[role]()}</option>)}
           </select>
         </Prop>
@@ -230,7 +232,7 @@ function PointsSection({ item }: { item: SceneItem }) {
                 <Prop label={t("偏移")}>
                   <div className="vec fill">
                     {(["x", "y", "z"] as const).map((axis, i) => (
-                      <NumField key={axis} axis={axis} step={0.05} value={offset[i]}
+                      <NumField key={axis} axis={axis} digits={2} step={0.05} value={offset[i]}
                         label={t("外部点 {point} 沿骨骼 {axis} 轴的偏移（米）", { point, axis: axis.toUpperCase() })}
                         onChange={(v) => put(point, { ...row, offset: offset.map((o, k) => (k === i ? v : o)) as [number, number, number] })} />
                     ))}
@@ -267,9 +269,9 @@ function VfxInspector() {
         summary={times(item.scale)}>
         <Prop label={t("位置")}>
           <div className="vec fill">
-            <NumField axis="x" label={t("X 偏移")} value={item.x} onChange={(x) => studio.update(item.id, { x })} />
-            <NumField axis="y" label={t("Y 高度")} value={item.y} onChange={(y) => studio.update(item.id, { y })} />
-            <NumField axis="z" label={t("Z 偏移")} value={item.z} onChange={(z) => studio.update(item.id, { z })} />
+            <NumField axis="x" label={t("X 偏移")} value={item.x} digits={2} step={0.1} onChange={(x) => studio.update(item.id, { x })} />
+            <NumField axis="y" label={t("Y 高度")} value={item.y} digits={2} step={0.1} onChange={(y) => studio.update(item.id, { y })} />
+            <NumField axis="z" label={t("Z 偏移")} value={item.z} digits={2} step={0.1} onChange={(z) => studio.update(item.id, { z })} />
           </div>
         </Prop>
         <Prop label={t("缩放")}>

@@ -13,13 +13,13 @@ from glb_fixture import sample_glb
 from image_channel import MINE, artist
 from PIL import Image
 from places import TESTS
-from scene_fixtures import actor, bare_engine, effect, exported, scene as whole
+from scene_fixtures import FIGURE, actor, bare_engine, effect, exported, scene as whole
 from vfx_designs import planned, ramp, synthetic, textured
 
 from core_daemon import designing, scenes, ui_vector
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_compose import compose_scene
-from core_daemon.scene_design import engines
+from core_daemon.scene_design import bounds, engines
 from core_daemon.sound_design import deal, library as sounds
 from core_daemon.store import Problem, Store
 
@@ -48,7 +48,7 @@ def test_compose_offline_fresh_editable_scene(library):
     assert result["counts"] == {"models": 2, "vfx": 1, "audio": 1}
     assert json.loads(Path(result["scenePath"]).read_text(encoding="utf-8")) == scene
     left, right = scene["actors"]
-    assert left["role"] == "prop" and left["name"] == model["name"]
+    assert left["name"] == model["name"]
     assert left["id"] != right["id"] and left["x"] < 0 < right["x"]
     # Signed out, a preset named by id cannot be opened: the item keeps the reference with the reason and nothing is
     # put in its place; the response says so.
@@ -71,6 +71,19 @@ def test_compose_offline_fresh_editable_scene(library):
     assert refused.value.code == "INVALID_SCENE"
     new = compose_scene(store, {}, asset_id=model["id"], audio_id=audio["id"])
     assert new["sceneId"] != result["sceneId"] and scenes.get_scene(store, result["sceneId"])["scene"] == scene
+
+
+@pytest.mark.parametrize("category", ["rigged_char", "scene_prop"])
+def test_what_an_actor_is_to_the_camera_is_said_and_never_guessed(library, category):
+    """Neither the bones of a model, nor its motion, nor the shelf it lies on say it: who asks for the scene does, or nobody."""
+    store, *_ = library
+    ident = store.import_bytes(FIGURE.read_bytes(), "hall", category=category)["id"]
+    rows = [{"id": "a", "assetId": ident}, {"id": "b", "assetId": ident, "role": "environment"}]
+    scene = scenes.get_scene(store, compose_scene(store, {"actors": rows})["sceneId"])["scene"]
+    assert [actor.get("role") for actor in scene["actors"]] == [None, "environment"]
+    assert bounds.Cast(store, scene).everything() == ["a"]
+    with pytest.raises(Problem, match="role"):
+        compose_scene(store, {"actors": [{"assetId": ident, "role": "villain"}]})
 
 
 def test_compose_godot_with_timed_rows(library):

@@ -4830,6 +4830,7 @@
     "files": [
       "src/SfxStudio.tsx",
       "src/StudioAgentDrawer.tsx",
+      "src/director/SceneExport.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/sfx/SfxStage.tsx",
@@ -9515,7 +9516,7 @@
   "场景已更新": {
     "text": "场景已更新",
     "files": [
-      "src/SceneDirectorStudio.tsx"
+      "src/director/useDirector.tsx"
     ]
   },
   "场景库": {
@@ -11933,6 +11934,18 @@
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
+  "已停止发送，工程里和发送前一样": {
+    "text": "已停止发送，工程里和发送前一样",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
+  "已停止导出，没有留下文件": {
+    "text": "已停止导出，没有留下文件",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "已停止，进度都在": {
     "text": "已停止，进度都在",
     "files": [
@@ -12137,6 +12150,15 @@
     "text": "已删除的动作",
     "files": [
       "src/motion/CharacterSet.tsx"
+    ]
+  },
+  "已删除的模型（{id}）": {
+    "text": "已删除的模型（{id}）",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "src/director/SetFields.tsx"
     ]
   },
   "已删除自定义渠道「{name}」": {
@@ -15685,12 +15707,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）": {
-    "text": "拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）",
-    "files": [
-      "src/director/useDirector.tsx"
-    ]
-  },
   "拖放数据格式无效，无法添加到场景": {
     "text": "拖放数据格式无效，无法添加到场景",
     "files": [
@@ -16559,6 +16575,7 @@
     "files": [
       "src/VfxComposer.tsx",
       "src/director/SceneExport.tsx",
+      "src/director/useDirector.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
     ]
@@ -18775,6 +18792,8 @@
   "未指定": {
     "text": "未指定",
     "files": [
+      "src/Inspector.tsx",
+      "src/director/DirectorInspector.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
   },
@@ -19686,8 +19705,19 @@
   "模型": {
     "text": "模型",
     "files": [
+      "src/Inspector.tsx",
+      "src/director/DirectorInspector.tsx",
       "src/scene/setLabels.ts",
       "src/settings/DropsPane.tsx"
+    ]
+  },
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": {
+    "text": "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "src/director/SetFields.tsx"
     ]
   },
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": {
@@ -19913,6 +19943,7 @@
   "正在停止…": {
     "text": "正在停止…",
     "files": [
+      "src/director/SceneExport.tsx",
       "src/workflow/PartActions.tsx",
       "src/workflow/RecoverBar.tsx"
     ]
@@ -20697,8 +20728,8 @@
       "src/sfx/SfxDrawers.tsx"
     ]
   },
-  "没有指定主体的镜头会拍角色和道具，不拍布景": {
-    "text": "没有指定主体的镜头会拍角色和道具，不拍布景",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": {
+    "text": "没有指定主体的镜头会拍身份不是布景的所有模型",
     "files": [
       "src/director/DirectorInspector.tsx"
     ]

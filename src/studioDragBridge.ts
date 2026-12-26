@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
-import type { ActorRole, AudioCategory } from "./types";
+import type { AudioCategory } from "./types";
 import { t } from "./i18n";
 
 export const STUDIO_DRAG_MIME = "application/x-assetstudio-drag";
@@ -10,13 +10,11 @@ export type CrossStudioDragPayload =
       kind: "model";
       id: string;
       name: string;
-      role?: ActorRole;
     }
   | {
       kind: "motion";
       id: string;
       name: string;
-      role?: ActorRole;
     }
   | {
       kind: "vfx";

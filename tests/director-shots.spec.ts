@@ -83,6 +83,22 @@ test("镜头轨：切开、改取景、拖动边界、用自由视图定机位�
   await expect.poll(async () => (await scene(page)).shots[1].lens.mm).toBe(85);
   await expect(readout).toContainText("85 mm");
 
+  // Where a shot begins counts once the field is left: its first digits would already push the cut about.
+  const begins = page.getByRole("textbox", { name: "镜头起始帧" });
+  await begins.fill("72");
+  expect(await starts(page)).toEqual([0, 60]);
+  await begins.press("Escape");
+  await expect(begins).toHaveValue("60");
+  expect(await starts(page)).toEqual([0, 60]);
+  await begins.fill("72");
+  await begins.press("Enter");
+  await expect.poll(() => starts(page)).toEqual([0, 72]);
+  await begins.press("ArrowDown");
+  await expect.poll(() => starts(page)).toEqual([0, 71]);
+  await begins.fill("60");
+  await begins.press("Enter");
+  await expect.poll(() => starts(page)).toEqual([0, 60]);
+
   // Trimming moves the cut; the frames go to the neighbour.
   const edge = clips.nth(1).locator(".shot-edge"), from = (await edge.boundingBox())!, wide = (await lane(page).boundingBox())!.width;
   await page.mouse.move(from.x + 3, from.y + 10);

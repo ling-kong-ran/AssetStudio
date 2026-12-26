@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Loader2, Package, PackageCheck, Save } from "lucide-react";
+import { Check, Copy, Loader2, Package, PackageCheck, Save, Square } from "lucide-react";
 import { chooseProject, fetchPlaced, type PublishTarget } from "../coreApi";
 import { useT } from "../i18n";
 import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "../model/EngineDelivery";
@@ -107,6 +107,11 @@ export default function SceneExport() {
             <button type="button" className="btn btn-secondary has-icon" disabled={busy || (way === "send" && !folder)} onClick={() => void start()}>
               {busy ? <Loader2 className="i spin" aria-hidden /> : <Package className="i" aria-hidden />}
               {way === "send" ? t("发送到工程") : t("导出")}
+            </button>
+          )}
+          {busy && (
+            <button type="button" className="btn btn-quiet has-icon" disabled={d.exportStopping} onClick={() => void d.stopExport()}>
+              <Square className="i sm" aria-hidden />{d.exportStopping ? t("正在停止…") : t("停止")}
             </button>
           )}
           <button type="button" className="btn btn-quiet" disabled={busy || unreviewed}

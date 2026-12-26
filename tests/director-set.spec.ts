@@ -26,8 +26,11 @@ test("自带的布景是一组取值：选中写进场景，逐项改只动那�
   await page.locator("button", { hasText: "导演台" }).first().click();
   const cards = page.getByRole("group", { name: "自带的布景" }).getByRole("button"), card = cards.filter({ hasText: "双色灯影棚" });
   await expect(cards).toHaveCount(9, { timeout: SLOW * 2 });
-  // Every card shows its picture, not a stand-in.
-  await expect(cards.locator("img")).toHaveCount(9);
+  // Every card shows its picture, not a stand-in, once it is looked at.
+  for (const one of await cards.all()) {
+    await one.scrollIntoViewIfNeeded();
+    await expect(one.locator("img")).toHaveCount(1);
+  }
   await expect.poll(() => cards.locator("img").evaluateAll((all) => all.map((img) => { (img as HTMLImageElement).loading = "eager"; return (img as HTMLImageElement).naturalWidth > 0; })), { timeout: SLOW }).not.toContain(false);
   // A new scene stands in one of them.
   await expect(cards.filter({ hasText: "明亮影棚" })).toHaveAttribute("aria-pressed", "true");
@@ -75,4 +78,28 @@ test("自带的布景是一组取值：选中写进场景，逐项改只动那�
   await expect.poll(async () => (await scene(page)).set.lights.at(-1)).toEqual({ id: "mine", type: "point", strength: 400, shadow: false, at: [1, 2, 0.5] });
 
   expect(errors).toEqual([]);
+});
+
+test("布景里散布的模型已经删掉时，表单说出是哪一个，列表里没有的旧版本照样写名字", async ({ page }) => {
+  const stored = new Map<string, string>();
+  const bus = new WorkspaceBus({ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) }, { draftKey: DRAFT });
+  const row = { count: 3, area: [2, 8], gather: 0, size: [1, 1], sink: 0, align: false, seed: 1 };
+  const patch = { set: { ...shipped("dark_studio"), spread: [{ ...row, asset: "glb-gone-1" }, { ...row, asset: "glb-older-2" }] } };
+  expect(bus.dispatchCommand({ type: "scene.update", patch }).error).toBeUndefined();
+  await page.addInitScript(([key, draft]) => {
+    localStorage.setItem("assetstudio.locale", "zh-CN");
+    localStorage.setItem(key, draft);
+  }, [DRAFT, stored.get(DRAFT)!] as const);
+  await page.route("**/__studio/api/assets/glb-older-2/history", (r) => r.fulfill({ json: { revisions: [{ asset: "glb-new-3", name: "新灌木" }, { asset: "glb-older-2", name: "旧灌木" }] } }));
+  await page.goto("/");
+  await page.locator("button", { hasText: "导演台" }).first().click();
+  await expect(page.getByText("布景搭不出来：模型 glb-gone-1 已经不在素材库里")).toBeVisible({ timeout: SLOW * 2 });
+  await page.locator(".section-head", { hasText: "散布的物体" }).click();
+  const rows = page.locator(".ff-part");
+  await rows.nth(0).locator(".ff-part-name").click();
+  await expect(rows.nth(0).getByRole("combobox").first().locator("option:checked")).toHaveText("已删除的模型（glb-gone-1）");
+  await expect(rows.nth(0).getByRole("alert")).toContainText("glb-gone-1");
+  await rows.nth(1).locator(".ff-part-name").click();
+  await expect(rows.nth(1).getByRole("combobox").first().locator("option:checked")).toHaveText("旧灌木");
+  await expect(rows.nth(1).getByRole("alert")).toHaveCount(0);
 });

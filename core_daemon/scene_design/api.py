@@ -13,7 +13,7 @@ from pydantic import Field
 
 from .. import engine_projects, uploads
 from ..i18n import tr
-from ..request_body import RequestBody
+from ..request_body import RequestBody, while_connected
 from ..store import Problem, Store
 from ..vfx_textures import decode_image_base64
 from . import engines, look, pictures, sets
@@ -83,19 +83,25 @@ def create_router(store: Store) -> APIRouter:
         return Response(look.covered(store, body.ui, body.frame, decode_image_base64(body.picture)), media_type="image/png")
 
     @router.post("/export")
-    def export(body: ExportBody):
+    async def export(body: ExportBody, request: Request):
         """The scene for an engine, as a folder in the library: where it is, what to open and what differs there."""
-        engines.engine(body.target)
-        scene, ident, title = engines.given(store, scene=body.scene, scene_id=body.sceneId, name=body.name)
-        return engines.export(store, scene, body.target, body.format, title=title, ident=ident, allowed=body.leaveOut)
+        def work():
+            engines.engine(body.target)
+            scene, ident, title = engines.given(store, scene=body.scene, scene_id=body.sceneId, name=body.name)
+            return engines.export(store, scene, body.target, body.format, title=title, ident=ident, allowed=body.leaveOut)
+
+        return await while_connected(request, work)
 
     @router.post("/send/{target}")
-    def send(target: str, body: SendBody):
+    async def send(target: str, body: SendBody, request: Request):
         """Puts the scene into a game project, or its new version where the last one is: the receipt of `engine_place.place`."""
-        engines.engine(target)
-        scene, ident, title = engines.given(store, scene=body.scene, scene_id=body.sceneId, name=body.name)
-        # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.
-        engine_projects.approve(store, body.projectPath)
-        return engines.send(store, scene, target, body.projectPath, title=title, ident=ident, replaces=body.replaces, allowed=body.leaveOut)
+        def work():
+            engines.engine(target)
+            scene, ident, title = engines.given(store, scene=body.scene, scene_id=body.sceneId, name=body.name)
+            # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.
+            engine_projects.approve(store, body.projectPath)
+            return engines.send(store, scene, target, body.projectPath, title=title, ident=ident, replaces=body.replaces, allowed=body.leaveOut)
+
+        return await while_connected(request, work)
 
     return router

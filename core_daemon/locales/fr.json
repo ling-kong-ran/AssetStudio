@@ -3448,5 +3448,8 @@
   "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Le fichier qui contient les images clés et les correspondances d’os était endommagé. Il est conservé à côté sous le nom {path} ; l’application en a créé un nouveau et y a repris tout ce qui était encore lisible : réessayez pour continuer. Les fichiers d’animation ne sont pas touchés. Pour les animations dont les données étaient illisibles, les anciennes images clés ne peuvent plus être modifiées une à une et les correspondances d’os enregistrées à la main doivent l’être de nouveau.",
   "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Les éléments du nouveau composant ne peuvent pas partager un groupe avec des interrupteurs extérieurs ; {groups} a été divisé en plusieurs groupes",
   "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Si des fichiers ont été modifiés directement ici, le prochain envoi depuis AssetStudio s’arrête et ne les remplace pas : déplacez-les pour les garder ou supprimez-les, puis renvoyez.",
-  "画板背景的图片 {id} 不在了": "L’image {id} derrière le plan de travail a disparu"
+  "画板背景的图片 {id} 不在了": "L’image {id} derrière le plan de travail a disparu",
+  "模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里": "Le modèle {name} n’a pas de surface, seulement des lignes, des points ou des os : il ne peut pas être réparti dans le décor",
+  "散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现": "Les modèles répartis « {names} » contiennent des lignes ou des points. Sans surface, ceux-ci n’apparaîtront pas dans le décor",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Le modèle {id} n’est plus dans la bibliothèque et ne peut pas être placé dans le décor. Choisissez-en un autre ou supprimez cet élément."
 }

@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from ..glb_file import triangles
 from ..i18n import tr
 from ..motion_edit import _load_glb, _node_local_trs, _read_accessor, _sample_channel
 from ..store import Problem
@@ -54,7 +55,8 @@ def _matrices(t, q, s):
 
 
 class Model:
-    """A model file that can be posed. Every vertex hangs on movers: the bones of its skin, or the node it lies under."""
+    """A model file that can be posed. Every vertex hangs on movers: the bones of its skin, or the node it lies under. `parts` has every
+    primitive with a surface, where its vertices lie among `points` and its triangles; `bare` says that others are only lines or points."""
 
     def __init__(self, data: bytes):
         self.doc = _load_glb(data)
@@ -91,6 +93,7 @@ class Model:
 
     def _surface(self, gltf):
         points, faces, joints, weights, self.morphs, movers, at = [], [], [], [], [], [], 0
+        self.parts, self.bare = [], False
         for node in self.order:
             if "mesh" not in self.nodes[node]:
                 continue
@@ -105,9 +108,12 @@ class Model:
                 movers += list(zip(skin["joints"], inverse))
             mesh = gltf["meshes"][self.nodes[node]["mesh"]]
             for part in mesh["primitives"]:
-                if part.get("mode", 4) != 4:
-                    continue
                 here = _read_accessor(self.doc, part["attributes"]["POSITION"], "VEC3")
+                order = _read_accessor(self.doc, part["indices"], "SCALAR").astype(int) if "indices" in part else np.arange(len(here))
+                face = triangles(order, part.get("mode", 4))
+                if not len(face):
+                    self.bare = True
+                    continue
                 held = [(part["attributes"][f"JOINTS_{i}"], part["attributes"][f"WEIGHTS_{i}"]) for i in range(4) if skin and f"JOINTS_{i}" in part["attributes"]]
                 if held:
                     joint = np.concatenate([_read_accessor(self.doc, j, "VEC4") for j, _ in held], 1).astype(int) + first
@@ -119,8 +125,8 @@ class Model:
                 if targets:
                     still = self.nodes[node].get("weights") or mesh.get("weights") or [0.0] * len(targets)
                     self.morphs.append((node, at, np.stack(targets), np.asarray(still, float)))
-                face = _read_accessor(self.doc, part["indices"], "SCALAR").astype(int) if "indices" in part else np.arange(len(here))
-                faces.append(face.reshape(-1, 3) + at)
+                self.parts.append((part, slice(at, at + len(here)), face))
+                faces.append(face + at)
                 points.append(here)
                 joints.append(joint)
                 weights.append(weight)
@@ -247,7 +253,7 @@ class Cast:
     def everything(self) -> list[str]:
         """What a shot without subjects is of."""
         shown = [a for a in self.actors.values() if a["visible"]]
-        some = [a["id"] for a in shown if a["role"] != "environment"] + [i["id"] for i in self.items.values() if i["visible"]]
+        some = [a["id"] for a in shown if a.get("role") != "environment"] + [i["id"] for i in self.items.values() if i["visible"]]
         return some or [a["id"] for a in shown]
 
     def front(self, subject) -> float:

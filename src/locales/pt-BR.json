@@ -5494,5 +5494,10 @@
   "源头开启占比": "Tempo aberta",
   "源头疏密": "Falhas da fonte",
   "凝聚力": "Coesão",
-  "流体模拟": "Simulação de fluidos"
+  "流体模拟": "Simulação de fluidos",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "O modelo {id} não está mais na biblioteca e não pode ser colocado no cenário. Escolha outro ou remova este item.",
+  "已删除的模型（{id}）": "Modelo excluído ({id})",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": "Um plano sem assunto principal filma todos os modelos cujo papel não seja cenário",
+  "已停止发送，工程里和发送前一样": "Envio interrompido. O projeto está como antes",
+  "已停止导出，没有留下文件": "Exportação interrompida. Nenhum arquivo foi deixado"
 }

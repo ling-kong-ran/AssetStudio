@@ -187,7 +187,7 @@ export default function Inspector({
                   ? t("角色")
                   : selectedActor.role === "environment"
                     ? t("地编")
-                    : t("道具")}
+                    : selectedActor.role === "prop" ? t("道具") : t("模型")}
               </span>
             </div>
             <div className="ins-meta-row">
@@ -195,13 +195,14 @@ export default function Inspector({
               <select
                 className="ins-inline-select"
                 aria-label={t("模型场景角色")}
-                value={selectedActor.role}
+                value={selectedActor.role ?? ""}
                 onChange={(e) =>
                   onUpdateActor?.(selectedActor.id, {
-                    role: e.target.value as ActorRole,
+                    role: e.target.value ? (e.target.value as ActorRole) : null,
                   })
                 }
               >
+                <option value="">{t("未指定")}</option>
                 <option value="character">{t("角色（含动作与挂点）")}</option>
                 <option value="environment">{t("场景地编")}</option>
                 <option value="prop">{t("场景道具")}</option>

@@ -12,7 +12,7 @@ description: Use when composing, directing, timing, capturing, reviewing with fr
 
 ## Two paths: headless compose vs live Scene Director
 - **Headless (no desktop viewport required)**:
-  1. `scene(action="compose", name="Boss_Arena", params={"assetIds": ["glb-..."], "audioIds": ["aud-..."], "vfxIds": ["rune"], "target": "godot"})` — creates, saves, and optionally exports a bundle headlessly. Omit `target` to save without exporting.
+  1. `scene(action="compose", name="Boss_Arena", params={"assetIds": ["glb-..."], "audioIds": ["aud-..."], "vfxIds": ["rune"], "target": "godot"})` — creates, saves, and optionally exports a bundle headlessly. Omit `target` to save without exporting. Give models as `actors` rows instead of `assetIds` to say what each is to the camera: `role` character, prop or environment. Left out, nobody said it, and a shot of everything shows the model.
   2. Export any saved or explicit scene payload via `scene(action="export", scene_id="<sid>", name="Boss_Arena", params={"target": "godot"})`.
 - **Live Scene Director (desktop app open)**:
   1. Load or start a scene (`scene(action="list_saved")` / `scene(action="load", scene_id="<sid>")`).

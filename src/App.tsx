@@ -56,14 +56,14 @@ import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets"
 import { previewAnchorAt } from "./anchor";
 import { sceneAudioEngine } from "./audioEngine";
 import type { ActorMeta } from "./sceneActors";
-import type { ActorRole, EffectSource, SceneAudioClip, SceneItem } from "./types";
+import type { EffectSource, SceneAudioClip, SceneItem } from "./types";
 import { apiJson, errorCode } from "./coreApi";
 import { ProviderDock } from "./ProviderDock";
 import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
 import { FPS } from "./sceneLimits";
 import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver";
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
-import { emptyDraft, skippedRowsText } from "./commandBus";
+import { emptyDraft, jsonEqual, skippedRowsText } from "./commandBus";
 import { clipOf, readSound } from "./scene/sounds";
 import { useSceneSounds } from "./scene/useSceneSounds";
 import { useStudio } from "./useStudio";
@@ -1349,11 +1349,10 @@ export default function App() {
     }
   }
 
-  /** Puts an effect on the stage alone and plays it once. One that is already in the library is not added again. */
+  /** Puts an effect on the stage alone and plays it once. One that stands there with this very design is not added again. */
   async function openEffect(source: EffectSource) {
     await rememberTextures(source.graph);
-    const same = studio.customAssets.find((a) => a.name === source.name && a.color === source.color &&
-      JSON.stringify(a.vfx) === JSON.stringify(source.graph));
+    const same = studio.customAssets.find((a) => a.name === source.name && a.color === source.color && jsonEqual(a.vfx, source.graph));
     let assetId = same?.id;
     if (!assetId) {
       const { name, color, category, tags, description, graph } = source;
@@ -1361,7 +1360,7 @@ export default function App() {
       if (!created.ok) return reportError(created.error || t("特效创建失败"));
       assetId = (created.data as { assetId: string }).assetId;
     }
-    const id = studio.items.find((i) => i.assetId === assetId)?.id ?? studio.add(assetId);
+    const id = studio.items.find((i) => i.assetId === assetId && jsonEqual(i.vfx, source.graph))?.id ?? studio.add(assetId);
     if (!id) return reportError(t("已生成源文件，加入场景失败"));
     studio.select(id);
     setSoloDesign(id);
@@ -1469,7 +1468,6 @@ export default function App() {
         const createdId = sceneStudio.addActor({
           assetId: payload.id,
           name: payload.name,
-          role: payload.role ?? (payload.kind === "motion" ? "character" : "prop"),
           x: offsetX,
           y: 0,
           z: 0,
@@ -1801,8 +1799,8 @@ export default function App() {
                       openSettingsPane("env");
                       void refreshEnv();
                     }}
-                    onSendToScene={(assetId, name, role) => {
-                      const id = sceneStudio.addActor({ assetId, name, role });
+                    onSendToScene={(assetId, name) => {
+                      const id = sceneStudio.addActor({ assetId, name });
                       if (id) {
                         sceneStudio.select(null);
                         setSelectedAudioId(null);
@@ -1832,8 +1830,8 @@ export default function App() {
                       rememberSelection("model", assetId);
                       openAssetTab("model");
                     }}
-                    onSendToScene={(assetId, name, role) => {
-                      const id = sceneStudio.addActor({ assetId, name, role });
+                    onSendToScene={(assetId, name) => {
+                      const id = sceneStudio.addActor({ assetId, name });
                       if (id) {
                         sceneStudio.select(null);
                         setSelectedAudioId(null);
@@ -1904,8 +1902,8 @@ export default function App() {
             <AssetLibrary
               onAdd={add}
               currentFrame={frame}
-              onAddActor={(assetId, name, role: ActorRole) => {
-                const id = studio.addActor({ assetId, name, role });
+              onAddActor={(assetId, name) => {
+                const id = studio.addActor({ assetId, name });
                 if (id) {
                   studio.select(null);
                   setSelectedAudioId(null);

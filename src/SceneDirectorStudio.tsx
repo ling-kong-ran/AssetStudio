@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { ArrowLeft, Columns2, Maximize2, X } from "lucide-react";
 import { tcName, useT } from "./i18n";
 import { StatusSlot } from "./shell/StatusLine";
-import { runNotice, WorkshopComposer } from "./WorkshopComposer";
+import { WorkshopComposer } from "./WorkshopComposer";
 import DirectorRail from "./director/DirectorRail";
 import DirectorOutline from "./director/DirectorOutline";
 import DirectorAssets from "./director/DirectorAssets";
@@ -181,7 +181,6 @@ export default function SceneDirectorStudio({
   showWindowSlot = true,
   ...input
 }: SceneDirectorStudioProps) {
-  const t = useT();
   const director = useDirector({ ...input, compactSplit });
   return (
     <DirectorContext.Provider value={director}>
@@ -197,7 +196,7 @@ export default function SceneDirectorStudio({
         />
         )}
         {compactSplit ? <DirectorWorkspace /> : (
-          <WorkflowLayer domain="scene" onFinished={(run) => director.onNotice?.(runNotice(run, t("场景已更新")))}><DirectorWorkspace /></WorkflowLayer>
+          <WorkflowLayer domain="scene" onFinished={director.runFinished}><DirectorWorkspace /></WorkflowLayer>
         )}
         <DirectorDocDialogs />
       </div>

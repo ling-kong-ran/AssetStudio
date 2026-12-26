@@ -186,7 +186,7 @@ export function useStudio(options?: UseStudioOptions) {
         x = 0,
         z = 0,
         anchor?: SceneItem["anchor"],
-        extra?: { vfx?: SceneItem["vfx"]; y?: number },
+        extra?: { id?: string; vfx?: SceneItem["vfx"]; y?: number },
       ) => {
         const result = execute({
           type: "item.add",
@@ -228,7 +228,7 @@ export function useStudio(options?: UseStudioOptions) {
         execute({ type: "item.update", id, patch }),
       remove: (id: string) => execute({ type: "item.remove", id }),
       duplicate: (id: string) => execute({ type: "item.duplicate", id }),
-      addActor: (actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name" | "role">) => {
+      addActor: (actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name">) => {
         const result = execute({ type: "actor.add", actor });
         return result.ok &&
           isObject(result.data) &&

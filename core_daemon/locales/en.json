@@ -3371,5 +3371,8 @@
   "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "The file that holds the keyframes and bone mappings was damaged. It is kept beside the new one under the name {path}; the app made a fresh file and carried over every record that could still be read, so trying again will work. The motion files are not affected. For motions whose records could not be read, earlier keyframes can no longer be edited one by one, and bone mappings saved by hand have to be saved again.",
   "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Parts of the new component cannot share a group with toggles outside of it, so {groups} was split into several groups",
   "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Once files here have been changed directly, the next send from AssetStudio stops and does not overwrite them: move them elsewhere to keep them, or delete them, then send again.",
-  "画板背景的图片 {id} 不在了": "The picture {id} behind the artboard is gone"
+  "画板背景的图片 {id} 不在了": "The picture {id} behind the artboard is gone",
+  "模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里": "Model {name} has no surface, only lines, points or bones, so it cannot be scattered in the set",
+  "散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现": "The scattered models “{names}” contain lines or points. These have no surface and will not appear in the set",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Model {id} is no longer in the library, so the set cannot use it. Choose another one or remove this item."
 }

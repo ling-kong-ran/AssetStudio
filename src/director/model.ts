@@ -2,7 +2,7 @@ import type { PublishTarget } from "../coreApi";
 import { t } from "../i18n";
 import type { ProductionAsset } from "../useProduction";
 import type { ActorPatch, AudioPatch, ItemPatch } from "../commandBus";
-import type { ActorRole, AudioCategory, SceneAudioClip, SceneAudioCue, SocketBinding } from "../types";
+import type { AudioCategory, SceneAudioClip, SceneAudioCue, SocketBinding } from "../types";
 
 /* Data, constants and pure helpers of the scene director (moved out of SceneDirectorStudio.tsx). */
 
@@ -42,7 +42,6 @@ export interface DragPayload {
   kind: "model" | "vfx" | "sfx";
   id: string;
   name: string;
-  role?: ActorRole;
   url?: string;
   durationSec?: number;
   category?: AudioCategory;
@@ -168,9 +167,6 @@ export function isAnimatedModel(asset: ProductionAsset): boolean {
   }
   return false;
 }
-
-/** What a model from the library begins as. The inspector changes it. */
-export const roleOf = (asset: ProductionAsset): ActorRole => (isAnimatedModel(asset) ? "character" : "prop");
 
 export function readStoredMap<T>(key: string, fallback: T): T {
   try {

@@ -5626,5 +5626,10 @@
   "源头开启占比": "Udział otwarcia",
   "源头疏密": "Nierówność źródła",
   "凝聚力": "Spójność",
-  "流体模拟": "Symulacja płynu"
+  "流体模拟": "Symulacja płynu",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Modelu {id} nie ma już w bibliotece i nie można go ustawić w scenografii. Wybierz inny albo usuń tę pozycję.",
+  "已删除的模型（{id}）": "Usunięty model ({id})",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": "Ujęcie bez wskazanego tematu pokazuje wszystkie modele, których rola nie jest scenografią",
+  "已停止发送，工程里和发送前一样": "Wysyłanie zatrzymane. Projekt jest taki jak przedtem",
+  "已停止导出，没有留下文件": "Eksport zatrzymany. Nie pozostały żadne pliki"
 }

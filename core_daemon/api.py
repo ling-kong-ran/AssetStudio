@@ -19,7 +19,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
-from . import live_turns, mcp_scopes, mcp_workflows, turn_work
+from . import live_turns, mcp_scopes, mcp_workflows, request_body, turn_work
 from .blender import BlenderError
 from .i18n import LocaleMiddleware, tr
 from .mcp_compact import MCP_CLIENT_INFO, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
@@ -969,6 +969,12 @@ def create_app(
     @app.get("/commands/{ident}", dependencies=auth)
     def status(ident: str):
         return store.job(ident)
+
+    @app.post("/requests/{call}/stop", dependencies=auth)
+    def stop_request(call: str):
+        """Ends the work for a request that was sent with `?call=<call>`; that request answers when what it had done is undone."""
+        request_body.stop(call)
+        return {}
 
     from .ui_design.api import create_router as interfaces
     app.include_router(interfaces(store), dependencies=auth)

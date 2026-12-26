@@ -5362,5 +5362,10 @@
   "源头开启占比": "Açık kalma payı",
   "源头疏密": "Kaynak düzensizliği",
   "凝聚力": "Kohezyon",
-  "流体模拟": "Akışkan simülasyonu"
+  "流体模拟": "Akışkan simülasyonu",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "{id} modeli artık kitaplıkta yok ve dekora konamaz. Başka bir model seçin veya bu öğeyi kaldırın.",
+  "已删除的模型（{id}）": "Silinmiş model ({id})",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": "Öznesi belirtilmemiş bir çekim, rolü dekor olmayan tüm modelleri gösterir",
+  "已停止发送，工程里和发送前一样": "Gönderme durduruldu. Proje önceki hâlinde",
+  "已停止导出，没有留下文件": "Dışa aktarma durduruldu. Geride dosya kalmadı"
 }

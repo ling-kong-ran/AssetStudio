@@ -11,7 +11,7 @@ import { VFX_CATEGORIES } from "../library";
 import { presetErrorText, presetName } from "../presets";
 import { isPresetId, presetThumbUrl } from "../vfxPresets";
 import type { VfxCategory } from "../types";
-import { fNum, isAnimatedModel, roleOf, type AssetsTab } from "./model";
+import { fNum, isAnimatedModel, type AssetsTab } from "./model";
 import { useDirectorContext } from "./useDirector";
 
 function ModelThumb({ assetId, name }: { assetId: string; name: string }) {
@@ -149,7 +149,7 @@ export default function DirectorAssets() {
                     className="card"
                     draggable
                     onDragStart={(e) =>
-                      d.startAssetDrag(e, { kind: "model", id: model.id, name: model.name, role: roleOf(model) })
+                      d.startAssetDrag(e, { kind: "model", id: model.id, name: model.name })
                     }
                     onClick={() => d.addModelToStage(model)}
                     onContextMenu={(e) => {

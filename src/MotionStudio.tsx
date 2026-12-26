@@ -994,7 +994,7 @@ export default function MotionStudio({
   const libraryRowProps = (asset: ProductionAsset) => ({
     draggable: true,
     onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
-      startStudioDrag(e, { kind: "motion", id: asset.id, name: cleanMotionTitle(asset.name), role: "character" });
+      startStudioDrag(e, { kind: "motion", id: asset.id, name: cleanMotionTitle(asset.name) });
     },
     onDragEnd: clearActiveStudioDrag,
     onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1012,12 +1012,12 @@ export default function MotionStudio({
         {
           label: t("发送到场景合成（并切换）"),
           icon: <Film size={13} />,
-          onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title, role: "character" }, true),
+          onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title }, true),
         },
         {
           label: t("加入场景合成（留在本页）"),
           icon: <Layers size={13} />,
-          onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title, role: "character" }, false),
+          onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title }, false),
         },
         { label: t("加入动作拼接队列"), icon: <Link2 size={13} />, onClick: () => addToSequence(asset) },
         { label: t("加入角色动作集"), icon: <Users size={13} />, onClick: () => addToCharacterSet(asset) },

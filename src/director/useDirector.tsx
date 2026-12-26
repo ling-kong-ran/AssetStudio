@@ -42,7 +42,7 @@ import {
 } from "../studioDragBridge";
 import type { CaptureViewport, ViewportControls } from "../Viewport";
 import { sceneAudioEngine } from "../audioEngine";
-import { apiJson, post, type PublishTarget } from "../coreApi";
+import { apiJson, post, stoppable, wasStopped, type PublishTarget } from "../coreApi";
 import { presetAsAsset, isPresetId, type PresetAsset } from "../vfxPresets";
 import { useVfxPresets } from "../useVfxPresets";
 import { presetDescription, presetErrorText, presetName } from "../presets";
@@ -60,6 +60,8 @@ import { useInterfaces } from "../scene/useInterfaces";
 import { useTrack } from "../scene/useTrack";
 import { startStudioRun } from "../workflow/start";
 import { workflowWithoutForm } from "../workflow/definitions";
+import type { WorkflowRunDetail } from "../workflow/types";
+import { runNotice } from "../WorkshopComposer";
 import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
 import { askWhatToLeaveOut } from "./leaveOut";
 import type { UnreadableSfx } from "../sfx/model";
@@ -75,7 +77,6 @@ import {
   fNum,
   isAnimatedModel,
   readStoredMap,
-  roleOf,
   timeScale,
   writeStored,
   type AiFrameEditResponse,
@@ -252,6 +253,7 @@ export function useDirector(input: DirectorInput) {
 
   /* ---------- async director & export ---------- */
   const [exportBusy, setExportBusy] = useState<PublishTarget | null>(null);
+  const [exportStopping, setExportStopping] = useState(false);
   const [exportSceneName, setExportSceneName] = useState(studio.sceneTitle);
   const [exportResult, setExportResult] = useState<(SceneExported & { way: SceneWay }) | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
@@ -618,7 +620,6 @@ export function useDirector(input: DirectorInput) {
       const createdId = studio.addActor({
         assetId: model.id,
         name: model.name,
-        role: roleOf(model),
         x: x ?? defaultX,
         y: groundAt(x ?? defaultX, z ?? defaultZ),
         z: z ?? defaultZ,
@@ -817,13 +818,7 @@ export function useDirector(input: DirectorInput) {
         } else {
           const fallbackName =
             cross && (cross.kind === "model" || cross.kind === "motion") ? cross.name : t("3D 模型");
-          const fallbackRole =
-            cross && (cross.kind === "model" || cross.kind === "motion") ? cross.role : undefined;
-          if (!fallbackRole) {
-            onError?.(t("拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）"));
-            return;
-          }
-          const id = studio.addActor({ assetId: modelId, name: fallbackName, role: fallbackRole, x, y: groundAt(x, z), z });
+          const id = studio.addActor({ assetId: modelId, name: fallbackName, x, y: groundAt(x, z), z });
           if (id) {
             selectActor(id);
             onNotice?.(t("已将「{name}」精准放置到舞台 ({x}, {z})", { name: fallbackName, x: formatFixed(x, 1), z: formatFixed(z, 1) }));
@@ -1071,33 +1066,52 @@ export function useDirector(input: DirectorInput) {
     }),
     [studio, exportSceneName],
   );
-  /** `work` gets what the person agreed to go without; it answers what came of it, null when they said no. */
+  const stopRequest = useRef<(() => Promise<unknown>) | null>(null);
+  /** `work` gets what the person agreed to go without; it answers what is to be sent where. */
   const runExport = useCallback(
-    async (target: PublishTarget, way: SceneWay, work: (agreed: { leaveOut?: unknown }) => Promise<SceneExported>) => {
+    async (target: PublishTarget, way: SceneWay, work: (agreed: { leaveOut?: unknown }) => Promise<[route: string, body: unknown]>) => {
       if (exportBusy) return;
       setExportResult(null);
       setExportBusy(target);
+      const { route, stop } = stoppable(generateId());
+      stopRequest.current = stop;
       try {
-        const made = await askWhatToLeaveOut(work);
+        const made = await askWhatToLeaveOut(async (agreed) => {
+          const [to, body] = await work(agreed);
+          return apiJson<SceneExported>(route(to), post(body));
+        });
         if (made) setExportResult({ ...made, way });
       } catch (err) {
-        onError?.(err instanceof Error ? err.message : t("导出失败"));
+        if (wasStopped(err)) onNotice?.(way === "send" ? t("已停止发送，工程里和发送前一样") : t("已停止导出，没有留下文件"));
+        else onError?.(err instanceof Error ? err.message : t("导出失败"));
       } finally {
+        stopRequest.current = null;
+        setExportStopping(false);
         setExportBusy(null);
       }
     },
-    [exportBusy, onError, t],
+    [exportBusy, onError, onNotice, t],
   );
+  /** Ends the export or the sending under way. It is over when that answers, which is after everything was put back. */
+  const stopExport = useCallback(async () => {
+    setExportStopping(true);
+    try {
+      await stopRequest.current?.();
+    } catch (err) {
+      setExportStopping(false);
+      onError?.(err instanceof Error ? err.message : t("操作失败，请重试。"));
+    }
+  }, [onError, t]);
   const exportScene = useCallback(
-    (target: PublishTarget, format: Exclude<SceneWay, "send">) => runExport(target, format, (agreed) => apiJson<SceneExported>(
-      "/production/scene/export", post({ ...exported(target), ...(studio.stored ? { sceneId: studio.stored.id } : {}), format, ...agreed }))),
+    (target: PublishTarget, format: Exclude<SceneWay, "send">) => runExport(target, format, async (agreed) =>
+      ["/production/scene/export", { ...exported(target), ...(studio.stored ? { sceneId: studio.stored.id } : {}), format, ...agreed }]),
     [runExport, exported, studio],
   );
   /** `replaces` is asked again right before, so that one started early does not add a second copy. */
   const sendScene = useCallback(
     (target: PublishTarget, projectPath: string, replaces: () => Promise<string | null>) => runExport(target, "send", async (agreed) => {
       const { target: _target, ...asked } = exported(target);
-      return apiJson<SceneExported>("/production/scene/send/" + target, post({ ...asked, sceneId: studio.stored!.id, projectPath, replaces: await replaces(), ...agreed }));
+      return ["/production/scene/send/" + target, { ...asked, sceneId: studio.stored!.id, projectPath, replaces: await replaces(), ...agreed }];
     }),
     [runExport, exported, studio],
   );
@@ -1107,6 +1121,7 @@ export function useDirector(input: DirectorInput) {
   const handleReviewThenExport = useCallback(
     async (target: PublishTarget) => {
       const asked = exported(target);
+      setExportResult(null);
       try {
         const workflow = await workflowWithoutForm("scene", "action");
         await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { ...asked, ...agreed }, asked.name));
@@ -1116,6 +1131,12 @@ export function useDirector(input: DirectorInput) {
     },
     [exported, onError, t],
   );
+
+  /** Says that a run of the scene workflow is over, and where the package lies when it exported one. */
+  const runFinished = useCallback((run: WorkflowRunDetail) => {
+    onNotice?.(runNotice(run, t("场景已更新")));
+    if (run.digest?.path) setExportResult({ ...(run.digest as unknown as SceneExported), way: "project" });
+  }, [onNotice, t]);
 
   const copyExportPath = useCallback(async () => {
     try {
@@ -1701,7 +1722,7 @@ export function useDirector(input: DirectorInput) {
     executeAiFrameEdit, openFrameEditAt,
     // export
     exportBusy, exportSceneName, setExportSceneName, exportResult, copiedPath, copyExportPath,
-    exportScene, sendScene, handleReviewThenExport,
+    exportScene, sendScene, stopExport, exportStopping, handleReviewThenExport, runFinished,
     // AI console & popovers
     aiConsoleText, setAiConsoleText, aiConsoleBusy, aiConsoleSummary, runAiConsole,
     frameEditPopover, setFrameEditPopover,

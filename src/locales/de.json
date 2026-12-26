@@ -5491,5 +5491,10 @@
   "源头开启占比": "Öffnungsanteil der Quelle",
   "源头疏密": "Lücken der Quelle",
   "凝聚力": "Zusammenhalt",
-  "流体模拟": "Flüssigkeits- und Gassimulation"
+  "流体模拟": "Flüssigkeits- und Gassimulation",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Das Modell {id} ist nicht mehr in der Bibliothek und kann nicht in die Kulisse gestellt werden. Wähle ein anderes oder entferne diesen Eintrag.",
+  "已删除的模型（{id}）": "Gelöschtes Modell ({id})",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": "Eine Einstellung ohne Motiv filmt alle Modelle, deren Rolle nicht Kulisse ist",
+  "已停止发送，工程里和发送前一样": "Senden gestoppt. Das Projekt ist wie vorher",
+  "已停止导出，没有留下文件": "Export gestoppt. Es sind keine Dateien zurückgeblieben"
 }

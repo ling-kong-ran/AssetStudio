@@ -5493,5 +5493,10 @@
   "源头开启占比": "Quota di apertura",
   "源头疏密": "Irregolarità sorgente",
   "凝聚力": "Coesione",
-  "流体模拟": "Simulazione di fluidi"
+  "流体模拟": "Simulazione di fluidi",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Il modello {id} non è più nella libreria e non si può mettere nella scenografia. Scegline un altro o togli questa voce.",
+  "已删除的模型（{id}）": "Modello eliminato ({id})",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": "Un’inquadratura senza soggetto riprende tutti i modelli il cui ruolo non è scenografia",
+  "已停止发送，工程里和发送前一样": "Invio interrotto. Il progetto è come prima",
+  "已停止导出，没有留下文件": "Esportazione interrotta. Non è rimasto alcun file"
 }

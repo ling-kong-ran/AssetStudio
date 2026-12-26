@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Box, Plus, TriangleAlert, Upload, X } from "lucide-react";
 import { apiJson } from "../coreApi";
 import { tcName, useT } from "../i18n";
@@ -9,6 +9,7 @@ import { setAxes, setHint, setLabel, setOption } from "../scene/setLabels";
 import { FieldValue, type EditorProps, type FieldForm, type FieldSpec } from "../shell/FormatFields";
 import type { Scene } from "../types";
 import { presetThumbUrl } from "../vfxPresets";
+import { useDaemonImage, useSeen } from "../workflow/ui";
 import { Section } from "./controls";
 import { useDirectorContext } from "./useDirector";
 
@@ -51,14 +52,29 @@ function Picture({ value, label, onChange }: EditorProps) {
 
 function Model({ value, label, onChange }: EditorProps) {
   const t = useT();
-  const { collapsedModels } = useDirectorContext();
-  const known = collapsedModels.some((one) => one.id === value);
+  const { collapsedModels, models } = useDirectorContext();
+  const offered = value === undefined || collapsedModels.some((one) => one.id === value), listed = models.find((one) => one.id === value)?.name;
+  // One that is not listed is of another project or an earlier version, which have a name in the history, or it was deleted.
+  const [found, setFound] = useState<{ id?: string; name?: string; gone?: boolean }>({});
+  useEffect(() => {
+    if (offered || listed) return;
+    let live = true;
+    void apiJson<{ revisions: Array<{ asset: string; name: string }> }>("/assets/" + encodeURIComponent(value) + "/history").then(
+      ({ revisions }) => live && setFound({ id: value, name: revisions.find((one) => one.asset === value)?.name }),
+      (error) => live && setFound({ id: value, gone: error.status === 404 }),
+    );
+    return () => { live = false; };
+  }, [value, offered, listed]);
+  const gone = !offered && !listed && found.id === value && found.gone, name = listed ?? (found.id === value ? found.name : undefined);
   return (
-    <select className="fill" aria-label={label} value={value ?? ""} onChange={(e) => e.target.value && onChange(e.target.value)}>
-      {value === undefined && <option value="">{t("请选择")}</option>}
-      {value !== undefined && !known && <option value={value}>{value}</option>}
-      {collapsedModels.map((one) => <option key={one.id} value={one.id}>{tcName(one.name)}</option>)}
-    </select>
+    <div className="ff-stack">
+      <select className="fill" aria-label={label} value={value ?? ""} onChange={(e) => e.target.value && onChange(e.target.value)}>
+        {value === undefined && <option value="">{t("请选择")}</option>}
+        {!offered && <option value={value}>{gone ? t("已删除的模型（{id}）", { id: value }) : name ? tcName(name) : value}</option>}
+        {collapsedModels.map((one) => <option key={one.id} value={one.id}>{tcName(one.name)}</option>)}
+      </select>
+      {gone && <p className="ff-said" role="alert">{t("模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。", { id: value })}</p>}
+    </div>
   );
 }
 
@@ -74,6 +90,10 @@ const SET_FORM: FieldForm = {
     return !other || values[other] === undefined;
   },
 };
+function SetThumb({ route }: { route?: string }) {
+  const [ref, seen] = useSeen<HTMLSpanElement>(), url = useDaemonImage(seen ? route : null);
+  return <span ref={ref} className="thumb">{url ? <img src={url} alt="" /> : <Box className="i thumb-ph" aria-hidden />}</span>;
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Where the scene is: the sets that ship with the app as a beginning, and every value of the one the scene has. */
@@ -93,11 +113,11 @@ export default function SetFields({ specs }: { specs: SceneFields }) {
         {skipped && <p className="set-note" role="status"><TriangleAlert className="i sm" aria-hidden />{skipped}</p>}
         <div className="cards sets" role="group" aria-label={t("自带的布景")}>
           {presets.map((one) => {
-            const on = same(one.set, set), thumb = presetThumbUrl(one);
+            const on = same(one.set, set);
             return (
               <button key={one.id} type="button" className={`card${on ? " is-selected" : ""}`} aria-pressed={on} title={presetDescription(one)}
                 onClick={() => on || d.changeScene({ set: structuredClone(one.set) })}>
-                <span className="thumb">{thumb ? <img src={thumb} alt="" loading="lazy" /> : <Box className="i thumb-ph" aria-hidden />}</span>
+                <SetThumb route={presetThumbUrl(one)} />
                 <span className="info"><span className="title">{presetName(one)}</span></span>
               </button>
             );

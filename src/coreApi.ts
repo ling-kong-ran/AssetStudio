@@ -225,6 +225,13 @@ export function errorPayload(error: unknown): Record<string, unknown> | undefine
   const payload = error instanceof Error ? (error as Error & { payload?: unknown }).payload : undefined;
   return payload && typeof payload === "object" ? (payload as Record<string, unknown>) : undefined;
 }
+/** For requests that can be stopped, to the routes of `while_connected` in `core_daemon/request_body.py`: `call` is an id of their own.
+ * `stop` ends the one under way, or the next one when none is. It still answers, with `wasStopped` once everything it had done is undone. */
+export const stoppable = (call: string) => ({
+  route: (route: string) => route + (route.includes("?") ? "&" : "?") + "call=" + encodeURIComponent(call),
+  stop: () => apiJson("/requests/" + encodeURIComponent(call) + "/stop", { method: "POST" }),
+});
+export const wasStopped = (error: unknown): boolean => errorCode(error) === "TURN_CANCELLED";
 export async function apiJson<T=Record<string,unknown>>(route:string,options?:RequestInit):Promise<T>{return (await core(route,options)).json();}
 export async function apiBytes(route:string,options?:RequestInit){return (await core(route,options)).arrayBuffer();}
 

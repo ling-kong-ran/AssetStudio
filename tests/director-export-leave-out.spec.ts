@@ -1,8 +1,10 @@
+import { createRequire } from "node:module";
 import { test } from "@playwright/test";
 import { WorkspaceBus } from "../src/commandBus";
 import { expect, openDirector, SLOW } from "./fixtures/vfxWorkshop";
 import { design, fields } from "./fixtures/vfxDesigns";
 
+const { validRoute } = createRequire(import.meta.url)("../desktop/service.cjs") as { validRoute: (route: string, method: string) => boolean };
 const DRAFT = "asset-studio.v1.scene-director-draft";
 const REASON = "Blender 放不了这些特效：两点连线。";
 
@@ -22,7 +24,7 @@ test("放不下的内容先列出来问一次，同意后才带着这份清单�
   // The same question for the direct export and for the start of the review workflow.
   const sent: Record<"direct" | "review", unknown[]> = { direct: [], review: [] };
   const refuse = { status: 422, json: { detail: REASON, code: "SCENE_INCOMPLETE", leaveOut: ["effects"], effects: [{ id: "a", name: "两点连线" }] } };
-  await page.route("**/__studio/api/production/scene/export", async (r) => {
+  await page.route("**/__studio/api/production/scene/export?*", async (r) => {
     const body = r.request().postDataJSON();
     sent.direct.push(body.leaveOut);
     expect([body.target, body.format]).toEqual(["blender", "project"]);
@@ -67,4 +69,31 @@ test("放不下的内容先列出来问一次，同意后才带着这份清单�
   await panel.getByRole("button", { name: "先审阅再导出" }).click();
   await expect.poll(() => sent.review).toEqual([undefined, undefined, ["effects"]]);
   expect(asked).toHaveLength(4);
+
+  // Stopping: the export is over when its own answer says so, and that is no error.
+  let ended = () => {};
+  await page.unroute("**/__studio/api/production/scene/export?*");
+  await page.route(/\/production\/scene\/export\?call=/, async (r) => {
+    await new Promise<void>((resolve) => { ended = resolve; });
+    await r.fulfill({ status: 409, json: { detail: "任务已取消", code: "TURN_CANCELLED" } });
+  });
+  const stops: string[] = [];
+  await page.route("**/__studio/api/requests/*/stop", async (r) => {
+    stops.push(r.request().url());
+    await r.fulfill({ json: {} });
+  });
+  const started = page.waitForRequest(/\/production\/scene\/export\?call=/);
+  await direct.click();
+  const call = new URL((await started).url()).searchParams.get("call");
+  await panel.getByRole("button", { name: "停止", exact: true }).click();
+  await expect.poll(() => stops.length).toBe(1);
+  expect(stops[0]).toContain(`/requests/${call}/stop`);
+  // The answers above stand in for the service and for what is in front of it, which lets only the addresses it knows through.
+  for (const url of [(await started).url(), stops[0]]) expect(validRoute(url.split("/__studio/api")[1], "POST"), url).toBe(true);
+  await expect(panel.getByRole("button", { name: "正在停止…" })).toBeDisabled();
+  await expect(direct).toBeDisabled();
+  ended();
+  await expect(page.getByText("已停止导出，没有留下文件")).toBeVisible();
+  await expect(direct).toBeEnabled();
+  await expect(panel.getByRole("button", { name: /停止/ })).toHaveCount(0);
 });

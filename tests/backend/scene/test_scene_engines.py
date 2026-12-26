@@ -10,15 +10,20 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 from glb_fixture import assert_glb_matches_except_licence, rotation, sample_glb
 from places import HELPERS
 from scene_fixtures import FIGURE, actor, box, courtyard, effect, exported, moving, scene, shot, studio
 
-from core_daemon import engine_place, engine_projects, motion_library, scenes
+from core_daemon import engine_place, engine_projects, motion_library, run_program, scenes
+from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_design import bounds, camera, engines, sets
 from core_daemon.scene_design.engines import godot, godot_motions
@@ -172,6 +177,38 @@ def test_a_second_delivery_updates_in_place_and_never_what_people_changed(store,
         send(made)
     assert refused.value.code == "FILES_CHANGED" and [Path(file).name for file in refused.value.extra["files"]] == [main.name]
     assert {file: file.read_bytes() for file in game.rglob("*") if file.is_file()} == before
+
+
+def test_a_request_that_is_stopped_leaves_everything_as_it_was(store, game, monkeypatch):
+    """Whoever sent a request to export or to send a scene can end it: the programs it waits for end, and nothing half done stays."""
+    engine_projects.approve(store, game)
+    made = scene([actor("a", store.import_bytes(box((1, 1, 1), grey=.5), "crate")["id"], name="Crate")])
+    engines.send(store, made, "godot", str(game), title="Yard", ident="scene-1")
+    everything = lambda: {file.relative_to(root): file.read_bytes() for root in (game, store.root / "exports", store.stage) for file in root.rglob("*") if file.is_file()}
+    before, busy, build = everything(), threading.Event(), godot.build
+
+    def waits(*args):
+        files = build(*args)
+        busy.set()
+        run_program.run([sys.executable, "-c", "import time; time.sleep(120)"], cwd=game)
+        return files
+
+    monkeypatch.setattr(godot, "build", waits)
+    made["actors"][0]["x"] = 3
+    saved = scenes.save_scene(store, name="Yard", scene=made)["id"]
+    with TestClient(create_app(store, "tok"), headers={"Authorization": "Bearer tok"}) as client, ThreadPoolExecutor(1) as pool:
+        for call, route, body in (("one", "/production/scene/send/godot", {"sceneId": saved, "projectPath": str(game), "replaces": "scene-1"}),
+                                  ("two", "/production/scene/export", {"sceneId": saved, "target": "godot", "format": "project"})):
+            busy.clear()
+            answer = pool.submit(client.post, route, params={"call": call}, json=body)
+            assert busy.wait(60)
+            assert client.post(f"/requests/{call}/stop").status_code == 200
+            assert (refused := answer.result(30)).status_code == 409 and refused.json()["code"] == "TURN_CANCELLED"
+            assert everything() == before
+        # A stop that overtakes its request counts too.
+        client.post("/requests/three/stop")
+        assert client.post("/production/scene/export", params={"call": "three"}, json={"sceneId": saved, "target": "godot", "format": "project"}).status_code == 409
+        assert everything() == before
 
 
 # --------------------------------------------------------------------------------------------------------------- refusals

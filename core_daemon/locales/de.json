@@ -3410,5 +3410,8 @@
   "记着关键帧和骨骼对应的文件已经损坏。它改名为 {path} 留在旁边，应用重新建了一份，还读得出来的记录都带了过去，再试一次就能继续。动作文件没有受影响；读不出来的那些动作，以前摆的关键帧不能再单独修改，手动保存过的骨骼对应需要重新保存。": "Die Datei mit den Keyframes und Knochenzuordnungen war beschädigt. Sie liegt unter dem Namen {path} weiter daneben; die App hat eine neue angelegt und alle noch lesbaren Einträge übernommen, ein neuer Versuch genügt also. Die Bewegungsdateien sind nicht betroffen. Bei Bewegungen mit unlesbaren Einträgen lassen sich frühere Keyframes nicht mehr einzeln bearbeiten, und von Hand gespeicherte Knochenzuordnungen müssen neu gespeichert werden.",
   "新组件里的部件不能和外面的开关同组，{groups} 分成了几组": "Teile der neuen Komponente können keine Gruppe mit Schaltern außerhalb bilden; {groups} wurde in mehrere Gruppen geteilt",
   "直接改过这里的文件以后，再次从 AssetStudio 发送会停下来，不会覆盖它们：要保留就移到别处，不要就删掉，然后重新发送。": "Wurden Dateien hier direkt geändert, hält das nächste Senden aus AssetStudio an und überschreibt sie nicht: Verschieben Sie sie, um sie zu behalten, oder löschen Sie sie, und senden Sie dann erneut.",
-  "画板背景的图片 {id} 不在了": "Das Bild {id} hinter der Zeichenfläche ist nicht mehr da"
+  "画板背景的图片 {id} 不在了": "Das Bild {id} hinter der Zeichenfläche ist nicht mehr da",
+  "模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里": "Das Modell {name} hat keine Oberfläche, nur Linien, Punkte oder Knochen, und kann nicht in der Kulisse verteilt werden",
+  "散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现": "Die verteilten Modelle „{names}“ enthalten Linien oder Punkte. Diese haben keine Oberfläche und erscheinen nicht in der Kulisse",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Das Modell {id} ist nicht mehr in der Bibliothek und kann nicht in die Kulisse gestellt werden. Wähle ein anderes oder entferne diesen Eintrag."
 }

@@ -416,7 +416,7 @@ def findings(baked: Baked) -> list[Finding]:
             procs.check_stop()
             view = baked.views[frame]
             # A room is meant to be around the camera.
-            inside = _Solid(cast, sorted(i for i in solid if cast.actors[i]["role"] != "environment"), frame).around(view.position)
+            inside = _Solid(cast, sorted(i for i in solid if cast.actors[i].get("role") != "environment"), frame).around(view.position)
             if inside or stands and stands.around(view.position):
                 say("INSIDE", frame, tr("相机在「{name}」里面", name=named[inside] if inside else tr("布景")))
                 break
@@ -424,7 +424,7 @@ def findings(baked: Baked) -> list[Finding]:
             for frame in moments:
                 procs.check_stop()
                 deep, height = _sunk(cast, ident, frame, ground)
-                if deep > SUNK and cast.actors[ident]["role"] != "environment":
+                if deep > SUNK and cast.actors[ident].get("role") != "environment":
                     sunk.add(ident)
                     say("SUNK", frame, tr("「{name}」陷在起伏的地面里 {n} 米，把它的高度改成 {y} 就站在上面", name=named[ident], n=round(deep, 2), y=round(height, 2)))
                     break

@@ -33,13 +33,15 @@ KEPT = {"NORMAL": "normal", "TEXCOORD_0": "uv", "TEXCOORD_1": "uv1", "COLOR_0": 
 
 @dataclass
 class Copies:
-    """What one row added to the file. `lost`: what the material of its model has and the file does not."""
+    """What one row added to the file. `lost`: what the material of its model has and the file does not. `bare`: the name of its model when
+    parts of it are only lines or points, which have no surface and stay out."""
 
     names: list[str]
     low: np.ndarray
     high: np.ndarray
     triangles: int
     lost: set[str]
+    bare: set[str]
 
 
 @dataclass(frozen=True)
@@ -59,13 +61,14 @@ class Stand:
 
 def dealt(glb: Glb, name: str, store: Store, row: dict[str, Any], land: Relief) -> Copies:
     """Adds one row of `spread`."""
-    lost: set[str] = set()
-    return _add(glb, name, _dealt(row, land, _bodies(glb, name, store), lambda asset: _model(glb, store, asset, lost)), lost)
+    out = Copies([], np.full(3, np.inf), np.full(3, -np.inf), 0, set(), set())
+    return _add(glb, name, _dealt(row, land, _bodies(glb, name, store), lambda asset: _model(glb, store, asset, out)), out)
 
 
 def placed(glb: Glb, name: str, store: Store, row: dict[str, Any], land: Relief) -> Copies:
     """Adds one row of `solids`."""
-    return _add(glb, name, _placed(row, land, _bodies(glb, name, store)), set())
+    out = Copies([], np.full(3, np.inf), np.full(3, -np.inf), 0, set(), set())
+    return _add(glb, name, _placed(row, land, _bodies(glb, name, store)), out)
 
 
 def shapes(store: Store, spread_: list[dict[str, Any]], solids_: list[dict[str, Any]], land: Relief) -> list[Stand]:
@@ -99,8 +102,7 @@ def _bodies(glb: Glb, name: str, store: Store | None):
     return made
 
 
-def _add(glb: Glb, name: str, stand: Stand, lost: set[str]) -> Copies:
-    out = Copies([], np.full(3, np.inf), np.full(3, -np.inf), 0, lost)
+def _add(glb: Glb, name: str, stand: Stand, out: Copies) -> Copies:
     glb.uses(INSTANCES)
     for k, thing in enumerate(stand.made):
         place, turn, size = stand.of(k)
@@ -117,25 +119,36 @@ def _add(glb: Glb, name: str, stand: Stand, lost: set[str]) -> Copies:
     return out
 
 
-def _foot(model: bounds.Model) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _foot(model: bounds.Model, title: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The middle of the lowest side of its box, and the corners of that box seen from there."""
+    if not model.parts:
+        raise Problem(422, tr("模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里", name=title), code="SCENE_SET")
     low, high = model.box()
     foot = np.array([(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2])
     return foot, low - foot, high - foot
 
 
+def _title(store: Store, asset: str) -> str:
+    try:
+        return store.asset(asset)["name"]
+    except Problem as exc:
+        raise Problem(422, tr("模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。", id=asset), code="SCENE_SET") from exc
+
+
 def _shape(store: Store, asset: str) -> solids.Thing:
-    model = bounds.model(store, asset)
-    foot, low, high = _foot(model)
+    title, model = _title(store, asset), bounds.model(store, asset)
+    foot, low, high = _foot(model, title)
     return solids.Thing([(0, model.faces.reshape(-1), {"position": model.placed(None, np.zeros(1))[0] - foot})], low, high)
 
 
-def _model(glb: Glb, store: Store, asset: str, lost: set[str]) -> solids.Thing:
-    title = store.asset(asset)["name"]
+def _model(glb: Glb, store: Store, asset: str, out: Copies) -> solids.Thing:
+    title = _title(store, asset)
     if store.is_protected(asset):
         raise Problem(422, tr("模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景", name=title), code="PROTECTED_ASSET")
     model = bounds.Model(store.read_asset_bytes(asset))
-    foot, low, high = _foot(model)
+    foot, low, high = _foot(model, title)
+    if model.bare:
+        out.bare.add(title)
     parts, copied = [], {}
     for primitive, position, normal, faces in _primitives(model):
         procs.check_stop()
@@ -144,7 +157,7 @@ def _model(glb: Glb, store: Store, asset: str, lost: set[str]) -> solids.Thing:
             if key in primitive["attributes"]:
                 values = _read_accessor(model.doc, primitive["attributes"][key])
                 rows[KEPT[key]] = np.asarray(values, "f4")
-        parts.append((_material(glb, model, primitive.get("material"), copied, title, lost), faces, rows))
+        parts.append((_material(glb, model, primitive.get("material"), copied, title, out.lost), faces, rows))
     return solids.Thing(parts, low, high)
 
 
@@ -153,28 +166,18 @@ def _primitives(model: bounds.Model):
     world, _ = model.pose(None, np.zeros(1))
     moved = np.stack([world[0, node] @ inverse for node, inverse in model.movers])
     placed = model.placed(None, np.zeros(1))[0]
-    gltf, start = model.doc.gltf, 0
-    for node in model.order:
-        if "mesh" not in model.nodes[node]:
-            continue
-        for primitive in gltf["meshes"][model.nodes[node]["mesh"]]["primitives"]:
-            if primitive.get("mode", 4) != 4:
-                continue
-            count = gltf["accessors"][primitive["attributes"]["POSITION"]]["count"]
-            here = slice(start, start + count)
-            start += count
-            faces = _read_accessor(model.doc, primitive["indices"], "SCALAR").astype(int) if "indices" in primitive else np.arange(count)
-            faces, position = faces.reshape(-1, 3), placed[here]
-            mover = moved[model.joints[here][np.arange(count), model.weights[here].argmax(1)]][:, :3, :3]
-            if (np.linalg.det(mover) < 0).mean() > 0.5:
-                faces = faces[:, ::-1]
-            if "NORMAL" in primitive["attributes"]:
-                normal = np.einsum("nji,nj->ni", np.linalg.pinv(mover), _read_accessor(model.doc, primitive["attributes"]["NORMAL"], "VEC3"))
-            else:
-                corners = position[faces]
-                normal = np.zeros_like(position)
-                np.add.at(normal, faces.reshape(-1), np.repeat(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), 3, 0))
-            yield primitive, position, normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12), faces
+    for primitive, here, faces in model.parts:
+        position = placed[here]
+        mover = moved[model.joints[here][np.arange(len(position)), model.weights[here].argmax(1)]][:, :3, :3]
+        if (np.linalg.det(mover) < 0).mean() > 0.5:
+            faces = faces[:, ::-1]
+        if "NORMAL" in primitive["attributes"]:
+            normal = np.einsum("nji,nj->ni", np.linalg.pinv(mover), _read_accessor(model.doc, primitive["attributes"]["NORMAL"], "VEC3"))
+        else:
+            corners = position[faces]
+            normal = np.zeros_like(position)
+            np.add.at(normal, faces.reshape(-1), np.repeat(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), 3, 0))
+        yield primitive, position, normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12), faces
 
 
 def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, title: str, lost: set[str]) -> int:

@@ -5431,5 +5431,10 @@
   "源头开启占比": "Time source is open",
   "源头疏密": "Source patches",
   "凝聚力": "Cohesion",
-  "流体模拟": "Fluid simulation"
+  "流体模拟": "Fluid simulation",
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": "Model {id} is no longer in the library, so the set cannot use it. Choose another one or remove this item.",
+  "已删除的模型（{id}）": "Deleted model ({id})",
+  "没有指定主体的镜头会拍身份不是布景的所有模型": "A shot without a subject films every model whose role is not “Set”",
+  "已停止发送，工程里和发送前一样": "Sending stopped. The project is as it was before",
+  "已停止导出，没有留下文件": "Export stopped. No files were left behind"
 }

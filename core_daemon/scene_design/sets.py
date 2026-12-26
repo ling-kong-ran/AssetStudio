@@ -29,7 +29,7 @@ from .cover import Cover
 from .glb import Glb
 from .relief import ENDS, Relief
 
-BUILDER = 31  # goes up when the same set gives other files, or `surround` in src/scene/picture/picture.ts another light
+BUILDER = 32  # goes up when the same set gives other files, or `surround` in src/scene/picture/picture.ts another light
 KEPT = 40  # sets that stay on disk
 AROUND, AROUND_HEIGHT = "around.hdr", 256
 FILES = {"set.glb": "model/gltf-binary", "sky.hdr": "image/vnd.radiance", "built.json": "application/json"}
@@ -40,6 +40,7 @@ NOTES = {
     "too-small": lambda **values: tr("地面有 {size} 米大，间距 {scale} 米的起伏只在离中间 {far} 米以内做得出来；把 relief.scale 加大或把 ground.size 减小", **values),
     "many": lambda **values: tr("布景里的物体一共有 {n} 百万个三角形，画面会变慢", **values),
     "plainer": lambda **values: tr("散布的模型少了一部分材质效果（{names}），看起来会和单独放进场景时不一样", **values),
+    "bare": lambda **values: tr("散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现", **values),
     "no-sun": lambda: tr("全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯"),
 }
 _building = threading.Lock()
@@ -206,19 +207,22 @@ def _model(store: Store, said: str) -> tuple[bytes, list[dict[str, Any]], list[l
     if back:
         nodes.append(dict(name="back", shadow=False))
         boxes.append(backdrop.put(glb, "back", behind.result(), back))
-    triangles, lost = 0, set()
+    triangles, lost, bare = 0, set(), set()
     for what, put in (("spread", spread.dealt), ("solids", spread.placed)):
         for i, row in enumerate(set_[what] or ()):
             procs.check_stop()
             made = put(glb, f"{what}-{i}", store, row, cover.land)
             nodes += [dict(name=name, shadow=True, **({"model": True} if row.get("asset") else {})) for name in made.names]
             lost |= made.lost
+            bare |= made.bare
             boxes.append((made.low, made.high))
             triangles += made.triangles
     if triangles > spread.MANY:
         notes.append(["many", dict(n=round(triangles / 1e6, 1))])
     if lost:
         notes.append(["plainer", dict(names=", ".join(sorted(lost)))])
+    if bare:
+        notes.append(["bare", dict(names="、".join(sorted(bare)))])
     for picture in (far, *cover.skin.levels):  # the ground is kept: none of its pictures may still end with this run
         if picture:
             picture.result()

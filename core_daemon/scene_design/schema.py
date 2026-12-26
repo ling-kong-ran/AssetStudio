@@ -74,7 +74,7 @@ ROW = dict(
 
 ACTORS = rows(dict(
     **ROW,
-    role=choice(ROLES, "what it is to the camera: a shot of everything leaves out what is environment"),
+    role=choice(ROLES, "what it is to the camera: a shot of everything leaves out what is environment", optional=True),
     pivot=vector(-1e6, 1e6, 3, "the point of the model, in its own units and before scaling, that is put at x, y, z. [0, 0, 0] is the origin it was made with"),
     clipIndex=integer(0, 999, "which of its motions plays, counted from 0"),
     speed=number(0.05, 20, "of the motion", "times"),

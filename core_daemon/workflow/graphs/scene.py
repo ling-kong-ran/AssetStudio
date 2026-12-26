@@ -296,8 +296,7 @@ def digest(state: State) -> dict[str, Any]:
     return {
         "assetId": state.get("sceneId"),
         "sceneId": state.get("sceneId"),
-        "path": bundle.get("path"),
-        "manifestPath": bundle.get("manifestPath"),
+        **{key: bundle.get(key) for key in ("path", "open", "manifestPath", "notes")},
         "target": target,
         "counts": counts,
         "passed": passed,

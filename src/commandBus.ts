@@ -48,8 +48,9 @@ export type WorkspaceCommand = (
   | {type:"vfx.create"; name:string;color:string;category:Asset["category"];tags?:string[];description?:string;graph:VfxGraph}
   | {type: "item.select"; id: string | null}
   | {type: "item.update"; id: string; patch: ItemPatch}
-  | {type: "item.add"; assetId: string; x?: number; y?: number; z?: number; anchor?: "preview"; vfx?: VfxGraph; preset?: PresetFields; originPreset?: string; previewOnly?: boolean}
-  | {type: "actor.add"; actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name" | "role">}
+  /** `id`: the id the item gets, when it is known elsewhere already. */
+  | {type: "item.add"; assetId: string; id?: string; x?: number; y?: number; z?: number; anchor?: "preview"; vfx?: VfxGraph; preset?: PresetFields; originPreset?: string; previewOnly?: boolean}
+  | {type: "actor.add"; actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name">}
   | {type: "actor.update"; id: string; patch: ActorPatch}
   | {type: "actor.remove"; id: string}
   | {type: "audio.add"; audio: NewAudio}
@@ -125,7 +126,12 @@ const NEW = {
   items: {...PLACED,intensity:1},
   audioClips: {startFrame:0,volume:1,muted:false},
 };
-const jsonEqual = (a:unknown,b:unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Whether two values say the same. What has been through the daemon has its keys in another order. */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((one, i) => jsonEqual(one, b[i]));
+  return isObject(a) && isObject(b) && [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => jsonEqual(a[key], b[key]));
+}
 export function isObject(value: unknown): value is Record<string,unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -754,7 +760,7 @@ export class WorkspaceBus {
         const asset=scene.customAssets.find(a=>a.id===command.assetId)
           ??(command.preset&&command.vfx?effectAsset(command.preset,command.vfx,command.assetId):undefined);
         if(!asset)fail("NOT_FOUND",t("找不到源资产。"));
-        const id=generateId();
+        const id=command.id===undefined?generateId():madeId(command,"",actorId);
         const item=patchedItem(makeItem(asset,id),{
           x:command.x??0,
           y:command.y??0,

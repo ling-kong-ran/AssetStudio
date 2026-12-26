@@ -388,6 +388,55 @@ def test_a_dealt_out_model_keeps_its_own_glow_and_says_what_it_loses(store, mode
     assert "KHR_materials_clearcoat" in note and "emissive" not in note
 
 
+def bent(mode: int, order) -> bytes:
+    """A strip of five triangles that goes up and forward, or a fan or a list of the same ones; `mode` 0 to 3 are its points and lines."""
+    glb = GlbBuilder()
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 2, 1], [1, 2, 1], [0, 3, 1]], float)
+    return glb.pack([{"name": "cloth", "mesh": 0}], [{**glb.primitive({"pos": points, "faces": order}), "mode": mode}])
+
+
+@pytest.mark.parametrize("mode,order,triangles", [
+    (5, [0, 1, 2, 3, 4, 5, 6], [[0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4], [4, 5, 6]]),
+    (6, [0, 1, 3, 2], [[1, 3, 0], [3, 2, 0]])], ids=["strip", "fan"])
+def test_a_model_of_strips_or_fans_is_dealt_out_like_its_triangles(store, mode, order, triangles):
+    """The same corners, wound as the format says, so that the same side is seen and lit; the camera meets the same body."""
+    row = {"count": 2, "area": [1, 5], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}
+    made = []
+    for given in (bent(mode, order), bent(4, triangles)):
+        set_ = a_set(spread=[{**row, "asset": store.import_bytes(given, "cloth")["id"]}])
+        built = sets.build(store, set_)
+        (_, rows, faces), = mesh(built.file("set.glb").read_bytes(), "spread-0-0-0")
+        assert faces.tolist() == triangles and not built.about["notes"]
+        made.append((rows["POSITION"], rows["NORMAL"], next(iter(obstacles.of(store, set_).rows))[0].triangles))
+    for ours, theirs in zip(*made):
+        assert ours == pytest.approx(theirs)
+
+
+def test_a_dealt_out_model_that_was_deleted_is_named(store):
+    gone = store.import_bytes(bent(4, [0, 1, 2]), "bush")["id"]
+    store.delete_asset(gone)
+    made = a_set(spread=[{"count": 2, "area": [1, 5], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1, "asset": gone}])
+    for look in (sets.build, obstacles.of):
+        with pytest.raises(Problem, match=gone) as refused:
+            look(store, made)
+        assert refused.value.code == "SCENE_SET"
+
+
+def test_lines_and_points_of_a_dealt_out_model_are_named_and_a_model_of_nothing_else_is_refused(store):
+    glb = GlbBuilder()
+    shape = {"pos": np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]), "faces": [[0, 1, 2]]}
+    parts = [glb.primitive(shape), {**glb.primitive({**shape, "faces": [0, 1, 1, 2]}), "mode": 1}]
+    fence = store.import_bytes(glb.pack([{"name": "fence", "mesh": 0}, {"name": "wire", "mesh": 1}], parts), "fence")["id"]
+    row = {"count": 2, "area": [1, 5], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}
+    note, = sets.build(store, a_set(spread=[{**row, "asset": fence}])).about["notes"]
+    assert "fence" in note
+    dots = a_set(spread=[{**row, "asset": store.import_bytes(bent(0, [0, 1, 2]), "dots")["id"]}])
+    for look in (sets.build, obstacles.of):
+        with pytest.raises(Problem, match="dots") as refused:
+            look(store, dots)
+        assert refused.value.code == "SCENE_SET"
+
+
 def test_the_camera_knows_the_bodies_as_the_file_has_them(store, valley):
     """Their shapes are made without their pictures; where they stand and how large they are must not depend on that."""
     rock = {"shape": "ball", "size": [.9, .7, .8], "edge": 0, "uneven": .8, "material": material(grain=grains(fill={"share": .3, "color": "#4c5a26", "rough": .9, "bump": 1})), "seed": 4}

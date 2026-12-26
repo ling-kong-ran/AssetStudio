@@ -1938,12 +1938,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "role 需要 character、prop 或 environment。": {
-    "text": "role 需要 character、prop 或 environment。",
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
   "rotation_y_deg 必须为有限角度值": {
     "text": "rotation_y_deg 必须为有限角度值",
     "files": [
@@ -11499,6 +11493,15 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现": {
+    "text": "散布的模型「{names}」里有线条或点，它们没有表面，布景里不会出现",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/sets.py"
+    ]
+  },
   "散布的模型少了一部分材质效果（{names}），看起来会和单独放进场景时不一样": {
     "text": "散布的模型少了一部分材质效果（{names}），看起来会和单独放进场景时不一样",
     "params": [
@@ -13623,6 +13626,15 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": {
+    "text": "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/spread.py"
+    ]
+  },
   "模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景": {
     "text": "模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景",
     "params": [
@@ -13634,6 +13646,15 @@
   },
   "模型 {name} 有一张贴图的格式不是 PNG 或 JPEG，不能散布到布景里": {
     "text": "模型 {name} 有一张贴图的格式不是 PNG 或 JPEG，不能散布到布景里",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/spread.py"
+    ]
+  },
+  "模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里": {
+    "text": "模型 {name} 没有表面，只有线条、点或骨骼，不能散布到布景里",
     "params": [
       "name"
     ],

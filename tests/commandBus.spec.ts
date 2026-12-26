@@ -113,6 +113,10 @@ test("图层命令按字段独立重放，改动不影响自定义源；自定�
   const [first,second]=graph.layers;
   const source=run(bus,{type:"vfx.create",name:"自制星环",color:"#1199ff",category:"战斗特效",tags:["冰霜","法阵"],graph});
   const assetId=(source.data as {assetId:string}).assetId;
+  // Under the id it is known by elsewhere, or under a new one. An id is used once.
+  expect((run(bus,{type:"item.add",assetId,id:"fx-known"}).data as {id:string}).id).toBe("fx-known");
+  expect(bus.dispatchCommand({type:"item.add",assetId,id:"fx-known"}).code).toBe("INVALID");
+  run(bus,{type:"history.undo"});
   const placed=run(bus,{type:"item.add",assetId});
   const id=(placed.data as {id:string}).id;
   const set:WorkspaceCommand={type:"vfx.layer.set",id,layerId:second.id,field:"look.opacity",value:[[0,0.2],[1,0.7]]};

@@ -104,18 +104,8 @@ def _actors(store, rows):
                     raise Problem(422, tr("「{name}」无可见模型。纯动作素材需包含单个片段。", name=asset["name"]))
             cache[aid] = asset, meta
         asset, meta = cache[aid]
-        category = asset["category"]
-        role = "prop"
-        if (not meta["mesh_count"] or meta["joint_count"] >= 5
-                or category in ("character_anim", "motion_clip", "rigged_char", "character")):
-            role = "character"
-        elif category in ("environment", "scene_environment"):
-            role = "environment"
-        role = row.get("role", role)
-        if role not in ("character", "prop", "environment"):
-            raise Problem(422, tr("role 需要 character、prop 或 environment。"))
         actors.append({
-            **_spatial(row, asset["name"]), "assetId": aid, "role": role,
+            **_spatial(row, asset["name"]), "assetId": aid,
             "pivot": row.get("pivot", [0, 0, 0]),
             "clipIndex": _number(row.get("clipIndex", 0), "clipIndex", 0, max(0, meta["animation_count"] - 1), integer=True),
             "speed": row.get("speed", 1),

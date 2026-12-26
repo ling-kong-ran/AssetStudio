@@ -88,11 +88,6 @@ function buildSubtitle(asset: ProductionAsset, catShort: string): string {
   return parts.join(" · ");
 }
 
-const roleOf = (asset: ProductionAsset) =>
-  asset.category === "rigged_char" || asset.category === "character_anim" || asset.category === "motion_clip"
-    ? "character"
-    : "prop";
-
 /**
  * Model library drawer (Darkroom): head with count and view toggle, search, category chips, cards or rows, and a
  * footer with the total and batch management. Cards drag into the director stage; right-click shows more actions.
@@ -305,11 +300,10 @@ export default function AssetLibraryPanel({
 
   const dragStart = (asset: ProductionAsset) => (e: DragEvent) => {
     if (batchMode) return;
-    startStudioDrag(e, { kind: "model", id: asset.id, name: asset.name.replace(/\.glb$/i, ""), role: roleOf(asset) });
+    startStudioDrag(e, { kind: "model", id: asset.id, name: asset.name.replace(/\.glb$/i, "") });
   };
   const contextMenu = (asset: ProductionAsset) => (e: MouseEvent) => {
     const cleanName = asset.name.replace(/\.glb$/i, "");
-    const role = roleOf(asset);
     const moveIds = batchMode && checkedIds.has(asset.id) && checkedIds.size > 1
       ? Array.from(checkedIds)
       : [asset.id];
@@ -337,12 +331,12 @@ export default function AssetLibraryPanel({
       {
         label: t("发送到场景合成（并切换）"),
         icon: <Send size={13} />,
-        onClick: () => dispatchSendAssetToScene({ kind: "model", id: asset.id, name: cleanName, role }, true),
+        onClick: () => dispatchSendAssetToScene({ kind: "model", id: asset.id, name: cleanName }, true),
       },
       {
         label: t("加入场景合成（留在本页）"),
         icon: <Layers3 size={13} />,
-        onClick: () => dispatchSendAssetToScene({ kind: "model", id: asset.id, name: cleanName, role }, false),
+        onClick: () => dispatchSendAssetToScene({ kind: "model", id: asset.id, name: cleanName }, false),
       },
       { type: "divider" },
       ...(moveEntry ? [moveEntry] : []),

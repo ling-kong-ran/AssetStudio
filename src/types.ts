@@ -52,7 +52,8 @@ export interface SceneActor {
   id: string;
   assetId: string;
   name: string;
-  role: ActorRole;
+  /** What it is to the camera; without it nobody said. */
+  role?: ActorRole;
   x: number;
   y: number;
   z: number;
