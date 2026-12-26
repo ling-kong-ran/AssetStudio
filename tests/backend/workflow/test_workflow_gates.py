@@ -241,6 +241,28 @@ def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt, mini):
     assert calls == [1]
 
 
+def test_repeated_media_charges_pause_between_calls_and_replay_without_rebilling(rt, mini):
+    charged = []
+
+    def work(state):
+        ctx = gates.context()
+
+        def ask(number):
+            charged.append(number)
+            ctx.spend("tokens", 5)
+            return number
+
+        return {"log": [gates.kept_charge(ctx, f"take-{n}", lambda: ask(n)) for n in range(3)]}
+
+    mini.define(mini.step("listen", fn=work))
+    run_id = mini.start(mode="auto", spendCap={"tokens": 5})
+    assert mini.question(run_id)["payload"]["data"]["spent"]["tokens"] == 5 and charged == [0]
+    assert mini.answer(run_id)["data"]["reason"] == "spend_cap"
+    assert mini.question(run_id)["payload"]["data"]["spent"]["tokens"] == 10 and charged == [0, 1]
+    mini.answer(run_id)
+    assert mini.settled(run_id) == "completed" and charged == mini.state(run_id)["log"] == [0, 1, 2]
+
+
 def test_raise_cap_is_idempotent_for_the_same_decision(rt, mini):
     ctx = mini.finished_context()
     rt.records.add_spend(ctx.run_id, ctx.run_id, "only", "tokens", 5)

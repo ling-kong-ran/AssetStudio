@@ -156,9 +156,22 @@ def wait_children(specs: list[ChildSpec]) -> list[ChildResult]:
     return interrupt({"wait": "children", "children": [dict(spec) for spec in specs]})
 
 
-def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
-    """Before any work of an ai/paid node: when a cap is reached, only a person may let it go on."""
-    key, asked = _asked(ctx, "cap")
+def kept_charge(ctx: Any, key: str, action: Callable[[], Any]) -> Any:
+    """An individually billable call in a sequence, including one in an otherwise local node.
+
+    Replay earlier cap questions in their original order even for calls since cached. Conversely a cached
+    call that did not ask then must never start asking now and consume a later question's answer.
+    """
+    if ctx.policy().get("spendCap"):
+        kind = f"charge:{key}"
+        if _asked(ctx, kind)[1] or not ctx.records.once_get(ctx.run_id, key):
+            _spend_gate(ctx, kind)
+    return ctx.kept(key, action)
+
+
+def _spend_gate(ctx: Any, kind: str = "cap") -> None:
+    """Before a charge: when a cap is reached, only a person may let it go on."""
+    key, asked = _asked(ctx, kind)
     kinds = ctx.over_cap()
     if not asked and (not kinds or ctx.marked(f"inner:{task_id()}")):
         # An interrupt of the node itself came first; asking now would take over its answer. The next ai/paid node
@@ -197,7 +210,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
         try:
             ctx.enter_node(spec.id)
             if spec.by in ("ai", "paid"):
-                _spend_gate(ctx, spec)
+                _spend_gate(ctx)
             update = checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
         except GraphBubbleUp:
             raise

@@ -1,0 +1,183 @@
+"""End-to-end payloads made by the four workshops. Only the reviewer and the graphics card are stand-ins."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import pytest
+from PIL import Image
+
+from _workflow_model3d_helpers import run_context
+from core_daemon import ai
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import media_review as media
+from core_daemon.workflow.model3d import assemble
+from core_daemon.workflow.motion_steps import design_steps as motions
+from core_daemon.workflow.sfx_steps import steps as sounds
+from core_daemon.workflow.vfx_steps import steps as effects
+from sound_designs import PLATE, changed
+from test_vfx_review import scene  # noqa: F401
+from test_workflow_assemble import WALL, state_of
+from test_workflow_motion_design import leaning
+from test_workflow_vfx_graph import fixture
+
+ACCEPT = {"decision": "accept", "observation": "gradual end", "start": 0, "end": 0.1, "correction": ""}
+REVISE = {**ACCEPT, "decision": "revise", "observation": "abrupt change", "correction": "smooth it"}
+UNAVAILABLE = {**ACCEPT, "decision": "unavailable", "observation": "no stream", "start": None, "end": None}
+
+
+@pytest.fixture
+def reviewer(monkeypatch):
+    channel = SimpleNamespace(key="one", requests=[], response=ACCEPT)
+    monkeypatch.setattr(ai, "media_types", lambda ctx, review: {media.AUDIO, media.VIDEO, "image/png"})
+    monkeypatch.setattr(ai, "media_identity", lambda ctx, review: channel.key)
+
+    def ask(ctx, instruction, check, **options):
+        channel.requests.append((instruction, options))
+        if options.get("media"):
+            assert options["identity"] == channel.key
+            data = channel.response
+        else:
+            assert options["agent"] and options["review"]
+            data = {"parts": {"wall": {"seen": 1}}, "score": 6, "missing": [],
+                    "issues": [{"componentId": "wall", "what": "joint", "from": "shape"}]}
+        return SimpleNamespace(value=check(data), by=ai.Helper("channel", "id", "label", "model"))
+
+    monkeypatch.setattr(ai, "ask", ask)
+    return channel
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    with run_context(Store(tmp_path / "studio")) as context:
+        yield context
+
+
+def sound(**extra):
+    return {"plan": {"planner": "model"}, "design": PLATE, "seed": 4, "takes": 3, "prompt": "percussion",
+            "looked": True, "sound": {"name": "one"}, **extra}
+
+
+def test_all_variations_are_heard_recovery_respects_the_input_and_the_channel(ctx, reviewer):
+    state = sound()
+    takes = sounds.render(state)["preview"]
+    assert len(takes) == len(reviewer.requests) == 3
+    for row, (_, sent) in zip(takes, reviewer.requests, strict=True):
+        data = sent["files"]["preview.wav"]
+        assert data == (ctx.run_dir / row["audioPath"]).read_bytes()
+        assert row["mediaReview"]["sha256"] == hashlib.sha256(data).hexdigest()
+        with wave.open(io.BytesIO(data)) as file:
+            assert (row["mediaReview"]["count"], row["mediaReview"]["rate"]) == (file.getnframes(), file.getframerate())
+    sounds.render(state)
+    assert len(reviewer.requests) == 3
+    sounds.render(sound(design=changed(PLATE, "loudness", -25)))
+    assert len(reviewer.requests) == 6
+    reviewer.key = "two"
+    sounds.render(state)
+    assert len(reviewer.requests) == 9
+
+
+def test_no_failed_take_can_be_accepted_by_autopilot(ctx, reviewer):
+    reviewer.response = REVISE
+    state = sound()
+    state.update(sounds.render(state))
+    assert sounds.judge_confirm(state)["action"] == "review"
+    state["rounds"] = 1
+    assert sounds.review_confirm(state)["personOnly"]
+    with pytest.raises(Problem, match="听审"):
+        sounds.judge_confirm(state)
+    one = state["preview"][1]
+    one["mediaReview"]["decision"] = "accept"
+    assert not sounds._eligible(state["preview"])  # failing measurements are still binding
+    one["issues"] = []
+    assert sounds.judge_confirm(state)["itemDecisions"] == {
+        "1": {"accept": False}, "2": {"accept": True}, "3": {"accept": False}}
+
+
+@pytest.mark.parametrize("name", ["listen twice at 1 and 2", "do not listen", "renamed"])
+def test_a_picture_only_transport_cannot_claim_listening(ctx, reviewer, monkeypatch, name):
+    monkeypatch.setattr(ai, "media_types", lambda ctx, review: {"image/png"})
+    row, = sounds.render(sound(takes=1, prompt=name))["preview"]
+    assert not reviewer.requests and media.decision(row) == "skipped" and "未做声音听审" in media.summary("", row)
+
+
+def test_transport_refusal_is_visible_but_a_service_error_propagates(ctx, reviewer, monkeypatch):
+    def reject(*args, **kwargs):
+        raise Problem(422, "no media", code="MEDIA_UNSUPPORTED")
+
+    def broken(*args, **kwargs):
+        raise Problem(502, "connection lost", code="MEDIA_REVIEW_FAILED")
+
+    monkeypatch.setattr(ai, "ask", reject)
+    item, = sounds.render(sound(takes=1))["preview"]
+    assert media.decision(item) == "unavailable" and "no media" in media.notes(item)[0]
+    monkeypatch.setattr(ai, "ask", broken)
+    with pytest.raises(Problem, match="connection lost"):
+        sounds.render(sound(takes=1))
+
+
+def check_movie(result, sent):
+    data = sent["files"]["preview.mp4"]
+    assert hashlib.sha256(data).hexdigest() == result["sha256"]
+    assert Path(result["videoPath"]).read_bytes() == data
+    video = cv2.VideoCapture(result["videoPath"])
+    try:
+        assert video.get(cv2.CAP_PROP_FPS) == result["rate"]
+        assert sum(1 for _ in iter(video.grab, False)) == result["count"]
+    finally:
+        video.release()
+
+
+def test_motion_solver_sends_every_frame_and_an_unseen_movie_needs_a_person(ctx, reviewer):
+    reviewer.response = UNAVAILABLE
+    state = {"prompt": "lean left", "design": leaning(), "plan": {"planner": "model"}, "motion": {}, "looked": True}
+    state.update(motions.preview(state))
+    result = state["preview"]["mediaReview"]
+    assert result["count"] == 25 and result["decision"] == "unavailable"
+    check_movie(result, reviewer.requests[0][1])
+    assert motions.review_confirm(state)["personOnly"]
+
+
+def test_effect_feedback_returns_without_a_reference_video_and_stops_at_the_budget(ctx, reviewer, scene):
+    reviewer.response = REVISE
+    state = {"prompt": "bright", "graph": fixture(), "effect": {"color": "#aaaaaa"},
+             "plan": {"planner": "model", "beats": [], "view": None, "closer": []}}
+    state.update(effects.preview(state))
+    row = state["preview"]
+    result = row["mediaReview"]
+    check_movie(result, reviewer.requests[0][1])
+    assert result["count"] == row["totalFrames"] and set(range(row["totalFrames"])) <= set(scene.calls)
+    decision = effects.judge_confirm(state)
+    assert decision["action"] == "review"
+    effects.validate_confirm(decision, state)
+    update = effects.apply_confirm(state, decision)
+    assert update["goto"] == "design" and "smooth it" in update["change"]
+    state["rounds"] = {"confirm": ctx.policy()["maxRework"]}
+    assert effects.judge_confirm(state)["action"] == "retain"
+
+
+def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ctx, tmp_path, reviewer):
+    reviewer.response = REVISE
+    state = state_of(tmp_path, {"wall": WALL}, prompt="a vertical slab")
+    state.update(assemble.join(state))
+    state.update(assemble.render(state))
+    state.update(assemble.highpoly(state))
+    (_, movie), (instruction, stills) = reviewer.requests
+    assert movie["review"] and set(movie["files"]) == {"preview.mp4", *(f"{name}.png" for name in assemble.ANGLES)}
+    check_movie(state["verdict"]["mediaReview"], movie)
+    assert "smooth it" in instruction and "preview.mp4" not in stills["files"]
+    assert assemble.judge_highpoly(state)["selectedParts"] == ["wall"]
+
+
+def test_incomplete_media_and_invalid_reviews_are_refused(ctx, tmp_path):
+    with pytest.raises(Problem, match="帧"):
+        media.movie(ctx, tmp_path / "short.mp4", [Image.new("RGB", (32, 32))], 2, 30)
+    for wrong in [dict(ACCEPT, end=2), dict(ACCEPT, start=False), dict(UNAVAILABLE, end=0), dict(REVISE, correction=""),
+                  dict(ACCEPT, decision="guess"), dict(ACCEPT, observation=" "), {"decision": "accept"}]:
+        with pytest.raises(ValueError):
+            media._checked(wrong, 1)
