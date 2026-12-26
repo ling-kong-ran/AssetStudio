@@ -1,5 +1,6 @@
 import { test, type Page } from '@playwright/test'
-import { expect, openDesign, openWorkshop } from './fixtures/vfxWorkshop'
+import { design } from './fixtures/vfxDesigns'
+import { expect, openDesign, openWorkshop, runCommand } from './fixtures/vfxWorkshop'
 
 // The VFX workshop's scene: instances of an effect, the time cursor, the moving anchor, saved scenes and the
 // narrow layout. The workshop carries no finished effects (they are cloud presets, tests/vfx-cloud-library.spec.ts), so
@@ -68,6 +69,68 @@ test('拖放在地面落点创建独立实例，修改单条轨道可以撤回',
   await page.getByRole('button', { name: '撤销', exact: true }).click()
   await expect(second).toBeVisible()
   await expect.poll(() => readItems(page)).toEqual(initial)
+})
+
+test('内容与画布独立，跳尾按实际帧数，隐藏后不可播放', async ({ page }) => {
+  await openWorkshop(page)
+  const play = page.getByRole('button', { name: '播放场景', exact: true })
+  await expect(play).toBeDisabled()
+  await openDesign(page, 'shield', '测试护盾')
+  await expect(track(page)).toBeVisible()
+  const length = design('shield').design.phases.reduce((n, p) => n + p.frames * p.repeats, 0)
+  const cursor = page.getByRole('slider', { name: '时间游标' })
+  await page.getByRole('button', { name: '跳到结尾', exact: true }).click()
+  await expect(cursor).toHaveValue(String(length - 1))
+  await expect(page.getByLabel('当前时间码')).toContainText((length / 30).toFixed(2) + ' s')
+  await expect.poll(async () => (await readItems(page)).length).toBe(1)
+  const item = (await readItems(page))[0]
+  await runCommand(page, { type: 'item.update', id: item.id, patch: { startFrame: 184 } })
+  await page.getByRole('button', { name: '跳到结尾', exact: true }).click()
+  await expect(cursor).toHaveValue(String(183 + length))
+  await page.getByRole('button', { name: '隐藏 测试护盾', exact: true }).click()
+  await expect(play).toBeDisabled()
+})
+
+test('短特效按内容末帧停止，不播放画布余量', async ({ page }) => {
+  await openWorkshop(page)
+  await openDesign(page, 'melee_slash', '短段')
+  await expect(track(page, '短段')).toBeVisible()
+  const output = page.getByLabel('当前时间码')
+  const cursor = page.getByRole('slider', { name: '时间游标' })
+  const loop = page.getByRole('button', { name: '循环播放', exact: true })
+  if (await loop.getAttribute('aria-pressed') === 'true') await loop.click()
+  await expect(output).toContainText('0.87 s · 26 帧')
+  await expect(cursor).toHaveAttribute('max', '179')
+  await page.getByRole('button', { name: '播放场景', exact: true }).click()
+  await expect(cursor).toHaveValue('25')
+  await expect(page.getByRole('button', { name: '播放场景', exact: true })).toBeVisible()
+  await expect(output).toContainText('00:25')
+})
+
+test('特效后台更新保留声音输入、焦点与已上传附件', async ({ page }) => {
+  await openWorkshop(page)
+  const sound = page.getByRole('button', { name: '音效工坊', exact: true })
+  await sound.click()
+  const input = page.getByRole('textbox', { name: '音效 AI 指令栏' })
+  await input.fill('保留起音，缩短尾音')
+  await page.locator('.sfx-composer input[type=file]').first().setInputFiles({
+    name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('现场听感')
+  })
+  await expect(page.locator('.sfx-composer')).toContainText('notes.txt')
+  await input.focus()
+  await input.dispatchEvent('compositionstart')
+  for (const noteId of ['one', 'two']) {
+    for (const active of [true, false])
+      await runCommand(page, { type: 'ai.live.status', scope: 'vfx', noteId, active, frame: 23 })
+  }
+  await expect(input).toBeFocused()
+  await input.dispatchEvent('compositionend')
+  await expect(input).toHaveValue('保留起音，缩短尾音')
+  await page.getByRole('button', { name: '特效工坊', exact: true }).click()
+  await expect(input).not.toBeVisible()
+  await sound.click()
+  await expect(input).toHaveValue('保留起音，缩短尾音')
+  await expect(page.locator('.sfx-composer')).toContainText('notes.txt')
 })
 
 test('时间游标可逐帧定位，播放后可以暂停', async ({ page }) => {

@@ -609,17 +609,17 @@ def get_active_llm_config(store: Store | None) -> dict[str, Any] | None:
     chosen = next((p for p in listing["providers"] if p["capability"] == "dialogue" and p["id"] == listing["activeLlm"]), None)
     if chosen is None:
         raise Problem(503, tr("选用的对话渠道已经不在了，请在「AI 渠道」里重新选择"), code="CHANNEL_UNUSABLE")
-    return _dialogue_config(store, chosen)
+    return dialogue_config(store, chosen)
 
 
 def get_reviewer_config(store: Store | None) -> dict[str, Any] | None:
     """Who looks at pictures for a review: the vision channel that is set up, or the active dialogue model without one."""
     chosen = next((p for p in list_ai_providers(store)["providers"]
                    if p["capability"] == "multimodal" and p["enabled"] and (p["configured"] or p.get("keyError"))), None)
-    return _dialogue_config(store, chosen) if chosen else get_active_llm_config(store)
+    return dialogue_config(store, chosen) if chosen else get_active_llm_config(store)
 
 
-def _dialogue_config(store: Store | None, chosen: dict[str, Any]) -> dict[str, Any]:
+def dialogue_config(store: Store | None, chosen: dict[str, Any]) -> dict[str, Any]:
     if chosen.get("keyError"):
         raise Problem(503, chosen["keyError"], code="CHANNEL_UNUSABLE")
     if chosen["requiresKey"] and not chosen["configured"]:

@@ -42,6 +42,8 @@ export interface AgentCliOption {
   label: string;
   installed: boolean;
   configured?: boolean;
+  mediaTransport?: string;
+  negotiatedMedia?: string[];
 }
 
 export interface SystemState {
@@ -128,6 +130,8 @@ export default function AppBar({
     ...(installedClis.length > 0
       ? installedClis.map((c): MenuEntry => ({
           label: c.label,
+          meta: c.mediaTransport && [c.mediaTransport, c.negotiatedMedia?.length
+            ? t("会话协商 {formats}", { formats: c.negotiatedMedia.join(", ") }) : t("音视频未验证")].join(" · "),
           checked: system.agentPreferredCli === c.id,
           onSelect: () => onSelectAgentCli(c.id),
         }))

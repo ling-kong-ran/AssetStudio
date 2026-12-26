@@ -70,6 +70,9 @@ interface Props {
   onToggleNotes: () => void;
   onSelectNote: (note: FrameNote) => void;
   lastFrame: number;
+  length: number;
+  reviewPause: boolean;
+  onReviewPause: (value: boolean) => void;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, Math.round(value)));
@@ -99,12 +102,19 @@ function track(e: ReactPointerEvent, last: number, lane: Element | null | undefi
 export default function Timeline({
   items, selectedId, activeLayerId, soloLayerId, frame, playing, loop, seek, togglePlay, toggleLoop, select, toggleVisible,
   onDispatchCommand, onSelectLayer, onSoloLayer, onSetLayer, onArrangeCompare, onStackCenter, onBeginEdit, onUpdatePreview,
-  onCommitEdit, onNotify, notes, notesOpen, onToggleNotes, onSelectNote, lastFrame,
+  onCommitEdit, onNotify, notes, notesOpen, onToggleNotes, onSelectNote, lastFrame, length, reviewPause, onReviewPause,
 }: Props) {
   const t = useT();
   // While an effect is dragged the scale stays, or its bar would run away from the pointer.
   const [held, setHeld] = useState<number | null>(null);
   const last = held ?? lastFrame;
+  const end = Math.max(0, length - 1);
+  const selectedGraph = items.find((item) => item.id === selectedId)?.vfx;
+  const info = [
+    length ? timecode(end) : "—", FPS + " fps",
+    t("画布 {s} s", { s: ((lastFrame + 1) / FPS).toFixed(2) }),
+    selectedGraph && t("选中 {s} s", { s: (previewLength(selectedGraph.design) / FPS).toFixed(2) }),
+  ].filter(Boolean).join(" · ");
   const clampFrame = (value: number) => clamp(value, 0, last);
   const at = (value: number) => Math.min(1, value / last) * 100 + "%";
   const clientXToFrame = (clientX: number, rect: DOMRect) => (rect.width <= 0 ? 0 : clampFrame(((clientX - rect.left) / rect.width) * last));
@@ -271,6 +281,7 @@ export default function Timeline({
             className="transport-play"
             title={playing ? t("暂停场景") : t("播放场景")}
             aria-label={playing ? t("暂停场景") : t("播放场景")}
+            disabled={!length}
             onClick={togglePlay}
           >
             {playing ? <Pause /> : <Play />}
@@ -278,14 +289,14 @@ export default function Timeline({
           <button
             title={t("下一帧")}
             aria-label={t("下一帧")}
-            onClick={() => seek(frame + 1)}
+            onClick={() => seek(Math.min(end, frame + 1))}
           >
             <StepForward />
           </button>
           <button
             title={t("跳到结尾")}
             aria-label={t("跳到结尾")}
-            onClick={() => seek(last)}
+            onClick={() => seek(end)}
           >
             <ChevronLast />
           </button>
@@ -299,8 +310,8 @@ export default function Timeline({
             <Repeat2 />
           </button>
         </div>
-        <output aria-label={t("当前时间码")} className="timecode">
-          {timecode(frame)} <small>/ 05:29</small>
+        <output aria-label={t("当前时间码")} className="timecode" title={info}>
+          {timecode(frame)} <small>/ {t("{s} s · {n} 帧", { s: (length / FPS).toFixed(2), n: String(length) })}</small>
         </output>
       </header>
       <div
@@ -335,7 +346,13 @@ export default function Timeline({
                   label: playing ? t("暂停播放") : t("开始播放"),
                   icon: playing ? <Pause size={13} /> : <Play size={13} />,
                   shortcut: "Space",
+                  disabled: !length,
                   onClick: togglePlay,
+                },
+                {
+                  label: t("评审循环停顿 0.5 s"),
+                  icon: reviewPause ? <Pause size={13} /> : <Play size={13} />,
+                  onClick: () => onReviewPause(!reviewPause),
                 },
                 {
                   label: loop ? t("关闭循环播放") : t("开启循环播放"),
@@ -376,9 +393,9 @@ export default function Timeline({
                   onClick: () => seek(0),
                 },
                 {
-                  label: t("跳到结尾 (F{frame})", { frame: String(last) }),
+                  label: t("跳到结尾 (F{frame})", { frame: String(end) }),
                   icon: <ChevronLast size={13} />,
-                  onClick: () => seek(last),
+                  onClick: () => seek(end),
                 },
               ]);
             }}

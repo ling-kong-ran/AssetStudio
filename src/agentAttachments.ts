@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiJson } from "./coreApi";
 import { t } from "./i18n";
 
@@ -133,23 +133,59 @@ export function toAttachmentPayloads(items: AgentAttachment[]): AgentAttachmentP
   return items.map(({ id, name, path, size, mime, kind }) => ({ id, name, path, size, mime, kind }));
 }
 
-export function useAgentAttachments(options?: { onError?: (msg: string) => void }) {
+// Only the daemon's scoped file references survive a reload, never thumbnails or file data.
+function readDraft(key?: string): { files: AgentAttachment[]; error?: string } {
+  if (!key) return { files: [] };
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    if (!Array.isArray(value) || !value.every((item) => item && typeof item.id === "string" &&
+      typeof item.name === "string" && typeof item.path === "string" && typeof item.size === "number" &&
+      typeof item.mime === "string" && typeof item.kind === "string")) throw new Error(t("文件信息无效"));
+    return { files: value };
+  } catch (error) { return { files: [], error: String(error) }; }
+}
+
+export function useAgentAttachments(options?: { onError?: (msg: string) => void; draftKey?: string }) {
   const onErrorRef = useRef(options?.onError);
   onErrorRef.current = options?.onError;
-  const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const kept = useRef<AgentAttachment[]>([]); // the list as it is now, for uploads that are still running
-  const running = useRef(0);
+  const key = options?.draftKey && options.draftKey + ".files";
+  const draft = useMemo(() => {
+    const value = readDraft(key);
+    return { current: value.files, error: value.error, running: 0 };
+  }, [key]);
+  const [, refresh] = useState(0);
+  const kept = draft;
+  const attachments = draft.current;
+  const uploading = draft.running > 0;
+  useEffect(() => {
+    if (draft.error) onErrorRef.current?.(draft.error);
+    if (!key) return;
+    const reload = (event: Event) => {
+      const change = (event as CustomEvent).detail;
+      if (change.key === key && change.source !== draft) {
+        draft.current = change.files;
+        refresh((n) => n + 1);
+      }
+    };
+    window.addEventListener("studio:draft-files", reload);
+    return () => window.removeEventListener("studio:draft-files", reload);
+  }, [key, draft]);
   const keep = useCallback((files: AgentAttachment[]) => {
     kept.current = files;
-    setAttachments(files);
-  }, []);
+    refresh((n) => n + 1);
+    if (!key) return;
+    try {
+      if (files.length) sessionStorage.setItem(key, JSON.stringify(toAttachmentPayloads(files)));
+      else sessionStorage.removeItem(key);
+      window.dispatchEvent(new CustomEvent("studio:draft-files", { detail: { key, source: kept, files } }));
+    } catch (error) { onErrorRef.current?.(String(error)); }
+  }, [key, kept]);
 
   const addFiles = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
-      running.current += 1;
-      setUploading(true);
+      draft.running += 1;
+      refresh((n) => n + 1);
       const problems: string[] = [];
       for (const f of files) {
         try {
@@ -159,8 +195,8 @@ export function useAgentAttachments(options?: { onError?: (msg: string) => void 
           problems.push(err instanceof Error ? err.message : String(err));
         }
       }
-      running.current -= 1;
-      setUploading(running.current > 0);
+      draft.running -= 1;
+      refresh((n) => n + 1);
       if (problems.length > 0) onErrorRef.current?.(problems.join("\n"));
     },
     [keep],

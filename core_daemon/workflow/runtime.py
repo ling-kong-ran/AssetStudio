@@ -131,10 +131,14 @@ def _elapsed(intervals: list[tuple[float, float]]) -> float:
     return round(total, 3)
 
 
+# Approximate working set of one agent with a Blender instance, in GiB.
+WORKER_GIB = 2.5
+
+
 def workers_for(memory_gb: float | None) -> int:
     """How many steps run at once: as many as the settings allow, fewer where the memory is small. Each may be an agent CLI with a
     Blender of its own: about 2.5 GB together."""
-    return min(const("together.agents"), 4 if memory_gb is None else max(2, int(memory_gb / 2.5)))
+    return min(const("together.agents"), 4 if memory_gb is None else max(2, int(memory_gb / WORKER_GIB)))
 
 
 class _TakeTurns:
@@ -172,6 +176,16 @@ class _TakeTurns:
         with self._cond:
             self._at_work -= 1
             self._cond.notify_all()
+
+    def snapshot(self) -> dict[str, Any]:
+        """A task waiting on children or a decision has already released its worker."""
+        with self._cond:
+            active, limit = self._at_work, self._most()
+            pending = sum(len(tasks) for tasks in self._ready.values())
+        free = available_memory_gb()
+        return {"active": active, "limit": limit, "pending": pending,
+                "availableGiB": None if free is None else round(free, 2),
+                "lowMemory": None if free is None else free < WORKER_GIB}
 
     def empty(self) -> bool:
         with self._cond:
@@ -231,16 +245,22 @@ class RunCtx:
         return Path(self.store.root) / "workflow_runs" / _safe_name(self.root_run_id)
 
     @property
+    def selection(self) -> dict[str, Any]:
+        return (self.records.run(self.root_run_id).get("input") or {}).get("_selection", {})
+
+    @property
     def program(self) -> str | None:
         """Every child, continuation and review keeps to the program the run was started with."""
-        named = (self.records.run(self.root_run_id).get("input") or {}).get("cli")
+        named = self.selection.get("cli") or (self.records.run(self.root_run_id).get("input") or {}).get("cli")
         return None if named == "auto" else named or None
 
     @property
     def models(self) -> dict[str, str]:
-        """The model a run was started with, by the name of its program. Only Codex has one: we do not read its settings file."""
-        model = (self.records.run(self.root_run_id).get("input") or {}).get("cliModel")
-        return {"codex": model} if model else {}
+        """The model a run was started with, keyed by the explicitly selected program."""
+        data = self.records.run(self.root_run_id).get("input") or {}
+        saved = data.get("_selection", {})
+        model, cli = saved.get("model") or data.get("cliModel"), saved.get("cli") or data.get("cli")
+        return {cli: model} if cli and model else {}
 
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
@@ -651,7 +671,7 @@ class WorkflowRuntime:
         self._arrive(run["run_id"])
         snap = graph.get_state(cfg)
         if snap.created_at is None:
-            return _json_field(run, "input", {})
+            return {k: v for k, v in _json_field(run, "input", {}).items() if k != "_selection"}
         failed = next((task for task in snap.tasks if task.error is not None), None)
         if failed and not snap.next:
             # The step has its result, but choosing the next one failed. The choice is made again with the result it saved.
@@ -937,11 +957,15 @@ class WorkflowRuntime:
         policy: dict[str, Any] | None = None, locale: str | None = None,
     ) -> dict[str, Any]:
         defn = registry.get(workflow)
+        if "_selection" in input:
+            raise Problem(422, tr("任务参数无效"))
         given = {**defn.defaults, **input}
         prepared = defn.prepare(self.store, given) if defn.prepare else given
         chosen = policy_rules.clean_policy(
             policy if policy is not None else policy_rules.default_policy(self.records, workflow), defn
         )
+        if not defn.package and defn.domain in {"vfx", "model_3d", "motion", "sfx"}:
+            prepared = {**prepared, "_selection": ai.selection_for_run(self.store, prepared)}
         return self._begin(defn, prepared, chosen, title or defn.label, projects.resolve_write_project(self.store, project), locale or current_locale())
 
     @_tree_control
@@ -956,8 +980,14 @@ class WorkflowRuntime:
         if not defn.takes_input_of(run["workflow_version"]):
             raise Problem(409, tr("这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次"),
                           code="WORKFLOW_VERSION_CHANGED")
-        given = {**_handed_over(given, cli), **(input or {})}
+        saved = given.get("_selection")
+        if "_selection" in (input or {}):
+            raise Problem(422, tr("任务参数无效"))
+        given = {**_handed_over(given, None if saved else cli), **(input or {})}
+        given.pop("_selection", None)
         prepared = defn.prepare(self.store, given) if defn.prepare else given
+        if saved:
+            prepared = {**prepared, "_selection": saved}
         return self._begin(defn, prepared, policy_rules.clean_policy(_json_field(run, "policy", {}), defn),
                            run["title"], projects.resolve_write_project(self.store, run["project_id"]), run.get("locale"))
 
@@ -973,7 +1003,7 @@ class WorkflowRuntime:
         )
         self._roots[run_id] = run_id
         self._emit(run_id, "run_status", {"status": "queued"})
-        self._dispatch(run_id, prepared)
+        self._dispatch(run_id, {k: v for k, v in prepared.items() if k != "_selection"})
         return self._need(run_id)
 
     @_tree_control
@@ -1090,7 +1120,7 @@ class WorkflowRuntime:
         if any(move.index is not None for move in moves):  # the runs above are past this part and would go back
             self._need_open(run)
         given = _json_field(root, "input", {})
-        if run["status"] in RECOVERABLE and (changed := _handed_over(given, cli)) != given:
+        if run["status"] in RECOVERABLE and "_selection" not in given and (changed := _handed_over(given, cli)) != given:
             self.records.update_run(root["run_id"], input=changed)
             self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=ai.list_programs(self.store)["clis"][cli]["label"])})
         if moves:
@@ -1470,9 +1500,11 @@ class WorkflowRuntime:
             "assetId": run.get("final_asset_id"), "error": run.get("error"), "createdAt": run["created_at"],
             "updatedAt": run["updated_at"], "mode": self._policy_of(root)["mode"],
             "paid": run["package"] is not None,
+            "selection": (run.get("input") or {}).get("_selection"),
             "recoverable": fits and status in RECOVERABLE and not ended, "ended": ended,
             "restartable": defn is not None and defn.takes_input_of(run["workflow_version"]),
             "pending": len(self.records.pending_interrupts(root)),
+            **({"workers": self._queue.snapshot()} if status in ("queued", "running", "waiting_children", "waiting_human") else {}),
             "passed": digest.get("passed") if digest else None,
         }
 

@@ -235,6 +235,8 @@ def list_cli_capabilities(store: Store | None) -> dict[str, Any]:
         clis[name] = {
             "id": name, "label": program.label, "binary": binary or program.binaries[0], "binaries": list(program.binaries),
             "installed": bool(path), "path": path, **_permission(name, settings),
+            "mediaTransport": "ACP" if program.acp else "CLI",
+            "negotiatedMedia": ["audio/wav", "video/mp4"] if program.acp else [],
         }
     command = settings["customCliCommand"]
     path = _custom_path(command)

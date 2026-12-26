@@ -16,6 +16,10 @@ export default function WorkflowLayer({ children, ...options }: Omit<SurfaceOpti
   return <WorkflowContext.Provider value={{ surface, setStarts }}>{children}</WorkflowContext.Provider>;
 }
 
+export function useFollowedRun() {
+  return useContext(WorkflowContext)?.surface.wf.run?.id;
+}
+
 /** The workshop's box tells the layer what it would start now. */
 export function useStartsNext(starts: WorkflowStarts): void {
   const setStarts = useContext(WorkflowContext)?.setStarts;

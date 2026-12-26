@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, CircleDashed, Pause, Play, RotateCcw, Square 
 import { useT } from "../i18n";
 import GoBack, { hearsAnything } from "./GoBack";
 import { Popover } from "./Popover";
-import { ExportedNote } from "./RunUse";
+import { ExportedNote } from "./RunControls";
 import type { WorkflowChild, WorkflowNode } from "./types";
 import type { WorkflowController } from "./useWorkflow";
 

@@ -3,11 +3,12 @@ import { Loader2, Paperclip, Plus, Send, Sparkles, X } from "lucide-react";
 import { AttachmentChip } from "./AttachmentChip";
 import { extractFilesFromTransfer, hasDraggedFiles, toAttachmentPayloads, useAgentAttachments } from "./agentAttachments";
 import { useT } from "./i18n";
-import { chosenWorkflow, useWorkflowChoice } from "./workflow/definitions";
+import { projectDraftKey } from "./projects";
+import { STANDARD_VFX, chosenWorkflow, useWorkflowChoice } from "./workflow/definitions";
 import { startStudioRun } from "./workflow/start";
 import { useTabChoice } from "./workflow/tabChoice";
 import type { WorkflowDomain, WorkflowRunDetail } from "./workflow/types";
-import { useStartsNext, WorkflowSlot } from "./workflow/WorkflowLayer";
+import { useFollowedRun, useStartsNext, WorkflowSlot } from "./workflow/WorkflowLayer";
 import { WorkflowSelect } from "./workflow/WorkflowPicker";
 import StartForm, { useStartForm } from "./workflow/StartForm";
 
@@ -83,7 +84,7 @@ export function WorkshopComposer({
   const t = useT();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
-  const files = useAgentAttachments({ onError: setStartError });
+  const [assembly, setAssembly] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const target = activeTarget?.key;
   const [detachedFor, setDetachedFor] = useTabChoice(associationKey, "");
@@ -96,6 +97,28 @@ export function WorkshopComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typed = useRef(prompt);
   typed.current = prompt;
+  const run = useFollowedRun();
+  const draftKey = projectDraftKey("composer." + JSON.stringify([workshop, run ?? null, detached ? null : target ?? null]));
+  const files = useAgentAttachments({ onError: setStartError, draftKey });
+  const priorKey = useRef<string | null>(null);
+  const activeKey = useRef(draftKey);
+  activeKey.current = draftKey;
+  // Restore on explicit changes of task/target. Never rewrite a controlled input on a status update.
+  useEffect(() => {
+    const previous = priorKey.current;
+    priorKey.current = draftKey;
+    try {
+      if (previous !== draftKey) {
+        const saved = sessionStorage.getItem(draftKey);
+        if (saved !== null || previous !== null) {
+          onPrompt(saved ?? "");
+          return;
+        }
+      }
+      if (prompt) sessionStorage.setItem(draftKey, prompt);
+      else sessionStorage.removeItem(draftKey);
+    } catch (error) { setStartError(String(error)); }
+  }, [draftKey, prompt, onPrompt]);
   const hasAttachments = files.attachments.length > 0 || files.uploading;
   const nonEmptyGroups = menuGroups.filter((g) => g.items.length > 0);
   const effectiveDetached = !activeTarget || detached;
@@ -151,11 +174,12 @@ export function WorkshopComposer({
       await startStudioRun(chosen, {
         prompt: text,
         attachments,
+        ...(chosen === STANDARD_VFX && assembly ? { assembly: "plan" } : {}),
         ...(Object.keys(about).length > 0 ? { context: about } : {}),
       }, (text || attachments[0].name).slice(0, 40));
       // What was typed in the meantime stays.
-      if (typed.current.trim() === text) onPrompt("");
-      files.clear();
+      if (activeKey.current === draftKey && typed.current.trim() === text) onPrompt("");
+      for (const file of attachments) files.remove(file.id);
     } catch (err) {
       setStartError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -231,6 +255,12 @@ export function WorkshopComposer({
             e.target.value = "";
           }}
         />
+        {workflow.chosen === STANDARD_VFX && (
+          <label className="wa-composer-option">
+            <input type="checkbox" checked={assembly} onChange={(event) => setAssembly(event.target.checked)} />
+            {t("分组件设计（会增加模型调用）")}
+          </label>
+        )}
         <form
           className="wa-composer-row"
           onSubmit={(e) => {

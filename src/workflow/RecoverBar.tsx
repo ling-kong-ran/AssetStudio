@@ -1,6 +1,6 @@
 import { CircleAlert, Play, RotateCcw } from "lucide-react";
 import { useT } from "../i18n";
-import { EndRunButton, RestartPaid } from "./RunUse";
+import { EndRunButton, RestartPaid } from "./RunControls";
 import { GateBar } from "./StageApprovalBar";
 import type { WorkflowController } from "./useWorkflow";
 

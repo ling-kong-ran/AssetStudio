@@ -1,3 +1,4 @@
+import { projectDraftKey } from "../projects";
 import { STUDIO_RUN_EVENT } from "./start";
 import { useDefinition } from "./definitions";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -166,9 +167,9 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
           // A reload must not jump to whichever run updated last. Resolve the
           // saved id against this project's list, never across projects.
           let preferred: string | null = null;
-          try { preferred = sessionStorage.getItem("asset-studio.run." + domain); } catch { /* optional */ }
+          try { preferred = sessionStorage.getItem(projectDraftKey("asset-studio.run." + domain)); } catch { /* optional */ }
           const runs = await workflowApi.runs(domain, preferred ? 150 : 12);
-          const found = runs.find(r => r.id === preferred && isActiveStatus(r.status)) ?? pickRun(runs);
+          const found = runs.find(r => r.id === preferred && isActiveStatus(r.status)) ?? (first ? pickRun(runs) : null);
           if (ctl.signal.aborted) return;
           setOffline(false);
           if (found) { setFollowId(found.id); return; }
@@ -183,7 +184,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   useEffect(() => {
     if (!run || run.domain !== domain) return;
     try {
-      const key = "asset-studio.run." + domain;
+      const key = projectDraftKey("asset-studio.run." + domain);
       if (isActiveStatus(run.status)) sessionStorage.setItem(key, run.id);
       else if (sessionStorage.getItem(key) === run.id) sessionStorage.removeItem(key);
     } catch { /* private mode */ }
@@ -210,7 +211,12 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
       try {
         const d = await workflowApi.run(id);
         detailFails = 0;
-        if (alive()) { lastFetchAt = Date.now(); setRun(d); setOffline(false); }
+        if (alive()) {
+          if (d.id !== id || d.domain !== domain) throw new Error("Workflow identity mismatch");
+          lastFetchAt = Date.now();
+          setRun((prev) => prev?.id === id && prev.updatedAt > d.updatedAt ? prev : d);
+          setOffline(false);
+        }
       } catch (err) {
         if (alive() && (err as { status?: number }).status === 404) { setRun(null); setFollowId(null); }
         // This may have been the last event for a long time: read again until the page shows it.
@@ -236,6 +242,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
         try {
           const d = await workflowApi.run(id);
           if (!alive()) return;
+          if (d.id !== id || d.domain !== domain) throw new Error("Workflow identity mismatch");
           lastFetchAt = Date.now();
           setRun(d);
           setLoading(false);
@@ -300,7 +307,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   }, []);
 
   const adopt = useCallback((next: WorkflowRunDetail | undefined) => {
-    if (next && mounted.current && next.id === runRef.current?.id) setRun(next);
+    if (next && mounted.current && next.id === runRef.current?.id && next.updatedAt >= runRef.current.updatedAt) setRun(next);
     refetch.current();
   }, []);
 

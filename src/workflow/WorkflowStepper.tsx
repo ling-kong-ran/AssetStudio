@@ -6,7 +6,7 @@ import { clock, ModePicker, modeLabel } from "./ui";
 import GoBack, { hearsAnything } from "./GoBack";
 import { StageOutputs } from "./NodeOutputs";
 import { PartList, partsWith } from "./PartActions";
-import { ExportedNote, UseChip } from "./RunUse";
+import { ExportedNote, UseChip } from "./RunControls";
 import { whoOf } from "./WorkflowChart";
 import type { WorkflowFlow } from "./flow";
 import type { WorkflowController } from "./useWorkflow";

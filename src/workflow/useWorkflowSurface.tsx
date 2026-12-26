@@ -183,7 +183,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     } else if (run.status === "completed") {
       const target = run.digest?.qualityTarget as Record<string, unknown> | undefined;
       if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
-        extra.push(<ModelQuality key="quality" target={target} />);
+        extra.push(<ModelQuality key="quality" target={target} runId={run.id} />);
       }
       if (run.passed === false) {
         const reasons = Array.isArray(run.digest?.reasons) ? (run.digest!.reasons as unknown[]).filter((x): x is string => typeof x === "string") : [];
