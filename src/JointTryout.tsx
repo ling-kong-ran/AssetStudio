@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AlertTriangle, ChevronDown, GripVertical, Pause, Play, RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, Pause, Play, RotateCcw } from "lucide-react";
 import { apiJson } from "./coreApi";
 import { formatList, formatNumber, useT } from "./i18n";
 import type { ViewerJointApi } from "./ModelViewer";
@@ -7,6 +7,7 @@ import {
   clampJointValue, formatJointValue, hitsAt, jointKindLabel, jointLimits, jointStep, sweepPhase, sweepValue,
   trackSegments, type CheckedJoint, type JointValues,
 } from "./modelJoints";
+import NumField from "./shell/NumField";
 
 // One back-and-forth (or one wheel turn) per period for every joint, so a screen recording loops.
 const DEMO_PERIOD_S = 4.5;
@@ -148,59 +149,14 @@ export function useJointTryout(
   };
 }
 
-/** Number field of a joint row: grip to scrub, typed value, unit. */
+/** Number field of a joint row, in the unit of its readout. The whole travel is 240 px of dragging. */
 function JointValueField({ joint, value, label, onChange }: {
   joint: CheckedJoint; value: number; label: string; onChange: (v: number) => void;
 }) {
-  const { number, unit } = jointReadout(joint, value);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [scrubbing, setScrubbing] = useState(false);
-  const drag = useRef<{ x: number; start: number } | null>(null);
-  const [lo, hi] = jointLimits(joint);
-  const perPx = (hi - lo) / 240;
-  const scale = joint.type === "slide" ? 100 : 1;
-  const commit = () => {
-    if (draft === null) return;
-    const parsed = Number(draft.replace(/\s/g, "").replace(",", "."));
-    if (Number.isFinite(parsed)) onChange(parsed / scale);
-    setDraft(null);
-  };
-  const down = (e: ReactPointerEvent<HTMLSpanElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, start: value };
-    setScrubbing(true);
-  };
-  const move = (e: ReactPointerEvent<HTMLSpanElement>) => {
-    if (!drag.current) return;
-    onChange(drag.current.start + (e.clientX - drag.current.x) * perPx);
-  };
-  const up = () => {
-    drag.current = null;
-    setScrubbing(false);
-  };
+  const [lo, hi] = jointLimits(joint), scale = joint.type === "slide" ? 100 : 1;
   return (
-    <span className={"nf cmp" + (scrubbing ? " is-scrub" : "")}>
-      <span className="scrub" aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <GripVertical className="i" />
-      </span>
-      <input
-        className="v"
-        type="text"
-        inputMode="decimal"
-        aria-label={label}
-        value={draft ?? number}
-        onFocus={(e) => { setDraft(number); requestAnimationFrame(() => e.target.select()); }}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") { commit(); (e.target as HTMLInputElement).blur(); }
-          if (e.key === "Escape") { setDraft(null); (e.target as HTMLInputElement).blur(); }
-        }}
-      />
-      <span className={"u" + (unit === "°" ? " deg" : "")}>{unit}</span>
-    </span>
+    <NumField label={label} compact late value={value * scale} unit={jointReadout(joint, value).unit} digits={1} step={jointStep(joint) * scale}
+      perPixel={((hi - lo) * scale) / 240} onChange={(v) => onChange(v / scale)} />
   );
 }
 

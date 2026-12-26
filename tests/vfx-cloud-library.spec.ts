@@ -28,7 +28,8 @@ test("未登录：说明要登录，缩略图和名称仍可见，点用时说�
   await expect(tile(page, "免费护盾")).toBeVisible();
   await expect(tile(page, "点数护盾")).toBeVisible();
   const picture = tile(page, "免费护盾").locator("img");
-  await expect(picture).toHaveAttribute("src", /\/production\/presets\/vfx\.free_shield\/thumbnail$/);
+  // Through the app's own connection: the packaged app has no address that a picture could be loaded from.
+  await expect(picture).toHaveAttribute("src", /^blob:/);
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
   await expect(tile(page, "免费护盾")).toContainText("需登录");
   await expect(tile(page, "点数护盾")).toContainText("需登录");

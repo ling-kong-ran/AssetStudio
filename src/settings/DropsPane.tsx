@@ -11,7 +11,8 @@ import {
   promptAccountLogin,
   type PresetEntry,
 } from "../presets";
-import { VFX_PRESETS_ROUTE, type VfxPreset } from "../vfxPresets";
+import { presetThumbUrl, VFX_PRESETS_ROUTE, type VfxPreset } from "../vfxPresets";
+import { useDaemonImage } from "../workflow/ui";
 import type { CommercialStatus, DropKind } from "./commercialTypes";
 import {
   InlineConfirm,
@@ -36,11 +37,11 @@ interface DropRow {
 const isPaidDrop = (p: PresetEntry) => Boolean(p.drop) && p.tier === "paid";
 
 function DropThumb({ kind, src }: { kind: DropKind; src?: string }) {
-  const [failed, setFailed] = useState(false);
+  const picture = useDaemonImage(src);
   return (
     <span className="sw-drop-thumb" aria-hidden="true">
-      {src && !failed ? (
-        <img src={src} alt="" onError={() => setFailed(true)} />
+      {picture ? (
+        <img src={picture} alt="" />
       ) : kind === "model" ? (
         <Box className="i sm" />
       ) : kind === "motion" ? (
@@ -132,7 +133,7 @@ export default function DropsPane({
     name: presetName(p),
     price: p.price ?? 0,
     owned: p.access === "granted",
-    thumbUrl: p.thumb && p.assetId ? `/__studio/api/production/presets/${encodeURIComponent(p.assetId)}/thumbnail` : undefined,
+    thumbUrl: presetThumbUrl(p),
     presetId: p.id,
     preset: p,
   });

@@ -75,7 +75,7 @@ function configure(server, watchBackend = false) {
       const host = req.headers.host ?? '';
       const isReadOnlyMedia =
         method === 'GET' &&
-        /^\/(?:public\/licence-terms|production\/master3d\/media\/|production\/motion\/audit-file\/|production\/sfx\/file\/|production\/presets\/[^/]+\/thumbnail|vfx\/textures\/|assets\/[^/]+\/thumbnail)/.test(
+        /^\/(?:public\/licence-terms|production\/master3d\/media\/|production\/motion\/audit-file\/|production\/sfx\/file\/|vfx\/textures\/)/.test(
           route,
         );
       if (

@@ -57,6 +57,32 @@ test("要一个特效，改图层的数值和曲线，向引擎和导演台发�
   await opacity.fill("0.6");
   await opacity.press("Enter");
   await expect.poll(async () => (await placed(page)).layers[0].look.opacity).toBe(0.6);
+  // Given up, or no number: the value stays. Left empty it is missing, and the design waits for it.
+  for (const [typed, key] of [["0.2", "Escape"], ["half", "Enter"]]) {
+    await opacity.fill(typed);
+    await opacity.press(key);
+    await expect(opacity).toHaveValue("0.6");
+  }
+  await opacity.fill("");
+  await opacity.press("Enter");
+  await expect(page.locator(".vfx-problems")).toContainText("补齐后才会生效");
+  await page.getByRole("button", { name: "放弃这次修改" }).click();
+  await expect(opacity).toHaveValue("0.6");
+  // Dragging shows the value on its way and hands it on when the handle is let go: three pixels are a tenth of its size.
+  const scrub = body.locator(".nf", { has: page.getByRole("textbox", { name: "不透明度", exact: true }) }).locator(".scrub");
+  await scrub.scrollIntoViewIfNeeded();
+  const grip = (await scrub.boundingBox())!;
+  await page.mouse.move(grip.x + 5, grip.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 14, grip.y + 5, { steps: 3 });
+  await expect(opacity).toHaveValue("0.63");
+  expect((await placed(page)).layers[0].look.opacity).toBe(0.6);
+  await page.mouse.up();
+  await expect.poll(async () => (await placed(page)).layers[0].look.opacity).toBe(0.63);
+  await opacity.press("ArrowDown");
+  await opacity.press("ArrowDown");
+  await opacity.press("ArrowDown");
+  await expect.poll(async () => (await placed(page)).layers[0].look.opacity).toBe(0.6);
   await body.locator(".prop", { hasText: "不透明度" }).getByRole("button", { name: "改为随时间变化" }).click();
   await expect.poll(async () => (await placed(page)).layers[0].look.opacity).toEqual([[0, 0.6], [1, 0.6]]);
   // A new part starts empty: until it is complete the form says what is missing and the design stays as it was.

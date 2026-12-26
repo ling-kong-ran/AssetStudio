@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ChevronDown, GripVertical, Plus, Spline, Trash2, X } from "lucide-react";
+import { ChevronDown, Plus, Spline, Trash2, X } from "lucide-react";
 import { useT } from "./i18n";
 import CurvePlot, { type CurveKey } from "./shell/CurvePlot";
+import NumField from "./shell/NumField";
 import { CheckRow, Prop, Select } from "./shell/Plate";
 import type { VfxGraph } from "./vfx";
 import type { VfxField, VfxFields, VfxFormat } from "./vfxFormat";
@@ -30,79 +31,26 @@ const useForm = () => useContext(Form)!;
 type Change = (value: unknown) => void;
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const tidy = (value: number) => Number(value.toPrecision(5));
-/** A useful step for a value of this size. */
-const stepFor = (value: number, whole: boolean) => (whole ? 1 : 10 ** (Math.floor(Math.log10(Math.max(Math.abs(value), 0.05))) - 1));
+/** The power of ten of a value; zero is taken as something small. */
+const sizeOf = (value: number, least: number) => Math.floor(Math.log10(Math.max(Math.abs(value), least)));
 
-/** One number. It is handed on when the edit is over: on Enter, on leaving the field, or when the scrub ends. */
+/**
+ * One number. It is handed on when the edit is over: on Enter, on leaving the field, or when the scrub ends. Values lie
+ * anywhere between thousandths and thousands: five digits are shown, and a step is a tenth of the value's own size.
+ */
 export function Num({ value, onChange, label, min, max, whole, unit, axis, wrong }: {
-  value: unknown; onChange: Change; label: string; min: number; max: number; whole?: boolean; unit?: string; axis?: string; wrong?: boolean;
+  value: unknown; onChange: Change; label: string; min: number; max: number; whole?: boolean; unit?: string; axis?: "x" | "y" | "z"; wrong?: boolean;
 }) {
   const { disabled } = useForm();
-  const [text, setText] = useState<string | null>(null);
-  const [scrub, setScrub] = useState<number | null>(null);
-  const from = useRef<{ x: number; value: number } | null>(null);
-  const fit = (n: number) => tidy(Math.min(max, Math.max(min, whole ? Math.round(n) : n)));
-  const done = () => {
-    if (text === null) return;
-    const typed = text.trim().replace(",", ".");
-    setText(null);
-    if (typed === "") {
-      if (isNumber(value)) onChange(null);
-      return;
-    }
-    const parsed = Number(typed);
-    if (Number.isFinite(parsed) && fit(parsed) !== value) onChange(fit(parsed));
-  };
-  const shown = scrub ?? value;
+  const number = isNumber(value) ? value : undefined, size = number ?? 0;
   return (
-    <span className={"nf cmp" + (scrub !== null ? " is-scrub" : "") + (wrong ? " is-invalid" : "")}>
-      <span className={"scrub " + (axis ?? "")} aria-hidden="true"
-        onPointerDown={(e) => {
-          if (e.button !== 0 || disabled || !isNumber(value)) return;
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          from.current = { x: e.clientX, value };
-          setScrub(value);
-        }}
-        onPointerMove={(e) => {
-          const at = from.current;
-          if (at) setScrub(fit(at.value + Math.round((e.clientX - at.x) / 3) * stepFor(at.value, !!whole)));
-        }}
-        onPointerUp={() => {
-          if (from.current && scrub !== null && scrub !== value) onChange(scrub);
-          from.current = null;
-          setScrub(null);
-        }}
-        onPointerCancel={() => {
-          from.current = null;
-          setScrub(null);
-        }}>
-        {axis ? axis.toUpperCase() : <GripVertical className="i" />}
-      </span>
-      <input className="v" type="text" inputMode="decimal" aria-label={label} disabled={disabled} placeholder={`${min}…${max}`}
-        value={text ?? (isNumber(shown) ? String(tidy(shown)) : "")}
-        onFocus={(e) => {
-          setText(isNumber(value) ? String(tidy(value)) : "");
-          e.currentTarget.select();
-        }}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={done}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") done();
-          else if (e.key === "Escape") setText(null);
-          else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && isNumber(value)) {
-            e.preventDefault();
-            const next = fit(value + (e.key === "ArrowUp" ? 1 : -1) * stepFor(value, !!whole));
-            setText(String(next));
-            onChange(next);
-          }
-        }} />
-      {unit && <span className={"u" + (unit === "°" ? " deg" : "")}>{unit}</span>}
-    </span>
+    <NumField label={label} compact late lateDrag trim value={number} min={min} max={max} unit={unit} axis={axis} disabled={disabled} invalid={wrong}
+      digits={whole ? 0 : Math.max(0, 4 - sizeOf(size, 0.0001))} step={whole ? 1 : 10 ** (sizeOf(size, 0.05) - 1)}
+      placeholder={`${min}…${max}`} onChange={onChange} onClear={() => onChange(null)} />
   );
 }
 
-const AXES = ["x", "y", "z"];
+const AXES = ["x", "y", "z"] as const;
 function Vec({ value, size, onChange, label, min, max, unit, axes = size === 3, wrong }: {
   value: unknown; size: number; onChange: Change; label: string; min: number; max: number; unit?: string; axes?: boolean; wrong?: boolean;
 }) {

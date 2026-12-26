@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
 import { useT } from "../i18n";
@@ -52,6 +52,19 @@ export function runFileUrl(runId: string, ref: string | undefined | null): strin
   if (!ref) return undefined;
   if (/^(data|blob|https?):/.test(ref) || ref.startsWith("/")) return ref;
   return `/workflow/runs/${encodeURIComponent(runId)}/files/${ref.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/** Whether an element has come into view, for pictures of long lists that are loaded only then. */
+export function useSeen<T extends Element>(): [RefObject<T | null>, boolean] {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (seen || !ref.current) return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) setSeen(true); });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [seen]);
+  return [ref, seen];
 }
 
 export function DaemonImage({ src, alt, className }: { src?: string | null; alt: string; className?: string }) {

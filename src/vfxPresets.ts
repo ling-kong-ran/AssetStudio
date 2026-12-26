@@ -32,9 +32,9 @@ const route = "/production/vfx/presets"; // what only an effect has: its design 
 
 export const isPresetId = (id: string) => id.startsWith(VFX_PRESET_PREFIX);
 
-/** Public thumbnail of a preset (served from the daemon's cache of the catalogue's pictures). */
-export function presetThumbUrl(p: Pick<VfxPreset, "assetId" | "thumb">): string | undefined {
-  return p.thumb ? `/__studio/api/production/presets/${encodeURIComponent(p.assetId)}/thumbnail` : undefined;
+/** Route of the public thumbnail of a preset (served from the daemon's cache of the catalogue's pictures), for DaemonImage. */
+export function presetThumbUrl(p: Pick<PresetEntry, "assetId" | "thumb">): string | undefined {
+  return p.thumb && p.assetId ? `/production/presets/${encodeURIComponent(p.assetId)}/thumbnail` : undefined;
 }
 
 /** The design of a preset, decrypted in memory by the daemon. Throws with the preset store's codes. */

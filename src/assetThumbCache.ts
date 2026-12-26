@@ -253,7 +253,7 @@ async function drainQueue() {
 /**
  * Resolve a crisp 3D thumbnail URL for any GLB asset:
  * 1) In-memory cache
- * 2) Server cached PNG / Master 3D hero shot (GET /__studio/api/assets/{id}/thumbnail)
+ * 2) Server cached PNG / Master 3D hero shot (GET /assets/{id}/thumbnail)
  * 3) Sequential offscreen Three.js render + server cache persistence
  */
 export function getAssetThumbnail(assetId: string): Promise<string | null> {
@@ -265,15 +265,11 @@ export function getAssetThumbnail(assetId: string): Promise<string | null> {
 
   const p = (async () => {
     try {
-      const serverUrl = `/__studio/api/assets/${encodeURIComponent(assetId)}/thumbnail`;
-      const res = await fetch(serverUrl, { method: "GET" });
-      if (res.status === 200) {
-        const blob = await res.blob();
-        if (blob.size >= 64) {
-          const objUrl = URL.createObjectURL(blob);
-          memoryCache.set(assetId, objUrl);
-          return objUrl;
-        }
+      const data = await apiBytes(`/assets/${encodeURIComponent(assetId)}/thumbnail`);
+      if (data.byteLength >= 64) {
+        const objUrl = URL.createObjectURL(new Blob([data]));
+        memoryCache.set(assetId, objUrl);
+        return objUrl;
       }
     } catch {
       // Fall through to offscreen Three.js render

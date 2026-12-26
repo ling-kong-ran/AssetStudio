@@ -7,7 +7,8 @@ import { contentIncludes, formatNumber, formatPercent, tcName, useT } from "../i
 import type { LibrarySound } from "../scene/sounds";
 import type { Goal } from "../scene/useSceneSounds";
 import type { RowSound, SceneActor, SceneItem } from "../types";
-import { NumField, Prop, RangeField, Section } from "./controls";
+import NumField from "../shell/NumField";
+import { Prop, RangeField, Section } from "./controls";
 import { fNum } from "./model";
 import { useDirectorContext } from "./useDirector";
 

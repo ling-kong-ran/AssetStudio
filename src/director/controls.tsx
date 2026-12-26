@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, GripVertical } from "lucide-react";
-import { formatFixed } from "../i18n";
+import { type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 
 /* Design-system controls (src/design/ui.css) wired to real values: inspector section, property row,
-   number field with a scrub handle, vector row, slider and switch. Markup follows the Darkroom mockups. */
+   slider and switch. Markup follows the Darkroom mockups. */
 
 export function Section({
   id,
@@ -60,110 +59,6 @@ export function Prop({ label, top, end, children }: { label: string; top?: boole
       <span className="k">{label}</span>
       <span className={`v${end ? " end" : ""}`}>{children}</span>
     </div>
-  );
-}
-
-/** Number field: scrub handle (axis letter or grip) + editable value + unit. Drag the handle to scrub. */
-export function NumField({
-  value,
-  onChange,
-  axis,
-  unit,
-  digits = 2,
-  step = 0.1,
-  min,
-  max,
-  label,
-  compact,
-  late,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-  axis?: "x" | "y" | "z";
-  unit?: string;
-  digits?: number;
-  step?: number;
-  min?: number;
-  max?: number;
-  label: string;
-  compact?: boolean;
-  /** What is typed counts once the field is left, for values whose beginnings would already change something. */
-  late?: boolean;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [scrubbing, setScrubbing] = useState(false);
-  const drag = useRef<{ x: number; v: number } | null>(null);
-  const clamp = (v: number) => Math.max(min ?? -Infinity, Math.min(max ?? Infinity, v));
-  const round = (v: number) => Number(v.toFixed(digits));
-  const take = (typed: string) => {
-    const parsed = Number(typed.replace(",", "."));
-    if (typed.trim() !== "" && Number.isFinite(parsed)) onChange(clamp(parsed));
-  };
-
-  useEffect(() => {
-    if (!scrubbing) return;
-    const move = (e: PointerEvent) => {
-      if (!drag.current) return;
-      const dx = e.clientX - drag.current.x;
-      onChange(round(clamp(drag.current.v + Math.round(dx / 3) * step)));
-    };
-    const up = () => {
-      drag.current = null;
-      setScrubbing(false);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    return () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-  });
-
-  const deg = unit === "°";
-  return (
-    <label className={`nf${compact ? " cmp" : ""}${scrubbing ? " is-scrub" : ""}`}>
-      <span
-        className={`scrub${axis ? ` ${axis}` : ""}`}
-        aria-hidden="true"
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
-          e.preventDefault();
-          drag.current = { x: e.clientX, v: value };
-          setScrubbing(true);
-        }}
-      >
-        {axis ? axis.toUpperCase() : <GripVertical className="i" />}
-      </span>
-      <input
-        className="v"
-        type="text"
-        inputMode="decimal"
-        aria-label={label}
-        value={draft ?? formatFixed(value, digits)}
-        onFocus={(e) => {
-          setDraft(String(round(value)));
-          e.currentTarget.select();
-        }}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          if (!late) take(e.target.value);
-        }}
-        onBlur={() => {
-          if (late && draft !== null && draft !== String(round(value))) take(draft);
-          setDraft(null);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-            e.preventDefault();
-            const next = round(clamp(value + (e.key === "ArrowUp" ? step : -step)));
-            onChange(next);
-            setDraft(String(next));
-          }
-        }}
-      />
-      {unit && <span className={`u${deg ? " deg" : ""}`}>{unit}</span>}
-    </label>
   );
 }
 

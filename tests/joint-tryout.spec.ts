@@ -85,6 +85,33 @@ test("试动面板按关节摆放部件，父链联动，碰撞区间标红", as
   await slider(page, "rig_block").fill("0.05");
   expectNear(await placed(page, "rig_block", [0, 0, 0]), [0, 0, 0.05 - 0.2]);
 
+  // A joint takes what is typed once the field is left: every digit of it, with a comma as well as with a point. What is
+  // no number, or given up with Escape, changes nothing.
+  const armValue = panel.getByRole("textbox", { name: "arm 的数值" });
+  const armAt = (degrees: number) => { const a = (degrees * Math.PI) / 180; return [0, 0.6 + 1.15 * Math.sin(a), 1.15 * Math.cos(a) - 0.2]; };
+  for (const [typed, key, degrees] of [["7,24", "Enter", 7.24], ["7 up", "Enter", 7.24], ["3", "Escape", 7.24], ["", "Enter", 7.24], ["90", "Enter", 20], ["7.0", "Enter", 7]] as const) {
+    await armValue.fill(typed);
+    await armValue.press(key);
+    expectNear(await placed(page, "rig_arm", tip), armAt(degrees));
+    await expect(armValue).toHaveValue(degrees.toFixed(1));
+  }
+  // A click selects what is there.
+  await armValue.click();
+  await page.keyboard.type("7.24");
+  await page.keyboard.press("Enter");
+  expectNear(await placed(page, "rig_arm", tip), armAt(7.24));
+  // The whole travel, here 35 degrees, is 240 px of dragging; an arrow key is one step of the slider.
+  const grip = (await panel.locator('.joint[data-joint="rig_arm"] .scrub').boundingBox())!;
+  await page.mouse.move(grip.x + 5, grip.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 53, grip.y + 5, { steps: 6 });
+  await page.mouse.up();
+  await expect(armValue).toHaveValue("14.2");
+  expectNear(await placed(page, "rig_arm", tip), armAt(14.2));
+  await frameValue.press("ArrowDown");
+  expectNear(await placed(page, "rig_frame", [0, 0, 0]), [0, 0, -0.199]);
+  await frameValue.press("ArrowUp");
+
   const armRow = panel.locator('.joint[data-joint="rig_arm"]');
   await expect(armRow).toHaveClass(/is-hit/);
   await expect(armRow).toContainText("撞到 block");
