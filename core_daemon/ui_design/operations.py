@@ -211,7 +211,7 @@ class _Work:
         above = parents(part["root"])[id]
         if above is None:
             fail(f"{path}.id", "根节点不能删除")
-        before, about = self._ids(), self._about(component_id)
+        before, about = self._all("id"), self._about(component_id)
         above["children"].remove(node)
         gone = {inner["id"] for inner in walk(node)}
         if lost := [name for _, table in about for name in [*table] if name in gone and table.pop(name)]:
@@ -222,7 +222,7 @@ class _Work:
 
     def _forgotten(self, before):
         """Links to what is gone are taken away, never led to something else."""
-        now = self._ids()
+        now = self._all("id")
 
         def lost(target, frame):
             return target in before[frame] and target not in now[frame]
@@ -265,6 +265,35 @@ class _Work:
             root = next(part["root"] for part in self.document["components"] if part["id"] == component)
             yield from ((origin, change) for name, change in table.items() if (origin := find(root, name)))
 
+    def _shared(self, node, below=False):
+        """(node of the component, change) for what an instance says of toggles whose group is of the place it stands in: the root of its
+        component, and those that it gives a group itself. `below`: it is the root of a component, so what it gives a group is inside of that."""
+        root = next(part["root"] for part in self.document["components"] if part["id"] == node["component"])
+        for table in [node.get("set") or {}] if node["type"] == "use" else node["items"]:
+            for name, change in table.items():
+                if name == root["id"] and root["type"] == "use":
+                    yield from self._shared({**root, "set": change.get("set")}, below=True)
+                elif (name == root["id"] or change.get("group") and not below) and (origin := find(root, name)):
+                    yield origin, change
+
+    def _regrouped(self, node, names: dict[str, str]) -> None:
+        """Other names for the groups that an instance shares with the place it stands in."""
+        root = next(part["root"] for part in self.document["components"] if part["id"] == node["component"])
+        for table in [node.setdefault("set", {})] if node["type"] == "use" else node["items"]:
+            for change in table.values():
+                if change.get("group") in names:
+                    change["group"] = names[change["group"]]
+            own = {**root, **table.get(root["id"], {})}
+            if own["type"] == "use":
+                inner = {**own, "set": copy.deepcopy(own.get("set") or {})}
+                self._regrouped(inner, names)
+                if inner.get("set", {}) != (own.get("set") or {}):
+                    table.setdefault(root["id"], {})["set"] = inner["set"]
+            elif own.get("group") in names:
+                table.setdefault(root["id"], {})["group"] = names[own["group"]]
+        if node.get("set") == {}:
+            del node["set"]
+
     def _about(self, component):
         """(id of an instance, what it has different) for every one of a component, wherever it is."""
         nodes = [node for part in (*self.document["components"], *self.document["artboards"]) for node in walk(part["root"])] if component is not None else []
@@ -280,13 +309,13 @@ class _Work:
                         root = next(one["root"] for one in self.document["components"] if one["id"] == component)
                         yield from ((change, frame, origin) for name, change in table.items() if (origin := find(root, name)))
 
-    def _ids(self) -> dict[tuple[str, str], list[str]]:
-        """What is on every artboard and in every component, with the components in their places."""
-        return {(kind, part["id"]): [node["id"] for node in walk(expand(self.document, part["root"]))] for kind in ("components", "artboards") for part in self.document[kind]}
+    def _all(self, field: str) -> dict[tuple[str, str], list[str | None]]:
+        """A field of every node on every artboard and in every component, with the components in their places."""
+        return {(kind, part["id"]): [node.get(field) for node in walk(expand(self.document, part["root"]))] for kind in ("components", "artboards") for part in self.document[kind]}
 
     def _led(self, before):
         """Links lead to the same things as `before` nodes went into a component or came out of one: the tree as a whole is the same."""
-        now = {frame: dict(zip(names, there)) for frame, there in self._ids().items() if (names := before.get(frame))}
+        now = {frame: dict(zip(names, there)) for frame, there in self._all("id").items() if (names := before.get(frame))}
         for row, frame, _ in self._links():
             if row.get("focus"):
                 row["focus"] = {way: now.get(frame, {}).get(target, target) for way, target in row["focus"].items()}
@@ -353,8 +382,9 @@ class _Work:
                 if "parts" in look:
                     look["parts"] = {ids[name]: patch for name, patch in look["parts"].items()}
             gone = [name for name in ("code", *(("on",) if "group" in inner else ())) if inner.pop(name, None)]
-            for origin, change in self._differences(inner):
-                gone += [name for name in ("code", *(("on",) if {**origin, **change}.get("group") else ())) if change.get(name) and change.pop(name)]
+            gone += ["code" for _, change in self._differences(inner) if change.get("code") and change.pop("code")]
+            if inner["type"] in ("use", "repeat"):
+                gone += ["on" for origin, change in self._shared(inner) if {**origin, **change}.get("group") and change.get("on") and change.pop("on")]
             if gone:
                 self.notes.append(tr("{fields} 只能有一个，副本 {node} 没有带上", fields=", ".join(dict.fromkeys(gone)), node=inner.get("name") or inner["id"]))
         return twin, ids
@@ -367,8 +397,9 @@ class _Work:
         above = parents(part["root"])[id]
         if above is None:
             fail(f"{path}.id", "根节点不能做成组件，请选里面的节点")
-        before, about = self._ids(), self._about(component_id)
-        inside = {inner["id"] for inner in walk(node)}
+        before, about, groups = self._all("id"), self._about(component_id), self._all("group")
+        inside, there = {inner["id"] for inner in walk(node)}, ("artboards", artboard_id) if component_id is None else ("components", component_id)
+        others = {group for name, group in zip(before[there], groups[there]) if name.split("/")[0] not in inside}
 
         def kept(row, origin=None, name="", seen=lambda target: target if target.split("/")[0] in inside else None):
             """Links that can be said in the new place."""
@@ -391,12 +422,18 @@ class _Work:
         here = {"id": id, "type": "use", "component": component, **{field: root.pop(field) for field in OUTSIDE if field in root}}
         changes: dict[str, dict[str, Any]] = {}
         for inner in walk(root):
-            if inner.get("on") and "group" in inner:  # only one of a group is on, so it cannot be so in every instance
-                changes.setdefault(inner["id"], {})["on"] = inner.pop("on")
+            if "group" in inner and (inner is root or inner["group"] in others):
+                # The group goes on outside of the component: all instances are in it, and only one toggle of it is on.
+                if own := {**({"group": inner["group"]} if inner is not root else {}), **({"on": inner.pop("on")} if inner.get("on") else {})}:
+                    changes.setdefault(inner["id"], {}).update(own)
             if any(target.split("/")[0] not in inside for target in (inner.get("focus") or {}).values()):
                 changes.setdefault(inner["id"], {})["focus"] = {**inner["focus"]}
                 kept(inner)
             beneath(inner)
+        if root["type"] == "use" and (chosen := [change for origin, change in self._shared(root, below=True) if {**origin, **change}.get("group") and change.get("on")]):
+            changes.setdefault(id, {})["set"] = copy.deepcopy(root["set"])
+            for change in chosen:
+                del change["on"]
         if changes:
             here["set"] = changes
         for at, table in about:
@@ -415,6 +452,10 @@ class _Work:
         self.document["components"].append({"id": component, "name": name, "root": root})
         self._unreached(part)
         self._led(before)
+        now = self._all("group")
+        names = [{*zip(there, now[frame])} for frame, there in groups.items()]
+        if parted := sorted({old for pairs in names for old, _ in pairs if old and sum(old == one for one, _ in pairs) > 1}):
+            self.notes.append(tr("新组件里的部件不能和外面的开关同组，{groups} 分成了几组", groups=", ".join(parted)))
         return {"id": id}
 
     def _unreached(self, part):
@@ -441,17 +482,34 @@ class _Work:
             fail(f"{path}.id", f"{id} 不是组件实例")
         if above is None:
             fail(f"{path}.id", "根节点不能拆开")
-        before, about = self._ids(), self._about(component_id)
+        before, about = self._all("id"), self._about(component_id)
         nodes = [inner for inner in walk(part["root"]) if inner is not node]
         taken, codes = {inner["id"] for inner in nodes} | {id}, {inner["code"] for inner in nodes if "code" in inner}
         component = next(row for row in self.document["components"] if row["id"] == node["component"])["root"]
         copies = {id: self._fresh_ids(component, taken, id)} if node["type"] == "use" else {f"{id}/{i}": self._fresh_ids(component, taken) for i in range(len(node["items"]))}
+        # Groups inside of an instance are groups of this place from now on, and stay apart from those that are there.
+        groups = sorted({*self._all("group")["artboards" if component_id is None else "components", part["id"]]} - {None})
+        held, fresh = {group for group in groups if "/" not in group}, {front: {} for front in copies}
+        for front, _, group in (group.rpartition("/") for group in groups):
+            if front in copies and group in held:
+                fresh[front][group] = _free(group, held)
+            elif front in copies:
+                held.add(group)
+
+        def nodes(table, front):
+            made = _own(component, table, copies[front])
+            for origin, inner in [*zip(walk(component), walk(made))][1:] if fresh[front] else ():
+                if inner["type"] in ("use", "repeat"):
+                    self._regrouped(inner, fresh[front])
+                elif "group" not in table.get(origin["id"], {}) and inner.get("group") in fresh[front]:
+                    inner["group"] = fresh[front][inner["group"]]
+            return made
 
         def opened(node):
             if node["type"] == "use":
-                return {**_own(component, node.get("set") or {}, copies[id]), **{field: node[field] for field in OWN if field in node}}
+                return {**nodes(node.get("set") or {}, id), **{field: node[field] for field in OWN if field in node}}
             return {field: value for field, value in node.items() if field not in ("items", "component")} | {
-                "type": "box", "children": [_own(component, item, ids) for item, ids in zip(node["items"], copies.values())]}
+                "type": "box", "children": [nodes(item, front) for item, front in zip(node["items"], copies)]}
 
         own = opened(node)
         for at, table in about:

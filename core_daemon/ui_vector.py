@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import damaged_files, turn_work
+from . import damaged_files, shared_files, turn_work
 from .i18n import current_locale, tr
 from .presets import library, paid_export, store as preset_store
 from .store import Problem, Store
@@ -121,19 +121,45 @@ def _write_json_atomic(path: Path, data: Any) -> None:
     tmp.replace(path)
 
 
-def _read_index_locked(store: Store) -> dict[str, Any]:
-    idx_path = _index_path(store)
-    if not idx_path.is_file():
-        return {"activeProjectId": "", "order": []}
+def _index(store: Store) -> dict[str, Any] | None:
+    path = _index_path(store)
+    if not path.is_file():
+        return None
     try:
-        idx = json.loads(idx_path.read_text(encoding="utf-8"))
+        idx = json.loads(shared_files.read_text(path))
+        if not isinstance(idx, dict) or not isinstance(idx.get("order"), list):
+            raise ValueError("expected an object with an order list")
     except (OSError, ValueError) as exc:
-        raise Problem(500, f"Corrupted UI project index: {exc}") from exc
-    if not isinstance(idx, dict) or not isinstance(idx.get("order"), list):
-        raise Problem(500, "Corrupted UI project index: expected object with order list")
-    valid = [pid for pid in idx["order"] if _project_path(store, pid).is_file()]
-    active = idx.get("activeProjectId")
+        raise Problem(500, tr("无法读取 UI 工程索引文件：{exc}", exc=exc), code="UI_UNREADABLE") from exc
+    return idx
+
+
+def _read_index_locked(store: Store) -> dict[str, Any]:
+    """Which projects there are, in their order, and which one is open. Without an index that can be read, the files of the
+    projects tell it, the last changed first."""
+    files = [path for path in _projects_dir(store).glob("*.json") if re.fullmatch(r"[A-Za-z0-9_-]+", path.stem) and path.stem != "index"]
+    try:
+        idx = _index(store)
+    except Problem as exc:
+        if isinstance(exc.__cause__, OSError):  # it may be whole
+            raise
+        damaged_files.skipped(store, _index_path(store), exc)
+        idx = None
+    there = [path.stem for path in sorted(files, key=lambda path: path.stat().st_mtime, reverse=True)]
+    valid = [pid for pid in idx["order"] if pid in there] if idx else there
+    active = idx.get("activeProjectId") if idx else None
     return {"activeProjectId": active if active in valid else valid[0] if valid else "", "order": valid}
+
+
+def _write_index_locked(store: Store, idx: dict[str, Any]) -> None:
+    path = _index_path(store)
+    damaged_files.for_saving(store, path, lambda: _index(store))  # one that cannot be read is kept
+    _write_json_atomic(path, idx)
+
+
+def project_ids(store: Store) -> list[str]:
+    with _UI_LOCK:
+        return _read_index_locked(store)["order"]
 
 
 def _not_there(project_id: str) -> Problem:
@@ -245,7 +271,7 @@ def save_document(store: Store, doc: dict[str, Any], *, make_active: bool = True
             idx["order"].insert(0, pid)
         if make_active:
             idx["activeProjectId"] = pid
-        _write_json_atomic(_index_path(store), idx)
+        _write_index_locked(store, idx)
     if is_new:
         from . import projects as studio_projects
 
@@ -291,7 +317,7 @@ def switch_project(store: Store, project_id: str) -> dict[str, Any]:
             raise _not_there(project_id)
         doc = _load_project_locked(store, project_id)
         idx["activeProjectId"] = project_id
-        _write_json_atomic(_index_path(store), idx)
+        _write_index_locked(store, idx)
         hist = _history_meta_locked(store, project_id)
     return {"document": doc, **list_projects(store), **hist}
 
@@ -330,7 +356,7 @@ def delete_project(store: Store, project_id: str) -> dict[str, Any]:
         _LAST_STEP.pop(key, None)
         if idx["activeProjectId"] not in others:
             idx["activeProjectId"] = others[0]
-        _write_json_atomic(_index_path(store), idx)
+        _write_index_locked(store, idx)
         doc = _load_project_locked(store, idx["activeProjectId"])
         hist = _history_meta_locked(store, idx["activeProjectId"])
     from . import projects as studio_projects
@@ -455,7 +481,7 @@ def export_ui(store: Store, *, fmt: str, artboard_id: str | None = None, project
         else:
             content = look.draw(store, doc, artboard_id, size=size, locale=locale)
         board = next(board for board in doc["artboards"] if board["id"] == artboard_id)
-        notes += measure.missing_pictures(store, doc, board)
+        notes += measure.lacking(store, doc, board)
         other = size and tuple(size) != (board["width"], board["height"])
         stem = "_".join([artboard_id, *(["x".join(map(str, size))] if other else []), *([locale] if locale else [])])
     folder = store.root / "ui_exports" / f"{stem}_{uuid.uuid4().hex[:10]}"

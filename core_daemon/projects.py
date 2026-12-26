@@ -442,19 +442,13 @@ def _collect_counts(store: Store, valid_ids: set[str], default_id: str) -> dict[
                     c["total"] += 1
 
     # File-backed kinds (read-only scans; never trigger bootstrap side effects).
-    ui_idx = store.root / "ui_projects" / "index.json"
-    if ui_idx.is_file():
-        try:
-            idx = json.loads(ui_idx.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise Problem(500, tr("无法读取 UI 工程索引文件：{exc}", exc=exc)) from exc
-        if not isinstance(idx, dict):
-            raise Problem(500, tr("UI 工程索引文件格式无效"))
-        for pid in idx.get("order") or []:
-            if (store.root / "ui_projects" / f"{pid}.json").is_file():
-                c = counts[owner("ui_doc", str(pid))]
-                c["ui_doc"] += 1
-                c["total"] += 1
+    if (store.root / "ui_projects").is_dir():
+        from . import ui_vector
+
+        for pid in ui_vector.project_ids(store):
+            c = counts[owner("ui_doc", pid)]
+            c["ui_doc"] += 1
+            c["total"] += 1
 
     for root_dir, pattern, kind in (
         (store.root / "agent_model_jobs", "am_*/job.json", "model_job"),

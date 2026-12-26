@@ -65,7 +65,8 @@ def cycle(components: dict[str, dict[str, Any]]) -> list[str]:
 def expand(document: dict[str, Any], root: dict[str, Any]) -> dict[str, Any]:
     """A copy of the tree with every component in its place. The root of an instance has the id of the instance, a node
     inside it `instance/node`; an item of a repeat is `repeat/0`. `use` nodes are gone, a repeat is a box; both keep the
-    id of their component as `from`."""
+    id of their component as `from`. A group of toggles inside of an instance is `instance/group`; the root of the instance
+    is of a group of the place it stands in, and so is a toggle that the instance gives a group."""
     parts = {part["id"]: part["root"] for part in document.get("components") or []}
     return _put(copy.deepcopy(root), parts, "")
 
@@ -77,6 +78,8 @@ def _put(node, parts, inner):
         node["focus"] = {way: inner + target for way, target in node["focus"].items()}
     if node.get("states"):
         node["states"] = {state: _parts(look, inner) for state, look in node["states"].items()}
+    if "group" in node:
+        node["group"] = inner + node["group"]
     if node["type"] == "use":
         here = _instance(parts, node["component"], node.get("set") or {}, node["id"], inner)
         return {**here, **{field: node[field] for field in OWN if field in node}}
@@ -97,12 +100,14 @@ def _parts(look, inner):
 def _instance(parts, component, changes, name, outer):
     root = copy.deepcopy(parts[component])
     own = root["id"]
-    aims = {}
+    aims, groups = {}, {}
     for node in walk(root):
         change = copy.deepcopy(changes.get(node["id"]) or {})
+        # Written beside the instance, so its ids and groups are those of that place.
         if "focus" in change:
-            # Written beside the instance, so its ids are those of that place.
             aims[node["id"]] = {way: outer + target for way, target in (change.pop("focus") or {}).items()}
+        if change.get("group") is not None:
+            groups[f"{name}/{node['id']}"] = outer + change["group"]
         node.update(change)
         for field in [field for field, value in node.items() if value is None]:
             del node[field]
@@ -111,6 +116,10 @@ def _instance(parts, component, changes, name, outer):
         for origin, aim in aims.items():
             if node["id"] == f"{name}/{origin}":
                 node["focus"] = aim
+        if node["id"] in groups:
+            node["group"] = groups[node["id"]]
+    if "group" in placed and placed["id"] not in groups:
+        placed["group"] = outer + placed["group"].removeprefix(name + "/")
     return _renamed(placed, f"{name}/{own}", name) | {"from": component}
 
 

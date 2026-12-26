@@ -1,12 +1,15 @@
 """Interface documents: the format, changes, the conversion of the first format, storage, and what is drawn of them."""
 
+import asyncio
 import base64
+import contextlib
 import io
 import json
 import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,10 +18,12 @@ from PIL import Image
 
 from core_daemon import ui_vector
 from core_daemon.api import create_app
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.ui_design import convert, files as ui_files, look, measure, operations, schema, scope
 from core_daemon.ui_design.tree import expand, find, walk
+from core_daemon.workflow.ui_steps import steps as ui_steps
 from places import ROOT
 from ui_documents import ALL, box, document, text
 
@@ -137,7 +142,7 @@ process.stdout.write(JSON.stringify({code}));"""
 
 
 def test_components_are_put_in_place_the_same_way_by_the_daemon_and_the_renderer():
-    docs = [{"components": [], **make()} for make in ALL.values()] + [nested()]
+    docs = [{"components": [], **make()} for make in ALL.values()] + [nested(), chosen()]
     there = in_the_front_end("src/uivector/tree.ts", "given.map((doc) => doc.artboards.map((board) => api.expand(doc, board.root)))", docs)
     assert there == [[expand(doc, board["root"]) for board in doc["artboards"]] for doc in docs]
 
@@ -163,6 +168,51 @@ def nested():
                     components=[{"id": "key", "name": "Key", "root": key}, {"id": "pad", "name": "Pad", "root": pad}])
 
 
+def chosen():
+    """Groups of toggles: inside of a component, at its root, two components deep, and one that an instance gives to what is inside of it."""
+    def toggle(id, group, **k):
+        return {"id": id, "type": "control", "role": "toggle", "group": group, "width": 40, "height": 40, **k}
+
+    def row(id, component, items):
+        return {"id": id, "type": "repeat", "component": component, "width": "hug", "height": "hug", "layout": "row", "items": items}
+
+    card = box("card", "row", [toggle("small", "size", on=True), toggle("large", "size"), row("pages", "tab", [{"tab": {"on": True}}, {}])], width="hug")
+    root = box("root", "column", [
+        {"id": "one", "type": "use", "component": "card"}, {"id": "two", "type": "use", "component": "card", "set": {"small": {"on": None}, "large": {"on": True}}},
+        row("cards", "card", [{}, {"large": {"group": "size"}}]), box("line", "row", [toggle("mine", "size"), toggle("slow", "speed", on=True), toggle("fast", "speed")], width="hug"),
+        row("tabs", "tab", [{}, {}]), *({"id": f"lead-{i}", "type": "use", "component": "lead", **({"set": {"first": {"set": {"tab": {"on": True}}}}} if i == 1 else {})} for i in (1, 2)),
+    ], height="fill")
+    return document("Chosen", [{"id": "chosen", "name": "Chosen", "x": 0, "y": 0, "width": 640, "height": 360, "root": root}], components=[
+        {"id": "tab", "name": "Tab", "root": toggle("tab", "page")}, {"id": "card", "name": "Card", "root": card}, {"id": "lead", "name": "Lead", "root": {"id": "first", "type": "use", "component": "tab"}}])
+
+
+def test_every_instance_has_the_groups_inside_of_it_for_itself():
+    """The root of a component is in a group with what stands beside the instance, and so is what the instance gives a group."""
+    def together(doc):
+        out = {}
+        for node in walk(expand(doc, doc["artboards"][0]["root"])):
+            if "group" in node:
+                out.setdefault(node["group"], []).append(node["id"])
+        return list(out.values())
+
+    doc = {**ui_vector.EMPTY, **chosen()}
+    assert schema.problems(doc) == []
+    inside = [[f"{card}/{one}" for one in ones] for card in ("one", "two", "cards/0") for ones in (("small", "large"), ("pages/0", "pages/1"))]
+    assert together(doc) == [*inside, ["cards/1/small"], ["cards/1/large", "mine"], ["cards/1/pages/0", "cards/1/pages/1"], ["slow", "fast"], ["tabs/0", "tabs/1", "lead-1", "lead-2"]]
+    # A toggle that is on goes into a component, which is then used twice.
+    twice, done, notes = changed(doc, {"on": "node", "op": "extract", "artboardId": "chosen", "id": "line", "component": "line", "name": "Line"}, {"on": "node", "op": "duplicate", "artboardId": "chosen", "id": "line"})
+    tree, twin = expand(twice, twice["artboards"][0]["root"]), done[1]["id"]
+    assert find(tree, "line/slow")["on"] and find(tree, f"{twin}/slow")["on"] and notes == []
+    assert ["cards/1/large", "line/mine", f"{twin}/mine"] in together(twice) and [f"{twin}/slow", f"{twin}/fast"] in together(twice)
+    # Of one group only one is on: a copy goes without it, by the daemon and in the workshop, and keeps what is in a group of its own.
+    copies = in_the_front_end("src/uivector/edits.ts", "api.copied(given, given.artboards[0].root.children.filter((node) => ['two', 'lead-1'].includes(node.id)), { kind: 'artboard', ...given.artboards[0] }).nodes.map((node) => node.set)", doc)
+    for id, there, mine in (("two", {"small": {"on": None}, "large": {"on": True}}, copies[0]), ("lead-1", {"first": {"set": {"tab": {}}}}, copies[1])):
+        made, done, _ = changed(doc, {"on": "node", "op": "duplicate", "artboardId": "chosen", "id": id})
+        assert at(made, done[0]["id"])["set"] == there == mine
+    at(doc, "lead-2")["set"] = {"first": {"set": {"tab": {"on": True}}}}
+    assert [problem.path for problem in schema.problems(doc)] == ["artboards.chosen.lead-2.on"]
+
+
 def test_a_copy_has_translations_of_its_own_and_a_language_can_go():
     doc, done, _ = changed(ALL["dialogue"](), {"on": "node", "op": "duplicate", "artboardId": "dialogue", "id": "speech"})
     copy = next(node for node in walk(at(doc, done[0]["id"])) if node.get("text") == at(doc, "line")["text"])
@@ -180,7 +230,7 @@ def test_a_copy_has_translations_of_its_own_and_a_language_can_go():
 
 
 def test_what_an_instance_changes_inside_of_an_instance_is_reached():
-    """Texts are listed, translated, copied and lose their key two components deep, and a copy of the chosen one of a group is not chosen."""
+    """Texts are listed, translated, copied and lose their key two components deep, and a name for the code stays with the original."""
     doc = {**ui_vector.EMPTY, **nested(), "texts": {"de": {"deep": "Tief", "own": "Eigen"}}}
     doc["components"][0]["root"] |= {"role": "toggle", "group": "keys"}
     del doc["components"][0]["root"]["states"]
@@ -200,12 +250,12 @@ def test_what_an_instance_changes_inside_of_an_instance_is_reached():
     # A copy by the daemon, and a copy of one item in the workshop.
     twin, made, notes = changed(doc, {"on": "node", "op": "duplicate", "artboardId": "pads", "id": "all"})
     inner = at(twin, made[0]["id"])["items"][1]["one"]["set"]
-    assert inner["cap"]["key"] == made[0]["keys"]["deep"] and not {"on", "code"} & set(inner["key"]) and len(notes) == 1
+    assert inner["cap"]["key"] == made[0]["keys"]["deep"] and inner["key"] == {"on": True} and len(notes) == 1
     copy = """(() => { const board = given.artboards[0], places = api.placesOf(given, board), list = api.subjectOf(given, board, places, "all", null);
         return api.rearranged(given, list.home, list, [0, 1, 1]); })()"""
     more, _, _ = changed(doc, *in_the_front_end("tests/fixtures/uiEdits.ts", copy, doc))
     first, second = (at(more, "all")["items"][i]["one"]["set"] for i in (1, 2))
-    assert first["key"] == {"on": True, "code": "nine"} and first["cap"]["key"] == "deep" and not {"on", "code"} & set(second["key"]) and more["texts"]["de"][second["cap"]["key"]] == "Tief" and second["cap"]["key"] != "deep"
+    assert first["key"] == {"on": True, "code": "nine"} and first["cap"]["key"] == "deep" and second["key"] == {"on": True} and more["texts"]["de"][second["cap"]["key"]] == "Tief" and second["cap"]["key"] != "deep"
     # The last language goes.
     bare, _, _ = changed(doc, {"on": "texts", "op": "remove", "name": "de"})
     assert '"key": "' not in json.dumps(bare)
@@ -282,19 +332,21 @@ def test_what_an_operation_does(screen, change, check):
 def seen(doc):
     """The first artboard as a player has it: ids are places in the tree, so that only what they lead to counts."""
     tree = expand(doc, doc["artboards"][0]["root"])
-    order = {node["id"]: i for i, node in enumerate(walk(tree))}
+    order, groups = {node["id"]: i for i, node in enumerate(walk(tree))}, {}
+    for node in walk(tree):
+        groups.setdefault(node.get("group"), order[node["id"]])
 
     def nameless(node):
         node = {k: v for k, v in node.items() if k not in ("from", "code")}
         links = {"id": order[node["id"]], "focus": {way: order[target] for way, target in node.get("focus", {}).items()},
                  "states": {state: {**look, "parts": {order[name]: change for name, change in look.get("parts", {}).items()}} for state, look in node.get("states", {}).items()},
                  "children": [nameless(child) for child in node.get("children", [])]}
-        return {**node, **links}
+        return {**node, **links, "group": groups[node["group"]] if "group" in node else None}
 
     return nameless(tree), order.get(doc["artboards"][0].get("focus"))
 
 
-@pytest.mark.parametrize("make", [*ALL.values(), nested], ids=[*ALL, "nested"])
+@pytest.mark.parametrize("make", [*ALL.values(), nested, chosen], ids=[*ALL, "nested", "chosen"])
 def test_a_node_becomes_a_component_and_an_instance_nodes_again_without_a_visible_change(make):
     """Also inside of a component, whose instances keep what they have different."""
     doc, told = {**ui_vector.EMPTY, **make()}, []
@@ -305,12 +357,13 @@ def test_a_node_becomes_a_component_and_an_instance_nodes_again_without_a_visibl
             for node in nodes[1:]:
                 if node["type"] in ("use", "repeat"):
                     apart, _, _ = changed(doc, {"on": "node", "op": "detach", where: part["id"], "id": node["id"]})
-                    assert find(apart[kind][i]["root"], node["id"])["type"] not in ("use", "repeat") and seen(apart) == seen(doc), node["id"]
+                    assert find(apart[kind][i]["root"], node["id"]).get("component") != node["component"] and seen(apart) == seen(doc), node["id"]
                 if not inside & {inner["id"] for inner in walk(node) if inner is not node}:
                     made, _, notes = changed(doc, {"on": "node", "op": "extract", where: part["id"], "id": node["id"], "component": "piece", "name": "Piece"})
                     assert find(made[kind][i]["root"], node["id"])["component"] == "piece" and (notes or seen(made) == seen(doc)), node["id"]
                     told += [node["id"]] * len(notes)
-    assert told == (["two"] if make is nested else [])  # an instance as a component of its own: from inside of it no link leads out
+    # From inside of a component no link leads out, and an instance in it is in no group outside.
+    assert told == {nested: ["two"], chosen: ["cards", "tabs", "large"]}.get(make, [])
 
 
 def test_what_goes_from_a_component_goes_from_its_instances():
@@ -534,6 +587,28 @@ def test_the_routes_of_the_workshop(client):
     again = client.post("/ui/documents", json={"document": whole}).json()["document"]  # an exported document comes back as a project of its own
     assert again["projectId"] != made["projectId"] and again["artboards"] == whole["artboards"]
     assert client.post("/ui/export", json={"format": "fig"}).status_code == 422
+
+
+@pytest.mark.parametrize("way", ["png", "svg", "tool", "sample"])
+def test_a_picture_tells_what_it_was_drawn_without(store, monkeypatch, tmp_path, way):
+    """Of the artboard that is drawn: a picture on it, one behind it, and a font."""
+    monkeypatch.setattr(look.View, "draw", lambda self, name, **how: b"png")
+    monkeypatch.setattr(look.View, "svg", lambda self, name, **how: ("<svg/>", []))
+    monkeypatch.setattr(look, "view", lambda store, doc, **k: contextlib.nullcontext(look.View(store, doc, None, lambda: None)))
+    gone = {name: f"{name}{'0' * 15}.{'ttf' if name == 'c' else 'png'}" for name in "abcd"}
+    photo = {"id": "photo", "type": "image", "width": 40, "height": 40, "fit": "cover"}
+    boards = [{"id": name, "name": name, "x": 0, "y": 0, "width": 64, "height": 64, "backdrop": {"type": "picture", "asset": back},
+               "root": {**box("root", "stack", [{**photo, "asset": front}]), "width": "fill", "height": "fill"}} for name, front, back in (("one", gone["a"], gone["b"]), ("two", gone["d"], gone["d"]))]
+    doc = ui_vector.save_document(store, {**document("Lost", boards, textStyles={"body": {"size": 16, "weight": 400, "font": "own"}}), "fonts": {"own": {"file": gone["c"]}}})
+    if way == "tool":
+        said = asyncio.run(create_compact_mcp(store).call_tool("ui", {"action": "draw", "artboard_id": "one"}))
+        told = json.loads((said[0] if isinstance(said, tuple) else said)[0].text)["data"]["notes"]
+    elif way == "sample":
+        told = [ui_steps._samples(SimpleNamespace(store=store, new_dir=lambda: tmp_path, check_cancelled=None), doc, doc["artboards"][:1])[0]["label"]]
+    else:
+        told = ui_vector.export_ui(store, fmt=way, artboard_id="one")["notes"]
+    words = "\n".join(told)
+    assert gone["a"] in words and gone["b"] in words and "own" in words and gone["d"] not in words
 
 
 # -------------------------------------------------------------------------------------------------------------- in a browser

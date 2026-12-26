@@ -192,7 +192,8 @@ CONTROL = dict(
 )
 ROLES = dict(
     button={},
-    toggle=dict(on=flag("off when left out", optional=True), group=ref("id", "name", "of the toggles with one group only one is on", optional=True)),
+    toggle=dict(on=flag("off when left out", optional=True), group=ref("id", "name", "of the toggles with one group only one is on. Every instance of a component has the groups inside of it for itself. The group of the root of a component, "
+                                        "and one written in `set` or `items`, is of the place where the instance stands: so instances side by side are one group", optional=True)),
     slider=dict(range=RANGE, value=VALUE, step=number(0, 1e6, "0 or left out: any value", optional=True), toward=TOWARD, track=TRACK,
                 bar=group(PART, "the part of the track up to the value", optional=True),
                 thumb=group(dict(width=amount(1, 1000, ""), height=amount(1, 1000, ""), **PART, shadow=PAINT["shadow"]), "what is dragged. It stays inside the control")),

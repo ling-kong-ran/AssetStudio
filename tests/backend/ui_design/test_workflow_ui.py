@@ -224,7 +224,7 @@ def test_requests_that_have_nothing_in_common_go_the_same_way(store, model, samp
         parts = [one for one in made.get("parts", []) if one["id"] in layout.parts_of(screen)]
         one = design.draw(store, request, screen, made["look"]["idea"], document={**whole, "artboards": []}, parts=parts, languages=made.get("languages", []))
         assert one["calls"] == 1 and not design.missing(one["document"], screen)
-        whole = make.joined(whole, one["document"], [row["id"] for row in made["screens"]])
+        whole = make.joined(whole, one["document"], [row["id"] for row in made["screens"]], in_a_row=True)
     assert not schema.problems(whole) and [board["id"] for board in whole["artboards"]] == list(drawn)
     # Take any element away, and it is missed by its name.
     for screen in made["screens"]:
@@ -443,6 +443,17 @@ def test_a_finished_document_needs_no_model(runtime, store, model):
     run, _ = drive(runtime, "ui.make", {"document": ui_documents.dialogue(), "name": "Tower"})
     digest, document = delivered(store, run)
     assert not model.asked and document["name"] == "Tower" and digest["artboardIds"] == ["dialogue"]
+
+
+def test_artboards_that_were_given_stay_where_they_lie(runtime, store, model):
+    """Also when one of them is changed on the way."""
+    given = {**ui_documents.results(), "artboards": []}
+    for name, x, y in (("won", 300, -40), ("lost", 0, 900), ("draw", 2000, 120)):
+        given["artboards"].append({**ui_documents.results()["artboards"][0], "id": name, "name": name, "x": x, "y": y})
+    model.answers = {("change", "lost"): [{"operations": [{"on": "artboard", "op": "set", "artboardId": "lost", "fields": {"name": "Beaten"}}]}]}
+    run, _ = drive(runtime, "ui.make", {"document": given}, answering({"action": "revise", "itemDecisions": {"lost": {"accept": False, "note": "another name"}}}, APPROVE), mode="key")
+    _, document = delivered(store, run)
+    assert [(board["name"], board["x"], board["y"]) for board in document["artboards"]] == [("won", 300, -40), ("Beaten", 0, 900), ("draw", 2000, 120)]
 
 
 # ----------------------------------------------------------------------------------------------------------------- changes

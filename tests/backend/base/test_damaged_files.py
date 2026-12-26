@@ -257,8 +257,6 @@ RECORDS = {
     "sign-in": (cloud_client._secret_file, lambda s, f: cloud_client.read_secrets(s)),
     "project folders": (lambda s: s.root / engine_projects._FILE, lambda s, f: engine_projects.entries(s)),
     "skill keys": (skill_store._pinned_keys_file, lambda s, f: skill_store.pinned_skill_keys(s)),
-    "interface list": (ui_vector._index_path, lambda s, f: ui_vector.list_projects(s)),
-    "interface count": (ui_vector._index_path, lambda s, f: projects._collect_counts(s, {"default"}, "default")),
     "component sheet": (lambda s: component_sheets._folder(s, "cs_" + "a" * 20) / "manifest.json",
                         lambda s, f: component_sheets.load_set(s, "cs_" + "a" * 20)),
     "construction": (lambda s: s.root / "construction.json", lambda s, f: fidelity.load_construction_record(f.parent)),
@@ -276,6 +274,26 @@ def test_a_damaged_record_is_not_taken_for_an_empty_one(tmp_path, monkeypatch, n
     if name == "skill keys":
         assert error.code == "SKILL_KEYS_CORRUPT"
     assert path.read_text(encoding="utf-8") == "{broken"
+
+
+@pytest.mark.parametrize("content", ["{broken", "[]", '{"order": 3}', None])
+def test_the_interfaces_stay_there_when_their_list_is_damaged(tmp_path, content):
+    """The list is made anew from the documents; the damaged one is told of and kept. `None`: there is no list at all."""
+    store = Store(tmp_path)
+    index = ui_vector._index_path(store)
+    ids = [ui_vector.create_project(store, name=name, width=800, height=600)["document"]["projectId"] for name in ("Menu", "Shop")]
+    for age, pid in enumerate(ids):  # the first was changed last
+        os.utime(ui_vector._project_path(store, pid), (1000 - age, 1000 - age))
+    index.unlink() if content is None else index.write_text(content, encoding="utf-8")
+    listed = ui_vector.list_projects(store)
+    assert ([row["projectId"] for row in listed["projects"]], listed["activeProjectId"]) == (ids, ids[0])
+    assert projects._collect_counts(store, {"default"}, "default")["default"]["ui_doc"] == 2
+    assert [row["path"] for row in damaged_files.listed(store)] == ([] if content is None else [str(index)])
+    assert content is None or index.read_text(encoding="utf-8") == content  # looking changes nothing
+    third = ui_vector.create_project(store, name="Map", width=800, height=600)["document"]["projectId"]
+    assert ui_vector.switch_project(store, ids[1])["document"]["name"] == "Shop"
+    assert json.loads(index.read_text(encoding="utf-8")) == {"activeProjectId": ids[1], "order": [third, *ids]}
+    assert [damaged_files.Path(row["path"]).read_text(encoding="utf-8") for row in damaged_files.listed(store)] == ([] if content is None else [content])
 
 
 def test_the_damaged_record_of_a_changed_skill_is_named_and_the_text_beside_it_is_whole(tmp_path):

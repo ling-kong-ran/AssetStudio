@@ -36,6 +36,7 @@ function put(node: UiNode, parts: Map<string, UiNode>, inner: string): UiNode {
     node.states = Object.fromEntries(Object.entries(node.states).map(([state, look]) =>
       [state, look.parts ? { ...look, parts: prefixed(look.parts, inner) } : look]));
   }
+  if (node.group !== undefined) node.group = inner + node.group;
   if (node.type === "use") {
     const own = Object.fromEntries(OWN.filter((field) => node[field] !== undefined).map((field) => [field, node[field]]));
     return { ...instance(parts, node.component!, node.set ?? {}, node.id, inner), ...own };
@@ -51,17 +52,20 @@ function put(node: UiNode, parts: Map<string, UiNode>, inner: string): UiNode {
 function instance(parts: Map<string, UiNode>, component: string, changes: UiPatches, name: string, outer: string): UiNode {
   const root = structuredClone(parts.get(component)!);
   const own = `${name}/${root.id}`;
-  const aims = new Map<string, Record<string, string>>();
+  const aims = new Map<string, Record<string, string>>(), groups = new Map<string, string>();
   for (const node of walk(root)) {
     const { focus, ...change } = structuredClone(changes[node.id] ?? {}) as Partial<UiNode>;
     if (focus !== undefined) aims.set(`${name}/${node.id}`, aimed(focus ?? {}, outer));
+    if (change.group) groups.set(`${name}/${node.id}`, outer + change.group);
     Object.assign(node, change);
     for (const field of Object.keys(node)) if (node[field] === null) delete node[field];
   }
   const placed = put(root, parts, `${name}/`);
+  if (placed.group !== undefined) placed.group = outer + placed.group.slice(name.length + 1);
   const fresh = (id: string) => (id === own ? name : id);
   for (const node of walk(placed)) {
     if (aims.has(node.id)) node.focus = aims.get(node.id);
+    if (groups.has(node.id)) node.group = groups.get(node.id);
     node.id = fresh(node.id);
     if (node.focus) node.focus = Object.fromEntries(Object.entries(node.focus).map(([way, target]) => [way, fresh(target)]));
   }

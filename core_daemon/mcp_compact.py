@@ -6659,7 +6659,8 @@ def create_compact_mcp(
                 folder.mkdir(parents=True, exist_ok=True)
                 out = folder / f"ui-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}.png"
                 out.write_bytes(png)
-                return {"imagePath": str(out), "artboardId": artboard_id, "revision": doc["revision"]}
+                board = next(one for one in doc["artboards"] if one["id"] == artboard_id)
+                return {"imagePath": str(out), "artboardId": artboard_id, "revision": doc["revision"], "notes": ui_measure.lacking(store, doc, board)}
 
             def measured() -> dict[str, Any]:
                 doc = ui_vector.load_document(store, project_id)

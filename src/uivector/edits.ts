@@ -161,17 +161,20 @@ export function placesApart(document: UiDocument, box: UiNode, places: UiNode["p
   });
 }
 
-/** What an instance has different, each piece as `change` makes it; also what it changes on an instance inside of it. */
-function repatched(document: UiDocument, component: string, table: UiPatches, change: (changes: Fields, origin: UiNode) => Fields): UiPatches {
+/** What an instance has different, each piece as `change` makes it; also what it changes on an instance inside of it.
+ * `shared`: whether a group of the node counts where the instance stands, as in core_daemon/ui_design/tree.py. `level`: 0 for
+ * the instance itself, 1 for one that is the root of its component, 2 for others inside. */
+function repatched(document: UiDocument, component: string, table: UiPatches, change: (changes: Fields, origin: UiNode, shared: boolean) => Fields, level = 0): UiPatches {
   const root = document.components.find((one) => one.id === component)?.root;
   return Object.fromEntries(Object.entries(table).map(([name, changes]) => {
     const origin = root && findNode(root, name);
     if (!origin) return [name, changes]; // of a component that is gone: the daemon says so
-    const next = change(changes, origin), inner = (next.component ?? origin.component) as string;
+    const top = level < 2 && origin === root, below = top && origin.type === "use" ? 1 : 2;
+    const next = change(changes, origin, top || (level === 0 && !!changes.group)), inner = (next.component ?? origin.component) as string;
     return [name, {
       ...next,
-      ...(next.set ? { set: repatched(document, inner, next.set as UiPatches, change) } : {}),
-      ...(next.items ? { items: (next.items as UiPatches[]).map((item) => repatched(document, inner, item, change)) } : {}),
+      ...(next.set ? { set: repatched(document, inner, next.set as UiPatches, change, below) } : {}),
+      ...(next.items ? { items: (next.items as UiPatches[]).map((item) => repatched(document, inner, item, change, below)) } : {}),
     }];
   }));
 }
@@ -194,9 +197,9 @@ function ownTexts(document: UiDocument, leaves = false) {
     }
     return { ...one, key: fresh.get(one.key) };
   };
-  const patched = (component: string, table: UiPatches) => repatched(document, component, table, (changes, origin) => {
+  const patched = (component: string, table: UiPatches) => repatched(document, component, table, (changes, origin, shared) => {
     const { on, code: _, ...rest } = own(changes);
-    return on && !{ ...origin, ...rest }.group ? { ...rest, on } : rest;
+    return on === undefined || (on && shared && { ...origin, ...rest }.group) ? rest : { ...rest, on };
   });
   return { operations, own, patched };
 }

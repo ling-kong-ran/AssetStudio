@@ -58,6 +58,13 @@ def missing_pictures(store: Store, document: dict[str, Any], board: dict[str, An
     return [row["message"] for row in found.rows.values()]
 
 
+def lacking(store: Store, document: dict[str, Any], board: dict[str, Any]) -> list[str]:
+    """In words: what `look` draws an artboard without. A picture leaves its place empty, a font is another one."""
+    found = _Found(board)
+    _fonts(found, store, document)
+    return [*missing_pictures(store, document, board), *(row["message"] for row in found.rows.values())]
+
+
 def _named(document, board):
     """Nodes that are shown, by id, and what a person calls them."""
     nodes = {node["id"]: node for node in _shown(expand(document, board["root"]))}
@@ -83,6 +90,7 @@ def _board(store, document, board, view) -> list[dict[str, Any]]:
             _focus(found, report, nodes, called, board)
     found.here = {"size": list(sizes[0]), "locale": None}
     _pictures(found, store, nodes, called)
+    _fonts(found, store, document)
     _words(found, store, document, nodes, called)
     _contrast(found, document, board, view, nodes, called)
     return list(found.rows.values())
@@ -228,6 +236,9 @@ def _nearest(rects, at, way) -> str | None:
 
 
 def _pictures(found, store, nodes, called):
+    back = found.board.get("backdrop")
+    if isinstance(back, dict) and back["type"] == "picture" and files.find(store, back["asset"]) is None:
+        found.add("failed", "picture-missing", [], tr("画板背景的图片 {id} 不在了", id=back["asset"]))
     for name, node in nodes.items():
         if node["type"] != "image":
             continue
@@ -237,8 +248,14 @@ def _pictures(found, store, nodes, called):
             found.add("failed", "picture-missing", [name], tr("{node} 的图片 {id} 不在了", node=called[name], id=node["asset"]))
 
 
+def _fonts(found, store, document):
+    for font in {style.get("font") for style in document["textStyles"].values()} - {None}:
+        if files.find(store, document["fonts"][font]["file"]) is None:
+            found.add("failed", f"font-missing-{font}", [], tr("字体 {font} 的文件不在了", font=font))
+
+
 def _words(found, store, document, nodes, called):
-    """Texts without a translation, fonts whose file is gone, and characters a font does not have."""
+    """Texts without a translation, and characters a font does not have."""
     texts = document["texts"]
     fixed = {name: words(node) for name, node in nodes.items() if "key" not in node and has_letters(node)} if any(texts.values()) else {}
     if fixed:
@@ -247,9 +264,6 @@ def _words(found, store, document, nodes, called):
         if "key" in node:
             for locale in (locale for locale, table in texts.items() if node["key"] not in table):
                 found.add("failed", f"untranslated-{locale}", [name], tr("{locale} 没有 {key} 的翻译", locale=locale, key=node["key"]))
-    for font in {style.get("font") for style in document["textStyles"].values()} - {None}:
-        if files.find(store, document["fonts"][font]["file"]) is None:
-            found.add("failed", f"font-missing-{font}", [], tr("字体 {font} 的文件不在了", font=font))
     lacking: dict[str, set[str]] = {}
     for node in nodes.values():
         if "style" not in node:

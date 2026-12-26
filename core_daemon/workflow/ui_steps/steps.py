@@ -14,7 +14,7 @@ from typing import Annotated, Any, TypedDict
 from ... import designing, ui_vector
 from ...i18n import tr
 from ...store import Problem
-from ...ui_design import layout as planning, look, make, scope
+from ...ui_design import layout as planning, look, make, measure, scope
 from .. import gates, open_work
 from ..types import InterruptRequest, ResumeDecision
 from .screen import ALWAYS, NEVER, WHEN_WRONG
@@ -93,7 +93,8 @@ def _samples(ctx, document, boards) -> list[dict[str, str]]:
         for board in boards:
             path = folder / f"{board['id']}.png"
             path.write_bytes(view.draw(board["id"]))
-            out.append({"label": board["name"] or board["id"], "path": str(path)})
+            gone = measure.lacking(ctx.store, document, board)
+            out.append({"label": (board["name"] or board["id"]) + (f" (drawn without: {'; '.join(gone)})" if gone else ""), "path": str(path)})
     return out
 
 
@@ -278,7 +279,7 @@ def wait_screens(state: UiState) -> dict[str, Any]:
         if result["status"] != "completed":
             screens[name] = {**old, **(stopped if result["status"] == "cancelled" else {"error": result["error"], "stopped": False}), "failed": row}
             continue
-        drawn = out["document"] if state.get("origin") else make.joined(drawn, out["document"], names)
+        drawn = out["document"] if state.get("origin") else make.joined(drawn, out["document"], names, in_a_row=bool(state.get("layout")))
         previous = old.get("previousPath") if row.get("looking") else (old.get("seen") or {}).get("previewPath")
         screens[name] = {**{key: out[key] for key in ("seen", "without", "words", "plan")}, "operations": [*old.get("operations", []), *out["operations"]],
                          **({"previousPath": previous} if previous else {})}

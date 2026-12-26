@@ -1,10 +1,10 @@
-"""HTTP of the interface workshop: the format, projects, changes, pictures and fonts, drawing, findings, export."""
+"""HTTP of the interface workshop: the format, projects, changes, pictures and fonts, measurements, findings, export."""
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import Field
@@ -174,11 +174,6 @@ def create_router(store: Store) -> APIRouter:
             raise Problem(404, tr("没有文件 {id}", id=file_id), code="UI_FILE")
         return {"id": file_id, **files.describe(place.read_bytes(), place.suffix)}
 
-    @router.post("/draw")
-    def draw(body: ShowBody):
-        document = ui_vector.load_document(store, body.projectId)
-        return Response(look.draw(store, document, body.artboardId, size=_size(body.size), locale=body.locale, states=body.states), media_type="image/png")
-
     @router.post("/measure")
     def measured(body: ShowBody):
         document = ui_vector.load_document(store, body.projectId)
@@ -194,7 +189,7 @@ def create_router(store: Store) -> APIRouter:
         return ui_vector.export_ui(store, fmt=body.format, artboard_id=body.artboardId, project_id=body.projectId, size=_size(body.size), locale=body.locale)
 
     @router.post("/send/{target}")
-    def send(target: str, body: SendBody):
+    def send(target: Literal["unity", "godot", "unreal"], body: SendBody):
         """Puts the interface into a game project, or over what an earlier version of it left there. The delivery is called
         projectId, or projectId/artboardId."""
         # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.

@@ -102,22 +102,21 @@ def is_empty(board: dict[str, Any]) -> bool:
     return not children_of(board["root"])
 
 
-def joined(document: dict[str, Any], drawn: dict[str, Any], order: Iterable[str]) -> dict[str, Any]:
-    """The document with the one artboard of `drawn` in the place of an earlier version of it. What the two mean alike is there once."""
-    board_id = drawn["artboards"][0]["id"]
+def joined(document: dict[str, Any], drawn: dict[str, Any], order: Iterable[str], *, in_a_row: bool) -> dict[str, Any]:
+    """The document with the one artboard of `drawn` in the place of an earlier version of it. What the two mean alike is there once.
+    `in_a_row`: whether the artboards are laid side by side; otherwise each one lies where it says."""
+    board = drawn["artboards"][0]
+    board_id, spot = board["id"], (board["x"], board["y"])
     if any(board["id"] == board_id for board in document["artboards"]):
         document = scope.without(document, board_id)
     kept = {(table, name) for table, there in scope.names(document).items() for name in there} | scope.uses(drawn, drawn["artboards"])
     out, _ = operations.brought(document, scope.trimmed(drawn, kept))
-    return _in_a_row(out, order)
-
-
-def _in_a_row(document, order) -> dict[str, Any]:
+    out["artboards"][-1]["x"], out["artboards"][-1]["y"] = spot
     places, right = {name: i for i, name in enumerate(order)}, 0
-    boards = sorted(document["artboards"], key=lambda board: places[board["id"]])
-    for board in boards:
+    out["artboards"].sort(key=lambda board: places[board["id"]])
+    for board in out["artboards"] if in_a_row else ():
         board["x"], board["y"], right = right, 0, right + board["width"] + BESIDE
-    return {**document, "artboards": boards}
+    return out
 
 
 def restyled(document: dict[str, Any], old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
