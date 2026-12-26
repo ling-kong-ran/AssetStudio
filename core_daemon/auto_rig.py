@@ -22,7 +22,7 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import dijkstra
 
 from . import auto_rig_shape as shape
-from . import motion_edit
+from . import glb_file, motion_edit
 from .i18n import tr
 from .store import Problem, Store
 
@@ -141,15 +141,8 @@ def _in_scene(gltf: dict) -> set[int]:
 
 
 def _triangles(doc: motion_edit._GLBDocument, prim: dict, count: int) -> np.ndarray:
-    mode = prim.get("mode", 4)
-    if mode not in (4, 5, 6):
-        return np.zeros((0, 3), dtype=np.int64)
     index = _read(doc, prim["indices"]).astype(np.int64) if "indices" in prim else np.arange(count)
-    if mode == 4:
-        return index[: len(index) // 3 * 3].reshape(-1, 3)
-    if mode == 5:
-        return np.stack([index[:-2], index[1:-1], index[2:]], axis=1)
-    return np.stack([np.full(len(index) - 2, index[0]), index[1:-1], index[2:]], axis=1)
+    return glb_file.triangles(index, prim.get("mode", 4))
 
 
 def _surface(doc: motion_edit._GLBDocument, chosen: list[int], worlds: list[np.ndarray], turn: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

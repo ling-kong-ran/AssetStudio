@@ -9,6 +9,8 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from .const import const
 from .i18n import tr
 
@@ -22,6 +24,20 @@ Chunk = tuple[bytes, "bytes | bytearray | memoryview"]
 
 class TooLarge(ValueError):
     """The model does not fit into one GLB."""
+
+
+def triangles(indices: np.ndarray, mode: int = 4) -> np.ndarray:
+    """The triangles [n, 3] of a primitive, a list (4), strip (5) or fan (6) of them, all wound the way the format says. Points and lines
+    have none."""
+    if mode == 4:
+        return indices[:len(indices) // 3 * 3].reshape(-1, 3)
+    if mode == 5:
+        rows = np.stack([indices[:-2], indices[1:-1], indices[2:]], 1)
+        rows[1::2] = rows[1::2][:, [0, 2, 1]]
+        return rows
+    if mode == 6:
+        return np.stack([indices[1:-1], indices[2:], np.repeat(indices[:1], max(len(indices) - 2, 0))], 1)
+    return np.zeros((0, 3), indices.dtype)
 
 
 def too_large(size: int) -> str:
