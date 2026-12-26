@@ -3,6 +3,7 @@ its own proportions, feet on the ground, two hands on one thing, and bodies that
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import sys
@@ -16,6 +17,8 @@ from _workflow_model3d_helpers import run_context
 from engine_clips import STANDARD, engine_character, engine_clip
 from motion_designs import design
 from motion_fixtures import skeleton, stamps, track
+from PIL import Image
+import short_film
 
 from core_daemon import (
     ai, blender, designing, glb_codec, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
@@ -23,6 +26,7 @@ from core_daemon import (
 )
 from core_daemon.motion_design import design as planning
 from core_daemon.store import Problem, Store, inspect_glb
+from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import motion as motion_graph
 from core_daemon.workflow.motion_steps import steps as motion_steps
 
@@ -156,6 +160,42 @@ def test_the_workshops_model_designs_by_default_and_refuses_settings_it_cannot_k
     made = motion_t2m.generate_text_motion(motion_t2m.T2MRequest(prompt="a walk"))
     assert (made.provider, made.motion_category, answers) == ("design", "locomotion", [])
     assert made.metadata["operation"]["design"] == design("walk")
+
+
+def test_what_was_sent_along_reaches_the_model_that_designs_and_is_refused_elsewhere(tmp_path, monkeypatch):
+    """A picture and a video: the model sees them for its design and again when it looks at the result. No other provider sees pictures."""
+    for name in ("ASSET_STUDIO_T2M_PROVIDER", "ASSET_STUDIO_PLANNER_MODE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(motion_t2m.DesignAdapter, "status", lambda self, store=None: (True, "ready"))
+    monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: Path("blender"))
+    store, answers, seen = Store(tmp_path / "store"), [{"title": "Stroll", "category": "locomotion", "design": design("walk")}, planning.KEEP], []
+
+    def answer(*args, files, **more):
+        seen.append(files)
+        return answers.pop(0)
+
+    monkeypatch.setattr(designing, "ask_once", answer)
+    monkeypatch.setattr(gates, "task_id", lambda: "source")
+    folder = store.root / "agent_attachments"
+    short_film.write(folder / "walk.mp4")
+    Image.new("RGB", (31, 20), "#304050").save(folder / "pose.png")
+    given = {"prompt": "a walk like this", "mannequin": "female",
+             "attachments": [{"id": name, "kind": kind, "name": name, "path": str(folder / name)} for name, kind in (("pose.png", "image"), ("walk.mp4", "video"))]}
+    for provider in ("local_neural", "cloud_api"):
+        with pytest.raises(Problem, match=provider) as refused:
+            motion_graph.prepare(store, {**given, "provider": provider})
+        assert (refused.value.status, refused.value.code) == (422, "WORKFLOW_BAD_INPUT")
+        with pytest.raises(motion_t2m.T2MProviderError, match="design"):
+            motion_t2m.generate_text_motion(motion_t2m.T2MRequest(prompt="a walk", pictures=[{"path": str(folder / "pose.png"), "seconds": None}]), provider=provider)
+    with pytest.raises(Problem, match="参考图"):
+        motion_graph.prepare(store, {"presetId": "walk_cycle", "mannequin": "female", "attachments": given["attachments"]})
+    started = motion_graph.prepare(store, given)
+    assert motion_graph.prepare(store, started)["pictures"] == started["pictures"]  # the same run once more
+    with run_context(store):
+        motion_steps.source(started)
+    first, second = seen
+    assert Image.open(io.BytesIO(first["picture-1.png"])).size == (31, 20) and len(first) > 1
+    assert len(second) > len(first) and all(second[name] == data for name, data in first.items())
 
 
 def test_a_local_model_answers_through_the_adapter_protocol(tmp_path, monkeypatch):

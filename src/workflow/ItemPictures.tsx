@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { useT } from "../i18n";
-import { DaemonImage, runFileUrl } from "./ui";
+import { LargePicture, runFileUrl } from "./ui";
 import type { InterruptItem } from "./types";
 
 interface View { label: string; path: string }
@@ -14,8 +14,7 @@ export default function ItemPictures({ item, runId }: { item: InterruptItem; run
   const [shown, setShown] = useState(0);
   const views = (item.meta?.views as View[] | undefined) ?? [], issues = (item.meta?.issues as Issue[] | undefined) ?? [];
   return (
-    <figure>
-      <DaemonImage src={views[shown] ? runFileUrl(runId, views[shown].path) : item.imageUrl} alt={views[shown] ? `${item.label} ${views[shown].label}` : item.label} />
+    <LargePicture src={views[shown] ? runFileUrl(runId, views[shown].path) : item.imageUrl} label={views[shown] ? `${item.label} ${views[shown].label}` : item.label}>
       {views.length > 1 ? (
         <div className="wf-form-views" role="group" aria-label={t("画面")}>
           {views.map((view, i) => <button key={view.path} type="button" className="btn btn-ghost" aria-pressed={i === shown} onClick={() => setShown(i)}>{view.label}</button>)}
@@ -26,6 +25,6 @@ export default function ItemPictures({ item, runId }: { item: InterruptItem; run
           {issues.map((issue) => <li key={issue.what} className={"wf-audit" + (issue.level === "failed" ? " warn" : "")}><TriangleAlert className="i" /><span>{issue.what}</span>{issue.at?.map((place) => <span key={place} className="tag num">{place}</span>)}</li>)}
         </ul>
       )}
-    </figure>
+    </LargePicture>
   );
 }

@@ -94,13 +94,13 @@ def test_agent_attachment_staging_and_prompt_formatting(tmp_path: Path):
     # A staged file is included; one that is outside the staging folders or gone is refused by its name.
     outside = tmp_path / "secret.txt"
     outside.write_text("nope", encoding="utf-8")
-    lines = agent_files.attachment_lines(store, [att])
+    lines = agent_files.attachment_lines(store, [att], tmp_path)
     assert len(lines) == 1
     assert "concept_spec.png (image):" in lines[0]
     gone = {"name": "gone.png", "path": str(Path(att["path"]).with_name("gone.png")), "kind": "image"}
     for refused in ({"name": "secret.txt", "path": str(outside), "kind": "text"}, gone):
         with pytest.raises(Problem, match=refused["name"]) as err:
-            agent_files.attachment_lines(store, [att, refused])
+            agent_files.attachment_lines(store, [att, refused], tmp_path)
         assert err.value.status == 422 and "concept_spec.png" not in str(err.value)
 
     # Sandbox read_dirs and MCP file roots must both allow reading staged attachments.

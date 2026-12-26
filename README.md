@@ -168,6 +168,8 @@ Installed desktop clients ship with `https://github.com/ling-kong-ran/AssetStudi
 
 ## 🤖 MCP & Agent CLI Integration
 
+For new models in the standard 3D workshop, select **Force four views** beside the prompt or pass `options: {"forceFourViews": true}` to `model_3d.standard` via MCP. This generates and checks a four-view sheet for each part type before high-poly modeling, even in hands-off mode. The option is off by default. It requires an image provider and increases generation time and usage.
+
 AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops, whether each is ready (agent CLI, Blender, models, image channel, app window) and what their boxes accept; `run` requests, several in parallel; `runs` to see every run, also those started in the app; `status` with `detail` for a run's steps, parts, review questions and intermediate files; `cancel` to stop one. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`core_daemon/presets/bundled/skill/`](./core_daemon/presets/bundled/skill/) are used by the agents AssetStudio starts behind those input boxes.
 
 <details>

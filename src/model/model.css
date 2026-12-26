@@ -138,6 +138,9 @@
 .composer-row { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; height: calc(var(--h-control) + 16px); }
 .composer-row > .input.fill { flex: 1; min-width: 0; }
 .composer-row > .btn { flex: none; }
+.composer-views { min-width: 0; max-width: 26%; }
+.composer-views .check-row { max-width: 100%; cursor: pointer; }
+.composer-views .check-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-ref { position: relative; width: var(--h-control); height: var(--h-control); flex: none; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong) inset; }
 .composer-ref img { width: 100%; height: 100%; object-fit: cover; }
 .composer-ref-x { position: absolute; right: 1px; top: 1px; width: 14px; height: 14px; display: grid; place-items: center; border-radius: var(--r-inner); background: var(--stage-chip); color: var(--stage-text); }

@@ -195,7 +195,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
                 "items": [], "assetId": None, "expiresAt": None,
                 "options": [{"action": "approve", "label": tr("使用这张图"), "style": "primary"},
                             {"action": "abort", "label": tr("停止"), "style": "danger"}],
-                "data": {"fields": [{"id": "conceptPath", "label": tr("概念图文件"), "type": "path", "value": ""}]},
+                "data": {"fields": [{"id": "conceptPath", "label": tr("概念图文件"), "type": "text", "value": ""}]},
             })
         except gates.Aborted:
             ctx.records.once_clear(ctx.run_id, asked)  # somebody may be able to draw when the run is taken up again

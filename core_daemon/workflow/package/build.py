@@ -156,8 +156,11 @@ class _Builder:
     def _node(self, graph: str, step: Mapping[str, Any]) -> NodeSpec:
         asks = step["stop"] is not None
         refuse = self._ask(graph, step["id"], lambda question, step, decision: question.refuse(step, decision))
+        kind, key = self.product.kinds[step["kind"]], _key(step["id"])
         return NodeSpec(
-            step["id"], self._said(step["label"]), step["stage"], by=self.product.kinds[step["kind"]].by,
+            step["id"], self._said(step["label"]), step["stage"], by=kind.by, hears=tuple(step["reads"]), gives=key, delivers=kind.delivers,
+            exports=step["exports"],
+            entries=(lambda state: kind.entries(step["id"], state.get(key))) if kind.entries and "items" in step["reads"] else None,
             fn=self._run(graph, step["id"]), apply=self._apply(graph, step["id"]),
             route=_on, routes=tuple(there or END for there in step["leads"]),
             review=self._review(graph, step) if asks else None,

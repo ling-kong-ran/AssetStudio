@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { presetRow, servePresets, type Row } from "./fixtures/presets";
+import { servePresets } from "./fixtures/presets";
 import { boxesGlb } from "./fixtures/touchupGlb";
 
 // A workshop can have several workflows. Its box and its make buttons let the person pick one, start that one by its
@@ -19,27 +19,25 @@ const STANDARD = [
 
 /** One step of a workflow as the daemon describes it. */
 const step = (id: string, label: string, stage: string, by: string, extra: object = {}) =>
-  ({ id, label, stage, by, saves: label + "的结果", redo: "重做" + label, canReview: true, skills: [], returnsTo: [], nextNodes: [], ...extra });
+  ({ id, label, stage, by, saves: label + "的结果", redo: "重做" + label, canReview: true, skills: [], returnsTo: [], nextNodes: [], hears: [], ...extra });
 
 class Fake {
   started: Array<{ workflow: string; title?: string; input: Record<string, unknown> }> = [];
   runs: Array<Record<string, unknown>> = [];
   defaults = { mode: "auto", maxRework: 2, spendCap: {}, workflows: {} as Record<string, string>, stops: {} as Record<string, Record<string, boolean>> };
   refuse = "";
-  paid: Row[] = [];
   /** What the catalogue answers instead of a list. */
   paidFails = false;
-  opened: string[] = [];
   again: string[] = [];
   constructor(public defs: Def[]) {}
 
   run(id: string, workflow: string, extra: Record<string, unknown> = {}) {
-    const d = this.defs.find((x) => x.id === workflow) ?? this.paid.filter((x) => x.id === workflow).map((x) => ({ label: x.name as string }))[0];
+    const d = this.defs.find((x) => x.id === workflow);
     return {
-      id, domain: (this.paid.find((x) => x.id === workflow)?.domain as string) ?? workflow.split(".")[0], workflow, workflowVersion: 1, workflowLabel: d?.label ?? null, fits: !!d, title: "测试运行", status: "running",
+      id, domain: workflow.split(".")[0], workflow, workflowVersion: 1, workflowLabel: d?.label ?? null, fits: !!d, title: "测试运行", status: "running",
       currentNode: null, currentLabel: null, assetId: null, error: null, createdAt: Date.now() / 1000, updatedAt: Date.now() / 1000, mode: "auto",
-      recoverable: false, restartable: !!d, pending: 0, passed: null, input: { prompt: "原来的说明" }, stages: [{ id: "make", label: "制作" }],
-      nodes: [{ id: "make", label: "制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null }], children: [], interrupts: [], history: [], doubts: [],
+      recoverable: false, restartable: !!d, paid: false, ended: false, closed: false, refundUntil: [], stopping: false, touchUp: false, deliveries: [], pending: 0, passed: null, input: { prompt: "原来的说明" }, stages: [{ id: "make", label: "制作" }],
+      nodes: [{ id: "make", label: "制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null, hears: [], entries: [], canRedo: false }], children: [], interrupts: [], history: [], doubts: [],
       spent: {}, policy: { mode: "auto", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0, ...extra,
     };
   }
@@ -51,12 +49,6 @@ class Fake {
     const json = (body: object, status = 200) => route.fulfill({ status, json: body });
     if (path === "/workflow/definitions") {
       return json({ definitions: this.defs.map((d) => ({ version: 1, summary: "", stages: [], nodes: [], keyStops: [], everyStops: [], ...d })) });
-    }
-    if (path.startsWith("/workflow/definitions/")) {
-      const id = decodeURIComponent(path.slice("/workflow/definitions/".length));
-      this.opened.push(id);
-      return json({ definition: { id, domain: "vfx", label: "像素爆炸", starts: "prompt", default: false, version: 1, summary: "", stages: [{ id: "make", label: "制作" }], keyStops: ["make"], everyStops: ["make"],
-        nodes: [step("make", "制作", "make", "ai")] } });
     }
     if (path === "/workflow/defaults") {
       if (req.method() === "PUT") {
@@ -102,7 +94,7 @@ async function open(page: Page, fake: Fake, tab: string) {
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
   await page.route("**/__studio/api/workflow/**", (r) => fake.handle(r));
   const asked = await servePresets(page, () => ({
-    rows: { workflow: fake.paid },
+    rows: { workflow: [] },
     ...(fake.paidFails ? { fails: { status: 502, code: "BAD", detail: "目录打不开" } } : {}),
   }));
   await page.goto("/");
@@ -255,10 +247,6 @@ test("审批方式按工作流保存", async ({ page }) => {
   await expect.poll(() => fake.defaults.workflows["vfx.pixel"]).toBe("every");
 });
 
-const PAID = presetRow("workflow", "workflow.pixel_blast", "像素爆炸", "download", {
-  assetId: "workflow.pixel_blast", description: "一格一格地炸开，带像素风的烟", i18n: {}, tier: "paid", price: 60,
-  domain: "vfx", starts: "prompt", version: 1, fits: "ok", steps: "vfx.standard",
-});
 const bar = (page: Page) => page.locator(".wf-stepper");
 const chart = (page: Page) => page.getByRole("region", { name: "流程图" });
 /** The flow chart of the workshop, opened from the step bar over its stage. */
@@ -331,87 +319,6 @@ test("没有运行时，步骤条和流程图显示将要用的工作流；停�
   await expect(page.getByRole("button", { name: "UI 矢量", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
-test("账号能用的付费工作流和自带的一样选、一样启动，工坊里不写付费", async ({ page }) => {
-  const fake = new Fake(STANDARD);
-  fake.paid = [PAID, { ...PAID, id: "workflow.click", assetId: "workflow.click", name: "按钮用的", starts: "action" }, { ...PAID, id: "workflow.body", assetId: "workflow.body", name: "人体建模", domain: "model_3d" }];
-  await open(page, fake, "特效工坊");
-  await expect(pick(page)).toHaveValue("vfx.standard", { timeout: SLOW });
-  expect(await pick(page).locator("option").allTextContents()).toEqual(["特效制作", "像素爆炸"]);
-  await pick(page).selectOption(PAID.id);
-  await expect(bar(page)).toContainText("像素爆炸");
-  await openChart(page);
-  await expect(chart(page)).toContainText("一格一格地炸开");
-  await expect(chart(page).locator(".wf-gnode")).toHaveText(["制作"]);
-  await expect(page.getByText("付费", { exact: false })).toHaveCount(0);
-  const box = page.getByRole("textbox", { name: "特效 AI 指令栏" });
-  await box.fill("一团火");
-  await box.press("Enter");
-  await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual([PAID.id]);
-  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
-  expect([...new Set(fake.opened)]).toEqual([PAID.id]);
-});
-
-test("没买的付费工作流只在流程图里，写明要什么；订阅到期后，之前选的那个说明原因、不换成别的", async ({ page }) => {
-  const fake = new Fake(STANDARD);
-  fake.paid = [{ ...PAID, access: "plan", state: "locked" }];
-  await open(page, fake, "特效工坊");
-  const box = page.getByRole("textbox", { name: "特效 AI 指令栏" });
-  await expect(box).toBeVisible({ timeout: SLOW });
-  await openChart(page);
-  await tab(page, /^像素爆炸/).click();
-  await expect(chart(page)).toContainText("一格一格地炸开");
-  await expect(chart(page).locator(".wf-get")).toContainText("需要商业授权");
-  await expect(chart(page).getByRole("button", { name: "查看方案" })).toBeVisible();
-  await expect(chart(page).getByRole("button", { name: "用这个工作流" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(chart(page)).toHaveCount(0);
-  await expect(pick(page)).toHaveCount(0);
-
-  const change = async (state: Partial<Row>) => {
-    fake.paid = [{ ...PAID, ...state }];
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-presets-changed")));
-  };
-  await change({});
-  await pick(page).selectOption(PAID.id);
-  await expect.poll(() => fake.opened.length).toBeGreaterThan(0);
-  fake.opened = [];
-  await change({ access: "plan", state: "expired" });
-  await expect(pick(page)).toHaveValue(PAID.id);
-  await box.fill("一团水");
-  await box.press("Enter");
-  await expect(page.getByText("订阅已到期，续费商业授权后即可恢复使用").first()).toBeVisible();
-  await expect(box).toHaveValue("一团水");
-  expect(fake.started).toHaveLength(0);
-  await page.locator(".wf-flow").getByRole("button", { name: "订阅已到期", exact: true }).click();
-  await expect(chart(page).locator(".wf-get")).toContainText("续费商业授权后即可恢复使用");
-  expect(fake.opened).toEqual([]);
-});
-
-test("在流程图里按点解锁后就能用；客户端太旧时只说要更新，不给购买入口", async ({ page }) => {
-  const fake = new Fake(STANDARD);
-  const priced: Row = { ...PAID, access: "credits", state: "locked" };
-  fake.paid = [priced, { ...priced, id: "workflow.next", assetId: "workflow.next", name: "下一代", fits: "client_outdated" }];
-  const unlocks: unknown[] = [];
-  await page.route("**/__studio/api/production/presets/workflow.pixel_blast/unlock", (r) => {
-    unlocks.push(r.request().postDataJSON());
-    fake.paid = [PAID];
-    return r.fulfill({ json: { ok: true, preset: PAID } });
-  });
-  page.on("dialog", (d) => void d.accept());
-  await open(page, fake, "特效工坊");
-  await expect(page.getByRole("textbox", { name: "特效 AI 指令栏" })).toBeVisible({ timeout: SLOW });
-  const about = (await openChart(page)).locator(".wf-get");
-  await tab(page, /^下一代/).click();
-  await expect(about).toContainText("这个工作流需要新版客户端，请先更新 AssetStudio");
-  await expect(about.getByRole("button")).toHaveCount(0);
-  await tab(page, /^像素爆炸/).click();
-  await expect(about).toContainText("60 点");
-  await about.getByRole("button", { name: "解锁" }).click();
-  await chart(page).getByRole("button", { name: "用这个工作流" }).click();
-  await expect(pick(page)).toHaveValue(PAID.id);
-  expect(unlocks).toEqual([{ expectedCredits: 60 }]);
-});
-
 test("账号的工作流读不到时工坊照常能用，流程图里说明原因；已经选了它们中的一个时不换成别的", async ({ page }) => {
   const fake = new Fake(STANDARD);
   fake.paidFails = true;
@@ -428,7 +335,7 @@ test("账号的工作流读不到时工坊照常能用，流程图里说明原�
   await expect(page.getByText("付费", { exact: false })).toHaveCount(0);
 
   fake.runs = [];
-  await page.evaluate((id) => localStorage.setItem("asset-studio.workflow.choice.vfx.prompt", id), PAID.id);
+  await page.evaluate((id) => localStorage.setItem("asset-studio.workflow.choice.vfx.prompt", id), "workflow.guide");
   await page.reload();
   await page.getByRole("button", { name: "特效工坊", exact: true }).click();
   await expect(page.locator(".wf-flow").getByRole("alert")).toHaveText("工作流没有读到", { timeout: SLOW });

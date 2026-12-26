@@ -1,13 +1,16 @@
 import { STUDIO_RUN_EVENT } from "./start";
 import { useDefinition } from "./definitions";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { errorCode } from "../coreApi";
 import { messageOf } from "../useProduction";
 import { workflowApi, presenceIsOurs, type StartInput } from "./api";
 import { onWorkflowOpenRequest } from "./open";
+import { useRunUse, type UseOfRun } from "./runUse";
 import type {
   PolicyMode,
   ResumeDecision,
   RunStatus,
+  SaidBack,
   WorkflowDefinition,
   WorkflowDomain,
   WorkflowEvent,
@@ -93,7 +96,7 @@ function startPresence(): () => void {
   };
 }
 
-export interface WorkflowController {
+export interface WorkflowController extends UseOfRun {
   run: WorkflowRunDetail | null;
   /** The workflow of the followed run; null while there is none, or when this app does not have it. */
   definition: WorkflowDefinition | null;
@@ -110,12 +113,15 @@ export interface WorkflowController {
   start: (workflow: string, input: StartInput, title?: string) => Promise<boolean>;
   /** Start over: the same workflow with the same input, as a new run. */
   restart: () => Promise<boolean>;
+  /** The same of a paid workflow, for the price the person has seen. Throws when it is refused. */
+  restartPaid: (expectedCredits: number) => Promise<void>;
   resume: (decision: ResumeDecision) => Promise<boolean>;
   setMode: (mode: Exclude<PolicyMode, "custom">) => Promise<void>;
   setNodeStop: (nodeId: string, stop: boolean) => Promise<void>;
   /** Go on, go back to a step, stop: the whole run, or with `part` one part of it. The other parts keep what they have. */
   recover: (part?: string) => Promise<void>;
-  rollback: (nodeId: string, part?: string) => Promise<void>;
+  /** `said`: what should be different this time, for a step that hears it. */
+  rollback: (nodeId: string, part?: string, said?: SaidBack) => Promise<void>;
   cancel: (part?: string) => Promise<void>;
   dismiss: () => void;
   follow: (runId: string) => void;
@@ -277,6 +283,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     };
   }, [followId]);
 
+  const readUse = useRef(() => {});
   const attempt = useCallback(async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
     setBusy(true);
     setError("");
@@ -285,6 +292,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     } catch (err) {
       if (mounted.current) setError(messageOf(err));
       refetch.current();
+      if (errorCode(err) === "WORKFLOW_EXPORTED") readUse.current();
       return undefined;
     } finally {
       if (mounted.current) setBusy(false);
@@ -296,15 +304,18 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     refetch.current();
   }, []);
 
-  const begin = useCallback(async (work: () => Promise<WorkflowRunDetail>) => {
-    const created = await attempt(work);
-    if (!created || !mounted.current) return false;
+  const show = useCallback((created: WorkflowRunDetail) => {
+    if (!mounted.current) return;
     setEvents([]);
     setRun(created);
     setLoading(false);
     setFollowId(created.id);
-    return true;
-  }, [attempt, domain]);
+  }, []);
+  const begin = useCallback(async (work: () => Promise<WorkflowRunDetail>) => {
+    const created = await attempt(work);
+    if (created) show(created);
+    return !!created && mounted.current;
+  }, [attempt, show]);
 
   const start = useCallback((workflow: string, input: StartInput, title?: string) =>
     begin(() => workflowApi.start(workflow, input, title ? { title } : {})), [begin]);
@@ -313,6 +324,10 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     const current = runRef.current;
     return !!current && begin(() => workflowApi.again(current.id));
   }, [begin]);
+  const restartPaid = useCallback(async (expectedCredits: number) => {
+    const current = runRef.current;
+    if (current) show(await workflowApi.again(current.id, expectedCredits));
+  }, [show]);
 
   const resume = useCallback(async (decision: ResumeDecision) => {
     const current = runRef.current;
@@ -324,7 +339,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
         return await workflowApi.resume(target, decision);
       } catch (err) {
         // answered from another place in the meantime: the detail we re-read shows the truth
-        if ((err as { status?: number }).status === 409) return undefined;
+        if (errorCode(err) === "WORKFLOW_INTERRUPT_RESOLVED") return undefined;
         throw err;
       }
     });
@@ -359,7 +374,9 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   }, [attempt, adopt]);
   const recover = useCallback((part?: string) => change(part, workflowApi.recover), [change]);
   const cancel = useCallback((part?: string) => change(part, workflowApi.cancel), [change]);
-  const rollback = useCallback((nodeId: string, part?: string) => change(part, (id) => workflowApi.rollback(id, { nodeId })), [change]);
+  const rollback = useCallback((nodeId: string, part?: string, said?: SaidBack) => change(part, (id) => workflowApi.rollback(id, { nodeId, ...(said ? { said } : {}) })), [change]);
+  const use = useRunUse(run, useCallback(() => refetch.current(), []));
+  readUse.current = use.readUse;
 
   const dismiss = useCallback(() => {
     const current = runRef.current;
@@ -386,6 +403,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   return {
     run, definition, events, loading, idle: !run && !followId && !loading, offline, busy, error,
     clearError: () => setError(""),
-    start, restart, resume, setMode, setNodeStop, recover, rollback, cancel, dismiss, follow,
+    ...use, start, restart, restartPaid, resume, setMode, setNodeStop, recover, rollback, cancel, dismiss, follow,
   };
 }

@@ -208,6 +208,16 @@ class NodeSpec:
     # Keys of the run's input are not listed. Only the tests read these three; the steps of a package say it differently.
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
+    # What the step takes from a person who sends the run back to it: "note", "items" (`GraphSpec.reopen`).
+    hears: tuple[str, ...] = ()
+    # For a step that hears "items": the entries of its last result that can be named, each with the key of the part that made it.
+    entries: Callable[[State], Mapping[str, str]] | None = None
+    # The state key that holds what the step made. Without it the page shows everything the step has changed.
+    gives: str | None = None
+    # What it made is a `folder` and an `archive` that were handed over.
+    delivers: bool = False
+    # Lets something of the result out, itself or in a run it starts. For a paid run that ends the making (`WorkflowDefinition.closed`).
+    exports: bool = False
     # The step asks a model with instructions of ours.
     guided: bool = False
     # The skills this step hands to its model (presets/bundled/skill): "skill" installs the whole skill for an agent session,
@@ -262,6 +272,10 @@ class WorkflowDefinition:
     # Nodes that stop in the "key" and "every" modes.
     key_stops: frozenset[str] = frozenset()
     every_stops: frozenset[str] = frozenset()
+    # The step that hand touch-ups of the finished model are built in again from; a run that never reached it has none.
+    touch_step: str | None = None
+    # The steps whose doubts are listed before all others, the first one first.
+    doubts_first: tuple[str, ...] = ()
     # Validates and completes the input of POST /workflow/runs; raises store.Problem for bad input. It takes its own
     # result too, the input of a run that is started again, and checks it like a new one: since then a file or the item
     # to change may be gone.
@@ -272,6 +286,8 @@ class WorkflowDefinition:
     # Called for every run of a tree that is about to be deleted, before anything of it is gone. An error keeps all of
     # it, and the next try calls this again.
     on_delete: Callable[[Any, dict[str, Any]], None] | None = None
+    # Whether the run with this number (the whole one, not a part) has been ended for good: nothing of it goes on any more.
+    ended: Callable[[Any, str], bool] | None = None
     # Of a whole run: why none of its steps is done again any more, None while they can be. With the last argument True somebody wants
     # to do one again now, and it may ask outside the app; otherwise it is asked for every view of the run and only reads the records.
     closed: Callable[[Any, dict[str, Any], bool], Exception | None] | None = None

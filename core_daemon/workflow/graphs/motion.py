@@ -7,8 +7,9 @@ from typing import Any
 
 from ... import blender, character_set, motion_tools, production
 from ...i18n import tr
+from ...references import workshop_pictures
 from ...store import Problem, ProductionError
-from .. import registry
+from .. import inputs, registry
 from ..motion_steps import steps
 from ..motion_steps.state import MotionState
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
@@ -158,6 +159,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         if not path.is_file():
             raise _fail(tr("找不到参考视频：{path}", path=str(data["videoPath"])))
         data["videoPath"] = str(path.resolve())
+    sent = data.pop("attachments", None)
+    # An earlier run that is started again has them already.
+    pictures = inputs.kept_pictures(store, data["pictures"]) if data.get("pictures") else workshop_pictures(store, sent)
+    if pictures and kind not in ("text", "generated_video"):
+        raise _fail(tr("参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要"))
+    if kind == "generated_video" and any(row["seconds"] is not None for row in pictures):
+        raise _fail(tr("已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频"))
+    data["pictures"] = pictures
     if data.get("modelId"):
         data["modelId"] = _asset(store, data["modelId"], tr("目标角色资产"))
     else:
@@ -174,6 +183,13 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if provider not in T2M_PROVIDERS:
         raise _fail(tr("不支持的动作生成通道：{provider}", provider=provider))
     data["provider"] = provider
+    if pictures and kind == "text":
+        from ... import motion_t2m
+
+        try:
+            motion_t2m.check_pictures(provider)
+        except motion_t2m.T2MProviderError as exc:
+            raise _fail(str(exc)) from exc
     mocap_backend = str(data.get("mocapBackend") or "auto").strip().lower()
     if mocap_backend not in MOCAP_BACKENDS:
         raise _fail(tr("不支持的视频动捕后端：{backend}", backend=mocap_backend))

@@ -59,7 +59,7 @@ import { useBuiltSet } from "../scene/useBuiltSet";
 import { useInterfaces } from "../scene/useInterfaces";
 import { useTrack } from "../scene/useTrack";
 import { startStudioRun } from "../workflow/start";
-import { chosenWorkflow } from "../workflow/definitions";
+import { workflowWithoutForm } from "../workflow/definitions";
 import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
 import { askWhatToLeaveOut } from "./leaveOut";
 import type { UnreadableSfx } from "../sfx/model";
@@ -732,7 +732,7 @@ export function useDirector(input: DirectorInput) {
       if (!told(put)) return false;
       const { id } = (put.data as { cues: SceneAudioCue[] }).cues.find((one) => one.startFrame === startFrame && one.request === request)!;
       selectCue(id);
-      if (make && !sounds.makingOf({ cue: id })) await sounds.make({ cue: id }, words);
+      if (make && !sounds.makingOf({ cue: id })) await sounds.make({ cue: id }, words, startFrame);
       return true;
     },
     [studio, time, told, selectCue, sounds],
@@ -983,11 +983,14 @@ export function useDirector(input: DirectorInput) {
     async (targetFrame: number, instruction: string, alsoRecordNote: boolean, screenshotDataUrl?: string) => {
       const trimmed = instruction.trim();
       if (!trimmed) return null;
+      const shown = screenshotDataUrl ?? (await captureRef.current?.(640))?.imageDataUrl;
+      if (!shown) throw new Error(t("没有截到场景的画面，请等画面显示出来再试。"));
       const res = await apiJson<AiFrameEditResponse>(
         "/production/scene/ai-frame-edit",
         post({
           at: targetFrame,
           instruction: trimmed,
+          pictures: [{ frame: targetFrame, image: shown }],
           fps: studio.fps,
           frames: studio.frames,
           actors: studio.actors,
@@ -1000,7 +1003,7 @@ export function useDirector(input: DirectorInput) {
       );
       const count = applyAiFrameEditResult(res);
       if (!count) throw new Error(t("未找到可应用的修改，请重新选择对象。"));
-      if (alsoRecordNote) await onAddFrameNote(targetFrame, trimmed, screenshotDataUrl);
+      if (alsoRecordNote) await onAddFrameNote(targetFrame, trimmed, shown);
       onNotice?.(res.summary);
       return res.summary;
     },
@@ -1105,7 +1108,7 @@ export function useDirector(input: DirectorInput) {
     async (target: PublishTarget) => {
       const asked = exported(target);
       try {
-        const workflow = await chosenWorkflow("scene", "action");
+        const workflow = await workflowWithoutForm("scene", "action");
         await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { ...asked, ...agreed }, asked.name));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));

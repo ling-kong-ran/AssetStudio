@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from ai_stand_ins import png
 from glb_fixture import sample_glb
 from scene_fixtures import actor, bare_engine, scene as whole_scene
 from vfx_designs import synthetic
@@ -564,18 +565,22 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
     real = scene_director.ai_edit_scene_frame
 
     def counted(store_, payload):
-        calls.append(payload["at"])
+        (shown,) = payload["pictures"]
+        calls.append((payload["at"], shown["frame"], base64.b64decode(shown["image"].split(",")[1])))
         return real(store_, payload)
 
     monkeypatch.setattr(scene_director, "ai_edit_scene_frame", counted)
 
+    judged = {}
+
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
         if count == 1:
+            judged.update({row["meta"]["frame"]: Path(row["imagePath"]).read_bytes() for row in item["payload"]["items"]})
             return {"action": "revise", "itemDecisions": {"frame_020": {"note": "scale light to 1.4"}}}
         return {"action": "approve"}
 
     final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
-    assert final["status"] == "completed" and calls == [20]
+    assert final["status"] == "completed" and calls == [(20, 20, judged[20])], "with the picture the note is about"
 
 
 def test_scene_workflow_rejects_unknown_action_and_render_failures(
@@ -772,7 +777,7 @@ def stopping(library, monkeypatch):
     """A run without its pictures, driven one stop at a time: `until(run_id, *states)` waits, `answer(run_id, ...)` answers the open question."""
     from types import SimpleNamespace
 
-    monkeypatch.setattr(steps.look, "stills", lambda store, scene, track, files, frames, **_: {frame: b"png" for frame in frames})
+    monkeypatch.setattr(steps.look, "stills", lambda store, scene, track, files, frames, **_: dict.fromkeys(frames, png()))
     registry.register(DEFN)
     runtime = WorkflowRuntime(library[0])
 

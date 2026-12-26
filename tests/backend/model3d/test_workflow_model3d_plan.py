@@ -589,7 +589,7 @@ def test_a_person_is_asked_for_a_concept_file_until_there_is_one(catalog, concep
     monkeypatch.setattr(gates, "ask_person", ask)
     with run_context(catalog, mode="every", receipts=True):
         assert Image.open(plan.intake(TEXT)["conceptPath"]).size == (300, 200)
-    assert asked[0]["data"]["fields"] == [{"id": "conceptPath", "label": "概念图文件", "type": "path", "value": ""}]
+    assert asked[0]["data"]["fields"] == [{"id": "conceptPath", "label": "概念图文件", "type": "text", "value": ""}]
     assert len(asked) == 4 and "gone.png" in asked[2]["summary"] and "PNG" in asked[3]["summary"]
 
 

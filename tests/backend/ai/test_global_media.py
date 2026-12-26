@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
+import short_film
 from core_daemon import (
     ai, agent_model_jobs, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
@@ -73,7 +75,7 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
     events, calls = [], []
     monkeypatch.setattr(live_turns, "append_event", lambda *args: events.append(args))
 
-    def fetch(ctx, prompt, *, seconds, task):
+    def fetch(ctx, prompt, *, seconds, task, references):
         receipt = provider.Receipt(ctx, editor.MediaRequest("video", prompt, "veo-3.1-lite",
                                                            "16:9", "720p", seconds=seconds), task)
         calls.append((task, prompt, seconds))
@@ -104,7 +106,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     """The session of a retry is a new one. In its own words it would order both videos again."""
     submitted, found = [], []
 
-    def render(ctx, prompt, *, seconds, task):
+    def render(ctx, prompt, *, seconds, task, references):
         receipt = provider.Receipt(ctx, editor.MediaRequest("video", prompt, "veo-3.1-lite", "16:9", "720p", seconds=seconds), task)
         if receipt.read():
             found.append(prompt)
@@ -138,6 +140,46 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     assert found == [call["prompt"]] and len(submitted) == 2
     assert [row["path"] is None for row in live_turns.get(turn["id"])["mediaCalls"]] == [False, False]
     live_turns.cancel(turn["id"])
+
+
+def test_a_picture_and_a_video_are_made_after_what_the_session_has(store, monkeypatch, tmp_path):
+    """Uploaded, captured or made by the tool itself a moment ago: the model that draws or films gets the picture."""
+    monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
+    monkeypatch.setattr(live_turns, "append_event", lambda *_: None)
+    given = []
+
+    def make(kind):
+        def made(ctx, prompt, *, task, references=(), **_):
+            given.append((kind, [Image.open(path).size for path in references]))
+            path = tmp_path / f"{len(given)}.png"
+            Image.new("RGB", (40 + len(given), 40), "#203040").save(path)
+            return SimpleNamespace(path=path, warning=None, details={"provider": "p", "model": "m", "credits": 0})
+        return made
+
+    monkeypatch.setattr(ai, "draw", make("image"))
+    monkeypatch.setattr(ai, "film", make("video"))
+
+    def picture(*parts, side):
+        path = store.root.joinpath(*parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (side, 30), "#405060").save(path)
+        return {"path": str(path)}
+
+    caller = {"turnId": "a", "scope": "vfx"}
+    uploaded, capture = picture("exports", "agent_attachments", "a.png", side=31), picture("captures", "view.png", side=32)
+    first = media.workshop(store, caller, "image", "a wave", attachments=[uploaded, capture])
+    media.workshop(store, caller, "video", "the wave breaks", seconds=4, attachments=[{"path": first["path"]}])
+    assert given == [("image", [(31, 30), (32, 30)]), ("video", [(41, 40)])]
+    media.workshop(store, caller, "video", "the wave breaks", seconds=4, attachments=[capture])
+    assert given[-1] == ("video", [(32, 30)]), "after another picture it is another video"
+    film = short_film.write(store.exports / "agent_attachments" / "b.mp4")
+    outside = tmp_path / "secret.png"
+    Image.new("RGB", (9, 9)).save(outside)
+    for wrong, says in (([{"path": str(outside)}], "secret.png"), ([{"path": str(film)}], "moments"), (["a.png"], "a list of"), ([{}], "attachments")):
+        with pytest.raises(Problem, match=says) as refused:
+            media.workshop(store, caller, "video", "the wave breaks", seconds=4, attachments=wrong)
+        assert refused.value.status == 422
+    assert len(given) == 3
 
 
 def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):
@@ -184,7 +226,17 @@ def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypat
     state = motion.prepare(store, {"videoPrompt":"vault over a box", "seconds":4, **shown})
     result = steps.source(state)
     assert result["motion"]["source"] == "reference.mp4" and result["videoMedia"]["credits"] == 5
-    assert calls == [{"seconds":4,"task":"motion-reference"}]
+    assert calls == [{"seconds":4,"task":"motion-reference","references":[]}]
+    # A picture of the performer reaches the video model itself. With a video there is nothing to generate.
+    short_film.write(store.root / "agent_attachments" / "vault.mp4")
+    Image.new("RGB", (31, 20), "#304050").save(store.root / "agent_attachments" / "box.png")
+    def sent(name, kind):
+        return [{"id": name, "kind": kind, "name": name, "path": str(store.root / "agent_attachments" / name)}]
+    steps.source(motion.prepare(store, {"videoPrompt":"vault over a box", "attachments":sent("box.png", "image"), **shown}))
+    (seen,) = calls[1]["references"]
+    assert Image.open(seen).size == (31, 20)
+    with pytest.raises(Problem, match="videoPath"):
+        motion.prepare(store, {"videoPrompt":"vault", "attachments":sent("vault.mp4", "video"), **shown})
     for extra in ({"seconds":7}, {"prompt":"walk"}, {"videoPath":"manual.mp4"}):
         with pytest.raises(Problem):
             motion.prepare(store, {"videoPrompt":"vault", **shown, **extra})

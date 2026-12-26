@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { Check, Monitor, PanelTopOpen, Webhook } from "lucide-react";
 import { useT } from "../i18n";
 import { PaneHead, SettingsNotice } from "../settings/shared";
-import { presetDescription, presetName } from "../presets";
 import { messageOf } from "../useProduction";
 import { workflowApi, type TestableChannel } from "./api";
-import { loadPaid, paidBlock } from "./definitions";
+import { loadPaid } from "./definitions";
 import { saveDefaults } from "./flow";
 import { ModelSites } from "./ModelSites";
 import { ModePicker } from "./ui";
@@ -54,10 +53,9 @@ export default function ChannelSettings() {
         setForm(toForm(d, c));
         setChannels(c);
         setDefs(all);
-        // Of the paid ones, those this account can run. The settings of the others do not wait for them.
+        // The settings of the app's own do not wait for the paid ones.
         return loadPaid().then((paid) => {
-          if (alive) setDefs([...all, ...paid.presets.filter((w) => !paidBlock(w))
-            .map((w) => ({ id: w.id, domain: w.domain, label: presetName(w), summary: presetDescription(w) }))]);
+          if (alive) setDefs([...all, ...paid.presets.map((w) => ({ id: w.id, domain: w.domain, label: w.name, summary: w.description }))]);
         });
       })
       .catch((err) => { if (alive) setNotice({ tone: "error", text: messageOf(err) }); });

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { useT } from "../i18n";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
-import { DaemonImage, Modal, runFileUrl } from "./ui";
+import { DaemonImage, LargePicture, Modal, runFileUrl } from "./ui";
 
 export function GateBar({ title, sub, children, mark, tone }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; mark?: ReactNode; tone?: "bad" }) {
   return (
@@ -55,7 +55,6 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
   const noteMissing = !note.trim();
   const pickable = request.assetId !== null;
   const [zoom, setZoom] = useState<InterruptItem | null>(null);
-  const [whole, setWhole] = useState(true); // the enlarged picture fits the window, else it has its own size
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
   const text = changes
@@ -97,7 +96,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
       {bar}
       <div className="wf-evidence">
         {pictures.length > 0 && <div className="wf-shots">{pictures.map((it) => (
-          <button key={it.id} type="button" title={it.label} onClick={() => { setZoom(it); setWhole(true); }} aria-label={t("放大 {name}", { name: it.label })}>
+          <button key={it.id} type="button" title={it.label} onClick={() => setZoom(it)} aria-label={t("放大 {name}", { name: it.label })}>
             <DaemonImage src={runFileUrl(request.runId, it.imageUrl!)} alt="" />
             <span>{it.label}</span>
           </button>
@@ -106,11 +105,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
       </div>
       {zoom && (
         <Modal label={zoom.label} onClose={() => setZoom(null)} wide>
-          <div className="lb-grid one"><figure className={whole ? undefined : "is-own-size"}>
-            <button type="button" aria-pressed={!whole} aria-label={t("放大 {name}", { name: zoom.label })} onClick={() => setWhole(!whole)}>
-              <DaemonImage src={runFileUrl(request.runId, zoom.imageUrl!)} alt={zoom.label} />
-            </button>
-          </figure></div>
+          <div className="lb-grid one"><LargePicture src={runFileUrl(request.runId, zoom.imageUrl!)} label={zoom.label} /></div>
         </Modal>
       )}
     </>

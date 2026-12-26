@@ -43,7 +43,7 @@ def judge(monkeypatch) -> Judge:
 @pytest.fixture
 def store(tmp_path, monkeypatch) -> Store:
     monkeypatch.setattr(website_task, "POLL_S", 0.005)
-    monkeypatch.setattr(website_task, "REPLY_S", 0.5)
+    monkeypatch.setattr(website_task, "REPLY_S", 10.0)
     return Store(tmp_path / "data")
 
 
@@ -79,8 +79,7 @@ def test_an_answer_that_is_not_yes_is_asked_again_after_a_while(store, judge, mo
         assert provider_login.check(store, "tripo") is True and len(judge.prompts) == 2  # "yes" holds until a session finds otherwise
 
 
-def test_steps_that_ask_together_share_one_answer(store, judge, monkeypatch):
-    monkeypatch.setattr(website_task, "REPLY_S", 10.0)
+def test_steps_that_ask_together_share_one_answer(store, judge):
     out: list = []
     page, asking = Page(), threading.Semaphore(0)
 
@@ -115,7 +114,8 @@ def test_a_question_that_was_not_answered_says_nothing(store, judge, failure):
     assert provider_login.known(store, "tripo") == before and provider_login.known(store, "meshy") == (None, 0.0)
 
 
-def test_nobody_to_ask_leaves_the_answer_open_and_no_command_behind(store, judge):
+def test_nobody_to_ask_leaves_the_answer_open_and_no_command_behind(store, judge, monkeypatch):
+    monkeypatch.setattr(website_task, "REPLY_S", 0.5)
     assert provider_login.check(store, "tripo") is None  # offline: not even queued
     store.claim("desktop", consumer="provider")
     assert provider_login.check(store, "tripo") is None  # online but not taken: withdrawn

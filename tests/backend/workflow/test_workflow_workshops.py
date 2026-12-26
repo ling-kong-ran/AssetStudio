@@ -156,6 +156,29 @@ def test_what_the_check_finds_goes_back_to_the_agent_and_then_is_told(rt, agent,
     assert done["passed"] is False and done["assetId"] == made[1] and len(done["reasons"]) == 1
 
 
+def test_an_agent_that_corrects_its_work_sees_the_pictures_of_it(rt, agent, save, monkeypatch, tmp_path) -> None:
+    """A note is about a picture the person looked at. Without that picture the agent would only read the note."""
+    judged = tmp_path / "at_the_landing.png"
+    Image.new("RGB", (70, 40), "#806040").save(judged)
+    shop = workshop_steps.WORKSHOPS["motion"]
+    monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion", dataclasses.replace(shop, check=lambda *a: {
+        **shop.check(*a), "items": [{"id": "m", "label": "0.40 秒", "imagePath": str(judged), "status": "pending"}, {"id": "n", "label": "no picture"}]}))
+    folders = []
+
+    def work(store, kw):
+        folders.append({path.name: Image.open(path).size for path in kw["folder"].iterdir()})
+        return save(store, "a jump", "too_long") and "好了"
+
+    agent.sessions = [work]
+    picture = _file(rt.store, "pose.png", io.BytesIO(base64.b64decode(_picture().split(",")[1])).getvalue(), "image")
+    finish(rt, rt.start("motion.tools", {"prompt": "跳", "attachments": [picture]}, policy={"mode": "auto", "maxRework": 1})["run_id"])
+    first, second = folders
+    assert set(first) == {"attachment_1.png"} and set(second) == {"attachment_1.png", "judged_1.png"} and second["judged_1.png"] == (70, 40)
+    for call, names in zip(agent.calls, folders):
+        assert all(str(call["folder"] / name) in call["instruction"] for name in names)
+    assert "0.40 秒: " in agent.calls[1]["instruction"]
+
+
 def test_an_edit_does_not_answer_for_what_was_wrong_before(rt, agent, save) -> None:
     old = save(rt.store, "old", "too_long")
     agent.sessions = [lambda store, _kw: save(store, "new", "too_long") and "改好了"]

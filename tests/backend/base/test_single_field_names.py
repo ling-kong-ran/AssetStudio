@@ -19,7 +19,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.vfx import item as effect_item
 from core_daemon.workflow.graphs import scene as scene_graph
 from places import ROOT
-from scene_fixtures import actor, effect, scene as whole_scene
+from scene_fixtures import actor, effect, scene as whole_scene, shown
 from vfx_designs import synthetic
 
 TOKEN = "t" * 32
@@ -53,7 +53,7 @@ def test_every_scene_request_refuses_a_second_name(tmp_path, retired):
     name = {"items": "graph", "actors": "playbackSpeed", "audioClips": "assetId"}[field] if row else field
     _refused(lambda: scenes.save_scene(store, name="Harbour", scene=scene), name)
     _refused(lambda: engines.given(store, scene=scene), name)
-    _refused(lambda: scene_director.ai_edit_scene_frame(store, {**scene, "instruction": "brighter"}), name)
+    _refused(lambda: scene_director.ai_edit_scene_frame(store, {**scene, "instruction": "brighter", "pictures": shown(0)}), name)
     _refused(lambda: scene_director.apply_scene_frame_patches(scene, 0, [{"targetId": "a", "field": "speed", "op": "set", "value": 2}]), name)
     _refused(lambda: deal.dealt(store, scene), name)
     _refused(lambda: scene_compose.compose_scene(store, scene), name)

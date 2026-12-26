@@ -82,6 +82,19 @@ def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it
     assert (sent[0].model, sent[0].resolution) == (model, resolution)
 
 
+def test_a_video_is_made_after_its_references(monkeypatch, tmp_path):
+    sent = []
+    monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(videos=True))
+    monkeypatch.setattr(provider, "generate", lambda ctx, req, task: sent.append((req, [path.read_bytes() for path in req.references])) or "film")
+    ctx = Outside(Store(tmp_path))
+    assert provider.video(ctx, "it opens", seconds=4, task="", references=[FIXTURE]) == provider.video(ctx, "it opens", seconds=4, task="") == "film"
+    (after, given), (alone, none) = sent
+    assert after.kind == "video" and given == [references.cleaned(FIXTURE)] and (alone.references, none) == ((), [])
+    keys = {provider.Receipt(SimpleNamespace(records=None, run_id=None, project_id="p", node_id="n", store=ctx.store),
+                             editor.MediaRequest("video", "it opens", "m", "16:9", "720p", seconds=4, references=refs), "").key for refs in ((), (FIXTURE,))}
+    assert len(keys) == 2, "another picture is another video"
+
+
 def test_a_card_that_moves_away_under_the_pointer_is_looked_for_again(monkeypatch):
     monkeypatch.setattr(editor, "_describe", lambda group: None)
     with pytest.raises(browser.FlowError, match="download_unavailable") as moved:
@@ -197,7 +210,7 @@ def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
     with pytest.raises(Problem):
         vfx.prepare(store, {**prepared, "pictures": [{"path": str(FIXTURE), "seconds": None}]})
     with pytest.raises(Problem):
-        references.workshop_images(store, [{"path": str(FIXTURE)}])
+        references.workshop_pictures(store, [{"path": str(FIXTURE)}])
     target = store.exports / "agent_attachments" / "reference.png"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURE, target)
@@ -206,7 +219,7 @@ def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
     assert saved.is_file() and saved.parent == store.root / "workflow_inputs" / "images"
     target.write_bytes(b"not an image")
     with pytest.raises(Problem):
-        references.workshop_images(store, [{"path": str(target)}])
+        references.workshop_pictures(store, [{"path": str(target)}])
 
 
 @pytest.fixture

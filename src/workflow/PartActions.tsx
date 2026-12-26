@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { CircleAlert, CircleCheck, CircleDashed, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { useT } from "../i18n";
+import GoBack, { hearsAnything } from "./GoBack";
 import { Popover } from "./Popover";
+import { ExportedNote } from "./RunUse";
 import type { WorkflowChild, WorkflowNode } from "./types";
 import type { WorkflowController } from "./useWorkflow";
 
@@ -47,8 +49,15 @@ export default function PartActions({ wf, part, within }: { wf: WorkflowControll
   const t = useT();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const name = part.title;
-  const again = part.steps.filter((s) => s.canRedo && (!within || within.includes(s.id)));
-  const redo = (step: string) => { setAnchor(null); void wf.rollback(step, part.id); };
+  const again = part.steps.filter((s) => !wf.exported && s.canRedo && (!within || within.includes(s.id)));
+  // A step that hears what should be different is asked about it first.
+  const [saying, setSaying] = useState<string | null>(null);
+  const step = (id: string) => wf.run?.nodes.find((n) => n.id === id);
+  const hears = (id: string) => !!step(id)?.hears.includes("note");
+  const close = () => { setAnchor(null); setSaying(null); };
+  const redo = (id: string) => { if (hears(id)) setSaying(id); else { close(); void wf.rollback(id, part.id); } };
+  const one = within ? again[0]?.id : undefined, asks = !!one && hears(one);
+  const said = saying ? step(saying) : undefined;
   if (part.stopping) return null;
   if (["queued", "running", "waiting_human", "waiting_children"].includes(part.status)) {
     const label = t("停止「{name}」", { name });
@@ -60,16 +69,18 @@ export default function PartActions({ wf, part, within }: { wf: WorkflowControll
     <span className="wf-acts">
       {part.recoverable && <button type="button" className="ibtn" aria-label={goOn} title={goOn} disabled={wf.busy} onClick={() => void wf.recover(part.id)}><Play className="i" /></button>}
       {again.length > 0 && (
-        <button type="button" className="ibtn" data-redo={part.id} aria-label={label} title={label} disabled={wf.busy} aria-haspopup={within ? undefined : "dialog"} aria-expanded={within ? undefined : !!anchor}
-          onClick={(e) => { if (within) redo(again[0].id); else setAnchor(anchor ? null : e.currentTarget.getBoundingClientRect()); }}><RotateCcw className="i" /></button>
+        <button type="button" className="ibtn" data-redo={part.id} aria-label={label} title={label} disabled={wf.busy} aria-haspopup={one && !asks ? undefined : "dialog"} aria-expanded={one && !asks ? undefined : !!anchor}
+          onClick={(e) => { if (one) redo(one); if (!one || asks) { if (anchor) close(); else setAnchor(e.currentTarget.getBoundingClientRect()); } }}><RotateCcw className="i" /></button>
       )}
       {anchor && (
-        <Popover keep={`[data-redo="${CSS.escape(part.id)}"]`} anchor={anchor} onClose={() => setAnchor(null)} label={label}>
+        <Popover keep={`[data-redo="${CSS.escape(part.id)}"]`} anchor={anchor} onClose={close} label={label}>
           <div className="wf-pop-head"><span className="trunc">{label}</span></div>
-          <p>{t("选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。")}</p>
-          <ol className="wf-from">
-            {again.map((s) => <li key={s.id}><button type="button" className="btn btn-secondary" disabled={wf.busy} onClick={() => redo(s.id)}>{s.label}</button></li>)}
-          </ol>
+          {said ? <GoBack wf={wf} node={said} part={part.id} onSent={close} /> : <>
+            <p>{t("选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。")}</p>
+            <ol className="wf-from">
+              {again.map((s) => <li key={s.id}><button type="button" className="btn btn-secondary" disabled={wf.busy} onClick={() => redo(s.id)}>{s.label}</button></li>)}
+            </ol>
+          </>}
         </Popover>
       )}
     </span>
@@ -103,6 +114,7 @@ export function StepActions({ wf, node }: { wf: WorkflowController; node: Workfl
   const t = useT();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const run = wf.run!;
+  if (wf.exported && (node.status === "done" || node.progress)) return <ExportedNote />;
   if (node.progress) {
     if (!partsWith(wf, [node.id]).length) return null;
     return (
@@ -122,12 +134,19 @@ export function StepActions({ wf, node }: { wf: WorkflowController; node: Workfl
   if (node.status === "failed" && run.recoverable) {
     return <div className="wf-do"><button type="button" className="btn btn-secondary has-icon" disabled={wf.busy} onClick={() => void wf.recover()}><Play className="i" />{t("重试")}</button></div>;
   }
-  if (node.status !== "done" || !run.fits) return null;
+  if (node.status !== "done" || !run.fits || run.ended) return null;
   return (
     <div className="wf-do">
       <button type="button" className="btn btn-secondary has-icon" disabled={wf.busy || !node.canRedo}
         title={node.canRedo ? t("这一步和后面的步骤会重跑，前面的结果保留。") : t("正在运行时不能回退，先停止或等它停下来。")}
-        onClick={() => void wf.rollback(node.id)}><RotateCcw className="i" />{t("从这一步重新运行")}</button>
+        data-back={hearsAnything(node) || undefined} aria-haspopup={hearsAnything(node) ? "dialog" : undefined} aria-expanded={hearsAnything(node) ? !!anchor : undefined}
+        onClick={(e) => { if (hearsAnything(node)) setAnchor(anchor ? null : e.currentTarget.getBoundingClientRect()); else void wf.rollback(node.id); }}><RotateCcw className="i" />{t("从这一步重新运行")}</button>
+      {anchor && (
+        <Popover keep="[data-back]" anchor={anchor} onClose={() => setAnchor(null)} label={t("从这一步重新运行")}>
+          <div className="wf-pop-head"><span className="trunc">{node.label}</span></div>
+          <GoBack wf={wf} node={node} disabled={!node.canRedo} onSent={() => setAnchor(null)} />
+        </Popover>
+      )}
     </div>
   );
 }

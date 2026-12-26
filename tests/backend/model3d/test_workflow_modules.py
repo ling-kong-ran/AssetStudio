@@ -194,6 +194,21 @@ def _jobs(tmp_path, monkeypatch):
     return state, jobs
 
 
+def test_module_builder_gets_each_members_four_views(tmp_path, monkeypatch):
+    state, _ = _jobs(tmp_path, monkeypatch)
+    for cid in state["order"]:
+        path = tmp_path / f"{cid}.png"
+        Image.new("RGB", (128, 128)).save(path)
+        state["sheets"][cid] = {"path": str(path), "approved": True}
+    for job in plan.part_children(state):
+        data = job["input"]
+        files = worker._sources_for_cli(data, data["members"])
+        instructions = worker._instructions(data, data["members"], {})
+        for cid in data["members"]:
+            assert files[f"views_{cid}.png"] == tmp_path / f"{cid}.png"
+            assert f"views_{cid}.png" in instructions
+
+
 def test_too_many_members_take_a_new_plan_and_not_repaired_rows(tmp_path, monkeypatch):
     allow_kinds(monkeypatch, 5)
     concept = tmp_path / "concept.png"

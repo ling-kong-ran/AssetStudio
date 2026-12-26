@@ -10,7 +10,7 @@ from typing import Any, Iterable, Mapping
 from ..kinds.base import Needs
 from . import types as t, values as v
 from .flow import Flow, StepSpec, World
-from .read import FORMAT, Package
+from .read import FORMAT, Package, lets_out
 
 
 def front(package: Package) -> dict[str, Any]:
@@ -20,7 +20,7 @@ def front(package: Package) -> dict[str, Any]:
     - `input`: the start form, with the named types put in their places
     - `graphs`: name -> `entry` (the steps it can begin with) and `steps`, each with `id`, `kind`, `stage`, `label`, `leads` (steps, null
       for the end), `stop` ("key", "every", "always", or null when it asks nobody), `reads` ("note", "items": what is said to it on
-      the way back) and `runs` (the graphs it starts)
+      the way back), `runs` (the graphs it starts) and `exports` (it, or a run it starts, lets something of the result out)
     - `cloud`: `first` (steps before which nothing of worth is made) and `steps`: id -> `calculation`, `sends`, and in `values`
       for every value that is sent where it comes from ("input.<field>" or the id of a step)
     - `needs`: what has to be set up, for the choices of the form (`needs_for`)
@@ -31,7 +31,7 @@ def front(package: Package) -> dict[str, Any]:
         "platforms": list(package.platforms), "modules": list(package.modules),
         "input": {name: one.written() for name, one in package.form.items()},
         "stages": [{"id": stage.id, "label": dict(stage.label)} for stage in package.stages],
-        "graphs": {name: {"entry": _targets(graph.entry), "steps": [_step(step) for step in graph.steps.values()]}
+        "graphs": {name: {"entry": _targets(graph.entry), "steps": [_step(step, package) for step in graph.steps.values()]}
                    for name, graph in package.graphs.items()},
         "cloud": {"first": _first(main), "steps": {
             step.id: _sent(step) for graph in package.graphs.values() for step in graph.steps.values() if step.kind.on_server}},
@@ -44,13 +44,13 @@ def _targets(ways: Iterable[Any]) -> list[str | None]:
     return list(dict.fromkeys(there for way in ways for there in way.leads()))
 
 
-def _step(step: StepSpec) -> dict[str, Any]:
+def _step(step: StepSpec, package: Package) -> dict[str, Any]:
     said = {path[1] for path in step.read() if path[0] == "back" and len(path) > 1}
     if any(path == ("back",) for path in step.read()):
         said = {"note", "items"}
     return {"id": step.id, "kind": step.kind.name, "stage": step.stage, "label": dict(step.label), "leads": _targets(step.ways),
             "stop": step.kind.stop(step.written), "reads": sorted(said),
-            "runs": list(dict.fromkeys(name for name in step.kind.runs(step.written) if name))}
+            "runs": list(dict.fromkeys(name for name in step.kind.runs(step.written) if name)), "exports": lets_out(step, package.graphs)}
 
 
 def _first(flow: Flow) -> list[str]:

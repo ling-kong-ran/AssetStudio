@@ -149,6 +149,7 @@ export default function ModelStudio({
   const [quickRefImage, setQuickRefImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const modelAttachments = useAgentAttachments({ onError: prod.setError });
   const [quickCreating, setQuickCreating] = useState(false);
+  const [forceFourViews, setForceFourViews] = useState(false);
   const [agentCaps, setAgentCaps] = useState<{
     available: boolean;
     activeCli?: string | null;
@@ -681,19 +682,21 @@ export default function ModelStudio({
   async function startWorkflowModel(txt: string) {
     const image = quickRefImage?.dataUrl ?? null;
     const targets = engines.filter(target => ["godot", "unity", "unreal"].includes(target));
-    let workflow: string;
+    let workflow: string | null;
     try {
       workflow = await chosenWorkflow("model_3d", "prompt");
     } catch (err) {
       prod.setError(messageOf(err));
       return;
     }
+    if (workflow === null) return; // its start form has opened meanwhile, with the price
     const started = await surface.wf.start(workflow, {
       engines: targets.length ? targets : ["generic"],
       ...(targets.length === 1 && engineFolders[targets[0]] ? { projectPath: engineFolders[targets[0]] } : {}),
       prompt: txt,
       cli: agentCaps?.activeCli || undefined,
       imageBase64: image,
+      ...(workflow === STANDARD_MODEL && forceFourViews ? { forceFourViews: true } : {}),
       attachments: toAttachmentPayloads(modelAttachments.attachments),
       budget: null,
       platform: budgetPlatform,
@@ -707,13 +710,14 @@ export default function ModelStudio({
 
   /** Change the selected model, at the picked parts and circled places if there are any. */
   async function startModelEdit(txt: string) {
-    let workflow: string;
+    let workflow: string | null;
     try {
       workflow = await chosenWorkflow("model_3d", "edit");
     } catch (err) {
       prod.setError(messageOf(err));
       return;
     }
+    if (workflow === null) return; // its start form has opened meanwhile, with the price
     const started = await surface.wf.start(workflow, {
       prompt: txt,
       cli: agentCaps?.activeCli || undefined,
@@ -1177,6 +1181,8 @@ export default function ModelStudio({
           submitTitle={submitSingle ? t("从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产") : undefined}
           onSubmit={() => void handleQuickCapsuleSubmit()}
           startsNew={startsNew}
+          forceFourViews={forceFourViews}
+          onForceFourViews={setForceFourViews}
           onOpenJobs={activeMasterJob ? () => setLeftDrawer("jobs") : undefined}
           canSnip={!!prod.selected && !!bytes}
           onSnip={() => setTriggerSnipSeq((s) => s + 1)}

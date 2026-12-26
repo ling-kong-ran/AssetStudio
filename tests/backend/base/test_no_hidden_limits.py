@@ -123,7 +123,7 @@ def test_a_run_that_waits_for_its_person_is_listed_however_old_it_is(tmp_path):
 # ------------------------------------------------------------------------------------------------ words of a person
 def test_the_assistant_reads_the_whole_conversation(tmp_path):
     talk = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"[{i}] " + "说" * 3000} for i in range(40)]
-    asked = studio_agent._build_local_cli_assistant_prompt(Store(tmp_path), "go on", talk, {})
+    asked = studio_agent._build_local_cli_assistant_prompt(Store(tmp_path), "go on", talk, {}, lambda folder: [], tmp_path)
     assert all(row["content"] in asked for row in talk)
 
 

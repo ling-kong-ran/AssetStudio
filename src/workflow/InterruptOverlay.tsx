@@ -1,32 +1,76 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Check, ExternalLink, LogIn, Minimize2, RotateCcw, TriangleAlert, CircleCheck, ZoomIn } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { ChevronDown, Check, Circle, ExternalLink, LogIn, Maximize2, MessageSquarePlus, Minimize2, RotateCcw, TriangleAlert, CircleCheck, X, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
-import { DaemonImage, Modal, runFileUrl } from "./ui";
+import { FieldControl, type Change } from "./AskedFields";
 import AudioReview from "./AudioReview";
+import { FILE_ENDINGS, handedIn, isOpen, questionField, wrongWith, type AskedField, type QuestionField } from "./fields";
 import ItemPictures from "./ItemPictures";
+import { ValueShown } from "./Shown";
 import { GateBar, QuestionText, optionClass } from "./StageApprovalBar";
+import { DaemonImage, LargePicture, Layer, Modal, runFileUrl } from "./ui";
 import { messageOf } from "../useProduction";
-import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
+import type { InterruptItem, InterruptOption, InterruptRequest, OutputFile, ResumeDecision } from "./types";
 
 type Send = (decision: Omit<ResumeDecision, "interruptId">) => void;
 interface ItemState { ok: boolean; note: string; backend?: string }
 interface BackendChoice { id: string; label: string }
-interface FormField { id: string; label: string; type?: "select" | "number" | "text" | "segment"; options?: Array<{ id: string; label: string }>; value?: unknown; unit?: string; min?: number; max?: number; step?: number }
+/** What a question of a workflow package asks for (core_daemon/workflow/kinds/person.py): to agree, to pick one entry, or to
+ *  accept or send back single ones. Beside it `data` has `whole`, values to look at together. */
+type Ask = "confirm" | "pick" | "accept";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 const backendChoices = (item: InterruptItem): BackendChoice[] => {
   const raw = item.meta?.backendOptions;
   return Array.isArray(raw) ? raw.filter((o): o is BackendChoice => !!o && typeof o.id === "string" && typeof o.label === "string") : [];
 };
+const warningsOf = (item: InterruptItem) => Array.isArray(item.meta?.warnings) ? (item.meta!.warnings as unknown[]).filter((w): w is string => typeof w === "string") : [];
+/** What was found on an entry, in a line on its card. */
+const saidOf = (item: InterruptItem) => str(item.meta?.audit) ?? warningsOf(item)[0];
 const currentBackend = (item: InterruptItem) => str(item.editableFields?.backend) ?? str(item.meta?.backend);
 const reviewPriority = (item: InterruptItem) => item.status === "error" ? 0 : item.status === "warning" ? 1 : 2;
 
-export default function InterruptOverlay({ request: raw, given, more, busy, error, onSend, onCollapse }: {
+/** Less than this, and what stands around the picture of a card leaves nothing of it: the name and the buttons share a line then. */
+const LOW = 210;
+/** How wide a part of the foot is by itself; a hint is as wide as its text, also where it is cut. */
+function ownWidth(one: HTMLElement): number {
+  if (!one.matches(".wf-tallytext")) return one.offsetWidth;
+  const text = document.createRange();
+  text.selectNodeContents(one);
+  return text.getBoundingClientRect().width;
+}
+/** The place a question has: how high a card may be to be seen as a whole, and whether the foot is too narrow for the text field. */
+function usePlace(panel: RefObject<HTMLElement | null>, large: boolean) {
+  const [place, setPlace] = useState({ room: 0, tight: false });
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const [head, body, foot] = Array.from(panel.current!.children) as HTMLElement[], inner = getComputedStyle(body), row = getComputedStyle(foot);
+    const cards = body.querySelector<HTMLElement>(".wf-cards"), above = cards ? cards.offsetTop - (body.firstElementChild as HTMLElement).offsetTop : 0;
+    const room = Math.max(0, Math.floor(parseFloat(getComputedStyle(panel.current!).maxHeight) - head.offsetHeight - foot.offsetHeight - parseFloat(inner.paddingTop) - parseFloat(inner.paddingBottom) - above));
+    const line = Array.from(foot.children).filter((one): one is HTMLElement => one instanceof HTMLElement && !one.matches(".spacer, [data-write]"));
+    const field = parseFloat(row.getPropertyValue("--wf-note-least")), gap = parseFloat(row.columnGap);
+    const needed = line.reduce((sum, one) => sum + ownWidth(one) + gap, field + gap) + parseFloat(row.paddingLeft) + parseFloat(row.paddingRight);
+    const tight = needed > foot.clientWidth;
+    setPlace((now) => (now.room === room && now.tight === tight ? now : { room, tight }));
+  };
+  useLayoutEffect(() => measure.current());
+  // Given up in the same moment as the panel: put off, the observer would still report the panel's going, with nothing there to measure.
+  useLayoutEffect(() => {
+    const again = () => measure.current(), watch = new ResizeObserver(again);
+    for (const one of [panel.current!.parentElement!, ...Array.from(panel.current!.children)]) watch.observe(one);
+    window.addEventListener("resize", again);
+    return () => { watch.disconnect(); window.removeEventListener("resize", again); };
+  }, [panel, large]);
+  return { ...place, low: place.room < LOW };
+}
+
+export default function InterruptOverlay({ request: raw, given, more, ends, busy, error, onSend, onCollapse }: {
   request: InterruptRequest;
   /** The answer that could not be used, when that is why the question is open again: it is there to be corrected. */
   given?: Omit<ResumeDecision, "interruptId"> | null;
   more: number;
+  /** Going on from here exports the result of a paid run, which ends it: said before the person does it. */
+  ends?: boolean;
   busy: boolean;
   error?: string;
   onSend: Send;
@@ -43,33 +87,39 @@ export default function InterruptOverlay({ request: raw, given, more, busy, erro
   }), [raw]);
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
+  const ask = request.data?.ask as Ask | undefined;
+  const whole = Array.isArray(request.data?.whole) ? (request.data!.whole as unknown[]) : [];
   const [items, setItems] = useState<Record<string, ItemState>>(() => Object.fromEntries(
     Object.entries(given?.itemDecisions ?? {}).map(([id, d]) => {
       const it = raw.items.find((one) => one.id === id);
       return [id, { ok: d.accept, note: d.note ?? "", backend: d.backend ?? (it && currentBackend(it)) }];
     })));
   const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...given?.formValues }));
+  const [picked, setPicked] = useState<string | null>(() => Object.entries(given?.itemDecisions ?? {}).find(([, d]) => d.pick)?.[0] ?? null);
   const [note, setNote] = useState(given?.note ?? "");
   const [zoom, setZoom] = useState<InterruptItem | "reference" | null>(null);
+  const [large, setLarge] = useState(false);
+  const [writing, setWriting] = useState(false);
   const root = useRef<HTMLElement>(null);
-  const fields = useMemo(() => (Array.isArray(request.data?.fields) ? (request.data!.fields as FormField[]) : []), [request.data]);
+  const place = usePlace(root, large);
+  const fields = useMemo(() => (Array.isArray(request.data?.fields) ? (request.data!.fields as QuestionField[]).map(questionField) : []), [request.data]);
   const [alternate, setAlternate] = useState(false);
   const altPath = str(request.data?.alternateUrl);
   const reference = alternate && altPath ? runFileUrl(raw.runId, altPath) : str(request.data?.referenceUrl);
   const referenceLabel = str(request.data?.referenceLabel) ?? t("参考图");
 
-  useEffect(() => { root.current?.focus(); }, []);
+  useEffect(() => { root.current?.focus(); }, [large]);
   useEffect(() => {
-    if (zoom) return;
+    if (zoom || large) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape" && root.current?.contains(document.activeElement)) { e.stopPropagation(); onCollapse(); } };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [zoom, onCollapse]);
+  }, [zoom, large, onCollapse]);
 
   // A take the measurements found nothing on is kept until the person says otherwise.
   const state = (it: InterruptItem): ItemState => items[it.id] ?? { ok: !audio || it.status === "pending", note: "", backend: currentBackend(it) };
   const patch = (it: InterruptItem, p: Partial<ItemState>) => setItems((cur) => ({ ...cur, [it.id]: { ...state(it), ...p } }));
-  const bad = audio ? [] : request.items.filter((it) => !state(it).ok);
+  const bad = audio || ask === "pick" || ask === "confirm" ? [] : request.items.filter((it) => !state(it).ok);
   const missing = bad.some((it) => !state(it).note.trim());
 
   const decisions = () => Object.fromEntries(request.items.map((it) => {
@@ -81,44 +131,71 @@ export default function InterruptOverlay({ request: raw, given, more, busy, erro
   }));
   const send = (o: InterruptOption) => {
     const d: Omit<ResumeDecision, "interruptId"> = { action: o.action };
-    if (request.items.length > 0) d.itemDecisions = decisions();
-    if (fields.length > 0) d.formValues = { ...Object.fromEntries(fields.map((f) => [f.id, f.value])), ...values };
+    if (ask === "pick") { if (o.action === "approve") d.itemDecisions = { [picked!]: { accept: true, pick: true } }; }
+    else if (request.items.length > 0 && ask !== "confirm") d.itemDecisions = decisions();
+    if (fields.length > 0) d.formValues = Object.fromEntries(fields.map((f) => [f.id, handedIn(f, value(f))]));
     if (note.trim()) d.note = note.trim();
     onSend(d);
   };
 
-  const outOfBounds = fields.some(f => {
-    if (f.type !== "number") return false;
-    if (f.min == null && f.max == null) return values[f.id] === "" && typeof f.value === "number";
-    const x = values[f.id] ?? f.value;
-    return typeof x !== "number" || !Number.isFinite(x) || x < (f.min ?? -Infinity) ||
-      x > (f.max ?? Infinity) || (f.step === 1 && !Number.isInteger(x));
-  });
+  const value = (f: AskedField) => (f.id in values ? values[f.id] : f.value);
+  const put = (f: AskedField): Change => (next) => setValues((now) => ({ ...now, [f.id]: typeof next === "function" ? next(f.id in now ? now[f.id] : f.value) : next }));
+  const open = fields.filter((f) => isOpen(f, value(f))).length, wrong = fields.some((f) => wrongWith(f, value(f)));
+  const rows = fields.map((f) => <FieldRow key={f.id} f={f} value={value(f)} said={f.id in values ? wrongWith(f, value(f)) : ""} disabled={busy} onChange={put(f)} />);
+  // A picture beside the list opens as the entries do.
+  const zoomFile = (file: OutputFile) => setZoom({ id: file.name, label: file.name, status: "pending", imageUrl: runFileUrl(raw.runId, file.src) });
   const gallery = !form;
   const approve = request.options.find((o) => o.action === "approve");
   const revise = request.options.find((o) => o.action === "revise");
   const replanOnly = !revise && request.options.some((o) => o.action === "replan");
   const rest = request.options.filter((o) => o !== approve && (audio || o !== revise));
   const kept = request.items.filter((it) => state(it).ok).length;
-  const needsNote = request.options.some((o) => o.requiresNote && o.action !== "revise") || audio;
+  const needsNote = request.options.some((o) => o.requiresNote && o.action !== "revise") || audio || ask === "pick";
   const cols = gallery && !audio && request.items.length > 0;
+  // What is still to be done before the answer can be sent. It stands in the foot as long as there is place, and always on the button.
+  const before = ask && open > 0 ? t("还有 {n} 项要填", { n: open }) : ask === "pick" && !picked ? t("先选一个") : "";
+  const rework = missing ? t("写下修改意见后就能重做") : t("其余 {n} 项不会重做", { n: request.items.length - bad.length });
+  const pictured = request.items.some((it) => it.imageUrl), noted = request.items.some(saidOf), sized = request.items.some((it) => str(it.meta?.size));
+  const alone = form && (!ask || (!request.items.length && !whole.length)); // nothing but what is to be filled in
+  // Where the foot has no place for the text field, it stands below; in a low panel only once it is asked for, so that the cards keep their height.
+  const hidden = place.tight && place.low && !writing && !note;
+  const together = whole.map((one, n) => <div key={n}><ValueShown runId={request.runId} value={one} onZoom={zoomFile} /></div>);
 
-  return (
-    <section ref={root} tabIndex={-1} className={"wf-overlay" + (form ? " is-form" : "")} role="dialog" aria-label={request.title}>
+  const panel = (
+    <section ref={root} tabIndex={-1} className={"wf-overlay" + (alone ? " is-form" : "") + (large ? " is-large" : "") + (place.low ? " is-low" : "")} role="dialog" aria-modal={large || undefined} aria-label={request.title}
+      style={{ "--wf-room": place.room + "px" } as CSSProperties}>
       <header className="wf-ov-head">
         <div className="wf-ov-titles">
           <h2 className="wf-ov-title"><i className="wf-tally" />{request.title}</h2>
-          <div className="wf-ov-sub"><QuestionText request={request} more={more} /></div>
+          <div className="wf-ov-sub"><QuestionText request={request} more={more} />{ends && <span className="wf-ends" role="note">{t("导出后这次制作就结束，不能再重做")}</span>}</div>
         </div>
-        {gallery && reference && (
+        {gallery && reference && !ask && (
           <button type="button" className="wf-concept" aria-label={t("放大 {name}", { name: referenceLabel })} title={t("放大 {name}", { name: referenceLabel })} onClick={() => setZoom("reference")}>
             <DaemonImage src={reference} alt={referenceLabel} />
           </button>
         )}
-        <button type="button" className="ibtn" aria-label={t("收起，先看视口")} title={t("收起，先看视口")} onClick={onCollapse}><Minimize2 className="i" /></button>
+        {large ? <button type="button" className="ibtn" aria-label={t("关闭大窗口")} title={t("关闭大窗口")} onClick={() => setLarge(false)}><X className="i" /></button> : <span className="wf-ov-acts">
+          {!alone && <button type="button" className="ibtn" aria-label={t("在大窗口里看")} title={t("在大窗口里看")} onClick={() => setLarge(true)}><Maximize2 className="i" /></button>}
+          <button type="button" className="ibtn" aria-label={t("收起，先看视口")} title={t("收起，先看视口")} onClick={onCollapse}><Minimize2 className="i" /></button>
+        </span>}
       </header>
       <div className="wf-ov-body">
-        {form ? (
+        {ask ? (
+          <div className="wf-cards-wrap">
+            {error && <div className="wf-audit bad" role="alert">{error}</div>}
+            {whole.length > 0 && !pictured && <div className="wf-whole" role="group" aria-label={t("整体")}>{together}</div>}
+            {request.items.length > 0 && (
+              <div className="wf-cards is-asked">
+                {whole.length > 0 && pictured && <div className={"wf-card wf-whole" + (whole.length > 1 ? " is-more" : "")} role="group" aria-label={t("整体")}><div className="wf-card-head"><span className="wf-card-name">{t("整体")}</span></div><div className="wf-whole-in">{together}</div></div>}
+                <div className="wf-row" role={ask === "pick" ? "radiogroup" : undefined} aria-label={ask === "pick" ? request.title : undefined}>
+                  {request.items.map((it) => <Card key={it.id} it={it} s={state(it)} onPatch={(p) => patch(it, p)} onZoom={() => setZoom(it)} noted={noted} sized={sized} pictures={pictured}
+                    answer={ask === "accept" && revise ? undefined : ask !== "pick" ? null : { picked: picked === it.id, onPick: () => setPicked(it.id) }} />)}
+                </div>
+              </div>
+            )}
+            {rows.length > 0 && <div className="wf-fields wf-asked-fields">{rows}</div>}
+          </div>
+        ) : form ? (
           <div className={"wf-form" + (request.data?.referenceFit === "contain" ? " wf-form-fit" : "")} style={reference ? undefined : { gridTemplateColumns: "minmax(0, 1fr)" }}>
             {reference && (request.data?.referenceFit === "contain" ?
               <div className="wf-form-angles">
@@ -132,7 +209,7 @@ export default function InterruptOverlay({ request: raw, given, more, busy, erro
               </div> : <DaemonImage src={reference} alt={t("参考图")} />)}
             <div className="wf-fields">
               {error && <div className="wf-audit bad" role="alert">{error}</div>}
-              {fields.map((f) => <FieldRow key={f.id} f={f} value={values[f.id] ?? f.value} onChange={(v) => setValues((c) => ({ ...c, [f.id]: v }))} />)}
+              {rows}
               {request.items.length > 0 && (
                 <div className="prop top"><span className="k">{str(request.data?.itemsLabel) ?? t("包含")}</span>
                   <ul className="wf-split">
@@ -145,34 +222,36 @@ export default function InterruptOverlay({ request: raw, given, more, busy, erro
         ) : (
           <div className="wf-cards-wrap">
             {error && <div className="wf-audit bad" role="alert">{error}</div>}
-            {fields.length > 0 && <div className="wf-fields wf-gallery-fields">{fields.map((f) => <FieldRow key={f.id} f={f} value={values[f.id] ?? f.value} onChange={(v) => setValues((c) => ({ ...c, [f.id]: v }))} />)}</div>}
-          {audio ? <AudioReview request={request} kept={(it) => state(it).ok} onKeep={(it, ok) => patch(it, { ok })} onZoom={setZoom} /> : <div className="wf-cards">
+            {rows.length > 0 && <div className="wf-fields wf-gallery-fields">{rows}</div>}
+          {audio ? <AudioReview request={request} kept={(it) => state(it).ok} onKeep={(it, ok) => patch(it, { ok })} onZoom={setZoom} /> : <div className="wf-cards is-asked">
             {(request.domain === "model_3d" && gallery
               ? [...request.items].sort((a, b) => reviewPriority(a) - reviewPriority(b))
               : request.items).map((it) => (
-              <Card key={it.id} it={it} s={state(it)} onPatch={(p) => patch(it, p)} onZoom={() => setZoom(it)} />
+              <Card key={it.id} it={it} s={state(it)} onPatch={(p) => patch(it, p)} onZoom={() => setZoom(it)} noted={noted} sized={sized} />
             ))}
           </div>}
           </div>
         )}
       </div>
-      <footer className="wf-ov-foot">
+      <footer className={"wf-ov-foot" + (place.tight ? " is-tight" : "")}>
         {rest.map((o) => (
           <button key={o.action + o.label} type="button" className={optionClass(o, false)}
             disabled={busy || (o.requiresNote && !note.trim() && !(replanOnly && bad.length && !missing)) || (o.action === "review" && !!note.trim())}
             onClick={() => send(o)}>{o.label}</button>
         ))}
         <span className="spacer" />
-        {needsNote && (
-          <label className="input wf-note-global"><input value={note} onChange={(e) => setNote(e.target.value)} aria-label={audio ? t("修改意见") : t("补充说明")} placeholder={audio ? t("想怎么改，例如：开头更硬，尾巴短一些") : t("补充说明")} /></label>
+        {needsNote && hidden && <button type="button" className="ibtn" data-write aria-label={t("写补充说明")} title={t("写补充说明")} onClick={() => setWriting(true)}><MessageSquarePlus className="i" /></button>}
+        {needsNote && !hidden && (
+          <label className={"input wf-note-global" + (place.tight ? " is-below" : "")} data-write><input autoFocus={writing && !note} value={note} onChange={(e) => setNote(e.target.value)} aria-label={audio ? t("修改意见") : t("补充说明")} placeholder={audio ? t("想怎么改，例如：开头更硬，尾巴短一些") : ask === "pick" ? t("都不用的话，说明想要什么（可不写）") : t("补充说明")} /></label>
         )}
-        {cols && bad.length > 0 && !replanOnly && <span className="wf-tallytext" role="status">{missing ? t("写下修改意见后就能重做") : t("其余 {n} 项不会重做", { n: request.items.length - bad.length })}</span>}
+        {before && <span className="wf-tallytext" role="status">{before}</span>}
+        {cols && bad.length > 0 && !replanOnly && <span className="wf-tallytext" role="status">{rework}</span>}
         {cols && bad.length > 0 && revise ? (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy || missing} onClick={() => send(revise)}>
+          <button type="button" className="btn btn-primary has-icon" disabled={busy || missing} title={rework} onClick={() => send(revise)}>
             <RotateCcw className="i" />{t("{label}（{n}）", { label: revise.label, n: bad.length })}
           </button>
         ) : approve && !(replanOnly && bad.length > 0) && (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy || outOfBounds || (audio && (!kept || !!note.trim())) || (approve.requiresNote && !note.trim())} title={!audio ? undefined : note.trim() ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
+          <button type="button" className="btn btn-primary has-icon" disabled={busy || wrong || (ask === "pick" && !picked) || (audio && (!kept || !!note.trim())) || (approve.requiresNote && !note.trim())} title={!audio ? before || undefined : note.trim() ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
             <Check className="i" />{request.data?.referenceFit === "contain" && fields.some(f => f.id in values && values[f.id] !== f.value) ? t("更新预演") : audio ? t("{label}（{n}）", { label: approve.label, n: kept }) : approve.label}
           </button>
         )}
@@ -180,102 +259,95 @@ export default function InterruptOverlay({ request: raw, given, more, busy, erro
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => send(revise)}>{revise.label}</button>
         )}
       </footer>
+    </section>
+  );
+  return (
+    <>
+      {large ? <Layer onClose={() => { if (!zoom) setLarge(false); }}>{panel}</Layer> : <div className="wf-room">{panel}</div>}
       {zoom && (
         <Modal label={zoom === "reference" ? referenceLabel : zoom.label} onClose={() => setZoom(null)} wide>
           <div className={"lb-grid" + (zoom === "reference" || !reference ? " one" : "")}>
-            {reference && <figure><DaemonImage src={reference} alt={referenceLabel} /><figcaption>{referenceLabel}</figcaption></figure>}
-            {zoom !== "reference" && (audio ? <figure><DaemonImage src={zoom.imageUrl} alt={zoom.label} /></figure> : <ItemPictures item={zoom} runId={request.runId} />)}
+            {reference && <LargePicture src={reference} label={referenceLabel}><figcaption>{referenceLabel}</figcaption></LargePicture>}
+            {zoom !== "reference" && (audio ? <LargePicture src={zoom.imageUrl} label={zoom.label} /> : <ItemPictures item={zoom} runId={request.runId} />)}
           </div>
         </Modal>
       )}
-    </section>
+    </>
   );
 }
 
-function Card({ it, s, onPatch, onZoom }: { it: InterruptItem; s: ItemState; onPatch: (p: Partial<ItemState>) => void; onZoom: () => void }) {
+/** One entry of a question. `answer` is there where it is not accepted or sent back: null when it is only to be seen, else
+ *  whether it is the one that was picked. Without `pictures` none of the entries has one, and nothing says so. `noted`: something was found on one of them, so
+ *  all keep a line for it; `sized`: one of them has a size, likewise. The picture is made as small as it must be for the button to be seen with it; nothing of it is cut away. */
+function Card({ it, s, onPatch, onZoom, noted, sized, pictures = true, answer }: {
+  it: InterruptItem; s: ItemState; onPatch: (p: Partial<ItemState>) => void; onZoom: () => void; noted: boolean; sized: boolean; pictures?: boolean; answer?: { picked: boolean; onPick: () => void } | null;
+}) {
   const t = useT();
+  // What is to be changed is written right after sending it back, not when the card is drawn again. As little as possible of the picture goes out of sight.
+  const justSent = useRef(false);
+  const write = (field: HTMLTextAreaElement | null) => {
+    if (!field || !justSent.current) return;
+    justSent.current = false;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: "nearest" });
+  };
   const choices = backendChoices(it);
-  const warnings = Array.isArray(it.meta?.warnings) ? (it.meta!.warnings as unknown[]).filter((w): w is string => typeof w === "string") : [];
-  const audit = str(it.meta?.audit) ?? warnings[0];
-  const whole = Array.isArray(it.meta?.views) ? " is-whole" : ""; // pictures of a whole thing keep their shape
+  const warnings = warningsOf(it);
+  const audit = saidOf(it);
   const warn = it.status === "warning" || it.status === "error" || warnings.length > 0;
-  const nothing = it.status === "error" && !it.imageUrl; // there is no result to call good, only to go on without
+  const good = it.status === "error" && !it.imageUrl ? t("跳过") : t("合格"); // without a result there is nothing to call good, only to go on without it
   const cur = s.backend ?? currentBackend(it) ?? "";
   const curLabel = choices.find((c) => c.id === cur)?.label ?? (cur || t("自动"));
   return (
-    <article className={"wf-card" + (s.ok ? "" : " is-revise")} data-item={it.id}>
-      <div className="wf-card-head">
-        <span className="wf-card-name" title={it.id}>{it.label}</span>
-        {str(it.meta?.qty) && <span className="tag">{String(it.meta!.qty)}</span>}
+    <article className={"wf-card" + (answer?.picked ? " is-kept" : answer !== undefined || s.ok ? "" : " is-revise")} data-item={it.id}>
+      <div className="wf-card-main">
+        <div className="wf-card-head">
+          <span className="wf-card-name" title={it.label}>{it.label}</span>
+          {str(it.meta?.qty) && <span className="tag">{String(it.meta!.qty)}</span>}
+        </div>
+        {str(it.meta?.size) ? <div className="wf-size num">{String(it.meta!.size)}</div> : sized && <div className="wf-size num" aria-hidden="true">{"\u00a0"}</div>}
+        {it.imageUrl ? (
+          <button type="button" className="wf-sheet" aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
+            <DaemonImage src={it.imageUrl} alt={it.label} /><span className="wf-zoom"><ZoomIn className="i sm" /></span>
+          </button>
+        ) : pictures && <div className="wf-sheet is-empty"><span>{t("没有预览图")}</span></div>}
+        {audit ? <div className={"wf-audit " + (warn ? "warn" : "ok")} title={audit}>{warn ? <TriangleAlert className="i" /> : <CircleCheck className="i" />}<span>{audit}</span></div> : noted && <div className="wf-audit" aria-hidden="true" />}
+        {choices.length > 0 && (
+          <label className="input select wf-backend">
+            <span className="sel-val">{curLabel}</span>
+            {str(it.meta?.recommended) === cur && <span className="wf-rec">{t("AI 选的")}</span>}
+            <ChevronDown className="i chev" aria-hidden="true" />
+            <select aria-label={t("{name} 的做法", { name: it.label })} value={cur} onChange={(e) => onPatch({ backend: e.target.value })}>
+              {!currentBackend(it) && <option value="">{t("自动")}</option>}
+              {choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          </label>
+        )}
+        {answer && (
+          <button type="button" role="radio" aria-checked={answer.picked} aria-label={t("选「{name}」", { name: it.label })} title={t("选「{name}」", { name: it.label })} className={"btn has-icon wf-pick " + (answer.picked ? "btn-primary" : "btn-secondary")} onClick={answer.onPick}>
+            {answer.picked ? <Check className="i" /> : <Circle className="i" />}<span className="wf-word">{answer.picked ? t("已选") : t("选这个")}</span><span className="wf-its-name" aria-hidden="true">{it.label}</span></button>
+        )}
+        {answer === undefined && <div className="seg wf-verdict" role="radiogroup" aria-label={t("{name} 审核结果", { name: it.label })}>
+          <button type="button" role="radio" aria-checked={s.ok} aria-label={good} title={good} className={"ok" + (s.ok ? " is-active" : "")} onClick={() => onPatch({ ok: true })}><Check className="i" /><span className="wf-word">{good}</span></button>
+          <button type="button" role="radio" aria-checked={!s.ok} aria-label={t("打回重做")} title={t("打回重做")} className={"no" + (s.ok ? "" : " is-active")} onClick={() => { justSent.current = true; onPatch({ ok: false }); }}><RotateCcw className="i" /><span className="wf-word">{t("打回重做")}</span></button>
+        </div>}
       </div>
-      {str(it.meta?.size) && <div className="wf-size num">{String(it.meta!.size)}</div>}
-      {it.imageUrl ? (
-        <button type="button" className={"wf-sheet" + whole} aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
-          <DaemonImage src={it.imageUrl} alt={it.label} /><span className="wf-zoom"><ZoomIn className="i sm" /></span>
-        </button>
-      ) : <div className={"wf-sheet is-empty" + whole}><span>{t("没有预览图")}</span></div>}
-      {audit && <div className={"wf-audit " + (warn ? "warn" : "ok")}>{warn ? <TriangleAlert className="i" /> : <CircleCheck className="i" />}<span>{audit}</span></div>}
-      {choices.length > 0 && (
-        <label className="input select wf-backend">
-          <span className="sel-val">{curLabel}</span>
-          {str(it.meta?.recommended) === cur && <span className="wf-rec">{t("AI 选的")}</span>}
-          <ChevronDown className="i chev" aria-hidden="true" />
-          <select aria-label={t("{name} 的做法", { name: it.label })} value={cur} onChange={(e) => onPatch({ backend: e.target.value })}>
-            {!currentBackend(it) && <option value="">{t("自动")}</option>}
-            {choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>
-        </label>
-      )}
-      <div className="seg wf-verdict" role="radiogroup" aria-label={t("{name} 审核结果", { name: it.label })}>
-        <button type="button" role="radio" aria-checked={s.ok} className={"ok" + (s.ok ? " is-active" : "")} onClick={() => onPatch({ ok: true })}><Check className="i" />{nothing ? t("跳过") : t("合格")}</button>
-        <button type="button" role="radio" aria-checked={!s.ok} className={"no" + (s.ok ? "" : " is-active")} onClick={() => onPatch({ ok: false })}><RotateCcw className="i" />{t("打回重做")}</button>
-      </div>
-      {!s.ok && (
+      {answer === undefined && !s.ok && (
         <label className="input textarea wf-note">
-          <textarea rows={2} value={s.note} autoFocus aria-label={t("{name} 的修改意见", { name: it.label })} placeholder={t("说明哪里要改")} onChange={(e) => onPatch({ note: e.target.value })} />
+          <textarea rows={2} value={s.note} ref={write} aria-label={t("{name} 的修改意见", { name: it.label })} placeholder={t("说明哪里要改")} onChange={(e) => onPatch({ note: e.target.value })} />
         </label>
       )}
     </article>
   );
 }
 
-/** Keeps what is typed, so "-" and "0." can be continued; the form gets the number, or "" while there is none. */
-function NumberText({ label, value, onChange }: { label: string; value: unknown; onChange: (v: unknown) => void }) {
-  const [text, setText] = useState(String(value ?? ""));
-  return (
-    <input className="v" inputMode="decimal" aria-label={label} value={text} onChange={(e) => {
-      const next = e.target.value.replace(/[^\d.-]/g, "");
-      setText(next);
-      onChange(next === "" || !Number.isFinite(Number(next)) ? "" : Number(next));
-    }} />
-  );
-}
-
-function FieldRow({ f, value, onChange }: { f: FormField; value: unknown; onChange: (v: unknown) => void }) {
+function FieldRow({ f, value, said, disabled, onChange }: { f: AskedField; value: unknown; said: string; disabled: boolean; onChange: Change }) {
   const t = useT();
-  const opts = f.options ?? [];
+  const tall = f.many || f.long || f.type in FILE_ENDINGS;
   return (
-    <div className="prop"><span className="k">{f.label}</span>
-      <span className="v">
-        {f.type === "segment" ? (
-          <span className="seg" role="radiogroup" aria-label={f.label}>
-            {opts.map((o) => <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={value === o.id ? "is-active" : undefined} onClick={() => onChange(o.id)}>{o.label}</button>)}
-          </span>
-        ) : f.type === "select" ? (
-          <label className="input select fill"><span className="sel-val">{opts.find((o) => o.id === value)?.label ?? String(value ?? "")}</span><ChevronDown className="i chev" aria-hidden="true" />
-            <select aria-label={f.label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>{opts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
-        ) : f.type === "number" && (f.min != null || f.max != null) ? (
-          <label className="nf fill">
-            <input type="number" className="v" aria-label={f.label} min={f.min} max={f.max} step={f.step ?? "any"}
-              value={String(value ?? "")} onChange={e => onChange(e.currentTarget.value === "" ? "" : e.currentTarget.valueAsNumber)}/>
-            <span className="u">{f.min}–{f.max} {f.unit}</span>
-          </label>
-        ) : f.type === "number" ? (
-          <label className="nf fill"><NumberText label={f.label} value={value} onChange={onChange} />{f.unit && <span className="u">{f.unit}</span>}</label>
-        ) : (
-          <label className="input fill"><input aria-label={f.label} value={String(value ?? "")} placeholder={t("填写")} onChange={(e) => onChange(e.target.value)} /></label>
-        )}
-      </span>
+    <div className={"prop" + (tall ? " top" : "") + (said ? " is-refused" : "")} data-field={f.id}><span className="k">{f.label}{f.optional && <small className="wf-field-opt">{t("可不填")}</small>}</span>
+      <span className="v"><FieldControl field={f} value={value} disabled={disabled} onChange={onChange} /></span>
+      {said && <span className="ff-said" role="alert">{said}</span>}
     </div>
   );
 }

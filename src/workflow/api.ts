@@ -6,6 +6,8 @@ import type {
   PaidWorkflows,
   NodeOutput,
   ResumeDecision,
+  RunUse,
+  SaidBack,
   WorkflowDefaults,
   WorkflowDefinition,
   WorkflowDomain,
@@ -43,7 +45,7 @@ export type TestableChannel = "desktop_os" | "webhook";
 
 export const workflowApi = {
   definitions: () => apiJson<{ definitions: WorkflowDefinition[] }>("/workflow/definitions").then((r) => r.definitions),
-  /** One workflow by its id. A paid one is opened for it, which the daemon refuses without the entitlement. */
+  /** One workflow by its id. Of a paid one it is what its public part says. */
   definition: (id: string) => apiJson<{ definition: WorkflowDefinition }>("/workflow/definitions/" + seg(id)).then((r) => r.definition),
   paid: (refresh = false) => apiJson<PaidWorkflows>("/production/presets?family=workflow" + (refresh ? "&refresh=true" : "")),
   defaults: () => apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults").then((r) => r.defaults),
@@ -70,9 +72,13 @@ export const workflowApi = {
     apiJson<{ outputs: Record<string, NodeOutput> }>("/workflow/runs/" + seg(id) + "/outputs?nodes=" + nodes.map(encodeURIComponent).join(",")).then((r) => r.outputs),
   start: (workflow: string, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ workflow, input, ...extra })).then((r) => r.run),
-  /** A new run of what a run was started with. */
-  again: (id: string) =>
-    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/again", post({})).then((r) => r.run),
+  /** A new run of what a run was started with. Of a paid workflow it is a new use, for the price the person agreed to. */
+  again: (id: string, expectedCredits?: number) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/again", post(expectedCredits === undefined ? {} : { input: { expectedCredits } })).then((r) => r.run),
+  /** What a paid run has cost, and whether the credits can still come back. */
+  use: (id: string) => apiJson<RunUse>("/workflow/packages/runs/" + seg(id) + "/use"),
+  /** Ends a paid run for good and brings its credits back. Refused once our server has worked out a step. */
+  end: (id: string) => apiJson<RunUse>("/workflow/packages/runs/" + seg(id) + "/end", post({})),
   resume: (id: string, decision: ResumeDecision) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/resume", post(decision)).then((r) => r.run),
   setPolicy: (id: string, policy: WorkflowPolicy) =>
@@ -80,7 +86,7 @@ export const workflowApi = {
   recover: (id: string) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/recover", post({})).then((r) => r.run),
   /** `said`: what should be different this time. A workflow whose steps do not read that refuses it. */
-  rollback: (id: string, target: { nodeId?: string; checkpointId?: string; said?: { note?: string; items?: { key: string; note?: string }[] } }) =>
+  rollback: (id: string, target: { nodeId?: string; checkpointId?: string; said?: SaidBack }) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/rollback", post(target)).then((r) => r.run),
   cancel: (id: string) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/cancel", post({})).then((r) => r.run),

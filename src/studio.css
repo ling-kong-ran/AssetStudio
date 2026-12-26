@@ -162,6 +162,10 @@ button {
   isolation: isolate;
   background: var(--bg-panel);
 }
+/* While the start form of a workflow stands open below, the view gives way so that the start button stays in sight. */
+.stage-column:has(.wf-start-fields) .viewport-wrap {
+  min-height: 128px;
+}
 .view-toolbar {
   position: absolute;
   inset: 14px 14px auto;

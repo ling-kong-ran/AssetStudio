@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useT } from "../i18n";
 import { useWorkflowChoice } from "./definitions";
+import DeliveryCard from "./DeliveryCard";
 import DoubtList from "./DoubtList";
-import { runFlow, usePlan } from "./flow";
+import { exportsNext, runFlow, usePlan } from "./flow";
 import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
@@ -93,7 +94,9 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   optsRef.current = o;
 
   const pending = run ? [...run.interrupts].sort((a, b) => a.createdAt - b.createdAt) : [];
-  const first: InterruptRequest | undefined = pending[0];
+  const oldest: InterruptRequest | undefined = pending[0];
+  // Once the result was exported nothing is sent back any more.
+  const first = useMemo(() => (oldest && wf.exported ? { ...oldest, options: oldest.options.filter((one) => one.action !== "revise" && one.action !== "replan") } : oldest), [oldest, wf.exported]);
   const more = Math.max(0, pending.length - 1);
 
   // The model that is ready for review, or the finished one, goes into the viewer once.
@@ -137,8 +140,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     if (first?.kind === "viewport_review" && again?.note && !optsRef.current.note.trim()) optsRef.current.onNote(again.note);
   }, [first?.interruptId]);
 
-  // Records of a run are applied by rebuilding from its assembly step; a run that started from a finished model has none.
-  const touchRun = run?.history.some((h) => h.nodeId === "join") ? run.id : undefined;
+  // Records of a run are built into its model again; a run that started from a finished model edits the one of the library.
+  const touchRun = run?.touchUp ? run.id : undefined;
 
   let overlay: ReactNode = null;
   let bar: ReactNode = null;
@@ -156,7 +159,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   }
   if (run) {
     if (!graph && showsOverlay && collapsed !== first.interruptId) {
-      overlay = <InterruptOverlay key={first.interruptId} request={first} given={again} more={more} busy={wf.busy} error={wf.error} onSend={(d) => void send(d)} onCollapse={() => setCollapsed(first.interruptId)} />;
+      overlay = <InterruptOverlay key={first.interruptId} request={first} given={again} more={more} ends={run.paid && !wf.exported && first.runId === run.id && exportsNext(live!, first.nodeId)} busy={wf.busy} error={wf.error} onSend={(d) => void send(d)} onCollapse={() => setCollapsed(first.interruptId)} />;
     } else if (!graph && !first && making && collapsed !== progressKey) {
       overlay = <WorkflowProgress wf={wf} onCollapse={() => setCollapsed(progressKey)} />;
     }
@@ -189,6 +192,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
             sub={reasons.length > 0 ? reasons.join(t("；")) : (run.error ?? t("结果已保存，可以预览，但没有自动发布到引擎工程。"))} />,
         );
       }
+      run.deliveries.forEach((one, n) => extra.push(<DeliveryCard key={"delivery:" + n} run={run} delivery={one} />));
       const notices = Array.isArray(run.digest?.notices) ? (run.digest!.notices as unknown[]).filter((x): x is string => typeof x === "string") : [];
       if (notices.length > 0) extra.push(<GateBar key="notices" mark={<i className="dot" />} title={t("制作说明")} sub={notices.join(t("；"))} />);
       if (run.doubts.length > 0) extra.push(<DoubtList key="doubts" doubts={run.doubts} label={o.partLabel} onOpen={opts.onDoubt}

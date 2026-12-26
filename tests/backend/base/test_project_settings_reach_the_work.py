@@ -35,7 +35,7 @@ def _told(store: Store, domain: str) -> str:
 def test_agent_turns_carry_the_settings_of_their_own_project(store: Store):
     with projects.use_project(_project(store, brief=BRIEF, targetEngine="unity", platform="vr")):
         sent = {domain: _told(store, domain) for domain in WORKSHOPS}
-        chat = studio_agent._build_local_cli_assistant_prompt(store, "a bell", [], {})
+        chat = studio_agent._build_local_cli_assistant_prompt(store, "a bell", [], {}, lambda folder: [], store.root)
         system = studio_agent._system_prompt(store, {})
     for text in (*sent.values(), chat, system):
         assert BRIEF in text and "target engine: unity" in text and "target platform: vr" in text

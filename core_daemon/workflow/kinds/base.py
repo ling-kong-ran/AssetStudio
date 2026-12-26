@@ -286,6 +286,8 @@ class StepKind:
     runs: Callable[[Written], Sequence[str | None]] = lambda written: ()
     # Fields of its result of which something later has to read at least one.
     must_read: Callable[[Written], Sequence[tuple[str, ...]]] = lambda written: ()
+    # Of what the step with this id made: the entries that can be named to be made again, each with the key of its child run.
+    entries: Callable[[str, Any], Mapping[str, str]] | None = None
     # Questions of its child runs never reach a person.
     silent: Callable[[Written], bool] = lambda written: False
     # Makes nothing worth keeping, so it may stand before the first cloud step.

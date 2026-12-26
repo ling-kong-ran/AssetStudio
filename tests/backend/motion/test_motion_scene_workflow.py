@@ -9,6 +9,7 @@ from core_daemon import motion_edit, scene_director
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from scene_fixtures import shown
 
 
 def mcp(server, tool, action, **params):
@@ -94,14 +95,20 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
     # A request in words needs a model; without one it is an error, nothing is guessed from the words.
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     with pytest.raises(Problem, match="需要已连接的模型"):
-        scene_director.ai_edit_scene_frame(store, {**scene, "at": 36, "instruction": "make glow2 brighter"})
+        scene_director.ai_edit_scene_frame(store, {**scene, "at": 36, "instruction": "make glow2 brighter", "pictures": shown(36)})
+
+    # A model that would only read the rows cannot know what a remark about a picture means.
+    for pictures in ({}, {"pictures": []}, {"pictures": [{"frame": 36}]}, {"pictures": shown(36)[0]}):
+        with pytest.raises(Problem) as blind:
+            scene_director.ai_edit_scene_frame(store, {**scene, "at": 36, "instruction": "make glow2 brighter", **pictures})
+        assert blind.value.code == "SCENE_EDIT_PICTURES"
 
     # Counterexample: with a fixed answer of the model, renaming a row or rewording the instruction gives the exact same patch result.
     fixed_patches = [{"targetId": "glow2", "field": "scale", "op": "set", "value": 1.5}]
     monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **kw: list(fixed_patches))
-    out_a = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger"})
+    out_a = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger", "pictures": shown(36)})
     renamed_scene = {**scene, "items": [scene["items"][0], {**scene["items"][1], "name": "UnrelatedLabel"}]}
-    out_b = scene_director.ai_edit_scene_frame(store, {**renamed_scene, "frame": 36, "instruction": "do not touch anything"})
+    out_b = scene_director.ai_edit_scene_frame(store, {**renamed_scene, "frame": 36, "instruction": "do not touch anything", "pictures": shown(36)})
     assert out_a["vfxPatches"] == out_b["vfxPatches"] == [{"id": "glow2", "scale": 1.5}]
 
     # A different answer changes the patch result.
@@ -110,7 +117,7 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
         "plan_scene_edit",
         lambda *a, **kw: [{"targetId": "glow1", "field": "intensity", "op": "set", "value": 0.4}],
     )
-    out_c = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger"})
+    out_c = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger", "pictures": shown(36)})
     assert out_c["vfxPatches"] == [{"id": "glow1", "intensity": 0.4}]
 
     # MCP direct structured apply_patches action works without asking a model.

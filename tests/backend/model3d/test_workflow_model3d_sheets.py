@@ -185,6 +185,32 @@ def test_draw_keeps_complex_tiny_online_and_reviewed_parts(store, concept, monke
     assert len(channel.prompts) == 1 and not update["sheet"].get("direct")
 
 
+@pytest.mark.parametrize("modular", [False, True])
+def test_force_four_views_draws_even_clear_parts_and_reuses_only_real_sheets(store, concept, monkeypatch, modular):
+    channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
+    state = {
+        "inputKind": "concept", "conceptPath": concept, "forceFourViews": True,
+        "modulePlan": {"titles": {"frame": "Frame"}} if modular else None,
+        "components": {"tower": component(primitive="box", details=["flat face"])}, "order": ["tower"],
+        "sheets": {"tower": {"direct": True, "approved": True}},
+    }
+
+    def draw_children(specs):
+        assert [s["key"] for s in specs] == ["tower"]
+        result = sheets.draw(specs[0]["input"])
+        assert sheets.route_draw(result) is None
+        return [{"key": "tower", "output": sheets.sheet_output(result)}]
+
+    monkeypatch.setattr(gates, "wait_children", draw_children)
+    monkeypatch.setattr(gates, "answering", lambda: False)
+    with drawing(store):
+        result = sheets.wait_sheets(state)
+        sheet = result["sheets"]["tower"]
+        assert Path(sheet["path"]).is_file() and len(channel.prompts) == 1
+        sheet["approved"] = True
+        assert not sheets.sheet_children({**state, "sheets": result["sheets"]})
+
+
 def test_a_drawn_sheet_is_used_again_when_the_step_runs_again(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
     state = {"component": component(), "conceptPath": concept}
@@ -258,6 +284,9 @@ def test_the_run_stops_before_the_first_sheet_when_nobody_can_draw(store, concep
         # A part that is built from its crop by design needs nobody to draw.
         out = sheets.wait_sheets({**state, "order": ["box"]})
         assert started == [["box"]] and out["sheets"]["box"]["direct"]
+        with pytest.raises(Problem) as err:
+            sheets.wait_sheets({**state, "order": ["box"], "forceFourViews": True, "modulePlan": {"titles": {"a": "A"}}})
+        assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and started == [["box"]]
         # The person's own drawing is only looked at.
         sheets.wait_sheets({**state, "inputKind": "sheet", "sheetPath": "given.png"})
         assert started[1] == list(parts)

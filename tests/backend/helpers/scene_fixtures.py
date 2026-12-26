@@ -1,7 +1,9 @@
 """Models of known size, rows of a scene, and a pinhole camera of its own to judge the baked one with."""
 from __future__ import annotations
 
+import base64
 import copy
+import io
 import json
 import math
 from pathlib import Path
@@ -9,6 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 from glb_fixture import GlbBuilder, quaternion, rotation
+from PIL import Image
 from vfx_designs import synthetic
 
 import ui_documents
@@ -29,6 +32,16 @@ PLAIN = {
     "lights": [{"id": "key", "type": "sun", "kelvin": 5600, "strength": 900, "at": [-4, 7, 6], "to": [0, 1, 0], "size": 2, "shadow": True}],
     "ground": {"material": {"color": "#9b9ea2", "rough": .85, "metal": 0}, "size": 60}, "finish": {"exposure": 8.5}}
 SIDES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+
+
+def shown(*frames, side=48) -> list[dict]:
+    """Pictures of these frames as the window sends them along with a request for a change, each of another grey."""
+    rows = []
+    for frame in frames:
+        data = io.BytesIO()
+        Image.new("RGB", (side, 27), (frame % 256,) * 3).save(data, "PNG")
+        rows.append({"frame": frame, "image": "data:image/png;base64," + base64.b64encode(data.getvalue()).decode()})
+    return rows
 
 
 def box(size, low=None, grey=None) -> bytes:

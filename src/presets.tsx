@@ -32,8 +32,8 @@ export interface PresetEntry {
   thumb?: boolean;
   /** Ships with the app: usable signed out and offline. */
   bundled?: boolean;
-  /** What is missing: "login" an account, "plan" the subscription, "credits" the unlock. */
-  access?: "granted" | "login" | "plan" | "credits";
+  /** What is missing: "login" an account, "plan" the subscription, "credits" the unlock. "per_use": nothing, each use costs its price. */
+  access?: "granted" | "login" | "plan" | "credits" | "per_use";
   state?: PresetState;
   progress?: { received?: number; total?: number } | null;
   drop?: Record<string, unknown> | null;

@@ -136,7 +136,7 @@ def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]
     out = []
     for group in needs:
         if not any(checks[name]["ok"] for name in group):
-            out.append({"needs": " or ".join(group), "detail": " / ".join(checks[name]["detail"] for name in group)})
+            out.append({"needs": " or ".join(group), "anyOf": list(group), "detail": " / ".join(checks[name]["detail"] for name in group)})
     return out
 
 

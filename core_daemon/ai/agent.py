@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .. import agent_files, live_turns, mcp_scopes, run_program
 from ..const import const
@@ -279,8 +279,10 @@ class Reply:
 
 
 _ADVICE_ON_MEDIA = (
-    "Use studio_media(kind='image' or 'video', prompt=...) when the user requests generated "
-    "media for this workshop. Global settings select the provider. Use the returned path as "
+    "Use studio_media(kind='image' or 'video', prompt=..., attachments=[{path: ...}]) when the user requests generated "
+    "media for this workshop. The model that makes it sees only the prompt and the pictures in attachments: give it every "
+    "picture the result has to follow, such as what the user attached, a view of what is open, or the picture it is to improve. "
+    "Global settings select the provider. Use the returned path as "
     "input to the workshop and report the result. Never ask for manual generation or switch "
     "channels after a failure. If the user only requests source media or a channel test, "
     "return the tool result directly without creating or editing a workshop asset. Video "
@@ -293,7 +295,7 @@ _ADVICE_ON_MEDIA = (
 
 def run_agent(
     ctx: Any,
-    instruction: str,
+    instruction: str | Callable[[Path], str],
     *,
     scope: str,
     native_skills: bool,
@@ -307,6 +309,7 @@ def run_agent(
     """Have the agent program do something with our tools.
 
     The program is the one the run was started with, else the chosen one. It is never replaced by another.
+    `instruction`: a function when it speaks of files; it puts them into the folder it is given and names them.
     `scope` is a key of `mcp_scopes.SCOPES`; an unknown one is refused. `website` means one tool, no files, no skills.
     `native_skills`: whether it can open our skills as its own. An agent that carries out a workflow step finds that step's skills in
         the instruction and gets none; one that chooses its work itself gets all.
@@ -335,6 +338,8 @@ def run_agent(
     elif folder is None:
         folder = ctx.new_dir()
     folder.mkdir(parents=True, exist_ok=True)
+    if callable(instruction):
+        instruction = instruction(folder)
     orders_media = turn is not None and mcp_scopes.makes_media(scope)
     if orders_media:
         instruction = _ADVICE_ON_MEDIA + instruction

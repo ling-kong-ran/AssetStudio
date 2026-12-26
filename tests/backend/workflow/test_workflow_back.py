@@ -107,6 +107,26 @@ def test_a_lasting_mark_survives_going_back(rt, answers):  # noqa: F811
     assert seen == [[True, False]]
 
 
+# ---------------------------------------------------------------- what the workflow says of its steps
+
+def test_a_workflow_names_the_step_of_touch_ups_and_the_doubts_that_come_first(rt, counter):  # noqa: F811
+    def doubting(name):
+        return lambda state: fx.gates.context().doubt({"title": name, "detail": "", "severity": "low"}) or {"trail": [name]}
+
+    demo = fx.definition()
+    graphs = {**demo.graphs, "main": dataclasses.replace(demo.graphs["main"], nodes=[
+        dataclasses.replace(node, fn=doubting(node.id)) if node.id in ("plan", "collect", "deliver") else node for node in demo.graphs["main"].nodes])}
+    found = {}
+    for step, first in ((None, ()), ("collect", ("deliver", "collect"))):
+        registry.register(dataclasses.replace(demo, graphs=graphs, touch_step=step, doubts_first=first))
+        run_id = rt.start("demo.standard", {})["run_id"]
+        finish(rt, run_id)
+        found[step] = rt.detail(run_id)
+    assert (found[None]["touchUp"], found["collect"]["touchUp"]) == (False, True)
+    assert [doubt["nodeId"] for doubt in found[None]["doubts"]] == ["plan", "collect", "deliver"]
+    assert [doubt["nodeId"] for doubt in found["collect"]["doubts"]] == ["deliver", "collect", "plan"]
+
+
 # ---------------------------------------------------------------- going back with something said
 
 

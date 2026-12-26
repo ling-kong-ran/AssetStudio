@@ -133,11 +133,12 @@ class Daemon {
     const at = s.nodes.findIndex((n) => n[0] === s.node);
     const nodes: WorkflowNode[] = s.nodes.map(([id, label, stage], i) => ({
       id, label, stage, by: "program", saves: "已保存的结果", redo: "重跑这一步", stops: id === s.node, times: i < at ? 1 : 0,
-      status: i < at ? "done" : i === at ? "waiting" : "pending", startedAt: 1, seconds: i < at ? 4 : null, progress: null,
+      status: i < at ? "done" : i === at ? "waiting" : "pending", startedAt: 1, seconds: i < at ? 4 : null, progress: null, canRedo: false, hears: [], exports: false, entries: [],
     }));
     this.run = {
       id: "r1", domain: s.domain, workflow: `${s.domain}.standard`, workflowVersion: 1, workflowLabel: s.tab, fits: true, title: "测试", status: "waiting_human", currentNode: s.node, currentLabel: s.nodes[at][1], assetId: null,
       error: null, createdAt: Date.now() / 1000 - 60, updatedAt: Date.now() / 1000, mode: "key", recoverable: true, restartable: true, pending: 1, passed: null,
+      stopping: false, paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [],
       input: {}, stages: s.stages, nodes, children: [], interrupts: [s.request()], history: [], doubts: [], spent: {},
       policy: { mode: "key", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0,
     } as WorkflowRunDetail;
@@ -154,7 +155,7 @@ class Daemon {
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
       return json({ definitions: [{ id: `${this.s.domain}.standard`, version: 1, summary: "", starts: this.s.domain === "vfx" ? "prompt" : "action", default: true, domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
-        nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", canReview: true, skills: [], returnsTo: [] })) }] });
+        nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", canReview: true, skills: [], returnsTo: [], hears: [] })) }] });
     }
     if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} } });
     if (path === "/workflow/channels") return json({ channels: { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null, includePaths: false } } });
@@ -319,6 +320,37 @@ test("动作审阅：12 帧，打回一帧写批注，附带修正方式", async
   });
 });
 
+test("试听确认：声音的图和它的按钮一起看得见，不超过面板", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openStudio(page, "sfx");
+  const ov = overlay(page, "试听确认");
+  await expect(ov.locator(".wf-card img").first()).toBeVisible({ timeout: 90_000 });
+  for (const part of [".wf-keep", ".wf-sheet"]) {
+    await expect.poll(async () => {
+      const [inner, at] = [(await ov.locator(".wf-ov-body").boundingBox())!, (await ov.locator(part).first().boundingBox())!];
+      return at.y >= inner.y - 1 && at.y + at.height <= inner.y + inner.height + 1;
+    }).toBe(true);
+  }
+});
+
+test("动作审阅：小窗口里每一帧的图和按钮一起看得见，也能在大窗口里打回", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await openStudio(page, "motion");
+  const ov = overlay(page, "审阅 12 帧姿态");
+  await expect(ov.locator(".wf-card img")).toHaveCount(12, { timeout: 90_000 });
+  for (const part of [".wf-sheet", ".wf-verdict"]) {
+    await expect.poll(async () => {
+      const [inner, at] = [(await ov.locator(".wf-ov-body").boundingBox())!, (await ov.locator(part).first().boundingBox())!];
+      return at.y >= inner.y - 1 && at.y + at.height <= inner.y + inner.height + 1;
+    }).toBe(true);
+  }
+  await ov.getByRole("button", { name: "在大窗口里看" }).click();
+  await ov.getByRole("radio", { name: /打回重做/ }).nth(3).click();
+  await ov.getByLabel("第 4 帧 的修改意见").fill("左脚陷进地面");
+  await ov.getByRole("button", { name: "关闭大窗口" }).click();
+  await expect(ov.getByLabel("第 4 帧 的修改意见")).toHaveValue("左脚陷进地面");
+});
+
 test("界面确认：一张画板可以逐个尺寸看，检查出的问题写在旁边；只打回一张", async ({ page }) => {
   const d = await openStudio(page, "ui");
   const ov = overlay(page, "界面确认");
@@ -328,6 +360,9 @@ test("界面确认：一张画板可以逐个尺寸看，检查出的问题写�
   await expect(ov.locator(".wf-card").nth(2)).toContainText("没有画出来：模型没有回答");
   await expect(ov.locator(".wf-card").nth(2)).toContainText("没有预览图");
   await expect(ov.locator(".wf-card").getByRole("radio", { checked: true })).toHaveText(["合格", "合格", "跳过"]);
+  // The one that says no size stands in line with the others.
+  const tops = await ov.locator(".wf-sheet").evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
 
   await ov.getByRole("button", { name: "放大 潮汐表" }).click();
   let large = page.getByRole("dialog", { name: "潮汐表" });

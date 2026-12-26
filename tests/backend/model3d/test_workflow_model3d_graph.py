@@ -88,6 +88,9 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
     assert Path(stored["conceptPath"]).is_file()
     for bad in (
         {}, {"prompt": "x", "assetType": "nope"},
+        {"prompt": "x", "forceFourViews": "false"},
+        {"sourceAssetId": model, "forceFourViews": True},
+        {"sheetPath": concept, "forceFourViews": True},
         {"conceptPath": str(tmp_path / "none.png"), **RIGID},
         {"prompt": "x", **RIGID, "platform": "console"},
         {"prompt": "x", **RIGID, "engines": ["quake"]},
@@ -226,18 +229,20 @@ def test_a_whole_run_stops_only_where_its_mode_says(runtime, concept, mode, stop
     assert (digest["assetId"], digest["passed"], digest["triangles"]) == ("m1", True, 9000) and final["final_asset_id"] == "m1"
 
 
-@pytest.mark.parametrize("modular", [True, False])
-def test_live_progress_only_counts_chosen_branch(runtime, offline, concept, modular):
+@pytest.mark.parametrize("modular,force", [(True, False), (False, False), (True, True)])
+def test_live_progress_only_counts_chosen_branch(runtime, offline, concept, modular, force):
     split = next(n for n in offline.graphs["main"].nodes if n.id == "split")
     chosen = {"modulePlan": {"titles": {"frame": "frame"}}} if modular else {}
     registry.register(_with_main(offline, split=dataclasses.replace(
         split, fn=lambda state: {**split.fn(state), **chosen}, review=_approve_request("Inspect route"))))
-    run_id = runtime.start(ID, {"conceptPath": concept, **RIGID}, policy={"mode": "custom", "stops": {"split": True}})["run_id"]
+    run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "forceFourViews": force},
+                           policy={"mode": "custom", "stops": {"split": True}})["run_id"]
     _until(runtime, run_id, "waiting_human")
     nodes = runtime.detail(run_id)["nodes"]
     status = {n["id"]: n["status"] for n in nodes}
     assert status["module_shape"] == ("pending" if modular else "skipped")
-    assert status["shape"] == status["draw"] == ("skipped" if modular else "pending")
+    assert status["shape"] == ("skipped" if modular else "pending")
+    assert status["draw"] == ("skipped" if modular and not force else "pending")
     if modular:
         assert len([n for n in nodes if n["stage"] == "high" and n["status"] != "skipped"]) == 5
 

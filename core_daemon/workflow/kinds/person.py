@@ -132,9 +132,10 @@ def _field(name: str, field: forms.Field) -> dict[str, Any]:
         out["type"] = "select" if kind.kind != "array" else "array"
     elif kind.kind == "boolean":
         out["options"] = [{"id": True, "label": tr("是")}, {"id": False, "label": tr("否")}]
-    if kind.kind in ("integer", "number"):
-        out.update({name: limit for name, limit in (("min", kind.least), ("max", kind.most)) if limit is not None},
-                   **({"step": 1} if kind.kind == "integer" else {}))
+    # Of a number, of the length of a text, of how many entries a list has.
+    low, high = ("min", "max") if kind.kind in ("integer", "number") else ("least", "most")
+    out.update({name: limit for name, limit in ((low, kind.least), (high, kind.most)) if limit is not None},
+               **({"step": 1} if kind.kind == "integer" else {}))
     return out
 
 

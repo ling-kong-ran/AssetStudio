@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from ai_stand_ins import png
 from cloud_fixture import make_synthetic_model_glb, seed_presets
 from core_daemon import designing, model_library, motion_library, scene_director, scenes, studio_agent, vfx_library
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
@@ -190,7 +191,7 @@ def scene_with(graph, origin=None) -> dict:
 def stage(monkeypatch):
     """The pictures of a scene are not what this is about: they are drawn in a browser."""
     registry.register(scene.DEFINITION)
-    monkeypatch.setattr(scene_steps.look, "stills", lambda store, scene, track, data, frames, **_: dict.fromkeys(frames, b"png"))
+    monkeypatch.setattr(scene_steps.look, "stills", lambda store, scene, track, data, frames, **_: dict.fromkeys(frames, png()))
 
 
 def paid_dome(**design) -> dict:

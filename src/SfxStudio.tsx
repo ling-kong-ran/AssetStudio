@@ -11,7 +11,7 @@ import { useSections } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
 import { useWorkshopLayout } from "./shell/useWorkshopLayout";
 import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
-import { chosenWorkflow } from "./workflow/definitions";
+import { workflowWithoutForm } from "./workflow/definitions";
 import { startStudioRun } from "./workflow/start";
 import type { WorkflowRunDetail } from "./workflow/types";
 import WorkflowLayer from "./workflow/WorkflowLayer";
@@ -373,7 +373,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const foreign = Object.values(desk.request()?.clips ?? {}).some((source) => !("presetId" in source));
   const pickRun = async () => {
     try {
-      const workflow = await chosenWorkflow("sfx", "prompt");
+      const workflow = await workflowWithoutForm("sfx", "prompt");
       // Asked for to choose from, so it stops for that even where the approval settings let a run go on by itself.
       await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: sound!.name, category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
         undefined, true, { mode: "key" });

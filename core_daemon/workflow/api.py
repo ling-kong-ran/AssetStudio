@@ -224,7 +224,7 @@ def _definition_shape(defn) -> dict[str, Any]:
             back = [k for k in edges if order.get(k, 0) < order.get(spec.id, 0)]
             nodes.append({"id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by,
                           "saves": spec.saves, "redo": spec.redo, "canReview": spec.review is not None,
-                          "skills": list(spec.skills), "returnsTo": back,
+                          "skills": list(spec.skills), "hears": list(spec.hears), "exports": spec.exports, "returnsTo": back,
                           "nextNodes": [k for k in edges if k not in back]})
     return {
         "id": defn.id, "version": defn.version, "domain": defn.domain, "label": defn.label, "summary": defn.summary,

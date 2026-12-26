@@ -106,6 +106,11 @@ export function readDataUrl(file: Blob): Promise<string> {
   });
 }
 
+/** A PNG that the app has as a data URL, such as a capture, as a file to attach. */
+export function pictureFile(dataUrl: string, name: string): File {
+  return new File([Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0))], name, { type: "image/png" });
+}
+
 export async function uploadAgentAttachment(file: File): Promise<AgentAttachment> {
   const video = isVideoFile(file);
   const safeName = file.name && file.name.trim() ? file.name.trim() : `pasted_${Date.now()}.${file.type.split("/")[1] || "bin"}`;

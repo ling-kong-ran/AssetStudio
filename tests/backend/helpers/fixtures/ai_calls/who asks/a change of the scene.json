@@ -35,7 +35,9 @@
     "content": "<text>"
    }
   },
-  "files": {},
+  "files": {
+   "picture-1.png": "<picture 64x64>"
+  },
   "limit": 420
  },
  "claude": {
@@ -50,17 +52,21 @@
    "",
    "--strict-mcp-config",
    "--tools",
-   "",
+   "Read",
    "--disallowedTools",
    "Bash",
    "PowerShell",
    "WebFetch",
    "WebSearch",
    "Write",
-   "Edit"
+   "Edit",
+   "--allowedTools",
+   "Read(/<folder>/**)"
   ],
   "input": "<text>",
-  "files": {},
+  "files": {
+   "picture-1.png": "<picture 64x64>"
+  },
   "limit": 420
  },
  "codex": {
@@ -91,11 +97,15 @@
    "web_search=\"disabled\"",
    "-C",
    "<folder>",
+   "-i",
+   "<folder>/picture-1.png",
    "--",
    "-"
   ],
   "input": "<text>",
-  "files": {},
+  "files": {
+   "picture-1.png": "<picture 64x64>"
+  },
   "limit": 420
  },
  "codex, and a dialogue channel": {
@@ -108,6 +118,18 @@
     {
      "role": "user",
      "content": [
+      {
+       "type": "text",
+       "text": "picture-1.png"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "<picture 64x64>"
+       }
+      },
       {
        "type": "text",
        "text": "<text>"

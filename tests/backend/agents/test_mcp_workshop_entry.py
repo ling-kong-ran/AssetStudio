@@ -204,7 +204,7 @@ def test_the_workflow_for_websites_is_ready_only_when_an_agent_can_work_on_them(
     _store, _svc, checks, call = entry
     checks["modelWebsites"] = {"ok": False, "detail": "The desktop app is not there."}
     flows = {f["id"]: f for f in call(action="list")["data"]["workshops"][0]["workflows"]}
-    assert flows["model_3d.website"]["missing"] == [{"needs": "modelWebsites", "detail": "The desktop app is not there."}]
+    assert flows["model_3d.website"]["missing"] == [{"needs": "modelWebsites", "anyOf": ["modelWebsites"], "detail": "The desktop app is not there."}]
     assert flows["model_3d.website"]["ready"] is False and flows["model_3d.standard"]["ready"] is True
 
 
@@ -234,10 +234,12 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
 
     # The model workshop's picture slot and box options; nothing else gets through.
     svc.records.rows["model_3d-2"] = _row("model_3d-2", "model_3d", "queued")
-    out = call(action="run", workshop="model_3d", image=str(ref), options={"engines": ["godot"], "platform": "mobile"})
+    out = call(action="run", workshop="model_3d", image=str(ref),
+               options={"engines": ["godot"], "platform": "mobile", "forceFourViews": True})
     assert out["ok"], out
     _domain, data, title = svc.runtime.started[1]
     assert data["imageBase64"].startswith("data:image/png;base64,") and data["engines"] == ["godot"]
+    assert data["forceFourViews"] is True
     assert data["prompt"] == "" and title is None
 
 

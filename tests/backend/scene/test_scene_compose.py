@@ -7,9 +7,11 @@ from pathlib import Path
 import wave
 
 import pytest
+import short_film
 import ui_documents
 from glb_fixture import sample_glb
 from image_channel import MINE, artist
+from PIL import Image
 from places import TESTS
 from scene_fixtures import actor, bare_engine, effect, exported, scene as whole
 from vfx_designs import planned, ramp, synthetic, textured
@@ -166,10 +168,11 @@ def studio(library, monkeypatch):
 
     from core_daemon.vfx import api as effects
 
-    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={})
+    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], shown=[], drawn=[], refused={})
 
-    def plan(store, *, prompt, category, color, points, markers):
+    def plan(store, *, prompt, category, color, points, markers, pictures):
         seen.planned.append(prompt)
+        seen.shown.append([(picture.label, Image.open(io.BytesIO(picture.png)).size) for picture in pictures])
         seen.names.append((points, markers))
         return {**seen.designs[prompt], **({"category": category} if category else {}), **({"color": color} if color else {})}
 
@@ -205,6 +208,35 @@ def opened(monkeypatch):
 
     monkeypatch.setattr(vfx_library, "design", design)
     return state
+
+
+def test_an_effect_of_a_scene_is_designed_after_its_pictures(studio, tmp_path):
+    """Two effects of one scene, each after its own pictures; one without any gets none."""
+    studio.designs = {"a wave": _drawn_design("ring", "dust"), "sparks": _drawn_design("star"), "plain": planned("lightning")}
+    Image.new("RGB", (31, 20), "#304050").save(tmp_path / "wave.png")
+    film = short_film.write(tmp_path / "sparks.mp4")
+    items = [{"prompt": "a wave", "pictures": [str(tmp_path / "wave.png")]}, {"prompt": "sparks", "pictures": [str(film)]}, {"prompt": "plain"}]
+    studio.refused["dust"] = Problem(504, "cut off")
+    with pytest.raises(Problem) as stopped:
+        compose_scene(studio.store, {"items": items})
+    wave, sparks, plain = studio.shown
+    assert wave == [("REFERENCE 1", (31, 20))] and plain == [] and len(sparks) > 3
+    assert sparks[0] == ("REFERENCE at 0 s", (64, 48)) and all(label.startswith("REFERENCE at ") for label, _ in sparks)
+    # What is still to be made keeps its pictures for the next try, and the scene holds none of them.
+    back = stopped.value.extra["items"]
+    assert back[0]["pictures"] == items[0]["pictures"] and back[1]["pictures"] == items[1]["pictures"] and "pictures" not in back[2]
+    studio.refused.clear()
+    made = compose_scene(studio.store, {"items": back})
+    assert len(studio.shown) == 3 and all("pictures" not in item for item in scenes.get_scene(studio.store, made["sceneId"], reveal=True)["scene"]["items"])
+
+    (tmp_path / "notes.txt").write_text("a wave")
+    design = planned("lightning")
+    ready = {"id": "own", "assetId": "own", "name": "Own", "category": design["category"], "color": design["color"], "vfx": design["graph"]}
+    for wrong in ({"prompt": "a wave", "pictures": str(tmp_path / "wave.png")}, {"prompt": "a wave", "pictures": [str(tmp_path / "notes.txt")]},
+                  {"prompt": "a wave", "pictures": [str(tmp_path / "gone.png")]}, {**ready, "pictures": [str(tmp_path / "wave.png")]}):
+        with pytest.raises(Problem) as refused:
+            compose_scene(studio.store, {"items": [wrong]})
+        assert refused.value.status == 422 and len(studio.shown) == 3
 
 
 @pytest.mark.parametrize("cause", [Problem(422, "refused", code="REFUSED"), Problem(504, "cut off")])

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import threading
 import types
 
 import pytest
 
 import workflow_fixture as fx
-from scene_fixtures import actor, scene
+from scene_fixtures import actor, scene, shown
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
 from core_daemon import agent_model_jobs, blender, run_program, scene_director
@@ -37,6 +38,16 @@ def ctx(store):
         yield ctx
 
 
+def drawn(folder, *frames):
+    """The pictures a scene run has of these frames."""
+    rows = []
+    for row in shown(*frames):
+        path = folder / f"{row['frame']}.png"
+        path.write_bytes(base64.b64decode(row["image"].split(",")[1]))
+        rows.append({"frame": row["frame"], "imagePath": str(path)})
+    return rows
+
+
 # ------------------------------------------------------------- results that are kept
 
 @pytest.mark.parametrize("ending", [Problem(504, "gateway"), TimeoutError("slow"), KeyboardInterrupt()], ids=repr)
@@ -62,7 +73,7 @@ def test_what_an_earlier_version_began_and_never_finished_runs_again(ctx):
 
 # ------------------------------------------------------------- rollback
 
-def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeypatch):
+def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeypatch, tmp_path):
     asked = []
 
     def edit(store, payload, **_):
@@ -73,8 +84,10 @@ def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeyp
 
     monkeypatch.setattr(scene_steps.scene_director, "ai_edit_scene_frame", edit)
 
+    sampled = drawn(tmp_path, 30)
+
     def review(text):
-        return scene_steps.edit_frames({"scene": scene(frames=60), "reworkCount": 1,
+        return scene_steps.edit_frames({"scene": scene(frames=60), "reworkCount": 1, "frames": sampled,
                                         "pendingEdits": [{"frame": 30, "instruction": text}]})
 
     for text in ("red", "blue", "red"):
@@ -89,7 +102,7 @@ def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeyp
     assert asked[2:] == ["broken", "broken"]
 
 
-def test_the_answer_about_a_scene_edit_outlives_a_failure_after_it(ctx, monkeypatch):
+def test_the_answer_about_a_scene_edit_outlives_a_failure_after_it(ctx, monkeypatch, tmp_path):
     """A request without an answer is simply sent again; an answer is asked for once, however often what follows it is tried."""
     asked, saved = [], []
 
@@ -106,7 +119,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_after_it(ctx, monkeypa
 
     monkeypatch.setattr(scene_director, "plan_scene_edit", plan_edit)
     monkeypatch.setattr(scene_steps.scenes, "save_scene", save)
-    state = {"scene": scene([actor("hero", "m")], frames=60), "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
+    state = {"scene": scene([actor("hero", "m")], frames=60), "frames": drawn(tmp_path, 30), "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
     with pytest.raises(Problem, match="no answer"):
         scene_steps.edit_frames(state)
     with pytest.raises(OSError):

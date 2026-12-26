@@ -20,7 +20,7 @@ export function whoOf(by: WorkflowNode["by"], t: (s: string) => string) {
  * The picture of a workflow: a column per stage, its steps below each other, the way on between them and, dashed, the
  * ways back. The same for a run and for a workflow that is only looked at; `look` says how one step appears.
  */
-export function WorkflowChart<S extends Step>({ stages, steps, links, picked, onPick, look, went, stamp }: {
+export function WorkflowChart<S extends Step>({ stages, steps, links, picked, onPick, look, went, stamp, head }: {
   stages: WorkflowStage[];
   steps: S[];
   /** Where each step goes on to and back to. Without them the steps follow one another. */
@@ -32,6 +32,8 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
   went?: (from: S, to: S) => boolean;
   /** Changes when what is drawn does: the picture is laid out again. */
   stamp: string;
+  /** Read before the steps; it scrolls with them, and the chart begins at it until a step is picked. */
+  head?: ReactNode;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
   const [paths, setPaths] = useState<Array<{ d: string; kind: "e" | "on" | "b" }>>([]);
@@ -93,7 +95,10 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
 
   // Keep the running step in view even in the short workshop layout.
   // Scroll just the chart, never the page, and respect explicit selections.
+  const first = useRef(picked);
+  const atHead = !!head && picked === first.current;
   useLayoutEffect(() => {
+    if (atHead) return;
     const pane = canvas.current?.parentElement;
     const selected = canvas.current?.querySelector<HTMLElement>(".is-picked");
     if (!pane || !selected) return;
@@ -107,17 +112,18 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
     const resize = new ResizeObserver(reveal);
     resize.observe(pane);
     return () => resize.disconnect();
-  }, [picked]);
+  }, [picked, atHead]);
 
   return (
     <div className="wf-gscroll">
+      {head}
       <div className="wf-gcanvas" ref={canvas} style={{ gridTemplateColumns: `repeat(${Math.max(1, stages.length)}, minmax(var(--wf-node-min, 148px), 1fr))` }}>
         <svg className="wf-gedges" aria-hidden="true">
           {paths.map((p, i) => <path key={i} className={p.kind === "b" ? "b" : "e" + (p.kind === "on" ? " on" : "")} d={p.d} />)}
         </svg>
         {stages.map((s) => (
           <div key={s.id} className="wf-gcol">
-            <div className="wf-gstage">{s.label}</div>
+            <div className="wf-gstage" title={s.label}>{s.label}</div>
             {steps.filter((n) => n.stage === s.id).map((n) => {
               const { className, title, mark, tail } = look(n);
               return (
@@ -145,7 +151,7 @@ function loadSkills(): Promise<Map<string, PresetEntry>> {
   return skills;
 }
 
-/** What a step keeps, where work goes on after a stop, and the skills it hands to its model. */
+/** What a step keeps, where work goes on after a stop, and the skills it hands to its model: as much of it as the workflow says. */
 export function StepFacts({ saves, redo, uses, onSkill }: { saves: string; redo: string; uses: string[] | undefined; onSkill: () => void }) {
   const t = useT();
   const [known, setKnown] = useState<Map<string, PresetEntry>>(new Map());
@@ -158,10 +164,11 @@ export function StepFacts({ saves, redo, uses, onSkill }: { saves: string; redo:
       .catch((err) => { if (alive) setError(messageOf(err)); });
     return () => { alive = false; };
   }, [wanted]);
+  if (!saves && !redo && !wanted) return null;
   return (
     <dl>
-      <dt>{t("保存")}</dt><dd>{saves}</dd>
-      <dt>{t("中断后")}</dt><dd>{redo}</dd>
+      {saves && <><dt>{t("保存")}</dt><dd>{saves}</dd></>}
+      {redo && <><dt>{t("中断后")}</dt><dd>{redo}</dd></>}
       {uses && wanted && <><dt>{t("用到的技能")}</dt><dd className="wf-skills">{uses.map((ref) => {
         const [skill, chapter] = ref.split("#")[0].split("/");
         const named = known.get(skill);
