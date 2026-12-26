@@ -4184,8 +4184,6 @@
   "膨胀": "Swell",
   "消散时间": "Fade time",
   "上升力": "Lift",
-  "比空气重": "Heavier than air",
-  "内聚": "Cohesion",
   "走": "Walk",
   "跑": "Run",
   "跳跃": "Jump",
@@ -5378,5 +5376,7 @@
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": "Models {models} · Effects {vfx} · Sounds {audio} · Interfaces {interfaces} · Shots {shots}",
   "已发送到 {engine} 工程": "Sent to the {engine} project",
   "已更新 {engine} 工程里的场景": "Updated the scene in the {engine} project",
-  "场景和 AnimationPlayer 时间轴": "Scene with an AnimationPlayer timeline"
+  "场景和 AnimationPlayer 时间轴": "Scene with an AnimationPlayer timeline",
+  "比空气重": "Heavier than air",
+  "内聚": "Cohesion"
 }

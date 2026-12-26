@@ -4113,8 +4113,6 @@
   "膨胀": "Genleşme",
   "消散时间": "Dağılma süresi",
   "上升力": "Kaldırma kuvveti",
-  "比空气重": "Havadan ağır",
-  "内聚": "Kohezyon",
   "走": "Yürüme",
   "跑": "Koşma",
   "跳跃": "Zıplama",
@@ -5309,5 +5307,7 @@
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": "Modeller {models} · Efektler {vfx} · Sesler {audio} · Arayüzler {interfaces} · Çekimler {shots}",
   "已发送到 {engine} 工程": "{engine} projesine gönderildi",
   "已更新 {engine} 工程里的场景": "{engine} projesindeki sahne güncellendi",
-  "场景和 AnimationPlayer 时间轴": "AnimationPlayer zaman çizelgeli sahne"
+  "场景和 AnimationPlayer 时间轴": "AnimationPlayer zaman çizelgeli sahne",
+  "比空气重": "Havadan ağır",
+  "内聚": "Kohezyon"
 }

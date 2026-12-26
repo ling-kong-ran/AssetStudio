@@ -179,7 +179,7 @@ def _instruction(guidance, prompt, *, previous, change, labels, project, only, f
     title = "the language of the request" if prompt else current_locale()
     return "\n".join([
         f"Decide what the interface screens of a game hold. {designing.RULES}",
-        designing.LOOK if labels else "",
+        designing.look(labels),
         guidance,
         "# Format",
         contract(),
@@ -190,7 +190,7 @@ def _instruction(guidance, prompt, *, previous, change, labels, project, only, f
         "belong to the same game: use its names, and add to its tables only what is missing." if project else "",
         "`artboard` is empty and waits for this work: the layout has this one screen, with the same id, width and height." if only else "",
         "`files` are pictures that can stand in the interface: those of the project, and those that were sent along, which are also among the pictures." if files else "",
-        "`change` is what a person says about `currentLayout`, whose screens they have seen drawn. Give the whole layout again. A screen that comes back the same is not drawn "
+        "`change` is what a person says about `currentLayout`. Pictures marked CURRENT, if there are any, show its screens as they are drawn and as the person sees them. Give the whole layout again. A screen that comes back the same is not drawn "
         "again, so copy what does not change exactly." if change else "",
         "" if prompt else "There is no request in words: lay out the interface that the pictures marked REFERENCE show.",
         *designing.task(job),
@@ -214,7 +214,8 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     if previous is not None and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     guidance, trace = designing.chapter(GUIDE, store)
-    question = _instruction(guidance, prompt, previous=previous, change=change, labels=[p.label for p in pictures], project=project, only=only, files=files,
+    seen = designing.shown(pictures)
+    question = _instruction(guidance, prompt, previous=previous, change=change, labels=seen.labels, project=project, only=only, files=files,
                             brief=designing.brief(store))
-    result, calls = designing.ask(store, question, lambda raw: _answer(raw, project or {}, only), study=designing.sheet(list(pictures)), invoke=invoke, on_call=on_call)
+    result, calls = designing.ask(store, question, lambda raw: _answer(raw, project or {}, only), files=seen.files, invoke=invoke, on_call=on_call)
     return {**designing.told(store, trace, calls), "name": input_checks.sanitize_name(result["title"], "Interface"), "layout": result["layout"]}

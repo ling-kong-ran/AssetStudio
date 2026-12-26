@@ -67,6 +67,18 @@ def crashed(code: int, *, windows: bool = os.name == "nt") -> bool:
     return 0xC0000000 <= code < 0xD0000000 if windows else code < 0 or 128 < code < 160
 
 
+def text(output: bytes, *, console: str | None = "oem" if os.name == "nt" else None) -> str:
+    """What a program printed. Programs of today write UTF-8. Windows itself and the older ones write in the encoding of the console,
+    which a Chinese Windows has as GBK. One output can hold lines of both kinds."""
+    def line(raw: bytes) -> str:
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return raw.decode(console or "utf-8", errors="replace")
+
+    return "\n".join(map(line, output.split(b"\n")))
+
+
 def words(line: str, *, windows: bool = os.name == "nt") -> list[str]:
     """The words of a command line that a person has typed; quotes hold several together. An open quote raises ValueError.
 
@@ -155,7 +167,7 @@ def run(
                 out.add(line)
                 decoded: str | None = None
                 if on_stdout_line is not None:
-                    decoded = line.decode("utf-8", errors="replace")
+                    decoded = text(line)
                     try:
                         on_stdout_line(decoded)
                     except BaseException as exc:  # it is raised where the program is waited for
@@ -189,7 +201,7 @@ def run(
                 err.add(chunk)
                 if on_stderr_line is not None:
                     try:
-                        on_stderr_line(chunk.decode("utf-8", errors="replace"))
+                        on_stderr_line(text(chunk))
                     except BaseException as exc:
                         _record_reader_error(exc)
                         break

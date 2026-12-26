@@ -7,7 +7,7 @@ A skill is what an agent has to know for one kind of work. A step of a workflow 
 1. **Tool Schema (paid by every session)**
    - Lives in the docstrings and parameter schemas of the 10 tools in `core_daemon/mcp_compact.py`.
    - Every tool description states: what the tool is for, when to use it and when not to, every action with a short phrase, and the name of its workflow skill.
-   - Enforced by `tests/backend/test_mcp_streamable_http.py` with per-tool ceilings, a total schema budget, and flat-schema stability checks (no `$defs` / `definitions`).
+   - Enforced by `tests/backend/agents/test_mcp_streamable_http.py` with per-tool ceilings, a total schema budget, and flat-schema stability checks (no `$defs` / `definitions`).
 
 2. **Workflow Skills (loaded when needed)**
    - Organized by **workflow**, not 1:1 by tool, under `core_daemon/presets/bundled/skill/assetstudio-<workflow>/` (plus `provider-browser-3d` for an agent that was started for one task on a model website; it sees only the tool `provider_browser`):
@@ -35,7 +35,7 @@ A skill is what an agent has to know for one kind of work. A step of a workflow 
 - **Front matter**: every `SKILL.md` starts with YAML front matter containing `name` (matching the directory name) and `description` (one clear sentence stating when to use it).
 - **Language & size**: English, concrete, a `# ` title in every file, no longer than what it says needs: the text is paid for in every session that gets it. A chapter that comes with a call is cut after 60 lines.
 - **What belongs in it**: what each parameter does, in which order things are done, what decides between two ways. No recipe for one kind of subject, no list the tool returns anyway (`sfx(action="contract")`), no step the workflow does itself: the check after an agent's step, the export after it.
-- **Truthfulness**: `tests/backend/test_agent_skills.py` parses every call written in a skill and checks the tool, the action and the names of its arguments against the live schema, the tables of values against the program, and that a workshop's skills only call tools that workshop has.
+- **Truthfulness**: `tests/backend/agents/test_agent_skills.py` parses every call written in a skill and checks the tool, the action and the names of its arguments against the live schema, the tables of values against the program, and that a workshop's skills only call tools that workshop has.
 
 ## 3. How Delivery Works (`core_daemon/agent_skills.py`)
 

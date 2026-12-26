@@ -191,30 +191,26 @@ def _films(state: dict[str, Any]) -> list[against.Film]:
 
 
 def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
-    """The sheet the model looks at first: the references and, once there is one, the current state. Next to a reference video that has a
-    sheet of its own (`_sheets`)."""
+    """What the model looks at first: the references and, once there is one, the current state. Next to a reference video that has
+    sheets of its own (`_sheets`)."""
     seen = state.get("preview") or {}
-    out = []
-    for i, row in enumerate(state.get("pictures") or [], 1):
-        if row["seconds"] is None:
-            out.append((f"REFERENCE {i}", row["path"]))
-        elif not seen:
-            out.append((f"REFERENCE at {row['seconds']:g} s", row["path"]))
+    out = [picture for picture in designing.references(state.get("pictures") or []) if not (seen and picture.series)]
     if not seen.get("pairs"):
-        out += [(f"CURRENT at {row['seconds']:g} s", row["path"]) for row in seen.get("moments") or []]
-    return [designing.Picture(label, Path(path).read_bytes()) for label, path in out]
+        out += [designing.Picture(f"CURRENT at {row['seconds']:g} s", Path(row["path"]).read_bytes(), "current") for row in seen.get("moments") or []]
+    return out
 
 
 def _sheets(state: dict[str, Any]) -> list[planning.Sheet]:
-    """The further sheets: before the first look at a design the busiest stretches of the reference videos, afterwards the two beside each other."""
+    """The further sheets: before the first look at a design what happens in the reference videos, picture by picture where most changes,
+    afterwards the two beside each other."""
     seen, films = state.get("preview") or {}, _films(state)
     if seen:
         rows = [(name, seen.get(key)) for name, key in (("compare.png", "comparePath"), ("differences.png", "differencePath"), ("close.png", "closePath"), ("alone.png", "alonePath"))]
         return [planning.Sheet(name, against.SHOWS[name], _kept(state, path)) for name, path in rows if path]
-    moments = [(seconds, image) for one in films for seconds, image in film.close(one.path, room=film.CLOSE // len(films))]
+    moments = [(seconds, image) for one in films for seconds, image in film.close(one.path, room=film.CLOSE // len(films), rest=film.BETWEEN // len(films))]
     shown = [designing.Picture(f"{seconds:g} s", against.encoded(image)) for seconds, image in moments]
     parts = [shown[at:at + ON_SHEET] for at in range(0, len(shown), ON_SHEET)]
-    return [planning.Sheet(f"close-{i}.png", "stretches of the reference video in which most changes, one picture after another", designing.sheet(part))
+    return [planning.Sheet(f"close-{i}.png", "pictures of the reference video one after another, without a gap where most changes and a few of all that happens between", designing.sheet(part))
             for i, part in enumerate(parts, 1)]
 
 

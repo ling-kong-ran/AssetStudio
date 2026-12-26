@@ -1,7 +1,7 @@
 """Words and pictures to a design. One path for new effects and for changes to existing ones.
 
 The model that designs gets the craft chapter, the format written out from schema.py, the request, the current design
-and one sheet of pictures: references and, for a change, how the effect looks now. What it returns is checked and
+and pictures: references and, for a change, how the effect looks now. What it returns is checked and
 compiled; every problem goes back to it at once. Nothing is guessed or repaired here.
 """
 
@@ -82,7 +82,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         job["view"] = view
     return "\n".join([
         "Design a real-time game effect. Answer with one JSON object and nothing else. Use no tools, files or commands.",
-        designing.look([*(["study.png"] if labels else []), *(one.name for one in sheets)]) if labels or sheets else "",
+        designing.look([*labels, *(one.name for one in sheets)]),
         guidance,
         "# Format",
         contract(),
@@ -266,10 +266,11 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     if previous is not None and not revision.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     guidance, trace = designing.chapter(GUIDE, store)
+    seen = designing.shown(pictures)
     text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
-                        labels=[p.label for p in pictures], sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, brief=designing.brief(store))
+                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, origin is not None),
-                                  study=designing.sheet(list(pictures)), more={one.name: one.png for one in sheets}, origin=origin, invoke=invoke, on_call=on_call)
+                                  files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
     return {
         **told,

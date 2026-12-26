@@ -3428,8 +3428,6 @@
   "膨胀": "膨脹",
   "消散时间": "消散時間",
   "上升力": "上升力",
-  "比空气重": "比空氣重",
-  "内聚": "內聚",
   "走": "走",
   "跑": "跑",
   "跳跃": "跳躍",
@@ -4619,5 +4617,7 @@
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": "模型 {models} · 特效 {vfx} · 音訊 {audio} · 介面 {interfaces} · 鏡頭 {shots}",
   "已发送到 {engine} 工程": "已傳送到 {engine} 專案",
   "已更新 {engine} 工程里的场景": "已更新 {engine} 專案裡的場景",
-  "场景和 AnimationPlayer 时间轴": "場景和 AnimationPlayer 時間軸"
+  "场景和 AnimationPlayer 时间轴": "場景和 AnimationPlayer 時間軸",
+  "比空气重": "比空氣重",
+  "内聚": "內聚"
 }

@@ -117,7 +117,7 @@ def workshop_images(store, attachments) -> list[str]:
 
 
 VIDEO_FRAMES = 16
-# Of several videos every one is shown with fewer moments, down to these: all pictures share one sheet (designing.sheet).
+# Of several videos every one is shown with fewer moments, down to these: a model takes its time for every picture.
 VIDEO_FRAMES_LEAST = 4
 
 
@@ -207,12 +207,13 @@ def _kept_film(store, path: Path) -> Path:
 
 
 def workshop_pictures(store, attachments, *, keep_videos: bool = False) -> list[dict]:
-    """Uploaded pictures and videos as pictures with the second they show, None for a still. With `keep_videos` a moment of a
-    video also names the video it is from, which is kept with the inputs."""
+    """Uploaded pictures and videos as pictures with the second they show, None for a still. A moment of a video also has the
+    number of its video, and with `keep_videos` the file `film`, which is kept with the inputs."""
     paths = _uploaded(store, attachments)
     films = {path for path in paths if is_video(path)}
     count = max(VIDEO_FRAMES_LEAST, VIDEO_FRAMES // max(1, len(films)))
-    result = []
+    result: list[dict] = []
+    videos = 0
     for path in paths:
         moments = video_frames(path, count) if path in films else None
         if moments is None:
@@ -225,6 +226,7 @@ def workshop_pictures(store, attachments, *, keep_videos: bool = False) -> list[
             continue
         with ThreadPoolExecutor(8) as pool:
             files = list(pool.map(lambda moment: _archive(store, moment[1], 1280), moments))
+        videos += 1
         film = {"film": str(_kept_film(store, path))} if keep_videos else {}
-        result += [{"path": str(file), "seconds": seconds, **film} for file, (seconds, _) in zip(files, moments)]
+        result += [{"path": str(file), "seconds": seconds, "video": videos, **film} for file, (seconds, _) in zip(files, moments)]
     return result

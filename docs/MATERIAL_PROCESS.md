@@ -39,7 +39,7 @@ Every model goes through six fixed stages. A stage that fails stops the pipeline
   4. **Derives** periodic height (denoised to prevent micro-speckle on smooth metal) and micro-roughness maps in `[roughness_min, roughness_max]`.
   5. **Applies** in object space along the part's axis scaled by explicit `real_world_size_m`, combining cleanly with explicitly authored wear, dirt, and emission layers on top.
 
-### Stage-by-Stage Verification Suite (`tests/backend/`)
+### Stage-by-Stage Verification Suite (`tests/backend/materials/`)
 
 - Stage 1 & 2 (Ready Check & Geometry Bakes): `test_material_bakes.py`
 - Stage 3 Masks (`near_part`, `near_material`, combinators): `test_material_masks.py`

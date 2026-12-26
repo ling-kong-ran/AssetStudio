@@ -3737,8 +3737,6 @@
   "膨胀": "팽창",
   "消散时间": "사라지는 시간",
   "上升力": "상승력",
-  "比空气重": "공기보다 무거움",
-  "内聚": "응집력",
   "走": "걷기",
   "跑": "달리기",
   "跳跃": "점프",
@@ -4927,5 +4925,7 @@
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": "모델 {models} · 이펙트 {vfx} · 오디오 {audio} · 인터페이스 {interfaces} · 숏 {shots}",
   "已发送到 {engine} 工程": "{engine} 프로젝트로 보냈습니다",
   "已更新 {engine} 工程里的场景": "{engine} 프로젝트의 씬을 업데이트했습니다",
-  "场景和 AnimationPlayer 时间轴": "씬과 AnimationPlayer 타임라인"
+  "场景和 AnimationPlayer 时间轴": "씬과 AnimationPlayer 타임라인",
+  "比空气重": "공기보다 무거움",
+  "内聚": "응집력"
 }

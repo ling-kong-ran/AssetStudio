@@ -47,7 +47,7 @@ class UiState(TypedDict, total=False):
     layout: dict[str, Any] | None
     drawn: dict[str, Any]             # one document with every artboard that is drawn so far
     screens: dict[str, dict[str, Any]]  # what is known of each: "seen", "operations", "without", "words", "plan", "error", "stopped", "failed", "previousPath"
-    todo: list[dict[str, Any]]        # {"id", "change"?, "looking"?, "opening"?}
+    todo: list[dict[str, Any]]        # {"id", "change"?, "looking"?, "opening"?, "earlier"?}: "earlier" is the picture of a screen that is drawn anew
     change: str                       # what a person wants to have changed in the layout
     rounds: int
     goto: str
@@ -130,7 +130,8 @@ def lay_out(state: UiState) -> dict[str, Any]:
     result = planning.plan(
         ctx.store, state["prompt"], previous=previous, change=change, project=_project(state), only=state.get("only"), files=state.get("files"), on_call=asked,
         pictures=[*designing.references(state.get("pictures") or []),
-                  *(designing.Picture(f"PROJECT {row['label']}", Path(row["path"]).read_bytes()) for row in state.get("samples") or [])])
+                  *(designing.Picture(f"PROJECT {row['label']}", Path(row["path"]).read_bytes()) for row in state.get("samples") or []),
+                  *(_drawn_so_far(state) if previous else [])])
     layout = result["layout"]
     ctx.log(tr("结构里有 {n} 个画板：{names}", n=len(layout["screens"]), names="、".join(screen["name"] for screen in layout["screens"])))
     if previous:
@@ -139,6 +140,12 @@ def lay_out(state: UiState) -> dict[str, Any]:
         drawn, screens, todo = _tables(state, layout), {}, [{"id": screen["id"]} for screen in layout["screens"]]
     return {"layout": layout, "title": state.get("name") or result["name"], "plan": {key: result[key] for key in ("planner", "model", "skill", "calls")},
             "drawn": drawn, "screens": screens, "todo": todo, "change": "", "goto": "", "notices": result["notices"]}
+
+
+def _drawn_so_far(state: UiState) -> list[designing.Picture]:
+    """The screens as the person sees them who asks for another layout. None before the first drawing."""
+    names, screens = _names(state), state.get("screens") or {}
+    return [designing.Picture(f"CURRENT {names[name]}", Path(screens[name]["seen"]["previewPath"]).read_bytes()) for name in names if "seen" in screens.get(name, {})]
 
 
 def _kept(state: UiState, previous: dict[str, Any], layout: dict[str, Any], change: str) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
@@ -155,7 +162,8 @@ def _kept(state: UiState, previous: dict[str, Any], layout: dict[str, Any], chan
         drawn = scope.without(drawn, name)
     restyled = make.restyled(drawn, previous["look"], layout["look"])
     changed = any(restyled[table] != drawn[table] for table in planning.LOOKS)
-    todo = [{"id": screen["id"]} if screen["id"] in keep else {"id": screen["id"], "change": change} for screen in layout["screens"] if changed or screen["id"] not in keep]
+    earlier = {name: {"earlier": row["seen"]["previewPath"]} for name, row in screens.items() if "seen" in row}
+    todo = [{"id": screen["id"]} if screen["id"] in keep else {"id": screen["id"], "change": change, **earlier.get(screen["id"], {})} for screen in layout["screens"] if changed or screen["id"] not in keep]
     return _with(restyled, _tables(state, layout)), {name: screens[name] for name in keep}, todo
 
 
@@ -220,7 +228,7 @@ def _job(state: UiState, row: dict[str, Any]) -> dict[str, Any]:
     then = ALWAYS if not there or row.get("opening") else WHEN_WRONG if row.get("change") and not row.get("looking") else NEVER
     job: dict[str, Any] = {
         "request": state["prompt"], "screenId": name, "document": document, "origin": state.get("origin"), "nodes": state.get("nodes") or [], "fixed": _fixed(state, name, there),
-        "files": state.get("files") or {}, "pictures": state.get("pictures") or [], "change": row.get("change") or "", "looking": bool(row.get("looking")), "then": then,
+        "files": state.get("files") or {}, "pictures": state.get("pictures") or [], "change": row.get("change") or "", "looking": bool(row.get("looking")), "then": then, "earlier": row.get("earlier"),
         "known": (state.get("before") or {}).get("issues") or [], "seen": known.get("seen"), "without": known.get("without") or [], "words": known.get("words", True)}
     if layout:
         screen = next(screen for screen in layout["screens"] if screen["id"] == name)

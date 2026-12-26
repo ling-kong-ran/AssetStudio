@@ -47,7 +47,7 @@
 |---|---|
 | 成品素材：模型、动作、特效、音效、界面、布景、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；设置页面用的接口在 `api.py`，应用启动和关闭时要做的是 `resume`、`tidy`、`close`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。包外只用 `ai/__init__.py` 列出的名字。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
+| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；设置页面用的接口在 `api.py`，应用启动和关闭时要做的是 `resume`、`tidy`、`close`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。包外只用 `ai/__init__.py` 列出的名字。会启动程序或联网的模块登记在 `tests/backend/ai/test_ai_in_one_place.py`，新增一处写明理由 |
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
@@ -70,13 +70,13 @@
 | 画面上的骨骼：关节点、连线、点选；关节的名称、部位和肢体 | `src/jointMarkers.ts` 的 `JointMarkers`、`src/jointSlots.ts`。槽位和后端的骨架标准表由测试对照 |
 | 声明一种让模型填写的设计格式，并逐字段校验 | `core_daemon/formats.py`：字段用 `number`、`choice`、`color` 等声明，`check` 校验并列出全部错误，模型看到的字段说明由同一份声明生成。列表里每一行有哪些字段由它的类型决定时用 `kinds` |
 | 按格式声明显示和编辑设计的表单：数值、曲线、区间、选项、分组、列表、多选一 | `src/shell/FormatFields.tsx`；工坊只给字段名称、哪些字段能并存和自己格式独有的编辑器（`FieldForm`），可拖动的曲线在 `src/shell/CurvePlot.tsx` |
-| 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问 | `core_daemon/designing.py` |
+| 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问。给它看的图片用 `shown` 准备：每张是单独的文件、不缩小，同一段视频的画面几张排在一起；用户发来的参考图用 `references` 标名称 | `core_daemon/designing.py` |
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
 | 整个场景放进游戏引擎：模型、动作、特效、声音、界面、灯、天空和镜头都是引擎自己的对象，排在引擎自己的时间轴上 | `core_daemon/scene_design/engines/`。`manifest.py` 把场景一次读成一份各引擎共用的描述，单位、坐标轴和时间只在它的开头写一次；`__init__.py` 负责检查、授权、导出和发送；每个引擎一个模块，只写怎样在那个引擎里造出来。各部分的导出仍由各自的模块做，这里只引用 |
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
 | Unreal 里要写 C++ 才做得到的功能 | 只有一个插件 `bridges/vfx/unreal/`，特效播放器和界面控件各是其中一个模块，跟着特效和界面进工程。改了源码要一起用 `scripts/build_unreal_plugin.py` 重新编译 `bridges/vfx/unreal_built/` |
 | 读写 GLB 文件：格式放得下多少、读取、写出、把很多零件一边写盘一边拼成一个大模型 | `core_daemon/glb_file.py` 的 `read`、`write`、`Spool`，放不下时抛 `TooLarge`。模型的大小只受文件格式、内存和硬盘限制，别处不再设上限 |
-| 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True`。退出码是崩溃还是程序自己的拒绝，用 `crashed` 判断 |
+| 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True`。退出码是崩溃还是程序自己的拒绝，用 `crashed` 判断；它的输出用 `text` 读成文字 |
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`changes` 列出脚本直接修改的文件，没做成就恢复原样；时限用 `limit` 指出是 `const.json` 的哪一项，不写秒数，`reads` 列出会让它变慢的大文件；崩溃时它自己再启动一次；`result` 取脚本报告的结果；输出不能进日志和报错时用 `private=True`；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
 | 运行工作流包里的脚本 | `core_daemon/package_script.py` 的 `run`，在应用自己的 Python 或 Blender 里；读包时先过 `script_check.py` 的 `read_source` |
@@ -114,7 +114,7 @@
 
 | 改动 | 检查 |
 |---|---|
-| 后端 | `python -m pytest tests/backend -n 4`（依赖见 `requirements-dev.txt`）；开发中先跑相关文件 |
+| 后端 | 改了哪个模块就跑它的文件夹：`python -m pytest tests/backend/<文件夹> -n 4`（依赖见 `requirements-dev.txt`）；改了公共组件，再跑用到它的模块。`ai`：`core_daemon/ai/`、图片和视频、请模型做设计；`agents`：Agent 会话、技能、MCP、建模网站上的会话；`workflow`：底座、步骤种类、工作流包；`model3d`：建模、部件、交付、成品微调；`materials`：材质、烘焙、贴图；`motion`：动作、骨架；`vfx`：特效；`scene`：场景；`ui_design`：界面稿；`sound`：音效、场景里的声音；`presets`：成品素材、付费、授权、签名；`engines`：编辑器、发送进引擎工程；`desktop`：桌面外壳，用 `node` 运行；`base`：文件、上限、项目、设置、报错、后台 Blender。工坊自己的工作流在工坊的文件夹里。新测试看它导入哪个模块来放，文件名不能重复；共用的东西放 `helpers/`，路径从 `helpers/places.py` 取 |
 | 前端 | `npm run build`；相关的 `tests/check-*.mjs`，启动参数见文件首行，没写的直接用 `node` 运行 |
 | 界面行为 | `npx playwright test <文件>`；同一台机器有多个检出时各设 `PLAYWRIGHT_PORT`，否则会测到别的检出 |
 | 界面速度 | `npm run test:speed`，只在电脑空闲时运行，忙的时候会拒绝测量；速度上限只写在 `tests/*.speed.ts`，不写进普通界面测试 |

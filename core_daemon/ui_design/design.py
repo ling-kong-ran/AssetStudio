@@ -128,14 +128,15 @@ _PICTURES = {
 }
 
 
-def _instruction(guidance, opening, answer, labels, job):
+def _instruction(guidance, opening, answer, job):
+    marks = [label for shows in job["pictures"].values() for label in ([shows] if isinstance(shows, str) else shows)]
     return "\n".join([
         f"{opening} {designing.RULES}",
-        designing.LOOK if labels else "",
+        designing.look(job["pictures"]),
         guidance,
         "# Format",
         schema.contract(),
-        *(said for mark, said in _PICTURES.items() if any(label.startswith(mark) for label in labels)),
+        *(said for mark, said in _PICTURES.items() if any(label.startswith(mark) for label in marks)),
         *answer,
         *designing.task(job),
     ])
@@ -190,17 +191,21 @@ def _both(texts, new):
 
 
 def draw(store, request: str, screen: dict[str, Any], look: str, *, document: dict[str, Any], parts=(), others=(), languages=(), files_=None, change: str = "",
-         pictures=(), invoke=None, on_call=None) -> dict[str, Any]:
+         earlier: designing.Picture | None = None, pictures=(), invoke=None, on_call=None) -> dict[str, Any]:
     """A new screen. `document`: tables and components it draws with, without artboards. `parts`: rows of the layout this screen is made from; the ones the
-    document lacks are made along with it. `others`: the other screens of the layout, as rows with id, name and purpose. `change`: what a person said."""
+    document lacks are made along with it. `others`: the other screens of the layout, as rows with id, name and purpose. `change`: what a person said,
+    who had seen `earlier`, the screen as it was drawn from the layout before this one."""
     guidance, trace = designing.chapter(GUIDE, store)
-    labels = [picture.label for picture in pictures]
+    seen = designing.shown([*pictures, *([earlier] if earlier else [])])
     job = {"request": request, "look": look, "screen": screen, "parts": list(parts), "otherScreens": list(others), "languages": list(languages), "document": _known(document),
-           "files": files_, "pictures": labels, "projectBrief": designing.brief(store), "change": change}
-    answer = [NEW_ANSWER, "`change` is what a person said about an earlier drawing of this screen, which is not kept." if change else "",
+           "files": files_, "pictures": seen.labels, "projectBrief": designing.brief(store), "change": change}
+    said = (f"`change` is what a person said about the screens as they were drawn before the layout was changed. The picture {earlier.label} shows this one. Its nodes are gone, "
+            "so draw all of it again; where neither `change` nor the layout asks for something else it looks as it did.") if earlier else \
+        "`change` is what a person said about the screens drawn before. This one is new." if change else ""
+    answer = [NEW_ANSWER, said,
               "Every text with letters in it gets a `key`, also a name that stays the same, and `new.texts` has it in each of `languages`." if languages else ""]
-    question = _instruction(guidance, "Draw one interface screen of a game from its layout.", answer, labels, job)
-    result, calls = designing.ask(store, question, lambda raw: _drawn(store, raw, document, screen, parts, languages), study=designing.sheet(list(pictures)), invoke=invoke, on_call=on_call)
+    question = _instruction(guidance, "Draw one interface screen of a game from its layout.", answer, job)
+    result, calls = designing.ask(store, question, lambda raw: _drawn(store, raw, document, screen, parts, languages), files=seen.files, invoke=invoke, on_call=on_call)
     return {**designing.told(store, trace, calls), "document": result}
 
 
@@ -244,12 +249,12 @@ def alter(store, request: str, document: dict[str, Any], change: str, *, limits:
     said, origin = input_checks.validate_prompt(change) if change.strip() else "", origin or document
     board = document["artboards"][0]
     guidance, trace = designing.chapter(GUIDE, store)
-    labels = [picture.label for picture in pictures]
+    seen = designing.shown(pictures)
     fixed = {table: names for table, names in limits.fixed.items() if names}
     known = {node["id"] for node in walk(origin["artboards"][0]["root"])}
     own = [*limits.nodes, *(node["id"] for node in walk(board["root"]) if node["id"] not in known)] if limits.nodes else []
     job = {"request": request, "change": (LOOK_AT_CHANGE if said else LOOK) if looking else said, "asked": said if looking else "", "look": look, "screen": screen, "takenAway": list(without), "otherScreens": list(others), "currentDocument": document,
-           "onlyThese": own, "usedElsewhere": fixed, "files": files_, "measuredProblems": list(found), "pictures": labels, "projectBrief": designing.brief(store)}
+           "onlyThese": own, "usedElsewhere": fixed, "files": files_, "measuredProblems": list(found), "pictures": seen.labels, "projectBrief": designing.brief(store)}
     answer = [
         CHANGE_ANSWER % (', "without"?: ids of elements of `screen` that `change` takes away' if screen and not looking else "", operations.in_words()),
         "Operations name the artboard " + json.dumps(board["id"]) + ". No other artboard is added.",
@@ -260,9 +265,9 @@ def alter(store, request: str, document: dict[str, Any], change: str, *, limits:
         "Every element of `screen` keeps a node with its id, except those in `takenAway` and in `without`." if screen and not looking else "",
         f"When nothing has to be changed answer {json.dumps(KEEP)}." if looking else "",
     ]
-    question = _instruction(guidance, "Change one interface screen of a game.", answer, labels, job)
+    question = _instruction(guidance, "Change one interface screen of a game.", answer, job)
     result, calls = designing.ask(store, question, lambda raw: _changed(store, raw, document, origin, limits, screen, without, looking, words),
-                                  study=designing.sheet(list(pictures), lead=True), invoke=invoke, on_call=on_call)
+                                  files=seen.files, invoke=invoke, on_call=on_call)
     out = {**designing.told(store, trace, calls), "kept": result is KEEP}
     return out if result is KEEP else {**out, **result, "notices": [*out["notices"], *result["notes"]]}
 

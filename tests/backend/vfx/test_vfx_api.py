@@ -1,0 +1,140 @@
+"""Compile, check and format over HTTP and MCP."""
+
+import asyncio
+import copy
+import io
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from places import TESTS
+
+from core_daemon.api import create_app
+from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.store import Store
+from core_daemon.vfx import native, schema
+
+FIXTURES = TESTS / "fixtures/vfx"
+
+
+def fixture(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(Store(tmp_path / "studio"), "t"), headers={"Authorization": "Bearer t"}) as c:
+        yield c
+
+
+def test_compile_returns_the_tables_and_follows_the_picked_colour(client):
+    g = fixture("shield")
+    own = client.post("/production/vfx/compile", json={"graph": g})
+    assert own.status_code == 200 and own.content[:4] == b"AVX2"
+    other = client.post("/production/vfx/compile", json={"graph": g, "color": "#FF0000"})
+    assert other.status_code == 200 and other.content != own.content
+    assert client.post("/production/vfx/compile", json={"graph": g, "color": "red"}).status_code == 422
+
+
+def test_what_is_wrong_is_named_with_its_place(client):
+    g = fixture("shield")
+    g["layers"][0]["kind"] = "sparkle"
+    refused = client.post("/production/vfx/compile", json={"graph": g})
+    assert refused.status_code == 422 and "layers[0].kind" in refused.text
+    del g["design"]["radius"]
+    found = client.post("/production/vfx/check", json={"graph": g}).json()
+    assert not found["ok"] and {"layers[0].kind", "design"} == {p["path"] for p in found["problems"]}
+    assert client.post("/production/vfx/check", json={"graph": g, "kind": "x"}).status_code == 422
+
+
+def test_the_form_is_built_from_the_definitions_of_the_format(client):
+    out = client.get("/production/vfx/format").json()
+    assert out["targets"] == list(native.TARGETS) and set(out["compiled"]) <= set(out["targets"])
+    assert set(out["kinds"]) == set(schema.KINDS) and out["version"] == schema.VERSION
+
+
+def test_agents_get_the_same_contract_and_check(tmp_path):
+    server = create_compact_mcp(Store(tmp_path))
+
+    def call(**arguments):
+        result = asyncio.run(server.call_tool("vfx", arguments))
+        blocks = result[0] if isinstance(result, tuple) else result
+        return json.loads(blocks[0].text)
+
+    assert schema.contract() in call(action="contract")["data"]["contract"]
+    g = fixture("lightning")
+    assert call(action="check", params={"graph": g})["data"]["ok"]
+    broken = copy.deepcopy(g)
+    broken["layers"][0]["width"] = "wide"
+    assert call(action="check", params={"graph": broken})["data"]["problems"][0]["path"] == "layers[0].width"
+
+
+def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_path, monkeypatch):
+    from vfx_designs import planned
+
+    from core_daemon.mcp_compact import MCP_CLIENT_INFO
+    from core_daemon.vfx import api as effects
+
+    store = Store(tmp_path / "studio")
+    server, asked = create_compact_mcp(store), []
+    monkeypatch.setattr(effects, "planned", lambda store, **request: asked.append(request) or planned("shield"))
+    attached = store.root / "agent_attachments" / "clip.webm"
+    attached.parent.mkdir(parents=True, exist_ok=True)
+    clip = TESTS / "fixtures/clip.webm"
+    attached.write_bytes(clip.read_bytes())
+
+    def plan(prompt=None, **params):
+        result = asyncio.run(server.call_tool("vfx", {"action": "plan", "params": params, **({"prompt": prompt} if prompt else {})}))
+        return json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
+
+    out = plan(pictures=[{"video_path": str(attached), "shows": "reference"}])
+    assert out["ok"], out
+    labels = [p.label for p in asked[0]["pictures"]]
+    assert asked[0]["prompt"] == "" and len(labels) == 16 and labels[0] == "REFERENCE at 0 s" and all(label.startswith("REFERENCE at ") for label in labels)
+    counted = asked[0]["counted"]["measured"]
+    assert [f"REFERENCE at {row['seconds']:g} s" for row in counted] == labels and all(set(row) == {"seconds", "reference"} for row in counted)
+
+    # A picture of the present state says nothing about what is wanted, nor does a video that is named twice over.
+    for wrong in ({"video_path": str(attached), "shows": "current"}, {"video_path": str(attached), "image_path": str(attached), "shows": "reference"}):
+        assert not plan(pictures=[wrong])["ok"]
+    assert not plan()["ok"] and len(asked) == 1
+
+    token = MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "all", "appRun": True})
+    try:
+        refused = plan(pictures=[{"video_path": str(clip), "shows": "reference"}])
+        assert not refused["ok"] and "PATH_OUTSIDE_JOB_DIR" in json.dumps(refused)
+        assert plan(pictures=[{"video_path": str(attached), "shows": "reference"}])["ok"]
+    finally:
+        MCP_CLIENT_INFO.reset(token)
+
+
+def test_a_plan_over_http_names_the_textures_that_are_still_to_be_drawn(tmp_path, monkeypatch):
+    from vfx_designs import planned, textured
+
+    from core_daemon.vfx import api as effects
+
+    plan = planned("lightning")
+    plan["graph"] = textured("lightning")["graph"]
+    del plan["graph"]["textures"]["ramp"]["url"]
+    monkeypatch.setattr(effects, "planned", lambda store, **request: plan)
+    client = TestClient(create_app(Store(tmp_path / "studio"), "t"), headers={"Authorization": "Bearer t"})
+    assert client.post("/production/vfx", json={"prompt": "x"}).json()["texturesToDraw"] == {"ramp": "a grey ramp"}
+    assert client.post("/production/vfx", json={"prompt": "x", "drawTextures": False}).status_code == 422
+
+
+def test_the_moments_a_client_sends_are_counted_and_other_pictures_are_not():
+    """One moment of the reference and of the current state share a row; a picture without a time has no moment."""
+    from core_daemon import vfx_textures
+    from core_daemon.vfx import api as effects
+
+    def picture(colour):
+        data = io.BytesIO()
+        Image.new("RGB", (64, 32), colour).save(data, "PNG")
+        return vfx_textures.data_url(data.getvalue())
+
+    rows = [{"shows": "reference", "seconds": 0.5, "image": picture((255, 255, 255))}, {"shows": "current", "seconds": 0.5, "image": picture((0, 0, 0))},
+            {"shows": "reference", "seconds": 1.0, "image": picture((255, 0, 0))}, {"shows": "reference", "seconds": None, "image": picture((0, 255, 0))}]
+    both, one = effects.counted(rows)
+    assert both["seconds"] == 0.5 and both["reference"]["mean"] == 1 and both["current"]["mean"] == 0
+    assert set(one) == {"seconds", "reference"} and one["reference"]["colour"] == "#ff0000"

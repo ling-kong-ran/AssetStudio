@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 
 /** What the fields of a shot are called in the interface. A name that means something else in one place has an entry with
- * its owner: `pose.target`. tests/backend/test_scene_format.py holds this table against the format. */
+ * its owner: `pose.target`. tests/backend/scene/test_scene_format.py holds this table against the format. */
 const FIELDS: Record<string, () => string> = {
   mm: () => t("焦距"),
   sensor: () => t("感光高度"),

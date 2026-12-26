@@ -4238,8 +4238,6 @@
   "膨胀": "Expansión",
   "消散时间": "Tiempo de disipación",
   "上升力": "Empuje ascendente",
-  "比空气重": "Más pesado que el aire",
-  "内聚": "Cohesión",
   "走": "Caminar",
   "跑": "Correr",
   "跳跃": "Salto",
@@ -5436,5 +5434,7 @@
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": "Modelos {models} · Efectos {vfx} · Sonidos {audio} · Interfaces {interfaces} · Planos {shots}",
   "已发送到 {engine} 工程": "Enviado al proyecto de {engine}",
   "已更新 {engine} 工程里的场景": "Escena actualizada en el proyecto de {engine}",
-  "场景和 AnimationPlayer 时间轴": "Escena con línea de tiempo en AnimationPlayer"
+  "场景和 AnimationPlayer 时间轴": "Escena con línea de tiempo en AnimationPlayer",
+  "比空气重": "Más pesado que el aire",
+  "内聚": "Cohesión"
 }

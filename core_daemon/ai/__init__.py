@@ -1,5 +1,5 @@
 """Agent programs, models and pictures, in one place. Modules outside of this package import only the names in `__all__`;
-tests/backend/test_ai_in_one_place.py lists the callers that still reach into its files."""
+tests/backend/ai/test_ai_in_one_place.py lists the callers that still reach into its files."""
 from .agent import own_files, run_agent, run_session, tidy
 from .answer import Patch, Repair, ask, ask_once, produce
 from .channels import list_ai_providers as list_channels

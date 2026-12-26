@@ -1,5 +1,5 @@
 // node --import ./tests/ts-resolve.mjs --test tests/check-motion-keys.mjs
-// The stage and the daemon (tests/backend/test_motion_keys.py) lay pose keys on a motion by the same table.
+// The stage and the daemon (tests/backend/motion/test_motion_keys.py) lay pose keys on a motion by the same table.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";

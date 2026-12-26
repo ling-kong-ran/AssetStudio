@@ -125,13 +125,11 @@ def _current(state: SoundState) -> dict[str, Any] | None:
 
 
 def _pictures(state: SoundState) -> list[designing.Picture]:
-    rows = [(f"REFERENCE {i}" if row["seconds"] is None else f"REFERENCE at {row['seconds']:g} s", row["path"])
-            for i, row in enumerate(state.get("pictures") or [], 1)]
-    rows += [(row["label"], row["path"]) for row in state.get("drawn") or []]
+    rows = [(row["label"], row["path"]) for row in state.get("drawn") or []]
     current = _current(state)
     if current:
         rows.append(("CURRENT", current["picturePath"]))
-    return [designing.Picture(label, Path(path).read_bytes()) for label, path in rows]
+    return [*designing.references(state.get("pictures") or []), *(designing.Picture(label, Path(path).read_bytes()) for label, path in rows)]
 
 
 def design(state: SoundState) -> dict[str, Any]:

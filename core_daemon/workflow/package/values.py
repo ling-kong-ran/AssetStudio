@@ -357,12 +357,15 @@ class Cases(Node):
 
 @dataclass(frozen=True, eq=False)
 class Join(Node):
-    """One list from several. Entries with the same key become one; texts that both have are put one below the other."""
+    """One list from several. Entries with the same key become one; texts that both have are put one below the other. Without a key the
+    lists stand one after the other."""
 
     lists: tuple[Node, ...]
-    by: str
+    by: str | None
 
     def value(self, now: Now) -> Any:
+        if self.by is None:
+            return [entry for node in self.lists for entry in node.value(now)]
         out: dict[str, dict[str, Any]] = {}
         for node in self.lists:
             for entry in node.value(now):
@@ -374,6 +377,8 @@ class Join(Node):
     def type(self, known: Known) -> Type:
         entry = None
         kinds = [node.type(known) for node in self.lists]
+        if self.by is None:
+            return self._one_after_another(kinds, known)
         for node, kind in zip(self.lists, kinds):
             if kind.kind == "any" or kind.kind == "array" and kind.items is None and not kind.null:
                 continue
@@ -390,6 +395,19 @@ class Join(Node):
         most = [kind.most if kind.items else 0 for kind in kinds]
         return t.listing(t.record(**dict.fromkeys(entry or (), TEXT)) if entry else None, unique=self.by,
                          most=None if None in most else sum(most))
+
+    def _one_after_another(self, kinds: list[Type], known: Known) -> Type:
+        for node, kind in zip(self.lists, kinds):
+            if kind.kind not in ("any", "array") or kind.null:
+                known.fault(node.place, f"must be a list; this is {t.called(kind)}")
+                return ANY
+        items = [kind.items for kind in kinds if kind.kind == "array" and kind.items is not None]
+        found = t.merged(items) if items else None
+        if items and found is None:
+            known.fault(self.place, "the entries of the lists have to be of one type")
+            return ANY
+        most = [None if kind.kind == "any" else kind.most if kind.items else 0 for kind in kinds]
+        return t.listing(found, least=sum(kind.least or 0 for kind in kinds), most=None if None in most else sum(most))
 
     def inner(self) -> Sequence[Node]:
         return self.lists
@@ -780,8 +798,8 @@ class Forms:
 
     def _join(self, raw: dict[str, Any], place: str) -> Node:
         lists = raw["join"]
-        if not isinstance(lists, list) or len(lists) < 2 or not isinstance(raw["by"], str):
-            self.faults.add(place, "must be {\"join\": [two lists or more], \"by\": \"<field>\"}")
+        if not isinstance(lists, list) or len(lists) < 2 or not isinstance(raw["by"], (str, type(None))):
+            self.faults.add(place, "must be {\"join\": [two lists or more], \"by\": \"<field>\"}, or null instead of the field to put them one after the other")
             return Plain(place, None)
         return Join(place, tuple(self.value(one, f"{place}.join[{n}]") for n, one in enumerate(lists)), raw["by"])
 

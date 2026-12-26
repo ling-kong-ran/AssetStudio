@@ -5,7 +5,7 @@ what the agent does to `act`. The desktop app (desktop/providerBrowserUse.cjs) c
 site and knows nothing about tasks except their id.
 
 What the daemon and the desktop app send each other, and what the agent is told about its task, is declared here.
-tests/backend/fixtures/website_contract.json holds one example of every command and every refusal; the tests of both sides read it.
+tests/backend/helpers/fixtures/website_contract.json holds one example of every command and every refusal; the tests of both sides read it.
 """
 
 from __future__ import annotations

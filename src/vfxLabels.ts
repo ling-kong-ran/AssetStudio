@@ -3,7 +3,7 @@ import type { VfxField, VfxFields, VfxFormat } from "./vfxFormat";
 
 /**
  * What the fields of the effect format are called in the interface. A name that means something else inside one
- * structure has an entry with its owner: `cells.count`, `area.disc.inner`. tests/backend/test_vfx_labels.py holds this
+ * structure has an entry with its owner: `cells.count`, `area.disc.inner`. tests/backend/vfx/test_vfx_labels.py holds this
  * table against the format.
  */
 const FIELDS: Record<string, () => string> = {

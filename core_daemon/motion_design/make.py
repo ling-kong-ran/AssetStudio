@@ -71,7 +71,7 @@ def from_words(store: Any, prompt: str, *, in_place: bool = False) -> dict[str, 
         shown = pictures(made["design"], solved, Path(folder), "motion")
         looked = planning.plan(
             store, prompt, previous=made["design"], change=planning.LOOK, looking=True, found=[str(one) for one in found],
-            pictures=[designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes()) for row in shown["moments"]])
+            pictures=[designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes(), "current") for row in shown["moments"]])
     if not looked["kept"]:
         made = {**looked, "name": made["name"]}
     if in_place:

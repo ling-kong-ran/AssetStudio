@@ -45,7 +45,8 @@ def kept_pictures(store: Any, rows: Any) -> list[dict[str, Any]]:
         for row in rows:
             path, seconds = kept_file(store, row["path"]), row["seconds"]
             film = {"film": str(kept_file(store, row["film"]))} if "film" in row else {}
-            kept.append({"path": str(path), "seconds": None if seconds is None else float(seconds), **film})
+            moment = {"seconds": None} if seconds is None else {"seconds": float(seconds), "video": int(row["video"])}
+            kept.append({"path": str(path), **moment, **film})
     except (KeyError, TypeError, ValueError) as exc:
         raise Problem(422, tr("有附件已经不在了，请重新添加"), code="WORKFLOW_BAD_INPUT") from exc
     return kept

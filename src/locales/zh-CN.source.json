@@ -5624,6 +5624,12 @@
       "src/AssetLibraryPanel.tsx"
     ]
   },
+  "内聚": {
+    "text": "内聚",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "内边距": {
     "text": "内边距",
     "files": [
@@ -20497,6 +20503,12 @@
     "text": "每轮评分趋势",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "比空气重": {
+    "text": "比空气重",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "气体分布": {
