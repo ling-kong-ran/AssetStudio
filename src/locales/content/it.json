@@ -196,5 +196,7 @@
   "等我们的服务器": "Attesa del nostro server",
   "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Il nostro server gestisce i crediti, le chiavi e parte dei passaggi dei workflow a pagamento. Se la rete manca o il server è occupato, l’app riprova da sola e si ferma solo allo scadere di questo tempo. Tutto ciò che è già pronto viene conservato",
   "逐项比较特效的一次修改": "Confrontare una a una le modifiche di un effetto",
-  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "Dopo una revisione in base al video di riferimento, ogni modifica viene renderizzata da sola e mantenuta se avvicina l'immagine. Se il tempo non basta, si usano meno fotogrammi e le ultime modifiche vengono confrontate insieme; il registro lo indica"
+  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "Dopo una revisione in base al video di riferimento, ogni modifica viene renderizzata da sola e mantenuta se avvicina l'immagine. Se il tempo non basta, si usano meno fotogrammi e le ultime modifiche vengono confrontate insieme; il registro lo indica",
+  "复核视频时每秒看几个时刻": "Momenti visti al secondo quando si controlla un video",
+  "看视频的模型每播放一秒只看一帧。送去复核的视频按这个倍数放慢，很快的变化才看得见，时间也才说得准。越多越费额度": "I modelli che guardano un video vedono un solo fotogramma per ogni secondo di riproduzione. Il video da controllare viene rallentato di questo fattore, così i cambiamenti rapidi si vedono e i tempi sono giusti. Più alto è il valore, più quota si consuma"
 }

@@ -208,7 +208,7 @@ def preview(state: DesignState) -> dict[str, Any]:
     path, count = folder / "movement.mp4", solved.motion.frames
     if not review.skipped:
         frames = look.sequence(solved.motion, range(count), rods=look.lines(state["design"], solved))
-        media_review.movie(ctx, path, frames, count, FPS)
+        review.movie(path, frames, count, FPS)
     check = review.assess(path, count=count, rate=FPS, goal=state["plan"].get("goal", state["prompt"]),
                           references=state.get("pictures"), scope="This is the solved motion on a standard skeleton, not the final skinned character. Judge movement only.")
     shown["mediaReview"] = check

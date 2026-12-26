@@ -2,12 +2,17 @@
 
 The caller supplies the whole sound or every frame. A run that only sends still pictures
 never gets a verdict for a sound or for movement. Reuse only byte-identical evidence.
+
+Models that watch a film look at one frame for each second it plays. At its own speed a work of three seconds is four
+glances to them, and they place what happens in between wherever the next glance falls. So a film is sent playing
+slower, and the times of the answer are asked for in seconds of the work.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -16,46 +21,13 @@ import numpy as np
 from PIL import Image
 
 from .. import ai
+from ..const import const
 from ..i18n import current_locale, tr
 from ..store import Problem
 from . import gates, inputs
 
 VIDEO = "video/mp4"
 AUDIO = "audio/wav"
-
-
-def movie(ctx, path: Path, pictures: Iterable[Image.Image], count: int, fps: int) -> Path:
-    """Stream the complete timeline to the encoder. Never submit a partial file as a whole clip."""
-    import cv2
-
-    writer, written = None, 0
-    try:
-        for picture in pictures:
-            ctx.check_cancelled()
-            if writer is None:
-                size = picture.size
-                writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
-                if not writer.isOpened():
-                    raise Problem(500, tr("无法启动 MP4 编码器，未生成送审视频"), code="REVIEW_VIDEO")
-            if picture.size != size:
-                raise Problem(500, tr("送审视频的画面尺寸不一致"), code="REVIEW_VIDEO")
-            writer.write(cv2.cvtColor(np.asarray(picture.convert("RGB")), cv2.COLOR_RGB2BGR))
-            written += 1
-    finally:
-        if writer is not None:
-            writer.release()
-    video = cv2.VideoCapture(str(path))
-    try:
-        decoded = 0
-        while video.grab():
-            ctx.check_cancelled()
-            decoded += 1
-        if not video.isOpened() or written != count or decoded != count or video.get(cv2.CAP_PROP_FPS) != fps:
-            raise Problem(500, tr("送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染",
-                                  count=count, written=written, decoded=decoded), code="REVIEW_VIDEO")
-    finally:
-        video.release()
-    return path
 
 
 def _checked(raw: dict, seconds: float) -> dict:
@@ -85,6 +57,41 @@ class Review:
     skipped: str
     identity: str
     program_only: bool
+    slower: int = 1  # how many times slower a film plays than the work it shows
+
+    def movie(self, path: Path, pictures: Iterable[Image.Image], count: int, fps: int) -> Path:
+        """Stream the complete timeline to the encoder. Never submit a partial file as a whole clip."""
+        import cv2
+
+        writer, written, plays = None, 0, fps / self.slower
+        try:
+            for picture in pictures:
+                self.ctx.check_cancelled()
+                if writer is None:
+                    size = picture.size
+                    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), plays, size)
+                    if not writer.isOpened():
+                        raise Problem(500, tr("无法启动 MP4 编码器，未生成送审视频"), code="REVIEW_VIDEO")
+                if picture.size != size:
+                    raise Problem(500, tr("送审视频的画面尺寸不一致"), code="REVIEW_VIDEO")
+                writer.write(cv2.cvtColor(np.asarray(picture.convert("RGB")), cv2.COLOR_RGB2BGR))
+                written += 1
+        finally:
+            if writer is not None:
+                writer.release()
+        video = cv2.VideoCapture(str(path))
+        try:
+            decoded = 0
+            while video.grab():
+                self.ctx.check_cancelled()
+                decoded += 1
+            # The file holds the rate as a fraction, so one third of a frame comes back rounded.
+            if not video.isOpened() or written != count or decoded != count or not math.isclose(video.get(cv2.CAP_PROP_FPS), plays, rel_tol=1e-3):
+                raise Problem(500, tr("送审视频应有 {count} 帧，写入 {written} 帧，可读取 {decoded} 帧，请重新渲染",
+                                      count=count, written=written, decoded=decoded), code="REVIEW_VIDEO")
+        finally:
+            video.release()
+        return path
 
     def absence(self) -> dict:
         return {"decision": "skipped", "note": self.skipped, "mime": self.mime}
@@ -104,8 +111,11 @@ class Review:
                                             for key, source in views.items()}}
         hashes = {key: hashlib.sha256(value).hexdigest() for key, value in files.items()}
         seconds = count / rate
+        pace = (f"The file plays {self.slower} times slower than the work, so that you see every moment of it: {seconds * self.slower:g} seconds "
+                f"for the {seconds:g} seconds of the work. Judge the pace at the speed of the work, and give every time in seconds of the work, "
+                f"which is the time in the file divided by {self.slower}. " if self.slower > 1 else "")
         instruction = (
-            f"Review the actual attached {name} in full ({seconds} seconds). {scope} "
+            f"Review the actual attached {name} in full ({seconds} seconds). {pace}{scope} "
             "Report directly perceptible events and how they change, including the ending. Identify the strongest discrepancy "
             "against the goal, if any, and its time interval. Distinguish the presentation from the work. Respect locked choices. "
             "If the media is missing, incomplete or cannot be perceived, answer unavailable. Do not infer events from the goal, "
@@ -158,7 +168,7 @@ class Review:
         if blind and result["decision"] != "unavailable":
             note = f"{result['start']:g}–{result['end']:g} s · {result['observation']}"
         self.ctx.log(note)
-        return {**result, "mime": self.mime, "sha256": hashes[name], "attachments": hashes, "count": count, "rate": rate,
+        return {**result, "mime": self.mime, "sha256": hashes[name], "attachments": hashes, "count": count, "rate": rate, "slower": self.slower,
                 "note": note, **({"videoPath": str(path)} if self.mime == VIDEO else {})}
 
 
@@ -183,7 +193,7 @@ def prepare(ctx, mime: str, *, given: bool = False, reviewer: bool = False, prog
     else:
         skipped = ""
         ctx.log(tr("正在将每条完整录音交给模型听审") if mime == AUDIO else tr("正在生成完整视频交给模型复核"))
-    return Review(ctx, mime, reviewer, skipped, identity, program_only)
+    return Review(ctx, mime, reviewer, skipped, identity, program_only, const("told.review_moments") if mime == VIDEO else 1)
 
 
 def goal(state: dict, change: str, automatic: bool) -> str:

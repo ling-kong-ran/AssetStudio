@@ -584,7 +584,7 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
     path = folder / "sequence.mp4"
 
     def record(frames, count, fps):
-        media_review.movie(ctx, path, frames, count, fps)
+        check.movie(path, frames, count, fps)
 
     checks = [r for r in state["plan"].get("referenceChecks") or [] if r["type"] == "match"]
     compiled = compile_design(graph, color=state["effect"]["color"])

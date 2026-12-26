@@ -374,6 +374,11 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
+  "复核视频时每秒看几个时刻": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "多模态识图接口（OpenAI 兼容）": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
@@ -782,6 +787,11 @@
   "目标游戏面数 LOD (0=原模)": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "看视频的模型每播放一秒只看一帧。送去复核的视频按这个倍数放慢，很快的变化才看得见，时间也才说得准。越多越费额度": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "硅基流动 SiliconFlow": {

@@ -14,12 +14,14 @@ from PIL import Image
 
 from _workflow_model3d_helpers import run_context
 from core_daemon import ai
+from core_daemon.const import const
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import media_review as media
 from core_daemon.workflow.model3d import assemble
 from core_daemon.workflow.motion_steps import design_steps as motions
 from core_daemon.workflow.sfx_steps import steps as sounds
 from core_daemon.workflow.vfx_steps import steps as effects
+from limits_fixture import changed as changed_limits
 from sound_designs import PLATE, changed
 from test_vfx_review import scene  # noqa: F401
 from test_workflow_assemble import WALL, state_of
@@ -140,7 +142,7 @@ def check_movie(result, sent):
     assert Path(result["videoPath"]).read_bytes() == data
     video = cv2.VideoCapture(result["videoPath"])
     try:
-        assert video.get(cv2.CAP_PROP_FPS) == result["rate"]
+        assert video.get(cv2.CAP_PROP_FPS) * result["slower"] == result["rate"] and result["slower"] == const("told.review_moments")
         assert sum(1 for _ in iter(video.grab, False)) == result["count"]
     finally:
         video.release()
@@ -219,9 +221,28 @@ def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ct
     assert assemble.judge_highpoly(state)["selectedParts"] == ["wall"]
 
 
+@pytest.mark.parametrize("moments", [1, 7, 8])
+def test_a_film_plays_slower_and_the_answer_is_in_seconds_of_the_work(ctx, tmp_path, reviewer, moments):
+    """A model that watches a film sees one frame of each second it plays."""
+    with changed_limits(ctx.store.root, told__review_moments=moments):
+        review = media.prepare(ctx, media.VIDEO)
+        path = review.movie(tmp_path / "work.mp4", [Image.new("RGB", (32, 32), (4 * n, 0, 0)) for n in range(45)], 45, 30)
+        reviewer.response = {**ACCEPT, "end": 1.5}
+        result = review.assess(path, count=45, rate=30, goal="g", scope="", references=None)
+    video = cv2.VideoCapture(str(path))
+    assert video.get(cv2.CAP_PROP_FRAME_COUNT) / video.get(cv2.CAP_PROP_FPS) == pytest.approx(1.5 * moments, rel=1e-3)
+    video.release()
+    (instruction, _), = reviewer.requests
+    assert (result["rate"], result["count"], result["slower"], result["end"]) == (30, 45, moments, 1.5)
+    assert ("times slower" in instruction) == (moments > 1)
+    assert moments == 1 or f"divided by {moments}" in instruction and f"{1.5 * moments:g} seconds for the 1.5 seconds" in instruction
+    with pytest.raises(ValueError, match="1.5"):
+        media._checked({**ACCEPT, "end": 1.5 * moments + .1}, 1.5)
+
+
 def test_incomplete_media_and_invalid_reviews_are_refused(ctx, tmp_path):
     with pytest.raises(Problem, match="帧"):
-        media.movie(ctx, tmp_path / "short.mp4", [Image.new("RGB", (32, 32))], 2, 30)
+        media.Review(ctx, media.VIDEO, False, "", "", False).movie(tmp_path / "short.mp4", [Image.new("RGB", (32, 32))], 2, 30)
     for wrong in [dict(ACCEPT, end=2), dict(ACCEPT, start=False), dict(UNAVAILABLE, end=0), dict(REVISE, correction=""),
                   dict(ACCEPT, decision="guess"), dict(ACCEPT, observation=" "), {"decision": "accept"}]:
         with pytest.raises(ValueError):
