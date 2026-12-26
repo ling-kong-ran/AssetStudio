@@ -287,6 +287,8 @@ class RunCtx:
 
     def policy(self) -> WorkflowPolicy:
         policy = self.runtime._policy_of(self.root_run_id)
+        if policy["maxRework"] is None:
+            policy["maxRework"] = int(const(registry.of_run(self.runtime._need(self.root_run_id)).rework))
         return {**policy, "mode": "auto", "stops": {}} if self.never_asks else policy
 
     def unattended(self) -> bool:

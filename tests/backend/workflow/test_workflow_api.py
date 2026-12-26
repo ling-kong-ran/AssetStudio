@@ -170,7 +170,7 @@ def test_run_lifecycle_over_http(env):
     assert env.client.get("/workflow/runs/nope", headers=H).status_code == 404
     assert env.client.delete(f"/workflow/runs/{run_id}", headers=H).status_code == 409
     env.client.put(f"/workflow/runs/{run_id}/policy", headers=H, json={
-        "mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}})
+        "mode": "auto", "stops": {}, "maxRework": None, "spendCap": {}})
     run_to(env, run_id)
     outputs = env.client.get(f"/workflow/runs/{run_id}/outputs?nodes=plan,,nothing", headers=H).json()["outputs"]
     assert set(outputs) == {"plan", "nothing"} and outputs["nothing"]["items"] == []

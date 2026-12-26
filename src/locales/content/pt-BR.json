@@ -181,8 +181,6 @@
   "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "O registro e os anexos de cada sessão ficam no disco, e abrir a lista lê todos eles. Acima desse número, as sessões concluídas mais antigas são excluídas primeiro; as não concluídas são mantidas",
   "逐帧比较特效和参考视频": "Comparar um efeito com o vídeo de referência",
   "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Um computador sem placa de vídeo precisa de cerca de um segundo por quadro. Se faltar tempo, menos quadros, momentos e camadas são vistos e o registro informa o que ficou de fora",
-  "没有人确认时，对照参考视频改特效": "Corrigir um efeito pelo vídeo de referência sem confirmação",
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": "Cada vez consulta o modelo uma vez e renderiza uma prévia, o que leva alguns minutos e consome cota. Depois de duas rodadas seguidas sem chegar claramente mais perto, para antes e mantém a versão mais próxima",
   "等我们的服务器": "Espera pelo nosso servidor",
   "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nosso servidor cuida dos créditos, das chaves e de parte das etapas dos fluxos de trabalho pagos. Sem rede ou com o servidor ocupado, o aplicativo tenta de novo sozinho e só para depois desse tempo. Tudo o que já foi feito é mantido",
   "逐项比较特效的一次修改": "Comparar uma a uma as mudanças de um efeito",
@@ -198,5 +196,9 @@
   "左肩 (L UpperArm)": "Ombro esquerdo (L UpperArm)",
   "左膝 (L LowerLeg)": "Joelho esquerdo (L LowerLeg)",
   "左肘 (L LowerArm)": "Cotovelo esquerdo (L LowerArm)",
-  "左手腕 (L Hand)": "Pulso esquerdo (L Hand)"
+  "左手腕 (L Hand)": "Pulso esquerdo (L Hand)",
+  "没有人确认时，自动修改特效": "Corrigir um efeito automaticamente sem confirmação",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。对照参考视频时，连着两次没有明显更接近就提前停下": "Cada vez pergunta uma vez ao modelo e renderiza uma vez a prévia, o que leva minutos e cota. Ao comparar com um vídeo de referência, para antes se duas rodadas seguidas não chegarem claramente mais perto",
+  "没有人确认时，检查没通过的步骤自动返工": "Refazer automaticamente uma etapa reprovada na verificação, sem confirmação",
+  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Vale para modelos 3D, movimentos, sons, cenas e interfaces; os efeitos têm item próprio. Cada vez refaz a etapa, o que leva tempo e cota. As mudanças que você mesmo pede não contam e não têm limite"
 }

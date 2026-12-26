@@ -210,6 +210,7 @@ registry.register(WorkflowDefinition(
     id="vfx.standard", domain="vfx", target="itemId", delivers=_handed_over,
     label=tr("制作特效"), summary=tr("按文字、参考图或参考视频设计分层特效，或在选中的特效上修改；确认效果后入库，需要时导出引擎包"),
     version=4, input_since=3,  # a change had a workflow of its own before 3
+    rework="again.effect_look",
     options={"profile": steps.schema.words(steps.schema.PROFILE, 1), "assembly": steps.schema.ASSEMBLY, "referenceChecks": steps.schema.words(steps.schema.STILL_CHECKS, 1),
              "engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
                         "always delivered."},

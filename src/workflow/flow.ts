@@ -93,7 +93,7 @@ export function usePlan(offer: WorkflowOffer | null, kind: RunKind): { flow: Wor
     if (!definition || !defaults) return null;
     const own = definition.id;
     const policyOf = (d: WorkflowDefaults): WorkflowPolicy => ({
-      mode: d.workflows[own] ?? d.mode, stops: d.stops[own] ?? {}, maxRework: d.maxRework, spendCap: d.spendCap,
+      mode: d.workflows[own] ?? d.mode, stops: d.stops[own] ?? {}, spendCap: d.spendCap,
     });
     const policy = policyOf(defaults);
     const nodes = planNodes(definition, policy).filter((n) => n.when.includes(kind));

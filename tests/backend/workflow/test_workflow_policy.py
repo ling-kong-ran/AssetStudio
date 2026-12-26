@@ -61,7 +61,7 @@ def test_clean_policy_normalizes_and_validates():
     # Without defn, node ids are kept as-is.
     without_defn = policy.clean_policy({"mode": "custom", "stops": {"any_node": True}})
     assert without_defn["stops"] == {"any_node": True}
-    assert without_defn["maxRework"] == 2
+    assert without_defn["maxRework"] is None, "the settings say it"
     assert without_defn["spendCap"] == {}
 
     # Empty dict uses defaults.
@@ -75,7 +75,6 @@ def test_clean_policy_normalizes_and_validates():
     pytest.param({"stops": ["blueprint"]}, id="stops-not-an-object"),
     pytest.param({"stops": {"blueprint": 1}}, id="stop-not-a-boolean"),
     pytest.param({"maxRework": -1}, id="rework-below-0"),
-    pytest.param({"maxRework": 6}, id="rework-over-5"),
     pytest.param({"maxRework": True}, id="rework-not-an-integer"),
     pytest.param({"spendCap": [10]}, id="cap-not-an-object"),
     pytest.param({"spendCap": {"tokens": -1}}, id="negative-cap"),
@@ -115,20 +114,20 @@ def test_over_cap(cap, spent, over):
 def test_defaults_load_save_and_default_policy(tmp_path):
     store = SimpleNamespace(root=tmp_path)
     rec = Records(store)
-    assert policy.load_defaults(rec) == {"mode": "auto", "spendCap": {}, "maxRework": 2, "workflows": {}, "stops": {}}
+    assert policy.load_defaults(rec) == {"mode": "auto", "spendCap": {}, "workflows": {}, "stops": {}}
     assert policy.default_policy(rec, "model_3d.standard") == policy.DEFAULT_POLICY
 
     rec.put_setting("policy_defaults", {"spendCap": {"tripoCredits": 0, "meshyCredits": 0, "tokens": 500}})
     assert policy.load_defaults(rec)["spendCap"] == {"tokens": 500}
 
-    shared = {"maxRework": 3, "spendCap": {"tokens": 500.0}}
+    shared = {"spendCap": {"tokens": 500.0}}
     modes = {"model_3d.standard": "every", "vfx.standard": "auto"}
-    saved = policy.save_defaults(rec, {"mode": "key", "maxRework": 3, "spendCap": {"tripoCredits": 40, "tokens": 500},
+    saved = policy.save_defaults(rec, {"mode": "key", "spendCap": {"tripoCredits": 40, "tokens": 500},
                                        "workflows": modes})
     assert saved == {"mode": "key", "workflows": modes, "stops": {}, **shared}
     # A workflow with its own mode uses it; the others fall back to the global mode.
     for name, mode in {**modes, "scene.standard": "key"}.items():
-        assert policy.default_policy(rec, name) == {"mode": mode, "stops": {}, **shared}, name
+        assert policy.default_policy(rec, name) == {"mode": mode, "stops": {}, "maxRework": None, **shared}, name
 
     # Setting an override to None clears only that workflow; the global mode and the others stay.
     updated = policy.save_defaults(rec, {"workflows": {"model_3d.standard": None}})
@@ -139,7 +138,7 @@ def test_defaults_load_save_and_default_policy(tmp_path):
     assert policy.default_policy(reopened, "vfx.standard")["mode"] == "auto"
 
     for bad in ("not a dict", {"mode": "custom"}, {"workflows": {"model_3d.standard": "custom"}},
-                {"workflows": ["model_3d.standard"]}, {"spendCap": {"tokens": -5}}, {"maxRework": 9},
+                {"workflows": ["model_3d.standard"]}, {"spendCap": {"tokens": -5}}, {"maxRework": 3},
                 {"stops": ["plan"]}, {"stops": {"vfx.standard": {"plan": "yes"}}}):
         with pytest.raises(Problem) as err:
             policy.save_defaults(rec, bad)

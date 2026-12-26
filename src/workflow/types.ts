@@ -69,7 +69,6 @@ export interface ResumeDecision {
 export interface WorkflowPolicy {
   mode: PolicyMode;
   stops: Record<string, boolean>;
-  maxRework: number;
   spendCap: { tokens?: number };
 }
 
@@ -314,7 +313,6 @@ export interface PaidWorkflows { presets: PaidWorkflow[]; skipped: number }
 
 export interface WorkflowDefaults {
   mode: Exclude<PolicyMode, "custom">;
-  maxRework: number;
   spendCap: WorkflowPolicy["spendCap"];
   /** Per workflow id; null or absent follows `mode`. */
   workflows: Record<string, PolicyMode | null>;

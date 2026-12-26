@@ -832,20 +832,17 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
 
 
 def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
-    """Without a person a design made here goes on while rounds bring it closer to the references, within both budgets. A round that
+    """Without a person a design made here goes on while rounds bring it closer to the references, as often as the run may. A round that
     compares starts from the nearest version and knows what the last one did, but only a person brings an earlier version back: when the
     last one is farther away, the run ends as a draft. A nearer one without what the person has asked for since does not count. One that
     was handed over stays as it is. What the checks found is left for the person as doubts."""
+    looks, rounds, limit = state.get("looks") or [], (state.get("rounds") or {}).get("confirm", 0), gates.context().policy()["maxRework"]
     if _still_failed(state["preview"]):
-        allowed = min(const("again.effect_look"), int(gates.context().policy()["maxRework"]))
-        can_change = state["plan"]["planner"] != "given" and (state.get("rounds") or {}).get("confirm", 0) < allowed
-        return {"action": "review" if can_change else "retain"}
-    looks, rounds = state.get("looks") or [], (state.get("rounds") or {}).get("confirm", 0)
-    limit = min(const("again.effect_look"), int(gates.context().policy()["maxRework"]))
+        return {"action": "review" if state["plan"]["planner"] != "given" and rounds < limit else "retain"}
     if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (_in_vain(looks) < PATIENCE if looks else not rounds):
         return {"action": "review"}
     decision = media_review.decision(state["preview"])
-    if decision == "revise" and not state["preview"]["pairs"] and rounds < int(gates.context().policy()["maxRework"]):
+    if decision == "revise" and not state["preview"]["pairs"] and rounds < limit:
         return {"action": "review"}
     return {"action": "retain" if _too_far(state) or state["preview"]["blocked"] or decision in ("revise", "unavailable") else "approve"}
 

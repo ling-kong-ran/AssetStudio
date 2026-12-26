@@ -19,16 +19,14 @@ _RETIRED_CAPS = {"tripoCredits", "meshyCredits"}
 DEFAULT_POLICY: WorkflowPolicy = {
     "mode": "auto",
     "stops": {},
-    "maxRework": 2,
+    "maxRework": None,
     "spendCap": {},
 }
 
 
-def _clean_max_rework(raw: Any) -> int:
-    if raw is None:
-        return DEFAULT_POLICY["maxRework"]
-    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0 or raw > 5:
-        raise store.Problem(422, tr("最大返工次数必须为 0 到 5 的整数"), code="INVALID_POLICY")
+def _clean_max_rework(raw: Any) -> int | None:
+    if raw is not None and (isinstance(raw, bool) or not isinstance(raw, int) or raw < 0):
+        raise store.Problem(422, tr("自动返工的次数必须是 0 或更大的整数"), code="INVALID_POLICY")
     return raw
 
 
@@ -130,7 +128,6 @@ def load_defaults(records: Any) -> dict[str, Any]:
     raw = records.get_setting(_DEFAULTS_KEY)
     base: dict[str, Any] = {
         "mode": DEFAULT_POLICY["mode"],
-        "maxRework": DEFAULT_POLICY["maxRework"],
         "spendCap": {},
         "workflows": {},
         # The steps to stop at of each workflow whose mode is "custom".
@@ -141,9 +138,6 @@ def load_defaults(records: Any) -> dict[str, Any]:
     mode = raw.get("mode")
     if isinstance(mode, str) and mode in DEFAULT_MODES:
         base["mode"] = mode
-    max_rework = raw.get("maxRework")
-    if not isinstance(max_rework, bool) and isinstance(max_rework, int) and 0 <= max_rework <= 5:
-        base["maxRework"] = max_rework
     raw_cap = raw.get("spendCap")
     if isinstance(raw_cap, Mapping):
         spend_cap: dict[str, float] = {}
@@ -201,10 +195,6 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
             )
         mode = raw_mode
 
-    max_rework = current["maxRework"]
-    if "maxRework" in body and body["maxRework"] is not None:
-        max_rework = _clean_max_rework(body["maxRework"])
-
     spend_cap = dict(current["spendCap"])
     if "spendCap" in body:
         spend_cap = _clean_spend_cap(body["spendCap"])
@@ -243,7 +233,6 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
 
     saved: dict[str, Any] = {
         "mode": mode,
-        "maxRework": max_rework,
         "spendCap": spend_cap,
         "workflows": workflows,
         "stops": {flow: nodes for flow, nodes in stops.items() if workflows.get(flow) == "custom"},
@@ -251,7 +240,6 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     records.put_setting(_DEFAULTS_KEY, saved)
     return {
         "mode": saved["mode"],
-        "maxRework": saved["maxRework"],
         "spendCap": dict(saved["spendCap"]),
         "workflows": dict(saved["workflows"]),
         "stops": dict(saved["stops"]),
@@ -265,6 +253,6 @@ def default_policy(records: Any, workflow: str | None = None) -> WorkflowPolicy:
     return {
         "mode": mode,  # type: ignore[typeddict-item]
         "stops": dict(defaults["stops"].get(workflow, {})),
-        "maxRework": defaults["maxRework"],
+        "maxRework": DEFAULT_POLICY["maxRework"],
         "spendCap": dict(defaults["spendCap"]),
     }

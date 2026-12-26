@@ -146,7 +146,7 @@ class Daemon {
       error: null, createdAt: Date.now() / 1000 - 60, updatedAt: Date.now() / 1000, mode: "key", recoverable: true, restartable: true, pending: 1, passed: null,
       stopping: false, paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [],
       input: {}, stages: s.stages, nodes, children: [], interrupts: [s.request()], history: [], doubts: [], spent: {},
-      policy: { mode: "key", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0,
+      policy: { mode: "key", stops: {}, spendCap: {} }, digest: null, lastSeq: 0,
     } as WorkflowRunDetail;
   }
 
@@ -163,7 +163,7 @@ class Daemon {
       return json({ definitions: [{ id: `${this.s.domain}.standard`, version: 1, summary: "", domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
         nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", when: ["new", "change", "deliver"], canReview: true, skills: [], returnsTo: [], hears: [], exports: false })) }] });
     }
-    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} } });
+    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", spendCap: {}, workflows: {}, stops: {} } });
     if (path === "/workflow/channels") return json({ channels: { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null, includePaths: false } } });
     if (path === "/workflow/presence") return json({ ok: true });
     if (path === "/workflow/runs" && method === "GET") {

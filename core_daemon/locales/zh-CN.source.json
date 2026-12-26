@@ -12618,12 +12618,6 @@
       "core_daemon/vfx/review.py"
     ]
   },
-  "最大返工次数必须为 0 到 5 的整数": {
-    "text": "最大返工次数必须为 0 到 5 的整数",
-    "files": [
-      "core_daemon/workflow/policy.py"
-    ]
-  },
   "最小值不能大于最大值": {
     "text": "最小值不能大于最大值",
     "files": [
@@ -17983,6 +17977,12 @@
     "text": "自动绑骨失败",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "自动返工的次数必须是 0 或更大的整数": {
+    "text": "自动返工的次数必须是 0 或更大的整数",
+    "files": [
+      "core_daemon/workflow/policy.py"
     ]
   },
   "自定义 Agent": {

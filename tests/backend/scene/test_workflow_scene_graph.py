@@ -565,7 +565,7 @@ def test_scene_workflow_rejects_unknown_action_and_render_failures(
     # Unknown review decision action is rejected instead of silently approving.
     class _FakeCtx:
         def policy(self):
-            return {}
+            return {"maxRework": 2}
 
     tok = gates.set_context(_FakeCtx())  # type: ignore[arg-type]
     try:

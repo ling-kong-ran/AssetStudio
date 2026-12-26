@@ -15,7 +15,7 @@ export const step = (id: string, label: string, stage: string, by: string, extra
 export class Fake {
   started: Array<{ workflow: string; title?: string; input: Record<string, unknown> }> = [];
   runs: Array<Record<string, unknown>> = [];
-  defaults = { mode: "auto", maxRework: 2, spendCap: {}, workflows: {} as Record<string, string>, stops: {} as Record<string, Record<string, boolean>> };
+  defaults = { mode: "auto", spendCap: {}, workflows: {} as Record<string, string>, stops: {} as Record<string, Record<string, boolean>> };
   refuse = "";
   paid: Row[] = [];
   /** The built-in motions of the library. */
@@ -36,7 +36,7 @@ export class Fake {
       currentNode: null, currentLabel: null, assetId: null, error: null, createdAt: Date.now() / 1000, updatedAt: Date.now() / 1000, mode: "auto",
       paid: this.paid.some((x) => x.id === workflow), ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [], recoverable: false, restartable: !!d, pending: 0, passed: null, input: { prompt: "原来的说明" }, stages: [{ id: "make", label: "制作" }],
       nodes: [{ id: "make", label: "制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null, hears: [], entries: [], canRedo: false, exports: false }], children: [], interrupts: [], history: [], doubts: [],
-      spent: {}, policy: { mode: "auto", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0, ...extra,
+      spent: {}, policy: { mode: "auto", stops: {}, spendCap: {} }, digest: null, lastSeq: 0, ...extra,
     };
   }
 

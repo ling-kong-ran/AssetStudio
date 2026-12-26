@@ -10,6 +10,7 @@ import time
 import numpy as np
 import pytest
 from asked_pictures import marks
+from limits_fixture import changed as changed_limits
 from motion_designs import design, from_clip
 from places import ROOT
 
@@ -151,11 +152,13 @@ def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model, said,
     assert len(model.questions) == 3 and model.task(2)["change"] == change and model.task(2)["currentDesign"] == leaning()
 
 
-def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, model):
-    model.answers = [REACHING] * 5
-    run, _ = drive(runtime, "motion.standard", {"prompt": "reach"})
+@pytest.mark.parametrize("rounds", [1, 3])
+def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, model, tmp_path, rounds):
+    model.answers = [REACHING] * 9
+    with changed_limits(tmp_path, again__rework=rounds):
+        run, _ = drive(runtime, "motion.standard", {"prompt": "reach"})
     delivered(store, run)
-    assert len(model.questions) == 3  # designed, looked at, and once more because the arm is still too short
+    assert len(model.questions) == 2 + rounds  # designed, looked at, and again because the arm is still too short
     assert any("leftHand" in what for what in model.task(1)["measuredProblems"])
     doubts = runtime.detail(run["run_id"])["doubts"]
     assert doubts and doubts[0]["componentId"] == "leftHand" and run["output"]["digest"]["issues"]

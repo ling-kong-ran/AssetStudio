@@ -19,15 +19,11 @@ from .plan import BACKEND_IDS, PRIMITIVES, _file_sha, builder_meta, expected_bui
 CROP_MARGIN = 0.12
 CROP_MIN_SIDE = 768
 CROP_MAX_SIDE = 2048
-DEFAULT_REWORK = 2
 STATUSES = ("yes", "no", "unsure")
 
 
 def max_rework() -> int:
-    try:
-        return int(gates.context().policy()["maxRework"])
-    except RuntimeError:
-        return DEFAULT_REWORK
+    return gates.context().policy()["maxRework"]
 
 
 # ---------------------------------------------------------------- draw

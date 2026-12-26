@@ -13,6 +13,7 @@ import pytest
 import ui_answers
 import ui_documents
 from asked_pictures import marks
+from limits_fixture import changed as changed_limits
 from PIL import Image
 
 from core_daemon import designing, ui_vector
@@ -316,14 +317,16 @@ def test_an_element_that_was_forgotten_and_a_broken_answer_go_back_to_the_model(
     assert model.of("draw", "shelf")[1][1].endswith('{"root": {"id": "ro')
 
 
-def test_one_screen_that_cannot_be_drawn_leaves_the_others_alone(runtime, store, model):
+@pytest.mark.parametrize("rounds", [1, 3])
+def test_one_screen_that_cannot_be_drawn_leaves_the_others_alone(runtime, store, model, tmp_path, rounds):
     model.give(postcards(), **{})
     model.answers["draw", "write"] = [{"root": {}}]
-    run, _ = drive(runtime, "ui.standard", {"prompt": "x"})
+    with changed_limits(tmp_path, again__rework=rounds):
+        run, _ = drive(runtime, "ui.standard", {"prompt": "x"})
     digest, document = delivered(store, run)
     assert [board["id"] for board in document["artboards"]] == ["cards", "shelf"]
     assert not digest["passed"] and digest["reasons"][0].startswith("Write one") and "Write one" in runtime.detail(run["run_id"])["doubts"][0]["componentId"]
-    assert len(model.of("draw", "write")) == 6 and len(model.of("draw", "cards")) == len(model.of("draw", "shelf")) == 1  # one more round for this one alone
+    assert len(model.of("draw", "write")) == 3 * (1 + rounds) and len(model.of("draw", "cards")) == len(model.of("draw", "shelf")) == 1  # the other rounds are for this one alone
 
 
 def test_a_person_sees_all_screens_and_decides_for_each(runtime, store, model):

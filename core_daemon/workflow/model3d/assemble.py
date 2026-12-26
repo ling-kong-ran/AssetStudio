@@ -25,7 +25,6 @@ from . import blockout, inspection
 logger = logging.getLogger(__name__)
 
 SCORE_GATE = 6.0
-DEFAULT_MAX_REWORK = 2
 # Of a whole high-poly model. Without a graphics card Cycles needs minutes for it.
 FROM_VALUES = ("shape", "mat", "placement")
 # Six inspection angles (azimuth, elevation) of the assembled model.
@@ -40,10 +39,7 @@ def _ctx() -> Any:
 
 
 def _max_rework() -> int:
-    try:
-        return int(_ctx().policy().get("maxRework", DEFAULT_MAX_REWORK))
-    except RuntimeError:
-        return DEFAULT_MAX_REWORK
+    return _ctx().policy()["maxRework"]
 
 
 # ---------------------------------------------------------------------------

@@ -27,6 +27,7 @@ from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.types import Cancelled
 from core_daemon.workflow.vfx_steps import library
 from image_channel import FLOW, MINE, artist
+from limits_fixture import changed as changed_limits
 from places import TESTS
 
 FROM_CHANNEL = pictures.from_channel  # the real one; `world` replaces it
@@ -563,7 +564,7 @@ def test_a_preview_that_broke_does_not_look_through_the_parts_again(runtime, sto
 
     broken: list[int] = []
     monkeypatch.setattr(review, "capture", breaks)
-    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
     run_id = start(runtime, attachments=clip(store))
     run, _ = drive(runtime, run_id)
     if run["status"] == "failed":
@@ -591,7 +592,7 @@ def test_a_texture_goes_with_the_part_it_was_drawn_for(runtime, store, world, mo
 
     monkeypatch.setattr(designing, "ask_once", model)
     monkeypatch.setattr(sift, "sift", sift_)
-    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
     run, _ = drive(runtime, start(runtime, attachments=clip(store)))
     state = state_of(runtime, run["run_id"])
     assert run["status"] == "completed" and len(world.drawn) == 2 and kept[0][:2] == ({"sign"}, {"other"}), run["error"]
@@ -762,11 +763,12 @@ def test_a_painter_that_takes_no_pictures_stops_the_run_and_paints_nothing_from_
     assert run["status"] == "completed" and len(called) == 1, run["error"]
 
 
-def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store, world, monkeypatch):
-    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
-    world.far = [40, 30, 20]
-    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
-    assert run["status"] == "completed" and len(world.captures) == 2
+@pytest.mark.parametrize("rounds", [1, 4])
+def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store, world, tmp_path, rounds):
+    world.far = [40, 30, 20, 10, 5, 1]
+    with changed_limits(tmp_path, again__effect_look=rounds, again__rework=2):  # the second one is of the other workshops
+        run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and len(world.captures) == rounds + 1
 
 
 def test_a_person_can_go_back_to_the_nearest_version_when_the_last_one_is_farther_away(runtime, store, world):
@@ -1132,7 +1134,7 @@ def test_a_marked_layer_is_held_against_a_video_and_the_version_a_person_goes_ba
 def test_without_a_person_a_marked_effect_stays_as_it_was_when_the_last_version_led_away_from_the_video(runtime, world, scene, compared_mark, far, version):
     before, given = compared_mark
     world.far = far
-    run, asked = drive(runtime, start(runtime, **given))
+    run, asked = drive(runtime, start(runtime, policy={"mode": "auto", "maxRework": 2}, **given))
     state, digest = state_of(runtime, run["run_id"]), run["output"]["digest"]
     assert run["status"] == "completed" and not asked and len(world.captures) == 3, run["error"]
     # A round that follows one that went too far starts from the nearest version, with the layers that one covers.
@@ -1152,7 +1154,7 @@ def test_the_mark_covers_what_is_left_after_the_parts_were_looked_through(runtim
     first = before["layers"][0]["id"]
     added = {**copy.deepcopy(before["layers"][0]), "id": "added"}
     designs = iter([[*before["layers"], added], [*before["layers"][1:], {**added, "id": "useless"}]])
-    monkeypatch.setattr(vfx.steps, "const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
     asked = []
 
     def changed(ctx, instruction, **options):
@@ -1211,7 +1213,8 @@ def test_a_change_of_a_marked_effect_has_to_hold_against_a_still_as_a_new_one_ha
         return {**answer, "referenceChecks": [match()]} if "referenceChecks" in answer else answer
 
     monkeypatch.setattr(designing, "ask_once", changed)
-    run, asked = drive(runtime, start(runtime, prompt="like this", attachments=still(store), context=scene.place(before)))
+    run, asked = drive(runtime, start(runtime, prompt="like this", attachments=still(store), context=scene.place(before),
+                                       policy={"mode": "auto", "maxRework": 2}))
     digest, tasks = run["output"]["digest"], [json.loads(question.splitlines()[-1]) for question in world.questions]
     assert run["status"] == "completed" and not asked and len(tasks) == len(brightness), run["error"]
     assert tasks[0]["stills"] == [1] and "referenceChecks" not in tasks[0] and tasks[0]["change"] == "like this"

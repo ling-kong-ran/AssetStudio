@@ -192,7 +192,7 @@ export async function serveRuns(page: Page) {
         assetId: null, error: null, createdAt: now, updatedAt: now, mode: "auto", recoverable: false, restartable: true, pending: 0, passed: null,
         input: body.input, stages: [{ id: "make", label: "制作" }],
         nodes: [{ id: "make", label: "Agent 制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null, hears: [], entries: [] }],
-        children: [], interrupts: [], history: [], doubts: [], paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [], spent: {}, policy: { mode: "auto", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: seq,
+        children: [], interrupts: [], history: [], doubts: [], paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [], spent: {}, policy: { mode: "auto", stops: {}, spendCap: {} }, digest: null, lastSeq: seq,
       };
       runs.unshift(run);
       return route.fulfill({ json: { run } });

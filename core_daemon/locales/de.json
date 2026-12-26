@@ -1224,7 +1224,6 @@
   "更新检查请求必须为 JSON": "Der Anfragetext für die Updateprüfung muss ein JSON-Objekt sein",
   "更新特效 {target_id} 属性": "Eigenschaften von Effekt {target_id} aktualisiert",
   "更新请求必须为 JSON": "Die Aktualisierungsanfrage muss im JSON-Format sein.",
-  "最大返工次数必须为 0 到 5 的整数": "Die maximale Anzahl an Überarbeitungen muss eine Ganzzahl zwischen 0 und 5 sein",
   "最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。": "Die nächste Version erreicht in der {name}-Ansicht {match}% Übereinstimmung; für die Lieferung sind mindestens 90% in jeder vertrauenswürdigen Ansicht erforderlich. Alle Modellversionen bleiben im Fortschrittspanel erhalten und können dort geöffnet oder zur Lieferung bestätigt werden.",
   "最终 GLB 的{view}轮廓重合度为 {score}%。": "Die {view}-Umrissübereinstimmung der finalen GLB beträgt {score}%.",
   "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV": {
@@ -3405,5 +3404,6 @@
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "Das Modell „{name}“ hat eine Textur in einem Format, das Spiel-Engines nicht verwenden können und das sich nicht umwandeln lässt. Wandle seine Texturen zuerst in PNG oder JPEG um.",
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Diese Materialien von {model} nutzen Effekte, die der Importer von {engine} nicht hat, und sehen anders aus als in der App: {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Um ein fertiges Modell zum Spiel-Asset zu machen, braucht es eine Dreiecksgrenze und eine Asset-Kategorie: {names} fehlt (category ist eines von {categories})",
-  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "Die geöffnete Szene enthält den zu ändernden Effekt nicht. Öffne ihn zuerst in der Bibliothek der Effektwerkstatt und stelle die Anfrage dann erneut"
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "Die geöffnete Szene enthält den zu ändernden Effekt nicht. Öffne ihn zuerst in der Bibliothek der Effektwerkstatt und stelle die Anfrage dann erneut",
+  "自动返工的次数必须是 0 或更大的整数": "Die Anzahl automatischer Wiederholungen muss eine ganze Zahl ab 0 sein"
 }

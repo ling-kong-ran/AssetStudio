@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 import pytest
@@ -17,7 +18,7 @@ from PIL import Image
 from core_daemon import blender as blender_module
 from core_daemon import motion_edit, motion_export, motion_tools, rig_linter
 from core_daemon.store import Problem, ProductionError, Store
-from core_daemon.workflow import registry
+from core_daemon.workflow import gates, registry
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.runtime import WorkflowRuntime
 from workflow_fixture import wait_for
@@ -213,11 +214,12 @@ def test_what_the_audit_needs_is_asked_for_before_a_clip_is_worked_on(store, ass
 ])
 def test_a_fault_is_sent_back_only_to_a_step_that_answers_it(codes, more, plan):
     state = {"audit": {"pass": False, "issues": [fault(code) for code in codes], "frames": []}, "modelId": "m1", "deliver": {}, **more}
-    alone = steps.judge_audit(state)
+    with gates.use_context(SimpleNamespace(policy=lambda: {"maxRework": 2})):
+        alone, out_of_rounds = steps.judge_audit(state), steps.judge_audit({**state, "auditRound": 2})
     offered = "revise" in [option["action"] for option in steps.review_audit(state)["options"]]
     if plan:
         assert alone["action"] == "revise" and alone["formValues"] == {"fix": plan} and offered
-        assert steps.judge_audit({**state, "auditRound": 2}) == {"action": "approve"}  # out of rounds
+        assert out_of_rounds == {"action": "approve"}
     else:
         assert alone == {"action": "approve"} and not offered
 

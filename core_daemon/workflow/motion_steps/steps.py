@@ -33,7 +33,6 @@ from ..types import InterruptRequest, ResumeDecision
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MAX_REWORK = 2
 AUDIT_FRAMES = 12
 SHEET_COLUMNS = 4
 # Linter codes (core_daemon/rig_linter.py) and the existing step that can answer each of them.
@@ -56,10 +55,7 @@ def _ctx() -> Any:
 
 
 def _max_rework() -> int:
-    try:
-        return int(_ctx().policy().get("maxRework", DEFAULT_MAX_REWORK))
-    except RuntimeError:
-        return DEFAULT_MAX_REWORK
+    return _ctx().policy()["maxRework"]
 
 
 def _inputs(*parts: Any) -> str:

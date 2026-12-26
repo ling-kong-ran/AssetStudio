@@ -181,8 +181,6 @@
   "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "L'historique et les pièces jointes de chaque session restent sur le disque, et l'ouverture de la liste les lit tous. Au-delà, les plus anciennes sessions terminées sont supprimées en premier ; les sessions non terminées sont conservées",
   "逐帧比较特效和参考视频": "Comparaison image par image d'un effet et de sa vidéo de référence",
   "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Un ordinateur sans carte graphique met environ une seconde par image. Si le temps manque, moins d'images, de moments et de calques sont examinés et le journal indique ce qui a été laissé de côté",
-  "没有人确认时，对照参考视频改特效": "Correction d'un effet d'après la vidéo de référence sans confirmation",
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": "Chaque passage interroge le modèle une fois et calcule un aperçu, ce qui prend quelques minutes et consomme du quota. Après deux passages de suite sans rapprochement net, on s'arrête plus tôt et on garde la version la plus proche",
   "等我们的服务器": "Attente de notre serveur",
   "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Notre serveur gère les crédits, les clés et une partie des étapes des workflows payants. Si le réseau est coupé ou le serveur occupé, l’application réessaie d’elle-même et ne s’arrête qu’au bout de ce délai. Tout ce qui est déjà fait est conservé",
   "逐项比较特效的一次修改": "Comparer une à une les modifications d'un effet",
@@ -198,5 +196,9 @@
   "左肩 (L UpperArm)": "Épaule gauche (L UpperArm)",
   "左膝 (L LowerLeg)": "Genou gauche (L LowerLeg)",
   "左肘 (L LowerArm)": "Coude gauche (L LowerArm)",
-  "左手腕 (L Hand)": "Poignet gauche (L Hand)"
+  "左手腕 (L Hand)": "Poignet gauche (L Hand)",
+  "没有人确认时，自动修改特效": "Correction automatique d'un effet sans confirmation",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。对照参考视频时，连着两次没有明显更接近就提前停下": "Chaque fois, le modèle est interrogé une fois et l'aperçu rendu une fois, ce qui prend quelques minutes et du quota. Face à une vidéo de référence, l'arrêt est anticipé après deux passages de suite sans rapprochement net",
+  "没有人确认时，检查没通过的步骤自动返工": "Reprise automatique d'une étape dont le contrôle échoue, sans confirmation",
+  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Vaut pour les modèles 3D, mouvements, sons, scènes et interfaces ; les effets ont leur propre réglage. Chaque fois, l'étape est refaite, ce qui prend du temps et du quota. Les modifications que vous demandez vous-même ne comptent pas et ne sont pas limitées"
 }

@@ -20,7 +20,6 @@ from ..types import InterruptRequest, ResumeDecision, said_once
 from .screen import ALWAYS, NEVER, WHEN_WRONG
 
 SAMPLES = 2  # pictures of what is there already, for a look that fits
-ALONE = 1  # further rounds without a person while something is not drawn or measured as failed
 
 
 class UiState(TypedDict, total=False):
@@ -363,9 +362,9 @@ def validate_confirm(decision: ResumeDecision, state: UiState) -> None:
 
 
 def judge_confirm(state: UiState) -> ResumeDecision:
-    """Without a person there is one more round while a screen is not drawn or something on one fails, unless a person stopped
-    the drawing. What is left then is kept for the person as doubts."""
-    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
+    """Without a person there are more rounds, `maxRework` at most, while a screen is not drawn or something on one
+    fails, unless a person stopped the drawing. What is left then is kept for the person as doubts."""
+    limit = gates.context().policy()["maxRework"]
     stopped = any(row.get("stopped") for row in state["screens"].values())
     if (_failed(state) or _wrong(state)) and not stopped and not state.get("document") and state.get("rounds", 0) < limit:
         return {"action": "review"}

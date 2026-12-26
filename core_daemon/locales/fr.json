@@ -1250,7 +1250,6 @@
   "更新检查请求必须为 JSON": "Le corps de la requête de vérification des mises à jour doit être un objet JSON",
   "更新特效 {target_id} 属性": "Propriétés de l'effet {target_id} mises à jour",
   "更新请求必须为 JSON": "La requête de mise à jour doit être au format JSON.",
-  "最大返工次数必须为 0 到 5 的整数": "Le nombre maximal de reprises doit être un entier compris entre 0 et 5",
   "最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。": "La révision la plus proche a une correspondance de {match}% pour la vue {name}, et la livraison exige au moins 90% dans chaque vue fiable. Toutes les révisions du modèle sont conservées dans le panneau de progression de concept unique. Vous pouvez les y ouvrir ou confirmer la livraison de l'une d'elles.",
   "最终 GLB 的{view}轮廓重合度为 {score}%。": "La correspondance du contour {view} du GLB final est de {score}%.",
   "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV": {
@@ -3441,5 +3440,6 @@
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "Le modèle « {name} » contient une texture dans un format que les moteurs de jeu ne savent pas utiliser et qui ne peut pas être converti. Convertissez d’abord ses textures en PNG ou JPEG.",
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Ces matériaux de {model} utilisent des effets que l’importateur du moteur {engine} n’a pas et diffèrent de l’application : {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Pour faire d’un modèle existant un asset de jeu, il faut une limite de triangles et une catégorie : {names} manquant (category au choix : {categories})",
-  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "La scène ouverte ne contient pas l’effet à modifier. Ouvrez-le d’abord depuis la bibliothèque de l’atelier d’effets, puis refaites la demande"
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "La scène ouverte ne contient pas l’effet à modifier. Ouvrez-le d’abord depuis la bibliothèque de l’atelier d’effets, puis refaites la demande",
+  "自动返工的次数必须是 0 或更大的整数": "Le nombre de reprises automatiques doit être un entier supérieur ou égal à 0"
 }

@@ -9,6 +9,11 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "Agent 会话历史": {
     "sources": [
       "core_daemon/data/const.json limits.name"
@@ -684,7 +689,7 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": {
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。对照参考视频时，连着两次没有明显更接近就提前停下": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -704,7 +709,12 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
-  "没有人确认时，对照参考视频改特效": {
+  "没有人确认时，检查没通过的步骤自动返工": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "没有人确认时，自动修改特效": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]

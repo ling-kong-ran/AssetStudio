@@ -102,7 +102,9 @@ class SpendCap(TypedDict, total=False):
 class WorkflowPolicy(TypedDict):
     mode: PolicyMode
     stops: dict[str, bool]
-    maxRework: int
+    # How often a run without a person goes back by itself; None: as the settings say (`WorkflowDefinition.rework`). What a person
+    # asks for is always done.
+    maxRework: int | None
     spendCap: SpendCap
 
 
@@ -328,6 +330,8 @@ class WorkflowDefinition:
     # Unused child branches once the main run has selected a route. This
     # only affects progress, never scheduling or recorded child executions.
     inactive_graphs: Callable[[State], frozenset[str]] | None = None
+    # The limit in const.json of how often a run without a person goes back to a step because a check did not pass.
+    rework: str = "again.rework"
     # One line that says what it does.
     summary: str = ""
     # Raise it when saved runs or inputs made for the previous version no longer fit (steps renamed or removed, state or

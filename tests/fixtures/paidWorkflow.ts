@@ -104,7 +104,7 @@ export class PaidDaemon {
       id: "p1", workflow: defn.id, workflowVersion: 1, workflowLabel: defn.label, fits: true, unfit: null, domain: this.domain, title: "厨房里的东西", status, currentNode: at,
       currentLabel: defn.nodes[place]?.label ?? null, assetId: null, error: null, createdAt: now - 90, updatedAt: now, mode: "key", paid: !free, ended: false, closed: false, recoverable: !over, restartable: true,
       pending: 0, passed: over ? true : null, touchUp: false, deliveries: [], stopping: false, refundUntil: free ? [] : (row.front as PackageFront).cloud.first, input: {}, stages: defn.stages, nodes, children: [],
-      interrupts: [], history: [], doubts: [], spent: {}, policy: { mode: "key", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0, ...more,
+      interrupts: [], history: [], doubts: [], spent: {}, policy: { mode: "key", stops: {}, spendCap: {} }, digest: null, lastSeq: 0, ...more,
     } as unknown as WorkflowRunDetail;
     this.use ??= { state: "paid", price: PRICE, credits: this.credits, closesAt: now + 14 * 86_400, exportedAt: null };
     return this.run;
@@ -129,7 +129,7 @@ export class PaidDaemon {
     if (!path.startsWith("/workflow/")) return route.fallback();
     if (path === "/workflow/definitions") return json({ definitions: this.free });
     if (path.startsWith("/workflow/definitions/")) return json({ definition: this.definition(this.rows.find((row) => row.id === decodeURIComponent(path.split("/")[3]))!) });
-    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} } });
+    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", spendCap: {}, workflows: {}, stops: {} } });
     if (path === "/workflow/channels") return json({ channels: { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null, includePaths: false } } });
     if (path === "/workflow/providers") return json({ providers: [] });
     if (path === "/workflow/presence") return json({ ok: true });

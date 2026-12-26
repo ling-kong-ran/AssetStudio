@@ -22,7 +22,6 @@ from .state import MotionState
 
 LOOK = planning.LOOK
 CURRENT = "current"  # the clip of a recorded motion that is to be changed
-ALONE = 1  # further looks without a person while the measurements still find something
 
 
 def _free(name: str, taken) -> str:
@@ -248,9 +247,9 @@ def validate_confirm(decision: ResumeDecision, state: MotionState) -> None:
 
 
 def judge_confirm(state: MotionState) -> ResumeDecision:
-    """Without a person the model gets one more look while the measurements still find something. What is left then is
-    kept for the person as doubts."""
-    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
+    """Without a person the model looks again while the measurements still find something, `maxRework` times at most.
+    What is left then is kept for the person as doubts."""
+    limit = gates.context().policy()["maxRework"]
     if state["preview"]["issues"] and state.get("rounds", 0) < limit:
         return {"action": "review"}
     return {"action": "approve"}

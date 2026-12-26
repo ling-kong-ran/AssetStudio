@@ -1209,7 +1209,6 @@
   "更新检查请求必须为 JSON": "Update check request body must be a JSON object",
   "更新特效 {target_id} 属性": "Updated properties of effect {target_id}",
   "更新请求必须为 JSON": "The update request must be JSON.",
-  "最大返工次数必须为 0 到 5 的整数": "Max rework count must be an integer from 0 to 5",
   "最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。": "The closest revision matches the {name} view at {match}%, and delivery needs at least 90% in every trusted view. All model revisions are kept in the single-concept progress panel. You can open them there, or confirm to deliver one of them.",
   "最终 GLB 的{view}轮廓重合度为 {score}%。": "The final GLB's {view} outline match is {score}%.",
   "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV": "Invalid UVs on {n} material texture channels. Unwrap the UVs again.",
@@ -3366,5 +3365,6 @@
   "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": "The model “{name}” has a texture in a format that game engines cannot use and that cannot be converted. Turn its textures into PNG or JPEG first.",
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "These materials of {model} use effects that the importer of {engine} does not have, and look different from the app: {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Turning a finished model into a game asset needs a triangle limit and an asset category: {names} missing (category is one of {categories})",
-  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "The open scene does not have the effect to change. Open it from the library of the effects workshop first, then ask again"
+  "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "The open scene does not have the effect to change. Open it from the library of the effects workshop first, then ask again",
+  "自动返工的次数必须是 0 或更大的整数": "The number of automatic redos must be a whole number of 0 or more"
 }

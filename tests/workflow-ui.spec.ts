@@ -77,7 +77,7 @@ class Daemon {
   calls: Array<{ method: string; path: string; body: any }> = [];
   eventPolls = 0;
   channels = { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null as string | null, includePaths: false } };
-  defaults: any = { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} };
+  defaults: any = { mode: "auto", spendCap: {}, workflows: {}, stops: {} };
 
   sites = [
     { id: "tripo", label: "Tripo", desktopOnline: true, loggedIn: true as boolean | null, resting: false },
@@ -98,7 +98,7 @@ class Daemon {
       progress: id === "draw" ? { done: 3, total: 3 } : null,
       canRedo: id !== "draw" && i < idx && status !== "running", hears: [], exports: false, entries: [],
     }));
-    const policy: WorkflowPolicy = { mode: "key", stops: {}, maxRework: 2, spendCap: {} };
+    const policy: WorkflowPolicy = { mode: "key", stops: {}, spendCap: {} };
     return {
       id: "r1", domain: "model_3d", workflow: "model_3d.standard", workflowVersion: 1, workflowLabel: "3D 建模", fits: true, unfit: null, title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
       assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key", stopping: false, paid: false, ended: false, closed: false, refundUntil: [], touchUp: false, deliveries: [],

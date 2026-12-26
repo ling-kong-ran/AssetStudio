@@ -172,7 +172,7 @@ def test_an_older_database_keeps_its_runs_and_approval_settings(rt, tmp_path):
     done = finish(rt, rt.start(fx.WORKFLOW, {})["run_id"])["run_id"]
     waiting = rt.start(fx.WORKFLOW, {}, policy={"mode": "every"})["run_id"]
     finish(rt, waiting, "waiting_human")
-    rt.records.put_setting("policy_defaults", {"mode": "key", "maxRework": 3, "spendCap": {}, "domains": {"demo": "every"}})
+    rt.records.put_setting("policy_defaults", {"mode": "key", "spendCap": {}, "domains": {"demo": "every"}})
     store = rt.store
     rt.close()
     _older(rt.records.path)
@@ -181,7 +181,7 @@ def test_an_older_database_keeps_its_runs_and_approval_settings(rt, tmp_path):
     try:
         assert again.summary(again.records.run(done))["workflow"] == fx.WORKFLOW
         assert policy.load_defaults(again.records) == {
-            "mode": "key", "maxRework": 3, "spendCap": {}, "workflows": {fx.WORKFLOW: "every"}, "stops": {}}
+            "mode": "key", "spendCap": {}, "workflows": {fx.WORKFLOW: "every"}, "stops": {}}
         # The run that was waiting goes on where it stopped.
         again.set_policy(waiting, {"mode": "auto"})
         finish(again, waiting)
