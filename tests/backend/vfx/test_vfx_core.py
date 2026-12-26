@@ -11,7 +11,7 @@ from PIL import Image
 from places import ROOT, TESTS
 
 from core_daemon.i18n import use_locale
-from core_daemon.vfx import schema
+from core_daemon.vfx import images, schema
 from core_daemon.vfx.compile import compile_design
 from core_daemon.vfx.schema import SpecError
 
@@ -290,8 +290,6 @@ def test_the_main_colour_is_part_of_the_design():
 
 
 def test_a_faint_rim_stays_smooth_under_a_strong_glow():
-    from core_daemon.vfx import images
-
     mask = {"type": "disc", "inner": 0, "softness": 1}
     with Image.open(io.BytesIO(images.mask_png(mask, 1, {}))) as im:
         rgba = np.asarray(im, float) / 255
@@ -402,6 +400,17 @@ def test_width_height_and_depth_change_each_by_itself():
     for wrong in ([1, 1, 1], 2, [[0, [1, -1]]]):
         with pytest.raises(SpecError, match="stretch"):
             compile_design({**g, "layers": [{**flat, "stretch": wrong}]})
+
+
+def test_a_soft_disc_falls_off_as_the_format_says():
+    """Whoever sizes a glow has only these words to go by."""
+    told = schema.MASKS["disc"]["softness"]["help"]
+    assert "a quarter of the brightness is left a quarter of the way to the rim and a twentieth half way" in told
+    for inner in (0, 0.4):
+        drawn = images._pattern({"type": "disc", "inner": inner, "softness": 1}, None)[0]
+        middle, half = drawn.shape[0] // 2, drawn.shape[1] / 2
+        at = lambda share: drawn[middle, round(half + half * (inner + (1 - inner) * share)) - 1]
+        assert at(0) > 0.95 and at(0.25) == pytest.approx(0.28, abs=0.04) and at(0.5) == pytest.approx(0.05, abs=0.01)
 
 
 def test_gas_that_shines_changes_its_colour_over_its_life():

@@ -33,7 +33,9 @@ def longest():
 MASKS = {
     "disc": dict(
         inner=number(0, 1, "radius fraction that is fully solid"),
-        softness=number(0.01, 1, "width of the falloff from the solid part to the rim"),
+        softness=number(0.01, 1, (
+            "width of the falloff from the solid part to the rim. At 1 it falls off like light around a lamp: a quarter of the brightness is left a "
+            "quarter of the way to the rim and a twentieth half way, so what is seen of it is far narrower than the disc")),
     ),
     "ring": dict(
         radius=number(0.05, 0.98, "radius fraction of the line"),
