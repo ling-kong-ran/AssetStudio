@@ -43,10 +43,22 @@ def text(ctx: Any, state: Mapping[str, Any], context: Mapping[str, Any], folder:
     if so_far:
         guidance += "\n- This session already made or changed the following (kind: id). Go on from there, do not make it again: " + ", ".join(so_far)
     lines = [TOOLS[ctx.domain], CHECKED_AFTERWARDS, *projects.agent_lines(store), guidance]
-    attached = agent_files.attachment_lines(store, state.get("attachments") or [])
+    attached = [*agent_files.attachment_lines(store, state.get("attachments") or [], folder), *_judged(state, folder)]
     of_domain = _on_a_model if ctx.domain == "model_3d" else _on_an_item
     lines += of_domain(store, state, context, folder, attached, again)
     return "\n".join(lines)
+
+
+def _judged(state: Mapping[str, Any], folder: Path) -> list[str]:
+    """The pictures in which the faults to correct were found, by the names that the notes on them use."""
+    if not state.get("corrections"):
+        return []
+    lines = []
+    for number, item in enumerate((state.get("report") or {}).get("items") or (), 1):
+        if source := item.get("imagePath"):
+            shutil.copyfile(source, there := folder / f"judged_{number}.png")
+            lines.append(f"  - {item['label']}: {there}")
+    return ["- Pictures of your previous result, which the corrections are about. Look at them first:\n" + "\n".join(lines)] if lines else []
 
 
 def _on_an_item(_store: Any, state: Mapping[str, Any], context: Mapping[str, Any], _folder: Path, attached: list[str], again: bool) -> list[str]:

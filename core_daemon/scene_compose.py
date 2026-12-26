@@ -9,7 +9,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import ai, input_checks, scenes, vfx_textures
+from . import ai, designing, input_checks, references, scenes, vfx_textures
 from .formats import HEX
 from .i18n import tr
 from .presets import library
@@ -25,7 +25,7 @@ COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "ta
 # What a request may leave to the scene it starts from (scene_design/blank.json).
 GIVEN = ("fps", "frames", "frame", "ui", "shots", "set", "audioCues")
 # Of a row: for the request alone, or written with the design by whoever opens or stores it.
-_NOT_SENT = frozenset({"prompt", "originPreset", "unavailable", "vfxProtected", scenes.WITHHELD})
+_NOT_SENT = frozenset({"prompt", "pictures", "originPreset", "unavailable", "vfxProtected", scenes.WITHHELD})
 _PREVIEW = ("previewOnly", "previewWatermarked")
 
 
@@ -166,6 +166,24 @@ def _behind_preview(row):
     return {**{key: value for key, value in row.items() if key not in (*_PREVIEW, "vfx", scenes.WITHHELD)}, "assetId": row["originPreset"]}
 
 
+def _shown(store, row) -> list[dict[str, Any]]:
+    """What the pictures and videos of a row show (references.workshop_pictures): how its effect is to look."""
+    files = row.get("pictures")
+    if files is None:
+        return []
+    if not isinstance(files, list) or not all(isinstance(file, str) and file.strip() for file in files):
+        raise Problem(422, tr("特效的 {field} 应为图片或视频文件的路径列表", field="pictures"), code="VFX_INPUT")
+    if not (_in_words(row) or _undrawn(row)):
+        raise Problem(422, tr("{field} 用来设计一个新特效或画它的贴图，这个特效已经做好了", field="pictures"), code="VFX_INPUT")
+    return references.pictures_of(store, [store.resolve(file).expanduser() for file in files])
+
+
+def _made(row) -> None:
+    """A row with nothing left to make has no use for its pictures any more."""
+    if not _undrawn(row):
+        row.pop("pictures", None)
+
+
 def _undrawn(row) -> dict[str, str]:
     """The textures of the design in a row that are described and have no picture yet."""
     textures = (row.get("vfx") or {}).get("textures") or {}
@@ -192,9 +210,9 @@ def _picture_task(row, name: str, prompt: str, grid: list[int]) -> str:
     return "scene-texture:" + hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()
 
 
-def _make(store, rows, opened, target, keep):
+def _make(store, rows, opened, target, keep, seen):
     """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
-    themselves. Neither a matching title nor an available preset authorizes substituting a design. `keep` is called after
+    themselves, after what their pictures show (`seen`, by the id of the row). Neither a matching title nor an available preset authorizes substituting a design. `keep` is called after
     every part that was made. Returns the notes about pictures that came out smaller than they should be."""
     from .vfx import api as vfx_api, design
 
@@ -204,10 +222,11 @@ def _make(store, rows, opened, target, keep):
             procs.check_stop()
             points, markers = _names(row)
             plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"),
-                                   points=points, markers=markers)
+                                   points=points, markers=markers, pictures=designing.references(seen[row["id"]]))
             del row["prompt"]
             row.update(assetId=found["assetId"], vfx=design.without_pictures(plan["graph"]),
                        **{key: plan[key] for key in ("name", "category", "color") if not row.get(key)})
+            _made(row)
             keep()
             found["graph"] = design.with_blanks(plan["graph"])
     # Again, now that every design is known.
@@ -222,6 +241,7 @@ def _make(store, rows, opened, target, keep):
         if made.get("warning"):
             notes.append({"assetId": row["assetId"], "status": "smaller", "code": "VFX_TEXTURE", "texture": name, "message": made["warning"]})
         row["vfx"] = {**row["vfx"], "textures": {**row["vfx"]["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}
+        _made(row)
         keep()
     return notes
 
@@ -355,8 +375,9 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
         return manifest.check_point_bindings(item, graph, known)
 
     # Whatever is wrong with a row stops the request before anything is made.
-    opened, placed, closed = [], [], []
+    opened, placed, closed, seen = [], [], [], {}
     for row in rows:
+        seen[row["id"]] = _shown(store, row)
         if _in_words(row):
             if not row.get("prompt"):
                 raise Problem(422, tr("请写一句话描述要做的特效"), code="VFX_INPUT")
@@ -387,7 +408,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
         engines.check_complete(store, whole, target, leave_out)
     if closed and any(_in_words(row) or _undrawn(row) for row in rows):
         raise vfx_library.closed(closed)
-    items, notes = [], _make(store, rows, opened, target, keep)
+    items, notes = [], _make(store, rows, opened, target, keep, seen)
     for row, found in zip(rows, opened):
         item, said = _placed(row, _open(store, row) if row.get("vfx") is not None else found, actors, fps)
         items.append(item)
@@ -433,7 +454,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     names it in `sceneId`."""
     if not isinstance(params, dict):
         raise Problem(422, tr("场景参数必须是对象。"))
-    scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt"})
+    scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt", "pictures"})
     title = _text(name or params.get("name") or tr("新建场景"), "name")
     scene = schema.blank(name=title, **{key: params[key] for key in (*GIVEN, "customAssets") if params.get(key) is not None})
     for key in ("fps", "frames"):

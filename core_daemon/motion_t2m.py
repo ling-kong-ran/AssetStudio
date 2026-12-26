@@ -51,6 +51,7 @@ class T2MRequest:
     fps: float = 30.0
     seed: int | None = None
     root_motion_mode: RootMotionMode = "world"
+    pictures: list[dict[str, Any]] = field(default_factory=list)  # what it is to look like (references.workshop_pictures)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -207,7 +208,7 @@ class DesignAdapter:
         given = [name for name, left_out in (("duration", None), ("seed", None), ("fps", 30.0), ("extra", {})) if getattr(req, name) != left_out]
         if given:
             raise T2MProviderError(tr("模型设计的动作不接受这些参数：{names}，请写进动作描述", names=", ".join(given)), provider=self.id, status_code=422)
-        made = make.from_words(store, req.prompt, in_place=req.root_motion_mode == "in_place")
+        made = make.from_words(store, req.prompt, sent=req.pictures, in_place=req.root_motion_mode == "in_place")
         return T2MResult(
             glb_bytes=rig.write_clip(made["solved"].motion, made["name"]),
             name=made["name"],
@@ -504,6 +505,14 @@ def resolve_provider_id(provider: str = "auto") -> str:
     return choice
 
 
+def check_pictures(provider: str) -> None:
+    """Pictures reach the model that designs a motion; the other providers read words alone."""
+    pid = resolve_provider_id(provider)
+    if pid != DesignAdapter.id:
+        raise T2MProviderError(tr("动作来源「{provider}」只读文字，看不到参考图。请改用 {design}，或去掉参考图", provider=pid, design=DesignAdapter.id),
+                               provider=pid, status_code=422)
+
+
 def get_registry_status(store: Store | None = None) -> dict[str, Any]:
     labels = {
         DesignAdapter.id: tr("模型设计，程序求解身体"),
@@ -539,6 +548,8 @@ def generate_text_motion(
             provider=pid,
             status_code=422,
         )
+    if req.pictures:
+        check_pictures(pid)
     ok, reason = adapter.status(store)
     if not ok:
         raise T2MProviderError(reason, provider=pid, status_code=503)

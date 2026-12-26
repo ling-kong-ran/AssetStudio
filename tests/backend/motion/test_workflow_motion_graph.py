@@ -419,7 +419,8 @@ def test_the_motion_of_a_video_is_cleaned_before_it_is_used(store, assets, blend
     video.write_bytes(b"not really a video")
     asked: list[tuple[str, int, str]] = []
 
-    def generate(ctx, prompt, *, seconds, task):
+    def generate(ctx, prompt, *, seconds, task, references):
+        assert references == []
         asked.append((prompt, seconds, task))
         return Film(video, Helper("channel", "google_flow", "Google Flow", "m"), {"provider": "google_flow", "seconds": seconds})
 

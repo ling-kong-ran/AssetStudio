@@ -12,10 +12,11 @@ import shutil
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 from PIL import Image
 
@@ -366,17 +367,25 @@ def image(ctx: Any, prompt: str, *, size: str, task: str, references: Sequence[P
     model, resolution = cfg.imageModel, "1K"
     if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
         model, resolution = "nano-banana-3", "max"
+    with _handed_in(ctx, references) as given:
+        return generate(ctx, editor.MediaRequest("image", prompt, model, aspect, resolution, references=given), task)
+
+
+@contextmanager
+def _handed_in(ctx: Any, references: Sequence[Path]) -> Iterator[tuple[Path, ...]]:
+    """The references as files the page can take, without what else a picture's file may say."""
     with tempfile.TemporaryDirectory(prefix="flow_", dir=agent_files.scratch_root(ctx.store), ignore_cleanup_errors=True) as folder:
-        given = [Path(folder, f"{number}.png") for number in range(1, len(references) + 1)]
+        given = tuple(Path(folder, f"{number}.png") for number in range(1, len(references) + 1))
         for there, path in zip(given, references):
             there.write_bytes(cleaned(Path(path)))
-        return generate(ctx, editor.MediaRequest("image", prompt, model, aspect, resolution, references=tuple(given)), task)
+        yield given
 
 
-def video(ctx: Any, prompt: str, *, seconds: int, task: str) -> MediaResult:
+def video(ctx: Any, prompt: str, *, seconds: int, task: str, references: Sequence[Path] = ()) -> MediaResult:
     cfg = preferences(ctx.store)
     if not cfg.videos:
         raise Problem(422, tr("未启用 Google Flow 视频"), code="FLOW_DISABLED")
     if seconds not in (4, 6, 8):
         raise Problem(422, tr("视频时长仅支持 4、6 或 8 秒"), code="FLOW_DURATION")
-    return generate(ctx, editor.MediaRequest("video", prompt, cfg.videoModel, "16:9", "720p", seconds=seconds), task)
+    with _handed_in(ctx, references) as given:
+        return generate(ctx, editor.MediaRequest("video", prompt, cfg.videoModel, "16:9", "720p", seconds=seconds, references=given), task)

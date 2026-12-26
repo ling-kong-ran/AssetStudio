@@ -370,7 +370,8 @@ def looked_at(store, tmp_path):
 ASKS = {
     "a motion from words": lambda store, **_: motion_design.plan(store, "a jump"),
     "a sound from words": lambda store, **_: sound_design.plan(store, "a knock"),
-    "a change of the scene": lambda store, **_: scene_director.plan_scene_edit(store, "move the crate", {"actors": []}, 0, {}, issues=[], sounds=[]),
+    "a change of the scene": lambda store, **_: scene_director.plan_scene_edit(
+        store, "move the crate", {"actors": []}, 0, {}, issues=[], sounds=[], pictures=[designing.Picture("FRAME 0", PICTURE)]),
     "the design of an effect": lambda store, **_: design.plan(store, "a spark"),
     "the design of an effect after a picture": lambda store, **_: design.plan(store, "a spark", pictures=[designing.Picture("REFERENCE 1", PICTURE)]),
     "the screens of an interface": lambda store, **_: ui_layout.plan(store, "a shop"),

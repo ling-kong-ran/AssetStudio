@@ -24,6 +24,7 @@ from core_daemon.api import create_app
 from core_daemon.store import read_token
 from core_daemon.workflow import procs, registry
 from core_daemon.workflow.records import Records
+from scene_fixtures import shown
 from workflow_fixture import wait_for
 
 pytestmark = needs_programs
@@ -364,7 +365,7 @@ def listening(store, ready):
 WAITED_FOR = {
     "how many faces a model needs": ("/production/agent-model/estimate-budget", lambda text: {"prompt": text}),
     "an edit of a frame": ("/production/scene/ai-frame-edit", lambda text: {
-        "frames": 30, "fps": 30, "at": 0, "instruction": text, "actors": [], "items": [], "audioClips": []}),
+        "frames": 30, "fps": 30, "at": 0, "instruction": text, "actors": [], "items": [], "audioClips": [], "pictures": shown(0)}),
 }
 
 

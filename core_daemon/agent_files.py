@@ -188,7 +188,7 @@ def file_roots(store: Store, *, assets: bool = False) -> list[Path]:
 def tool_dirs(store: Store) -> list[Path]:
     """The folders the app's own tools write their results into."""
     return [root.resolve() for root in (store.exports, store.stage, *(store.root / name for name in (
-        "captures", "concept_drafts", "reference3d_jobs", "vfx_textures", "sfx_audio", "deliverables", "agent_attachments",
+        "captures", "concept_drafts", "reference3d_jobs", "vfx_textures", "sfx_audio", "deliverables", "agent_attachments", "generated_media",
     )))]
 
 
@@ -288,10 +288,38 @@ def attachment_files(store: Store, attachments: Any, gone: list[str] | None = No
     return found
 
 
-def attachment_lines(store: Store, attachments: Any) -> list[str]:
-    """The prompt lines that point an agent at the staged attachments."""
-    items = [f"  - {name} ({kind}): {path}" for name, kind, path in attachment_files(store, attachments)]
-    return ["- Attached local files (inspect/read/import directly from disk):\n" + "\n".join(items)] if items else []
+# What the names of the pictures of the attachments start with, in the folder of a session: of this message, and of the ones before.
+SHOWN, EARLIER = "attachment_", "earlier_"
+
+
+def _put_to_look_at(store: Store, path: Path, folder: Path, name: str) -> str:
+    """Puts what there is to see of a file into `folder` as `name`*.png, and says in a line where. Empty for a file with nothing to see."""
+    from . import references
+
+    moments = references.seen(store, path)
+    shown = [folder / (f"{name}.png" if row["seconds"] is None else f"{name}_{row['seconds']:.2f}s.png") for row in moments]
+    for row, there in zip(moments, shown):
+        shutil.copyfile(row["path"], there)
+    if shown and moments[0]["seconds"] is None:
+        return f"\n    to look at: {shown[0]}"
+    return "\n    a video; look at its moments, each named after its second: " + ", ".join(map(str, shown)) if shown else ""
+
+
+def earlier_line(store: Store, path: Path, folder: Path, number: int) -> str:
+    """The same for a file of an earlier message. A picture is opened where it lies; no program can open a video."""
+    from .references import is_video
+
+    return _put_to_look_at(store, path, folder, f"{EARLIER}{number}") if is_video(path) else ""
+
+
+def attachment_lines(store: Store, attachments: Any, folder: Path) -> list[str]:
+    """The prompt lines that point an agent at the staged attachments. The pictures are put into `folder`, where its session works: some
+    programs show their model nothing else. A video, which none of them can open, is there as the pictures of its telling moments."""
+    for old in (*folder.glob(SHOWN + "*.png"), *folder.glob(EARLIER + "*.png")):  # of an earlier message of the same conversation
+        old.unlink()
+    items = [f"  - {name} ({kind}): {path}" + _put_to_look_at(store, path, folder, f"{SHOWN}{number}")
+             for number, (name, kind, path) in enumerate(attachment_files(store, attachments), 1)]
+    return ["- Attached local files. Look at every picture before you begin; a tool takes the file itself:\n" + "\n".join(items)] if items else []
 
 
 def _referenced_by_store(store: Store, folder: Path) -> list[str]:

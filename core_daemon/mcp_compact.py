@@ -187,6 +187,9 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
         if isinstance(picture, dict):
             walk(picture.get("image_path"), "pictures.image_path", allow_cli_images=True)
             walk(picture.get("video_path"), "pictures.video_path")
+    for row in p.get("items") or []:
+        if isinstance(row, dict):
+            walk(row.get("pictures"), "items.pictures", allow_cli_images=True)
     for component in p.get("components") or []:
         if isinstance(component, dict):
             for key in ("sheet_path", "image_path", "path"):
@@ -1682,7 +1685,8 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Generate one requested original image or reference video via the studio's global settings.
         Only available in an active local workshop turn. Use returned path directly with the workshop
-        tools. Image references are optional uploaded attachments [{path: ...}]. Video is text-only,
+        tools. attachments [{path: ...}]: the pictures it has to follow, for an image and for a video; an uploaded file, a
+        capture or anything made in this turn. Its model sees nothing else besides the prompt. A video takes
         4, 6 or 8 seconds. Do not choose a provider. After an error the same call simply asks again.
         """
         from .media import workshop
@@ -6295,8 +6299,8 @@ def create_compact_mcp(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Compose, direct, preview and export 3D scenes of models, effects, sounds and camera shots.
-        Use for saved scenes (compose/export) or the scene open in the app (staging, timeline, socket binding, capture). Not for making models, motions, effects or sounds (use model_3d, motion, vfx, or sfx first).
-        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, which needs params.revision from get_saved), load (open a saved one in the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: which bones move its outside points), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all of the open scene), check_shots (the camera of a saved scene or params.scene, and its faults: hidden subjects, jump cuts), ai_frame_edit (from an instruction), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export (params.target: engine; params.format: project, or package for one; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without, if the user agreed).
+        Use for saved scenes (compose/export) or the one open in the app (staging, timeline, sockets, capture). Not for making models, motions, effects or sounds (use their tools first).
+        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked; an item can have a prompt and pictures: [paths] instead of an id), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, with params.revision from get_saved), load (into the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: bones move its points), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all), check_shots (the camera and its faults, of a saved scene or params.scene), ai_frame_edit (instruction, params.pictures: captures [{frame, image_path}]), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export (params.target: engine; params.format: project, or package for one; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without, if the user agreed).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6489,6 +6493,12 @@ def create_compact_mcp(
                     payload["at"] = int(frame)
                 if instruction:
                     payload["instruction"] = instruction
+                rows = payload.get("pictures")
+                if not (isinstance(rows, list) and rows and all(isinstance(row, dict) and set(row) == {"frame", "image_path"} for row in rows)):
+                    raise Problem(422, "params.pictures: a list of {frame, image_path}, captures of the frames the instruction is about (capture_viewport). "
+                                  "The model that plans the edit sees nothing else of the scene")
+                payload["pictures"] = [{"frame": row["frame"], "image": vfx_textures.data_url(
+                    _validate_local_file(row["image_path"], "params.pictures[].image_path").read_bytes())} for row in rows]
                 try:
                     res = await asyncio.to_thread(scene_director.ai_edit_scene_frame, store, payload)
                 except input_checks.InputError as exc:

@@ -14,7 +14,8 @@ import contextlib
 import io
 import json
 import threading
-from typing import Any, Callable, Sequence
+from pathlib import Path
+from typing import Any, Callable
 
 from PIL import Image
 
@@ -22,7 +23,7 @@ from . import agent_files, ai, live_turns, motion_edit, motion_library, projects
 from .const import const
 from .i18n import current_locale, tr, use_locale
 from .presets import library
-from .references import clean_image
+from .references import clean_image, seen
 from .sound_design import library as sound_library
 from .store import Problem, Store
 
@@ -205,9 +206,11 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
             "type": "object",
             "properties": {
                 "prompt": {"type": "string", "description": "要什么声音"},
+                "attachments": {"type": "array", "items": {"type": "string"},
+                                "description": "这个声音要配合的图片或视频的路径，来自用户的附件；做声音的模型看不到这段对话，只看得到这里给的。与附件无关时给 []"},
                 "name": {"type": "string", "description": "可选：入库的名称"},
             },
-            "required": ["prompt"],
+            "required": ["prompt", "attachments"],
         },
     },
     {
@@ -443,11 +446,14 @@ def _exec_tool(
             return {"ok": True, "audio": {"id": entry["id"], "name": entry["name"]}}
 
         if name == "start_sound_task":
+            from . import production
             from .workflow import api as workflow_api
 
             wanted = str(args.get("prompt") or "").strip()
             named = {"name": args["name"]} if args.get("name") else {}
-            started = workflow_api.services(store).runtime.start("sfx.make", {"prompt": wanted, **named}, title=wanted[:40] or None)
+            files = [agent_files.confine(store, path, "attachments", assets=True) for path in args.get("attachments") or ()]
+            given = {"attachments": [production.stage_attachment(store, file) for file in files]} if files else {}
+            started = workflow_api.services(store).runtime.start("sfx.make", {"prompt": wanted, **given, **named}, title=wanted[:40] or None)
             tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动声音设计任务：{name}", name=args.get("name") or wanted[:40])})
             return {"ok": True, "runId": started["run_id"]}
 
@@ -498,8 +504,10 @@ def _build_local_cli_assistant_prompt(
     message: str,
     history: list[dict[str, Any]],
     context: dict[str, Any],
-    earlier: Sequence[str] = (),
+    before: Callable[[Path], list[str]],
+    folder: Path,
 ) -> str:
+    """`before`: the lines for the files of earlier messages, which puts what there is to see of them into `folder`."""
     summary = context.get("workspaceSummary") or {}
     ctx_lines = [
         "You are AssetStudio Global AI Assistant connected to local AssetStudio MCP (all domain tools available: model_3d, motion, character_assembly, vfx, sfx, ui, scene, assets, studio_info).",
@@ -507,7 +515,7 @@ def _build_local_cli_assistant_prompt(
     ]
     if project_lines := projects.agent_lines(store):
         ctx_lines.append("\n".join(project_lines))
-    att_lines = agent_files.attachment_lines(store, context.get("attachments"))
+    att_lines = agent_files.attachment_lines(store, context.get("attachments"), folder)
     if att_lines:
         ctx_lines.extend(att_lines)
     recent = [
@@ -517,7 +525,7 @@ def _build_local_cli_assistant_prompt(
     ]
     if recent:
         ctx_lines.append("The conversation so far:\n" + "\n".join(recent))
-    if earlier:
+    if earlier := before(folder):  # after the lines of this message, which clear the folder first
         ctx_lines.append("\n".join(earlier))
     ctx_lines.append(f"User request: {message or 'Inspect and process the attached file(s).'}")
     ctx_lines.append("Execute via AssetStudio MCP and reply concisely in the user's language.")
@@ -539,37 +547,47 @@ def _picture(store: Store, path: Any) -> bytes:
     return packed.getvalue()
 
 
+def _shown(store: Store, path: Path) -> tuple[list[bytes], str]:
+    """The pictures there are of the file, none when it is no picture and no video, and what its line says about them."""
+    rows = seen(store, path)
+    pictures = [_picture(store, row["path"]) for row in rows]
+    if rows and rows[0]["seconds"] is not None:
+        return pictures, f" (a video, shown as {len(rows)} pictures, at " + ", ".join(f"{row['seconds']:.2f}" for row in rows) + " s)"
+    return pictures, ""
+
+
 def _attached(store: Store, by: ai.Helper, attachments: Any) -> tuple[list[str], list[bytes]]:
-    """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
-    shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
+    """(prompt lines, pictures) for the attachments a model behind an API key is shown, a video as the pictures of its telling
+    moments; its lines still name the paths, for tools that take one. It can open nothing else. A local agent opens the
+    files itself, so it only gets the lines."""
+    files = agent_files.attachment_files(store, attachments)
     if by.kind == "program":
-        return agent_files.attachment_lines(store, attachments), []
+        return [str(path) for _name, _kind, path in files], []
     lines, pictures, unseen = [], [], []
-    for name, _kind, path in agent_files.attachment_files(store, attachments):
-        try:
-            pictures.append(_picture(store, path))
-        except Problem:
+    for name, _kind, path in files:
+        shown, what = _shown(store, path)
+        if not shown:
             unseen.append(name)
             continue
-        lines.append(f"  - {name}: {path}")
+        pictures += shown
+        lines.append(f"  - {name}: {path}{what}")
     if unseen:
         raise Problem(422, tr(
-            "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
+            "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
             model=by.model, names=", ".join(unseen)), code="ATTACHMENTS")
     if lines:
         lines.insert(0, "Attached pictures, shown to you in this order. Give a tool the path when it takes a picture:")
     return lines, pictures
 
 
-def _attached_before(store: Store, by: ai.Helper, history: list[dict[str, Any]], attachments: Any
-                     ) -> tuple[list[str], list[bytes], list[str], list[str]]:
+def _attached_before(store: Store, by: ai.Helper, history: list[dict[str, Any]], attachments: Any, given: int,
+                     folder: Path | None = None) -> tuple[list[str], list[bytes], list[str], list[str]]:
     """(prompt lines, pictures, what to tell the person, pictures no model has answered to) for the files of earlier
-    messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
-    newest first, as many as the settings allow. Not those another model has answered to (`shownTo`): this one may take
+    messages. A local agent gets the paths, and in its `folder` the moments of a video. A provider keeps nothing, so every request carries the pictures again: the
+    newest first, as many as the settings allow besides the `given` ones of this message. Not those another model has answered to (`shownTo`): this one may take
     no pictures and refuse everything said after them."""
-    seen = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
+    known = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
     most = const("told.chat_pictures")
-    room = max(0, most - len(seen))
     lines: list[str] = []
     pictures: list[bytes] = []
     many: list[str] = []
@@ -578,25 +596,31 @@ def _attached_before(store: Store, by: ai.Helper, history: list[dict[str, Any]],
     unanswered: list[str] = []
     for item in reversed(history):
         for name, _kind, path in agent_files.attachment_files(store, item.get("attachments"), gone):
-            if path in seen:
+            if path in known:
                 continue
-            seen.add(path)
+            known.add(path)
+            what = ""
             if by.kind == "channel":
                 shown_to = item.get("shownTo")
                 if shown_to and shown_to != {"id": by.id, "model": by.model}:
                     others.append(name)
                     continue
-                if len(pictures) == room:
+                if given + len(pictures) >= most:
                     many.append(name)
                     continue
-                try:
-                    pictures.append(_picture(store, path))
-                except Problem:
+                shown, what = _shown(store, path)
+                if not shown:
                     gone.append(name)
                     continue
+                if given + len(pictures) + len(shown) > most:
+                    many.append(name)
+                    continue
+                pictures += shown
                 if not shown_to:
                     unanswered.append(name)
-            lines.append(f"  - {name}: {path} (came with: {str(item.get('content') or '')[:120]!r})")
+            elif folder:
+                what = agent_files.earlier_line(store, path, folder, len(lines) + 1)
+            lines.append(f"  - {name}: {path}{what} (came with: {str(item.get('content') or '')[:120]!r})")
     if lines:
         lines.insert(0, "Files of earlier messages (inspect/read/import directly from disk):" if by.kind == "program" else
                      "Pictures of earlier messages, shown to you after any above and in this order:")
@@ -648,14 +672,17 @@ def run_studio_agent(
     clean_msg = message.strip()
     if not clean_msg and not att_lines:
         raise Problem(422, tr("请输入指令内容"))
-    lines_before, pictures_before, notes, unanswered = _attached_before(store, by, hist, context.get("attachments"))
+    lines_before, pictures_before, notes, unanswered = _attached_before(store, by, hist, context.get("attachments"), len(pictures))
     if turn_id:
         for note in notes:
             live_turns.append_event(turn_id, "status", note)
     noted = [{"tool": "attachments", "ok": False, "summary": note} for note in notes]
 
     if by.kind == "program":
-        said = ai.run_agent(ctx, _build_local_cli_assistant_prompt(store, clean_msg, hist, context, lines_before),
+        def before(folder: Path) -> list[str]:
+            return _attached_before(store, by, hist, context.get("attachments"), 0, folder)[0]
+
+        said = ai.run_agent(ctx, lambda folder: _build_local_cli_assistant_prompt(store, clean_msg, hist, context, before, folder),
                             scope="all", native_skills=True, session=session_id, turn=turn_id)
         return {
             "ok": True,

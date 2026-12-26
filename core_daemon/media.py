@@ -11,9 +11,9 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import ai, live_turns, mcp_scopes, projects
+from . import agent_files, ai, live_turns, mcp_scopes, projects
 from .i18n import tr
-from .references import workshop_images
+from .references import clean_image, is_video
 from .store import Problem
 
 
@@ -43,7 +43,8 @@ def _the_only_one(ctx, key):
 
 
 def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
-    """Shared by all five local workshop agents. No provider override or arbitrary file reads."""
+    """Shared by all five local workshop agents. No provider override. `attachments`: the pictures it is made after, which are
+    uploaded files or what a tool or this session has made; no other file is read."""
     scope = caller.get("scope")
     tid = caller.get("turnId")
     turn = live_turns.get(tid) if tid and not caller.get("isRemote") else None
@@ -52,9 +53,9 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     prompt = prompt.strip()
     if kind not in {"image", "video"} or not prompt or len(prompt) > 12000:
         raise Problem(422, tr("请输入指令描述"), code="MEDIA_INPUT")
-    if kind == "video" and (attachments or seconds not in (4, 6, 8)):
+    if kind == "video" and seconds not in (4, 6, 8):
         raise Problem(422, tr("视频时长仅支持 4、6 或 8 秒"), code="MEDIA_INPUT")
-    refs = [Path(p) for p in workshop_images(store, attachments)]
+    refs = _references(store, attachments)
     ref_ids = [p.name for p in refs]
     identity = [projects.current_project(), tid, scope, kind, prompt, seconds if kind == "video" else None, ref_ids]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
@@ -70,7 +71,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
                 **({"attachments": attachments} if attachments else {})}
         live_turns.note_media_call(tid, call)
         if kind == "video":
-            result = ai.film(ctx, prompt, task=key, seconds=seconds)
+            result = ai.film(ctx, prompt, task=key, seconds=seconds, references=refs)
             path, warning = result.path, None
         else:
             result = ai.draw(ctx, prompt, task=key, references=refs)
@@ -83,6 +84,16 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
         ctx.records.once_done("media-" + key, "output", output)
         live_turns.note_media_call(tid, call, output["path"])
         return output
+
+
+def _references(store, attachments) -> list[Path]:
+    if attachments is not None and not (isinstance(attachments, list) and all(isinstance(row, dict) for row in attachments)):
+        raise Problem(422, "attachments: a list of {path: a picture}", code="MEDIA_REFERENCE")
+    files = [agent_files.confine(store, row.get("path"), "attachments[].path", assets=True, allow_cli_images=True) for row in attachments or ()]
+    for path in files:
+        if is_video(path):
+            raise Problem(422, f"{path.name} is a video. Name the pictures of its moments that lie in your folder instead.", code="MEDIA_REFERENCE")
+    return [clean_image(store, path) for path in files]
 
 
 def _keep(store, key, picture):

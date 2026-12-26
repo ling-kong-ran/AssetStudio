@@ -54,7 +54,7 @@ A scene always has at least one shot; together they cover it from frame 0 to its
   scene(action="capture_viewport", frame=24, params={"target": "scene", "maxWidth": 960})
   ```
   Open `data.path`: it is what the scene's camera sees at that frame, with its interfaces and without marks of the editor. Verify actor placement, VFX timing, and camera framing. `data.problems` names what is missing from the picture and why; do not judge what it names.
-- For AI-assisted single-frame layout tweaks: `scene(action="ai_frame_edit", scene_id="<sid>", frame=24, item_id="<id>", instruction="move the lantern half a metre to the left")`. It changes actors, effects and sounds, not shots.
+- For AI-assisted single-frame layout tweaks: `scene(action="ai_frame_edit", scene_id="<sid>", frame=24, item_id="<id>", instruction="move the lantern half a metre to the left", params={"pictures": [{"frame": 24, "image_path": "<capture>"}]})`, with a `capture_viewport` of every frame the instruction is about: the model that plans the edit sees nothing else of the scene. It changes actors, effects and sounds, not shots.
 
 ## 5. Save & export to an engine
 - `scene(action="format")` lists every field of a scene. A field it does not know, a wrong unit or an id that is not in the scene is refused with its path.

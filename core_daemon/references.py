@@ -10,6 +10,7 @@ import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Sequence
 
 from PIL import Image, ImageOps
 
@@ -112,10 +113,6 @@ def _uploaded(store, attachments) -> list[Path]:
     return result
 
 
-def workshop_images(store, attachments) -> list[str]:
-    return [str(clean_image(store, path)) for path in _uploaded(store, attachments)]
-
-
 VIDEO_FRAMES = 16
 # Of several videos every one is shown with fewer moments, down to these: a model takes its time for every picture.
 VIDEO_FRAMES_LEAST = 4
@@ -206,17 +203,40 @@ def _kept_film(store, path: Path) -> Path:
     return target
 
 
+def seen(store, path: Path) -> list[dict]:
+    """What there is to see of a file of any kind, in the rows of `workshop_pictures`; nothing when it is no picture and no video."""
+    if is_video(path):
+        return _moments(store, path, VIDEO_FRAMES)
+    try:
+        return [{"path": str(clean_image(store, path)), "seconds": None}]
+    except Problem as exc:
+        if exc.code == "PICTURE_TOO_LARGE":
+            raise
+        return []
+
+
+def _moments(store, path: Path, count: int) -> list[dict]:
+    moments = video_frames(path, count) or []
+    with ThreadPoolExecutor(8) as pool:
+        files = list(pool.map(lambda moment: _archive(store, moment[1], 1280), moments))
+    return [{"path": str(file), "seconds": seconds} for file, (seconds, _) in zip(files, moments)]
+
+
 def workshop_pictures(store, attachments, *, keep_videos: bool = False) -> list[dict]:
     """Uploaded pictures and videos as pictures with the second they show, None for a still. A moment of a video also has the
     number of its video, and with `keep_videos` the file `film`, which is kept with the inputs."""
-    paths = _uploaded(store, attachments)
+    return pictures_of(store, _uploaded(store, attachments), keep_videos=keep_videos)
+
+
+def pictures_of(store, paths: Sequence[Path], *, keep_videos: bool = False) -> list[dict]:
+    """The same of files that the caller has checked."""
     films = {path for path in paths if is_video(path)}
     count = max(VIDEO_FRAMES_LEAST, VIDEO_FRAMES // max(1, len(films)))
     result: list[dict] = []
     videos = 0
     for path in paths:
-        moments = video_frames(path, count) if path in films else None
-        if moments is None:
+        moments = _moments(store, path, count) if path in films else []
+        if not moments:
             try:
                 result.append({"path": str(clean_image(store, path)), "seconds": None})
             except Problem as exc:
@@ -224,9 +244,7 @@ def workshop_pictures(store, attachments, *, keep_videos: bool = False) -> list[
                     raise
                 raise Problem(422, tr("「{name}」不是能读取的图片或视频", name=path.name.split("_", 1)[-1]), code="MEDIA_REFERENCE") from exc
             continue
-        with ThreadPoolExecutor(8) as pool:
-            files = list(pool.map(lambda moment: _archive(store, moment[1], 1280), moments))
         videos += 1
         film = {"film": str(_kept_film(store, path))} if keep_videos else {}
-        result += [{"path": str(file), "seconds": seconds, "video": videos, **film} for file, (seconds, _) in zip(files, moments)]
+        result += [{**moment, "video": videos, **film} for moment in moments]
     return result

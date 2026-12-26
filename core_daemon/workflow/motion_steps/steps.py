@@ -99,7 +99,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
         root_mode = "in_place" if state.get("rootMotionMode") == "in_place" else "world"
 
         def _make_text() -> dict[str, Any]:
-            req = motion_t2m.T2MRequest(prompt=prompt, root_motion_mode=root_mode)
+            req = motion_t2m.T2MRequest(prompt=prompt, root_motion_mode=root_mode, pictures=state["pictures"])
             try:
                 res = motion_t2m.generate_text_motion(req, provider=provider, store=store)
             except motion_t2m.T2MProviderError as exc:
@@ -119,7 +119,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
                 motion_category=res.motion_category,
             )
 
-        made = ctx.kept(f"source:{_digest_text(prompt, state.get('style'), provider, root_mode)}", _make_text)
+        made = ctx.kept(f"source:{_digest_text(prompt, state.get('style'), provider, root_mode, state['pictures'])}", _make_text)
         return {"motion": _asset(made, "text")}
     if kind == "preset":
         from ...presets import store as preset_store
@@ -142,14 +142,16 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
             else "Fixed camera, single full-body performer against a plain background. "
                  "Keep hands and feet visible throughout, no cuts. "
         )
-        filmed = ai.film(ctx, prefix + state["videoPrompt"], task="motion-reference", seconds=state["seconds"])
+        filmed = ai.film(ctx, prefix + state["videoPrompt"], task="motion-reference", seconds=state["seconds"],
+                         references=[Path(row["path"]) for row in state["pictures"]])
         clip = _from_video(ctx, {**state, "videoPath": str(filmed.path)})
         return {**clip, "videoPath": str(filmed.path), "videoMedia": filmed.details}
     return _from_video(ctx, state)
 
 
-def _digest_text(prompt: str, style: str | None, provider: str = "auto", root_mode: str = "world") -> str:
-    return hashlib.sha256(f"{prompt}\0{style or ''}\0{provider}\0{root_mode}".encode()).hexdigest()[:16]
+def _digest_text(prompt: str, style: str | None, provider: str, root_mode: str, pictures: list[dict[str, Any]]) -> str:
+    asked = [prompt, style or "", provider, root_mode, [(Path(row["path"]).name, row["seconds"]) for row in pictures]]
+    return hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def _from_video(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:

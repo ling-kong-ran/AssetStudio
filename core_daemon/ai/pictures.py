@@ -128,9 +128,10 @@ def drawn(ctx: Any, task: str) -> Picture[None] | None:
     return kept(ctx, task_for(ctx, task))
 
 
-def film(ctx: Any, prompt: str, *, task: str, seconds: int) -> Film:
-    """One video of 4, 6 or 8 seconds, from Google Flow. In a run the finished video `task` of the same prompt is returned again."""
-    made = flow.video(ctx, prompt, seconds=seconds, task=task)
+def film(ctx: Any, prompt: str, *, task: str, seconds: int, references: Sequence[Path] = ()) -> Film:
+    """One video of 4, 6 or 8 seconds, from Google Flow, made after `references` when there are any. In a run the finished video
+    `task` of the same prompt and references is returned again."""
+    made = flow.video(ctx, prompt, seconds=seconds, task=task, references=references)
     return Film(made.path, Helper("channel", "google_flow", "Google Flow", made.details["model"]), made.details)
 
 

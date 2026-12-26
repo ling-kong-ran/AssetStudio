@@ -5563,5 +5563,6 @@
   "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": "Modele {models} · Efekty {vfx} · Dźwięki {audio} · Interfejsy {interfaces} · Ujęcia {shots}",
   "已发送到 {engine} 工程": "Wysłano do projektu {engine}",
   "已更新 {engine} 工程里的场景": "Zaktualizowano scenę w projekcie {engine}",
-  "场景和 AnimationPlayer 时间轴": "Scena z osią czasu w AnimationPlayer"
+  "场景和 AnimationPlayer 时间轴": "Scena z osią czasu w AnimationPlayer",
+  "没有截到场景的画面，请等画面显示出来再试。": "Nie udało się zrobić zrzutu sceny. Poczekaj, aż się pojawi, i spróbuj ponownie."
 }

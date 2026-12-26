@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from glb_fixture import GlbBuilder
-from scene_fixtures import CORNERS, FIGURE, SIDES, actor, box, effect, exported, scene
+from scene_fixtures import CORNERS, FIGURE, SIDES, actor, box, effect, exported, scene, shown
 from sound_designs import PLATE
 
 from core_daemon import motion_library, scene_director, scenes
@@ -270,7 +270,7 @@ def test_an_edit_adds_a_sound_there_is_or_marks_one_that_is_missing(store, three
         return [{"addSound": {"name": "Slam", "frame": 90, "audioIds": [three[1]["id"]]}}, {"addSound": {"name": "Creak", "frame": 60, "request": "an old hinge turning slowly"}}]
 
     monkeypatch.setattr(scene_director, "plan_scene_edit", planned)
-    edit = scene_director.ai_edit_scene_frame(store, {**made, "at": 90, "instruction": "the door slams at second 3, and creaks before"})
+    edit = scene_director.ai_edit_scene_frame(store, {**made, "at": 90, "instruction": "the door slams at second 3, and creaks before", "pictures": shown(90)})
     assert [row["name"] for row in seen["sounds"]] and {row["id"] for row in seen["sounds"]} == {entry["id"] for entry in three}
     added, = edit["audioToAdd"]
     assert (added["name"], added["audioId"], added["startFrame"], added["url"]) == ("Slam", three[1]["id"], 90, three[1]["url"])
@@ -307,7 +307,7 @@ def test_an_edit_changes_all_sounds_of_a_row_at_once_and_keeps_them_dealt(web, s
                 {"targetId": "e", "sound": "one", "field": "spread", "op": "set", "value": 6}, {"targetId": single["id"], "field": "muted", "op": "set", "value": True}]
 
     monkeypatch.setattr(scene_director, "plan_scene_edit", planned)
-    edit = scene_director.ai_edit_scene_frame(store, {**made, "at": 590, "selectedAudioId": single["id"], "instruction": "softer steps, a little later"})
+    edit = scene_director.ai_edit_scene_frame(store, {**made, "at": 590, "selectedAudioId": single["id"], "instruction": "softer steps, a little later", "pictures": shown(590)})
     # The model reads one line about the steps, not one of each.
     told, = seen["actors"][0]["sounds"]
     assert told["plays"] == 10 and [row["id"] for row in seen["audioClips"]] == [single["id"], "bell"]

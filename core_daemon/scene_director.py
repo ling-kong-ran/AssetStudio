@@ -6,9 +6,9 @@ import json
 import math
 import re
 import uuid
-from typing import Any
+from typing import Any, Sequence
 
-from . import ai, input_checks, scenes
+from . import ai, designing, input_checks, scenes, vfx_textures
 from .formats import group
 from .i18n import tr
 from .scene_design import schema
@@ -41,7 +41,7 @@ _SOUND_STANDARDS = schema.standards(schema.ACTORS["fields"]["sounds"]["fields"])
 NEW_SOUND = group(dict(name=schema.ROW["name"], frame=schema.ROW["startFrame"], audioIds=dict(schema.SOUND_IDS, optional=True),
                        request=dict(schema.CUES["fields"]["request"], optional=True)), "")
 # What a frame edit adds to the scene it carries (scenes.SCENE_FIELDS).
-EDIT_FIELDS = frozenset({"instruction", "issues", "patches", "at", "selectedItemId", "selectedActorId", "selectedAudioId"})
+EDIT_FIELDS = frozenset({"instruction", "issues", "pictures", "patches", "at", "selectedItemId", "selectedActorId", "selectedAudioId"})
 
 
 def _check_range(value: float, lower: float, upper: float, label: str) -> float:
@@ -274,9 +274,23 @@ def _planned_patches(raw: dict[str, Any]) -> list[dict[str, Any]]:
     return patches
 
 
+def _pictures(rows: Any) -> list[designing.Picture]:
+    """The frames a request is about, as the person sees them. A model that only reads the rows does not know what is wrong with a picture."""
+    if not (isinstance(rows, list) and rows and all(
+            isinstance(row, dict) and set(row) == {"frame", "image"} and type(row["frame"]) is int and isinstance(row["image"], str) for row in rows)):
+        raise Problem(422, tr("修改指令需要附上场景的画面：pictures 是一个列表，每项有 frame（帧号）和 image（图片的 data URL）。"), code="SCENE_EDIT_PICTURES")
+    pictures = []
+    for row in rows:
+        raw = vfx_textures.decode_image_base64(row["image"])
+        vfx_textures.read_texture_image(raw)
+        pictures.append(designing.Picture(f"FRAME {row['frame']}", raw, "frames"))
+    return pictures
+
+
 def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any], frame: int | None, selection_ids: dict[str, str],
-                    *, issues: list[dict[str, Any]], sounds: list[dict[str, Any]], sounds_not_listed: int = 0) -> list[dict[str, Any]]:
-    """The patches a model gives for a request in words or for `issues` of the checks. `sounds`: what the library has, without the
+                    *, issues: list[dict[str, Any]], sounds: list[dict[str, Any]], sounds_not_listed: int = 0,
+                    pictures: Sequence[designing.Picture]) -> list[dict[str, Any]]:
+    """The patches a model gives for a request in words or for `issues` of the checks. `pictures`: how the scene looks before. `sounds`: what the library has, without the
     `sounds_not_listed` older ones."""
     if instruction:
         instruction = input_checks.validate_prompt(instruction)
@@ -284,9 +298,12 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
     def between(*names: str) -> str:
         return "{:g}..{:g}".format(*schema.limits(*names))
 
+    seen = designing.shown(pictures)
     prompt_text = (
         "You are a 3D scene director planner converting an edit request into structured scene patches.\n"
-        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
+        + designing.look(seen.files) + "\n"
+        + f"What they show, the scene before the change: {json.dumps(seen.labels, ensure_ascii=False)}\n"
+        "Use no tools, no other files and no external resources. Return strict JSON only with no markdown or extra text.\n"
         "Output schema:\n"
         "{\"patches\": [\n"
         "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|speed|volume|muted\", "
@@ -319,7 +336,7 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
         + "Return strict JSON only."
     )
     try:
-        return ai.ask(ai.here(store), prompt_text, _planned_patches).value
+        return ai.ask(ai.here(store), prompt_text, _planned_patches, files=seen.files).value
     except Problem as exc:
         if exc.code != "ANSWER_REFUSED":
             raise
@@ -348,6 +365,7 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]
     if not instruction and not issue_list:
         raise Problem(422, tr("请输入该帧的修改指令。"), code="SCENE_EDIT_INPUT")
 
+    pictures = _pictures(payload.get("pictures"))
     scene_summary = summarize_scene_for_edit(payload, frame, (payload.get("selectedAudioId"), *(issue.get("targetId") for issue in issue_list)))
     selection_ids = {
         k: str(payload[k])
@@ -355,7 +373,7 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         if payload.get(k)
     }
     sounds, older = library.described(store)
-    patches = plan_scene_edit(store, instruction, scene_summary, frame, selection_ids, issues=issue_list, sounds=sounds, sounds_not_listed=older)
+    patches = plan_scene_edit(store, instruction, scene_summary, frame, selection_ids, issues=issue_list, sounds=sounds, sounds_not_listed=older, pictures=pictures)
     return apply_scene_frame_patches(payload, frame, patches, store=store)
 
 

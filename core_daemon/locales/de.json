@@ -2995,7 +2995,7 @@
   "返回的评分不完整": "die zurückgegebenen Bewertungen sind unvollständig",
   "这些音效标记还没有声音，包里也不会有：{names}。": "Diese Klangmarker haben noch keinen Klang, auch im Paket nicht: {names}.",
   "不支持的图片尺寸：{size}（可选：{allowed}）": "Nicht unterstützte Bildgröße: {size} (erlaubt: {allowed})",
-  "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "Das Chatmodell „{model}“ kann nur PNG-, JPEG-, WebP- und BMP-Bilder ansehen und {names} nicht öffnen. Entfernen Sie die Datei vor dem Senden oder fügen Sie sie im Eingabefeld des passenden Workshops hinzu, dort öffnet der lokale Agent Dateien.",
+  "对话模型「{model}」只能看图片（PNG、JPEG、WebP、BMP）和视频，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": "Das Chatmodell „{model}“ kann nur Bilder (PNG, JPEG, WebP, BMP) und Videos ansehen und {names} nicht öffnen. Entfernen Sie die Datei vor dem Senden oder fügen Sie sie im Eingabefeld des passenden Workshops hinzu, dort öffnet der lokale Agent Dateien.",
   "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": "Die Workflows verwenden diese Abschnitte des Kapitels. Behalten Sie Überschrift und Inhalt bei: {sections}",
   "找不到附件 {names}。请移除后重新添加，再发送": "Anhang nicht gefunden: {names}. Entfernen Sie ihn, fügen Sie ihn erneut hinzu und senden Sie dann.",
   "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。": "Im Skill {skill} (Version {version}) fehlt „{part}“, ohne diese Anleitung kann der Workflow nicht weiterlaufen. Ergänzen Sie den Text unter Einstellungen → Agent-Skills oder stellen Sie das Original dieses Kapitels wieder her und versuchen Sie es erneut.",
@@ -3489,5 +3489,11 @@
   "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长": "Für den Einzelvergleich reichte die Zeit nicht, daher wurden die übrigen Änderungen ({count}) zusammen verglichen. Für den Einzelvergleich „{limit}“ unter Einstellungen → Grenzwerte erhöhen",
   "正在逐项比较这次修改，留下让画面更接近参考视频的": "Die Änderungen werden einzeln verglichen; behalten wird, was das Bild dem Referenzvideo näher bringt",
   "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": "Änderungen insgesamt: {count}, davon nicht behalten: {left}. Sie entfernten das Bild vom Referenzvideo oder waren allein nicht möglich",
-  "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "Für eine zweite Prüfung reichte die Zeit nicht bei allen Änderungen (offen: {count}). Dafür „{limit}“ unter Einstellungen → Grenzwerte erhöhen"
+  "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": "Für eine zweite Prüfung reichte die Zeit nicht bei allen Änderungen (offen: {count}). Dafür „{limit}“ unter Einstellungen → Grenzwerte erhöhen",
+  "动作来源「{provider}」只读文字，看不到参考图。请改用 {design}，或去掉参考图": "Die Bewegungsquelle „{provider}“ liest nur Text und sieht keine Referenzbilder. Nimm stattdessen {design} oder entferne die Bilder",
+  "特效的 {field} 应为图片或视频文件的路径列表": "{field} eines Effekts muss eine Liste von Pfaden zu Bild- oder Videodateien sein",
+  "{field} 用来设计一个新特效或画它的贴图，这个特效已经做好了": "{field} dient dazu, einen neuen Effekt zu entwerfen oder seine Texturen zu malen; dieser Effekt ist schon fertig",
+  "修改指令需要附上场景的画面：pictures 是一个列表，每项有 frame（帧号）和 image（图片的 data URL）。": "Eine Änderung braucht Bilder der Szene: pictures ist eine Liste, jede Zeile hat frame (die Bildnummer) und image (das Bild als data URL).",
+  "参考图和视频只在按文字描述做动作时用得上，这个动作来源不需要": "Referenzbilder und Videos werden nur gebraucht, wenn eine Bewegung aus einer Beschreibung entsteht; diese Bewegungsquelle braucht sie nicht",
+  "已经有视频时，请用 videoPath 直接从它取动作，不必再生成一段视频": "Wenn es schon ein Video gibt, nimm die Bewegung mit videoPath direkt daraus; ein weiteres zu erzeugen ist nicht nötig"
 }

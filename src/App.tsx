@@ -666,7 +666,6 @@ export default function App() {
   const notify=useCallback((text:string)=>postNotice(text,false),[postNotice]);
   const reportError=useCallback((text:string)=>postNotice(text,true),[postNotice]);
   const reportErrorRef = useRef(reportError);
-  const sceneSounds = useSceneSounds({ studio: sceneStudio, shown: isDirectorVisible, onNotice: notify, onError: reportError });
   reportErrorRef.current = reportError;
   // A draft or scene that opened without some of its rows, whoever opened it (start-up, project switch, an agent).
   // Said once: reportError itself changes with the open workshop, so these effects use the ref.
@@ -693,6 +692,22 @@ export default function App() {
     },
     [showFrame],
   );
+
+  /** What the director shows at a frame. The time line is back where it was afterwards. */
+  const sceneAt = useCallback(
+    async (at: number) => {
+      const before = frameRef.current;
+      seek(at);
+      try {
+        await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+        return (await directorControlRef.current?.capture(960))?.imageDataUrl ?? null;
+      } finally {
+        seek(before);
+      }
+    },
+    [seek],
+  );
+  const sceneSounds = useSceneSounds({ studio: sceneStudio, view: sceneAt, shown: isDirectorVisible, onNotice: notify, onError: reportError });
 
   const jumpToNote = useCallback(
     (note: FrameNote) => {

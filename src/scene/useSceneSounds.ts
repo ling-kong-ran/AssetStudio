@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pictureFile, toAttachmentPayloads, uploadAgentAttachment } from "../agentAttachments";
 import { apiJson, post } from "../coreApi";
 import { tcName, useT } from "../i18n";
 import type { SceneActor, SceneAudioClip, SceneItem } from "../types";
@@ -48,8 +49,10 @@ function timing(row: SceneActor | SceneItem): unknown {
  * deals them again (`/production/scene/sounds/deal`), and a sound that was asked for in words goes to its place when it
  * has been made and kept.
  */
-export function useSceneSounds({ studio, shown, onNotice, onError }: {
+export function useSceneSounds({ studio, view, shown, onNotice, onError }: {
   studio: ReturnType<typeof useStudio>;
+  /** The scene at a frame as a PNG data URL, null when there is no picture of it. */
+  view: (frame: number) => Promise<string | null>;
   /** The scene is on the screen. */
   shown: boolean;
   onNotice: (message: string) => void;
@@ -57,8 +60,8 @@ export function useSceneSounds({ studio, shown, onNotice, onError }: {
 }) {
   const t = useT();
   const { actors, items, audioCues, fps, frames, revisions, currentRevision, editingId } = studio;
-  const live = useRef({ studio, onNotice, onError, t });
-  live.current = { studio, onNotice, onError, t };
+  const live = useRef({ studio, view, onNotice, onError, t });
+  live.current = { studio, view, onNotice, onError, t };
 
   /* ---------- dealing ---------- */
   const [found, setFound] = useState<{ open: Record<string, number[]>; notes: DealNote[] }>({ open: {}, notes: [] });
@@ -166,11 +169,23 @@ export function useSceneSounds({ studio, shown, onNotice, onError }: {
     setMaking((old) => Object.fromEntries(Object.entries(old).filter(([id]) => id !== run)));
   }, []);
 
-  /** Has a sound made from words. Where the approval settings stop the run, its takes are listened to in the sound workshop first. */
-  const make = useCallback(async (goal: Goal, words: string): Promise<boolean> => {
-    const { onError, t } = live.current;
+  /** The first frame at which the sound of a goal is heard, or would be. */
+  const heardAt = useCallback((goal: Goal): number => {
+    const { audioCues, audioClips, actors, items } = live.current.studio;
+    if ("cue" in goal) return audioCues.find((one) => one.id === goal.cue)!.startFrame;
+    return found.open[placeKey(goal)]?.[0]
+      ?? audioClips.find((clip) => clip.by && placeKey(clip.by) === placeKey(goal))?.startFrame
+      ?? [...actors, ...items].find((row) => row.id === goal.row)!.startFrame;
+  }, [found.open]);
+  /** Has a sound made from words and from what is seen at its moment. Where the approval settings stop the run, its takes are listened to
+   *  in the sound workshop first. `at`: the frame of a place that was only just made. */
+  const make = useCallback(async (goal: Goal, words: string, at?: number): Promise<boolean> => {
+    const { view, onError, t } = live.current;
     try {
-      const run = await startStudioRun(await chosenWorkflow("sfx", "prompt"), { prompt: words.trim() });
+      const frame = at ?? heardAt(goal), seen = await view(frame);
+      if (!seen) throw new Error(t("没有截到场景的画面，请等画面显示出来再试。"));
+      const picture = await uploadAgentAttachment(pictureFile(seen, `F${frame}.png`));
+      const run = await startStudioRun(await chosenWorkflow("sfx", "prompt"), { prompt: words.trim(), attachments: toAttachmentPayloads([picture]) });
       const before = Object.entries(storedGoals()).filter(([, one]) => goalKey(one) !== goalKey(goal));
       storeGoals({ ...Object.fromEntries(before), [run.id]: goal });
       setMaking((old) => ({ ...Object.fromEntries(Object.entries(old).filter(([, one]) => goalKey(one.goal) !== goalKey(goal))), [run.id]: { run: run.id, goal, state: "making" } }));
@@ -179,7 +194,7 @@ export function useSceneSounds({ studio, shown, onNotice, onError }: {
       onError(t("声音没有开始做：{reason}", { reason: error instanceof Error ? error.message : String(error) }));
       return false;
     }
-  }, []);
+  }, [heardAt]);
 
   /** The kept takes go where they were wanted. */
   const settle = useCallback((goal: Goal, sounds: LibrarySound[]) => {

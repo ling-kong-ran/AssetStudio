@@ -1,5 +1,6 @@
 """A question to a dialogue model behind an API key: the words of the provider and of the model reach the person."""
 import asyncio
+import base64
 import json
 
 import httpx
@@ -16,6 +17,7 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from dialogue_channel import answers
 from other_programs import installed
+from scene_fixtures import shown
 
 KEY = "sk-secret-0123456789"
 REFUSED = json.dumps({"error": {"message": f"this model does not support image input (key {KEY})"}})
@@ -99,12 +101,14 @@ def test_an_edit_of_a_scene_nobody_can_read_is_an_error_of_the_edit(provider, tm
     store = set_up(Store(tmp_path / "library"))
     provider(200, {"choices": [{"finish_reason": "stop", "message": {"content": "I would rather not."}}]})
     with pytest.raises(input_checks.InputError, match="I would rather not."):
-        scene_director.plan_scene_edit(store, "softer", {"actors": []}, 0, {}, issues=[], sounds=[])
+        scene_director.plan_scene_edit(store, "softer", {"actors": []}, 0, {}, issues=[], sounds=[], pictures=[])
     given = {"frames": 30, "fps": 30, "at": 0, "instruction": "softer", "actors": [], "items": [], "audioClips": []}
     web = TestClient(create_app(store, "token"), headers={"Authorization": "Bearer token"})
-    refused = web.post("/production/scene/ai-frame-edit", json=given)
+    refused = web.post("/production/scene/ai-frame-edit", json={**given, "pictures": shown(0)})
     assert refused.status_code == 422 and "I would rather not." in refused.text
-    told = asyncio.run(create_compact_mcp(store).call_tool("scene", {"action": "ai_frame_edit", "params": given}))
+    (tmp_path / "view.png").write_bytes(base64.b64decode(shown(0)[0]["image"].split(",")[1]))
+    told = asyncio.run(create_compact_mcp(store).call_tool("scene", {"action": "ai_frame_edit", "params": {
+        **given, "pictures": [{"frame": 0, "image_path": str(tmp_path / "view.png")}]}}))
     assert "SCENE_EDIT_PLAN" in str(told) and "I would rather not." in str(told)
 
 
@@ -113,7 +117,7 @@ def test_an_edit_without_a_usable_change_goes_back_with_the_reason(monkeypatch, 
     asked = answers(monkeypatch, {"patches": []}, {"patches": ["louder"]}, {"patches": [louder]})
 
     def plan():
-        return scene_director.plan_scene_edit(Store(tmp_path / "library"), "louder steps", {"audioClips": [{"id": "steps"}]}, None, {}, issues=[], sounds=[])
+        return scene_director.plan_scene_edit(Store(tmp_path / "library"), "louder steps", {"audioClips": [{"id": "steps"}]}, None, {}, issues=[], sounds=[], pictures=[])
 
     assert plan() == [louder]
     assert len(asked) == 3 and all("louder steps" in question.text for question in asked)

@@ -24,6 +24,7 @@ from ...sound_design import deal, library
 from ...store import Problem, inspect_glb_bytes_meta
 from ...vfx import api as vfx_api, item as vfx_item
 from ...vfx.compile import compile_design
+from ...vfx_textures import data_url
 from .. import gates
 from ..types import InterruptItem, InterruptRequest, ResumeDecision, State
 
@@ -812,6 +813,9 @@ def edit_frames(state: State) -> dict[str, Any]:
             "items": copy.deepcopy(scene.get("items") or []),
             "audioClips": copy.deepcopy(scene.get("audioClips") or []),
         }
+        shown = state["frames"]  # as they were judged
+        payload["pictures"] = [{"frame": row["frame"], "image": data_url(Path(row["imagePath"]).read_bytes())}
+                               for row in [row for row in shown if row["frame"] == frame] or shown]
         if edit_issues:
             payload["issues"] = edit_issues
         for key in ("selectedItemId", "selectedActorId", "selectedAudioId"):

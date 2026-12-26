@@ -16,6 +16,7 @@ class MotionState(TypedDict, total=False):
     style: str | None
     presetId: str
     videoPrompt: str
+    pictures: list[dict[str, Any]]  # what the person sent along with `prompt` or `videoPrompt` (references.workshop_pictures)
     videoPath: str
     seconds: int
     videoMedia: dict[str, Any]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from .. import designing, input_checks, motion_doc, motion_edit, motion_layer, production
 from ..i18n import tr
@@ -63,15 +63,18 @@ def pictures(design: dict | None, solved_or_motion: Solved | Motion, folder: Pat
     return {"filmPath": str(film), "sheetPath": str(sheet), "moments": rows, "seconds": round((motion.frames - 1) / FPS, 2)}
 
 
-def from_words(store: Any, prompt: str, *, in_place: bool = False) -> dict[str, Any]:
-    """A new motion in one go: designed, looked at once by the model, and measured."""
-    made = planning.plan(store, prompt)
+def from_words(store: Any, prompt: str, *, sent: Sequence[dict[str, Any]] = (), in_place: bool = False) -> dict[str, Any]:
+    """A new motion in one go: designed after what was sent along (`sent`, rows of references.workshop_pictures), looked at once by the
+    model, and measured."""
+    references = designing.references(sent)
+    made = planning.plan(store, prompt, pictures=references)
     solved, found = checked(made["design"], {}, store)
     with tempfile.TemporaryDirectory(prefix="motion_") as folder:
         shown = pictures(made["design"], solved, Path(folder), "motion")
         looked = planning.plan(
             store, prompt, previous=made["design"], change=planning.LOOK, looking=True, found=[str(one) for one in found],
-            pictures=[designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes(), "current") for row in shown["moments"]])
+            pictures=[*references, *(designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes(), "current")
+                                     for row in shown["moments"])])
     if not looked["kept"]:
         made = {**looked, "name": made["name"]}
     if in_place:

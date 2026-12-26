@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { soundField, soundOption } from "../src/sfx/labels";
 import type { SoundDesign, SoundFormat } from "../src/sfx/model";
@@ -288,6 +289,10 @@ test("写一句话要一个声音：先占住这一帧，做好并留下后自�
   await expect(missing(page)).toHaveCount(1);
   const place = /F\d+/.exec((await missing(page).getAttribute("aria-label")) ?? "")![0];
   await expect.poll(() => started.map((one) => one.input.prompt)).toEqual(["铁门在身后重重关上"]);
+  // What is seen at that moment goes along, and the time line stays where it was.
+  const [seen] = started[0].input.attachments as { kind: string; name: string; path: string }[];
+  expect([seen.kind, seen.name]).toEqual(["image", `F${Number(place.slice(1))}.png`]);
+  expect(readFileSync(seen.path).subarray(1, 4).toString()).toBe("PNG");
   const inspector = page.locator(".dr.sd .insp");
   await expect(inspector.getByRole("status")).toContainText("正在做");
   run.pending = 1;

@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import time
+from types import SimpleNamespace
 
 import httpx
 import numpy as np
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
+import short_film
 from limits_fixture import changed
 from other_programs import installed
 from core_daemon import agent_files, ai, live_turns, studio_agent
@@ -19,6 +21,7 @@ from core_daemon.ai.agent import Reply
 from core_daemon.api import create_app
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
+from core_daemon.workflow import api as workflow_api
 
 
 @pytest.fixture
@@ -145,9 +148,64 @@ def test_a_missing_attachment_is_named_and_nothing_is_sent(store, model, client,
     assert said.status_code == 422 and "my sketch" in said.text and "box.png" not in said.text
     for given in (files, [{"name": "no path"}], "box.png"):
         with pytest.raises(Problem) as refused:
-            agent_files.attachment_lines(store, given)
+            agent_files.attachment_lines(store, given, tmp_path)
         assert refused.value.status == 422
-    assert not sent and agent_files.attachment_lines(store, None) == []
+    assert not sent and agent_files.attachment_lines(store, None, tmp_path) == []
+
+
+def test_an_agent_program_finds_the_pictures_and_the_moments_of_a_video_in_its_folder(store, tmp_path):
+    film = short_film.write(store.exports / "agent_attachments" / "jump.mp4")
+    files = [staged(store, "box.png"), {"name": "jump.mp4", "path": str(film), "kind": "video"}, staged(store, "notes.txt", b"height 3 m")]
+    folder = tmp_path / "session"
+    folder.mkdir()
+    (folder / "own.png").write_bytes(b"what the session drew")
+    [lines] = agent_files.attachment_lines(store, files, folder)
+    there = {path.name: path for path in folder.iterdir()}
+    moments = sorted(name for name in there if name.startswith("attachment_2_"))
+    assert set(there) == {"own.png", "attachment_1.png", *moments} and len(moments) > 3
+    assert "attachment_2_0.00s.png" in moments and all(str(there[name]) in lines for name in ("attachment_1.png", *moments))
+    assert all(row["path"] in lines for row in files), "a tool still takes the file itself"
+    assert Image.open(there["attachment_1.png"]).size == (64, 48) == Image.open(there[moments[0]]).size
+    first, last = (np.asarray(Image.open(there[name]).convert("L"), float).mean(0).argmax() for name in (moments[0], moments[-1]))
+    assert first < 10 < 40 < last, "the moments are those their names say"
+    # The next message of the same conversation has other files.
+    agent_files.attachment_lines(store, files[2:], folder)
+    assert [path.name for path in folder.iterdir()] == ["own.png"]
+
+
+@pytest.mark.parametrize("protocol", DONE)
+def test_a_model_behind_an_api_key_is_shown_the_moments_of_a_video(store, model, protocol):
+    sent = model(protocol, DONE[protocol], DONE[protocol])
+    film = {"name": "jump.mp4", "path": str(short_film.write(store.exports / "agent_attachments" / "jump.mp4")), "kind": "video"}
+    studio_agent.run_studio_agent(store, message="what happens here", context={"attachments": [film]})
+    texts, pictures = seen(protocol, sent[0])
+    assert len(pictures) > 3 and f"{film['path']} (a video, shown as {len(pictures)} pictures, at 0.00, " in texts[0]
+    # A later message shows it again, whole or not at all.
+    history = [{"role": "user", "content": "what happens here", "attachments": [film], "shownTo": SHOWN}, {"role": "assistant", "content": "a jump"}]
+    asked = studio_agent.run_studio_agent(store, message="and then", history=history)
+    again = len(everything(protocol, sent[1])[1])
+    left = [note["summary"] for note in asked["toolLogs"]]
+    assert again == len(pictures) and not left if len(pictures) <= const("told.chat_pictures") else not again and "jump.mp4" in left[0]
+
+
+def test_a_sound_ordered_in_the_chat_gets_the_files_it_belongs_to(store, model, monkeypatch, tmp_path):
+    ordered = []
+    monkeypatch.setattr(workflow_api, "services", lambda _s: SimpleNamespace(runtime=SimpleNamespace(
+        start=lambda kind, given, title: ordered.append((kind, given)) or {"run_id": "r"})))
+    film = {"name": "jump.mp4", "path": str(short_film.write(store.exports / "agent_attachments" / "jump.mp4")), "kind": "video"}
+    call = lambda paths: {"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "c", "function": {  # noqa: E731
+        "name": "start_sound_task", "arguments": json.dumps({"prompt": "the landing", "attachments": paths})}}]}}]}
+    secret = tmp_path / "secret.png"
+    Image.new("RGB", (9, 9)).save(secret)
+    orders = ([film["path"]], [], [str(secret)])
+    model("openai", *(said for paths in orders for said in (call(paths), DONE["openai"])))
+    for _ in orders:
+        answer = studio_agent.run_studio_agent(store, message="a sound for this", context={"attachments": [film]})
+    (kind, given), (_, bare) = ordered
+    [sent] = given["attachments"]
+    assert kind == "sfx.make" and sent["kind"] == "video" and sent["name"].endswith("jump.mp4")
+    assert open(sent["path"], "rb").read() == open(film["path"], "rb").read() and "attachments" not in bare
+    assert not answer["toolLogs"][-1]["ok"], "a file from elsewhere is refused"
 
 
 SHOWN = {"id": "own", "model": "talker"}
@@ -260,10 +318,25 @@ def test_a_model_that_refuses_an_earlier_picture_leaves_a_way_on(store, model, s
     assert f"HTTP {status}：no image input" in said and ("box.png" in said and "清空对话" in said) == told
 
 
-def test_a_local_agent_is_given_the_files_of_earlier_messages_and_the_lost_ones_are_named(store, monkeypatch):
+def test_a_local_agent_sees_the_video_of_an_earlier_message(store, monkeypatch, tmp_path):
     asked = []
     installed(monkeypatch, "codex")
-    monkeypatch.setattr(ai, "run_agent", lambda _ctx, instruction, **_: asked.append(instruction) or Reply(
+    monkeypatch.setattr(ai, "run_agent", lambda _ctx, instruction, **_: asked.append(instruction(tmp_path)) or Reply(
+        "ok", ai.Helper("program", "codex", "Codex"), []))
+    film = short_film.write(store.exports / "agent_attachments" / "jump.mp4")
+    said = before(store, "box.png", content="like these", shown=None)
+    said[0]["attachments"].append({"name": "jump.mp4", "path": str(film), "kind": "video"})
+    studio_agent.run_studio_agent(store, message="now higher", history=said, context={"attachments": [staged(store, "new.png")]})
+    there = {path.name: path for path in tmp_path.glob("*.png")}
+    moments = sorted(name for name in there if name.startswith("earlier_"))
+    assert set(there) == {"attachment_1.png", *moments} and len(moments) > 3
+    assert str(film) in asked[0] and all(asked[0].count(str(there[name])) == 1 for name in there)
+
+
+def test_a_local_agent_is_given_the_files_of_earlier_messages_and_the_lost_ones_are_named(store, monkeypatch, tmp_path):
+    asked = []
+    installed(monkeypatch, "codex")
+    monkeypatch.setattr(ai, "run_agent", lambda _ctx, instruction, **_: asked.append(instruction(tmp_path)) or Reply(
         "ok", ai.Helper("program", "codex", "Codex"), [{"tool": "x", "ok": True, "summary": ""}]))
     stopped = before(store, "hull.glb", "lost.png", content="import these", shown=None)
     (store.exports / "agent_attachments" / "lost.png").unlink()
