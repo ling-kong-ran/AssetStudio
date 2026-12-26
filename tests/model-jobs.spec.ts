@@ -30,10 +30,14 @@ const session = {
 test("任务抽屉列出单图建模，断了的可以接着做，做的过程看得到日志", async ({ page }) => {
   let jobs: object[] = [delivered, stopped];
   const asked: string[] = [];
+  const logs: string[] = [];
   await page.route(JOBS, (r) => r.fulfill({ json: { ok: true, jobs } }));
   await page.route(JOBS + "/**", (r) => {
     const { pathname } = new URL(r.request().url());
-    if (pathname.endsWith("/log")) return r.fulfill({ json: { ok: true, exists: true, content: "正在读取原图", lines: 1 } });
+    if (pathname.endsWith("/log")) {
+      logs.push(pathname.split("/jobs/")[1].split("/")[0]);
+      return r.fulfill({ json: { ok: true, exists: true, content: "正在读取原图", lines: 1 } });
+    }
     asked.push(`${r.request().method()} ${pathname.split("/agent-model/")[1]}`);
     jobs = [session, ...jobs];
     return r.fulfill({ json: { ok: true, job: session } });
@@ -57,4 +61,5 @@ test("任务抽屉列出单图建模，断了的可以接着做，做的过程�
   expect(asked).toEqual([`POST jobs/${STOPPED}/retry`]);
   await panel.getByRole("button", { name: "查看日志" }).click();
   await expect(page.getByRole("dialog", { name: "Agent 运行日志" })).toContainText("正在读取原图");
+  expect([...new Set(logs)]).toEqual([SESSION]); // a job without a log is not asked for one
 });

@@ -805,7 +805,12 @@ export default function ModelStudio({
 
     let alive = true;
     const jobId = activeMasterJob.id;
+    const hasLog = activeMasterJob.hasLog;
     const fetchLog = async () => {
+      if (!hasLog) {
+        setMasterJobEvents([]);
+        return;
+      }
       try {
         const res = await apiJson<{ content?: string; exists?: boolean }>(
           `/production/agent-model/jobs/${encodeURIComponent(jobId)}/log?tail=220`,
@@ -835,7 +840,7 @@ export default function ModelStudio({
       window.clearInterval(logTimer);
       window.clearInterval(clockTimer);
     };
-  }, [activeMasterJob?.id, activeMasterJob?.stage, masterJobRunning, masterJobWasRunningId, dismissedMasterJobId]);
+  }, [activeMasterJob?.id, activeMasterJob?.stage, activeMasterJob?.hasLog, masterJobRunning, masterJobWasRunningId, dismissedMasterJobId]);
 
   const masterJobLiveTurn = useMemo<AgentLiveTurn | null>(() => {
     if (!activeMasterJob || dismissedMasterJobId === activeMasterJob.id) return null;
