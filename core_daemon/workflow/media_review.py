@@ -84,11 +84,13 @@ class Review:
     reviewer: bool
     skipped: str
     identity: str
+    program_only: bool
 
     def absence(self) -> dict:
         return {"decision": "skipped", "note": self.skipped, "mime": self.mime}
 
-    def assess(self, path: Path, *, count: int, rate: int, goal: str, scope: str, views: dict[str, Path | bytes] | None = None) -> dict:
+    def assess(self, path: Path, *, count: int, rate: int, goal: str, scope: str,
+               views: dict[str, Path | bytes] | None = None, position: int = 0) -> dict:
         """Evidence bound to the submitted bytes and exact time base. A returned observation is not a playback receipt."""
         if self.skipped:
             return self.absence()
@@ -108,15 +110,16 @@ class Review:
             'you could not), "start" and "end" (seconds of the relevant interval, null when unavailable), "correction" (specific '
             'change and what to preserve for revise, otherwise empty string). Write descriptions in the language of the goal. '
             f"Goal: {json.dumps(goal, ensure_ascii=False)}")
-        key = json.dumps([instruction, hashes, self.reviewer, self.identity], sort_keys=True)
+        key = json.dumps([instruction, hashes, self.reviewer, self.identity, self.program_only], sort_keys=True)
 
         def ask():
             answer = ai.ask(self.ctx, instruction, lambda raw: _checked(raw, seconds), files=files, review=self.reviewer,
-                            media=True, identity=self.identity)
+                            media=True, identity=self.identity, program_only=self.program_only)
             return {**answer.value, "by": answer.by.label, "model": answer.by.model}
 
         try:
-            result = gates.kept_charge(self.ctx, "media-review:" + hashlib.sha256(key.encode()).hexdigest(), ask)
+            cache_key = "media-review:" + hashlib.sha256(key.encode()).hexdigest()
+            result = gates.kept_charge(self.ctx, cache_key, ask, position=position)
         except Problem as exc:
             if exc.code != "MEDIA_UNSUPPORTED":
                 raise
@@ -136,16 +139,16 @@ class Review:
                 "note": note, **({"videoPath": str(path)} if self.mime == VIDEO else {})}
 
 
-def prepare(ctx, mime: str, *, given: bool = False, reviewer: bool = False) -> Review:
+def prepare(ctx, mime: str, *, given: bool = False, reviewer: bool = False, program_only: bool = False) -> Review:
     """Probe before doing work or asking for an answer. A supplied design can run entirely offline."""
     reason, identity = "", ""
     if given:
         reason = tr("使用已有方案，未调用模型")
     else:
         try:
-            types = ai.media_types(ctx, review=reviewer)
+            types = ai.media_types(ctx, review=reviewer, program_only=program_only)
             if mime in types:
-                identity = ai.media_identity(ctx, review=reviewer)
+                identity = ai.media_identity(ctx, review=reviewer, program_only=program_only)
         except Problem as exc:
             reason = str(exc)
         else:
@@ -157,7 +160,7 @@ def prepare(ctx, mime: str, *, given: bool = False, reviewer: bool = False) -> R
     else:
         skipped = ""
         ctx.log(tr("正在将每条完整录音交给模型听审") if mime == AUDIO else tr("正在生成完整视频交给模型复核"))
-    return Review(ctx, mime, reviewer, skipped, identity)
+    return Review(ctx, mime, reviewer, skipped, identity, program_only)
 
 
 def goal(state: dict, change: str, automatic: bool) -> str:

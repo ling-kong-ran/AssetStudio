@@ -34,13 +34,22 @@ UNAVAILABLE = {**ACCEPT, "decision": "unavailable", "observation": "no stream", 
 @pytest.fixture
 def reviewer(monkeypatch):
     channel = SimpleNamespace(key="one", requests=[], response=ACCEPT)
-    monkeypatch.setattr(ai, "media_types", lambda ctx, review: {media.AUDIO, media.VIDEO, "image/png"})
-    monkeypatch.setattr(ai, "media_identity", lambda ctx, review: channel.key)
+
+    def types(ctx, review, program_only):
+        assert review is program_only
+        return {media.AUDIO, media.VIDEO, "image/png"}
+
+    def identity(ctx, review, program_only):
+        assert review is program_only
+        return channel.key
+
+    monkeypatch.setattr(ai, "media_types", types)
+    monkeypatch.setattr(ai, "media_identity", identity)
 
     def ask(ctx, instruction, check, **options):
         channel.requests.append((instruction, options))
         if options.get("media"):
-            assert options["identity"] == channel.key
+            assert options["identity"] == channel.key and options["program_only"] is options["review"]
             data = channel.response
         else:
             assert options["agent"] and options["review"]
@@ -101,7 +110,7 @@ def test_no_failed_take_can_be_accepted_by_autopilot(ctx, reviewer):
 
 @pytest.mark.parametrize("name", ["listen twice at 1 and 2", "do not listen", "renamed"])
 def test_a_picture_only_transport_cannot_claim_listening(ctx, reviewer, monkeypatch, name):
-    monkeypatch.setattr(ai, "media_types", lambda ctx, review: {"image/png"})
+    monkeypatch.setattr(ai, "media_types", lambda ctx, review, program_only: {"image/png"})
     row, = sounds.render(sound(takes=1, prompt=name))["preview"]
     assert not reviewer.requests and media.decision(row) == "skipped" and "未做声音听审" in media.summary("", row)
 
@@ -161,14 +170,17 @@ def test_effect_feedback_returns_without_a_reference_video_and_stops_at_the_budg
     assert effects.judge_confirm(state)["action"] == "retain"
 
 
-def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ctx, tmp_path, reviewer):
+def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ctx, tmp_path, reviewer, monkeypatch):
+    monkeypatch.setattr(assemble.gates, "task_id", lambda: "highpoly-task")
     reviewer.response = REVISE
     state = state_of(tmp_path, {"wall": WALL}, prompt="a vertical slab")
     state.update(assemble.join(state))
     state.update(assemble.render(state))
+    assemble.highpoly(state)  # Re-enter the same task after receiving the two answers.
     state.update(assemble.highpoly(state))
     (_, movie), (instruction, stills) = reviewer.requests
-    assert movie["review"] and set(movie["files"]) == {"preview.mp4", *(f"{name}.png" for name in assemble.ANGLES)}
+    assert movie["review"] and movie["program_only"]
+    assert set(movie["files"]) == {"preview.mp4", *(f"{name}.png" for name in assemble.ANGLES)}
     check_movie(state["verdict"]["mediaReview"], movie)
     assert "smooth it" in instruction and "preview.mp4" not in stills["files"]
     assert assemble.judge_highpoly(state)["selectedParts"] == ["wall"]

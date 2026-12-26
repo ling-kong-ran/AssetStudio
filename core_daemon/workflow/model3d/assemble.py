@@ -593,9 +593,10 @@ def _on_white(rgba: np.ndarray) -> Image.Image:
 def _view(path: Path, modules: bool):
     if modules:
         from ...inspection_rays import Inspector
-        return Inspector(path).frame
+        inspector = Inspector(path)
+        return inspector.frame, inspector
     from functools import partial
-    return partial(quality_render.orbit_frame, quality_render.load_scene(path)[0])
+    return partial(quality_render.orbit_frame, quality_render.load_scene(path)[0]), None
 
 
 def render(state: dict[str, Any]) -> dict[str, Any]:
@@ -614,7 +615,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
         saved=save_stage(ctx,state,surface,"render")
         assembly={**assembly,"assetId":saved["id"],"glbPath":str(surface),"surfaceLayers":stats}
         updated["assembly"]=assembly
-    view = _view(Path(assembly["glbPath"]), bool(state.get("modulePlan")))
+    view, inspector = _view(Path(assembly["glbPath"]), bool(state.get("modulePlan")))
     paths: dict[str, str] = {}
     for name, (az, el) in ANGLES.items():
         frame = view(az, el, size=512)
@@ -880,12 +881,12 @@ def _best_assembly(state: dict[str, Any]) -> dict[str, Any]:
 
 def _turntable(ctx, state, views):
     """A full orbit in the same coordinates and diffuse lighting as the six inspection views."""
-    review = media_review.prepare(ctx, media_review.VIDEO, reviewer=True)
+    review = media_review.prepare(ctx, media_review.VIDEO, reviewer=True, program_only=True)
     if review.skipped:
         return review.absence()
     fps, seconds = 20, 3  # timing of one presentation turn
     count = fps * seconds
-    view = _view(Path(state["assembly"]["glbPath"]), bool(state.get("modulePlan")))
+    view, _ = _view(Path(state["assembly"]["glbPath"]), bool(state.get("modulePlan")))
     pictures = (_on_white(view(360 * frame / count, ANGLES["front"][1], size=512).rgba) for frame in range(count))
     path = media_review.movie(ctx, ctx.new_dir() / "orbit.mp4", pictures, count, fps)
     return review.assess(path, count=count, rate=fps, goal=state.get("prompt", ""), views=views,
@@ -987,18 +988,25 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
 
     from . import material_source
 
-    with material_source.during_review(state, _ctx() if collective else None):
-        verdict = ai.ask(
-            _ctx(), instruction + (
-                "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
-                if renders.get("conceptCamera") else ""), validate,
-            files=files, review=True, agent=True,
-            schema=_highpoly_schema(
-                part_ids,
-                collective=collective,
-                allow_changes=correct,
-                allow_palette_patch=has_palette,
-            )).value
+    ctx = _ctx()
+
+    def judge():
+        with material_source.during_review(state, ctx if collective else None):
+            return ai.ask(
+                ctx, instruction + (
+                    "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
+                    if renders.get("conceptCamera") else ""), validate,
+                files=files, review=True, agent=True,
+                schema=_highpoly_schema(
+                    part_ids,
+                    collective=collective,
+                    allow_changes=correct,
+                    allow_palette_patch=has_palette,
+                )).value
+
+    # The node's own cap check covers only the first call, which can be the orbit.
+    verdict = (judge() if reviewed["decision"] == "skipped" else
+               gates.kept_charge(ctx, f"highpoly:{gates.task_id()}", judge))
     verdict = _checked_verdict(state, verdict)
     verdict["mediaReview"] = reviewed
     if reviewed["decision"] in ("revise", "unavailable"):
