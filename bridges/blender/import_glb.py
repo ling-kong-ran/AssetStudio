@@ -1,4 +1,10 @@
-"""Blender worker, invoked with --background --factory-startup --disable-autoexec."""
+"""Blender worker, invoked with --background --factory-startup --disable-autoexec.
+
+    source output report asset_id [--verify-fbx] [--materials-apart]
+
+--verify-fbx       an FBX in the axes of Unreal, which is opened again to see that nothing of it is lost
+--materials-apart  the project shows the FBX with materials that are files of their own (core_daemon/materials_apart.py): no pictures go into
+                   it, the colours of its points are light as in the GLB, and the report says which material of the GLB each one is"""
 import json
 import math
 from pathlib import Path
@@ -10,7 +16,8 @@ import bpy
 
 args = sys.argv[sys.argv.index("--") + 1:]
 source, output, report, asset_id = args[:4]
-verify_fbx = args[4:] == ["--verify-fbx"]
+verify_fbx, materials_apart = "--verify-fbx" in args[4:], "--materials-apart" in args[4:]
+MARK = "assetstudio_material"  # as in core_daemon/materials_apart.py
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.render.fps = 30
 with open(source, "rb") as glb:
@@ -23,6 +30,16 @@ if Path(output).suffix == ".fbx" and "disable_bone_shape" in bpy.ops.import_scen
 result = bpy.ops.import_scene.gltf(filepath=source, **import_options)
 if "FINISHED" not in result or not bpy.context.scene.objects:
     raise RuntimeError("GLB did not produce scene objects")
+if materials_apart:
+    # Where surfaces with and without coloured points share a material, the importer has made two of it.
+    first = {}
+    for material in bpy.data.materials:
+        if MARK in material:
+            first.setdefault(material[MARK], material)
+    for material in list(bpy.data.materials):
+        if MARK in material and first[material[MARK]] != material:
+            material.user_remap(first[material[MARK]])
+            bpy.data.materials.remove(material)
 objects = list(bpy.context.scene.objects)
 for number, obj in enumerate(objects):
     obj["assetstudio_source"] = asset_id
@@ -52,6 +69,10 @@ else:
             split_actions = False
             bpy.context.scene.frame_start = math.floor(min(a.frame_range[0] for a in bpy.data.actions))
             bpy.context.scene.frame_end = math.ceil(max(a.frame_range[1] for a in bpy.data.actions))
+    if materials_apart:
+        counts["materialNames"] = {material.name: material[MARK] for material in bpy.data.materials if material.users}
+        # The materials beside it have pictures of bumps: without tangents those are lit from the wrong side.
+        export_options.update(colors_type="LINEAR", use_tspace=True)
     result = bpy.ops.export_scene.fbx(
         filepath=output, path_mode="COPY", embed_textures=True, add_leaf_bones=False,
         bake_anim_use_all_actions=split_actions, bake_anim_use_nla_strips=split_actions,

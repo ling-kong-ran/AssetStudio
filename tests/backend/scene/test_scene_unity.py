@@ -24,8 +24,9 @@ from core_daemon import engine_projects
 from core_daemon.engine_place import unity_text
 from core_daemon.scene_design import engines
 from core_daemon.scene_design.engines import unity, unity_parts, unity_timeline
-from core_daemon.scene_design.engines.unity_files import SURFACE, Ref
-from core_daemon.scene_design.engines.unity_materials import Materials
+from core_daemon.unity import pipeline
+from core_daemon.unity.files import SURFACE
+from core_daemon.unity.materials import OWN, URP_LIT, VERSIONED, Materials
 from core_daemon.scene_design.glb import Glb
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.edits import read_glb_bytes
@@ -81,7 +82,7 @@ def assets(root: Path) -> dict[str, Path]:
     return found
 
 
-UNITYS_OWN = {*unity_parts.SCRIPTS.values(), *unity_timeline.SCRIPTS.values(), unity_parts.URP_LIT.guid, "0000000000000000f000000000000000", "0000000000000000e000000000000000"}
+UNITYS_OWN = {*unity_parts.SCRIPTS.values(), *unity_timeline.SCRIPTS.values(), URP_LIT.guid, VERSIONED, "0000000000000000f000000000000000", "0000000000000000e000000000000000"}
 
 
 @needs_blender
@@ -189,7 +190,7 @@ def test_a_material_says_in_unity_what_it_says_in_the_app():
     glb.material(name="Glass", alphaMode="BLEND", pbrMetallicRoughness={"baseColorFactor": [1, 1, 1, .5], "metallicFactor": 0})
     for urp in (True, False):
         files: dict[str, bytes] = {}
-        worn = Materials(read_glb_bytes(glb.bytes()), "models/x", "x", urp=urp, surface=Ref(4800000, "a" * 32, 3), put=lambda path, content, how: files.setdefault(path, content) and f"{len(files):032x}",
+        worn = Materials(read_glb_bytes(glb.bytes()), "models/x", "x", urp=urp, put=lambda path, content, how: files.setdefault(path, content) and f"{len(files):032x}",
                          named=lambda group, key, wanted: re.sub(r"^\d|\W", "", key), shines=lambda index: .5)
         refs = worn.all({"m0": (0, False), "m1": (1, False), "m2": (2, False), "m3": (3, False), "m3.001": (3, True)})
         assert len({ref.guid for ref in refs.values()}) == 5 and {ref.file for ref in refs.values()} == {SURFACE}
@@ -200,11 +201,11 @@ def test_a_material_says_in_unity_what_it_says_in_the_app():
         assert [*rows] == [250, round(128 * .4), round(40 * .25)]  # Unity has no factor beside such a picture
         assert numbers(lamp, "- _EmissionColor")[:3] == pytest.approx([3, 1.5, 0]) and "_EMISSION" in lamp and worn.lost["Lamp / 🏮"] == {"KHR_materials_sheen"}
         # Not lit: black that shines by itself, from both sides, cut out where the picture is thin.
-        assert numbers(sign, "- _BaseColor")[:3] == [0, 0, 0] and value(sign, "m_Shader").count("a" * 32) and value(sign, "m_CustomRenderQueue") == "2450" and float(value(sign, "- _Cutoff")) == .3
+        assert numbers(sign, "- _BaseColor")[:3] == [0, 0, 0] and value(sign, "m_Shader").count(OWN.guid) and value(sign, "m_CustomRenderQueue") == "2450" and float(value(sign, "- _Cutoff")) == .3
         assert re.search(r"_EmissionMap:\n(?:.*\n)? +m_Scale: \{x: 2, y: 4\}\n +m_Offset: \{x: 0.25, y: -3.5\}", sign)
         assert value(glass, "m_CustomRenderQueue") == "3000" and numbers(glass, f"- {names[0]}")[3] == .5
-        assert (unity_parts.URP_LIT.guid in crate) is urp and "a" * 32 in files["models/x/Glasspainted.mat"].decode()
-        assert ("a" * 32 in glass) is urp  # what can be seen through has a shadow in the app, and none with the shader of URP
+        assert (URP_LIT.guid in crate) is urp and OWN.guid in files["models/x/Glasspainted.mat"].decode()
+        assert (OWN.guid in glass) is urp  # what can be seen through has a shadow in the app, and none with the shader of URP
 
 
 def test_the_look_of_a_project_does_not_come_into_the_picture():
@@ -266,14 +267,14 @@ def test_a_second_delivery_updates_in_place_and_follows_the_pipeline_of_the_proj
     changed["actors"] = [{**made["actors"][1], "name": "Lantern", "x": 3}, actor("c", crate, name="Crate", z=2)]
     changed["set"] = {**made["set"], "ground": {"material": {"color": "#406030", "rough": 1, "metal": 0}, "size": 40}, "solids": [
         {"solid": {"shape": "box", "size": [3, 2, .2], "edge": 0, "uneven": 0, "seed": 1, "material": {"color": "#a03020", "rough": .6, "metal": 0}}, "places": [{"at": [0, 0, -2]}]}]}
-    for title, project, urp in (("built in", {}, False), ("urp", {"pipeline": unity_parts.SCRIPTS["Pipeline"]}, True)):
+    for title, project, urp in (("built in", {}, False), ("urp", {"pipeline": pipeline.PIPELINE_SCRIPT}, True)):
         game = game_of(tmp_path / title, **project)
         engine_projects.approve(store, game)
         send = lambda made: engines.send(store, made, "unity", str(game), title="Yard", ident="scene-1")
         first = send(made)
         folder = Path(first["path"])
         files = {file.relative_to(folder).as_posix(): file.read_text(encoding="utf-8") for file in folder.rglob("*") if file.suffix in (".mat", ".prefab", ".meta")}
-        assert (unity_parts.URP_LIT.guid in "".join(files.values())) is urp and ("set/look.asset" in {file.relative_to(folder).as_posix() for file in folder.rglob("*")}) is urp
+        assert (URP_LIT.guid in "".join(files.values())) is urp and ("set/look.asset" in {file.relative_to(folder).as_posix() for file in folder.rglob("*")}) is urp
         # What the project does not have or has switched off is said.
         assert any("HDR" in note for note in first["notes"]) is urp and ("Built-in" in (folder / "README.md").read_text(encoding="utf-8")) is not urp
         assert send(made)["reused"] and (game / "Assets/AssetStudioScenes/Runtime/StudioSet.cs").is_file() and (game / "Assets/AssetStudioVfx/Player").is_dir()

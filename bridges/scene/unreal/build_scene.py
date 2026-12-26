@@ -12,44 +12,31 @@ ASSETSTUDIO_ANSWER: {"assets": [{"path", "class"}]} or {"error": text}.
 import hashlib
 import json
 import os
+import runpy
 import traceback
 from pathlib import Path
 
 import unreal
 
 HERE = Path(__file__).resolve().parent
+SHARED = runpy.run_path(str(HERE / "unreal_materials.py"))  # not imported, or an editor that stays open would keep that of another delivery
+LIBRARY, MATERIALS, TOOLS, bring, called, complete, give, linear, loaded, package, put_right, there = (SHARED[name] for name in (
+    "LIBRARY", "MATERIALS", "TOOLS", "bring", "called", "complete", "give", "linear", "loaded", "package", "put_right", "there"))
+
 RECORD = HERE / "built.json"  # what it made when it was run by hand
-LIBRARY = unreal.EditorAssetLibrary
-MATERIALS = unreal.MaterialEditingLibrary
 LEVELS = unreal.EditorLoadingAndSavingUtils
-TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 AT_FRAME = unreal.MovieSceneTimeUnit.DISPLAY_RATE
 TICK = unreal.MovieSceneTimeUnit.TICK_RESOLUTION
 EVEN = unreal.MovieSceneKeyInterpolation.LINEAR
 
 
 # ----------------------------------------------------------------------------------------------------------------- small things
-def give(thing, **values):
-    for name, value in values.items():
-        thing.set_editor_property(name, value)
-    return thing
-
-
 def vector(values):
     return unreal.Vector(*values)
 
 
 def turned(values):
     return unreal.Rotator(roll=values[0], pitch=values[1], yaw=values[2])
-
-
-def linear(values):
-    return unreal.LinearColor(*values)
-
-
-def package(path):
-    """The path of an asset without the name of the object in it."""
-    return path.partition(".")[0]
 
 
 def digest(path):
@@ -59,34 +46,7 @@ def digest(path):
     return next((hashlib.sha256(file.read_bytes()).hexdigest() for file in files if file.is_file()), None)
 
 
-def there(folder):
-    return {str(path) for path in LIBRARY.list_assets(folder, recursive=True)} if LIBRARY.does_directory_exist(folder) else set()
-
-
-def loaded(path):
-    asset = unreal.load_asset(path)
-    if not asset:
-        raise RuntimeError(f"Unreal could not load {path}. The log of the project says why.")
-    return asset
-
-
 # --------------------------------------------------------------------------------------------------------------------- the files
-def bring(file, folder, name, pipelines=()):
-    """Imports a file with the importer the editor has for it: the paths of what is new below the folder. Without a `name` everything is
-    called as in the file."""
-    task = give(unreal.AssetImportTask(), filename=str(HERE / file), destination_path=folder, destination_name=name, automated=True, replace_existing=True, save=True)
-    if pipelines:
-        options = unreal.InterchangePipelineStackOverride()
-        for pipeline in pipelines:
-            options.add_pipeline(pipeline)
-        task.set_editor_property("options", options)
-    before = there(folder)
-    TOOLS.import_asset_tasks([task])
-    if not (fresh := there(folder) - before):  # a task does not report that it failed
-        raise RuntimeError(f"Unreal could not import {Path(file).name}. The log of the project says why.")
-    return fresh
-
-
 def model_file(file, folder, *, skeleton, rate=30, whole=True):
     """The assets of a glTF file, by their class. `whole`: all its surfaces as one mesh."""
     looks = loaded("/Interchange/Pipelines/DefaultGLTFPipeline")
@@ -98,74 +58,16 @@ def model_file(file, folder, *, skeleton, rate=30, whole=True):
     combine = unreal.InterchangeCombineStaticMeshesBehavior
     give(assets.get_editor_property("mesh_pipeline"), combine_static_meshes_behavior=combine.ALL if whole else combine.DO_NOT_COMBINE, build_nanite=False, collision=False)
     give(assets.get_editor_property("animation_pipeline"), import_animations=skeleton, use30_hz_to_bake_bone_animation=False, custom_bone_animation_sample_rate=rate)
-    fresh = bring(file, folder, Path(file).stem if whole else "", (assets, looks))
+    fresh = bring(HERE / file, folder, Path(file).stem if whole else "", (assets, looks))
     out = {}
     for path in sorted(fresh):
         asset = loaded(path)
         out.setdefault(asset.get_class().get_name(), []).append(asset)
     for material in out.get("MaterialInstanceConstant", []):
-        glow(material)
+        put_right(material)
     for mesh in out.get("StaticMesh", []):  # people walk on what is seen
         give(mesh.get_editor_property("body_setup"), collision_trace_flag=unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     return out
-
-
-def called(assets, names):
-    """The assets with these names, in this order. The importer takes the middle out of a name for which the path has no room."""
-    given, out = {asset.get_name(): asset for asset in assets}, []
-    for name in names:
-        ends = {one: (len(one) - 1) // 2 for one in given if len(one) <= len(name)}
-        found = name if name in given else next((one for one, left in ends.items() if one == f"{name[:left]}_{name[left + 1 - len(one):]}"), None)
-        if found is None:
-            raise RuntimeError(f"Unreal has imported nothing called {name}, only {', '.join(given)}. A project in a folder with a shorter path has room for longer names.")
-        out.append(given.pop(found))
-    return out
-
-
-def glow(material):
-    """Without a picture of the glow the material of the importer leaves out how strong it is, so its colour gets that."""
-    strong = MATERIALS.get_material_instance_scalar_parameter_value(material, "EmissiveStrength")
-    if strong > 1:
-        color = MATERIALS.get_material_instance_vector_parameter_value(material, "EmissiveFactor")
-        MATERIALS.set_material_instance_vector_parameter_value(material, "EmissiveFactor", linear([color.r * strong, color.g * strong, color.b * strong, 1]))
-        MATERIALS.set_material_instance_scalar_parameter_value(material, "EmissiveStrength", 1)
-        MATERIALS.update_material_instance(material)
-
-
-def own_base(base, folder):
-    """A material of the importer that also knows what it leaves out: the colours of corners, shapes that change, one mesh in many places,
-    and shadows on what is seen through."""
-    path = f"{folder}/{base.get_name()}"
-    if LIBRARY.does_asset_exist(path):
-        return loaded(path)
-    own = LIBRARY.duplicate_asset(package(base.get_path_name()), path)
-    if not own:
-        raise RuntimeError(f"Unreal could not copy {base.get_name()}.")
-    give(own, used_with_skeletal_mesh=True, used_with_morph_targets=True, used_with_instanced_static_meshes=True,
-         allow_translucent_local_light_shadow=True, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
-    corners, kinds = MATERIALS.create_material_expression(own, unreal.MaterialExpressionVertexColor, 600, 0), unreal.MaterialProperty
-    # What is not lit has its colour in what it sends out.
-    colored = kinds.MP_BASE_COLOR if MATERIALS.get_material_property_input_node(own, kinds.MP_BASE_COLOR) else kinds.MP_EMISSIVE_COLOR
-    for place, part, takes in ((-200, colored, ""), (200, kinds.MP_OPACITY, "A")):
-        before, out = MATERIALS.get_material_property_input_node(own, part), MATERIALS.get_material_property_input_node_output_name(own, part)
-        both = MATERIALS.create_material_expression(own, unreal.MaterialExpressionMultiply, 800, place)
-        if not (MATERIALS.connect_material_expressions(before, out, both, "A") and MATERIALS.connect_material_expressions(corners, takes, both, "B")
-                and MATERIALS.connect_material_property(both, "", part)):
-            raise RuntimeError(f"Unreal could not complete the material {base.get_name()}.")
-    MATERIALS.recompile_material(own)
-    return own
-
-
-def complete(materials, folder):
-    """Puts imported materials on such a base. What they take from the material between them and it becomes theirs."""
-    for material in materials:
-        between, own = material.get_editor_property("parent"), own_base(material.get_base_material(), folder)
-        if isinstance(between, unreal.MaterialInstanceConstant):
-            was = between.get_editor_property("base_property_overrides")
-            taken = {name: was.get_editor_property(name) for name in ("blend_mode", "two_sided", "opacity_mask_clip_value")}
-            give(material, base_property_overrides=give(unreal.MaterialInstanceBasePropertyOverrides(), **taken, **{f"override_{name}": True for name in taken}))
-        MATERIALS.set_material_instance_parent(material, own)
-        MATERIALS.update_material_instance(material)
 
 
 class Model:
@@ -247,7 +149,7 @@ def effects(about, root, held):
         return []
     quality, out = {"low": unreal.StudioEffectQuality.LOW, "medium": unreal.StudioEffectQuality.MEDIUM, "high": unreal.StudioEffectQuality.HIGH}, []
     for file, name in {row["file"]: row["design"] for row in about["effects"]}.items():
-        bring(file, f"{root}/Effects", name)
+        bring(HERE / file, f"{root}/Effects", name)
     for row in about["effects"]:
         actor = put(unreal.StudioEffect, row["name"], "Effects", row["at"], row["turn"], [row["scale"]] * 3)
         part = actor.get_component_by_class(unreal.StudioEffectComponent)
@@ -335,7 +237,7 @@ def surroundings(about, root):
     pictures, cubes = {"Sky": ("sky", 1024, unreal.TextureCompressionSettings.TC_HDR_COMPRESSED), "Around": ("around", 256, small), "Haze": ("haze", 32, small)}, {}
     for name, (file, size, compression) in pictures.items():
         if name != "Haze" or (set_["haze"] and set_["haze"]["sky"]):
-            bring(f"set/{file}.hdr", folder, f"T_{name}")
+            bring(HERE / f"set/{file}.hdr", folder, f"T_{name}")
             cubes[name] = give(loaded(f"{folder}/T_{name}"), max_texture_size=size, mip_gen_settings=unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS, compression_settings=compression)
     dome = put(unreal.StaticMeshActor, "Sky", "Set", scale=[8000] * 3).static_mesh_component  # 4 km in every direction
     give(dome, static_mesh=loaded("/Engine/BasicShapes/Sphere"), mobility=movable, cast_shadow=False)
@@ -497,7 +399,7 @@ def player(sequence):
 def sounds(about, root):
     out = {}
     for take in about["takes"]:
-        bring(take["file"], f"{root}/Sounds", take["name"])
+        bring(HERE / take["file"], f"{root}/Sounds", take["name"])
         out[take["name"]] = give(loaded(f"{root}/Sounds/{take['name']}"), looping=take["loop"])
     return out
 

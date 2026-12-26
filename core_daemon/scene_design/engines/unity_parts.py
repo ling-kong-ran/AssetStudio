@@ -1,4 +1,4 @@
-"""The components, materials, looks and import settings of Unity that a scene is made of, as Unity 6000.3 writes them."""
+"""The components, looks and import settings of Unity that a scene is made of, as Unity 6000.3 writes them."""
 
 from __future__ import annotations
 
@@ -6,32 +6,21 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-import numpy as np
+from ...unity.files import MAIN, MAIN_SCRIPT, NONE, Asset, Flow, Ref, behaviour, rgba, shown_as, straight, xyz
+from ...unity.pipeline import PIPELINE_SCRIPT
 
-from .unity_files import MAIN, NONE, SURFACE, Asset, Flow, Ref, behaviour, rgba, straight, xyz
-from .unity_timeline import MAIN_SCRIPT
-
-URP = "com.unity.render-pipelines.universal"
 SCRIPTS = {  # of URP and the packages it brings
     "Camera data": "a79441f348de89743a2939f4d699eac1", "Light data": "474bcb49853aa07438625e644c072ee6", "Volume": "172515602e62fb746b5d573b38a5fe58",
     "VolumeProfile": "d7fd9488000d3734a9e00ee676215985", "Tonemapping": "97c23e3b12dc18c42a140437e53d3951", "ColorAdjustments": "66f335fb1ffd8684294ad653bf1c7564",
-    "Bloom": "0b2db86121404754db890f4c8dfe81b2", "MotionBlur": "ccf1aba9553839d41ae37dd52e9ebcce", "DepthOfField": "c01700fd266d6914ababb731e09af2eb", "Vignette": "899c54efeace73346a0a16faa3afe726", "Pipeline": "bf2edee5c58d82540a51f03df9d42094", "Renderer": "de640fe3d0db1804a85f9fc8f5cadab6",
-    "Contact shadows": "f62c9c65cf3354c93be831c8bc075510", "Material version": "d0353a89b1f911e48b9e16bdc9f2e058",
+    "Bloom": "0b2db86121404754db890f4c8dfe81b2", "MotionBlur": "ccf1aba9553839d41ae37dd52e9ebcce", "DepthOfField": "c01700fd266d6914ababb731e09af2eb", "Vignette": "899c54efeace73346a0a16faa3afe726", "Pipeline": PIPELINE_SCRIPT, "Renderer": "de640fe3d0db1804a85f9fc8f5cadab6",
+    "Contact shadows": "f62c9c65cf3354c93be831c8bc075510",
 }
-URP_LIT = Ref(4800000, "933532a4fcc9baf4fa0491de14d08ed7", 3)
-STANDARD, PANORAMA = (Ref(at, "0000000000000000f000000000000000", 0) for at in (46, 108))
-MATERIAL_VERSION = 10  # of URP 17.3, or URP takes the material for an older one and rewrites it
+PANORAMA = Ref(108, "0000000000000000f000000000000000", 0)
 EVERYTHING = {"serializedVersion": 2, "m_Bits": 4294967295}
 
 
 def script(name: str) -> Ref:
     return Ref(MAIN_SCRIPT, SCRIPTS[name])
-
-
-def written(linear) -> np.ndarray:
-    """Light as Unity keeps it in most of its colours."""
-    linear = np.maximum(np.asarray(linear, float), 0)
-    return np.where(linear > 1, linear ** (1 / 2.2), np.where(linear <= 0.0031308, linear * 12.92, 1.055 * np.maximum(linear, 1e-9) ** (1 / 2.4) - 0.055))
 
 
 # ---------------------------------------------------------------------------------------------------------- components
@@ -115,24 +104,7 @@ NOTHING_BAKED = {"m_ObjectHideFlags": 0, "serializedVersion": 13, "m_BakeOnScene
     "m_LightingDataAsset": NONE, "m_LightingSettings": NONE}
 
 
-# ----------------------------------------------------------------------------------------------------------- materials
-def material(name: str, shader: Ref, *, textures: Mapping[str, tuple[Ref, Flow | None, Flow | None]] = {}, floats: Mapping[str, float] = {}, colors: Mapping[str, Flow] = {}, keywords: Iterable[str] = (),
-             tags: Mapping[str, str] = {}, queue: int = -1, off: Iterable[str] = (), glows: bool = False, both_sides: bool = False, versioned: bool = False) -> bytes:
-    """`textures`: {property: (picture, scale, offset)}. `off`: passes that are not drawn. `versioned`: a material of a shader of URP."""
-    one, none = xyz((1, 1)), xyz((0, 0))
-    asset = Asset()
-    asset.put("Material", SURFACE, {
-        "serializedVersion": 8, "m_ObjectHideFlags": 0, "m_Name": name, "m_Shader": shader, "m_Parent": NONE, "m_ModifiedSerializedProperties": 0, "m_ValidKeywords": sorted(keywords), "m_InvalidKeywords": [],
-        "m_LightmapFlags": 2 if glows else 4, "m_EnableInstancingVariants": 1, "m_DoubleSidedGI": both_sides, "m_CustomRenderQueue": queue, "stringTagMap": dict(tags), "disabledShaderPasses": list(off),
-        "m_LockedProperties": "", "m_SavedProperties": {
-            "serializedVersion": 3, "m_TexEnvs": [{key: {"m_Texture": picture, "m_Scale": scale or one, "m_Offset": offset or none}} for key, (picture, scale, offset) in sorted(textures.items())],
-            "m_Ints": [], "m_Floats": [{key: value} for key, value in sorted(floats.items())], "m_Colors": [{key: value} for key, value in sorted(colors.items())]},
-        "m_BuildTextureStacks": [], "m_AllowLocking": 1})
-    if versioned:
-        asset.add("MonoBehaviour", "version", behaviour(script("Material version"), {"version": MATERIAL_VERSION}, hidden=11))
-    return asset.text()
-
-
+# --------------------------------------------------------------------------------------------------------------- looks
 def look(name: str, parts: Mapping[str, Mapping[str, Any]]) -> bytes:
     """A VolumeProfile: {what it does: its values, all of which count}."""
     asset = Asset()
@@ -168,31 +140,10 @@ def corners(strength: float) -> float:
 
 
 # ----------------------------------------------------------------------------------------------------- import settings
-def _by_themselves(size: int, compressed: bool) -> list[dict[str, Any]]:
-    return [{"serializedVersion": 4, "buildTarget": "DefaultTexturePlatform", "maxTextureSize": size, "resizeAlgorithm": 0, "textureFormat": -1, "textureCompression": int(compressed), "compressionQuality": 50,
-             "crunchedCompression": 0, "allowsAlphaSplitting": 0, "overridden": 0, "ignorePlatformSupport": 0, "androidETC2FallbackOverride": 0, "forceMaximumCompressionQuality_BC6H_BC7": 0}]
-
-
-AS_IT_IS = (0, 1, 2, 3)
-METAL_FIRST = (2, 0, 8, 5)  # out of occlusion, roughness and metal: metal, occlusion, nothing, and 1 - roughness
-
-
-def texture(*, color: bool = True, normal: bool = False, cube: bool = False, mips: bool = True, repeat: tuple[int, int] = (0, 0), channels: tuple[int, ...] = AS_IT_IS) -> tuple[str, dict[str, Any]]:
-    """`repeat`: 0 over and over, 1 not at all, 2 mirrored, for each side. `channels`: where red, green, blue and alpha come from."""
-    return "TextureImporter", {
-        "externalObjects": {}, "serializedVersion": 13, "mipmaps": {"mipMapMode": 0, "enableMipMap": mips, "sRGBTexture": color, "linearTexture": 0, "fadeOut": 0, "borderMipMap": 0,
-                                                                    "mipMapsPreserveCoverage": 0, "alphaTestReferenceValue": 0.5, "mipMapFadeDistanceStart": 1, "mipMapFadeDistanceEnd": 3},
-        "bumpmap": {"convertToNormalMap": 0, "externalNormalMap": 0, "heightScale": 0.25, "normalMapFilter": 0, "flipGreenChannel": 0}, "isReadable": 0, "streamingMipmaps": 0,
-        "generateCubemap": 2 if cube else 6, "cubemapConvolution": int(cube), "seamlessCubemap": 0, "textureFormat": 1, "maxTextureSize": 16384,
-        "textureSettings": {"serializedVersion": 2, "filterMode": 2 if mips and not cube else 1, "aniso": 8 if mips and not cube else 1, "mipBias": 0, "wrapU": repeat[0], "wrapV": repeat[1], "wrapW": 0}, "nPOTScale": int(cube),
-        "lightmap": 0, "compressionQuality": 50, "spriteMode": 0, "alphaUsage": 1, "alphaIsTransparency": 0, "textureType": int(normal), "textureShape": 2 if cube else 1, "singleChannelComponent": 0,
-        "ignorePngGamma": 0, "applyGammaDecoding": 0, "swizzle": sum(channel << 8 * i for i, channel in enumerate(channels)), "platformSettings": _by_themselves(8192, True), "userData": ""}
-
-
 def model(materials: Mapping[str, Ref]) -> tuple[str, dict[str, Any]]:
     """`materials`: what the names of materials in the file stand for."""
     return "ModelImporter", {
-        "serializedVersion": 24300, "externalObjects": [{"first": {"type": "UnityEngine:Material", "assembly": "UnityEngine.CoreModule", "name": name}, "second": at} for name, at in materials.items()] or {},
+        **shown_as(materials),
         "materials": {"materialImportMode": 2, "materialName": 0, "materialSearch": 1, "materialLocation": 1},
         "animations": {"resampleCurves": 1, "optimizeGameObjects": 0, "removeConstantScaleCurves": 0, "importAnimatedCustomProperties": 0, "importConstraints": 0, "animationCompression": 1,
                        "animationWrapMode": 0, "isReadable": 0},
@@ -208,8 +159,3 @@ OTHER = "DefaultImporter", {"externalObjects": {}, "userData": ""}
 SOUNDS = "AudioImporter", {"externalObjects": {}, "serializedVersion": 8, "defaultSettings": {
     "serializedVersion": 2, "loadType": 0, "sampleRateSetting": 0, "sampleRateOverride": 44100, "compressionFormat": 1, "quality": 1, "conversionMode": 0, "preloadAudioData": 1},
     "platformSettingOverrides": {}, "forceToMono": 0, "normalize": 0, "loadInBackground": 0, "ambisonic": 0, "3D": 0, "userData": ""}
-
-
-def native(main: int) -> tuple[str, dict[str, Any]]:
-    """Of an asset that Unity writes itself."""
-    return "NativeFormatImporter", {"externalObjects": {}, "mainObjectFileID": main, "userData": ""}

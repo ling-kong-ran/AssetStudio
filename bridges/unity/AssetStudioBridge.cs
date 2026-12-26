@@ -18,7 +18,12 @@ namespace AssetStudio
         // the project may use or have edited it since. `update` names one whose FBX was replaced by a newer version of the model.
         [Serializable] public class Job { public string model; public string prefab; public string existing; public string update; public string[] colliders;
             // Clips with a role, as in core_daemon/character_set.py read_states, and those of the version this one replaces.
-            public State[] states; public State[] previous; }
+            public State[] states; public State[] previous;
+            // What the FBX is shown with, and the folders those materials came in.
+            public Surface[] materials; public string[] folders; }
+        // `name` is a material of the FBX, "" each that no other row names. `material` is the file that stands for it, and `before` the
+        // one the version before had, or "".
+        [Serializable] public class Surface { public string name; public string material; public string before; }
         [Serializable] public class State { public string clip; public string role; public bool loop; public float duration; public float speed; public float takeoff; public float airtime; }
         internal static readonly System.Collections.Generic.HashSet<string> ImportedColliderNodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         [Serializable] public class Result {
@@ -30,6 +35,8 @@ namespace AssetStudio
             public bool updatedPrefab;
             // The scene to try the character in, and clips for which the project's state machine has no place.
             public string playScene; public string[] unplacedClips;
+            // The model wears the materials of the job. Those of the FBX that the project shows otherwise, and those without a file.
+            public bool dressed; public string[] keptMaterials; public string[] bareMaterials;
         }
         static double nextScan;
         static string Inbox => Path.GetFullPath("Library/AssetStudioBridge");
@@ -45,6 +52,37 @@ namespace AssetStudio
             if (String.IsNullOrEmpty(file) || !File.Exists(file)) throw new InvalidOperationException("Missing import request");
             Process(file);
         }
+        static bool Any(Surface[] surfaces) { return surfaces != null && surfaces.Length > 0; }
+
+        // Says in the settings of the FBX which file each of its materials is. Where somebody chose another one, theirs stays.
+        static bool Dress(ModelImporter importer, Job job, Result result) {
+            if (!Any(job.materials)) return false;
+            foreach (var folder in job.folders) AssetDatabase.ImportAsset(folder, ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceSynchronousImport);
+            var chosen = importer.GetExternalObjectMap().Where(row => row.Key.type == typeof(Material) && row.Value != null).ToDictionary(row => row.Key.name, row => row.Value);
+            var inside = AssetDatabase.LoadAllAssetsAtPath(job.model).OfType<Material>().Select(m => m.name).Union(chosen.Keys).Except(job.materials.Select(s => s.name)).ToArray();
+            var kept = new List<string>();
+            bool changed = false;
+            foreach (var surface in job.materials) {
+                var material = AssetDatabase.LoadAssetAtPath<Material>(surface.material);
+                if (material == null) throw new InvalidDataException("Cannot load " + surface.material);
+                foreach (var name in surface.name == "" ? inside : new[] { surface.name }) {
+                    if (chosen.TryGetValue(name, out var now)) {
+                        if (now == material) continue;
+                        if (AssetDatabase.GetAssetPath(now) != surface.before) { kept.Add(name); continue; }
+                    }
+                    importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), name), material);
+                    changed = true;
+                }
+            }
+            result.dressed = true;
+            result.keptMaterials = kept.ToArray();
+            return changed;
+        }
+
+        static ModelImporter ImporterOf(string model) {
+            return AssetImporter.GetAtPath(model) as ModelImporter ?? throw new InvalidDataException("Missing FBX ModelImporter");
+        }
+
         static void AddColliders(GameObject root, System.Collections.Generic.HashSet<string> names) {
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true)) {
                 if (!names.Contains(mf.gameObject.name) || mf.sharedMesh == null) continue;
@@ -58,9 +96,10 @@ namespace AssetStudio
         }
         // The prefab is a variant of the FBX: reimporting the FBX is what updates it. Its GUID, the import settings and whatever
         // the project changed on it stay. `job.colliders` lists only the collider parts this version adds.
-        static void UpdatePrefab(Job job) {
+        static void UpdatePrefab(Job job, Result result) {
             if (!File.Exists(job.update)) throw new FileNotFoundException("Missing prefab " + job.update);
             AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            if (Dress(ImporterOf(job.model), job, result)) ImporterOf(job.model).SaveAndReimport();
             if (AssetDatabase.LoadAssetAtPath<GameObject>(job.model) == null) throw new InvalidDataException("ModelImporter could not load the FBX");
             AssetDatabase.ImportAsset(job.update, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
             if (job.colliders == null || job.colliders.Length == 0) return;
@@ -359,17 +398,17 @@ namespace AssetStudio
                 }
                 string prefabPath = result.updatedPrefab ? job.update : result.existingPrefab ? job.existing : job.prefab;
                 if (result.updatedPrefab) {
-                    UpdatePrefab(job);
+                    UpdatePrefab(job, result);
                 } else if (result.existingPrefab) {
                     AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport);
+                    if (Dress(ImporterOf(job.model), job, result)) ImporterOf(job.model).SaveAndReimport();
                     AssetDatabase.ImportAsset(prefabPath, ImportAssetOptions.ForceSynchronousImport);
                 } else {
                     if (File.Exists(prefabPath)) throw new IOException("Existing prefab " + prefabPath);
                     ImportedColliderNodes.Clear();
                     AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
-                    var importer = AssetImporter.GetAtPath(job.model) as ModelImporter;
-                    if (importer == null) throw new InvalidDataException("Missing FBX ModelImporter");
-                    bool needsReimport = false;
+                    var importer = ImporterOf(job.model);
+                    bool needsReimport = Dress(importer, job, result);
                     // Preserve baked MikkTSpace tangents and split normals from the baker (never recompute on import).
                     if (importer.importNormals != ModelImporterNormals.Import) {
                         importer.importNormals = ModelImporterNormals.Import;
@@ -412,8 +451,9 @@ namespace AssetStudio
                         if (m != null) uniqueMats.Add(m);
                 result.materials = uniqueMats.Count;
                 result.objects = verified.GetComponentsInChildren<Transform>(true).Length;
-                foreach (var subAsset in AssetDatabase.LoadAllAssetsAtPath(job.model))
-                    if (subAsset is AnimationClip clip && !clip.name.StartsWith("__preview__")) result.actions++;
+                var inside = AssetDatabase.LoadAllAssetsAtPath(job.model);
+                result.actions = inside.OfType<AnimationClip>().Count(clip => !clip.name.StartsWith("__preview__"));
+                result.bareMaterials = inside.OfType<Material>().Select(m => m.name).ToArray();
                 result.meshes = verified.GetComponentsInChildren<MeshFilter>(true).Length
                     + verified.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
             } catch (Exception e) { result.error = e.Message; }

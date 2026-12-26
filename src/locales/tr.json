@@ -5343,5 +5343,6 @@
   "清空选择": "Seçimi temizle",
   "{from}–{to} 秒": "{from}–{to} sn",
   "答复「{name}」": "“{name}” için yanıt ver",
-  "快捷修改": "Hızlı değişiklikler"
+  "快捷修改": "Hızlı değişiklikler",
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "Yeni sürüm bu malzemeleri ve dokuları artık kullanmıyor. Projede duruyorlar: {names}"
 }

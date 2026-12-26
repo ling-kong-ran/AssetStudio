@@ -20,9 +20,10 @@ import pytest
 from fastapi.testclient import TestClient
 from glb_fixture import assert_glb_matches_except_licence, rotation, sample_glb
 from places import HELPERS
-from scene_fixtures import FIGURE, actor, box, courtyard, effect, exported, moving, scene, shot, studio
+from scene_fixtures import FIGURE, PLAIN, actor, box, courtyard, effect, exported, moving, scene, shot, studio
+from worn_model import placed_glb
 
-from core_daemon import engine_place, engine_projects, motion_library, run_program, scenes
+from core_daemon import engine_place, engine_projects, godot_materials, motion_library, run_program, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_design import bounds, camera, engines, sets
@@ -126,6 +127,24 @@ def test_a_package_is_the_same_scene_without_a_project(yard):
     listed = lambda one: {file.relative_to(one["path"]).as_posix() for file in Path(one["path"]).rglob("*") if file.is_file()}
     assert listed(done) - listed(package) == {"project.godot", "main.tscn"} and not listed(package) - listed(done)
     assert package["said"] == done["said"]
+
+
+def test_pictures_that_godot_would_lay_elsewhere_are_laid_by_a_script(store):
+    """Of models of the scene and of those that are dealt out over its ground."""
+    crate, panes = store.import_bytes(box((1, 1, 1), grey=.5), "crate")["id"], store.import_bytes(placed_glb(worked_in=False), "panes")["id"]
+    spread = [{"asset": panes, "count": 3, "area": [2, 9], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}]
+    done = exported(store, scene([actor("a", crate), actor("b", panes), actor("c", panes)], **{"set": {**PLAIN, "spread": spread}}))
+    root, folder = Path(done["path"]), Path(done["manifestPath"]).parent
+    scripts = {}
+    for file in [*folder.glob("models/**/*.glb"), folder / "set/set.glb"]:
+        says = any(godot_materials.SAID in row.get("extras", {}) for row in read_glb_bytes(file.read_bytes()).gltf["materials"])
+        named = re.findall(r'^import_script/path="res://(.*)"$', file.with_name(file.name + ".import").read_text(encoding="utf-8"), re.M)
+        assert all((root / one).is_file() for one in named)
+        scripts[file.stem] = (says, [one.rpartition("/")[2] for one in named])
+    assert sorted(scripts.values()) == [(False, []), (True, ["import_set.gd"]), (True, ["surfaces.gd"])]
+    # Each of them finds what it builds on beside it.
+    for file, needs in (("import_set.gd", 'extends "surfaces.gd"'), ("surfaces.gd", 'preload("surface.gd")'), ("surface.gd", 'preload("surface.gdshaderinc")')):
+        assert needs in (root / godot.ADDON / file).read_text(encoding="utf-8") and (root / godot.ADDON / re.findall('"(.*)"', needs)[0]).is_file()
 
 
 # ------------------------------------------------------------------------------------------------------------------- names

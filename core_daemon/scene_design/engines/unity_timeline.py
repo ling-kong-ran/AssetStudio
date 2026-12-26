@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .unity_files import MAIN, NONE, Asset, Flow, Ref, behaviour, seconds, straight
+from ...unity.files import MAIN, MAIN_SCRIPT, NONE, Asset, Flow, Ref, behaviour, seconds, straight
 
 SCRIPTS = {  # of com.unity.timeline
     "Timeline": "bfda56da833e2384a9677cd3c976a436", "Group": "d0fc6f5187a81dc47999eefade6f0935",
@@ -89,6 +89,3 @@ class Timeline:
         """The fields of the PlayableDirector that plays it when a game asks for it."""
         return {"m_Enabled": 1, "serializedVersion": 3, "m_PlayableAsset": Ref(MAIN, self.guid, 2), "m_InitialState": 0, "m_WrapMode": 2, "m_DirectorUpdateMode": 1, "m_InitialTime": 0,
                 "m_SceneBindings": self.bindings, "m_ExposedReferences": {"m_References": self.references}}
-
-
-MAIN_SCRIPT = 11500000  # the class in the file of a script

@@ -302,6 +302,24 @@ def test_shared_files_are_there_once_as_long_as_something_needs_them(game, monke
     assert game.player.folder in game.send(ident="a1")["notes"][0] and (player / "play.gd").read_bytes() == b"mine", "a changed one is not removed"
 
 
+@pytest.mark.parametrize("target", ["godot", "unity"])
+def test_a_shared_file_stays_while_another_delivery_names_it(tmp_path, monkeypatch, target):
+    """A newer app has no "look" any more. The model it did not send again still needs it, and only as long as it does."""
+    game = Game(tmp_path, monkeypatch, target)
+    look = game.project / game.player.folder / "look.gdshader"
+    game.send(ident="a1", shared=(game.player,))
+    identity = engine_place._identity_in(Path(f"{look}.meta").read_bytes()) if target == "unity" else f"res://{game.player.folder}/look.gdshader"
+    wearing = {**FIRST, "wear.txt": identity.encode()}
+    game.send(wearing, ident="b2", title="Small Door", shared=(game.player,))
+    game.send(FIRST, ident="c3", title="No Door", shared=(game.player,))
+    newer = Shared(game.player.folder, {"play.gd": b"extends Node3D\n"})
+    game.send(SECOND, ident="a1", shared=(newer,))
+    assert look.is_file() and (look.parent / "play.gd").read_bytes() == b"extends Node3D\n"
+    assert game.send(SECOND, ident="a1", shared=(newer,))["reused"]
+    game.send(SECOND, ident="b2", title="Small Door", shared=(newer,))
+    assert not look.exists() and (look.parent / "play.gd").is_file()
+
+
 def test_the_last_delivery_takes_the_shared_files_along(game):
     player = game.project / game.player.folder
     game.send(ident="a1", shared=(game.player,))

@@ -1,13 +1,14 @@
 """Run in the UE5 Python editor or PythonScript commandlet.
 
-FBX is the default. Set ASSETSTUDIO_UE_FORMAT=glb to import the original GLB
-with Unreal's Interchange glTF importer.
+The model comes from the FBX, its materials and pictures from materials.glb. Set ASSETSTUDIO_UE_FORMAT=glb to
+import the original GLB as a whole with Unreal's Interchange glTF importer.
 """
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import tempfile
 
 import unreal
@@ -45,12 +46,15 @@ def fbx_options(animated, armatures):
     options.set_editor_property("import_rigid_mesh", animated and not armatures)
     options.set_editor_property("import_animations", animated)
     options.set_editor_property("import_mesh", True)
-    options.set_editor_property("import_materials", True)
-    options.set_editor_property("import_textures", True)
+    options.set_editor_property("import_materials", False)
+    options.set_editor_property("import_textures", False)
     for property_name in ("static_mesh_import_data", "skeletal_mesh_import_data", "anim_sequence_import_data"):
         settings = options.get_editor_property(property_name)
         settings.set_editor_property("convert_scene", True)
         settings.set_editor_property("convert_scene_unit", True)
+    for property_name in ("static_mesh_import_data", "skeletal_mesh_import_data"):
+        settings = options.get_editor_property(property_name)
+        settings.set_editor_property("vertex_color_import_option", unreal.VertexColorImportOption.REPLACE)
     # Import authored MikkTSpace normals and tangents directly so normal maps match the baker without recomputation.
     for property_name in ("static_mesh_import_data", "skeletal_mesh_import_data"):
         settings = options.get_editor_property(property_name)
@@ -66,10 +70,15 @@ def fbx_options(animated, armatures):
 
 
 def mesh_slots(mesh):
-    """Material slots of a static or skeletal mesh as (name, material)."""
-    name = "static_materials" if isinstance(mesh, unreal.StaticMesh) else "materials"
-    return [(str(slot.get_editor_property("material_slot_name")), slot.get_editor_property("material_interface"))
-            for slot in mesh.get_editor_property(name)]
+    """The slots of a static or skeletal mesh as (name, material), by the names of the materials in the FBX.
+
+    A slot can be called otherwise: people rename them, and the importer of skeletal meshes does where another asset has the name.
+    One that somebody added is in no FBX and has only its own name."""
+    rows = []
+    for slot in mesh.get_editor_property("static_materials" if isinstance(mesh, unreal.StaticMesh) else "materials"):
+        names = [str(slot.get_editor_property(key)) for key in ("imported_material_slot_name", "material_slot_name")]
+        rows.append((names[names[0] == "None"], slot.get_editor_property("material_interface")))
+    return rows
 
 
 def set_slot_materials(mesh, chosen):
@@ -91,25 +100,6 @@ def slot_material(name, current, slots, delivered):
         if known == name and material and material.get_path_name() not in delivered:
             return material
     return current
-
-
-def import_materials(fbx, destination):
-    """Import materials and textures for a skinned mesh that is there; with the mesh, the importer would leave them out.
-
-    They come with a static copy of the mesh, which is dropped again unsaved."""
-    editor = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
-    name = "model_AssetStudioIncoming"
-    if editor.does_asset_exist(destination + "/" + name):
-        raise RuntimeError("An asset with a name needed for the update already exists: " + destination + "/" + name)
-    options = fbx_options(False, 0)
-    options.get_editor_property("static_mesh_import_data").set_editor_property("combine_meshes", True)
-    task = unreal.AssetImportTask()
-    for key, value in (("filename", str(fbx)), ("destination_path", destination), ("destination_name", name),
-                       ("automated", True), ("save", False), ("factory", unreal.FbxFactory()), ("options", options)):
-        task.set_editor_property(key, value)
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    if not editor.does_asset_exist(destination + "/" + name) or not editor.delete_asset(destination + "/" + name):
-        raise RuntimeError("Could not import the materials of the new version")
 
 
 def import_clips(fbx, destination, skeleton, there):
@@ -172,9 +162,30 @@ def merge_geometry(delivered, incoming):
     return {"status": "succeeded", "merged": sorted(incoming)}
 
 
+def put_picture(path, file):
+    """A new picture for a texture that is there and has settings of the project. Interchange would set those back."""
+    package, _, name = path.rpartition(".")
+    flags = ["Interchange.FeatureFlags.Import." + kind for kind in ("PNG", "JPG")]
+    before = [unreal.SystemLibrary.get_console_variable_int_value(flag) for flag in flags]
+    task = unreal.AssetImportTask()
+    for key, value in (("filename", file), ("destination_path", package.rpartition("/")[0]), ("destination_name", name), ("automated", True),
+                       ("replace_existing", True), ("replace_existing_settings", False), ("save", False), ("factory", unreal.TextureFactory())):
+        task.set_editor_property(key, value)
+    try:
+        for flag in flags:
+            unreal.SystemLibrary.execute_console_command(None, flag + " 0")
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    finally:
+        for flag, value in zip(flags, before):
+            unreal.SystemLibrary.execute_console_command(None, flag + " " + str(value))
+    if path not in (str(p) for p in task.get_editor_property("imported_object_paths")):
+        raise RuntimeError("Could not renew the picture of " + path)
+
+
 def import_bundle(source_format="fbx", update=None):
     """Import the bundle into its folder, which must be empty unless this is an update. `update` then has the `assets` earlier
-    versions of the model put there, by object path and class, those to `copy` for merge_geometry and materials to `renew`."""
+    versions of the model put there, by object path and class, those to `copy` for merge_geometry, materials to `renew`, and
+    the new `pictures` of textures the project changed."""
     if source_format not in ("fbx", "glb"):
         raise ValueError("ASSETSTUDIO_UE_FORMAT must be fbx or glb")
     bundle = Path(os.environ.get("ASSETSTUDIO_UE_BUNDLE") or Path(__file__).resolve().parent)
@@ -184,7 +195,7 @@ def import_bundle(source_format="fbx", update=None):
     # An update stays in the folder of the first version delivered.
     if not re.fullmatch(r"glb-[0-9a-f]{64}", ident) or not re.fullmatch(r"/Game/AssetStudioAssets/\w+(-\w+)?", destination):
         raise ValueError("Invalid AssetStudio asset identifier or destination")
-    for name in ("model.fbx", "model.glb", "import_to_ue5.py"):
+    for name in ("model.fbx", "model.glb", "materials.glb", "import_to_ue5.py", "unreal_materials.py"):
         if digest(bundle / name) != manifest["files"][name]:
             raise ValueError("Bundle checksum mismatch for " + name)
     if digest(Path(__file__)) != manifest["files"]["import_to_ue5.py"]:
@@ -217,10 +228,18 @@ def import_bundle(source_format="fbx", update=None):
         there[path] = editor.load_asset(path) if path in delivered else None
         if path in delivered and not there[path]:
             raise RuntimeError("Could not load the asset to update: " + path)
+    rows = manifest["materials"] if source_format == "fbx" else []
+    for row in rows:
+        path = f"{destination}/{row['asset']}.{row['asset']}"
+        if path in there and path not in delivered:  # what was delivered has made room
+            raise RuntimeError("The project has an asset of its own where the model needs one: " + path)
     slots = {path: [(name, material and material.get_path_name()) for name, material in mesh_slots(obj)]
              for path, obj in there.items() if isinstance(obj, unreal.SkeletalMesh)}
-    for path in update["renew"] if update is not None else ():
-        # The importer reuses a material that is there, with its old look. What stood in each slot is noted above.
+    renew = set(update["renew"]) if update is not None else set()
+    # A slot that somebody added can show a material that the new version has no more. That one stays, or the slot would be left without.
+    left = renew & {shown for own in slots.values() for _, shown in own} - {f"{destination}/{row['asset']}.{row['asset']}" for row in rows}
+    for path in sorted(renew - left):
+        # A material that is there keeps its old look. What stood in each slot is noted above.
         there.pop(path)
         if not editor.delete_asset(path.rpartition(".")[0]):
             raise RuntimeError("Could not make room for the new material " + path)
@@ -248,12 +267,13 @@ def import_bundle(source_format="fbx", update=None):
             options.set_editor_property("skeleton", skeleton)
         task.set_editor_property("options", options)
         restore = unreal.SystemLibrary.get_console_variable_int_value(flag)
-    clips = set()
+    clips, before = set(), set(there)
+    looks = runpy.run_path(str(bundle / "unreal_materials.py"))["looks"](bundle / "materials.glb", destination, rows) if rows else {}
+    for path, file in update["pictures"].items() if update is not None else ():
+        put_picture(path, file)
     try:
         if restore:
             unreal.SystemLibrary.execute_console_command(None, flag + " 0")
-        if skeleton:
-            import_materials(bundle / "model.fbx", destination)
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
         if skeleton and animated:
             clips = import_clips(bundle / "model.fbx", destination, skeleton, there)
@@ -264,23 +284,30 @@ def import_bundle(source_format="fbx", update=None):
     if not imported:
         raise RuntimeError(source_format.upper() + " import did not return any objects")
     imported.update(clips)
+    if looks:
+        imported.update(str(p) for p in editor.list_assets(destination, recursive=True) if str(p) not in before)
+        imported.update(update["pictures"] if update is not None else ())
     found = imported.union(str(p) for p in editor.list_assets(destination, recursive=True))
     for path in sorted(imported & set(there)):
         if path not in delivered:
             raise RuntimeError("The project has an asset of its own where the model needs one: " + path)
+    materials = {"Material", "MaterialInstanceConstant"}  # the FBX importer made the first, that of glTF makes the second
     for path in sorted(found & set(delivered)):
         now = editor.load_asset(path)
-        if now and now.get_class().get_name() != delivered[path]:
+        if now and now.get_class().get_name() != delivered[path] and not {now.get_class().get_name(), delivered[path]} <= materials:
             raise RuntimeError(f"{path} was a {delivered[path]} and would become a {now.get_class().get_name()}. "
                                "Deliver this version as a new asset")
-    for path in sorted(imported & set(there)):
-        if path in slots:
-            mesh, had = editor.load_asset(path), dict(slots[path])
-            set_slot_materials(mesh, [editor.load_asset(had[name]) if had.get(name) and editor.does_asset_exist(had[name]) else now
-                                      for name, now in mesh_slots(mesh)])
+    for path in sorted(imported) if looks else ():
+        mesh, had = editor.load_asset(path), dict(slots.get(path, ()))
+        if isinstance(mesh, (unreal.StaticMesh, unreal.SkeletalMesh)):
+            names = [name for name, _ in mesh_slots(mesh)]
+            if new := set(names) - looks.keys() - had.keys():
+                raise RuntimeError(f"{path} has slots for which the model has no material: {', '.join(sorted(new))}")
+            shown = {name: had[name] for name in names if had.get(name) and editor.does_asset_exist(had[name]) and not (name in looks and had[name] in left)}
+            set_slot_materials(mesh, [editor.load_asset(shown[name]) if name in shown else looks.get(name) for name in names])
     # Parts and clips the new version does not have stay as they were: something in the project may use them.
-    retired = {path for path, kind in delivered.items() if path in there and path not in imported
-               and kind in ("StaticMesh", "SkeletalMesh", "AnimSequence")}
+    retired = left | {path for path, kind in delivered.items() if path in there and path not in imported
+                      and kind in ("StaticMesh", "SkeletalMesh", "AnimSequence")}
     paths = sorted(path for path in found if path not in retired and (path in imported or path in delivered or path not in there))
     incoming = {}
     for path in update["copy"] if update is not None else ():
@@ -309,7 +336,7 @@ def import_bundle(source_format="fbx", update=None):
         if item["class"] == "AnimSequence":
             item["durationSeconds"] = obj.get_editor_property("sequence_length")
         assets.append(item)
-    mat_count = sum(1 for a in assets if a["class"] in ("Material", "MaterialInstanceConstant"))
+    mat_count = sum(1 for a in assets if a["class"] in materials)
     for path in incoming.values():
         if not editor.save_asset(path, only_if_is_dirty=False):
             raise RuntimeError("Could not save " + path)

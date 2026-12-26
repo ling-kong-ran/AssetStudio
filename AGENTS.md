@@ -78,7 +78,12 @@
 | 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问。给它看的图片用 `shown` 准备：每张是单独的文件、不缩小，同一段视频的画面几张排在一起；用户发来的参考图用 `references` 标名称 | `core_daemon/designing.py` |
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
 | 整个场景放进游戏引擎：模型、动作、特效、声音、界面、灯、天空和镜头都是引擎自己的对象，排在引擎自己的时间轴上 | `core_daemon/scene_design/engines/`。`manifest.py` 把场景一次读成一份各引擎共用的描述，单位、坐标轴和时间只在它的开头写一次；`__init__.py` 负责检查、授权、导出和发送；每个引擎一个模块，只写怎样在那个引擎里造出来。各部分的导出仍由各自的模块做，这里只引用 |
-| 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
+| 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`；跟着别的交付走的一组文件（例如模型的材质）用它的 `beside`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
+| glTF 材质在 Unity 里是什么：URP 和内置渲染管线的材质文件、贴图、着色器，认工程用的管线，写 Unity 的 YAML 文件 | `core_daemon/unity/`：`materials.py` 的 `Materials` 是唯一写材质的地方，场景和单个模型都用它；单个模型的材质用 `model.py` 的 `dress`（交付到工程）和 `package`（下载包里的 FBX），`pipeline.py` 认管线，`files.py` 写文件。着色器在 `bridges/materials/unity/` |
+| glTF 材质在 Unreal 里是什么 | `bridges/materials/unreal/unreal_materials.py`，在编辑器里运行，场景和单个模型都用它；单个模型要带去的材质 GLB，和场景里的模型怎样改成导入器读得对的样子（`laid_out`、`readable`），都在 `core_daemon/unreal_materials.py` |
+| glTF 材质在 Godot 里是什么 | Godot 自己的导入器读 GLB 里的材质；它摆不对的贴图（别的 UV、转过的、各有各的缩放或边缘、减弱的遮蔽）由 `core_daemon/godot_materials.py` 写进 GLB，`bridges/materials/godot/` 的导入脚本在每次导入后摆好，场景和单个模型都用它；交付的 Godot 工程包（`game_bundle.py`）在运行时读 GLB，用的是其中同一个 `surface.gd` |
+| 用 FBX 交付模型时把材质分开带：每个表面都有材质、去掉贴图的 GLB、FBX 里的材质是模型的哪一个、取出贴图；读出一张贴图怎样摆在表面上（`lies`），告诉用户哪些材质在引擎里会和应用里不同（`differences`） | `core_daemon/materials_apart.py` |
+| 把模型的材质读成一套套贴图，交给引擎贴图打包：每个看起来不同的材质一套，哪怕共用图片；材质里的系数、贴图怎样摆、镂空和双面都带着 | `core_daemon/texture_sets.py` 的 `of_glb`，打包用 `core_daemon/deliver.py` 的 `pack_engine_textures`，系数已经算进图片里 |
 | Unreal 里要写 C++ 才做得到的功能 | 只有一个插件 `bridges/vfx/unreal/`，特效播放器和界面控件各是其中一个模块，跟着特效和界面进工程。改了源码要一起用 `scripts/build_unreal_plugin.py` 重新编译 `bridges/vfx/unreal_built/` |
 | 读写 GLB 文件：格式放得下多少、读取、写出、把很多零件一边写盘一边拼成一个大模型 | `core_daemon/glb_file.py` 的 `read`、`write`、`Spool`，放不下时抛 `TooLarge`。模型的大小只受文件格式、内存和硬盘限制，别处不再设上限 |
 | 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True`。退出码是崩溃还是程序自己的拒绝，用 `crashed` 判断；它的输出用 `text` 读成文字 |

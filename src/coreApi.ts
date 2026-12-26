@@ -300,6 +300,10 @@ export interface PublishReceipt {
   missingParts?: string[];
   /** Materials, textures and clips the project had changed, left as they were. */
   keptAssets?: string[];
+  /** Materials and textures the version before had and this one does not. They stay, because the project may use them. */
+  retiredFiles?: string[];
+  /** What the engine shows otherwise than the app, already in the language of the app. */
+  notes?: string[];
   /** The scene to try a character with a state machine in, next to the model. */
   playScene?: string;
   /** Clips the state machine in the project has no place for any more, because the project changed it. */

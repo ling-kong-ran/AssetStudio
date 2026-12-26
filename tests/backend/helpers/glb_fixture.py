@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import struct
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -32,6 +33,15 @@ def sample_glb():
     raw += b" " * (-len(raw) % 4)
     return (struct.pack("<4sIII4s", b"glTF", 2, 28+len(raw)+len(data),len(raw),b"JSON")
             + raw + struct.pack("<I4s",len(data),b"BIN\0")+data)
+
+
+def conversion(model: Path, *, materials_apart: bool = False) -> dict:
+    """What import_glb.py would say of a model: what each material is called in Blender, where every name is there once, and which one it is."""
+    names: dict[str, int] = {}
+    for row in _split_glb(model.read_bytes())[0]["materials"] if materials_apart else ():
+        again = sum(name.partition(".0")[0] == row["name"] for name in names)
+        names[row["name"] + f".{again:03d}" * bool(again)] = row["extras"]["assetstudio_material"]
+    return {"materialNames": names} if materials_apart else {}
 
 
 def _split_glb(data: bytes) -> tuple[dict, bytes]:

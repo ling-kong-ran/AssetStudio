@@ -788,6 +788,7 @@
   "Godot 未确认场景可以加载": {
     "text": "Godot 未确认场景可以加载",
     "files": [
+      "core_daemon/godot_materials.py",
       "core_daemon/publish.py"
     ]
   },
@@ -1389,20 +1390,26 @@
       "core_daemon/publish.py"
     ]
   },
-  "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": {
-    "text": "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。",
+  "Unity 里运行的还是旧的接收脚本，没有给模型换上材质。请切到 Unity 窗口等脚本编译完，再交付一次": {
+    "text": "Unity 里运行的还是旧的接收脚本，没有给模型换上材质。请切到 Unity 窗口等脚本编译完，再交付一次",
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
+  "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": {
+    "text": "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；URP 标准材质不支持透射（KHR_materials_transmission），半透明冰/玻璃材质在 URP 中需改为透明混合（Alpha Blend）或自定义 Shader Graph。": {
-    "text": "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；URP 标准材质不支持透射（KHR_materials_transmission），半透明冰/玻璃材质在 URP 中需改为透明混合（Alpha Blend）或自定义 Shader Graph。",
+  "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；URP 标准材质不支持透射（KHR_materials_transmission），半透明冰/玻璃材质在 URP 中需改为透明混合（Alpha Blend）或自定义 Shader Graph。": {
+    "text": "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；URP 标准材质不支持透射（KHR_materials_transmission），半透明冰/玻璃材质在 URP 中需改为透明混合（Alpha Blend）或自定义 Shader Graph。",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；半透明部件保持独立透明材质槽，请勿与不透明材质合并。": {
-    "text": "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；半透明部件保持独立透明材质槽，请勿与不透明材质合并。",
+  "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；半透明部件保持独立透明材质槽，请勿与不透明材质合并。": {
+    "text": "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；半透明部件保持独立透明材质槽，请勿与不透明材质合并。",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
@@ -2252,6 +2259,15 @@
       "core_daemon/storage.py"
     ]
   },
+  "{folder} 里的材质是给 Unity 6 的 URP 写的，把整个文件夹拖进工程就会用上。工程用的是内置渲染管线时，请从应用里直接交付到工程，会按它的管线写。": {
+    "text": "{folder} 里的材质是给 Unity 6 的 URP 写的，把整个文件夹拖进工程就会用上。工程用的是内置渲染管线时，请从应用里直接交付到工程，会按它的管线写。",
+    "params": [
+      "folder"
+    ],
+    "files": [
+      "core_daemon/unity/model.py"
+    ]
+  },
   "{folder} 里的部件也是场景，可以直接放进别的画面。部件里的名称在每个部件里各有一份，要连同部件一起找：{call}": {
     "text": "{folder} 里的部件也是场景，可以直接放进别的画面。部件里的名称在每个部件里各有一份，要连同部件一起找：{call}",
     "params": [
@@ -2281,6 +2297,17 @@
     ],
     "files": [
       "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "{format} 文件里写不下「{model}」这些材质的部分效果，用它导入时看起来会和应用里不同：{names}。": {
+    "text": "{format} 文件里写不下「{model}」这些材质的部分效果，用它导入时看起来会和应用里不同：{names}。",
+    "params": [
+      "format",
+      "model",
+      "names"
+    ],
+    "files": [
+      "core_daemon/materials_apart.py"
     ]
   },
   "{id} {reason}，请修改描述并重新生成": {
@@ -2793,7 +2820,18 @@
       "names"
     ],
     "files": [
-      "core_daemon/scene_design/engines/unity.py"
+      "core_daemon/unity/materials.py"
+    ]
+  },
+  "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": {
+    "text": "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。",
+    "params": [
+      "engine",
+      "model",
+      "names"
+    ],
+    "files": [
+      "core_daemon/materials_apart.py"
     ]
   },
   "{names} 应该是半透明的，导出后变成了实心": {
@@ -3856,6 +3894,15 @@
     ],
     "files": [
       "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "{why}在那之前应用不会写材质文件：模型上只有 FBX 自带的颜色，没有贴图。": {
+    "text": "{why}在那之前应用不会写材质文件：模型上只有 FBX 自带的颜色，没有贴图。",
+    "params": [
+      "why"
+    ],
+    "files": [
+      "core_daemon/unity/model.py"
     ]
   },
   "“{name}”不是朝模型正面走的，在引擎里角色会侧着或倒着移动": {
@@ -9020,7 +9067,7 @@
       "value"
     ],
     "files": [
-      "core_daemon/scene_design/engines/unity_project.py"
+      "core_daemon/unity/pipeline.py"
     ]
   },
   "工程的 {file} 读不出来，请先修好它。": {
@@ -9050,7 +9097,7 @@
       "place"
     ],
     "files": [
-      "core_daemon/scene_design/engines/unity_project.py"
+      "core_daemon/unity/pipeline.py"
     ]
   },
   "工程里可编辑的画板，可以一步撤销": {
@@ -13657,13 +13704,13 @@
       "core_daemon/scene_design/bounds.py"
     ]
   },
-  "模型「{name}」里有一张贴图的格式 Unity 用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": {
-    "text": "模型「{name}」里有一张贴图的格式 Unity 用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。",
+  "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": {
+    "text": "模型「{name}」里有一张贴图的格式游戏引擎用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。",
     "params": [
       "name"
     ],
     "files": [
-      "core_daemon/scene_design/engines/unity_materials.py"
+      "core_daemon/materials_apart.py"
     ]
   },
   "模型中没有可见的部件，无法生成碰撞体": {
@@ -13704,6 +13751,15 @@
     "text": "模型听审通过",
     "files": [
       "core_daemon/workflow/media_review.py"
+    ]
+  },
+  "模型在 Unity 里的这些材质没有对应的材质文件，只有 FBX 自带的颜色，没有贴图：{names}。": {
+    "text": "模型在 Unity 里的这些材质没有对应的材质文件，只有 FBX 自带的颜色，没有贴图：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "模型在{label}检查中未通过：{what}": {
@@ -18886,6 +18942,15 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "请把 {files} 和 asset.gd 放在一起：这个模型有些贴图，Godot 自己摆不对位置，要靠它们摆好。": {
+    "text": "请把 {files} 和 asset.gd 放在一起：这个模型有些贴图，Godot 自己摆不对位置，要靠它们摆好。",
+    "params": [
+      "files"
+    ],
+    "files": [
+      "core_daemon/game_bundle.py"
+    ]
+  },
   "请指定一个资产 ID 或本地 GLB": {
     "text": "请指定一个资产 ID 或本地 GLB",
     "files": [
@@ -19989,6 +20054,15 @@
       "core_daemon/workflow/package/paid.py"
     ]
   },
+  "这个工程是 Unity {version} 的，材质文件要 Unity 6 或更新的版本才读得对，所以没有写：模型上只有 FBX 自带的颜色，没有贴图。升级工程以后再交付一次就会补上。": {
+    "text": "这个工程是 Unity {version} 的，材质文件要 Unity 6 或更新的版本才读得对，所以没有写：模型上只有 FBX 自带的颜色，没有贴图。升级工程以后再交付一次就会补上。",
+    "params": [
+      "version"
+    ],
+    "files": [
+      "core_daemon/unity/model.py"
+    ]
+  },
   "这个工程用的渲染器是 {used}，场景是按 {needed} 做的，灯光、雾和特效会和应用里不同，有的看不到。可以在 {place} 里换。": {
     "text": "这个工程用的渲染器是 {used}，场景是按 {needed} 做的，灯光、雾和特效会和应用里不同，有的看不到。可以在 {place} 里换。",
     "params": [
@@ -19998,6 +20072,28 @@
     ],
     "files": [
       "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
+  "这个工程用的渲染管线不是 URP 也不是内置渲染管线，应用不会写它的材质：模型上只有 FBX 自带的颜色，没有贴图。请在 Unity 里给模型指定材质。": {
+    "text": "这个工程用的渲染管线不是 URP 也不是内置渲染管线，应用不会写它的材质：模型上只有 FBX 自带的颜色，没有贴图。请在 Unity 里给模型指定材质。",
+    "files": [
+      "core_daemon/unity/model.py"
+    ]
+  },
+  "这个模型是用旧版本的应用做的交付，没有记下 FBX 里每个材质对应哪一个，所以没有写材质文件：模型上只有 FBX 自带的颜色，没有贴图。请重新做一次交付，再发送到 Unity。": {
+    "text": "这个模型是用旧版本的应用做的交付，没有记下 FBX 里每个材质对应哪一个，所以没有写材质文件：模型上只有 FBX 自带的颜色，没有贴图。请重新做一次交付，再发送到 Unity。",
+    "files": [
+      "core_daemon/unity/model.py"
+    ]
+  },
+  "这个模型有些贴图的位置，Godot 的导入器摆不对，要靠交付带来的导入脚本 {script} 摆好。工程给这个模型设了另一个导入脚本 {other}，所以没有换，这些贴图的位置会和应用里不同。": {
+    "text": "这个模型有些贴图的位置，Godot 的导入器摆不对，要靠交付带来的导入脚本 {script} 摆好。工程给这个模型设了另一个导入脚本 {other}，所以没有换，这些贴图的位置会和应用里不同。",
+    "params": [
+      "other",
+      "script"
+    ],
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "这个模型没有动作，脚不会落地。先给它一个动作。": {

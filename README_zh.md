@@ -148,8 +148,8 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 ## 🎮 全引擎原生交付
 
 - **Godot 4.3–4.7+**：整个场景：模型、灯光、相机、特效、声音和界面都是独立的节点，由一个 `AnimationPlayer` 播放，可以生成独立工程，也可以直接发送进自己的工程；需要 Godot 4.8 以上。`effect.tscn` + 编译后的特效数据与回放器（`play` / `fly_to` / `trigger_hit` / `cancel` / `attach_to`）、`ALPHA_SCISSOR` / `cull_disabled` 植被、骨骼挂点，以及带 `AnimationTree`、可直接操控的角色。
-- **Unity 6 (URP/HDRP)**：整个场景：一个预制体和一个可以直接播放的场景，模型、灯光、相机、特效、声音和界面都是独立的物体，由一条 Timeline 播放，可以生成独立工程，也可以直接发送进自己的工程；需要 Unity 6000.3 以上，支持 URP 和内置渲染管线，不支持 HDRP。`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、带 `Animator Controller` 且可直接操控的角色。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
-- **Unreal Engine 5.8**：整个场景：一个关卡，天空、灯光和地面另成一个子关卡，由一个 Level Sequence 播放，可以生成独立工程，也可以直接发送进自己的工程。`GLB`/`FBX` 与材质元数据、UE5 骨架动作。界面：UMG 控件蓝图。特效：`.studioeffect`（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachEffectTo`）。界面和特效用同一个 C++ 插件，已带 Windows 上 Unreal Engine 5.8 的编译版，打开工程就能用；在 Mac、Linux 或其他引擎版本上，首次打开工程时编译，打包游戏时也要编译，需要先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。
+- **Unity 6（URP / 内置渲染管线）**：整个场景：一个预制体和一个可以直接播放的场景，模型、灯光、相机、特效、声音和界面都是独立的物体，由一条 Timeline 播放，可以生成独立工程，也可以直接发送进自己的工程；需要 Unity 6000.3 以上，支持 URP 和内置渲染管线，不支持 HDRP。单个模型：`FBX`，材质和贴图是工程里的文件，按工程用的渲染管线（URP 或内置）写好并对应上，不支持 HDRP；Humanoid / Generic 动作、带 `Animator Controller` 且可直接操控的角色。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
+- **Unreal Engine 5.8**：整个场景：一个关卡，天空、灯光和地面另成一个子关卡，由一个 Level Sequence 播放，可以生成独立工程，也可以直接发送进自己的工程。单个模型：`FBX`，材质是按它的 glTF 材质生成的材质实例，带贴图、镂空、双面和半透明；UE5 骨架动作。界面：UMG 控件蓝图。特效：`.studioeffect`（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachEffectTo`）。界面和特效用同一个 C++ 插件，已带 Windows 上 Unreal Engine 5.8 的编译版，打开工程就能用；在 Mac、Linux 或其他引擎版本上，首次打开工程时编译，打包游戏时也要编译，需要先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。
 - **Blender 4.2 / 5.2**：整个场景：一个 `.blend` 文件，角色的动作是非线性动画片段，灯光、天空和雾都是 Blender 自己的，每个镜头是绑定在时间轴标记上的相机，声音在视频序列编辑器里；特效和界面不在其中；需要 Blender 5.2 以上。`.blend`、`GLB`、自动蒙皮体检。
 
 ---

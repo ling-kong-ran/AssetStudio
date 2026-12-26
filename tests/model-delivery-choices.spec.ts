@@ -25,7 +25,7 @@ async function open(page: Page, settings: Record<string, string>, missing: strin
     const target = r.request().url().split("/").pop()!.split("?")[0];
     sent.push({ target, projectPath: r.request().postDataJSON().projectPath ?? null });
     if (missing.includes(target)) return r.fulfill({ status: 412, json: { detail: `未检测到 ${target}`, code: "EDITOR_NOT_FOUND" } });
-    await r.fulfill({ json: { assetId: "a", status: "succeeded", target, path: `/game/${target}/model`, projectPath: "/game", sha256: "0" } });
+    await r.fulfill({ json: { assetId: "a", status: "succeeded", target, path: `/game/${target}/model`, projectPath: "/game", sha256: "0", notes: [`${target} 里看起来不同`] } });
   });
   await page.addInitScript(() => {
     localStorage.setItem("asset-studio.theme", "dark");
@@ -58,6 +58,12 @@ test("一个引擎交付失败，后面的引擎照常交付，结果逐个说�
   // Something was delivered, so the settings window stays out of the way.
   await expect(page.locator(".sw-window")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("deliver.png") });
+});
+
+test("每个引擎里和应用里看起来不同的地方都说给用户", async ({ page }) => {
+  await open(page, {});
+  await deliver(page).click();
+  for (const engine of ["godot", "unity", "unreal"]) await expect(page.locator(".toast").first()).toContainText(`${engine} 里看起来不同`);
 });
 
 test("选过的工程目录刷新后还在，交付时使用；清除后回到应用的导出文件夹", async ({ page }, info) => {

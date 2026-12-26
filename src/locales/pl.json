@@ -5607,5 +5607,6 @@
   "清空选择": "Wyczyść wybór",
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Odpowiedz na „{name}”",
-  "快捷修改": "Szybkie zmiany"
+  "快捷修改": "Szybkie zmiany",
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "Nowa wersja nie używa już tych materiałów i tekstur. Nadal są w projekcie: {names}"
 }

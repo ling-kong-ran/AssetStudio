@@ -18,7 +18,7 @@ from _workflow_model3d_helpers import FakeStore, even_light, install_cli, run_co
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
 
 import other_programs
-from core_daemon import ai, finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
+from core_daemon import ai, finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality, texture_sets
 from core_daemon.ai import Repair, agent, commands
 from core_daemon.ai.work import Helper
 from core_daemon.blender import NotInstalled, TimedOut
@@ -193,7 +193,7 @@ def test_every_material_feature_reaches_the_engine_mapping_and_the_godot_project
         box_part("Gem", size, (0.0, 0.25, 0.0), material=1, translation=[1.0, 0.0, 0.0]),
     ], materials=[leaf, crystal], images_png=[make_checker_png(32, 4)])
 
-    raw, features = ds._extract_glb_textures_for_pack(glb, tmp_path / "raw")
+    raw, features = texture_sets.of_glb(glb, tmp_path / "raw", "model")
     # A cutout must not be taken for a blended material.
     assert {name for name, present in features.items() if present} == {
         "hasAlphaMask", "hasDoubleSided", "hasTransmission", "hasIor", "hasVolume", "hasClearcoat", "hasSheen", "hasSubsurface"}

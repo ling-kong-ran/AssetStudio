@@ -34,6 +34,7 @@ def record(directory: Path, row: dict, report: dict) -> None:
         "qaDirectory": int(directory.name),
         "sha256": row["exportSha256"],
         "bytes": path.stat().st_size,
+        "materials": row["materials"],
     }
 
 
@@ -63,4 +64,5 @@ def stage(ctx, qa: dict, engine: str, digest: str, destination: Path) -> dict:
     shutil.copyfile(source, target)
     if file_digest(target) != receipt["sha256"]:
         raise _failure()
-    return {"fbx": str(target), "fbxSha256": receipt["sha256"]}
+    # {a material of the FBX: its index in LOD0}. A check from before this was written down does not say it.
+    return {"fbx": str(target), "fbxSha256": receipt["sha256"], "fbxMaterials": receipt.get("materials")}

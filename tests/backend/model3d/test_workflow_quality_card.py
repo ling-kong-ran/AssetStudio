@@ -211,7 +211,7 @@ def test_fbx_pack_receipt_and_corruption(tmp_path):
     stage = tmp_path / "bundle"
     stage.mkdir()
     ctx = SimpleNamespace(root_run_id="test", runtime=SimpleNamespace(tree_dir=lambda rid: tmp_path))
-    row = {"format": "fbx", "engine": "unity", "expected": {"mounts": {"a": {}}}, "exportSha256": file_digest(path)}
+    row = {"format": "fbx", "engine": "unity", "expected": {"mounts": {"a": {}}}, "exportSha256": file_digest(path), "materials": {"body": 0}}
     report = {"format": "fbx", "engine": "unity", "passed": True}
     fbx_artifact.record(folder, row, report)
     qa = {
@@ -219,7 +219,7 @@ def test_fbx_pack_receipt_and_corruption(tmp_path):
         "checks": {"export_roundtrip": {"reports": [report], "status": "passed", "artifactVersion": 1}},
     }
     verified = fbx_artifact.stage(ctx, qa, "unity", "asset", stage)
-    assert Path(verified["fbx"]).read_bytes() == path.read_bytes()
+    assert Path(verified["fbx"]).read_bytes() == path.read_bytes() and verified["fbxMaterials"] == {"body": 0}
     assert not fbx_artifact.stage(ctx, qa, "godot", "asset", stage)
     for level in range(3):
         write_glb_parts(stage / f"lod{level}.glb", [box_part("body", (1.0, 1.0, 1.0))])

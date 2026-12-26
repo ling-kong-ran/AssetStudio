@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from glb_fixture import conversion
 from places import ROOT
 from test_engine_updates import FakeGodot, _files
 from test_unity_delivery import FakeUnity
@@ -286,9 +287,9 @@ def unity(tmp_path, clips, monkeypatch):
     (game.project / "Packages").mkdir()
     _modules(game, *publish._UNITY_CHARACTER_MODULES)
 
-    def convert(_source, output, _report, ident, **_):
+    def convert(source, output, _report, ident, *, store, **how):
         output.write_bytes(b"fbx of " + ident.encode())
-        return {}
+        return conversion(source, **how)
 
     monkeypatch.setattr(publish, "editor_path", lambda kind, store: str(tmp_path / "6000.0.1f1" / "Editor" / "Unity"))
     monkeypatch.setattr(publish, "blender_worker", convert)

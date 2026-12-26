@@ -17,11 +17,12 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from . import blender
+from . import blender, materials_apart, texture_sets
 from .i18n import tr
 from .production import _import_asset, _make_stage_tempdir
 from .publish import bridge_scripts
 from .store import Problem, Store
+from .unity import model as unity_model
 
 VALID_ENGINES = ("generic", "unreal", "unity", "godot")
 VALID_FORMATS = ("glb", "fbx", "obj", "usd", "blend")
@@ -98,16 +99,17 @@ ENGINE_MATERIAL_CAPABILITIES: dict[str, dict[str, Any]] = {
             "albedo": "Base Color (sRGB)",
             "normal_dx": "Normal (linear DirectX -Y)",
             "orm": "R=Ambient Occlusion, G=Roughness, B=Metallic (linear)",
+            "ao": "Ambient Occlusion (linear), only where it lies on the surface otherwise than orm",
             "emission": "Emissive Color * EmissiveStrength scalar (sRGB)",
             "transmission": "Opacity / Substrate Transmission weight (linear)",
             "thickness": "Subsurface / Absorption Thickness (linear)",
         },
         "lacks": [
-            "FBX import does not auto-bind KHR_materials_transmission or KHR_materials_volume; bind transmission.png and thickness.png in a Translucent or Substrate Material Instance (or import the glTF/GLB via Interchange).",
+            "FBX import does not auto-bind KHR_materials_transmission or KHR_materials_volume; bind the pictures of transmission and thickness in a Translucent or Substrate Material Instance (or import the glTF/GLB via Interchange).",
         ],
     },
     "unity": {
-        "format": "Unity URP / HDRP (FBX / GLB + MetallicSmoothness RGBA)",
+        "format": "Unity URP / Built-in (FBX / GLB + MetallicSmoothness RGBA)",
         "normalConvention": "OpenGL (+Y)",
         "maps": {
             "albedo": "Base Map (sRGB)",
@@ -119,7 +121,7 @@ ENGINE_MATERIAL_CAPABILITIES: dict[str, dict[str, Any]] = {
             "thickness": "HDRP Thickness Map (Diffusion Profile) / custom URP Shader Graph (linear)",
         },
         "lacks": [
-            "Unity URP Lit lacks native transmission and volumetric absorption inputs; HDRP Lit supports thickness.png via Subsurface/Transmission, while URP requires a custom Shader Graph wired to transmission.png and thickness.png.",
+            "Unity URP Lit lacks native transmission and volumetric absorption inputs; HDRP Lit supports the thickness picture via Subsurface/Transmission, while URP requires a custom Shader Graph wired to the pictures of transmission and thickness.",
         ],
     },
     "godot": {
@@ -129,12 +131,13 @@ ENGINE_MATERIAL_CAPABILITIES: dict[str, dict[str, Any]] = {
             "albedo": "albedo_texture (sRGB)",
             "normal": "normal_texture (linear OpenGL +Y)",
             "orm": "R=AO, G=Roughness, B=Metallic (orm_texture, linear)",
+            "ao": "ao_texture (linear), only where it lies on the surface otherwise than orm",
             "emission": "emission_texture * emission_energy_multiplier (sRGB)",
             "transmission": "Refraction / Transparency via glTF KHR_materials_transmission",
             "thickness": "Subsurface / custom volumetric ShaderMaterial input (linear)",
         },
         "lacks": [
-            "Godot 4 StandardMaterial3D does not natively evaluate KHR_materials_volume Beer-Lambert volumetric absorption; use thickness.png in a custom spatial ShaderMaterial for deep ice/glass volume attenuation.",
+            "Godot 4 StandardMaterial3D does not natively evaluate KHR_materials_volume Beer-Lambert volumetric absorption; use the thickness picture in a custom spatial ShaderMaterial for deep ice/glass volume attenuation.",
         ],
     },
     "blender": {
@@ -155,13 +158,27 @@ ENGINE_MATERIAL_CAPABILITIES: dict[str, dict[str, Any]] = {
 }
 
 
+def _to_light(values: np.ndarray) -> np.ndarray:
+    """The numbers of a colour picture, 0 to 1, as amounts of light."""
+    return np.where(values <= .04045, values / 12.92, ((values + .055) / 1.055) ** 2.4)
+
+
+def _from_light(values: np.ndarray) -> np.ndarray:
+    return np.where(values <= .0031308, values * 12.92, 1.055 * np.maximum(values, .0031308) ** (1 / 2.4) - .055)
+
+
+def _in_eight_bits(im: Image.Image) -> Image.Image:
+    """Pillow cuts a grey picture with 16 bits off at 255 when it changes it."""
+    return Image.fromarray(np.rint(np.asarray(im) / 257).astype(np.uint8)) if im.mode.startswith("I;16") else im
+
+
 def _load_or_solid_rgb(
     path: str | None, size: int, default_rgb: tuple[int, int, int], *, keep_alpha: bool = False
 ) -> np.ndarray:
     if path and Path(path).is_file():
         with Image.open(path) as im:
             mode = "RGBA" if keep_alpha and ("A" in im.getbands() or "transparency" in im.info) else "RGB"
-            return np.asarray(im.convert(mode).resize((size, size), Image.LANCZOS), dtype=np.uint8)
+            return np.asarray(_in_eight_bits(im).convert(mode).resize((size, size), Image.LANCZOS), dtype=np.uint8)
     arr = np.empty((size, size, 3), dtype=np.uint8)
     arr[:, :, 0] = default_rgb[0]
     arr[:, :, 1] = default_rgb[1]
@@ -179,9 +196,9 @@ def _load_or_solid_gray(
     if path and Path(path).is_file():
         with Image.open(path) as im:
             if channel is not None:
-                rgb = np.asarray(im.convert("RGB").resize((size, size), Image.LANCZOS), dtype=np.uint8)
+                rgb = np.asarray(_in_eight_bits(im).convert("RGB").resize((size, size), Image.LANCZOS), dtype=np.uint8)
                 return rgb[:, :, int(np.clip(channel, 0, 2))].copy()
-            return np.asarray(im.convert("L").resize((size, size), Image.LANCZOS), dtype=np.uint8)
+            return np.asarray(_in_eight_bits(im).convert("L").resize((size, size), Image.LANCZOS), dtype=np.uint8)
     return np.full((size, size), int(np.clip(default_val, 0, 255)), dtype=np.uint8)
 
 
@@ -196,24 +213,30 @@ def _pack_single_set_textures(
     subdir: str | None = None,
     source_sides=None,
     encoded=None,
+    lies: dict[str, Any] | None = None,
+    glb: bool = False,
 ) -> dict[str, dict[str, str]]:
-    """Encode a shared channel once, without merging distinct material assignments."""
+    """Encode a shared channel once, without merging distinct material assignments. The pictures show what the material shows: `scalars`,
+    which glTF multiplies with a picture, are worked into them."""
     channels=channels or {}
     encoded=encoded if encoded is not None else {}
     sizes=source_sides or {}
     def byte(x):
         return int(np.clip(round(float(x)*255.),0,255))
-    defaults={
-        "albedo":tuple(byte(c) for c in (scalars.get("albedo") or [.72,.72,.74])[:3]),
-        "normal":(128,128,255),"roughness":byte(scalars.get("roughness",.5)),
-        "metallic":byte(scalars.get("metallic",0.)),"ao":255,"emission":(0,0,0),
-        "transmission":0,"thickness":255,
-    }
+    # What a picture that is not there would show, before the factor.
+    defaults={"albedo":(255,255,255),"normal":(128,128,255),"roughness":255,"metallic":255,"ao":255,"emission":(255,255,255),"transmission":255,"thickness":255}
+    factors={"albedo":tuple(scalars.get("albedo",(1.,1.,1.))),"emission":tuple(scalars.get("emission",(1.,1.,1.))),
+             **{k:scalars.get(k,1.) for k in ("roughness","metallic","normal","ao")},"transmission":scalars.get("transmission",1.)}
     src={k:str(p) for k,p in files.items() if p and Path(p).is_file()}
+    lies=lies or {}
+    # Shade that lies otherwise on the surface than roughness and metal cannot share a picture with them.
+    shade_apart="ao" in src and any(k in src and lies.get(k)!=lies.get("ao") for k in ("roughness","metallic"))
     alpha=float(np.clip(scalars.get("alpha",1.),0.,1.))
     dependencies={"orm":("ao","roughness","metallic"),"metallic_smoothness":("metallic","roughness"),
                   "normal_dx":("normal",)}
-    special=[k for k in ("emission","transmission","thickness") if k in src]
+    special=[k for k in ("emission","transmission","thickness") if k in src and (k!="emission" or any(factors[k]))]
+    if "emission" not in src and any(scalars.get("emission",())):
+        special.insert(0,"emission")
     variants={
         "generic":["albedo","normal","roughness","metallic","ao"],
         "godot":["albedo","normal","orm"],
@@ -221,6 +244,11 @@ def _pack_single_set_textures(
         "unity":["albedo","normal","metallic_smoothness","ao"],
     }
     variants["blender"]=variants["generic"]
+    if glb:
+        variants["unreal"].append("normal")
+    if shade_apart:
+        variants["unreal"].append("ao")
+        variants["godot"].append("ao")
     packed={eng:{} for eng in engines if eng in variants}
     planes={}
     def plane(k,side):
@@ -230,12 +258,33 @@ def _pack_single_set_textures(
                 a=_load_or_solid_rgb(src.get(k),side,defaults[k],keep_alpha=k=="albedo")
             else:
                 a=_load_or_solid_gray(src.get(k),side,defaults[k],channel=channels.get(k))
-            planes[token]=a
+            planes[token]=worked_in(k,a)
         return planes[token]
+
+    def plain(k):
+        f=factors.get(k,1.)
+        return all(c==1 for c in f) if isinstance(f,tuple) else f==1 or k not in src and k in ("normal","ao")
+
+    def worked_in(k,a):
+        if plain(k):
+            return a
+        full,f=np.arange(256)/255.,factors[k]
+        if k=="normal":
+            n=a/127.5-1.
+            n[:,:,:2]*=f
+            return np.rint((n/np.maximum(np.linalg.norm(n,axis=2,keepdims=True),1e-6)*.5+.5)*255.).astype(np.uint8)
+        if k=="ao":
+            return np.rint(np.clip(1.+f*(full-1.),0.,1.)*255.).astype(np.uint8)[a]
+        if not isinstance(f,tuple):
+            return np.rint(np.clip(full*f,0.,1.)*255.).astype(np.uint8)[a]
+        out=a.copy()
+        for at,c in enumerate(f):
+            out[:,:,at]=np.rint(np.clip(_from_light(_to_light(full)*c),0.,1.)*255.).astype(np.uint8)[a[:,:,at]]
+        return out
 
     def texture(slot,side):
         if slot=="orm":
-            return np.stack([plane(k,side) for k in dependencies[slot]],axis=-1)
+            return np.stack([np.full((side,side),255,np.uint8) if k=="ao" and shade_apart else plane(k,side) for k in dependencies[slot]],axis=-1)
         if slot=="metallic_smoothness":
             m=plane("metallic",side)
             return np.stack([m,m,m,255-plane("roughness",side)],axis=-1)
@@ -254,6 +303,8 @@ def _pack_single_set_textures(
 
     def unchanged(slot,side):
         path=None
+        if not all(map(plain,dependencies.get(slot,(slot,)))) or slot=="orm" and shade_apart:
+            return None
         if slot in ("albedo","normal","emission") and (slot!="albedo" or alpha==1.):
             path=src.get(slot)
         elif slot=="orm":
@@ -274,12 +325,12 @@ def _pack_single_set_textures(
             # A metric tile and a unique normal atlas may be different sizes.
             # An absent channel contributes a scalar, never a larger extent.
             side=min(tex_size,max((sizes.get(k,tex_size) for k in deps if k in src),default=tex_size))
-            sources=tuple((src.get(k),channels.get(k),defaults[k] if k not in src else None) for k in deps)
+            sources=tuple((src.get(k),channels.get(k),factors.get(k)) for k in deps)+(slot=="orm" and shade_apart,)
             key=(slot,side,sources,alpha if slot=="albedo" else None)
             outputs=encoded.setdefault(key,{})
             if eng not in outputs:
                 directory.mkdir(parents=True,exist_ok=True)
-                dst=directory/(slot+".png")
+                dst=directory/(f"{subdir}_{slot}.png" if subdir else slot+".png")  # an FBX, a USD and most engines tell pictures apart by this name alone
                 existing=next(iter(outputs.values()),None) or unchanged(slot,side)
                 if existing:
                     shutil.copyfile(existing,dst)
@@ -295,15 +346,18 @@ def pack_engine_textures(
     tex_size: int,
     out_dir: Path,
     engines: list[str],
+    *,
+    glb: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """Build power-of-two maps with a separate assignment for every material set."""
+    """Build power-of-two maps with a separate assignment for every material set. `glb`: they go into a GLB of each engine too, and
+    the normals of one are those of OpenGL, also for Unreal."""
     tex_root = out_dir / "textures"
     raw_sets = list((raw_tex_info or {}).get("sets") or [])
     if len(raw_sets) <= 1:
         files = dict((raw_tex_info or {}).get("files") or (raw_sets[0].get("files") if raw_sets else {}) or {})
         scalars = dict((raw_tex_info or {}).get("scalars") or (raw_sets[0].get("scalars") if raw_sets else {}) or {})
         channels = dict((raw_tex_info or {}).get("channels") or (raw_sets[0].get("channels") if raw_sets else {}) or {})
-        return _pack_single_set_textures(files, scalars, tex_size, tex_root, engines, channels=channels, subdir=None)
+        return _pack_single_set_textures(files, scalars, tex_size, tex_root, engines, channels=channels, subdir=None, lies=raw_sets[0].get("lies") if raw_sets else None, glb=glb)
 
     packed: dict[str, dict[str, Any]] = {eng: {"sets": []} for eng in engines}
     encoded={}
@@ -317,7 +371,7 @@ def pack_engine_textures(
             tex_root,
             engines,
             channels=dict(s_entry.get("channels") or {}),
-            subdir=f"set{si}",source_sides=s_entry.get("sourceSides"),encoded=encoded,
+            subdir=f"set{si}",source_sides=s_entry.get("sourceSides"),encoded=encoded,lies=s_entry.get("lies"),glb=glb,
         )
         for eng in engines:
             packed[eng]["sets"].append({
@@ -467,7 +521,6 @@ def deliver_session(
 
     tmp_dir = _make_stage_tempdir(store, f"deliver_{session_id}_")
     try:
-        raw_tex_dir = tmp_dir / "raw_textures"
         work_blend = tmp_dir / "lod0_work.blend"
         preview_glb = tmp_dir / "lod0_pre.glb"
 
@@ -477,7 +530,6 @@ def deliver_session(
             {
                 "stage": "prepare",
                 "target_length": target_length,
-                "raw_tex_dir": str(raw_tex_dir),
                 "work_blend_path": str(work_blend),
                 "preview_glb_path": str(preview_glb),
                 "optimize_quads": False,
@@ -487,7 +539,6 @@ def deliver_session(
         )
         lod0 = prep["lod0"]
         final_longest = float(prep["finalLongest"])
-        raw_tex_info = prep.get("rawTextures") or {}
 
         # Load saved iso camera if present for post-retopo score guard
         iso_cam_file = sess_dir / "iso_camera.json"
@@ -531,6 +582,7 @@ def deliver_session(
                 cand_glb = tmp_dir / f"retopo_a{attempt}.glb"
                 cand_raw_blend = tmp_dir / f"retopo_raw_a{attempt}.blend"
                 cand_blend = tmp_dir / f"retopo_a{attempt}.blend"
+                cand_prep_glb = tmp_dir / f"lod0_a{attempt}.glb"
                 refine_args = {
                     "op": "quad_retopo",
                     "targetFaces": target_quads,
@@ -562,8 +614,8 @@ def deliver_session(
                         {
                             "stage": "prepare",
                             "target_length": final_longest,
-                            "raw_tex_dir": str(tmp_dir / f"raw_tex_a{attempt}"),
                             "work_blend_path": str(cand_blend),
+                            "preview_glb_path": str(cand_prep_glb),
                             "optimize_quads": False,
                         },
                         tmp_dir,
@@ -593,8 +645,8 @@ def deliver_session(
                 )
                 cand_obj = {
                     "blend": cand_blend,
+                    "glb": cand_prep_glb,
                     "lod0": cand_lod0,
-                    "rawTextures": cand_prep.get("rawTextures") or raw_tex_info,
                     "isoDrop": drop,
                     "isoScore": cand_iso,
                 }
@@ -621,10 +673,8 @@ def deliver_session(
                     500,
                     tr("四边面重拓扑后四边面占比只有 {ratio}，低于要求的 {quadRatioMin}，未交付", ratio=f"{float(best_candidate['lod0']['quadRatio']):.3f}", quadRatioMin=budget['quadRatioMin']),
                 )
-            work_blend = best_candidate["blend"]
+            work_blend, preview_glb = best_candidate["blend"], best_candidate["glb"]
             lod0 = best_candidate["lod0"]
-            if best_candidate["rawTextures"].get("files"):
-                raw_tex_info = best_candidate["rawTextures"]
 
         # Record over-budget percentage if LOD0 still exceeds budget
         if int(lod0["triangles"]) > budget["maxTriangles"]:
@@ -635,7 +685,8 @@ def deliver_session(
             )
 
         tex_size = compute_texture_size(final_longest, budget["texelDensity"], budget["texMax"])
-        packed_textures = pack_engine_textures(raw_tex_info, tex_size, out_dir, eng_list)
+        raw_tex_info, _ = texture_sets.of_glb(preview_glb, tmp_dir / "raw_textures", name or safe_base)
+        packed_textures = pack_engine_textures(raw_tex_info, tex_size, out_dir, eng_list, glb="glb" in fmt_list)
 
         exp = _run_deliver_bridge(
             store,
@@ -650,7 +701,7 @@ def deliver_session(
                 "collision": bool(collision),
                 "collider_max_faces": budget["colliderMaxFaces"],
                 "packed_textures": packed_textures,
-                "raw_scalars": dict((raw_tex_info or {}).get("scalars") or {}),
+                "sets": [{"materials": row["materials"], "alphaMode": row["alphaMode"], "alphaCutoff": row.get("alphaCutoff"), "glow": row["scalars"]["emission_strength"]} for row in raw_tex_info["sets"]],
             },
             tmp_dir,
             "export",
@@ -675,6 +726,22 @@ def deliver_session(
             for n in f.get("notices") or (f.get("check") or {}).get("notices") or ():
                 if n and n not in format_notices:
                     format_notices.append(str(n))
+
+        primary = next((f for f in files_out if f["format"] == "glb"), None)
+        primary_glb = Path(primary["path"]) if primary else preview_glb
+        # Every file has a material for each texture set, in their order. Says for each which one of the stored GLB it is.
+        stored = materials_apart.opened(primary_glb)
+        stored_names = primary["materials"] if primary else [s["materials"][0] for s in raw_tex_info["sets"]]
+        for f in files_out:
+            own, f["materials"] = f["materials"], dict(zip(f["materials"], stored_names))
+            if (f["engine"], f["format"]) == ("unity", "fbx"):
+                names, unclear = unity_model.of_delivered(stored, f["materials"])
+                made, said = unity_model.package(stored, dict.fromkeys(own, names[""]) if "" in names else names, Path(f["path"]), source_asset_id or session_id, title=name or safe_base)
+                f["materialFiles"] = [str(file) for file in made]
+                format_notices += [*unclear, *said]
+        for kind in materials_apart.FILES:
+            if any(f["format"] == kind and not f.get("materialFiles") for f in files_out):
+                format_notices += materials_apart.unsaid(stored.gltf, name or safe_base, kind)
 
         licence_line = export_auth.report_line()
         licence_fields = export_auth.manifest_fields()
@@ -705,9 +772,6 @@ def deliver_session(
         )
 
         # Import primary GLB into asset library for viewport preview & publish linkage
-        primary_glb = next((Path(f["path"]) for f in files_out if f.get("format") == "glb" and f.get("path")), None)
-        if primary_glb is None or not primary_glb.is_file():
-            primary_glb = preview_glb
         paid_origins = [p["assetId"] for p in export_auth.paid_presets] or None
         asset_rec = _import_asset(
             store,
@@ -722,7 +786,8 @@ def deliver_session(
                 "platform": budget["platform"],
                 "deliverablesDir": str(out_dir),
                 "files": [
-                    {"engine": f["engine"], "format": f["format"], "path": f["path"], "triangles": f["triangles"], "lodCount": f["lodCount"]}
+                    {"engine": f["engine"], "format": f["format"], "path": f["path"], "triangles": f["triangles"], "lodCount": f["lodCount"],
+                     "materials": f["materials"]}
                     for f in files_out
                 ],
             },
@@ -738,7 +803,7 @@ def deliver_session(
         from . import material_process as _mat_proc
 
         texels_pm = None
-        texture_sets = int((raw_tex_info or {}).get("textureSets") or 1)
+        set_count = raw_tex_info["textureSets"]
         audit_checks = None
         uv_quality = None
         diagnostics_paths = None
@@ -746,7 +811,7 @@ def deliver_session(
             dens = _mat_proc.measure_glb_texel_density(primary_glb)
             texels_pm = dens.get("texelsPerMetre")
             if dens.get("textureSets"):
-                texture_sets = int(dens["textureSets"])
+                set_count = int(dens["textureSets"])
             from .delivery_audit import audit_delivery as _audit_delivery
 
             audit_rep = _audit_delivery(primary_glb, diagnostics_dir=out_dir / "diagnostics")
@@ -782,7 +847,7 @@ def deliver_session(
                 "texelDensity": budget["texelDensity"],
             },
             "texelsPerMetre": texels_pm,
-            "textureSets": texture_sets,
+            "textureSets": set_count,
             "colorChecks": audit_checks,
             "uvQuality": uv_quality,
             "diagnostics": diagnostics_paths,

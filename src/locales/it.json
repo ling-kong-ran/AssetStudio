@@ -5474,5 +5474,6 @@
   "清空选择": "Cancella selezione",
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Rispondi a «{name}»",
-  "快捷修改": "Modifiche rapide"
+  "快捷修改": "Modifiche rapide",
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "La nuova versione non usa più questi materiali e queste texture. Restano nel progetto: {names}"
 }

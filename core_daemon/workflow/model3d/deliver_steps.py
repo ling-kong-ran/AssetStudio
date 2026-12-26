@@ -13,10 +13,8 @@ modules (`store`, `delivery_audit`, `geometry_repair`, `deliver`, `engine_lods`,
 
 from __future__ import annotations
 
-import base64
 from contextlib import contextmanager
 from copy import deepcopy
-from io import BytesIO
 import json
 import logging
 import math
@@ -28,7 +26,6 @@ import tempfile
 from typing import Any, Callable
 
 import numpy as np
-from PIL import Image
 
 from ... import (
     blender,
@@ -41,13 +38,16 @@ from ... import (
     geometry_repair,
     joints as joints_mod,
     material_process,
+    materials_apart,
     publish as publish_mod,
     stage_quality,
     storage,
+    texture_sets,
 )
 from ...i18n import tr
-from ...motion_edit import _get_buffer_bytes, _load_glb, _read_accessor, _save_glb
+from ...motion_edit import _load_glb, _read_accessor, _save_glb
 from ...store import Problem, ProductionError, file_digest
+from ...unity import model as unity_model
 from . import fbx_artifact
 from .plan import asset_type_of
 from .. import gates
@@ -433,27 +433,6 @@ def _measure_glb_mesh_stats(glb_path: Path) -> dict[str, Any]:
     }
 
 
-def _is_transparent_material(mat: dict[str, Any]) -> bool:
-    """Return True if a glTF material uses alpha blending, alpha cutout, or transmission."""
-    if not isinstance(mat, dict):
-        return False
-    alpha_mode = str(mat.get("alphaMode") or "OPAQUE").upper()
-    if alpha_mode in ("BLEND", "MASK"):
-        return True
-    pbr = mat.get("pbrMetallicRoughness") or {}
-    bcf = pbr.get("baseColorFactor")
-    if isinstance(bcf, list) and len(bcf) >= 4 and float(bcf[3]) < 0.999:
-        return True
-    exts = mat.get("extensions") or {}
-    if "KHR_materials_transmission" in exts:
-        tr_ext = exts["KHR_materials_transmission"]
-        if isinstance(tr_ext, dict) and (
-            float(tr_ext.get("transmissionFactor") or 0.0) > 0.01 or "transmissionTexture" in tr_ext
-        ):
-            return True
-    return False
-
-
 def _inspect_transparent_separation(
     source_glb: Path,
     lod_paths: list[Path],
@@ -483,7 +462,7 @@ def _inspect_transparent_separation(
                 mi = int(prim["material"])
                 if 0 <= mi < len(mats):
                     mat = mats[mi]
-                    if _is_transparent_material(mat):
+                    if texture_sets.seen_through(mat):
                         trans_idx.add(mi)
                         flags.add("transparent")
                     else:
@@ -823,6 +802,10 @@ def main() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(src_glb))
     bpy.context.view_layer.update()
+    # What a material is called in the files, and which one of the model it is.
+    materials = {m.name: m[cfg["mark"]] for m in bpy.data.materials if cfg["mark"] in m}
+    for name in materials:
+        del bpy.data.materials[name][cfg["mark"]]
     src_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     # Preserve mesh origins and parent relationships. Geometry local to
     # a hinge must not be translated to the scene origin for inspection.
@@ -867,7 +850,7 @@ def main() -> None:
                     filepath=str(out_file), use_selection=True, use_custom_props=True,
                     axis_forward=ax_fwd, axis_up=ax_up, global_scale=1.0,
                     apply_scale_options="FBX_SCALE_NONE", mesh_smooth_type="FACE",
-                    use_tspace=True, bake_anim=False,
+                    use_tspace=True, bake_anim=False, colors_type=bd.colors_of_points(eng),
                 )
                 import hashlib
                 checksum = hashlib.sha256()
@@ -900,7 +883,7 @@ def main() -> None:
         reimp["explainedUnsupportedTextureRefs"] = prep["explainedUnsupportedCount"]
         reimp["explainedUnsupportedMaps"] = prep["explainedUnsupportedMaps"]
         reimp["notices"] = prep["notices"]
-        rows.append({"engine": eng, "format": fmt, "expected": expected, "reimported": reimp, **receipt})
+        rows.append({"engine": eng, "format": fmt, "expected": expected, "reimported": reimp, "materials": materials, **receipt})
     out_json.write_text(json.dumps({"ok": True, "rows": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -930,14 +913,16 @@ def _run_export_roundtrip_probe(
     with tempfile.TemporaryDirectory(dir=work_dir, prefix="rt-", ignore_cleanup_errors=True) as tmp:
         scratch = Path(tmp).resolve()
         out_json = scratch / "roundtrip_probe.json"
+        doc = materials_apart.opened(glb_path)
+        marked = materials_apart.marked(doc, scratch / "marked.glb", unity_model.slots(doc))  # only an FBX for Unity is found by them
         blender.run_source(
             _ROUNDTRIP_PROBE_SCRIPT,
-            {"source": str(glb_path), "out": str(out_json), "work": str(scratch), "pairs": pairs,
+            {"source": str(marked), "mark": materials_apart.MARK, "out": str(out_json), "work": str(scratch), "pairs": pairs,
              "bridges": str(publish_mod.bridge_scripts())},
             cwd=scratch,
             what=tr("导出往返"),
             writes=[out_json],
-            reads=[glb_path],
+            reads=[marked],
             store=store,
         )
         data = json.loads(out_json.read_text(encoding="utf-8"))
@@ -955,248 +940,8 @@ def _run_export_roundtrip_probe(
 
 
 # ---------------------------------------------------------------------------
-# Texture extraction & engine material notes for `pack`
+# Engine material notes for `pack`
 # ---------------------------------------------------------------------------
-
-def _decode_glb_image_to_png(doc: Any, image_index: int, dst: Path) -> str | None:
-    gltf = doc.gltf
-    images = gltf.get("images") or []
-    if not (0 <= image_index < len(images)):
-        return None
-    img = images[image_index]
-    raw: bytes | None = None
-    if "bufferView" in img:
-        bv = delivery_audit._get(gltf["bufferViews"], int(img["bufferView"]))
-        buf = _get_buffer_bytes(doc, bv["buffer"])
-        off = int(bv.get("byteOffset", 0))
-        raw = bytes(memoryview(buf)[off : off + int(bv["byteLength"])])
-    elif isinstance(img.get("uri"), str) and "," in img["uri"]:
-        raw = base64.b64decode(img["uri"].split(",", 1)[1])
-    if not raw:
-        return None
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(BytesIO(raw)) as im:
-        # Keep embedded, lossless PNG data in its original bit depth.
-        if im.format=="PNG" and raw.endswith(b"IEND\xaeB`\x82"):
-            im.verify()
-            dst.write_bytes(raw)
-        else:
-            im.save(dst,format="PNG",compress_level=2)
-    return str(dst)
-
-
-def _tex_image_index(gltf: dict[str, Any], slot: dict[str, Any] | None) -> int | None:
-    if not isinstance(slot, dict) or "index" not in slot:
-        return None
-    textures = gltf.get("textures") or []
-    ti = int(slot["index"])
-    if not (0 <= ti < len(textures)):
-        return None
-    tex = textures[ti]
-    src = tex.get("source")
-    if src is None:
-        ext = tex.get("extensions") or {}
-        for k in ("EXT_texture_webp", "EXT_texture_avif"):
-            if k in ext and "source" in ext[k]:
-                src = ext[k]["source"]
-                break
-    return int(src) if src is not None else None
-
-
-def _extract_glb_textures_for_pack(glb_path: Path, raw_dir: Path) -> tuple[dict[str, Any], dict[str, bool]]:
-    """Extract embedded texture sets and material feature flags from a GLB for `deliver.pack_engine_textures`."""
-    doc = _load_glb(glb_path)
-    gltf = doc.gltf
-    materials = gltf.get("materials") or []
-    features = {
-        "hasTransmission": False,
-        "hasVolume": False,
-        "hasAlphaBlend": False,
-        "hasAlphaMask": False,
-        "hasDoubleSided": False,
-        "hasClearcoat": False,
-        "hasSheen": False,
-        "hasSubsurface": False,
-        "hasIor": False,
-        "hasEmission": False,
-        "hasNormal": False,
-    }
-    sets: list[dict[str, Any]] = []
-    # A shared albedo does not imply shared normals, ORM, UV transforms or factors.
-    group_index: dict[str, int] = {}
-    images: dict[int,str | None]={}
-
-    def extract(index):
-        if index not in images:
-            images[index]=_decode_glb_image_to_png(doc,index,raw_dir / f"image_{index}.png")
-        return images[index]
-
-    for mi, mat in enumerate(materials):
-        if not isinstance(mat, dict):
-            continue
-        pbr = mat.get("pbrMetallicRoughness") or {}
-        exts = mat.get("extensions") or {}
-        alpha_mode = str(mat.get("alphaMode") or "OPAQUE").upper()
-        alpha_cutoff = float(mat.get("alphaCutoff", 0.5)) if alpha_mode == "MASK" else None
-        double_sided = bool(mat.get("doubleSided", False))
-        tr_ext = exts.get("KHR_materials_transmission")
-        vol_ext = exts.get("KHR_materials_volume")
-        ior_ext = exts.get("KHR_materials_ior")
-        cc_ext = exts.get("KHR_materials_clearcoat")
-        sheen_ext = exts.get("KHR_materials_sheen")
-        sss_ext = (
-            exts.get("KHR_materials_subsurface")
-            or exts.get("EXT_materials_subsurface")
-            or ((mat.get("extras") or {}).get("subsurface") if isinstance(mat.get("extras"), dict) else None)
-        )
-        is_trans = _is_transparent_material(mat)
-        has_tr = isinstance(tr_ext, dict) and (
-            float(tr_ext.get("transmissionFactor") or 0.0) > 0.01 or "transmissionTexture" in tr_ext
-        )
-        if alpha_mode == "MASK":
-            features["hasAlphaMask"] = True
-        elif has_tr:
-            features["hasTransmission"] = True
-        elif is_trans:
-            features["hasAlphaBlend"] = True
-        if has_tr:
-            features["hasTransmission"] = True
-        if isinstance(vol_ext, dict):
-            features["hasVolume"] = True
-        if double_sided:
-            features["hasDoubleSided"] = True
-        ior_val = float(ior_ext["ior"]) if isinstance(ior_ext, dict) and "ior" in ior_ext else None
-        if ior_val is not None:
-            features["hasIor"] = True
-        if isinstance(cc_ext, dict) and (float(cc_ext.get("clearcoatFactor") or 0.0) > 0.0 or "clearcoatTexture" in cc_ext):
-            features["hasClearcoat"] = True
-        if isinstance(sheen_ext, dict) and (
-            any(float(c) > 1e-4 for c in (sheen_ext.get("sheenColorFactor") or []))
-            or "sheenColorTexture" in sheen_ext
-        ):
-            features["hasSheen"] = True
-        if isinstance(sss_ext, dict) and sss_ext:
-            features["hasSubsurface"] = True
-        if mat.get("normalTexture"):
-            features["hasNormal"] = True
-        em_fac = mat.get("emissiveFactor") or [0.0, 0.0, 0.0]
-        if mat.get("emissiveTexture") or any(float(c) > 1e-4 for c in em_fac):
-            features["hasEmission"] = True
-
-        base_img = _tex_image_index(gltf, pbr.get("baseColorTexture"))
-        gkey = json.dumps({key: value for key, value in mat.items() if key != "name"}, sort_keys=True)
-        if gkey not in group_index:
-            s_idx = len(sets)
-            group_index[gkey] = s_idx
-            bcf = pbr.get("baseColorFactor") or [1.0, 1.0, 1.0, 1.0]
-            sets.append({
-                "index": s_idx,
-                "name": str(mat.get("name") or f"set{s_idx}"),
-                "materials": [],
-                "transparent": is_trans,
-                "alphaMode": alpha_mode,
-                **({"alphaCutoff": alpha_cutoff} if alpha_cutoff is not None else {}),
-                "doubleSided": double_sided,
-                "features": {
-                    "alphaMode": alpha_mode,
-                    "alphaCutoff": alpha_cutoff,
-                    "doubleSided": double_sided,
-                    "transmission": float(tr_ext.get("transmissionFactor") or 0.0) if isinstance(tr_ext, dict) else None,
-                    "ior": ior_val,
-                    "clearcoat": {
-                        "factor": float(cc_ext.get("clearcoatFactor") or 0.0),
-                        "roughness": float(cc_ext.get("clearcoatRoughnessFactor") or 0.0),
-                    } if isinstance(cc_ext, dict) else None,
-                    "sheen": dict(sheen_ext) if isinstance(sheen_ext, dict) else None,
-                    "subsurface": dict(sss_ext) if isinstance(sss_ext, dict) else None,
-                },
-                "files": {},
-                "channels": {},
-                "scalars": {
-                    "albedo": [float(c) for c in bcf[:3]],
-                    "alpha": float(bcf[3]),
-                    "roughness": float(pbr.get("roughnessFactor", 1.0)),
-                    "metallic": float(pbr.get("metallicFactor", 1.0)),
-                },
-            })
-        grp = sets[group_index[gkey]]
-        mname = str(mat.get("name") or f"Mat_{mi}")
-        if mname not in grp["materials"]:
-            grp["materials"].append(mname)
-
-        if "albedo" not in grp["files"] and base_img is not None:
-            saved = extract(base_img)
-            if saved:
-                grp["files"]["albedo"] = saved
-        nrm_img = _tex_image_index(gltf, mat.get("normalTexture"))
-        if "normal" not in grp["files"] and nrm_img is not None:
-            saved = extract(nrm_img)
-            if saved:
-                grp["files"]["normal"] = saved
-        mr_img = _tex_image_index(gltf, pbr.get("metallicRoughnessTexture"))
-        if mr_img is not None and ("roughness" not in grp["files"] or "metallic" not in grp["files"]):
-            saved = extract(mr_img)
-            if saved:
-                grp["files"].setdefault("roughness", saved)
-                grp["channels"].setdefault("roughness", 1)
-                grp["files"].setdefault("metallic", saved)
-                grp["channels"].setdefault("metallic", 2)
-        ao_img = _tex_image_index(gltf, mat.get("occlusionTexture"))
-        if "ao" not in grp["files"] and ao_img is not None:
-            saved = extract(ao_img)
-            if saved:
-                grp["files"]["ao"] = saved
-                grp["channels"]["ao"] = 0
-        em_img = _tex_image_index(gltf, mat.get("emissiveTexture"))
-        if "emission" not in grp["files"] and em_img is not None:
-            saved = extract(em_img)
-            if saved:
-                grp["files"]["emission"] = saved
-        tr_ext = exts.get("KHR_materials_transmission") or {}
-        tr_img = _tex_image_index(gltf, tr_ext.get("transmissionTexture")) if isinstance(tr_ext, dict) else None
-        if "transmission" not in grp["files"] and tr_img is not None:
-            saved = extract(tr_img)
-            if saved:
-                grp["files"]["transmission"] = saved
-                grp["channels"]["transmission"] = 0
-        vol_ext = exts.get("KHR_materials_volume") or {}
-        tk_img = _tex_image_index(gltf, vol_ext.get("thicknessTexture")) if isinstance(vol_ext, dict) else None
-        if "thickness" not in grp["files"] and tk_img is not None:
-            saved = extract(tk_img)
-            if saved:
-                grp["files"]["thickness"] = saved
-                grp["channels"]["thickness"] = 1
-
-    if not sets:
-        raw_info: dict[str, Any] = {
-            "files": {},
-            "channels": {},
-            "scalars": {"albedo": [1.0, 1.0, 1.0], "roughness": 0.5, "metallic": 0.0},
-            "sets": [],
-            "textureSets": 1,
-        }
-    else:
-        raw_info = {
-            "files": sets[0]["files"],
-            "channels": sets[0]["channels"],
-            "scalars": sets[0]["scalars"],
-            "sets": sets,
-            "textureSets": len(sets),
-        }
-    if len(sets) > 1:
-        # Preserve the most detailed channel of each set up to the engine
-        # limit. Do not inflate every small surface to a full-scene atlas.
-        sides={}
-        for entry in sets:
-            for path in set(entry["files"].values()):
-                if path not in sides:
-                    with Image.open(path) as image:
-                        edge=max(image.size)
-                    sides[path]=max(4,1 << (edge-1).bit_length())
-            entry["sourceSides"]={slot:sides[path] for slot,path in entry["files"].items()}
-            entry["sourceResolution"]=max(entry["sourceSides"].values(),default=4)
-    return raw_info, features
-
 
 def _material_note_for_engine(engine: str, features: dict[str, bool]) -> str:
     """Short user-facing Chinese material compatibility note per engine."""
@@ -1212,17 +957,17 @@ def _material_note_for_engine(engine: str, features: dict[str, bool]) -> str:
     if engine == "unity":
         if has_trans:
             base = tr(
-                "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；"
+                "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；"
                 "URP 标准材质不支持透射（KHR_materials_transmission），半透明冰/玻璃材质在 URP 中需改为透明混合（Alpha Blend）或自定义 Shader Graph。"
             )
         elif has_blend:
             base = tr(
-                "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；"
+                "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线与 MetallicSmoothness（RGBA）贴图；"
                 "半透明部件保持独立透明材质槽，请勿与不透明材质合并。"
             )
         else:
             base = tr(
-                "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。"
+                "Unity（URP/内置渲染管线）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。"
             )
         if has_mask:
             base += tr(" 含镂空裁片材质（Alpha Clipping / Cutout），请在材质开启 Alpha Clip 并按 alphaCutoff 设置裁切阈值。")
@@ -2991,8 +2736,8 @@ def pack(state: Model3DState) -> dict[str, Any]:
     longest_m = stats["longest"] or float(state.get("targetLength") or 1.0)
     tex_size = deliver.compute_texture_size(longest_m, budget["texelDensity"], budget["texMax"])
     with tempfile.TemporaryDirectory(dir=out_dir, prefix="tex-") as scratch:
-        raw_tex_info, features = _extract_glb_textures_for_pack(staged_lods[0], Path(scratch))
-        if len(raw_tex_info.get("sets") or []) > 1:
+        raw_tex_info, features = texture_sets.of_glb(staged_lods[0], Path(scratch), safe_base)
+        if len(raw_tex_info["sets"]) > 1:
             tex_size = min(tex_size, max(row["sourceResolution"] for row in raw_tex_info["sets"]))
         packed_textures = deliver.pack_engine_textures(raw_tex_info, tex_size, out_dir, engines)
     from . import game_surface
@@ -3016,9 +2761,16 @@ def pack(state: Model3DState) -> dict[str, Any]:
             eng_joints = str(j_copy)
 
         fbx = fbx_files[eng]
-        note = _material_note_for_engine(eng, features)
+        fbx_beside: list[Path] = []
+        said: list[str] = []
+        if eng == "unity" and fbx.get("fbxMaterials"):
+            fbx_beside, said = unity_model.package(materials_apart.opened(staged_lods[0]), fbx["fbxMaterials"], Path(fbx["fbx"]), ctx.root_run_id, title=safe_base)
+        elif fbx:
+            said = materials_apart.unsaid(materials_apart.opened(staged_lods[0]).gltf, safe_base, "fbx")
+        # The materials beside the FBX are cut out and two-sided already: nobody has to set that by hand.
+        note = "\n".join([_material_note_for_engine(eng, {k: v for k, v in features.items() if not fbx_beside or k not in ("hasAlphaMask", "hasDoubleSided")}), *said])
         if fbx:
-            note += "\n" + game_bundle.FBX_GUIDE
+            note += "\n" + game_bundle.fbx_guide(bool(fbx_beside))
         if source_maps:
             bindings=set(((state.get("baked") or {}).get("baseColorUV") or {}).values())
             channel=("per prototype, see baseColorUV" if len(bindings)>1 else
@@ -3037,7 +2789,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
             bundle_path = str(zip_out)
         elif eng in ("unity", "unreal"):
             zip_out = eng_dir / f"{safe_base}_{eng}.zip"
-            extra = {"fbx": Path(fbx["fbx"]), "fbx_engine": eng, "fbx_sha256": fbx["fbxSha256"]} if fbx else {}
+            extra = {"fbx": Path(fbx["fbx"]), "fbx_engine": eng, "fbx_sha256": fbx["fbxSha256"], "fbx_beside": fbx_beside} if fbx else {}
             if game_bundle.bundle_engines(model_dir, zip_out, **extra):
                 bundle_path = str(zip_out)
 

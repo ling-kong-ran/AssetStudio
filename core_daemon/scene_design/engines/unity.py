@@ -22,6 +22,8 @@ from ...engine_place import NAME, SHARED, Shared, as_part, bridge_scripts, unity
 from ...i18n import tr
 from ...ui_design import engines as ui_engines
 from ...ui_design.engines import unity as interfaces
+from ...unity.files import CLIP, CUBE, MAIN, MAIN_SCRIPT, PICTURE, SOUND, SURFACE, Instance, Node, Prefab, Ref, imported, native as written_by_unity, rgba, settings, straight
+from ...unity.materials import Materials, material, shaders, texture, written
 from ...vfx import native
 from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from .. import bounds, sets
@@ -30,10 +32,8 @@ from . import unity_parts as parts
 from . import unity_project
 from .manifest import Names, Scene
 from .places import around, frames_of, reach, towards
-from .unity_files import CLIP, CUBE, MAIN, PICTURE, SOUND, SURFACE, Instance, Node, Prefab, Ref, imported, rgba, settings, straight
-from .unity_materials import Materials
 from .unity_models import Model, Track, animation, clip, curve, models, one_way, there, tracks, turned
-from .unity_timeline import MAIN_SCRIPT, Timeline
+from .unity_timeline import Timeline
 
 PLAYS = frozenset({"effects", "interfaces"})
 FOLDER = "Assets/AssetStudioScenes/Scenes/{name}"
@@ -54,7 +54,7 @@ SKY_TINT = 0.98347  # what the panorama shader leaves of the light of its pictur
 
 def shared(made: Scene) -> list[Shared]:
     root = bridge_scripts() / "scene" / "unity"
-    return [Shared(RUNTIME, {file.name: file for file in sorted(root.iterdir())}), *([native.shared_player("unity")] if made.effects else []),
+    return [Shared(RUNTIME, {file.name: file for file in sorted(root.iterdir())}), shaders(), *([native.shared_player("unity")] if made.effects else []),
             *({part.shared.folder: part.shared for part in made.documents.values() if part.shared}.values())]
 
 
@@ -156,7 +156,7 @@ class _Package:
         self.group("Cameras", root, about["shots"], self.shot, [("Animator", "Animator", parts.animator())])
         self.group("Sounds", root, self.voices(), self.voice)
         self.group("Interfaces", root, about["interfaces"], self.interface)
-        self.put("timeline.playable", self.line.bytes(), parts.native(MAIN))
+        self.put("timeline.playable", self.line.bytes(), written_by_unity(MAIN))
         self.put(f"{NAME}.prefab", file.text(), parts.PREFAB)
         self.put(f"{NAME}.unity", self.level(root, title, surroundings), parts.OTHER)
         about["names"] = self.names.all
@@ -177,7 +177,7 @@ class _Package:
         for index in dict.fromkeys(motion["clip"] for motion in uses):
             title = self.motion(row, index)
             loops = any(motion["loop"] for motion in uses if motion["clip"] == index)
-            self.put(f"motions/{row['node']}/{title}.anim", clip(title, made, found[index], row["clips"][index]["seconds"], loops, self.fps), parts.native(CLIP))
+            self.put(f"motions/{row['node']}/{title}.anim", clip(title, made, found[index], row["clips"][index]["seconds"], loops, self.fps), written_by_unity(CLIP))
         return found
 
     def motion(self, model: dict[str, Any], index: int) -> str:
@@ -187,11 +187,9 @@ class _Package:
     def fbx(self, made: Model, doc, file: str, folder: str, shines) -> None:
         """Writes a model, and its materials and their pictures into a folder."""
         title = Path(file).stem
-        worn = Materials(doc, folder, title, urp=self.urp, surface=self.script("Surface.shader"), put=self.put, named=self.names.of, shines=shines)
+        worn = Materials(doc, folder, title, urp=self.urp, put=self.put, named=self.names.of, shines=shines)
         self.put(file, made.fbx, parts.model(worn.all(made.materials)))
-        if lost := {name: kinds for name, kinds in worn.lost.items() if kinds}:
-            self.made.notes.append(tr("{model} 的这些材质用到了 Unity 标准材质没有的效果，看起来会和应用里不同：{names}。", model=title,
-                                      names="、".join(f"{name} ({', '.join(sorted(kinds))})" for name, kinds in lost.items())))
+        self.made.notes.extend(worn.differences())
 
     def actor(self, row: dict[str, Any], group: Node, line: int) -> None:
         about = next(model for model in self.about["models"] if model["id"] == row["model"])
@@ -295,7 +293,7 @@ class _Package:
             by_path = {what: [{"curve": moving[what], "path": shot["node"]}] if what in moving else [] for what in ("places", "turns")}
             content = animation(shot["node"], times[-1], False, self.fps, moves=by_path["places"], turns=by_path["turns"],
                                 floats=[curve(shot["node"], "Camera", what, moving[what]) for what in ("m_FocalLength", "m_FocusDistance") if what in moving])
-            file = self.put(f"cameras/{shot['node']}.anim", content, parts.native(CLIP))
+            file = self.put(f"cameras/{shot['node']}.anim", content, written_by_unity(CLIP))
             self.line.motion(self.moves, f"moves of {shot['id']}", shot["name"], self.seconds(shot["from"]), self.lasts(shot["from"], shot["to"]), Ref(CLIP, file, 2), holds=False)
 
     # ----------------------------------------------------------------------------------------------------- interfaces
@@ -306,7 +304,7 @@ class _Package:
             self.files |= as_part("unity", ui_engines.delivery(part, self.grant), document["node"], ("ui", part.ident), ("scene", self.made.ident), folder)
         # What lies over what is said between panels, and two documents never share one.
         above = 1 + self.about["interfaces"].index(row)
-        panel = self.put(f"interfaces/{row['node']}.asset", interfaces.panel_at(self.files[f"{folder}/{interfaces.PANEL}"], row["node"], above), parts.native(MAIN))
+        panel = self.put(f"interfaces/{row['node']}.asset", interfaces.panel_at(self.files[f"{folder}/{interfaces.PANEL}"], row["node"], above), written_by_unity(MAIN))
         screen = next(one for one in part.screens if one["id"] == row["screen"])
         made = self.prefab.instance(f"interface {row['id']}", self.guid(f"{folder}/{screen['path']}"), group, root=SCREEN[:2], name=row["node"],
                                     changes=[(SCREEN[0], "m_IsActive", 0), (SCREEN[2], "m_PanelSettings", Ref(MAIN, panel, 2))])
@@ -319,10 +317,10 @@ class _Package:
         about, light, file, doc = self.about["set"], self.about["light"], Prefab("set"), read_glb_bytes(copies)
         own = {part["material"] for node in doc.gltf["nodes"] if not node["extras"]["model"] for part in doc.gltf["meshes"][node["mesh"]]["primitives"]}
         self.fbx(self.models[SET], doc, "set/set.fbx", "set", lambda index: light if index in own else 1)
-        sky = Ref(PICTURE, self.put("set/sky.hdr", self.made.set.file("sky.hdr"), parts.texture(mips=False, repeat=(0, 1))))
-        mirrored = Ref(CUBE, self.put("set/around.hdr", _turned_to(self.made.around), parts.texture(cube=True, repeat=(1, 1))))
-        seen = Ref(SURFACE, self.put("set/sky.mat", parts.material("sky", parts.PANORAMA, textures={"_MainTex": (sky, None, None)}, colors={"_Tint": rgba((0.5, 0.5, 0.5), 0.5)}, floats={
-            "_Exposure": float(parts.written(about["scale"] * light / SKY_TINT)), "_Mapping": 1, "_ImageType": 0, "_Rotation": 180}), parts.native(SURFACE)), 2)
+        sky = Ref(PICTURE, self.put("set/sky.hdr", self.made.set.file("sky.hdr"), texture(mips=False, repeat=(0, 1))))
+        mirrored = Ref(CUBE, self.put("set/around.hdr", _turned_to(self.made.around), texture(cube=True, repeat=(1, 1))))
+        seen = Ref(SURFACE, self.put("set/sky.mat", material("sky", parts.PANORAMA, textures={"_MainTex": (sky, None, None)}, colors={"_Tint": rgba((0.5, 0.5, 0.5), 0.5)}, floats={
+            "_Exposure": float(written(about["scale"] * light / SKY_TINT)), "_Mapping": 1, "_ImageType": 0, "_Rotation": 180}), written_by_unity(SURFACE)), 2)
         haze = self.haze()
         made = file.object("set", "Set", None, [self.behaviour("set", "StudioSet.cs", {"sky": seen, "around": mirrored, "ambient": light_around(self.made.around), **haze})])
         model = self.models[SET]
@@ -331,7 +329,7 @@ class _Package:
         for lamp in about["lights"]:
             self.lamp(file, made, lamp)
         if self.urp:
-            look = Ref(MAIN, self.put("set/look.asset", parts.look("look", parts.picture(about["finish"], self.about["height"])), parts.native(MAIN)), 2)
+            look = Ref(MAIN, self.put("set/look.asset", parts.look("look", parts.picture(about["finish"], self.about["height"])), written_by_unity(MAIN)), 2)
             file.object("look", "Look", made, [("volume", "MonoBehaviour", parts.component(parts.SCRIPTS["Volume"], {
                 "m_IsGlobal": 1, "priority": 1, "blendDistance": 0, "weight": 1, "sharedProfile": look}))])
         guid = self.put("set/set.prefab", file.text(), parts.PREFAB)
@@ -343,7 +341,7 @@ class _Package:
         if not (haze := about["haze"]):
             return {"haze": 0, "hazeColor": rgba((0, 0, 0)), "hazeDensity": 0}
         heights = np.reshape(self.about["camera"]["position"], (-1, 3))[:, 1]
-        return {"haze": 1, "hazeColor": rgba(parts.written(np.array(haze["color"]) * about["scale"] * self.about["light"])),
+        return {"haze": 1, "hazeColor": rgba(written(np.array(haze["color"]) * about["scale"] * self.about["light"])),
                 "hazeDensity": haze["density"] * float(np.exp(-haze["falloff"] * np.maximum(heights, 0)).mean())}
 
     def lamp(self, file: Prefab, parent: Node, light: dict[str, Any]) -> None:
@@ -361,8 +359,8 @@ class _Package:
         if kind in ("area", "spot"):
             kind, shape = "spot", shape | opening(light, self.urp)
         if not self.urp and not unity_project.linear_lamps(self.made.project):
-            strength = float(parts.written(strength))
-        rows = [("light", "Light", parts.light(kind, parts.written(np.array(light["color"]) / most), strength, shadow=light["shadow"], urp=self.urp, **shape))]
+            strength = float(written(strength))
+        rows = [("light", "Light", parts.light(kind, written(np.array(light["color"]) / most), strength, shadow=light["shadow"], urp=self.urp, **shape))]
         rows += [("data", "MonoBehaviour", parts.light_data())] if self.urp else []
         file.object(f"lamp {light['id']}", light["node"], parent, rows, position=there(np.array(light["at"], float), "translation"),
                     rotation=_looking(turned(towards(light["at"], light["to"]))[None])[0] if far else (0, 0, 0, 1))

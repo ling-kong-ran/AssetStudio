@@ -62,6 +62,7 @@ NAME = "{name}"
 RECORD = ".assetstudio.json"  # Unity and Godot do not look at names that start with a dot
 UNDO = ".assetstudio-undo"
 SHARED = "shared"
+RESERVED = {"con", "prn", "aux", "nul", *(f"{port}{i}" for port in ("com", "lpt") for i in range(1, 10))}  # Windows has no such files
 STAGED = len(".12345678.tmp")  # the name of a file while `write_file` writes it
 
 GODOT_TEXTS = (".tscn", ".tres")  # carry their identity themselves
@@ -123,6 +124,22 @@ def plain_name(title: str) -> str:
     """The letters and digits of a title, which every engine and file system takes. "" when it has none."""
     text = unicodedata.normalize("NFC", title.strip())
     return "_".join("".join(c if c.isalnum() else " " for c in text).split())[:40].strip("_")
+
+
+class Names:
+    """What things are called in an engine: their names in the app with letters and digits only, each once in its group. `kept`:
+    the names of an earlier delivery, which stay whatever has been renamed, so that what a game says about them still holds."""
+
+    def __init__(self, kept: dict[str, str]):
+        self.all = dict(kept)
+
+    def of(self, group: str, key: str, wanted: str) -> str:
+        whole = f"{group}/{key}"
+        if whole not in self.all:
+            taken = {name.casefold() for other, name in self.all.items() if other.startswith(group + "/")} | RESERVED
+            name = plain_name(wanted) or plain_name(group)
+            self.all[whole] = next(one for i in range(1, len(taken) + 2) if (one := name if i == 1 else f"{name}_{i}").casefold() not in taken)
+        return self.all[whole]
 
 
 def folder_name(title: str, key: str) -> str:
@@ -442,6 +459,20 @@ class _Part:
             else:
                 self.changed.append(path)
 
+    def touched(self, target: str) -> list[Path]:
+        return [self.folder / path for path in (*self.write, *self.sides, *self.remove, *(path + _side(target, path) for path in self.remove), RECORD)]
+
+    def put(self, target: str) -> None:
+        for path in self.write:
+            write_file(self.files[path], self.folder / path)
+        for path, text in self.sides.items():
+            write_file(text, self.folder / path)
+        for path in self.remove:
+            for gone in (path, path + _side(target, path)):
+                (self.folder / gone).unlink(missing_ok=True)
+        if self.record:
+            write_file(self.record, self.folder / RECORD)
+
     def said(self) -> dict[str, str]:
         """The import settings as we know them after this version: path -> digest."""
         return {path: new for path, text in sorted(self.settings.items())
@@ -534,35 +565,54 @@ def _as_json(record: dict) -> bytes:
     return json.dumps(record, ensure_ascii=False, indent=1).encode()
 
 
-def shared_record(shared: Shared, *, unpacked: bool) -> bytes:
+def shared_record(shared: Shared, *, unpacked: bool, stays: dict[str, str] = {}) -> bytes:
     """RECORD of a folder of shared files. `unpacked`: they came in an archive, so who else needs them is not known, and they
-    are never removed."""
+    are never removed. `stays`: files of an earlier version that something still needs, with their digests."""
     digests = {path: digest(content) for path, content in sorted(shared.files.items())}
     return _as_json({"schemaVersion": 1, "kind": SHARED, "ident": shared.folder, "app": app_version(), "version": _version(digests),
-                     "unpacked": unpacked, "files": digests})
+                     "unpacked": unpacked, "files": {**digests, **stays}})
 
 
 def _version(digests: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(sorted(digests.items())).encode()).hexdigest()[:16]
 
 
-def _shared_part(root: Path, target: str, shared: Shared, records: dict[str, dict], notes: list[str]) -> tuple[_Part, dict[str, str]]:
+def _still_named(root: Path, target: str, where: str, paths: list[str], others: list[str], records: dict[str, dict]) -> list[str]:
+    """Which files of a shared folder the deliveries `others` name in theirs. They were made for these and are not written again now."""
+    names = {}
+    for path in paths:
+        side = root / where / (path + _side(target, path))
+        identity = _identity_in(side.read_bytes()) if side.is_file() else None
+        names[path] = [name.encode() for name in (identity, f"res://{where}/{path}") if name]
+    found = set()
+    for other in others if paths else ():
+        for file in (root / other / path for path in records[other]["files"]):
+            if file.is_file():
+                text = file.read_bytes()
+                found |= {path for path, said in names.items() if any(name in text for name in said)}
+    return sorted(found)
+
+
+def _shared_part(root: Path, target: str, shared: Shared, records: dict[str, dict], notes: list[str], wanted_by: str) -> tuple[_Part, dict[str, str]]:
+    """`wanted_by`: the folder of the delivery that is being made."""
     where = _where(records, SHARED, shared.folder) or shared.folder
     record, folder = records.get(where), root / where
     files, sides, _, there = _with_identities(target, SHARED, shared.folder, folder, shared.files)
     if where != shared.folder:
         there[f"res://{shared.folder}/"] = f"res://{where}/"
-    part = _Part(folder, files, sides)
-    if record and record["version"] == _version(part.digests):
+    part, known = _Part(folder, files, sides), record["files"] if record else {}
+    others = [other for other, row in records.items() if other != wanted_by and shared.folder in row.get("shared", [])]
+    stays = {path: known[path] for path in _still_named(root, target, where, [path for path in known if path not in files], others, records)}
+    if record and record["version"] == _version(part.digests) and known.keys() - files.keys() == stays.keys():
         part.write = [path for path in files if not (folder / path).is_file()]
     elif record and parse_semver(record["app"]) > parse_semver(app_version()):
         notes.append(tr("工程里的 {folder} 来自更新的 AssetStudio {version}，没有换成这个版本里较旧的。", folder=where, version=record["app"]))
         part.sides = {}
     else:
-        part.known = record["files"] if record else {}
+        part.known = {path: digest for path, digest in known.items() if path not in stays}
         part.compare()
         unpacked = record["unpacked"] if record else any((folder / path).is_file() for path in files)
-        part.record = shared_record(Shared(shared.folder, files), unpacked=unpacked)
+        part.record = shared_record(Shared(shared.folder, files), unpacked=unpacked, stays=stays)
     return part, there
 
 
@@ -643,7 +693,7 @@ def _place(store, root, descriptor, kind, ident, title, target, files, grant, re
     notes, parts = [], []
     own, sides, settings, there = _with_identities(target, kind, ident, folder, with_name(files, name), name)
     for one in shared:
-        part, more = _shared_part(root, target, one, records, notes)
+        part, more = _shared_part(root, target, one, records, notes, where)
         parts.append(part)
         there |= more
     if there:
@@ -671,22 +721,13 @@ def _place(store, root, descriptor, kind, ident, title, target, files, grant, re
         if unreal_has_open(descriptor):
             raise Problem(409, tr("Unreal 编辑器正开着这个工程，请先保存并关闭它再更新"))
     content = root / "Content" / "AssetStudioAssets" / name
-    touched = [part.folder / path for part in parts for path in (
-        *part.write, *part.sides, *part.remove, *(path + _side(target, path) for path in part.remove), RECORD)]
+    touched = [file for part in parts for file in part.touched(target)]
     folders = [content, *(part.folder for part in parts)]
     check_paths([*touched, folder / RECORD])
     try:
         with undo_on_failure(root, root / UNDO, [*touched, *(f for f in content.rglob("*") if f.is_file())], *folders):
             for part in parts:
-                for path in part.write:
-                    write_file(part.files[path], part.folder / path)
-                for path, text in part.sides.items():
-                    write_file(text, part.folder / path)
-                for path in part.remove:
-                    for gone in (path, path + _side(target, path)):
-                        (part.folder / gone).unlink(missing_ok=True)
-                if part.record:
-                    write_file(part.record, part.folder / RECORD)
+                part.put(target)
             if import_with:
                 record["assets"] = receipt["assets"] = _imported(store, editor, descriptor, import_with, {**receipt, "assets": before.get("assets", [])}, content, assets)
             write_file(_as_json(record), folder / RECORD)
@@ -734,6 +775,73 @@ def _without_empty(folder: Path) -> None:
             path.rmdir()
     if folder.is_dir() and not any(folder.iterdir()):
         folder.rmdir()
+
+
+# ------------------------------------------------------------------------------------------------------ beside a model
+@dataclass
+class Beside:
+    """What `beside` found. The files are written by `write`, or by `written` for as long as its body succeeds."""
+
+    root: Path
+    target: str
+    parts: list[_Part]
+    before: dict  # what the folder said about itself
+    record: dict
+    kept: list[str]  # what someone else wrote, which stays
+    left: list[str]  # what an earlier version brought and this one does not; other things in the project may use it
+    notes: list[str]
+
+    def files(self) -> list[Path]:
+        """All of ours that are there now, the settings beside them included."""
+        mine = self.parts[-1].folder
+        return [file for path in self.record["files"] for file in (mine / path, mine / (path + _side(self.target, path))) if file.is_file()]
+
+    def write(self) -> None:
+        check_paths(file for part in self.parts for file in part.touched(self.target))
+        for part in self.parts:
+            part.put(self.target)
+
+    @contextmanager
+    def written(self):
+        folders = [part.folder for part in self.parts]
+        try:
+            with undo_on_failure(self.root, self.root / UNDO, [file for part in self.parts for file in part.touched(self.target)], *folders):
+                self.write()
+                yield
+        except BaseException:
+            for folder in folders:
+                _without_empty(folder)
+            raise
+
+
+def beside(root: Path, target: str, folder: Path, *, kind: str, ident: str, title: str, files: dict[str, Content], shared: tuple[Shared, ...] = (), about: dict | None = None) -> Beside:
+    """Files that `publish.publish` puts beside a model, in a folder of their own whose place does not change. They are recorded and get
+    their identities as those of `place` do, but nothing here stops a new version of the model: a file that someone changed stays, and so
+    does one that the new version no longer has. `kept` and `left` name them, for people. `about`: what else the record says.
+    The caller holds the lock of the project."""
+    put_back(root, root / UNDO)
+    records, _ = _records(root, target)
+    before, notes, parts = records.get(folder.relative_to(root).as_posix(), {}), [], []
+    known = before.get("files", {})
+    own, sides, settings, there = _with_identities(target, kind, ident, folder, files)
+    for one in shared:
+        part, more = _shared_part(root, target, one, records, notes, folder.relative_to(root).as_posix())
+        parts.append(part)
+        there |= more
+    if there:
+        own, sides, settings = ({path: _with_those(content, there) for path, content in some.items()} for some in (own, sides, settings))
+    mine = _Part(folder, own, sides, known, settings, before.get("settings", {}))
+    mine.compare()
+    left = [path for path in known if path not in own and (folder / path).is_file()]
+    kept = [path for part in parts for path in part.changed] + [path for path in mine.changed if path not in left]
+    mine.remove = []
+    digests = {**{path: known[path] for path in left}, **{path: known.get(path) if path in kept else digest for path, digest in mine.digests.items()}}
+    record = {"schemaVersion": 1, "kind": kind, "ident": ident, "title": title, "name": folder.name, "target": target, **(about or {}),
+              "files": {path: digest for path, digest in sorted(digests.items()) if digest}, "settings": mine.said(),
+              # What stays may still need what it was written for.
+              "shared": sorted({*before.get("shared", []), *(one.folder for one in shared)})}
+    mine.record = _as_json(record)
+    return Beside(root, target, [*parts, mine], before, record, kept, left, notes)
 
 
 # -------------------------------------------------------------------------------------------------------------- Unreal

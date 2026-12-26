@@ -1,5 +1,5 @@
 @tool
-extends EditorScenePostImport
+extends "surfaces.gd"
 ## Finishes the model of a set: what a glTF file cannot say about its surfaces and its shadows.
 
 
@@ -12,4 +12,4 @@ func _post_import(scene: Node) -> Object:
 			var material := mesh.mesh.surface_get_material(i) as BaseMaterial3D
 			if material != null:
 				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC  # the ground is seen at flat angles
-	return scene
+	return super(scene)

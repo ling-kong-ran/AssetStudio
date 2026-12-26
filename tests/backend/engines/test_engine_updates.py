@@ -10,21 +10,26 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from glb_fixture import sample_glb
+from glb_fixture import conversion, sample_glb
 
 from core_daemon import blender, publish
 from core_daemon.editors import discover_editor, save_editor_override
 from core_daemon.store import Problem, Store
 
 
-def _glb(parts: dict[str, bytes], image: bytes = b"") -> bytes:
-    """A GLB with these named parts; the bytes only make the content differ. `image` is stored as its texture."""
+def _glb(parts: dict[str, bytes], image: bytes = b"", wears: str = "") -> bytes:
+    """A GLB with these named parts; the bytes only make the content differ. `image` is stored as its texture, which the material
+    `wears` of its first part shows."""
     doc = {"asset": {"version": "2.0", "generator": "test"}, "scenes": [{"nodes": list(range(len(parts)))}],
            "nodes": [{"name": name, "extras": {"content": content.decode()}} for name, content in parts.items()]}
     if image:
         image += b" " * (-len(image) % 4)
         doc |= {"images": [{"name": "skin", "mimeType": "image/png", "bufferView": 0}], "buffers": [{"byteLength": len(image)}],
                 "bufferViews": [{"buffer": 0, "byteLength": len(image)}]}
+    if wears:
+        doc["nodes"][0]["mesh"] = 0
+        doc |= {"meshes": [{"primitives": [{"attributes": {}, "material": 0}]}], "textures": [{"source": 0}],
+                "materials": [{"name": wears, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]}
     raw = json.dumps(doc).encode()
     raw += b" " * (-len(raw) % 4)
     tail = struct.pack("<I4s", len(image), b"BIN\0") + image if image else b""
@@ -109,6 +114,7 @@ class FakeGodot(Engine):
 
     target = "godot"
     resaves = False
+    names = ""  # the import script that the project has for all its models
 
     def disk(self, resource: str) -> Path:
         return self.project / resource.removeprefix("res://")
@@ -119,7 +125,7 @@ class FakeGodot(Engine):
                 doc, raw = publish._read_glb_json(glb), glb.read_bytes()
                 state = glb.with_name(glb.name + ".import")
                 if not state.exists():
-                    state.write_text("uid=1", encoding="utf-8")
+                    state.write_text('[remap]\n\nuid="uid://1"\n\n[params]\n\nimport_script/path="' + self.names + '"\n', encoding="utf-8")
                 seen = self.project / ".godot" / (glb.parent.name + ".md5")
                 seen.parent.mkdir(exist_ok=True)
                 if doc.get("images") and (not seen.exists() or seen.read_text() != _sha(glb)):
@@ -210,6 +216,9 @@ def test_a_glb_edited_in_the_godot_project_is_not_overwritten(godot):
     assert godot.calls == []
 
 
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
 class FakeUnreal(Engine):
     """Writes one asset file per part. `new` is what each model becomes: asset name -> class."""
 
@@ -218,12 +227,13 @@ class FakeUnreal(Engine):
     def __init__(self, tmp_path, monkeypatch) -> None:
         super().__init__(tmp_path, monkeypatch)
         (self.project / "Game.uproject").write_text("{}", encoding="utf-8")
-        self.new, self.specs = {}, []
+        self.new, self.specs, self.pictures = {}, [], []
         self.skinned = set()
 
-        def convert(source, output, report, ident, **_):
+        def convert(source, output, report, ident, *, store, verify_fbx, **how):
             output.write_bytes(b"fbx of " + ident.encode())
-            return {"objects": 1, "meshes": 1, "armatures": int(ident in self.skinned), "actions": 0, "materials": 1, "fbx": {}, "editorVersion": "5"}
+            return {"objects": 1, "meshes": 1, "armatures": int(ident in self.skinned), "actions": 0, "materials": 1, "fbx": {}, "editorVersion": "5",
+                    **conversion(source, **how)}
 
         monkeypatch.setattr(publish, "blender_worker", convert)
 
@@ -240,15 +250,17 @@ class FakeUnreal(Engine):
             answer.write_text(json.dumps({"status": "succeeded", "merged": sorted(spec["incoming"])}))
             return ""
         assets, incoming = [], {}
+        self.pictures.append({path: Path(picture).read_bytes().strip() for path, picture in spec["pictures"].items()} if spec else {})
         for path in spec["renew"] if spec else ():
             file(path).unlink()
         for name, kind in self.new[ident].items():
             path = f"{manifest['destination']}/{name}.{name}"
             file(path).parent.mkdir(parents=True, exist_ok=True)
-            assert not (spec and path not in spec["assets"] and file(path).exists()), "The project has an asset of its own there"
-            assert kind in ("Texture2D", "Skeleton", "SkeletalMesh") or not file(path).exists(), "the importer keeps the old one"
-            settings = file(path).read_bytes().partition(b"|")[2] if file(path).exists() else b""
-            file(path).write_bytes(f"{name} of {ident}|".encode() + settings)
+            there = file(path).read_bytes() if file(path).exists() else b""
+            assert not (spec and path not in spec["assets"] and there), "The project has an asset of its own there"
+            assert not (kind == "StaticMesh" and there), "importing over it sets its settings back"
+            if kind in ("Skeleton", "SkeletalMesh") or not there or spec and path in spec["pictures"]:  # the importer leaves other ones alone
+                file(path).write_bytes(f"{name} of {ident}|".encode() + there.partition(b"|")[2])
             assets.append({"path": path, "class": kind, "sha256": _sha(file(path))})
             if spec and path in spec["copy"]:
                 incoming[path] = path.partition(".")[0] + "_AssetStudioIncoming"
@@ -265,9 +277,9 @@ class FakeUnreal(Engine):
 @pytest.fixture()
 def unreal(tmp_path, monkeypatch):
     game = FakeUnreal(tmp_path, monkeypatch)
-    game.v1 = game.add("crate.glb", _glb({"Body": b"1", "Lid": b"1", "Handle": b"1"}))
-    game.v2 = game.add("crate 2.glb", _glb({"Body": b"2", "Lid": b"2", "Hull": b"2"}), game.v1)
-    look = {"Paint": "Material", "Paint_tex": "Texture2D"}
+    game.v1 = game.add("crate.glb", _glb({"Body": b"1", "Lid": b"1", "Handle": b"1"}, PNG + b"red", "Paint"))
+    game.v2 = game.add("crate 2.glb", _glb({"Body": b"2", "Lid": b"2", "Hull": b"2"}, PNG + b"blue", "Paint"), game.v1)
+    look = {"Paint": "MaterialInstanceConstant", "Paint_baseColor": "Texture2D"}
     game.new = {game.v1: {**{f"model_{n}": "StaticMesh" for n in ("Body", "Lid", "Handle")}, **look},
                 game.v2: {**{f"model_{n}": "StaticMesh" for n in ("Body", "Lid", "Hull")}, **look}}
     game.put(game.v1)
@@ -280,7 +292,7 @@ def test_unreal_assets_keep_their_paths_and_unchanged_ones_become_the_new_versio
     done = unreal.put(unreal.v2, replaces=unreal.v1)
     assert done["updated"] is True and done["missingParts"] == ["model_Handle"] and done["keptAssets"] == []
     now = _files(unreal.content)
-    assert set(now) == {f"{n}.uasset" for n in ("model_Body", "model_Lid", "model_Hull", "model_Handle", "Paint", "Paint_tex")}
+    assert set(now) == {f"{n}.uasset" for n in ("model_Body", "model_Lid", "model_Hull", "model_Handle", "Paint", "Paint_baseColor")}
     assert all(unreal.v2.encode() in now[f"{n}.uasset"] for n in unreal.new[unreal.v2]) and now["model_Handle.uasset"] == handle
     assert len(unreal.calls) == 1, "without changes in the project one start of the engine is enough"
     assert [p.name for p in (unreal.project / "Content" / "AssetStudioAssets").iterdir()] == [unreal.content.name]
@@ -290,17 +302,31 @@ def test_unreal_assets_keep_their_paths_and_unchanged_ones_become_the_new_versio
 
 
 def test_unreal_keeps_what_the_project_changed_also_the_second_time(unreal):
-    for name in ("model_Lid", "Paint", "Paint_tex"):
+    for name in ("model_Lid", "Paint", "Paint_baseColor"):
         (unreal.content / f"{name}.uasset").write_bytes(b"old|mine")
     for new, old in ((unreal.v2, unreal.v1), (unreal.v1, unreal.v2)):
         done = unreal.put(new, replaces=old)
         assert done["keptAssets"] == ["Paint"] and len(unreal.calls) == 2
         now = _files(unreal.content)
         assert now["Paint.uasset"] == b"old|mine"
-        assert now["Paint_tex.uasset"] == f"Paint_tex of {new}|mine".encode()
+        assert now["Paint_baseColor.uasset"] == f"Paint_baseColor of {new}|mine".encode()
+        (file,) = unreal.pictures[-1].values()
+        assert file == PNG + (b"blue" if new == unreal.v2 else b"red")
         assert now["model_Lid.uasset"].startswith(b"old|mine") and now["model_Lid.uasset"].endswith(f" with model_Lid of {new}|".encode())
         assert now["model_Body.uasset"] == f"model_Body of {new}|".encode()
         assert not [name for name in now if "Incoming" in name]
+
+
+def test_an_unreal_delivery_from_before_materials_came_along_gets_them_from_the_same_version(unreal):
+    with unreal.store.write() as db:
+        for row in db.execute("SELECT asset_id,receipt FROM publications").fetchall():
+            older = {key: value for key, value in json.loads(row["receipt"]).items() if key not in ("materialsFor", "notes")}
+            db.execute("UPDATE publications SET receipt=? WHERE asset_id=?", (json.dumps(older), row["asset_id"]))
+    (unreal.content / "model_Lid.uasset").write_bytes(b"old|mine")
+    done = unreal.put(unreal.v1)
+    assert done["updated"] and not done.get("reused") and done["materialsFor"] == "unreal"
+    assert (unreal.content / "model_Lid.uasset").read_bytes().startswith(b"old|mine")
+    assert unreal.put(unreal.v1)["reused"] and unreal.calls == []
 
 
 @pytest.mark.parametrize("step", [1, 2])
@@ -325,6 +351,33 @@ def test_an_unreal_update_cut_short_can_be_finished_or_taken_back(unreal, step, 
     now = _files(unreal.content)
     assert now.pop("MyOwn.uasset") == b"made since" and now["model_Lid.uasset"].startswith(b"old|mine")
     assert set(now) == set(before) | (set() if back else {"model_Hull.uasset"})
+
+
+def test_an_unreal_import_that_fails_leaves_nothing_in_the_way_of_the_next(unreal):
+    barrel = unreal.add("barrel.glb", _glb({"Body": b"3"}, PNG + b"red", "Paint"))
+    unreal.new[barrel] = {"model_Body": "StaticMesh", "Paint": "MaterialInstanceConstant", "Paint_baseColor": "Texture2D"}
+    work, before = unreal.work, _files(unreal.project)
+
+    def broken(args, env):  # after it has written assets
+        work(args, env)
+        Path(env["ASSETSTUDIO_UE_RESPONSE"]).write_text(json.dumps({"status": "failed", "error": "no material for a slot"}), encoding="utf-8")
+        return ""
+
+    unreal.work = broken
+    assert "no material for a slot" in str(unreal.refused(502, barrel))
+    assert _files(unreal.project) == before
+    # A version of the app that had no materials for Unreal left its bundle there.
+    package = unreal.project / "AssetStudioAssets" / publish._folder_name("barrel.glb", barrel)
+    package.mkdir()
+    (package / "model.fbx").write_bytes(b"older")
+    (package / "asset_manifest.json").write_text(json.dumps({"assetId": barrel, "files": {"model.fbx": hashlib.sha256(b"older").hexdigest()}}), encoding="utf-8")
+    (package / "model.fbm").mkdir()
+    (package / "model.fbm" / "Image_0").write_bytes(PNG)  # Unreal had taken it out of the FBX
+    (package / "notes.txt").write_bytes(b"mine")
+    unreal.refused(409, barrel)
+    (package / "notes.txt").unlink()
+    unreal.work = work
+    assert len(unreal.put(barrel)["assets"]) == 3
 
 
 def test_unreal_refuses_an_update_that_would_not_reach_what_is_in_use(unreal):
@@ -411,7 +464,7 @@ def test_the_editors_chosen_in_the_app_are_the_ones_that_run(target, runs, tmp_p
         ran.append(blender.executable(options.get("store")))
         args[1].write_bytes(b"converted")
         args[2].write_text(json.dumps({"objects": 1, "meshes": 1, "armatures": 0, "actions": 0, "materials": 1,
-                                       "fbx": {}, "editorVersion": "5"}), encoding="utf-8")
+                                       "fbx": {}, "editorVersion": "5", **conversion(args[0], materials_apart="--materials-apart" in args)}), encoding="utf-8")
 
     def engine(args, **_):
         ran.append(Path(args[0]))

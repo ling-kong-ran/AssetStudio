@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from glb_fixture import sample_glb
+from glb_fixture import conversion, sample_glb
 from limits_fixture import changed
 
 from core_daemon import publish
@@ -24,6 +24,7 @@ class FakeUnity:
 
     def __init__(self, project: Path) -> None:
         self.project, self.jobs, self.logs, self.dies = project, [], [], False
+        self.dresses, self.chosen = True, []  # False: the receiver of an older version still runs. `chosen`: materials the project shows otherwise
         self.conversion = b""  # FBX files are not byte-identical from one conversion to the next
 
     def run(self, args, *, env=None, reads=()):
@@ -44,7 +45,8 @@ class FakeUnity:
         if self.dies:
             raise Problem(504, "the editor took too long")
         path.with_name(path.name + ".result").write_text(json.dumps(
-            {"guid": "0" * 32, "meshes": 1, "existingPrefab": "existing" in job, "updatedPrefab": "update" in job}), encoding="utf-8")
+            {"guid": "0" * 32, "meshes": 1, "existingPrefab": "existing" in job, "updatedPrefab": "update" in job,
+             **({"dressed": True, "keptMaterials": self.chosen, "bareMaterials": []} if self.dresses and "materials" in job else {})}), encoding="utf-8")
         return ""
 
 
@@ -56,11 +58,12 @@ def unity(tmp_path: Path, monkeypatch):
     (project / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.1f1\n", encoding="utf-8")
     fake = FakeUnity(project)
 
-    def convert(source, output, report, ident, **_):
+    def convert(source, output, report, ident, *, store, **how):
         output.write_bytes(b"fbx of " + ident.encode() + fake.conversion)
-        return {}
+        return conversion(source, **how)
 
     monkeypatch.setattr(publish, "editor_path", lambda kind, store: str(tmp_path / "6000.0.1f1" / "Editor" / "Unity"))
+    fake.convert = convert
     monkeypatch.setattr(publish, "blender_worker", convert)
     monkeypatch.setattr(publish, "run", fake.run)
     fake.store, fake.asset = store, store.import_bytes(sample_glb(), "crate.glb")["id"]
@@ -265,7 +268,7 @@ def test_an_update_that_was_cut_short_can_be_finished_or_taken_back(crate, monke
     assert crate.fbx.read_bytes() == b"fbx of " + crate.v2.encode()
     monkeypatch.setattr(publish, "editor_path", lambda *a, **k: "Unity")
     monkeypatch.setattr(publish, "run", crate.run)
-    monkeypatch.setattr(publish, "blender_worker", lambda _s, out, _r, ident, **_: out.write_bytes(b"fbx of " + ident.encode()))
+    monkeypatch.setattr(publish, "blender_worker", crate.convert)
     done = _put(crate, crate.v1) if retry == "v1" else _put(crate, crate.v2, replaces=crate.v1)
     assert done["reused"] is False and crate.fbx.read_bytes() == b"fbx of " + getattr(crate, retry).encode()
 

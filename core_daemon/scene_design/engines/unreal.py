@@ -18,11 +18,13 @@ from typing import Any
 import cv2
 import numpy as np
 
+from ... import materials_apart, unreal_materials
 from ...engine_place import NAME, ImportWith, Shared, as_part, bridge_scripts
 from ...i18n import tr
 from ...ui_design import engines as ui_engines
 from ...ui_design.engines import unreal as interfaces
 from ...vfx import native
+from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from .. import sets
 from ..sky import mean_light
 from . import unreal_models
@@ -179,13 +181,16 @@ class _Package:
         }
         self.files[PLAN] = json.dumps(plan, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         self.files[SCRIPT] = bridge_scripts() / "scene" / "unreal" / SCRIPT
+        self.files[unreal_materials.SCRIPT] = unreal_materials.script()
         about["names"] = self.names.all
         return self.files
 
     # ---------------------------------------------------------------------------------------------- models and motions
     def model(self, row: dict[str, Any]) -> dict[str, Any]:
         moves = row["bones"] or bool(row["clips"]) or row["id"] in self.held
-        made = unreal_models.model(self.made.raw[row["id"]], moves, row["clips"], self.light)
+        doc = unreal_materials.readable(unreal_materials.laid_out(read_glb_bytes(self.made.raw[row["id"]])), row["name"])
+        self.made.notes.extend(materials_apart.differences(doc.gltf, row["name"], "Unreal", unreal_materials.KNOWN))
+        made = unreal_models.model(write_glb_bytes(doc), moves, row["clips"], self.light)
         file = f"models/{row['node']}.glb"
         self.files[file] = self.grant.stamp_glb_bytes(made.raw, asset_id=row["id"])
         self.stretch[row["id"]], self.mirrored[row["id"]] = made.stretch, made.mirrored  # none of a model that is a still mesh
@@ -287,7 +292,8 @@ class _Package:
     # -------------------------------------------------------------------------------------------------------- the set
     def set(self) -> dict[str, Any]:
         about = self.about["set"]
-        self.files["set/set.glb"], rows = unreal_models.parts_of_set(self.made.set.file("set.glb").read_bytes(), about["nodes"], self.light)
+        raw = write_glb_bytes(unreal_materials.laid_out(read_glb_bytes(self.made.set.file("set.glb").read_bytes())))
+        self.files["set/set.glb"], rows = unreal_models.parts_of_set(raw, about["nodes"], self.light)
         self.files["set/sky.hdr"], self.files["set/around.hdr"] = self.made.set.file("sky.hdr"), self.made.around
         parts = []
         for said, places, turns, sizes in rows:

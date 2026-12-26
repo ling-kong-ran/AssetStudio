@@ -62,6 +62,11 @@ def export_portable_fbx(**options):
         encode_bin.write = write
 
 
+def colors_of_points(engine: str) -> str:
+    """How an FBX for this engine says the colours of points. Unity and Unreal calculate with the numbers as they stand in the file."""
+    return "LINEAR" if engine in ("unity", "unreal") else "SRGB"
+
+
 def _scene_mesh_objects() -> list[bpy.types.Object]:
     return [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render]
 
@@ -141,6 +146,23 @@ def _load_source(src_path: Path) -> None:
     bpy.context.view_layer.update()
 
 
+def _bake_transform(mesh: bpy.types.Mesh, matrix: Matrix) -> None:
+    """Put a transform into the mesh. A mirroring one turns its faces over; they and the normals look out again afterwards."""
+    if matrix.determinant() >= 0:
+        mesh.transform(matrix)
+        return
+    own = None
+    if mesh.has_custom_normals:
+        turned = matrix.to_3x3().inverted_safe().transposed()
+        own = mesh.attributes.new("__own_normals", "FLOAT_VECTOR", "CORNER").name
+        mesh.attributes[own].data.foreach_set("vector", [c for corner in mesh.corner_normals for c in (turned @ corner.vector).normalized()])
+    mesh.transform(matrix)
+    mesh.flip_normals()  # the corners of a face change places, and what they hold with them
+    if own:
+        mesh.normals_split_custom_set([corner.vector[:] for corner in mesh.attributes[own].data])
+        mesh.attributes.remove(mesh.attributes[own])
+
+
 def _bake_world_transforms_and_normalize(objs: list[bpy.types.Object], target_length: float | None) -> float:
     """Apply all modifiers & parent transforms, scale to target_length (or EXPORT_SCALE_KEY),
     and ground origin at bottom center (X/Y centered at 0, min Z = 0). Returns final longest side.
@@ -161,7 +183,7 @@ def _bake_world_transforms_and_normalize(objs: list[bpy.types.Object], target_le
         if old_me and old_me.users == 0:
             bpy.data.meshes.remove(old_me)
         # Bake matrix_world into vertex coordinates so object transform is identity
-        o.data.transform(o.matrix_world)
+        _bake_transform(o.data, o.matrix_world)
         o.matrix_world = Matrix.Identity(4)
 
     # Remove non-mesh helper objects (cameras/lights/empties from imported GLBs)
@@ -216,174 +238,6 @@ def _save_image_raw_png(img: bpy.types.Image, dst: Path) -> bool:
         bpy.data.images.remove(dup)
 
 
-def _find_upstream_image_and_channel(sock) -> tuple[bpy.types.Image | None, int | None]:
-    """Walk upstream shader links (up to depth 4) to find an Image Texture node and optional RGB channel index."""
-    visited = set()
-    stack = [(sock, 0, None)]
-    ch_names = {"Red": 0, "R": 0, "Green": 1, "G": 1, "Blue": 2, "B": 2}
-    while stack:
-        s, depth, ch = stack.pop()
-        if depth > 4 or not getattr(s, "is_linked", False):
-            continue
-        for link in s.links:
-            node = link.from_node
-            out_sock = link.from_socket
-            next_ch = ch
-            if node.type in ("SEPARATE_COLOR", "SEPRGB") and next_ch is None:
-                next_ch = ch_names.get(getattr(out_sock, "name", ""), None)
-            if node in visited:
-                continue
-            visited.add(node)
-            if node.type == "TEX_IMAGE" and getattr(node, "image", None) is not None:
-                return node.image, next_ch
-            for inp in node.inputs:
-                if inp.is_linked:
-                    stack.append((inp, depth + 1, next_ch))
-    return None, None
-
-
-def _find_upstream_image(sock) -> bpy.types.Image | None:
-    img, _ = _find_upstream_image_and_channel(sock)
-    return img
-
-
-def _extract_raw_textures(objs: list[bpy.types.Object], raw_dir: Path) -> dict:
-    """Extract PBR texture maps (including emission, transmission, thickness) for every distinct texture set."""
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    groups: dict[str, dict] = {}
-    default_scalars = {
-        "albedo": [1.0, 1.0, 1.0],
-        "roughness": 0.5,
-        "metallic": 0.0,
-        "emission_strength": 0.0,
-        "transmission": 0.0,
-        "ior": 1.5,
-        "attenuation_color": [1.0, 1.0, 1.0],
-        "attenuation_distance": 0.5,
-    }
-
-    for o in objs:
-        for slot in o.material_slots:
-            mat = slot.material
-            if not mat or not mat.use_nodes or not mat.node_tree:
-                continue
-            bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-            if bsdf is None:
-                continue
-            bc_img = _find_upstream_image(bsdf.inputs.get("Base Color")) if bsdf.inputs.get("Base Color") else None
-            gkey = bc_img.name if bc_img is not None else "__default__"
-            grp = groups.get(gkey)
-            if grp is None:
-                grp = {
-                    "key": gkey,
-                    "materials": [],
-                    "files": {},
-                    "channels": {},
-                    "scalars": dict(default_scalars),
-                    "got_scalar": False,
-                }
-                groups[gkey] = grp
-            if mat.name not in grp["materials"]:
-                grp["materials"].append(mat.name)
-
-            if not grp["got_scalar"]:
-                bc = bsdf.inputs.get("Base Color")
-                if bc is not None and hasattr(bc, "default_value"):
-                    dv = bc.default_value
-                    grp["scalars"]["albedo"] = [float(dv[0]), float(dv[1]), float(dv[2])]
-                rg = bsdf.inputs.get("Roughness")
-                if rg is not None:
-                    grp["scalars"]["roughness"] = float(rg.default_value)
-                mt = bsdf.inputs.get("Metallic")
-                if mt is not None:
-                    grp["scalars"]["metallic"] = float(mt.default_value)
-                grp["got_scalar"] = True
-
-            # Extended scalar properties (keep max/active values across materials in this texture set)
-            em_s = bsdf.inputs.get("Emission Strength")
-            if em_s is not None and float(em_s.default_value) > grp["scalars"]["emission_strength"]:
-                grp["scalars"]["emission_strength"] = float(em_s.default_value)
-            tr_w = bsdf.inputs.get("Transmission Weight")
-            if tr_w is not None and float(tr_w.default_value) > grp["scalars"]["transmission"]:
-                grp["scalars"]["transmission"] = float(tr_w.default_value)
-            ior_in = bsdf.inputs.get("IOR")
-            if ior_in is not None and (grp["scalars"]["transmission"] > 0.01 or (tr_w is not None and tr_w.is_linked)):
-                grp["scalars"]["ior"] = float(ior_in.default_value)
-            for node in mat.node_tree.nodes:
-                if node.type == "VOLUME_ABSORPTION":
-                    vc = node.inputs.get("Color")
-                    if vc is not None:
-                        dv = vc.default_value
-                        grp["scalars"]["attenuation_color"] = [float(dv[0]), float(dv[1]), float(dv[2])]
-                    vd = node.inputs.get("Density")
-                    if vd is not None and float(vd.default_value) > 1e-4:
-                        grp["scalars"]["attenuation_distance"] = round(1.0 / float(vd.default_value), 4)
-
-            set_idx = list(groups.keys()).index(gkey)
-            sdir = raw_dir if (len(groups) == 1 and set_idx == 0) else (raw_dir / f"set{set_idx}")
-            sdir.mkdir(parents=True, exist_ok=True)
-
-            for ch_name, sock_name in (
-                ("albedo", "Base Color"),
-                ("normal", "Normal"),
-                ("roughness", "Roughness"),
-                ("metallic", "Metallic"),
-                ("emission", "Emission Color"),
-                ("transmission", "Transmission Weight"),
-            ):
-                if ch_name in grp["files"]:
-                    continue
-                sock = bsdf.inputs.get(sock_name)
-                if sock is None:
-                    continue
-                img, ch_idx = _find_upstream_image_and_channel(sock)
-                if img is not None:
-                    dst = sdir / f"{ch_name}.png"
-                    if _save_image_raw_png(img, dst):
-                        grp["files"][ch_name] = str(dst)
-                        if ch_idx is not None:
-                            grp["channels"][ch_name] = int(ch_idx)
-
-            # glTF Material Output sockets: Occlusion (AO) and Thickness (Volume)
-            for node in mat.node_tree.nodes:
-                if node.type == "GROUP" and node.node_tree and "gltf" in node.node_tree.name.lower():
-                    if "ao" not in grp["files"] and "Occlusion" in node.inputs:
-                        img, ch_idx = _find_upstream_image_and_channel(node.inputs["Occlusion"])
-                        if img is not None:
-                            dst = sdir / "ao.png"
-                            if _save_image_raw_png(img, dst):
-                                grp["files"]["ao"] = str(dst)
-                                grp["channels"]["ao"] = 0 if ch_idx is None else int(ch_idx)
-                    if "thickness" not in grp["files"] and "Thickness" in node.inputs:
-                        img, ch_idx = _find_upstream_image_and_channel(node.inputs["Thickness"])
-                        if img is not None:
-                            dst = sdir / "thickness.png"
-                            if _save_image_raw_png(img, dst):
-                                grp["files"]["thickness"] = str(dst)
-                                grp["channels"]["thickness"] = 1 if ch_idx is None else int(ch_idx)
-
-    sets_out = [
-        {
-            "index": idx,
-            "name": g["key"],
-            "materials": g["materials"],
-            "files": g["files"],
-            "channels": g["channels"],
-            "scalars": g["scalars"],
-        }
-        for idx, g in enumerate(groups.values())
-    ]
-    if not sets_out:
-        return {"files": {}, "channels": {}, "scalars": dict(default_scalars), "sets": [], "textureSets": 1}
-    return {
-        "files": sets_out[0]["files"],
-        "channels": sets_out[0]["channels"],
-        "scalars": sets_out[0]["scalars"],
-        "sets": sets_out,
-        "textureSets": len(sets_out),
-    }
-
-
 def _build_convex_collider(src_obj: bpy.types.Object, name: str, max_faces: int) -> bpy.types.Object:
     """Create a simplified convex hull collider (<= max_faces) from one mesh object."""
     bm = bmesh.new()
@@ -435,6 +289,24 @@ def _build_convex_collider(src_obj: bpy.types.Object, name: str, max_faces: int)
     return col_obj
 
 
+def _give_every_part_colors(meshes: list[bpy.types.Mesh]) -> str | None:
+    """A joined mesh shows one set of point colours. Where a part has some, all get one of that name, white where there was none.
+    Returns the name."""
+    used = {mesh: mesh.color_attributes[mesh.color_attributes.render_color_index].name for mesh in meshes if mesh.color_attributes.render_color_index >= 0}
+    if not used:
+        return None
+    name = next(iter(used.values()))
+    for mesh in meshes:
+        own = used.get(mesh)
+        if own != name and name in mesh.attributes:
+            mesh.attributes[name].name = f"{name} of its own"
+        if own is None:
+            mesh.color_attributes.new(name, "FLOAT_COLOR", "CORNER").data.foreach_set("color", [1.0] * (4 * len(mesh.loops)))
+        elif own != name:
+            mesh.attributes[own].name = name
+    return name
+
+
 def _make_joined_lod(src_objs: list[bpy.types.Object], name: str, ratio: float) -> bpy.types.Object:
     """Duplicate LOD0 meshes, join into one clean LOD mesh, and apply Decimate when ratio < 1.0."""
     dups: list[bpy.types.Object] = []
@@ -445,6 +317,7 @@ def _make_joined_lod(src_objs: list[bpy.types.Object], name: str, ratio: float) 
         bpy.context.collection.objects.link(dup)
         dups.append(dup)
 
+    colors = _give_every_part_colors([d.data for d in dups])
     bpy.ops.object.select_all(action="DESELECT")
     for d in dups:
         d.select_set(True)
@@ -452,6 +325,9 @@ def _make_joined_lod(src_objs: list[bpy.types.Object], name: str, ratio: float) 
     if len(dups) > 1:
         bpy.ops.object.join()
     lod_obj = bpy.context.active_object
+    if colors:  # joining does not say which ones materials show
+        shown = lod_obj.data.color_attributes
+        shown.active_color_index = shown.render_color_index = shown.find(colors)
     lod_obj.name = name
     lod_obj.data.name = name
 
@@ -464,15 +340,25 @@ def _make_joined_lod(src_objs: list[bpy.types.Object], name: str, ratio: float) 
     return lod_obj
 
 
+def _multiplied_with(node) -> tuple[float, float, float]:
+    """The constant that a node multiplies a picture with, as the glTF importer writes a factor."""
+    if node.type == "MATH" and node.operation == "MULTIPLY":
+        return (next((float(i.default_value) for i in node.inputs[:2] if not i.is_linked), 1.0),) * 3
+    if node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY" and node.inputs["Factor"].default_value == 1.0:
+        return next((tuple(float(c) for c in i.default_value[:3]) for i in node.inputs[6:8] if not i.is_linked), (1.0, 1.0, 1.0))
+    return 1.0, 1.0, 1.0
+
+
 def _trace_socket_image(sock, *, max_depth: int = 4) -> dict | None:
-    """Trace upstream from a shader input socket to find its `TEX_IMAGE`, channel ('rgb'|'r'|'g'|'b'|'a'), and invert flag."""
+    """Trace upstream from a shader input socket to find its `TEX_IMAGE`, channel ('rgb'|'r'|'g'|'b'|'a'), invert flag, and the numbers
+    it is multiplied with (`factor`, one for each of red, green and blue)."""
     if sock is None or not getattr(sock, "is_linked", False):
         return None
     visited = set()
-    # State: (socket, channel, invert, depth)
-    stack = [(sock, "rgb", False, 0)]
+    # State: (socket, channel, invert, depth, factor)
+    stack = [(sock, "rgb", False, 0, (1.0, 1.0, 1.0))]
     while stack:
-        cur_sock, chan, inv, depth = stack.pop()
+        cur_sock, chan, inv, depth, factor = stack.pop()
         if depth > max_depth or not getattr(cur_sock, "is_linked", False):
             continue
         for link in cur_sock.links:
@@ -489,6 +375,7 @@ def _trace_socket_image(sock, *, max_depth: int = 4) -> dict | None:
                     "image": node.image,
                     "channel": eff_chan,
                     "invert": inv,
+                    "factor": factor,
                     "direct": (depth == 0 and eff_chan == "rgb" and not inv),
                 }
             if node.type in ("SEPARATE_COLOR", "SEPRGB"):
@@ -496,23 +383,24 @@ def _trace_socket_image(sock, *, max_depth: int = 4) -> dict | None:
                 next_chan = ch_map.get(out_sock.name, chan)
                 inp = node.inputs.get("Color") or (node.inputs[0] if node.inputs else None)
                 if inp is not None:
-                    stack.append((inp, next_chan, inv, depth + 1))
+                    stack.append((inp, next_chan, inv, depth + 1, factor))
             elif node.type == "MATH" and getattr(node, "operation", "") == "SUBTRACT":
                 # Detect `1.0 - smoothness` inversion pattern used by Unity MetallicSmoothness
                 if len(node.inputs) >= 2 and not node.inputs[0].is_linked and abs(float(node.inputs[0].default_value) - 1.0) < 1e-3 and node.inputs[1].is_linked:
-                    stack.append((node.inputs[1], chan, not inv, depth + 1))
+                    stack.append((node.inputs[1], chan, not inv, depth + 1, factor))
             elif node.type == "INVERT":
                 inp = node.inputs.get("Color") or (node.inputs[1] if len(node.inputs) > 1 else None)
                 if inp is not None:
-                    stack.append((inp, chan, not inv, depth + 1))
+                    stack.append((inp, chan, not inv, depth + 1, factor))
             elif node.type in ("NORMAL_MAP", "BUMP"):
                 inp = node.inputs.get("Color") or node.inputs.get("Height")
                 if inp is not None:
-                    stack.append((inp, chan, inv, depth + 1))
+                    stack.append((inp, chan, inv, depth + 1, factor))
             else:
+                more = _multiplied_with(node)
                 for inp in node.inputs:
                     if inp.is_linked:
-                        stack.append((inp, chan, inv, depth + 1))
+                        stack.append((inp, chan, inv, depth + 1, tuple(a * b for a, b in zip(factor, more))))
     return None
 
 
@@ -553,12 +441,20 @@ def _inspect_material_texture_channels(mat) -> dict[str, dict]:
     return channels
 
 
+def _slots_in_use(o: bpy.types.Object) -> list[bpy.types.MaterialSlot]:
+    """The material slots that a face has. A level with less detail loses small surfaces, and a file does not keep what is on none."""
+    at = [0] * len(o.data.polygons)
+    o.data.polygons.foreach_get("material_index", at)
+    last = len(o.material_slots) - 1
+    return [o.material_slots[i] for i in sorted({min(i, last) for i in at})] if last >= 0 else []
+
+
 def _count_object_texture_channels(objs: list[bpy.types.Object]) -> tuple[int, dict[str, int]]:
-    """Count total semantic PBR texture bindings across all material slots on `objs`."""
+    """Count total semantic PBR texture bindings across all material slots on `objs` that a face has."""
     total = 0
     by_role: dict[str, int] = {}
     for o in objs:
-        for s in o.material_slots:
+        for s in _slots_in_use(o):
             m = s.material
             if not m:
                 continue
@@ -574,13 +470,15 @@ def _extract_image_channel_png(
     channel: str,
     invert: bool,
     cache_dir: Path,
-    cache: dict[tuple[str, str, bool], bpy.types.Image],
+    cache: dict[tuple, bpy.types.Image],
+    factor: tuple[float, ...] = (1.0, 1.0, 1.0),
 ) -> bpy.types.Image | None:
-    """Extract a single channel (optionally inverted) from a Blender Image into a cached Non-Color grayscale PNG."""
+    """Extract a single channel (optionally inverted) from a Blender Image into a cached Non-Color grayscale PNG, or, for `rgb`, the
+    colours with their alpha. `factor` is worked in: a file that takes one picture and nothing beside it would lose that."""
     import re as _re
     import numpy as _np
 
-    key = (img.name, channel, bool(invert))
+    key = (img.name, channel, bool(invert), factor)
     if key in cache:
         return cache[key]
 
@@ -590,24 +488,30 @@ def _extract_image_channel_png(
     buf = _np.empty(w * h * 4, dtype=_np.float32)
     img.pixels.foreach_get(buf)
     out_rgba = buf.reshape(h, w, 4)
-    ch_idx = {"r": 0, "g": 1, "b": 2, "a": 3}.get(channel, 0)
     # This is a private snapshot. A second full float RGBA array would
     # allocate another 256 MiB for every 4K scalar channel we unpack.
-    gray = out_rgba[:, :, ch_idx].copy()
-    if invert:
-        _np.subtract(1.0, gray, out=gray)
-    out_rgba[:, :, 0] = gray
-    out_rgba[:, :, 1] = gray
-    out_rgba[:, :, 2] = gray
-    out_rgba[:, :, 3] = 1.0
-    del gray
+    if channel == "rgb":
+        out_rgba[:, :, 3] *= factor[3]
+        for at, times in enumerate(factor[:3]):  # colours are multiplied as light; the numbers of a picture are not that
+            part = out_rgba[:, :, at]
+            part[:] = _np.where(part <= 0.04045, part / 12.92, ((part + 0.055) / 1.055) ** 2.4) * times
+            part[:] = _np.where(part <= 0.0031308, part * 12.92, 1.055 * _np.maximum(part, 0.0031308) ** (1 / 2.4) - 0.055)
+    else:
+        gray = out_rgba[:, :, {"r": 0, "g": 1, "b": 2, "a": 3}[channel]].copy()
+        if invert:
+            _np.subtract(1.0, gray, out=gray)
+        gray *= factor[0]
+        out_rgba[:, :, :3] = gray[:, :, None]
+        out_rgba[:, :, 3] = 1.0
+        del gray
 
     safe_stem = _re.sub(r"[^A-Za-z0-9_-]", "_", Path(img.name).stem).strip("_")[:40] or "tex"
     suffix = f"{channel}{'_inv' if invert else ''}"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    dst = cache_dir / f"{safe_stem}_{suffix}.png"
+    # A number, for two pictures can have the same beginning, and a file that was read already is not read again.
+    dst = cache_dir / f"{len(cache):03d}_{safe_stem}_{suffix}.png"
 
-    tmp_im = bpy.data.images.new(f"__tmp_{safe_stem}_{suffix}", width=w, height=h, alpha=False)
+    tmp_im = bpy.data.images.new(f"__tmp_{safe_stem}_{suffix}", width=w, height=h, alpha=channel == "rgb")
     try:
         tmp_im.pixels.foreach_set(out_rgba.ravel())
         del out_rgba, buf
@@ -618,9 +522,41 @@ def _extract_image_channel_png(
         bpy.data.images.remove(tmp_im)
 
     loaded = bpy.data.images.load(str(dst.resolve()), check_existing=True)
-    loaded.colorspace_settings.name = "Non-Color"
+    if channel != "rgb":
+        loaded.colorspace_settings.name = "Non-Color"
     cache[key] = loaded
     return loaded
+
+
+def _unlit(nt) -> tuple | None:
+    """Where a material that no light falls on, as the glTF importer builds it, takes its colour from, and how much of it is seen (None
+    if all of it is). None for another material."""
+    glow = next((n for n in nt.nodes if n.type == "EMISSION"), None)
+    top = next((link.from_node for n in nt.nodes if n.type == "OUTPUT_MATERIAL" for link in n.inputs["Surface"].links), None)
+    if glow is None or top is None or top.type != "MIX_SHADER":
+        return None
+    # The last one mixes by what is seen, or, where all is, by whether a camera looks.
+    looks = any(link.from_node.type == "LIGHT_PATH" for link in top.inputs["Fac"].links)
+    return glow.inputs["Color"], None if looks else top.inputs["Fac"]
+
+
+def _lit(nt) -> bpy.types.Node | None:
+    """Gives a material that no light falls on, which only a GLB can say, the surface that glTF names for programs that do not know it,
+    with its own colours and holes."""
+    own = _unlit(nt)
+    if own is None:
+        return None
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Metallic"].default_value, bsdf.inputs["Roughness"].default_value = 0.0, 0.9
+    for old, new in zip(own, (bsdf.inputs["Base Color"], bsdf.inputs["Alpha"])):
+        if old is not None:
+            new.default_value = old.default_value
+            for link in list(old.links):
+                nt.links.new(link.from_socket, new)
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    _drop_unused_nodes(nt)
+    return bsdf
 
 
 def _prepare_materials_for_export(
@@ -630,7 +566,7 @@ def _prepare_materials_for_export(
 ) -> dict:
     """Adapt Blender material node graphs before export so every format-supported map survives round-trip.
 
-    - FBX: Unpack packed ORM / MetallicSmoothness channels (`Separate Color` / `1-Alpha`) into direct
+    - FBX: Connect colours directly, with the factor of the material worked in, and the holes of a cut-out. Unpack packed ORM / MetallicSmoothness channels (`Separate Color` / `1-Alpha`) into direct
       grayscale `TEX_IMAGE -> Principled BSDF.Roughness` & `.Metallic` links (which `PrincipledBSDFWrapper`
       supports). Record any `occlusion` (AO) maps as format-unsupported with explicit delivery notices.
     - USD: Unpack `1-Alpha` smoothness inversion into a direct grayscale Roughness map, and record
@@ -641,14 +577,14 @@ def _prepare_materials_for_export(
     explained_maps: list[dict] = []
     notices: list[str] = []
     usd_occ_bindings: dict[str, dict] = {}
-    channel_cache: dict[tuple[str, str, bool], bpy.types.Image] = {}
+    channel_cache: dict[tuple, bpy.types.Image] = {}
 
     # Count slot usage per material so explained unsupported ref count matches per-slot accounting
     mat_slot_counts: dict[str, int] = {}
     unique_mats: list[bpy.types.Material] = []
     seen_m: set[str] = set()
     for o in objs:
-        for s in o.material_slots:
+        for s in _slots_in_use(o):
             m = s.material
             if not m:
                 continue
@@ -664,24 +600,31 @@ def _prepare_materials_for_export(
             continue
         nt = mat.node_tree
         bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None and fmt in ("fbx", "usd"):
+            bsdf = _lit(nt)
         if bsdf is None:
             continue
         chans = _inspect_material_texture_channels(mat)
 
         if fmt == "fbx":
-            # Blender's FBX writer expects a direct diffuse image connection.
-            # A glTF importer inserts a multiply node for COLOR_0. Export that
-            # colour as a vertex layer alongside the actual base image.
-            base = chans.get("base_color")
-            if base and not base["direct"]:
-                sock=bsdf.inputs["Base Color"]
-                top=sock.links[0].from_node
-                nodes=[i.links[0].from_node for i in top.inputs if i.enabled and i.is_linked]
-                if (top.type in {"MIX","MIX_RGB"} and getattr(top,"blend_type",None)=="MULTIPLY"
-                        and any(n.type in {"VERTEX_COLOR","ATTRIBUTE"} for n in nodes)):
-                    tex=next((n for n in nodes if n.type=="TEX_IMAGE" and n.image==base["image"]),None)
-                    if tex:
-                        nt.links.new(tex.outputs["Color"],sock)
+            # Blender's FBX writer expects a direct image connection. A glTF importer
+            # inserts multiply nodes for a factor and for COLOR_0. That colour is
+            # exported as a vertex layer alongside the actual base image.
+            holes = chans["alpha"] if chans.get("alpha", {}).get("channel") == "a" else None
+            for role, sock_name in (("base_color", "Base Color"), ("emission", "Emission Color")):
+                info = chans.get(role)
+                if not info or info["channel"] != "rgb" or info["invert"]:
+                    continue
+                pierced = holes and role == "base_color" and holes["image"] == info["image"]
+                times = (*info["factor"], holes["factor"][0] if pierced else 1.0)
+                shown = info["image"] if times == (1.0,) * 4 else _extract_image_channel_png(info["image"], "rgb", False, tmp_tex_dir, channel_cache, times)
+                if shown is not None and not (info["direct"] and shown == info["image"]):
+                    tex = _picture_like(nt, info["node"], shown)
+                    nt.links.new(tex.outputs["Color"], bsdf.inputs[sock_name])
+                    if pierced:
+                        holes["node"] = tex
+            if holes:
+                nt.links.new(holes["node"].outputs["Alpha"], bsdf.inputs["Alpha"])
             # Unpack Roughness & Metallic whenever they pass through Separate Color / Math nodes
             for role, sock_name in (("roughness", "Roughness"), ("metallic", "Metallic")):
                 info = chans.get(role)
@@ -693,6 +636,7 @@ def _prepare_materials_for_export(
                     info["invert"],
                     tmp_tex_dir,
                     channel_cache,
+                    info["factor"],
                 )
                 if unpacked is None:
                     continue
@@ -701,12 +645,7 @@ def _prepare_materials_for_export(
                     continue
                 for lnk in list(sock.links):
                     nt.links.remove(lnk)
-                tn = nt.nodes.new("ShaderNodeTexImage")
-                tn.image = unpacked
-                source = next((n for n in nt.nodes if n.type=="TEX_IMAGE" and n.image==info["image"]),None)
-                if source and source.inputs["Vector"].is_linked:
-                    nt.links.new(source.inputs["Vector"].links[0].from_socket,tn.inputs["Vector"])
-                nt.links.new(tn.outputs["Color"], sock)
+                nt.links.new(_picture_like(nt, info["node"], unpacked).outputs["Color"], sock)
 
             # FBX 7.4 material schema truly cannot carry standalone Ambient Occlusion maps
             if "occlusion" in chans:
@@ -731,15 +670,14 @@ def _prepare_materials_for_export(
                     True,
                     tmp_tex_dir,
                     channel_cache,
+                    r_info["factor"],
                 )
                 if unpacked is not None:
                     sock = bsdf.inputs.get("Roughness")
                     if sock is not None:
                         for lnk in list(sock.links):
                             nt.links.remove(lnk)
-                        tn = nt.nodes.new("ShaderNodeTexImage")
-                        tn.image = unpacked
-                        nt.links.new(tn.outputs["Color"], sock)
+                        nt.links.new(_picture_like(nt, r_info["node"], unpacked).outputs["Color"], sock)
 
             # Record AO binding to wire UsdPreviewSurface.inputs:occlusion right after wm.usd_export
             occ_info = chans.get("occlusion")
@@ -758,15 +696,14 @@ def _prepare_materials_for_export(
                     True,
                     tmp_tex_dir,
                     channel_cache,
+                    r_info["factor"],
                 )
                 if unpacked is not None:
                     sock = bsdf.inputs.get("Roughness")
                     if sock is not None:
                         for lnk in list(sock.links):
                             nt.links.remove(lnk)
-                        tn = nt.nodes.new("ShaderNodeTexImage")
-                        tn.image = unpacked
-                        nt.links.new(tn.outputs["Color"], sock)
+                        nt.links.new(_picture_like(nt, r_info["node"], unpacked).outputs["Color"], sock)
 
     if fbx_ao_mats:
         sample_names = ", ".join(fbx_ao_mats[:4]) + (f" 等 {len(fbx_ao_mats)} 个材质" if len(fbx_ao_mats) > 4 else "")
@@ -960,99 +897,168 @@ def _ensure_gltf_output_group():
     return ng
 
 
-def _make_engine_material(name: str, tex_map: dict[str, str], engine: str, scalars: dict | None = None) -> bpy.types.Material:
-    """Create a clean Principled BSDF material wired to the engine-packed PNG files, including glTF extensions."""
-    mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    nt = mat.node_tree
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    sc = scalars or {}
+def _give_every_surface_a_material(objs: list[bpy.types.Object]) -> None:
+    """On the mesh, where it stays when meshes are joined. One without a material gets what glTF says it looks like."""
+    bare = None
+    for o in objs:
+        for slot in o.material_slots:
+            mat = slot.material
+            slot.link = "DATA"
+            slot.material = mat
+        if not o.data.materials:
+            o.data.materials.append(None)
+        for at in [i for i, m in enumerate(o.data.materials) if m is None]:
+            if bare is None:
+                bare = bpy.data.materials.new("Material")
+                bare.use_nodes = bare.use_backface_culling = True
+                bsdf = next(n for n in bare.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+                bsdf.inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+                bsdf.inputs["Metallic"].default_value = bsdf.inputs["Roughness"].default_value = 1.0
+            o.data.materials[at] = bare
 
-    def _load_tex(path_str: str | None, non_color: bool = False):
-        if not path_str or not Path(path_str).is_file():
+
+def _picture_like(nt, old: bpy.types.Node | None, img: bpy.types.Image) -> bpy.types.Node:
+    """A node that shows this picture where and how another one shows its own."""
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    if old is not None:
+        tex.extension, tex.interpolation = old.extension, old.interpolation
+        for link in old.inputs["Vector"].links:
+            nt.links.new(link.from_socket, tex.inputs["Vector"])
+    return tex
+
+
+def _color_of_points(sock) -> bpy.types.Node | None:
+    """The node that brings the colours of points to a socket."""
+    found = [sock]
+    while found:
+        for link in found.pop().links:
+            if link.from_node.type in ("VERTEX_COLOR", "ATTRIBUTE"):
+                return link.from_node
+            if link.from_node.type != "TEX_IMAGE":  # what stands before one says where it lies
+                found.extend(link.from_node.inputs)
+    return None
+
+
+def _drop_unused_nodes(nt) -> None:
+    """Remove what shows nowhere any more, so that no file takes its pictures along."""
+    kept = [n for n in nt.nodes if n.type == "OUTPUT_MATERIAL" or (n.type == "GROUP" and not n.outputs)]
+    for node in kept:
+        kept.extend(n for n in (link.from_node for i in node.inputs for link in i.links) if n not in kept)
+    for node in [n for n in nt.nodes if n not in kept]:
+        nt.nodes.remove(node)
+
+
+def _make_engine_material(name: str, look: dict, tex_map: dict[str, str], engine: str, fmt: str) -> bpy.types.Material:
+    """The material of the model with the pictures that were packed for this engine in the place of its own. Those have the factors worked
+    in. All else that it says (see-through, two-sided, coat, light that passes, where pictures lie) stays as it is."""
+    mat = bpy.data.materials[look["materials"][0]].copy()
+    mat.name = name
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None) if nt else None
+    unlit = _unlit(nt) if nt and bsdf is None else None
+    if bsdf is None and unlit is None:
+        return mat
+    color_in, alpha_in = unlit or (bsdf.inputs["Base Color"], bsdf.inputs["Alpha"])
+    was = {role: info["node"] for role, info in _inspect_material_texture_channels(mat).items()}
+    if unlit:
+        was["base_color"] = (_trace_socket_image(color_in) or {}).get("node")
+    points = _color_of_points(color_in)
+
+    def show(slot: str, old: bpy.types.Node | None, non_color: bool = False):
+        if not tex_map.get(slot):
             return None
-        img = bpy.data.images.load(str(Path(path_str).resolve()), check_existing=True)
+        img = bpy.data.images.load(str(Path(tex_map[slot]).resolve(strict=True)), check_existing=True)
         if non_color:
             img.colorspace_settings.name = "Non-Color"
-        tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = img
-        return tex
+        return _picture_like(nt, old, img)
 
-    alb = _load_tex(tex_map.get("albedo"), non_color=False)
+    def math(operation: str, first, second) -> bpy.types.NodeSocket:
+        node = nt.nodes.new("ShaderNodeMath")
+        node.operation = operation
+        for value, sock in zip((first, second), node.inputs):
+            if isinstance(value, float):
+                sock.default_value = value
+            else:
+                nt.links.new(value, sock)
+        return node.outputs["Value"]
+
+    alb = show("albedo", was.get("base_color") or was.get("alpha"))
     if alb:
-        nt.links.new(alb.outputs["Color"], bsdf.inputs["Base Color"])
+        color, alpha = alb.outputs["Color"], alb.outputs["Alpha"]
+        if points:
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            nt.links.new(color, mix.inputs[6])
+            nt.links.new(points.outputs["Color"], mix.inputs[7])
+            color = mix.outputs[2]
+        color_in.default_value = (1.0, 1.0, 1.0, 1.0)
+        nt.links.new(color, color_in)
+        if alpha_in is not None:
+            for link in list(alpha_in.links):
+                nt.links.remove(link)
+            alpha_in.default_value = 1.0
+        if look["alphaMode"] != "OPAQUE" and alpha_in is not None:
+            if points:
+                alpha = math("MULTIPLY", alpha, points.outputs["Alpha"])
+            if look["alphaMode"] == "MASK":  # as the glTF importer builds it: 1 - (alpha < cutoff)
+                alpha = math("SUBTRACT", 1.0, math("LESS_THAN", alpha, float(look["alphaCutoff"])))
+            nt.links.new(alpha, alpha_in)
+    if unlit:  # has no more than its colour
+        _drop_unused_nodes(nt)
+        return mat
 
-    nrm_key = "normal_dx" if engine == "unreal" else "normal"
-    nrm = _load_tex(tex_map.get(nrm_key) or tex_map.get("normal"), non_color=True)
+    # The normals of glTF are those of OpenGL in every engine: the importer of Unreal turns green around itself.
+    nrm = show("normal_dx" if engine == "unreal" and fmt != "glb" else "normal", was.get("normal"), non_color=True)
     if nrm:
+        old = next((link.from_node for link in bsdf.inputs["Normal"].links if link.from_node.type == "NORMAL_MAP"), None)
         nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nmap.uv_map = old.uv_map if old else ""
         nt.links.new(nrm.outputs["Color"], nmap.inputs["Color"])
         nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
-    gltf_out = None
-    if tex_map.get("orm") or tex_map.get("ao") or tex_map.get("thickness"):
+    gltf_out = next((n for n in nt.nodes if n.type == "GROUP" and "Occlusion" in n.inputs), None)
+    if gltf_out is None and (tex_map.get("orm") or tex_map.get("ao")):
         gltf_out = nt.nodes.new("ShaderNodeGroup")
         gltf_out.node_tree = _ensure_gltf_output_group()
 
-    if engine in ("unreal", "godot") and tex_map.get("orm"):
-        orm = _load_tex(tex_map.get("orm"), non_color=True)
-        if orm:
-            sep = nt.nodes.new("ShaderNodeSeparateColor")
-            nt.links.new(orm.outputs["Color"], sep.inputs["Color"])
-            nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
-            nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
-            if gltf_out is not None:
-                nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
-    elif engine == "unity" and tex_map.get("metallic_smoothness"):
-        ms = _load_tex(tex_map.get("metallic_smoothness"), non_color=True)
-        if ms:
-            sep = nt.nodes.new("ShaderNodeSeparateColor")
-            nt.links.new(ms.outputs["Color"], sep.inputs["Color"])
-            nt.links.new(sep.outputs["Red"], bsdf.inputs["Metallic"])
-            inv = nt.nodes.new("ShaderNodeMath")
-            inv.operation = "SUBTRACT"
-            inv.inputs[0].default_value = 1.0
-            nt.links.new(ms.outputs["Alpha"], inv.inputs[1])
-            nt.links.new(inv.outputs["Value"], bsdf.inputs["Roughness"])
-        ao_t = _load_tex(tex_map.get("ao"), non_color=True)
-        if ao_t and gltf_out is not None:
-            nt.links.new(ao_t.outputs["Color"], gltf_out.inputs["Occlusion"])
+    surface = was.get("roughness") or was.get("metallic")
+    if tex_map.get("orm"):
+        orm = show("orm", surface or was.get("occlusion"), non_color=True)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(orm.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+        if not tex_map.get("ao"):
+            nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
+    elif tex_map.get("metallic_smoothness"):
+        ms = show("metallic_smoothness", surface, non_color=True)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(ms.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Red"], bsdf.inputs["Metallic"])
+        nt.links.new(math("SUBTRACT", 1.0, ms.outputs["Alpha"]), bsdf.inputs["Roughness"])
     else:
-        rg = _load_tex(tex_map.get("roughness"), non_color=True)
-        if rg:
-            nt.links.new(rg.outputs["Color"], bsdf.inputs["Roughness"])
-        mt = _load_tex(tex_map.get("metallic"), non_color=True)
-        if mt:
-            nt.links.new(mt.outputs["Color"], bsdf.inputs["Metallic"])
-        ao_t = _load_tex(tex_map.get("ao"), non_color=True)
-        if ao_t and gltf_out is not None:
-            nt.links.new(ao_t.outputs["Color"], gltf_out.inputs["Occlusion"])
+        for slot, sock in (("roughness", "Roughness"), ("metallic", "Metallic")):
+            if tex := show(slot, surface, non_color=True):
+                nt.links.new(tex.outputs["Color"], bsdf.inputs[sock])
+    # With `orm` only where the shade lies otherwise on the surface than the rest of it.
+    if ao_t := show("ao", was.get("occlusion"), non_color=True):
+        nt.links.new(ao_t.outputs["Color"], gltf_out.inputs["Occlusion"])
 
-    # Extended channels -> glTF 2.0 extensions (KHR_materials_emissive_strength, transmission, volume, ior)
-    em = _load_tex(tex_map.get("emission"), non_color=False)
+    # Extended channels -> glTF 2.0 extensions (KHR_materials_emissive_strength, transmission, volume)
+    em = show("emission", was.get("emission"))
     if em:
         nt.links.new(em.outputs["Color"], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = max(float(sc.get("emission_strength", 1.0)), 1.0)
+        bsdf.inputs["Emission Strength"].default_value = float(look["glow"])
+    passes = bsdf.inputs["Transmission Weight"]
+    if tr := show("transmission", (_trace_socket_image(passes) or {}).get("node"), non_color=True):
+        nt.links.new(tr.outputs["Color"], passes)
+    thick = _trace_socket_image(gltf_out.inputs["Thickness"]) if gltf_out and "Thickness" in gltf_out.inputs else None
+    if thick and tex_map.get("thickness"):  # is grey, so every part of it is the right one; metres stay beside it
+        thick["node"].image = show("thickness", None, non_color=True).image
 
-    tr = _load_tex(tex_map.get("transmission"), non_color=True)
-    if tr:
-        nt.links.new(tr.outputs["Color"], bsdf.inputs["Transmission Weight"])
-        bsdf.inputs["IOR"].default_value = float(sc.get("ior", 1.45))
-
-    tk = _load_tex(tex_map.get("thickness"), non_color=True)
-    if tk and gltf_out is not None:
-        sep_tk = nt.nodes.new("ShaderNodeSeparateColor")
-        nt.links.new(tk.outputs["Color"], sep_tk.inputs["Color"])
-        nt.links.new(sep_tk.outputs["Green"], gltf_out.inputs["Thickness"])
-        vol = nt.nodes.new("ShaderNodeVolumeAbsorption")
-        ac = sc.get("attenuation_color") or [1.0, 1.0, 1.0]
-        vol.inputs["Color"].default_value = (float(ac[0]), float(ac[1]), float(ac[2]), 1.0)
-        vol.inputs["Density"].default_value = 1.0 / max(float(sc.get("attenuation_distance", 0.5)), 0.05)
-        nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
-
+    _drop_unused_nodes(nt)
     return mat
 
 
@@ -1241,8 +1247,8 @@ def _run_prepare(src_path: Path, spec: dict) -> dict:
         for o in objs:
             optimize_quad_topology(o, fair_iters=4, equalize_iters=3)
 
+    _give_every_surface_a_material(objs)
     stats = _mesh_stats(objs)
-    raw_tex = _extract_raw_textures(objs, Path(spec["raw_tex_dir"])) if spec.get("raw_tex_dir") else {}
 
     work_blend = Path(spec["work_blend_path"])
     work_blend.parent.mkdir(parents=True, exist_ok=True)
@@ -1270,7 +1276,6 @@ def _run_prepare(src_path: Path, spec: dict) -> dict:
         "workBlendPath": str(work_blend),
         "finalLongest": round(final_longest, 5),
         "lod0": stats,
-        "rawTextures": raw_tex,
     }
 
 
@@ -1284,6 +1289,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
     do_collision = bool(spec.get("collision", True))
     collider_max_faces = int(spec.get("collider_max_faces", 64))
     packed_textures = dict(spec.get("packed_textures") or {})
+    looks = list(spec["sets"])  # what the materials of the model look like, one for each texture set
 
     # First read LOD0 baseline stats from work_blend
     _load_source(work_blend)
@@ -1313,24 +1319,19 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
             # Reload clean LOD0 work_blend before building each (engine, format) package
             _load_source(work_blend)
             src_objs = _scene_mesh_objects()
-            raw_scalars = dict(spec.get("raw_scalars") or {})
-            if len(tex_sets) > 1:
-                set_mats = [
-                    _make_engine_material(
-                        f"{base_name}_{engine}_Set{si}_Mat",
-                        s_entry.get("files") or {},
-                        engine,
-                        scalars=s_entry.get("scalars") or raw_scalars,
-                    )
-                    for si, s_entry in enumerate(tex_sets)
-                ]
-                orig_name_to_set: dict[str, int] = {}
-                for si, s_entry in enumerate(tex_sets):
-                    for mn in s_entry.get("materials") or ():
-                        orig_name_to_set[str(mn)] = si
-            else:
-                set_mats = [_make_engine_material(f"{base_name}_{engine}_Mat", tex_map, engine, scalars=raw_scalars)]
-                orig_name_to_set = {}
+            set_mats = [
+                _make_engine_material(
+                    f"{base_name}_{engine}_Set{si}_Mat" if len(looks) > 1 else f"{base_name}_{engine}_Mat",
+                    look,
+                    tex_sets[si]["files"] if tex_sets else tex_map,
+                    engine,
+                    fmt,
+                )
+                for si, look in enumerate(looks)
+            ]
+            orig_name_to_set = {str(mn): si for si, look in enumerate(looks) for mn in look["materials"]}
+
+            set_material_names = [m.name for m in set_mats]  # the check of the file clears the scene
 
             # Decide which LOD ratios apply for this (engine, format)
             if fmt == "obj" or engine == "godot":
@@ -1341,19 +1342,15 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
             lod_meshes: list[bpy.types.Object] = []
             for li, ratio in enumerate(eff_ratios):
                 lm = _make_joined_lod(src_objs, f"{base_name}_LOD{li}", ratio)
-                if len(set_mats) == 1:
-                    lm.data.materials.clear()
-                    lm.data.materials.append(set_mats[0])
-                else:
-                    # Preserve every texture set's material assignment on joined LOD meshes (never silently merge!)
-                    old_mats = list(lm.data.materials)
-                    slot_to_set = [orig_name_to_set.get(m.name, 0) if m else 0 for m in old_mats]
-                    poly_sets = [slot_to_set[p.material_index] if p.material_index < len(slot_to_set) else 0 for p in lm.data.polygons]
-                    lm.data.materials.clear()
-                    for sm in set_mats:
-                        lm.data.materials.append(sm)
-                    for p, si in zip(lm.data.polygons, poly_sets):
-                        p.material_index = si
+                # Every texture set keeps its surfaces on the joined LOD meshes (never silently merge!)
+                slot_to_set = [orig_name_to_set.get(m.name) if m else None for m in lm.data.materials]
+                poly_sets = [slot_to_set[min(p.material_index, len(slot_to_set) - 1)] for p in lm.data.polygons]
+                if None in poly_sets:
+                    raise ValueError(f"{lm.name} has surfaces with a material that is in no texture set")
+                lm.data.materials.clear()
+                for sm in set_mats:
+                    lm.data.materials.append(sm)
+                lm.data.polygons.foreach_set("material_index", poly_sets)
                 lod_meshes.append(lm)
 
             # Build colliders when enabled & supported by engine/format
@@ -1434,6 +1431,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                         apply_scale_options="FBX_SCALE_NONE",
                         mesh_smooth_type="FACE",
                         use_tspace=True,
+                        colors_type=colors_of_points(engine),
                         path_mode="COPY",
                         embed_textures=True,
                     )
@@ -1518,6 +1516,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                     "lod0QuadRatio": float(lod0_stats["quadRatio"]),
                     "lodCount": len(lod_meshes),
                     "colliderCount": len(colliders),
+                    "materials": set_material_names,  # one for each texture set, in their order
                     "textures": tex_map,
                     "notices": prep_info["notices"],
                     "passed": True,

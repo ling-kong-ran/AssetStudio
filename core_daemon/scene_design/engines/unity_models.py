@@ -21,7 +21,7 @@ from ...store import Problem, Store
 from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from .godot_motions import one_name_each
 from .places import axes
-from .unity_files import CLIP, KINDS, NONE, alone, keys
+from ...unity.files import CLIP, KINDS, NONE, alone, keys
 
 TURN = 15.0  # degrees between two keys, at most: Unity goes straight from one rotation to the next and not along the circle
 STILL = 1e-6  # a value that changes by less stands still

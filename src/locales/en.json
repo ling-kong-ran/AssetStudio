@@ -5412,5 +5412,6 @@
   "清空选择": "Clear selection",
   "{from}–{to} 秒": "{from}–{to} s",
   "答复「{name}」": "Reply to “{name}”",
-  "快捷修改": "Quick changes"
+  "快捷修改": "Quick changes",
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": "The new version no longer uses these materials and textures. They are still in the project: {names}"
 }

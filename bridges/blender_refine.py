@@ -2335,6 +2335,7 @@ def _bake_quad_material(obj, high, resolution):
     covered = _quad_uv_mask(obj.data, resolution)
     obj.data.materials.clear()
     mat = bpy.data.materials.new(obj.name + "_QuadPBR")
+    mat.use_backface_culling = all(m.use_backface_culling for m in materials)
     obj.data.materials.append(mat)
     tree = _ensure_material_nodes(mat)
     bsdf = _find_principled_bsdf(mat)

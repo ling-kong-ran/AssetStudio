@@ -1,11 +1,14 @@
 """Portable Godot 4 demo and reusable asset scene for a static, multi-LOD GLB."""
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from . import godot_materials
 from .i18n import SOURCE_LOCALE, tr, use_locale
 from .presets.licence_mark import manifest_fields, report_line
+from .workflow.edits import read_glb, write_glb_bytes
 
 
 def extract_material_features(gltf: dict) -> list[dict]:
@@ -397,7 +400,8 @@ func _ready():
         var atlas := AtlasImport.new()
         if data.has("renderNodes"):
             GLTFDocument.register_gltf_document_extension(atlas, true)
-        var imported := doc.append_from_file(path, state)
+        # 8: with the tangents that bumps need, where the file has none. The name of this number is there in the editor only.
+        var imported := doc.append_from_file(path, state, 8)
         if data.has("renderNodes"):
             GLTFDocument.unregister_gltf_document_extension(atlas)
         if imported != OK:
@@ -456,6 +460,16 @@ func _ready():
                     if (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0:
                         material.vertex_color_use_as_albedo = true
                         material.vertex_color_is_srgb = false
+                    # Pictures that Godot would lay elsewhere: the package of such a model has a script for them.
+                    var said = state.get_json().materials[raw_mid].get("extras") if raw_mid >= 0 else null
+                    if said is Dictionary and said.has("PLACES"):
+                        if not materials.has(raw_mid):
+                            var surfaces = load(folder.path_join("surface.gd"))
+                            if surfaces == null:
+                                push_error("Missing surface.gd beside asset.gd")
+                                return
+                            materials[raw_mid] = surfaces.made(material, state.get_json().materials[raw_mid])
+                        mesh.surface_set_material(surface, materials[raw_mid])
             meshes.append(mesh)
             if i == 0:
                 var part := _part(index, state, instances) as MeshInstance3D
@@ -507,7 +521,7 @@ func _process(_delta: float):
         var length_m := bounds.size[size] * absf(global_transform.basis.get_scale()[size])
         var dist := camera.global_position.distance_to(to_global(bounds.get_center())) / maxf(0.00001, length_m)
         set_lod(int(dist > distance_in_lengths.x) + int(dist > distance_in_lengths.y))
-"""
+""".replace("PLACES", godot_materials.SAID)
 
 _DEMO = """extends Node3D
 
@@ -807,6 +821,14 @@ _JOINT_FILES = {
 }
 
 
+def _laid_out(glb: Path) -> bytes | None:
+    """A level that says how its pictures lie, where Godot would lay them elsewhere. For materials of the studio's tiles asset.gd has a shader."""
+    doc = read_glb(glb)
+    tiles = [index for index, row in enumerate(doc.gltf.get("materials", [])) if isinstance(row.get("extras"), dict) and "studioTile" in row["extras"]]
+    laid_out = godot_materials.laid_out(doc, tiles)
+    return laid_out and write_glb_bytes(laid_out)
+
+
 def bundle_project(folder: Path, output: Path, *, account_code: str | None = None):
     """Zip only the published files. Do not include absolute paths or input images."""
     fields = manifest_fields(account_code=account_code)
@@ -822,14 +844,20 @@ def bundle_project(folder: Path, output: Path, *, account_code: str | None = Non
         ensure_ascii=False,
         indent=2,
     )
-    readme_text = _readme(jointed).rstrip("\n") + "\n\n" + report_line() + "\n"
+    levels = {name: _laid_out(folder / name) for name in ("lod0.glb", "lod1.glb", "lod2.glb")}
+    makes = {file.name: file.read_text(encoding="utf-8") for file in godot_materials.files() if file.name in godot_materials.MAKES} if any(levels.values()) else {}
+    more = [tr("请把 {files} 和 asset.gd 放在一起：这个模型有些贴图，Godot 自己摆不对位置，要靠它们摆好。", files="、".join(makes))] if makes else []
+    readme_text = "\n\n".join([_readme(jointed).rstrip("\n"), *more, report_line()]) + "\n"
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=4) as archive:
-        files = {**(_JOINT_FILES if jointed else _FILES), "README.txt": readme_text, "manifest.json": manifest_text}
+        files = {**(_JOINT_FILES if jointed else _FILES), **makes, "README.txt": readme_text, "manifest.json": manifest_text}
         for name, content in files.items():
             (folder / name).write_text(content, encoding="utf-8")
             archive.writestr(name, content)
-        for name in ("lod0.glb", "lod1.glb", "lod2.glb", "colliders.json", *("joints.json",) * jointed):
-            archive.write(folder / name, name)
+        for name in (*levels, "colliders.json", *("joints.json",) * jointed):
+            if content := levels.get(name):
+                archive.writestr(name, content)
+            else:
+                archive.write(folder / name, name)
 
 
 def _engine_guide(jointed: bool) -> str:
@@ -896,20 +924,25 @@ with use_locale(SOURCE_LOCALE):
     _JOINT_ENGINE_GUIDE = _engine_guide(True)
 
 
-FBX_GUIDE = (
-    "FBX/lod0.fbx is the alternative LOD0 mesh for this engine. "
-    "Use Model/ for the full GLB LOD chain, colliders and joint declarations. "
-    "When rebuilding materials, multiply base color by vertex color where present. "
-    "FBX cannot represent every glTF material binding. Check the normal map UV set and "
-    "connect occlusion separately from the GLB material."
-)
+def fbx_guide(dressed: bool) -> str:
+    """`dressed`: the FBX has its materials beside it."""
+    return (
+        "FBX/lod0.fbx is the alternative LOD0 mesh for this engine. "
+        "Use Model/ for the full GLB LOD chain, colliders and joint declarations. "
+    ) + (
+        "Its materials lie beside it and are found by the settings of the FBX: copy the whole FBX folder into the project."
+        if dressed else
+        "When rebuilding materials, multiply base color by vertex color where present. "
+        "FBX cannot represent every glTF material binding. Check the normal map UV set and "
+        "connect occlusion separately from the GLB material."
+    )
 
 
 def bundle_engines(
     folder: Path, output: Path, *, account_code: str | None = None, fbx: Path | None = None,
-    fbx_engine: str | None = None, fbx_sha256: str | None = None,
+    fbx_engine: str | None = None, fbx_sha256: str | None = None, fbx_beside: Sequence[Path] = (),
 ) -> bool:
-    """Create a portable package without copying any user machine paths."""
+    """Create a portable package without copying any user machine paths. `fbx_beside`: files below the folder of the FBX that belong to it."""
     from .publish import bridge_scripts
 
     fields = manifest_fields(account_code=account_code)
@@ -952,7 +985,9 @@ def bundle_engines(
                     dst.write(chunk)
             if digest.hexdigest() != fbx_sha256:
                 raise ValueError("FBX changed during packaging")
-            readme_text += f"\n{fbx_engine.upper()} · {FBX_GUIDE}\n"
+            readme_text += f"\n{fbx_engine.upper()} · {fbx_guide(bool(fbx_beside))}\n"
+            for file in fbx_beside:
+                archive.write(file, f"FBX/{file.relative_to(fbx.parent).as_posix()}")
         archive.writestr("README.txt", readme_text)
         archive.writestr("manifest.json", manifest_text)
         archive.writestr("Model/manifest.json", manifest_text)

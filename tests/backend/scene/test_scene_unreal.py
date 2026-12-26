@@ -3,6 +3,7 @@ its levels anew and never what people changed. The last test needs ASSET_STUDIO_
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import re
@@ -15,18 +16,21 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from glb_fixture import GlbBuilder, quaternion, rotation
-from scene_fixtures import CORNERS, SIDES, actor, box, courtyard, effect, exported, scene, shot, studio
+from PIL import Image
+from scene_fixtures import CORNERS, PLAIN, SIDES, actor, box, courtyard, effect, exported, scene, shot, studio
 from test_scene_engines import check_bones, check_state
+from worn_model import placed_glb
 
 import ui_documents
 from core_daemon import engine_place, engine_projects, ui_vector
+from core_daemon.materials_apart import lies
 from core_daemon.scene_design import bounds, engines
 from core_daemon.scene_design.engines import unreal, unreal_models
 from core_daemon.scene_design.engines.one_skeleton import one_skeleton
 from core_daemon.scene_design.glb import SHINES, with_normals
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import shape
-from core_daemon.workflow.edits import read_glb_bytes
+from core_daemon.workflow.edits import _read_image_bytes, read_glb_bytes, write_glb_bytes
 from places import HELPERS
 
 UNREAL = os.environ.get("ASSET_STUDIO_UNREAL")
@@ -179,6 +183,32 @@ def test_every_corner_that_can_change_has_a_direction_along_its_surface():
         assert np.allclose(np.linalg.norm(rows[:, :3], axis=1), 1) and np.allclose(rows[:, 2], 0) and (np.abs(rows[:, 3]) == 1).all()
 
 
+def test_materials_of_a_scene_are_as_the_importer_reads_them(store):
+    """It reads PNG and JPEG and nothing else, and lights bumps rightly on the first UV set only."""
+    raw = placed_glb(worked_in=False)
+    model, webp = read_glb_bytes(raw), io.BytesIO()
+    color = Image.open(io.BytesIO(bytes(_read_image_bytes(model, 0)))).convert("RGB")
+    color.save(webp, "WEBP", lossless=True)
+    model.gltf["images"].append({"bufferView": shape._append_buffer_view(model, webp.getvalue()), "mimeType": "image/webp"})
+    model.gltf["textures"][0] = {"extensions": {"EXT_texture_webp": {"source": len(model.gltf["images"]) - 1}}}
+    model.gltf["extensionsRequired"] = ["EXT_texture_webp"]
+    model.gltf["extensionsUsed"] += ["EXT_texture_webp", "KHR_materials_iridescence"]
+    model.gltf["materials"][0]["extensions"] = {"KHR_materials_iridescence": {"iridescenceFactor": 1}}
+    panes, plain = store.import_bytes(write_glb_bytes(model), "panes")["id"], store.import_bytes(raw, "plain")["id"]
+    spread = [{"asset": plain, "count": 3, "area": [2, 9], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}]
+    done = exported(store, scene([actor("a", panes)], **{"set": {**PLAIN, "spread": spread}}), "unreal")
+    folder = Path(done["manifestPath"]).parent
+    (body,), dealt = (read_glb_bytes(file.read_bytes()) for file in folder.glob("models/*.glb")), read_glb_bytes((folder / "set/set.glb").read_bytes())
+    for doc, count in ((body, 4), (dealt, 4)):
+        assert [lies(row["normalTexture"])[0] for row in doc.gltf["materials"] if "normalTexture" in row] == [0] * count
+    assert "EXT_texture_webp" not in json.dumps(body.gltf)
+    assert np.array_equal(Image.open(io.BytesIO(bytes(_read_image_bytes(body, body.gltf["textures"][0]["source"])))), color)
+    assert [("Pane 0" in note, "KHR_materials_iridescence" in note) for note in done["notes"] if "Pane" in note] == [(True, True)]
+    model.gltf["textures"][0] = {"extensions": {"MSFT_texture_dds": {"source": 0}}}
+    with pytest.raises(Problem, match="PNG 或 JPEG"):
+        exported(store, scene([actor("a", store.import_bytes(write_glb_bytes(model), "dds")["id"])]), "unreal")
+
+
 def leaning(moves: bool) -> bytes:
     """A slab turned inside of a post that is stretched, which leaves it askew."""
     glb = GlbBuilder()
@@ -278,7 +308,7 @@ def test_motions_are_found_when_the_path_has_no_room_for_their_names(monkeypatch
         return name if len(name) <= room else name[:left + 1] + "_" + name[len(name) - (room - 2 - left + 1):]
 
     monkeypatch.setitem(sys.modules, "unreal", MagicMock())
-    called = runpy.run_path(str(engine_place.bridge_scripts() / "scene/unreal/build_scene.py"))["called"]
+    called = runpy.run_path(str(engine_place.bridge_scripts() / "materials/unreal/unreal_materials.py"))["called"]
     clips = [{"name": f"Armature|{way} forward with a lamp|Base layer"} for way in ("Walk", "Run", "Creep")]
     names = ["a_figure_with_a_long_name" + name for name in unreal_models._names(clips)]
     for room in range(33, max(map(len, names)) + 1):

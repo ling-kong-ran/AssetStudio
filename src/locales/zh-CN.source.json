@@ -17240,6 +17240,15 @@
       "src/shell/ProjectSwitcher.tsx"
     ]
   },
+  "新版本不再用这些材质和贴图，仍留在工程里：{names}": {
+    "text": "新版本不再用这些材质和贴图，仍留在工程里：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "新版本已就绪，点击重启安装": {
     "text": "新版本已就绪，点击重启安装",
     "files": [

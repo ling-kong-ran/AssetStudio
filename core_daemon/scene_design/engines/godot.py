@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from ... import godot_materials, materials_apart
 from ...editor_versions import series_of
 from ...engine_place import NAME, Shared, as_part, bridge_scripts, godot_uid
 from ...i18n import tr
@@ -23,6 +24,7 @@ from ...store import Problem
 from ...ui_design import engines as ui_engines
 from ...ui_design.engines.godot_scene import File, Item, Made, Raw, name, path, resource, scene
 from ...vfx import native
+from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from .. import sets
 from .godot_motions import STANDING, bone_name, clip_names, library, one_name_each
 from .manifest import Names, Scene
@@ -67,7 +69,7 @@ def check_project(store, folder: Path) -> None:
 
 def shared(made: Scene) -> list[Shared]:
     root = bridge_scripts() / "scene" / "godot"
-    return [Shared(ADDON, {file.name: file for file in sorted(root.iterdir()) if file.suffix in (".gd", ".gdshader")}),
+    return [Shared(ADDON, {file.name: file for file in [*sorted(root.iterdir()), *godot_materials.files()] if file.suffix in (".gd", ".gdshader", ".gdshaderinc")}),
             *([native.shared_player("godot")] if made.effects else []), *({part.shared.folder: part.shared for part in made.documents.values() if part.shared}.values())]
 
 
@@ -191,6 +193,7 @@ class _Package:
         self.files: dict[str, bytes | str | Path] = {}
         self.tracks, self.names = _Tracks(), Names(self.about["names"])
         self.models = {row["id"]: row for row in self.about["models"]}
+        self.places: dict[str, str] = {}  # the files of the models
         self.holds: dict[str, dict[tuple, Item]] = {}  # by actor: what goes along with it
 
     def seconds(self, frame: float) -> float:
@@ -238,16 +241,19 @@ class _Package:
         libraries = {"": (about["node"], kept, []), IN_SCENE: (f"{IN_SCENE}/{self.names.of('motions', json.dumps([asset, rounds]), about['node'])}", played, rounds)}
         libraries = {title: row for title, row in libraries.items() if row[1]}
         nodes = {"nodes/use_name_suffixes": False, "nodes/use_node_type_suffixes": False, "gltf/naming_version": 2, "animation/remove_immutable_tracks": False}
-        place = f"models/{about['node']}.glb"
-        if place not in self.files:
-            raw = one_name_each(self.made.raw[asset])
-            self.files[place] = self.grant.stamp_glb_bytes(raw, asset_id=asset)
-            self.imported(place, "scene", "PackedScene", {**nodes, "meshes/light_baking": 3})
+        if asset not in self.places:
+            doc = read_glb_bytes(raw := one_name_each(self.made.raw[asset]))
+            laid_out = godot_materials.laid_out(doc)
+            # As above: one whose pictures a script has to lay is another file than one that Godot reads rightly by itself.
+            place = self.places[asset] = f"models/{'laid_out/' if laid_out else ''}{about['node']}.glb"
+            self.made.notes.extend(materials_apart.differences(doc.gltf, about["name"], "Godot", godot_materials.KNOWN, godot_materials.not_shown(doc.gltf)))
+            self.files[place] = self.grant.stamp_glb_bytes(write_glb_bytes(laid_out) if laid_out else raw, asset_id=asset)
+            self.imported(place, "scene", "PackedScene", {**nodes, "meshes/light_baking": 3, **({"import_script/path": f"res://{ADDON}/{godot_materials.SCRIPT}"} if laid_out else {})})
             for file, clips, loops in libraries.values():
                 own = {"animations": {title: {"settings/loop_mode": 1} for title in loops}, "nodes": {"PATH:AnimationPlayer": {"optimizer/enabled": False}}}
                 self.files[f"motions/{file}.glb"] = self.grant.stamp_glb_bytes(library(raw, clips), asset_id=asset)
                 self.imported(f"motions/{file}.glb", "animation_library", "AnimationLibrary", {**nodes, "animation/fps": SAMPLES, "_subresources": own})
-        return (File(place, "PackedScene"), {title: File(f"motions/{file}.glb", "AnimationLibrary") for title, (file, *_) in libraries.items()},
+        return (File(self.places[asset], "PackedScene"), {title: File(f"motions/{file}.glb", "AnimationLibrary") for title, (file, *_) in libraries.items()},
                 {use: title if title in kept else f"{IN_SCENE}/{title}" for use, title in ways.items()})
 
     @staticmethod
@@ -374,7 +380,9 @@ class _Package:
     # -------------------------------------------------------------------------------------------------------- the set
     def set(self) -> Item:
         about = self.about["set"]
-        self.files["set/set.glb"] = set_model(self.made.set.file("set.glb").read_bytes(), about["nodes"], self.about["light"])
+        raw = set_model(self.made.set.file("set.glb").read_bytes(), about["nodes"], self.about["light"])
+        laid_out = godot_materials.laid_out(read_glb_bytes(raw))
+        self.files["set/set.glb"] = write_glb_bytes(laid_out) if laid_out else raw
         self.imported("set/set.glb", "scene", "PackedScene", {"nodes/use_name_suffixes": False, "nodes/use_node_type_suffixes": False, "gltf/naming_version": 2,
                                                               "import_script/path": f"res://{ADDON}/import_set.gd"})
         for title, file in (("sky", self.made.set.file("sky.hdr")), ("around", lit_by(self.made.around))):

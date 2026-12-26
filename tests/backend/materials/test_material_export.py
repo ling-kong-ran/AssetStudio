@@ -28,7 +28,7 @@ def test_engine_packs_write_the_extended_maps_in_each_engines_convention(tmp_pat
         "textureSets": 1,
         "files": {**paths, "ao": orm, "roughness": orm, "metallic": orm},
         "channels": {"ao": 0, "roughness": 1, "metallic": 2},
-        "scalars": {"albedo": [0.5, 0.6, 0.75], "roughness": 0.4, "metallic": 0.7},
+        "scalars": {"emission": [1.0, 1.0, 1.0], "transmission": 1.0},
     }
     packed = deliver.pack_engine_textures(raw, tex_size=64, out_dir=tmp_path / "packed", engines=engines)
     for engine in engines:
@@ -44,6 +44,19 @@ def test_engine_packs_write_the_extended_maps_in_each_engines_convention(tmp_pat
     assert texel("unreal", "orm") == [210, 100, 180]
     metallic, *_, smoothness = texel("unity", "metallic_smoothness")
     assert (metallic, smoothness) == (180, 255 - 100)
+
+    # What glTF multiplies a picture with is in the picture: a file for an engine has no other place for it. Colours are light, and
+    # half of the light of 120 is 86. Shade that lies otherwise on the surface than roughness and metal has a picture of its own.
+    raw["scalars"] = {"albedo": [0.5, 1.0, 1.0], "roughness": 0.4, "metallic": 0.5, "ao": 0.5, "normal": 0.5, "emission": [1.0, 0.0, 0.5], "transmission": 0.1}
+    packed = deliver.pack_engine_textures(raw, tex_size=64, out_dir=tmp_path / "multiplied", engines=engines)
+    assert texel("godot", "albedo") == [86, 150, 190] and texel("unreal", "orm") == [232, 40, 90]
+    assert texel("unity", "metallic_smoothness") == [90, 90, 90, 255 - 40] and texel("unity", "ao") == 232
+    assert texel("generic", "emission") == [40, 0, 188] and texel("generic", "transmission") == 19
+    x, y, z = np.array(texel("godot", "normal")) / 127.5 - 1  # half as steep: half the slope against what looks straight up
+    assert y / z == pytest.approx((200 / 127.5 - 1) / 1 / 2, abs=0.01) and abs(x) < 0.01
+    apart = {"sets": [{**raw, "lies": {"ao": [1], "roughness": [0], "metallic": [0]}}]}
+    packed = deliver.pack_engine_textures(apart, tex_size=64, out_dir=tmp_path / "apart", engines=engines)
+    assert texel("unreal", "orm") == [255, 40, 90] and texel("unreal", "ao") == texel("godot", "ao") == 232
 
 
 EXPORT_SCRIPT = """

@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from ... import scenes
-from ...engine_place import plain_name
+from ...engine_place import Names
 from ...i18n import tr
 from ...sound_design import engines as sound_engines
 from ...sound_design import library
@@ -63,23 +63,6 @@ SCHEMA = "assetstudio.scene.v2"
 FILE = "scene.json"  # the manifest in a delivery
 NEAR, FAR = 0.05, 4000.0  # metres in which the camera sees
 EFFECT_FPS = 30
-RESERVED = {"con", "prn", "aux", "nul", *(f"{port}{i}" for port in ("com", "lpt") for i in range(1, 10))}  # Windows has no such files
-
-
-class Names:
-    """What things are called in an engine: their names in the app with letters and digits only, each once in its group. `kept`:
-    the names of an earlier delivery, which stay whatever has been renamed, so that what a game says about them still holds."""
-
-    def __init__(self, kept: dict[str, str]):
-        self.all = dict(kept)
-
-    def of(self, group: str, key: str, wanted: str) -> str:
-        whole = f"{group}/{key}"
-        if whole not in self.all:
-            taken = {name.casefold() for other, name in self.all.items() if other.startswith(group + "/")} | RESERVED
-            name = plain_name(wanted) or group
-            self.all[whole] = next(one for i in range(1, len(taken) + 2) if (one := name if i == 1 else f"{name}_{i}").casefold() not in taken)
-        return self.all[whole]
 
 
 @dataclass(frozen=True)

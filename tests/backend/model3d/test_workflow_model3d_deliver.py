@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import collider_decomp, deliver, delivery_audit, geometry_repair, material_process, stage_quality
+from core_daemon import collider_decomp, deliver, delivery_audit, geometry_repair, material_process, stage_quality, texture_sets
 from core_daemon import publish as publish_mod
 from core_daemon.blender import BlenderError, Crashed, NotInstalled, TimedOut
 from core_daemon.motion_edit import _dump_glb, _load_glb
@@ -309,7 +309,7 @@ def test_materials_that_share_an_albedo_stay_apart_and_lost_transmission_is_repo
     ice["pbrMetallicRoughness"] = dict(steel["pbrMetallicRoughness"])
     low = tmp_path / "low.glb"
     low.write_bytes(_dump_glb(doc))
-    raw, _ = ds._extract_glb_textures_for_pack(low, tmp_path / "textures")
+    raw, _ = texture_sets.of_glb(low, tmp_path / "textures", "model")
     assert ["normal" in entry["files"] for entry in raw["sets"]] == [True, False]
     report = ds._inspect_transparent_separation(high, [low])
     assert not report["separated"] and any("Lid" in issue and "transmission" in issue for issue in report["issues"])
@@ -516,7 +516,7 @@ def test_roundtrip_probe_stages_its_script_and_rejects_a_partial_reply(tmp_path,
     def probe(source, config, *, cwd, what, writes, **kwargs):
         compile(source, "probe", "exec")
         stage, pairs = Path(config["work"]), config["pairs"]
-        assert writes == [Path(config["out"])] and config["source"] == str(model)
+        assert writes == [Path(config["out"])] and Path(config["source"]).parent == cwd
         assert pairs == [["unity", "fbx"], ["godot", "glb"]] and stage == cwd and stage.parent == output.resolve()
         stages.append(stage)
         (stage / "base.blend").write_bytes(b"scratch")

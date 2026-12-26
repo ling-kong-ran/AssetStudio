@@ -495,6 +495,10 @@ export default function ModelStudio({
           if (res.keptAssets?.length) {
             done.push(t("这些你在工程里改过，保留了你的版本：{names}", { names: res.keptAssets.join(", ") }));
           }
+          if (res.retiredFiles?.length) {
+            done.push(t("新版本不再用这些材质和贴图，仍留在工程里：{names}", { names: res.retiredFiles.join(", ") }));
+          }
+          done.push(...(res.notes ?? []));
         } catch (error) {
           failed.push({ engine, error });
         }

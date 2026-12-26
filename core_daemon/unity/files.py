@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import xxhash
 
-from ...engine_place import unity_text
+from ..engine_place import unity_text
 
 HEAD = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
 KINDS = {"GameObject": 1, "Transform": 4, "Camera": 20, "Material": 21, "MeshRenderer": 23, "MeshFilter": 33, "AnimationClip": 74, "AudioListener": 81, "AudioSource": 82,
@@ -18,6 +18,7 @@ KINDS = {"GameObject": 1, "Transform": 4, "Camera": 20, "Material": 21, "MeshRen
          "PlayerSettings": 129, "GraphicsSettings": 30, "EditorBuildSettings": 1045}
 MASK = 2 ** 63 - 1
 MAIN = 11400000  # of an asset that is one object of a script
+MAIN_SCRIPT = 11500000  # of a script
 CLIP, SOUND, SURFACE, PICTURE, CUBE = 7400000, 8300000, 2100000, 2800000, 8900000
 INSTANCE = 100100000  # of what an instance is one of
 
@@ -88,6 +89,16 @@ def _fields(fields: Mapping[str, Any], indent: str) -> str:
 def settings(kind: str, fields: Mapping[str, Any], guid: str) -> bytes:
     """The .meta file beside a file: its identity and how Unity imports it."""
     return f"fileFormatVersion: 2\nguid: {guid}\n{kind}:\n{_fields(fields, '  ')}\n".encode()
+
+
+def shown_as(materials: Mapping[str, Ref]) -> dict[str, Any]:
+    """How the settings of an FBX begin. `materials`: what the names of materials in the file stand for."""
+    return {"serializedVersion": 24300, "externalObjects": [{"first": {"type": "UnityEngine:Material", "assembly": "UnityEngine.CoreModule", "name": name}, "second": at} for name, at in materials.items()] or {}}
+
+
+def native(main: int) -> tuple[str, dict[str, Any]]:
+    """Of an asset that Unity writes itself."""
+    return "NativeFormatImporter", {"externalObjects": {}, "mainObjectFileID": main, "userData": ""}
 
 
 def seconds(value: float) -> Flow:

@@ -14,54 +14,31 @@ from ...editors import discover_editor
 from ...engine_place import NAME, unity_guid
 from ...i18n import tr
 from ...store import Problem
+from ...unity import pipeline as reading
+from ...unity.files import MAIN, NONE, Asset, Flow, Ref, alone, behaviour, native, settings
 from . import unity_parts as parts
 from .manifest import Scene
-from .unity_files import MAIN, NONE, Asset, Flow, Ref, alone, behaviour, settings
 
 OLDEST = (6000, 3)  # prefabs, materials and time lines are written as this version does
 NEWEST_KNOWN = "6000.3.0f1"
 TIMELINE = "com.unity.timeline"
-PACKAGES = {parts.URP: "17.3.0", TIMELINE: "1.8.13", "com.unity.ugui": "2.0.0", **{f"com.unity.modules.{name}": "1.0.0" for name in (
+PACKAGES = {reading.URP: "17.3.0", TIMELINE: "1.8.13", "com.unity.ugui": "2.0.0", **{f"com.unity.modules.{name}": "1.0.0" for name in (
     "ai", "animation", "assetbundle", "audio", "cloth", "director", "imageconversion", "imgui", "jsonserialize", "particlesystem", "physics", "physics2d", "screencapture", "terrain", "ui",
     "uielements", "unitywebrequest", "vectorgraphics", "vehicles", "video", "wind")}}
 SETTINGS = "Assets/Settings"
 FURTHEST = 150.0  # metres of shadows
 
 
-def _text(folder: Path, name: str) -> str:
-    """A file of the settings, or "" where there is none yet."""
-    file = folder / "ProjectSettings" / name
-    if not file.is_file():
-        return ""
-    raw = file.read_bytes()
-    if name.endswith(".asset") and not raw.startswith(b"%YAML"):
-        raise Problem(422, tr("工程的 {file} 是二进制的，读不出它用哪种渲染管线。请在 {place} 把 {option} 改成 {value}，保存工程后再发送。", file=f"`ProjectSettings/{name}`",
-                              place="`Project Settings › Editor`", option="`Asset Serialization › Mode`", value="`Force Text`"), code="UNITY_SETTINGS_BINARY")
-    return raw.decode("utf-8", "replace")
-
-
-def _asset(folder: Path, guid: str) -> str | None:
-    for place in ("Assets", "Packages"):
-        for meta in (folder / place).rglob("*.asset.meta"):
-            if guid in meta.read_text(encoding="utf-8", errors="replace"):
-                return meta.with_suffix("").read_text(encoding="utf-8", errors="replace")
-    return None
-
-
 def pipeline(folder: Path) -> str | None:
     """The settings of URP in a project, None where it has the built-in pipeline. Others are refused."""
-    used = re.findall(r"^ *(?:m_CustomRenderPipeline|customRenderPipeline): \{fileID: \d+, guid: (\w{32})", _text(folder, "GraphicsSettings.asset") + _text(folder, "QualitySettings.asset"), re.M)
-    if not used:
-        return None
-    for guid in dict.fromkeys(used):
-        found = _asset(folder, guid)
-        if found and re.search(rf"^ *m_Script: \{{fileID: \d+, guid: {parts.SCRIPTS['Pipeline']}", found, re.M):
-            return found
-    raise Problem(422, tr("场景可以放进用 URP 或内置渲染管线的工程，这个工程用的是另一种渲染管线，材质和灯光在那里都不能用。"), code="UNITY_PIPELINE")
+    found = reading.pipeline(folder)
+    if found.kind == "other":
+        raise Problem(422, tr("场景可以放进用 URP 或内置渲染管线的工程，这个工程用的是另一种渲染管线，材质和灯光在那里都不能用。"), code="UNITY_PIPELINE")
+    return found.settings or None
 
 
 def linear_lamps(folder: Path) -> bool:
-    return bool(re.search(r"^ *m_LightsUseLinearIntensity: 1", _text(folder, "GraphicsSettings.asset"), re.M))
+    return bool(re.search(r"^ *m_LightsUseLinearIntensity: 1", reading.text(folder, "GraphicsSettings.asset"), re.M))
 
 
 def _packages(folder: Path) -> dict[str, Any]:
@@ -73,9 +50,9 @@ def _packages(folder: Path) -> dict[str, Any]:
 
 def check(store, folder: Path) -> None:
     """Refuses a project that cannot open the scene."""
-    said = re.search(r"^m_EditorVersion: *(\S+)", _text(folder, "ProjectVersion.txt"), re.M)
-    if said and (series_of(said[1], "unity") or (0, 0)) < OLDEST:
-        raise Problem(422, tr("场景需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的。请先升级工程。", oldest="%d.%d" % OLDEST, version=said[1]), code="UNITY_VERSION")
+    said = reading.version(folder)
+    if said and said[1] < OLDEST:
+        raise Problem(422, tr("场景需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的。请先升级工程。", oldest="%d.%d" % OLDEST, version=said[0]), code="UNITY_VERSION")
     try:
         packages = _packages(folder)
     except (OSError, ValueError, AttributeError) as exc:
@@ -87,9 +64,8 @@ def check(store, folder: Path) -> None:
 
 def advice(made: Scene) -> list[str]:
     """What to change in the settings of a project so that the scene looks there as it does in the app."""
-    folder, lamps, out = made.project, [light for light in made.about["set"]["lights"] if light["type"] != "sun"], []
-    if re.search(r"^ *m_ActiveColorSpace: 0", _text(folder, "ProjectSettings.asset"), re.M):
-        out.append(tr("工程的颜色空间是 {gamma}，明暗会和应用里差很多。请在 {place} 改成 {linear}。", gamma="`Gamma`", place="`Project Settings › Player › Color Space`", linear="`Linear`"))
+    folder, lamps = made.project, [light for light in made.about["set"]["lights"] if light["type"] != "sun"]
+    out = reading.gamma(folder)
     if (urp := pipeline(folder)) is None:
         return out
     wanted = [("m_SupportsHDR", 1, "HDR"), ("m_MainLightRenderingMode", 1, "Main Light"), ("m_MainLightShadowsSupported", 1, "Main Light › Cast Shadows"), ("m_SoftShadowsSupported", 1, "Soft Shadows")]
@@ -127,7 +103,7 @@ def files(made: Scene) -> dict[str, str]:
         "Library/LastSceneManagerSetup.txt": f"sceneSetups:\n- path: {level}\n  isLoaded: 1\n  isActive: 1\n  isSubScene: 0\n",
     }
     for name, content in (("Pipeline.asset", _pipeline(made, guid("Renderer.asset"))), ("Renderer.asset", _renderer())):
-        out |= {f"{SETTINGS}/{name}": content.decode(), f"{SETTINGS}/{name}.meta": settings(*parts.native(MAIN), guid(name)).decode()}
+        out |= {f"{SETTINGS}/{name}": content.decode(), f"{SETTINGS}/{name}.meta": settings(*native(MAIN), guid(name)).decode()}
     return out
 
 
