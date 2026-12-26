@@ -317,7 +317,7 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert all("compare" in items for items in seen)
     first, second = world.questions
     assert "REFERENCE at 0 s" in first and "above REFERENCE, below CURRENT" in second and "REFERENCE at" not in second
-    assert set(world.files[0]) == {"study.png", "close-1.png", "close-2.png"}
+    assert set(world.files[0]) == {"study.png", "close-1.png", "close-2.png", "close-3.png"}  # the stretches and what happens between them
     assert set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"} and '"morePictures":{"compare.png":' in second
     # How the video was filmed is asked for once and holds for every later look.
     asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1,"quiet":0}'

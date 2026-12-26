@@ -105,6 +105,21 @@ def test_the_stretches_that_were_asked_for_come_first_and_the_rest_is_filled(tmp
     assert any(at <= 2.3 for at in both) and any(at >= 4 for at in both) and len(both) <= 8
 
 
+def test_what_happens_outside_of_the_busiest_stretch_is_shown_too(tmp_path):
+    def draw(i, picture):
+        square(range(20, 40))(i, picture)
+        if 80 <= i < 110:  # something small that goes on for longer
+            picture[4:10, 2 * (i - 80) : 2 * (i - 80) + 6] = 120
+
+    path = written(tmp_path / "film.mp4", video(150, draw))
+    busiest = [at for at, _ in film.close(path, room=16)]
+    assert not any(at > 2.6 for at in busiest)
+    more = [at for at, _ in film.close(path, room=16, rest=8)]
+    assert set(busiest) < set(more) and more == sorted(more) and len(more) <= 24
+    late = [at for at in more if 2.6 < at < 3.7]
+    assert len(late) >= 4 and max(b - a for a, b in zip(late, late[1:])) < 0.4, "spread over all of it"
+
+
 def test_only_the_part_that_shows_the_effect_says_where_most_changes(tmp_path):
     def draw(i, picture):
         if 20 <= i < 30:

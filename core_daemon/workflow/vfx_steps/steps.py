@@ -206,15 +206,16 @@ def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
 
 
 def _sheets(state: dict[str, Any]) -> list[planning.Sheet]:
-    """The further sheets: before the first look at a design the busiest stretches of the reference videos, afterwards the two beside each other."""
+    """The further sheets: before the first look at a design what happens in the reference videos, picture by picture where most changes,
+    afterwards the two beside each other."""
     seen, films = state.get("preview") or {}, _films(state)
     if seen:
         rows = [(name, seen.get(key)) for name, key in (("compare.png", "comparePath"), ("differences.png", "differencePath"), ("close.png", "closePath"), ("alone.png", "alonePath"))]
         return [planning.Sheet(name, against.SHOWS[name], _kept(state, path)) for name, path in rows if path]
-    moments = [(seconds, image) for one in films for seconds, image in film.close(one.path, room=film.CLOSE // len(films))]
+    moments = [(seconds, image) for one in films for seconds, image in film.close(one.path, room=film.CLOSE // len(films), rest=film.BETWEEN // len(films))]
     shown = [designing.Picture(f"{seconds:g} s", against.encoded(image)) for seconds, image in moments]
     parts = [shown[at:at + ON_SHEET] for at in range(0, len(shown), ON_SHEET)]
-    return [planning.Sheet(f"close-{i}.png", "stretches of the reference video in which most changes, one picture after another", designing.sheet(part))
+    return [planning.Sheet(f"close-{i}.png", "pictures of the reference video one after another, without a gap where most changes and a few of all that happens between", designing.sheet(part))
             for i, part in enumerate(parts, 1)]
 
 

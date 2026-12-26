@@ -51,7 +51,7 @@ def test_the_same_film_is_at_no_distance_and_one_that_shows_nothing_is_entirely_
 
 
 def test_two_films_that_show_nothing_agree():
-    assert far(NOTHING, NOTHING) == {"value": 0.0, "parts": {"brightness": 0.0, "contrast": 0.0, "colour": 0.0, "change": 0.0}}
+    assert far(NOTHING, NOTHING) == {"value": 0.0, "parts": {"brightness": 0.0, "colour": 0.0, "change": 0.0}}
 
 
 @pytest.mark.parametrize("worse", [{"later": 0.2}, {"aside": 0.12}, {"colour": (120, 80, 40)}, {"colour": (90, 180, 235)}, {"side": 0.12}, {"goes": -0.1}])
@@ -65,6 +65,23 @@ def test_the_farther_something_is_off_the_larger_is_the_distance():
     for key, steps in {"later": (0.07, 0.2, 0.5), "aside": (0.05, 0.12, 0.3), "side": (0.2, 0.15, 0.08)}.items():
         values = [far(event(), event(**{key: step}))["value"] for step in steps]
         assert values == sorted(values) and values[0] < 0.8 * values[-1], key
+
+
+def test_what_is_there_a_little_off_is_nearer_than_what_is_missing():
+    """Many small things of the right kind, each at another place than in the reference."""
+    def small(seed, much=1.0):
+        places = np.random.default_rng(seed).uniform(0.15, 0.45, (24, 2))
+        return lambda t: [(x, y, 0.03, tuple(int(30 + (c - 30) * much) for c in (240, 160, 80))) for x, y in places] if 0.4 <= t < 1.1 else []
+
+    others, faint = far(small(1), small(2))["value"], far(small(1), small(1, 0.35))["value"]
+    assert others < faint - 5 and others < 0.4 * far(small(1), NOTHING)["value"]
+
+
+def test_a_bright_core_is_not_the_same_as_as_much_light_all_over():
+    """Both send out as much light and lie at the same place."""
+    core = lambda size: lambda t: [(0.3, 0.13, 0.3, (90, 90, 90)), (0.45 - size / 2, 0.28 - size / 2, size, (250, 250, 250))] if 0.4 <= t < 1.1 else []
+    even = lambda t: [(0.3, 0.13, 0.3, (133, 133, 133))] if 0.4 <= t < 1.1 else []
+    assert far(core(0.156), even)["value"] > 3 * far(core(0.156), core(0.14))["value"]
 
 
 def test_the_parts_say_what_the_distance_comes_from():

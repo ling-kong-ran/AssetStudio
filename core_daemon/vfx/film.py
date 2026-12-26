@@ -15,6 +15,7 @@ from .schema import FPS
 SMALL = 64  # pixels across, for telling how much a picture changes
 SAME = 2.0  # of 255: pictures that differ by less look alike
 CLOSE = 32  # pictures of the busiest stretches
+BETWEEN = 16  # pictures of everything else in which something changes
 RUN = 4  # of them one after another at least, so that a movement can be followed
 
 
@@ -113,6 +114,16 @@ def closely(times: list[float], pictures: list[np.ndarray], *, asked=(), room: i
     return sorted(chosen)
 
 
+def between(pictures: list[np.ndarray], shown: list[int], room: int = BETWEEN) -> list[int]:
+    """At most `room` of the small pictures beside those that are `shown`, so that nothing that happens in a film is left out: as much
+    changes from each to the next."""
+    order = [at for at in told_apart(pictures) if at not in shown]
+    if len(order) <= room:
+        return order
+    way = np.cumsum([0.0, *(_far(pictures[a], pictures[b]) for a, b in zip(order, order[1:]))])
+    return sorted({order[int(np.argmin(np.abs(way - part)))] for part in np.linspace(0, way[-1], room)})
+
+
 def picked(path, wanted, part=(0, 0, 1, 1)) -> dict[int, Image.Image]:
     """`part` of the pictures of a film with these numbers."""
     wanted = set(wanted)
@@ -130,11 +141,13 @@ def at(path, seconds: float, part=(0, 0, 1, 1)) -> Image.Image | None:
     return Image.fromarray(cut(best[1], part)) if best and best[0] > seconds - 2 / FPS else None
 
 
-def close(path, *, part=(0, 0, 1, 1), asked=(), room: int = CLOSE) -> list[tuple[float, Image.Image]]:
-    """The moments of a film that `closely` shows, as (seconds, picture)."""
+def close(path, *, part=(0, 0, 1, 1), asked=(), room: int = CLOSE, rest: int = 0) -> list[tuple[float, Image.Image]]:
+    """The moments of a film that `closely` shows, as (seconds, picture), and as many as `rest` of what is `between` them."""
     times, pictures = [], []
     for seconds, picture in frames(path):
         times.append(seconds)
         pictures.append(small(cut(picture, part)))
     shown = closely(times, pictures, asked=asked, room=room)
+    if rest:
+        shown += between(pictures, shown, rest)
     return [(round(times[at], 2), picture) for at, picture in picked(path, shown, part).items()]

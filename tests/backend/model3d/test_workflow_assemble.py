@@ -241,12 +241,12 @@ def test_pivot_follows_repeated_mirrored_instances():
 
 def test_highpoly_asks_a_fresh_reviewer_and_checks_that_every_part_is_mentioned(tmp_path, store, monkeypatch):
     picked = []
-    monkeypatch.setattr(programs, "another", lambda s, preferred: picked.append(preferred) or "other_cli")
+    monkeypatch.setattr(programs, "another", lambda s, builder=None: picked.append(builder) or "other_cli")
     incomplete = {**GOOD, "parts": {"wall": {"seen": 1}}}
     fake = install_cli(monkeypatch, [write_result(incomplete), write_result(GOOD)])
     with run_context(store):
         out = assemble.highpoly(review_state(tmp_path, cli="builder_cli"))
-    assert picked == ["builder_cli"] and {c["cli"] for c in fake.calls} == {"other_cli"}
+    assert set(picked) == {None} and {c["cli"] for c in fake.calls} == {"other_cli"}
     assert len(fake.calls) == 2 and "not mentioned" not in fake.calls[0]["instruction"]
     assert "skirt" in fake.calls[1]["instruction"] and "ice skirt" in fake.calls[0]["instruction"]
     assert {"concept.png", "compare.png", "front.png"} <= set(fake.calls[0]["files"])
