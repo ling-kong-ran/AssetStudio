@@ -544,7 +544,7 @@ class GVHMRBackend:
             if late:
                 raise MocapBackendError(f"GVHMR: {took_too_long('wait.mocap', timeout_s)}", backend=self.id, status_code=504)
             if code != 0:
-                tail = (err or out).decode("utf-8", errors="replace")[-600:]
+                tail = run_program.text(err or out)[-600:]
                 raise MocapBackendError(
                     f"GVHMR backend exited with code {code}: {tail}",
                     backend=self.id,

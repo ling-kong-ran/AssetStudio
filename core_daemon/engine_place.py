@@ -113,7 +113,7 @@ def run(args, *, env=None, reads=()):
     if timed_out:
         raise Problem(504, tr("编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长",
                               minutes=f"{seconds / 60:.3g}", limit=const.shown("wait.engine")))
-    output = said.decode("utf-8", errors="replace")
+    output = run_program.text(said)
     if code:
         raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=code, value=output[-1600:]))
     return output

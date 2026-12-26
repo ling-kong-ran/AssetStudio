@@ -76,7 +76,7 @@
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
 | Unreal 里要写 C++ 才做得到的功能 | 只有一个插件 `bridges/vfx/unreal/`，特效播放器和界面控件各是其中一个模块，跟着特效和界面进工程。改了源码要一起用 `scripts/build_unreal_plugin.py` 重新编译 `bridges/vfx/unreal_built/` |
 | 读写 GLB 文件：格式放得下多少、读取、写出、把很多零件一边写盘一边拼成一个大模型 | `core_daemon/glb_file.py` 的 `read`、`write`、`Spool`，放不下时抛 `TooLarge`。模型的大小只受文件格式、内存和硬盘限制，别处不再设上限 |
-| 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True`。退出码是崩溃还是程序自己的拒绝，用 `crashed` 判断 |
+| 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True`。退出码是崩溃还是程序自己的拒绝，用 `crashed` 判断；它的输出用 `text` 读成文字 |
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`changes` 列出脚本直接修改的文件，没做成就恢复原样；时限用 `limit` 指出是 `const.json` 的哪一项，不写秒数，`reads` 列出会让它变慢的大文件；崩溃时它自己再启动一次；`result` 取脚本报告的结果；输出不能进日志和报错时用 `private=True`；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
 | 运行工作流包里的脚本 | `core_daemon/package_script.py` 的 `run`，在应用自己的 Python 或 Blender 里；读包时先过 `script_check.py` 的 `read_source` |

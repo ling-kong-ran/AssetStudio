@@ -58,7 +58,7 @@ def start(ctx: Any, command: commands.Command, folder: Path, seconds: float, *, 
             on_stdout_line=feed.stdout if feed else None, on_stderr_line=feed.stderr if feed else None)
     if feed:
         feed.flush()
-    printed, complaint = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace").strip()
+    printed, complaint = run_program.text(out), run_program.text(err).strip()
     if used := events.tokens(printed):  # a session that breaks off has used them too
         ctx.spend("tokens", used)
     if ctx.cancel.is_set():

@@ -56,7 +56,7 @@ def script(page: str) -> Path:
         seconds = const("wait.page")
         code, _, err, late = run_program.run([node, str(BUILDER), page], cwd=ROOT, timeout=seconds)
         if code or late:
-            said = err.decode("utf-8", errors="replace").strip()[-400:]
+            said = run_program.text(err).strip()[-400:]
             raise Problem(500, tr("画面渲染组件没有构建成功：{reason}", reason=f"{seconds:g} s" if late else said or f"exit {code}"), code="RENDER_MISSING")
     return target
 

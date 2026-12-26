@@ -298,7 +298,7 @@ class LocalNeuralT2MAdapter:
             if late:
                 raise T2MProviderError(f"Local neural T2M: {took_too_long('wait.program', timeout_s)}", provider=self.id, status_code=504)
             if code != 0:
-                tail = (err or out).decode("utf-8", errors="replace")[-600:]
+                tail = run_program.text(err or out)[-600:]
                 raise T2MProviderError(
                     f"Local neural T2M exited with code {code}: {tail}",
                     provider=self.id,

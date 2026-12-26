@@ -139,6 +139,12 @@ def test_a_command_line_somebody_typed_becomes_its_words(line, windows, posix):
     assert (run_program.words(line, windows=True), run_program.words(line, windows=False)) == (windows, posix)
 
 
+def test_what_an_older_program_of_windows_says_can_be_read():
+    said = "拒绝访问。".encode("gbk") + b"\r\n" + "没有生成 out.glb".encode() + b"\n"
+    assert run_program.text(said, console="gbk") == "拒绝访问。\r\n没有生成 out.glb\n"
+    assert run_program.text("材质\n".encode()[1:] + b"ok", console=None) == "\ufffd\ufffd质\nok"
+
+
 @pytest.mark.parametrize("code, status", [(4294967274, 422), (3199971767, 422), (0xC0000005, 502)])
 def test_ffmpeg_on_windows_can_say_that_a_video_has_no_sound(store, tmp_path, monkeypatch, code, status):
     monkeypatch.setattr(run_program, "crashed", functools.partial(run_program.crashed, windows=True))
