@@ -192,7 +192,12 @@ def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, 
         state.update(assemble.join(state))
         state.update(assemble.render(state))
         assemble._turntable(ctx, state, {})
-    (instruction, sent), = reviewer.requests
+    if workshop == "sound":
+        (anonymous, blind), (instruction, sent) = reviewer.requests
+        assert "anonymous recording" in anonymous and list(blind["files"]) == ["preview.wav"]
+        assert blind["files"]["preview.wav"] == sent["files"]["preview.wav"]
+    else:
+        (instruction, sent), = reviewer.requests
     assert sent["files"]["reference_1.png"] == given.read_bytes()
     assert "reference_1.png is a picture the person gave" in instruction and "There is no goal in words." in instruction
     assert "zh-CN" in instruction, "nothing says in which language to answer but the language of the app"

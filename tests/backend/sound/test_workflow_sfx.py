@@ -55,7 +55,14 @@ def model(monkeypatch):
     monkeypatch.setattr(ai, "media_identity", lambda *a, **kw: "test")
 
     def listen(ctx, instruction, check, **options):
-        assert options["media"] and list(options["files"]) == ["preview.wav"]
+        assert options["media"]
+        names = list(options["files"])
+        assert names[0] == "preview.wav" and options["files"][names[0]][:4] == b"RIFF"
+        if "anonymous recording" in instruction:
+            assert names == ["preview.wav"]
+        for index, name in enumerate(names[1:], 1):
+            assert name == f"reference_{index}.png" and name in instruction
+            assert options["files"][name].startswith(b"\x89PNG")
         return SimpleNamespace(value=check({"decision": "accept", "observation": "audible", "start": 0,
                                             "end": .05, "correction": ""}), by=SimpleNamespace(label="Listener", model="test"))
 
