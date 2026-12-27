@@ -108,7 +108,7 @@ export async function serveCatalogue(
     return presetRow("vfx", p.slug, p.name, p.state, {
       i18n: { en: { name: p.name, description: "About" } },
       color: f.color, category: f.category, tags: p.tags ?? f.tags,
-      phases: [{ id: "hold", frames: 60, loop: true }], markers: [], points: [],
+      phases: [{ id: "hold", frames: 60, loop: true }], markers: [], points: [], bodies: [],
       tier, price: p.price ?? 0, thumb: true, unlocked: Boolean(p.unlocked),
       ...(p.access ? { access: p.access } : {}),
     });

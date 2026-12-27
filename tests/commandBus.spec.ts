@@ -394,6 +394,26 @@ test("外部点的绑定：不认识的点、缺字段、重复和多余字段�
   expect(bus.dispatchCommand({ type: "item.update", id, patch: { pointBindings: null } } as never).ok).toBe(true);
 });
 
+test("外部模型的绑定：不认识的模型、缺字段、重复和多余字段都报错；删掉角色只去掉它；重开后还在", () => {
+  const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
+  const id = (run(bus, placed("on_a_body")).data as { id: string }).id;
+  const [one, two] = ["One", "Two"].map((name) => (run(bus, { type: "actor.add", actor: { assetId: "m1", name, role: "prop" } }).data as { id: string }).id);
+  const update = (bodyBindings: unknown) => bus.dispatchCommand({ type: "item.update", id, patch: { bodyBindings } } as never);
+  const item = () => bus.readWorkspace().scene.items.find((i) => i.id === id)!;
+  const a = { body: "a", actorId: one }, b = { body: "b", actorId: two };
+  for (const wrong of [{ a }, [{ ...a, body: "tip" }], [{ body: "a" }], [a, a], [{ ...a, boneName: "Root" }]])
+    expect(update(wrong).ok, JSON.stringify(wrong)).toBe(false);
+  expect(update([{ ...a, body: "tip" }]).error).toContain("a, b");
+  expect(item().bodyBindings).toBeUndefined();
+  expect(update([a, b]).ok).toBe(true);
+  expect(new WorkspaceBus(storage).readWorkspace().scene.items.find((i) => i.id === id)!.bodyBindings).toEqual([a, b]);
+  run(bus, { type: "actor.remove", id: one });
+  expect(item().bodyBindings).toEqual([b]);
+  run(bus, { type: "actor.remove", id: two });
+  expect(item().bodyBindings).toBeUndefined();
+  expect(bus.dispatchCommand({ type: "item.update", id, patch: { bodyBindings: null } } as never).ok).toBe(true);
+});
+
 test("镜头：一次换掉全部，必须盖满片长、只指场景里有的东西；删掉主体、改片长时一起改", () => {
   const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
   const id = (run(bus, { type: "actor.add", actor: { assetId: "m1", name: "骑士", role: "character" } }).data as { id: string }).id;

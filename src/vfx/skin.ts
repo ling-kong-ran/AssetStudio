@@ -92,6 +92,7 @@ function measured({ meshes, root }: Body): Surface {
       turns.push(new THREE.Matrix3().setFromMatrix4(bent(mesh, i, bend).premultiply(to)));
     }
     let { normal } = mesh.geometry.attributes as { normal?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute };
+    const flat = !normal; // A model without normals is one of flat faces.
     if (!normal) {
       const plain = new THREE.BufferGeometry();
       plain.setAttribute("position", position);
@@ -99,7 +100,7 @@ function measured({ meshes, root }: Body): Surface {
       plain.computeVertexNormals();
       normal = plain.attributes.normal as THREE.BufferAttribute;
     }
-    return { mesh, rest, turns, normal, normals: new Float32Array(count * 3) };
+    return { mesh, rest, turns, normal, flat, normals: new Float32Array(count * 3) };
   });
   // Every triangle adds to its three places the normals it has there, each as much as its angle.
   const size = box.isEmpty() ? 1 : Math.max(...box.getSize(new THREE.Vector3()).toArray()), sums = new Map<string, THREE.Vector3>();
@@ -153,7 +154,9 @@ function measured({ meshes, root }: Body): Surface {
       const hide = hides[part], ids = [0, 1, 2].map((k) => corner(hide.mesh, (low - starts[part]) * 3 + k)) as Spot["corners"];
       const root = Math.sqrt(two), share: Spot["share"] = [1 - root, root * (1 - three), root * three];
       ids.forEach((id, k) => triangle[k].fromBufferAttribute(hide.rest, id));
-      const up = new THREE.Vector3();
+      const up = new THREE.Vector3(0, 1, 0);
+      if (parts[part].flat) return { hide, corners: ids, share, up };
+      up.set(0, 0, 0);
       ids.forEach((id, k) => up.addScaledVector(way.fromArray(parts[part].normals, id * 3), share[k]));
       if (up.length() < 1e-6) up.fromArray(parts[part].normals, ids[0] * 3);
       up.normalize().applyMatrix3(axesOf(...(triangle as [THREE.Vector3, THREE.Vector3, THREE.Vector3]), turn).transpose());

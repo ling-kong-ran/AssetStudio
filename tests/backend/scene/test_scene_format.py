@@ -77,7 +77,7 @@ def everything(library):
     made["actors"][0].update(id="a", clipIndex=0, events=[{"name": "hit", "frame": 4, "socket": "LeftHand"}])
     made["actors"][0]["sounds"][0].update(id="blow", audioIds=[ids["sound"]], when={"type": "marker", "name": "hit"})
     held = made["items"][0]
-    held.update(effect("e"), triggerEvent={"actorId": "a", "eventName": "hit", "frameOffset": 2}, unavailable=None, vfxProtected=None, originPreset=None, pointBindings=[])
+    held.update(effect("e"), triggerEvent={"actorId": "a", "eventName": "hit", "frameOffset": 2}, unavailable=None, vfxProtected=None, originPreset=None, pointBindings=[], bodyBindings=[])
     held["sounds"][0]["audioIds"] = [ids["sound"]]
     made["items"][0] = {k: v for k, v in held.items() if v is not None and k not in ("previewOnly", "previewWatermarked", "vfxWithheld")}
     made["ui"][0].update({"id": "u", "from": 10, "to": 60})

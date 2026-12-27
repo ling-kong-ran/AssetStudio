@@ -150,7 +150,7 @@ test("图层锁定、复制和删除，触发点和贴图的增删，源文件�
 
   // A named moment on the playhead.
   const editor = page.locator(".vfx-editor");
-  await editor.getByRole("button", { name: /^阶段、触发点与外部点/ }).click();
+  await editor.getByRole("button", { name: /^阶段、触发点与外部内容/ }).click();
   await editor.getByRole("textbox", { name: "新触发点的名称" }).fill("impact");
   await editor.getByRole("button", { name: /^加在第 \d+ 帧$/ }).click();
   await expect.poll(async () => Object.keys((await placed(page)).design.markers)).toEqual(["impact"]);
@@ -225,7 +225,7 @@ test("外部点：改名时条带跟着改，新点补全位置前不生效，�
   await openDesign(page, "swept_surface", "扫面");
   await expect(track(page, "扫面")).toBeVisible();
   const editor = page.locator(".vfx-editor");
-  await editor.getByRole("button", { name: /^阶段、触发点与外部点/ }).click();
+  await editor.getByRole("button", { name: /^阶段、触发点与外部内容/ }).click();
   const point = (name: string) => editor.locator("details.vfx-phase", { has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
 
   await point("near").locator("summary").click();
@@ -256,6 +256,32 @@ test("外部点：改名时条带跟着改，新点补全位置前不生效，�
   await point("far").locator("summary").click();
   await point("far").getByRole("button", { name: "删除", exact: true }).click();
   await expect.poll(async () => Object.keys((await placed(page)).design.points)).toEqual(["inner_end", "third"]);
+});
+
+test("外部模型：改名时图层跟着改，还有图层用着的不能删，粒子可以改从另一个模型出发", async ({ page }) => {
+  test.setTimeout(400_000);
+  await openWorkshop(page);
+  await openDesign(page, "on_a_body", "模型表面");
+  await expect(track(page, "模型表面")).toBeVisible();
+  const editor = page.locator(".vfx-editor");
+  await editor.getByRole("button", { name: /^阶段、触发点与外部内容/ }).click();
+  const body = (name: string) => editor.locator("details.vfx-phase", { has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+
+  await body("a").locator("summary").click();
+  const name = body("a").getByRole("textbox", { name: "外部模型名称" });
+  await name.fill("wearer");
+  await name.press("Enter");
+  await expect.poll(async () => (await placed(page)).layers[0].shape.name).toBe("wearer");
+  expect((await placed(page)).layers[1].area.name).toBe("b");
+  expect(Object.keys((await placed(page)).design.bodies)).toEqual(["wearer", "b"]);
+  await expect(body("wearer").getByRole("button", { name: "删除", exact: true })).toBeDisabled();
+
+  await page.locator(".vfx-layer-name").nth(1).click();
+  await page.locator(".vfx-layer-body").getByRole("combobox", { name: "外部模型", exact: true }).selectOption("wearer");
+  await expect.poll(async () => (await placed(page)).layers[1].area.name).toBe("wearer");
+  await body("b").locator("summary").click();
+  await body("b").getByRole("button", { name: "删除", exact: true }).click();
+  await expect.poll(async () => Object.keys((await placed(page)).design.bodies)).toEqual(["wearer"]);
 });
 
 test("检查并入库：把整份设计和它的名称、分类、颜色交给工作流，不带工作流不认识的字段", async ({ page }) => {

@@ -64,7 +64,7 @@
 | 在页面上显示运行里的一个文件或一个值：图片、模型、声音、视频、表格、文字、记录，以及保存到用户的电脑 | `src/workflow/Shown.tsx` 的 `ValueShown`、`FileShown`、`saveRunFile`；步骤的产出、提问里要看的内容和交付的文件用的是同一份 |
 | 付费工作流的开始：表单、价格、余额、发送的内容、被拒绝的原因 | `src/workflow/StartForm.tsx`（两个输入框共用）、`PaidFacts.tsx`、`PaidStart.tsx`；一次制作的状态和退回点数在 `RunControls.tsx` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
-| 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
+| 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次。图层在游戏给出的模型表面上时（设计里的 `bodies`），问是哪个模型用 `schema.body_of`；网页里量一个模型的表面、按面积取点、记下粒子出生的位置用 `src/vfx/skin.ts` |
 | 按设计里的数字模拟一份流体，得到每个时刻的多少和流速 | `core_daemon/vfx/gas.py` 的 `simulate`：散开的气体由 `src/vfxSim` 在显卡上算，抱成团、会落下的由 Blender 自带的流体求解器算（`core_daemon/scripts/blender_fluid.py`）。不再往里写新的求解器 |
 | 把做出来的画面和参考视频对照：密集地取帧、按区域找差别、量运动、逐个图层看它的作用 | `core_daemon/vfx/film.py`、`compare.py`、`movement.py` 只看画面，不认内容；特效的对照在 `vfx/against.py`。这些只告诉设计模型差在哪里，不打分 |
 | 两版特效哪一版更像参考，没有参考时哪一版更符合要求 | `core_daemon/vfx/judge.py` 的 `nearer`：把两版同样时刻的画面和参考一起给模型看，调换顺序同时问两次，两次一致才算数，问不到就报错。不用数字代替它。有对照单图的检查时，一次修改里哪几处超出了容差、不留下，用 `vfx/sift.py` 的 `snapshots` |
