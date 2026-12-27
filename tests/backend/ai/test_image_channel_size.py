@@ -214,7 +214,8 @@ def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(sto
 def test_a_part_drawn_from_a_smaller_close_up_says_so(store, monkeypatch, tmp_path):
     """The sheet of a part can be large and still be drawn from a close-up of the part that was not."""
     channel(store)
-    Image.new("RGB", (64, 64)).save(tmp_path / "drawn.png")
+    for name in ("whole", "drawn"):
+        Image.new("RGB", (64, 64)).save(tmp_path / f"{name}.png")
     answers = [drawn(tmp_path / "drawn.png", warning="the close-up is smaller"), drawn(tmp_path / "drawn.png")]
     monkeypatch.setattr(ai, "draw", lambda *a, **k: answers.pop(0))
     sheet = component_sheets._redraw(store, tmp_path / "whole.png", tmp_path / "part.png", "one part", task="part", usage=dict(NOTHING), isolate="the lid")

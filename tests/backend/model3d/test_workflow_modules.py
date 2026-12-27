@@ -9,6 +9,7 @@ import pytest
 from _workflow_model3d_helpers import FakeStore, allow_kinds, answered, assert_shown, given_pictures, install_cli, run_context
 from PIL import Image
 
+from core_daemon import ai
 from core_daemon.ai import Repair, programs
 from core_daemon.motion_edit import _load_glb, _read_accessor
 from core_daemon.solid_surfaces import validate_palette
@@ -569,6 +570,7 @@ def test_adaptive_resolution_keeps_every_solid_and_finish():
 
 
 def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai, "media_types", lambda ctx, **_: frozenset())  # who looks at it turning round: tests/backend/workflow/test_media_review.py
     root, jobs = _jobs(tmp_path, monkeypatch)
     state = jobs[0]["input"]
     assert state["design"]["reviewMode"] == assembly_review.MODE

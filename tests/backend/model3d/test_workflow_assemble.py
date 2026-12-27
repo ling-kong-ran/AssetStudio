@@ -10,11 +10,18 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import assert_shown, given_pictures, install_cli, run_context
+from core_daemon import ai
 from core_daemon.ai import programs
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
 from core_daemon.workflow.model3d import assemble, blockout
+
+
+@pytest.fixture(autouse=True)
+def nobody_watches_it_turn(monkeypatch):
+    """Who looks at an assembly that turns round: tests/backend/workflow/test_media_review.py."""
+    monkeypatch.setattr(ai, "media_types", lambda ctx, **_: frozenset())
 
 
 @pytest.fixture

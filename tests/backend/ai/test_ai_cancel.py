@@ -358,12 +358,12 @@ def test_a_closed_connection_ends_what_it_waited_for(store, listening, place, wh
         engines.no_channel(store, "own")
     path, body = WAITED_FOR[what]
     held = place.hold()
-    leaves, stays = (listening(path, body(text)) for text in ("the first", "the second"))
+    leaves, stays = (listening(path, body(text)) for text in ("asked by who leaves", "asked by who stays"))
     held.wait(2)
     leaves.close()
     try:
-        ended([call for call in held.calls if "the first" in call])
-        untouched([call for call in held.calls if "the second" in call])
+        ended([call for call in held.calls if "asked by who leaves" in call])
+        untouched([call for call in held.calls if "asked by who stays" in call])
     finally:
         held.release()
         place.go_on.set()

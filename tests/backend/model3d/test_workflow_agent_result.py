@@ -153,7 +153,7 @@ def test_skill_snapshot_is_reused_across_nodes(store, step, monkeypatch):
     assert "local prototype" not in said(nodes + "mat")
     # A whole skill brings its own text and only the names of its other chapters.
     whole = said("assetstudio-motion")
-    assert "# Motion workshop" in whole and "- assetstudio-motion/design: Designing a motion" in whole and "one after the other" not in whole.split("Further chapters")[1]
+    assert "# Motion workshop" in whole and "- assetstudio-motion/design: How a motion is written down" in whole and "one after the other" not in whole.split("Further chapters")[1]
     assert said() == ""
 
 
