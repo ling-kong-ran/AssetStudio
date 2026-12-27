@@ -5,13 +5,13 @@ from .answer import Patch, Repair, ask, ask_once, media_identity, media_types, p
 from .channels import list_ai_providers as list_channels
 from .chat import Message, Tool, converse
 from .net import limited
-from .pictures import Look, cannot_draw, draw, drawn, film, refuse, task_for
+from .pictures import Look, Picture, cannot_draw, draw, drawn, film, refuse, task_for
 from .programs import list_cli_capabilities as list_programs
 from .programs import named_in_run
 from .reading import Unreadable, Unusable
 from .selection import confirmed, selection_for_run
 from .work import Helper, Outside, close, here, resume, who
 
-__all__ = ["Helper", "Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "confirmed", "converse",
+__all__ = ["Helper", "Look", "Message", "Outside", "Patch", "Picture", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "confirmed", "converse",
            "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "media_identity", "media_types", "named_in_run", "own_files", "produce", "refuse", "resume",
            "run_agent", "run_session", "selection_for_run", "task_for", "tidy", "who"]

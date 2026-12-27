@@ -739,7 +739,7 @@ MARKED = {
     # The workshop: what a new item needs beside the words, the mark, and the step each run begins with.
     "model_3d": ({"engines": ["unity"]}, lambda w: {"assetId": w.model()}, "intake", "make"),
     "motion": ({}, lambda w: {"assetId": w.model()}, "design", "open_sources"),
-    "vfx": ({}, lambda _w: {"itemId": "placed"}, "design", "open_effect"),
+    "vfx": ({}, lambda _w: {"itemId": "placed"}, "concept", "open_effect"),
     "sfx": ({}, lambda w: {"assetId": w.sound()}, "design", "open_sources"),
     "ui": ({}, lambda w: w.artboard(), "open", "open"),
     "scene": ({}, None, "look", "look"),
