@@ -112,9 +112,10 @@ def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_pat
 
 def test_whoever_changes_an_effect_sees_how_it_looks_now(tmp_path, monkeypatch):
     """Asked for by an agent and over HTTP: the design is photographed unless pictures of it came along. What cannot be shown yet is said."""
+    from test_vfx_gas import STEAM
     from vfx_designs import planned
 
-    from core_daemon.vfx import api as effects, design, review
+    from core_daemon.vfx import api as effects, design, gas, review
 
     store, asked, shot = Store(tmp_path / "studio"), [], []
     monkeypatch.setattr(effects, "planned", lambda store, **request: asked.append(request["pictures"]) or planned("shield"))
@@ -134,7 +135,8 @@ def test_whoever_changes_an_effect_sees_how_it_looks_now(tmp_path, monkeypatch):
         return client.post("/production/vfx", json={"prompt": "slower", "revision": "slower", **body}).json()["notices"]
 
     known, gaseous = fixture("lightning"), fixture("shield")
-    monkeypatch.setattr(design, "to_simulate", lambda graph: ["gas"] if graph == gaseous else [])
+    steam, _ = gas.remember([2, 3, 2], STEAM)
+    monkeypatch.setattr(design, "to_simulate", lambda graph: [steam] if graph == gaseous else [])
     for ask in (by_agent, by_http):
         asked.clear(), shot.clear()
         assert ask(graph=known) == [] and [(p.label, p.png, p.series) for p in asked[0]] == [

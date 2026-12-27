@@ -181,7 +181,7 @@ PATHS = {
 SIMULATED = dict(
     play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
     seconds=number(0.1, 4, "length of the recording. It keeps 28 pictures at most, so what moves fast needs a short one", "s"),
-    cohesion=number(0, 40, "what holds the fluid together: the speed up to which parts that fly apart stay joined. 0 nothing: it has no volume of its own, the air carries it and curls it, it mixes with the air and thins out. Above 0 it is heavier than the air: it flies its own way, keeps its volume, stretches, tears and comes down on the floor of the box. From there on the number says into what it tears: far below the speed of the throw into drops that run out flat on the floor, a tenth to a half of that speed into sheets, threads and lumps, the higher the fewer and larger, and more than that speed keeps it one lump. From about 1 on a heap of it sinks slowly", "m/s"),
+    cohesion=number(0, 1, "what holds the fluid together. 0 nothing: it has no volume of its own, the air carries it and curls it, it mixes with the air and thins out. Above 0 it is heavier than the air: it flies its own way, keeps its volume, is drawn out into sheets and threads, tears into drops, comes down on the floor of the box and runs out there. From there on the number says how far neighbouring parts take each other along: 0.03 is as thin as water, 0.5 thick, 1 like syrup, with fewer and smoother threads"),
     steady=flag("true: the fluid has been flowing for a while and the recording loops, what rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go, within a few frames for a burst. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front when nothing holds it together"),
     source=variant({
         "sphere": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m")),
@@ -189,22 +189,22 @@ SIMULATED = dict(
                      thickness=number(0.02, 20, "height of the disc", "m")),
     }, "where the fluid comes from, in the middle of the box"),
     height=number(0, 100, "middle of the source above the floor of the box", "m"),
-    open=number(0.02, 1, "share of the recording in which the source is open, 1 when steady"),
-    patches=number(0, 1, "0 an even source, 1 strong here and closed there, which splits the fluid into strands. With `cohesion` the middle of a patch leaves at the full speed and its edge more slowly, which draws it out; without patches everything is thrown alike and flies on in one piece"),
+    open=number(0.02, 1, "share of the recording in which the source is open, 1 when steady. With `cohesion` and not steady the fluid leaves ever more slowly until it closes: a short one throws a body, a longer one draws out what stays in touch with the source"),
+    patches=number(0, 1, "0 an even source, 1 strong here and closed there, which splits the fluid into strands. With `cohesion` the closed places are gaps and what leaves the weak ones is slower, which draws the fluid out into points and tears it; without patches it keeps its shape for longer"),
     grain=number(0.02, 10, "size of the patches and of the ragged rim of the source", "m"),
     velocity=vector(-60, 60, 3, "speed at which the fluid leaves the source", "m/s"),
     outward=number(0, 60, "speed away from the middle on top of that, over the ground for a disc", "m/s"),
-    swell=number(0, 60, "how fast the fluid expands in the source and pushes away what is around it: 0 not at all, 10 strongly, 30 violently", "1/s"),
+    swell=number(0, 60, "how fast the fluid expands in the source and pushes away what is around it: 0 not at all, 10 strongly, 30 violently. 0 with `cohesion`", "1/s"),
     life=number(0.03, 20, "time in which the fluid is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
     lift=number(-400, 400, "upward acceleration, negative sinks. Without `cohesion` it is that of fluid worth 1: 5 is slow, 100 to 200 draws it out far. With it all of the fluid has it, whatever it is worth: -9.8 is its weight on earth", "m/s2"),
-    drag=number(0, 10, "air resistance per second"),
+    drag=number(0, 10, "air resistance per second. 0 with `cohesion`"),
     second=group(dict(
         life=number(0.03, 60, "time after which it is gone, counted from when the fluid leaves the source; it may outlast the fluid's own `life`", "s"),
         amount=curve(0, 1, "how much of it there is, from leaving the source at 0 to the end of its `life` at 1: rising from 0 it appears on the way, falling to 0 it goes slowly"),
         lift=number(-400, 400, "upward acceleration where there is all of it, on top of the fluid's own `lift`. 0 with `cohesion`", "m/s2"),
     ), "another substance in the same fluid, which moves with it and has a course of its own. `scattering` then shows this one and `emission` the first, each hiding the other where it is dense; without it both show the first", optional=True),
     turbulence=group(dict(
-        strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart", "m/s2"),
+        strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart. 0 with `cohesion`", "m/s2"),
         size=number(0.02, 20, "size of the swirls, about a third of the source", "m"),
     ), "air that tears the fluid"),
     seed=integer(0, 65535, "another number gives another course of the same fluid"),
@@ -505,7 +505,7 @@ def _layer(layer, layers, fields, path, ctx, design):
 
 
 def _simulated(layer, path):
-    """What the simulation cannot run, before a graphics card is busy with it."""
+    """What the simulation cannot run, before anything is busy with it."""
     size, field, path = layer["size"], layer["field"], f"{path}.field"
     source = field["source"]
     if source["inner"] >= source["radius"]:
@@ -521,8 +521,11 @@ def _simulated(layer, path):
     second = field.get("second")
     if second and not layer.get("scattering"):
         fail(f"{path}.second", "由 scattering 画出来，这个图层没有写它")
-    if second and field["cohesion"] and second["lift"]:
-        fail(f"{path}.second.lift", "有 cohesion 的流体整个用同一个 lift，这里写 0")
+    if field["cohesion"]:  # Blender's solver throws it, and has none of these
+        for key, value in (("swell", field["swell"]), ("drag", field["drag"]), ("turbulence.strength", field["turbulence"]["strength"]),
+                           ("second.lift", second["lift"] if second else 0)):
+            if value:
+                fail(f"{path}.{key}", "有 cohesion 的流体不用这一项，写 0")
 
 
 def _ribbon(layer, path):

@@ -994,7 +994,7 @@ def create_app(
         from .presets import store as preset_store
         from .vfx import gas
         preset_store.attach(store)
-        gas.attach(store.root)
+        gas.attach(store)
         app.include_router(skill_store.create_local_router(), dependencies=auth)
         from . import const_api
         app.include_router(const_api.create_router(store), dependencies=auth)

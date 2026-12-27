@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -456,7 +457,7 @@ def solver(page_browser, monkeypatch, tmp_path):
     monkeypatch.setattr(stage, "script", lambda: built)
     monkeypatch.setattr(stage, "COMPUTE", {"headless": True})
     monkeypatch.setattr(gas, "_card", [])
-    monkeypatch.setattr(gas, "_folder", [tmp_path / "gas"])
+    monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
     monkeypatch.setitem(gas._known, "simulated_test", dict(grid=[4, 4, 4], physics=dict(frames=2, overlap=0, loop=False)))
     return "simulated_test"
 
@@ -506,6 +507,6 @@ def test_waiting_for_the_simulation_of_somebody_else_ends_with_the_run(run, solv
     stop, _ = run
     with gas._running, gas._asking:
         threading.Timer(0.2, stop.set).start()
-        for wait in (lambda: gas.png(solver), gas.obstacle):
+        for wait in (lambda: gas.png(solver), lambda: gas.obstacle([solver])):
             with pytest.raises(Cancelled):
                 wait()

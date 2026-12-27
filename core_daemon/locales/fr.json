@@ -2185,9 +2185,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} n'accepte pas ces paramètres : {names} (possibles : {allowed})",
   "{field} 必须是数字": "{field} doit être un nombre",
   "decimate 需要 targetTriangles 或 ratio": "decimate a besoin de targetTriangles ou de ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "Le gaz de l’effet « {name} » ne peut pas encore être lu sur cet ordinateur. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Les noms des points externes et des points de déclenchement commencent par une lettre minuscule et n’utilisent que des minuscules, des chiffres et des tirets bas, 24 caractères au maximum : {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Cet ordinateur ne peut pas simuler de gaz pour le moment. La conception se fait normalement ; si elle contient du gaz à simuler, l’exécution s’arrête à « Préparer textures et gaz » : {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Edge ou Chrome introuvable. Installez l’un des deux",
   "贴图 {name} 没有画成：{reason}": "La texture {name} n'a pas pu être dessinée : {reason}",
   "没有 {value} 这类素材，可用 {names}": "Aucun type de ressource {value} ; valeurs possibles : {names}",
@@ -3233,5 +3231,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Après réimportation, le plus grand côté mesure {found} m au lieu de {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triangles après réimportation : {found} ; attendus : {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Ce Blender n’a pas le module Python d’OpenUSD (pxr) ; les textures d’occlusion ambiante (AO) du fichier USD n’ont pas été vérifiées",
-  "重新导入后没有任何看得见的网格": "Après réimportation, il n’y a aucun maillage visible"
+  "重新导入后没有任何看得见的网格": "Après réimportation, il n’y a aucun maillage visible",
+  "模拟抱成团的流体要用 Blender：{reason}": "La simulation d’un fluide qui reste groupé nécessite Blender : {reason}",
+  "用 Blender 模拟流体": "Simulation du fluide dans Blender",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "Le fluide simulé de l’effet « {name} » ne peut pas encore être lu sur cet ordinateur. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Cet ordinateur ne peut pas simuler le fluide du projet pour l’instant. Le projet est conservé et l’exécution s’arrêtera à l’étape « Préparer textures et gaz » : {reason}"
 }

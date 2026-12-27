@@ -1969,9 +1969,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} 用不到這些參數：{names}（可用：{allowed}）",
   "{field} 必须是数字": "{field} 必須是數字",
   "decimate 需要 targetTriangles 或 ratio": "decimate 需要 targetTriangles 或 ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "特效「{name}」的氣體在這台電腦上還不能播放。{reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "外部點和觸發點的名稱以小寫字母開頭，只用小寫字母、數字和底線，最多 24 個字元：{names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "這台電腦現在無法模擬氣體。方案照常設計，裡面有要模擬的氣體時會停在「準備貼圖和氣體」這一步：{reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "找不到 Edge 或 Chrome，請先安裝其中一個",
   "贴图 {name} 没有画成：{reason}": "貼圖 {name} 沒有畫成：{reason}",
   "没有 {value} 这类素材，可用 {names}": "沒有 {value} 這類素材，可用 {names}",
@@ -3009,5 +3007,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "重新匯入後最長的一邊是 {found} 公尺，應是 {expected} 公尺",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "重新匯入後有 {found} 個三角面，應有 {expected} 個",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "這個 Blender 裡沒有 OpenUSD 的 Python 模組（pxr），沒有檢查 USD 檔案裡的環境光遮蔽（AO）貼圖",
-  "重新导入后没有任何看得见的网格": "重新匯入後沒有任何看得見的網格"
+  "重新导入后没有任何看得见的网格": "重新匯入後沒有任何看得見的網格",
+  "模拟抱成团的流体要用 Blender：{reason}": "模擬抱成團的流體要用 Blender：{reason}",
+  "用 Blender 模拟流体": "用 Blender 模擬流體",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "特效「{name}」裡模擬的流體在這台電腦上還不能播放。{reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "這台電腦現在不能模擬方案裡的流體。方案照常留著，會停在「準備貼圖和氣體」這一步：{reason}"
 }

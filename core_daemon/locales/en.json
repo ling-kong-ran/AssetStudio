@@ -2095,9 +2095,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} does not take these parameters: {names} (available: {allowed})",
   "{field} 必须是数字": "{field} must be a number",
   "decimate 需要 targetTriangles 或 ratio": "decimate needs targetTriangles or ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "The gas of effect \"{name}\" cannot be played on this computer yet. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Names of outside points and trigger points start with a lower-case letter and use only lower-case letters, digits and underscores, at most 24 characters: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "This computer cannot simulate gas at the moment. The design is made as usual; if it contains gas to simulate, the run stops at “Make textures and gas”: {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Edge or Chrome was not found. Install one of them first",
   "贴图 {name} 没有画成：{reason}": "Texture {name} could not be drawn: {reason}",
   "没有 {value} 这类素材，可用 {names}": "There is no asset type {value}; use one of {names}",
@@ -3140,5 +3138,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "After reading the file back the longest side is {found} m; it should be {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triangles after reading the file back: {found}; expected: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "This Blender has no Python module of OpenUSD (pxr), so the ambient occlusion (AO) maps in the USD file were not checked",
-  "重新导入后没有任何看得见的网格": "After reading the file back there is no visible mesh in it"
+  "重新导入后没有任何看得见的网格": "After reading the file back there is no visible mesh in it",
+  "模拟抱成团的流体要用 Blender：{reason}": "Simulating a fluid that holds together needs Blender: {reason}",
+  "用 Blender 模拟流体": "Simulating the fluid in Blender",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "The simulated fluid in effect “{name}” cannot be played on this computer yet. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "This computer cannot simulate the fluid in the design right now. The design is kept, and the run will stop at the step “Make textures and gas”: {reason}"
 }

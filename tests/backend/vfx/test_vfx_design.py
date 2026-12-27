@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -56,7 +57,7 @@ def test_a_design_that_fits_is_returned_unchanged():
 def test_a_computer_without_a_graphics_card_gets_the_same_design_and_a_warning(monkeypatch, tmp_path):
     from test_vfx_gas import STEAM, design as steam
 
-    monkeypatch.setattr(gas, "_folder", [tmp_path])
+    monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
     for graph, warned in ((fixture("lightning"), False), (steam(STEAM), True)):
         out, asked = {}, {}
         for card in ("", "no adapter"):

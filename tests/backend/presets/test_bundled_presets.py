@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import numpy as np
@@ -242,7 +243,7 @@ def test_an_effect_brings_the_gas_it_shows_and_no_other(slug, tmp_path, monkeypa
     def simulate(run):
         raise AssertionError("simulated on the computer of the user")
 
-    monkeypatch.setattr(gas, "_folder", [tmp_path])
+    monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
     monkeypatch.setattr(gas, "simulate", simulate)
     folder = preset_store.BUNDLED / vfx_library.FAMILY / slug
     design = json.loads((folder / "payload.json").read_text(encoding="utf-8"))

@@ -2239,9 +2239,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} nie przyjmuje parametrów: {names} (dostępne: {allowed})",
   "{field} 必须是数字": "{field} musi być liczbą",
   "decimate 需要 targetTriangles 或 ratio": "decimate wymaga targetTriangles lub ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "Gazu efektu „{name}” nie można jeszcze odtworzyć na tym komputerze. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Nazwy punktów zewnętrznych i punktów wyzwalania zaczynają się małą literą i zawierają tylko małe litery, cyfry i podkreślenia, najwyżej 24 znaki: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Ten komputer nie może teraz symulować gazu. Projekt powstaje jak zwykle; jeśli zawiera gaz do symulacji, proces zatrzyma się na kroku „Przygotuj tekstury i gaz”: {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Nie znaleziono Edge ani Chrome. Zainstaluj jedną z tych przeglądarek",
   "贴图 {name} 没有画成：{reason}": "Nie udało się narysować tekstury {name}: {reason}",
   "没有 {value} 这类素材，可用 {names}": "Nie ma typu zasobu {value}; dostępne: {names}",
@@ -3290,5 +3288,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Po ponownym imporcie najdłuższy bok ma {found} m, a powinien mieć {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Trójkąty po ponownym imporcie: {found}, powinno być: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Ten Blender nie ma modułu Pythona OpenUSD (pxr), więc tekstury okluzji otoczenia (AO) w pliku USD nie zostały sprawdzone",
-  "重新导入后没有任何看得见的网格": "Po ponownym imporcie nie ma żadnej widocznej siatki"
+  "重新导入后没有任何看得见的网格": "Po ponownym imporcie nie ma żadnej widocznej siatki",
+  "模拟抱成团的流体要用 Blender：{reason}": "Do symulacji płynu, który trzyma się razem, potrzebny jest Blender: {reason}",
+  "用 Blender 模拟流体": "Symulacja płynu w Blenderze",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "Symulowanego płynu w efekcie „{name}” nie można jeszcze odtworzyć na tym komputerze. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Ten komputer nie może teraz zasymulować płynu z projektu. Projekt zostaje zachowany, a przebieg zatrzyma się na kroku „Przygotuj tekstury i gaz”: {reason}"
 }

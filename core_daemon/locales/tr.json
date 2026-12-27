@@ -2131,9 +2131,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} şu parametreleri almaz: {names} (kullanılabilir: {allowed})",
   "{field} 必须是数字": "{field} bir sayı olmalı",
   "decimate 需要 targetTriangles 或 ratio": "decimate için targetTriangles veya ratio gerekir",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "\"{name}\" efektinin gazı bu bilgisayarda henüz oynatılamıyor. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Dış noktaların ve tetikleme noktalarının adları küçük harfle başlar ve yalnızca küçük harf, rakam ve alt çizgi içerir, en fazla 24 karakter: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Bu bilgisayar şu anda gaz simülasyonu yapamıyor. Tasarım her zamanki gibi yapılır; simüle edilecek gaz içeriyorsa işlem \"Dokuları ve gazı hazırla\" adımında durur: {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Edge veya Chrome bulunamadı. Lütfen birini yükleyin",
   "贴图 {name} 没有画成：{reason}": "{name} dokusu çizilemedi: {reason}",
   "没有 {value} 这类素材，可用 {names}": "{value} diye bir varlık türü yok; kullanılabilir: {names}",
@@ -3176,5 +3174,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Yeniden içe aktarıldıktan sonra en uzun kenar {found} m, olması gereken {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Yeniden içe aktarıldıktan sonra üçgen sayısı: {found}, olması gereken: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Bu Blender’da OpenUSD’nin Python modülü (pxr) yok; USD dosyasındaki ortam kapatma (AO) dokuları denetlenmedi",
-  "重新导入后没有任何看得见的网格": "Yeniden içe aktarıldığında görünür bir ağ yok"
+  "重新导入后没有任何看得见的网格": "Yeniden içe aktarıldığında görünür bir ağ yok",
+  "模拟抱成团的流体要用 Blender：{reason}": "Bir arada duran bir akışkanı simüle etmek için Blender gerekir: {reason}",
+  "用 Blender 模拟流体": "Blender ile akışkan simülasyonu",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "“{name}” efektindeki simüle edilen akışkan bu bilgisayarda henüz oynatılamıyor. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Bu bilgisayar şu anda tasarımdaki akışkanı simüle edemiyor. Tasarım korunur ve çalışma “Dokuları ve gazı hazırla” adımında durur: {reason}"
 }

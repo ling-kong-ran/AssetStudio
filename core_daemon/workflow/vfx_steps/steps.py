@@ -419,8 +419,8 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     for name in planning.undrawn(graph):  # a paid design gives no picture away, not even to whoever paints it anew
         if origin is not None and name not in replaced and "url" in ((current.get("textures") or {}).get(name) or {}):
             ctx.log(tr("贴图 {name} 要重画。它原来的图片属于付费特效，不交给画图的模型看", name=name))
-    if planning.to_simulate(graph) and (card := gas.obstacle(again=True)):
-        ctx.log(tr("这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=str(card)))
+    if (names := planning.to_simulate(graph)) and (missing := gas.obstacle(names, again=True)):
+        ctx.log(tr("这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}", reason=str(missing)))
     ctx.log(tr("方案来自 {planner}", planner=result["model"]))
     # An effect that was given another main colour where it stands keeps that, unless the design got a new one.
     beside = (state.get("plan") or {}).get("beside") or []  # what earlier rounds had to change beside the mark is still in the design

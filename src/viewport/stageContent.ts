@@ -118,7 +118,7 @@ export function createStageContent(scene: THREE.Object3D, onChange: () => void, 
         const held = said(place.not) ?? said(outside.not);
         const notice = held ? { status: held }
           : effect.problem ? { status: effect.problem, action: { label: t("重试"), run: effect.retry } }
-          : effect.awaitsGas ? { status: t("正在准备气体，第一次模拟需要几秒") } : null;
+          : effect.awaitsGas ? { status: t("正在准备流体，第一次模拟需要几秒到几分钟") } : null;
         if (notice) notices.push({ key: `item:${item.id}`, at: effect.group.position.clone().setY(effect.group.position.y + above), name: item.name, ...notice });
       }
       return notices;

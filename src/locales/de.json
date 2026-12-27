@@ -3280,7 +3280,6 @@
   "描述要新建的特效，或放入参考图片、视频…": "Neuen Effekt beschreiben oder Referenzbilder und -videos ablegen…",
   "说明要修改的地方，可附上参考图片、视频…": "Änderung beschreiben, gern mit Referenzbildern oder -videos…",
   "附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）": "Bilder, Videos oder Dateien anhängen (auch mit Strg+V einfügen oder ins Eingabefeld ziehen)",
-  "正在准备气体，第一次模拟需要几秒": "Gas wird vorbereitet, die erste Simulation dauert einige Sekunden",
   "录像时长": "Aufnahmedauer",
   "持续流动并循环": "Stetig, in Schleife",
   "疏密颗粒大小": "Größe der Lücken",
@@ -4691,5 +4690,6 @@
   "停下来，不再留在进行中的任务里": "Beenden, damit er nicht mehr unter den laufenden Aufträgen steht",
   "由流体带动": "Von Fluid getragen",
   "第二种成分": "Zweiter Stoff",
-  "随时间的多少": "Menge im Zeitverlauf"
+  "随时间的多少": "Menge im Zeitverlauf",
+  "正在准备流体，第一次模拟需要几秒到几分钟": "Die Flüssigkeit oder das Gas wird vorbereitet; die erste Simulation dauert einige Sekunden bis wenige Minuten"
 }

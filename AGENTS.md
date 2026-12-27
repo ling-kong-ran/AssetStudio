@@ -65,6 +65,7 @@
 | 付费工作流的开始：表单、价格、余额、发送的内容、被拒绝的原因 | `src/workflow/StartForm.tsx`（两个输入框共用）、`PaidFacts.tsx`、`PaidStart.tsx`；一次制作的状态和退回点数在 `RunControls.tsx` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
+| 按设计里的数字模拟一份流体，得到每个时刻的多少和流速 | `core_daemon/vfx/gas.py` 的 `simulate`：散开的气体由 `src/vfxSim` 在显卡上算，抱成团、会落下的由 Blender 自带的流体求解器算（`core_daemon/scripts/blender_fluid.py`）。不再往里写新的求解器 |
 | 把做出来的画面和参考视频对照：密集地取帧、按区域找差别、量运动、逐个图层看它的作用、算出差距 | `core_daemon/vfx/film.py`、`compare.py`、`movement.py` 只看画面，不认内容；特效的对照在 `vfx/against.py`，一次修改里哪几处让画面更接近、只留下这些用 `vfx/sift.py` |
 | 让图像模型画一张特效贴图：照着参考里的一块画、照着用户给的参考画、重画时看着上一张 | `core_daemon/vfx_textures.py` 的 `draw`，图片都按文件给，画图的模型从文字里知道每张是什么。从参考图或参考视频里裁出一块、把平铺在地面上的拉正，用 `core_daemon/vfx/cutout.py` |
 | 界面稿的格式、校验、修改、绘制、测量和引擎导出 | `core_daemon/ui_design/`：格式只在 `schema.py` 声明一次，改动都经过 `operations.py`，出图和测量用 `look.py`，引擎包用 `engines/`。画面只由 `src/uivector/ArtboardContent.tsx` 画，工坊、导演台和后台出图用的是同一份 |

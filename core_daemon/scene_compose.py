@@ -414,10 +414,11 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
             notes.append({"assetId": item["assetId"], "status": "unbound", "code": "VFX_POINTS",
                           "message": manifest.loose_points(item["name"], loose)})
     # A gas that this computer cannot show does not make the design worse: it is placed, and said.
-    waiting = [item for item in items if item["vfx"] is not None and design.to_simulate(item["vfx"])]
-    if waiting and (problem := gas.obstacle(again=True)):
-        notes += [{"assetId": item["assetId"], "status": "unsimulated", "code": problem.code,
-                   "message": tr("特效「{name}」的气体在这台电脑上还不能播放。{reason}", name=item["name"], reason=str(problem))} for item in waiting]
+    for item in items:
+        names = design.to_simulate(item["vfx"]) if item["vfx"] is not None else []
+        if names and (problem := gas.obstacle(names, again=True)):
+            notes.append({"assetId": item["assetId"], "status": "unsimulated", "code": problem.code,
+                          "message": tr("特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}", name=item["name"], reason=str(problem))})
     return items, notes
 
 

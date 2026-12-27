@@ -4,6 +4,7 @@ import base64
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import wave
 
 import pytest
@@ -177,8 +178,6 @@ def bound(point, actor="hero"):
 @pytest.fixture
 def studio(library, monkeypatch):
     """A design model and an image provider that note what they were asked; `refused` prompts are not drawn."""
-    from types import SimpleNamespace
-
     from core_daemon.vfx import api as effects
 
     seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], shown=[], drawn=[], refused={})
@@ -205,8 +204,6 @@ def studio(library, monkeypatch):
 def opened(monkeypatch):
     """The preset store: the designs of `free` are there for everybody, those of `paid` for a subscriber, and nothing
     else can be opened while `signed_in` is off."""
-    from types import SimpleNamespace
-
     from core_daemon import vfx_library
     from core_daemon.presets import store as presets
 
@@ -511,8 +508,7 @@ def test_what_is_wrong_with_a_scene_is_found_before_its_export_is_authorized(lib
     from core_daemon import motion_library
     from core_daemon.vfx import gas
 
-    monkeypatch.setattr(gas, "_folder", [])
-    gas.attach(tmp_path)
+    monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
     monkeypatch.setattr(gas, "simulate", lambda run: (_ for _ in ()).throw(Problem(503, "no adapter", code="VFX_GAS_NO_CARD")))
     store, model, audio = library
     walk = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]["id"]
@@ -648,9 +644,8 @@ def test_without_a_graphics_card_a_simulated_gas_stops_the_scene_before_a_pictur
 
     from core_daemon.vfx import gas
 
-    monkeypatch.setattr(gas, "_folder", [])
-    gas.attach(tmp_path)
-    monkeypatch.setattr(gas, "obstacle", lambda again=False: Problem(503, "no adapter", code="VFX_GAS_NO_CARD"))
+    monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
+    monkeypatch.setattr(gas, "obstacle", lambda names, again=False: Problem(503, "no adapter", code="VFX_GAS_NO_CARD"))
     studio.designs = {"x": _drawn_design("ring", gas=STEAM)}
     with pytest.raises(Problem) as stopped:
         compose_scene(studio.store, {"items": [{"prompt": "x"}], **({"target": target} if target else {})})
@@ -696,9 +691,8 @@ def test_nothing_is_designed_while_a_design_that_is_there_already_cannot_be_fini
         plan = _drawn_design(*args, **options)
         return {"assetId": "mine", **{key: plan[key] for key in ("name", "category", "color")}, "vfx": plan["graph"]}
 
-    monkeypatch.setattr(gas, "_folder", [])
-    gas.attach(tmp_path)
-    monkeypatch.setattr(gas, "obstacle", lambda again=False: Problem(503, "no adapter", code="VFX_GAS_NO_CARD"))
+    monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
+    monkeypatch.setattr(gas, "obstacle", lambda names, again=False: Problem(503, "no adapter", code="VFX_GAS_NO_CARD"))
     steam = mine("ring", gas=STEAM)
     del steam["vfx"]["textures"]
     steam["vfx"]["layers"] = [layer for layer in steam["vfx"]["layers"] if (layer.get("look") or {}).get("mask", {}).get("type") != "image"]

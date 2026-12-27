@@ -299,9 +299,9 @@ test("模拟的流体：模拟时有提示，失败时说明原因并能重试�
   await expect(page.getByText("这台电脑上没有找到显卡").first()).toBeVisible({ timeout: SLOW });
   answer = "wait";
   await canvas.getByRole("button", { name: "重试", exact: true }).first().click();
-  await expect(page.getByText("正在准备气体，第一次模拟需要几秒").first()).toBeVisible({ timeout: SLOW });
+  await expect(page.getByText("正在准备流体，第一次模拟需要几秒到几分钟").first()).toBeVisible({ timeout: SLOW });
   answer = "give";
-  await expect(page.getByText("正在准备气体，第一次模拟需要几秒")).toHaveCount(0, { timeout: SLOW });
+  await expect(page.getByText("正在准备流体，第一次模拟需要几秒到几分钟")).toHaveCount(0, { timeout: SLOW });
 
   await page.locator(".vfx-layer-name").first().click();
   const body = page.locator(".vfx-layer-body");

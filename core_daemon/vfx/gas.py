@@ -1,8 +1,9 @@
-"""The fluid that a design describes by numbers, a gas or, with cohesion, matter heavier than the air: simulated once on the graphics card, then a recording like any other.
+"""The fluid that a design describes by numbers, a gas or, with cohesion, matter heavier than the air: simulated once, then a
+recording like any other.
 
 The compiler names the recording after everything that shapes it, so the same numbers never run twice and a change of
-one number never shows an old picture. The physics are those of src/vfxSim, run by the page behind stage.py in a browser
-without a window. Players only ever see the finished recording.
+one number never shows an old picture. A gas is simulated by src/vfxSim on the graphics card, in the page behind stage.py in a
+browser without a window; matter by Blender's fluid solver, in scripts/blender_fluid.py. Players only ever see the recording.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import hashlib
 import io
 import json
 import math
+import tempfile
 import threading
 from pathlib import Path
 from typing import NamedTuple
@@ -18,7 +20,7 @@ from typing import NamedTuple
 import numpy as np
 from PIL import Image, PngImagePlugin
 
-from .. import headless
+from .. import blender, headless
 from ..const import const
 from ..i18n import tr
 from ..presets import store as preset_store
@@ -33,12 +35,14 @@ PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a 
 RATE = 40  # pictures per second as long as they fit
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
+THROWN = 1  # part of the name of all matter: raise it when Blender or its script would give another picture
 COURSE = 64  # numbers of the course of a second substance, as in src/vfxSim/params.ts
 PNG, FLOW = ".png", ".flow.png"  # what is kept of a simulation: its pictures, and how fast the fluid moves in them
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "blender_fluid.py"
 EMULATED = False  # whether the processor may imitate a missing graphics card: only for a handful of cells, as in the tests
 
 _known: dict[str, dict] = {}
-_folder: list[Path] = []
+_library: list = []  # the store of the running daemon
 _running = threading.Lock()
 _asking = threading.Lock()  # apart from the above: whether there is a card is known while a simulation runs
 _card: list[str] = []
@@ -52,34 +56,42 @@ class Recording(NamedTuple):
     flow: np.ndarray  # [..., 3] m/s along x, y and z, in voxels twice as long
 
 
-def attach(root: Path) -> None:
-    """Where recordings are kept: the library of the running daemon."""
-    _folder[:] = [Path(root) / "vfx_gas"]
+def attach(store) -> None:
+    """The library of the running daemon: recordings are kept there, and its settings say where Blender is."""
+    _library[:] = [store]
 
 
 def folder() -> Path:
-    return _folder[0] if _folder else default_root() / "vfx_gas"
+    return (Path(_library[0].root) if _library else default_root()) / "vfx_gas"
 
 
-def cells(size, heavy: float = 0) -> tuple[int, list[int]]:
-    """Simulated cells along the longest side, and along every side, as the solvers of src/vfxSim lay them out. `heavy`: share of
-    the box that is full of matter. A full cell of it takes as much memory as eleven cells of gas, an empty one less than one."""
-    step = max((math.prod(size) * max(1, 0.75 + 11 * heavy) / CELLS) ** (1 / 3), max(size) / LONGEST)
+def cells(size) -> tuple[int, list[int]]:
+    """Simulated cells of a gas along the longest side, and along every side, as src/vfxSim lays them out."""
+    step = max((math.prod(size) / CELLS) ** (1 / 3), max(size) / LONGEST)
     longest = max(8, math.floor(max(size) / step / 8 + 1e-6) * 8)
     step = max(size) / longest
     return longest, [max(8, 8 * math.floor(side / step / 8 + 0.5)) for side in size]
 
 
 def job(size, field) -> dict:
-    """The run behind one recording: the numbers of a design as the physics of src/vfxSim/params.ts."""
-    source, swirl, steady, heavy = field["source"], field["turbulence"], field["steady"], field["cohesion"] > 0
+    """The run behind one recording: the numbers of a design as the physics of src/vfxSim/params.ts, or as the job of
+    scripts/blender_fluid.py for what has cohesion."""
+    source, swirl, steady = field["source"], field["turbulence"], field["steady"]
     pictures = min(PICTURES[1], max(PICTURES[0], round(field["seconds"] * RATE)))
     fastest = max(math.hypot(*field["velocity"]) + field["outward"], math.sqrt(2 * abs(field["lift"]) * size[1]), 0.5)
-    # Long enough for the gas to cross the box a few times.
+    # Long enough for the fluid to cross the box a few times.
     warmup = min(4.0, max(0.4, 2.5 * max(size) / fastest)) if steady else 0
     second = field.get("second")
-    fed = min(max(field["life"], second["life"] if second else 0), warmup + 2 * field["seconds"] if steady else field["open"] * field["seconds"])
-    longest, sides = cells(size, _poured(size, field, fed) / math.prod(size) if heavy else 0)
+    course = [round(float(v), 5) for v in curves.curve(second["amount"], np.linspace(0, 1, COURSE))] if second else None
+    longest, sides = cells(size)
+    if field["cohesion"]:
+        grid, fps = [n // 2 for n in sides], pictures / field["seconds"]
+        return dict(grid=grid, physics=dict(frames=pictures, loop=steady, overlap=OVERLAP if steady else 0), thrown=dict(
+            version=THROWN, grid=grid, cell=2 * max(size) / longest, fps=fps, first=round(warmup * fps), pictures=pictures + (OVERLAP if steady else 0),
+            seed=field["seed"], source=source, height=field["height"], open=-1 if steady else field["open"] * field["seconds"],
+            patches=field["patches"], grain=field["grain"], velocity=list(field["velocity"]), outward=field["outward"], lift=field["lift"],
+            cohesion=field["cohesion"],
+            substances=[dict(life=field["life"], course=[1, 0]), *([dict(life=second["life"], course=course)] if second else [])]))
     return dict(cells=longest, grid=[n // 2 for n in sides], physics=dict(
         domain=list(size), fps=pictures / field["seconds"], frames=pictures, loop=steady, overlap=OVERLAP if steady else 0,
         warmup=warmup, seed=field["seed"],
@@ -88,25 +100,10 @@ def job(size, field) -> dict:
                     noiseScale=field["grain"], velocity=list(field["velocity"]), radial=field["outward"], expansion=field["swell"],
                     end=-1 if steady else field["open"] * field["seconds"]),
         air=dict(lift=field["lift"], life=field["life"], drag=field["drag"]),
-        **(dict(second=dict(life=second["life"], lift=second["lift"],
-                            course=[round(float(v), 5) for v in curves.curve(second["amount"], np.linspace(0, 1, COURSE))])) if second else {}),
+        **(dict(second=dict(life=second["life"], lift=second["lift"], course=course)) if second else {}),
         swirl=dict(vorticity=0.2, reference=0.6, disturbance=0.25 * swirl["strength"], disturbanceBlock=0.3 * swirl["size"],
                    turbulence=swirl["strength"], turbulenceScale=swirl["size"], turbulenceSpeed=0.5),
-        **(dict(heavy=dict(cohesion=field["cohesion"], volume=_poured(size, field, fed, 2 * max(size) / longest))) if heavy else {}),
         solver=dict(cfl=1.5, maxSubsteps=24, vcycles=2, smooth=2, coarseSweeps=16)))
-
-
-def _poured(size, field, seconds, least=0.0) -> float:
-    """The most matter that can be in the box at once, in cubic metres: what fills the source, and what leaves it while it feeds
-    the box for so long. No source is smaller than `least`."""
-    source, speed, r = field["source"], field["velocity"], max(field["source"]["radius"], least)
-    level = math.hypot(speed[0], speed[2])
-    if source["type"] == "disc":
-        high = max(source["thickness"], least)
-        filled, flows = math.pi * r * r * high, math.pi * r * r * abs(speed[1]) + 2 * r * high * level + 2 * math.pi * r * high * field["outward"]
-    else:
-        filled, flows = 4 / 3 * math.pi * r ** 3, math.pi * r * r * math.hypot(level, speed[1]) + 4 * math.pi * r * r * field["outward"]
-    return min(math.prod(size), filled + (flows + field["swell"] * filled) * seconds)
 
 
 def entry(name: str, run: dict) -> dict:
@@ -258,9 +255,20 @@ def at_sides(name: str) -> float:
     return float((sides > 25).mean())
 
 
-def obstacle(again: bool = False) -> Problem | None:
-    """What keeps this computer from simulating, None when nothing does. The answer about its graphics card takes the start
-    of a browser and is kept. `again` asks anew after a no: the user may have put right what was missing."""
+def obstacle(names, again: bool = False) -> Problem | None:
+    """What keeps this computer from simulating these, None when nothing does. A gas needs a graphics card, matter needs Blender."""
+    thrown = {name: "thrown" in _known[name] for name in names}
+    if any(thrown.values()):
+        try:
+            blender.executable(*_library)
+        except blender.NotInstalled as exc:
+            return Problem(exc.status, tr("模拟抱成团的流体要用 Blender：{reason}", reason=str(exc)), code=exc.code)
+    return None if all(thrown.values()) else _no_card(again)
+
+
+def _no_card(again: bool) -> Problem | None:
+    """The answer about the graphics card takes the start of a browser and is kept. `again` asks anew after a no: the user may
+    have put right what was missing."""
     with procs.turn(_asking):
         if again and _card and _card[0]:
             _card.clear()
@@ -273,8 +281,8 @@ def obstacle(again: bool = False) -> Problem | None:
 
 
 def check(names, again: bool = False) -> None:
-    """Raises when these gases have to be simulated and this computer cannot. Nothing else is shown in their place."""
-    if names and (problem := obstacle(again)):
+    """Raises when these have to be simulated and this computer cannot. Nothing else is shown in their place."""
+    if names and (problem := obstacle(names, again)):
         raise problem
 
 
@@ -303,7 +311,25 @@ def missing(names) -> list[str]:
 
 
 def simulate(run: dict) -> Recording:
-    """The run from the page's solver. Needs a graphics card the browser may compute on."""
+    """The run from the solver it is written for."""
+    return _thrown(run) if "thrown" in run else _gas(run)
+
+
+def _thrown(run: dict) -> Recording:
+    folder().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder(), prefix="thrown-", ignore_cleanup_errors=True) as work:
+        job, out = Path(work) / "job.json", Path(work) / "out.npz"
+        job.write_text(json.dumps(run["thrown"]), "utf8")
+        try:
+            blender.run(SCRIPT, [job, out], cwd=Path(work), what=tr("用 Blender 模拟流体"), writes=[out], store=_library[0] if _library else None)
+        except blender.BlenderError as exc:
+            raise Problem(exc.status, str(exc), code=exc.code or "VFX_GAS") from exc
+        with np.load(out) as made:
+            return Recording(made["value"], made["second"] if "second" in made else None, made["flow"])
+
+
+def _gas(run: dict) -> Recording:
+    """Needs a graphics card the browser may compute on."""
     from .stage import ORIGIN
 
     x, y, z = run["grid"]

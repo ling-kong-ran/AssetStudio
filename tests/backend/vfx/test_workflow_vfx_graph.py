@@ -9,6 +9,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -124,7 +125,7 @@ def world(monkeypatch):
     fake.images = artist(monkeypatch, lambda prompt, task: fake.image(prompt, task))
     monkeypatch.setattr(review, "capture", fake.capture)
     monkeypatch.setattr(review, "moments", lambda compiled, _check: fake.stood.append(compiled) or [(0.0, png(210)), (0.17, png(211))])
-    monkeypatch.setattr(gas, "obstacle", lambda again=False: None)
+    monkeypatch.setattr(gas, "obstacle", lambda names, again=False: None)
     return fake
 
 
@@ -742,8 +743,6 @@ def test_a_texture_without_a_place_is_painted_with_all_references_in_view(runtim
 
 
 def test_a_painter_that_takes_no_pictures_stops_the_run_and_paints_nothing_from_words(runtime, store, world, monkeypatch):
-    from types import SimpleNamespace
-
     from core_daemon.ai import image_channels
 
     called = []
@@ -1231,8 +1230,6 @@ FADES = {"decision": "accept", "observation": "it fades", "start": 0, "end": 1, 
 
 def watched(world, monkeypatch, *verdicts):
     """Somebody who watches the film of every version and answers in turn. What they were asked."""
-    from types import SimpleNamespace
-
     from core_daemon import ai
     from core_daemon.workflow import media_review
 
@@ -1574,11 +1571,11 @@ def signs(count):
 
 @pytest.fixture
 def simulated(monkeypatch, tmp_path):
-    kept, asked = list(gas._folder), []
-    gas.attach(tmp_path)
+    kept, asked = list(gas._library), []
+    gas.attach(SimpleNamespace(root=tmp_path))
     monkeypatch.setattr(gas, "png", lambda name: asked.append(name))
     yield asked
-    gas._folder[:] = kept
+    gas._library[:] = kept
 
 
 def test_textures_and_gas_are_made_at_the_same_time(runtime, world, monkeypatch, simulated):
@@ -1597,7 +1594,7 @@ def test_textures_and_gas_are_made_at_the_same_time(runtime, world, monkeypatch,
 def test_without_a_graphics_card_the_run_stops_before_it_pays_and_goes_on_once_there_is_one(runtime, world, monkeypatch, simulated):
     world.graph, found, kept_answer = signs(2), ["no adapter"], []
 
-    def obstacle(again=False):  # as the real one: a no is kept until somebody asks again
+    def obstacle(names, again=False):  # as the real one: a no is kept until somebody asks again
         if again or not kept_answer:
             kept_answer[:] = found
         return gas._refused(kept_answer[0]) if kept_answer[0] else None

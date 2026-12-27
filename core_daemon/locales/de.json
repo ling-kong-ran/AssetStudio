@@ -2131,9 +2131,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} nimmt diese Parameter nicht an: {names} (möglich: {allowed})",
   "{field} 必须是数字": "{field} muss eine Zahl sein",
   "decimate 需要 targetTriangles 或 ratio": "decimate braucht targetTriangles oder ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "Das Gas des Effekts „{name}“ kann auf diesem Computer noch nicht abgespielt werden. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Namen externer Punkte und Auslösepunkte beginnen mit einem Kleinbuchstaben und bestehen nur aus Kleinbuchstaben, Ziffern und Unterstrichen, höchstens 24 Zeichen: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Dieser Computer kann derzeit kein Gas simulieren. Der Entwurf entsteht wie gewohnt; enthält er zu simulierendes Gas, hält der Ablauf bei „Texturen und Gas vorbereiten“ an: {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Edge oder Chrome wurde nicht gefunden. Bitte eines davon installieren",
   "贴图 {name} 没有画成：{reason}": "Textur {name} konnte nicht gezeichnet werden: {reason}",
   "没有 {value} 这类素材，可用 {names}": "Es gibt keinen Asset-Typ {value}; möglich sind {names}",
@@ -3176,5 +3174,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Nach dem erneuten Import ist die längste Seite {found} m lang, erwartet sind {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Dreiecke nach dem erneuten Import: {found}, erwartet: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Diesem Blender fehlt das Python-Modul von OpenUSD (pxr), daher wurden die Texturen der Umgebungsverdeckung (AO) in der USD-Datei nicht geprüft",
-  "重新导入后没有任何看得见的网格": "Nach dem erneuten Import gibt es kein sichtbares Mesh"
+  "重新导入后没有任何看得见的网格": "Nach dem erneuten Import gibt es kein sichtbares Mesh",
+  "模拟抱成团的流体要用 Blender：{reason}": "Für die Simulation einer zusammenhängenden Flüssigkeit wird Blender benötigt: {reason}",
+  "用 Blender 模拟流体": "Simulation der Flüssigkeit in Blender",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "Das simulierte Fluid im Effekt „{name}“ kann auf diesem Computer noch nicht abgespielt werden. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Dieser Computer kann das Fluid des Entwurfs derzeit nicht simulieren. Der Entwurf bleibt erhalten, der Lauf hält beim Schritt „Texturen und Gas vorbereiten“ an: {reason}"
 }

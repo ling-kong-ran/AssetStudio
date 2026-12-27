@@ -14014,6 +14014,15 @@
       "core_daemon/auto_rig.py"
     ]
   },
+  "模拟抱成团的流体要用 Blender：{reason}": {
+    "text": "模拟抱成团的流体要用 Blender：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx/gas.py"
+    ]
+  },
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": {
     "text": "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}",
     "params": [
@@ -15346,16 +15355,6 @@
       "core_daemon/scene_design/engines/manifest.py"
     ]
   },
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": {
-    "text": "特效「{name}」的气体在这台电脑上还不能播放。{reason}",
-    "params": [
-      "name",
-      "reason"
-    ],
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
   "特效「{name}」的编号 {id} 是素材库的编号，素材库里却没有它，无法确认它是不是付费内容，所以没有继续。请换成素材库里现有的特效；自己做的特效请用不以 vfx. 开头的编号。": {
     "text": "特效「{name}」的编号 {id} 是素材库的编号，素材库里却没有它，无法确认它是不是付费内容，所以没有继续。请换成素材库里现有的特效；自己做的特效请用不以 vfx. 开头的编号。",
     "params": [
@@ -15364,6 +15363,16 @@
     ],
     "files": [
       "core_daemon/scenes.py"
+    ]
+  },
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": {
+    "text": "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
     ]
   },
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": {
@@ -15799,6 +15808,12 @@
     "text": "生成进程已退出",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "用 Blender 模拟流体": {
+    "text": "用 Blender 模拟流体",
+    "files": [
+      "core_daemon/vfx/gas.py"
     ]
   },
   "用到这个组件的地方对 {nodes} 有 {n} 处自己的改动，一起去掉了": {
@@ -20374,8 +20389,8 @@
       "core_daemon/vfx/review.py"
     ]
   },
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": {
-    "text": "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": {
+    "text": "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}",
     "params": [
       "reason"
     ],

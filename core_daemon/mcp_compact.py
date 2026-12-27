@@ -1303,7 +1303,7 @@ def create_compact_mcp(
     # Simulated gas is kept the same way, and the limits are the ones of the person whose library this is.
     if serves:
         preset_store.attach(store)
-        gas.attach(store.root)
+        gas.attach(store)
         const.use(store.root)
     telemetry = activity_log or McpActivityLog()
 

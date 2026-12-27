@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -32,8 +33,8 @@ FLAME = dict(
     turbulence=dict(strength=20, size=0.2), seed=1)
 STEAM = {**FLAME, "steady": False, "play": 1, "seconds": 1, "open": 0.4, "source": dict(type="sphere", radius=0.3, inner=0), "height": 0.4,
          "life": 2, "lift": 3, "swell": 6}
-
-
+# The same thrown by Blender's solver, which has no air around it.
+HELD = {**FLAME, "cohesion": 0.3, "drag": 0, "swell": 0, "turbulence": dict(strength=0, size=0.2)}
 SECOND = dict(life=1, amount=[[0, 0], [0.5, 1], [1, 0]], lift=0)
 LIT = dict(scattering=dict(color=[[0, "#dfe8ee"]], density=2))
 
@@ -53,11 +54,11 @@ def drawn(graph):
 
 @pytest.fixture(autouse=True)
 def own_folder(tmp_path):
-    kept = list(gas._folder)
-    gas.attach(tmp_path)
+    kept = list(gas._library)
+    gas.attach(SimpleNamespace(root=tmp_path))
     compiling._compile.cache_clear()  # a table made for another number of cells names another recording
     yield tmp_path / "vfx_gas"
-    gas._folder[:] = kept
+    gas._library[:] = kept
 
 
 @pytest.fixture
@@ -105,12 +106,16 @@ def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does()
                dict(life=0.4), dict(lift=-30), dict(drag=1), dict(seed=2),
                dict(turbulence=dict(strength=21, size=0.2)), dict(turbulence=dict(strength=20, size=0.3)),
                dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(source=dict(type="sphere", radius=0.4, inner=0.1)),
-               dict(cohesion=1), dict(cohesion=2), dict(steady=False),
+               dict(steady=False),
                *(dict(second={**SECOND, **more}) for more in ({}, dict(life=2), dict(amount=1), dict(lift=1)))]
     names = [drawn(design({**FLAME, **c}, emission=dict(color=[[0, "#ffffff"]], glow=1, density=1), **LIT))["gas"] for c in changes]
     assert len({base["gas"], *names}) == len(changes) + 1
-    touched = {k for c in changes for k in c} | {"type", "play", "open"}
+    touched = {k for c in changes for k in c} | {"type", "play", "open", "cohesion"}
     assert touched == {"type", *schema.SIMULATED}, "a new number needs a line above"
+    changes = [dict(seconds=0.5), dict(height=0.2), dict(patches=0.4), dict(grain=0.2), dict(velocity=[0, 4, 1]), dict(outward=1), dict(life=0.4),
+               dict(lift=-30), dict(seed=2), dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(cohesion=0.4), dict(steady=False)]
+    held = [drawn(design({**HELD, **c}, **LIT))["gas"] for c in ({}, *changes, *(dict(second={**SECOND, **m}) for m in ({}, dict(life=2), dict(amount=1))))]
+    assert len({base["gas"], *names, *held}) == len(names) + 1 + len(held), "so does every number of matter"
     same = design({**FLAME, "play": 0.5}, name="冰焰", start=10, length=30, position=[4, 2, 0], scale=2)
     assert drawn(same)["gas"] == base["gas"]
     assert drawn(design({**STEAM, "open": 0.5}))["gas"] != drawn(design(STEAM))["gas"]
@@ -207,7 +212,7 @@ def test_what_shines_and_what_is_lit_are_two_substances_when_the_fluid_has_both(
 
 
 @pytest.mark.parametrize("more, looks, place", [
-    ({}, LIT, None), ({}, {}, "field.second"), (dict(cohesion=2, second={**SECOND, "lift": 5}), LIT, "field.second.lift"), (dict(cohesion=2), LIT, None),
+    ({}, LIT, None), ({}, {}, "field.second"), ({**HELD, "second": {**SECOND, "lift": 5}}, LIT, "field.second.lift"), (HELD, LIT, None),
     (dict(second={**SECOND, "amount": 1.5}), LIT, "field.second.amount"), (dict(second=dict(life=1, amount=1)), LIT, "field.second"),
 ])
 def test_a_second_substance_needs_a_look_and_numbers_of_its_own(more, looks, place):
@@ -243,7 +248,7 @@ def test_a_failure_reaches_the_user_and_leaves_no_recording(monkeypatch, tmp_pat
     monkeypatch.setattr(gas, "simulate", no_card)
     name = drawn(design(FLAME))["gas"]
     client = TestClient(create_app(Store(tmp_path / "data"), "t"), headers={"Authorization": "Bearer t"})
-    gas.attach(tmp_path)
+    gas.attach(SimpleNamespace(root=tmp_path))
     assert client.get(f"/production/vfx/gas/{name}").json()["entry"] == gas.known(name)
     reply = client.get(f"/production/vfx/gas/{name}/png")
     assert (reply.status_code, reply.json()["code"]) == (503, "VFX_GAS_NO_CARD")
@@ -268,15 +273,16 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
 
     monkeypatch.setattr(stage, "computing", lambda work, seconds: work(Page()))
     monkeypatch.setattr(gas, "_card", [])
-    first, missing, card, kept = (gas.obstacle() for _ in range(4))
+    name, _ = gas.remember([2, 3, 2], FLAME)
+    first, missing, card, kept = (gas.obstacle([name]) for _ in range(4))
     assert first.code == missing.code == "VFX_GAS" and "closed" in str(first) and "log" not in str(first) and "Chrome" in str(missing)
     assert card.code == kept.code == "VFX_GAS_NO_CARD" and "software only" in str(card) and str(card) == str(kept)
     answers[:] = ["", AssertionError("asked again")]
     with gas._running:  # another run is simulating
-        assert [gas.obstacle(again=True) for _ in range(2)] == [None, None], "a no is looked at again, a yes is not"
+        assert [gas.obstacle([name], again=True) for _ in range(2)] == [None, None], "a no is looked at again, a yes is not"
 
 
-@pytest.mark.parametrize("field", [STEAM, {**STEAM, "cohesion": 1}], ids=["loose", "held together"])
+@pytest.mark.parametrize("field", [STEAM, {**STEAM, "cohesion": 1, "swell": 0, "turbulence": HELD["turbulence"]}], ids=["loose", "held together"])
 @pytest.mark.parametrize("target", native.TARGETS)
 def test_engine_packages_carry_the_recording_like_any_other(runs, target, field):
     pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(field)}, target)))

@@ -3278,7 +3278,6 @@
   "描述要新建的特效，或放入参考图片、视频…": "Yeni efekti anlatın veya referans görsel, video ekleyin…",
   "说明要修改的地方，可附上参考图片、视频…": "Neyin değişeceğini yazın; referans görsel, video ekleyebilirsiniz…",
   "附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）": "Görsel, video veya dosya ekle (Ctrl+V ile yapıştırabilir ya da alana sürükleyebilirsiniz)",
-  "正在准备气体，第一次模拟需要几秒": "Gaz hazırlanıyor; ilk simülasyon birkaç saniye sürer",
   "录像时长": "Kayıt süresi",
   "持续流动并循环": "Sürekli akış, döngü",
   "疏密颗粒大小": "Düzensizlik boyutu",
@@ -4685,5 +4684,6 @@
   "停下来，不再留在进行中的任务里": "Durdur; devam eden işler arasında kalmasın",
   "由流体带动": "Akışkanla taşınır",
   "第二种成分": "İkinci madde",
-  "随时间的多少": "Zamana göre miktar"
+  "随时间的多少": "Zamana göre miktar",
+  "正在准备流体，第一次模拟需要几秒到几分钟": "Akışkan hazırlanıyor; ilk simülasyon birkaç saniye ile birkaç dakika arasında sürer"
 }

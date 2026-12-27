@@ -19779,8 +19779,8 @@
       "src/settings/StoragePane.tsx"
     ]
   },
-  "正在准备气体，第一次模拟需要几秒": {
-    "text": "正在准备气体，第一次模拟需要几秒",
+  "正在准备流体，第一次模拟需要几秒到几分钟": {
+    "text": "正在准备流体，第一次模拟需要几秒到几分钟",
     "files": [
       "src/viewport/stageContent.ts"
     ]

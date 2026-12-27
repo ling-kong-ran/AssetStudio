@@ -2185,9 +2185,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} no admite estos parámetros: {names} (disponibles: {allowed})",
   "{field} 必须是数字": "{field} debe ser un número",
   "decimate 需要 targetTriangles 或 ratio": "decimate necesita targetTriangles o ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "El gas del efecto «{name}» todavía no se puede reproducir en este ordenador. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Los nombres de los puntos externos y de activación empiezan por una letra minúscula y solo usan minúsculas, dígitos y guiones bajos, con un máximo de 24 caracteres: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Este equipo no puede simular gas en este momento. El diseño se hace como siempre; si contiene gas que simular, el proceso se detiene en «Preparar texturas y gas»: {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "No se encontró Edge ni Chrome. Instala uno de los dos",
   "贴图 {name} 没有画成：{reason}": "No se pudo dibujar la textura {name}: {reason}",
   "没有 {value} 这类素材，可用 {names}": "No existe el tipo de recurso {value}; opciones: {names}",
@@ -3233,5 +3231,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Al volver a importar, el lado más largo mide {found} m; debería medir {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triángulos al volver a importar: {found}; esperados: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Este Blender no tiene el módulo de Python de OpenUSD (pxr), así que no se comprobaron las texturas de oclusión ambiental (AO) del archivo USD",
-  "重新导入后没有任何看得见的网格": "Al volver a importar no hay ninguna malla visible"
+  "重新导入后没有任何看得见的网格": "Al volver a importar no hay ninguna malla visible",
+  "模拟抱成团的流体要用 Blender：{reason}": "Para simular un fluido que se mantiene unido se necesita Blender: {reason}",
+  "用 Blender 模拟流体": "Simulación del fluido en Blender",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "El fluido simulado del efecto «{name}» aún no se puede reproducir en este ordenador. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Este ordenador no puede simular ahora el fluido del diseño. El diseño se conserva y la ejecución se detendrá en el paso «Preparar texturas y gas»: {reason}"
 }

@@ -6,7 +6,7 @@ import { t } from "../i18n";
 export type GasEntry = { file: string; size: [number, number, number]; frames: number };
 export type GasSource = (name: string) => Promise<{ entry: GasEntry; png: Blob }>;
 
-/** The daemon simulates what a design describes by numbers, once, which takes some seconds. */
+/** The daemon simulates what a design describes by numbers, once: seconds for a gas, up to a few minutes for what Blender throws. */
 export const daemonGas: GasSource = async (name) => {
   const route = "/production/vfx/gas/" + encodeURIComponent(name);
   const { entry } = await apiJson<{ entry: GasEntry }>(route);

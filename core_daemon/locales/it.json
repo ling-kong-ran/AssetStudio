@@ -2185,9 +2185,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} non accetta questi parametri: {names} (disponibili: {allowed})",
   "{field} 必须是数字": "{field} deve essere un numero",
   "decimate 需要 targetTriangles 或 ratio": "decimate richiede targetTriangles o ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "Il gas dell’effetto “{name}” non può ancora essere riprodotto su questo computer. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "I nomi dei punti esterni e dei punti di attivazione iniziano con una lettera minuscola e usano solo minuscole, cifre e trattini bassi, al massimo 24 caratteri: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Al momento questo computer non può simulare il gas. Il progetto viene creato come sempre; se contiene gas da simulare, il processo si ferma a «Preparare texture e gas»: {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Edge o Chrome non trovato. Installane uno",
   "贴图 {name} 没有画成：{reason}": "Impossibile disegnare la texture {name}: {reason}",
   "没有 {value} 这类素材，可用 {names}": "Il tipo di risorsa {value} non esiste; valori possibili: {names}",
@@ -3233,5 +3231,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Dopo la reimportazione il lato più lungo è {found} m; dovrebbe essere {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triangoli dopo la reimportazione: {found}; previsti: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Questo Blender non ha il modulo Python di OpenUSD (pxr), quindi le texture di occlusione ambientale (AO) nel file USD non sono state controllate",
-  "重新导入后没有任何看得见的网格": "Dopo la reimportazione non c’è alcuna mesh visibile"
+  "重新导入后没有任何看得见的网格": "Dopo la reimportazione non c’è alcuna mesh visibile",
+  "模拟抱成团的流体要用 Blender：{reason}": "Per simulare un fluido che resta unito serve Blender: {reason}",
+  "用 Blender 模拟流体": "Simulazione del fluido in Blender",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "Il fluido simulato dell’effetto «{name}» non può ancora essere riprodotto su questo computer. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Questo computer al momento non può simulare il fluido del progetto. Il progetto viene conservato e l’esecuzione si fermerà al passaggio «Preparare texture e gas»: {reason}"
 }

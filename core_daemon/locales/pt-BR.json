@@ -2185,9 +2185,7 @@
   "{op} 用不到这些参数：{names}（可用：{allowed}）": "{op} não aceita estes parâmetros: {names} (disponíveis: {allowed})",
   "{field} 必须是数字": "{field} deve ser um número",
   "decimate 需要 targetTriangles 或 ratio": "decimate precisa de targetTriangles ou ratio",
-  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "O gás do efeito “{name}” ainda não pode ser reproduzido neste computador. {reason}",
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Os nomes dos pontos externos e dos pontos de disparo começam com letra minúscula e usam apenas minúsculas, dígitos e sublinhados, com no máximo 24 caracteres: {names}",
-  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Este computador não consegue simular gás no momento. O design é feito normalmente; se tiver gás para simular, o processo para em \"Preparar texturas e gás\": {reason}",
   "没有找到 Edge 或 Chrome，请先安装其中一个": "Edge ou Chrome não encontrado. Instale um dos dois",
   "贴图 {name} 没有画成：{reason}": "Não foi possível desenhar a textura {name}: {reason}",
   "没有 {value} 这类素材，可用 {names}": "Não existe o tipo de recurso {value}; opções: {names}",
@@ -3233,5 +3231,9 @@
   "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Depois de importar de novo, o lado mais longo mede {found} m; deveria medir {expected} m",
   "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triângulos depois de importar de novo: {found}; esperados: {expected}",
   "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Este Blender não tem o módulo Python do OpenUSD (pxr), por isso as texturas de oclusão de ambiente (AO) do arquivo USD não foram verificadas",
-  "重新导入后没有任何看得见的网格": "Depois de importar de novo, não há nenhuma malha visível"
+  "重新导入后没有任何看得见的网格": "Depois de importar de novo, não há nenhuma malha visível",
+  "模拟抱成团的流体要用 Blender：{reason}": "Simular um fluido que se mantém unido requer o Blender: {reason}",
+  "用 Blender 模拟流体": "Simulação do fluido no Blender",
+  "特效「{name}」里模拟的流体在这台电脑上还不能播放。{reason}": "O fluido simulado do efeito “{name}” ainda não pode ser reproduzido neste computador. {reason}",
+  "这台电脑现在不能模拟方案里的流体。方案照常留着，会停在「准备贴图和气体」这一步：{reason}": "Este computador não consegue simular agora o fluido do projeto. O projeto é mantido e a execução vai parar na etapa “Preparar texturas e gás”: {reason}"
 }

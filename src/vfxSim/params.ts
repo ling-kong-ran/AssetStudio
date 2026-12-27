@@ -23,8 +23,6 @@ export type Physics = {
   air: { lift: number; life: number; drag: number };
   /** A second value of the same fluid: how much it is after each share of its own `life`, evenly spaced, and what that much of it is lifted by. */
   second?: { life: number; lift: number; course: number[] };
-  /** Only when the fluid is heavier than the air: up to which speed it hangs together, and the most of it that can be in the box (world units). */
-  heavy?: { cohesion: number; volume: number };
   swirl: { vorticity: number; reference: number; disturbance: number; disturbanceBlock: number; turbulence: number; turbulenceScale: number; turbulenceSpeed: number };
   solver: { cfl: number; maxSubsteps: number; vcycles: number; smooth: number; coarseSweeps: number };
 };
@@ -42,7 +40,7 @@ export function gridOf(physics: Physics, size: number): { dims: Vec3; dx: number
 /** Numbers of the course of the second value, as in kernels/common.wgsl. */
 export const COURSE = 64;
 /** Bytes of the uniform block of kernels/common.wgsl. */
-export const PARAMS = (11 + COURSE / 4) * 16;
+export const PARAMS = (10 + COURSE / 4) * 16;
 
 export function packParams(physics: Physics, dims: Vec3, dx: number, clock: Clock, downsample: number) {
   const s = physics.source, a = physics.air, w = physics.swirl, second = physics.second;
@@ -57,7 +55,6 @@ export function packParams(physics: Physics, dims: Vec3, dx: number, clock: Cloc
     a.lift, a.life, a.drag, physics.solver.cfl,
     w.vorticity, w.reference, w.disturbance, w.disturbanceBlock,
     w.turbulence, w.turbulenceScale, w.turbulenceSpeed, 0,
-    physics.heavy?.cohesion ?? 0, 0, 0, 0,
     second?.life ?? 0, second?.lift ?? 0, 0, 0,
     ...(second?.course ?? new Array<number>(COURSE).fill(0)),
   ]);
