@@ -16,7 +16,7 @@ export type VfxField = { optional?: boolean; help?: string } & (
   | { type: "rows"; fields: VfxFields; most: number }
   | { type: "variant"; options: Record<string, VfxFields> }
   | { type: "text" | "held"; most: number }
-  | { type: "flag" | "gradient" | "color" | "layer" | "phase" | "marker" | "texture" }
+  | { type: "flag" | "gradient" | "color" | "layer" | "phase" | "marker" | "body" | "texture" }
 );
 export type VfxFields = Record<string, VfxField>;
 export type VfxFormat = {
@@ -28,6 +28,8 @@ export type VfxFormat = {
   phase: VfxFields;
   /** A place outside the effect, and how it moves in the preview. */
   point: VfxFields;
+  /** A model outside the effect, what stands in for it and how that moves in the preview. */
+  body: VfxFields;
   layer: VfxFields;
   kinds: Record<string, VfxFields>;
   /** Engines with a player. */

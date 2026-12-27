@@ -304,6 +304,8 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
           ))}
         </div>, undefined, true);
     }
+    case "body":
+      return list(Object.keys(graph.design.bodies ?? {}).map((id) => ({ value: id, label: id })));
     case "texture":
       return list(Object.keys(graph.textures ?? {}).map((id) => ({ value: id, label: id })));
     case "points":

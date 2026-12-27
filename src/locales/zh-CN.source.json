@@ -4176,6 +4176,15 @@
       "src/workflow/StartForm.tsx"
     ]
   },
+  "作为外部模型 {body} 的角色": {
+    "text": "作为外部模型 {body} 的角色",
+    "params": [
+      "body"
+    ],
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "作为新场景加入": {
     "text": "作为新场景加入",
     "files": [
@@ -6716,6 +6725,12 @@
     "text": "加一个声音",
     "files": [
       "src/director/SoundFields.tsx"
+    ]
+  },
+  "加一个外部模型": {
+    "text": "加一个外部模型",
+    "files": [
+      "src/VfxComposer.tsx"
     ]
   },
   "加一个外部点": {
@@ -9986,6 +10001,50 @@
     "text": "外部服务",
     "files": [
       "src/workflow/WorkflowChart.tsx"
+    ]
+  },
+  "外部模型": {
+    "text": "外部模型",
+    "files": [
+      "src/VfxComposer.tsx",
+      "src/director/DirectorInspector.tsx",
+      "src/vfxLabels.ts"
+    ]
+  },
+  "外部模型 {body}": {
+    "text": "外部模型 {body}",
+    "params": [
+      "body"
+    ],
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "外部模型 {body} 关联的角色不存在": {
+    "text": "外部模型 {body} 关联的角色不存在",
+    "params": [
+      "body"
+    ],
+    "files": [
+      "src/viewport/stageContent.ts"
+    ]
+  },
+  "外部模型名称": {
+    "text": "外部模型名称",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
+  "外部模型是场景里的角色或道具，特效的图层贴在它的表面，或从它的表面出发，并随它的动作一起动。": {
+    "text": "外部模型是场景里的角色或道具，特效的图层贴在它的表面，或从它的表面出发，并随它的动作一起动。",
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "外部模型的表面": {
+    "text": "外部模型的表面",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "外部点": {
@@ -17074,6 +17133,12 @@
       "src/SfxStudio.tsx"
     ]
   },
+  "新外部模型的名称": {
+    "text": "新外部模型的名称",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
   "新外部点的名称": {
     "text": "新外部点的名称",
     "files": [
@@ -21839,6 +21904,16 @@
       "src/AssetLibrary.tsx"
     ]
   },
+  "特效没有外部模型 {body}，可用：{names}。": {
+    "text": "特效没有外部模型 {body}，可用：{names}。",
+    "params": [
+      "body",
+      "names"
+    ],
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "特效没有外部点 {point}，可用：{names}。": {
     "text": "特效没有外部点 {point}，可用：{names}。",
     "params": [
@@ -22214,6 +22289,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "用预览里的替身": {
+    "text": "用预览里的替身",
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "由中心向外": {
     "text": "由中心向外",
     "files": [
@@ -22236,6 +22317,12 @@
     "text": "由流体带动",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "由游戏给出的模型，例如角色或道具。形体图层可以贴在它的表面，粒子可以从它的表面出发。这里写的形体和运动只用于预览。": {
+    "text": "由游戏给出的模型，例如角色或道具。形体图层可以贴在它的表面，粒子可以从它的表面出发。这里写的形体和运动只用于预览。",
+    "files": [
+      "src/VfxComposer.tsx"
     ]
   },
   "电影逆光": {
@@ -22919,6 +23006,12 @@
       "src/presets.tsx"
     ]
   },
+  "离表面的距离": {
+    "text": "离表面的距离",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "种类": {
     "text": "种类",
     "files": [
@@ -23261,6 +23354,12 @@
     "text": "站到地面",
     "files": [
       "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "站立的人": {
+    "text": "站立的人",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "笔刷大小": {
@@ -25375,6 +25474,12 @@
       "src/VfxComposer.tsx"
     ]
   },
+  "设计里已经没有这个外部模型，请移除绑定": {
+    "text": "设计里已经没有这个外部模型，请移除绑定",
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "设计里已经没有这个外部点，请移除绑定": {
     "text": "设计里已经没有这个外部点，请移除绑定",
     "files": [
@@ -26382,6 +26487,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "身高": {
+    "text": "身高",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "躯干": {
     "text": "躯干",
     "files": [
@@ -26861,8 +26972,8 @@
       "src/workflow/StartForm.tsx"
     ]
   },
-  "还有图层、触发点或外部点在这一段里": {
-    "text": "还有图层、触发点或外部点在这一段里",
+  "还有图层、触发点、外部点或外部模型在这一段里": {
+    "text": "还有图层、触发点、外部点或外部模型在这一段里",
     "files": [
       "src/VfxComposer.tsx"
     ]
@@ -28751,8 +28862,8 @@
       "src/vfxLabels.ts"
     ]
   },
-  "阶段、触发点与外部点": {
-    "text": "阶段、触发点与外部点",
+  "阶段、触发点与外部内容": {
+    "text": "阶段、触发点与外部内容",
     "files": [
       "src/VfxComposer.tsx"
     ]

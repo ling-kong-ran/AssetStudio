@@ -8180,8 +8180,8 @@
       "core_daemon/production.py"
     ]
   },
-  "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": {
-    "text": "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}",
+  "外部点、外部模型和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": {
+    "text": "外部点、外部模型和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}",
     "params": [
       "names"
     ],
@@ -15277,12 +15277,33 @@
       "core_daemon/vfx_library.py"
     ]
   },
+  "特效「{id}」没有外部模型 {body}，可用：{names}。": {
+    "text": "特效「{id}」没有外部模型 {body}，可用：{names}。",
+    "params": [
+      "body",
+      "id",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/manifest.py"
+    ]
+  },
   "特效「{id}」没有外部点 {point}，可用：{names}。": {
     "text": "特效「{id}」没有外部点 {point}，可用：{names}。",
     "params": [
       "id",
       "names",
       "point"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/manifest.py"
+    ]
+  },
+  "特效「{name}」的外部模型 {bodies} 没有绑定到角色，画面上是设计里的替身。": {
+    "text": "特效「{name}」的外部模型 {bodies} 没有绑定到角色，画面上是设计里的替身。",
+    "params": [
+      "bodies",
+      "name"
     ],
     "files": [
       "core_daemon/scene_design/engines/manifest.py"
@@ -19861,6 +19882,15 @@
     "text": "返工选中的件",
     "files": [
       "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
+  "还不能导出到游戏引擎：图层 {names} 在外部模型的表面上，引擎里的播放器还不支持。先隐藏或删掉这些图层再导出。": {
+    "text": "还不能导出到游戏引擎：图层 {names} 在外部模型的表面上，引擎里的播放器还不支持。先隐藏或删掉这些图层再导出。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "还没有可供确认的候选图": {
