@@ -68,6 +68,25 @@ test("从头重建用的是那次运行的工作流，不是现在选的；不�
   await expect(page.getByRole("group", { name: "这次要做什么" })).toContainText("新建特效");
 });
 
+test("不能接着做的运行不算进行中：有别的在做就看别的，停掉以后就不再打开它", async ({ page }) => {
+  const fake = new Fake(STANDARD), now = Date.now() / 1000;
+  const gone = { fits: false, unfit: "这个客户端没有它用的工作流", stages: [], nodes: [], status: "waiting_human", pending: 1 };
+  fake.runs = [fake.run("gone", "vfx.gone", { ...gone, title: "旧的", updatedAt: now }), fake.run("going", "vfx.standard", { title: "新的", updatedAt: now - 60 })];
+  await open(page, fake, "特效工坊");
+  const steps = page.getByRole("list", { name: "工作流进度" }), group = page.getByRole("group", { name: "这次任务不能接着做" });
+  await expect(steps).toContainText("制作", { timeout: SLOW });
+  const tasks = page.getByRole("button", { name: "工作流任务" });
+  await expect(tasks).toContainText("1");
+  await tasks.click();
+  await page.getByRole("menuitem", { name: /旧的.*不能接着做/ }).click();
+  await group.getByRole("button", { name: "停止" }).click();
+  await expect.poll(() => fake.runs.find((run) => run.id === "gone")!.status).toBe("cancelled");
+  await expect(group.getByRole("button", { name: "停止" })).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭进度条" }).click();
+  await expect(group).toHaveCount(0);
+  await expect(steps).toContainText("制作");
+});
+
 test("审批方式按工作流保存", async ({ page }) => {
   const fake = new Fake(STANDARD);
   await open(page, fake, "特效工坊");

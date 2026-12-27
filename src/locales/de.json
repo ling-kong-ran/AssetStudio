@@ -4686,5 +4686,7 @@
   "用到这些材质的部件会重新上材质": "Teile mit diesen Materialien erhalten ihre Oberfläche neu",
   "按建议改材质": "Wie vorgeschlagen ändern",
   "表面细节也会变": "Oberflächendetails ändern sich ebenfalls",
-  "复核建议改的材质": "Materialien, die laut Prüfung geändert werden sollten"
+  "复核建议改的材质": "Materialien, die laut Prüfung geändert werden sollten",
+  "不能接着做": "Kann nicht fortgesetzt werden",
+  "停下来，不再留在进行中的任务里": "Beenden, damit er nicht mehr unter den laufenden Aufträgen steht"
 }

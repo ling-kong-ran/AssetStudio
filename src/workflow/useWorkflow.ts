@@ -22,6 +22,8 @@ import type {
 
 const ACTIVE: readonly RunStatus[] = ["queued", "running", "waiting_human", "waiting_children", "interrupted"];
 export const isActiveStatus = (s: RunStatus | undefined | null) => !!s && ACTIVE.includes(s);
+/** Whether a run goes on or can: one that this version of the app cannot carry out keeps the status it was left with. */
+export const goesOn = (run: Pick<WorkflowRunSummary, "status" | "fits">) => isActiveStatus(run.status) && run.fits;
 
 const LONG_POLL_S = 20;
 const MIN_REFETCH_GAP_MS = 500;
@@ -55,11 +57,11 @@ function writeDismissed(ids: string[]) {
   try { sessionStorage.setItem(DISMISSED_KEY, JSON.stringify(ids.slice(-50))); } catch { /* private mode */ }
 }
 
-/** The run to show on opening a workshop: the newest active one, else a recent finished one that was not dismissed. */
+/** The run to show on opening a workshop: the newest one that goes on, else a recent other one that was not dismissed. */
 export function pickRun(runs: WorkflowRunSummary[], now = Date.now() / 1000): WorkflowRunSummary | null {
   const dismissed = new Set(readDismissed());
   const sorted = [...runs].sort((a, b) => b.updatedAt - a.updatedAt);
-  const live = sorted.find((r) => isActiveStatus(r.status));
+  const live = sorted.find(goesOn);
   if (live) return live;
   return sorted.find((r) => !dismissed.has(r.id) && now - r.updatedAt < RECENT_MS / 1000) ?? null;
 }
@@ -182,7 +184,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
           let preferred: string | null = null;
           try { preferred = sessionStorage.getItem(projectDraftKey("asset-studio.run." + domain)); } catch { /* optional */ }
           const runs = await workflowApi.runs(domain, preferred ? 150 : 12);
-          const found = runs.find(r => r.id === preferred && isActiveStatus(r.status)) ?? (first ? pickRun(runs) : null);
+          const found = runs.find(r => r.id === preferred && goesOn(r)) ?? (first ? pickRun(runs) : null);
           if (ctl.signal.aborted) return;
           first = false; // only a look that was answered counts: the daemon may still be starting
           setOffline(false);

@@ -1,8 +1,8 @@
-import { CircleAlert, Play, RotateCcw } from "lucide-react";
+import { CircleAlert, Play, RotateCcw, Square } from "lucide-react";
 import { useT } from "../i18n";
 import { EndRunButton, RestartPaid } from "./RunControls";
 import { GateBar } from "./StageApprovalBar";
-import type { WorkflowController } from "./useWorkflow";
+import { isActiveStatus, type WorkflowController } from "./useWorkflow";
 
 /** A run that stopped without finishing: interrupted by a restart, failed, cancelled, or one this app cannot go on with.
  *  Progress is kept. */
@@ -24,6 +24,8 @@ export default function RecoverBar({ wf }: { wf: WorkflowController }) {
         {run.unfit && <span className="wf-list-line">{run.unfit}</span>}
       </>}>
       <EndRunButton wf={wf} />
+      {run.unfit && isActiveStatus(run.status) && <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy} title={t("停下来，不再留在进行中的任务里")}
+        onClick={() => void wf.cancel()}><Square className="i" />{t("停止")}</button>}
       {run.paid ? <RestartPaid wf={wf} label={run.ended ? t("重新开始") : t("从头重建")} primary={run.ended} />
         : <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy || !run.restartable}
           onClick={() => void wf.restart()}><RotateCcw className="i" />{t("从头重建")}</button>}

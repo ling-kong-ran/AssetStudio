@@ -3,7 +3,7 @@ import { Workflow } from "lucide-react";
 import { useT } from "../i18n";
 import { MenuButton, type MenuEntry } from "../shell/Menu";
 import { workflowApi } from "./api";
-import { isActiveStatus } from "./useWorkflow";
+import { goesOn, isActiveStatus } from "./useWorkflow";
 import { loadDefinitions } from "./definitions";
 import type { RunStatus, WorkflowDefinition, WorkflowDomain, WorkflowRunSummary } from "./types";
 import { WORKSHOPS, workshopName } from "./workshops";
@@ -19,14 +19,14 @@ interface Rows {
   load?: WorkflowRunSummary["workers"];
 }
 
-/** Newest first, what goes on before what has ended. */
+/** Newest first, what goes on before what has ended. One that cannot go on here stays among those until a person ends it. */
 function arranged(runs: WorkflowRunSummary[]): Rows {
   const all = [...runs].sort((a, b) => b.updatedAt - a.updatedAt);
-  const active = all.filter((r) => isActiveStatus(r.status));
+  const active = all.filter(goesOn);
   const now = Date.now() / 1000;
   return {
     active, later: [],
-    recent: all.filter((r) => !isActiveStatus(r.status) && now - r.updatedAt < RECENT_S),
+    recent: all.filter((r) => !goesOn(r) && (isActiveStatus(r.status) || now - r.updatedAt < RECENT_S)),
     load: active.find((r) => r.workers)?.workers,
   };
 }
@@ -82,7 +82,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
     interrupted: t("已中断"), completed: t("已完成"), failed: t("失败"), cancelled: t("已停止"),
   } as Record<RunStatus, string>)[s] ?? s;
 
-  const active = (runs ?? []).filter((r) => isActiveStatus(r.status));
+  const active = (runs ?? []).filter(goesOn);
   const waiting = active.filter((r) => r.pending > 0 || r.status === "waiting_human" || r.status === "interrupted");
 
   // The name of the app's own workflow says nothing the workshop's does not.
@@ -91,7 +91,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
     label: r.title || workshopName(r.domain),
     meta: [workshopName(r.domain), other(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
       r.status === "queued" && r.workers && r.workers.active >= r.workers.limit && r.workers.pending > 0 ? t("并发已满") : null,
-      r.status === "completed" && r.passed === false ? t("未达标") : status(r.pending > 0 ? "waiting_human" : r.status)]
+      r.status === "completed" && r.passed === false ? t("未达标") : isActiveStatus(r.status) && !r.fits ? t("不能接着做") : status(r.pending > 0 ? "waiting_human" : r.status)]
       .filter(Boolean).join(" · "),
     onSelect: () => onOpen(r),
   });

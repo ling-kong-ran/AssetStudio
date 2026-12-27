@@ -4801,5 +4801,7 @@
   "用到这些材质的部件会重新上材质": "Las piezas que usan estos materiales recibirán de nuevo su superficie",
   "按建议改材质": "Cambiar según la sugerencia",
   "表面细节也会变": "también cambia el detalle de la superficie",
-  "复核建议改的材质": "Materiales que la revisión sugiere cambiar"
+  "复核建议改的材质": "Materiales que la revisión sugiere cambiar",
+  "不能接着做": "No puede continuar",
+  "停下来，不再留在进行中的任务里": "Detenerlo para que deje de figurar entre los trabajos en curso"
 }

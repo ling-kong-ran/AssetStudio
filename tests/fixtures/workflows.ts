@@ -85,8 +85,8 @@ export class Fake {
     }
     if (path === "/workflow/runs") {
       const domain = url.searchParams.get("domain");
-      const project = req.headers()["x-studio-project"];
-      return json({ runs: this.runs.filter((r) => (!domain || r.domain === domain) && (!r.projectId || r.projectId === project)) });
+      const project = req.headers()["x-studio-project"];  // none until the page has read the projects: then it is the one in use
+      return json({ runs: this.runs.filter((r) => (!domain || r.domain === domain) && (!r.projectId || !project || r.projectId === project)) });
     }
     const old = path.match(/^\/workflow\/runs\/([^/]+)\/again$/);
     if (old && req.method() === "POST") {
@@ -95,6 +95,8 @@ export class Fake {
       this.runs.unshift(run);
       return json({ run });
     }
+    const stopped = path.match(/^\/workflow\/runs\/([^/]+)\/cancel$/);
+    if (stopped) return json({ run: Object.assign(this.runs.find((r) => r.id === stopped[1])!, { status: "cancelled", pending: 0, interrupts: [] }) });
     const told = path.match(/^\/workflow\/runs\/([^/]+)\/resume$/);
     if (told) {
       this.answers.push(req.postDataJSON());
