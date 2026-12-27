@@ -245,8 +245,13 @@ def test_an_effect_brings_the_gas_it_shows_and_no_other(slug, tmp_path, monkeypa
     monkeypatch.setattr(gas, "_folder", [tmp_path])
     monkeypatch.setattr(gas, "simulate", simulate)
     folder = preset_store.BUNDLED / vfx_library.FAMILY / slug
-    names = compile_design(json.loads((folder / "payload.json").read_text(encoding="utf-8"))).header["gases"]
-    assert {path.stem for path in folder.glob("gas/*")} == set(names) and gas.missing(names) == []
+    design = json.loads((folder / "payload.json").read_text(encoding="utf-8"))
+    names = compile_design(design).header["gases"]
+    fluids = {layer["id"]: gas.name_of(gas.job(layer["size"], layer["field"])) for layer in design["layers"]
+              if layer["kind"] == "volume" and layer["field"]["type"] == "simulated"}
+    moving = {fluids[layer["carriedBy"]] for layer in design["layers"] if layer.get("carriedBy")}  # their speed is needed as well
+    assert {path.name for path in folder.glob("gas/*")} == {f"{name}{gas.PNG}" for name in names} | {f"{name}{gas.FLOW}" for name in moving}
+    assert gas.missing(names) == []
     for name in names:
         entry = gas.known(name)
         x, y, z = entry["size"]

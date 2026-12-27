@@ -22231,6 +22231,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "由流体带动": {
+    "text": "由流体带动",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "电影逆光": {
     "text": "电影逆光",
     "files": [
@@ -23353,6 +23359,12 @@
     "text": "第一个镜头从 0 开始",
     "files": [
       "src/scene/shots.ts"
+    ]
+  },
+  "第二种成分": {
+    "text": "第二种成分",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "等 {n} 件": {
@@ -28838,6 +28850,12 @@
   },
   "随时间变色": {
     "text": "随时间变色",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "随时间的多少": {
+    "text": "随时间的多少",
     "files": [
       "src/vfxLabels.ts"
     ]

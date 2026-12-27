@@ -64,8 +64,9 @@ def _cone(axis, degrees, gen):
     return curves.rotate(curves.quat_up_to(axis), local)
 
 
-def simulate(layer, gen, births, origin, turn, scale, events=None):
-    """States by age: dict of arrays [age, particle, ...], plus the age at which each particle first lands."""
+def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None):
+    """States by age: dict of arrays [age, particle, ...], plus the age at which each particle first lands. `air_at`: how fast the
+    air moves at these places and frames, where it does not stand still."""
     n = len(births)
     local, outward = _start(layer["area"], gen, n)
     life = np.maximum(1, np.round(_span(layer["life"], gen, n) * FPS)).astype(int)
@@ -120,7 +121,8 @@ def simulate(layer, gen, births, origin, turn, scale, events=None):
                 flat = rel * [1, 0, 1]
                 r = np.linalg.norm(flat, axis=1, keepdims=True)
                 a -= whirl["pull"] * flat / np.maximum(r, 1e-6)
-            v = np.where(resting[:, None], 0, (v + a * dt) * decay)
+            blow = 0 if air_at is None else air_at(p, births + age + sub / STEPS)
+            v = np.where(resting[:, None], 0, blow + (v - blow + a * dt) * decay)
             q = p + v * dt
             if whirl:
                 # The orbit is a direct turn about the axis: it neither gains nor loses radius.

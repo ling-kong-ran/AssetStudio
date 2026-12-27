@@ -17,6 +17,8 @@ struct Params {
   swirl: vec4<f32>,     // vorticity confinement, value from which swirls act fully, disturbance (world/s^2), its block (world)
   turb: vec4<f32>,      // turbulence (world/s^2), scale (world), drift speed (world/s), unused
   heavy: vec4<f32>,     // speed up to which matter hangs together (world/s), unused
+  second: vec4<f32>,    // the second value: life (s, 0 there is none), lift (world/s^2 where it is 1), unused
+  course: array<vec4<f32>, 16>, // how much it is after each share of that life, evenly spaced
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -29,6 +31,20 @@ fn in_grid(i: vec3<i32>) -> bool {
 
 fn unit(c: i32) -> vec3<i32> {
   return vec3<i32>(select(0, 1, c == 0), select(0, 1, c == 1), select(0, 1, c == 2));
+}
+
+// What the second value of a fluid is that left the source `age` seconds ago.
+fn course(age: f32) -> f32 {
+  if (P.second.x <= 0.0 || age >= P.second.x) { return 0.0; }
+  let at = max(age, 0.0) / P.second.x * 63.0;
+  let i = i32(at);
+  let j = min(i + 1, 63);
+  return mix(P.course[i / 4][i % 4], P.course[j / 4][j % 4], at - f32(i));
+}
+
+// The two values of a cell: the scalars keep the first, how much fluid there is, and that times its age.
+fn values(s: vec4<f32>) -> vec2<f32> {
+  return vec2<f32>(s.x, select(0.0, s.y * course(s.z / max(s.y, 1e-5)), s.y > 1e-5));
 }
 
 // Scalars: zero outside the open faces, clamped at the floor.

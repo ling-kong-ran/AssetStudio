@@ -58,7 +58,7 @@ from core_daemon.vfx import gas, stage
 gas.CELLS, gas.PICTURES, gas.EMULATED = 14000, (8, 8), True
 stage.COMPUTE = dict(headless=False, args=["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader"])
 size, fields = json.load(sys.stdin)
-np.savez(sys.argv[1], **{name: np.stack(gas.simulate(gas.job(size, field))) for name, field in fields.items()})
+np.savez(sys.argv[1], **{name: gas.simulate(gas.job(size, field)).value for name, field in fields.items()})
 """
 
 

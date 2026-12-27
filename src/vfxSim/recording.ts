@@ -27,11 +27,22 @@ export async function noCard(emulated: boolean) {
   }
 }
 
+/** Cells of a voxel of the pictures and of one of the flow, along each side. */
+const VOXEL = 2, FLOW = 4;
+
+/** One of four numbers of every voxel, 65535 for 1. */
+function channel(from: Float32Array, which: number) {
+  const out = new Uint16Array(from.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = Math.min(1, Math.max(0, from[i * 4 + which])) * 65535;
+  return out;
+}
+
 /**
- * Runs one gas and hands every picture to `put`: the value of each voxel, 65535 for 1, x fastest, then y, then z. A loop hands over
- * `overlap` pictures more, which the daemon blends into its beginning.
+ * Runs one gas and hands every picture to `put`, x fastest, then y, then z: the value of each voxel, 65535 for 1, the second one in
+ * the same way if the fluid has it, then the velocity along x, y and z (world units per second, 32-bit floats) in voxels twice as long.
+ * A loop hands over `overlap` pictures more, which the daemon blends into its beginning.
  */
-export async function recordGas(job: GasJob, put: (frame: number, voxels: Uint16Array<ArrayBuffer>) => Promise<void>) {
+export async function recordGas(job: GasJob, put: (frame: number, picture: Blob) => Promise<void>) {
   const { physics, cells, grid } = job;
   const { device, adapter } = await card(cells, job.emulated);
   try {
@@ -39,17 +50,16 @@ export async function recordGas(job: GasJob, put: (frame: number, voxels: Uint16
     const solver = new (physics.heavy ? MatterSolver : GasSolver)(device, kernels, physics, cells);
     try {
       await kernels.compile(solver.names);
-      if (grid.some((n, i) => n * 2 !== solver.dims[i])) throw new Error(`Grid ${solver.dims.join("x")} does not fit pictures of ${grid.join("x")}`);
+      if (grid.some((n, i) => n * VOXEL !== solver.dims[i])) throw new Error(`Grid ${solver.dims.join("x")} does not fit pictures of ${grid.join("x")}`);
       let substeps = 0;
       for (let i = Math.round(physics.warmup * physics.fps); i > 0; i--) substeps += (await solver.advance()).substeps;
       const count = physics.frames + (physics.loop ? physics.overlap : 0);
       for (let frame = 0; frame < count; frame++) {
         // Before the first step there is only still air to see.
         substeps += (await solver.advance()).substeps;
-        const value = await solver.readValue(2);
-        const out = new Uint16Array(value.length);
-        for (let i = 0; i < out.length; i++) out[i] = Math.min(1, Math.max(0, value[i])) * 65535;
-        await put(frame, out);
+        const values = await solver.read("values", VOXEL), flow = await solver.read("flow", FLOW);
+        const way = new Float32Array((flow.length / 4) * 3).map((_, i) => flow[Math.floor(i / 3) * 4 + (i % 3)]);
+        await put(frame, new Blob([channel(values, 0), ...(physics.second ? [channel(values, 1)] : []), way]));
       }
       return { frames: count, substeps, adapter: `${adapter.vendor} ${adapter.architecture}`.trim() };
     } finally {

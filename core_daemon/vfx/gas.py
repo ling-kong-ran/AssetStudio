@@ -13,9 +13,10 @@ import json
 import math
 import threading
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from .. import headless
 from ..const import const
@@ -23,6 +24,7 @@ from ..i18n import tr
 from ..presets import store as preset_store
 from ..store import Problem, default_root
 from ..workflow import procs
+from . import curves
 
 VERSION = 2  # part of every name: raise it when the same numbers would give another picture
 CELLS = 3_300_000  # simulated cells in the box, eight for every stored voxel
@@ -31,6 +33,8 @@ PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a 
 RATE = 40  # pictures per second as long as they fit
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
+COURSE = 64  # numbers of the course of a second substance, as in src/vfxSim/params.ts
+PNG, FLOW = ".png", ".flow.png"  # what is kept of a simulation: its pictures, and how fast the fluid moves in them
 EMULATED = False  # whether the processor may imitate a missing graphics card: only for a handful of cells, as in the tests
 
 _known: dict[str, dict] = {}
@@ -38,6 +42,14 @@ _folder: list[Path] = []
 _running = threading.Lock()
 _asking = threading.Lock()  # apart from the above: whether there is a card is known while a simulation runs
 _card: list[str] = []
+
+
+class Recording(NamedTuple):
+    """What the solver hands over: arrays [picture, z, y, x], with the pictures by which a loop runs over its end."""
+
+    value: np.ndarray  # 16 bits, 65535 for 1
+    second: np.ndarray | None  # the same of the second substance
+    flow: np.ndarray  # [..., 3] m/s along x, y and z, in voxels twice as long
 
 
 def attach(root: Path) -> None:
@@ -65,7 +77,8 @@ def job(size, field) -> dict:
     fastest = max(math.hypot(*field["velocity"]) + field["outward"], math.sqrt(2 * abs(field["lift"]) * size[1]), 0.5)
     # Long enough for the gas to cross the box a few times.
     warmup = min(4.0, max(0.4, 2.5 * max(size) / fastest)) if steady else 0
-    fed = min(field["life"], warmup + 2 * field["seconds"] if steady else field["open"] * field["seconds"])
+    second = field.get("second")
+    fed = min(max(field["life"], second["life"] if second else 0), warmup + 2 * field["seconds"] if steady else field["open"] * field["seconds"])
     longest, sides = cells(size, _poured(size, field, fed) / math.prod(size) if heavy else 0)
     return dict(cells=longest, grid=[n // 2 for n in sides], physics=dict(
         domain=list(size), fps=pictures / field["seconds"], frames=pictures, loop=steady, overlap=OVERLAP if steady else 0,
@@ -75,6 +88,8 @@ def job(size, field) -> dict:
                     noiseScale=field["grain"], velocity=list(field["velocity"]), radial=field["outward"], expansion=field["swell"],
                     end=-1 if steady else field["open"] * field["seconds"]),
         air=dict(lift=field["lift"], life=field["life"], drag=field["drag"]),
+        **(dict(second=dict(life=second["life"], lift=second["lift"],
+                            course=[round(float(v), 5) for v in curves.curve(second["amount"], np.linspace(0, 1, COURSE))])) if second else {}),
         swirl=dict(vorticity=0.2, reference=0.6, disturbance=0.25 * swirl["strength"], disturbanceBlock=0.3 * swirl["size"],
                    turbulence=swirl["strength"], turbulenceScale=swirl["size"], turbulenceSpeed=0.5),
         **(dict(heavy=dict(cohesion=field["cohesion"], volume=_poured(size, field, fed, 2 * max(size) / longest))) if heavy else {}),
@@ -126,59 +141,101 @@ def known(name: str) -> dict | None:
 
 def png(name: str) -> bytes:
     """The pictures of a remembered gas, simulated now if this computer has not done it before."""
-    if ours := _shipped(name):
-        return ours.read_bytes()
-    path = folder() / f"{name}.png"
+    return _kept(name, PNG).read_bytes()
+
+
+def flow(name: str) -> np.ndarray:
+    """How fast a remembered fluid moves in every picture, [picture, y, z, x, 3] in m/s, simulated now like its pictures."""
+    x, y, z = (n // 2 for n in _known[name]["grid"])
+    with Image.open(_kept(name, FLOW)) as im:
+        way, fastest = np.asarray(im, "f4") / 127.5 - 1, float(im.text["fastest"])
+    return (np.sign(way) * way * way * fastest).reshape(-1, y, z, x, 3)
+
+
+def speed_at(flow: np.ndarray, moment: np.ndarray, places: np.ndarray) -> np.ndarray:
+    """The speeds in between: at pictures `moment` and places [n, 3] of the box, each from 0 to 1 along x, y and z."""
+    pictures, y, z, x = flow.shape[:4]
+    at = np.concatenate([moment[:, None], np.clip(places[:, [1, 2, 0]] * (y, z, x) - 0.5, 0, None)], 1)
+    top = np.array([pictures, y, z, x]) - 1
+    low = np.minimum(np.floor(at).astype(int), top)
+    share = np.minimum(at - low, 1)
+    out = np.zeros((len(at), 3))
+    for corner in range(16):
+        side = np.array([corner >> k & 1 for k in range(4)])
+        weight = np.prod(np.where(side, share, 1 - share), axis=1)
+        out += weight[:, None] * flow[tuple(np.minimum(low + side, top).T)]
+    return out
+
+
+def _kept(name: str, end: str) -> Path:
+    if ours := _shipped(name, end):
+        return ours
+    path = folder() / f"{name}{end}"
     if not path.is_file():
         with procs.turn(_running):
             if not path.is_file():
                 run = _known[name]
-                keep(name, pictures(run, simulate(run)))
+                recording = simulate(run)
+                keep(name, pictures(run, recording), *speeds(run, recording))
     path.touch()
-    return path.read_bytes()
+    return path
 
 
-def keep(name: str, atlas: np.ndarray) -> None:
-    path = folder() / f"{name}.png"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = io.BytesIO()
-    Image.fromarray(atlas).save(data, "PNG", compress_level=5)
-    part = path.with_suffix(".part")
-    part.write_bytes(data.getvalue())
-    part.replace(path)
-    rows = sorted(((p.stat().st_mtime, p.stat().st_size, p) for p in path.parent.glob("simulated_*.png") if p != path), reverse=True)
-    held, keep = path.stat().st_size, const("disk.gas")  # the ones used longest ago go first
+def keep(name: str, atlas: np.ndarray, way: np.ndarray, fastest: float) -> None:
+    said = PngImagePlugin.PngInfo()
+    said.add_text("fastest", f"{fastest:g}")
+    ours = {folder() / f"{name}{FLOW}": (way, said), folder() / f"{name}{PNG}": (atlas, None)}
+    folder().mkdir(parents=True, exist_ok=True)
+    for path, (picture, words) in ours.items():
+        part = path.with_suffix(".part")
+        Image.fromarray(picture).save(part, "PNG", compress_level=5, pnginfo=words)
+        part.replace(path)
+    rows = sorted(((p.stat().st_mtime, p.stat().st_size, p) for p in folder().glob("simulated_*.png") if p not in ours), reverse=True)
+    held, keep = sum(path.stat().st_size for path in ours), const("disk.gas")  # the ones used longest ago go first
     for _, size, old in rows:
         held += size
         if held > keep:
             old.unlink(missing_ok=True)
 
 
-def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
-    """What the gas is worth in every picture [z][y][x] as the atlas players read: lines of X within Z, pictures below each
-    other. Red is for a layer that shines and green for one that is lit, blue is what reaches a voxel of the key light."""
-    physics = run["physics"]
-    x, y, z = run["grid"]
-    count, over = physics["frames"], physics["overlap"]
-    gas = np.stack(frames).astype("f4") / 65535
+def _closed(run: dict, taken: np.ndarray) -> np.ndarray:
+    """The pictures of a run without those beyond its end, into whose beginning a loop runs instead, with its first one again at the end."""
+    count, over = run["physics"]["frames"], run["physics"]["overlap"]
+    out = taken[:count].astype("f4")
     for i in range(over):
         near = (i + 0.5) / over
-        gas[i] = gas[i] * near + gas[count + i] * (1 - near)
-    gas = gas[:count]
+        out[i] = out[i] * near + taken[count + i] * (1 - near)
+    return np.concatenate([out, out[:1]]) if run["physics"]["loop"] else out
+
+
+def speeds(run: dict, recording: Recording) -> tuple[np.ndarray, float]:
+    """How fast the fluid moves, laid out like its pictures: red, green and blue along x, y and z, 0 in the middle, as the root of
+    their share of the fastest of all, which comes with it in m/s. So slow ones are kept more finely."""
+    way = _closed(run, recording.flow)
+    x, y, z = (n // 2 for n in run["grid"])
+    fastest = max(float(np.abs(way).max()), 1e-3)
+    held = np.sign(way) * np.sqrt(np.abs(way) / fastest)
+    return ((held + 1) * 127.5 + 0.5).astype("uint8").transpose(0, 2, 1, 3, 4).reshape(-1, z * x, 3), fastest
+
+
+def pictures(run: dict, recording: Recording) -> np.ndarray:
+    """What the gas is worth in every picture as the atlas players read: lines of X within Z, pictures below each other. Red is for a
+    layer that shines and green for one that is lit, which are two substances or the same, blue is what reaches a voxel of the key light."""
+    x, y, z = run["grid"]
 
     # What leaves the box thins out before it reaches a side, or the side would show as a cut.
     def side(n, both):
         way = np.minimum(np.arange(n), n - 1 - np.arange(n)) if both else n - 1 - np.arange(n)
         return np.clip(way / min(FADE, n / 4), 0, 1) ** 1.5
 
-    gas *= (side(z, True)[:, None, None] * side(y, False)[None, :, None] * side(x, True)[None, None, :])[None].astype("f4")
-    if physics["loop"]:
-        gas = np.concatenate([gas, gas[:1]])
-    return np.concatenate([_lit(picture).reshape(y, z * x, 3) for picture in gas])
+    within = (side(z, True)[:, None, None] * side(y, False)[None, :, None] * side(x, True)[None, None, :])[None].astype("f4") / 65535
+    shines = _closed(run, recording.value) * within
+    lit = shines if recording.second is None else _closed(run, recording.second) * within
+    return np.concatenate([_lit(*both).reshape(y, z * x, 3) for both in zip(shines, lit)])
 
 
-def _lit(gas: np.ndarray) -> np.ndarray:
-    """One picture [z][y][x] as [y][z][x][3], with the key light from above and one side worked out."""
+def _lit(shines: np.ndarray, gas: np.ndarray) -> np.ndarray:
+    """One picture [z][y][x] as [y][z][x][3], with the key light from above and one side worked out for what is lit."""
     z, y, x = gas.shape
     step = 15.36 / x  # how much a full voxel takes from the light, the same over the whole box at every size
     depth = np.zeros_like(gas)
@@ -187,7 +244,7 @@ def _lit(gas: np.ndarray) -> np.ndarray:
         depth[:-1, row, 1:] = 0.5 * (previous[:-1, 1:] + previous[1:, :-1])
     edge = np.clip(gas / 0.046, 0, 1)
     light = np.exp(-depth) * edge * edge * (3 - 2 * edge)
-    return (np.clip(np.stack([gas, gas, light], axis=-1), 0, 1) * 255 + 0.5).astype("uint8").transpose(1, 0, 2, 3)
+    return (np.clip(np.stack([shines, gas, light], axis=-1), 0, 1) * 255 + 0.5).astype("uint8").transpose(1, 0, 2, 3)
 
 
 def at_sides(name: str) -> float:
@@ -195,7 +252,7 @@ def at_sides(name: str) -> float:
     Looks where the fade towards the side begins."""
     x, y, z = _known[name]["grid"]
     with Image.open(io.BytesIO(png(name))) as im:
-        gas = np.asarray(im)[..., 0].reshape(-1, y, z, x)
+        gas = np.asarray(im)[..., :2].max(-1).reshape(-1, y, z, x)
     i, k = min(FADE, x // 4), min(FADE, z // 4)
     sides = np.concatenate([side.reshape(-1) for side in (gas[..., i], gas[..., -1 - i], gas[:, :, k], gas[:, :, -1 - k])])
     return float((sides > 25).mean())
@@ -235,9 +292,9 @@ def _computed(work, limit: str):
         raise headless.problem(exc, 502, tr("气体模拟没有完成：{reason}", reason=str(exc).splitlines()[0]), "VFX_GAS") from exc
 
 
-def _shipped(name: str) -> Path | None:
+def _shipped(name: str, end: str = PNG) -> Path | None:
     """The recording that came with a finished effect of the app, which shows on any computer."""
-    return next(preset_store.BUNDLED.glob(f"vfx/*/gas/{name}.png"), None)
+    return next(preset_store.BUNDLED.glob(f"vfx/*/gas/{name}{end}"), None)
 
 
 def missing(names) -> list[str]:
@@ -245,17 +302,19 @@ def missing(names) -> list[str]:
     return [name for name in names if name in _known and not _shipped(name) and not (folder() / f"{name}.png").is_file()]
 
 
-def simulate(run: dict) -> list[np.ndarray]:
-    """Every picture of the run from the page's gas solver. Needs a graphics card the browser may compute on."""
+def simulate(run: dict) -> Recording:
+    """The run from the page's solver. Needs a graphics card the browser may compute on."""
     from .stage import ORIGIN
 
     x, y, z = run["grid"]
     physics = run["physics"]
-    got: dict[int, np.ndarray] = {}
+    voxels, got = x * y * z, {}
 
-    def picture(route):
-        number = int(route.request.url.rsplit("/", 1)[1])
-        got[number] = np.frombuffer(route.request.post_data_buffer, "<u2").reshape(z, y, x)
+    def picture(route):  # as recordGas of src/vfxSim/recording.ts writes it
+        raw, both = route.request.post_data_buffer, "second" in physics
+        values = np.frombuffer(raw, "<u2", voxels * (1 + both)).reshape(-1, z, y, x)
+        way = np.frombuffer(raw, "<f4", offset=values.nbytes).reshape(z // 2, y // 2, x // 2, 3)
+        got[int(route.request.url.rsplit("/", 1)[1])] = values[0], values[1] if both else None, way
         route.fulfill(status=204, body="")
 
     def work(page):
@@ -265,4 +324,5 @@ def simulate(run: dict) -> list[np.ndarray]:
     said = _computed(work, "wait.program")
     if said["noCard"]:
         raise _refused(said["noCard"])
-    return [got[i] for i in range(physics["frames"] + physics["overlap"])]
+    taken = [got[i] for i in range(physics["frames"] + physics["overlap"])]
+    return Recording(*(None if part[0] is None else np.stack(part) for part in zip(*taken)))

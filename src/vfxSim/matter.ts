@@ -72,8 +72,8 @@ export class MatterSolver extends Solver {
     return { ...step, particles: there };
   }
 
-  protected show(pass: GPUComputePassEncoder, blocks: Vec3, into: GPUTexture) {
+  protected show(pass: GPUComputePassEncoder, blocks: Vec3, values: GPUTexture, flow: GPUTexture) {
     this.kernels.run(pass, "portion", [LINE, this.lines], [this.parts[0], this.count[0], this.sums]);
-    this.kernels.run(pass, "show", blocks, [this.sums, into]);
+    this.kernels.run(pass, "show", blocks, [this.sums, values, flow]);
   }
 }

@@ -15,7 +15,7 @@ export abstract class Solver {
   readonly p: Pair;
   private peakBuf: GPUBuffer;
   private peakRead: GPUBuffer;
-  private exports = new Map<number, GPUTexture>();
+  private exports = new Map<number, [GPUTexture, GPUTexture]>();
   private made: (GPUTexture | GPUBuffer)[] = [];
   time = 0;
   frame = 0;
@@ -54,7 +54,7 @@ export abstract class Solver {
   substepsFor(frameDt: number) {
     const s = this.physics.source, w = this.physics.swirl, v = this.physics.solver;
     const source = s.end < 0 || this.time < s.end ? (Math.hypot(...s.velocity) + s.radial) / this.dx : 0;
-    const accel = (Math.abs(this.physics.air.lift) + w.disturbance + w.turbulence) / this.dx;
+    const accel = (Math.abs(this.physics.air.lift) + Math.abs(this.physics.second?.lift ?? 0) + w.disturbance + w.turbulence) / this.dx;
     const held = this.physics.heavy ? this.physics.heavy.cohesion / this.dx : 0;
     const speed = Math.max(this.peak, source) * 1.25 + held + accel * frameDt;
     return Math.min(v.maxSubsteps, Math.max(1, Math.ceil((speed * frameDt) / v.cfl)));
@@ -62,8 +62,8 @@ export abstract class Solver {
 
   /** One substep of `clock`. Afterwards vel[0] is the velocity whose peak counts. */
   protected abstract step(encoder: GPUCommandEncoder): void;
-  /** The value averaged over blocks of clock.w cells. */
-  protected abstract show(pass: GPUComputePassEncoder, blocks: Vec3, into: GPUTexture): void;
+  /** Both values and the velocity (world units per second), averaged over blocks of clock.w cells. */
+  protected abstract show(pass: GPUComputePassEncoder, blocks: Vec3, values: GPUTexture, flow: GPUTexture): void;
 
   // One frame interval.
   async advance(): Promise<StepRecord> {
@@ -97,18 +97,18 @@ export abstract class Solver {
     return { substeps: n, dt, peak };
   }
 
-  // The value of blocks of `factor` cells, x fastest.
-  async readValue(factor: number) {
+  // Blocks of `factor` cells, x fastest, four numbers each: the first and the second value, or the velocity along x, y and z.
+  async read(what: "values" | "flow", factor: number) {
     const out = this.dims.map((n) => Math.ceil(n / factor)) as Vec3;
     let into = this.exports.get(factor);
-    if (!into) this.exports.set(factor, (into = this.field("r32float", "export", out)));
+    if (!into) this.exports.set(factor, (into = [this.field("rgba32float", "values", out), this.field("rgba32float", "flow", out)]));
     this.writeParams(factor);
     const encoder = this.device.createCommandEncoder();
     const pass = encoder.beginComputePass();
-    this.show(pass, out, into);
+    this.show(pass, out, ...into);
     pass.end();
     this.device.queue.submit([encoder.finish()]);
-    return readTexture(this.device, into);
+    return readTexture(this.device, into[what === "values" ? 0 : 1]);
   }
 
   destroy() {
@@ -116,10 +116,10 @@ export abstract class Solver {
   }
 }
 
-/** A fluid as light as the air around it: both are one flow, which carries the value. scal = that value (cell centres). */
+/** A fluid as light as the air around it: both are one flow, which carries its values. scal = those (cell centres), as in kernels/source.wgsl. */
 export class GasSolver extends Solver {
   readonly names = ["source", "curl", "cellforce", "apply", "divergence", "jacobi", "restrict", "prolong", "project",
-    "advect_back", "advect_fwd", "maccormack", "advect_vel", "peak", "export"] as const;
+    "advect_back", "advect_fwd", "maccormack", "advect_vel", "peak", "export", "flow"] as const;
   readonly scal: Pair = [this.field("rgba32float", "scal0"), this.field("rgba32float", "scal1")];
   private curl = this.field("rgba32float", "curl");
   private force = this.field("rgba32float", "force");
@@ -182,7 +182,8 @@ export class GasSolver extends Solver {
     for (let i = 0; i < v.vcycles; i++) cycle(0);
   }
 
-  protected show(pass: GPUComputePassEncoder, blocks: Vec3, into: GPUTexture) {
-    this.kernels.run(pass, "export", blocks, [this.scal[0], into]);
+  protected show(pass: GPUComputePassEncoder, blocks: Vec3, values: GPUTexture, flow: GPUTexture) {
+    this.kernels.run(pass, "export", blocks, [this.scal[0], values]);
+    this.kernels.run(pass, "flow", blocks, [this.vel[0], flow]);
   }
 }

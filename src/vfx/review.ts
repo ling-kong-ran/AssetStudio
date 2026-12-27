@@ -93,8 +93,8 @@ export async function open(input: { stage: StageOptions } & Things) {
  */
 export async function simulate(job: GasJob) {
   try {
-    await recordGas(job, async (frame, voxels) => {
-      const reply = await fetch("/picture/" + frame, { method: "POST", body: voxels });
+    await recordGas(job, async (frame, picture) => {
+      const reply = await fetch("/picture/" + frame, { method: "POST", body: picture });
       if (!reply.ok) throw new Error(`/picture/${frame}: ${reply.status}`);
     });
     return { noCard: "" };

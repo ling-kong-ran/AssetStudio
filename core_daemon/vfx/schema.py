@@ -198,6 +198,11 @@ SIMULATED = dict(
     life=number(0.03, 20, "time in which the fluid is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
     lift=number(-400, 400, "upward acceleration, negative sinks. Without `cohesion` it is that of fluid worth 1: 5 is slow, 100 to 200 draws it out far. With it all of the fluid has it, whatever it is worth: -9.8 is its weight on earth", "m/s2"),
     drag=number(0, 10, "air resistance per second"),
+    second=group(dict(
+        life=number(0.03, 60, "time after which it is gone, counted from when the fluid leaves the source; it may outlast the fluid's own `life`", "s"),
+        amount=curve(0, 1, "how much of it there is, from leaving the source at 0 to the end of its `life` at 1: rising from 0 it appears on the way, falling to 0 it goes slowly"),
+        lift=number(-400, 400, "upward acceleration where there is all of it, on top of the fluid's own `lift`. 0 with `cohesion`", "m/s2"),
+    ), "another substance in the same fluid, which moves with it and has a course of its own. `scattering` then shows this one and `emission` the first, each hiding the other where it is dense; without it both show the first", optional=True),
     turbulence=group(dict(
         strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart", "m/s2"),
         size=number(0.02, 20, "size of the swirls, about a third of the source", "m"),
@@ -259,6 +264,7 @@ KINDS = {
             pull=number(-60, 60, "acceleration towards the axis", "m/s2"),
         ), "whirl around the layer's vertical axis", optional=True),
         wind=vector(-50, 50, 3, "steady acceleration", "m/s2", optional=True),
+        carriedBy=ref("layer", LAYER_ID, "volume layer whose simulated fluid carries the particles: `drag` brings them to its speed where they are, a high one at once, a low one hardly. Outside its box, and without this field, `drag` works against still air", optional=True),
         attached=flag("true moves living particles with the layer, false leaves them behind"),
         trail=group(dict(
             length=number(0.03, 3, "how long the trail remembers", "s"),
@@ -512,6 +518,11 @@ def _simulated(layer, path):
         fail(f"{path[:-6]}.size", "模拟的盒子最长边不能超过最短边的 16 倍")
     if field["steady"] and field["open"] != 1:
         fail(f"{path}.open", "steady 为 true 时源头一直开着，写 1")
+    second = field.get("second")
+    if second and not layer.get("scattering"):
+        fail(f"{path}.second", "由 scattering 画出来，这个图层没有写它")
+    if second and field["cohesion"] and second["lift"]:
+        fail(f"{path}.second.lift", "有 cohesion 的流体整个用同一个 lift，这里写 0")
 
 
 def _ribbon(layer, path):
@@ -566,6 +577,14 @@ def _particles(layer, layers, path, design):
         top = layer["life"][1] if isinstance(layer["life"], list) else layer["life"]
         if top * FPS > phase["frames"]:
             fail(f"{path}.life", f"循环阶段里粒子寿命不能超过一圈（{phase['frames'] / FPS:.2f} 秒）")
+    if layer.get("carriedBy"):
+        carrier = next(l for l in layers if l["id"] == layer["carriedBy"])
+        if carrier["kind"] != "volume" or carrier["field"]["type"] != "simulated":
+            fail(f"{path}.carriedBy", f"图层 {carrier['id']} 不是模拟的流体，带不动粒子")
+        if not layer["drag"]:
+            fail(f"{path}.drag", "写了 carriedBy，需要大于 0，否则流体带不动粒子")
+        if layer["attached"]:
+            fail(f"{path}.attached", "写了 carriedBy，需要 false：跟着图层走的粒子不会被流体带走")
     plane = (layer.get("collide") or {}).get("plane")
     if plane and math.hypot(*plane["normal"]) < 1e-9:
         fail(f"{path}.collide.plane.normal", "需要非零方向")
@@ -597,7 +616,7 @@ def check_reference(where, path):
 
 
 def _cycles(layers):
-    links = {l["id"]: [x for x in (l.get("follow"), (l.get("source") or {}).get("layer")) if x] for l in layers}
+    links = {l["id"]: [x for x in (l.get("follow"), l.get("carriedBy"), (l.get("source") or {}).get("layer")) if x] for l in layers}
 
     def walk(ident, seen):
         if ident in seen:

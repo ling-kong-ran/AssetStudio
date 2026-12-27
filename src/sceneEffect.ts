@@ -16,6 +16,7 @@ export function createSceneEffect(onChange: () => void) {
   group.add(player.group);
   let shown: { graph: VfxGraph; color?: string } | null = null;
   let waiting = false;
+  let simulating = false;
   let disposed = false;
   let problem: string | null = null;
   const box = new THREE.Box3(), local = new THREE.Ray(), hit = new THREE.Vector3(), inverse = new THREE.Matrix4();
@@ -27,8 +28,18 @@ export function createSceneEffect(onChange: () => void) {
     try {
       for (let next = wanted(); next && !disposed && (next.graph !== shown?.graph || next.color !== shown.color); next = wanted()) {
         shown = next;
+        // Where a fluid moves other layers, its simulation comes before the tables. The first time that takes long enough to say so.
+        const late = next.graph.layers.some((layer) => layer.carriedBy)
+          ? setTimeout(() => {
+              simulating = true;
+              onChange();
+            }, 1000)
+          : undefined;
         try {
-          const bytes = await compiledEffect(next.graph, next.color ?? next.graph.design.color);
+          const bytes = await compiledEffect(next.graph, next.color ?? next.graph.design.color).finally(() => {
+            clearTimeout(late);
+            simulating = false;
+          });
           if (disposed) return;
           await player.load(bytes);
           problem = null;
@@ -53,9 +64,9 @@ export function createSceneEffect(onChange: () => void) {
     get busy() {
       return waiting || player.loading;
     },
-    /** The rest of the effect is there, its gas is still being simulated or downloaded. */
+    /** Gas is still being simulated or downloaded; the rest of the effect is there unless the gas moves it. */
     get awaitsGas() {
-      return player.awaitsGas;
+      return simulating || player.awaitsGas;
     },
     get header() {
       return player.header;

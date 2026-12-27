@@ -35,7 +35,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   x.y = max(x.y, -0.499);
   let worth = was.w - dt / P.air.y;
   let n3 = vec3<f32>(dims()) - 0.5;
-  if (worth <= 0.0 || any(x < vec3<f32>(-0.5)) || any(x >= n3)) { return; }
+  // What is used up is still there as long as its second value lasts.
+  if (worth <= min(0.0, 1.0 - P.second.x / P.air.y) || any(x < vec3<f32>(-0.5)) || any(x >= n3)) { return; }
   let to = i32(atomicAdd(&left[0], 1u));
   textureStore(dst, texel(to, 0), vec4<f32>(x, worth));
   for (var c = 0; c < 3; c++) { textureStore(dst, texel(to, c + 1), rows[c]); }

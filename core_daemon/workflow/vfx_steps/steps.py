@@ -33,8 +33,10 @@ from .. import gates, inputs, media_review, open_work, pictures, workshop_steps
 from ..types import InterruptRequest, ResumeDecision
 
 
-COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
-           "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
+COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures in this order: which parts there are, their outline, size and place, "
+           "and when they come, move and go; then what they seem to be made of; then where it is brightest and where dark; then colour; and last the light on what stands "
+           "around. Put right what differs most in the first of these that is not right yet, by the layers that cause it, and leave every other layer as it is, down to its "
+           "numbers: a value that you cannot give a reason for in the pictures stays. The request wins where it differs from the reference.")
 LIKE = "Make it look as the pictures marked REFERENCE show."  # the change when somebody only adds pictures or a video to a marked effect
 ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
 PATIENCE = 2  # rounds one after another without anything put right, after which there are no more: the first one may have gone too far, the second one knows that

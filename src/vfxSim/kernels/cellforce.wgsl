@@ -1,7 +1,7 @@
 // Body forces at cell centres: lift, vorticity confinement (twice as strong
-// where the value is 1), disturbance and curl-noise turbulence. World-space operators keep
+// where the fluid is worth 1), disturbance and curl-noise turbulence. World-space operators keep
 // their look when the grid size changes.
-// 1 scal  texture_3d       rgba32float  value, 0, 0, 0
+// 1 scal  texture_3d       rgba32float  from source.wgsl
 // 2 curl  texture_3d       rgba32float  curl, |curl|
 // 3 dst   storage write    rgba32float  acceleration (cells/s^2)
 @group(0) @binding(1) var scal: texture_3d<f32>;
@@ -15,8 +15,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = vec3<i32>(id);
   if (!in_grid(i)) { return; }
   let dx = P.grid.w;
-  let value = textureLoad(scal, i, 0).x;
-  var f = vec3<f32>(0.0, P.air.x * value / dx, 0.0);
+  let two = values(textureLoad(scal, i, 0));
+  let value = max(two.x, two.y);
+  var f = vec3<f32>(0.0, (P.air.x * two.x + P.second.y * two.y) / dx, 0.0);
 
   let g = 0.5 * vec3<f32>(
     mag(i + unit(0)) - mag(i - unit(0)),

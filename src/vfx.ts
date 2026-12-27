@@ -159,9 +159,9 @@ export function withLayer(graph: VfxGraph, id: string, change: (layer: VfxLayer)
   return { ...graph, layers: graph.layers.map((layer) => (layer.id === id ? change(layer) : layer)) };
 }
 
-/** Ids of the layers that need another one: they move along with it, or are released by its particles. */
+/** Ids of the layers that need another one: they move along with it, are carried by it, or are released by its particles. */
 export function dependents(graph: VfxGraph, id: string): string[] {
-  return graph.layers.filter((l) => l.follow === id || fieldAt(l, "source.layer") === id).map((l) => l.id);
+  return graph.layers.filter((l) => l.follow === id || fieldAt(l, "carriedBy") === id || fieldAt(l, "source.layer") === id).map((l) => l.id);
 }
 
 /** An id for a copy that no layer of the design has. */

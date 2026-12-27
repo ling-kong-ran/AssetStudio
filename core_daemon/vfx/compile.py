@@ -346,7 +346,7 @@ class _Build:
         sim = None
         if len(births):
             at = None if owner is None else events["p"][owner] + curves.track(layer["position"], t, 3)
-            sim = particles.simulate(layer, gen, births, origin, turn, scale, at)
+            sim = particles.simulate(layer, gen, births, origin, turn, scale, at, self.air(layer))
             if layer.get("collide"):
                 ids = np.flatnonzero(sim["landed"] >= 0)
                 frame = births[ids] + sim["landed"][ids]
@@ -361,6 +361,48 @@ class _Build:
             sim = dict(births=births, life=np.zeros(0, int))
         self.sims[ident] = sim
         return sim
+
+    def air(self, layer):
+        """How fast the fluid that carries these particles moves at places and frames, a function of both. None: it stands still."""
+        carrier = self.by_id.get(layer.get("carriedBy"))
+        if not carrier or carrier.get("source") and carrier["id"] not in self.responses and not self.respond(carrier):
+            return None
+        rows, first = self.bodies(carrier)
+        field = carrier["field"]
+        name, entry = simulation.remember(carrier["size"], field)
+        flow = simulation.flow(name)
+        # How fast the recording runs where it is looked at: it may be slowed down, stopped or played backwards.
+        life = np.maximum(rows[..., 3], 0)
+        before, after = np.maximum(life - 0.25 / carrier["length"], 0), np.minimum(life + 0.25 / carrier["length"], 1)
+        rate = (self.played(field, after) - self.played(field, before)) / (after - before) / (carrier["length"] / FPS) * field["seconds"]
+        moment = self.moment(field, life, entry["frames"])
+
+        def blows(places, frames):
+            at = np.rint(frames).astype(int)
+            at = (at % self.phase["frames"] if self.phase["loop"] else at) - first
+            out = np.zeros_like(places)
+            for i in range(rows.shape[1]):
+                row = rows[np.clip(at, 0, len(rows) - 1), i].astype(float)
+                size = row[:, 8:11] * carrier["size"]
+                inside = curves.rotate(row[:, 4:8] * [-1, -1, -1, 1], places - row[:, :3]) / np.maximum(size, 1e-9) + 0.5
+                there = np.flatnonzero((at >= 0) & (at < len(rows)) & (row[:, 3] >= 0) & np.all((inside >= 0) & (inside <= 1) & (size > 1e-6), axis=1))
+                if len(there):
+                    speed = simulation.speed_at(flow, moment[at[there], i], inside[there]) * row[there, 8:11] * rate[at[there], i, None]
+                    out[there] += curves.rotate(row[there, 4:8], speed)
+            return out
+
+        return blows
+
+    @staticmethod
+    def played(field, life):
+        """Which share of its recording a fluid has played. A steady one goes on past the end, any other stops there."""
+        play = curves.curve(field["play"], life)
+        return play if field["steady"] else np.minimum(play, 1)
+
+    def moment(self, field, life, pictures):
+        """The picture of the recording it shows. A loop holds its first one once more at the end, so its last moment runs into the first."""
+        play = self.played(field, life)
+        return (play % 1 if field["steady"] else play) * (pictures - 1)
 
     def events(self, parent, on):
         sim = self.simulation(parent)
@@ -549,9 +591,7 @@ class _Build:
         if field_["type"] == "simulated":
             gas, entry = simulation.remember(layer["size"], field_)
             frames, grid = entry["frames"], entry["size"]
-            play = curves.curve(field_["play"], life)
-            # A loop holds its first picture once more at the end, so its last moment runs into the first.
-            out[..., 12] = (play % 1 if field_["steady"] else np.minimum(play, 1)) * (frames - 1)
+            out[..., 12] = self.moment(field_, life, frames)
         if gas and gas not in self.gases:
             self.gases.append(gas)
         emission, scattering = layer.get("emission"), layer.get("scattering")

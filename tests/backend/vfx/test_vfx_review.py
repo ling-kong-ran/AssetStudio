@@ -16,6 +16,7 @@ from PIL import Image
 from core_daemon.vfx import against, gas, measure, review, stage
 from core_daemon.vfx.compile import compile_design
 from places import TESTS
+from recordings import recorded
 from test_vfx_film import video, written
 from test_vfx_gas import FLAME, design, own_folder  # noqa: F401  (gas is kept in a folder of the test)
 
@@ -315,7 +316,7 @@ def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
 def test_gas_that_stands_at_the_sides_of_its_box_is_a_problem(tmp_path, scene, monkeypatch, reach, told):
     """Measured on the recording itself, so neither the name of a layer nor its words play a part."""
     monkeypatch.setattr(gas, "CELLS", 40_000)
-    monkeypatch.setattr(gas, "simulate", lambda run: [burning(run["grid"], reach)] * (run["physics"]["frames"] + run["physics"]["overlap"]))
+    monkeypatch.setattr(gas, "simulate", lambda run: recorded(run, burning(run["grid"], reach)))
     graph = design(FLAME)
     seen = review.capture(compile_design(copy.deepcopy(graph)), tmp_path, layers=graph["layers"])
     assert [i["layerId"] for i in seen["issues"] if i["code"] == "GAS_AT_SIDES"] == ["gas"] * told
