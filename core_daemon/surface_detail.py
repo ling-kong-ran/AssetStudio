@@ -26,8 +26,9 @@ def _refine(field, delta_x, delta_y, *, halo=False):
         src = raw
         slope = np.roll(src, -1, 0) - np.roll(src, 1, 0)
     h, w = src.shape
-    dx = np.rint((np.roll(src, -1, 1) - np.roll(src, 1, 1)) * 0.125 + delta_x).astype(np.int16)
-    dy = np.rint(slope * 0.125 + delta_y).astype(np.int16)
+    # A strong delta has to stay within the 16 bits; what is more than a pixel can show is cut off below.
+    dx = np.rint((np.roll(src, -1, 1) - np.roll(src, 1, 1)) * 0.125 + np.clip(delta_x, -9999, 9999)).astype(np.int16)
+    dy = np.rint(slope * 0.125 + np.clip(delta_y, -9999, 9999)).astype(np.int16)
     room = np.minimum(src, 255 - src)
     a = np.clip(dx + dy, -room, room)
     b = np.clip(dx - dy, -room, room)
@@ -54,7 +55,7 @@ def _next(layers, surface, variation, check):
     # Compute tone on the whole octave so no band has its own exposure.
     color, packed, normals = (np.empty((2 * n, 2 * n, 3), np.uint8) for _ in range(3))
     tones = [float(base[..., c].mean()) * value * 0.28 for c in range(3)]
-    strength = min(3.0, height * 9.0)
+    strength = height * 9.0
     step = min(n, max(16, 131072 // n))
     for a in range(0, n, step):
         check()

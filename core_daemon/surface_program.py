@@ -17,6 +17,7 @@ import numpy as np
 
 FIELDS = {"layers", "seed", "micro", "edge", "contact", "transmission", "volume", "clearcoat"}
 OPERATORS = ("noise", "wave", "ridge", "cells")
+ANY = 1.0e6  # for strengths without an end of their own: finite, and nothing overflows
 
 
 def _number(value, lo, hi, key):
@@ -43,7 +44,7 @@ def validate(data):
         if name in data:
             _vector(data[name], [(0, 1), (-1, 1), (-1, 1)], name)
     if "micro" in data:
-        _vector(data["micro"], [(0, 1)] * 3, "micro")
+        _vector(data["micro"], [(0, ANY)] * 3, "micro")
     if "clearcoat" in data:
         _vector(data["clearcoat"], [(0, 1), (0, 1)], "clearcoat")
     if "transmission" in data:
@@ -58,17 +59,16 @@ def validate(data):
             raise ValueError("volume requires positive transmission")
         _vector(v[1:], [(.000001, 1.e6)] * 2, "volume distances")
     layers = data.get("layers", [])
-    # Each is evaluated for every texel; the model is told, and gets a list with more back at once.
-    if not isinstance(layers, list) or len(layers) > 12:
-        raise ValueError("layers must be a list of at most 12 periodic fields")
+    if not isinstance(layers, list):
+        raise ValueError("layers must be a list of periodic fields")
     for i, row in enumerate(layers):
         if not isinstance(row, list) or not 6 <= len(row) <= 8 or row[0] not in OPERATORS:
             raise ValueError(f"layer {i} needs [noise|wave|ridge|cells, u, v, tone, roughness, relief, warp?, metal?]")
         if not any(row[1:3]) or any(type(k) is not int or abs(k) > 128 for k in row[1:3]):
-            raise ValueError(f"layer {i} needs integer frequencies from -128 to 128, not both zero")
+            raise ValueError(f"layer {i} needs integer frequencies from -128 to 128, not both zero: a tile is 256 samples wide, two for a period")
         tone = row[3] if isinstance(row[3], list) else [row[3]] * 3
-        _vector(tone, [(-1, 1)] * 3, f"layer {i} tone")
-        _vector(row[4:], [(-1, 1), (-1, 1), (0, 2), (-1, 1)][:len(row)-4], f"layer {i} strengths")
+        _vector(tone, [(-ANY, ANY)] * 3, f"layer {i} tone")
+        _vector(row[4:], [(-1, 1), (-ANY, ANY), (0, ANY), (-1, 1)][:len(row)-4], f"layer {i} strengths")
     return data
 
 

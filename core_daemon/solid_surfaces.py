@@ -127,11 +127,11 @@ def validate_palette(raw) -> dict:
             surface_program.validate(surface)
         except ValueError as exc:
             raise ValueError(f"{name}: {exc}") from exc
-        for v, max_v in ((rough, 1), (metal, 1), (emit, 8), (alpha, 1), (variation, 2)):
+        for v, max_v in ((rough, 1), (metal, 1), (emit, surface_program.ANY), (alpha, 1), (variation, surface_program.ANY)):
             if type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= max_v:
                 raise ValueError(f"{name}: value {v} outside [0,{max_v}]")
-        if alpha < 0.05 and flags.get("alphaMode") != "MASK":
-            raise ValueError(f"{name}: invisible surfaces are unsupported")
+        if not alpha and flags.get("alphaMode") != "MASK":
+            raise ValueError(f"{name}: a surface with opacity 0 is not drawn at all")
         entry: list[Any] = [color.strip("#").lower(), rough, metal, surface, emit, alpha, variation]
         if flags:
             entry.append(flags)

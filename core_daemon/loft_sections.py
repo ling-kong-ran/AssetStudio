@@ -7,14 +7,17 @@ import math
 import numpy as np
 
 
-def sample(rows, *, smooth, high, simplify):
+def sample(rows, *, smooth, high, simplify, sides=1):
     """Interpolate dimensions, centre and heading, keeping each authored section.
 
     A shape-preserving cubic has no new width or depth extrema. Use local
     chord error rather than redistributing a fixed number of rings. Thin
     necks and changes of direction retain their own control sections.
+    `sides`: the vertices of a section, to refuse a loft that is too big before it is made.
     """
     from scipy.interpolate import PchipInterpolator
+
+    from .solid_model import room
 
     data = np.array(rows, float)
     z, controls = data[:, 0], data[:, 1:]
@@ -37,8 +40,7 @@ def sample(rows, *, smooth, high, simplify):
             count = max(count, min(12, math.ceil(math.sqrt(error / tolerance))))
             # Bound the largest angular step even on a steep cubic tangent.
             count = max(count, math.ceil(abs(b[-1] - a[-1]) * 2 / limit))
-        if count > 48 or len(result) + count > 288:
-            raise ValueError("too much roll between loft sections")
+        room((len(result) + count) * sides, "this loft with the sections that its roll and curve need")
         for j in range(1, count):
             h = z[i] + step * j / count
             value = cubic(h) if cubic is not None else a + (b - a) * j / count
@@ -75,17 +77,13 @@ def build(opt, scale, length, outline, cross, high, simplify):
     for row in opt["rings"]:
         if not isinstance(row, list) or len(row) not in (2, 3, 5, 6):
             raise ValueError("ring needs [height,width,depth?,du?,dv?,roll?]")
-        raw = _vec(row, len(row), "ring", 10000)
+        raw = _vec(row, len(row), "ring")
         h, width = raw[:2]
         depth = raw[2] if len(raw) >= 3 else width
-        if abs(h) > 200 or min(width, depth) < .2 or max(width, depth) > 200:
-            raise ValueError("ring height within ±200 and size 0.2..200 required")
+        if min(width, depth) <= 0:
+            raise ValueError("ring width and depth must be above 0: a section without area has no walls. A point is a small flat tip")
         du, dv = raw[3:5] if len(row) >= 5 else (0, 0)
-        if np.any(np.abs(np.array((du, dv)) * scale / 100) > 2 * max(*scale, length)):
-            raise ValueError("ring offset exceeds twice the longest dimension")
         roll = raw[5] if len(row) == 6 else 0
-        if abs(roll) > 360:
-            raise ValueError("ring roll must be within ±360 degrees")
         rows.append([h, width, depth, du, dv, roll])
     end = None
     if "endOutline" in opt:
@@ -94,7 +92,8 @@ def build(opt, scale, length, outline, cross, high, simplify):
         end = _outline(opt["endOutline"], scale)
         paired(outline, end)
     result = []
-    sections = sample(rows, smooth=opt.get("interpolate") == "smooth", high=high, simplify=simplify)
+    sides = len(cross(*scale) if end is None else outline)
+    sections = sample(rows, smooth=opt.get("interpolate") == "smooth", high=high, simplify=simplify, sides=sides)
     for h, width, depth, du, dv, roll in sections:
         if end is None:
             xy = cross(*(scale * [width, depth] / 100))

@@ -91,7 +91,7 @@ def outline_offsets(points):
 def fillets(dims, opt, high, level, cross, *, max_inset=math.inf):
     """Real quarter-circle profiles with independent lower and upper radii."""
     w, d, length = dims
-    a, b = sm._vec(opt["bevelEnds"], 2, "bevelEnds", 45)
+    a, b = sm._vec(opt["bevelEnds"], 2, "bevelEnds", 49)
     if min(a, b) < 0 or "bevel" in opt:
         raise ValueError("use bevelEnds with two non-negative values instead of bevel")
     loop = []
@@ -111,17 +111,17 @@ def fillets(dims, opt, high, level, cross, *, max_inset=math.inf):
 
 
 def _deformation(opt):
-    bend = sm._vec(opt.get("bend", [0, 0]), 2, "bend", 135)
+    bend = sm._vec(opt.get("bend", [0, 0]), 2, "bend", 360)
     angle = float(np.linalg.norm(bend))
-    if angle > 135:
-        raise ValueError("bend exceeds 135 degrees")
-    twist = sm._number(opt.get("twist", 0), -360, 360, "twist")
+    if angle > 360:
+        raise ValueError("bend exceeds 360 degrees, where the two ends meet; beyond it the solid runs through itself")
+    twist = sm._number(opt.get("twist", 0), -sm.FAR, sm.FAR, "twist")
     taper = opt.get("taper", [100, 100])
     if type(taper) in (int, float):
         taper = [taper, taper]
-    ratio = sm._vec(taper, 2, "taper", 300) / 100.0
-    if ratio.min() < 0.01:
-        raise ValueError("taper must leave a positive section")
+    ratio = sm._vec(taper, 2, "taper") / 100.0
+    if ratio.min() <= 0:
+        raise ValueError("taper must be above 0: an end without area has no walls")
     return math.radians(angle), bend / max(angle, 1.0e-12), math.radians(twist), ratio
 
 
@@ -131,6 +131,7 @@ def subdivide(rings, opt, high, level, fillet):
     steps = math.ceil(math.degrees(max(angle, abs(twist))) / (8 if high else (12, 16, 20, 24, 30)[level]))
     if steps <= 1:
         return rings
+    sm.room(steps * len(rings[0]), "the bent or twisted solid")
     bands = fillet if isinstance(fillet, tuple) else (int(fillet), int(fillet))
     span = rings[-1][0, 2] - rings[0][0, 2]
     result = []
@@ -167,8 +168,8 @@ def deform(points, opt):
 def inset_bands(rings, opt, rim):
     """Nested cap relief. A zero rise is a flat inlay with no sidewall."""
     raw = opt["inset"]
-    if not isinstance(raw, list) or not 1 <= len(raw) <= 8:
-        raise ValueError("inset needs 1..8 [width,depth,rise,finish?] steps")
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("inset needs one or more [width,depth,rise,finish?] steps")
     top = rings[-1]
     base = top[:, 2].mean()
     length = base - rings[0][0, 2]
@@ -181,22 +182,22 @@ def inset_bands(rings, opt, rim):
     for row in raw:
         if not isinstance(row, list) or len(row) not in (3, 4, 6):
             raise ValueError("inset step is [width,depth,rise,finish?,offsetU?,offsetV?]")
-        width, depth, rise = sm._vec(row[:3], 3, "inset", 100)
+        width, depth, rise = sm._vec(row[:3], 3, "inset")
         finish = row[3] if len(row) > 3 else rim
         if not isinstance(finish, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,46}", finish):
             raise ValueError("invalid inset finish")
-        if min(width, depth) < 1.0 or 0 < abs(rise) < 0.01:
+        if min(width, depth) <= 0 or 0 < abs(rise) < 0.01:
             raise ValueError(
-                "inset width and depth must be positive. Use zero for a flat inlay or at least 0.01% relief"
+                "inset width and depth must be above 0. A rise of zero is a flat inlay; below 0.01% its wall has no measurable area"
             )
         xy = centre + left * [width / 100.0, depth / 100.0]
         if len(row) == 6:
             # Absolute cap-local centre offsets. Repeated levels can share
             # their centre without accumulating displacement or skew.
-            xy += sm._vec(row[4:], 2, "inset offset", 50) * np.ptp(left, axis=0) / 100.
+            xy += sm._vec(row[4:], 2, "inset offset") * np.ptp(left, axis=0) / 100.
         z = prev[0, 2] + rise * 0.01 * length
-        if z <= base - 0.995 * length or z > base + length:
-            raise ValueError("inset exceeds axial range")
+        if z <= base - 0.995 * length:
+            raise ValueError("a recess has to end inside the solid, above -99.5%")
 
         def inside(section, xy=xy):
             p = section[:, :2]
@@ -225,9 +226,9 @@ def inset_bands(rings, opt, rim):
 
 
 def _path(raw, size):
-    if not isinstance(raw, list) or not 2 <= len(raw) <= 48:
-        raise ValueError("path needs 2..48 distinct points")
-    path = np.array([sm._vec(x, 3, "path point", 200) for x in raw]) * size / 100.0
+    if not isinstance(raw, list) or len(raw) < 2:
+        raise ValueError("path needs 2 or more distinct points")
+    path = np.array([sm._vec(x, 3, "path point") for x in raw]) * size / 100.0
     lengths = np.linalg.norm(np.diff(path, axis=0), axis=1)
     if lengths.min() < 1.0e-7:
         raise ValueError("adjacent path points coincide")
@@ -247,7 +248,7 @@ def curve_array(value, size):
     """Place local X along arc length and parallel transport local Y."""
     if not isinstance(value, list) or len(value) < 3:
         raise ValueError("curve is [count,point1,point2,...]")
-    count = sm._int(value[0], 2, 64, "curve count")
+    count = sm._int(value[0], 2, sm.MANY, "curve count")
     path, directions, lengths = _path(value[1:], size)
     distance = np.cumsum(lengths)
     distance = np.insert(distance, 0, 0.0)
@@ -365,7 +366,7 @@ def sweep(args, size, opt, idx, high, level, *, close_loops=False):
     if len(args) != 3:
         raise ValueError("sweep requires a path, width and depth")
     path, direction, length = _path(args[0], size)
-    w, d = [sm._number(x, 0.05, 200, "sweep width/depth") * min(size) / 100 for x in args[1:]]
+    w, d = [sm._number(x, 1e-6, sm.FAR, "sweep width/depth") * min(size) / 100 for x in args[1:]]
     if set(opt) - {"n", "outline", "cut", "cap", "smooth", "rotate", "detail", "mirror", "array", "radial",
                    "up", "bendRadius"}:
         raise ValueError("use a simple sweep section, cap and placement options")
@@ -376,20 +377,21 @@ def sweep(args, size, opt, idx, high, level, *, close_loops=False):
         if sm._concave(polygon):
             raise ValueError("sweep requires a convex section")
     elif "n" in opt:
-        n = sm._side_count(sm._int(opt["n"], 4, 96, "n"), level)
+        n = sm._side_count(sm._int(opt["n"], 3, sm.MANY, "n"), level)
+        sm.room(n * len(direction), "this sweep")
         t = 2 * math.pi * np.arange(n) / n
         polygon = np.column_stack([np.cos(t), np.sin(t)]) * [w / 2, d / 2]
     else:
-        polygon = sm._rectangle(w, d, sm._number(opt.get("cut", 0), 0, 45, "cut") * min(w, d) * 0.01)
+        polygon = sm._rectangle(w, d, sm._number(opt.get("cut", 0), 0, 49, "cut") * min(w, d) * 0.01)
     n = len(polygon)
-    up = sm._vec(opt.get("up", [0, 1, 0]), 3, "sweep up", 5)
+    up = sm._vec(opt.get("up", [0, 1, 0]), 3, "sweep up")
     if np.linalg.norm(up) < 1.0e-7:
         raise ValueError("sweep up cannot be zero")
     _, v, minus_u = _frame(direction[0], up)
     section = polygon @ np.stack([-minus_u, v])
     closed = close_loops and np.array_equal(path[0], path[-1])
     if "bendRadius" in opt:
-        radius = sm._number(opt["bendRadius"], .01, 200, "bendRadius") * min(size) / 100
+        radius = sm._number(opt["bendRadius"], 1e-6, sm.FAR, "bendRadius") * min(size) / 100
         # Use a conservative section radius independent of the number
         # of polygon sides, so changing LOD can't make a bend invalid.
         clearance = max(w, d) / 2 if "n" in opt else math.hypot(w, d) / 2
@@ -449,13 +451,15 @@ def _spread_samples(rng, area, vertices, count, minimum):
     """
     a, b, c = vertices
     faces = rng.choice(len(area), size=max(512, count * 112), p=area / area.sum())
+    # One pass compares every copy with all samples. Few copies are tried from several places, for many the first pass is as good.
+    starts = max(1, min(8, 512 // count))
     t = rng.random((len(faces), 2))
     outside = t.sum(1) > 1.
     t[outside] = 1. - t[outside]
     points = (a[faces] + t[:, :1] * (b[faces] - a[faces]) + t[:, 1:] * (c[faces] - a[faces]))
     best = 0
     widest, choice = -1., None
-    for first in range(8):
+    for first in range(starts):
         indices = [first]
         distance = np.full(len(points), np.inf)
         separation = np.inf
@@ -484,14 +488,14 @@ def scatter(value, reference):
     fields = {"on", "count", "seed", "normal", "tilt", "spin", "scale", "spacing"}
     if not isinstance(value, dict) or set(value) - fields or not reference:
         raise ValueError("scatter needs an earlier surface source, count and optional seed")
-    count = sm._int(value.get("count"), 1, 64, "scatter count")
+    count = sm._int(value.get("count"), 1, sm.MANY, "scatter count")
     seed = sm._int(value.get("seed", 0), 0, 2**31 - 1, "seed")
-    tilt = sm._number(value.get("tilt", 0), 0, 75, "tilt")
+    tilt = sm._number(value.get("tilt", 0), 0, 180, "tilt")
     spin = sm._number(value.get("spin", 180), 0, 180, "spin")
-    spread = sm._number(value.get("scale", 0), 0, 85, "scale") * 0.01
+    spread = sm._number(value.get("scale", 0), 0, 99, "scale") * 0.01  # at 100 a copy can have no size at all
     auto = value.get("spacing") == "auto"
     spacing = 0. if auto else sm._number(value.get("spacing", 0), 0, 100, "spacing") * 0.01
-    normal = sm._vec(value.get("normal", [0, 1, 0]), 3, "normal", 2)
+    normal = sm._vec(value.get("normal", [0, 1, 0]), 3, "normal")
     rng = np.random.default_rng(seed)
     q = np.vstack([s.points[s.faces] for s in reference])
     triangles = q[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3, 3)
@@ -526,14 +530,15 @@ def scatter(value, reference):
     # Preserve the exact RNG stream for every previously successful recipe.
     # Buffer before yielding so a failed pack cannot leak extra copies.
     indices = rng.choice(len(area), size=count * 24, p=area / area.sum())
-    chosen = []
+    chosen, positions = [], np.empty((count, 3))
     for i in indices:
         v = rng.random(2)
         if v.sum() > 1.0:
             v = 1.0 - v
         p = a[i] + v[0] * (b[i] - a[i]) + v[1] * (c[i] - a[i])
-        if minimum and any(np.linalg.norm(p - q) < minimum for _, q, _ in chosen):
+        if minimum and chosen and np.linalg.norm(positions[:len(chosen)] - p, axis=1).min() < minimum:
             continue
+        positions[len(chosen)] = p
         chosen.append(place(i, p))
         if len(chosen) == count:
             yield from chosen
@@ -733,8 +738,8 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
     import manifold3d as m
 
     cutters = opt.get("difference", [])
-    if not isinstance(cutters, list) or ("difference" in opt and not 1 <= len(cutters) <= 8):
-        raise ValueError("difference needs 1..8 intersecting cutter solids")
+    if not isinstance(cutters, list) or ("difference" in opt and not cutters):
+        raise ValueError("difference needs one or more intersecting cutter solids")
     inputs = [geometry]
     for cutter in cutters:
         if not isinstance(cutter, list) or len(cutter) < 8:
@@ -772,8 +777,8 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
         raw = opt["fracture"]
         if not isinstance(raw, list) or len(raw) != 3:
             raise ValueError("fracture is [plane count, depth percent, seed]")
-        count = sm._int(raw[0], 1, 18, "fracture planes")
-        depth = sm._number(raw[1], 1, 30, "fracture depth") * 0.01
+        count = sm._int(raw[0], 1, sm.MANY, "fracture planes")
+        depth = sm._number(raw[1], 0.01, 99, "fracture depth") * 0.01  # at 100 a plane can take the whole solid
         rng = np.random.default_rng(sm._int(raw[2], 0, 2**31 - 1, "seed"))
         extents = np.maximum(np.ptp(geometry[0], axis=0), 1.0e-9)
         for _ in range(count):
@@ -928,7 +933,7 @@ def sweep_junctions(ends, rods, shells, operations):
         ):
             continue
         count, n = len(row[2]), shell.sides
-        if count > 49 or len(shell.points) < count * n:
+        if len(shell.points) < count * n:
             continue
         rings = shell.points[: count * n].reshape(count, n, 3)
         centres = rings.mean(axis=1)

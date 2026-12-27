@@ -238,3 +238,11 @@ def test_volume_extents_join_seams_without_bridging_adjacent_copies():
         assert len(set(owners[6*i:6*i+6])) == 1
         lo, hi = bounds[owners[i*6]]
         np.testing.assert_allclose(hi-lo, size, atol=1e-6)
+
+
+def test_any_number_of_layers_and_any_strength_of_light_is_rendered():
+    layers = [["noise", 2 + i % 7, 3, [0.05, 0, -0.05], 0.02, 0.01, 0.02, 0.1] for i in range(20)]
+    params = validate_palette({"a": ["79a1bb", 0.5, 0.2, {"layers": layers, "seed": 3, "micro": [0, 0, 0]}, 40, 1, 6]})["a"]
+    assert params[4] == 40 and params[6] == 6 and len(params[3]["layers"]) == 20
+    twenty, one = (surface_detail.render([*params[:3], {**params[3], "layers": layers[:n]}, *params[4:]], 512) for n in (20, 1))
+    assert not np.array_equal(twenty[0], one[0])

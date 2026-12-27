@@ -70,7 +70,18 @@ class Shell:
     facets: bool = False  # restore CSG triangles on distant levels only
 
 
-def _vec(value, n, name, limit=500):
+# Coordinates are percent of a part and end as 32-bit floats. Beside a larger number the rest of the part would vanish in their rounding.
+FAR = 1.0e6
+MANY = 2**31 - 1  # what a count can be; `room` holds the solid to the faces there is memory for
+
+
+def room(faces, what):
+    """Refuse a solid that is too big before it is made. `faces`: what it has at least."""
+    if faces > (limit := const("model3d.faces")):
+        raise ValueError(f"{what} has {faces} faces and the safety limit is {limit}, because more may not fit in memory")
+
+
+def _vec(value, n, name, limit=FAR):
     if (
         not isinstance(value, (list, tuple))
         or len(value) != n
@@ -108,13 +119,31 @@ def _rot(i, deg):
     return out
 
 
+def _copy_count(opt):
+    """How many copies the options ask for, before any of them is made. Mirrored ones that fall on another are dropped later."""
+    total = 2 ** len(mirror) if isinstance(mirror := opt.get("mirror", ""), str) else 1
+    if "array" in opt:
+        total *= _int(float(_vec(opt["array"], 4, "array")[0]), 1, MANY, "array count")
+    if "radial" in opt:
+        if not isinstance(opt["radial"], list) or len(opt["radial"]) != 2:
+            raise ValueError("radial needs an axis and count")
+        total *= _int(opt["radial"][1], 1, MANY, "radial count")
+    for key, count in (("curve", lambda raw: raw[0]), ("scatter", lambda raw: raw["count"])):
+        if isinstance(raw := opt.get(key), (list, dict)) and raw:
+            try:
+                total *= _int(count(raw), 1, MANY, f"{key} count")
+            except (KeyError, IndexError, TypeError):
+                raise ValueError(f"{key} needs a count") from None
+    return total
+
+
 def _copies(opt, size):
-    rotation = _vec(opt.get("rotate", [0, 0, 0]), 3, "rotate", 3600)
+    rotation = _vec(opt.get("rotate", [0, 0, 0]), 3, "rotate")
     transform = _rot(2, rotation[2]) @ _rot(1, rotation[1]) @ _rot(0, rotation[0])
     offsets = np.zeros((1, 3))
     if "array" in opt:
         count, *delta = _vec(opt["array"], 4, "array")
-        offsets = np.arange(_int(float(count), 1, 48, "array count"))[:, None] * delta * size / 100
+        offsets = np.arange(int(count))[:, None] * delta * size / 100
     mirror = opt.get("mirror", "")
     if not isinstance(mirror, str) or len(mirror) > 3 or len(set(mirror)) != len(mirror):
         raise ValueError("mirror must list unique axes")
@@ -125,11 +154,8 @@ def _copies(opt, size):
         reflections.extend([r @ t for t in reflections])
     turns = [np.eye(3)]
     if "radial" in opt:
-        radial = opt["radial"]
-        if not isinstance(radial, list) or len(radial) != 2:
-            raise ValueError("radial needs an axis and count")
-        count = _int(radial[1], 2, 48, "radial count")
-        turns = [_rot(_axis(radial[0]), i * 360 / count) for i in range(count)]
+        axis, count = opt["radial"]
+        turns = [_rot(_axis(axis), i * 360 / count) for i in range(count)]
     for offset in offsets:
         for turn in turns:
             for reflect in reflections:
@@ -156,9 +182,10 @@ def _concave(p):
 
 
 def _outline(raw, scale):
-    if not isinstance(raw, list) or not 3 <= len(raw) <= 32:
-        raise ValueError("outline needs 3 to 32 vertices in perimeter order")
-    p = np.array([_vec(x, 2, "outline point", 100) for x in raw])
+    # Every edge is tested against every other one for a crossing, so memory and time grow with the square.
+    if not isinstance(raw, list) or not 3 <= len(raw) <= 2048:
+        raise ValueError("outline needs 3 to 2048 vertices in perimeter order: each of its edges is tested against all others for a crossing")
+    p = np.array([_vec(x, 2, "outline point") for x in raw])
     if np.array_equal(p[0], p[-1]):
         p = p[:-1]
     # Remove redundant subdivisions only when the two segments run forward.
@@ -192,6 +219,14 @@ def _outline(raw, scale):
 
 def _triangulate(p):
     """Ear clipping for a simple CCW polygon. Prefer the largest safe ear."""
+    if len(p) > 32:  # comparing all ears each time grows with the third power of the points: seconds from a few hundred on
+        import manifold3d
+
+        tri = manifold3d.triangulate([np.ascontiguousarray(p, dtype=np.float64)])
+        a, b, c = p[tri].transpose(1, 0, 2)
+        if len(tri) != len(p) - 2 or (_cross(b - a, c - a) <= 0).any():
+            raise ValueError("outline cannot be triangulated without a fold")
+        return [tuple(int(i) for i in row) for row in tri]
     ids = list(range(len(p)))
     result = []
     eps = 1e-10 * np.ptp(p, axis=0).prod()
@@ -287,7 +322,8 @@ def _lathe_rings(kind, dims, opt, simplify, high_poly=False, construction_versio
     w, d, length = dims
     scale = np.array([w, d])
     curved = kind in ("cylinder", "rod", "tube") or (kind == "loft" and "n" in opt)
-    n = _int(opt.get("n", 32 if high_poly else 16), 3, 96, "n")
+    n = _int(opt.get("n", 32 if high_poly else 16), 3, MANY, "n")
+    room(n, "a section with so many sides")
     # On a low-sided prism each face defines a whole reflection plane.
     # Changing six sides into four rotates every normal, including the ones
     # that survive in the silhouette. A smooth lathe can still be resampled.
@@ -295,10 +331,11 @@ def _lathe_rings(kind, dims, opt, simplify, high_poly=False, construction_versio
     n = _side_count(n, 0 if broad else simplify)
     t = 2 * math.pi * np.arange(n) / n
     unit = np.column_stack([np.cos(t), np.sin(t)]) / 2
-    bevel = _number(opt.get("bevel", 0), 0, 45, "bevel") * min(dims) / 100
+    # At 50 percent two opposite edges meet, and nothing of the face between them is left.
+    bevel = _number(opt.get("bevel", 0), 0, 49, "bevel") * min(dims) / 100
     if simplify >= 2:
         bevel = 0
-    cut = _number(opt.get("cut", 0), 0, 48, "cut") * min(w, d) / 100
+    cut = _number(opt.get("cut", 0), 0, 49, "cut") * min(w, d) / 100
     # A large clipped corner defines the silhouette, even on a thin panel.
     # Removing it extrapolates texels outside the projection cage.
     if (simplify >= 4 and construction_version < 2) or (simplify >= 3 and cut < min(w, d) * 0.15):
@@ -324,7 +361,7 @@ def _lathe_rings(kind, dims, opt, simplify, high_poly=False, construction_versio
     if construction_version >= 10 and curved and (kind == "tube" or "hole" in opt) and "rings" not in opt:
         # Both rims consume the same wall. Retain a positive land between
         # the tangent fillets even on a thin or elliptical tube.
-        bore = _number(opt.get("hole", 66), 1, 97, "hole") / 100
+        bore = _number(opt.get("hole", 66), 0.1, 99.9, "hole") / 100
         max_inset = 0.23 * min(w, d) * (1.0 - bore)
         bevel = min(bevel, max_inset)
     if construction_version >= 6 and outline is not None and (bevel or "bevelEnds" in opt):
@@ -359,8 +396,8 @@ def _lathe_rings(kind, dims, opt, simplify, high_poly=False, construction_versio
         if "bevelEnds" in opt:
             raise ValueError("control loft end sections with rings")
         data = opt["rings"]
-        if not isinstance(data, list) or not 2 <= len(data) <= 24:
-            raise ValueError("rings must list 2 to 24 cross sections")
+        if not isinstance(data, list) or len(data) < 2:
+            raise ValueError("rings must list 2 or more cross sections")
         if construction_version >= 10 and (
             "interpolate" in opt or "endOutline" in opt or any(isinstance(r, list) and len(r) == 6 for r in data)
         ):
@@ -371,18 +408,12 @@ def _lathe_rings(kind, dims, opt, simplify, high_poly=False, construction_versio
         for row in data:
             if not isinstance(row, list) or len(row) not in (2, 3, 5):
                 raise ValueError("ring is [height,width,depth?,du?,dv?]")
-            # A slender sweep can legitimately travel several widths. Bound
-            # the displacement in the solid's frame, not the width ratio.
-            values = _vec(row, len(row), "ring", 10000)
-            if np.any(np.abs(values[:3]) > 200):
-                raise ValueError("ring height and cross-section size must be within ±200 percent")
+            values = _vec(row, len(row), "ring")
             h, width = values[:2]
             depth = width if len(values) == 2 else values[2]
-            if min(width, depth) < 0.2:
-                raise ValueError("radii must be positive, use a small flat tip")
+            if min(width, depth) <= 0:
+                raise ValueError("ring width and depth must be above 0: a section without area has no walls. A point is a small flat tip")
             offset = values[3:5] * scale / 100 if len(values) == 5 else 0
-            if np.any(np.abs(offset) > 2 * max(dims)):
-                raise ValueError("ring offset exceeds twice the longest dimension")
             plane = ring(cross(width * w / 100, depth * d / 100) + offset, h * length / 100)
             if result and plane[0, 2] <= result[-1][0, 2]:
                 raise ValueError("ring heights must increase")
@@ -466,7 +497,7 @@ def _connect(rings, opt, finish, curved, bevelled, kind, source_heights=None, *,
         count = len(rings)
     a, b = bevelled if isinstance(bevelled, tuple) else (int(bevelled), int(bevelled))
     if loop:
-        ratio = _number(opt.get("hole", 66), 1, 97, "hole") / 100
+        ratio = _number(opt.get("hole", 66), 0.1, 99.9, "hole") / 100
         section = rings[a][:, :2]
         for r in reversed(rings[:]):
             if round_lips and curved and bevelled:
@@ -540,7 +571,7 @@ def _connect(rings, opt, finish, curved, bevelled, kind, source_heights=None, *,
 def _frame(kind, raw, size, opt):
     if kind == "rod":
         start, end = raw[:3] * size / 100, raw[3:6] * size / 100
-        diameter = _number(float(raw[6]), 0.01, 100, "diameter") * min(size) / 100
+        diameter = _number(float(raw[6]), 1e-6, FAR, "diameter") * min(size) / 100
         length = np.linalg.norm(end - start)
         if length < 1e-7:
             raise ValueError("rod endpoints coincide")
@@ -591,6 +622,8 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
     for slot in slots:
         if not isinstance(slot, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,46}", slot):
             raise ValueError("each finish needs a short snake_case key")
+    copies = _copy_count(opt)
+    room(copies, "this solid with all its copies")
     detail = _int(opt.get("detail", 0), 0, 3, "detail")
     walls = ()
     if kind == "sweep":
@@ -612,6 +645,7 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
         heights = np.array([r[0] * dims[2] / 100 for r in opt["rings"]]) if "bands" in opt else None
         if solid_ops.SHAPING.intersection(opt):
             rings = solid_ops.subdivide(rings, opt, high_poly, simplify, bevelled)
+        room(len(rings) * len(rings[0]) * copies, "this solid with all its copies")
         points, faces, names, charts, sides, walls = _connect(
             rings, opt, finish, curved, bevelled, kind, heights, robust_caps=construction_version >= 9,
             round_lips=construction_version >= 10
@@ -644,12 +678,8 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
                      or (high_poly and bool(bevelled or "corners" in opt)))
     if type(smooth) is not bool:
         raise ValueError("smooth must be a boolean")
+    room(len(faces) * copies, "this solid with all its copies")
     frames, copies = list(solid_ops.distribution(opt, size, reference)), list(_copies(opt, size))
-    if (total := len(faces) * len(frames) * len(copies)) > const("model3d.faces"):
-        raise ValueError(
-            f"the copies of this solid come to {total} faces and the safety limit is {const('model3d.faces')}. Reduce its array, radial or "
-            "scatter count"
-        )
     for frame, origin, scale in frames:
         for turn, offset, reflection in copies:
             linear = basis @ turn.T
@@ -899,10 +929,7 @@ def construct(
                     continue
                 seen.add(key)
                 faces += len(shell.faces)
-                if faces > const("model3d.faces"):
-                    raise ValueError(
-                        f"expanded face safety limit {const('model3d.faces')} reached at {faces} faces. Reuse repeated subassemblies as placements"
-                    )
+                room(faces, "this part up to here")
                 shells.append(shell)
         except (ValueError, TypeError, IndexError, OverflowError) as exc:
             raise ValueError(f"solids[{i}]: {exc}") from exc
