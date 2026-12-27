@@ -83,7 +83,7 @@ FEATURES: dict[str, Callable[[Spot], bool]] = {
     "scale-move": lambda s: bool(s.every("scale") or s.every("move")),
     "group-opacity": lambda s: any(0 < value < 1 for value in s.every("opacity")) and bool(children_of(s.node)) and bool(s.paints()),
     "change": lambda s: "change" in s.node and bool(s.node.get("states")),
-    "text-outline": lambda s: "outline" in s.node,
+    "text-outline": lambda s: bool((s.node.get("outline") or {}).get("width")),
     "text-shadow": lambda s: s.node["type"] == "text" and "shadow" in s.node,
     "text-shrink": lambda s: s.node.get("overflow") == "shrink",
     "text-ellipsis": lambda s: s.node.get("overflow") == "ellipsis",

@@ -4,7 +4,8 @@ Checking, the text that explains the format to the model and what a panel shows 
 is needed unless it is optional; leaving an optional field out means that thing is not done. Everything wrong is
 reported with its place, so that the author can put it right in one go.
 
-The bounds of a number may be functions, for one that a person can change (`const.py`): they are asked at every use.
+A bound stands only where something needs it, and its help says what; None is no bound. It may be a function, for one that a
+person can change (`const.py`): it is asked at every use.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from .i18n import tr
 
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 EASES = ("linear", "in", "out", "smooth", "hold")
+FARTHEST = 1e9  # either side of 0: files and graphics cards keep seven digits of a number, so beyond this not even its hundreds are right
 
 
 class SpecError(ValueError):
@@ -29,14 +31,14 @@ class SpecError(ValueError):
 
 # -------------------------------------------------------------------------------------------------------------- declarations
 def bounds(spec):
-    """Between which values a field lies now."""
+    """Between which values a field lies now, None where nothing ends it."""
     return tuple(bound() if callable(bound) else bound for bound in (spec["min"], spec["max"]))
 
 
 def plain(spec):
-    """Tables as data, for a panel or a model of another language."""
+    """Tables as data, for a panel or a model of another language. A bound that is not there is left out."""
     if isinstance(spec, dict):
-        return {key: plain(value) for key, value in spec.items()}
+        return {key: plain(value) for key, value in spec.items() if value is not None or key not in ("min", "max")}
     return [plain(value) for value in spec] if isinstance(spec, (list, tuple)) else spec() if callable(spec) else spec
 
 
@@ -121,8 +123,13 @@ def real(value, lo, hi, path, whole=False):
     if type(value) not in ((int,) if whole else (int, float)) or type(value) is float and not math.isfinite(value):
         fail(path, tr("需要整数") if whole else tr("需要数字"))
     lo, hi = bounds({"min": lo, "max": hi})
-    if not lo <= value <= hi:
+    under, over = lo is not None and value < lo, hi is not None and value > hi
+    if (under or over) and None not in (lo, hi):
         fail(path, tr("需要在 {low} 到 {high} 之间", low=f"{lo:g}", high=f"{hi:g}"))
+    if under or over:
+        fail(path, tr("不能小于 {low}", low=f"{lo:g}") if under else tr("不能大于 {high}", high=f"{hi:g}"))
+    if abs(value) > FARTHEST:
+        fail(path, tr("数字太大：文件和显卡只保留七位有效数字，最多 {most}", most=f"{FARTHEST:g}"))
     return value
 
 
@@ -289,7 +296,9 @@ def noting(found):
 def limits(spec):
     unit = f" {spec['unit']}" if spec.get("unit") else ""
     low, high = bounds(spec)
-    return f"{low:g}..{high:g}{unit}"
+    if low is None and high is None:
+        return f"without limits{', in' + unit if unit else ''}"
+    return (f"{low:g} or more" if high is None else f"{high:g} or less" if low is None else f"{low:g}..{high:g}") + unit
 
 
 def words(spec, depth):

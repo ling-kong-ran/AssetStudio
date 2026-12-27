@@ -253,6 +253,27 @@ def test_a_screen_is_only_done_in_every_language_that_was_asked_for(store, model
     assert layout.problems(plan["layout"], {"languages": ["de"]}) == [] and [one.path for one in layout.problems(plan["layout"], {"languages": ["de", "ja"]})] == ["layout.languages"]
 
 
+def test_a_layout_holds_as_much_as_the_work_needs(store, model):
+    """Long lists, many elements, regions, parts, languages and screens, and every one of them is drawn and looked for."""
+    said = [f"Entry {i} " + "of the ledger " * 40 for i in range(130)]
+    regions = [{"name": f"Region {r}", "place": "from the top down " * 30, "elements": [{"id": f"e-{r}-{i}", "role": "text", "says": f"Word{r}x{i}"} for i in range(45)]} for r in range(16)]
+    regions[0]["elements"].append({"id": "ledger", "role": "list", "each": "text", "entries": said})
+    plan = {"title": "Ledgers", "layout": {
+        "look": {"idea": "plain " * 400, "textStyles": {"body": {"size": 20, "weight": 400}}}, "languages": ["de", "fr", "es", "it", "pl", "pt", "tr", "ru", "ja", "ko", "nl", "sv", "da", "fi"],
+        "parts": [{"id": f"part-{i}", "name": "Part", "shows": "a line"} for i in range(30)],
+        "screens": [{"id": f"screen-{n}", "name": f"Ledger {n}", "purpose": "to read " * 90, "width": 1200, "height": 900, "target": 30, "behind": "nothing", "regions": copy.deepcopy(regions)} for n in range(15)]}}
+    assert layout.problems(plan["layout"], {}) == []
+    screen = plan["layout"]["screens"][-1]
+    lines = [ui_documents.text(one["id"], one["says"], "body") for region in screen["regions"] for one in region["elements"] if one["role"] == "text"]
+    ledger = ui_documents.box("ledger", "column", [ui_documents.text(f"line-{i}", one, "body") for i, one in enumerate(said)])
+    base = {**make.empty("x"), "textStyles": plan["layout"]["look"]["textStyles"]}
+    whole, wrong = design._drawn(store, {"root": ui_documents.box("root", "column", [*lines, ledger], height="fill", ink="#FFFFFF")}, base, screen, ())
+    assert wrong == [] and len(list(walk(whole["artboards"][0]["root"]))) == 2 + 16 * 45 + 130
+    ledger["children"].pop()  # the last of them is missed as well
+    _, wrong = design._drawn(store, {"root": ui_documents.box("root", "column", [*lines, ledger], height="fill", ink="#FFFFFF")}, base, screen, ())
+    assert [one.path for one in wrong] == ["screen.ledger"]
+
+
 def test_a_layout_with_values_of_the_wrong_kind_is_told_and_does_not_stop_the_run(store, model):
     _, plan, _ = postcards()
     odd = copy.deepcopy(plan["layout"])

@@ -1069,6 +1069,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
                 creating={creating}
                 onCreating={setCreating}
                 form={newProject}
+                side={format?.artboard.width ?? null}
                 onForm={(patch) => setNewProject((cur) => ({ ...cur, ...patch }))}
                 onCreate={() => void createNewProject()}
                 onActivate={(id) => void activateProject(id)}

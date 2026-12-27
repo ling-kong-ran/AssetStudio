@@ -165,6 +165,14 @@ def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, mo
     assert doubts and doubts[0]["componentId"] == "leftHand" and run["output"]["digest"]["issues"]
 
 
+def test_a_pose_no_recording_has_is_said_and_stays_when_the_model_means_it(runtime, store, model):
+    twisted = {**leaning(), "chest": [{"t": 0, "turn": [0, 100, 0]}]}
+    model.answers = [twisted, planning.KEEP]
+    run, asked = drive(runtime, "motion.standard", {"prompt": "a puppet whose chest is turned around"})
+    assert make.of_asset(store, delivered(store, run)["id"])["design"] == twisted
+    assert len(model.questions) == 2 and any("chest" in what for what in model.task(1)["measuredProblems"]) and not runtime.detail(run["run_id"])["doubts"]
+
+
 def test_a_design_that_never_fits_the_format_fails_the_run(runtime, store, model):
     model.answers = [{"seconds": 1}] * 9
     run, _ = drive(runtime, "motion.standard", {"prompt": "x"})

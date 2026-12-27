@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { formatNumber, useT } from "../i18n";
 import NumField from "../shell/NumField";
+import type { FieldSpec } from "../shell/FormatFields";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { PlateHead, Prop } from "../shell/Plate";
 import { countNodes, type UiArtboard, type UiExample, type UiProjectCard } from "./model";
@@ -29,6 +30,7 @@ export function ProjectsDrawer({
   creating,
   onCreating,
   form,
+  side,
   onForm,
   onCreate,
   onActivate,
@@ -45,6 +47,8 @@ export function ProjectsDrawer({
   creating: boolean;
   onCreating: (v: boolean) => void;
   form: NewProject;
+  /** What the side of a screen may be; the format says it, null until it has arrived. */
+  side: FieldSpec | null;
   onForm: (patch: Partial<NewProject>) => void;
   onCreate: () => void;
   onActivate: (id: string) => void;
@@ -87,8 +91,8 @@ export function ProjectsDrawer({
             </Prop>
             <Prop label={t("屏幕尺寸")}>
               <div className="vec uiv-vec2">
-                <NumField label={t("屏幕宽度")} min={16} max={8192} value={form.width} onChange={(width) => onForm({ width })} />
-                <NumField label={t("屏幕高度")} min={16} max={8192} value={form.height} onChange={(height) => onForm({ height })} />
+                <NumField label={t("屏幕宽度")} min={side?.min} max={side?.max} value={form.width} onChange={(width) => onForm({ width })} />
+                <NumField label={t("屏幕高度")} min={side?.min} max={side?.max} value={form.height} onChange={(height) => onForm({ height })} />
               </div>
             </Prop>
             <div className="drawer-row drawer-actions">

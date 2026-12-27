@@ -23,7 +23,7 @@ A design becomes a version of another motion only when you pass `asset_id`. Leav
 
 ## Changing a clip
 
-`assetstudio-motion/edit-and-export` has every parameter. Choose the smallest change that does it: `stylize` for speed, reach and posture, `trim_loop` for a part or a loop, `mirror`, `blend_layers` for one half of the body, `sequence` for one after the other, `edit_joint` for a single pose. A clip that was designed is better changed in its design: `motion(action="get_doc", asset_id="<id>")` returns it as `design` and `clips`; send it changed to `check` and `design`, with that `asset_id`. Poses a person has set by hand are laid on the new design again; `poseKeysLeftOut` names those whose frame it no longer has.
+`assetstudio-motion/edit-and-export` has every parameter. `stylize` changes speed, reach and posture, `trim_loop` keeps a part or makes a loop, `mirror` swaps the sides, `blend_layers` takes each half of the body from another clip, `sequence` puts clips one after the other, `edit_joint` sets a single pose. They work on the finished frames and leave the rest of them as it is. A clip that was designed can also be changed in its design, which is then solved anew as a whole: `motion(action="get_doc", asset_id="<id>")` returns it as `design` and `clips`; send it changed to `check` and `design`, with that `asset_id`. Poses a person has set by hand are laid on the new design again; `poseKeysLeftOut` names those whose frame it no longer has.
 
 ## When it does not work
 

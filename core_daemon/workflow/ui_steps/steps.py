@@ -19,7 +19,6 @@ from .. import gates, open_work
 from ..types import InterruptRequest, ResumeDecision, said_once
 from .screen import ALWAYS, NEVER, WHEN_WRONG
 
-SAMPLES = 2  # pictures of what is there already, for a look that fits
 
 
 class UiState(TypedDict, total=False):
@@ -35,7 +34,7 @@ class UiState(TypedDict, total=False):
     # Progress
     base: dict[str, Any]              # tables and components of the project, without artboards
     neighbours: list[dict[str, str]]  # {"id", "name"}: artboards of the project
-    samples: list[dict[str, str]]     # {"label", "path"}: pictures of some of them
+    samples: list[dict[str, str]]     # {"label", "path"}: their pictures
     only: dict[str, Any] | None       # the empty artboard to fill
     origin: dict[str, Any] | None     # the artboard to change, as the person knows it
     before: dict[str, Any] | None     # its pictures and measurements
@@ -79,7 +78,7 @@ def read_project(state: UiState) -> dict[str, Any]:
                 "todo": [{"id": board_id, "change": state["prompt"], "opening": True}], "goto": "wait_screens"}
     others = [one for one in document["artboards"] if one is not board]
     return {"base": scope.alone(ui_vector.begun(document, board_id)), "neighbours": [{"id": one["id"], "name": one["name"]} for one in others],
-            "samples": _samples(ctx, document, [one for one in others if not make.is_empty(one)][:SAMPLES]),
+            "samples": _samples(ctx, document, [one for one in others if not make.is_empty(one)]),
             "only": {name: board[name] for name in ("id", *scope.FRAME) if name in board} if board else None,
             "files": make.usable(store, pictures, document), "goto": ""}
 
@@ -244,7 +243,7 @@ def _fixed(state: UiState, name: str, there: bool) -> dict[str, list[str]]:
 def _beside(state: UiState, name: str) -> list[dict[str, str]]:
     names = _names(state)
     done = [{"label": names[other], "path": row["seen"]["previewPath"]} for other, row in state["screens"].items() if other != name and "seen" in row]
-    return (done or state.get("samples") or [])[:SAMPLES]
+    return [*(state.get("samples") or []), *done]
 
 
 def _names(state: UiState) -> dict[str, str]:

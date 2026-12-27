@@ -145,7 +145,7 @@ function Gradient({ paint, angle, label, onChange }: { paint: Exclude<UiPaint, s
           </div>
         );
       })}
-      <button type="button" className="btn btn-quiet has-icon ff-add" disabled={stops.length >= 8} onClick={() => {
+      <button type="button" className="btn btn-quiet has-icon ff-add" onClick={() => {
         const [a, b] = stops.slice(-2);
         put([...stops.slice(0, -1), [whole((a[0] + b[0]) / 2), a[1]], b]);
       }}><Plus className="i sm" />{t("加一个色标")}</button>
@@ -235,7 +235,7 @@ function Sizes({ value, label, onChange }: EditorProps) {
           <button type="button" className="ibtn cmp" aria-label={t("删除第 {n} 项", { n: String(i + 1) })} onClick={() => onChange(rows.length > 1 ? rows.filter((_, k) => k !== i) : undefined)}><Trash2 className="i sm" /></button>
         </div>
       ))}
-      <button type="button" className="btn btn-quiet has-icon ff-add" disabled={rows.length >= 12} onClick={() => onChange([...rows, WAYS.map(measured)])}><Plus className="i sm" />{t("加一个尺寸")}</button>
+      <button type="button" className="btn btn-quiet has-icon ff-add" onClick={() => onChange([...rows, WAYS.map(measured)])}><Plus className="i sm" />{t("加一个尺寸")}</button>
     </div>
   );
 }

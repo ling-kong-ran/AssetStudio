@@ -3711,8 +3711,8 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "{what} {n}°，身体做不到（上限约 {limit}°）": {
-    "text": "{what} {n}°，身体做不到（上限约 {limit}°）",
+  "{what} {n}°，素材库里真人录制的动作都在 {limit}° 以内": {
+    "text": "{what} {n}°，素材库里真人录制的动作都在 {limit}° 以内",
     "params": [
       "limit",
       "n",
@@ -3963,8 +3963,8 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "“{text}”和背景的对比度是 {ratio}，建议至少 {least}": {
-    "text": "“{text}”和背景的对比度是 {ratio}，建议至少 {least}",
+  "“{text}”和背景的对比度是 {ratio}，WCAG 2.2 AA 对这个字号的要求是 {least}": {
+    "text": "“{text}”和背景的对比度是 {ratio}，WCAG 2.2 AA 对这个字号的要求是 {least}",
     "params": [
       "least",
       "ratio",
@@ -4336,8 +4336,8 @@
       "core_daemon/auto_rig_shape.py"
     ]
   },
-  "一帧之间转得太快（每秒 {n}°），看起来是跳变。给它更多时间，或在中间加一个关键点": {
-    "text": "一帧之间转得太快（每秒 {n}°），看起来是跳变。给它更多时间，或在中间加一个关键点",
+  "一帧里转过 {n}°，两帧之间的样子不会画出来": {
+    "text": "一帧里转过 {n}°，两帧之间的样子不会画出来",
     "params": [
       "n"
     ],
@@ -4954,6 +4954,24 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "不能大于 {high}": {
+    "text": "不能大于 {high}",
+    "params": [
+      "high"
+    ],
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
+  "不能小于 {low}": {
+    "text": "不能小于 {low}",
+    "params": [
+      "low"
+    ],
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
   "不能是空的": {
     "text": "不能是空的",
     "files": [
@@ -5033,8 +5051,8 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
-  "两只脚都离开了地面，但没有写 jumps，身体不会按重力起落": {
-    "text": "两只脚都离开了地面，但没有写 jumps，身体不会按重力起落",
+  "两只脚都离开了地面，没有写 jumps：胯的高度只按 hips 的关键点走，不按重力起落": {
+    "text": "两只脚都离开了地面，没有写 jumps：胯的高度只按 hips 的关键点走，不按重力起落",
     "files": [
       "core_daemon/motion_design/measure.py"
     ]
@@ -7104,8 +7122,8 @@
       "core_daemon/ai/channels.py"
     ]
   },
-  "只有一帧突然转动（比前后两帧每秒快 {n}°），看起来是跳变": {
-    "text": "只有一帧突然转动（比前后两帧每秒快 {n}°），看起来是跳变",
+  "只有一帧突然转动，比前后两帧多转 {n}°": {
+    "text": "只有一帧突然转动，比前后两帧多转 {n}°",
     "params": [
       "n"
     ],
@@ -8286,8 +8304,8 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "够不到指定的位置，还差 {n} 厘米。把位置移近，或让身体靠过去": {
-    "text": "够不到指定的位置，还差 {n} 厘米。把位置移近，或让身体靠过去",
+  "够不到指定的位置，还差 {n} 厘米：手臂和腿不会变长": {
+    "text": "够不到指定的位置，还差 {n} 厘米：手臂和腿不会变长",
     "params": [
       "n"
     ],
@@ -10074,8 +10092,8 @@
       "core_daemon/sound_design/measure.py"
     ]
   },
-  "循环的结尾和开头差 {n}°，会跳一下。让片段的首尾落在同一个姿势": {
-    "text": "循环的结尾和开头差 {n}°，会跳一下。让片段的首尾落在同一个姿势",
+  "循环的结尾和开头差 {n}°，接回去时会跳一下": {
+    "text": "循环的结尾和开头差 {n}°，接回去时会跳一下",
     "params": [
       "n"
     ],
@@ -10255,8 +10273,8 @@
       "core_daemon/motion_design/measure.py"
     ]
   },
-  "手腕弯不到指定的方向，还差 {n}°。改 thumb、fingers 或 elbow": {
-    "text": "手腕弯不到指定的方向，还差 {n}°。改 thumb、fingers 或 elbow",
+  "手腕弯不到 thumb 和 fingers 指定的方向，还差 {n}°：手对前臂最多弯 65°，前臂的方向由手的位置和 elbow 决定": {
+    "text": "手腕弯不到 thumb 和 fingers 指定的方向，还差 {n}°：手对前臂最多弯 65°，前臂的方向由手的位置和 elbow 决定",
     "params": [
       "n"
     ],
@@ -10813,8 +10831,8 @@
       "core_daemon/ui_design/make.py"
     ]
   },
-  "拿到焦点时，“{text}”和背景的对比度是 {ratio}，建议至少 {least}": {
-    "text": "拿到焦点时，“{text}”和背景的对比度是 {ratio}，建议至少 {least}",
+  "拿到焦点时，“{text}”和背景的对比度是 {ratio}，WCAG 2.2 AA 对这个字号的要求是 {least}": {
+    "text": "拿到焦点时，“{text}”和背景的对比度是 {ratio}，WCAG 2.2 AA 对这个字号的要求是 {least}",
     "params": [
       "least",
       "ratio",
@@ -11470,6 +11488,15 @@
     ],
     "files": [
       "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "数字太大：文件和显卡只保留七位有效数字，最多 {most}": {
+    "text": "数字太大：文件和显卡只保留七位有效数字，最多 {most}",
+    "params": [
+      "most"
+    ],
+    "files": [
+      "core_daemon/formats.py"
     ]
   },
   "整个场景需要 Blender {oldest} 或更新的版本，这台电脑上的是 {version}。请先升级 Blender。": {
@@ -19799,8 +19826,8 @@
       "core_daemon/rig_linter.py"
     ]
   },
-  "踩在地上的脚在滑动（每秒 {n} 米）。身体移动时，脚要有自己的步子，或让片段的步子带动身体（travel）": {
-    "text": "踩在地上的脚在滑动（每秒 {n} 米）。身体移动时，脚要有自己的步子，或让片段的步子带动身体（travel）",
+  "踩在地上的脚在滑动（每秒 {n} 米）：身体在移动，而这只脚没有自己的步子，也没有让片段的步子带动身体（travel）": {
+    "text": "踩在地上的脚在滑动（每秒 {n} 米）：身体在移动，而这只脚没有自己的步子，也没有让片段的步子带动身体（travel）",
     "params": [
       "n"
     ],
@@ -21246,8 +21273,8 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
-  "重心在两脚范围外 {n} 厘米而身体几乎不动，会倒下。如果有东西托着身体（椅子、墙、把手），这一条不用改": {
-    "text": "重心在两脚范围外 {n} 厘米而身体几乎不动，会倒下。如果有东西托着身体（椅子、墙、把手），这一条不用改",
+  "重心在两脚范围外 {n} 厘米，身体几乎不动：没有东西托着它时会倒下": {
+    "text": "重心在两脚范围外 {n} 厘米，身体几乎不动：没有东西托着它时会倒下",
     "params": [
       "n"
     ],

@@ -18,7 +18,6 @@ from ..store import Problem, Store
 from . import files, look, measure, operations, schema, scope
 from .tree import children_of, expand, walk
 
-SIZES, LANGUAGES = 3, 2  # further pictures of a screen for the model; the measurements see every size and language
 BESIDE = 60  # px between artboards
 Put = Callable[[Store, str, Callable[[dict[str, Any]], dict[str, Any]]], Any]  # ui_vector.change_document, or what does more around it
 
@@ -34,9 +33,8 @@ def shown(store: Store, document: dict[str, Any], board_id: str, folder: Path, *
     wanted: list[tuple[str, str, dict[str, Any]]] = [(size + (" as it opens" if first else ""), size.replace("x", "×"), first)]
     if controls:
         wanted.append((f"{size} with every control focused", tr("拿到焦点时"), {"states": {name: ["focused"] for name in controls}}))
-    wanted += [(f"{w:g}x{h:g}", f"{w:g}×{h:g}", {"size": (w, h)}) for w, h in (board.get("also") or ())[:SIZES]]
-    longest = sorted((locale for locale, table in document["texts"].items() if table), key=lambda locale: -sum(map(len, document["texts"][locale].values())))
-    wanted += [(f"{size} in {locale}", locale, {"locale": locale}) for locale in longest[:LANGUAGES]]
+    wanted += [(f"{w:g}x{h:g}", f"{w:g}×{h:g}", {"size": (w, h)}) for w, h in board.get("also") or ()]
+    wanted += [(f"{size} in {locale}", locale, {"locale": locale}) for locale, table in document["texts"].items() if table]
     views = []
     with look.view(store, document, check_cancelled=check_cancelled) as view:
         for i, (label, name, how) in enumerate(wanted):

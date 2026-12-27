@@ -14,6 +14,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageChops
@@ -25,7 +26,7 @@ from core_daemon.ui_design import files as ui_files, look
 from core_daemon.ui_design.engines import paths
 from core_daemon.ui_design.tree import expand, parents, walk
 from places import HELPERS
-from ui_documents import ALL, box, document, text
+from ui_documents import ALL, box, document, many_colors, text
 
 UNITY = os.environ.get("ASSET_STUDIO_UNITY")
 CONTROLS = {"button": "Button", "toggle": "StudioToggle", "slider": "StudioSlider", "progress": "StudioProgress", "input": "StudioInput"}
@@ -138,6 +139,17 @@ def styled(element, sheet) -> dict[str, str]:
 
 
 # -------------------------------------------------------------------------------------------------------------- packages
+def test_a_gradient_keeps_every_color(store, page_browser):
+    doc = ui_vector.save_document(store, one_screen([box("band", "stack", [], height=40, fill={"type": "linear", "angle": 0, "stops": many_colors()})]))
+    contents, _, _ = package(store, doc)
+    (picture,) = (content for name, content in contents.items() if name.endswith(".png"))
+    drawn = np.asarray(Image.open(io.BytesIO(picture)).convert("RGB")).astype(float)
+    line, places = drawn[len(drawn) // 2], (np.arange(drawn.shape[1]) + 0.5) / drawn.shape[1]
+    at, colors = [one for one, _ in many_colors()], np.array([[int(color[i:i + 2], 16) for i in (1, 3, 5)] for _, color in many_colors()])
+    wanted = np.stack([np.interp(places, at, colors[:, i]) for i in range(3)], axis=1)
+    assert np.abs(line - wanted).max() <= 12  # the px in which a color ends mixes both sides of it
+
+
 @pytest.mark.parametrize("name", [*ALL, "ui.inventory_backpack", "ui.combat_hud"])
 def test_a_screen_is_the_tree_of_the_document(store, page_browser, name):
     doc = project(store, name)

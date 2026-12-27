@@ -28,7 +28,7 @@ from core_daemon.ui_design.engines.unreal_blueprint import TAKEN
 from core_daemon.ui_design.tree import children_of, expand, parents, walk
 from core_daemon.vfx import native
 from places import HELPERS
-from ui_documents import ALL, box, document, text
+from ui_documents import ALL, box, document, many_colors, text
 
 UNREAL = os.environ.get("ASSET_STUDIO_UNREAL")
 CONTROLS = {"button": "StudioButton", "toggle": "StudioToggle", "slider": "StudioSlider", "progress": "StudioProgress", "input": "StudioInput"}
@@ -112,6 +112,13 @@ def loaded(assets, path) -> Widget:
 
 
 # -------------------------------------------------------------------------------------------------------------- packages
+def test_a_gradient_keeps_every_color(store):
+    doc = ui_vector.save_document(store, one_screen([box("band", "stack", [], height=40, fill={"type": "linear", "angle": 0, "stops": many_colors()})]))
+    _, _, assets = package(store, doc)
+    (gradient,) = (row for path, row in assets.items() if path.startswith("Gradients/"))
+    assert [stop["Position"] for stop in gradient["props"]["Stops"]] == [at for at, _ in many_colors()]
+
+
 @pytest.mark.parametrize("name", [*ALL, "ui.inventory_backpack", "ui.combat_hud"])
 def test_a_screen_is_the_tree_of_the_document(store, page_browser, name):
     doc = project(store, name)

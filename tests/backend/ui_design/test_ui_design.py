@@ -25,7 +25,7 @@ from core_daemon.ui_design import convert, files as ui_files, look, measure, ope
 from core_daemon.ui_design.tree import expand, find, walk
 from core_daemon.workflow.ui_steps import steps as ui_steps
 from places import ROOT
-from ui_documents import ALL, box, document, text
+from ui_documents import ALL, box, document, many_colors, text
 
 
 @pytest.fixture
@@ -536,13 +536,15 @@ def test_names_and_sizes_the_first_format_let_through_do_not_lose_the_document()
         return {"id": ident, "name": "", "x": 0, "y": 0, "width": 400, "height": 300, "root": {"id": "r", "type": "frame", "layout": "vertical", "fill": "$my color", "radius": "$ecke 1", "children": list(children)}}
 
     huge = {"id": "t", "type": "text", "text": "Hi", "fontSize": 4000, "color": "$my-color"}
-    doc, notes = convert.converted(first_format(board("仓库"), board("商店", huge), board("a"), board("a"), **{
-        "my color": "#112233", "my-color": "#445566", "ecke 1": 6, "far": 1e9, "fontFamily": "Georgia, serif"}))
+    none = {"id": "u", "type": "text", "text": "Ho", "fontSize": 0}
+    doc, notes = convert.converted(first_format(board("仓库"), board("商店", huge, none), board("a"), board("a"), **{
+        "my color": "#112233", "my-color": "#445566", "ecke 1": 6, "far": 1e10, "fontFamily": "Georgia, serif"}))
     assert schema.problems(doc) == []
     ids, (first, second, *_) = [one["id"] for one in doc["artboards"]], doc["artboards"]
     assert len(set(ids)) == 4 and ids[2] == "a"
     assert (doc["colors"][first["root"]["fill"][1:]], doc["numbers"][first["root"]["radius"][1:]], doc["colors"][at(doc, "t")["color"][1:]]) == ("#112233", 6, "#445566")
-    assert second["root"]["children"] and any("tokens.far" in note and "fontSize 4000" in note for note in notes) and any("Georgia" in note for note in notes)
+    assert [doc["textStyles"][at(doc, name)["style"]]["size"] for name in ("t", "u")] == [4000, 1]
+    assert second["root"]["children"] and any("tokens.far" in note and "fontSize 0" in note and "4000" not in note for note in notes) and any("Georgia" in note for note in notes)
 
 
 # -------------------------------------------------------------------------------------------------------------- storage and HTTP
@@ -659,6 +661,26 @@ def test_an_artboard_is_drawn_measured_and_checked(store, page_browser):
         svg, notes = view.svg("settings")
         assert "Camera shake" in svg and "<image" not in svg and notes == []
     assert [row for row in measure.findings(store, doc) if row["level"] == "failed"] == []
+
+
+def test_a_design_of_any_size_is_drawn(store, page_browser):
+    """Many colors, a wide screen, long distances: nothing of it ends at a number we thought of."""
+    ramp = many_colors()
+    root = box("root", "stack", [
+        {"id": "band", "type": "box", "width": 8200, "height": 60, "fill": {"type": "linear", "angle": 0, "stops": ramp}},
+        {"id": "frame", "type": "box", "width": 1500, "height": 900, "stroke": {"color": "#22CC88", "width": 260}, "place": {"dx": 9000, "dy": 100}},
+        {"id": "deep", "type": "box", "width": 200, "height": 200, "fill": "#FFFFFF", "shadow": {"x": 700, "y": 0, "blur": 0, "spread": 250, "color": "#CC2266"}, "place": {"dx": 1000, "dy": 500}},
+        {**text("word", "Wide", "huge"), "outline": {"color": "#000000", "width": 0}, "place": {"dx": 3000, "dy": 200}},
+    ], height="fill", fill="#101418", ink="#FFFFFF")
+    doc = ui_vector.save_document(store, document("Wide", [{"id": "wide", "name": "Wide", "x": 0, "y": 0, "width": 12000, "height": 1200, "root": root}],
+                                                  textStyles={"huge": {"size": 640, "weight": 600, "lineHeight": 5, "spacing": 140}}))
+    with look.view(store, doc) as view:
+        drawn = np.asarray(Image.open(io.BytesIO(view.draw("wide"))).convert("RGB")).astype(int)
+    assert drawn.shape == (1200, 12000, 3)
+    for at, color in ramp[1:-1]:
+        assert np.abs(drawn[30, round(at * 8200)] - [int(color[i:i + 2], 16) for i in (1, 3, 5)]).max() <= 6, at
+    assert tuple(drawn[500, 9250]) == tuple(drawn[500, 9010]) == (0x22, 0xCC, 0x88) and tuple(drawn[500, 9270]) == (0x10, 0x14, 0x18)
+    assert tuple(drawn[600, 1800]) == tuple(drawn[600, 1460]) == (0xCC, 0x22, 0x66)
 
 
 def test_a_language_and_what_a_player_could_not_use_are_seen(store, page_browser):

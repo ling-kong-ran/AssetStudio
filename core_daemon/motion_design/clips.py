@@ -79,8 +79,8 @@ def catalogue() -> dict[str, dict[str, Any]]:
 
 HELP = ("clips: recorded motion of a real person on this body, with how it is measured. travels: metres per second [left, forward] its steps "
         "cover when `travel` is set. footDown: seconds in which each foot stands. hipsEnd: how far the hips are from where they began [left, up, forward]. "
-        "A clip is worth starting from when it already does most of what is asked; its small movements are better than anything keys can give. "
-        "Then only the parts that differ get keys.")
+        "Every part without keys of its own does what the clip does, with the small movements of the recording. A part with keys leaves the clip while it has them; for hips, "
+        "chest and head the keys are added to it.")
 
 
 def used(design: Any, sources: dict[str, Source]) -> dict[str, Source]:

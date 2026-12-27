@@ -21,58 +21,58 @@ ROLES = ("text", "picture", "figure", *USABLE, "progress", "list")
 ELEMENT = dict(
     id=schema.COMMON["id"] | {"help": "unique on its screen. The node that is drawn for it gets this id"},
     role=choice(ROLES, "figure is drawn from shapes: an icon, a map, a gauge. progress only shows a value. list is several things of one kind, one for each entry"),
-    says=text(600, "the words on it, exactly as they are to be read", optional=True),
-    shows=text(400, "what is to be seen besides words: what a picture or figure shows, the range and value of a slider or progress, what stands out on it, why it cannot be used now",
+    says=text(None, "the words on it, exactly as they are to be read", optional=True),
+    shows=text(None, "what is to be seen besides words: what a picture or figure shows, the range and value of a slider or progress, that it cannot be used now",
                optional=True),
     each=choice(tuple(role for role in ROLES if role != "list"), "only list: what one entry is", optional=True),
-    entries=ref("entries", "list of 1..60 texts", 'only list: what each entry says, in their order, "" for one without words', optional=True),
+    entries=ref("entries", "list of 1 or more texts", 'only list: what each entry says, in their order, "" for one without words', optional=True),
     part=ref("part", "id of a part", "it is made from this part; of a list, every entry", optional=True),
     opens=ref("screen", "id of a screen", "where a button or the entries of a list lead", optional=True),
-    does=text(200, "what happens when it is used and opens no screen", optional=True),
+    does=text(None, "what happens when it is used and opens no screen", optional=True),
 )
 REGION = dict(
-    name=text(80, "what belongs together here"),
-    place=text(300, "where it lies and what it takes of the screen, said so that it holds at every size: the edges it keeps to, its share of the width or height, or a size in px"),
-    elements=rows(ELEMENT, 40, "in the order they are read; none in a place that is kept free", least=0, once="id"),
+    name=text(None, "what people call it"),
+    place=text(None, "where it lies and what it takes of the screen, at every size in `also`: the edges it keeps to, its share of the width or height, or a size in px"),
+    elements=rows(ELEMENT, None, "in the order they are read. A region without any is a place that stays free", least=0, once="id"),
 )
 SCREEN = dict(
     id=schema.COMMON["id"] | {"help": "unique among all screens"},
-    name=text(80, "what people call it"),
-    purpose=text(400, "what a person wants to find out or do here, and what they see first, second and last"),
+    name=text(None, "what people call it"),
+    purpose=text(None, "what a person finds out or does here. The person who confirms the layout reads it, and everybody who draws one of the screens"),
     width=schema.ARTBOARD["width"], height=schema.ARTBOARD["height"], also=schema.ARTBOARD["also"], safe=schema.ARTBOARD["safe"],
     target={**schema.ARTBOARD["target"], "optional": False},
     focus=ref("element", "id of an element", "what a person can use at once when the screen opens. Left out on a screen on which nothing can be used", optional=True),
-    behind=text(300, "what lies behind the interface: the running game and what it looks like, another screen, or nothing"),
-    regions=rows(REGION, 14, "in the order a person looks at them"),
+    behind=text(None, "what lies behind the interface: the running game and what it looks like, another screen, or nothing"),
+    regions=rows(REGION, None, "in the order they are read"),
 )
 PART = dict(
     id=schema.COMMON["id"] | {"help": "that of a component of the project means this component as it is"},
-    name=text(80, ""),
-    shows=text(400, "what is in it and what differs from use to use"),
+    name=text(None, ""),
+    shows=text(None, "what is in it and what differs from use to use"),
 )
 LOOK = dict(
-    idea=text(1200, "what the interface is made of and why it fits this game: its surfaces, edges, shapes and lines, where it is quiet and where it speaks up. Everybody who draws a screen follows it"),
+    idea=text(None, "what the interface looks like: its surfaces, edges, shapes and lines. The screens are drawn one by one, and this text and the tables are what they have in common, so what is not said here differs from screen to screen"),
     colors=schema.DOCUMENT["colors"], numbers=schema.DOCUMENT["numbers"],
     textStyles=schema.table("{name: text style}", group(schema.TEXT_STYLE, ""), "as below", optional=True),
 )
 LAYOUT = dict(
     look=group(LOOK, "what all screens share"),
-    languages=ref("languages", "list of 1..12 languages such as de or pt-BR", "translations the screens need besides the language the layout is written in; only when they are asked for", optional=True),
-    parts=rows(PART, 24, "what stands on more than one screen, or more than once on one, and is to be the same everywhere", optional=True, once="id"),
-    screens=rows(SCREEN, 12, "", once="id"),
+    languages=ref("languages", "list of 1 or more languages such as de or pt-BR", "translations the screens need besides the language the layout is written in; only when they are asked for", optional=True),
+    parts=rows(PART, None, "what stands on more than one screen, or more than once on one, and is to be the same everywhere", optional=True, once="id"),
+    screens=rows(SCREEN, None, "", once="id"),
 )
 NEEDS = {"text": ("says",), "picture": ("shows",), "figure": ("shows",), "slider": ("shows",), "progress": ("shows",), "list": ("each", "entries")}
 
 
 # -------------------------------------------------------------------------------------------------------------- check
 def _entries(value, spec, path, ctx):
-    if not isinstance(value, list) or not 1 <= len(value) <= 60 or not all(isinstance(one, str) and len(one) <= 300 for one in value):
-        fail(path, "需要 1 到 60 段文字，每段最多 300 个字符")
+    if not isinstance(value, list) or not value or not all(isinstance(one, str) for one in value):
+        fail(path, "需要至少 1 段文字")
 
 
 def _languages(value, spec, path, ctx):
-    if not isinstance(value, list) or not 1 <= len(value) <= 12 or not all(isinstance(one, str) and schema.LOCALE.fullmatch(one) for one in value):
-        fail(path, "需要 1 到 12 种语言，例如 de 或 pt-BR")
+    if not isinstance(value, list) or not value or not all(isinstance(one, str) and schema.LOCALE.fullmatch(one) for one in value):
+        fail(path, "需要至少 1 种语言，例如 de 或 pt-BR")
 
 
 def _later(value, spec, path, ctx):
@@ -186,8 +186,8 @@ def _instruction(guidance, prompt, *, previous, change, labels, project, only, f
         "# Answer",
         f'{{"title": short name for this work, "layout": the layout}}',
         f"A person reads and confirms this before it is drawn: write `title`, the names, `purpose` and `idea` in {title}.",
-        "`project` is the interface document the screens go into: what it has already, and its artboards, some of which are among the pictures as PROJECT. `languages` are the translations its texts have; the new screens get the same. The new screens "
-        "belong to the same game: use its names, and add to its tables only what is missing." if project else "",
+        "`project` is the interface document the screens go into: what it has already, and its artboards, some of which are among the pictures as PROJECT. `languages` are the translations its texts have; the new screens get the same. Colors, "
+        "numbers, text styles and components can be used by the names they have there; a name that is there keeps its value, and whatever differs gets a name of its own." if project else "",
         "`artboard` is empty and waits for this work: the layout has this one screen, with the same id, width and height." if only else "",
         "`files` are pictures that can stand in the interface: those of the project, and those that were sent along, which are also among the pictures." if files else "",
         "`change` is what a person says about `currentLayout`. Pictures marked CURRENT, if there are any, show its screens as they are drawn and as the person sees them. Give the whole layout again. A screen that comes back the same is not drawn "
@@ -202,7 +202,7 @@ def _answer(raw, project, only):
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(FIELDS))}")]
     wrong: list[SpecError] = []
     with noting(wrong):
-        check(raw["title"], text(200, ""), "title", {"null": False})
+        check(raw["title"], text(None, ""), "title", {"null": False})
     return raw, [*wrong, *problems(raw["layout"], project, only)]
 
 

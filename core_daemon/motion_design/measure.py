@@ -1,6 +1,7 @@
 """What is wrong with a solved motion, measured: the design's own promises, the limits of a body, and its weight.
 
-Nothing here knows what the motion shows. A limit is what the library's recorded clips stay within, with some room."""
+Nothing here knows what the motion shows, so what a body does is only said: a limit is what the library's recorded clips stay within, with some room, and a design may
+go beyond it on purpose. What the design itself asks for and does not get fails."""
 
 from __future__ import annotations
 
@@ -29,13 +30,14 @@ class Finding:
     begin: float
     end: float
     what: str
+    fails: bool = True
 
     def __str__(self):
         when = f"{self.begin:.2f} s" if self.end - self.begin < 1.5 / FPS else f"{self.begin:.2f}–{self.end:.2f} s"
         return f"{self.part} {when}: {self.what}"
 
     def out(self):
-        return {"layerId": self.part, "part": self.part, "from": round(float(self.begin), 2), "to": round(float(self.end), 2), "what": str(self)}
+        return {"layerId": self.part, "part": self.part, "from": round(float(self.begin), 2), "to": round(float(self.end), 2), "what": str(self), "fails": self.fails}
 
 
 def _runs(wrong, least=1):
@@ -44,19 +46,19 @@ def _runs(wrong, least=1):
     return [(a, b - 1) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
-def _report(out, part, values, limit, say, least=1):
+def _report(out, part, values, limit, say, least=1, fails=False):
     """One finding for the worst stretch in which `values` lie over the limit; how many more there are is said too."""
     runs = _runs(values > limit, least)
     if not runs:
         return
     a, b = max(runs, key=lambda run: values[run[0]:run[1] + 1].max())
     more = "" if len(runs) == 1 else tr("（另有 {n} 段）", n=len(runs) - 1)
-    out.append(Finding(part, a / FPS, b / FPS, say(float(values[a:b + 1].max())) + more))
+    out.append(Finding(part, a / FPS, b / FPS, say(float(values[a:b + 1].max())) + more, fails))
 
 
 # ---------------------------------------------------------------- the measures
 def _joints(motion: Motion) -> dict[str, tuple[np.ndarray, float, str]]:
-    """Degrees of the joints that break first, each with its limit and how it is called."""
+    """Degrees of the joints that go furthest, each with its limit and how it is called."""
     rows = {}
     chest, hips = motion.turn("Spine2"), motion.turn("Hips")
     across = rot(mul(inv(hips), chest), X)
@@ -165,25 +167,25 @@ def _balance(motion, at, low, ground):
 
 
 def body(motion: Motion, ground: dict[str, np.ndarray] | None = None) -> list[Finding]:
-    """What a body cannot do, for any motion on the skeleton. `ground`: per foot how high the ground under it is, 0 when left
+    """What a recorded body does not do, for any motion on the skeleton. `ground`: per foot how high the ground under it is, 0 when left
     out. Nothing but the feet says where it is, so hands, knees and hips are held against the lowest of it."""
     out: list[Finding] = []
     at, ground = motion.places(), ground or {side: np.zeros(motion.frames) for side in SIDES}
     lowest = min(float(level.min()) for level in ground.values())
     for part, (values, limit, said) in _joints(motion).items():
         _report(out, part.split()[0], values, limit, lambda worst, said=said, limit=limit: tr(
-            "{what} {n}°，身体做不到（上限约 {limit}°）", what=said, n=round(worst), limit=limit))
+            "{what} {n}°，素材库里真人录制的动作都在 {limit}° 以内", what=said, n=round(worst), limit=limit))
     if motion.frames > 1:
         for name, parts in (("chest", ("Hips", "Spine2")), ("head", ("Head",)),
                             *((f"{side}{end}", tuple(names_of(side)[p] for p in rows)) for side in SIDES for end, rows in (
                                 ("Hand", ("UpperArm", "LowerArm")), ("Foot", ("UpperLeg", "LowerLeg"))))):
             speeds = np.max([np.r_[0, angle(motion.turn(j)[1:], motion.turn(j)[:-1])] * FPS for j in parts], axis=0)
             before = len(out)
-            _report(out, name, speeds, FAST, lambda worst: tr("一帧之间转得太快（每秒 {n}°），看起来是跳变。给它更多时间，或在中间加一个关键点", n=round(worst)))
+            _report(out, name, speeds, FAST, lambda worst: tr("一帧里转过 {n}°，两帧之间的样子不会画出来", n=round(worst / FPS)))
             if len(out) == before and motion.frames > 3:
                 # One fast frame between slow ones is a flip, not a swing.
                 lone = speeds - np.maximum(np.r_[speeds[1:], 0], np.r_[0, speeds[:-1]])
-                _report(out, name, lone, SNAP, lambda worst: tr("只有一帧突然转动（比前后两帧每秒快 {n}°），看起来是跳变", n=round(worst)))
+                _report(out, name, lone, SNAP, lambda worst: tr("只有一帧突然转动，比前后两帧多转 {n}°", n=round(worst / FPS)))
     low = _soles(motion, at, ground)
     for side in SIDES:
         names = names_of(side)
@@ -194,7 +196,7 @@ def body(motion: Motion, ground: dict[str, np.ndarray] | None = None) -> list[Fi
     for side, deep in _through(motion, at).items():
         _report(out, f"{side}Hand", deep, INSIDE, lambda worst: tr("手臂穿进身体 {n} 厘米", n=round(worst * 100)), least=2)
     _report(out, "hips", _balance(motion, at, low, ground), LEAN, lambda worst: tr(
-        "重心在两脚范围外 {n} 厘米而身体几乎不动，会倒下。如果有东西托着身体（椅子、墙、把手），这一条不用改", n=round(worst * 100)), least=4)
+        "重心在两脚范围外 {n} 厘米，身体几乎不动：没有东西托着它时会倒下", n=round(worst * 100)), least=4)
     return out
 
 
@@ -218,16 +220,16 @@ def findings(design: dict, solved) -> list[Finding]:
     seconds, loop = float(design["seconds"]), design["loop"]
     for part, short in solved.short.items():
         if design.get(part):
-            _report(out, part, short, SHORT, lambda worst: tr("够不到指定的位置，还差 {n} 厘米。把位置移近，或让身体靠过去", n=round(worst * 100)))
+            _report(out, part, short, SHORT, lambda worst: tr("够不到指定的位置，还差 {n} 厘米：手臂和腿不会变长", n=round(worst * 100)), fails=True)
     for side, off in solved.off.items():
-        _report(out, f"{side}Hand", off, OFF, lambda worst: tr("手腕弯不到指定的方向，还差 {n}°。改 thumb、fingers 或 elbow", n=round(worst)))
+        _report(out, f"{side}Hand", off, OFF, lambda worst: tr("手腕弯不到 thumb 和 fingers 指定的方向，还差 {n}°：手对前臂最多弯 65°，前臂的方向由手的位置和 elbow 决定", n=round(worst)), fails=True)
     for side, slide in solved.slide.items():
         _report(out, f"{side}Foot", slide, 0.25, lambda worst: tr(
-            "踩在地上的脚在滑动（每秒 {n} 米）。身体移动时，脚要有自己的步子，或让片段的步子带动身体（travel）", n=f"{worst:.1f}"), least=3)
+            "踩在地上的脚在滑动（每秒 {n} 米）：身体在移动，而这只脚没有自己的步子，也没有让片段的步子带动身体（travel）", n=f"{worst:.1f}"), least=3, fails=True)
     if len(solved.planted) == 2 and not design.get("jumps"):
         up = ~np.any([_down(stands, solved.times, seconds, loop) for stands in solved.planted.values()], axis=0)
-        _report(out, "hips", up.astype(float), 0.5, lambda _: tr("两只脚都离开了地面，但没有写 jumps，身体不会按重力起落"), least=3)
+        _report(out, "hips", up.astype(float), 0.5, lambda _: tr("两只脚都离开了地面，没有写 jumps：胯的高度只按 hips 的关键点走，不按重力起落"), least=3)
     out += body(solved.motion, solved.ground)
     if loop and (seam := _seam(solved.motion)) > 12:
-        out.append(Finding("clips", seconds, seconds, tr("循环的结尾和开头差 {n}°，会跳一下。让片段的首尾落在同一个姿势", n=round(seam))))
+        out.append(Finding("clips", seconds, seconds, tr("循环的结尾和开头差 {n}°，接回去时会跳一下", n=round(seam))))
     return out

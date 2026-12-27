@@ -16,6 +16,7 @@ from vfx_designs import ramp, synthetic
 from core_daemon import scenes, storage, studio_agent, uploads
 from core_daemon.ai import programs
 from core_daemon.api import create_app
+from core_daemon.formats import SpecError, check_fields, fields_in_words, integer, number, plain, vector
 from core_daemon.scene_design import schema as scene_format
 from core_daemon.store import Problem, Store
 from core_daemon.ui_design import schema as ui_format
@@ -88,6 +89,20 @@ def rich_effect():
     graph["textures"] = {f"pic_{i}": {"prompt": WORDS, "url": ramp(16 + i)} for i in range(15)}
     graph["design"]["markers"] = {f"m_{i}": {"phase": graph["design"]["phases"][0]["id"], "frame": 0} for i in range(20)}
     return graph
+
+
+def test_a_bound_stands_only_where_something_needs_it():
+    fields = dict(near=number(0, None, "", "m"), far=number(None, None, "", "m"), below=number(None, 0, "", "m"), count=integer(1, None, ""), place=vector(None, None, 3, "", "m"))
+    said = fields_in_words(fields, 0)
+    assert [line.split(": ")[1].split("  //")[0] for line in said.splitlines()] == [
+        "number 0 or more m", "number without limits, in m", "number 0 or less m", "integer 1 or more", "vector3 without limits, in m"]
+    shown = plain(fields)  # what a panel gets
+    assert "max" not in shown["near"] and shown["near"]["min"] == 0 and not {"min", "max"} & set(shown["far"])
+    fine = dict(near=123456, far=-98765.5, below=-1e6, count=70000, place=[-5000, 0, 1e6])
+    check_fields(fine, fields, "thing", {"null": False})
+    for name, value, words in (("near", -1, "不能小于 0"), ("below", 1, "不能大于 0"), ("count", 0, "不能小于 1"), ("far", 1e10, "七位"), ("far", "9", "数字")):
+        with pytest.raises(SpecError, match=words):
+            check_fields({**fine, name: value}, fields, "thing", {"null": False})
 
 
 def test_a_scene_of_any_number_of_things_is_kept_with_all_its_words(tmp_path):

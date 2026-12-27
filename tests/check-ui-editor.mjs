@@ -55,12 +55,12 @@ test("editing survives delayed acknowledgements, split focus, failed saves and i
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     const words = (most) => ({type:"string",most});
-    const px = {type:"integer",min:16,max:8192,unit:"px"};
+    const px = {type:"integer",min:1,max:16384,unit:"px"};
     const format = {
       version: 2, document: {}, component: {}, closed: {}, states: {}, state: {}, part: {}, gradient: {}, icons: {}, faces: {}, roles: {},
       textStyle: {size:{type:"number",min:1,max:999,unit:"px"},weight:px},
       artboard: {name:words(120),width:px,height:px},
-      common: {name:{...words(120),optional:true},width:{type:"size",min:0,max:8192,unit:"px"},height:{type:"size",min:0,max:8192,unit:"px"}},
+      common: {name:{...words(120),optional:true},width:{type:"size",min:0,unit:"px"},height:{type:"size",min:0,unit:"px"}},
       types: {box:{layout:{type:"choice",options:["stack","column"],optional:true}},text:{text:words(4000),style:{type:"style"}}},
     };
     const doc = {

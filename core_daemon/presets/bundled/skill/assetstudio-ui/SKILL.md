@@ -7,7 +7,7 @@ description: Use when making, changing, checking or exporting the interface scre
 
 An interface document holds artboards, one for each screen, and what they share: colors, numbers, text styles, fonts, translations and components. One renderer draws it for the canvas, the checks and the exports, so what you see in `draw` is what the person has.
 
-Chapters: `layout` on what belongs on a screen, in which order and in which look, to be read before a new screen; `design` on drawing it, on states and on reading its picture.
+Chapters: `layout` on what the parts of a layout do and how they are read, for new screens; `design` on what the parts of the format do that their names do not tell: containers, states, components, text, pictures. How a screen looks is yours to decide.
 
 ## Before the first edit
 
@@ -30,14 +30,14 @@ Chapters: `layout` on what belongs on a screen, in which order and in which look
 - Take ids from `get`. A field given is replaced as a whole, null takes it away, everything else stays as it is.
 - What a change took along, such as a link to a node that is gone, is in `notes`. Read it.
 - A refusal names every wrong place. Correct all of them and send the operations again.
-- What is used more than once belongs into a component, a color or number that has a meaning into its table.
+- A component is changed in one place for all its uses, and so is a color, a number or a text style that is used by name.
 - `add_file` keeps a picture or font and returns the id for `asset` or `fonts`. Never write an id you did not get. Without a picture leave `asset` out and say in `shows` what is to be seen: it stays an open item for the person.
 
 ## Checking
 
 1. `ui(action="draw", artboard_id="<artboard>")` writes a PNG. Open it. Draw it again at the other sizes of the artboard, in its languages and with controls in their states.
 2. `ui(action="measure", artboard_id="<artboard>")` tells what a player cannot read, reach or see, at every size and in every language. Correct everything that is `failed`. `said` is for the person to decide: tell them, or correct it when it was not meant.
-3. A picture without findings can still be wrong. Look at the order, the distances and what stands out first.
+3. Findings say nothing about whether the screen is what was asked for. Only the picture shows that: hold it against the request.
 
 ## Export
 

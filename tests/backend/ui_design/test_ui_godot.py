@@ -24,7 +24,7 @@ from core_daemon.ui_design import engines, look
 from core_daemon.ui_design.engines import abilities
 from core_daemon.ui_design.tree import expand, parents, walk
 from places import HELPERS
-from ui_documents import ALL, box, document, text
+from ui_documents import ALL, box, document, many_colors, text
 
 GODOT = os.environ.get("ASSET_STUDIO_GODOT")
 CONTROLS = {"button": {"Button"}, "toggle": {"Button"}, "slider": {"HSlider", "VSlider"}, "progress": {"ProgressBar"}, "input": {"LineEdit"}}
@@ -75,6 +75,15 @@ def scene(contents, place) -> dict[str, dict]:
 
 
 # -------------------------------------------------------------------------------------------------------------- packages
+def test_a_gradient_keeps_every_color(store):
+    doc = ui_vector.save_document(store, one_screen([box("band", "stack", [], height=40, fill={"type": "linear", "angle": 0, "stops": many_colors()})]))
+    contents, _ = package(store, doc)
+    written = "".join(content.decode() for name, content in contents.items() if name.endswith(".tscn"))
+    at = re.search(r"PackedFloat32Array\(([^)]*)\)", written)[1].split(", ")
+    assert [float(one) for one in at] == [one for one, _ in many_colors()]
+    assert len(re.search(r"PackedColorArray\(([^)]*)\)", written)[1].split(", ")) == 4 * len(at)
+
+
 @pytest.mark.parametrize("name", [*ALL, "ui.inventory_backpack", "ui.combat_hud"])
 def test_a_screen_is_the_tree_of_the_document(store, page_browser, name):
     doc = project(store, name)

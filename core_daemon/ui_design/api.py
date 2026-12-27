@@ -15,8 +15,6 @@ from ..request_body import RequestBody
 from ..store import Problem, Store
 from . import files, look, measure, schema
 
-LONGEST_SIDE = schema.LARGEST
-
 
 class WhichBody(RequestBody):
     projectId: str | None = None
@@ -24,8 +22,8 @@ class WhichBody(RequestBody):
 
 class ProjectBody(RequestBody):
     name: str = Field(min_length=1)
-    width: int = Field(ge=16, le=LONGEST_SIDE)
-    height: int = Field(ge=16, le=LONGEST_SIDE)
+    width: int
+    height: int
     gameTag: str = ""
 
 
@@ -78,8 +76,8 @@ class SendBody(WhichBody):
 
 
 def _size(size: tuple[int, int] | None) -> tuple[int, int] | None:
-    if size and not all(16 <= side <= LONGEST_SIDE for side in size):
-        raise Problem(422, tr("画板的边长要在 {least} 到 {most} 之间", least=16, most=LONGEST_SIDE), code="UI_FORMAT")
+    if size and not all(1 <= side <= schema.longest() for side in size):
+        raise Problem(422, tr("画板的边长要在 {least} 到 {most} 之间", least=1, most=schema.longest()), code="UI_FORMAT")
     return size
 
 
@@ -105,7 +103,8 @@ def create_router(store: Store) -> APIRouter:
 
     @router.post("/projects")
     def create(body: ProjectBody):
-        return ui_vector.create_project(store, name=body.name, width=body.width, height=body.height, game_tag=body.gameTag)
+        width, height = _size((body.width, body.height))
+        return ui_vector.create_project(store, name=body.name, width=width, height=height, game_tag=body.gameTag)
 
     @router.post("/projects/{project_id}/activate")
     def activate(project_id: str):

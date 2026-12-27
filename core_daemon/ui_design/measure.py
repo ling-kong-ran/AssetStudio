@@ -283,10 +283,10 @@ def _words(found, store, document, nodes, called):
 # -------------------------------------------------------------------------------------------------------------- contrast
 def _contrast(found, document, board, view, nodes, called):
     """From the pixels: the picture with its letters against the one without them. At rest, and with every control focused."""
-    _legible(found, document, board, view, nodes, {}, lambda **k: tr("“{text}”和背景的对比度是 {ratio}，建议至少 {least}", **k))
+    _legible(found, document, board, view, nodes, {}, lambda **k: tr("“{text}”和背景的对比度是 {ratio}，WCAG 2.2 AA 对这个字号的要求是 {least}", **k))
     focused = [name for name, node in nodes.items() if _usable(node) and not node["off"] and "focused" in (node.get("states") or {})]
     if focused:
-        _legible(found, document, board, view, nodes, {name: ["focused"] for name in focused}, lambda **k: tr("拿到焦点时，“{text}”和背景的对比度是 {ratio}，建议至少 {least}", **k))
+        _legible(found, document, board, view, nodes, {name: ["focused"] for name in focused}, lambda **k: tr("拿到焦点时，“{text}”和背景的对比度是 {ratio}，WCAG 2.2 AA 对这个字号的要求是 {least}", **k))
 
 
 def _legible(found, document, board, view, nodes, states, said):

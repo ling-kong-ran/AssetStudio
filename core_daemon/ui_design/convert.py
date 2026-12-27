@@ -7,9 +7,10 @@ import re
 from collections import Counter
 from typing import Any
 
+from ..formats import FARTHEST
 from ..i18n import tr
 from . import files
-from .schema import ID, LARGEST, TEXT_STYLE, VERSION, icons, problems
+from .schema import ID, TEXT_STYLE, VERSION, icons, longest, problems
 from .tree import find, parents
 
 RGB = re.compile(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)")
@@ -87,7 +88,7 @@ class _Conversion:
             now, color = name if ID.fullmatch(name) else self.fresh(name, "token"), self.plain_color(value)
             if color:
                 self.colors[now] = color
-            elif abs(_number(value, math.inf)) <= LARGEST:
+            elif abs(_number(value, math.inf)) <= FARTHEST:
                 self.numbers[now] = value
             else:
                 self.lost[f"tokens.{name}"] += 1
@@ -139,8 +140,7 @@ class _Conversion:
         return _tidy(value)
 
     def style(self, size, weight, mono=False) -> str:
-        limits = TEXT_STYLE["size"]
-        fits = min(limits["max"], max(limits["min"], size))
+        fits = min(FARTHEST, max(TEXT_STYLE["size"]["min"], size))
         if fits != size:
             self.lost[f"fontSize {size}"] += 1
         size, weight = _tidy(fits), int(min(900, max(100, _number(weight, 500))))
@@ -165,7 +165,7 @@ class _Conversion:
             ident = self.fresh(ident, "artboard")
         self.taken.add(ident)
         self.taken = set()
-        width, height = (_tidy(min(LARGEST, max(16, _number(old.get(side), 0)))) for side in ("width", "height"))
+        width, height = (_tidy(min(longest(), max(1, _number(old.get(side), 0)))) for side in ("width", "height"))
         root = self.node(old.get("root") or {}, None)
         if root is None or root["type"] != "box":
             root = {"id": self.fresh("root"), "type": "box", "width": "fill", "height": "fill", "layout": "stack", "children": [root] if root else []}
@@ -204,7 +204,7 @@ class _Conversion:
                 if old["flex"] != 1:
                     out["share"] = old["flex"]
             elif _number(value, None) is not None:
-                out[side] = _tidy(min(LARGEST, max(0, value)))
+                out[side] = _tidy(min(FARTHEST, max(0, value)))
             elif value == "100%":
                 out[side] = "fill"
             else:

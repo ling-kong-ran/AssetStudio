@@ -23,8 +23,9 @@ FREE = "free"  # a place in this space is the one the clip or the relaxed body h
 
 T = number(0, longest, "when", "s")
 EASE = choice(curves.EASES, "how the part gets to this key and on from it, smooth when left out", optional=True)
-TURN = "degrees [forward, left, side]: bends forward (back when negative), turns to its left, leans to its left"
-OWN = " It counts from the direction of the path, whatever the part below does, and is added to what a clip does there."
+TURN = "[forward, left, side]: bends forward (back when negative), turns to its left, leans to its left"
+OWN = (" It counts from the direction of the path, whatever the part below does, and is added to what a clip does there. The joints between share the turn against the part "
+       "below: beyond 180 degrees between the two it goes the shorter way round")
 
 
 def _where(help):
@@ -32,61 +33,63 @@ def _where(help):
 
 
 FORMAT = dict(
-    seconds=number(0.2, longest, "length", "s"),
+    seconds=number(0.1, longest, "length. At 30 frames in a second 0.1 are four frames; with fewer no speed can be measured", "s"),
     loop=flag("true when the end runs on into the beginning. Every list then describes one turn and closes by itself: give no key at the "
               "end that repeats the one at 0, except in `path`"),
     inPlace=flag("true takes the way over the ground out at the end, for games that move the character themselves. Design it moving all "
                  "the same, or the feet slide", optional=True),
-    beats=rows(dict(t=T, name=text(None, "one or two words"), shows=text(None, "what the viewer sees at that moment")), None,
-               "the moments that carry the motion; the pictures are taken there"),
+    beats=rows(dict(t=T, name=text(None, "the label of its picture"), shows=text(None, "what is to be seen at that moment. The picture is held against it")), None,
+               "moments of the motion. A picture is taken at each"),
     clips=rows(dict(
         clip=ref("clip", "id from the list of clips", ""),
         at=number(0, longest, "when it begins here; 0 for the first one", "s"),
         **{"from": number(0, longest, "first second taken from the clip", "s"), "to": number(0, longest, "last second taken from it; a clip that loops may run on past its end", "s")},
-        speed=number(0.25, 4, "how fast it plays, 1 when left out", "times", optional=True),
-        blend=number(0, 2, "how long the change from the clip before takes", "s", optional=True),
+        speed=number(0.01, None, "how fast it plays, 1 when left out. At 0 it would never reach `to`", "times", optional=True),
+        blend=number(0, None, "how long the change from the clip before takes", "s", optional=True),
         mirror=flag("swaps left and right", optional=True),
         travel=flag("its steps carry the body over the ground, in the direction it faces at that moment. While clips change over, the steps of each count as much as "
                     "its pose. Leave it out and a walk steps on the spot", optional=True),
     ), None, "recorded motion the design starts from. Every part without keys of its own does what the clip does", optional=True),
-    path=rows(dict(t=T, at=vector(-50, 50, 2, "place on the ground [x, z]", "m"), face=number(-1440, 1440, "direction the body faces, degrees to the left", "deg"),
+    path=rows(dict(t=T, at=vector(None, None, 2, "place on the ground [x, z]", "m"), face=number(None, None, "direction the body faces, degrees to the left; 360 more is a whole turn more", "deg"),
                    ease=EASE), None,
               "the way of the body over the ground, on top of what steps of a clip do. Left out it stays at [0, 0] facing 0. In a loop the first key is "
               "at 0 and the last at `seconds`: the difference, in place and in direction, is what one turn covers, and the next one goes on from there", optional=True),
     jumps=rows({"from": number(0, longest, "both feet leave the ground", "s"), "to": number(0, longest, "the first foot lands", "s")}, None,
-               "times without contact. The hips fly as gravity has it: 0.4 s lifts them 0.2 m, 0.6 s 0.44 m", optional=True),
-    hips=rows(dict(t=T, move=vector(-3, 3, 3, "[left, up, forward] from where they are when standing, or in the clip. A deep crouch is up -0.45", "m"),
-                   turn=vector(-360, 360, 3, TURN), ease=EASE), None, "the middle of the body. It carries everything, so nearly every motion has keys here", optional=True),
-    chest=rows(dict(t=T, turn=vector(-180, 180, 3, TURN + "." + OWN), ease=EASE), None, "left out it goes along with the hips", optional=True),
-    head=rows(dict(t=T, turn=vector(-120, 120, 3, TURN + "." + OWN + " With `gaze` it is added to that"), ease=EASE), None,
+               "times without contact. The hips fly as gravity has it, 1.23 m times the square of the seconds above the straight way: 0.4 s lifts them 0.2 m, 0.6 s 0.44 m, 1 s "
+               "1.23 m. Keys of the hips in between do not count for the height. Without a jump the height is only what `hips` says, also while no foot stands", optional=True),
+    hips=rows(dict(t=T, move=vector(None, None, 3, "[left, up, forward] from where they are when standing, or in the clip", "m"),
+                   turn=vector(None, None, 3, TURN, "deg"), ease=EASE), None,
+              "the middle of the body; trunk, head and arms go along with it. Left out they stay as in the clip or the standing body", optional=True),
+    chest=rows(dict(t=T, turn=vector(None, None, 3, TURN + "." + OWN, "deg"), ease=EASE), None, "left out it goes along with the hips", optional=True),
+    head=rows(dict(t=T, turn=vector(None, None, 3, TURN + "." + OWN + ". With `gaze` it is added to that", "deg"), ease=EASE), None,
               "left out it goes along with the chest", optional=True),
     gaze=rows(dict(
         t=T, **{"in": _where("space of `at`; that of a hand only when the hand's own keys do not lie in `head`, also not by way of the other hand. free ends the look")},
-        at=vector(-60, 60, 3, "what the eyes rest on", "m", optional=True), ease=EASE), None,
-              "turns the head to a place as far as the neck allows", optional=True),
+        at=vector(None, None, 3, "what the eyes rest on", "m", optional=True), ease=EASE), None,
+              "turns the head to a place, at most 75 degrees to either side of the chest, 50 up and 60 down", optional=True),
     **{hand: rows(dict(
         t=T, **{"in": _where("space of `at`, `thumb` and `fingers`. free leaves the arm to the clip, or lets it hang")},
-        at=vector(-50, 50, 3, "the middle of the closed hand, 0.09 m from the wrist; needed unless free", "m", optional=True),
-        thumb=vector(-1, 1, 3, "where the thumb points: the direction of anything held in the fist. Left out it is what the arm does by itself", optional=True),
-        fingers=vector(-1, 1, 3, "where the straight fingers point. Left out they follow the forearm", optional=True),
-        elbow=number(-120, 120, "degrees the elbow is lifted outward from where it hangs by itself", "deg", optional=True),
+        at=vector(None, None, 3, "the middle of the closed hand, 0.09 m from the wrist; needed unless free", "m", optional=True),
+        thumb=vector(None, None, 3, "where the thumb points: the direction of anything held in the fist. Its length does not count. Left out it is what the arm does by itself", optional=True),
+        fingers=vector(None, None, 3, "where the straight fingers point, square to the thumb: of another direction the part square to it counts. Left out they follow the forearm", optional=True),
+        elbow=number(None, None, "degrees the elbow is lifted outward from where it hangs by itself", "deg", optional=True),
         curl=ref("curl", "0..1 or [thumb, index, middle, ring, little]", "0 straight, 1 closed. Left out the fingers are relaxed or as in the clip", optional=True),
         ease=EASE), None, "an arm each, from the shoulder down", optional=True) for hand, side in zip(HANDS, SIDES)},
     **{foot: rows({}, None, f"the {side} leg. Left out the foot stays where the clip or the standing body has it", optional=True, of=variant(dict(
         stand={"from": number(0, longest, "touches the ground", "s"), "to": number(0, lambda: 2 * longest(), "leaves it; in a loop it may lie past `seconds`", "s"),
-               "at": vector(-50, 50, 3, "point under the ankle in the world, its height is that of the ground there", "m"),
-               "yaw": number(-1440, 1440, "direction of the toes, degrees to the left of +z", "deg", optional=True),
-               "roll": vector(-20, 70, 2, "[toes up when it lands on the heel, heel up when it leaves over the ball]", "deg", optional=True),
-               "heel": number(0, 70, "keeps the heel up all the time", "deg", optional=True),
-               "knee": number(-60, 90, "degrees the knee points outward of the toes", "deg", optional=True)},
-        air={"t": T, "at": vector(-50, 50, 3, "point under the ankle in the world", "m"),
-             "yaw": number(-1440, 1440, "direction of the toes", "deg", optional=True),
-             "pitch": number(-60, 90, "toes down, up when negative", "deg", optional=True),
-             "knee": number(-60, 90, "degrees the knee points outward of the toes", "deg", optional=True)},
+               "at": vector(None, None, 3, "point under the ankle in the world, its height is that of the ground there", "m"),
+               "yaw": number(None, None, "direction of the toes, degrees to the left of +z", "deg", optional=True),
+               "roll": vector(None, None, 2, "[how far the toes are up when it lands on the heel; negative it lands on the ball with the heel up. How far the heel is up when it leaves over the ball]", "deg", optional=True),
+               "heel": number(None, None, "keeps the heel up all the time; negative the toes", "deg", optional=True),
+               "knee": number(None, None, "degrees the knee points outward of the toes", "deg", optional=True)},
+        air={"t": T, "at": vector(None, None, 3, "point under the ankle in the world", "m"),
+             "yaw": number(None, None, "direction of the toes", "deg", optional=True),
+             "pitch": number(None, None, "toes down, up when negative", "deg", optional=True),
+             "knee": number(None, None, "degrees the knee points outward of the toes", "deg", optional=True)},
         free={"from": T, "to": number(0, lambda: 2 * longest(), "", "s")},
     ), "")) for foot, side in zip(FEET, SIDES)},
     lines=rows({"in": choice(("world", *HANDS), "space of the two points; in a hand x is out of the palm, y along the thumb, z along the fingers"),
-                "from": vector(-50, 50, 3, "one end", "m"), "to": vector(-50, 50, 3, "other end", "m")}, None,
+                "from": vector(None, None, 3, "one end", "m"), "to": vector(None, None, 3, "other end", "m")}, None,
                "straight lines drawn into the pictures to check against: a held thing, an edge, a seat. They change nothing in the motion", optional=True),
 )
 TIMED = ("path", "hips", "chest", "head", "gaze", *HANDS)
@@ -179,10 +182,10 @@ def _placed(key, path, name):
     if "at" not in key:
         fail(path, "缺少字段 at")
     ways = [np.array(key[way], float) for way in ("thumb", "fingers") if way in key]
-    if any(np.linalg.norm(way) < 0.1 for way in ways):
+    if any(np.linalg.norm(way) < 1e-3 for way in ways):
         fail(path, "方向不能是零向量")
-    if len(ways) == 2 and abs(np.dot(ways[0] / np.linalg.norm(ways[0]), ways[1] / np.linalg.norm(ways[1]))) > 0.94:
-        fail(path, "thumb 和 fingers 不能指向同一方向：拇指与伸直的手指大致垂直")
+    if len(ways) == 2 and abs(np.dot(ways[0] / np.linalg.norm(ways[0]), ways[1] / np.linalg.norm(ways[1]))) > 0.999:
+        fail(path, "thumb 和 fingers 在同一条直线上，看不出手掌朝哪边：两者之间要有角度，或只写一个")
 
 
 def _feet(items, name, seconds, loop):
@@ -217,8 +220,8 @@ def _jumping(design, seconds, loop):
     last = -1.0
     for i, jump in enumerate(design.get("jumps") or []):
         path = f"jumps[{i}]"
-        if jump["from"] <= last or not 0.1 <= jump["to"] - jump["from"] <= 1.5 or jump["to"] > seconds:
-            fail(path, "腾空按时间排列、不重叠，每次 0.1 到 1.5 秒")
+        if jump["from"] <= last or jump["to"] <= jump["from"] or jump["to"] > seconds:
+            fail(path, f"腾空按时间排列，to 大于 from，不超过 {seconds:g} 秒，并且在上一次落地之后才开始：胯在同一刻只能有一个速度，落地和再次离地不能是同一刻")
         last = jump["to"]
         for name in FEET:
             for k, item in enumerate(design.get(name) or []):
@@ -259,7 +262,7 @@ def body() -> str:
         f"[0.00, {ORIGIN['head'][1] + 0.02:.2f}, 0.10], the ankle {PLACE[left['Foot']][1]:.2f} above the sole, the ball of the foot "
         f"{PLACE[left['ToeBase']][2] - PLACE[left['Foot']][2]:.2f} in front of it. Mirror x for the right side.",
         f"From the shoulder a straight arm reaches {arm + 0.09:.2f} to the middle of the fist, from the hip a straight leg {leg:.2f} to the ankle. "
-        f"Standing, the legs are nearly straight: a step longer than 0.5 or a low reach needs the hips down.",
+        "Standing, the legs are nearly straight: a foot that is set down far from under the hip, or a hand that reaches low, gets there only when the hips come down or the trunk bends.",
         f"Relaxed, the hands hang at [±{HANG[0]:.2f}, {HANG[1]:.2f}, {HANG[2]:.2f}] and the feet stand at "
         f"[±{PLACE[left['Foot']][0]:.2f}, 0, {PLACE[left['Foot']][2]:.2f}].",
         "Spaces: path is the place on the ground under the body, turned to the direction it faces, so [0, 1.4, 0.5] stays half a metre in front of "

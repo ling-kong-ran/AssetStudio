@@ -16,8 +16,8 @@ from .schema import SpecError, contract, problems
 GUIDE = "assetstudio-motion/design"  # the skill the design step declares (workflow/graphs/motion.py)
 FIELDS = {"title", "category", "design"}
 # What the model is asked for when it looks at what it designed.
-LOOK = ("Look at the pictures of the current state and compare them with the request and with what every beat says it shows. Put right what does not "
-        "match, looks unnatural or is measured as wrong, the largest fault first, and leave the rest as it is.")
+LOOK = ("The pictures show the motion as it is now. Compare them with the request, with what every beat says it shows and with `measuredProblems`, and change what does not match. "
+        "Copy the rest as it is.")
 KEEP = designing.KEEP
 TOOLS = ("work on files and rigs: giving a model bones or repairing its skin, putting a motion that exists on a character, cutting, mirroring, "
          "joining or packing recorded clips as they are, exporting them")

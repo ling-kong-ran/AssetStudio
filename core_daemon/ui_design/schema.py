@@ -8,14 +8,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from ..formats import (SpecError, check, check_fields, choice, fail, fields_in_words, flag, group, integer, keys_of, noting, number, real, ref,
-                       rows, vector)
+from ..const import const
+from ..formats import (SpecError, check, check_fields, choice, fail, fields_in_words, flag, group, integer, keys_of, limits, noting, number, plain, real,
+                       ref, rows, vector)
 from ..i18n import tr
 from .tree import children_of, cycle, expand, walk
 
 VERSION = 2
 DATA = Path(__file__).with_name("data")
-LARGEST = 8192  # px; the widest screens have 7680
+# The browser that draws the interface goes no further, larger numbers look the same (measured with Chromium).
+BLURRED = 532  # px of standard deviation behind a box
+SOFTENED = 256  # px of a shadow
 COLOR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CODE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -44,20 +47,25 @@ def paint(help, **k):
     return ref("paint", "color or gradient", help, **k)
 
 
-def amount(lo, hi, help, unit="px", **k):
-    return ref("amount", f'number {lo:g}..{hi:g}{" " + unit if unit else ""} or "$name"', help, min=lo, max=hi, unit=unit, **k)
+def longest() -> int:
+    """px along the side of a screen, whose picture is one texture."""
+    return const("format.texture_side")
+
+
+def amount(lo, help, unit="px", **k):
+    return ref("amount", f'number {limits(dict(min=lo, max=None, unit=unit))} or "$name"', help, min=lo, max=None, unit=unit, **k)
 
 
 def size(help, **k):
-    return ref("size", 'number or "$name" in px | "fill" | "hug"', help, min=0, max=LARGEST, unit="px", **k)
+    return ref("size", 'number or "$name" in px | "fill" | "hug"', help, min=0, max=None, unit="px", **k)
 
 
-def sides(hi, help, **k):
-    return ref("sides", "amount | [left, top, right, bottom]", help, min=0, max=hi, unit="px", **k)
+def sides(help, **k):
+    return ref("sides", "amount | [left, top, right, bottom]", help, min=0, max=None, unit="px", **k)
 
 
 def corners(help, **k):
-    return ref("corners", "amount | [top left, top right, bottom right, bottom left]", help, min=0, max=LARGEST, unit="px", **k)
+    return ref("corners", "amount | [top left, top right, bottom right, bottom left]", help, min=0, max=None, unit="px", **k)
 
 
 def string(help, **k):
@@ -72,17 +80,17 @@ def table(said, of, help, names=ID, **k):
 # -------------------------------------------------------------------------------------------------------------- tables
 GRADIENT = dict(
     type=choice(("linear", "radial"), "radial runs from the middle to the edge"),
-    angle=number(-360, 360, "only linear: 0 runs to the right, 90 down", "deg", optional=True),
-    stops=ref("stops", "2..8 of [position 0..1, color]", "positions rise"),
+    angle=number(None, None, "only linear: 0 runs to the right, 90 down", "deg", optional=True),
+    stops=ref("stops", "list of 2 or more [position 0..1, color]", "positions rise; two at one position are an edge"),
 )
-STROKE = dict(color=tone(""), width=sides(200, "one width, or one for every side; 0 for a side without a line"))
-SHADOW = dict(x=number(-500, 500, "to the right", "px"), y=number(-500, 500, "down", "px"), blur=number(0, 500, "", "px"),
-              spread=number(-200, 200, "larger than the box by this much", "px", optional=True), color=tone(""))
+STROKE = dict(color=tone(""), width=sides("one width, or one for every side; 0 for a side without a line"))
+SHADOW = dict(x=number(None, None, "to the right", "px"), y=number(None, None, "down", "px"), blur=number(0, SOFTENED, "0 has a hard edge; its softness reaches so far to either side of the edge. The browser that draws the interface goes no further", "px"),
+              spread=number(None, None, "larger than the box by this much", "px", optional=True), color=tone(""))
 PLACE = dict(
     x=choice(ENDS, "side of the parent it keeps to, start when left out", optional=True),
     y=choice(ENDS, "the same from top to bottom", optional=True),
-    dx=amount(-LARGEST, LARGEST, "moved from there to the right; negative to the left", optional=True),
-    dy=amount(-LARGEST, LARGEST, "moved from there down", optional=True),
+    dx=amount(None, "moved from there to the right; negative to the left", optional=True),
+    dy=amount(None, "moved from there down", optional=True),
 )
 COMMON = dict(
     id=ref("id", "letters, digits, _ or -", "unique in its artboard or component"),
@@ -90,24 +98,24 @@ COMMON = dict(
     code=ref("code", "identifier", "name under which the game's code finds it", optional=True),
     width=size("fill takes the free space of the parent, hug is as large as the content"),
     height=size("the same from top to bottom"),
-    share=number(0.01, 100, "how much of the free space of a row or column it takes beside others that fill, 1 when left out", optional=True),
+    share=number(0.001, None, "how much of the free space of a row or column it takes beside others that fill, 1 when left out. Only the proportion between them counts; with 0 nothing would be there to divide", optional=True),
     min=ref("limits", "[width, height] in px, null for no limit", "never smaller", optional=True),
     max=ref("limits", "[width, height] in px, null for no limit", "never larger", optional=True),
     place=group(PLACE, "for children of a stack, which lie at the top left without it, and, with x and y alone, for a child of a grid that lies differently in its cell than the others", optional=True),
     opacity=number(0, 1, "", optional=True),
     hidden=flag("is there for the game's code, but not shown and takes no space", optional=True),
-    turn=number(-360, 360, "turned around its middle, clockwise. Takes no other space", "deg", optional=True),
+    turn=number(None, None, "turned around its middle, clockwise. Takes no other space", "deg", optional=True),
 )
 ARRANGE = dict(
     layout=choice(LAYOUTS, "how the children lie; needed when there are any. stack puts them over each other, later ones on top", optional=True),
-    gap=ref("gaps", "amount | [between columns, between rows]", "between the children; the pair for a grid or a row that wraps", min=0, max=2000, unit="px",
+    gap=ref("gaps", "amount | [between columns, between rows]", "between the children; the pair for a grid or a row that wraps", min=0, max=None, unit="px",
             optional=True),
-    padding=sides(2000, "free space inside the edge", optional=True),
+    padding=sides("free space inside the edge", optional=True),
     justify=choice((*ENDS, "between"), "where the children go along the row or column; between spreads them to both ends. In a grid: from left to right in their cell",
                    optional=True),
     align=choice(ENDS, "where children lie across the row or column; one that fills lies at the start, also when its `max` stops it. In a grid: from top to bottom in their cell", optional=True),
     wrap=flag("only row: children that do not fit go on in the next line", optional=True),
-    columns=integer(1, 64, "only grid. A column is as wide as its widest child; columns with a child that fills share the free space. The same goes for lines", optional=True),
+    columns=integer(1, None, "only grid. A column is as wide as its widest child; columns with a child that fills share the free space. The same goes for lines", optional=True),
     scroll=choice(("x", "y"), "the content may be longer than the box in this direction and is scrolled", optional=True),
     ink=tone("color of the texts and vectors inside that name none", optional=True),
 )
@@ -116,16 +124,16 @@ PAINT = dict(
     stroke=group(STROKE, "a line inside the edge. It takes no space: padding counts from the edge", optional=True),
     radius=corners("rounds the corners; half of the shorter side or more makes them round all the way", optional=True),
     shadow=group(SHADOW, "", optional=True),
-    blur=number(0, 200, "blurs what lies behind the box, for a fill that lets it through", "px", optional=True),
+    blur=number(0, BLURRED, "blurs what lies behind the box, for a fill that lets it through. The standard deviation; the browser that draws the interface goes no further", "px", optional=True),
     clip=flag("cuts off what reaches past the edge", optional=True),
 )
 CHILDREN = dict(children=ref("children", "list of nodes", "", optional=True))
 PART = dict(fill=paint(""), stroke=group(STROKE, "", optional=True), radius=corners("", optional=True))
-TRACK = group(dict(size=amount(0, 1000, "how thick; the whole inside of the control when left out", optional=True), **PART),
-              "the way the bar runs in. The control itself may be larger, so that it is easy to hit", optional=True)
+TRACK = group(dict(size=amount(0, "how thick; the whole inside of the control when left out", optional=True), **PART),
+              "the way the bar runs in. The control itself may be larger: a press anywhere in it counts", optional=True)
 TOWARD = choice(("right", "left", "up", "down"), "direction in which the value grows, right when left out", optional=True)
-RANGE = vector(-1e6, 1e6, 2, "[value at the beginning, value at the end]", rising=True)
-VALUE = number(-1e6, 1e6, "the one shown here")
+RANGE = vector(None, None, 2, "[value at the beginning, value at the end]", rising=True)
+VALUE = number(None, None, "the one shown here")
 WORDS = string("as in the language the document is written in; \\n begins a new line", long=True)
 TEXT_KEY = ref("key", "name in `texts`", "left out the text is the same in every language", optional=True)
 STYLE = ref("style", "name in `textStyles`", "")
@@ -137,26 +145,26 @@ TYPES = dict(
         color=tone("the ink around it when left out", optional=True),
         align=choice(ENDS, "", optional=True),
         wrap=flag("breaks lines at its width, which has to be a number or fill, or limited by `max`", optional=True),
-        lines=integer(1, 200, "with wrap: at most so many", optional=True),
+        lines=integer(1, None, "with wrap: at most so many", optional=True),
         overflow=choice(("clip", "ellipsis", "shrink"), "what happens to text that does not fit; shrink makes the letters smaller, down to half. Left out it runs on past the edge",
                         optional=True),
-        outline=group(dict(color=tone(""), width=number(0.25, 20, "", "px")), "a line around the letters", optional=True),
-        shadow=group(dict(x=number(-50, 50, "to the right", "px"), y=number(-50, 50, "down", "px"), color=tone("")), "", optional=True),
+        outline=group(dict(color=tone(""), width=number(0, None, "", "px")), "a line around the letters", optional=True),
+        shadow=group(dict(x=number(None, None, "to the right", "px"), y=number(None, None, "down", "px"), color=tone("")), "", optional=True),
     ),
     image=dict(
         asset=ref("picture", "id of a picture of the document", "never invent one: leave it out while there is no picture", optional=True),
         shows=string("what is to be seen on it. Needed while there is no picture", optional=True),
         fit=choice(("cover", "contain", "stretch", "slice"), "slice keeps the edges of the picture as they are and stretches what lies between, for frames"),
-        slice=sides(4096, "only slice: how much of the picture belongs to each edge, in pixels of the picture", optional=True),
+        slice=sides("only slice: how much of the picture belongs to each edge, in pixels of the picture", optional=True),
         tint=tone("multiplied with the picture", optional=True),
     ),
     vector=dict(
         icon=ref("icon", "id of the icon set", "instead of view and paths", optional=True),
-        view=vector(0.001, 100000, 2, "[width, height] of the space the paths are drawn in. It is fitted into the node as a whole", optional=True),
+        view=vector(0.001, None, 2, "[width, height] of the space the paths are drawn in. It is fitted into the node as a whole", optional=True),
         paths=rows(dict(
             d=ref("path", "path data as in SVG", ""),
             fill=tone("a path with neither fill nor stroke is filled with the ink", optional=True),
-            stroke=group(dict(color=tone("the ink when left out", optional=True), width=number(0.001, 100000, "in units of the view"),
+            stroke=group(dict(color=tone("the ink when left out", optional=True), width=number(0, None, "in units of the view"),
                               cap=choice(("butt", "round", "square"), "", optional=True), join=choice(("miter", "round", "bevel"), "", optional=True)),
                          "drawn along the middle of the path", optional=True),
             evenodd=flag("what lies inside twice is a hole", optional=True),
@@ -177,8 +185,8 @@ TYPES = dict(
 OPTIONAL_SIZE = ("use",)  # their component has one
 
 PATCH = dict(fill=PAINT["fill"], stroke=PAINT["stroke"], ink=tone("of a box: of what is inside; of a text or vector: its color", optional=True),
-             opacity=COMMON["opacity"], scale=number(0.1, 4, "around the middle", "times", optional=True),
-             move=vector(-2000, 2000, 2, "[to the right, down]", "px", optional=True))
+             opacity=COMMON["opacity"], scale=number(0.001, None, "around the middle. At 0 an engine could no longer tell where it was pressed", "times", optional=True),
+             move=vector(None, None, 2, "[to the right, down]", "px", optional=True))
 STATE = dict(**PATCH, shadow=PAINT["shadow"],
              parts=ref("parts", "{id of a node inside: {fill, stroke, ink, opacity, scale, move}}", "what changes on things inside the control, e.g. opacity to show one only then; fill and stroke only on a box",
                        optional=True))
@@ -186,7 +194,7 @@ CONTROL = dict(
     role=choice(("button", "toggle", "slider", "progress", "input"), "what it does; progress only shows a value"),
     disabled=flag("can be seen, but not used now", optional=True),
     states=ref("states", "{state: change of a state}", "how it looks while it is so. Several at once apply in this order: selected, hover, focused, pressed, disabled", optional=True),
-    change=group(dict(ms=number(0, 5000, "", "ms"), ease=choice(("linear", "in", "out", "smooth"), "")), "how long it takes to get from one state to another", optional=True),
+    change=group(dict(ms=number(0, None, "", "ms"), ease=choice(("linear", "in", "out", "smooth"), "")), "how long it takes to get from one state to another", optional=True),
     focus=group({way: ref("target", "id of a control", "", optional=True) for way in ("next", "up", "down", "left", "right")},
                 "where keyboard and pad go from here. Left out: next is the next one in the order of the tree, the others the nearest in that direction", optional=True),
 )
@@ -194,12 +202,12 @@ ROLES = dict(
     button={},
     toggle=dict(on=flag("off when left out", optional=True), group=ref("id", "name", "of the toggles with one group only one is on. Every instance of a component has the groups inside of it for itself. The group of the root of a component, "
                                         "and one written in `set` or `items`, is of the place where the instance stands: so instances side by side are one group", optional=True)),
-    slider=dict(range=RANGE, value=VALUE, step=number(0, 1e6, "0 or left out: any value", optional=True), toward=TOWARD, track=TRACK,
+    slider=dict(range=RANGE, value=VALUE, step=number(0, None, "0 or left out: any value", optional=True), toward=TOWARD, track=TRACK,
                 bar=group(PART, "the part of the track up to the value", optional=True),
-                thumb=group(dict(width=amount(1, 1000, ""), height=amount(1, 1000, ""), **PART, shadow=PAINT["shadow"]), "what is dragged. It stays inside the control")),
+                thumb=group(dict(width=amount(1, ""), height=amount(1, ""), **PART, shadow=PAINT["shadow"]), "what is dragged. It stays inside the control")),
     progress=dict(range=RANGE, value=VALUE, toward=TOWARD, track=TRACK, bar=group(PART, "the part of the track up to the value")),
     input=dict(style=STYLE, placeholder=string("shown while it is empty", optional=True, long=True), key=TEXT_KEY,
-               placeholderColor=tone("the ink when left out", optional=True), most=integer(1, 10000, "characters a person may type", optional=True)),
+               placeholderColor=tone("the ink when left out", optional=True), most=integer(1, None, "characters a person may type", optional=True)),
 )
 STATES = dict(
     button=("hover", "focused", "pressed", "disabled"),
@@ -214,20 +222,19 @@ CLOSED = {"slider": ("layout", "gap", "justify", "align", "wrap", "columns", "sc
 
 TEXT_STYLE = dict(
     font=ref("font", "name in `fonts`", "the default font when left out: it has Latin letters in the weights 400, 500 and 600", optional=True),
-    size=number(1, 512, "", "px"),
+    size=number(1, None, "", "px"),
     weight=integer(100, 900, "a font of the document has the weight of its file"),
-    lineHeight=number(0.5, 4, "times the size, 1.25 when left out", optional=True),
-    spacing=number(-50, 100, "between letters", "px", optional=True),
+    lineHeight=number(0, None, "times the size, 1.25 when left out", optional=True),
+    spacing=number(None, None, "between letters", "px", optional=True),
     upper=flag("capital letters", optional=True),
 )
 ARTBOARD = dict(
     id=COMMON["id"], name=string(""),
-    x=number(-1e6, 1e6, "place on the canvas, not in the game", "px"), y=number(-1e6, 1e6, "", "px"),
-    width=number(16, LARGEST, "", "px"), height=number(16, LARGEST, "", "px"),
+    x=number(None, None, "place on the canvas, not in the game", "px"), y=number(None, None, "", "px"),
+    width=number(1, longest, "its picture is one texture, and graphics cards take none with a longer side", "px"), height=number(1, longest, "", "px"),
     also=ref("sizes", "list of 1 or more [width, height]", "other shapes of the screen on which it has to work as well, in the same px. A game scales the whole to the real screen, so a larger or smaller screen of the same proportions is no other one", optional=True),
-    safe=vector(0, 4000, 4, "[left, top, right, bottom]: edges a screen may hide. Nothing is moved, controls and texts there are reported", "px", optional=True),
-    target=number(1, 1000, "shortest side at which a person can hit a control on this screen, in its own px: about 24 on a 1920 wide screen with a mouse, "
-                  "9 mm of the glass for a finger", "px", optional=True),
+    safe=vector(0, None, 4, "[left, top, right, bottom]: edges a screen may hide. Nothing is moved, controls and texts there are reported", "px", optional=True),
+    target=number(1, None, "shortest side a control may have on this screen, in its own px: smaller ones are reported as too small to hit", "px", optional=True),
     focus=ref("target", "id of a control", "has the focus when the screen opens; the first one in the tree when left out", optional=True),
     backdrop=ref("backdrop", 'color | gradient | {type: "picture", asset}', "what lies behind the interface in pictures of it. It is not part of the interface", optional=True),
     root=ref("root", "a box", "the box that holds the screen, its width and height are fill"),
@@ -238,7 +245,7 @@ DOCUMENT = dict(
     name=string("of the project"),
     gameTag=string("name of the game", optional=True),
     colors=table('{name: "#RRGGBB" or "#RRGGBBAA"}', ref("hex", "", ""), 'used as "$name"', optional=True),
-    numbers=table("{name: number}", number(-LARGEST, LARGEST, ""), 'spacing, radii, sizes; used as "$name"', optional=True),
+    numbers=table("{name: number}", number(None, None, ""), 'spacing, radii, sizes; used as "$name"', optional=True),
     fonts=table("{name: {file}}", group(dict(file=ref("face", "id of a font file of the document", "")), ""), "only files a person added: never invent one", optional=True),
     textStyles=table("{name: text style}", group(TEXT_STYLE, ""), "", optional=True),
     texts=table("{language: {key: text}}", table("", WORDS, "", names=KEY), "translations of the texts that have a key; language as in de or pt-BR", names=LOCALE, optional=True),
@@ -295,8 +302,8 @@ def _paint(value, spec, path, ctx):
 
 
 def _stops(value, spec, path, ctx):
-    if not isinstance(value, list) or not 2 <= len(value) <= 8:
-        fail(path, "需要 2 到 8 个 [位置, 颜色]")
+    if not isinstance(value, list) or len(value) < 2:
+        fail(path, "需要至少 2 个 [位置, 颜色]")
     last = -1.0
     for i, stop in enumerate(value):
         if not isinstance(stop, list) or len(stop) != 2:
@@ -348,14 +355,14 @@ def _limits(value, spec, path, ctx):
         fail(path, "写成 [宽, 高]，不限制的一边写 null")
     for i, item in enumerate(value):
         if item is not None:
-            _amount(item, dict(min=0, max=LARGEST), f"{path}[{i}]", ctx)
+            _amount(item, dict(min=0, max=None), f"{path}[{i}]", ctx)
 
 
 def _sizes(value, spec, path, ctx):
     if not isinstance(value, list) or not value:
         fail(path, "需要至少一个 [宽, 高]")
     for i, item in enumerate(value):
-        check(item, vector(16, LARGEST, 2, ""), f"{path}[{i}]", ctx)
+        check(item, vector(1, longest, 2, ""), f"{path}[{i}]", ctx)
 
 
 def _pattern(pattern, words):
@@ -883,19 +890,19 @@ def contract() -> str:
 
 def for_panels() -> dict[str, Any]:
     """The tables as the front end reads them (GET /ui/format)."""
-    def plain(spec):
+    def nameless(spec):
         out = {}
         for key, value in spec.items():
             if key == "names":
                 continue
-            out[key] = plain(value) if key == "of" else {name: plain(inner) for name, inner in value.items()} if key == "fields" else value
+            out[key] = nameless(value) if key == "of" else {name: nameless(inner) for name, inner in value.items()} if key == "fields" else value
         return out
 
     def fields(table):
-        return {name: plain(spec) for name, spec in table.items()}
+        return {name: nameless(spec) for name, spec in table.items()}
 
-    return dict(
+    return plain(dict(
         version=VERSION, document=fields(DOCUMENT), textStyle=fields(TEXT_STYLE), artboard=fields(ARTBOARD), component=fields(COMPONENT), common=fields(COMMON),
         types={name: fields(TYPES[name] | (CONTROL if name == "control" else {})) for name in TYPES}, roles={role: fields(table) for role, table in ROLES.items()},
         closed=CLOSED, states=STATES, state=fields(STATE), part=fields(PATCH), gradient=fields(GRADIENT), icons=icons(),
-    )
+    ))

@@ -161,6 +161,11 @@ def design(state: MotionState) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------------------------------------- preview
+def _failing(shown: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the design asks for and did not get. The other issues say what is measured of the body, which may be meant that way."""
+    return [issue for issue in shown["issues"] if issue["fails"]]
+
+
 def _kept_to(state: MotionState) -> limit.Mark | None:
     """The mark the current design is limited to."""
     return None if state.get("beyond") else state.get("mark")
@@ -210,7 +215,7 @@ def preview(state: MotionState) -> dict[str, Any]:
     shown["mediaReview"] = check
     if check["decision"] == "revise":
         shown["issues"].append(measure.Finding("", check["start"], check["end"], check["note"]).out())
-    if state["looked"] or (state.get("rounds") and not shown["issues"]):
+    if state["looked"] or (state.get("rounds") and not _failing(shown)):
         return {"preview": shown, "goto": "", "passed": False}
     return {"preview": shown, "change": LOOK, "goto": "design", "passed": False}
 
@@ -222,11 +227,11 @@ def confirm(state: MotionState) -> dict[str, Any]:
 
 def review_confirm(state: MotionState) -> InterruptRequest:
     shown, design_ = state["preview"], state["design"]
-    issues = shown["issues"]
+    issues, failing = shown["issues"], _failing(shown)
     views = (("motion", tr("动态预览"), shown["filmPath"]), ("before", tr("修改前"), state.get("previousPath") or (state.get("given") or {}).get("filmPath")),
              ("moments", tr("关键时刻"), shown["sheetPath"]))
     summary = " · ".join([tr("{seconds} 秒", seconds=f"{design_['seconds']:g}"), tr("循环") if design_["loop"] else tr("播放一次"),
-                          tr("技术检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))])
+                          tr("技术检查通过") if not failing else tr("检查发现 {n} 处问题", n=len(failing))])
     return {
         "kind": "viewport_review", "title": tr("动作确认"), "summary": media_review.summary(summary, shown), "assetId": None,
         "personOnly": media_review.decision(shown) in ("revise", "unavailable") and judge_confirm(state)["action"] != "review",
@@ -247,10 +252,10 @@ def validate_confirm(decision: ResumeDecision, state: MotionState) -> None:
 
 
 def judge_confirm(state: MotionState) -> ResumeDecision:
-    """Without a person the model looks again while the measurements still find something, `maxRework` times at most.
+    """Without a person the model looks again while the design does not get what it asks for, `maxRework` times at most.
     What is left then is kept for the person as doubts."""
     limit = gates.context().policy()["maxRework"]
-    if state["preview"]["issues"] and state.get("rounds", 0) < limit:
+    if _failing(state["preview"]) and state.get("rounds", 0) < limit:
         return {"action": "review"}
     return {"action": "approve"}
 
@@ -261,7 +266,7 @@ def apply_confirm(state: MotionState, decision: ResumeDecision) -> dict[str, Any
     if action in ("revise", "review"):
         return {"change": LOOK if action == "review" else gates.in_words(decision), "goto": "design", "rounds": state.get("rounds", 0) + 1,
                 "previousPath": state["preview"]["filmPath"], "history": history}
-    for issue in state["preview"]["issues"]:
+    for issue in _failing(state["preview"]):
         gates.context().doubt({"componentId": issue["part"], "what": issue["what"], "tried": state.get("rounds", 0), "nodeId": "confirm"})
     return {"passed": True, "goto": "", "history": history}
 

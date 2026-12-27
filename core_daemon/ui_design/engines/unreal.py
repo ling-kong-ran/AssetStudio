@@ -172,7 +172,7 @@ class _Package:
 
     def font(self, ident: str, outline) -> dict[str, Any]:
         style = self.design.styles[ident]
-        line = {"OutlineSize": max(1, round(outline["width"])), "OutlineColor": linear(outline["color"]), "bSeparateFillAlpha": True} if outline else {"OutlineSize": 0, "OutlineColor": linear(CLEAR)}
+        line = {"OutlineSize": max(1, round(outline["width"])), "OutlineColor": linear(outline["color"]), "bSeparateFillAlpha": True} if outline and outline["width"] else {"OutlineSize": 0, "OutlineColor": linear(CLEAR)}
         return {"FontObject": asset(self.families[style.face.family][0]), "TypefaceFontName": typeface(style.face), "Size": round(style.size * 0.75, 4),  # points of 96 px to the inch
                 "LetterSpacing": outward(style.spacing / (style.size * 0.75) * 1000), "OutlineSettings": line}  # the engine drops what is not a whole px
 

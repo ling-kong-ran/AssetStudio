@@ -21,6 +21,11 @@ def document(name, artboards, **k):
     return {"version": 2, "name": name, **k, "artboards": artboards}
 
 
+def many_colors(n=41):
+    """Stops of a gradient, none like the one before."""
+    return [[round(i / (n - 1), 4), "#%02X%02X%02X" % (37 * i % 256, 250 - 5 * i, 91 * i % 256)] for i in range(n)]
+
+
 def settings():
     """Tabs, switches whose knob moves, sliders, a field to type in."""
     styles = {"head": {"size": 44, "weight": 600}, "row": {"size": 24, "weight": 400}, "note": {"size": 18, "weight": 400}, "tab": {"size": 22, "weight": 500, "spacing": 1, "upper": True}}

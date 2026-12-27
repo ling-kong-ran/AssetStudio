@@ -20,11 +20,10 @@ GUIDE = "assetstudio-ui/design"  # the skill the drawing step declares (workflow
 KEEP = designing.KEEP
 NEW = ("components", "colors", "numbers", "textStyles", "texts")
 # What the model is asked for when it looks at what it drew, and at a change a person had asked for.
-LOOK = ("Look at the pictures of the current state as a player who sees this screen for the first time, and beside the screens of a game you admire. Compare them with "
-        "`screen` and `look`: what is seen first, what belongs together, what is hard to read, what looks unfinished, empty or put down by chance. Put right what falls short or is "
-        "measured as wrong, the largest fault first, and leave the rest as it is.")
-LOOK_AT_CHANGE = ("What `asked` says was carried out on this screen, and the pictures show the state after it. Is all of it done? Does it fit the rest of the screen, at every size and with "
-                  "the focus on it? Has it broken something? Put that right, and leave everything else as it is.")
+LOOK = ("The pictures show the screen as it is drawn now. Compare them with `request`, `screen`, `look` and `measuredProblems`, and change what does not match. What no operation "
+        "names stays as it is.")
+LOOK_AT_CHANGE = ("What `asked` says was carried out on this screen, and the pictures show the state after it. Compare them with `asked` and `measuredProblems`: change what is not done yet "
+                  "and what the change has broken. What no operation names stays as it is.")
 
 
 # -------------------------------------------------------------------------------------------------------------- is everything there
@@ -68,7 +67,7 @@ def missing(document: dict[str, Any], screen: dict[str, Any], *, without: Iterab
     if "focus" in screen and screen["focus"] not in without:
         inside = {node["id"] for node in _controls(shown[screen["focus"]])} if screen["focus"] in shown else set()
         if board.get("focus") not in inside:
-            found.append(SpecError("focus", f"需要 {screen['focus']} 里的一个控件：{', '.join(sorted(inside)[:8]) or '无'}"))
+            found.append(SpecError("focus", f"需要 {screen['focus']} 里的一个控件：{', '.join(sorted(inside)) or '无'}"))
     return found
 
 
@@ -87,7 +86,7 @@ def _unlike(element, node, words) -> list[str]:
     elif role == "picture" and (there := sum(one["type"] == "image" for one in inside)) < count:
         said.append(f"需要 {count} 张图片（image），现在是 {there} 张")
     if words and (lost := list(dict.fromkeys(_unsaid(" ".join([element.get("says", ""), *(entries or ())]), node)))):
-        said.append(f"没有这些字：{' '.join(lost[:12])}")
+        said.append(f"没有这些字：{' '.join(lost)}")
     return said
 
 
@@ -124,7 +123,7 @@ def _untranslated(document, languages) -> list[SpecError]:
 _PICTURES = {
     "REFERENCE": "Pictures marked REFERENCE were sent along: they show what is meant. A file among `files` that came with them is used where the request wants that very picture in the interface.",
     "CURRENT": "Pictures marked CURRENT are the present state of the screen: as it opens, with every control focused, at its other sizes and in its languages.",
-    "SCREEN": "Pictures marked SCREEN are other screens of the same interface. This one belongs beside them: the same surfaces, distances and weight, not the same arrangement.",
+    "SCREEN": "Pictures marked SCREEN are other screens of the same interface as they are drawn.",
 }
 
 
@@ -155,8 +154,8 @@ NEW_ANSWER = """# Answer
 - Every element of `screen` is one node of the artboard with the id of the element, a control, a text, an instance or a box, and all of the element lies inside of it: its words exactly as `says`
   and `entries` have them, one control of its role, for a list one for each entry. There are no controls besides these.
 - `focus` is the control inside of the element that `screen` names there.
-- `parts` are what the screens share. One that `document` has is used as it is, by `use` or `repeat`. Every other one you make: a component in `new` with the id of the part, fit for the
-  other screens as well. An element that names a part is made from this component."""
+- `parts` are what the screens share. One that `document` has is used as it is, by `use` or `repeat`. Every other one you make: a component in `new` with the id of the part, which the
+  other screens use as well. An element that names a part is made from this component."""
 
 
 def _drawn(store, raw, base, screen, parts, languages=()):

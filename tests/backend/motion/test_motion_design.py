@@ -283,6 +283,9 @@ def _set(path, value):
     ("walk", _set(["path", 1, "t"], 0.5), "path"),
     ("jump", _set(["jumps", 0, "to"], 1.4), "Foot"),
     ("jump", _set(["clips"], [{"clip": "no-such-clip", "at": 0, "from": 0, "to": 1}]), "clips[0].clip"),
+    ("jump", _set(["jumps", 0, "to"], 0.1), "jumps[0]"),
+    ("jump", _set(["clips"], [{"clip": "walk_cycle", "at": 0, "from": 0, "to": 1, "speed": 0}]), "clips[0].speed"),
+    ("slash", _set(["rightHand", 0], {"t": 0, "in": "chest", "at": [0, 0, 0.4], "thumb": [0, 2, 0], "fingers": [0, -1, 0]}), "rightHand[0]"),
     # The answer to "leave it out" is not null: it would be taken for a number.
     ("slash", _set(["gaze"], None), "gaze"),
     ("slash", _set(["rightHand", 1, "elbow"], None), "rightHand[1].elbow"),
@@ -351,12 +354,62 @@ def test_an_arm_through_the_body_is_reported():
     assert "leftHand" in parts(given) and "leftHand" not in parts(clear)
 
 
-def test_both_feet_in_the_air_have_to_be_a_jump():
+def test_both_feet_in_the_air_are_said_and_nobody_has_to_fall():
     given = design("jump")
     assert not any("jumps" in one.part or "jumps" in one.what for one in measure.findings(*solved("jump")))
     del given["jumps"]
     given, result = solved(given)
-    assert any("jumps" in f"{one.part}{one.what}" for one in measure.findings(given, result))
+    assert [one.fails for one in measure.findings(given, result) if "jumps" in one.what] == [False]
+
+
+def test_only_what_the_design_asks_for_and_does_not_get_fails():
+    """What a body does beyond a recorded one is said; a place that is not reached is wrong."""
+    twisted = {"seconds": 1, "loop": False, "beats": BEATS, "chest": [{"t": 0, "turn": [0, 100, 0]}], "head": [{"t": 0, "turn": [0, -40, 0]}]}
+    found = measure.findings(*solved(twisted))
+    assert {"chest", "head"} <= {one.part for one in found} and not any(one.fails for one in found)
+    given = design("walk")
+    given["rightHand"][1]["at"] = [-1.6, 1.4, 1.2]
+    assert {one.part for one in measure.findings(*solved(given)) if one.fails} == {"rightHand"}
+
+
+def test_a_motion_goes_as_far_high_and_fast_as_it_is_written(tmp_path):
+    """A leap of two and a half seconds, eighty metres away, with whole turns: solved, measured, drawn and written to a file."""
+    given = {"seconds": 4, "loop": False, "beats": [{"t": 1.7, "name": "above", "shows": "far up"}], "jumps": [{"from": 0.5, "to": 3.0}],
+             "path": [{"t": 0, "at": [0, 0], "face": 0}, {"t": 0.5, "at": [0, 0], "face": 0, "ease": "linear"}, {"t": 3.0, "at": [0, 80], "face": 2160, "ease": "linear"},
+                      {"t": 4, "at": [0, 80], "face": 2160}],
+             "hips": [{"t": 0, "move": [0, 0, 0], "turn": [0, 0, 0]}, {"t": 0.6, "move": [0, 0, 0], "turn": [0, 0, 0]}, {"t": 2.8, "move": [0, 0, 0], "turn": [720, 0, 0]}],
+             "leftFoot": [{"type": "stand", "from": 0, "to": 0.5, "at": [0.1, 0, 0]}, {"type": "stand", "from": 3.0, "to": 4, "at": [0.1, 0, 80]}],
+             "rightFoot": [{"type": "stand", "from": 0, "to": 0.5, "at": [-0.1, 0, 0]}, {"type": "stand", "from": 3.0, "to": 4, "at": [-0.1, 0, 80]}],
+             "rightHand": [{"t": 0, "in": "chest", "at": [-0.3, 0, 0.3], "thumb": [0, 30, 0], "fingers": [5, 9, 0], "elbow": 200}]}
+    assert schema.problems(given) == []
+    given, result = solved(given)
+    high = result.motion.hips[:, 1]
+    assert high.max() - high[0] == pytest.approx(9.81 * 2.5 ** 2 / 8, abs=0.02) and result.motion.hips[-1, 2] == pytest.approx(80, abs=0.05)
+    assert abs(result.motion.frames - 121) == 0 and np.isfinite(result.motion.hips).all()
+    measure.findings(given, result)
+    assert any(row["seconds"] == 1.7 for row in make.pictures(given, result, tmp_path, "far")["moments"])
+    again = read_clip(write_clip(result.motion, "far"))
+    assert np.allclose(again.hips, result.motion.hips, atol=1e-3)
+
+
+@pytest.mark.parametrize("speed", [0.1, 9])
+def test_a_clip_plays_as_fast_as_it_is_told(speed):
+    given = from_clip("walk_cycle", 1.0)
+    given["clips"][0].update(speed=speed, to=6.0)
+    assert schema.problems(given, clips.catalogue()) == []
+    _, result = solved(given)
+    recorded = CLIPS["walk_cycle"]["motion"]
+    at = 10 * speed % (recorded.frames - 1)
+    low = int(at)
+    assert min(float(angle(result.motion.turn("LeftUpperLeg")[10:11], recorded.turn("LeftUpperLeg")[i:i + 1])[0]) for i in (low, low + 1)) < 12
+
+
+def test_a_motion_can_be_as_short_as_four_frames(tmp_path):
+    given = {"seconds": 0.1, "loop": False, "beats": BEATS, "jumps": [{"from": 0.0, "to": 0.05}], "hips": [{"t": 0, "move": [0, 0, 0], "turn": [0, 0, 0]}, {"t": 0.1, "move": [0, -0.1, 0], "turn": [5, 0, 0]}]}
+    assert schema.problems(given) == []
+    given, result = solved(given)
+    measure.findings(given, result)
+    assert result.motion.frames == 4 and make.pictures(given, result, tmp_path, "short")["moments"]
 
 
 # ------------------------------------------------------------------------------------------------------- pictures
