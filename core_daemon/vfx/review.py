@@ -221,7 +221,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
 
     with _on_stage(compiled, check_cancelled) as standing:
         shown, change = {}, {}
-        shot, film, nothing, changed = standing.shot, standing.film, standing.nothing, standing.changed
+        shot, film, changed = standing.shot, standing.film, standing.changed
         standing.fit(keys)
         front, eye = standing.front, standing.front["eye"]
         views = {
