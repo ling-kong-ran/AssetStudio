@@ -58,7 +58,10 @@
 
 /* Stage header — sits on the canvas, no box */
 .stage-header {
-  height: 48px;
+  /* in a narrow stage a second line takes what does not fit */
+  height: auto;
+  min-height: 48px;
+  flex-wrap: wrap;
   padding: 0 4px 0 6px;
   border-bottom: none;
   background: transparent;
@@ -66,6 +69,11 @@
 }
 .stage-header > div {
   gap: 10px;
+}
+.stage-header > div:last-child {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 .stage-header > div > svg {
   color: var(--text-3);
@@ -2474,7 +2482,8 @@
   .timeline-row {
     grid-template-columns: 108px minmax(0, 1fr);
   }
-  .vfx-quick-publish {
+  .vfx-quick-publish,
+  .stage-header .stage-count {
     display: none;
   }
 }

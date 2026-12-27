@@ -20,6 +20,7 @@ from core_daemon import (
     turnaround_draw,
 )
 from core_daemon.ai import channels, commands
+from core_daemon.deliver import told
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import api as workflow_api, gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
@@ -394,9 +395,9 @@ def test_a_blender_without_usd_tools_reports_the_maps_it_could_not_write(tmp_pat
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", without_pxr)
-    usd, notices = tmp_path / "out.usdc", []
+    usd = tmp_path / "out.usdc"
     usd.write_bytes(b"PXR-USDC")
-    with pytest.raises(RuntimeError, match="pxr"):
-        deliver._patch_usd_occlusion_maps(usd, {"MatA": {"image": object(), "channel": "r"}}, notices=notices)
-    assert "pxr" in notices[0]
+    with pytest.raises(deliver.Refused) as refused:
+        deliver._patch_usd_occlusion_maps(usd, {"MatA": {"image": object(), "channel": "r"}})
+    assert "pxr" in told([refused.value.why])[0]
     assert deliver._inspect_usd_file_occlusion_materials(usd) is None

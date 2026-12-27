@@ -9,6 +9,9 @@ import numpy as np
 from glb_fixture import GlbBuilder
 from PIL import Image
 
+from core_daemon.workflow.edits import read_glb_bytes, write_glb_bytes
+from core_daemon.workflow.shape import _append_buffer_view
+
 COLORS = np.array([[[200, 40, 30], [40, 170, 60]], [[40, 70, 200], [230, 200, 40]]], "u1")
 NAMES = ["Painted", "Glass", "Leaf", "Twin", "Twin", None, ' "Velvet": 1/2.', "Dyed", "Packed"]  # one of them is no name for a file
 
@@ -82,6 +85,15 @@ def worn_glb(*, tint=(1, 1, 1), paint: np.ndarray = COLORS, without: tuple[int, 
     views = [build.view(raw) for raw in images]
     return build.pack(nodes, [], **hangs, meshes=[{"name": name, "primitives": meshes[name]} for _, name in kept], materials=materials, extensionsUsed=["KHR_materials_sheen"],
                       textures=[{"source": at} for at in range(len(images))], images=[{"bufferView": view, "mimeType": "image/png"} for view in views])
+
+
+def with_ktx2(raw: bytes) -> bytes:
+    """The model with its first picture as KTX2, too, which glTF lets stand beside the PNG for programs that cannot read it."""
+    doc = read_glb_bytes(raw)
+    doc.gltf["images"].append({"bufferView": _append_buffer_view(doc, b"\xabKTX 20\xbb\r\n\x1a\n" + bytes(68)), "mimeType": "image/ktx2"})
+    doc.gltf["textures"][0]["extensions"] = {"KHR_texture_basisu": {"source": len(doc.gltf["images"]) - 1}}
+    doc.gltf["extensionsUsed"].append("KHR_texture_basisu")
+    return write_glb_bytes(doc)
 
 
 def placed(at: np.ndarray, *, scale=(1, 1), offset=(0, 0), rotation=0) -> np.ndarray:

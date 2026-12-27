@@ -5486,5 +5486,12 @@
   },
   "说的是全部 {n} 项": "Gilt für alle {n}",
   "各方向缩放": "Skalierung je Achse",
-  "随时间变色": "Farbe im Zeitverlauf"
+  "随时间变色": "Farbe im Zeitverlauf",
+  "用在 {names}": "verwendet für {names}",
+  "打开列表时没有在运行的工作流": "Beim Öffnen der Liste lief kein Workflow",
+  "打开列表后新增的": "Neu seit dem Öffnen der Liste",
+  "用到这些材质的部件会重新上材质": "Teile mit diesen Materialien erhalten ihre Oberfläche neu",
+  "按建议改材质": "Wie vorgeschlagen ändern",
+  "表面细节也会变": "Oberflächendetails ändern sich ebenfalls",
+  "复核建议改的材质": "Materialien, die laut Prüfung geändert werden sollten"
 }

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ... import delivery_audit as audit, lod_visual
+from ... import delivery_audit as audit, lod_visual, solid_surfaces
 from ...i18n import tr
 from ...inspection_rays import Inspector, Projection
 from ...motion_edit import _load_glb
@@ -210,6 +210,21 @@ def version(state, verdict, built):
 def public_versions(state):
     return [{**{k: v for k, v in record.items() if k != "sources"}, "restorable": list(record["sources"])}
             for record in state.get("inspectionVersions") or []]
+
+
+def proposed_finishes(state):
+    """The shared finishes the review would change, for a person to take: `entry` is what the answer sends back for one
+    (formValues.palettePatch), `changes` what differs in it, `parts` what would be painted again."""
+    patch = (state.get("verdict") or {}).get("palettePatch")
+    if not patch:
+        return []
+    from .assemble import _active
+
+    painted = {cid: str(part.get("material") or "").split() for cid, part in _active(state).items()}
+    rows = [{"id": finish, "entry": patch[finish], "changes": changes,
+             "parts": [{"id": cid, "label": state["components"][cid].get("label") or cid} for cid, used in painted.items() if finish in used]}
+            for finish, changes in solid_surfaces.palette_changes(state["modulePlan"]["palette"], patch).items()]
+    return [row for row in rows if row["parts"]]
 
 
 def restore(state, form):

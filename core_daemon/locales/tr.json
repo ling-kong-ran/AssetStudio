@@ -3382,5 +3382,30 @@
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "{model} modelinin bu malzemeleri {engine} içe aktarıcısında olmayan efektler kullanır ve uygulamadakinden farklı görünür: {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Var olan bir modeli oyun varlığına dönüştürmek için üçgen sınırı ve varlık kategorisi gerekir: {names} eksik (category seçenekleri: {categories})",
   "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "Açık sahnede değiştirilecek efekt yok. Önce efekt atölyesinin kitaplığından açın, sonra isteği yineleyin",
-  "自动返工的次数必须是 0 或更大的整数": "Otomatik yeniden yapma sayısı 0 veya daha büyük bir tam sayı olmalıdır"
+  "自动返工的次数必须是 0 或更大的整数": "Otomatik yeniden yapma sayısı 0 veya daha büyük bir tam sayı olmalıdır",
+  "FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里": "FBX dosyasında ortam kapatma (AO) dokuları için yer yoktur; şu malzemelerin AO dokusu yazılmadı: {names}. Doku dosyaları teslim klasöründe duruyor",
+  "重新导入后有 {found} 种材质，应有 {expected} 种": "Yeniden içe aktarıldıktan sonra malzeme sayısı: {found}, olması gereken: {expected}",
+  "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了": "Yeniden içe aktarıldıktan sonra üç eksendeki ölçüler {found} m, olması gereken {expected} m; yönü değişmiş olabilir",
+  "缺少贴图文件：{names}": "Doku dosyaları eksik: {names}",
+  "重新导入后材质上有 {found} 处贴图，应有 {expected} 处": "Yeniden içe aktarıldıktan sonra malzemelerdeki doku sayısı: {found}, olması gereken: {expected}",
+  "读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次": "Projedeki bir dosya okunamadı veya yazılamadı: {detail}. Proje klasörünün okuma ve yazma izinlerini denetleyin, bu dosyaları kullanan programları kapatın ve yeniden deneyin",
+  "重新导入后有 {found} 级细节（LOD），应有 {expected} 级": "Yeniden içe aktarıldıktan sonra ayrıntı düzeyi (LOD) sayısı: {found}, olması gereken: {expected}",
+  "Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}": {
+    "one": "Unity projesinin betiklerinde {n} derleme hatası var. Düzeltip yeniden teslim edin: {errors}",
+    "other": "Unity projesinin betiklerinde {n} derleme hatası var. Düzeltip yeniden teslim edin: {errors}"
+  },
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件": "Bu Blender’da OpenUSD’nin Python modülü (pxr) yok; ortam kapatma (AO) dokuları USD dosyasına yazılamıyor",
+  "没有导出成功：{error}": "Dışa aktarma başarısız oldu: {error}",
+  "重新导入后少了部件：{names}": "Yeniden içe aktarıldıktan sonra eksik parçalar: {names}",
+  "没有写出文件": "Dosya yazılmadı",
+  "网格里有 {n} 个面超过四条边": {
+    "one": "Ağda dörtten fazla kenarı olan {n} yüz var",
+    "other": "Ağda dörtten fazla kenarı olan {n} yüz var"
+  },
+  "重新导入后部件带有缩放，与原大小相差 {off} 倍": "Yeniden içe aktarıldıktan sonra parçalar ölçeklenmiş; ölçek farkı {off}",
+  "重新导入时出错：{error}": "Yeniden içe aktarılırken hata oluştu: {error}",
+  "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Yeniden içe aktarıldıktan sonra en uzun kenar {found} m, olması gereken {expected} m",
+  "重新导入后有 {found} 个三角面，应有 {expected} 个": "Yeniden içe aktarıldıktan sonra üçgen sayısı: {found}, olması gereken: {expected}",
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Bu Blender’da OpenUSD’nin Python modülü (pxr) yok; USD dosyasındaki ortam kapatma (AO) dokuları denetlenmedi",
+  "重新导入后没有任何看得见的网格": "Yeniden içe aktarıldığında görünür bir ağ yok"
 }

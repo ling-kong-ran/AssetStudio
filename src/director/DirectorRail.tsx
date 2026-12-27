@@ -11,7 +11,7 @@ export default function DirectorRail() {
     { id: "outline", label: t("大纲"), Icon: ListTree },
     { id: "assets", label: t("资产库"), Icon: Library },
   ];
-  const collapseLabel = d.railCollapsed ? t("展开工具栏") : t("收起工具栏");
+  const collapseLabel = d.railForced ? t("窗口较窄，工具栏已自动收起") : d.railCollapsed ? t("展开工具栏") : t("收起工具栏");
   return (
     <nav className={`plate rail${d.railCollapsed ? " is-collapsed" : ""}`} aria-label={t("工具")}>
       {items.map(({ id, label, Icon }) => (
@@ -42,6 +42,7 @@ export default function DirectorRail() {
         className="rail-item rail-foot"
         title={collapseLabel}
         aria-label={collapseLabel}
+        disabled={d.railForced}
         onClick={d.toggleRail}
       >
         {d.railCollapsed ? <PanelLeftOpen className="i" aria-hidden /> : <PanelLeftClose className="i" aria-hidden />}

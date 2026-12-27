@@ -9,6 +9,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from _workflow_model3d_helpers import FakeStore, run_context
+from core_daemon import solid_surfaces
 from core_daemon.store import Problem, file_digest
 from core_daemon.workflow.checkpointer import WorkflowSerializer
 from core_daemon.workflow.model3d import assemble, blockout, inspection, outline_review, plan
@@ -130,6 +131,27 @@ def test_restore_rechecks_and_rejects_changed_source(tmp_path):
     path.write_bytes(b"different")
     with pytest.raises(Problem):
         inspection.restore(state, form)
+
+
+def test_a_person_sees_the_finishes_the_review_would_change_and_can_take_them():
+    state = _plan()
+    for part, finish in zip("abc", ("skin", "glass", "trim skin")):
+        state["components"][part]["material"] = finish
+    state["components"]["a"]["label"] = "Hull"
+    palette = solid_surfaces.validate_palette({"skin": ["445566", .55, .2, {}], "glass": ["88ccff", .1, 0, {}, 0, .7], "trim": ["222222", .4, 1], "spare": ["ffffff", .5, 0]})
+    state["modulePlan"] = {"titles": {"m": "M"}, "palette": palette}
+    assert inspection.proposed_finishes({**state, "verdict": {"issues": []}}) == []
+    # As the review keeps it: whole entries. One is what the part has already, one is on no part.
+    _, patch = solid_surfaces.apply_palette_patch(palette, {"skin": {"color": "aabbcc", "roughness": .25, "clearcoat": [.6, .1]},
+                                                            "glass": {"opacity": .7}, "spare": {"roughness": .1}})
+    state["verdict"] = {"accept": False, "missing": [], "palettePatch": patch, "issues": [{"componentId": "b", "from": "shape", "what": "too thin"}]}
+    [skin] = inspection.proposed_finishes(state)
+    assert skin["id"] == "skin" and skin["parts"] == [{"id": "a", "label": "Hull"}, {"id": "c", "label": "c"}]
+    assert skin["changes"] == {"color": ["445566", "aabbcc"], "roughness": [.55, .25], "surface": [{}, {"clearcoat": [.6, .1]}]}
+    # What the page sends for it paints those parts again and nothing else, not the part with the wrong shape.
+    update = assemble.apply_highpoly(state, {"action": "revise", "formValues": {"palettePatch": {"skin": skin["entry"]}}, "selectedParts": [p["id"] for p in skin["parts"]]})
+    assert update["modulePlan"]["palette"] == {**palette, "skin": patch["skin"]}
+    assert update["buildFromByPart"] == {"a": "mat", "c": "mat"}
 
 
 def test_assembly_geometry_uses_the_recorded_box_camera_and_authored_slots(tmp_path):

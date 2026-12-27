@@ -343,7 +343,7 @@ def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
         return receipt.execute()
     except FlowError as exc:
         if exc.code == "browser_missing":
-            raise Problem(503, tr("没有找到 Edge 或 Chrome，请先安装其中一个"), code="BROWSER_MISSING") from exc
+            raise Problem(503, str(exc.__cause__), code="BROWSER_MISSING") from exc
         if exc.code in ("login_required", "account_unverified", "profile_busy"):
             reason = tr("请在「设置 → AI 模型与密钥」连接 Google Flow")
         elif exc.code == "generation_failed":

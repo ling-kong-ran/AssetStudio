@@ -66,13 +66,13 @@ export default function DocRow({
         )}
       </div>
       {!compact && onOpenScene && (
-        <button type="button" className="btn btn-secondary has-icon" onClick={onOpenScene}>
-          <FolderOpen className="i" />{t("打开场景")}
+        <button type="button" className="btn btn-secondary has-icon" aria-label={t("打开场景")} title={t("打开场景")} onClick={onOpenScene}>
+          <FolderOpen className="i" /><span className="lbl">{t("打开场景")}</span>
         </button>
       )}
       {!compact && onSave && (
-        <button type="button" className={"btn has-icon " + (primarySave ? "btn-primary" : "btn-secondary")} onClick={onSave}>
-          <Save className="i" />{t("保存场景")}
+        <button type="button" className={"btn has-icon " + (primarySave ? "btn-primary" : "btn-secondary")} aria-label={t("保存场景")} title={t("保存场景")} onClick={onSave}>
+          <Save className="i" /><span className="lbl">{t("保存场景")}</span>
         </button>
       )}
       {!compact && onSaveAs && (

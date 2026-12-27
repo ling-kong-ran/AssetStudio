@@ -42,18 +42,18 @@ import re
 import shutil
 import sys
 import tempfile
-import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import const, engine_projects, run_program
+from . import const, engine_projects, run_program, shared_files
 from .i18n import tr
 from .skill_packages import app_version, parse_semver
 from .store import Problem, Store
+from .workflow import procs
 
 KINDS = ("vfx", "sfx", "ui", "scene", "motion")
 ROOT = {"unity": "Assets/AssetStudioAssets", "godot": "AssetStudioAssets", "unreal": "AssetStudioAssets"}
@@ -226,19 +226,46 @@ def _game_project(store: Store, target: str, project_path) -> tuple[Path, Path |
 
 
 # -------------------------------------------------------------------------------------------------------- lock and undo
-def claim(db, project: Path, target: str) -> str:
-    """Takes the lock of a project, so that one delivery at a time writes there. Returns what `release` needs."""
-    lock, owner = json.dumps([str(project), target]), uuid.uuid4().hex
-    held = db.execute("SELECT owner,since FROM publications WHERE asset_id=?", (lock,)).fetchone()
-    if held and held["owner"] and time.time() - held["since"] < 900:
+class _Programs:
+    """The programs of the delivery that has a project, noted in the folder of its lease."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+
+    def _note(self, pid: int, started: float) -> Path:
+        return self.folder / f"{pid}-{started!r}.program"
+
+    def add_proc(self, pid: int, started: float, run_id: str, node_id: str, name: str) -> None:
+        self._note(pid, started).write_text(name, encoding="utf-8")
+
+    def remove_proc(self, pid: int, started: float) -> None:
+        with suppress(OSError):  # a note that stays names a program that has ended, which nobody ends again
+            self._note(pid, started).unlink()
+
+    def procs(self) -> list[dict]:
+        notes = [(note, note.stem.split("-", 1)) for note in self.folder.glob("*.program")]
+        return [{"pid": pid, "started": started, "name": note.read_text(encoding="utf-8")} for note, (pid, started) in notes]
+
+
+@contextmanager
+def alone(store: Store, project: Path):
+    """The folder of a project, for one delivery at a time, however long it takes. A daemon that ends gives it back, and the editor
+    it leaves running is ended before the next delivery writes there."""
+    folder = store.root / "delivery_leases" / hashlib.sha256(str(project).encode()).hexdigest()[:32]
+    folder.mkdir(parents=True, exist_ok=True)
+    held = shared_files.lease(folder)
+    if held is None:
         raise Problem(409, tr("目标工程正在接收另一份资产"))
-    db.execute("INSERT OR REPLACE INTO publications VALUES(?,?,?,NULL)", (lock, owner, time.time()))
-    return owner
-
-
-def release(store: Store, project: Path, target: str, owner: str) -> None:
-    with store.write() as db:
-        db.execute("DELETE FROM publications WHERE asset_id=? AND owner=?", (json.dumps([str(project), target]), owner))
+    with closing(held):
+        programs = _Programs(folder)
+        procs.kill_leftovers(programs)
+        try:
+            with procs.recorded(programs):
+                yield
+        except OSError as exc:
+            if not any(isinstance(name, (str, os.PathLike)) and Path(name).is_relative_to(project) for name in (exc.filename, exc.filename2)):
+                raise
+            raise Problem(409, tr("读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次", detail=exc)) from exc
 
 
 def longest_path() -> int | None:
@@ -665,13 +692,9 @@ def place(store: Store, *, kind: str, ident: str, title: str, target: str, proje
     bad += [s.folder for s in shared if not any(PurePosixPath(s.folder).is_relative_to(place) for place in SEARCH[target])]
     if not ident or not files or bad or (import_with is None) == (target == "unreal"):
         raise ValueError(f"place needs an ident, files with paths below their folder and, for Unreal alone, import_with: {bad}")
-    with store.write() as db:
-        owner = claim(db, root, target)
-    try:
+    with alone(store, root):
         put_back(root, root / UNDO)
         return _place(store, root, descriptor, kind, ident, title, target, files, grant, replaces, shared, import_with)
-    finally:
-        release(store, root, target, owner)
 
 
 def _place(store, root, descriptor, kind, ident, title, target, files, grant, replaces, shared, import_with) -> dict:

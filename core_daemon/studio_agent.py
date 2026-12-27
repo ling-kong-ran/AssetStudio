@@ -205,9 +205,9 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
         "parameters": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "要什么声音"},
+                "prompt": {"type": "string", "description": "要什么声音。录音、图片或视频已经说明时可以给空字符串"},
                 "attachments": {"type": "array", "items": {"type": "string"},
-                                "description": "这个声音要配合的图片或视频的路径，来自用户的附件；做声音的模型看不到这段对话，只看得到这里给的。与附件无关时给 []"},
+                                "description": "这个声音要照着做的录音、要配合的图片或视频的路径，来自用户的附件；做声音的模型看不到这段对话，只用得到这里给的。与附件无关时给 []"},
                 "name": {"type": "string", "description": "可选：入库的名称"},
             },
             "required": ["prompt", "attachments"],

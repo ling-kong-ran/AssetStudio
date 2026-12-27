@@ -435,6 +435,9 @@ class Store:
               CREATE TABLE IF NOT EXISTS joints(
                 asset_id TEXT PRIMARY KEY, body TEXT NOT NULL, at REAL NOT NULL);
             """)
+            # Versions before kept the lock of a project here: a row without a receipt that named its `owner`.
+            if db.execute("SELECT 1 FROM publications WHERE receipt IS NULL").fetchone():
+                db.execute("DELETE FROM publications WHERE receipt IS NULL")
             # Safe forward migration for existing catalog.sqlite3 databases
             cols = {row["name"] for row in db.execute("PRAGMA table_info(assets)").fetchall()}
             if "category" not in cols:
@@ -907,7 +910,7 @@ class Store:
                 db.execute("DELETE FROM imports WHERE asset_id=?", (ident,))
                 db.execute("DELETE FROM revisions WHERE asset=?", (ident,))
                 # publish.py stores receipts keyed by json.dumps([lock_project, target, ident]);
-                # match both that JSON array form and any legacy bare asset_id rows without touching 2-element locks.
+                # match both that JSON array form and any legacy bare asset_id rows.
                 db.execute(
                     "DELETE FROM publications WHERE asset_id=? OR (json_valid(asset_id) AND json_type(asset_id)='array' AND json_extract(asset_id, '$[2]')=?)",
                     (ident, ident),

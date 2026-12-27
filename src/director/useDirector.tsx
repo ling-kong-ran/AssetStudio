@@ -63,6 +63,7 @@ import { workflowWithoutForm } from "../workflow/definitions";
 import type { WorkflowRunDetail } from "../workflow/types";
 import { runNotice } from "../WorkshopComposer";
 import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
+import { useWorkshopLayout } from "../shell/useWorkshopLayout";
 import { askWhatToLeaveOut } from "./leaveOut";
 import type { UnreadableSfx } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
@@ -72,7 +73,6 @@ import { contentIncludes, formatFixed, tcName, useT } from "../i18n";
 import {
   DRAG_MIME,
   HOLD_MODES,
-  RAIL_STORAGE_KEY,
   SECTIONS_STORAGE_KEY,
   fNum,
   isAnimatedModel,
@@ -173,16 +173,20 @@ export function useDirector(input: DirectorInput) {
   const captureRef = useRef<CaptureViewport | null>(null);
 
   /* ---------- regions: rail, drawer, inspector, desk ---------- */
-  // The rail preference persists; inside split view the rail starts collapsed and does not touch the preference.
-  const [railPref, setRailPref] = useState<boolean>(() => readStoredMap<boolean>(RAIL_STORAGE_KEY, false));
-  const [compactRailOpen, setCompactRailOpen] = useState(false);
-  const railCollapsed = compactSplit ? !compactRailOpen : railPref;
-  const toggleRail = useCallback(() => {
-    if (compactSplit) setCompactRailOpen((v) => !v);
-    else setRailPref((v) => !v);
-  }, [compactSplit]);
   const [drawer, setDrawer] = useState<DrawerId | null>(compactSplit ? null : "outline");
   const [inspectorOpen, setInspectorOpen] = useState(!compactSplit);
+  // The widths of the columns are in sceneDirector.css. An inspector that is folded away takes none. Split view is always narrow:
+  // what is open there is what a person has opened, and it stays.
+  const layout = useWorkshopLayout({ drawerOpen: drawer !== null, drawerW: 248, inspW: inspectorOpen ? 300 : 0,
+    stageMin: compactSplit ? -Infinity : undefined, closeDrawer: () => setDrawer(null) });
+  // Inside split view the rail starts collapsed and does not touch the preference.
+  const [compactRailOpen, setCompactRailOpen] = useState(false);
+  const railCollapsed = compactSplit ? !compactRailOpen : layout.railCollapsed;
+  const railForced = !compactSplit && layout.railForced;
+  const toggleRail = () => {
+    if (compactSplit) setCompactRailOpen((v) => !v);
+    else layout.setRailPref(!railCollapsed);
+  };
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("inspector");
   const [assetsTab, setAssetsTab] = useState<AssetsTab>("models");
   const [docDialog, setDocDialog] = useState<"save" | "saveAs" | "library" | "history" | null>(null);
@@ -213,7 +217,6 @@ export function useDirector(input: DirectorInput) {
     return () => narrow.removeEventListener("change", fold);
   }, [compactSplit]);
 
-  useEffect(() => writeStored(RAIL_STORAGE_KEY, railPref), [railPref]);
   useEffect(() => writeStored(SECTIONS_STORAGE_KEY, collapsedSections), [collapsedSections]);
 
   const toggleDrawer = useCallback((id: DrawerId) => {
@@ -1699,7 +1702,7 @@ export function useDirector(input: DirectorInput) {
     // stage
     grid, setGrid, builtSet, setPending, setProblem, retrySet, interfaces, interfacesPending, interfaceProblems, quality, changeQuality, frameAllKey, setFrameAllKey, stageDragActive, audioDropActive, setAudioDropActive, cueDropId, captureRef,
     // regions
-    railCollapsed, toggleRail, drawer, setDrawer, toggleDrawer, openAssets,
+    layoutRef: layout.ref, railCollapsed, railForced, toggleRail, drawer, setDrawer, toggleDrawer, openAssets,
     inspectorOpen, setInspectorOpen, inspectorTab, setInspectorTab, assetsTab, setAssetsTab,
     docDialog, setDocDialog, save, collapsedSections, toggleSection,
     // outline & selection

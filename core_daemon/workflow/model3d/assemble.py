@@ -1060,6 +1060,7 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": verdict.get("issues") or [], "missing": verdict.get("missing") or [], "notes": media_review.notes(verdict),
                  "versions": inspection.public_versions(state),
+                 "finishes": inspection.proposed_finishes(state),
                  "glbPath": (state.get("assembly") or {}).get("glbPath")},
     }
 

@@ -17,6 +17,7 @@
 /* The form of a layered effect (src/VfxComposer.tsx, src/vfxFields.tsx). */
 .vfx-editor { --label-w: 84px; font-size: var(--fs-sm); background: none; }
 .vfx-editor .prop { min-height: 28px; }
+.vfx-look { padding-top: var(--sp-4); }
 .vfx-editor .prop > .v > .nf, .vfx-editor .prop > .v > .vfx-vec, .vfx-editor .prop > .v > .select, .vfx-editor .prop > .v > .input,
 .vfx-editor .prop > .v > .vfx-name { flex: 1; }
 .vfx-wide { padding: 1px 0 var(--sp-2); }

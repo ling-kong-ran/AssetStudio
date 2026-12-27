@@ -29,6 +29,31 @@ VALID_FORMATS = ("glb", "fbx", "obj", "usd", "blend")
 _QUAD_RETOPO_MIN_FACES = 500  # blender_refine._op_quad_retopo targetFaces lower bound
 VALID_PLATFORMS = ("pc", "mobile")
 
+# What bridges/blender_deliver.py has to tell a person. It sends the name and the values.
+TOLD = {
+    "fbx-no-ao": lambda names: tr("FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里", names=names),
+    "usd-ao-unchecked": lambda: tr("这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图"),
+    "usd-ao-unwritten": lambda: tr("这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件"),
+    "not-written": lambda error: tr("没有导出成功：{error}", error=error),
+    "no-file": lambda: tr("没有写出文件"),
+    "no-pictures": lambda names: tr("缺少贴图文件：{names}", names=names),
+    "not-read": lambda error: tr("重新导入时出错：{error}", error=error),
+    "no-mesh": lambda: tr("重新导入后没有任何看得见的网格"),
+    "triangles": lambda found, expected: tr("重新导入后有 {found} 个三角面，应有 {expected} 个", found=found, expected=expected),
+    "size": lambda found, expected: tr("重新导入后最长的一边是 {found} 米，应是 {expected} 米", found=found, expected=expected),
+    "axes": lambda found, expected: tr("重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了", found=found, expected=expected),
+    "scaled": lambda off: tr("重新导入后部件带有缩放，与原大小相差 {off} 倍", off=off),
+    "parts": lambda names: tr("重新导入后少了部件：{names}", names=names),
+    "materials": lambda found, expected: tr("重新导入后有 {found} 种材质，应有 {expected} 种", found=found, expected=expected),
+    "pictures": lambda found, expected: tr("重新导入后材质上有 {found} 处贴图，应有 {expected} 处", found=found, expected=expected),
+    "lods": lambda found, expected: tr("重新导入后有 {found} 级细节（LOD），应有 {expected} 级", found=found, expected=expected),
+    "ngons": lambda n: tr("网格里有 {n} 个面超过四条边", n=n),
+}
+
+
+def told(rows: list[list[Any]]) -> list[str]:
+    return [TOLD[name](**values) for name, values in rows]
+
 
 BUDGETS_FILE = Path(__file__).resolve().parent / "data" / "game_budgets.json"
 
@@ -710,7 +735,7 @@ def deliver_session(
         files_out = list(exp.get("files") or [])
         failed_files = [f for f in files_out if not f.get("passed")]
         if failed_files:
-            reasons = [f"{f['engine']}/{f['format']}: {(f.get('check') or {}).get('reason')}" for f in failed_files]
+            reasons = [f"{f['engine']}/{f['format']}: {'; '.join(told(f['check']['reasons']))}" for f in failed_files]
             raise Problem(500, tr("交付文件重导核验未通过：{reasons}", reasons=" | ".join(reasons)))
 
         for f in files_out:
@@ -723,9 +748,8 @@ def deliver_session(
                 export_auth.stamp_gltf_file(fp)
         format_notices: list[str] = []
         for f in files_out:
-            for n in f.get("notices") or (f.get("check") or {}).get("notices") or ():
-                if n and n not in format_notices:
-                    format_notices.append(str(n))
+            f["notices"] = told(f["notices"])
+            format_notices += [said for said in f["notices"] if said not in format_notices]
 
         primary = next((f for f in files_out if f["format"] == "glb"), None)
         primary_glb = Path(primary["path"]) if primary else preview_glb
@@ -760,7 +784,7 @@ def deliver_session(
                             "format": f["format"],
                             "path": f["path"],
                             "triangles": f.get("triangles"),
-                            **({"notices": f["notices"]} if f.get("notices") else {}),
+                            **({"notices": f["notices"]} if f["notices"] else {}),
                         }
                         for f in files_out
                     ],

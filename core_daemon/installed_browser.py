@@ -7,10 +7,14 @@ import shutil
 import sys
 from pathlib import Path
 
+from .i18n import tr
+
 
 class BrowserMissing(Exception):
+    """Its text is for people."""
+
     def __init__(self) -> None:
-        super().__init__("browser_missing")
+        super().__init__(tr("没有找到 Edge 或 Chrome，请先安装其中一个"))
 
 
 def find() -> tuple[str, Path]:

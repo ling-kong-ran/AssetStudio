@@ -27,7 +27,8 @@ from .workflow.edits import _read_image_bytes, read_glb, write_glb
 
 MARK = "assetstudio_material"  # says in the GLB for Blender which material this is, see import_glb.py
 PLAIN = ("baseColorFactor", "metallicFactor", "roughnessFactor")
-STORED = ("EXT_texture_webp", "EXT_texture_avif", "KHR_texture_basisu")  # where a texture names a picture of another kind
+KTX = "KHR_texture_basisu"  # nothing here reads these pictures
+STORED = ("EXT_texture_webp", "EXT_texture_avif", KTX)  # where a texture names a picture of another kind
 SETS = 4  # as many UV sets as the app shows
 FILES = {"fbx": {"KHR_texture_transform", "KHR_materials_emissive_strength"}, "usd": {"KHR_texture_transform", "KHR_materials_ior", "KHR_materials_clearcoat"}}  # what these say, too, as Blender writes them
 AS_THEY_ARE = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg"}  # what every engine reads
@@ -136,7 +137,11 @@ def _lost(gltf: dict[str, Any], known: set[str], more: dict[int, set[str]]) -> s
 
 
 def image_of(texture: dict[str, Any]) -> int | None:
-    return next((texture["extensions"][key]["source"] for key in STORED if key in texture.get("extensions", {})), texture.get("source"))
+    """The picture to take of a texture that may name the same one in several kinds."""
+    kinds = {key: row["source"] for key, row in texture.get("extensions", {}).items() if key in STORED}
+    if "source" in texture:
+        kinds.pop(KTX, None)
+    return next((kinds[key] for key in STORED if key in kinds), texture.get("source"))
 
 
 def picture(doc, image: int, title: str) -> tuple[bytes, str]:

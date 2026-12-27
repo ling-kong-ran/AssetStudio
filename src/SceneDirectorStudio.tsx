@@ -116,6 +116,7 @@ function DirectorWorkspace() {
   const showComposer = !d.compactSplit;
   return (
     <main
+      ref={d.layoutRef}
       className={[
         "work",
         "director",

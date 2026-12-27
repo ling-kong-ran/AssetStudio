@@ -3441,5 +3441,32 @@
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Ces matériaux de {model} utilisent des effets que l’importateur du moteur {engine} n’a pas et diffèrent de l’application : {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Pour faire d’un modèle existant un asset de jeu, il faut une limite de triangles et une catégorie : {names} manquant (category au choix : {categories})",
   "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "La scène ouverte ne contient pas l’effet à modifier. Ouvrez-le d’abord depuis la bibliothèque de l’atelier d’effets, puis refaites la demande",
-  "自动返工的次数必须是 0 或更大的整数": "Le nombre de reprises automatiques doit être un entier supérieur ou égal à 0"
+  "自动返工的次数必须是 0 或更大的整数": "Le nombre de reprises automatiques doit être un entier supérieur ou égal à 0",
+  "FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里": "Un fichier FBX ne peut pas contenir de texture d’occlusion ambiante (AO) ; celle de ces matériaux n’y figure pas : {names}. Les fichiers de texture restent dans le dossier de livraison",
+  "重新导入后有 {found} 种材质，应有 {expected} 种": "Matériaux après réimportation : {found} ; attendus : {expected}",
+  "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了": "Après réimportation, les dimensions sur les trois axes sont {found} m au lieu de {expected} m ; l’orientation a peut-être changé",
+  "缺少贴图文件：{names}": "Il manque des fichiers de texture : {names}",
+  "重新导入后材质上有 {found} 处贴图，应有 {expected} 处": "Textures sur les matériaux après réimportation : {found} ; attendues : {expected}",
+  "读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次": "Impossible de lire ou d’écrire un fichier du projet : {detail}. Vérifiez les droits de lecture et d’écriture du dossier du projet, fermez les programmes qui utilisent ces fichiers, puis réessayez",
+  "重新导入后有 {found} 级细节（LOD），应有 {expected} 级": "Niveaux de détail (LOD) après réimportation : {found} ; attendus : {expected}",
+  "Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}": {
+    "one": "Les scripts du projet Unity ont {n} erreur de compilation. Corrigez-la, puis relancez la livraison : {errors}",
+    "many": "Les scripts du projet Unity ont {n} d’erreurs de compilation. Corrigez-les, puis relancez la livraison : {errors}",
+    "other": "Les scripts du projet Unity ont {n} erreurs de compilation. Corrigez-les, puis relancez la livraison : {errors}"
+  },
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件": "Ce Blender n’a pas le module Python d’OpenUSD (pxr) ; les textures d’occlusion ambiante (AO) ne peuvent pas être écrites dans le fichier USD",
+  "没有导出成功：{error}": "L’exportation a échoué : {error}",
+  "重新导入后少了部件：{names}": "Des pièces manquent après réimportation : {names}",
+  "没有写出文件": "Aucun fichier n’a été écrit",
+  "网格里有 {n} 个面超过四条边": {
+    "one": "{n} face du maillage a plus de quatre arêtes",
+    "many": "{n} de faces du maillage ont plus de quatre arêtes",
+    "other": "{n} faces du maillage ont plus de quatre arêtes"
+  },
+  "重新导入后部件带有缩放，与原大小相差 {off} 倍": "Après réimportation, des pièces portent une mise à l’échelle ; l’écart d’échelle est de {off}",
+  "重新导入时出错：{error}": "La réimportation a échoué : {error}",
+  "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Après réimportation, le plus grand côté mesure {found} m au lieu de {expected} m",
+  "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triangles après réimportation : {found} ; attendus : {expected}",
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Ce Blender n’a pas le module Python d’OpenUSD (pxr) ; les textures d’occlusion ambiante (AO) du fichier USD n’ont pas été vérifiées",
+  "重新导入后没有任何看得见的网格": "Après réimportation, il n’y a aucun maillage visible"
 }

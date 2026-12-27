@@ -24,6 +24,7 @@ from .glb import SHINES, Glb
 from .relief import Relief, waves
 
 INSTANCES = "EXT_mesh_gpu_instancing"
+LAID = "KHR_texture_transform"
 LARGEST_PICTURE = 1024  # points along an edge; what is dealt out is small in the picture
 MANY = 3_000_000  # triangles
 TRIES = 16  # places that are tried for each copy
@@ -181,7 +182,7 @@ def _primitives(model: bounds.Model):
 
 
 def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, title: str, lost: set[str]) -> int:
-    """The material with its pictures. But for SHINES extensions stay out, because not every engine reads them; they go into `lost`."""
+    """The material with its pictures. But for SHINES and LAID extensions stay out, because not every engine reads them; they go into `lost`."""
     if index is None:
         return glb.material(pbrMetallicRoughness={"metallicFactor": 0, "roughnessFactor": 1})
     if ("material", index) in copied:
@@ -194,8 +195,14 @@ def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, ti
             raise Problem(422, tr("模型 {name} 有一张贴图的格式不是 PNG 或 JPEG，不能散布到布景里", name=title), code="SCENE_SET")
         if ("image", texture["source"]) not in copied:
             copied["image", texture["source"]] = glb.picture(*_image(model.doc, texture["source"]))
-        lost.update(about.get("extensions", ()))
-        return {**{k: v for k, v in about.items() if k != "extensions"}, **copied["image", texture["source"]]}
+        made = {k: v for k, v in about.items() if k != "extensions"} | copied["image", texture["source"]]
+        for name, said in about.get("extensions", {}).items():
+            if name == LAID:
+                glb.uses(LAID)
+                made["extensions"] = {LAID: said}
+            else:
+                lost.add(name)
+        return made
 
     made = {}
     for key, value in source.items():

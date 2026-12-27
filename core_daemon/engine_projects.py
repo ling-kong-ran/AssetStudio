@@ -9,15 +9,13 @@ Settings shows it and lets the user remove a folder (the next MCP publish into i
 from __future__ import annotations
 
 import json
-import threading
 import time
 from pathlib import Path
 
-from . import damaged_files
+from . import damaged_files, shared_files
 from .store import Problem, Store
 
-_FILE = "engine_projects.json"
-_LOCK = threading.Lock()
+_FILE = "engine_projects.json"  # changed while `store.write()` is held: another daemon may bring a folder at the same moment
 
 
 def _folder(path: str | Path) -> Path | None:
@@ -35,7 +33,7 @@ def entries(store: Store) -> list[dict[str, object]]:
     """`[{"path": str, "lastUsed": epoch seconds}]`, most recently used first."""
     path = store.root / _FILE
     try:
-        raw_text = path.read_text(encoding="utf-8")
+        raw_text = shared_files.read_text(path)
     except FileNotFoundError:
         return []
     except OSError as exc:
@@ -59,9 +57,7 @@ def approved(store: Store) -> list[Path]:
 
 def _write(store: Store, rows: list[dict[str, object]]) -> None:
     rows = sorted(rows, key=lambda r: -float(r["lastUsed"]))
-    tmp = (store.root / _FILE).with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(store.root / _FILE)
+    shared_files.write_text(store.root / _FILE, json.dumps(rows, ensure_ascii=False, indent=1))
 
 
 def approve(store: Store, project_path: str | Path | None) -> None:
@@ -69,7 +65,7 @@ def approve(store: Store, project_path: str | Path | None) -> None:
     folder = _folder(project_path) if project_path else None
     if folder is None:
         return
-    with _LOCK:
+    with store.write():
         # An unreadable list must not stop the publish that brings a folder.
         known = damaged_files.for_saving(store, store.root / _FILE, lambda: entries(store))
         rows = [r for r in known if r["path"] != str(folder)]
@@ -78,7 +74,7 @@ def approve(store: Store, project_path: str | Path | None) -> None:
 
 def remove(store: Store, path: str) -> bool:
     """Forget a folder. Matches the path exactly as listed, so a folder that no longer exists can be removed too."""
-    with _LOCK:
+    with store.write():
         rows = damaged_files.for_saving(store, store.root / _FILE, lambda: entries(store))
         kept = [r for r in rows if r["path"] != str(path)]
         if len(kept) == len(rows):

@@ -19,7 +19,7 @@ from PIL import Image
 from places import HELPERS
 from test_scene_unity import numbers, objects
 from test_unity_delivery import unity  # noqa: F401
-from worn_model import NAMES, placed, placed_glb, worn_glb
+from worn_model import NAMES, placed, placed_glb, with_ktx2, worn_glb
 
 from core_daemon import engine_projects, materials_apart, publish
 from core_daemon.game_bundle import bundle_engines
@@ -78,6 +78,11 @@ def test_every_material_of_the_model_is_a_file_that_the_fbx_is_shown_with(worn):
     assert "_Metallic: 1" in look["Material_5"][1] and "_Glossiness: 0.8" in look["Material_5"][1]
     assert done["materialsFor"] == "built-in" and f"{NAMES[6]} (KHR_materials_sheen)" in done["notes"][0] and "keptAssets" not in done
     assert str(look["Painted"][0]) in done["files"]
+
+
+def test_a_picture_that_is_there_as_ktx2_and_as_png_arrives_as_the_png(worn):
+    done = worn.put(worn.store.import_bytes(with_ktx2(worn_glb()), "both.glb")["id"])
+    assert (worn.folder(done) / "Painted_color.png").read_bytes() in worn_glb()
 
 
 @pytest.mark.parametrize("kind", ["built-in", "urp"])

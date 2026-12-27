@@ -7,3 +7,14 @@
 .wf-listen-details > * + * { margin-top: var(--sp-2); }
 .wf-listen-details textarea { width: 100%; }
 .is-sound .wf-card-head { flex-wrap: wrap; }
+.is-sound .wf-sound-bar > .num { white-space: nowrap; }
+/* In a low or narrow place the buttons alone would fill it: the question scrolls as a whole, its takes first, and what sends the answer stays in sight. */
+@container wf-room (max-height: 300px) or (max-width: 460px) {
+  .wf-room > .wf-overlay:has(.is-sound) { flex-flow: row wrap; align-content: flex-start; gap: var(--sp-4); padding: 0 var(--sp-5); overflow-y: auto; }
+  .wf-overlay:has(.is-sound) > :not(.wf-ov-foot) { flex: none; width: calc(100% + 2 * var(--sp-5)); margin: 0 calc(-1 * var(--sp-5)); }
+  .wf-overlay:has(.is-sound) > .wf-ov-body { overflow: visible; scrollbar-gutter: auto; padding-block: 0; }
+  .wf-overlay:has(.is-sound) > .wf-ov-foot { display: contents; }
+  /* the bar it stands on */
+  .wf-overlay:has(.is-sound) > .wf-ov-foot > .spacer { --bar: calc(var(--h-control) + 2 * var(--sp-3)); position: sticky; bottom: 0; z-index: 1; flex: none; width: calc(100% + 2 * var(--sp-5)); height: var(--bar); margin: 0 calc(-1 * var(--sp-5)) calc(-1 * (var(--bar) + var(--sp-4) - var(--sp-3))); background: var(--bg-panel); box-shadow: 0 1px 0 var(--line) inset; }
+  .wf-overlay:has(.is-sound) > .wf-ov-foot > .btn-primary { position: sticky; bottom: var(--sp-3); z-index: 1; margin-bottom: var(--sp-3); }
+}

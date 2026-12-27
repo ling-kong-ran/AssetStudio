@@ -198,7 +198,13 @@ export default function SfxStage({
     ctx.fillStyle = tokenOf(canvas, "--stage-grid");
     ctx.fillRect(PAD_L, top + tall, wide, 1);
     ctx.fillStyle = dim;
-    for (const [hz, label] of TICKS) ctx.fillText(label, Math.max(PAD_L, Math.min(w - PAD_R - ctx.measureText(label).width, across(hz) - ctx.measureText(label).width / 2)), h - 9);
+    let free = 0; // a label that would run into the one before it is left out
+    for (const [hz, label] of TICKS) {
+      const words = ctx.measureText(label).width, x = Math.max(PAD_L, Math.min(w - PAD_R - words, across(hz) - words / 2));
+      if (x < free) continue;
+      ctx.fillText(label, x, h - 9);
+      free = x + words + 10;
+    }
     ctx.fillStyle = tokenOf(canvas, "--track-sfx");
     const bar = (from: number, to: number, share: number) => {
       const left = Math.max(PAD_L, from), right = Math.min(w - PAD_R, to), high = Math.max(0, Math.min(1, share)) * tall;

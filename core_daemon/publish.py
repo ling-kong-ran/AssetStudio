@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,7 +15,7 @@ import uuid
 
 from . import blender, const, godot_materials, materials_apart, motion_doc, unreal_materials
 from .engine_place import (
-    bridge_scripts, claim, delivery_project as _delivery_project, editor_path, folder_name, put_back as _put_back, release, run,
+    alone, bridge_scripts, delivery_project as _delivery_project, editor_path, folder_name, put_back as _put_back, run,
     run_in_unreal, undo_on_failure as _undo_on_failure, unreal_descriptor, unreal_file as _unreal_file,
     unreal_has_open as _unreal_has_open, write_file,
 )
@@ -440,6 +441,11 @@ def _install_unity_receiver(project: Path) -> None:
     else:
         copy_managed(current_receiver, receiver)
 
+# How Unity writes into its log what the compiler refuses, several times the same.
+COMPILER_ERROR = re.compile(r"^.+\(\d+,\d+\): error \w+: .+$", re.M)
+ERRORS_SHOWN = 20  # beside how many there are
+
+
 def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dict:
     """Hand the job to the editor that has the project open, or start one for it. Returns what the receiver reports."""
     queue = project / "Library" / "AssetStudioBridge"
@@ -460,8 +466,10 @@ def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dic
                      "-executeMethod", "AssetStudio.AssetBridge.ImportFromQueue", "-logFile", str(log)],
                     env={**os.environ,"ASSETSTUDIO_UNITY_JOB":str(job)}, reads=[model])
             except Problem as exc:
-                detail = log.read_text(encoding="utf-8", errors="replace")[-1800:] if log.exists() else ""
-                raise Problem(exc.status, f"{exc} {detail}") from exc
+                said = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+                if "Scripts have compiler errors." in said and (wrong := list(dict.fromkeys(COMPILER_ERROR.findall(said)))):
+                    raise Problem(422, tr("Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}", n=len(wrong), errors="\n" + "\n".join(wrong[:ERRORS_SHOWN]))) from exc
+                raise Problem(exc.status, f"{exc} {said[-1800:]}") from exc
         deadline, stopped = time.monotonic()+wait, procs.stop_event() or threading.Event()
         while not receipt.exists():
             if stopped.wait(.15):
@@ -1254,71 +1262,70 @@ def publish(
     # A second Unity cannot open the project; the running one shows the change by itself.
     editor_has_it = target == "unity" and _unity_has_open(project)
     key = json.dumps([str(lock_project),target,ident])
-    with store.write() as db:
-        receipts = _receipts(db, store, lock_project, target)
-        prior = receipts.get(ident)
-        # Where this model stands in the project, or will: a delivery that is made again keeps its name.
-        if prior:
-            where = _delivery_place(store, target, prior[1])
-            folder = where.stem if target == "blender" else where.name if target == "unreal" else where.parent.name
-        else:
-            folder = _folder_for(store, target, lock_project, ident)
-        # (row key, where it stands in the project, the asset delivered there) of the place this delivery takes over.
-        place: tuple[str, Path, str] | None = None
-        if replaces is not None and replaces != ident:
+    with alone(store, lock_project):
+        with store.write() as db:
+            receipts = _receipts(db, store, lock_project, target)
+            prior = receipts.get(ident)
+            # Where this model stands in the project, or will: a delivery that is made again keeps its name.
             if prior:
-                raise Problem(409, tr("这个版本已经在工程里：{path}", path=str(store.resolve(prior[1]["path"]))))
-            if replaces not in receipts:
-                raise Problem(404, tr("工程里没有要更新的模型 {id} 的交付记录", id=replaces))
-            row_key, receipt = receipts[replaces]
-            if not _can_update(target, receipt):
-                raise Problem(422, tr("这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付"))
-            place = (row_key, _delivered_model(store, target, receipt)[0], replaces)
-        elif not prior:
-            taken = next((r for _, r in receipts.values() if target != "blender" and store.resolve(r["path"]).parent.name == folder), None)
-            if taken:
-                raise Problem(409, tr("工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本", name=store.asset(taken["assetId"])["name"]))
-        if prior:
-            row_key, receipt = prior
-            as_it_would_be = licence_mark.marked(receipt) == licence_fields and _up_to_date(store, receipt, target, project)
-            if _can_update(target, receipt):
-                where, complete = _delivered_model(store, target, receipt)
-                if not complete or replaces == ident or not as_it_would_be:
-                    place = (row_key, where, ident)
-                resolved_files = {str(f): file_digest(f) for f in map(store.resolve, receipt["files"]) if f.is_file()}
+                where = _delivery_place(store, target, prior[1])
+                folder = where.stem if target == "blender" else where.name if target == "unreal" else where.parent.name
             else:
-                resolved_files = _unchanged_files(store, receipt)
-            if (place is None and as_it_would_be
-                    and not (receipt.get("mode") == "ue5_bundle" and project_path)):
-                reused_out = {
-                    # What an earlier delivery changed is not what this one did.
-                    **{k: v for k, v in receipt.items() if k not in ("updated", "replaced", "missingParts", "keptAssets", "retiredFiles", "unplacedClips")},
-                    "path": str(store.resolve(receipt["path"])),
-                    "projectPath": str(store.resolve(receipt["projectPath"])),
-                    **({"uproject": str(store.resolve(receipt["uproject"]))} if receipt.get("uproject") else {}),
-                    "files": resolved_files,
-                    "reused": True,
-                }
-                if open_engine and not editor_has_it:
-                    launch_info = launch_editor_gui(
-                        target,
-                        exported_path=Path(reused_out["path"]),
-                        project_path=Path(reused_out.get("uproject") or reused_out["projectPath"]),
-                        store=store,
-                    )
-                    reused_out.update(engineLaunched=True, enginePid=launch_info["pid"], engineExecutable=launch_info["engineExecutable"])
-                return reused_out
-            if place is None and not as_it_would_be:
-                # The mark of an earlier version of the app or of another account, and the prior files are unmodified: they
-                # are replaced.
-                for path in resolved_files:
-                    Path(path).unlink(missing_ok=True)
-                if target == "unreal":
-                    pkg = lock_project / "AssetStudioAssets" / folder
-                    if pkg.is_dir():
-                        shutil.rmtree(pkg, ignore_errors=True)
-        owner = claim(db, lock_project, target)
-    try:
+                folder = _folder_for(store, target, lock_project, ident)
+            # (row key, where it stands in the project, the asset delivered there) of the place this delivery takes over.
+            place: tuple[str, Path, str] | None = None
+            if replaces is not None and replaces != ident:
+                if prior:
+                    raise Problem(409, tr("这个版本已经在工程里：{path}", path=str(store.resolve(prior[1]["path"]))))
+                if replaces not in receipts:
+                    raise Problem(404, tr("工程里没有要更新的模型 {id} 的交付记录", id=replaces))
+                row_key, receipt = receipts[replaces]
+                if not _can_update(target, receipt):
+                    raise Problem(422, tr("这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付"))
+                place = (row_key, _delivered_model(store, target, receipt)[0], replaces)
+            elif not prior:
+                taken = next((r for _, r in receipts.values() if target != "blender" and store.resolve(r["path"]).parent.name == folder), None)
+                if taken:
+                    raise Problem(409, tr("工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本", name=store.asset(taken["assetId"])["name"]))
+            if prior:
+                row_key, receipt = prior
+                as_it_would_be = licence_mark.marked(receipt) == licence_fields and _up_to_date(store, receipt, target, project)
+                if _can_update(target, receipt):
+                    where, complete = _delivered_model(store, target, receipt)
+                    if not complete or replaces == ident or not as_it_would_be:
+                        place = (row_key, where, ident)
+                    resolved_files = {str(f): file_digest(f) for f in map(store.resolve, receipt["files"]) if f.is_file()}
+                else:
+                    resolved_files = _unchanged_files(store, receipt)
+                if (place is None and as_it_would_be
+                        and not (receipt.get("mode") == "ue5_bundle" and project_path)):
+                    reused_out = {
+                        # What an earlier delivery changed is not what this one did.
+                        **{k: v for k, v in receipt.items() if k not in ("updated", "replaced", "missingParts", "keptAssets", "retiredFiles", "unplacedClips")},
+                        "path": str(store.resolve(receipt["path"])),
+                        "projectPath": str(store.resolve(receipt["projectPath"])),
+                        **({"uproject": str(store.resolve(receipt["uproject"]))} if receipt.get("uproject") else {}),
+                        "files": resolved_files,
+                        "reused": True,
+                    }
+                    if open_engine and not editor_has_it:
+                        launch_info = launch_editor_gui(
+                            target,
+                            exported_path=Path(reused_out["path"]),
+                            project_path=Path(reused_out.get("uproject") or reused_out["projectPath"]),
+                            store=store,
+                        )
+                        reused_out.update(engineLaunched=True, enginePid=launch_info["pid"], engineExecutable=launch_info["engineExecutable"])
+                    return reused_out
+                if place is None and not as_it_would_be:
+                    # The mark of an earlier version of the app or of another account, and the prior files are unmodified: they
+                    # are replaced.
+                    for path in resolved_files:
+                        Path(path).unlink(missing_ok=True)
+                    if target == "unreal":
+                        pkg = lock_project / "AssetStudioAssets" / folder
+                        if pkg.is_dir():
+                            shutil.rmtree(pkg, ignore_errors=True)
         # Unity's licensing client outlives the editor and keeps unity.log open, so Windows may refuse to delete it.
         with tempfile.TemporaryDirectory(dir=store.stage, ignore_cleanup_errors=True) as directory:
             tmp = Path(directory)
@@ -1373,5 +1380,3 @@ def publish(
                 "engineExecutable": launch_info["engineExecutable"],
             }
         return receipt
-    finally:
-        release(store, lock_project, target, owner)

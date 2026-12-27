@@ -29,7 +29,7 @@ from .cover import Cover
 from .glb import Glb
 from .relief import ENDS, Relief
 
-BUILDER = 32  # goes up when the same set gives other files, or `surround` in src/scene/picture/picture.ts another light
+BUILDER = 33  # goes up when the same set gives other files, or `surround` in src/scene/picture/picture.ts another light
 KEPT = 40  # sets that stay on disk
 AROUND, AROUND_HEIGHT = "around.hdr", 256
 FILES = {"set.glb": "model/gltf-binary", "sky.hdr": "image/vnd.radiance", "built.json": "application/json"}

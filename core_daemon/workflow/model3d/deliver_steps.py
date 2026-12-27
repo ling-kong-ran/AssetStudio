@@ -929,6 +929,8 @@ def _run_export_roundtrip_probe(
         rows = list(data.get("rows") or [])
         if data.get("ok") is not True or sorted([[r["engine"], r["format"]] for r in rows]) != sorted(pairs):
             raise ProductionError(tr("导出往返回执未覆盖全部目标引擎和格式"))
+        for row in rows:
+            row["reimported"]["notices"] = deliver.told(row["reimported"]["notices"])
         for engine, fmt in pairs:
             if fmt == "fbx":
                 relative = Path(engine + "_fbx") / "lod0.fbx"

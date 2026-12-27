@@ -415,8 +415,13 @@ test("诊断视图和曝光只改变观察方式，保留源设计", async ({ pa
   await openWorkshop(page);
   await openDesign(page, "melee_slash");
   const editor = page.locator(".vfx-editor");
-  const channel = editor.getByRole("combobox", { name: "检查", exact: true });
+  const channel = editor.getByRole("combobox", { name: "显示", exact: true });
   await expect(channel).toHaveValue("final");
+  // The two rows stand in line with the sections below them, and are named once each.
+  const left = (at: Locator) => at.evaluate((el) => el.getBoundingClientRect().left);
+  const rows = editor.locator(".prop:not(.vfx-editor .section:has(.section-head) .prop)");
+  await expect(rows.locator(".k")).toHaveText(["显示", "曝光"]);
+  expect(await left(rows.first())).toBe(await left(editor.locator(".vfx-layers + .section-note")));
   const before = await placed(page);
   const canvas = page.getByLabel("可旋转的三维特效预览场景");
   for (const mode of ["rgb", "alpha", "depth", "final"]) {

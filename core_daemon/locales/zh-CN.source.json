@@ -388,6 +388,15 @@
       "core_daemon/workflow/model3d/fbx_artifact.py"
     ]
   },
+  "FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里": {
+    "text": "FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
   "FBX、GLB 或 BVH 动作包": {
     "text": "FBX、GLB 或 BVH 动作包",
     "files": [
@@ -1335,6 +1344,17 @@
     "params": [
       "names"
     ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
+  "Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}": {
+    "text": "Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}",
+    "params": [
+      "errors",
+      "n"
+    ],
+    "plural": true,
     "files": [
       "core_daemon/publish.py"
     ]
@@ -14455,6 +14475,12 @@
       "core_daemon/engine_place.py"
     ]
   },
+  "没有写出文件": {
+    "text": "没有写出文件",
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
   "没有参考视频可以对照。请写下修改意见": {
     "text": "没有参考视频可以对照。请写下修改意见",
     "files": [
@@ -14551,6 +14577,15 @@
       "core_daemon/ai/acp.py"
     ]
   },
+  "没有导出成功：{error}": {
+    "text": "没有导出成功：{error}",
+    "params": [
+      "error"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
   "没有导出格式 {format}；可用 {known}": {
     "text": "没有导出格式 {format}；可用 {known}",
     "params": [
@@ -14586,8 +14621,7 @@
   "没有找到 Edge 或 Chrome，请先安装其中一个": {
     "text": "没有找到 Edge 或 Chrome，请先安装其中一个",
     "files": [
-      "core_daemon/ai/flow/provider.py",
-      "core_daemon/vfx/gas.py"
+      "core_daemon/installed_browser.py"
     ]
   },
   "没有找到与身体分开的手臂，手臂关节是按比例估计的。T 形或 A 形站姿的模型才能量出手臂。": {
@@ -17677,6 +17711,15 @@
       "core_daemon/motion_mocap.py"
     ]
   },
+  "缺少贴图文件：{names}": {
+    "text": "缺少贴图文件：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
   "缺少资产预算类别 category": {
     "text": "缺少资产预算类别 category",
     "files": [
@@ -17750,6 +17793,16 @@
     "plural": true,
     "files": [
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "网格里有 {n} 个面超过四条边": {
+    "text": "网格里有 {n} 个面超过四条边",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/deliver.py"
     ]
   },
   "网络不可用（{hostname}）：{reason}": {
@@ -19229,6 +19282,15 @@
       "core_daemon/workflow/open_work.py"
     ]
   },
+  "读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次": {
+    "text": "读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "读取失败：{exc}": {
     "text": "读取失败：{exc}",
     "params": [
@@ -19916,6 +19978,18 @@
     "text": "这一项由文件格式或显卡决定，不能改",
     "files": [
       "core_daemon/const_api.py"
+    ]
+  },
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": {
+    "text": "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图",
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件": {
+    "text": "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件",
+    "files": [
+      "core_daemon/deliver.py"
     ]
   },
   "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {
@@ -21143,6 +21217,99 @@
     "text": "重新审阅关键帧",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了": {
+    "text": "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了",
+    "params": [
+      "expected",
+      "found"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后少了部件：{names}": {
+    "text": "重新导入后少了部件：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后最长的一边是 {found} 米，应是 {expected} 米": {
+    "text": "重新导入后最长的一边是 {found} 米，应是 {expected} 米",
+    "params": [
+      "expected",
+      "found"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后有 {found} 个三角面，应有 {expected} 个": {
+    "text": "重新导入后有 {found} 个三角面，应有 {expected} 个",
+    "params": [
+      "expected",
+      "found"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后有 {found} 种材质，应有 {expected} 种": {
+    "text": "重新导入后有 {found} 种材质，应有 {expected} 种",
+    "params": [
+      "expected",
+      "found"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后有 {found} 级细节（LOD），应有 {expected} 级": {
+    "text": "重新导入后有 {found} 级细节（LOD），应有 {expected} 级",
+    "params": [
+      "expected",
+      "found"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后材质上有 {found} 处贴图，应有 {expected} 处": {
+    "text": "重新导入后材质上有 {found} 处贴图，应有 {expected} 处",
+    "params": [
+      "expected",
+      "found"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后没有任何看得见的网格": {
+    "text": "重新导入后没有任何看得见的网格",
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入后部件带有缩放，与原大小相差 {off} 倍": {
+    "text": "重新导入后部件带有缩放，与原大小相差 {off} 倍",
+    "params": [
+      "off"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
+    ]
+  },
+  "重新导入时出错：{error}": {
+    "text": "重新导入时出错：{error}",
+    "params": [
+      "error"
+    ],
+    "files": [
+      "core_daemon/deliver.py"
     ]
   },
   "重新导出场景包": {

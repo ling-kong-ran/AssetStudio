@@ -299,8 +299,12 @@ def run(store, workshop: str, prompt: str | None, attachments: list[str] | None,
         raise ValueError(f"{flow.id} has no option {', '.join(unknown)}")
     if expected_credits is not None and not flow.package:
         raise ValueError(f"{flow.id} costs no credits; leave expected_credits out")
-    if target is not None and "context" in options:
-        raise ValueError("options.context says where something new goes; it cannot be given with a target")
+    marked = {} if target is None else workshop_steps.edit_context(flow.target, target)
+    if marked and "context" in options:
+        more = options["context"]
+        if not isinstance(more, dict) or marked.keys() & more.keys():
+            raise ValueError(f"options.context must be an object, and {' or '.join(marked)} in it cannot be given with a target, which says that already")
+        marked |= more
     if image and not spec["image"]:
         raise ValueError(f"the {workshop} input box has no image slot; pass the file in attachments")
     needs = flow.needs if target is None else (*flow.needs, *flow.target_needs)
@@ -316,8 +320,8 @@ def run(store, workshop: str, prompt: str | None, attachments: list[str] | None,
             data["expectedCredits"] = expected_credits
     else:
         data = {"prompt": text, "attachments": _stage(store, attachments, spec["attachments"]), **options}
-    if target is not None:
-        data["context"] = workshop_steps.edit_context(flow.target, target)
+    if marked:
+        data["context"] = marked
     if image:
         data["imageBase64"] = _image_data(image)
     started = _services(store).runtime.start(flow.id, data, title=text[:40] or None)

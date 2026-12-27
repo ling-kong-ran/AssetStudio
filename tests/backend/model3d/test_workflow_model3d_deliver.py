@@ -523,7 +523,7 @@ def test_roundtrip_probe_stages_its_script_and_rejects_a_partial_reply(tmp_path,
         for engine, fmt in pairs:
             (stage / f"{engine}_{fmt}").mkdir()
             (stage / f"{engine}_{fmt}" / f"lod0.{fmt}").write_bytes(fmt.encode())
-        rows = [{"engine": engine, "format": fmt} for engine, fmt in pairs]
+        rows = [{"engine": engine, "format": fmt, "reimported": {"notices": [["fbx-no-ao", {"names": "Paint"}]] if fmt == "fbx" else []}} for engine, fmt in pairs]
         if status == "timeout":
             raise TimedOut(what)
         if status == "missing":
@@ -533,7 +533,8 @@ def test_roundtrip_probe_stages_its_script_and_rejects_a_partial_reply(tmp_path,
 
     monkeypatch.setattr("core_daemon.blender.run_source", probe)
     output = tmp_path / "fresh" / "roundtrip"
-    assert len(ds._run_export_roundtrip_probe(model, output, ["unity", "godot"])) == 2
+    unity, godot = ds._run_export_roundtrip_probe(model, output, ["unity", "godot"])
+    assert "Paint。" in unity["reimported"]["notices"][0] and godot["reimported"]["notices"] == [], "what Blender names is said in words"
     assert (output / "roundtrip_probe.json").is_file() and not list(output.rglob("*.glb"))
     for status in ("partial", "timeout", "missing"):
         with pytest.raises(ProductionError):  # the reply of the earlier, good run is still there

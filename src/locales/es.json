@@ -5490,5 +5490,12 @@
   },
   "说的是全部 {n} 项": "Sobre los {n} elementos",
   "各方向缩放": "Escala por eje",
-  "随时间变色": "Color a lo largo del tiempo"
+  "随时间变色": "Color a lo largo del tiempo",
+  "用在 {names}": "usado en {names}",
+  "打开列表时没有在运行的工作流": "No había ningún flujo de trabajo en curso al abrir la lista",
+  "打开列表后新增的": "Nuevos desde que se abrió la lista",
+  "用到这些材质的部件会重新上材质": "Las piezas que usan estos materiales recibirán de nuevo su superficie",
+  "按建议改材质": "Cambiar según la sugerencia",
+  "表面细节也会变": "también cambia el detalle de la superficie",
+  "复核建议改的材质": "Materiales que la revisión sugiere cambiar"
 }

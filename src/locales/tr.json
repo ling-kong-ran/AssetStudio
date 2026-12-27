@@ -5351,5 +5351,12 @@
   "账号里有 {n} 个工作流的信息不完整，没有列出": "Hesaptaki {n} iş akışı listelenmedi: bilgileri eksik",
   "说的是全部 {n} 项": "{n} öğenin tümü hakkında",
   "各方向缩放": "Eksen başına ölçek",
-  "随时间变色": "Zamana göre renk"
+  "随时间变色": "Zamana göre renk",
+  "用在 {names}": "kullanıldığı yerler: {names}",
+  "打开列表时没有在运行的工作流": "Liste açıldığında çalışan iş akışı yoktu",
+  "打开列表后新增的": "Liste açıldıktan sonra eklenenler",
+  "用到这些材质的部件会重新上材质": "Bu materyalleri kullanan parçaların yüzeyi yeniden yapılır",
+  "按建议改材质": "Önerildiği gibi değiştir",
+  "表面细节也会变": "yüzey ayrıntıları da değişir",
+  "复核建议改的材质": "İncelemenin değiştirmeyi önerdiği materyaller"
 }

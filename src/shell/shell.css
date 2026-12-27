@@ -79,11 +79,18 @@
   background: var(--bg-app);
   border-bottom: 1px solid var(--hairline);
   min-width: 0;
+  container: shell-docrow / inline-size;
 }
+.shell-docrow > .btn { flex: none; }
+.shell-docrow .doc-title-btn { flex: 0 1 auto; min-width: 0; }
 .shell-docrow .doc-title-group { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .shell-docrow .doc-kind { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
 .shell-docrow .doc-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); max-width: 32vw; }
 .shell-docrow .doc-meta { font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
+@container shell-docrow (max-width: 620px) {
+  .shell-docrow .doc-kind, .shell-docrow > .btn .lbl { display: none; }
+  .shell-docrow > .btn.has-icon { width: var(--h-control); padding: 0; }
+}
 
 /* ---------- status line ---------- */
 .shell-status {

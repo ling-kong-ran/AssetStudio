@@ -3441,5 +3441,32 @@
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "Questi materiali di {model} usano effetti che l’importatore di {engine} non ha e appaiono diversi dall’app: {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Per fare di un modello esistente un asset di gioco servono un limite di triangoli e una categoria: manca {names} (category può essere {categories})",
   "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "La scena aperta non contiene l’effetto da modificare. Aprilo prima dalla libreria del laboratorio effetti, poi ripeti la richiesta",
-  "自动返工的次数必须是 0 或更大的整数": "Il numero di rifacimenti automatici deve essere un intero pari o superiore a 0"
+  "自动返工的次数必须是 0 或更大的整数": "Il numero di rifacimenti automatici deve essere un intero pari o superiore a 0",
+  "FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里": "Un file FBX non può contenere texture di occlusione ambientale (AO), quindi manca quella di questi materiali: {names}. I file delle texture restano nella cartella di consegna",
+  "重新导入后有 {found} 种材质，应有 {expected} 种": "Materiali dopo la reimportazione: {found}; previsti: {expected}",
+  "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了": "Dopo la reimportazione misura {found} m sui tre assi; dovrebbe misurare {expected} m. L’orientamento potrebbe essere cambiato",
+  "缺少贴图文件：{names}": "Mancano file di texture: {names}",
+  "重新导入后材质上有 {found} 处贴图，应有 {expected} 处": "Texture sui materiali dopo la reimportazione: {found}; previste: {expected}",
+  "读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次": "Impossibile leggere o scrivere un file del progetto: {detail}. Controlla i permessi di lettura e scrittura della cartella del progetto, chiudi i programmi che usano questi file e riprova",
+  "重新导入后有 {found} 级细节（LOD），应有 {expected} 级": "Livelli di dettaglio (LOD) dopo la reimportazione: {found}; previsti: {expected}",
+  "Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}": {
+    "one": "Gli script del progetto Unity hanno {n} errore di compilazione. Correggilo e ripeti la consegna: {errors}",
+    "many": "Gli script del progetto Unity hanno {n} di errori di compilazione. Correggili e ripeti la consegna: {errors}",
+    "other": "Gli script del progetto Unity hanno {n} errori di compilazione. Correggili e ripeti la consegna: {errors}"
+  },
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件": "Questo Blender non ha il modulo Python di OpenUSD (pxr), quindi le texture di occlusione ambientale (AO) non si possono scrivere nel file USD",
+  "没有导出成功：{error}": "L’esportazione non è riuscita: {error}",
+  "重新导入后少了部件：{names}": "Dopo la reimportazione mancano delle parti: {names}",
+  "没有写出文件": "Non è stato scritto alcun file",
+  "网格里有 {n} 个面超过四条边": {
+    "one": "{n} faccia della mesh ha più di quattro spigoli",
+    "many": "{n} di facce della mesh hanno più di quattro spigoli",
+    "other": "{n} facce della mesh hanno più di quattro spigoli"
+  },
+  "重新导入后部件带有缩放，与原大小相差 {off} 倍": "Dopo la reimportazione le parti hanno una scala applicata; la scala differisce di {off}",
+  "重新导入时出错：{error}": "Errore durante la reimportazione: {error}",
+  "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "Dopo la reimportazione il lato più lungo è {found} m; dovrebbe essere {expected} m",
+  "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triangoli dopo la reimportazione: {found}; previsti: {expected}",
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "Questo Blender non ha il modulo Python di OpenUSD (pxr), quindi le texture di occlusione ambientale (AO) nel file USD non sono state controllate",
+  "重新导入后没有任何看得见的网格": "Dopo la reimportazione non c’è alcuna mesh visibile"
 }

@@ -41,13 +41,11 @@ def test_delete_assets_removes_json_keyed_and_bare_publications(tmp_path: Path, 
     publish_mod.publish(store, b["id"], "godot", str(proj), open_engine=False)
     assert seen_licences == [("commercial", "perpetual")] * 2
 
-    # Also verify a legacy bare-ID publication row is removed while a 2-element active lock stays untouched.
-    lock_key = json.dumps([str(proj.resolve()), "godot"])
+    # Also verify a legacy bare-ID publication row is removed.
     with store.write() as db:
         db.execute("INSERT OR REPLACE INTO publications VALUES(?,NULL,?,?)", (a["id"], time.time(), "{}"))
-        db.execute("INSERT OR REPLACE INTO publications VALUES(?,?,?,NULL)", (lock_key, "owner-1", time.time()))
         before = [r["asset_id"] for r in db.execute("SELECT asset_id FROM publications").fetchall()]
-    assert len(before) == 4
+    assert len(before) == 3
 
     res = store.delete_assets([a["id"]])
     assert res["deleted"] == [a["id"]]
@@ -56,7 +54,7 @@ def test_delete_assets_removes_json_keyed_and_bare_publications(tmp_path: Path, 
         remaining = {r["asset_id"] for r in db.execute("SELECT asset_id FROM publications").fetchall()}
 
     expected_b_key = json.dumps([str(proj.resolve()), "godot", b["id"]])
-    assert remaining == {expected_b_key, lock_key}
+    assert remaining == {expected_b_key}
 
 
 def test_a_model_file_that_cannot_be_removed_is_reported_and_not_counted_as_freed(tmp_path: Path, monkeypatch):

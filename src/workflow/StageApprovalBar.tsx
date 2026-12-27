@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check, RotateCcw } from "lucide-react";
+import FinishChanges, { type FinishChange } from "../model/FinishChanges";
 import ModelInspection from "../model/ModelInspection";
 import { useT } from "../i18n";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
@@ -63,6 +64,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
   const said = [...issues, ...notesOf(request)];
+  const finishes = Array.isArray(request.data?.finishes) ? (request.data.finishes as FinishChange[]) : [];
   const text = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
@@ -92,7 +94,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
       )}
     </GateBar>
   );
-  if (!pictures.length && !said.length) return bar;
+  if (!pictures.length && !said.length && !finishes.length) return bar;
   return (
     <>
       {bar}
@@ -104,6 +106,10 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
           </button>
         ))}</div>}
         {said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
+        {finishes.length > 0 && <FinishChanges finishes={finishes} disabled={busy} onTake={(palettePatch, painted) => onSend({
+          action: "revise", formValues: { palettePatch }, selectedParts: [...new Set([...parts, ...painted])],
+          ...(note ? { note } : {}), ...(snips.length ? { viewportSnips: snips } : {}),
+        })} />}
       </div>
       {zoom && (
         <Modal label={zoom.label} onClose={() => setZoom(null)} wide>

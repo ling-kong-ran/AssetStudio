@@ -74,7 +74,6 @@ export interface FrameEditPopover {
 }
 
 export const DRAG_MIME = "application/x-assetstudio-drag";
-export const RAIL_STORAGE_KEY = "asset-studio.v1.sd-rail-collapsed";
 export const SECTIONS_STORAGE_KEY = "asset-studio.v1.sd-sections";
 
 export const HOLD_MODES: ReadonlyArray<{ id: HoldMode; title: string; desc: string }> = [

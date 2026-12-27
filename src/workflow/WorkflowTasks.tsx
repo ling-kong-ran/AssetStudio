@@ -11,6 +11,39 @@ import { WORKSHOPS, workshopName } from "./workshops";
 const POLL_MS = 5000;
 const RECENT_S = 24 * 3600;
 
+interface Rows {
+  active: WorkflowRunSummary[];
+  recent: WorkflowRunSummary[];
+  /** Runs that came after the rows were put in order. */
+  later: WorkflowRunSummary[];
+  load?: WorkflowRunSummary["workers"];
+}
+
+/** Newest first, what goes on before what has ended. */
+function arranged(runs: WorkflowRunSummary[]): Rows {
+  const all = [...runs].sort((a, b) => b.updatedAt - a.updatedAt);
+  const active = all.filter((r) => isActiveStatus(r.status));
+  const now = Date.now() / 1000;
+  return {
+    active, later: [],
+    recent: all.filter((r) => !isActiveStatus(r.status) && now - r.updatedAt < RECENT_S),
+    load: active.find((r) => r.workers)?.workers,
+  };
+}
+
+/** The same rows in the same places, with what is known of them now. New runs come last, so that no row moves under the pointer. */
+function held(rows: Rows, runs: WorkflowRunSummary[]): Rows {
+  const known = new Map(runs.map((r) => [r.id, r]));
+  const same = (list: WorkflowRunSummary[]) => list.map((r) => known.get(r.id) ?? r);
+  const there = new Set([...rows.active, ...rows.recent, ...rows.later].map((r) => r.id));
+  const fresh = arranged(runs);
+  return {
+    active: same(rows.active), recent: same(rows.recent),
+    later: [...same(rows.later), ...[...fresh.active, ...fresh.recent].filter((r) => !there.has(r.id))],
+    load: rows.load && (fresh.load ?? rows.load),
+  };
+}
+
 /**
  * Every workflow of the open project in one place, in the top bar: the ones going on (several can run at once, a
  * workshop shows one of them) and the ones that finished today. Picking one opens its workshop on that run. Below them
@@ -19,6 +52,7 @@ const RECENT_S = 24 * 3600;
 export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: WorkflowRunSummary) => void; onChart: (domain: WorkflowDomain) => void }) {
   const t = useT();
   const [runs, setRuns] = useState<WorkflowRunSummary[] | null>(null);
+  const [rows, setRows] = useState<Rows | null>(null);
   const [defs, setDefs] = useState<WorkflowDefinition[]>([]);
   const [loadError, setLoadError] = useState<string>("");
 
@@ -31,6 +65,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
         if (alive) {
           setDefs(known);
           setRuns(got);
+          setRows((now) => (now ? held(now, got) : arranged(got)));
           setLoadError("");
         }
       } catch (err) {
@@ -47,10 +82,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
     interrupted: t("已中断"), completed: t("已完成"), failed: t("失败"), cancelled: t("已停止"),
   } as Record<RunStatus, string>)[s] ?? s;
 
-  const all = [...(runs ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
-  const active = all.filter((r) => isActiveStatus(r.status));
-  const now = Date.now() / 1000;
-  const recent = all.filter((r) => !isActiveStatus(r.status) && now - r.updatedAt < RECENT_S);
+  const active = (runs ?? []).filter((r) => isActiveStatus(r.status));
   const waiting = active.filter((r) => r.pending > 0 || r.status === "waiting_human" || r.status === "interrupted");
 
   // The name of the app's own workflow says nothing the workshop's does not.
@@ -64,26 +96,27 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
     onSelect: () => onOpen(r),
   });
   const entries: MenuEntry[] = [];
-  if (loadError) entries.push({ type: "label", label: loadError });
-  const load = active.find((r) => r.workers)?.workers;
+  const load = rows?.load;
   if (load) {
     const memory = load.availableGiB === null ? "?" : load.availableGiB.toFixed(2) + " GiB";
     entries.push({ type: "label", label: t("运行 {busy}/{max} · 排队 {count} · 可用内存 {free}", {
       busy: String(load.active), max: String(load.limit), count: String(load.pending), free: load.lowMemory ? "⚠ " + memory : memory,
     }) });
   }
-  if (active.length) entries.push({ type: "label", label: t("进行中") }, ...active.map(row));
-  if (recent.length) {
+  if (rows?.active.length) entries.push({ type: "label", label: t("进行中") }, ...rows.active.map(row));
+  if (rows?.recent.length) {
     if (entries.length) entries.push({ type: "separator" });
-    entries.push({ type: "label", label: t("最近结束") }, ...recent.map(row));
+    entries.push({ type: "label", label: t("最近结束") }, ...rows.recent.map(row));
   }
-  if (!entries.length) entries.push({ type: "label", label: runs === null ? t("检测中") : t("现在没有在运行的工作流") });
+  if (!entries.length) entries.push({ type: "label", label: !rows ? loadError || t("检测中") : rows.later.length ? t("打开列表时没有在运行的工作流") : t("现在没有在运行的工作流") });
   const shops = WORKSHOPS.filter(([domain]) => defs.some((d) => d.domain === domain));
   if (shops.length) {
     entries.push({ type: "separator" }, { type: "label", label: t("各工坊的工作流") }, ...shops.map(([domain, Icon]): MenuEntry => ({
       label: workshopName(domain), icon: <Icon className="i" />, onSelect: () => onChart(domain),
     })));
   }
+  if (rows?.later.length) entries.push({ type: "separator" }, { type: "label", label: t("打开列表后新增的") }, ...rows.later.map(row));
+  if (rows && loadError) entries.push({ type: "separator" }, { type: "label", label: loadError });
 
   return (
     <MenuButton
@@ -92,6 +125,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
       title={loadError || t("工作流任务")}
       align="start"
       entries={entries}
+      onOpen={() => setRows(runs && arranged(runs))}
     >
       <span className={"dot " + (loadError ? "bad" : waiting.length ? "warn" : active.length ? "ok" : "")} />
       <Workflow className="i xs" />

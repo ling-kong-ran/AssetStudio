@@ -131,6 +131,21 @@ def test_a_model_delivered_under_its_long_name_stays_there(unity, monkeypatch):
     assert done["updated"] is True and Path(done["path"]) == old
 
 
+def test_scripts_of_the_project_that_do_not_compile_are_named(unity, monkeypatch):
+    """The lines are those of Unity 6000.3. In another project a lot may follow them."""
+    wrong = [r"Assets\My Scripts\Broken.cs(3,30): error CS1002: ; expected", r"Assets\Other.cs(3,5): error CS0246: The type or namespace name 'Missing' could not be found"]
+
+    def run(args, **_how):
+        log = [*wrong, r"Assets\Other.cs(4,26): warning CS0219: The variable 'unused' is assigned", "*** Tundra build failed", *wrong, "Scripts have compiler errors.", *["Shutting down"] * 300]
+        Path(args[args.index("-logFile") + 1]).write_text("\n".join(log), encoding="utf-8")
+        raise Problem(502, "the editor returned 1")
+
+    monkeypatch.setattr(publish, "run", run)
+    with pytest.raises(Problem, match="2 处编译错误") as failed:
+        publish.publish(unity.store, unity.asset, "unity", unity.project)
+    assert failed.value.status == 422 and str(failed.value).splitlines()[1:] == wrong
+
+
 @pytest.mark.parametrize("is_open, said", [(True, "0.01 分钟内没有确认导入.*把「等打开着的 Unity 导入」改长"), (False, "尚未确认导入")])
 def test_an_editor_that_does_not_answer_is_told(unity, tmp_path, monkeypatch, is_open, said):
     monkeypatch.setattr(publish, "_unity_has_open", lambda project: is_open)

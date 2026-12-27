@@ -129,9 +129,9 @@ function InspectionControls() {
   const t = useT();
   const view = useSyncExternalStore(inspection.listen, inspection.current);
   useEffect(() => inspection.reset, []);
-  return <>
-    <div className="prop"><span className="k">{t("预览")}</span><div className="v">
-      <Select label={t("检查")} value={view.channel}
+  return <div className="section vfx-look">
+    <div className="prop"><span className="k">{t("显示")}</span><div className="v">
+      <Select label={t("显示")} value={view.channel}
         onChange={channel => inspection.set({ ...view, channel: channel as Inspection["channel"] })}
         options={[
           { value: "final", label: t("预览") },
@@ -147,7 +147,7 @@ function InspectionControls() {
           onChange={v => v !== null && inspection.set({ ...view, ev: v as number })} />
       </div>
     </div>}
-  </>;
+  </div>;
 }
 
 export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelectLayer, onSoloLayer, onSeek, onUpdate }: {

@@ -226,6 +226,8 @@ registry.register(WorkflowDefinition(
     id="motion.standard", domain="motion", target="assetId", delivers=lambda given: given.get("deliver") is not None,
     label=tr("制作动作"), summary=tr("按文字、图片或视频设计动作，或在选中的动作上修改；也能把做好的动作套到角色上检查、入库并导出"),
     version=2, input_since=2,  # it only checked and exported a finished motion before, on another input
+    options={"context": '{"targetModelId": asset id of the character with bones that the motion is put on; without it the motion is made without one}. '
+                        'With a target also {"joints": [names], "span": {"from": seconds, "to": seconds}}: only these joints and this time change'},
     graphs={"main": GraphSpec(name="main", state=MotionState, entry="design", nodes=NODES, enters=("open_sources", "retarget"), enter=_first)},
     stages=(stages.DESIGN, stages.MAKE, stages.LOOK, stages.DELIVER),
     key_stops=frozenset({"confirm", "check", "audit"}), every_stops=frozenset({"confirm", "check", "retarget", "audit", "pack"}),

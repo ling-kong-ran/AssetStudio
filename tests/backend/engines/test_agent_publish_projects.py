@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -10,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from links import link_folder
+from places import ROOT as CODE
 from core_daemon import engine_projects, publish
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -53,6 +56,23 @@ def test_a_folder_stays_approved_however_many_come_after_it(store: Store, tmp_pa
         engine_projects.approve(store, folder)
     engine_projects.require_approved(store, str(folders[0]))
     assert len(engine_projects.approved(store)) == 70
+
+
+def test_two_daemons_that_bring_folders_at_the_same_time_lose_none(store: Store, tmp_path: Path) -> None:
+    for name in ("a", "b"):
+        for n in range(60):
+            (tmp_path / f"{name}{n}").mkdir()
+    script = """if True:
+        import sys
+        from pathlib import Path
+        from core_daemon import engine_projects
+        from core_daemon.store import Store
+        store = Store(Path(sys.argv[1]))
+        for n in range(60):
+            engine_projects.approve(store, sys.argv[2] + str(n))"""
+    both = [subprocess.Popen([sys.executable, "-c", script, str(store.root), str(tmp_path / name)], cwd=CODE, stderr=subprocess.PIPE) for name in ("a", "b")]
+    assert [(p.communicate()[1].decode(errors="replace"), p.returncode) for p in both] == [("", 0)] * 2
+    assert len(engine_projects.approved(store)) == 120
 
 
 def test_other_folders_links_and_missing_paths_stay_refused(store: Store, tmp_path: Path) -> None:

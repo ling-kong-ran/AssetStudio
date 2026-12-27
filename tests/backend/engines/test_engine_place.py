@@ -8,17 +8,22 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import engine_place, engine_projects, run_program, ui_vector
+from core_daemon import engine_place, engine_projects, publish, run_program, ui_vector
 from core_daemon.presets import paid_export
 from core_daemon.api import create_app
 from core_daemon.engine_place import KINDS, NAME, RECORD, ROOT, Shared, digest, godot_uid, unity_guid
 from core_daemon.store import Problem, Store
+from core_daemon.workflow import procs
+from glb_fixture import sample_glb
 from limits_fixture import changed
+from places import ROOT as CODE
 from ui_documents import ALL
 from vfx_designs import synthetic
 
@@ -265,6 +270,75 @@ def test_a_failure_in_the_middle_leaves_nothing_behind(game, before, how):
     if game.target == "unreal":
         game.gives_up = True
         assert "no such format" in str(game.refused(502, FIRST))
+
+
+def test_a_project_takes_one_delivery_at_a_time_however_long_it_lasts(game, monkeypatch):
+    """While a sound is being written, for an hour already, another sound and a model come."""
+    write, clock, refused = engine_place.write_file, time.time, []
+    model = game.store.import_bytes(sample_glb(), "chair.glb")["id"]
+    monkeypatch.setattr(publish, "editor_path", lambda kind, store=None: kind)
+
+    def slow(content, destination):
+        if not refused:
+            monkeypatch.setattr(time, "time", lambda: clock() + 3600)
+            for other in (lambda: game.send(ident="b2"), lambda: publish.publish(game.store, model, game.target, str(game.project))):
+                with pytest.raises(Problem, match="正在接收另一份") as error:
+                    other()
+                refused.append(error.value.status)
+        write(content, destination)
+
+    monkeypatch.setattr(engine_place, "write_file", slow)
+    assert game.send()["status"] == "succeeded" and refused == [409, 409]
+    assert game.send(ident="b2")["status"] == "succeeded"
+
+
+def test_a_project_is_free_again_when_the_daemon_that_wrote_there_is_gone(tmp_path, monkeypatch):
+    """The editor that daemon had started goes on by itself, and would write into the project beside the next delivery."""
+    game, note = Game(tmp_path, monkeypatch, "godot"), tmp_path / "editor.txt"
+    editor = "import os, sys, time; print(os.getpid(), file=open(sys.argv[1], 'w'), flush=True); time.sleep(600)"
+    script = """if True:
+        import sys
+        from pathlib import Path
+        from core_daemon import engine_place
+        from core_daemon.presets import paid_export
+        from core_daemon.store import Store
+        engine_place.write_file = lambda *_: engine_place.run([sys.executable, "-c", *sys.argv[3:]])
+        store = Store(Path(sys.argv[1]))
+        engine_place.place(store, kind="sfx", ident="b2", title="Bell", target="godot", project_path=sys.argv[2], files={"bell.txt": b"1"},
+                           grant=paid_export.authorize_export(store, target="sfx_godot"))"""
+    other = subprocess.Popen([sys.executable, "-c", script, str(game.store.root), str(game.project), editor, str(note)], cwd=CODE)
+    try:
+        while other.poll() is None and not (note.is_file() and note.read_text().endswith("\n")):
+            time.sleep(0.05)
+        left = int(note.read_text())
+        started = procs.creation_time(left)
+        with pytest.raises(Problem, match="正在接收另一份"):
+            game.send()
+    finally:
+        other.kill()
+        other.wait()
+    try:
+        assert procs.same_process(left, started)
+        assert game.send()["status"] == "succeeded"
+        assert not procs.same_process(left, started)
+    finally:
+        procs.kill_tree(left, started)
+
+
+def test_a_project_that_cannot_be_written_is_named_in_the_error(tmp_path, monkeypatch):
+    game = Game(tmp_path, monkeypatch, "godot")
+    model = game.store.import_bytes(sample_glb(), "chair.glb")["id"]
+    monkeypatch.setattr(publish, "editor_path", lambda kind, store=None: kind)
+    for taken, send in ((engine_place.UNDO, game.send), ("AssetStudioAssets", lambda: publish.publish(game.store, model, "godot", str(game.project)))):
+        (game.project / taken).write_bytes(b"a file where a folder has to be")
+        with pytest.raises(Problem, match="读写工程里的文件时出错") as error:
+            send()
+        assert error.value.status == 409 and taken in str(error.value)
+        (game.project / taken).unlink()
+    assert game.send()["status"] == "succeeded"
+    monkeypatch.setattr(engine_place, "put_back", lambda *_: (tmp_path / "gone").read_bytes())
+    with pytest.raises(FileNotFoundError):  # nothing of the project: the person need not look there
+        game.send()
 
 
 def test_a_file_that_cannot_be_written_leaves_everything_as_it_was(game, monkeypatch):

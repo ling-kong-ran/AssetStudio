@@ -28,6 +28,7 @@ export function MenuButton({
   entries,
   align = "end",
   pressed,
+  onOpen,
 }: {
   className: string;
   label: string;
@@ -36,6 +37,8 @@ export function MenuButton({
   entries: MenuEntry[];
   align?: "start" | "end";
   pressed?: boolean;
+  /** Called as the menu opens. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
@@ -95,7 +98,10 @@ export function MenuButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         {children}
       </button>

@@ -3290,6 +3290,7 @@
     "text": "不透明度",
     "files": [
       "src/VfxComposer.tsx",
+      "src/model/FinishChanges.tsx",
       "src/uivector/labels.ts",
       "src/vfxLabels.ts"
     ]
@@ -10016,6 +10017,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "复核建议改的材质": {
+    "text": "复核建议改的材质",
+    "files": [
+      "src/model/FinishChanges.tsx"
+    ]
+  },
   "复用描述": {
     "text": "复用描述",
     "files": [
@@ -15039,6 +15046,18 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "打开列表后新增的": {
+    "text": "打开列表后新增的",
+    "files": [
+      "src/workflow/WorkflowTasks.tsx"
+    ]
+  },
+  "打开列表时没有在运行的工作流": {
+    "text": "打开列表时没有在运行的工作流",
+    "files": [
+      "src/workflow/WorkflowTasks.tsx"
+    ]
+  },
   "打开动作集": {
     "text": "打开动作集",
     "files": [
@@ -15811,6 +15830,12 @@
     "text": "按年",
     "files": [
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "按建议改材质": {
+    "text": "按建议改材质",
+    "files": [
+      "src/model/FinishChanges.tsx"
     ]
   },
   "按文件内网格合计，含多级细节和碰撞体。实际开销以引擎为准。": {
@@ -19462,7 +19487,6 @@
     "text": "检查",
     "files": [
       "src/UiVectorStudio.tsx",
-      "src/VfxComposer.tsx",
       "src/sfx/SfxInspector.tsx",
       "src/uivector/UiFindings.tsx",
       "src/workflow/ModelSites.tsx"
@@ -22221,6 +22245,12 @@
       "src/workflow/WorkflowChart.tsx"
     ]
   },
+  "用到这些材质的部件会重新上材质": {
+    "text": "用到这些材质的部件会重新上材质",
+    "files": [
+      "src/model/FinishChanges.tsx"
+    ]
+  },
   "用同样的输入重新做一次。这是新的一次制作。": {
     "text": "用同样的输入重新做一次。这是新的一次制作。",
     "files": [
@@ -22231,6 +22261,15 @@
     "text": "用哪种工作流来做",
     "files": [
       "src/workflow/WorkflowPicker.tsx"
+    ]
+  },
+  "用在 {names}": {
+    "text": "用在 {names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/model/FinishChanges.tsx"
     ]
   },
   "用在哪里": {
@@ -23324,6 +23363,7 @@
   "窗口较窄，工具栏已自动收起": {
     "text": "窗口较窄，工具栏已自动收起",
     "files": [
+      "src/director/DirectorRail.tsx",
       "src/shell/Rail.tsx"
     ]
   },
@@ -23656,6 +23696,7 @@
   "粗糙度": {
     "text": "粗糙度",
     "files": [
+      "src/model/FinishChanges.tsx",
       "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
@@ -24587,6 +24628,7 @@
   "自发光": {
     "text": "自发光",
     "files": [
+      "src/model/FinishChanges.tsx",
       "src/scene/setLabels.ts"
     ]
   },
@@ -24921,6 +24963,12 @@
     "text": "表面纹理",
     "files": [
       "src/scene/setLabels.ts"
+    ]
+  },
+  "表面细节也会变": {
+    "text": "表面细节也会变",
+    "files": [
+      "src/model/FinishChanges.tsx"
     ]
   },
   "衬底": {
@@ -28607,6 +28655,7 @@
   "金属度": {
     "text": "金属度",
     "files": [
+      "src/model/FinishChanges.tsx",
       "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
@@ -29719,6 +29768,7 @@
     "text": "颜色",
     "files": [
       "src/Inspector.tsx",
+      "src/model/FinishChanges.tsx",
       "src/scene/setLabels.ts",
       "src/uivector/UiStyles.tsx",
       "src/uivector/labels.ts",

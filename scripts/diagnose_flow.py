@@ -25,8 +25,8 @@ def collect_report(store: Store | None, *, live: bool = False) -> dict:
     try:
         channel, exe = installed_browser.find()
         report["browser"] = {"ok": True, "channel": channel, "executable": str(exe)}
-    except installed_browser.BrowserMissing as exc:
-        report["browser"] = {"ok": False, "code": str(exc)}
+    except installed_browser.BrowserMissing:
+        report["browser"] = {"ok": False, "code": "browser_missing"}
 
     try:
         from playwright._impl._driver import compute_driver_executable

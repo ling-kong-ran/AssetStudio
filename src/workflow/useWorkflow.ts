@@ -184,10 +184,11 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
           const runs = await workflowApi.runs(domain, preferred ? 150 : 12);
           const found = runs.find(r => r.id === preferred && isActiveStatus(r.status)) ?? (first ? pickRun(runs) : null);
           if (ctl.signal.aborted) return;
+          first = false; // only a look that was answered counts: the daemon may still be starting
           setOffline(false);
           if (found) { setFollowId(found.id); return; }
         } catch { if (!ctl.signal.aborted) setOffline(true); }
-        if (first) { first = false; if (!ctl.signal.aborted) setLoading(false); }
+        if (!ctl.signal.aborted) setLoading(false);
         await sleep(5000, ctl.signal);
       }
     })();

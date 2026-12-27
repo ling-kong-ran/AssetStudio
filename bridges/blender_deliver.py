@@ -19,6 +19,19 @@ from mathutils import Matrix, Vector
 EXPORT_SCALE_KEY = "assetstudio_export_scale"
 
 
+def told(name: str, **values) -> list:
+    """What a person is to know. `TOLD` in core_daemon/deliver.py says it in their language."""
+    return [name, values]
+
+
+class Refused(Exception):
+    """A file cannot be written; `why` comes from `told`."""
+
+    def __init__(self, why: list):
+        super().__init__(why[0])
+        self.why = why
+
+
 def export_portable_fbx(**options):
     """Write embedded images with portable names, without leaking build paths.
 
@@ -575,7 +588,6 @@ def _prepare_materials_for_export(
     """
     explained_unsupported_count = 0
     explained_maps: list[dict] = []
-    notices: list[str] = []
     usd_occ_bindings: dict[str, dict] = {}
     channel_cache: dict[tuple, bpy.types.Image] = {}
 
@@ -705,26 +717,15 @@ def _prepare_materials_for_export(
                             nt.links.remove(lnk)
                         nt.links.new(_picture_like(nt, r_info["node"], unpacked).outputs["Color"], sock)
 
-    if fbx_ao_mats:
-        sample_names = ", ".join(fbx_ao_mats[:4]) + (f" 等 {len(fbx_ao_mats)} 个材质" if len(fbx_ao_mats) > 4 else "")
-        notices.append(
-            f"FBX 材质格式不支持独立环境光遮蔽（AO/Occlusion）贴图通道，已跳过 {explained_unsupported_count} 处 AO 节点绑定（{sample_names}）；原始 AO/ORM 贴图文件仍随交付包保留。"
-        )
-
     return {
         "explainedUnsupportedCount": explained_unsupported_count,
         "explainedUnsupportedMaps": explained_maps,
-        "notices": notices,
+        "notices": [told("fbx-no-ao", names=", ".join(fbx_ao_mats))] if fbx_ao_mats else [],
         "usdOcclusionBindings": usd_occ_bindings,
     }
 
 
-def _patch_usd_occlusion_maps(
-    usd_path: Path,
-    usd_occ_bindings: dict[str, dict],
-    *,
-    notices: list[str] | None = None,
-) -> int:
+def _patch_usd_occlusion_maps(usd_path: Path, usd_occ_bindings: dict[str, dict]) -> int:
     """Wire `UsdPreviewSurface.inputs:occlusion` on exported USD materials using OpenUSD (`pxr`).
 
     Reuses an existing ORM `UsdUVTexture` shader when present, or writes a standalone AO texture under
@@ -736,10 +737,7 @@ def _patch_usd_occlusion_maps(
     try:
         from pxr import Sdf, Usd, UsdShade
     except ImportError as exc:
-        msg = f"USD AO 通道绑定失败：当前 Blender 未提供 OpenUSD (pxr) Python 模块（{exc}）"
-        if notices is not None:
-            notices.append(msg)
-        raise RuntimeError(msg) from exc
+        raise Refused(told("usd-ao-unwritten")) from exc
 
     import re as _re
 
@@ -1077,20 +1075,18 @@ def _verify_reimport(
     expected_tex_ref_count: int | None = None,
     explained_unsupported_tex_refs: int = 0,
     explained_unsupported_maps: list[dict] | None = None,
-    format_notices: list[str] | None = None,
-    usd_expected_occlusion_count: int = 0,
 ) -> dict:
     """Re-import an exported file in a fresh empty Blender scene and verify tris, scale, axes, names, materials, texture refs, and LOD count."""
     import math as _math
     import re as _re
 
-    reasons: list[str] = []
+    reasons: list[list] = []
     if not file_path.is_file() or file_path.stat().st_size == 0:
-        return {"passed": False, "reason": f"导出文件不存在或为空：{file_path.name}"}
+        return {"passed": False, "reasons": [told("no-file")]}
 
     missing_tex = [t for t in expected_textures if not (Path(t).is_file() and Path(t).stat().st_size > 0)]
     if missing_tex:
-        reasons.append(f"缺少贴图文件：{', '.join(Path(t).name for t in missing_tex)}")
+        reasons.append(told("no-pictures", names=", ".join(Path(t).name for t in missing_tex)))
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     try:
@@ -1105,9 +1101,9 @@ def _verify_reimport(
         elif fmt == "blend":
             bpy.ops.wm.open_mainfile(filepath=str(file_path))
         else:
-            return {"passed": False, "reason": f"未知格式：{fmt}"}
+            raise ValueError(f"Unknown format: {fmt}")
     except Exception as exc:
-        return {"passed": False, "reason": f"重导 {fmt.upper()} 失败：{exc}"}
+        return {"passed": False, "reasons": [told("not-read", error=str(exc))]}
 
     bpy.context.view_layer.update()
     all_meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
@@ -1120,7 +1116,7 @@ def _verify_reimport(
     collider_tokens = tuple(_norm(tok) for tok in exclude_collider_tokens)
     visual_meshes = [o for o in all_meshes if not any(tok in _norm(o.name) for tok in collider_tokens)]
     if not visual_meshes:
-        return {"passed": False, "reason": f"重导 {fmt.upper()} 后场景中没有任何可见网格"}
+        return {"passed": False, "reasons": [told("no-mesh")]}
 
     stats = _mesh_stats(visual_meshes)
     re_tris = int(stats["triangles"])
@@ -1135,16 +1131,13 @@ def _verify_reimport(
     re_norm_names = {_norm(n) for n in re_names}
     re_mat_names = sorted({s.material.name for o in visual_meshes for s in o.material_slots if s.material})
     re_tex_refs, re_tex_by_role = _count_object_texture_channels(visual_meshes)
-    notices_out = list(format_notices or [])
+    notices: list[list] = []
     if fmt == "usd":
         # Blender's USD importer drops UsdPreviewSurface.inputs:occlusion because Principled BSDF has no Occlusion input;
         # inspect the exported USD stage directly via OpenUSD to verify inputs:occlusion + its texture file survived.
         usd_occ_mats = _inspect_usd_file_occlusion_materials(file_path)
-        if usd_occ_mats is None:
-            if usd_expected_occlusion_count > 0:
-                reasons.append("无法核验 USD occlusion 贴图绑定：当前 Blender 未提供 OpenUSD (pxr) Python 模块")
-            else:
-                notices_out.append("当前 Blender 未提供 OpenUSD (pxr) Python 模块，已跳过 USD occlusion 贴图核验")
+        if usd_occ_mats is None:  # no `pxr`, and a model with an occlusion picture has not come this far
+            notices.append(told("usd-ao-unchecked"))
         elif usd_occ_mats:
             for o in visual_meshes:
                 for s in o.material_slots:
@@ -1160,11 +1153,11 @@ def _verify_reimport(
 
     tri_err = abs(re_tris - expected_tris) / float(max(1, expected_tris))
     if tri_err > 0.01:
-        reasons.append(f"三角面数核对超差：期望 {expected_tris}，重导 {re_tris}（偏差 {tri_err * 100:.2f}% > 1%）")
+        reasons.append(told("triangles", found=re_tris, expected=expected_tris))
 
     dim_err = abs(re_longest - expected_longest) / float(max(1e-6, expected_longest))
     if dim_err > 0.005:
-        reasons.append(f"包围盒尺寸核对超差：期望 {expected_longest:.4f}m，重导 {re_longest:.4f}m（偏差 {dim_err * 100:.2f}% > 0.5%）")
+        reasons.append(told("size", found=f"{re_longest:.4f}", expected=f"{expected_longest:.4f}"))
 
     if expected_size and len(expected_size) == 3:
         axis_errs = [
@@ -1172,34 +1165,31 @@ def _verify_reimport(
             for i in range(3)
         ]
         if max(axis_errs) > 0.01:
-            reasons.append(
-                f"各轴尺寸核对超差（可能轴向翻转）：期望 {[round(float(v), 4) for v in expected_size]}，重导 {[round(v, 4) for v in re_size]}"
-            )
+            found, expected = (" × ".join(f"{float(v):.4f}" for v in size) for size in (re_size, expected_size))
+            reasons.append(told("axes", found=found, expected=expected))
 
     if max_node_scale_err > 0.001:
-        reasons.append(f"重导节点未保持单位缩放（最大偏差 {max_node_scale_err:.4f} > 0.001）")
+        reasons.append(told("scaled", off=f"{max_node_scale_err:.4f}"))
 
     if expected_names:
         exp_norm = {_norm(n) for n in expected_names}
         missing_n = sorted(exp_norm - re_norm_names)
         if missing_n:
-            reasons.append(f"重导丢失节点名称：{', '.join(missing_n[:4])}")
+            reasons.append(told("parts", names=", ".join(missing_n)))
 
     if expected_material_count is not None and len(re_mat_names) < int(expected_material_count):
-        reasons.append(f"重导材质槽数量不足：期望 {expected_material_count}，重导 {len(re_mat_names)}")
+        reasons.append(told("materials", found=len(re_mat_names), expected=int(expected_material_count)))
 
     exp_supported_tex = max(0, int(expected_tex_ref_count or 0) - int(explained_unsupported_tex_refs or 0))
     if expected_tex_ref_count is not None and exp_supported_tex > 0:
         min_req = int(_math.ceil(exp_supported_tex * 0.90))
         if re_tex_refs < min_req:
-            reasons.append(
-                f"重导材质丢失贴图引用：格式支持 {exp_supported_tex} 处，重导保留 {re_tex_refs} 处（低于 90% 阈值 {min_req}）"
-            )
+            reasons.append(told("pictures", found=re_tex_refs, expected=exp_supported_tex))
 
     if re_lod_count != expected_lod_count:
-        reasons.append(f"LOD 数量核对不符：期望 {expected_lod_count}，重导 {re_lod_count}")
+        reasons.append(told("lods", found=re_lod_count, expected=expected_lod_count))
     if int(stats.get("ngons", 0)) > 0:
-        reasons.append(f"交付网格包含 {stats['ngons']} 个 N-gon（>4 边面）")
+        reasons.append(told("ngons", n=int(stats["ngons"])))
 
     # Check Unreal FBX LodGroup preservation when applicable
     has_lod_group = any(
@@ -1219,12 +1209,12 @@ def _verify_reimport(
         "reimportedTextureChannels": re_tex_by_role,
         "explainedUnsupportedTextureRefs": int(explained_unsupported_tex_refs or 0),
         "explainedUnsupportedMaps": list(explained_unsupported_maps or []),
-        "notices": notices_out,
+        "notices": notices,
         "reimportedNodeScales": re_scales,
         "ngons": int(stats.get("ngons", 0)),
         "hasLodGroup": has_lod_group,
         "texturesVerified": len(expected_textures) - len(missing_tex),
-        "reason": "；".join(reasons) if reasons else None,
+        "reasons": reasons,
     }
 
 
@@ -1451,13 +1441,15 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                         export_uvmaps=True,
                         export_normals=True,
                     )
-                    _patch_usd_occlusion_maps(out_file, prep_info["usdOcclusionBindings"], notices=prep_info["notices"])
+                    _patch_usd_occlusion_maps(out_file, prep_info["usdOcclusionBindings"])
                 elif fmt == "blend":
                     bpy.ops.wm.save_as_mainfile(filepath=str(out_file))
                 else:
-                    export_err = f"不支持的导出格式：{fmt}"
+                    raise ValueError(f"Unknown format: {fmt}")
+            except Refused as exc:
+                export_err = exc.why
             except Exception as exc:
-                export_err = f"导出 {engine}/{fmt} 失败：{exc}"
+                export_err = told("not-written", error=str(exc))
 
             if export_err:
                 any_failed = True
@@ -1471,7 +1463,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                     "lodCount": len(lod_meshes),
                     "colliderCount": len(colliders),
                     "passed": False,
-                    "check": {"passed": False, "reason": export_err},
+                    "check": {"passed": False, "reasons": [export_err]},
                 })
                 continue
 
@@ -1488,8 +1480,6 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                 expected_tex_ref_count=exp_tex_refs if fmt in ("glb", "fbx", "usd", "blend") else None,
                 explained_unsupported_tex_refs=prep_info["explainedUnsupportedCount"] if fmt in ("glb", "fbx", "usd", "blend") else 0,
                 explained_unsupported_maps=prep_info["explainedUnsupportedMaps"],
-                format_notices=prep_info["notices"],
-                usd_expected_occlusion_count=len(prep_info["usdOcclusionBindings"]) if fmt == "usd" else 0,
             )
             if not check.get("passed"):
                 any_failed = True
@@ -1501,7 +1491,6 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                     "triangles": exp_tris,
                     "lodCount": len(lod_meshes),
                     "colliderCount": len(colliders),
-                    "notices": prep_info["notices"],
                     "passed": False,
                     "check": check,
                 })
@@ -1518,7 +1507,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                     "colliderCount": len(colliders),
                     "materials": set_material_names,  # one for each texture set, in their order
                     "textures": tex_map,
-                    "notices": prep_info["notices"],
+                    "notices": [*prep_info["notices"], *check.pop("notices")],
                     "passed": True,
                     "check": check,
                 })

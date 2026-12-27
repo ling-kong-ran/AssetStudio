@@ -12,7 +12,7 @@ import pytest
 from blender_env import has_blender
 from PIL import Image
 from places import HELPERS
-from worn_model import COLORS, placed, placed_glb, worn_glb
+from worn_model import COLORS, placed, placed_glb, with_ktx2, worn_glb
 
 from core_daemon import engine_place, engine_projects, materials_apart, publish, unreal_materials
 from core_daemon.store import Store
@@ -54,6 +54,18 @@ def test_the_file_with_the_materials_has_all_of_them_and_nothing_else(tmp_path):
     assert "Packed_baseColor" not in pictures, "the picture that two of them show is there once"
     taken = unreal_materials.pictures(tmp_path / "materials.glb", ["Painted_baseColor"], tmp_path)
     assert taken["Painted_baseColor"].read_bytes() in worn_glb()
+
+
+def test_a_picture_that_is_there_as_ktx2_and_as_png_arrives_as_the_png(tmp_path):
+    (tmp_path / "both.glb").write_bytes(with_ktx2(worn_glb()))
+    doc = materials_apart.opened(tmp_path / "both.glb")
+    unreal_materials.write(doc, {name: index for index, name in enumerate(unreal_materials.slots(doc))}, tmp_path / "materials.glb", title="Worn", bones=False)
+    alone, scene = read_glb(tmp_path / "materials.glb"), unreal_materials.readable(doc, "Worn")
+    for made in (alone, scene):
+        use = made.gltf["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]
+        picture = bytes(_read_image_bytes(made, made.gltf["textures"][use["index"]]["source"]))
+        assert picture.startswith(b"\x89PNG") and picture in worn_glb()
+        assert "KHR_texture_basisu" not in made.gltf.get("extensionsUsed", [])
 
 
 def test_every_picture_lies_where_it_did_said_so_that_unreal_reads_it_right(tmp_path):

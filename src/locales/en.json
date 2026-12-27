@@ -5426,5 +5426,12 @@
   },
   "说的是全部 {n} 项": "About all {n}",
   "各方向缩放": "Scale per axis",
-  "随时间变色": "Colour over time"
+  "随时间变色": "Colour over time",
+  "用在 {names}": "used on {names}",
+  "打开列表时没有在运行的工作流": "Nothing was running when you opened this list",
+  "打开列表后新增的": "New since you opened this list",
+  "用到这些材质的部件会重新上材质": "Parts that use these materials get their surface made again",
+  "按建议改材质": "Change as suggested",
+  "表面细节也会变": "surface detail changes too",
+  "复核建议改的材质": "Materials the review suggests changing"
 }

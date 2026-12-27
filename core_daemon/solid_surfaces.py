@@ -228,6 +228,19 @@ def apply_palette_patch(base_palette: dict[str, Any], patch: dict[str, Any]) -> 
     return validated, changed
 
 
+def palette_changes(base_palette: dict[str, Any], entries: dict[str, Any]) -> dict[str, dict[str, list]]:
+    """What differs between the finishes of a palette and new entries for them, by field: [before, after]."""
+    names = ("color", "roughness", "metallic", "surface", "emission", "opacity", "variation")
+    current, rows = validate_palette(base_palette), {}
+    for name, entry in validate_palette(entries).items():
+        if name in current:
+            before, after = ({**dict(zip(names, one)), **palette_render_flags(one)} for one in (current[name], entry))
+            fields = {k: [before.get(k), after.get(k)] for k in {**before, **after} if before.get(k) != after.get(k)}
+            if fields:
+                rows[name] = fields
+    return rows
+
+
 def _png(pixels):
     stream = BytesIO()
     rgb = np.clip(pixels + 0.5, 0, 255).astype(np.uint8)

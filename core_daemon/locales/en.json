@@ -3366,5 +3366,30 @@
   "{model} 的这些材质用到了 {engine} 的导入器没有的效果，看起来会和应用里不同：{names}。": "These materials of {model} use effects that the importer of {engine} does not have, and look different from the app: {names}.",
   "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": "Turning a finished model into a game asset needs a triangle limit and an asset category: {names} missing (category is one of {categories})",
   "打开的场景里没有要修改的特效。先在特效工坊的资产库里打开它，再提一次要求": "The open scene does not have the effect to change. Open it from the library of the effects workshop first, then ask again",
-  "自动返工的次数必须是 0 或更大的整数": "The number of automatic redos must be a whole number of 0 or more"
+  "自动返工的次数必须是 0 或更大的整数": "The number of automatic redos must be a whole number of 0 or more",
+  "FBX 文件放不下环境光遮蔽（AO）贴图，这些材质的 AO 没有写进去：{names}。贴图文件仍在交付文件夹里": "An FBX file has no place for ambient occlusion (AO) maps, so the AO of these materials is not in it: {names}. The map files are still in the delivery folder",
+  "重新导入后有 {found} 种材质，应有 {expected} 种": "Materials after reading the file back: {found}; expected: {expected}",
+  "重新导入后三个方向的尺寸是 {found} 米，应是 {expected} 米，朝向可能变了": "After reading the file back it measures {found} m along its three axes; it should be {expected} m. It may have been turned",
+  "缺少贴图文件：{names}": "Texture files are missing: {names}",
+  "重新导入后材质上有 {found} 处贴图，应有 {expected} 处": "Textures on the materials after reading the file back: {found}; expected: {expected}",
+  "读写工程里的文件时出错：{detail}。请检查工程文件夹的读写权限，关闭正在使用这些文件的程序，再试一次": "Reading or writing a file of the project failed: {detail}. Check that you may read and write in the project folder, close programs that are using these files, then try again",
+  "重新导入后有 {found} 级细节（LOD），应有 {expected} 级": "Levels of detail (LOD) after reading the file back: {found}; expected: {expected}",
+  "Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}": {
+    "one": "The scripts of the Unity project have {n} compiler error. Correct it, then deliver again: {errors}",
+    "other": "The scripts of the Unity project have {n} compiler errors. Correct them, then deliver again: {errors}"
+  },
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），环境光遮蔽（AO）贴图写不进 USD 文件": "This Blender has no Python module of OpenUSD (pxr), so ambient occlusion (AO) maps cannot be written into the USD file",
+  "没有导出成功：{error}": "The export did not succeed: {error}",
+  "重新导入后少了部件：{names}": "Parts are missing after reading the file back: {names}",
+  "没有写出文件": "No file was written",
+  "网格里有 {n} 个面超过四条边": {
+    "one": "{n} face of the mesh has more than four edges",
+    "other": "{n} faces of the mesh have more than four edges"
+  },
+  "重新导入后部件带有缩放，与原大小相差 {off} 倍": "After reading the file back its parts are scaled; the scale is off by a factor of {off}",
+  "重新导入时出错：{error}": "Reading the file back failed: {error}",
+  "重新导入后最长的一边是 {found} 米，应是 {expected} 米": "After reading the file back the longest side is {found} m; it should be {expected} m",
+  "重新导入后有 {found} 个三角面，应有 {expected} 个": "Triangles after reading the file back: {found}; expected: {expected}",
+  "这个 Blender 里没有 OpenUSD 的 Python 模块（pxr），没有检查 USD 文件里的环境光遮蔽（AO）贴图": "This Blender has no Python module of OpenUSD (pxr), so the ambient occlusion (AO) maps in the USD file were not checked",
+  "重新导入后没有任何看得见的网格": "After reading the file back there is no visible mesh in it"
 }

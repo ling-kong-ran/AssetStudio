@@ -10,12 +10,15 @@ from fastapi.testclient import TestClient
 from glb_fixture import GlbBuilder, read_accessor, rotation, unpack_glb
 from PIL import Image
 from scene_fixtures import FIGURE, PLAIN, box
+from worn_model import placed_glb
 
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
+from core_daemon.materials_apart import lies, picture, shown
 from core_daemon.scene_design import cells, grain, obstacles, pictures, relief, sets, sky, spread
 from core_daemon.scene_design.color import LUMINANCE, XYZ_TO_RGB, linear, written
 from core_daemon.store import Problem, Store
+from core_daemon.workflow.edits import read_glb_bytes, write_glb_bytes
 
 EARTH = np.array([.2, .18, .15])
 STONE = (.6, .35, .5)
@@ -386,6 +389,24 @@ def test_a_dealt_out_model_keeps_its_own_glow_and_says_what_it_loses(store, mode
     assert {n["name"]: n.get("model", False) for n in built.about["nodes"]} == {"ground": False, "spread-0-0-0": True, "spread-1-0-0": True}
     note, = built.about["notes"]
     assert "KHR_materials_clearcoat" in note and "emissive" not in note
+
+
+def test_the_pictures_of_a_dealt_out_model_lie_as_on_the_model_itself(store):
+    """Turned, scaled, moved, and on the UV set that only the extension names."""
+    model = read_glb_bytes(placed_glb(worked_in=False))
+    model.gltf["materials"][2]["normalTexture"] = {"index": 2, "extensions": {"KHR_texture_transform": {"texCoord": 1}}}
+    given = write_glb_bytes(model)
+    row = {"count": 2, "area": [1, 5], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1, "asset": store.import_bytes(given, "panes")["id"]}
+    built = sets.build(store, a_set(spread=[row]))
+    made = read_glb_bytes(built.file("set.glb").read_bytes())
+
+    def pictures_of(doc, material):
+        return {name: (lies(use), picture(doc, doc.gltf["textures"][use["index"]]["source"], "")) for name, use in shown(material)}
+
+    there = {material.get("name"): pictures_of(made, material) for material in made.gltf["materials"]}
+    for material in model.gltf["materials"]:
+        assert there[material["name"]] == pictures_of(model, material)
+    assert "KHR_texture_transform" in made.gltf["extensionsUsed"] and not built.about["notes"]
 
 
 def bent(mode: int, order) -> bytes:

@@ -47,6 +47,17 @@ def bind(records: Any, run_id: str, node_id: Callable[[], str], *, stop: threadi
         _binding.reset(token)
 
 
+@contextlib.contextmanager
+def recorded(records: Any) -> Iterator[None]:
+    """Programs started in here are recorded in `records`, unless a run records them already."""
+    binding = _binding.get() or Binding(None, "", lambda: "")
+    if binding.records is not None:
+        yield
+        return
+    with bind(records, binding.run_id, binding.node_id, stop=binding.stop, log=binding.log):
+        yield
+
+
 # The folder of every agent session of this process -> whom its tools work for; None once it is over.
 _sessions: dict[str, Binding | None] = {}
 

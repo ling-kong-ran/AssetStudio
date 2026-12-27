@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from .. import headless, installed_browser
+from .. import headless
 from ..const import const
 from ..i18n import tr
 from ..presets import store as preset_store
@@ -232,8 +232,7 @@ def _computed(work, limit: str):
     try:
         return stage.computing(work, limit)
     except Exception as exc:
-        reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, installed_browser.BrowserMissing) else str(exc).splitlines()[0]
-        raise headless.problem(exc, 502, tr("气体模拟没有完成：{reason}", reason=reason), "VFX_GAS") from exc
+        raise headless.problem(exc, 502, tr("气体模拟没有完成：{reason}", reason=str(exc).splitlines()[0]), "VFX_GAS") from exc
 
 
 def _shipped(name: str) -> Path | None:

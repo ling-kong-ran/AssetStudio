@@ -1,6 +1,7 @@
 """Game-ready delivery in a real Blender: budget, quad retopology, LODs, colliders and the re-imported formats."""
 from __future__ import annotations
 
+import ast
 import asyncio
 import io
 import re
@@ -12,14 +13,28 @@ from PIL import Image
 
 from core_daemon import blender, deliver, materials_apart
 from core_daemon.deliver import compute_texture_size, deliver_session
+from core_daemon.i18n import use_locale
 from core_daemon.materials_apart import image_of
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.edits import _read_image_bytes, read_glb, read_glb_bytes, write_glb_bytes
 from glb_fixture import read_accessor
 from joint_fixtures import trolley
+from places import ROOT
 from worn_model import placed_glb, worn_glb
 
+CHINESE = re.compile(r"[\u3400-\u9fff]")
+
+
+def test_what_the_script_in_blender_tells_is_said_in_the_language_of_the_person() -> None:
+    script = (ROOT / "bridges/blender_deliver.py").read_text(encoding="utf-8")
+    assert not CHINESE.search(script)
+    sent = {call.args[0].value: {part.arg: 7 for part in call.keywords} for call in ast.walk(ast.parse(script)) if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "told"}
+    assert sent.keys() == deliver.TOLD.keys()
+    with use_locale("en"):
+        for name, values in sent.items():
+            said, = deliver.told([[name, values]])
+            assert said.count("7") >= len(values) and not CHINESE.search(said), said
 
 
 @pytest.mark.parametrize("longest, density, ceiling, size", [
@@ -202,8 +217,10 @@ def test_every_material_is_delivered_as_it_looks(monkeypatch, tmp_path: Path) ->
         "baseColorTexture": {"index": 5}, "baseColorFactor": [.3, 1, .6, .9], "metallicFactor": 0, "roughnessFactor": .9}})
     source.gltf["extensionsUsed"].append("KHR_materials_unlit")
     (tmp_path / "worn.glb").write_bytes(write_glb_bytes(source))
-    done = deliver_session(Store(tmp_path / "data"), "worn", source_path=tmp_path / "worn.glb", category="large_prop", platform="pc", engines=["unity", "unreal"], formats=["glb", "fbx"],
-                           collision=False, name="worn")
+    with use_locale("en"):
+        done = deliver_session(Store(tmp_path / "data"), "worn", source_path=tmp_path / "worn.glb", category="large_prop", platform="pc", engines=["unity", "unreal"], formats=["glb", "fbx"],
+                               collision=False, name="worn")
+    assert any("ambient occlusion" in line for line in done["notices"]) and not any(CHINESE.search(line) for line in done["notices"])
     assert any("FBX" in line and "KHR_materials_unlit" in line for line in done["notices"]), "nobody was told what the FBX cannot hold"
     files = {(row["engine"], row["format"]): Path(row["path"]) for row in done["files"]}
     read_back = """import bpy, json, sys
