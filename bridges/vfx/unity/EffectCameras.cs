@@ -8,8 +8,8 @@ using UnityEngine.Rendering.Universal;
 namespace AssetStudio
 {
     /// <summary>
-    /// Smoke stops at the solid scene and heat bends the picture behind it. Both need pictures a camera only takes when
-    /// asked, so while such an effect exists every camera is asked for them.
+    /// Smoke stops at the solid scene, and some layers bend the picture behind them or show it through themselves. Both need
+    /// pictures a camera only takes when asked, so while such an effect exists every camera is asked for them.
     /// </summary>
     static class EffectCameras
     {
@@ -20,7 +20,7 @@ namespace AssetStudio
         public static string Problem(StudioEffectData data)
         {
             if (data.header.version != 3) return "the player does not know format " + data.header.version + ", export the effect again";
-            foreach (var shader in new[] { data.glow, data.lit, data.bend, data.volume })
+            foreach (var shader in new[] { data.glow, data.lit, data.clear, data.bend, data.volume, data.picture })
                 if (!shader || !shader.isSupported) return "a shader of the player is missing or not supported by this graphics card";
             var pipeline = GraphicsSettings.currentRenderPipeline;
 #if ASSETSTUDIO_URP
@@ -67,7 +67,7 @@ namespace AssetStudio
             {
                 if (camera.cameraType != CameraType.Preview && told.Add(camera))
                     Debug.LogError("StudioEffect: camera '" + camera.name + "' draws with " + (renderer == null ? "no renderer" : renderer.GetType().Name)
-                        + ", which takes no picture of the scene. Heat and other layers that bend the background are missing on it, and smoke is not cut off by objects."
+                        + ", which takes no picture of the scene. Layers that bend the background or let it through are missing on it, and smoke is not cut off by objects."
                         + " Choose a renderer of the type Universal Renderer for this camera, in the camera or in the URP asset '" + asset.name + "'", camera);
                 return;
             }

@@ -128,6 +128,8 @@ const FIELDS: Record<string, () => string> = {
   rim: () => t("轮廓光"),
   roughness: () => t("粗糙度"),
   metallic: () => t("金属度"),
+  clear: () => t("透光"),
+  bump: () => t("凹凸"),
   points: () => t("经过的点"),
   rise: () => t("上升高度"),
   shrink: () => t("半径收缩"),

@@ -68,6 +68,8 @@ struct FStudioEffectLook
 	UPROPERTY() float Rim = 0;
 	UPROPERTY() float Roughness = 0;
 	UPROPERTY() float Metallic = 0;
+	UPROPERTY() float Clear = 0;
+	UPROPERTY() float Bump = 0;
 	UPROPERTY() float Amount = 0;
 	UPROPERTY() float Warp = 0;
 	UPROPERTY() TArray<float> Noise;
@@ -105,6 +107,7 @@ struct FStudioEffectDraw
 	UPROPERTY() bool Relief = false;
 	UPROPERTY() bool Shadows = false;
 	UPROPERTY() float Param = 0;
+	UPROPERTY() float Skin = 0;
 	UPROPERTY() float Detail = 0;
 	UPROPERTY() float DetailScale = 0;
 	UPROPERTY() float Chord = 0;
@@ -127,6 +130,7 @@ struct FStudioEffectDraw
 	bool IsShake() const { return Type == TEXT("shake"); }
 	bool IsStrip() const { return Type == TEXT("strips"); }
 	bool Blends(const TCHAR* How) const { return !IsGas() && Look.Blend == How; }
+	bool IsClear() const { return Blends(TEXT("lit")) && Look.Clear > 0; }
 };
 
 USTRUCT()
@@ -195,8 +199,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Materials") TObjectPtr<UMaterialInterface> Glow;
 	UPROPERTY(VisibleAnywhere, Category = "Materials") TObjectPtr<UMaterialInterface> Lit;
+	UPROPERTY(VisibleAnywhere, Category = "Materials") TObjectPtr<UMaterialInterface> Clear;
 	UPROPERTY(VisibleAnywhere, Category = "Materials") TObjectPtr<UMaterialInterface> Bend;
 	UPROPERTY(VisibleAnywhere, Category = "Materials") TObjectPtr<UMaterialInterface> Volume;
+	UPROPERTY(VisibleAnywhere, Category = "Materials") TObjectPtr<UMaterialInterface> Skin;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Instanced, Category = "Import") TObjectPtr<class UAssetImportData> AssetImportData;
@@ -204,6 +210,8 @@ public:
 
 	/** Why the effect cannot be shown, empty when it can. */
 	FString Problem() const;
+	/** The material a layer is drawn with. */
+	UMaterialInterface* MaterialOf(const FStudioEffectDraw& Draw) const;
 	UTexture2D* TableTexture();
 	UTexture2D* PictureTexture(const FString& Name);
 	UVolumeTexture* LatticeTexture();

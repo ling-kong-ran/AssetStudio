@@ -1,23 +1,6 @@
-// Layers that move the picture behind them. That picture is taken before anything transparent is drawn.
+// Layers that move the picture behind them.
 #include "EffectSurface.hlsl"
-#ifdef AV_URP
-#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
-#else
-Texture2D av_scene;
-SamplerState sampler_av_scene;
-#endif
-// 0 for a camera that has no picture of the solid scene.
-float av_has_picture;
-
-float3 scene_color(float4 clip_at) {
-#ifdef AV_URP
-    float4 s = screen_of(clip_at);
-    return SampleSceneColor(saturate(s.xy / s.w));
-#else
-    float4 s = ComputeGrabScreenPos(clip_at);
-    return av_scene.SampleLevel(sampler_av_scene, saturate(s.xy / s.w), 0.0).rgb;
-#endif
-}
+#include "EffectBehind.hlsl"
 
 struct Bent {
     Carried c;
@@ -59,8 +42,5 @@ float4 frag(Bent b) : SV_Target {
         // The last bit before the outline fades, or the body would show as a cut-out.
         push += float2(dot(l.right, normal), dot(l.up, normal)) * away * (1.0 - smoothstep(0.65, 1.0, away)) * alpha * power * b.reach;
     }
-    push = clamp(push, -0.12, 0.12);
-    float4 moved = b.at;
-    moved.xy -= 2.0 * moved.w * float2(push.x * _ScreenParams.y / _ScreenParams.x, push.y * sign(UNITY_MATRIX_P[1][1]));
-    return float4(scene_color(moved), saturate(alpha * 8.0));
+    return float4(scene_color(pushed(b.at, clamp(push, -0.12, 0.12))), saturate(alpha * 8.0));
 }

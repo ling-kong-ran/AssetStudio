@@ -27,7 +27,7 @@ void vertex() {
 	world_normal = normal;
 	VERTEX = (VIEW_MATRIX * vec4(point, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
-	reach = 0.05 * PROJECTION_MATRIX[1][1] / (flat_lens ? 1.0 : max(-VERTEX.z, 0.05));
+	reach = 0.05 * abs(PROJECTION_MATRIX[1][1]) / (flat_lens ? 1.0 : max(-VERTEX.z, 0.05));
 }
 void fragment() {
 	vec3 p = pattern(at_uv, shown.x, shown.y, shown.w);
@@ -53,7 +53,7 @@ void fragment() {
 	vec2 push = -way / VIEWPORT_SIZE.y * min(0.1 * alpha * power * min(1.0, 0.5 * steep / pixel) / pixel, max(0.0, 1.0 - p.x) / max(steep, 0.000001));
 	if (curved) {
 		// The last bit before the outline fades, or the body would show as a cut-out.
-		push += normalize(NORMAL).xy * away * (1.0 - smoothstep(0.65, 1.0, away)) * alpha * power * reach;
+		push += (VIEW_MATRIX * vec4(normalize(world_normal), 0.0)).xy * away * (1.0 - smoothstep(0.65, 1.0, away)) * alpha * power * reach;
 	}
 	push = clamp(push, vec2(-0.12), vec2(0.12));
 	vec2 at = SCREEN_UV - vec2(push.x * VIEWPORT_SIZE.y / VIEWPORT_SIZE.x, -push.y);

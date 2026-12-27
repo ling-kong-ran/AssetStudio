@@ -90,6 +90,9 @@ def _grid_faces(rows, cols):
 
 def _revolve(s):
     profile = np.array(s["profile"], float)
+    if s["smooth"]:
+        profile = spline(np.c_[profile, np.zeros(len(profile))], True, n=max(24, 4 * len(profile)))[0][:, :2]
+        profile[:, 0] = np.maximum(profile[:, 0], 0)
     # Even spacing along the outline keeps twists and scrolling pictures undistorted.
     step = np.r_[0, np.cumsum(np.linalg.norm(np.diff(profile, axis=0), axis=1))]
     n = max(len(profile), 2 if not s["twist"] and not s["smooth"] else 24)

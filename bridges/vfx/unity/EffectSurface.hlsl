@@ -8,7 +8,7 @@ SamplerState sampler_av_mask;
 Texture2D av_noise;
 SamplerState sampler_av_noise;
 float av_facing, av_relief, av_curved, av_strips, av_trail, av_line_base, av_line_sets, av_line_strips, av_line_points, av_line_texels;
-float av_hold, av_lut_base, av_color_by, av_noise_amount, av_noise_warp, av_edge, av_rim;
+float av_hold, av_lut_base, av_color_by, av_noise_amount, av_noise_warp, av_edge, av_rim, av_bump;
 float av_chord, av_metres, av_tile;
 float4 av_held, av_held_step; // numbers of the outside places that hold a ribbon, -1 for none
 float4 av_normal_axis, av_noise_channel, av_noise_scale, av_noise_flow, av_sheet;
@@ -84,6 +84,16 @@ float4 outside(float row, float step_size, float ago) {
     return lerp(av_history.Load(int3(i, 2 + AV_INT(row), 0)), av_history.Load(int3(i + 1, 2 + AV_INT(row), 0)), f - (float)i);
 }
 
+#ifdef AV_SHADOW
+// The built-in pipeline takes the depth of the scene for a camera with the pass for shadows as well.
+bool seen_by_lamp(Lens l) {
+#ifdef AV_URP
+    return true;
+#else
+    return distance(l.eye, mirrored(_WorldSpaceCameraPos)) > 0.0001 * (1.0 + length(_WorldSpaceCameraPos));
+#endif
+}
+#endif
 void read_strip(int id, Lens l, Corner v, inout Made o) {
     int strip = AV_INT(v.which.y);
     int here = AV_INT(v.uv.y);
@@ -209,7 +219,14 @@ void read_strip(int id, Lens l, Corner v, inout Made o) {
     float len = length(side);
     side = len > 0.0000001 ? side / len : l.right;
     o.spot = swept ? at : at + side * (v.uv.x - 0.5) * p.w * size;
-    o.normal = standing || swept ? cross(a1 - a0, side) : (lies ? normal : to_eye);
+    // What always turns its width to the viewer is round.
+    o.normal = standing || swept ? cross(side, a1 - a0) : (lies ? normal : to_eye * 0.3 + side * (v.uv.x * 1.9 - 0.95));
+#ifdef AV_SHADOW
+    // It does not shade itself: a lamp finds it half its width further back.
+    if (!standing && !swept && !lies && seen_by_lamp(l)) {
+        o.spot -= to_eye * 0.5 * p.w * size;
+    }
+#endif
     o.state = float4(life, along, presence(life, lasts), frac((float)id * 0.618034 + (float)strip * 0.3819));
     o.uv = float2(v.uv.x, pictures);
 }
@@ -314,6 +331,21 @@ Carried carry(Corner v) {
 }
 float3 to_viewer(Lens l, float3 spot) {
     return l.ortho ? l.back : normalize(l.eye - spot);
+}
+// The normal of a surface whose brightest places stand out by `av_bump`. `value` is the pattern of the pixel.
+float3 bumped(float3 normal, Carried i, float value) {
+    float3 bent = normal;
+    [branch] if (av_bump != 0.0) {
+        float2 uv = i.uv_soft.xy;
+        float2 high = av_bump * (float2(pattern(uv + ddx(uv), i.shown.x, i.shown.y, i.shown.w).x, pattern(uv + ddy(uv), i.shown.x, i.shown.y, i.shown.w).x) - value);
+        float3 right = ddx(i.spot);
+        float3 up = ddy(i.spot);
+        float3 a = cross(up, normal);
+        float3 b = cross(normal, right);
+        float size = dot(right, a);
+        bent = size == 0.0 ? normal : normalize(abs(size) * normal - sign(size) * (high.x * a + high.y * b));
+    }
+    return bent;
 }
 // Fades what faces the camera where it dips into the solid scene.
 float soft_edge(Lens l, Carried i) {

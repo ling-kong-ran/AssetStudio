@@ -38,6 +38,25 @@ function figure() {
   return group;
 }
 
+/** Light from all around, brighter from above, so that what mirrors has something to mirror. */
+function surroundings(renderer: THREE.WebGLRenderer) {
+  const above = new THREE.Color(0xa8b8d0), below = new THREE.Color(0x4a4038), wide = 256, high = 128; // the faces the renderer makes of it are a quarter as wide, and it needs 16 pixels and more
+  const pixels = new Float32Array(wide * high * 4), one = new THREE.Color();
+  for (let y = 0; y < high; y++) {
+    const up = Math.sin(((y + 0.5) / high - 0.5) * Math.PI);
+    one.lerpColors(below, above, THREE.MathUtils.smoothstep(up, -0.15, 0.15));
+    for (let x = 0; x < wide; x++) pixels.set([one.r, one.g, one.b, 1], (y * wide + x) * 4);
+  }
+  const picture = new THREE.DataTexture(pixels, wide, high, THREE.RGBAFormat, THREE.FloatType);
+  picture.mapping = THREE.EquirectangularReflectionMapping;
+  picture.magFilter = picture.minFilter = THREE.LinearFilter;
+  picture.needsUpdate = true;
+  const maker = new THREE.PMREMGenerator(renderer), light = maker.fromEquirectangular(picture);
+  maker.dispose();
+  picture.dispose();
+  return { light, mean: above.add(below).multiplyScalar(0.5) };
+}
+
 /** A plain place to look at effects and characters: ground, stand-ins, a key light and the workshop's picture output. Pictures of
  * whole scenes are taken by scene/picture/stills.ts. */
 export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, options: StageOptions) {
@@ -62,15 +81,17 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   key.shadow.camera.right = key.shadow.camera.top = options.reach;
   key.shadow.camera.far = options.reach * 4;
   key.shadow.bias = -0.0005;
-  const sky = new THREE.HemisphereLight(0xa8b8d0, 0x4a4038);
-  scene.add(key, sky);
+  scene.add(key);
+  const sky = surroundings(renderer), around = new THREE.Color();
+  scene.environment = sky.light.texture;
   /** From 0 at night to 1 at noon, and below 0 darker than that night, down to nothing at all for -1 and for null. */
   function light(time: number | null) {
     const day = Math.max(0, time ?? -1), left = Math.min(1, 1 + (time ?? -1));
     background.setRGB(0.012, 0.014, 0.018).lerp(new THREE.Color(0.32, 0.35, 0.4), day).multiplyScalar(left);
     (scene.fog as THREE.Fog).color.copy(background);
     key.intensity = left * (0.35 + 2.4 * day);
-    sky.intensity = left * (0.12 + 1.1 * day);
+    scene.environmentIntensity = (left * (0.12 + 1.1 * day)) / Math.PI;
+    around.copy(sky.mean).multiplyScalar(scene.environmentIntensity);
   }
   light(options.daylight);
   const figures = options.figures.map(() => figure());
@@ -115,11 +136,12 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       camera.lookAt(target);
       throwCamera(camera, thrown);
       scene.updateMatrixWorld();
-      readSceneLight(scene);
+      readSceneLight(scene, around);
       output.render(scene, camera);
     },
     dispose() {
       content.dispose();
+      sky.light.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

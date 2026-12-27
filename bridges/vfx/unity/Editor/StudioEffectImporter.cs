@@ -11,10 +11,10 @@ using UnityEngine.Experimental.Rendering;
 namespace AssetStudio
 {
     /// <summary>Turns an exported effect into a prefab. Its tables, pictures and meshes lie inside the same asset.</summary>
-    [ScriptedImporter(2, "studioeffect")]
+    [ScriptedImporter(3, "studioeffect")]
     public sealed class StudioEffectImporter : ScriptedImporter
     {
-        static readonly string[] Shaders = { "EffectGlow", "EffectLit", "EffectBend", "EffectVolume" };
+        static readonly string[] Shaders = { "EffectGlow", "EffectLit", "EffectClear", "EffectBend", "EffectVolume", "EffectPicture" };
 
         // The shaders lie next to the scripts of the player, wherever the project keeps them.
         static string PathOf(string shader)
@@ -48,8 +48,10 @@ namespace AssetStudio
             var shaders = Array.ConvertAll(Shaders, Load);
             data.glow = shaders[0];
             data.lit = shaders[1];
-            data.bend = shaders[2];
-            data.volume = shaders[3];
+            data.clear = shaders[2];
+            data.bend = shaders[3];
+            data.volume = shaders[4];
+            data.picture = shaders[5];
 
             var floats = Table(header);
             var pictures = new Dictionary<string, Texture2D>();

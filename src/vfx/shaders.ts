@@ -218,7 +218,12 @@ void readStrip() {
   float len = length(side);
   side = len > 1e-7 ? side / len : vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   instancePoint = swept ? at : at + side * (station.z - .5) * width * size;
-  instanceNormal = standing || swept ? cross(tangent, side) : facing == 0 ? n : toEye;
+  // What always turns its width to the viewer is round.
+  instanceNormal = standing || swept ? cross(side, tangent) : facing == 0 ? n : toEye * .3 + side * (station.z * 1.9 - .95);
+#ifdef FOR_SHADOW
+  // It does not shade itself: a lamp finds it half its width further back.
+  if (!standing && !swept && facing != 0) instancePoint -= toEye * .5 * width * size;
+#endif
   vUv = vec2(station.z, pictures);
   vSeed = fract(float(gl_InstanceID) * .618034 + station.x * .3819);
   vSoft = 0.;
@@ -233,7 +238,7 @@ uniform int lutBase, colorBy;
 uniform vec4 noiseChannel;
 uniform vec2 noiseScale, noiseFlow;
 uniform vec3 sheet;
-uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity, tile;
+uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity, tile, bump;
 varying vec2 vUv;
 varying float vLife, vAlong, vShow, vSeed;
 vec4 picture(vec2 uv) {
@@ -252,17 +257,17 @@ vec4 picture(vec2 uv) {
   vec2 b = vec2(mod(i + 1., sheet.x), mod(floor((i + 1.) / sheet.x), sheet.y)) / sheet.xy;
   return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
 }
-vec3 pattern() {
+vec3 pattern(vec2 uv) {
   float n = 1.;
   vec2 bend = vec2(0.);
   if (noiseAmount + noiseWarp > 0.) {
-    vec2 at = vUv * noiseScale - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
+    vec2 at = uv * noiseScale - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
     n = dot(texture2D(noise, at), noiseChannel);
     // No farther than the grain of the noise, or the picture would fold over itself.
     bend = (vec2(texture2D(noise, at * .5 + .37, 1.5).r, texture2D(noise, at.yx * .5 + .71, 1.5).r) - .5)
       * noiseWarp * min(vec2(1.), 1.2 / noiseScale);
   }
-  vec4 m = picture(vUv + bend);
+  vec4 m = picture(uv + bend);
   // Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
   float drawn = max(m.r, m.a / 16.);
   vec4 state = lut(lutBase, 1, vLife);
@@ -271,6 +276,14 @@ vec3 pattern() {
   float worn = state.z * (1. + edge), open = state.w * (1. + edge);
   float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, tile > 0. ? vAlong : m.g));
   return vec3(value, cover, drawn);
+}
+// The normal of a surface whose brightest places stand out by \`bump\`. \`at\` is the place of the pixel, \`value\` its pattern.
+vec3 bumped(vec3 n, vec3 at, float value) {
+  if (bump == 0.) return n;
+  vec2 high = bump * (vec2(pattern(vUv + dFdx(vUv)).x, pattern(vUv + dFdy(vUv)).x) - value);
+  vec3 right = dFdx(at), up = dFdy(at), a = cross(up, n), b = cross(n, right);
+  float size = dot(right, a);
+  return normalize(abs(size) * n - sign(size) * (high.x * a + high.y * b));
 }
 vec3 paint(float value) {
   return lut(lutBase, 0, colorBy == 0 ? vLife : colorBy == 1 ? value : vAlong).rgb;
@@ -326,7 +339,7 @@ varying vec3 vWorld, vNormal;
 varying float vReach;
 void main() {
   if (counting) { gl_FragColor = counted(5.); return; }
-  vec3 p = pattern();
+  vec3 p = pattern(vUv);
   vec4 state = lut(lutBase, 1, vLife);
   float alpha = p.x * p.y * state.y * vShow;
   vec2 slope = vec2(dFdx(p.x), dFdy(p.x));
@@ -360,8 +373,36 @@ void main() {
 }`;
 
 // Bodies lit by the scene use three's standard material; these pieces are put into it.
-export const litVertexHead = `${data}${rowReader}${instance}`;
+export const litVertexHead = (strips: boolean) => `${data}${rowReader}${strips ? stripReader : instance}`;
 export const litFragmentHead = `${data}${surface}`;
+const behind = /* glsl */ `
+uniform sampler2D scenePicture;
+uniform mat4 projectionMatrix;
+/** The scene behind something clear. \`n\` is its normal and \`toEye\` the way to the viewer, both in the axes of the camera, \`far\` the
+ * distance from it. */
+vec3 behind(vec3 n, vec3 toEye, float rough, float far) {
+  vec2 size = vec2(textureSize(scenePicture, 0));
+  float facing = abs(dot(n, toEye)), reach = .05 * projectionMatrix[1][1] / (isOrthographic ? 1. : max(far, .05));
+  // Straight through the middle, and the more aside the more the surface turns away: by up to a tenth of a metre.
+  vec2 at = gl_FragCoord.xy / size - clamp(n.xy * (1. - facing) * 2. * reach, -.12, .12) * vec2(size.y / size.x, 1.);
+  vec3 seen = vec3(0.);
+  float wide = rough * rough * reach, turn = 6.2831853 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  for (int i = 0; i < 8; i++) {
+    float angle = 2.39996323 * float(i) + turn;
+    seen += texture2D(scenePicture, clamp(at + wide * sqrt((float(i) + .5) / 8.) * vec2(cos(angle) * size.y / size.x, sin(angle)), 0., 1.)).rgb;
+  }
+  return seen / 8.;
+}`;
+/** What comes through a clear body from the scene behind it. */
+export const clearHead = /* glsl */ `${behind}
+uniform bool curved;
+uniform float clear;
+vec3 through(vec3 n, vec3 toEye, vec3 stain, float rough, float far) {
+  float facing = abs(dot(n, toEye));
+  // The way through a body is longest in its middle.
+  vec3 left = pow(max(stain, 1e-3), vec3(curved ? .4 + 1.6 * facing : 1.));
+  return behind(n, toEye, rough, far) * left * (1. - (.04 + .96 * pow(1. - facing, 5.)) * (1. - rough));
+}`;
 
 export const volumeVertex = /* glsl */ `
 ${data}${rowReader}
@@ -370,6 +411,7 @@ varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 glow, smokeColor, lampColor;
 flat varying float lampRange, show, seed;
+flat varying mat3 boxTurn;
 uniform vec3 keyDirection;
 void main() {
   int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
@@ -402,6 +444,7 @@ void main() {
   ray = corner - from;
   // Directions stay in metres so that a flat box does not bend the light.
   vKey = transpose(mat3(box[0].xyz / metres.x, box[1].xyz / metres.y, box[2].xyz / metres.z)) * normalize(keyDirection);
+  boxTurn = mat3(viewMatrix) * mat3(box[0].xyz / metres.x, box[1].xyz / metres.y, box[2].xyz / metres.z);
   vLampBox = transpose(r) * (lamp.xyz - centre) * length(modelMatrix[0].xyz);
   eyePlace = (box * vec4(from, 1.)).xyz;
   rayPlace = (box * vec4(ray, 0.)).xyz;
@@ -421,7 +464,7 @@ flat varying vec4 dose;
 flat varying vec3 glow, smokeColor, lampColor;
 flat varying float lampRange, show, seed;
 uniform sampler3D gasA, gasB, lattice;
-uniform float gasMix, param, detail, detailScale, seconds, loopSeconds, intensity, cameraNear, cameraFar;
+uniform float grainTurn, skin, gasMix, param, detail, detailScale, seconds, loopSeconds, intensity, cameraNear, cameraFar;
 uniform int field, rampBase;
 ${reads}
 uniform vec3 drift, keyColor, ambient;
@@ -440,6 +483,9 @@ float keyAt(vec3 place) {
 }
 uniform highp sampler2D sceneDepth;
 uniform bool depthClip;
+${behind}
+flat varying mat3 boxTurn;
+const float SKIN = .3; // so much of a fluid makes a liquid's skin: thin sheets do not fill their voxels
 // Four octaves, each carried along by the one before it, which draws lumps out into wisps.
 vec4 swell(vec3 w) {
   vec4 a = texture(lattice, w) - .5;
@@ -509,6 +555,20 @@ vec3 gasAt(vec3 p, vec4 n, float reach) {
   float body = clamp(d * 1.6 + n.w * torn * 1.7 * (1.2 - d) - torn * .22, 0., 1.) * smoothstep(0., .16, depthIn(p, 1.));
   return vec3(body, body, 1.);
 }
+// What the skin of a fluid mirrors: the key light, the lamp of the layer and what is around. \`n\` is its normal, \`toEye\` the way to the
+// viewer, both in metres of the box; \`key\` and \`lamp\` what arrives of the two.
+vec3 mirrored(vec3 n, vec3 toEye, vec3 toKey, vec3 key, vec3 toLamp, vec3 lamp, out float share) {
+  // At its outline a skin of voxels has no exact slope, so it never mirrors all of what comes.
+  float facing = clamp(dot(n, toEye), .15, 1.), a = skin * skin, sharp = max(a * a, 4e-4);
+  share = (.02 + .98 * pow(1. - facing, 5.)) * (1. - .7 * skin);
+  vec3 back = reflect(-toEye, n), sum = ambient * mix(.6, 1.4, smoothstep(-.1 - skin, .1 + skin, back.y)) * share;
+  for (int i = 0; i < 2; i++) {
+    vec3 l = i == 0 ? toKey : toLamp, h = normalize(l + toEye);
+    float nl = clamp(dot(n, l), 0., 1.), nh = clamp(dot(n, h), 0., 1.), lh = clamp(dot(l, h), 0., 1.), d = nh * nh * (sharp - 1.) + 1.;
+    sum += (i == 0 ? key : lamp) * min(sharp / (d * d), 200.) * .25 / max(lh * lh, .1) * (.02 + .98 * pow(1. - lh, 5.)) * nl;
+  }
+  return sum;
+}
 void main() {
   vec3 way = mix(ray, vec3(1e-7), lessThan(abs(ray), vec3(1e-7)));
   vec3 t0 = -eye / way, t1 = (1. - eye) / way;
@@ -527,8 +587,11 @@ void main() {
   float strength = finest * (dose.z * max(glow.r, max(glow.g, glow.b)) * intensity + .2 * dose.w);
   float count = clamp(ceil(along / finest * clamp(24. + 24. * strength, 24., 72.)), 8., 150.);
   float dt = (exit - start) / count, thickness = along / (exit - start);
-  float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
-  float clear = 1.;
+  // Another beginning in every frame: what one leaves of a pattern the next one fills.
+  float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + (grainTurn + floor(seconds * 30. + .5)) * .618034);
+  float clear = 1., before = 0., beforeAt = start;
+  vec3 skinNormal = vec3(0.); // of the skin that is seen first
+  float skinFar = 0.;
   vec3 light = vec3(0.);
   vec3 key = vKey / metres;
   // Each step is judged in its middle. Where the gas is so thick that one step would hide all behind it the step is
@@ -546,6 +609,8 @@ void main() {
     if (far > 0.) {
       at += stride + floor(far / stepLength) * dt;
       stride = dt;
+      before = 0.;
+      beforeAt = at;
       continue;
     }
     vec4 n = turbulence(p);
@@ -553,14 +618,41 @@ void main() {
     float reach = field == 2 ? tongues(p) : 1.;
     vec3 gas = gasAt(p, n, reach);
     float heat = clamp(gas.r, 0., 1.);
-    float fire = dose.z * smoothstep(0., .8, heat), smoke = dose.w * gas.g;
+    float fire = dose.z * smoothstep(0., .8, heat), smoke = skin > 0. && gas.g < SKIN ? 0. : dose.w * gas.g;
     float total = fire + smoke;
     within = total >= .003;
     float depth = total * stride * thickness;
     if (depth > .2 && stride > dt * .04) { stride *= .5; continue; }
     at += stride;
     stride = i == 0 || depth < .01 ? dt : depth < .08 ? min(dt, stride * 2.) : stride;
-    if (!within) continue;
+    if (!within) {
+      before = gas.g;
+      beforeAt = middle;
+      continue;
+    }
+    if (skin > 0. && before < SKIN && gas.g >= SKIN) {
+      // Where the ray enters the fluid. The slope is taken over more than a voxel, or its cells would be seen.
+      middle = mix(beforeAt, middle, (SKIN - before) / (gas.g - before));
+      p = eye + ray * middle;
+      vec3 e = vec3(.012 * finest) / metres;
+      vec3 rise = vec3(gasAt(p + vec3(e.x, 0., 0.), n, reach).g - gasAt(p - vec3(e.x, 0., 0.), n, reach).g,
+        gasAt(p + vec3(0., e.y, 0.), n, reach).g - gasAt(p - vec3(0., e.y, 0.), n, reach).g,
+        gasAt(p + vec3(0., 0., e.z), n, reach).g - gasAt(p - vec3(0., 0., e.z), n, reach).g);
+      reads += 12.;
+      vec3 toEye = -normalize(ray * metres), toLamp = vLampBox - (p - .5) * metres;
+      vec3 n2 = length(rise) > 1e-4 ? -normalize(rise) : toEye;
+      float d2 = dot(toLamp, toLamp), window = clamp(1. - d2 * d2 / pow(max(lampRange, .01), 4.), 0., 1.), share;
+      vec3 shine = mirrored(n2, toEye, normalize(vKey), keyColor * keyAt(eyePlace + rayPlace * middle) * gas.b,
+        toLamp / max(sqrt(d2), 1e-3), lampColor * intensity / max(d2, .09) * window * window * .32, share);
+      light += clear * shine;
+      clear *= 1. - share;
+      if (skinFar == 0.) {
+        skinNormal = n2;
+        skinFar = max(-eyeDepth - rayDepth * middle, .05);
+      }
+    }
+    before = gas.g;
+    beforeAt = middle;
     vec3 source = vec3(0.);
     if (fire > 0.) source += fire * lut(rampBase, 0, heat).rgb * glow * intensity * mix(.05, 1., heat * heat);
     if (smoke > 0.) {
@@ -587,6 +679,10 @@ void main() {
     clear *= kept;
   }
   if (counting) { gl_FragColor = counted(reads); return; }
+  if (skinFar > 0.) {
+    light += clear * behind(boxTurn * skinNormal, boxTurn * -normalize(ray * metres), skin, skinFar);
+    clear = 0.;
+  }
   float cover = (1. - clear) * show;
   if (cover < .002) discard;
   gl_FragColor = vec4(light * show, cover);

@@ -1,12 +1,13 @@
 // Gas: light given off and taken away along each line of sight.
-#include "EffectCommon.hlsl"
+#include "EffectBehind.hlsl"
 Texture3D av_gas_a;
 Texture3D av_gas_b;
 SamplerState sampler_av_gas_a;
 Texture3D av_lattice;
 SamplerState sampler_av_lattice;
-float av_gas_mix, av_param, av_detail, av_detail_scale, av_loop_seconds, av_step_share, av_field, av_ramp_base;
+float av_gas_mix, av_skin, av_param, av_detail, av_detail_scale, av_loop_seconds, av_step_share, av_field, av_ramp_base;
 float4 av_drift, av_key_direction, av_key_color, av_ambient;
+#define SKIN 0.3 // so much of a fluid makes a liquid's skin: thin sheets do not fill their voxels
 
 struct Box {
     float3 at : POSITION;
@@ -20,12 +21,14 @@ struct Seen {
     float3 key_box : TEXCOORD3;
     float3 lamp_box : TEXCOORD4;
     float2 depths : TEXCOORD5;
-    float4 screen : TEXCOORD6;
+    float4 at : TEXCOORD6;
     nointerpolation float4 dose : TEXCOORD7;
     nointerpolation float3 smoke_color : TEXCOORD8;
     nointerpolation float4 lamp : TEXCOORD9;
     nointerpolation float2 shown : TEXCOORD10;
     nointerpolation float3 glow : TEXCOORD11;
+    nointerpolation float3 right : TEXCOORD12; // of the screen, in metres of the box
+    nointerpolation float3 up : TEXCOORD13;
 };
 
 Seen vert(Box v) {
@@ -75,7 +78,9 @@ Seen vert(Box v) {
     o.depths = float2(dot(l.back, start - l.eye), dot(l.back, way));
     bool there = o.shown.x > 0.0 && min(o.metres.x, min(o.metres.y, o.metres.z)) > 0.0001 && v.which.x < av_shown - 0.5;
     o.clip_at = clip_of(there ? start + way : float3(0.0, -1000000.0, 0.0));
-    o.screen = screen_of(o.clip_at);
+    o.at = o.clip_at;
+    o.right = float3(dot(l.right, ex), dot(l.right, ey), dot(l.right, ez));
+    o.up = float3(dot(l.up, ex), dot(l.up, ey), dot(l.up, ez));
     return o;
 }
 
@@ -159,7 +164,33 @@ float empty_around(float3 p) {
     return room;
 }
 
+// What the skin of a fluid mirrors: the key light, the lamp of the layer and what is around. `normal` is its normal, `to_eye` the way to
+// the viewer, both in metres of the box; `key` and `lamp` what arrives of the two.
+float3 shine_of(float3 normal, float3 to_eye, float3 to_key, float3 key, float3 to_lamp, float3 lamp, out float share) {
+    // At its outline a skin of voxels has no exact slope, so it never mirrors all of what comes.
+    float facing = clamp(dot(normal, to_eye), 0.15, 1.0);
+    float a = av_skin * av_skin;
+    float sharp = max(a * a, 0.0004);
+    share = (0.02 + 0.98 * pow(1.0 - facing, 5.0)) * (1.0 - 0.7 * av_skin);
+    float3 back = reflect(-to_eye, normal);
+    float3 sum = av_ambient.rgb * lerp(0.6, 1.4, smoothstep(-0.1 - av_skin, 0.1 + av_skin, back.y)) * share;
+    [unroll] for (int i = 0; i < 2; i++) {
+        float3 way = i == 0 ? to_key : to_lamp;
+        float3 middle = normalize(way + to_eye);
+        float nl = saturate(dot(normal, way));
+        float nh = saturate(dot(normal, middle));
+        float lh = saturate(dot(way, middle));
+        float d = nh * nh * (sharp - 1.0) + 1.0;
+        sum += (i == 0 ? key : lamp) * min(sharp / (d * d), 200.0) * 0.25 / max(lh * lh, 0.1) * (0.02 + 0.98 * pow(saturate(1.0 - lh), 5.0)) * nl;
+    }
+    return sum;
+}
+
 float4 frag(Seen i) : SV_Target {
+    // What is behind a skin is drawn into it.
+    if (av_skin > 0.0 && !AV_ON(av_has_picture)) {
+        discard;
+    }
     float3 metres = i.metres;
     float3 way = float3(abs(i.ray.x) < 0.0000001 ? 0.0000001 : i.ray.x, abs(i.ray.y) < 0.0000001 ? 0.0000001 : i.ray.y,
         abs(i.ray.z) < 0.0000001 ? 0.0000001 : i.ray.z);
@@ -169,9 +200,9 @@ float4 frag(Seen i) : SV_Target {
     float3 hi = max(t0, t1);
     float start = max(0.0, max(lo.x, max(lo.y, lo.z)));
     float stop = min(hi.x, min(hi.y, hi.z));
-    float behind = scene_z(i.screen);
+    float solid = scene_z(screen_of(i.at));
     if (i.depths.y < -0.000001) {
-        stop = min(stop, (behind - i.depths.x) / i.depths.y);
+        stop = min(stop, (solid - i.depths.x) / i.depths.y);
     }
     if (stop <= start) {
         discard;
@@ -183,8 +214,14 @@ float4 frag(Seen i) : SV_Target {
     float count = clamp(ceil(along / finest * clamp(24.0 + 24.0 * strength, 24.0, 72.0) * av_step_share), 8.0, 150.0);
     float dt = (stop - start) / count;
     float thickness = along / (stop - start);
-    float jitter = frac(52.9829 * frac(dot(i.clip_at.xy, float2(0.06711056, 0.00583715))));
+    // Another beginning in every frame: what one leaves of a pattern the next one fills.
+    float jitter = frac(52.9829 * frac(dot(i.clip_at.xy, float2(0.06711056, 0.00583715))) + floor(av_seconds * 30.0 + 0.5) * 0.618034);
     float unseen = 1.0;
+    float before = 0.0;
+    float before_at = start;
+    float3 skin_normal = 0.0; // of the skin that is seen first
+    float skin_far = 0.0;
+    float3 to_eye = -normalize(i.ray * metres);
     float3 light = 0.0;
     float3 key = i.key_box / metres;
     float at = start;
@@ -196,12 +233,15 @@ float4 frag(Seen i) : SV_Target {
             break;
         }
         stride = min(stride, stop - at);
-        float3 p = i.eye + i.ray * (at + stride * 0.5);
+        float middle = at + stride * 0.5;
+        float3 p = i.eye + i.ray * middle;
         float far_off = 0.0;
         [branch] if (!within) far_off = empty_around(p);
         if (far_off > 0.0) {
             at += stride + floor(far_off / step_length) * dt;
             stride = dt;
+            before = 0.0;
+            before_at = at;
             continue;
         }
         float4 n = turbulence(p, metres, i.shown.y);
@@ -209,7 +249,7 @@ float4 frag(Seen i) : SV_Target {
         float3 gas = gas_at(p, n, reach);
         float heat = saturate(gas.r);
         float fire = i.dose.z * smoothstep(0.0, 0.8, heat);
-        float smoke = i.dose.w * gas.g;
+        float smoke = av_skin > 0.0 && gas.g < SKIN ? 0.0 : i.dose.w * gas.g;
         float total = fire + smoke;
         within = total >= 0.003;
         float depth = total * stride * thickness;
@@ -220,8 +260,34 @@ float4 frag(Seen i) : SV_Target {
         at += stride;
         stride = n_step == 0 || depth < 0.01 ? dt : depth < 0.08 ? min(dt, stride * 2.0) : stride;
         if (!within) {
+            before = gas.g;
+            before_at = middle;
             continue;
         }
+        [branch] if (av_skin > 0.0 && before < SKIN && gas.g >= SKIN) {
+            // Where the ray enters the fluid. The slope is taken over more than a voxel, or its cells would be seen.
+            middle = lerp(before_at, middle, (SKIN - before) / (gas.g - before));
+            p = i.eye + i.ray * middle;
+            float3 e = 0.012 * finest / metres;
+            float3 rise = float3(gas_at(p + float3(e.x, 0.0, 0.0), n, reach).g - gas_at(p - float3(e.x, 0.0, 0.0), n, reach).g,
+                gas_at(p + float3(0.0, e.y, 0.0), n, reach).g - gas_at(p - float3(0.0, e.y, 0.0), n, reach).g,
+                gas_at(p + float3(0.0, 0.0, e.z), n, reach).g - gas_at(p - float3(0.0, 0.0, e.z), n, reach).g);
+            float3 to_shine = i.lamp_box - (p - 0.5) * metres;
+            float3 normal = length(rise) > 0.0001 ? -normalize(rise) : to_eye;
+            float d2 = dot(to_shine, to_shine);
+            float window = saturate(1.0 - d2 * d2 / pow(max(i.lamp.w, 0.01), 4.0));
+            float share;
+            float3 shine = shine_of(normal, to_eye, normalize(i.key_box), av_key_color.rgb * gas.b, to_shine / max(sqrt(d2), 0.001),
+                i.lamp.rgb * av_intensity / max(d2, 0.09) * window * window * 0.32, share);
+            light += unseen * shine;
+            unseen *= 1.0 - share;
+            if (skin_far == 0.0) {
+                skin_normal = normal;
+                skin_far = max(-i.depths.x - i.depths.y * middle, 0.05);
+            }
+        }
+        before = gas.g;
+        before_at = middle;
         float3 source = 0.0;
         if (fire > 0.0) {
             source += fire * lut(AV_INT(av_ramp_base), 0, heat).rgb * av_tint.rgb * i.glow * av_intensity * lerp(0.05, 1.0, heat * heat);
@@ -248,6 +314,10 @@ float4 frag(Seen i) : SV_Target {
         float kept = exp(-depth);
         light += unseen * (1.0 - kept) * source / total;
         unseen *= kept;
+    }
+    [branch] if (skin_far > 0.0) {
+        light += unseen * behind(i.at, i.clip_at.xy, float2(dot(i.right, skin_normal), dot(i.up, skin_normal)), abs(dot(skin_normal, to_eye)), av_skin, skin_far);
+        unseen = 0.0;
     }
     float cover = (1.0 - unseen) * i.shown.x;
     if (cover < 0.002) {

@@ -73,14 +73,14 @@ export function lendScene(camera?: THREE.Camera, picture?: THREE.Texture, depth?
   lent = camera && { camera, picture: picture!, depth: depth! };
 }
 
-/** onBeforeRender of a mesh whose material has the uniforms of the scene behind it. */
+/** onBeforeRender of a mesh whose `userData.uniforms` have the scene behind it. */
 export function bindScene(
   this: THREE.Mesh,
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
 ) {
-  const u = (this.material as THREE.ShaderMaterial).uniforms;
+  const u = this.userData.uniforms as Record<string, THREE.IUniform>;
   if (lent?.camera === camera) {
     u.sceneDepth.value = lent.depth;
     if (u.scenePicture) u.scenePicture.value = lent.picture;

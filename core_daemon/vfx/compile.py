@@ -257,7 +257,7 @@ class _Build:
                    # The checker asks for these where they show; elsewhere the shaders do not use them.
                    edge=look["edge"] if look.get("edge") is not None else 1, rim=look.get("rim") or 0,
                    roughness=look["roughness"] if look.get("roughness") is not None else 1,
-                   metallic=look.get("metallic") or 0, noise=[0, 0, 0, 0], scale=[1, 1], flow=[0, 0], amount=0, warp=0,
+                   metallic=look.get("metallic") or 0, clear=look.get("clear") or 0, bump=look.get("bump") or 0, noise=[0, 0, 0, 0], scale=[1, 1], flow=[0, 0], amount=0, warp=0,
                    sheet=[*sheet["grid"], sheet["cycles"]])
         if noise:
             self.images["noise"] = images.noise_png()
@@ -312,7 +312,7 @@ class _Build:
                   facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid")
         if layer.get("trail"):
             lines, first = particles.trails(layer, sim, self.phase, gen, follow, held=self.blob.size)
-            self.trail(layer, lines, first, dict(look, blend="add" if look["blend"] == "lit" else look["blend"]), "camera", False)
+            self.trail(layer, lines, first, look, "camera", False)
 
     def trail(self, layer, lines, first, look, facing, body):
         """Lines drawn anew every frame. Each point knows how long ago the effect was at the place it belongs to."""
@@ -613,7 +613,7 @@ class _Build:
                         out[f, i, 20:23], out[f, i, 24:27], out[f, i, 23] = lamp[:3], lamp[4:7], lamp[3]
         shape = {k: field_.get(k, 0) for k in ("hollow", "top", "falloff", "thickness")}
         self.draw(layer, "volume", out, first, gas=gas, gasFrames=frames, grid=grid, field="recorded" if gas else field_["type"],
-                  param=max(shape.values()), detail=layer["detail"], detailScale=layer["detailScale"],
+                  param=max(shape.values()), skin=scattering.get("roughness") or 0 if scattering else 0, detail=layer["detail"], detailScale=layer["detailScale"],
                   drift=layer["drift"], ramp=self.blob.add(ramp) // 4, size=layer["size"])
 
     def strongest(self, frame, point):

@@ -117,8 +117,10 @@ LOOK = dict(
     reveal=curve(0, 1, "share uncovered, from the centre outward or from the first end", optional=True),
     edge=number(0.005, 1, "softness of the eroded and uncovered border, required with either", optional=True),
     rim=number(0, 8, "extra glow where a surface turns away from the camera", optional=True),
-    roughness=number(0.02, 1, "required with lit, unused otherwise", optional=True),
+    roughness=number(0.02, 1, "required with lit, unused otherwise: 0.02 mirrors sharply, 1 is dull", optional=True),
     metallic=number(0, 1, "required with lit, unused otherwise", optional=True),
+    clear=number(0, 1, "with lit: share of the light from behind that comes through the body, 0 none, 1 all of it. It is bent by the shape of the body and takes on `color` on its way", optional=True),
+    bump=number(-0.5, 0.5, "with lit: how far the brightest of the pattern seems to stand out of the surface, negative lies deep. Highlights and what comes through follow its slopes, the outline stays", "m", optional=True),
 )
 
 # ------------------------------------------------------------------------------------------------ shapes
@@ -134,7 +136,7 @@ GEOMETRY = {
         sweep=number(5, 360, "degrees around the axis"),
         twist=number(-1440, 1440, "degrees the surface turns from bottom to top"),
         sides=integer(3, 96, "segments around"),
-        smooth=flag("smooth shading instead of facets"),
+        smooth=flag("true: the profile is a curve through its points and the surface is round, false: straight lines and facets"),
     ),
     "tube": dict(
         path=points(3, 2, 16, -100, 100, "points of the centre line", "m"),
@@ -181,7 +183,7 @@ PATHS = {
 SIMULATED = dict(
     play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
     seconds=number(0.1, 4, "length of the recording. It keeps 28 pictures at most, so what moves fast needs a short one", "s"),
-    cohesion=number(0, 1, "what holds the fluid together. 0 nothing: it has no volume of its own, the air carries it and curls it, it mixes with the air and thins out. Above 0 it is heavier than the air: it flies its own way, keeps its volume, is drawn out into sheets and threads, tears into drops, comes down on the floor of the box and runs out there. From there on the number says how far neighbouring parts take each other along: 0.03 is as thin as water, 0.5 thick, 1 like syrup, with fewer and smoother threads"),
+    cohesion=number(0, 1, "what holds the fluid together. 0 nothing: it has no volume of its own, the air carries it and curls it, it mixes with the air and thins out. Above 0 it is heavier than the air: it flies its own way, keeps its volume, is drawn out into sheets and threads, tears into drops, comes down on the floor of the box and runs out there. From there on the number says how far neighbouring parts take each other along: near 0 hardly, it runs apart into thin threads and small drops; towards 1 all the way, with few, smooth and slow parts"),
     steady=flag("true: the fluid has been flowing for a while and the recording loops, what rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go, within a few frames for a burst. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front when nothing holds it together"),
     source=variant({
         "sphere": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m")),
@@ -320,6 +322,7 @@ KINDS = {
         scattering=group(dict(
             color=gradient("colour over the layer's life"),
             density=curve(0, 80, "opacity per metre"),
+            roughness=number(0.02, 1, "gives a dense fluid a closed surface that mirrors lamps and surroundings: 0.05 sharply, 0.5 dull. Without it the fluid has none and only gets denser", optional=True),
         ), "gas that catches light", optional=True),
     ),
     "light": dict(
@@ -484,6 +487,11 @@ def _layer(layer, layers, fields, path, ctx, design):
     look = layer.get("look") or {}
     needed = [(k, "受光的图层（lit）") for k in ("roughness", "metallic") if look.get("blend") == "lit"]
     needed += [("edge", "用了 erode 或 reveal 的图层")] if look.get("erode") is not None or look.get("reveal") is not None else []
+    if look.get("blend") != "lit":
+        for key in ("clear", "bump"):
+            if look.get(key):
+                with noting(found):
+                    fail(f"{path}.look.{key}", "只有受光的图层（lit）有这一项")
     for key, who in needed:
         if look.get(key) is None:
             with noting(found):
@@ -529,8 +537,6 @@ def _simulated(layer, path):
 
 
 def _ribbon(layer, path):
-    if layer["look"]["blend"] == "lit":
-        fail(f"{path}.look.blend", "带状图层没有实体可受光，请用 add 或 mix")
     held, wake = layer.get("heldBy"), layer["path"]["type"] == "wake"
     between = wake and held is not None and len(held) == 2
     if between and layer.get("width") is not None:

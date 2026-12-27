@@ -350,8 +350,10 @@ UObject* UStudioEffectFactory::FactoryCreateBinary(UClass* Class, UObject* Paren
 	UStudioEffectData* Made = Kept.Get();
 	Made->Glow = Materials.Glow;
 	Made->Lit = Materials.Lit;
+	Made->Clear = Materials.Clear;
 	Made->Bend = Materials.Bend;
 	Made->Volume = Materials.Volume;
+	Made->Skin = Materials.Skin;
 	FString Problem = Materials.Problem;
 	if (Problem.IsEmpty())
 	{
@@ -391,8 +393,10 @@ UObject* UStudioEffectFactory::FactoryCreateBinary(UClass* Class, UObject* Paren
 	Data->Recordings = MoveTemp(Made->Recordings);
 	Data->Glow = Made->Glow;
 	Data->Lit = Made->Lit;
+	Data->Clear = Made->Clear;
 	Data->Bend = Made->Bend;
 	Data->Volume = Made->Volume;
+	Data->Skin = Made->Skin;
 	if (!Data->AssetImportData) Data->AssetImportData = NewObject<UAssetImportData>(Data, TEXT("AssetImportData"));
 	Data->AssetImportData->Update(GetCurrentFilename());
 	Data->MarkPackageDirty();

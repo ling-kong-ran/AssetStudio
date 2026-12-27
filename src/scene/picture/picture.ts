@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Vec3 } from "../../types";
 import { BEND_ORDER, lendScene } from "../../vfx/behind";
-import { readSceneLight } from "../../vfx/player";
+import { readSceneLight, setGrain } from "../../vfx/player";
 import { createFinish, type Area, type Lens } from "./finish";
 import { CASCADES, createLamps, type Lamps } from "./lights";
 import { createPasses, lightTarget } from "./pass";
@@ -114,7 +114,7 @@ void main() { gl_FragDepth = textureLod(depthPicture, vUv, 0.).r; gl_FragColor =
     scene.traverseVisible((o) => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.Line) || o === sky) return;
       for (const material of [o.material].flat() as THREE.Material[]) {
-        if (dressed.has(material) || material instanceof THREE.ShaderMaterial || (o.renderOrder >= BEND_ORDER && material.transparent)) continue;
+        if (dressed.has(material) || material instanceof THREE.ShaderMaterial || (o.renderOrder >= BEND_ORDER && material.transparent && !(material instanceof THREE.MeshStandardMaterial))) continue;
         dress(material, uniforms, settings);
         dressed.add(material);
         material.addEventListener("dispose", () => dressed.delete(material));
@@ -262,6 +262,9 @@ void main() { gl_FragDepth = textureLod(depthPicture, vUv, 0.).r; gl_FragColor =
       if (material && o.renderOrder >= BEND_ORDER && [material].flat().some((m) => m.transparent)) over.push(o);
     });
     for (const o of over) o.visible = false;
+    // Clear bodies among them are lit as well.
+    if (over.length) scene.traverseVisible((o) => o instanceof THREE.Light && o.layers.enable(OVER));
+    setGrain(layer);
     shadowMap.autoUpdate = layer === 0;
     renderer.setRenderTarget(target);
     renderer.clear();

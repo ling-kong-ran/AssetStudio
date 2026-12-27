@@ -14,6 +14,7 @@ Shader "AssetStudio/Effect/Volume" {
         [HideInInspector] av_lattice ("", 3D) = "black" {}
         [HideInInspector] av_field ("", Float) = 0
         [HideInInspector] av_param ("", Float) = 0
+        [HideInInspector] av_skin ("", Float) = 0
         [HideInInspector] av_detail ("", Float) = 0
         [HideInInspector] av_detail_scale ("", Float) = 0
         [HideInInspector] av_drift ("", Vector) = (0, 0, 0, 0)

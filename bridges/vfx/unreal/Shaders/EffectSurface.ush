@@ -15,6 +15,7 @@ static float2 av_held, av_held_step; // numbers of the outside places that hold 
 static float av_chord, av_metres, av_tile;
 static float4 av_noise_channel, av_noise_scale_flow, av_sheet;
 static float av_noise_amount, av_noise_warp, av_edge, av_rim;
+static float av_clear, av_bump;
 
 void av_shape(float4 kinds, float4 lines, float4 more, float4 axis, float4 held, float4 rope) {
     av_relief = kinds.x; av_curved = kinds.y; av_strips = kinds.z; av_trail = kinds.w;
@@ -24,11 +25,12 @@ void av_shape(float4 kinds, float4 lines, float4 more, float4 axis, float4 held,
     av_held = held.xy; av_held_step = held.zw;
     av_chord = rope.x; av_metres = rope.y; av_tile = rope.z;
 }
-void av_look(float4 channel, float4 scale_flow, float4 sheet, float4 wear) {
+void av_look(float4 channel, float4 scale_flow, float4 sheet, float4 wear, float4 clear) {
     av_noise_channel = channel;
     av_noise_scale_flow = scale_flow;
     av_sheet = sheet;
     av_noise_amount = wear.x; av_noise_warp = wear.y; av_edge = wear.z; av_rim = wear.w;
+    av_clear = clear.x; av_bump = clear.y;
 }
 
 struct FAvCorner {
@@ -224,7 +226,13 @@ void av_read_strip(AV_TABLES, FAvLens l, FAvCorner v, inout FAvMade o) {
     float len = length(side);
     side = len > 0.0000001 ? side / len : l.right;
     o.spot = swept ? at : at + side * (v.uv.x - 0.5) * p.w * size;
-    o.normal = standing || swept ? cross(a1 - a0, side) : (lies ? normal : to_eye);
+    // What always turns its width to the viewer is round.
+    o.normal = standing || swept ? cross(side, a1 - a0) : (lies ? normal : to_eye * 0.3 + side * (v.uv.x * 1.9 - 0.95));
+    if (GetShadowReplaceState() && !standing && !swept && !lies) {
+        // It does not shade itself: a lamp finds it half its width behind what the camera sees. The engine does not tell where a
+        // lamp stands that shines all around.
+        o.spot -= normalize(l.eye - at) * 0.5 * p.w * size;
+    }
     o.state = float4(life, along, av_presence(life, lasts), frac((float)v.copy * 0.618034 + (float)strip * 0.3819));
     o.uv = float2(v.uv.x, pictures);
 }
@@ -327,4 +335,38 @@ FAvSeen av_see(AV_TABLES, AV_MASK, AV_NOISE, float4 shown, float3 uv_soft, float
 }
 float av_power(FAvSeen s) {
     return (s.state.x + av_rim * s.away * s.away * s.away) * av_intensity;
+}
+
+// Turns the normal to the side that is seen, and bends it as if the brightest places stood out by `av_bump`.
+void av_bumped(AV_TABLES, AV_MASK, AV_NOISE, inout FAvSeen s, bool front, float4 shown, float2 uv, float3 from_eye) {
+    float3 n = front ? s.normal : -s.normal;
+    if (av_bump != 0.0) {
+        float2 high = av_bump * (float2(av_pattern(AV_PASS, AV_MASK_PASS, AV_NOISE_PASS, uv + ddx(uv), shown.x, shown.y, shown.w).x,
+            av_pattern(AV_PASS, AV_MASK_PASS, AV_NOISE_PASS, uv + ddy(uv), shown.x, shown.y, shown.w).x) - s.pattern.x);
+        float3 at = av_from_world(from_eye);
+        float3 right = ddx(at);
+        float3 up = ddy(at);
+        float3 a = cross(up, n);
+        float3 b = cross(n, right);
+        float size = dot(right, a);
+        float3 bent = abs(size) * n - sign(size) * (high.x * a + high.y * b);
+        n = dot(bent, bent) > 0.0 ? normalize(bent) : n;
+    }
+    s.normal = n;
+    s.away = 1.0 - abs(dot(n, s.to_eye));
+}
+// The share of the scene behind it that comes through a clear body.
+float3 av_through(FAvSeen s, float3 stain, float rough) {
+    float away = saturate(s.away);
+    // The way through a body is longest in its middle.
+    float3 left = pow(max(stain, 0.001), AV_ON(av_curved) ? 0.4 + 1.6 * (1.0 - away) : 1.0);
+    return av_clear * left * (1.0 - (0.04 + 0.96 * pow(away, 5.0)) * (1.0 - rough));
+}
+// Light comes through a clear body, so only some of its shadow is there.
+float av_shades(float solid, float2 pixel) {
+    int2 cell = (int2)pixel & 3;
+    int2 fine = cell & 1;
+    int2 wide = cell >> 1;
+    float order = (float)(4 * ((fine.x ^ fine.y) * 2 + fine.y) + (wide.x ^ wide.y) * 2 + wide.y);
+    return solid >= 0.5 && (order + 0.5) / 16.0 >= av_clear * 0.85 ? 1.0 : 0.0;
 }

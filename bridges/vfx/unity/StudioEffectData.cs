@@ -21,7 +21,7 @@ namespace AssetStudio
         {
             public string blend, colorBy, mask;
             public int lut;
-            public float edge, rim, roughness, metallic, amount, warp;
+            public float edge, rim, roughness, metallic, clear, bump, amount, warp;
             public float[] noise, scale, flow, sheet;
         }
         [Serializable]
@@ -30,7 +30,7 @@ namespace AssetStudio
             public string layer, type, facing, field, gas;
             public int order, first, frames, count, rows, length, geometry, lines, sets, strips, points, texels, hold, ramp;
             public bool attached, body, curved, relief, shadows;
-            public float param, detail, detailScale, chord, metres, tile;
+            public float param, skin, detail, detailScale, chord, metres, tile;
             public int[] held;
             public float[] normal, drift;
             public Look look;
@@ -71,9 +71,10 @@ namespace AssetStudio
         public Texture2D table, noise;
         public Texture3D lattice;
         public Gas[] gases;
-        public Shader glow, lit, bend, volume;
+        public Shader glow, lit, clear, bend, volume, picture;
 
         Material[][] materials;
+        Material taking;
 
         /// <summary>The material of a layer. All copies of an effect use the same one; what changes goes into property blocks.</summary>
         internal Material MaterialOf(int phase, int draw)
@@ -83,6 +84,12 @@ namespace AssetStudio
             return row[draw] ? row[draw] : row[draw] = Make(header.phases[phase], header.phases[phase].draws[draw]);
         }
 
+        /// <summary>The material that takes the picture of the scene in the built-in pipeline.</summary>
+        internal Material Taking()
+        {
+            return taking ? taking : taking = new Material(picture) { name = "Picture", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3000 };
+        }
+
         internal Texture3D[] FramesOf(string gas)
         {
             return Array.Find(gases, g => g.name == gas).frames;
@@ -90,6 +97,7 @@ namespace AssetStudio
 
         void OnDisable()
         {
+            if (taking) DestroyImmediate(taking);
             if (materials == null) return;
             foreach (var row in materials)
                 if (row != null)
@@ -124,9 +132,10 @@ namespace AssetStudio
         {
             bool gas = draw.type == "volume";
             int blend = gas ? 0 : Place(draw.look.blend, "add", "mix", "lit", "refract");
-            var m = new Material(gas ? volume : blend == 2 ? lit : blend == 3 ? bend : glow) { name = draw.layer, hideFlags = HideFlags.HideAndDontSave };
-            // Draw order follows the list of layers; bending layers read the picture first.
-            m.renderQueue = !gas && blend == 2 ? 2450 : !gas && blend == 3 ? 3000 : 3001 + Mathf.Clamp(draw.order, 0, 127);
+            bool solid = blend == 2 && draw.look.clear == 0;
+            var m = new Material(gas ? volume : solid ? lit : blend == 2 ? clear : blend == 3 ? bend : glow) { name = draw.layer, hideFlags = HideFlags.HideAndDontSave };
+            // Draw order follows the list of layers; clear bodies and bending layers show the solid scene and come before the others.
+            m.renderQueue = solid ? 2450 : blend >= 2 ? 3000 : 3001 + Mathf.Clamp(draw.order, 0, 127);
             m.SetTexture("av_data", table);
             m.SetFloat("av_history_step", header.memory / (StudioEffect.History - 2));
             m.SetFloat("av_row_base", Mathf.Max(0, draw.rows));
@@ -142,6 +151,7 @@ namespace AssetStudio
                 m.SetTexture("av_lattice", lattice);
                 m.SetFloat("av_field", Place(draw.field, "recorded", "ellipsoid", "column", "slab", "torus"));
                 m.SetFloat("av_param", draw.param);
+                m.SetFloat("av_skin", draw.skin);
                 m.SetFloat("av_detail", draw.detail);
                 m.SetFloat("av_detail_scale", draw.detailScale);
                 m.SetVector("av_drift", Four(draw.drift));
@@ -164,6 +174,8 @@ namespace AssetStudio
             m.SetFloat("av_rim", look.rim);
             m.SetFloat("av_roughness", look.roughness);
             m.SetFloat("av_metallic", look.metallic);
+            m.SetFloat("av_clear", look.clear);
+            m.SetFloat("av_bump", look.bump);
             m.SetFloat("av_covers", On(blend == 1));
             bool strip = draw.type == "strips";
             m.SetFloat("av_strips", On(strip));

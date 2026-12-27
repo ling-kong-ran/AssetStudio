@@ -11,6 +11,8 @@ export type Look = {
   rim: number;
   roughness: number;
   metallic: number;
+  clear: number;
+  bump: number;
   noise: [number, number, number, number];
   scale: [number, number];
   flow: [number, number];
@@ -65,6 +67,7 @@ export type VolumeDraw = Table & {
   gasFrames: number;
   field: "recorded" | "ellipsoid" | "column" | "slab" | "torus";
   param: number;
+  skin: number;
   detail: number;
   detailScale: number;
   drift: [number, number, number];

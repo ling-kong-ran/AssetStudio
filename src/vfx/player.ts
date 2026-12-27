@@ -17,6 +17,7 @@ import {
 } from "./effect";
 import { holdGas, type GasSource } from "./gas";
 import {
+  clearHead,
   DATA_WIDTH,
   drawFragment,
   instanceVertex,
@@ -56,7 +57,10 @@ const sceneLight = {
   keyInto: { value: Array.from({ length: KEY_VIEWS }, () => new THREE.Matrix4()) },
   keyTiles: { value: Array.from({ length: KEY_VIEWS }, () => new THREE.Vector4()) },
   keyViews: { value: 0 },
+  grainTurn: { value: 0 },
 };
+/** Gas is looked at in steps that begin elsewhere in every pixel. The layers of one picture (scene/picture) begin them elsewhere again. */
+export const setGrain = (layer: number) => void (sceneLight.grainTurn.value = layer);
 /** The shadow of a lamp as depth seen from it: pictures of growing size around the camera, each in its tile (left, bottom, width, height,
  * as shares) of one texture. `into` leads from the scene to a place in a tile and the depth there. */
 export interface KeyShadow {
@@ -144,11 +148,13 @@ async function lattice(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 /** three's own lit material, with its vertices read from the tables and its colours from the look. */
-function litMaterial(look: Look, uniforms: Uniforms) {
-  const material = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide });
+function litMaterial(look: Look, uniforms: Uniforms, strips: boolean) {
+  const clear = look.clear > 0;
+  // What is behind a clear body is drawn into it, so nothing of it is blended.
+  const material = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide, transparent: clear, forceSinglePass: true });
   const vertex = (source: string, view = "viewMatrix") =>
     source
-      .replace("void main() {", `${litVertexHead}\nvoid main() {\n  readInstance(position, normal, uv);`)
+      .replace("void main() {", `${litVertexHead(strips)}\nvoid main() {\n  ${strips ? "readStrip();" : "readInstance(position, normal, uv);"}`)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = instanceNormal;")
       .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = (viewMatrix * vec4(instanceNormal, 0.)).xyz;")
       .replace("#include <begin_vertex>", "vec3 transformed = instancePoint;")
@@ -161,33 +167,45 @@ function litMaterial(look: Look, uniforms: Uniforms) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = vertex(shader.vertexShader);
     shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", `${litFragmentHead}\nvoid main() {`)
+      .replace("void main() {", `${litFragmentHead}${clear ? clearHead : ""}\nvoid main() {`)
       .replace(
         "#include <color_fragment>",
-        `vec3 worn = pattern();
+        `vec3 worn = pattern(vUv);
   vec4 state = lut(lutBase, 1, vLife);
   float solid = smoothstep(.25, .5, worn.z) * worn.y * state.y * vShow;
   if (solid < .004 + .992 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
   diffuseColor.rgb = paint(worn.x * worn.y);`,
       )
       .replace(
+        "#include <normal_fragment_maps>",
+        "normal = bumped(normal, -vViewPosition, worn.x);",
+      )
+      .replace(
         "#include <emissivemap_fragment>",
         `float away = 1. - abs(dot(normal, normalize(vViewPosition)));
-  totalEmissiveRadiance += diffuseColor.rgb * (state.x + rim * away * away * away) * intensity;`,
+  totalEmissiveRadiance += diffuseColor.rgb * (state.x + rim * away * away * away) * intensity;${clear ? `
+  totalEmissiveRadiance += clear * through(normal, normalize(vViewPosition), diffuseColor.rgb, roughnessFactor, vViewPosition.z);
+  diffuseColor.rgb *= 1. - clear;` : ""}`,
       );
   };
-  material.customProgramCacheKey = () => "effect-lit";
+  material.customProgramCacheKey = () => `effect-lit-${strips}-${clear}`;
   const shadow = <M extends THREE.Material>(m: M) => {
+    Object.assign(m, { defines: { FOR_SHADOW: "" } });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       // For the six looks of a point lamp three.js turns one camera and does not always send its viewMatrix again.
       shader.vertexShader = vertex(shader.vertexShader, "modelViewMatrix * inverse(modelMatrix)");
       shader.fragmentShader = shader.fragmentShader.replace(/void main ?\(\) \{/, `${litFragmentHead}
+uniform float clear;
 void main() {
-  vec3 worn = pattern();
-  if (smoothstep(.25, .5, worn.z) * worn.y * lut(lutBase, 1, vLife).y * vShow < .5) discard;`);
+  vec3 worn = pattern(vUv);
+  if (smoothstep(.25, .5, worn.z) * worn.y * lut(lutBase, 1, vLife).y * vShow < .5) discard;
+  // Light comes through a clear body, so only some of its shadow is there.
+  ivec2 cell = ivec2(gl_FragCoord.xy) & 3, fine = cell & 1, wide = cell >> 1;
+  float order = float(4 * ((fine.x ^ fine.y) * 2 + fine.y) + (wide.x ^ wide.y) * 2 + wide.y);
+  if ((order + .5) / 16. < clear * .85) discard;`);
     };
-    m.customProgramCacheKey = () => "effect-shadow";
+    m.customProgramCacheKey = () => `effect-shadow-${strips}`;
     return m;
   };
   return {
@@ -349,6 +367,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           lattice: { value: cells },
           field: { value: FIELD[draw.field] },
           param: { value: draw.param },
+          skin: { value: draw.skin },
+          scenePicture: { value: null },
           detail: { value: draw.detail },
           detailScale: { value: draw.detailScale },
           drift: { value: draw.drift },
@@ -385,6 +405,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           noiseWarp: { value: look.warp },
           edge: { value: look.edge },
           rim: { value: look.rim },
+          bump: { value: look.bump },
+          clear: { value: look.clear },
           blend: { value: BLEND[look.blend] },
         });
         let geometry: THREE.BufferGeometry;
@@ -419,14 +441,16 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           });
         }
         throwaway.push(geometry);
-        if (look.blend === "lit" && draw.type === "instances") {
-          const lit = litMaterial(look, u);
+        if (look.blend === "lit") {
+          const lit = litMaterial(look, u, draw.type === "strips");
+          if (look.clear) u.scenePicture = { value: null };
           throwaway.push(lit.material, lit.depth, lit.distance);
           mesh = new THREE.Mesh(geometry, lit.material);
           mesh.customDepthMaterial = lit.depth;
           mesh.customDistanceMaterial = lit.distance;
-          mesh.castShadow = draw.facing === "none";
+          mesh.castShadow = draw.type === "strips" || draw.facing === "none";
           mesh.receiveShadow = true;
+          if (look.clear) mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
         } else {
           const bend = look.blend === "refract";
           if (bend) u.scenePicture = { value: null };
@@ -453,7 +477,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         }
       }
       mesh.frustumCulled = false;
-      mesh.renderOrder = draw.type !== "volume" && draw.look.blend === "refract" ? BEND_ORDER : 10 + draw.order;
+      mesh.renderOrder = draw.type !== "volume" && (draw.look.blend === "refract" || draw.look.clear) ? BEND_ORDER : 10 + draw.order;
+      mesh.userData.uniforms = u;
       mesh.userData.layer = draw.layer;
       group.add(mesh);
       const part: Part & { gas?: THREE.Data3DTexture[] } = {

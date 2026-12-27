@@ -197,7 +197,8 @@ private:
 
 	const FStudioEffectDraw& DrawOf(const FPart& Part) const;
 	bool Build();
-	void AddLayer(int32 Phase, int32 Index);
+	/** `bFar`: only the sides of a clear body that turn away from the viewer. */
+	void AddLayer(int32 Phase, int32 Index, bool bFar);
 	void AddLamps(int32 Phase, int32 Index);
 	void Enter(int32 Index, float Clock);
 	void Fly(float Seconds);

@@ -5789,7 +5789,8 @@
   "凹凸": {
     "text": "凹凸",
     "files": [
-      "src/scene/setLabels.ts"
+      "src/scene/setLabels.ts",
+      "src/vfxLabels.ts"
     ]
   },
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": {
@@ -27846,6 +27847,12 @@
     "text": "选颜色",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "透光": {
+    "text": "透光",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "透视": {

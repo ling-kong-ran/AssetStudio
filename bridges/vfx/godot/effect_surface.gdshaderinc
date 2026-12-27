@@ -28,6 +28,7 @@ uniform float noise_amount;
 uniform float noise_warp;
 uniform float edge;
 uniform float rim;
+uniform float bump;
 varying vec4 shown; // age, place along the shape, presence, seed
 varying vec2 at_uv;
 varying vec3 world_point;
@@ -212,9 +213,14 @@ void read_strip(int id, mat4 model, mat4 camera, bool flat_lens, vec3 station,
 	side = len > 0.0000001 ? side / len : camera[0].xyz;
 	point = swept ? at : at + side * (station.z - 0.5) * p.w * size;
 	if (standing || swept) {
-		normal = cross(a1 - a0, side);
+		normal = cross(side, a1 - a0);
 	} else if (facing != 0) {
-		normal = to_eye;
+		// What always turns its width to the viewer is round.
+		normal = to_eye * 0.3 + side * (station.z * 1.9 - 0.95);
+#ifdef FOR_SHADOW
+		// It does not shade itself: a lamp finds it half its width further back.
+		point -= to_eye * 0.5 * p.w * size;
+#endif
 	}
 	state = vec4(life, share, presence(life, lasts), fract(float(id) * 0.618034 + station.x * 0.3819));
 	if (state.z <= 0.0) {
@@ -265,6 +271,19 @@ vec3 pattern(vec2 uv, float life, float along, float seed) {
 	float open = state.w * (1.0 + edge);
 	float cover = smoothstep(worn - edge, worn, order + 0.0001) * (1.0 - smoothstep(open - edge, open, tile > 0.0 ? along : m.g));
 	return vec3(value, cover, drawn);
+}
+// The normal of a surface whose brightest places stand out by `bump`. `at` is the place of the pixel, `value` its pattern.
+vec3 bumped(vec3 n, vec3 at, float value, vec2 uv, float life, float along, float seed) {
+	if (bump == 0.0) {
+		return n;
+	}
+	vec2 high = bump * (vec2(pattern(uv + dFdx(uv), life, along, seed).x, pattern(uv + dFdy(uv), life, along, seed).x) - value);
+	vec3 right = dFdx(at);
+	vec3 up = dFdy(at);
+	vec3 a = cross(up, n);
+	vec3 b = cross(n, right);
+	float size = dot(right, a);
+	return normalize(abs(size) * n - sign(size) * (high.x * a + high.y * b));
 }
 vec3 paint(float value, float life, float along) {
 	return lut(lut_base, 0, color_by == 0 ? life : (color_by == 1 ? value : along)).rgb * tint;

@@ -25,6 +25,8 @@ Shader "AssetStudio/Effect/Bend" {
         [HideInInspector] av_rim ("", Float) = 0
         [HideInInspector] av_roughness ("", Float) = 0
         [HideInInspector] av_metallic ("", Float) = 0
+        [HideInInspector] av_clear ("", Float) = 0
+        [HideInInspector] av_bump ("", Float) = 0
         [HideInInspector] av_covers ("", Float) = 0
         [HideInInspector] av_strips ("", Float) = 0
         [HideInInspector] av_curved ("", Float) = 0

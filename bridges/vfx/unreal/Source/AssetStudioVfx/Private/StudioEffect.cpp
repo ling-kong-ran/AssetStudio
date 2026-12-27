@@ -43,8 +43,8 @@ namespace
 		return FMath::CubicInterp(B, M, C, N, F);
 	}
 
-	bool Bends(const FStudioEffectDraw& Draw) { return Draw.Blends(TEXT("refract")); }
-	bool IsLit(const FStudioEffectDraw& Draw) { return Draw.Blends(TEXT("lit")); }
+	/** Layers with nothing but the solid scene in the picture they show: they come before the others. */
+	bool ComesFirst(const FStudioEffectDraw& Draw) { return Draw.Blends(TEXT("refract")) || Draw.IsClear(); }
 }
 
 // ---------------------------------------------------------------------------------------------- one layer
@@ -867,7 +867,12 @@ bool UStudioEffectComponent::Build()
 		for (int32 i = 0; i < Draws.Num(); ++i)
 		{
 			if (Draws[i].IsLight()) AddLamps(Phase, i);
-			else if (!Draws[i].IsShake()) AddLayer(Phase, i);
+			else if (!Draws[i].IsShake())
+			{
+				// The engine keeps no depth of what is translucent, so a clear body is drawn twice: its far sides, then its near ones over them.
+				if (Draws[i].IsClear()) AddLayer(Phase, i, true);
+				AddLayer(Phase, i, false);
+			}
 		}
 	}
 	bBuilt = true;
@@ -897,16 +902,16 @@ void UStudioEffectComponent::AddLamps(int32 Phase, int32 Index)
 	}
 }
 
-void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index)
+void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index, bool bFar)
 {
 	FPart& Part = Parts.AddDefaulted_GetRef();
 	Part.Phase = PhaseIndex;
 	Part.Draw = Index;
 	const FStudioEffectPhase& Phase = Effect->Header.Phases[PhaseIndex];
 	const FStudioEffectDraw& Draw = DrawOf(Part);
-	const bool bGas = Draw.IsGas(), bStrip = Draw.IsStrip(), bLit = IsLit(Draw), bBends = Bends(Draw);
+	const bool bGas = Draw.IsGas(), bStrip = Draw.IsStrip();
 
-	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(bGas ? Effect->Volume : bLit ? Effect->Lit : bBends ? Effect->Bend : Effect->Glow, this);
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Effect->MaterialOf(Draw), this);
 	Materials.Add(M);
 	M->SetTextureParameterValue(P::Data, Effect->TableTexture());
 	M->SetTextureParameterValue(P::History, HistoryTexture);
@@ -925,7 +930,7 @@ void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index)
 		FLinearColor Drift = Four(Draw.Drift);
 		Drift.A = Draw.Ramp;
 		M->SetVectorParameterValue(P::Drift, Drift);
-		M->SetVectorParameterValue(P::GasMore, FLinearColor(Phase.Loop ? Phase.Frames / float(Effect->Header.Fps) : 0, 0, 0, 0));
+		M->SetVectorParameterValue(P::GasMore, FLinearColor(Phase.Loop ? Phase.Frames / float(Effect->Header.Fps) : 0, Draw.Skin, 0, 0));
 	}
 	else
 	{
@@ -943,6 +948,7 @@ void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index)
 		M->SetVectorParameterValue(P::ScaleFlow, FLinearColor(Look.Scale[0], Look.Scale[1], Look.Flow[0], Look.Flow[1]));
 		M->SetVectorParameterValue(P::Sheet, FLinearColor(Look.Sheet[0], Look.Sheet[1], Look.Sheet[2], On(Look.Blend == TEXT("mix"))));
 		M->SetVectorParameterValue(P::Wear, FLinearColor(Look.Amount, Look.Warp, Look.Edge, Look.Rim));
+		M->SetVectorParameterValue(P::Clear, FLinearColor(Look.Clear, Look.Bump, On(bFar), 0));
 	}
 
 	UStudioEffectLayer* Layer = NewObject<UStudioEffectLayer>(this, NAME_None, RF_Transient);
@@ -952,10 +958,13 @@ void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index)
 	Layer->SetUsingAbsoluteScale(true);
 	Layer->SetStaticMesh(Draw.Mesh);
 	Layer->SetMaterial(0, M);
-	Layer->SetCastShadow(bLit);
-	// Layers of one effect are drawn in the order of the list, what bends the picture first. All of them stand in one
-	// place, so against other things the effect is sorted by its distance.
-	Layer->SetTranslucencySortDistanceOffset(bBends ? 0 : -0.1f * (1 + Draw.Order));
+	Layer->SetCastShadow(Draw.Blends(TEXT("lit")) && !bFar);
+	Layer->bCastShadowAsTwoSided = Draw.IsClear();
+	Layer->bReverseCulling = bFar;
+	// Layers of one effect are drawn in the order of the list. All of them stand in one place, so against other things the
+	// effect is sorted by its distance.
+	const int32 Turn = ComesFirst(Draw) ? 2 * (Phase.Draws.Last().Order - Draw.Order) + (bFar ? 1 : 0) : -1 - Draw.Order;
+	Layer->SetTranslucencySortDistanceOffset(0.1f * Turn);
 	Layer->SetVisibility(false);
 	Layer->RegisterComponent();
 	Made.Add(Layer);

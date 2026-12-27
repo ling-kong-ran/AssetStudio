@@ -38,7 +38,7 @@ static FString Unknown(const TCHAR* What, const FString& Value, std::initializer
 FString UStudioEffectData::Problem() const
 {
 	if (Header.Version != 3) return FString::Printf(TEXT("the player does not know format %d"), Header.Version);
-	if (!Glow || !Lit || !Bend || !Volume) return TEXT("a material is missing, import the effect again");
+	if (!Glow || !Lit || !Clear || !Bend || !Volume || !Skin) return TEXT("a material is missing, import the effect again");
 	for (const FStudioEffectPhase& Phase : Header.Phases)
 	{
 		for (const FStudioEffectDraw& Draw : Phase.Draws)
@@ -57,6 +57,13 @@ FString UStudioEffectData::Problem() const
 		}
 	}
 	return FString();
+}
+
+UMaterialInterface* UStudioEffectData::MaterialOf(const FStudioEffectDraw& Draw) const
+{
+	if (Draw.IsGas()) return Draw.Skin > 0 ? Skin : Volume;
+	if (Draw.IsClear()) return Clear;
+	return Draw.Blends(TEXT("lit")) ? Lit : Draw.Blends(TEXT("refract")) ? Bend : Glow;
 }
 
 static UTexture2D* MakePicture(const FStudioEffectPixels& From, EPixelFormat Format, TextureFilter Filter, TextureAddress Address)

@@ -11,11 +11,24 @@
 #include "AutoLight.cginc"
 #endif
 #include "EffectSurface.hlsl"
-float av_roughness, av_metallic;
+#ifdef AV_CLEAR
+#include "EffectBehind.hlsl"
+#endif
+float av_roughness, av_metallic, av_clear;
 
 struct Solid {
     float3 albedo, glow, normal, to_eye, at; // directions and place in Unity's world
 };
+#ifdef AV_CLEAR
+// What comes through a clear body from the scene behind it.
+float3 through(Lens l, Carried i, float3 normal, float3 to_eye, float3 stain) {
+    float facing = abs(dot(normal, to_eye));
+    // The way through a body is longest in its middle.
+    float3 kept = pow(max(stain, 0.001), AV_ON(av_curved) ? 0.4 + 1.6 * facing : 1.0);
+    float3 seen = behind(clip_of(i.spot), i.clip_at.xy, float2(dot(l.right, normal), dot(l.up, normal)), facing, av_roughness, dot(l.back, l.eye - i.spot));
+    return seen * kept * (1.0 - (0.04 + 0.96 * pow(saturate(1.0 - facing), 5.0)) * (1.0 - av_roughness));
+}
+#endif
 // Drops the pixels that are not there and tells how the others look.
 Solid solid(Carried i, bool front) {
     Lens l = lens_now();
@@ -30,10 +43,26 @@ Solid solid(Carried i, bool front) {
     // Bodies know their inside from their outside; what is laid out anew every frame shows the side that is seen.
     bool body = !AV_ON(av_strips) && AV_INT(av_facing) == 0;
     normal *= (body ? front : dot(normal, to_eye) >= 0.0) ? 1.0 : -1.0;
+    normal = bumped(normal, i, p.x);
     float away = 1.0 - abs(dot(normal, to_eye));
     Solid o;
     o.albedo = paint(p.x * p.y, i.shown.x, i.shown.y);
     o.glow = o.albedo * (state.x + av_rim * away * away * away) * av_intensity;
+#if defined(AV_CLEAR) && defined(AV_SHADOW)
+    // Light comes through a clear body, so only some of its shadow is there.
+    uint2 fine = (uint2)i.clip_at.xy & 1;
+    uint2 wide = ((uint2)i.clip_at.xy >> 1) & 1;
+    float order = (float)(4 * ((fine.x ^ fine.y) * 2 + fine.y) + (wide.x ^ wide.y) * 2 + wide.y);
+    if ((order + 0.5) / 16.0 < av_clear * 0.85) {
+        discard;
+    }
+#elif defined(AV_CLEAR)
+    if (!AV_ON(av_has_picture)) {
+        discard;
+    }
+    o.glow += av_clear * through(l, i, normal, to_eye, o.albedo);
+    o.albedo *= 1.0 - av_clear;
+#endif
 #ifdef UNITY_COLORSPACE_GAMMA
     o.albedo = pow(max(o.albedo, 0.0), 1.0 / 2.2);
     o.glow = pow(max(o.glow, 0.0), 1.0 / 2.2);

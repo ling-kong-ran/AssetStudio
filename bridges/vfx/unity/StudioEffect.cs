@@ -376,7 +376,7 @@ namespace AssetStudio
             settled = false;
             if (stage)
             {
-                EffectCameras.Need(parts.Exists(p => NeedsDepth(p.draw)), parts.Exists(p => Bends(p.draw)), -1);
+                EffectCameras.Need(parts.Exists(p => NeedsDepth(p.draw)), parts.Exists(p => ShowsScene(p.draw)), -1);
                 Discard(stage);
             }
             parts.Clear();
@@ -827,7 +827,11 @@ namespace AssetStudio
         }
 
         // -------------------------------------------------------------------------------------- building
-        static bool Bends(StudioEffectData.Draw draw) { return draw.type != "volume" && draw.type != "light" && draw.look.blend == "refract"; }
+        // Whether a layer draws the scene behind it into itself.
+        static bool ShowsScene(StudioEffectData.Draw draw)
+        {
+            return draw.type == "volume" ? draw.skin > 0 : draw.type != "light" && (draw.look.blend == "refract" || draw.look.clear > 0);
+        }
 
         static bool NeedsDepth(StudioEffectData.Draw draw)
         {
@@ -855,7 +859,7 @@ namespace AssetStudio
                 for (int d = 0; d < draws.Length; d++)
                     if (draws[d].type != "shake") parts.Add(draws[d].type == "light" ? Lamps(p, draws[d]) : Layer(p, d, draws[d]));
             }
-            EffectCameras.Need(parts.Exists(p => NeedsDepth(p.draw)), parts.Exists(p => Bends(p.draw)), 1);
+            EffectCameras.Need(parts.Exists(p => NeedsDepth(p.draw)), parts.Exists(p => ShowsScene(p.draw)), 1);
             Remember(0, 0);
             Show();
             return true;
@@ -887,7 +891,9 @@ namespace AssetStudio
             child.AddComponent<MeshFilter>().sharedMesh = draw.mesh;
             var renderer = child.AddComponent<MeshRenderer>();
             bool lit = draw.type != "volume" && draw.look.blend == "lit";
-            renderer.sharedMaterial = data.MaterialOf(phase, index);
+            // In the built-in pipeline a volume comes too late to take the picture of the scene itself: other layers are in it by then.
+            if (draw.type == "volume" && draw.skin > 0 && !GraphicsSettings.currentRenderPipeline) renderer.sharedMaterials = new[] { data.MaterialOf(phase, index), data.Taking() };
+            else renderer.sharedMaterial = data.MaterialOf(phase, index);
             renderer.shadowCastingMode = lit ? ShadowCastingMode.On : ShadowCastingMode.Off;
             renderer.receiveShadows = lit;
             renderer.lightProbeUsage = lit ? LightProbeUsage.BlendProbes : LightProbeUsage.Off;

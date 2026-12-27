@@ -618,14 +618,15 @@ func _show() -> void:
 		if not node.visible:
 			continue
 		var m: ShaderMaterial = part.material
-		m.set_shader_parameter("frame_a", at.a)
-		m.set_shader_parameter("frame_b", at.b)
-		m.set_shader_parameter("fraction", at.f)
-		m.set_shader_parameter("seconds", at.seconds)
-		m.set_shader_parameter("entered", state.clock)
-		m.set_shader_parameter("left_since", state.left)
-		m.set_shader_parameter("intensity", power)
-		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+		for one: ShaderMaterial in [m, part.shadow] if part.has("shadow") else [m]:
+			one.set_shader_parameter("frame_a", at.a)
+			one.set_shader_parameter("frame_b", at.b)
+			one.set_shader_parameter("fraction", at.f)
+			one.set_shader_parameter("seconds", at.seconds)
+			one.set_shader_parameter("entered", state.clock)
+			one.set_shader_parameter("left_since", state.left)
+			one.set_shader_parameter("intensity", power)
+			one.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		if part.draw.type == "volume":
 			m.set_shader_parameter("key_direction", key[0])
 			m.set_shader_parameter("key_color", key[1])
@@ -758,9 +759,9 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 	var phase: Dictionary = _header.phases[index]
 	var material := ShaderMaterial.new()
 	var folder: String = get_script().resource_path.get_base_dir()
-	var kind := "volume"
+	var kind := "skin" if draw.type == "volume" and draw.skin > 0.0 else "volume"
 	if draw.type != "volume":
-		kind = {"add": "glow", "mix": "glow", "lit": "lit", "refract": "bend"}[draw.look.blend]
+		kind = "clear" if draw.look.clear > 0.0 else {"add": "glow", "mix": "glow", "lit": "lit", "refract": "bend"}[draw.look.blend]
 	material.shader = load(folder.path_join("effect_%s.gdshader" % kind))
 	var set := func(values: Dictionary):
 		for name in values:
@@ -776,7 +777,7 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 	if draw.type == "volume":
 		mesh = BoxMesh.new()
 		set.call({
-			"lattice": data.pictures.lattice, "field": FIELDS[draw.field], "param": draw.param, "detail": draw.detail,
+			"lattice": data.pictures.lattice, "field": FIELDS[draw.field], "param": draw.param, "skin": draw.skin, "detail": draw.detail,
 			"detail_scale": draw.detailScale, "drift": Vector3(draw.drift[0], draw.drift[1], draw.drift[2]),
 			"ramp_base": int(draw.ramp), "loop_seconds": phase.frames / float(_header.fps) if phase.loop else 0.0,
 		})
@@ -790,6 +791,7 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 			"noise_scale": Vector2(look.scale[0], look.scale[1]), "noise_flow": Vector2(look.flow[0], look.flow[1]),
 			"sheet": Vector3(look.sheet[0], look.sheet[1], look.sheet[2]), "noise_amount": look.amount, "noise_warp": look.warp,
 			"edge": look.edge, "rim": look.rim, "roughness": look.roughness, "metallic": look.metallic, "covers": look.blend == "mix",
+			"clear": look.clear, "bump": look.bump,
 		})
 		if draw.type == "strips":
 			mesh = _strips(int(draw.strips), int(draw.points))
@@ -806,8 +808,8 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 				"facing": {"none": 0, "camera": 1, "axis": 2}[draw.facing], "relief": draw.get("relief", false) == true,
 				"curved": draw.curved,
 			})
-	# Draw order follows the list of layers; bending layers read the picture first.
-	material.render_priority = -128 if kind == "bend" else clampi(int(draw.order), 0, 127)
+	# Draw order follows the list of layers; what shows the picture behind it comes first.
+	material.render_priority = -128 if kind in ["bend", "clear"] else clampi(int(draw.order), 0, 127)
 	var many := MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
 	many.use_custom_data = true
@@ -821,10 +823,23 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 	node.multimesh = many
 	node.material_override = material
 	node.custom_aabb = FAR
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind == "lit" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Godot takes no shadow from a material that reads the picture behind it, and that of a ribbon stands elsewhere: a node of
+	# its own throws these.
+	var apart: bool = kind == "clear" or (kind == "lit" and draw.type == "strips")
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind == "lit" and not apart \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visible = false
 	_root.add_child(node)
 	part.node = node
+	if apart:
+		part.shadow = material.duplicate()
+		part.shadow.shader = load(folder.path_join("effect_shadow.gdshader"))
+		var shade := MultiMeshInstance3D.new()
+		shade.multimesh = many
+		shade.material_override = part.shadow
+		shade.custom_aabb = FAR
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		node.add_child(shade)
 	return part
 
 

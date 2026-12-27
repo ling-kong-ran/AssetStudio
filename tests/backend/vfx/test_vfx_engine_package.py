@@ -76,8 +76,11 @@ def test_scene_refers_only_to_packed_files():
 
 def test_unity_brings_every_file_its_player_names():
     names = {Path(name).name for name, _ in native.player("unity")}
-    named = {n for _, source in native.player("unity") for n in re.findall(r'"(Effect\w+\.(?:hlsl|shader))"', source.read_text(encoding="utf-8"))}
+    texts = {Path(name).name: source.read_text(encoding="utf-8") for name, source in native.player("unity")}
+    named = {n for text in texts.values() for n in re.findall(r'"(Effect\w+\.hlsl)"', text)}
+    loaded = {f"{n}.shader" for n in re.findall(r'"(Effect\w+)"', re.search(r"Shaders = \{(.+?)\}", texts["StudioEffectImporter.cs"]).group(1))}
     assert named and named <= names
+    assert loaded == {n for n in names if n.endswith(".shader")}
 
 
 def test_unity_shaders_declare_what_their_materials_are_given():
@@ -88,9 +91,22 @@ def test_unity_shaders_declare_what_their_materials_are_given():
     gas, look = rest.split("return m;", 1)
     given = {part: set(re.findall(r'm\.Set(?:Texture|Float|Vector)\("(\w+)"', text)) for part, text in (("every", every), ("gas", gas), ("look", look))}
     assert all(given.values())
-    for shader, needs in (("Volume", "gas"), ("Glow", "look"), ("Lit", "look"), ("Bend", "look")):
+    for shader, needs in (("Volume", "gas"), ("Glow", "look"), ("Lit", "look"), ("Clear", "look"), ("Bend", "look")):
         declared = set(re.findall(r'^\s*\[HideInInspector\] (\w+) \("', files[f"Effect{shader}.shader"], re.M))
         assert declared == given["every"] | given[needs], shader
+
+
+def test_unity_reads_everything_a_look_is_compiled_to():
+    """Its JSON reader drops what it does not know without a word."""
+    source = next(path for name, path in native.player("unity") if name.endswith("StudioEffectData.cs")).read_text(encoding="utf-8")
+    known = {part: {n.strip() for names in re.findall(r"public (?:string|int|bool|float|Look)(?:\[\])? ([\w, ]+);", source.split(f"class {part}\n")[1].split("}")[0]) for n in names.split(",")}
+             for part in ("Look", "Draw")}
+    draws = [d for name in ("projectile_impact", "melee_slash", "weather") for p in compile_design(item(name)["graph"]).header["phases"] for d in p["draws"]]
+    looks = [d["look"] for d in draws if "look" in d]
+    assert looks and all(set(look) == known["Look"] for look in looks)
+    volumes = [d for d in draws if d["type"] == "volume"]
+    # The size of a recording and its frames stand beside the recording as well, and only the checks of the app ask for the rest.
+    assert volumes and all(set(d) - known["Draw"] <= {"gasFrames", "grid", "size", "intervals"} for d in volumes)
 
 
 def test_unreal_materials_and_player_use_the_same_parameters():
@@ -100,6 +116,31 @@ def test_unreal_materials_and_player_use_the_same_parameters():
     assert names
     used = {part: set(re.findall(r"\bP::(\w+)", files[part])) & names for part in ("StudioEffect.cpp", "StudioEffectMaterials.cpp")}
     assert used["StudioEffect.cpp"] == used["StudioEffectMaterials.cpp"] == names
+
+
+def test_unreal_knows_the_same_parent_materials_everywhere():
+    """A material that is built and not handed on leaves its layers without one."""
+    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in unreal_build.sources(bridge_scripts())}
+    named = set(re.findall(r"UMaterial\* (\w+) = nullptr;", files["StudioEffectMaterials.h"]))
+    data, factory = files["StudioEffectData.cpp"], files["StudioEffectFactory.cpp"]
+    assert named
+    assert named == {n for n, asset in re.findall(r'Out\.(\w+) = Make\(TEXT\("M_StudioEffect(\w+)"\)', files["StudioEffectMaterials.cpp"]) if n == asset}
+    assert named == set(re.findall(r'Category = "Materials"\) TObjectPtr<UMaterialInterface> (\w+);', files["StudioEffectData.h"]))
+    assert named == {a for a, b in re.findall(r"Made->(\w+) = Materials\.(\w+);", factory) if a == b}
+    assert named == {a for a, b in re.findall(r"Data->(\w+) = Made->(\w+);", factory) if a == b and a in named}
+    assert named == set(re.findall(r"!(\w+)", re.search(r"if \((.+)\) return TEXT\(\"a material is missing", data).group(1)))
+    assert named == set(re.findall(r"\b[A-Z][a-z]+\b(?=[ ;])", data.split("::MaterialOf(")[1].split("{", 1)[1].split("}")[0]))
+
+
+def test_unreal_reads_everything_a_look_is_compiled_to():
+    """Its JSON reader drops what it does not know without a word."""
+    source = next(path for name, path in unreal_build.sources(bridge_scripts()) if name.endswith("StudioEffectData.h")).read_text(encoding="utf-8")
+    known = {part: {n.lower() for n in re.findall(r"UPROPERTY\(\) [\w<>]+ (\w+)", source.split(f"struct FStudioEffect{part}\n")[1].split("};")[0])} for part in ("Look", "Draw")}
+    draws = [d for name in ("projectile_impact", "melee_slash", "weather") for p in compile_design(item(name)["graph"]).header["phases"] for d in p["draws"]]
+    looks = [d["look"] for d in draws if "look" in d]
+    assert looks and all({n.lower() for n in look} == known["Look"] for look in looks)
+    volumes = [d for d in draws if d["type"] == "volume"]
+    assert volumes and all(set(d) - {n for n in d if n.lower() in known["Draw"]} <= {"gasFrames", "grid", "size", "intervals"} for d in volumes)
 
 
 def test_unreal_brings_every_shader_file_it_includes():

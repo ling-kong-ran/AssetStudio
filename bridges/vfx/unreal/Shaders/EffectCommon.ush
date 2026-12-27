@@ -54,8 +54,23 @@ FAvLens av_lens(float3 eye) {
     l.up = av_axes_from_world(ResolvedView.ViewUp);
     l.back = -av_axes_from_world(ResolvedView.ViewForward);
     l.eye = av_from_world(eye);
-    l.ortho = ResolvedView.ViewToClip[3][3] > 0.5;
+    // For a shadow the view looks the way of the lamp, but its place is still that of the camera.
+    l.ortho = ResolvedView.ViewToClip[3][3] > 0.5 || GetShadowReplaceState();
     return l;
+}
+
+// The scene behind something clear, looked up in `all` places around the one that is seen through it. Gives the way from the pixel to
+// place `i`, as a share of the screen. `met` is the normal and the metres in front of the camera; `from_eye` leads to the pixel, in Unreal's axes.
+float2 av_behind(float4 met, float3 from_eye, float rough, float2 pixel, int i, int all) {
+    FAvLens l = av_lens(0.0);
+    float3 n = met.xyz;
+    float3 to_eye = l.ortho ? l.back : -normalize(av_axes_from_world(from_eye));
+    float reach = 0.05 * abs(ResolvedView.ViewToClip[1][1]) / (l.ortho ? 1.0 : max(met.w, 0.05));
+    // Straight through the middle, and the more aside the more the surface turns away: by up to a tenth of a metre.
+    float2 way = -clamp(float2(dot(l.right, n), dot(l.up, n)) * (1.0 - abs(dot(n, to_eye))) * 2.0 * reach, -0.12, 0.12);
+    float angle = 2.39996323 * (float)i + 6.2831853 * frac(52.9829 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    way += rough * rough * reach * sqrt(((float)i + 0.5) / (float)all) * float2(cos(angle), sin(angle));
+    return float2(way.x * ResolvedView.ViewSizeAndInvSize.y * ResolvedView.ViewSizeAndInvSize.z, -way.y);
 }
 
 float4 av_texel(AV_TABLES, int i) {
