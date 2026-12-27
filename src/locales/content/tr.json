@@ -200,5 +200,7 @@
   "没有人确认时，检查没通过的步骤自动返工": "Kimse onaylamadığında denetimden geçmeyen adımı otomatik yeniden yapma",
   "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "3B modeller, hareketler, sesler, sahneler ve arayüzler için geçerlidir; efektlerin ayrı bir öğesi vardır. Her seferinde adım yeniden yapılır, zaman ve kota harcar. Kendi istediğin değişiklikler sayılmaz ve sınırsızdır",
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Bir efekt tek görüntülerle denetleniyorsa referansa göre yapılan her değişiklik tek başına geri alınıp bir kez render edilir; onsuz denetimlere daha iyi uyuluyorsa tutulmaz. Süre yetmezse kalan değişiklikler yeniden incelenmez; çalışma günlüğü bunu yazar",
-  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Her seferinde efekt yeniden tasarlanır, önizleme render edilir ve model iki sürümü karşılaştırır; bu dakikalar ve kota harcar. Referans videoyla karşılaştırırken art arda iki sürüm o ana kadarki en iyiyi geçemezse erken durur"
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Her seferinde efekt yeniden tasarlanır, önizleme render edilir ve model iki sürümü karşılaştırır; bu dakikalar ve kota harcar. Referans videoyla karşılaştırırken art arda iki sürüm o ana kadarki en iyiyi geçemezse erken durur",
+  "一段流体录像的画面": "Bir akışkan kaydının kareleri",
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Oynatma sırasında hepsi grafik belleğinde tutulur; her biri en fazla 1,7 MB, 120 kare yaklaşık 200 MB"
 }

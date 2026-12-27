@@ -203,15 +203,16 @@ def test_layers_that_share_a_path_share_its_course():
     assert not np.array_equal(line(draws["main"])[0], line(draws["main"])[1]), "the bolt strikes anew"
 
 
-def test_a_loop_must_hold_its_layers_and_lives():
+def test_a_loop_must_hold_its_layers_and_not_the_lives_of_its_particles():
     g = graph("lasting_aura")
     layer(g, "sigil")["start"] = 5
     with pytest.raises(schema.SpecError, match="sigil"):
         compile_design(g)
     g = graph("lasting_aura")
-    layer(g, "motes")["life"] = [1, 9]
-    with pytest.raises(schema.SpecError, match="life"):
-        compile_design(g)
+    count, turn = layer(g, "motes")["count"], next(p for p in g["design"]["phases"] if p["id"] == layer(g, "motes")["phase"])["frames"]
+    layer(g, "motes")["life"] = 9
+    _, table = rows(compile_design(g), "motes")
+    assert abs((table[..., 3] >= 0).sum(1) - count * 270 / turn).max() <= count, "as many of them are there at any moment as nine seconds hold"
 
 
 def lines(compiled, ident):
@@ -385,7 +386,10 @@ def test_width_height_and_depth_change_each_by_itself():
     def factors(one):
         now = rows(out, one["id"], 28 if one is gas else 12)[1]
         there = plain[one["id"]][..., 8] > 1e-6
-        age = now[..., 3][there]
+        head = rows(out, one["id"], 28 if one is gas else 12)[0]
+        # Of its life in frames: the ages of rows say where its colours are read, and those move so that every key of them is met.
+        life = (head["first"] + np.arange(len(now)) - one["start"]) / one["length"]
+        age = np.where(now[..., 3] >= 0, life[:, None], -1)[there]
         assert np.array_equal(now[..., :8], plain[one["id"]][..., :8]), "where it is and how it is turned stays"
         return age, np.divide(now[..., 8:11][there], plain[one["id"]][..., 8:11][there], where=plain[one["id"]][..., 8:11][there] > 0, out=np.ones((there.sum(), 3)))
 

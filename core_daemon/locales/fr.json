@@ -3250,5 +3250,6 @@
   "能看到物体不止一个面": "Plus d’une face de l’objet est visible",
   "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": "Largeur, hauteur et profondeur sont lues sur les faces visibles. Les faces non visibles sont devinées.",
   "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": "Du texte, un filigrane, un cadre ou des éléments d’interface étrangers à l’objet recouvrent l’image et sont lus comme une partie de l’objet.",
-  "不要盖上文字标注、水印、边框或界面元素": "Pas de légende, de filigrane, de cadre ni d’éléments d’interface sur l’image"
+  "不要盖上文字标注、水印、边框或界面元素": "Pas de légende, de filigrane, de cadre ni d’éléments d’interface sur l’image",
+  "{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到": "{layer} : certaines clés sont trop rapprochées. Un lecteur lit sa durée en {steps} segments ; un changement plus court dure plus longtemps ou ne se voit pas"
 }

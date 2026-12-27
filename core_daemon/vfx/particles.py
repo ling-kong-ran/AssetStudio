@@ -100,12 +100,18 @@ class Sown:
         return (self.axes * leans[:, None, :]).sum(2)
 
 
-def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None, sown=None):
+def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None, sown=None, beside=None, held=0):
     """States by age: dict of arrays [age, particle, ...], plus the age at which each particle first lands. `air_at`: how fast the
-    air moves at these places and frames, where it does not stand still. `sown`: where on a body they start, instead of an area of the layer."""
+    air moves at these places and frames, where it does not stand still. `sown`: where on a body they start, instead of an area of the layer.
+    `beside`: how far the copy of the layer that releases each of them stands from its place. `held`: bytes the effect has already."""
     n = len(births)
-    local, outward = (sown.places, None) if sown else _start(layer["area"], gen, n)
+    if sown:
+        local, outward = sown.places, None
+    else:  # each copy fills the area for itself
+        local, outward = (np.concatenate(parts) for parts in zip(*(_start(layer["area"], gen, layer["count"]) for _ in range(n // layer["count"])))) \
+            if events is None else _start(layer["area"], gen, n)
     life = np.maximum(1, np.round(_span(layer["life"], gen, n) * FPS)).astype(int)
+    fits(f"layers.{layer['id']}.life", (int(life.sum()), 12), held)
     size = _span(layer["size"], gen, n) * scale
     speed = _span(layer["speed"], gen, n)
     leaves = sown is not None and layer["direction"] == "outward"
@@ -118,9 +124,9 @@ def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None, 
     lean = _cone(axis, layer["spread"], gen)
     velocity = sown.outward(lean) * speed[:, None] if leaves else curves.rotate(turn, lean * speed[:, None])
     start = local if sown else curves.rotate(turn, local * scale[:, None])
-    base = origin if events is None else events
     attached = layer["attached"]
-    p = start + (0 if attached else base)
+    base = (np.zeros((n, 3)) if attached else origin if events is None else events) + (0 if beside is None else beside)
+    p = start + base
     streams = curves.swirl_streams(gen)
     draw = layer["draw"]
     spin = np.radians(_span(draw["spin"], gen, n)) if draw["type"] == "solid" else np.zeros(n)
@@ -155,7 +161,7 @@ def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None, 
                 a += np.asarray(wind, float)
             q = p
             if whirl:
-                rel = p - (0 if attached else base)
+                rel = p - base
                 flat = rel * [1, 0, 1]
                 r = np.linalg.norm(flat, axis=1, keepdims=True)
                 a -= whirl["pull"] * flat / np.maximum(r, 1e-6)
@@ -165,7 +171,7 @@ def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None, 
             if whirl:
                 # The orbit is a direct turn about the axis: it neither gains nor loses radius.
                 ang = np.where(resting, 0, whirl["spin"] / np.maximum(r[:, 0], 0.15) * dt)
-                rel = q - (0 if attached else base)
+                rel = q - base
                 c, s = np.cos(ang), np.sin(ang)
                 q = q + np.stack([c * rel[:, 0] + s * rel[:, 2] - rel[:, 0], np.zeros(n), -s * rel[:, 0] + c * rel[:, 2] - rel[:, 2]], 1)
             if collide:
@@ -221,6 +227,30 @@ def births_of(layer, begin, gen, events):
     return events["frame"][owner] + late, owner
 
 
+def alive_at(frame, births, life, end=None):
+    """The particles that are there in a frame of a phase, and how old each of them is. In a loop, whose length `end` is, one that lives
+    longer than a turn is there once for every turn it is under way."""
+    who = np.arange(len(births))
+    if end is None:
+        age, turn = frame - births, np.zeros(len(births), int)
+    else:
+        turns = np.floor_divide(life, end) + 1
+        who = np.repeat(who, turns)
+        turn = np.arange(len(who)) - np.repeat(np.cumsum(turns) - turns, turns)
+        age = (frame - births[who]) % end + turn * end
+    there = (age >= 0) & (age <= life[who])
+    return who[there], age[there], turn[there]
+
+
+def rows_of(births, life, phase):
+    """Where the particles of a layer stand in a table: the row of each one in its first turn, how many rows there are, first and last frame."""
+    if phase["loop"]:
+        turns = np.floor_divide(life, phase["frames"]) + 1
+        return np.cumsum(turns) - turns, int(turns.sum()), 0, phase["frames"] - 1
+    whole = np.floor(births).astype(int)
+    return *slots(whole, life), int(max(0, whole.min())), int((whole + life).max() + 1)
+
+
 def slots(births, life):
     """Give particles whose lives do not overlap the same row, so tables hold only what is alive at once."""
     free, busy, rows, count = [], [], np.empty(len(births), int), 0
@@ -257,17 +287,10 @@ def table(layer, sim, phase, gen, follow=None, held=0):
     Of particles that start on a body, which stands elsewhere in the game, rows of 16: the position is counted from where the particle
     started and leaves out how far it has gone in its own start direction; that is in 12, and in 13 the number of the particle. A streak
     has its speed where the turn is, xyz along the axes of the effect and w in its own start direction, and its length at rest."""
-    loop, end = phase["loop"], phase["frames"]
+    end = phase["frames"] if phase["loop"] else None
     births, life = sim["births"], sim["life"]
     n = len(births)
-    whole = np.floor(births).astype(int)
-    if loop:
-        row, count = np.arange(n), n
-        first, last = 0, end - 1
-    else:
-        row, count = slots(whole, life)
-        first = int(max(0, whole.min()))
-        last = int((whole + life).max() + 1)
+    row, count, first, last = rows_of(births, life, phase)
     sown = sim.get("sown")
     shape = last - first + 1, count, 16 if sown else 12
     fits(f"layers.{layer['id']}.count", shape, held)
@@ -277,25 +300,22 @@ def table(layer, sim, phase, gen, follow=None, held=0):
     draw = layer["draw"]
     turn = np.radians(_span(draw["turn"], gen, n)) if draw["type"] == "sprite" else None
     angle = gen.uniform(0, 2 * np.pi, n) if turn is not None else None
-    who = np.arange(n)
     for f in range(first, last + 1):
         # Positions at the exact age, between two whole frames of the simulation.
-        age = (f - births) % end if loop else f - births
-        alive = (age >= 0) & (age <= life)
-        i = who[alive]
+        i, age, turns = alive_at(f, births, life, end)
         if not len(i):
             continue
-        lo = np.floor(age[i]).astype(int)
+        lo = np.floor(age).astype(int)
         hi = np.minimum(lo + 1, len(sim["p"]) - 1)
-        w = (age[i] - lo)[:, None]
+        w = (age - lo)[:, None]
         p = sim["p"][lo, i] * (1 - w) + sim["p"][hi, i] * w
         v = sim["v"][lo, i] * (1 - w) + sim["v"][hi, i] * w
         if follow is not None:
-            p = p + follow[f]
-        u = age[i] / np.maximum(life[i], 1)
+            p = p + follow(np.full(len(i), float(f)), i)
+        u = age / np.maximum(life[i], 1)
         size = sim["size"][i] * curves.curve(layer["grow"], u)
         r = rows[f - first]
-        at = row[i]
+        at = row[i] + turns
         if sown:
             far, quick = (sim[key][lo, i] * (1 - w[:, 0]) + sim[key][hi, i] * w[:, 0] for key in ("far", "quick"))
             heading = sim["heading"][i]
@@ -303,7 +323,7 @@ def table(layer, sim, phase, gen, follow=None, held=0):
             r[at, 12], r[at, 13] = far, i
         r[at, :3], r[at, 3], r[at, 11] = p, np.minimum(u, 1), life[i] / FPS
         if draw["type"] == "sprite":
-            a = angle[i] + turn[i] * age[i] / FPS
+            a = angle[i] + turn[i] * age / FPS
             r[at, 6], r[at, 7] = np.sin(a / 2), np.cos(a / 2)
             r[at, 4:6] = 0
             r[at, 8:11] = size[:, None]
@@ -332,50 +352,58 @@ def table(layer, sim, phase, gen, follow=None, held=0):
     return rows, first
 
 
-def trails(layer, sim, phase, gen, follow=None, points=12, held=0):
+def trail_points(layer, sim, least=12):
+    """How many points a trail needs for the ways these particles take: as few as `least` where they are nearly straight, and one for
+    every frame, which is all that is known of a way, where they are bent."""
+    memory, p = layer["trail"]["length"] * FPS, sim["p"]
+    most = max(least, math.ceil(min(memory, len(p) - 1)) + 1)
+    broad = np.maximum(np.median(sim["size"]) * curves.highest(layer["grow"]) * curves.highest(layer["trail"]["width"]), 1e-3)
+    points = least
+    while points < most:
+        # How far a way leaves the straight line between two points of the trail, half way from one to the next.
+        half = max(1, round(memory / (points - 1) / 2))
+        ages = np.arange(half, len(p) - half)
+        gap = np.linalg.norm(p[ages] - (p[ages - half] + p[ages + half]) / 2, axis=2)[ages[:, None] + half <= sim["life"]]
+        if not len(gap) or np.percentile(gap, 95) <= broad / 10:
+            break
+        points = min(most, 2 * points)
+    return points
+
+
+def trails(layer, sim, phase, gen, follow=None, held=0):
     """Ribbons over each particle's recent path: rows [frame, slot, points, 8]: position, width, share, age 0..1 (-1 not alive),
     lifetime in seconds, and how many seconds ago the effect's own place counts for this point."""
-    loop, end = phase["loop"], phase["frames"]
+    end = phase["frames"] if phase["loop"] else None
     births, life = sim["births"], sim["life"]
-    n = len(births)
-    memory = layer["trail"]["length"] * FPS
-    whole = np.floor(births).astype(int)
-    if loop:
-        row, count, first, last = np.arange(n), n, 0, end - 1
-    else:
-        row, count = slots(whole, life)
-        first, last = int(max(0, whole.min())), int((whole + life).max() + 1)
+    memory, wide = layer["trail"]["length"] * FPS, layer["trail"]["width"]
+    points = trail_points(layer, sim)
+    row, count, first, last = rows_of(births, life, phase)
     fits(f"layers.{layer['id']}.trail", (last - first + 1, count, points, 8), held)
     rows = np.zeros((last - first + 1, count, points, 8), "f4")
     rows[..., 5] = -1
     share = np.linspace(0, 1, points)
-    who = np.arange(n)
+    narrows = curves.curve(wide, share) if isinstance(wide, list) else wide * (1 - 0.85 * share)
     for f in range(first, last + 1):
-        age = (f - births) % end if loop else f - births
-        alive = (age >= 0) & (age <= life)
-        i = who[alive]
+        i, age, turns = alive_at(f, births, life, end)
         if not len(i):
             continue
-        back = np.maximum(age[i][:, None] - memory * share[None, :], 0)
+        back = np.maximum(age[:, None] - memory * share[None, :], 0)
         lo = np.floor(back).astype(int)
         hi = np.minimum(lo + 1, len(sim["p"]) - 1)
         w = (back - lo)[..., None]
         p = sim["p"][lo, i[:, None]] * (1 - w) + sim["p"][hi, i[:, None]] * w
-        ago = age[i][:, None] - back
+        ago = age[:, None] - back
         if follow is not None:
-            then = np.mod(f - ago, end) if loop else np.clip(f - ago, 0, len(follow) - 1)
-            k = np.minimum(np.floor(then).astype(int), len(follow) - 1)
-            later = np.mod(k + 1, end) if loop else np.minimum(k + 1, len(follow) - 1)
-            p = p + follow[k] + (follow[later] - follow[k]) * (then - k)[..., None]
-        u = age[i] / np.maximum(life[i], 1)
-        size = sim["size"][i] * curves.curve(layer["grow"], u) * layer["trail"]["width"]
+            p = p + follow((f - ago).ravel(), np.repeat(i, points)).reshape(p.shape)
+        u = age / np.maximum(life[i], 1)
+        size = sim["size"][i] * curves.curve(layer["grow"], u)
         r = rows[f - first]
-        at = row[i]
+        at = row[i] + turns
         r[at, :, :3] = p
-        r[at, :, 3] = size[:, None] * (1 - 0.85 * share)[None, :]
+        r[at, :, 3] = size[:, None] * narrows[None, :]
         r[at, :, 4] = 1 - share
         r[at, :, 5] = u[:, None]
         r[at, :, 6] = life[i][:, None] / FPS
         # What stays behind keeps the place of its birth; what moves along was wherever the effect was at that moment.
-        r[at, :, 7] = (age[i][:, None] if follow is None else ago) / FPS
+        r[at, :, 7] = (age[:, None] if follow is None else ago) / FPS
     return rows, first

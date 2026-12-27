@@ -91,11 +91,11 @@ def _grid_faces(rows, cols):
 def _revolve(s):
     profile = np.array(s["profile"], float)
     if s["smooth"]:
-        profile = spline(np.c_[profile, np.zeros(len(profile))], True, n=max(24, 4 * len(profile)))[0][:, :2]
+        profile = spline(np.c_[profile, np.zeros(len(profile))], True, 24)[0][:, :2]
         profile[:, 0] = np.maximum(profile[:, 0], 0)
     # Even spacing along the outline keeps twists and scrolling pictures undistorted.
     step = np.r_[0, np.cumsum(np.linalg.norm(np.diff(profile, axis=0), axis=1))]
-    n = max(len(profile), 2 if not s["twist"] and not s["smooth"] else 24)
+    n = max(len(profile), 2 if not s["twist"] and not s["smooth"] else 24, int(np.ceil(abs(s["twist"]) / TURN)) + 1)
     at = np.unique(np.r_[np.linspace(0, step[-1], n), step])
     ring = np.stack([np.interp(at, step, profile[:, i]) for i in range(2)], 1)
     v = at / max(step[-1], 1e-9)
@@ -109,19 +109,28 @@ def _revolve(s):
     return p, _smooth_normals(p, faces), uv, faces.ravel()
 
 
-def spline(points, smooth, step=0.0, n=None):
-    """Even samples of a polyline or Catmull-Rom curve, and their distance share 0..1."""
+TURN = 7.5  # degrees between two places of what turns
+
+
+def spline(points, smooth, n, also=()):
+    """Places along a polyline or a Catmull-Rom curve, and their share of the way, 0..1: the given points themselves, the shares of
+    `also`, and between them as many more as it takes for `n` even steps, four on every piece of a curve."""
     p = np.array(points, float)
+    each = 1
     if smooth and len(p) > 2:
+        each = 16
         q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
-        t = np.linspace(0, 1, 17)[:-1, None]
+        t = np.linspace(0, 1, each + 1)[:-1, None]
         parts = [0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (3 * (b - c) + d - a) * t ** 3)
                  for a, b, c, d in zip(q, q[1:], q[2:], q[3:])]
         p = np.vstack([*parts, p[-1:]])
     dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
-    n = n or max(2, len(p))
-    at = np.linspace(0, dist[-1], n)
-    return np.stack([np.interp(at, dist, p[:, i]) for i in range(3)], 1), np.linspace(0, 1, n)
+    marks = np.unique(np.r_[dist[::each], np.asarray(also, float) * dist[-1]])
+    marks = marks[np.r_[True, np.diff(marks) > 1e-6 * max(dist[-1], 1e-9)]]
+    marks[-1] = dist[-1]
+    steps = np.maximum(np.ceil(np.diff(marks) / max(dist[-1], 1e-9) * (n - 1) - 1e-6), min(each, 4)).astype(int)
+    at = np.concatenate([*(np.linspace(a, b, k, endpoint=False) for a, b, k in zip(marks, marks[1:], steps)), [dist[-1]]])
+    return np.stack([np.interp(at, dist, p[:, i]) for i in range(3)], 1), at / dist[-1] if dist[-1] else np.linspace(0, 1, len(at))
 
 
 def frames_along(p):
@@ -141,7 +150,7 @@ def frames_along(p):
 
 
 def _tube(s):
-    p, v = spline(s["path"], True, n=max(16, 8 * len(s["path"])))
+    p, v = spline(s["path"], True, 8 * len(s["path"]), curves.times(s["width"]))
     _, side, up = frames_along(p)
     w = curves.curve(s["width"], v) / 2
     u = np.linspace(0, 1, s["sides"] + 1)
@@ -152,30 +161,103 @@ def _tube(s):
     return q, _smooth_normals(q, faces), np.stack([np.tile(u, len(v)), np.repeat(v, len(u))], 1), faces.ravel()
 
 
+def _middle(p):
+    """The middle of an outline when every point of it is seen from there: one that winds around it once, always the same way."""
+    centre = p.mean(0)
+    a, b = p - centre, np.roll(p, -1, 0) - centre
+    across = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+    around = np.arctan2(across, (a * b).sum(1))
+    return centre if (across > 0).all() and around.sum() < 7 else None
+
+
+def _section(p):
+    """An outline of any shape as the area inside it. Where its sides cross, all of its parts are filled."""
+    import manifold3d
+
+    return manifold3d.CrossSection([p], manifold3d.FillRule.NonZero)
+
+
+def outlines(points):
+    """The closed lines around the area of an outline, empty when it has none."""
+    p = np.array(points, float)
+    size = max(np.ptp(p, axis=0).max(), 1e-9)
+    return _section((p - p.min(0)) / size * 1000).to_polygons()
+
+
 def _plate(s):
-    """A flat outline with thickness. It has to be star shaped around its middle."""
+    """A flat outline with thickness. The bevel rises from its border; where every point is seen from the middle it ends in one."""
     p = np.array(s["outline"], float)
     area = 0.5 * np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])
     if area < 0:
         p = p[::-1]
-    centre = p.mean(0)
-    inner = centre + (p - centre) * (1 - 0.999 * s["bevel"])
-    half = s["thickness"] / 2
-    n = len(p)
-    rim = half * (1 - s["bevel"])
-    verts = np.vstack([np.c_[p, np.full(n, rim)], np.c_[inner, np.full(n, half)], np.c_[p, np.full(n, -rim)], np.c_[inner, np.full(n, -half)],
-                       [[*centre, half], [*centre, -half]]])
-    faces = []
-    for i in range(n):
-        j = (i + 1) % n
-        faces += [(i, j, n + j), (i, n + j, n + i), (n + i, n + j, 4 * n)]
-        faces += [(2 * n + j, 2 * n + i, 3 * n + i), (2 * n + j, 3 * n + i, 3 * n + j), (3 * n + j, 3 * n + i, 4 * n + 1)]
-        if rim > 1e-9:
-            faces += [(2 * n + i, 2 * n + j, j), (2 * n + i, j, i)]
-    faces = np.array(faces)
+    centre, half = _middle(p), s["thickness"] / 2
+    if centre is None:
+        verts, faces = _roofed(p, half, s["bevel"])
+    else:
+        inner = centre + (p - centre) * (1 - 0.999 * s["bevel"])
+        n = len(p)
+        rim = half * (1 - s["bevel"])
+        verts = np.vstack([np.c_[p, np.full(n, rim)], np.c_[inner, np.full(n, half)], np.c_[p, np.full(n, -rim)], np.c_[inner, np.full(n, -half)],
+                           [[*centre, half], [*centre, -half]]])
+        faces = []
+        for i in range(n):
+            j = (i + 1) % n
+            faces += [(i, j, n + j), (i, n + j, n + i), (n + i, n + j, 4 * n)]
+            faces += [(2 * n + j, 2 * n + i, 3 * n + i), (2 * n + j, 3 * n + i, 3 * n + j), (3 * n + j, 3 * n + i, 4 * n + 1)]
+            if rim > 1e-9:
+                faces += [(2 * n + i, 2 * n + j, j), (2 * n + i, j, i)]
+        faces = np.array(faces)
     lo, hi = p.min(0), p.max(0)
     uv = (verts[:, :2] - lo) / np.maximum(hi - lo, 1e-9)
     return _faceted(verts, faces, uv)
+
+
+def _roofed(p, half, bevel, steps=12):
+    """The same for an outline of any other shape: the bevel is as high as a place is far from the nearest side, in `steps` lines around it."""
+    import manifold3d
+
+    low, size = p.min(0), max(np.ptp(p, axis=0).max(), 1e-9) / 1000  # the library counts in whole parts of a unit
+    whole = _section((p - low) / size)
+
+    def inside(far):
+        return whole.offset(-far, manifold3d.JoinType.Miter, 2.0).to_polygons() if far else whole.to_polygons()
+
+    near, deep = 0.0, 500.0
+    for _ in range(24):  # how far the place farthest from every side is from them
+        middle = (near + deep) / 2
+        near, deep = (middle, deep) if inside(middle) else (near, middle)
+    lines = [inside(near * bevel * k / steps) for k in range(steps + 1)] if bevel else [inside(0)]
+    verts, faces, count = [], [], 0
+    for k, (outer, inner) in enumerate(zip(lines, [*lines[1:], []])):
+        rings = [*outer, *(ring[::-1] for ring in inner)]
+        high = [half * (1 - bevel + bevel * k / steps)] * len(outer) + [half * (1 - bevel + bevel * (k + 1) / steps)] * len(inner)
+        flat = np.concatenate(rings)
+        top = np.c_[flat * size + low, np.repeat(high, [len(ring) for ring in rings])]
+        cut = np.asarray(manifold3d.triangulate(rings))
+        verts += [top, top * [1, 1, -1]]
+        faces += [cut + count, cut[:, ::-1] + count + len(top)]
+        if k == 0 and bevel < 1:
+            at = 0
+            for ring in outer:
+                i = np.arange(len(ring)) + at
+                j, below = np.roll(i, -1), len(top)
+                faces += [np.stack([i + below, j + below, j], 1) + count, np.stack([i + below, j, i], 1) + count]
+                at += len(ring)
+        count += 2 * len(top)
+    return np.concatenate(verts), np.concatenate(faces)
+
+
+def corners(shape):
+    """About how many corners a shape will have, before it is built."""
+    kind = shape["type"]
+    if kind == "chunk":
+        return 60 * 4 ** min(shape["detail"], 60)
+    if kind == "tube":
+        return 8 * len(shape["path"]) * (shape["sides"] + 1)
+    if kind == "revolve":
+        rings = max(24, (4 if shape["smooth"] else 1) * len(shape["profile"]), abs(shape["twist"]) / TURN)
+        return int(rings * (shape["sides"] + 1) * (1 if shape["smooth"] else 6))
+    return 24 * len(shape["outline"]) if kind == "plate" else 0
 
 
 # A person who stands upright, in metres: lines with a thickness around them, each from one end to the other.

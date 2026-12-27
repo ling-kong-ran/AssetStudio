@@ -200,5 +200,7 @@
   "没有人确认时，检查没通过的步骤自动返工": "Refazer automaticamente uma etapa reprovada na verificação, sem confirmação",
   "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Vale para modelos 3D, movimentos, sons, cenas e interfaces; os efeitos têm item próprio. Cada vez refaz a etapa, o que leva tempo e cota. As mudanças que você mesmo pede não contam e não têm limite",
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Quando um efeito é verificado com imagens estáticas, cada alteração feita conforme a referência é retirada sozinha e renderizada uma vez; não fica se as verificações forem mais bem atendidas sem ela. Se faltar tempo, as alterações restantes não são mais conferidas; o registro informa isso",
-  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "A cada vez o efeito é redesenhado, a prévia é renderizada e o modelo compara as duas versões, o que leva minutos e consome cota. Na comparação com um vídeo de referência, para antes se duas versões seguidas não superarem a melhor até então"
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "A cada vez o efeito é redesenhado, a prévia é renderizada e o modelo compara as duas versões, o que leva minutos e consome cota. Na comparação com um vídeo de referência, para antes se duas versões seguidas não superarem a melhor até então",
+  "一段流体录像的画面": "Imagens de uma gravação de fluido",
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Durante a reprodução, todas ficam na memória de vídeo, até 1,7 MB cada, cerca de 200 MB para 120"
 }

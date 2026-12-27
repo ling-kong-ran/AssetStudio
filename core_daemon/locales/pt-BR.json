@@ -3250,5 +3250,6 @@
   "能看到物体不止一个面": "Mais de um lado do objeto aparece",
   "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": "Largura, altura e profundidade são lidas dos lados visíveis. Os lados que não aparecem são deduzidos.",
   "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": "Há texto, marca-d’água, moldura ou elementos de interface que não pertencem ao objeto sobre a imagem, e eles são lidos como parte dele.",
-  "不要盖上文字标注、水印、边框或界面元素": "Sem legendas, marcas-d’água, molduras ou elementos de interface sobre a imagem"
+  "不要盖上文字标注、水印、边框或界面元素": "Sem legendas, marcas-d’água, molduras ou elementos de interface sobre a imagem",
+  "{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到": "{layer}: algumas chaves estão próximas demais. O player lê a duração em {steps} trechos; uma mudança mais curta dura mais ou não aparece"
 }

@@ -39,20 +39,20 @@ const sizeOf = (value: number, least: number) => Math.floor(Math.log10(Math.max(
  * anywhere between thousandths and thousands: five digits are shown, and a step is a tenth of the value's own size.
  */
 export function Num({ value, onChange, label, min, max, whole, unit, axis, wrong }: {
-  value: unknown; onChange: Change; label: string; min: number; max: number; whole?: boolean; unit?: string; axis?: "x" | "y" | "z"; wrong?: boolean;
+  value: unknown; onChange: Change; label: string; min?: number; max?: number; whole?: boolean; unit?: string; axis?: "x" | "y" | "z"; wrong?: boolean;
 }) {
   const { disabled } = useForm();
   const number = isNumber(value) ? value : undefined, size = number ?? 0;
   return (
     <NumField label={label} compact late lateDrag trim value={number} min={min} max={max} unit={unit} axis={axis} disabled={disabled} invalid={wrong}
       digits={whole ? 0 : Math.max(0, 4 - sizeOf(size, 0.0001))} step={whole ? 1 : 10 ** (sizeOf(size, 0.05) - 1)}
-      placeholder={`${min}…${max}`} onChange={onChange} onClear={() => onChange(null)} />
+      placeholder={min === undefined && max === undefined ? undefined : `${min ?? ""}…${max ?? ""}`} onChange={onChange} onClear={() => onChange(null)} />
   );
 }
 
 const AXES = ["x", "y", "z"] as const;
 function Vec({ value, size, onChange, label, min, max, unit, axes = size === 3, wrong }: {
-  value: unknown; size: number; onChange: Change; label: string; min: number; max: number; unit?: string; axes?: boolean; wrong?: boolean;
+  value: unknown; size: number; onChange: Change; label: string; min?: number; max?: number; unit?: string; axes?: boolean; wrong?: boolean;
 }) {
   const row = Array.isArray(value) ? value : [];
   return (
@@ -67,7 +67,7 @@ function Vec({ value, size, onChange, label, min, max, unit, axes = size === 3, 
 }
 
 function CurveKeys({ keys, onChange, label, min, max, unit }: {
-  keys: CurveKey[]; onChange: (keys: CurveKey[]) => void; label: string; min: number; max: number; unit?: string;
+  keys: CurveKey[]; onChange: (keys: CurveKey[]) => void; label: string; min?: number; max?: number; unit?: string;
 }) {
   const t = useT();
   const { disabled } = useForm();
@@ -75,7 +75,7 @@ function CurveKeys({ keys, onChange, label, min, max, unit }: {
   const at = Math.min(picked, keys.length - 1);
   return (
     <div className="vfx-curve">
-      <CurvePlot keys={keys} label={label} min={min} max={max} disabled={disabled} picked={at} onPick={setPicked} onChange={onChange} />
+      <CurvePlot keys={keys} label={label} min={min ?? -Infinity} max={max ?? Infinity} disabled={disabled} picked={at} onPick={setPicked} onChange={onChange} />
       <div className="vfx-curve-values">
         <Num label={t("时间")} min={at ? tidy(keys[at - 1][0] * 100 + 0.5) : 0} max={at < keys.length - 1 ? tidy(keys[at + 1][0] * 100 - 0.5) : 100} unit="%"
           value={tidy(keys[at][0] * 100)} onChange={(v) => isNumber(v) && onChange(keys.map((k, n) => (n === at ? [tidy(v / 100), k[1]] : k)))} />
@@ -188,7 +188,7 @@ function PointRows({ value, spec, label, onChange }: { value: unknown; spec: Ext
             onClick={() => onChange(points.filter((_, j) => j !== i))}><X className="i" /></button>
         </div>
       ))}
-      <button type="button" className="btn btn-quiet has-icon" disabled={disabled || points.length >= spec.most}
+      <button type="button" className="btn btn-quiet has-icon" disabled={disabled || points.length >= (spec.most ?? Infinity)}
         onClick={() => onChange([...points, structuredClone(points[points.length - 1]) ?? Array(spec.size).fill(null)])}><Plus className="i" />{t("加一个点")}</button>
     </div>
   );
@@ -328,7 +328,7 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
                 onChange={(next) => onChange(items.map((x, j) => (j === i ? next : x)))} />
             </Block>
           ))}
-          <button type="button" className="btn btn-quiet has-icon" disabled={disabled || items.length >= spec.most}
+          <button type="button" className="btn btn-quiet has-icon" disabled={disabled || items.length >= (spec.most ?? Infinity)}
             onClick={() => onChange([...items, structuredClone(items[items.length - 1]) ?? {}])}><Plus className="i" />{t("加一项")}</button>
         </Block>
       );

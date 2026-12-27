@@ -4648,5 +4648,6 @@
   "由游戏给出的模型，例如角色或道具。形体图层可以贴在它的表面，粒子可以从它的表面出发。这里写的形体和运动只用于预览。": "Models that the game provides, such as a character or a prop. Shape layers can lie on their surface, and particles can start from it. The shape and movement set here are only for the preview.",
   "第二种成分": "Second substance",
   "随时间的多少": "Amount over time",
-  "正在准备流体，第一次模拟需要几秒到几分钟": "Preparing the fluid; the first simulation takes a few seconds to a few minutes"
+  "正在准备流体，第一次模拟需要几秒到几分钟": "Preparing the fluid; the first simulation takes a few seconds to a few minutes",
+  "录像画面数": "Recorded pictures"
 }

@@ -63,6 +63,7 @@ def track(lo, hi, size, help, unit="", **k):
 
 
 def vector(lo, hi, size, help, unit="", **k):
+    """`whole`: whole numbers only. `rising`: the second is not below the first."""
     return dict(type="vector", min=lo, max=hi, size=size, help=help, unit=unit, **k)
 
 
@@ -101,6 +102,7 @@ def fields_of(spec, row):
 
 
 def points(size, least, most, lo, hi, help, unit="", **k):
+    """`most` None: as many as wanted."""
     return dict(type="points", size=size, least=least, most=most, min=lo, max=hi, help=help, unit=unit, **k)
 
 
@@ -196,7 +198,7 @@ def check(value, spec, path, ctx):
         if not isinstance(value, list) or len(value) != spec["size"]:
             fail(path, f"需要 {spec['size']} 个数字")
         for i, v in enumerate(value):
-            real(v, spec["min"], spec["max"], f"{path}[{i}]")
+            real(v, spec["min"], spec["max"], f"{path}[{i}]", spec.get("whole", False))
         if spec.get("rising") and value[0] > value[1]:
             fail(path, tr("起点不能大于终点"))
     elif kind == "range":
@@ -242,8 +244,8 @@ def check(value, spec, path, ctx):
             if len(key) != 2 or not isinstance(key[1], str) or not HEX.fullmatch(key[1]):
                 fail(f"{path}[{i}]", "颜色写成 [位置, \"#rrggbb\"]")
     elif kind == "points":
-        if not isinstance(value, list) or not spec["least"] <= len(value) <= spec["most"]:
-            fail(path, f"需要 {spec['least']} 到 {spec['most']} 个点")
+        if not isinstance(value, list) or not (spec["least"] <= len(value) and within(len(value), spec)):
+            fail(path, f"需要 {spec['least']} 到 {spec['most']} 个点" if spec["most"] else f"需要至少 {spec['least']} 个点")
         for i, p in enumerate(value):
             check(p, dict(type="vector", min=spec["min"], max=spec["max"], size=spec["size"]), f"{path}[{i}]", ctx)
     elif kind == "rows":
@@ -308,9 +310,10 @@ def words(spec, depth):
     if kind in ("number", "integer", "curve", "range"):
         return f"{'span' if kind == 'range' else kind} {limits(spec)}{note}"
     if kind in ("track", "vector"):
-        return f"{kind}{spec['size'] if spec['size'] > 1 else ''} {limits(spec)}{note}"
+        return f"{kind}{spec['size'] if spec['size'] > 1 else ''} {'of whole numbers ' if spec.get('whole') else ''}{limits(spec)}{note}"
     if kind == "points":
-        return f"points{spec['size']} {spec['least']}..{spec['most']} of them, {limits(spec)}{note}"
+        many = f"{spec['least']} or more" if spec["most"] is None else f"{spec['least']}..{spec['most']}"
+        return f"points{spec['size']}, {many} of them, {limits(spec)}{note}"
     if kind == "choice":
         return " | ".join(f'"{o}"' for o in spec["options"]) + note
     if kind == "text":

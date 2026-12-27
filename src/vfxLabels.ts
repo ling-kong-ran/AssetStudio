@@ -148,6 +148,7 @@ const FIELDS: Record<string, () => string> = {
   top: () => t("顶部宽度"),
   falloff: () => t("向上变淡"),
   "simulated.seconds": () => t("录像时长"),
+  pictures: () => t("录像画面数"),
   steady: () => t("持续流动并循环"),
   "simulated.source": () => t("源头"),
   "source.sphere.inner": () => t("空心半径"),

@@ -6,16 +6,19 @@ import { t } from "./i18n";
  * The definitions behind the effect format, as the daemon has them (core_daemon/vfx/schema.py). The forms of the
  * workshop are built from them, so they always offer what the compiler takes.
  */
+/** Without `min` or `max` nothing ends a number on that side; `most` null is as many as wanted. */
+type Span = { min?: number; max?: number; unit?: string };
 export type VfxField = { optional?: boolean; help?: string } & (
-  | { type: "number" | "integer" | "curve" | "range"; min: number; max: number; unit?: string }
-  | { type: "vector"; min: number; max: number; size: number; unit?: string }
-  | { type: "track"; min: number; max: number; size: number; unit?: string }
-  | { type: "points"; min: number; max: number; size: number; least: number; most: number; unit?: string }
+  | ({ type: "number" | "integer" | "curve" | "range" } & Span)
+  | ({ type: "vector"; size: number } & Span)
+  | ({ type: "track"; size: number } & Span)
+  | ({ type: "points"; size: number; least: number; most: number | null } & Span)
   | { type: "choice"; options: string[] }
   | { type: "group"; fields: VfxFields }
-  | { type: "rows"; fields: VfxFields; most: number }
+  | { type: "rows"; fields: VfxFields; most: number | null }
   | { type: "variant"; options: Record<string, VfxFields> }
-  | { type: "text" | "held"; most: number }
+  | { type: "text"; most: number | null }
+  | { type: "held"; most: number }
   | { type: "flag" | "gradient" | "color" | "layer" | "phase" | "marker" | "body" | "texture" }
 );
 export type VfxFields = Record<string, VfxField>;

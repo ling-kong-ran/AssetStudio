@@ -21,6 +21,56 @@ def curve(value, t):
     return np.interp(t, [k[0] for k in value], [k[1] for k in value])
 
 
+def times(value) -> list[float]:
+    """Where a curve, a track or a gradient has its keys."""
+    return [k[0] for k in value] if isinstance(value, list) and value and isinstance(value[0], list) else []
+
+
+def places(n, *values) -> np.ndarray:
+    """`n` moments from 0 to 1 to keep these curves by: spread evenly, except that every key of them is one. Without any of the keys
+    when there are more of them than moments."""
+    even = np.linspace(0, 1, n)
+    keys = np.unique(np.concatenate([[], *map(times, values)]))
+    free = np.ones(n, bool)
+    free[[0, -1]] = False
+    own = []
+    for key in keys:
+        if np.abs(even - key).min() < 1e-9:
+            free[np.abs(even - key).argmin()] = False
+        else:
+            own.append(key)
+    if len(own) > free.sum():
+        return even
+    left = even.copy()
+    for key in own:
+        i = np.flatnonzero(free)[np.abs(even[free] - key).argmin()]
+        left[i], free[i] = key, False
+    return np.sort(left)
+
+
+def kept(value, at, sample):
+    """`sample(value, moments)` at the moments `at`, for who draws straight lines between them. A key that lies between two of them and would
+    be cut off is put on the nearer one. Also whether every key can still be told apart then."""
+    out, keys = sample(value, at), times(value)
+    true = sample(value, keys) if keys else out[:0]
+    taken, whole = {}, True
+    for key, own in zip(keys, true):
+        i = int(np.abs(at - key).argmin())
+        lost = float(np.abs(own - np.array([np.interp(key, at, line) for line in np.reshape(out, (len(at), -1)).T]).reshape(np.shape(own))).max())
+        if lost <= 0.02 * float(np.ptp(np.r_[true, out], axis=0).max()):
+            taken.setdefault(i, 0.0)
+        elif lost > taken.get(i, 0.0):
+            whole, taken[i], out[i] = whole and i not in taken, lost, own
+        else:
+            whole = False
+    return out, whole
+
+
+def highest(value) -> float:
+    """Of a curve, wherever its keys are."""
+    return max(k[1] for k in value) if isinstance(value, list) else value
+
+
 def _ease(name, u):
     if name == "in":
         return u * u

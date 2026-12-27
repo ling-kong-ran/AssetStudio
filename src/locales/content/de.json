@@ -200,5 +200,7 @@
   "没有人确认时，检查没通过的步骤自动返工": "Schritt mit nicht bestandener Prüfung automatisch wiederholen, wenn niemand bestätigt",
   "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Gilt für 3D-Modelle, Bewegungen, Klänge, Szenen und Oberflächen; Effekte haben einen eigenen Eintrag. Jedes Mal wird der Schritt neu gemacht, das kostet Zeit und Kontingent. Änderungen, die du selbst verlangst, zählen nicht und sind nicht begrenzt",
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Wird ein Effekt gegen Einzelbilder geprüft, wird jede nach der Referenz gemachte Änderung einzeln zurückgenommen und gerendert. Sie bleibt nicht, wenn die Prüfungen ohne sie besser erfüllt sind. Reicht die Zeit nicht, werden die übrigen Änderungen nicht mehr geprüft; das Laufprotokoll nennt das",
-  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Jedes Mal wird der Effekt neu entworfen, die Vorschau gerendert und das Modell vergleicht beide Versionen; das kostet Minuten und Kontingent. Beim Vergleich mit einem Referenzvideo endet es früher, wenn zwei Versionen nacheinander die bis dahin beste nicht übertreffen"
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Jedes Mal wird der Effekt neu entworfen, die Vorschau gerendert und das Modell vergleicht beide Versionen; das kostet Minuten und Kontingent. Beim Vergleich mit einem Referenzvideo endet es früher, wenn zwei Versionen nacheinander die bis dahin beste nicht übertreffen",
+  "一段流体录像的画面": "Bilder einer Fluidaufzeichnung",
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Bei der Wiedergabe liegen alle im Grafikspeicher, bis zu 1,7 MB pro Bild, bei 120 etwa 200 MB"
 }

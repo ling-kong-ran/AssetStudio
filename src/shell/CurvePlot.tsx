@@ -11,7 +11,9 @@ const APART = 0.005;
 function room(keys: CurveKey[], min: number, max: number, octaves: boolean): [number, number] {
   const values = keys.map((key) => key[1]), lowest = Math.min(...values), highest = Math.max(...values);
   if (octaves) return [Math.max(min, lowest / 2), Math.min(max, highest * 2)];
-  if (min < 0) return [Math.max(min, lowest - (max - min) * 0.15), Math.min(max, highest + (max - min) * 0.15)];
+  // Where nothing ends the values, what the curve holds says how far a step is.
+  const wide = Number.isFinite(max - min) ? max - min : 4 * Math.max(highest - lowest, Math.abs(highest), Math.abs(lowest), 0.1);
+  if (min < 0) return [Math.max(min, lowest - wide * 0.15), Math.min(max, highest + wide * 0.15)];
   return [0, Math.min(max, Math.max(highest, Math.min(max, 0.1)) * 1.2)];
 }
 

@@ -4,6 +4,9 @@ Validation, the contract sent to the design model and the fields the workshop sh
 this file. A field is required unless it is marked optional; leaving an optional field out means that thing is not
 done, it never selects a hidden look. Units are metres, seconds, degrees and frames at 30 fps. +Y is up and the
 ground is y = 0.
+
+A bound stands only where a formula, a file, a graphics card or memory needs it, and the text of the field says which. 0.001
+is the lowest value of what is divided by.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from ..formats import (EASES, SpecError, check, check_fields, choice, curve, fai
 FPS = 30
 VERSION = 2
 CATEGORIES = ("战斗特效", "环境特效", "交互特效")  # i18n-ignore: stored content values, shown through tc()
-ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
+ID = re.compile(r"[a-z][a-z0-9_]*")
 LAYER_ID = "id of a layer of the same phase"
 
 
@@ -30,68 +33,69 @@ def longest():
 
 
 # ------------------------------------------------------------------------------------------------ what a surface shows
+# A pattern is a picture of 512 pixels across (images.py): what would be finer than two of them is not taken.
 MASKS = {
     "disc": dict(
         inner=number(0, 1, "radius fraction that is fully solid"),
-        softness=number(0.01, 1, (
+        softness=number(0, 1, (
             "width of the falloff from the solid part to the rim. At 1 it falls off like light around a lamp: a quarter of the brightness is left a "
             "quarter of the way to the rim and a twentieth half way, so what is seen of it is far narrower than the disc")),
     ),
     "ring": dict(
-        radius=number(0.05, 0.98, "radius fraction of the line"),
-        width=number(0.005, 0.6, "line width"),
-        softness=number(0.01, 1, "0.01 crisp, 1 glow like"),
+        radius=number(0, 1, "radius fraction of the line"),
+        width=number(0, None, "line width, in the same share"),
+        softness=number(0, 1, "0 a crisp line, 1 one that fades out from its middle to twice its width"),
     ),
     "rays": dict(
-        count=integer(1, 48, "number of rays"),
-        width=number(0.01, 1, "angular share of each ray"),
+        count=integer(1, 800, "number of rays; at 800 they are a pixel of the picture apart"),
+        width=number(0, 1, "angular share of each ray"),
         variation=number(0, 1, "irregular length and spacing"),
         core=number(0, 1, "size of the solid centre"),
     ),
     "streak": dict(
         head=number(0, 1, "roundness of the leading end"),
         tail=number(0, 1, "how far the trailing end tapers"),
-        width=number(0.05, 1, "body width"),
-        softness=number(0.01, 1, "edge softness"),
+        width=number(0, 1, "body width"),
+        softness=number(0, 1, "edge softness"),
     ),
     "polygon": dict(
-        sides=integer(3, 12, "number of sides"),
-        hollow=number(0, 0.98, "0 solid, towards 1 only the outline"),
-        softness=number(0.01, 1, "edge softness"),
-        roundness=number(-0.8, 1, "negative pinches the sides inward, positive bulges them out"),
+        sides=integer(3, None, "number of sides"),
+        hollow=number(0, 1, "0 solid, towards 1 only the outline"),
+        softness=number(0, 1, "edge softness"),
+        roundness=number(None, None, "0 straight sides. Negative pinches them inward, at -1 as far as the middle; positive bulges them out, at 1 to a circle and above it beyond"),
     ),
     "cells": dict(
-        count=integer(3, 200, "number of cells"),
-        width=number(0.005, 0.3, "gap width between cells"),
+        count=integer(1, 65536, "number of cells; at 65536 they are two pixels of the picture wide"),
+        width=number(0, 1, "gap width between cells, as a share of a cell"),
         irregular=number(0, 1, "0 honeycomb, 1 random"),
         invert=flag("true draws the gaps, false the cells"),
     ),
     "puff": dict(
-        lumps=number(0.5, 8, "size of the billows, higher is finer"),
+        lumps=number(0, 128, "billows across half the picture, higher is finer: up to 1 the coarsest there are, at 128 two pixels each"),
         ragged=number(0, 1, "how much noise eats into the outline"),
-        softness=number(0.01, 1, "outline softness"),
+        softness=number(0, 1, "outline softness"),
     ),
     "band": dict(
-        softness=number(0.01, 1, "falloff to both long edges"),
+        softness=number(0, 1, "falloff to both long edges"),
         ends=number(0, 1, "falloff to both ends"),
     ),
     "full": dict(),
     "image": dict(
         texture=ref("texture", "name of a texture of this design", (
-            "a texture of this design, painted by an image model; brightness times alpha is the pattern. Use it wherever the pattern has "
-            "a drawing of its own; the other types are bare geometry. Whoever paints it is told what kind of layer "
+            "a texture of this design, painted by an image model; brightness times alpha is the pattern. The other types are bare geometry. Whoever "
+            "paints it is told what kind of layer "
             "it is for and how it lies on that: a sprite and a surface show the square as it is, a streak flies towards its upper border, a ribbon, a "
             "solid and a body are covered from border to border")),
-        grid=vector(1, 16, 2, "columns and rows of a flipbook, [1, 1] is a single picture"),
-        cycles=number(0, 60, "how often the flipbook plays over the life"),
+        grid=vector(1, 512, 2, "columns and rows of a flipbook, [1, 1] is a single picture. All of them share one picture of at most 1024 pixels across", whole=True),
+        cycles=number(0, None, "how often the flipbook plays over the life"),
     ),
 }
 # The place of a reference that a texture is painted after. Which references there are is known to vfx/cutout.py.
 REFERENCE = dict(
-    picture=integer(1, math.inf, "n of the picture marked REFERENCE n; either this or `seconds`", optional=True),
-    seconds=number(0, math.inf, "a second of the reference video", "s", optional=True),
+    picture=integer(1, None, "n of the picture marked REFERENCE n; either this or `seconds`", optional=True),
+    seconds=number(0, None, "a second of the reference video", "s", optional=True),
     across=vector(-0.5, 0.5, 2, "its left and right edge, from the middle of the picture, in widths of the picture; of a video the picture is the `part` of its `view`"),
-    up=vector(-math.inf, math.inf, 2, "its lower and upper edge, from the same middle, in the same widths"),
+    up=vector(None, None, 2, "its lower and upper edge, from the same middle, in the same widths"),
     flat=flag("true: what is seen there lies on the ground and is straightened to how it looks from above, which only a video with a `view` allows"),
 )
 TEXTURE = dict(
@@ -105,79 +109,80 @@ LOOK = dict(
     blend=choice(("add", "mix", "lit", "refract"), "add emits light, mix covers what is behind it and shows its colours in its own `glow` alone, whatever light there is, lit is a surface with a side towards the light and one away from it, refract bends the picture behind it, and a `glow` of 1 moves it by up to a tenth of a metre"),
     color=gradient("colours from 0 to 1"),
     colorBy=choice(("life", "value", "along"), "what runs through the colours: age, brightness of the pattern, or distance along the shape"),
-    glow=curve(0, 60, "brightness of its own, 1 is a white sheet of paper; without it add and refract are nothing and mix is black, lit is seen by the light of the scene as well; more burns out towards white but does not spread, a halo needs a layer of its own"),
+    glow=curve(0, 60, "brightness of its own, 1 is a white sheet of paper; without it add and refract are nothing and mix is black, lit is seen by the light of the scene as well; more burns out towards white but does not spread, a halo needs a layer of its own. Beyond 60 the steps show in which a picture keeps the faint parts of a pattern"),
     opacity=curve(0, 1, "opacity"),
     mask=MASK,
     noise=group(dict(
         type=choice(NOISES, "pattern"),
-        scale=vector(0.05, 24, 2, "repeats across and along"),
-        flow=vector(-12, 12, 2, "scroll speed across and along", "repeats/s"),
+        scale=vector(0.001, None, 2, "repeats across and along"),
+        flow=vector(None, None, 2, "scroll speed across and along", "repeats/s"),
         amount=number(0, 1, "how strongly it modulates the mask"),
-        warp=number(0, 1, "how far it bends the mask"),
+        warp=number(0, None, "how far it bends the mask: 1 moves places of it by up to half its size"),
     ), "moving detail", optional=True),
     erode=curve(0, 1, "0 whole, 1 fully dissolved along the pattern", optional=True),
     reveal=curve(0, 1, "share uncovered, from the centre outward or from the first end", optional=True),
-    edge=number(0.005, 1, "softness of the eroded and uncovered border, required with either", optional=True),
-    rim=number(0, 8, "extra glow where a surface turns away from the camera", optional=True),
-    roughness=number(0.02, 1, "required with lit, unused otherwise: 0.02 mirrors sharply, 1 is dull", optional=True),
+    edge=number(0.005, None, "softness of the eroded and uncovered border, required with either: the share of `erode` or `reveal` in which a place goes from whole to gone. The order in which places go is kept in 256 steps, which would show below 0.005", optional=True),
+    rim=number(0, 60, "extra glow where a surface turns away from the camera, counted and ended like `glow`", optional=True),
+    roughness=number(0, 1, "required with lit, unused otherwise: 0 mirrors sharply, 1 is dull", optional=True),
     metallic=number(0, 1, "required with lit, unused otherwise", optional=True),
     clear=number(0, 1, "with lit: share of the light from behind that comes through the body, 0 none, 1 all of it. It is bent by the shape of the body and takes on `color` on its way", optional=True),
-    bump=number(-0.5, 0.5, "with lit: how far the brightest of the pattern seems to stand out of the surface, negative lies deep. Highlights and what comes through follow its slopes, the outline stays", "m", optional=True),
+    bump=number(None, None, "with lit: how far the brightest of the pattern seems to stand out of the surface, negative lies deep. Highlights and what comes through follow its slopes, the outline stays", "m", optional=True),
 )
 
 # ------------------------------------------------------------------------------------------------ shapes
+# As many points, sides and facets as wanted: what they take in memory is asked where they are built (compile.py, `shape`).
 GEOMETRY = {
     "chunk": dict(
-        detail=integer(0, 3, "facet subdivision"),
+        detail=integer(0, None, "facet subdivision: 20 facets at 0, four times as many with each step"),
         rough=number(0, 1, "irregularity of the outline"),
-        stretch=vector(0.05, 8, 3, "proportions x, y, z"),
+        stretch=vector(0.001, None, 3, "proportions x, y, z"),
         taper=number(0, 1, "narrows towards +Y, 1 is a point"),
     ),
     "revolve": dict(
-        profile=points(2, 2, 24, 0, 100, "radius and height pairs from bottom to top", "m"),
-        sweep=number(5, 360, "degrees around the axis"),
-        twist=number(-1440, 1440, "degrees the surface turns from bottom to top"),
-        sides=integer(3, 96, "segments around"),
+        profile=points(2, 2, None, None, None, "radius and height pairs from bottom to top, the radius 0 or more; the shape turns and grows about height 0", "m"),
+        sweep=number(0.001, 360, "degrees around the axis, 360 closes it"),
+        twist=number(None, None, "degrees the surface turns from bottom to top"),
+        sides=integer(3, None, "segments around"),
         smooth=flag("true: the profile is a curve through its points and the surface is round, false: straight lines and facets"),
     ),
     "tube": dict(
-        path=points(3, 2, 16, -100, 100, "points of the centre line", "m"),
-        width=curve(0.001, 20, "diameter along the path", "m"),
-        sides=integer(3, 32, "segments around"),
+        path=points(3, 2, None, None, None, "points of the centre line, which is a curve through all of them", "m"),
+        width=curve(0, None, "diameter along the path", "m"),
+        sides=integer(3, None, "segments around"),
     ),
     "plate": dict(
-        outline=points(2, 3, 32, -100, 100, "x, y corner points of the flat outline in order", "m"),
-        thickness=number(0.001, 5, "thickness at the middle", "m"),
+        outline=points(2, 3, None, None, None, "x, y corner points of the flat outline in order, of any shape whose sides do not cross: only then it has an inside", "m"),
+        thickness=number(0.001, None, "thickness at the middle", "m"),
         bevel=number(0, 1, "0 flat plate, 1 sharp all the way from the middle"),
     ),
     "asset": dict(
-        asset=text(80, "id of a model in the library"),
-        size=number(0.01, 100, "longest side", "m"),
+        asset=text(None, "id of a model in the library"),
+        size=number(0.001, None, "longest side", "m"),
     ),
 }
 SHAPE = variant(GEOMETRY, called="SHAPE", help="solid shape")
 BODY_NAME = "name of design.bodies"
-OFF_SURFACE = number(-10, 10, "distance from the surface of the model, along its normals; negative lies inside", "m")
+OFF_SURFACE = number(None, None, "distance from the surface of the model, along its normals; negative lies inside", "m")
 PATHS = {
     "points": dict(
-        points=points(3, 2, 24, -100, 100, "points the ribbon passes through", "m"),
+        points=points(3, 2, None, None, None, "points the ribbon passes through", "m"),
         smooth=flag("curved between the points"),
     ),
     "arc": dict(
-        radius=number(0.02, 100, "radius", "m"),
-        start=number(-720, 720, "start angle around +Y before the layer rotation", "deg"),
-        sweep=number(-1440, 1440, "signed angle covered", "deg"),
-        rise=number(-50, 50, "height gained along the arc", "m"),
-        shrink=number(-1, 1, "share of the radius lost along the arc"),
+        radius=number(0.001, None, "radius", "m"),
+        start=number(None, None, "start angle around +Y before the layer rotation", "deg"),
+        sweep=number(None, None, "signed angle covered, more than 360 goes round again", "deg"),
+        rise=number(None, None, "height gained along the arc", "m"),
+        shrink=number(None, None, "share of the radius lost along the arc: 1 ends in the middle, negative widens it"),
     ),
     "bolt": dict(
-        end=vector(-100, 100, 3, "end point, the start is the layer's position", "m"),
-        jitter=number(0, 1, "sideways displacement as a share of the length"),
-        branches=integer(0, 12, "side branches"),
-        hold=integer(1, 60, "frames before the path is drawn anew", "frames"),
+        end=vector(None, None, 3, "end point, the start is the layer's position", "m"),
+        jitter=number(0, None, "sideways displacement as a share of the length. The line breaks 31 times between its ends"),
+        branches=integer(0, None, "side branches"),
+        hold=integer(1, longest, "frames before the path is drawn anew", "frames"),
     ),
     "wake": dict(
-        seconds=number(0.05, 5, "how far back it reaches", "s"),
+        seconds=number(0.001, None, "how far back it reaches. What comes from the game moving the effect is remembered in 126 steps over that time", "s"),
     ),
 }
 
@@ -185,33 +190,34 @@ PATHS = {
 # The box is the layer's `size`: its floor is solid, what is in it leaves through the sides and the top. One second and one metre
 # of the simulation are one of the layer while `play` runs once over `seconds` and the scale is 1.
 SIMULATED = dict(
-    play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
-    seconds=number(0.1, 4, "length of the recording. It keeps 28 pictures at most, so what moves fast needs a short one", "s"),
+    play=curve(0, None, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
+    seconds=number(0.01, lambda: const("size.effect"), "length of the recording. Its pictures are spread evenly over it and run into each other when they are shown", "s"),
+    pictures=integer(6, lambda: const("size.recording"), "pictures the recording keeps, the last 6 of a loop run into its beginning. Without it 40 for a second, 8 at least and 28 at most. A game holds all of them in the memory of the graphics card, up to 1.7 MB each", optional=True),
     cohesion=number(0, 1, "what holds the fluid together. 0 nothing: it has no volume of its own, the air carries it and curls it, it mixes with the air and thins out. Above 0 it is heavier than the air: it flies its own way, keeps its volume, is drawn out into sheets and threads, tears into drops, comes down on the floor of the box and runs out there. From there on the number says how far neighbouring parts take each other along: near 0 hardly, it runs apart into thin threads and small drops; towards 1 all the way, with few, smooth and slow parts"),
-    steady=flag("true: the fluid has been flowing for a while and the recording loops, what rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go, within a few frames for a burst. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front when nothing holds it together"),
+    steady=flag("true: the fluid has been flowing for a while and the recording loops; `scale`, `position` and `density` make it appear and go. false: the source opens into still air at the first picture, which rolls up the front of what comes out when nothing holds it together"),
     source=variant({
-        "sphere": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m")),
-        "disc": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m"),
-                     thickness=number(0.02, 20, "height of the disc", "m")),
-    }, "where the fluid comes from, in the middle of the box"),
-    height=number(0, 100, "middle of the source above the floor of the box", "m"),
-    open=number(0.02, 1, "share of the recording in which the source is open, 1 when steady. With `cohesion` and not steady the fluid leaves ever more slowly until it closes: a short one throws a body, a longer one draws out what stays in touch with the source"),
+        "sphere": dict(radius=number(0.001, None, "radius", "m"), inner=number(0, None, "radius of an empty middle, 0 filled", "m")),
+        "disc": dict(radius=number(0.001, None, "radius", "m"), inner=number(0, None, "radius of an empty middle, 0 filled", "m"),
+                     thickness=number(0.001, None, "height of the disc", "m")),
+    }, "where the fluid comes from, in the middle of the box. The box is kept in about 400,000 cells, 75 along each side of a cube: what is smaller than one of them is lost"),
+    height=number(0, None, "middle of the source above the floor of the box", "m"),
+    open=number(0.001, 1, "share of the recording in which the source is open, 1 when steady. With `cohesion` and not steady the fluid leaves ever more slowly until it closes: a short one throws a body, a longer one draws out what stays in touch with the source"),
     patches=number(0, 1, "0 an even source, 1 strong here and closed there, which splits the fluid into strands. With `cohesion` the closed places are gaps and what leaves the weak ones is slower, which draws the fluid out into points and tears it; without patches it keeps its shape for longer"),
-    grain=number(0.02, 10, "size of the patches and of the ragged rim of the source", "m"),
-    velocity=vector(-60, 60, 3, "speed at which the fluid leaves the source", "m/s"),
-    outward=number(0, 60, "speed away from the middle on top of that, over the ground for a disc", "m/s"),
-    swell=number(0, 60, "how fast the fluid expands in the source and pushes away what is around it: 0 not at all, 10 strongly, 30 violently. 0 with `cohesion`", "1/s"),
-    life=number(0.03, 20, "time in which the fluid is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
-    lift=number(-400, 400, "upward acceleration, negative sinks. Without `cohesion` it is that of fluid worth 1: 5 is slow, 100 to 200 draws it out far. With it all of the fluid has it, whatever it is worth: -9.8 is its weight on earth", "m/s2"),
-    drag=number(0, 10, "air resistance per second. 0 with `cohesion`"),
+    grain=number(0.001, None, "size of the patches and of the ragged rim of the source, one cell of the box at least", "m"),
+    velocity=vector(None, None, 3, "speed at which the fluid leaves the source. Without `cohesion` it goes at most 18 cells of the box from one picture to the next, a quarter of the side of a cube, however fast it is meant to be", "m/s"),
+    outward=number(0, None, "speed away from the middle on top of that, over the ground for a disc", "m/s"),
+    swell=number(0, None, "how fast the fluid expands in the source and pushes away what is around it: at 1 it takes up its own volume once more every second, 0 not at all. 0 with `cohesion`, whose solver keeps every volume", "1/s"),
+    life=number(0.001, None, "time in which the fluid is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
+    lift=number(None, None, "upward acceleration, negative sinks. Without `cohesion` it is that of fluid worth 1. With it all of the fluid has it, whatever it is worth: -9.8 is its weight on earth", "m/s2"),
+    drag=number(0, None, "air resistance: at 1 a third of the speed is left after a second, at 2 a third after half of one. 0 with `cohesion`, whose solver has none", "1/s"),
     second=group(dict(
-        life=number(0.03, 60, "time after which it is gone, counted from when the fluid leaves the source; it may outlast the fluid's own `life`", "s"),
+        life=number(0.001, None, "time after which it is gone, counted from when the fluid leaves the source; it may outlast the fluid's own `life`", "s"),
         amount=curve(0, 1, "how much of it there is, from leaving the source at 0 to the end of its `life` at 1: rising from 0 it appears on the way, falling to 0 it goes slowly"),
-        lift=number(-400, 400, "upward acceleration where there is all of it, on top of the fluid's own `lift`. 0 with `cohesion`", "m/s2"),
+        lift=number(None, None, "upward acceleration where there is all of it, on top of the fluid's own `lift`. 0 with `cohesion`, whose solver knows one weight", "m/s2"),
     ), "another substance in the same fluid, which moves with it and has a course of its own. `scattering` then shows this one and `emission` the first, each hiding the other where it is dense; without it both show the first", optional=True),
     turbulence=group(dict(
-        strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart. 0 with `cohesion`", "m/s2"),
-        size=number(0.02, 20, "size of the swirls, about a third of the source", "m"),
+        strength=number(0, None, "acceleration by which the swirls push the fluid. 0 with `cohesion`, whose solver has none", "m/s2"),
+        size=number(0.001, None, "size of the swirls", "m"),
     ), "air that tears the fluid"),
     seed=integer(0, 65535, "another number gives another course of the same fluid"),
 )
@@ -220,65 +226,66 @@ SIMULATED = dict(
 SOURCE = group(dict(
     layer=ref("layer", LAYER_ID, "particle layer in this phase"),
     on=choice(("land", "death"), "first plane contact or end of each source particle"),
-), "one emission per event in a non-looping phase; position relative to event. No follow, repeat or attached. "
+), "one emission per event, in a loop again with every turn; position relative to event. No follow, repeat or attached. "
    "For whole bodies start is delay from event, no marker. Particle release times count from event.", optional=True)
 KINDS = {
     "particles": dict(
-        count=integer(1, 4000, "particles released in total, or per source event when `source` is set"),
+        count=integer(1, None, "particles released in total, by each copy of `repeat`, or per source event when `source` is set"),
         release=vector(0, 1, 2, "share of the layer's length in which they are released, [0, 0] is one burst", rising=True),
         source=SOURCE,
         area=variant({
             "point": {},
-            "sphere": dict(radius=number(0, 50, "radius", "m"), shell=flag("only on the surface")),
-            "disc": dict(radius=number(0, 50, "radius", "m"), inner=number(0, 50, "empty radius", "m")),
-            "box": dict(size=vector(0, 100, 3, "size", "m")),
-            "line": dict(end=vector(-100, 100, 3, "end point relative to the layer", "m")),
+            "sphere": dict(radius=number(0, None, "radius", "m"), shell=flag("only on the surface")),
+            "disc": dict(radius=number(0, None, "radius", "m"), inner=number(0, None, "empty radius", "m")),
+            "box": dict(size=vector(0, None, 3, "size", "m")),
+            "line": dict(end=vector(None, None, 3, "end point relative to the layer", "m")),
             "body": dict(name=ref("body", BODY_NAME, (
                 "they start all over the surface of this model, evenly, and `position` is an offset from there. `outward` then leaves the surface "
-                "where each one starts, and `attached` keeps a living one at its place on the surface. Without follow, source, collide, vortex, "
-                "carriedBy and trail")), offset=OFF_SURFACE),
+                "where each one starts, and `attached` keeps a living one at its place on the surface. Without follow, source, repeat, collide, vortex, "
+                "carriedBy and trail, because only the game knows where the model is, and in a loop without a life longer than one turn, because a player keeps one "
+                "place on the model for every particle")), offset=OFF_SURFACE),
         }, "where they start, around the layer's position"),
         direction=choice(("axis", "outward", "random"), "axis is the layer's own +Y, outward leaves the centre of the area"),
-        spread=number(0, 180, "cone half angle around that direction", "deg"),
-        speed=span(-100, 100, "start speed", "m/s"),
-        life=span(0.03, 20, "lifetime", "s"),
-        gravity=number(-50, 50, "downward acceleration, earth is 9.8", "m/s2"),
-        drag=number(0, 20, "air resistance per second"),
-        size=span(0.001, 50, "size at birth", "m"),
-        grow=curve(0, 20, "size multiplier over the particle's life"),
+        spread=number(0, 180, "cone half angle around that direction, 180 is every direction", "deg"),
+        speed=span(None, None, "start speed, negative goes the other way", "m/s"),
+        life=span(0, lambda: const("size.effect"), "lifetime, one frame at least. One that is longer than a loop goes on through its next turns", "s"),
+        gravity=number(None, None, "downward acceleration, earth is 9.8", "m/s2"),
+        drag=number(0, None, "air resistance: at 1 a third of the speed is left after a second, at 2 a third after half of one", "1/s"),
+        size=span(0, None, "size at birth", "m"),
+        grow=curve(0, None, "size multiplier over the particle's life"),
         draw=variant({
             "sprite": dict(
-                turn=span(-1440, 1440, "in-plane rotation speed", "deg/s"),
-                aspect=curve(0.02, 40, "height over width over the particle's life, before it is turned; `size` and `grow` say the width", optional=True),
+                turn=span(None, None, "in-plane rotation speed", "deg/s"),
+                aspect=curve(0, None, "height over width over the particle's life, before it is turned; `size` and `grow` say the width", optional=True),
             ),
             "streak": dict(
-                aspect=number(0.2, 40, "length over width at rest"),
-                smear=number(0, 0.3, "extra length from motion, exposure time", "s"),
+                aspect=number(0, None, "length over width at rest"),
+                smear=number(0, None, "extra length from motion, exposure time", "s"),
             ),
-            "solid": dict(shape=SHAPE, spin=span(0, 3000, "tumbling speed", "deg/s")),
-        }, "how each particle is drawn: a picture facing the camera, a picture stretched along its motion, or a body"),
+            "solid": dict(shape=SHAPE, spin=span(0, None, "tumbling speed, about an axis of its own for each", "deg/s")),
+        }, "how each particle is drawn: a picture facing the camera, a picture stretched along its motion, or a body. With lit only a body: the players in the games let what faces the camera throw a shadow, which the preview does not show"),
         collide=group(dict(
-            bounce=number(0, 1, "fraction of speed along the normal kept on rebound"),
+            bounce=number(0, None, "fraction of speed along the normal kept on rebound, more than 1 adds to it"),
             friction=number(0, 1, "fraction of tangential speed lost at each contact"),
             plane=group(dict(
-                position=vector(-200, 200, 3, "point on the plane", "m"),
-                normal=vector(-1, 1, 3, "non-zero direction towards the permitted half-space"),
+                position=vector(None, None, 3, "point on the plane", "m"),
+                normal=vector(None, None, 3, "direction towards the permitted half-space, of any length but 0"),
             ), "oriented contact plane in particle simulation space (relative to emitter if attached)", optional=True),
         ), "contact with y=0 unless a plane is specified", optional=True),
         turbulence=group(dict(
-            strength=number(0, 100, "acceleration", "m/s2"),
-            scale=number(0.05, 50, "size of the swirls", "m"),
+            strength=number(0, None, "acceleration", "m/s2"),
+            scale=number(0.001, None, "size of the swirls", "m"),
         ), "divergence free swirling air", optional=True),
         vortex=group(dict(
-            spin=number(-60, 60, "orbital speed at 1 m", "m/s"),
-            pull=number(-60, 60, "acceleration towards the axis", "m/s2"),
+            spin=number(None, None, "orbital speed at 1 m", "m/s"),
+            pull=number(None, None, "acceleration towards the axis", "m/s2"),
         ), "whirl around the layer's vertical axis", optional=True),
-        wind=vector(-50, 50, 3, "steady acceleration", "m/s2", optional=True),
+        wind=vector(None, None, 3, "steady acceleration", "m/s2", optional=True),
         carriedBy=ref("layer", LAYER_ID, "volume layer whose simulated fluid carries the particles: `drag` brings them to its speed where they are, a high one at once, a low one hardly. Outside its box, and without this field, `drag` works against still air", optional=True),
         attached=flag("true moves living particles with the layer, false leaves them behind"),
         trail=group(dict(
-            length=number(0.03, 3, "how long the trail remembers", "s"),
-            width=number(0.01, 4, "width relative to the particle"),
+            length=number(0.001, None, "how long the trail remembers", "s"),
+            width=curve(0, None, "width relative to the particle, from the particle at 0 to the end of the trail at 1; a single number narrows to 0.15 of it at the end"),
         ), "ribbon behind each particle, drawn with the same look", optional=True),
         look=group(LOOK, "appearance"),
     ),
@@ -289,8 +296,8 @@ KINDS = {
             "the line between them has swept. Any other path needs two: its first and last point are carried to them and the rest keeps "
             "its shape between them. `position` is then an offset from the points; for a path other than wake its x lies across the line, "
             "y up and z along it, `rotation` may only roll it around the line, and ring or scatter copies stand around the line")),
-        width=curve(0, 30, "width along the ribbon, from the start of its path at 0 to its end at 1; of a wake 0 is the oldest place and 1 where it is now. Required except for a wake held by two points, whose width is their distance", "m", optional=True),
-        tile=number(0.01, 100, "length of ribbon one picture covers before it repeats; without it one picture is stretched over the whole ribbon. Not for a wake without heldBy", "m", optional=True),
+        width=curve(0, None, "width along the ribbon, from the start of its path at 0 to its end at 1; of a wake 0 is the oldest place and 1 where it is now. Required except for a wake held by two points, whose width is their distance", "m", optional=True),
+        tile=number(0.001, None, "length of ribbon one picture covers before it repeats; without it one picture is stretched over the whole ribbon. Not for a wake without heldBy: a player knows how far one of the design.points has come, and not how far the effect has", "m", optional=True),
         facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path, or for a wake stands along the layer's own X axis; flat for a wake held by one point lies level, and one held by two is always flat"),
         look=group(LOOK, "appearance. The pattern runs along the ribbon, and so does `colorBy` along, from the same start. A texture lies on it unrolled: its left border "
                          "where the path starts, its right border where it ends, its upper border on the outer side of a flat arc, at the second point of a wake "
@@ -298,9 +305,9 @@ KINDS = {
     ),
     "surface": dict(
         source=SOURCE,
-        size=vector(0.02, 200, 2, "width and depth before the scale track", "m"),
-        stretch=track(0, 100, 2, "width and depth change by these factors, each by itself, on top of `scale`", optional=True),
-        relief=curve(-20, 20, "height of the brightest part of the mask above the surface", "m", optional=True),
+        size=vector(0, None, 2, "width and depth before the scale track", "m"),
+        stretch=track(0, None, 2, "width and depth change by these factors, each by itself, on top of `scale`", optional=True),
+        relief=curve(None, None, "height of the brightest part of the mask above the surface, which is a net of 96 by 96 cells", "m", optional=True),
         look=group(LOOK, "appearance"),
     ),
     "mesh": dict(
@@ -308,53 +315,53 @@ KINDS = {
         shape=variant(GEOMETRY, "solid shape", called="SHAPE", more={"body": dict(
             name=ref("body", BODY_NAME, (
                 "the layer is drawn on the surface of this model and moves as it moves. `position`, `rotation`, `scale` and `stretch` move, turn and "
-                "enlarge the layer about the place of the model, along the axes of the effect. Without follow and source")),
+                "enlarge the layer about the place of the model, along the axes of the effect. Without follow and source, because only the game knows where the model is")),
             offset=OFF_SURFACE,
         )}),
-        stretch=track(0, 100, 3, "its own x, y and z change by these factors, each by itself, on top of `scale`", optional=True),
+        stretch=track(0, None, 3, "its own x, y and z change by these factors, each by itself, on top of `scale`", optional=True),
         look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top. On a body it is laid on from every side, once over the "
                          "longest side of the body, and `along` and `reveal` run from its lowest point to its highest, as it stands without a motion"),
     ),
     "volume": dict(
         source=SOURCE,
-        size=vector(0.02, 200, 3, "size of the box the gas fills", "m"),
-        stretch=track(0, 100, 3, "the box and what is in it change by these factors along its own x, y and z, each by itself, on top of `scale`", optional=True),
+        size=vector(0.001, None, 3, "size of the box the gas fills. Of a simulated one the longest side is at most 16 times the shortest: a graphics card takes 256 cells along a side, and the short one needs some", "m"),
+        stretch=track(0, None, 3, "the box and what is in it change by these factors along its own x, y and z, each by itself, on top of `scale`", optional=True),
         field=variant({
             "simulated": SIMULATED,
-            "ellipsoid": dict(hollow=number(0, 0.95, "0 filled, towards 1 a shell")),
-            "column": dict(top=number(0, 3, "width at the top relative to the bottom")),
-            "slab": dict(falloff=number(0.05, 1, "share of the height that thins out")),
-            "torus": dict(thickness=number(0.03, 0.9, "tube radius over ring radius")),
-        }, "where there is gas: a simulated fluid run from numbers, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit gas that hardly moves"),
-        detail=number(0, 1, "fine structure carved by noise"),
-        detailScale=number(0.2, 16, "size of that structure, higher is finer"),
-        drift=vector(-20, 20, 3, "how the fine structure moves", "m/s"),
+            "ellipsoid": dict(hollow=number(0, 1, "radius of the empty middle, 0 filled, towards 1 a shell. The box is read in 24 to 72 steps: a shell thinner than one of them shows in patches")),
+            "column": dict(top=number(0, None, "width at the top relative to the bottom, which is 0.8 of the box: from 1.25 the sides of the box cut it")),
+            "slab": dict(falloff=number(0.001, None, "share of the height that thins out, from the top down; above 1 the bottom is thin as well")),
+            "torus": dict(thickness=number(0.001, 2, "how far the ring reaches from its rim to its middle: at 1 its hole closes, at 2 it is filled")),
+        }, "where there is gas: a simulated fluid run from numbers, or a shape broken up by noise, in which nothing moves but `drift`"),
+        detail=number(0, 1, "fine structure carved by noise: 0 none, 1 all that the noise can take away"),
+        detailScale=number(0.001, None, "size of that structure, higher is finer"),
+        drift=vector(None, None, 3, "how the fine structure moves", "m/s"),
         emission=group(dict(
             color=gradient("colours from thin gas at 0 to full gas at 1; in a simulation from used up to fresh out of the source"),
-            glow=curve(0, 60, "brightness of full gas, 1 is a white sheet of paper; more burns out towards white"),
+            glow=curve(0, 60, "brightness of full gas, 1 is a white sheet of paper; more burns out towards white. Beyond 60 the 256 steps show in which a recording keeps the gas"),
             tint=gradient("over the layer's life `color` is multiplied by this: white leaves it as it is, any other colour takes from it what that one lacks", optional=True),
-            density=curve(0, 40, "opacity per metre of full gas"),
+            density=curve(0, None, "opacity per metre of full gas"),
         ), "gas that emits light", optional=True),
         scattering=group(dict(
             color=gradient("colour over the layer's life"),
-            density=curve(0, 80, "opacity per metre of full fluid: at 1 a third of what is behind comes through one metre, at 10 through ten centimetres"),
-            roughness=number(0.02, 1, "gives the fluid a closed surface that mirrors lamps and surroundings and bends what is seen through it, 0.05 sharply, 0.5 dull; `density` alone says how much is seen through it. Without it the fluid has no surface", optional=True),
+            density=curve(0, None, "opacity per metre of full fluid: at 1 a third of what is behind comes through one metre, at 10 through ten centimetres"),
+            roughness=number(0.001, 1, "gives the fluid a closed surface that mirrors lamps and surroundings and bends what is seen through it, 0.05 sharply, 0.5 dull; `density` alone says how much is seen through it. Without it the fluid has no surface", optional=True),
         ), "gas that catches light", optional=True),
     ),
     "light": dict(
         source=SOURCE,
         color=gradient("colour over the layer's life"),
-        intensity=curve(0, 5000, "candela; divided by the square of the distance in metres, 10 clearly lights dark ground and 100 washes it out"),
-        range=number(0.1, 200, "distance at which it has faded out", "m"),
+        intensity=curve(0, None, "candela; divided by the square of the distance in metres. A white sheet of paper one metre from a lamp of 3.14 is as bright as a `glow` of 1"),
+        range=number(0.001, None, "distance at which it has faded out", "m"),
         flicker=number(0, 1, "share of the intensity that varies irregularly"),
-        flickerRate=number(0, 30, "variations per second"),
-        shadows=flag("cast hard shadows, for small sources only; costly in games"),
+        flickerRate=number(0, None, "variations per second. There is a value for every frame, 30 a second: from 15 on they jump from one to the next"),
+        shadows=flag("cast shadows. The scene is drawn six more times for every such lamp"),
     ),
     "shake": dict(
-        strength=curve(0, 2, "how far the camera is thrown", "m"),
-        roll=curve(0, 20, "how far it tilts", "deg"),
-        rate=number(1, 40, "shakes per second"),
-        range=number(0.5, 500, "distance at which it is no longer felt", "m"),
+        strength=curve(0, None, "how far the camera is thrown", "m"),
+        roll=curve(0, None, "how far it tilts", "deg"),
+        rate=number(0, None, "shakes per second. There is a value for every frame, 30 a second: from 15 on they jump from one to the next"),
+        range=number(0.001, None, "distance at which it is no longer felt", "m"),
     ),
 }
 COMMON = dict(
@@ -362,48 +369,48 @@ COMMON = dict(
     marker=ref("marker", "marker name | null", nullable=True, help="marker that `start` counts from, null counts from the first frame of the phase"),
     start=integer(lambda: -longest(), longest, "first frame, relative to the marker", "frames"),
     length=integer(1, longest, "frames the layer lives; curves run from 0 to 1 over it", "frames"),
-    position=track(-200, 200, 3, "place of the layer, fixed or moving", "m"),
-    rotation=track(-3600, 3600, 3, "pitch, yaw, roll", "deg", optional=True),
-    scale=track(0, 100, 1, "uniform scale", optional=True),
+    position=track(None, None, 3, "place of the layer, fixed or moving", "m"),
+    rotation=track(None, None, 3, "pitch, yaw, roll", "deg", optional=True),
+    scale=track(0, None, 1, "uniform scale", optional=True),
     follow=ref("layer", LAYER_ID, "moves along with this layer, on top of its own position", optional=True),
     repeat=group(dict(
-        count=integer(2, 64, "copies"),
+        count=integer(2, None, "copies"),
         layout=choice(("ring", "line", "scatter"), "arrangement"),
-        extent=number(0, 100, "ring radius, line length or scatter radius", "m"),
-        stagger=integer(0, 120, "frames between one copy and the next", "frames"),
-        vary=number(0, 1, "random difference in size and turn"),
+        extent=number(0, None, "ring radius, line length or scatter radius", "m"),
+        stagger=integer(0, longest, "frames between one copy and the next", "frames"),
+        vary=number(0, 1, "random difference in size and turn: at 1 sizes from 0.55 to 1.45 of its own"),
         outward=flag("turn each copy to face away from the centre"),
-    ), "several copies, not for particles", optional=True),
+    ), "several copies; of particles each releases its own", optional=True),
 )
 LISTS = ("phases", "markers", "points", "bodies")  # what a design names for its layers and for the game
 SWITCHES = {"visible": True, "locked": False}
 PHASE = dict(
-    frames=integer(3, longest, "length", "frames"),
+    frames=integer(1, longest, "length", "frames"),
     loop=flag("true repeats seamlessly until the game moves on, false plays once"),
-    repeats=integer(1, 20, "how often the preview plays it, 1 unless it loops"),
-    fade=integer(0, 60, "loop only: how long its steady layers take to appear and to go, 0 when it does not loop", "frames"),
-    travel=vector(-100, 100, 3, "speed at which the game carries the effect in this phase, [0, 0, 0] when it stays", "m/s"),
+    repeats=integer(1, longest, "how often the preview plays it, 1 unless it loops"),
+    fade=integer(0, longest, "loop only: how long its steady layers take to appear and to go, 0 when it does not loop", "frames"),
+    travel=vector(None, None, 3, "speed at which the game carries the effect in this phase, [0, 0, 0] when it stays", "m/s"),
 )
 # A place outside the effect: a bone, a target, the tip of something. The game moves it; the preview uses what is written here.
 POINT = dict(
     phase=ref("phase", "id of a phase", "phase in which it moves in the preview, again with every turn of a loop"),
     start=integer(0, longest, "first frame of that movement in the phase; until then it waits where the movement begins", "frames"),
     length=integer(1, longest, "how long it moves, afterwards it stays where the movement ends", "frames"),
-    position=track(-200, 200, 3, "where it is, measured from the place of the effect; `travel` does not carry it along", "m"),
+    position=track(None, None, 3, "where it is, measured from the place of the effect; `travel` does not carry it along", "m"),
     turn=group(dict(
-        rotation=track(-3600, 3600, 3, "pitch, yaw, roll", "deg"),
-        arm=vector(-100, 100, 3, "from `position` to the point before it is turned", "m"),
+        rotation=track(None, None, 3, "pitch, yaw, roll", "deg"),
+        arm=vector(None, None, 3, "from `position` to the point before it is turned", "m"),
     ), "the point sits at the end of an arm that turns about `position`, for swings and orbits", optional=True),
 )
 # A model outside the effect, whose surface layers lie on or leave. The game gives and moves it; the preview uses what is written here.
 BODY = dict(
     shape=variant(GEOMETRY, "what stands there in the preview. In the game it is any model", called="SHAPE", more={"figure": dict(
-        height=number(0.1, 20, "of an upright person, with the feet on the place of the body", "m"))}),
+        height=number(0.001, None, "of an upright person, with the feet on the place of the body", "m"))}),
     **{key: POINT[key] for key in ("phase", "start", "length", "position")},
     turn={**POINT["turn"], "help": "it stands at the end of an arm that turns about `position`, and turns with the arm; an `arm` of [0, 0, 0] turns it on its place"},
 )
 DESIGN = dict(
-    radius=number(0.1, 100, "gameplay radius; games scale the effect through it", "m"),
+    radius=number(0.001, None, "gameplay radius; games scale the effect through it", "m"),
     color=dict(type="color", help="its main colour; when another one is picked for a use of it, every colour turns by the same step"),
     seed=integer(0, 65535, "random seed"),
 )
@@ -485,8 +492,6 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             if not isinstance(layer.get("kind"), str) or layer["kind"] not in KINDS:
                 fail(f"{path}.kind", f"只能是 {', '.join(KINDS)}")
             fields = {**COMMON, **KINDS[layer["kind"]]}
-            if layer["kind"] == "particles":
-                fields.pop("repeat")
             if layer.get("phase") not in names:
                 fail(f"{path}.phase", f"没有阶段 {layer.get('phase')}；已有 {', '.join(names)}")
             mates = [l["id"] for l in layers if l.get("phase") == layer["phase"]]
@@ -513,6 +518,10 @@ def _layer(layer, layers, fields, path, ctx, design):
             fail(f"{path}.{key}", "需要 true 或 false")
     if len(found or ()) > before:
         return  # What follows compares fields with each other and needs them whole.
+    for key, shape in (("shape", layer.get("shape")), ("draw.shape", (layer.get("draw") or {}).get("shape"))):
+        if shape:
+            with noting(found):
+                check_shape(shape, f"{path}.{key}")
     look = layer.get("look") or {}
     needed = [(k, "受光的图层（lit）") for k in ("roughness", "metallic") if look.get("blend") == "lit"]
     needed += [("edge", "用了 erode 或 reveal 的图层")] if look.get("erode") is not None or look.get("reveal") is not None else []
@@ -528,7 +537,7 @@ def _layer(layer, layers, fields, path, ctx, design):
     begin, frames = start_of(layer, design), phase_of(design, layer["phase"])["frames"]
     if not 0 <= begin < frames:
         fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")
-    _source(layer, layers, path, design)
+    _source(layer, layers, path)
     _on_body(layer, layers, path)
     if layer["kind"] == "volume" and not (layer.get("emission") or layer.get("scattering")):
         fail(path, "体积图层需要 emission 或 scattering")
@@ -545,12 +554,25 @@ def _layer(layer, layers, fields, path, ctx, design):
 def _on_body(layer, layers, path):
     """Where a model of the game is, only the game knows: nothing can be worked out before that needs it."""
     if body_of(layer) is not None:
-        for key in ("follow", "source", "collide", "vortex", "carriedBy", "trail"):
+        for key in ("follow", "source", "collide", "vortex", "carriedBy", "trail", *(["repeat"] if layer["kind"] == "particles" else [])):
             if layer.get(key) is not None:
-                fail(f"{path}.{key}", "在外部模型表面上的图层不能写这一项")
+                fail(f"{path}.{key}", "在外部模型表面上的图层不能写这一项：模型在哪里只有游戏知道")
     for key, other in (("follow", layer.get("follow")), ("source.layer", (layer.get("source") or {}).get("layer"))):
         if other is not None and body_of(next(l for l in layers if l["id"] == other)) is not None:
             fail(f"{path}.{key}", f"图层 {other} 在外部模型的表面上，它的位置只有游戏知道")
+
+
+def check_shape(shape, path):
+    """What the numbers of a shape need besides their bounds."""
+    if shape["type"] == "revolve":
+        for i, (radius, _) in enumerate(shape["profile"]):
+            if radius < 0:
+                fail(f"{path}.profile[{i}][0]", "半径不能小于 0")
+    if shape["type"] == "plate":
+        from .geometry import outlines
+
+        if not outlines(shape["outline"]):
+            fail(f"{path}.outline", "这些点围不出面积")
 
 
 def _simulated(layer, path):
@@ -564,9 +586,15 @@ def _simulated(layer, path):
     if field["height"] >= size[1]:
         fail(f"{path}.height", f"源头超出了图层的盒子，需要小于 {size[1]:g}")
     if max(size) > 16 * min(size):
-        fail(f"{path[:-6]}.size", "模拟的盒子最长边不能超过最短边的 16 倍")
+        fail(f"{path[:-6]}.size", "模拟的盒子最长边不能超过最短边的 16 倍：显卡一边最多算 256 格，再细长，短边就只剩不到 16 格")
     if field["steady"] and field["open"] != 1:
         fail(f"{path}.open", "steady 为 true 时源头一直开着，写 1")
+    if field.get("pictures") is not None:
+        from .gas import TALLEST, cells
+
+        rows_, kept = cells(size)[1][1] // 2, field["pictures"] + field["steady"]
+        if rows_ * kept > TALLEST:
+            fail(f"{path}.pictures", f"录像的画面上下排在一张图里，游戏引擎里最高 {TALLEST} 像素，这个盒子一张高 {rows_}，最多 {TALLEST // rows_ - field['steady']} 张")
     second = field.get("second")
     if second and not layer.get("scattering"):
         fail(f"{path}.second", "由 scattering 画出来，这个图层没有写它")
@@ -574,7 +602,7 @@ def _simulated(layer, path):
         for key, value in (("swell", field["swell"]), ("drag", field["drag"]), ("turbulence.strength", field["turbulence"]["strength"]),
                            ("second.lift", second["lift"] if second else 0)):
             if value:
-                fail(f"{path}.{key}", "有 cohesion 的流体不用这一项，写 0")
+                fail(f"{path}.{key}", "有 cohesion 的流体由 Blender 的求解器算，它没有这一项，写 0")
 
 
 def _ribbon(layer, path):
@@ -587,12 +615,12 @@ def _ribbon(layer, path):
     if not between and layer.get("width") is None:
         fail(f"{path}.width", "需要写明这一项")
     if layer.get("tile") is not None and wake and not held:
-        fail(f"{path}.tile", "没有 heldBy 的 wake 不能平铺图案")
+        fail(f"{path}.tile", "没有 heldBy 的 wake 不能平铺图案：播放器只记得外部点走过多远，不记得特效自己走过多远，图案会在游戏移动它时滑动")
     if not held:
         return
     for key in ("follow", *(("rotation", "scale", "repeat") if wake else ())):
         if layer.get(key) is not None:
-            fail(f"{path}.{key}", "由外部点带动的条带不能写这一项")
+            fail(f"{path}.{key}", "由外部点带动的条带不能写这一项：它在哪里、有多长由外部点决定")
     if wake:
         return
     if len(held) != 2:
@@ -619,14 +647,13 @@ def ends_of(path):
 
 
 def _particles(layer, layers, path, design):
-    solid = layer["draw"]["type"] == "solid"
-    if (layer["look"]["blend"] == "lit") and not solid:
-        fail(f"{path}.look.blend", "只有 solid 粒子能受光")
+    if layer["look"]["blend"] == "lit" and layer["draw"]["type"] != "solid":
+        fail(f"{path}.look.blend", "只有 solid 粒子能受光：朝向镜头的粒子在游戏引擎的播放器里会投下影子，预览里没有，两边会不一样")
     phase = phase_of(design, layer["phase"])
-    if phase["loop"]:
+    if phase["loop"] and body_of(layer) is not None:
         top = layer["life"][1] if isinstance(layer["life"], list) else layer["life"]
         if top * FPS > phase["frames"]:
-            fail(f"{path}.life", f"循环阶段里粒子寿命不能超过一圈（{phase['frames'] / FPS:.2f} 秒）")
+            fail(f"{path}.life", f"从外部模型表面出发的粒子，在循环阶段里寿命不能超过一圈（{phase['frames'] / FPS:.2f} 秒）：播放器为每个粒子只记一个出发的位置，下一圈它又从那里出发")
     if layer.get("carriedBy"):
         carrier = next(l for l in layers if l["id"] == layer["carriedBy"])
         if carrier["kind"] != "volume" or carrier["field"]["type"] != "simulated":
@@ -640,10 +667,9 @@ def _particles(layer, layers, path, design):
         fail(f"{path}.collide.plane.normal", "需要非零方向")
 
 
-def _source(layer, layers, path, design):
+def _source(layer, layers, path):
     source = layer.get("source")
     if source:
-        phase = phase_of(design, layer["phase"])
         if layer.get("follow") or layer.get("repeat") or layer.get("attached") or (layer["kind"] != "particles" and layer.get("marker")):
             fail(f"{path}.source", "事件位置不能同时跟随、重复或附着，整体触发也不能使用 marker")
         parent = next(l for l in layers if l["id"] == source["layer"])
@@ -651,8 +677,6 @@ def _source(layer, layers, path, design):
             fail(f"{path}.source.layer", "只能来自粒子图层")
         if source["on"] == "land" and not parent.get("collide"):
             fail(f"{path}.source.on", f"图层 {parent['id']} 没有开启 collide，不会落地")
-        if phase["loop"]:
-            fail(f"{path}.source", "循环阶段暂不支持由其他粒子触发")
 
 
 def check_reference(where, path):
@@ -702,8 +726,8 @@ def contract() -> str:
             else f"  {key}{'?' if spec.get('optional') else ''}: {words(spec, 1)}" for key, spec in fields.items())
         for name, fields in KINDS.items())
     return f"""Values
-number, integer: a JSON number inside the range.
-curve: a number, or [time, value] pairs with rising times 0..1 over the life.
+number, integer: a JSON number inside the range, which ends where a formula, a file, a graphics card or memory ends it; 0.001 stands where 0 cannot be divided by.
+curve: a number, or [time, value] pairs with rising times 0..1 over the life, as many as wanted. It runs straight from one pair to the next.
 span: a number, or [low, high] for a random value between them.
 track, track2, track3: a value, or [time, value, ease] entries over the life; ease is optional: {', '.join(EASES)}.
 vector2, vector3: a list of that many numbers. points2, points3: a list of such lists.
@@ -716,7 +740,7 @@ Design
 DESIGN
 {fields_in_words(DESIGN, 1)}
   phases: list of 1 or more, one after another {{
-    id: lower case letters, digits and _, unique
+    id: lower case letters, digits and _, a letter first, unique
 {fields_in_words(PHASE, 2)}
   }}
   markers: object of named moments, each {{"phase": id, "frame": integer}}, may be {{}}
@@ -728,8 +752,8 @@ DESIGN
   }}
 
 LAYER
-  id: lower case letters, digits and _, unique
-  name: a few words in the language of the request
+  id: lower case letters, digits and _, a letter first, unique
+  name: what people read, in the language of the request
   kind: one of the kinds below
 {fields_in_words(COMMON, 1)}
 {kinds}
@@ -743,26 +767,27 @@ MASK, object with type
 SHAPE, object with type
 {options_in_words(GEOMETRY, 1)}"""
 
+
 # A still establishes spatial constraints only. No motion, guessed crop, threshold, camera or target.
-STILL_CHECKS = rows(dict(type=choice(("style", "match"), "style: manual comparison only; match: measure a specified frame"),
-                         picture=integer(1, math.inf, "REFERENCE number of a still")), None,
-                    "Cover each still explicitly. Use style only for style guidance. Never infer motion from one picture.",
+STILL_CHECKS = rows(dict(type=choice(("style", "match"), "style: nothing is measured, the picture is only looked at; match: a frame of the effect is measured against it"),
+                         picture=integer(1, None, "REFERENCE number of a still")), None,
+                    "What each still is for, every one of them named once or more. A picture shows one moment: nothing in it says how something moves.",
                     kinds={"style": {}, "match": dict(
                         target=variant({"composite": {}, "layer": dict(id=text(None, "exact visible layer id"))}, "what to render"),
-                        frame=integer(0, math.inf, "absolute frame of the preview at 30 fps"),
+                        frame=integer(0, None, "absolute frame of the preview at 30 fps"),
                         required=flag("must pass for delivery"),
                         part=vector(0, 1, 4, "left, top, right, bottom fractions of the reference from the top left"),
                         mask=choice(("none", "alpha"), "whether to weight pixels by reference alpha"),
-                        down=number(-20, 90, "camera pitch down, degrees"),
-                        aim=number(-5, 50, "camera target height at origin in metres"),
-                        width=number(0.5, 200, "width of the crop at the target in metres"),
+                        down=number(-90, 90, "camera pitch down, degrees; 90 looks straight down, negative from below"),
+                        aim=number(None, None, "camera target height at origin in metres"),
+                        width=number(0.001, None, "width of the crop at the target in metres"),
                         daylight=number(0, 1, "stage illumination"),
                         limits=group(dict(
                             brightness=number(0, 1, "maximum mean absolute luminance error", optional=True),
                             colour=number(0, 1, "maximum mean absolute RGB error", optional=True),
                             position=number(0, 1, "maximum luminance centroid shift as a fraction of the diagonal", optional=True),
                             shape=number(0, 1, "maximum spatial variation distance between normalized luminance maps", optional=True),
-                        ), "choose one or more explicit tolerances justified by the goal"))})
+                        ), "one or more of these. 0 is the same picture, 1 as different as two pictures can be; a frame beyond any of them does not pass"))})
 
 
 def draws_at(header, frame):
@@ -855,6 +880,8 @@ def shared_design(design, found=None):
             if not ID.fullmatch(name):
                 fail(path, "名称用小写字母、数字和下划线")
             check_fields(one, spec, path, dict(refs=REFS, null=True, phases=names, found=found))
+            if key == "bodies" and len(found or ()) == before:
+                check_shape(one["shape"], f"{path}.shape")
             if len(found or ()) == before and one["start"] >= phase_of(design, one["phase"])["frames"]:
                 fail(f"{path}.start", f"需要在 0 到 {phase_of(design, one['phase'])['frames'] - 1} 之间")
     locks = design.get("locks") or []
@@ -868,8 +895,8 @@ ASSEMBLY = ("Use 'plan' to request component design, or provide an explicit obje
             "locked: boolean}], outputs: [{id, components: [component ids]}], referenceChecks if still pictures, view and closer if videos}. "
             "All ids unique lower-case identifiers. Each component is independently renderable, has unique texture names and receives "
             "the shared design verbatim (same origin, metres, +Y up, phases, seed, markers, points, bodies and 30fps time base). "
-            "Use after for information needed from a finished upstream component. Never invent undeclared dependencies. "
-            "Specify concrete spatial and temporal interfaces in each goal. Components draw in list order even when execution differs. "
+            "after: whoever designs a component sees the finished ones named here and no others; its goal is their whole request beside the pictures, "
+            "so what has to meet in place or time stands there. Components draw in list order even when execution differs. "
             "Outputs are independently reusable files in addition to the checked full composition. Use [] for only the composition.")
 
 
@@ -930,8 +957,8 @@ def assembly(value, *, stills, films, checks, category, color):
 
 
 PROFILE = group(dict(
-    counts=rows(dict(instances=integer(1, math.inf, "synchronized instances at the same origin")), None,
+    counts=rows(dict(instances=integer(1, None, "synchronized instances at the same origin")), None,
                 "one run per count with the same design seed and camera", once="instances"),
-    budgetMs=number(0, math.inf, "maximum P95 GPU frame time in milliseconds", optional=True),
+    budgetMs=number(0, None, "maximum P95 GPU frame time in milliseconds", optional=True),
 ), "Opt-in playback measurement on the preview machine at 640x360 over the preview key frames. "
    "No budget judgement without an explicit budget and a complete set of GPU timings.")

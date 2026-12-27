@@ -19,11 +19,10 @@ import numpy as np
 
 from ..i18n import current_locale, tr
 from . import curves, gas as simulation, geometry, images, particles
-from .schema import FPS, SpecError, body_of, length_of, phase_of, start_of, validate
+from .schema import FPS, SpecError, body_of, length_of, longest, phase_of, start_of, validate
 
-LUT = 64
+LUT = 64  # moments of a life for which every player reads the curves of a look; it draws straight lines between them
 NOISE_CHANNEL = {"clouds": 0, "cells": 1, "streaks": 2, "veins": 3}
-BEYOND = 1200  # frames a path is known past its phase, for particles that outlive it
 
 
 @dataclass
@@ -128,7 +127,7 @@ class _Build:
             places, turns = self.moves(body)
             for i in range(1, len(turns)):  # the short way round from one frame to the next
                 turns[i] *= -1 if turns[i] @ turns[i - 1] < 0 else 1
-            shape = self.shape(body["shape"])
+            shape = self.shape(body["shape"], f"design.bodies.{name}.shape")
             self.given[name] = dict(number=len(self.given), shape=shape, geometry=geometry.build(body["shape"], self.design["seed"], self.load), places=places, turns=turns)
         return self.given[name]
 
@@ -146,10 +145,10 @@ class _Build:
         numbers = [self.point(name, seconds) for name in names]
         begin = self.begins(self.phase["id"])
         turns = self.phase["repeats"] if self.phase["loop"] else 1
-        frames = np.arange(begin + first, begin + (turns - 1) * self.phase["frames"] + last + 1)
         for name in names:
-            way = self.points[name]["way"]
-            self.cover(way[np.minimum(frames, len(way) - 1), :3], 0, 100)
+            way = self.points[name]["way"]  # it stays at its last place once it has arrived
+            end = min(begin + (turns - 1) * self.phase["frames"] + last, len(way) - 1)
+            self.cover(way[min(begin + first, end):end + 1, :3], 0, 100)
         return [*numbers, -1, -1][:2]
 
     # ---------------------------------------------------------------------------------------------- timelines
@@ -157,7 +156,8 @@ class _Build:
         """World position of a layer at every whole frame, including the layers it follows."""
         ident = layer["id"]
         if ident not in self.paths:
-            t = (np.arange(self.phase["frames"] + BEYOND) - start_of(layer, self.design)) / layer["length"]
+            past = 2 * longest()  # a layer may begin in the last frame, and what it releases then may live as long again
+            t = (np.arange(self.phase["frames"] + past) - start_of(layer, self.design)) / layer["length"]
             p = curves.track(layer["position"], t, 3)
             if layer.get("follow"):
                 p = p + self.path_of(self.by_id[layer["follow"]])
@@ -171,6 +171,21 @@ class _Build:
         hi = np.minimum(lo + 1, len(path) - 1)
         w = (f - lo)[:, None]
         return path[lo] * (1 - w) + path[hi] * w
+
+    def follower(self, layer, sim):
+        """Where the layer has carried these particles in frames of the phase, a function of the frames and the particles. Of a later copy it is
+        where the layer was that much earlier."""
+        path, end = self.path_of(layer), self.phase["frames"]
+
+        def carried(frames, who):
+            frames = frames - sim["late"][who]
+            if not self.phase["loop"]:
+                return self.at(layer, frames)
+            frames = np.mod(frames, end)
+            lo = np.minimum(np.floor(frames).astype(int), end - 1)
+            return path[lo] + (path[(lo + 1) % end] - path[lo]) * (frames - lo)[:, None]
+
+        return carried
 
     def turns(self, layer, t):
         if layer.get("rotation") is None:
@@ -188,12 +203,17 @@ class _Build:
             out[:, along] *= curves.track(layer["stretch"], t, len(along))
         return out
 
+    def room(self, layer, field, *shape):
+        """Raises when a table of this shape is more than an effect may have, before it is made."""
+        particles.fits(f"layers.{layer['id']}.{field}", shape, self.blob.size)
+
     def copies(self, layer):
         """Offset, turn, size and delay of each copy."""
         r = layer.get("repeat")
         if not r:
             return np.zeros((1, 3)), np.array([[0.0, 0, 0, 1]]), np.ones(1), np.zeros(1, int)
         n, gen = r["count"], curves.rng(self.design["seed"], layer["id"], "repeat")
+        self.room(layer, "repeat.count", n, 12)
         if r["layout"] == "ring":
             a = 2 * np.pi * np.arange(n) / n
             p = np.stack([np.sin(a), np.zeros(n), np.cos(a)], 1) * r["extent"]
@@ -229,11 +249,13 @@ class _Build:
     def bodies(self, layer):
         """Rows of a layer that is drawn as whole copies."""
         if layer.get("source"):
-            return self.responses[layer["id"]]
+            rows, first = self.responses[layer["id"]]
+            return rows.copy(), first
         offsets, turn, size, delay = self.copies(layer)
         first, last = self.window(layer, int(delay.max()))
         frames = np.arange(first, last + 1)
         begin, length, total = start_of(layer, self.design), layer["length"], self.phase["frames"]
+        self.room(layer, "repeat" if len(offsets) > 1 else "length", len(frames), len(offsets), 28 if layer["kind"] == "volume" else 12)
         rows = np.zeros((len(frames), len(offsets), 12), "f4")
         for i in range(len(offsets)):
             age = frames - begin - delay[i]
@@ -249,9 +271,12 @@ class _Build:
         return rows, first
 
     # ---------------------------------------------------------------------------------------------- shared parts
-    def shape(self, spec):
+    def shape(self, spec, place=""):
+        """The number of a shape in the header. `place` is where the design describes it."""
         key = json.dumps(spec, sort_keys=True) if isinstance(spec, dict) else str(spec)
         if key not in self.shapes:
+            if isinstance(spec, dict):
+                particles.fits(place, (geometry.corners(spec), 9), self.blob.size)
             if spec == "quad":
                 mesh = geometry.quad()
             elif isinstance(spec, tuple):
@@ -271,17 +296,34 @@ class _Build:
         self.images[name] = png
         return name
 
-    def look(self, layer, seconds, along=None):
-        look = layer["look"]
-        t = np.linspace(0, 1, LUT)
-        lut = np.zeros((2, LUT, 4), "f4")
-        lut[0, :, :3] = curves.gradient(look["color"], t, self.recolor)
-        lut[0, :, 3] = curves.curve(layer["relief"], t) if layer.get("relief") is not None else 0
-        lut[1, :, 0] = curves.curve(look["glow"], t)
-        lut[1, :, 1] = curves.curve(look["opacity"], t)
-        lut[1, :, 2] = curves.curve(look["erode"], t) if look.get("erode") is not None else 0
-        lut[1, :, 3] = curves.curve(look["reveal"], t) if look.get("reveal") is not None else 1
-        sheet = look["mask"] if look["mask"]["type"] == "image" else dict(grid=[1, 1], cycles=0)
+    def look(self, layer, seconds, along=None, ages=None):
+        """How a layer looks over its life. `ages` are those of its rows, in place: players read a look at LUT moments, and by moving
+        them every key of its curves is one, however short a flash is. A player also takes the time from them where a flipbook plays, for a
+        path that is drawn anew and for particles: there the moments are the same everywhere and a key goes to the nearest."""
+        look, sheet = layer["look"], layer["look"]["mask"]
+        relief, erode, reveal = layer.get("relief"), look.get("erode"), look.get("reveal")
+        even = np.linspace(0, 1, LUT)
+        plays = sheet["type"] == "image" and sheet["cycles"] and sheet["grid"] != [1, 1]
+        over = [look["glow"], look["opacity"], relief, erode, reveal, *([look["color"]] if look["colorBy"] == "life" else [])]
+        t = even
+        if ages is not None and not plays:
+            t = curves.places(LUT, *over)
+            ages[ages >= 0] = np.interp(ages[ages >= 0], t, even)
+        lut, whole = np.zeros((2, LUT, 4), "f4"), []
+
+        def put(row, channel, value, at, sample=curves.curve):
+            lut[row, :, channel], told = curves.kept(value, at, sample)
+            whole.append(told)
+
+        colours, told = curves.kept(look["color"], t if look["colorBy"] == "life" else even, lambda keys, at: curves.gradient(keys, at, self.recolor))
+        lut[0, :, :3] = colours
+        whole.append(told)
+        lut[1, :, 3] = 1
+        for row, channel, value in ((0, 3, relief), (1, 0, look["glow"]), (1, 1, look["opacity"]), (1, 2, erode), (1, 3, reveal)):
+            if value is not None:
+                put(row, channel, value, t)
+        self.crowded(layer, all(whole))
+        sheet = sheet if sheet["type"] == "image" else dict(grid=[1, 1], cycles=0)
         noise = look.get("noise")
         out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=self.pattern(look, along),
                    # The checker asks for these where they show; elsewhere the shaders do not use them.
@@ -303,6 +345,10 @@ class _Build:
             weights[NOISE_CHANNEL[noise["type"]]] = 1
             out.update(noise=weights, scale=noise["scale"], flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
         return out
+
+    def crowded(self, layer, told):
+        if not told:
+            self.notes.append(tr("{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到", layer=layer["name"], steps=LUT - 1))
 
     def cover(self, places, half, share=85):
         """Counts these places as part of the effect, without the few that lie farthest out."""
@@ -331,7 +377,7 @@ class _Build:
             self.notes.append(tr("{layer}：来源图层没有产生事件，这一层不会出现", layer=layer["name"]))
             return
         design = self.design
-        follow = self.path_of(layer) if layer["attached"] else None
+        follow = self.follower(layer, sim) if layer["attached"] else None
         gen = curves.rng(design["seed"], layer["id"], "draw")
         rows, first = particles.table(layer, sim, self.phase, gen, follow, held=self.blob.size)
         if follow is None:
@@ -345,7 +391,7 @@ class _Build:
             more = dict(on=self.body(name)["number"], births=self.blob.add(particles.sowing(sim)) // 4, born=len(sim["births"]), offset=layer["area"]["offset"],
                         smear=layer["draw"]["smear"] if kind == "streak" else 0)
         self.draw(layer, "instances", rows, first, look=look,
-                  geometry=self.shape(layer["draw"]["shape"] if kind == "solid" else "quad"),
+                  geometry=self.shape(layer["draw"]["shape"], f"layers.{layer['id']}.draw.shape") if kind == "solid" else self.shape("quad"),
                   facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid", **more)
         if layer.get("trail"):
             lines, first = particles.trails(layer, sim, self.phase, gen, follow, held=self.blob.size)
@@ -375,11 +421,22 @@ class _Build:
         if layer.get("source"):
             parent = self.by_id[layer["source"]["layer"]]
             events = self.events(parent, layer["source"]["on"])
-        births, owner = particles.births_of(layer, begin, gen, events)
+        offsets, yaw, sizes, delay = self.copies(layer)
+        self.room(layer, "count", layer["count"], len(offsets) if events is None else len(events["frame"]), 12)
+        if events is None:
+            births = np.concatenate([particles.births_of(layer, begin, gen, None)[0] for _ in offsets])
+            copy, owner = np.repeat(np.arange(len(offsets)), layer["count"]), None
+        else:
+            births, owner = particles.births_of(layer, begin, gen, events)
+            copy = np.zeros(len(births), int)
+        # `births` count for the first copy until all that depends on the tracks of the layer is known, which every copy plays from its own start.
         t = (births - begin) / layer["length"]
         turn = self.turns(layer, t) if len(births) else np.zeros((0, 4))
         scale = self.scales(layer, t) if len(births) else np.zeros(0)
         origin = self.at(layer, births) if len(births) else np.zeros((0, 3))
+        beside, late = None, delay[copy]
+        if layer.get("repeat"):
+            beside, turn, scale, births = curves.rotate(turn, offsets[copy]), curves.quat_mul(turn, yaw[copy]), scale * sizes[copy], births + late
         sim = None
         if len(births):
             at = None if owner is None else events["p"][owner] + curves.track(layer["position"], t, 3)
@@ -388,13 +445,16 @@ class _Build:
                 body = self.body(name)
                 sown = particles.Sown(body["geometry"], layer["area"]["offset"], len(births), gen)
                 sown.move(*self.standing(body, births))
-            sim = particles.simulate(layer, gen, births, origin, turn, scale, at, self.air(layer), sown)
+            sim = particles.simulate(layer, gen, births, origin, turn, scale, at, self.air(layer), sown, beside, self.blob.size)
+            sim["late"] = late
             if layer.get("collide"):
                 ids = np.flatnonzero(sim["landed"] >= 0)
                 frame = births[ids] + sim["landed"][ids]
                 position = sim["contact"][ids]
                 if layer["attached"] and len(ids):
-                    position += self.at(layer, frame)
+                    position += self.follower(layer, sim)(frame, ids)
+                if self.phase["loop"]:
+                    frame = frame % self.phase["frames"]
                 self.contacts.extend(dict(layer=ident, particle=int(i), plane=layer["collide"].get("plane"),
                                           phase=layer["phase"], frame=float(f), position=p.tolist(),
                                           normal=sim["normal"].tolist(), relativeVelocity=sim["incoming"][i].tolist())
@@ -447,6 +507,7 @@ class _Build:
         return (play % 1 if field["steady"] else play) * (pictures - 1)
 
     def events(self, parent, on):
+        """Where and when these particles land or end, in frames of the phase. In a loop what happens after its end happens in the next turn."""
         sim = self.simulation(parent)
         n = len(sim["births"])
         if not n:
@@ -454,9 +515,11 @@ class _Build:
         age = sim["landed"] if on == "land" else sim["life"]
         ok = age >= 0
         p = sim["contact"][ok] if on == "land" else sim["p"][age[ok], np.arange(n)[ok]]
-        if parent["attached"]:
-            p = p + self.at(parent, sim["births"][ok] + age[ok])
         frame = sim["births"][ok] + age[ok]
+        if parent["attached"]:
+            p = p + self.follower(parent, sim)(frame, np.flatnonzero(ok))
+        if self.phase["loop"]:
+            return dict(frame=frame % self.phase["frames"], p=p)
         inside = frame < self.phase["frames"]
         return dict(frame=frame[inside], p=p[inside])
 
@@ -467,12 +530,14 @@ class _Build:
             self.notes.append(tr("{layer}：来源图层没有产生事件，这一层不会出现", layer=layer["name"]))
             return False
         start = events["frame"] + layer["start"]
-        length = layer["length"]
-        first, last = int(np.floor(start.min())), int(np.ceil(start.max())) + length
+        length, loop = layer["length"], self.phase["frames"] if self.phase["loop"] else None
+        first, last = (0, loop - 1) if loop else (int(np.floor(start.min())), int(np.ceil(start.max())) + length)
         shape = (last - first + 1, len(start), 12)
         particles.fits(f"layers.{layer['id']}.source", (*shape[:2], 28 if layer["kind"] == "volume" else 12), self.blob.size)
         rows = np.zeros(shape, "f4")
         age = np.arange(first, last + 1)[:, None] - start
+        if loop:
+            age = age % loop
         t = np.clip(age.ravel() / length, 0, 1)
         rows[..., :3] = curves.track(layer["position"], t, 3).reshape(*shape[:2], 3) + events["p"]
         rows[..., 3] = np.where((age >= 0) & (age <= length), age / length, -1)
@@ -485,13 +550,13 @@ class _Build:
     def surface(self, layer):
         rows, first = self.bodies(layer)
         rows[..., 1] += self.clear
+        look = self.look(layer, self.phase["frames"] / FPS, ages=rows[..., 3])
         rows[..., 8] *= layer["size"][0]
         rows[..., 10] *= layer["size"][1]
         if layer.get("relief") is not None:
             rows[..., 9] = 1
-        self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
-                  geometry=self.shape(("sheet", 96 if layer.get("relief") is not None else 1)), facing="none", curved=False,
-                  relief=layer.get("relief") is not None)
+        self.draw(layer, "instances", rows, first, look=look, geometry=self.shape(("sheet", 96 if layer.get("relief") is not None else 1)),
+                  facing="none", curved=False, relief=layer.get("relief") is not None)
 
     def skin(self, layer):
         """A layer on a model that the game gives. Its rows are those of a mesh, counted from the place of that model."""
@@ -504,16 +569,16 @@ class _Build:
         for f, i in np.argwhere((rows[..., 3] >= 0) & (rows[..., 3] <= 1)):
             row, all_ = rows[f, i].astype(float), np.ones((len(some), 1))
             self.cover(places[f] + row[:3] + curves.rotate(all_ * row[4:8], curves.rotate(all_ * turns[f], some) * row[8:11]), 0, 100)
-        self.draw(layer, "skin", rows, first, look=self.look(layer, self.phase["frames"] / FPS), on=body["number"], offset=layer["shape"]["offset"])
+        self.draw(layer, "skin", rows, first, look=self.look(layer, self.phase["frames"] / FPS, ages=rows[..., 3]), on=body["number"], offset=layer["shape"]["offset"])
 
     def mesh(self, layer):
         if body_of(layer) is not None:
             return self.skin(layer)
         rows, first = self.bodies(layer)
-        self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
-                  geometry=self.shape(layer["shape"]), facing="none", curved=True)
+        self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS, ages=rows[..., 3]),
+                  geometry=self.shape(layer["shape"], f"layers.{layer['id']}.shape"), facing="none", curved=True)
 
-    def wake(self, layer, points=32):
+    def wake(self, layer):
         standing = layer["facing"] == "flat" and not layer.get("heldBy")
         between = layer.get("width") is None  # As wide as the two places are apart, which only the player knows.
         offsets, turn, size, delay = self.copies(layer)
@@ -521,13 +586,16 @@ class _Build:
         frames = np.arange(first, last + 1)
         begin, length, total = start_of(layer, self.design), layer["length"], self.phase["frames"]
         endless = self.phase["loop"] and length == total
-        share = np.linspace(1, 0, points)
-        along = 1 - share
+        # Its places are known for every frame, and what its width does is met where it does it.
+        reach = layer["path"]["seconds"] * FPS
+        along = np.unique(np.r_[np.linspace(0, 1, max(32, int(np.ceil(reach)) + 1)), curves.times(layer.get("width"))])
+        share, points = 1 - along, len(along)
+        self.room(layer, "path.seconds", len(frames), len(offsets), points, 12 if standing else 8)
         lines = np.zeros((len(frames), len(offsets), points, 12 if standing else 8), "f4")
         for i in range(len(offsets)):
             age = (frames - begin - delay[i]) % total if self.phase["loop"] else frames - begin - delay[i]
             alive = (age >= 0) & (age <= length)
-            then = age[:, None] - share[None, :] * layer["path"]["seconds"] * FPS
+            then = age[:, None] - share[None, :] * reach
             # An endless layer has always been under way; any other begins where it appeared.
             then = then if endless else np.maximum(then, 0)
             p, q, s = self.pose(layer, (then % total if endless else then).ravel(), offsets[i], turn[i])
@@ -542,7 +610,7 @@ class _Build:
                 row[..., 8:11] = curves.rotate(q, np.array([1.0, 0, 0])).reshape(row.shape[0], points, 3)
         # The side of the second place, or of the layer's +X. What is flat behind a single place, or turns to the viewer, has it on its left.
         side = 1 if between or standing else 0
-        self.trail(layer, lines, first, self.look(layer, total / FPS, side), layer["facing"], True)
+        self.trail(layer, lines, first, self.look(layer, total / FPS, side, lines[..., 5]), layer["facing"], True)
 
     def ribbon(self, layer):
         path = layer["path"]
@@ -555,15 +623,18 @@ class _Build:
             # The course depends on the path alone: layers that share one lie on top of each other.
             course = json.dumps({k: path[k] for k in ("end", "jitter", "hold")}, sort_keys=True)
             gen = curves.rng(self.design["seed"], course)
-            sets = [self.bolt(path, layer, np.random.default_rng(s)) for s in gen.integers(0, 2**32, min(24, max(1, int(np.ceil(layer["length"] / hold)))))]
+            many = int(np.ceil(layer["length"] / hold))
+            self.room(layer, "path", many, path["branches"] + 1, 33, 8)
+            sets = [self.bolt(path, layer, np.random.default_rng(s)) for s in gen.integers(0, 2**32, many)]
         else:
             if path["type"] == "arc":
-                u = np.linspace(0, 1, 49)
+                self.room(layer, "path.sweep", int(abs(path["sweep"]) / 5), 8)
+                u = np.unique(np.r_[np.linspace(0, 1, max(49, int(np.ceil(abs(path["sweep"]) / 5)) + 1)), curves.times(layer["width"])])
                 a = np.radians(path["start"] + path["sweep"] * u)
                 r = path["radius"] * (1 - path["shrink"] * u)
                 p = np.stack([r * np.sin(a), path["rise"] * u, r * np.cos(a)], 1)
             else:
-                p, u = geometry.spline(path["points"], path["smooth"], n=49 if path["smooth"] else max(2, 4 * len(path["points"])))
+                p, u = geometry.spline(path["points"], path["smooth"], 49 if path["smooth"] else 4 * len(path["points"]), curves.times(layer["width"]))
                 spread = p - p.mean(0)
                 if np.linalg.matrix_rank(spread, tol=1e-6) >= 2:
                     normal = np.linalg.svd(spread, full_matrices=False)[2][-1]
@@ -591,7 +662,8 @@ class _Build:
             self.cover(turned + np.repeat(seen[:, :3], len(course), 0), 0)
         self.draw(layer, "strips", rows, first, lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1],
                   points=lines.shape[2], texels=2, hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
-                  held=held, chord=chord, metres=metres, tile=layer.get("tile") or 0, look=self.look(layer, self.phase["frames"] / FPS, side))
+                  held=held, chord=chord, metres=metres, tile=layer.get("tile") or 0,
+                  look=self.look(layer, self.phase["frames"] / FPS, side, rows[..., 3] if len(sets) == 1 else None))
 
     def bolt(self, path, layer, gen):
         """A broken line by midpoint displacement, with branches that leave it and die out."""
@@ -660,7 +732,8 @@ class _Build:
         emission, scattering = layer.get("emission"), layer.get("scattering")
         ramp = np.zeros((LUT, 4), "f4")
         if emission:
-            ramp[:, :3] = curves.gradient(emission["color"], np.linspace(0, 1, LUT), self.recolor)
+            ramp[:, :3], told = curves.kept(emission["color"], np.linspace(0, 1, LUT), lambda keys, at: curves.gradient(keys, at, self.recolor))
+            self.crowded(layer, told)
             # Red where the row had room for one number, green and blue at the ends of two others.
             out[..., [13, 19, 27]] = curves.curve(emission["glow"], life)[..., None]
             if tint := emission.get("tint"):
@@ -713,8 +786,10 @@ class _Build:
         layers = [l for l in self.graph["layers"] if l.get("visible", True) and l["phase"] == phase["id"]]
         # Lights first: volumes catch the light of the same effect.
         for layer in sorted(layers, key=lambda l: l["kind"] != "light"):
-            if phase["loop"] and start_of(layer, self.design) + layer["length"] > phase["frames"]:
-                raise SpecError(f"layers.{layer['id']}.length", "循环阶段里图层不能超出阶段长度")
+            # What an event of another layer sets off begins with it, and may run on into the next turn.
+            begin = 0 if layer.get("source") else start_of(layer, self.design)
+            if phase["loop"] and begin + layer["length"] > phase["frames"]:
+                raise SpecError(f"layers.{layer['id']}.length", f"循环阶段每 {phase['frames']} 帧重来一次，图层要在一圈里结束：{begin} + {layer['length']} 超出了它")
             if layer["kind"] != "particles" and layer.get("source") and not self.respond(layer):
                 continue
             getattr(self, layer["kind"])(layer)

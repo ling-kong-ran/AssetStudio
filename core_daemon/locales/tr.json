@@ -3193,5 +3193,6 @@
   "能看到物体不止一个面": "Nesnenin birden fazla yüzü görünüyor",
   "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": "Genişlik, yükseklik ve derinlik görünen yüzlerden okunur. Görünmeyen yüzler tahmin edilir.",
   "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": "Görselin üzerinde nesneye ait olmayan yazı, filigran, çerçeve veya arayüz öğeleri var ve bunlar nesnenin parçası olarak okunuyor.",
-  "不要盖上文字标注、水印、边框或界面元素": "Görselin üzerinde açıklama yazısı, filigran, çerçeve veya arayüz öğesi olmasın"
+  "不要盖上文字标注、水印、边框或界面元素": "Görselin üzerinde açıklama yazısı, filigran, çerçeve veya arayüz öğesi olmasın",
+  "{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到": "{layer}: bazı anahtarlar birbirine çok yakın. Oynatıcı süreyi {steps} bölümde okur; bir bölümden kısa değişiklikler uzar veya görünmez"
 }

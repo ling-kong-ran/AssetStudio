@@ -200,5 +200,7 @@
   "没有人确认时，检查没通过的步骤自动返工": "Automatyczne powtarzanie kroku, który nie przeszedł kontroli, bez potwierdzenia",
   "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Dotyczy modeli 3D, ruchów, dźwięków, scen i interfejsów; efekty mają osobną pozycję. Za każdym razem krok jest wykonywany od nowa, co zajmuje czas i limit. Zmiany, o które prosisz osobiście, nie są liczone i nie mają limitu",
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Gdy efekt jest sprawdzany względem pojedynczych obrazów, każda zmiana zrobiona według materiału referencyjnego jest osobno cofana i raz renderowana; nie zostaje, jeśli bez niej kontrole są lepiej spełnione. Gdy brakuje czasu, pozostałe zmiany nie są już sprawdzane; dziennik o tym informuje",
-  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Za każdym razem efekt jest projektowany od nowa, podgląd renderowany, a model porównuje obie wersje, co zajmuje minuty i limit użycia. Przy porównaniu z filmem referencyjnym kończy się wcześniej, gdy dwie wersje z rzędu nie pokonają najlepszej dotychczas"
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Za każdym razem efekt jest projektowany od nowa, podgląd renderowany, a model porównuje obie wersje, co zajmuje minuty i limit użycia. Przy porównaniu z filmem referencyjnym kończy się wcześniej, gdy dwie wersje z rzędu nie pokonają najlepszej dotychczas",
+  "一段流体录像的画面": "Klatki jednego nagrania płynu",
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Podczas odtwarzania wszystkie są w pamięci graficznej, do 1,7 MB każda, około 200 MB dla 120"
 }

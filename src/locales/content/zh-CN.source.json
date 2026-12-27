@@ -139,6 +139,11 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "一段流体录像的画面": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "下载的素材": {
     "sources": [
       "core_daemon/data/const.json limits.name"
@@ -505,6 +510,11 @@
     ]
   },
   "播放时整个放进显存。游戏引擎里放得下的最大一张是 512 MB": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]

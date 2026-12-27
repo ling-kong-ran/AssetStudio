@@ -31,8 +31,9 @@ from . import curves
 VERSION = 2  # part of every name: raise it when the same numbers would give another picture
 CELLS = 3_300_000  # simulated cells in the box, eight for every stored voxel
 LONGEST = 256  # simulated cells along one side: every graphics card takes that much in a 3D texture, and some take no more
-PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a loop, which repeats the first
-RATE = 40  # pictures per second as long as they fit
+PICTURES = (8, 28)  # stored pictures of a recording whose design does not say how many, without the last one of a loop, which repeats the first
+RATE = 40  # of these per second as long as they fit
+TALLEST = 16384  # pixels: the pictures lie below each other in one file, and Unity reads no higher one
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
 THROWN = 1  # part of the name of all matter: raise it when Blender or its script would give another picture
@@ -77,19 +78,20 @@ def job(size, field) -> dict:
     """The run behind one recording: the numbers of a design as the physics of src/vfxSim/params.ts, or as the job of
     scripts/blender_fluid.py for what has cohesion."""
     source, swirl, steady = field["source"], field["turbulence"], field["steady"]
-    pictures = min(PICTURES[1], max(PICTURES[0], round(field["seconds"] * RATE)))
+    pictures = field.get("pictures") or min(PICTURES[1], max(PICTURES[0], round(field["seconds"] * RATE)))
     fastest = max(math.hypot(*field["velocity"]) + field["outward"], math.sqrt(2 * abs(field["lift"]) * size[1]), 0.5)
     # Long enough for the fluid to cross the box a few times.
     warmup = min(4.0, max(0.4, 2.5 * max(size) / fastest)) if steady else 0
     second = field.get("second")
     course = [round(float(v), 5) for v in curves.curve(second["amount"], np.linspace(0, 1, COURSE))] if second else None
     longest, sides = cells(size)
+    grain = max(field["grain"], 2 * max(size) / longest)  # what is finer than a voxel cannot be told apart, and takes memory all the same
     if field["cohesion"]:
         grid, fps = [n // 2 for n in sides], pictures / field["seconds"]
         return dict(grid=grid, physics=dict(frames=pictures, loop=steady, overlap=OVERLAP if steady else 0), thrown=dict(
             version=THROWN, grid=grid, cell=2 * max(size) / longest, fps=fps, first=round(warmup * fps), pictures=pictures + (OVERLAP if steady else 0),
             seed=field["seed"], source=source, height=field["height"], open=-1 if steady else field["open"] * field["seconds"],
-            patches=field["patches"], grain=field["grain"], velocity=list(field["velocity"]), outward=field["outward"], lift=field["lift"],
+            patches=field["patches"], grain=grain, velocity=list(field["velocity"]), outward=field["outward"], lift=field["lift"],
             cohesion=field["cohesion"],
             substances=[dict(life=field["life"], course=[1, 0]), *([dict(life=second["life"], course=course)] if second else [])]))
     return dict(cells=longest, grid=[n // 2 for n in sides], physics=dict(
@@ -97,7 +99,7 @@ def job(size, field) -> dict:
         warmup=warmup, seed=field["seed"],
         source=dict(shape=source["type"], centre=[size[0] / 2, field["height"], size[2] / 2], radius=source["radius"],
                     halfHeight=source.get("thickness", 0) / 2, inner=source["inner"], patches=field["patches"], edgeNoise=0.8,
-                    noiseScale=field["grain"], velocity=list(field["velocity"]), radial=field["outward"], expansion=field["swell"],
+                    noiseScale=grain, velocity=list(field["velocity"]), radial=field["outward"], expansion=field["swell"],
                     end=-1 if steady else field["open"] * field["seconds"]),
         air=dict(lift=field["lift"], life=field["life"], drag=field["drag"]),
         **(dict(second=dict(life=second["life"], lift=second["lift"], course=course)) if second else {}),

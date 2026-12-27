@@ -3307,5 +3307,6 @@
   "能看到物体不止一个面": "Widać więcej niż jedną stronę obiektu",
   "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": "Szerokość, wysokość i głębokość odczytuje się z widocznych stron. Niewidoczne strony są odgadywane.",
   "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": "Na obrazie leżą tekst, znak wodny, ramka lub elementy interfejsu, które nie należą do obiektu. Są odczytywane jako jego część.",
-  "不要盖上文字标注、水印、边框或界面元素": "Bez podpisów, znaków wodnych, ramek i elementów interfejsu na obrazie"
+  "不要盖上文字标注、水印、边框或界面元素": "Bez podpisów, znaków wodnych, ramek i elementów interfejsu na obrazie",
+  "{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到": "{layer}: niektóre klucze leżą zbyt blisko siebie. Odtwarzacz czyta cały czas trwania w {steps} odcinkach; krótsza zmiana trwa dłużej albo jej nie widać"
 }

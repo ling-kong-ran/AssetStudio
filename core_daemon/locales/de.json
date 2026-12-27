@@ -3193,5 +3193,6 @@
   "能看到物体不止一个面": "Mehr als eine Seite des Objekts ist zu sehen",
   "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": "Breite, Höhe und Tiefe werden von den sichtbaren Seiten abgelesen. Nicht sichtbare Seiten werden geraten.",
   "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": "Über dem Bild liegen Text, ein Wasserzeichen, ein Rahmen oder Bedienelemente, die nicht zum Objekt gehören. Sie werden als Teil davon gelesen.",
-  "不要盖上文字标注、水印、边框或界面元素": "Keine Beschriftung, Wasserzeichen, Rahmen oder Bedienelemente über dem Bild"
+  "不要盖上文字标注、水印、边框或界面元素": "Keine Beschriftung, Wasserzeichen, Rahmen oder Bedienelemente über dem Bild",
+  "{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到": "{layer}: Einige Keyframes liegen zu dicht beieinander. Ein Player liest den Verlauf in {steps} Abschnitten; kürzere Änderungen dauern länger oder sind nicht zu sehen"
 }

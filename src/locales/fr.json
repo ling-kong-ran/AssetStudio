@@ -4823,5 +4823,6 @@
   "由游戏给出的模型，例如角色或道具。形体图层可以贴在它的表面，粒子可以从它的表面出发。这里写的形体和运动只用于预览。": "Modèles fournis par le jeu, comme un personnage ou un accessoire. Les calques de forme peuvent épouser leur surface et les particules peuvent en partir. La forme et le mouvement définis ici ne servent qu’à l’aperçu.",
   "第二种成分": "Seconde substance",
   "随时间的多少": "Quantité au fil du temps",
-  "正在准备流体，第一次模拟需要几秒到几分钟": "Préparation du fluide ; la première simulation prend de quelques secondes à quelques minutes"
+  "正在准备流体，第一次模拟需要几秒到几分钟": "Préparation du fluide ; la première simulation prend de quelques secondes à quelques minutes",
+  "录像画面数": "Images enregistrées"
 }

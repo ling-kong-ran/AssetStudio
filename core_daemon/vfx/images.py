@@ -146,11 +146,13 @@ def _pattern(m, gen):
         v *= 1 - _smooth(0.96, 1, r)
     elif kind == "rays":
         v = np.exp(-(r / max(0.02, 0.55 * m["core"])) ** 2) if m["core"] else np.zeros_like(r)
-        for i in range(m["count"]):
-            angle = 2 * np.pi * (i + gen.uniform(-0.45, 0.45) * m["variation"]) / m["count"]
-            size = 1 - m["variation"] * gen.uniform(0, 0.75)
+        n = m["count"]
+        ways = np.array([(2 * np.pi * (i + gen.uniform(-0.45, 0.45) * m["variation"]) / n, 1 - m["variation"] * gen.uniform(0, 0.75)) for i in range(n)])
+        here = np.round(a / (2 * np.pi) * n).astype(int)
+        for i in range(n) if n <= 49 else range(-24, 25):  # of very many only the nearest ones reach a pixel
+            angle, size = ways[i] if n <= 49 else np.moveaxis(ways[(here + i) % n], -1, 0)
             d = np.angle(np.exp(1j * (a - angle)))
-            w = np.pi / m["count"] * m["width"]
+            w = np.pi / n * m["width"]
             fade = np.clip(1 - r / size, 0, 1)
             v = np.maximum(v, np.exp(-(d * r / np.maximum(w * r * fade + 0.004, 1e-6)) ** 2) * fade ** 0.7 * (np.cos(d) > 0))
     elif kind == "streak":
@@ -167,7 +169,7 @@ def _pattern(m, gen):
         k = m["roundness"]
         rim = 0.96 * (flat + (1 - flat) * k if k > 0 else flat * (1 + k * (1 - np.abs(d) / wedge)))
         q = r / np.maximum(rim, 0.05)
-        soft = m["softness"] * 0.5
+        soft = max(m["softness"] * 0.5, 2 / SIZE)  # not sharper than a pixel
         v = 1 - _smooth(1 - soft, 1.0, q)
         if m["hollow"]:
             v *= _smooth(m["hollow"] - soft, m["hollow"], q)
@@ -176,7 +178,8 @@ def _pattern(m, gen):
         gap, ids = _cells(gen, SIZE, m["count"], m["irregular"], False)
         line = 1 - _smooth(m["width"] / 2, m["width"] / 2 + 0.05, gap)
         v = line if m["invert"] else 1 - line
-        centre = np.array([order[ids == i].mean() if (ids == i).any() else 1 for i in range(ids.max() + 1)])
+        held = np.bincount(ids.ravel())
+        centre = np.where(held, np.bincount(ids.ravel(), order.ravel()) / np.maximum(held, 1), 1)
         order = np.clip(centre[ids], 0, 1)
         v = v * (1 - _smooth(0.9, 1.0, r))
         return v, order, np.clip(gap * 2.2, 0, 1) * (1 - _smooth(0.9, 1.0, r))

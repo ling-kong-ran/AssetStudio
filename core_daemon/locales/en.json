@@ -3157,5 +3157,6 @@
   "能看到物体不止一个面": "More than one side of the object can be seen",
   "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": "Width, height and depth are read from the sides the picture shows. Sides it does not show are guessed.",
   "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": "Text, a watermark, a frame or interface elements that do not belong to the object lie over the picture and are read as part of it.",
-  "不要盖上文字标注、水印、边框或界面元素": "No captions, watermark, frame or interface elements over the picture"
+  "不要盖上文字标注、水印、边框或界面元素": "No captions, watermark, frame or interface elements over the picture",
+  "{layer}：有的关键点挨得太近。播放器把它从头到尾分成 {steps} 段来读，比一段还短的变化会变长，或者看不到": "{layer}: some keys are too close together. A player reads its life in {steps} steps; a change shorter than one step lasts longer or is not seen"
 }
