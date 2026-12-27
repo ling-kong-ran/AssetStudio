@@ -384,7 +384,7 @@ def test_a_motion_goes_as_far_high_and_fast_as_it_is_written(tmp_path):
     assert schema.problems(given) == []
     given, result = solved(given)
     high = result.motion.hips[:, 1]
-    assert high.max() - high[0] == pytest.approx(9.81 * 2.5 ** 2 / 8, abs=0.02) and result.motion.hips[-1, 2] == pytest.approx(80, abs=0.05)
+    assert high.max() - high[0] == pytest.approx(9.81 * 2.5 ** 2 / 8, abs=0.02) and result.motion.hips[-1, 2] - result.motion.hips[0, 2] == pytest.approx(80, abs=0.01)
     assert abs(result.motion.frames - 121) == 0 and np.isfinite(result.motion.hips).all()
     measure.findings(given, result)
     assert any(row["seconds"] == 1.7 for row in make.pictures(given, result, tmp_path, "far")["moments"])
