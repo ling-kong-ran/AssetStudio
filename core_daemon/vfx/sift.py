@@ -199,7 +199,7 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
         mean = lambda cells: float(sum(one.distances(those).sum() for one, those in zip(beside, cells)) / len(beside))
         course = lambda having, lacking: [one.course(*both) for one, *both in zip(beside, having, lacking)]
         for one in beside:
-            one.chosen = against.evenly(len(one.was.seconds), FEWEST)
+            one.chosen = against.telling(one.was, FEWEST)
         now = [{at: one.look(at, compiled.header) for at in one.chosen} for one in beside]
         first = time.monotonic()
         shot.change(stage.Effect(goal.pack()))
@@ -211,7 +211,7 @@ def sift(old: dict[str, Any], new: dict[str, Any], films: list[against.Film], vi
         takes = sum(any(shows(one.frame(at)) for shows in both) for both in seen for one in beside for at in range(len(one.was.seconds)))
         share = max(0.0, left() / TURNS - load * count) / max(1e-6, pace * takes)
         for one, those in zip(beside, full):
-            one.chosen = against.evenly(len(one.was.seconds), max(FEWEST, int(min(1.0, share) * len(one.was.seconds))))
+            one.chosen = against.telling(one.was, max(FEWEST, int(min(1.0, share) * len(one.was.seconds))))
             those.update({at: one.look(at, goal.header) for at in one.chosen if at not in those})
         if share < 1:
             log(tr("逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",

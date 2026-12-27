@@ -138,20 +138,21 @@ VIDEO_FRAMES = 16
 VIDEO_FRAMES_LEAST = 4
 
 
-def _telling_moments(changes: list[float], count: int) -> list[int]:
+def telling_moments(changes: Sequence[float], count: int) -> list[int]:
     """Frames that tell what happens: half of the way through a video is its time, the other half how much the picture
     changes, so a flash of a few frames is not lost between two evenly spaced moments. `changes` holds how much every
     frame differs from the one before it."""
-    last, whole = len(changes) - 1, sum(changes)
-    chosen, passed, want = {0, last}, 0.0, 1
-    for at, change in enumerate(changes):
-        passed += change
-        way = at / last if whole == 0 else 0.5 * at / last + 0.5 * passed / whole
-        if way >= want / (count - 1):
-            chosen.add(at)
-            while way >= want / (count - 1):
-                want += 1
-    while len(chosen) < min(count, len(changes)):  # a cut takes several steps at once
+    import numpy as np
+
+    frames, before = len(changes), np.asarray(changes, float)
+    if count >= frames:
+        return list(range(frames))
+    around = (before + np.r_[before[1:], before[-1:]]) / 2  # a change lies between two frames, and both show it
+    time = np.full(frames, 1 / frames)
+    share = time + (around / around.sum() if around.any() else time)
+    way = np.cumsum(share) - share / 2
+    chosen = {int(np.abs(way - at).argmin()) for at in np.linspace(way[0], way[-1], count)}
+    while len(chosen) < count:  # a cut takes several steps at once
         order = sorted(chosen)
         a, b = max(zip(order, order[1:]), key=lambda pair: pair[1] - pair[0])
         chosen.add((a + b) // 2)
@@ -207,7 +208,7 @@ def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Ima
         before = small
     if len(changes) < 2:
         return None
-    wanted = set(_telling_moments(changes, count))
+    wanted = set(telling_moments(changes, count))
     return [(round(at / rate, 2), Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
             for at, frame in enumerate(read()) if at in wanted]
 

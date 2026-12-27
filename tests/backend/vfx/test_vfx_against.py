@@ -131,6 +131,29 @@ def test_the_moments_that_are_shown_have_as_much_new_of_the_differences_as_they_
     assert against._worst([]) == []
 
 
+def test_with_a_few_moments_a_flash_counts_as_much_as_with_all_of_them():
+    """Whatever moment it comes at. Evenly spaced moments miss it or take it for something that lasts."""
+    empty, room, off = Image.fromarray(picture()), 12, {"evenly": [], "telling": []}
+    steady = lambda t: [(0.05, 0.3, 0.1, (90, 90, 90))]
+    without = seen(steady)
+    for start in (12, 13, 14, 15):  # the evenly spaced moments are four pictures apart
+        flash = [(0.4, 0.15, 0.24, (240, 160, 80))]
+        reference = seen(lambda t: steady(t) + (flash if start <= round(t * 30) < start + 3 else []))
+        value = lambda chosen: against.distance(reference, against.Seen(*([held[i] for i in chosen] for held in (without.seconds, without.cells)), None), chosen, empty)["value"]
+        for way, chosen in (("evenly", against.evenly(COUNT, room)), ("telling", against.telling(reference, room))):
+            assert len(chosen) == room and chosen[0] == 0 and chosen[-1] == COUNT - 1
+            off[way].append(abs(value(chosen) - value(list(range(COUNT)))))
+    assert max(off["telling"]) < 0.5 * max(off["evenly"]) and np.mean(off["telling"]) < 0.5 * np.mean(off["evenly"]), off
+
+
+def test_a_film_in_which_nothing_changes_is_seen_at_even_moments():
+    still = seen(lambda t: [(0.3, 0.2, 0.2, (200, 200, 200))])
+    chosen = against.telling(still, 9)
+    assert len(chosen) == 9 and chosen[0] == 0 and chosen[-1] == COUNT - 1 and set(np.diff(chosen)) <= {5, 6}, chosen
+    assert against.telling(still, COUNT + 5) == list(range(COUNT))
+    assert against.telling(against.Seen(still.seconds[:1], still.cells[:1], None), 9) == [0]
+
+
 def test_movements_are_only_compared_when_both_films_have_enough_pictures():
     goes = lambda pace: lambda t: [(0.1 + pace * t, 0.2, 0.12, (230, 160, 90))]
     reference, current = seen(goes(0.4)), seen(goes(-0.1))

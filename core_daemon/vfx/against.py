@@ -15,6 +15,7 @@ from PIL import Image
 from ..const import const, shown as shown_limit
 from ..designing import Picture
 from ..i18n import tr
+from ..references import telling_moments
 from . import compare, film, measure, movement, stage
 from .schema import FPS, draws_at
 
@@ -237,6 +238,13 @@ def _light(reference: Seen, quiet: Image.Image | None, take) -> float:
 
 def evenly(count: int, room: int) -> list[int]:
     return sorted({round(i * (count - 1) / max(1, min(count, room) - 1)) for i in range(min(count, room))})
+
+
+def telling(seen: Seen, room: int) -> list[int]:
+    """As many moments of a film as there is room for, more of them where its picture changes. Each one weighs as much as the time it stands
+    for (compare.lasts), so what is over after a few pictures is neither missed by chance nor counts for more than it is."""
+    changes = np.abs(np.diff([one.mean for one in seen.cells], axis=0))
+    return telling_moments([0.0, *changes.mean(axis=tuple(range(1, changes.ndim))).tolist()], room)
 
 
 def _worst(found: list[compare.Difference]) -> list[tuple[int, int]]:
