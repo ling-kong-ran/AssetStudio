@@ -1,10 +1,10 @@
 {
   "engine": "5.8",
-  "source": "bec9186b21624673802d6a97f661a025fe1a77478833328940916a158acde813",
+  "source": "807a76420c92b8f7540a22d3e4646cffd1e98ce8ded7311b1a58497d78933fcd",
   "files": {
     "UnrealEditor.modules": "73a6b170d56dee408ee8c6691dd0be53a27393d732e255fc5f477a433b49601b",
-    "UnrealEditor-AssetStudioVfx.dll": "68d64ce84d696add198874d5d57c34d55315acfcdb1d254f97551f7bc95c77df",
-    "UnrealEditor-AssetStudioUi.dll": "b4a2e33b7cafd1ba3194553e3e5ba252fa36a9d31e64648e5eabad21437c4e2e",
-    "UnrealEditor-AssetStudioVfxEditor.dll": "d087caad9c5c03c2ed31631f5015c780f0d9edf6855bb7bbe0eeb412ee1891c8"
+    "UnrealEditor-AssetStudioVfx.dll": "6c1a4987c4ae2c144090e9154056ba820592c131513ddc2f2b0ae4f63e1665bf",
+    "UnrealEditor-AssetStudioUi.dll": "0a10066eb90e2b8124dabc3ebdf392f2c3a439ecf665e89122b6116774647cee",
+    "UnrealEditor-AssetStudioVfxEditor.dll": "39730df184c1c2709c6f29af6f7afe464906f4c60982952aca1484da752b7fbf"
   }
 }
