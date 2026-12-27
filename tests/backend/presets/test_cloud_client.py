@@ -26,14 +26,15 @@ def answers(monkeypatch, tmp_path):
     return ask
 
 
-@pytest.mark.parametrize("answer, body, code", [
-    (httpx.ConnectError("no route"), None, "CLOUD_UNREACHABLE"), (httpx.ReadTimeout("slow"), None, "CLOUD_UNREACHABLE"),
-    (502, None, None), (504, None, None), (409, {"detail": "at work", "code": "RUN_BUSY", "temporary": True, "retryAfter": 3}, "RUN_BUSY"),
-])
-def test_a_line_that_is_down_and_a_cloud_that_is_busy_pass(answers, answer, body, code):
-    with pytest.raises(Passing) as told:
-        answers(answer, body)
-    assert told.value.code == code and told.value.extra.get("retryAfter") == (body or {}).get("retryAfter")
+def test_a_line_that_is_down_and_a_cloud_that_is_busy_pass(answers, subtests):
+    for answer, body, code in [
+        (httpx.ConnectError("no route"), None, "CLOUD_UNREACHABLE"), (httpx.ReadTimeout("slow"), None, "CLOUD_UNREACHABLE"),
+        (502, None, None), (504, None, None), (409, {"detail": "at work", "code": "RUN_BUSY", "temporary": True, "retryAfter": 3}, "RUN_BUSY"),
+    ]:
+        with subtests.test(answer=answer):
+            with pytest.raises(Passing) as told:
+                answers(answer, body)
+            assert told.value.code == code and told.value.extra.get("retryAfter") == (body or {}).get("retryAfter")
 
 
 @pytest.mark.parametrize("status, code", [(401, "AUTH_REQUIRED"), (402, "NOT_ENTITLED"), (404, "NOT_FOUND"), (500, "BROKEN")])

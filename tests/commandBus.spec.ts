@@ -51,7 +51,7 @@ test("云端预设放进场景后是用户自己的场景数据：保存重开�
     expect(restored.color).toBe("#41aabb");
     expect(restored.assetId).toBe("vfx.test_" + name);
     // A command without the preset's design and fields is not a known asset: nothing is looked up in a catalogue.
-    expect(bus.dispatchCommand({type:"item.add", assetId:"vfx.test_" + name}).ok).toBe(false);
+    expect(bus.dispatchCommand({type:"item.add", assetId:"vfx.test_" + name}).code).toBe("NOT_FOUND");
   }
 });
 
@@ -197,27 +197,6 @@ test("修订记下是哪条外来命令做的，重开后还在；没有改动�
   expect(by(new WorkspaceBus(storage))).toEqual(by(bus));
 });
 
-test("素材标识不在任何目录里的实例仍按自身设计载入，没有设计的命令不能新建", () => {
-  const storage = new MemoryStorage(), vfx = design("melee_slash");
-  const row = itemRow("own-01", {assetId:"bonfire_checkpoint", category:"环境特效", x:1, vfx});
-  run(new WorkspaceBus(storage), {type:"scene.load", name:"场景", scene:{...blank("场景"), items:[row]}} as never);
-  const bus = new WorkspaceBus(storage);
-  expect(bus.getSnapshot().storageError).toBeFalsy();
-  const [item] = bus.readWorkspace().scene.items;
-  expect(item).toMatchObject({assetId:"bonfire_checkpoint", category:"环境特效", color:"#ff8c2b", x:1});
-  expect(item.vfx).toEqual(vfx);
-  expect(bus.dispatchCommand({type:"item.add", assetId:"flame_wall"}).code).toBe("NOT_FOUND");
-});
-
-test("设计不是当前格式的一行被跳过并说明，其余实例照常载入", () => {
-  const bus = new WorkspaceBus(new MemoryStorage());
-  run(bus, {type:"scene.load", name:"场景", scene:{...blank("场景"), items:[itemRow("good", {vfx:design("shield")}),
-    itemRow("bad", {vfx:{version:1, layers:[{id:"form0", nodes:[]}]}}), itemRow("blank", {vfx:design("shield"), startFrame:undefined})]}} as never);
-  expect(bus.getSnapshot().items.map((item) => item.id)).toEqual(["good"]);
-  expect(skippedRowsText(bus.getSnapshot().skippedRows)).toContain("特效 bad");
-  expect(skippedRowsText(bus.getSnapshot().skippedRows)).toContain("特效 blank");
-});
-
 test("缺声音的位置随场景保存、重载、撤销重做；同一帧要同一个声音只占一个位置，填上后成为音轨", () => {
   const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
   run(bus, { type: "audioCue.merge", cues: [
@@ -293,7 +272,9 @@ test("保存的场景里有读不出的条目：其余照常打开，读不出�
   const good = actorRow("a1", { name: "骑士" }), closeup = blank("").shots[0].frame;
   const scene = {
     ...blank("港口"),
-    items: [{ id: "fx-gone", name: "火花" }],
+    items: [itemRow("good", { vfx: design("shield") }), itemRow("bad", { vfx: { version: 1, layers: [{ id: "form0", nodes: [] }] } }),
+      itemRow("blank", { vfx: design("shield"), startFrame: undefined }), { id: "fx-gone", name: "火花" }],
+    customAssets: [{ id: "fx-1", name: "Own", color: "#ff8800", vfx: { version: 1, layers: [] }, category: "法阵光环" }],
     actors: [good, actorRow("a2", { name: "木箱", role: "bogus" }), { ...good, name: "重复" }],
     audioClips: [{ id: "s1", audioId: "x1", name: "脚步", url: "/x.wav", category: "music" }],
     shots: [{ ...blank("").shots[0], frame: { ...closeup, subjects: ["a1", "a2"] } }],
@@ -301,13 +282,14 @@ test("保存的场景里有读不出的条目：其余照常打开，读不出�
   const loaded = run(bus, { type: "scene.load", name: "港口", scene } as never);
   const view = bus.getSnapshot();
   expect(view.actors.map((a) => a.id)).toEqual(["a1"]);
-  expect(view.items).toEqual([]);
+  expect(view.items.map((i) => i.id)).toEqual(["good"]);
   expect(view.audioClips).toEqual([]);
+  expect(view.customAssets).toEqual([]);
   // Who could not be read is taken out of the shots too.
   expect(view.shots[0].frame?.subjects).toEqual(["a1"]);
   const skipped = (loaded.data as { skippedRows: SkippedRow[] }).skippedRows;
   expect(skipped.map((r) => [r.list, r.name])).toEqual([
-    ["actors", "木箱"], ["actors", "重复"], ["items", "火花"], ["audioClips", "脚步"],
+    ["customAssets", "Own"], ["actors", "木箱"], ["actors", "重复"], ["items", "特效 bad"], ["items", "特效 blank"], ["items", "火花"], ["audioClips", "脚步"],
   ]);
   expect(skipped.every((r) => r.reason)).toBe(true);
   expect(view.skippedRows).toEqual(skipped);
@@ -317,8 +299,12 @@ test("保存的场景里有读不出的条目：其余照常打开，读不出�
   run(bus, { type: "scene.load", name: "码头", scene: { ...blank("码头"), actors: [good] } } as never);
   expect(bus.getSnapshot().skippedRows).toEqual([]);
 
-  // Only opening is lenient: a command that adds such a row is refused.
-  expect(bus.dispatchCommand({ type: "actor.add", actor: { assetId: "m2", role: "bogus" } } as never).ok).toBe(false);
+  // Only opening is lenient: a command that adds such a row, or makes one of a good row, is refused.
+  const sound = run(bus, { type: "audio.add", audio: { audioId: "aud1", name: "Step", url: "/a.wav", startFrame: 0, durationSec: 1, volume: 0.9, muted: false, category: "sfx" } }).data as { id: string };
+  for (const wrong of [
+    { type: "actor.add", actor: { assetId: "m2", role: "bogus" } }, { type: "actor.update", id: "a1", patch: { role: "bogus" } },
+    { type: "audio.update", id: sound.id, patch: { category: "music" } }, { type: "audioCue.merge", cues: [null] },
+  ]) expect(bus.dispatchCommand(wrong as never).ok, JSON.stringify(wrong)).toBe(false);
   expect(bus.dispatchCommand({ type: "scene.load", name: "坏", scene: { ...blank("坏"), items: "?" } } as never).ok).toBe(false);
 });
 
@@ -353,25 +339,6 @@ test("读不出来的草稿保持原样，之后的编辑不会覆盖它", () =>
     expect(bus.dispatchCommand(placed()).ok).toBe(false);
     expect(storage.getItem(DRAFT_KEY)).toBe(raw);
   }
-});
-
-test("损坏的角色、音效和音效空位以及非法 role/category 补丁不会被静默跳过", () => {
-  const storage = new MemoryStorage();
-  const bus = new WorkspaceBus(storage);
-
-  expect(bus.dispatchCommand({ type: "audioCue.merge", cues: [null as never] }).ok).toBe(false);
-
-  // Invalid role/category in actor.update / audio.update fail instead of silently ignoring.
-  const addedActor = run(bus, { type: "actor.add", actor: { assetId: "m1", name: "Hero", role: "character" } });
-  const actorId = (addedActor.data as { id: string }).id;
-  expect(bus.dispatchCommand({ type: "actor.update", id: actorId, patch: { role: "invalid" as never } }).ok).toBe(false);
-
-  const addedAudio = run(bus, {
-    type: "audio.add",
-    audio: { audioId: "aud1", name: "Step", url: "/a.wav", startFrame: 0, durationSec: 1.0, volume: 0.9, muted: false, category: "sfx" },
-  });
-  const audioId = (addedAudio.data as { id: string }).id;
-  expect(bus.dispatchCommand({ type: "audio.update", id: audioId, patch: { category: "music" as never } }).ok).toBe(false);
 });
 
 test("外部点的绑定：不认识的点、缺字段、重复和多余字段都报错；删掉角色只去掉它带动的点；重开后还在", () => {

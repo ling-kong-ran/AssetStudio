@@ -44,7 +44,6 @@ test("资产库微调可以请求 AI 建议，确认前不会应用", async ({ p
   expect(fake.edits[0].target.part).toBe("lid");
   expect(fake.applied).toBe(0);
   // The model is asked with what is on the stage, not with words alone.
-  if (process.env.TOUCHUP_SHOTS_DIR) writeFileSync(`${process.env.TOUCHUP_SHOTS_DIR}/asked.png`, Buffer.from(asked!.picture.split(",")[1], "base64"));
   const colours = await page.evaluate(async (src) => {
     const picture = new Image();
     picture.src = src;
@@ -85,8 +84,8 @@ async function clickPart(page: Page, name: string) {
   await page.mouse.click(p.x, p.y);
 }
 
-test("悬空和穿插的零件有计数，点贴到最近的表面后悬空归零", async ({ page }) => {
-  await openModel(page);
+test("悬空和穿插的零件有计数，点贴到最近的表面后悬空归零；应用把记录交给后台，换成新版本", async ({ page }) => {
+  const fake = await openModel(page);
   const counts = page.getByTestId("tu-contacts");
   await expect(counts).toContainText("悬空 1 个");
   await expect(counts).toContainText("穿插 1 个");
@@ -102,6 +101,10 @@ test("悬空和穿插的零件有计数，点贴到最近的表面后悬空归�
   expect(op.params.translate![1]).toBeCloseTo(-0.9, 2);
   // Straight down: the shortest way to the base, nothing sideways.
   expect(op.params.translate![0]).toBeCloseTo(0, 3);
+  await page.getByRole("button", { name: "应用", exact: true }).click();
+  await expect.poll(() => fake.applied).toBe(1);
+  expect(fake.edits).toHaveLength(1);
+  await expect(page.locator(".tu-host")).toHaveCount(0);
 });
 
 test("拖手柄、撤销重做、关掉和删除记录保持一致", async ({ page }) => {
@@ -201,7 +204,7 @@ test("模型上和平铺图上画同一处，落在同一个像素", async ({ pa
   expect((await texel(page, second[0], second[1])).layer).toBeGreaterThan(200);
 });
 
-test("一笔画过接缝，两边的块都上色", async ({ page }) => {
+test("一笔画过接缝，两边的块都上色；右键拖动转视角，不会画上去", async ({ page }) => {
   await openModel(page);
   await tool(page, "贴图");
   await page.keyboard.press("b");
@@ -216,22 +219,14 @@ test("一笔画过接缝，两边的块都上色", async ({ page }) => {
   const [a, b] = [points[0].uv, points[1].uv];
   expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(0.03);
   for (const [u, v] of [a, b]) expect((await texel(page, u, v)).layer).toBeGreaterThan(0);
-});
 
-test("绘画时右键拖动转视角，不会画上去", async ({ page }) => {
-  await openModel(page);
-  await tool(page, "贴图");
-  await page.keyboard.press("b");
-  const before = await page.evaluate(() => window.__touchup!.viewer.camera.position.toArray());
-  const box = (await page.locator(".tu-3d").boundingBox())!;
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
+  const eye = () => page.evaluate(() => window.__touchup!.viewer.camera.position.toArray()), before = await eye(), painted = await ops(page);
   await page.mouse.down({ button: "right" });
-  await page.mouse.move(x + 120, y + 20, { steps: 8 });
+  await page.mouse.move(at.x + 120, at.y + 20, { steps: 8 });
   await page.mouse.up({ button: "right" });
-  const after = await page.evaluate(() => window.__touchup!.viewer.camera.position.toArray());
+  const after = await eye();
   expect(Math.hypot(...after.map((v, i) => v - before[i]))).toBeGreaterThan(0.2);
-  expect(await ops(page)).toHaveLength(0);
+  expect(await ops(page)).toEqual(painted);
 });
 
 test("橡皮只擦手绘的部分，不动原来的贴图", async ({ page }) => {
@@ -412,16 +407,6 @@ test("弯曲：红色关节给出办法，选推荐、调程度、两侧一起�
   const all = await ops(page);
   expect(all).toHaveLength(1);
   expect(all[0].params.fix).toBe("wide");
-});
-
-test("应用把记录交给后台，换成新版本", async ({ page }) => {
-  const fake = await openModel(page);
-  await clickPart(page, "lid");
-  await page.getByRole("button", { name: "贴到最近的表面" }).click();
-  await page.getByRole("button", { name: "应用", exact: true }).click();
-  await expect.poll(() => fake.applied).toBe(1);
-  expect(fake.edits).toHaveLength(1);
-  await expect(page.locator(".tu-host")).toHaveCount(0);
 });
 
 const saved = (id: string, extra: Partial<EditOp> = {}): EditOp => ({

@@ -214,30 +214,28 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path):
         return {path.relative_to(folder).as_posix(): re.search(r"uid://\w+", path.read_text(encoding="utf-8"))[0]
                 for path in Path(folder).rglob("*") if path.suffix in (".tscn", ".tres", ".import")}
 
-    for name, change in (("settings", {"on": "node", "op": "set", "artboardId": "settings", "id": "title", "fields": {"text": "Options"}}),
-                         ("ring", {"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-7"})):
-        doc = project(store, name)
-        whole, board = {"projectId": doc["projectId"]}, doc["artboards"][0]["id"]
-        first = send(**whole).json()
-        assert (first["ident"], first["reused"], first["shared"]) == (doc["projectId"], False, ["addons/assetstudio_ui"])
-        assert send(**whole).json()["reused"] is True
-        known = identities(first["path"])
-        client.post("/ui/operations", json={**whole, "operations": [change]}).raise_for_status()
-        second = send(**whole).json()
-        assert (second["path"], second["updated"]) == (first["path"], True) and second["files"] != first["files"]
-        now = identities(second["path"])
-        assert now == {path: known[path] for path in now} and any(path.endswith(".tscn") for path in now)
+    doc = project(store, "ring")
+    whole, board = {"projectId": doc["projectId"]}, doc["artboards"][0]["id"]
+    first = send(**whole).json()
+    assert (first["ident"], first["reused"], first["shared"]) == (doc["projectId"], False, ["addons/assetstudio_ui"])
+    assert send(**whole).json()["reused"] is True
+    known = identities(first["path"])
+    client.post("/ui/operations", json={**whole, "operations": [{"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-7"}]}).raise_for_status()
+    second = send(**whole).json()
+    assert (second["path"], second["updated"]) == (first["path"], True) and second["files"] != first["files"]
+    now = identities(second["path"])
+    assert now == {path: known[path] for path in now} and any(path.endswith(".tscn") for path in now)
 
-        alone = send(**whole, artboardId=board).json()
-        assert alone["ident"] == f"{doc['projectId']}/{board}" and alone["path"] != first["path"]
-        assert not set(identities(alone["path"]).values()) & set(now.values())
-        there = client.get("/production/placed/godot", params={"kind": "ui", "ident": alone["ident"], "projectPath": str(game)}).json()
-        assert there["delivered"] is True
+    alone = send(**whole, artboardId=board).json()
+    assert alone["ident"] == f"{doc['projectId']}/{board}" and alone["path"] != first["path"]
+    assert not set(identities(alone["path"]).values()) & set(now.values())
+    there = client.get("/production/placed/godot", params={"kind": "ui", "ident": alone["ident"], "projectPath": str(game)}).json()
+    assert there["delivered"] is True
 
-        # What someone made of it in the game is not written over.
-        (Path(first["path"]) / f"{board}.tscn").write_text("mine", encoding="utf-8")
-        refused = send(**whole)
-        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED") and "重新发送" in (Path(first["path"]) / "README.md").read_text(encoding="utf-8")
+    # What someone made of it in the game is not written over.
+    (Path(first["path"]) / f"{board}.tscn").write_text("mine", encoding="utf-8")
+    refused = send(**whole)
+    assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED") and "重新发送" in (Path(first["path"]) / "README.md").read_text(encoding="utf-8")
     assert send(artboardId="nowhere").status_code in (404, 422)
     unknown = client.post("/ui/send/blender", json={"projectPath": str(game)})
     assert unknown.status_code == 422 and all(engine in unknown.text for engine in ("unity", "godot", "unreal"))

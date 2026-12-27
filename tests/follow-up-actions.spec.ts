@@ -1,6 +1,7 @@
 import { test, type Page } from "@playwright/test";
 import { unmappedClip } from "./fixtures/motionClip";
 import { expect, openDesign, openWorkshop, SLOW } from "./fixtures/vfxWorkshop";
+import { forget, library } from "./motion-stage";
 
 /* A request that fails, or lacks something, must leave the user able to go on. */
 
@@ -49,7 +50,7 @@ test("没有骨骼映射的动作能打开、先要求映射，审核时说明�
   });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "动作工坊", exact: true })).toBeVisible({ timeout: SLOW });
-  const name = "bob_" + Date.now().toString(36);
+  const before = await library(page), name = "bob_" + Date.now().toString(36);
   const clip = await addClip(page, name);
   await page.reload();
   await page.getByRole("button", { name: "动作工坊", exact: true }).click();
@@ -64,4 +65,5 @@ test("没有骨骼映射的动作能打开、先要求映射，审核时说明�
   await expect.poll(() => runs.length).toBe(1);
   expect(runs[0]).toEqual({ workflow: "motion.standard", input: { deliver: { assetId: clip.id, mannequin: expect.stringMatching(/^(fe)?male$/) } } });
   await expect(page.getByText("测试到此为止").first()).toBeVisible();
+  await forget(page, before);
 });

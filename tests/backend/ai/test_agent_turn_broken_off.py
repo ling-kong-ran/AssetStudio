@@ -60,18 +60,20 @@ WHOLE = {
 }
 
 
-@pytest.mark.parametrize("case", BROKEN)
-def test_a_broken_off_turn_is_told_with_its_reason_and_the_last_words(case):
-    code, out, err, reason = BROKEN[case]
-    told = turn_failure(code, out, err)
-    assert reason in told
-    if HALF[:20] in out:
-        assert HALF in told
+def test_a_broken_off_turn_is_told_with_its_reason_and_the_last_words(subtests):
+    for case in BROKEN:
+        with subtests.test(case):
+            code, out, err, reason = BROKEN[case]
+            told = turn_failure(code, out, err)
+            assert reason in told
+            if HALF[:20] in out:
+                assert HALF in told
 
 
-@pytest.mark.parametrize("case", WHOLE)
-def test_an_error_on_the_way_does_not_fail_a_turn_that_ended_well(case):
-    assert turn_failure(0, WHOLE[case], "a warning on stderr") is None
+def test_an_error_on_the_way_does_not_fail_a_turn_that_ended_well(subtests):
+    for case in WHOLE:
+        with subtests.test(case):
+            assert turn_failure(0, WHOLE[case], "a warning on stderr") is None
 
 
 @pytest.fixture

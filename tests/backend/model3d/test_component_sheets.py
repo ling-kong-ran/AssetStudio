@@ -20,7 +20,7 @@ from core_daemon import component_sheets, const
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.types import Cancelled
-from image_channel import MINE, artist, drawn, painter
+from image_channel import MINE, artist, drawn
 
 
 @pytest.fixture
@@ -214,29 +214,8 @@ def test_external_sheet_path_registers_and_audits_without_an_image_channel(call,
     assert reviewed["stage"] == "review" and reviewed["pendingReview"] == []
 
 
-def test_sheets_drawn_by_a_user_configured_image_mcp_are_signed(call, whole, tmp_path, monkeypatch):
-    from core_daemon.ai import channels
-
-    store = Store(tmp_path / "catalog")
-    channels.configure_ai_provider(
-        store, "mcp_image", base_url="http://127.0.0.1:8188/mcp", model="draw_component", enabled=True
-    )
-    picture = Path(_sheet(tmp_path / "part.png", color=(40, 140, 210))).read_bytes()
-    prompts = []
-    painter(monkeypatch, lambda prompt, refs: prompts.append(prompt) or picture)
-    job = call(ref_4view_path=whole, components=[_spec("mcp_part")])
-    assert job["stage"] == "review" and job["errors"] == [] and len(prompts) == 1
-    row = job["components"][0]
-    assert row["source"] == "channel_redraw" and row["generation"]["model"] == "draw_component" and row["generation"]["signature"]
-    component_sheets.verify_origin(row, job["sourceSha256"], store=store)
-    forged = dict(row, generation={**row["generation"], "signature": "0" * 64})
-    with pytest.raises(Problem) as error:
-        component_sheets.verify_origin(forged, job["sourceSha256"], store=store)
-    assert error.value.status == 409
-
-
 @pytest.mark.parametrize("failure", [RuntimeError("the server gave up"), RuntimeError()], ids=["with words", "without words"])
-def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
+def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_signed_with_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
     from core_daemon.ai import channels, image_channels
 
     store = Store(tmp_path / "studio_lib")
@@ -272,7 +251,12 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
     job = settled(component_sheets.component_views(store, job_id=job["id"], components=[spec]))
     row = _rows(job)["part"]
     assert len(asked) == 3 and "second_tool" in row["generation"]["model"] and "first_tool" not in row["generation"]["model"]
+    assert row["source"] == "channel_redraw"
     component_sheets.verify_origin(row, job["sourceSha256"], store=store)
+    forged = dict(row, generation={**row["generation"], "signature": "0" * 64})
+    with pytest.raises(Problem) as error:
+        component_sheets.verify_origin(forged, job["sourceSha256"], store=store)
+    assert error.value.status == 409
 
 
 def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call, whole):
@@ -280,12 +264,10 @@ def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call
     assert plan["imageRedrawAvailable"] is False and plan["imageModel"] is None
     draft = call(ref_4view_path=whole, components=[_spec()])
     assert draft["stage"] == "incomplete" and draft["components"] == []
-    assert draft["imageRedrawAvailable"] is False and "localRedrawAvailable" not in draft
+    assert draft["imageRedrawAvailable"] is False
     call(ref_4view_path=whole, hint_contains="at most 6 units")  # an agent that draws the sheets itself knows before it draws
     message = draft["errors"][0]["message"]
     assert "「AI 渠道」" in message and "sheet_path" in message
-    for word in ("Qwen", "ComfyUI", "本机", "本地"):
-        assert word not in message
     assert not list(Path(draft["manifestPath"]).parent.glob("parts/*/sheet.png"))
 
 

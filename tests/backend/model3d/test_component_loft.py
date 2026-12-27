@@ -3,11 +3,17 @@ import json
 
 import numpy as np
 import pytest
+from component_fixtures import small_uv_pictures
 from PIL import Image
 
 from core_daemon.local_reconstruction import measure_parts, reconstruct
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+
+
+@pytest.fixture(autouse=True)
+def small_pictures(monkeypatch):
+    small_uv_pictures(monkeypatch)
 
 
 def _sheet(images, path):

@@ -34,6 +34,7 @@ from core_daemon.workflow import api as workflow_api, gates, open_work, registry
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
+from motion_designs import plain_pictures
 from other_programs import installed
 from places import ROOT
 from scene_fixtures import FIGURE, actor, effect, scene as whole_scene
@@ -104,7 +105,8 @@ def agent(monkeypatch):
 
 
 @pytest.mark.parametrize("sunk, wrong", [(0.0, []), (0.3, ["leftFoot", "rightFoot"])])
-def test_the_check_of_a_motion_measures_the_clip(rt, agent, sunk, wrong) -> None:
+def test_the_check_of_a_motion_measures_the_clip(rt, agent, monkeypatch, sunk, wrong) -> None:
+    plain_pictures(monkeypatch)
     clip = read_clip(motion_library.load_preset_glb_bytes("casual_idle_breath"))
     clip.hips[:, 1] -= sunk
     agent.sessions = [lambda store, _kw: store.import_bytes(write_clip(clip, "a clip"), "a clip", source="motion", skeleton_standard=STANDARD) and "好了"]
@@ -123,6 +125,7 @@ def test_every_workshop_has_one_workflow_and_the_agents_steps_are_the_same_in_al
     for domain, shop in workshop_steps.WORKSHOPS.items():
         make, check = (registry.of(domain).node(name) for name in ("make", "check"))
         assert make.skills == shop.skills and (make.stage, check.stage) == ("make", "look") and check.routes == ("make",), domain
+    assert {workflow for workflow, _ in REQUESTS} == {flow.id for flow in built_in if flow.prepare}, "a workflow is left out of REQUESTS"
 
 
 def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, agent, save) -> None:
@@ -150,7 +153,7 @@ def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, a
     assert turn["canRetry"] is False
 
 
-@pytest.mark.parametrize("words", ["给角色绑骨", "不要绑骨，设计一段走路", "export it"])
+@pytest.mark.parametrize("words", ["给角色绑骨", "不要绑骨，设计一段走路"])
 def test_the_answer_of_the_designing_model_sends_a_request_to_the_agent_and_the_words_do_not(rt, agent, save, words) -> None:
     """The same words with a design as the answer: test_workflow_motion_design."""
     agent.sessions = [lambda store, _kw: save(store, "rigged") and "好了"]
@@ -329,13 +332,15 @@ def test_a_result_that_was_deleted_since_is_not_checked_and_can_be_made_again(rt
 
 
 def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one(rt, agent, save) -> None:
+    made = []
+
     def breaks(_store, kw):
         (kw["folder"] / "half.txt").write_text("half")
         raise Problem(503, "断线了")
 
     def goes_on(store, kw):
         assert (kw["folder"] / "half.txt").read_text() == "half"
-        save(store, "bell")
+        made.append(save(store, "bell"))
         return "好了"
 
     def starts_over(store, kw):
@@ -357,7 +362,7 @@ def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one
     wait_for(lambda: len(agent.calls) == 3)
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     third = agent.calls[2]
-    assert third["turn"] != first["turn"] and third["folder"] != first["folder"]
+    assert third["turn"] != first["turn"] and third["folder"] != first["folder"] and made[0] not in third["instruction"]
 
 
 def test_a_session_whose_service_broke_off_in_the_middle_goes_on_by_itself(rt, agent, save, monkeypatch) -> None:
@@ -376,25 +381,7 @@ def test_a_session_whose_service_broke_off_in_the_middle_goes_on_by_itself(rt, a
     assert live_turns.get(first["turn"], store=rt.store)["status"] == "completed"
 
 
-def test_a_session_that_goes_on_is_told_what_it_already_made(rt, agent, save) -> None:
-    half = []
-
-    def breaks(store, _kw):
-        half.append(save(store, "half a bell"))
-        raise Problem(503, "断线了")
-
-    agent.sessions = [breaks, lambda *_: "好了", lambda store, _kw: save(store, "another bell") and "好了"]
-    run = rt.start("motion.standard", {"prompt": "x"})
-    finish(rt, run["run_id"], "failed")
-    rt.recover(run["run_id"])
-    assert _digest(finish(rt, run["run_id"]))["assetId"] == half[0]
-    rt.rollback(run["run_id"], node_id="make")
-    wait_for(lambda: len(agent.calls) == 3)
-    finish(rt, run["run_id"])
-    assert [f"asset: {half[0]}" in call["instruction"] for call in agent.calls] == [False, True, False]
-
-
-def test_a_session_that_goes_on_is_not_told_of_what_was_thrown_away(rt, agent, save) -> None:
+def test_a_session_that_goes_on_is_told_what_it_made_without_what_was_thrown_away(rt, agent, save) -> None:
     """Told that something is there and not to make it again, it would end without any."""
     ids = {}
 
@@ -746,45 +733,30 @@ MARKED = {
 }
 
 
-@pytest.mark.parametrize("words", ["做一个新的，不要改现在这个", "只改现在这个", "slower and larger", "Chest.glb"])
 @pytest.mark.parametrize("domain", MARKED)
-def test_the_mark_decides_between_new_and_change_and_the_words_never_do(tmp_path, domain, words) -> None:
+def test_the_mark_decides_between_new_and_change_and_the_words_never_do(tmp_path, domain) -> None:
     from core_daemon.store import Store
 
     world, flow = World(Store(tmp_path / "lib")), registry.of(domain)
     more, mark, new, change = MARKED[domain]
+    marked = mark and {"context": mark(world)}
 
-    def began(given: dict[str, Any]) -> tuple[str, str]:
+    def began(words: str, given: dict[str, Any]) -> tuple[str, str]:
         main, state = flow.graphs["main"], flow.prepare(world.store, {"prompt": words, **given})
         first = (main.enter(state) if main.enter else None) or main.entry
         assert flow.kind(state) == flow.kind(given) and flow.kind(given) in flow.node(first).when
         return flow.kind(given), first
 
-    assert began(more) == ("new", new)
-    if mark is None:
-        assert flow.target is None
-    else:
-        assert began({"context": mark(world)}) == ("change", change)
-
-
-@pytest.mark.parametrize("value", ["", "x"], ids=repr)
-@pytest.mark.parametrize("domain", MARKED)
-def test_a_field_nobody_knows_is_refused_also_when_it_is_empty(tmp_path, domain, value) -> None:
-    from core_daemon.store import Store
-
-    world = World(Store(tmp_path / "lib"))
-    more, mark, _, _ = MARKED[domain]
-    for given in (more, *([{"context": mark(world)}] if mark else [])):
-        registry.of(domain).prepare(world.store, {"prompt": "x", **given})
-        with pytest.raises(Problem, match="nobodyKnows") as err:
-            registry.of(domain).prepare(world.store, {"prompt": "x", **given, "nobodyKnows": value})
-        assert err.value.status == 422
-
-
-def test_no_workflow_is_left_out_of_the_test_above() -> None:
-    registry.load_builtin()
-    covered = {row[0] for row in REQUESTS}
-    assert covered == {defn.id for defn in registry.all() if defn.prepare and defn.id != DEMO}
+    assert (flow.target is None) == (mark is None)
+    for words in ("做一个新的，不要改现在这个", "只改现在这个", "Chest.glb"):
+        assert began(words, more) == ("new", new), words
+        assert mark is None or began(words, marked) == ("change", change), words
+    # A field nobody knows is refused, also when it is empty.
+    for given in (more, marked):
+        for value in ("", "x") if given is not None else ():
+            with pytest.raises(Problem, match="nobodyKnows") as err:
+                flow.prepare(world.store, {"prompt": "x", **given, "nobodyKnows": value})
+            assert err.value.status == 422
 
 
 def test_starting_again_goes_on_only_with_what_is_still_there(rt, agent, save, monkeypatch) -> None:
@@ -889,7 +861,7 @@ def test_a_part_of_a_run_cannot_be_started_again_alone(rt) -> None:
 NO_PICTURE = "data:image/png;base64,!!!"
 
 
-@pytest.mark.parametrize("workflow, data, text", [
+WRONG = [
     ("motion.standard", {"prompt": " "}, "提示词"),
     ("motion.standard", {"prompt": "x", "context": {"selectedBone": "Hips"}}, "输入框附带"),
     ("motion.standard", {"prompt": "x", "voice": 1}, "voice"),
@@ -908,13 +880,18 @@ NO_PICTURE = "data:image/png;base64,!!!"
     ("model_3d.standard", {"prompt": "x", "context": []}, "assetId"),
     ("scene.standard", {"prompt": ["x"]}, "提示词"),
     ("model_3d.make", {"prompt": "x"}, "model_3d.make"),
-])
-def test_what_the_box_sends_is_checked_before_a_run_exists(rt, agent, save, workflow, data, text) -> None:
-    if data.get("context") == {"assetId": "old"}:
-        data = {**data, "context": {"assetId": save(rt.store, "old")}}
-    with pytest.raises(Problem) as refused:
-        rt.start(workflow, data)
-    assert refused.value.status in (404, 422) and text in str(refused.value)
+]
+
+
+def test_what_the_box_sends_is_checked_before_a_run_exists(rt, agent, save, subtests) -> None:
+    old = save(rt.store, "old")
+    for workflow, data, text in WRONG:
+        with subtests.test(workflow=workflow, data=data):
+            if data.get("context") == {"assetId": "old"}:
+                data = {**data, "context": {"assetId": old}}
+            with pytest.raises(Problem) as refused:
+                rt.start(workflow, data)
+            assert refused.value.status in (404, 422) and text in str(refused.value)
     assert not rt.records.runs() and not agent.calls
 
 

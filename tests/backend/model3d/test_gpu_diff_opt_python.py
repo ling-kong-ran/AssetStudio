@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import sys
@@ -91,6 +92,21 @@ def test_an_unknown_reviewer_is_refused_before_any_work(tmp_path):
     assert not (store.root / "blender_sessions").exists()
 
 
+MEASURED: dict[str, dict] = {}
+
+
+def _measure_once(monkeypatch, module, name):
+    """Every scene here looks the same, so the pictures are measured for the first one and the answer serves the others."""
+    real = getattr(module, name)
+
+    def measure(*args, **kwargs):
+        if name not in MEASURED:
+            MEASURED[name] = real(*args, **kwargs)
+        return copy.deepcopy(MEASURED[name])
+
+    monkeypatch.setattr(module, name, measure)
+
+
 class _Studio:
     """A session whose Blender and reviewer are fakes: every Blender run saves another scene and renders the same views."""
 
@@ -98,7 +114,7 @@ class _Studio:
         from glb_fixture import sample_glb
         from test_blueprint_vision import sheet, tile
 
-        from core_daemon import blender, blueprint_vision, silhouette_fit
+        from core_daemon import blender, blueprint_vision, fidelity, silhouette_fit
 
         self.store, self.asked, self.reviewed, self.toned = Store(tmp_path / "data"), [], [], []
         self.sheet = sheet(tmp_path / "ref.png", tile(([(60, 95), (340, 205)], (180, 178, 182)), ([(120, 125), (300, 175)], (198, 128, 48))))
@@ -132,6 +148,9 @@ class _Studio:
         monkeypatch.setattr(blender, "run", run)
         monkeypatch.setattr(silhouette_fit, "fit_npz", fit)
         monkeypatch.setattr(blueprint_vision, "run_adversarial_critic_audit", critic)
+        for module, name in ((blueprint_vision, "compute_dual_layer_diff"), (blueprint_vision, "build_microscope_audit_sheet"),
+                             (fidelity, "reference_check"), (fidelity, "fidelity_report")):
+            _measure_once(monkeypatch, module, name)
 
     def call(self, op, **params):
         return _session(self.store, {"op": op, "session_id": "s", "category": "scene_prop", "critic_provider": "model",

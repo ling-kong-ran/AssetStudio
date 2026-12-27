@@ -33,23 +33,24 @@ def codes(track):
     return {f["code"] for f in track["findings"]}
 
 
-@pytest.mark.parametrize("name", SIZES)
-@pytest.mark.parametrize("size", [(1920, 1080), (1080, 1920), (1000, 1000)])
-@pytest.mark.parametrize("tilt", [-30, 0, 40])
-def test_a_subject_fills_the_share_it_is_given(library, name, size, tilt):
-    store, ids = library
-    made = scene([actor("a", ids[name], rotation=30, x=2)], [shot(subjects=["a"], side=35, tilt=tilt, fill=.7, offset=[.1, -.05])], frame={"width": size[0], "height": size[1]})
-    track = camera.bake(store, made)
-    a = np.radians(30)
-    fill, middle = shares(track, 0, corners(name) @ np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]]) + [2, 0, 0])
-    assert fill == pytest.approx(.7, rel=.02)
-    assert middle == pytest.approx([.1, -.05], abs=.01)
-    place, axes, _ = eye(track, 0)
-    assert place[1] >= .049
-    # Its own front is turned by 30, the camera stands 35 further.
-    assert np.degrees(np.arctan2(axes[0, 2], axes[2, 2])) == pytest.approx(65, abs=.1)
-    looks_down = np.degrees(np.arcsin(axes[1, 2]))
-    assert looks_down == pytest.approx(tilt, abs=.1) or "GROUND" in codes(track) and tilt < looks_down
+def test_a_subject_fills_the_share_it_is_given(library, subtests):
+    for name in SIZES:
+        for size in [(1920, 1080), (1080, 1920), (1000, 1000)]:
+            for tilt in [-30, 0, 40]:
+                with subtests.test(name, size=size, tilt=tilt):
+                    store, ids = library
+                    made = scene([actor("a", ids[name], rotation=30, x=2)], [shot(subjects=["a"], side=35, tilt=tilt, fill=.7, offset=[.1, -.05])], frame={"width": size[0], "height": size[1]})
+                    track = camera.bake(store, made)
+                    a = np.radians(30)
+                    fill, middle = shares(track, 0, corners(name) @ np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]]) + [2, 0, 0])
+                    assert fill == pytest.approx(.7, rel=.02)
+                    assert middle == pytest.approx([.1, -.05], abs=.01)
+                    place, axes, _ = eye(track, 0)
+                    assert place[1] >= .049
+                    # Its own front is turned by 30, the camera stands 35 further.
+                    assert np.degrees(np.arctan2(axes[0, 2], axes[2, 2])) == pytest.approx(65, abs=.1)
+                    looks_down = np.degrees(np.arcsin(axes[1, 2]))
+                    assert looks_down == pytest.approx(tilt, abs=.1) or "GROUND" in codes(track) and tilt < looks_down
 
 
 def test_pivot_and_scale_are_what_the_camera_sees(library):

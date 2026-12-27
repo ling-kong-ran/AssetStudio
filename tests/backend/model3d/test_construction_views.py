@@ -93,7 +93,7 @@ def test_missing_inputs_and_network_paths_are_refused(tmp_path: Path) -> None:
     assert _call(store, "blender_session", op="silhouette_fit", session_id="s1")["ok"] is False
 
 
-@pytest.mark.parametrize("base_source", [*provider_login.SITES, "tripod", None])
+@pytest.mark.parametrize("base_source", [next(iter(provider_login.SITES)), "tripod", None])
 def test_a_base_model_keeps_the_website_it_came_from(tmp_path: Path, monkeypatch, base_source) -> None:
     store = Store(tmp_path / "store")
     base = tmp_path / "base.glb"

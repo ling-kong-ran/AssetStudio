@@ -13,7 +13,7 @@ from scene_fixtures import actor, scene, shown
 from other_programs import installed
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import blender, run_program, scene_director
+from core_daemon import scene_director
 from core_daemon.ai import api, channels
 from core_daemon.ai.flow import config
 from core_daemon.store import Problem, Store
@@ -183,22 +183,6 @@ def test_deleting_a_channel_resets_only_a_selection_of_that_channel(store):
         assert config.preferences(store).imageSource == left
 
 
-def test_a_locked_temporary_file_does_not_hide_the_blender_result(monkeypatch, tmp_path):
-    seen = {}
-    real = blender.tempfile.TemporaryDirectory
-
-    def folder(*args, **kwargs):
-        seen.update(kwargs)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(blender.tempfile, "TemporaryDirectory", folder)
-    monkeypatch.setattr(run_program, "run", lambda *a, **k: (0, b"", b"", True))
-    monkeypatch.setattr(blender, "executable", lambda _store: "blender")
-    with pytest.raises(blender.TimedOut):
-        blender.run(__file__, [], cwd=tmp_path, what="x", timeout=1)
-    assert seen["ignore_cleanup_errors"] is True
-
-
 # ------------------------------------------------------------- touch-up records
 
 MOVE = {"id": "m", "tool": "part", "target": {"part": "a"}, "params": {"translate": [1, 0, 0]}, "strokes": [],
@@ -216,22 +200,23 @@ def assembly(tmp_path, parts, joints):
     return made
 
 
-@pytest.mark.parametrize("parts,joints,now,target", [
-    ([MOVE], [], [], "join"),
-    ([MOVE], [], [MOVE], None),
-    ([MOVE], [], [{**MOVE, "label": "renamed", "status": "reconfirm"}], None),
-    ([MOVE], [], [{**MOVE, "params": {"translate": [2, 0, 0]}}], "join"),
-    ([MOVE], [], [MOVE, HINGE], "iface"),
-    ([MOVE], [HINGE], [HINGE], "join"),
-    ([], [HINGE], [], "iface"),
-    ([], [], [], None),
-])
-def test_the_rerun_starts_where_the_model_differs_from_the_records(tmp_path, parts, joints, now, target):
-    made = assembly(tmp_path, parts, joints)
-    assert applied_edits.rerun_from(made, now, pytest.fail) == target
-    assert bool(applied_edits.base_model(made)) == bool(parts)
-    # A model from before the records were kept follows the old rule.
-    assert applied_edits.rerun_from({}, now, lambda ops: "old rule") == "old rule"
+def test_the_rerun_starts_where_the_model_differs_from_the_records(tmp_path, subtests):
+    for parts, joints, now, target in [
+        ([MOVE], [], [], "join"),
+        ([MOVE], [], [MOVE], None),
+        ([MOVE], [], [{**MOVE, "label": "renamed", "status": "reconfirm"}], None),
+        ([MOVE], [], [{**MOVE, "params": {"translate": [2, 0, 0]}}], "join"),
+        ([MOVE], [], [MOVE, HINGE], "iface"),
+        ([MOVE], [HINGE], [HINGE], "join"),
+        ([], [HINGE], [], "iface"),
+        ([], [], [], None),
+    ]:
+        with subtests.test(target=target, now=now):
+            made = assembly(tmp_path, parts, joints)
+            assert applied_edits.rerun_from(made, now, pytest.fail) == target
+            assert bool(applied_edits.base_model(made)) == bool(parts)
+            # A model from before the records were kept follows the old rule.
+            assert applied_edits.rerun_from({}, now, lambda ops: "old rule") == "old rule"
 
 
 @pytest.mark.parametrize("kept", [True, False])

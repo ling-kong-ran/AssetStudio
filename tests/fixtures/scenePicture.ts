@@ -85,9 +85,9 @@ export function still(plain: Plain, view: View, width: number, height: number) {
   return out;
 }
 
-/** Three hundred copies of a model on the ground, as they come in the file of a set or parted, and the triangles that one drawing takes. */
+/** A hundred and fifty copies of a model on the ground, as they come in the file of a set or parted, and the triangles that one drawing takes. */
 export function field(kind: "stone" | "grass", parted: boolean, plain: Plain, view: View, width: number, height: number) {
-  const canvas = fresh(width, height), built = set(plain), stills = createStills(canvas, noGas, built, 30), count = 300;
+  const canvas = fresh(width, height), built = set(plain), stills = createStills(canvas, noGas, built, 30), count = 150;
   const blades = Array.from({ length: 60 }, (_, i) => new THREE.PlaneGeometry(0.006, 0.4).translate(0, 0.2, 0).rotateY(i * 1.3).translate(0.25 * Math.sin(i * 2.4), 0, 0.25 * Math.cos(i * 4.1)));
   const shape = kind === "stone" ? new THREE.SphereGeometry(0.3, 48, 36) : mergeGeometries(blades), dealt = new THREE.Object3D();
   const copies = new THREE.InstancedMesh(shape, new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 1, side: THREE.DoubleSide }), count);

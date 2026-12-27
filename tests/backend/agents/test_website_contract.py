@@ -11,7 +11,6 @@ import types
 import typing
 from urllib.parse import urlsplit
 
-import pytest
 from PIL import Image
 from places import HELPERS, ROOT
 
@@ -57,35 +56,37 @@ def check_command(command: dict) -> None:
     assert 0 <= command.get("seconds", 0) <= website_task.STATE_S
 
 
-@pytest.mark.parametrize("example", CONTRACT["commands"], ids=lambda e: e["command"]["action"])
-def test_a_command_and_its_reply(example):
-    command, reply = example["command"], example["reply"]
-    check_command(command)
-    assert reply["ok"] is True
-    action = command["action"]
-    if action == "state":
-        assert type(reply["changed"]) is bool and fits(body_of(reply, "changed"), website_task.Page)
-    elif action == "session":
-        assert body_of(reply).keys() == {"hasCookies"} and type(reply["hasCookies"]) is bool
-    elif action == "release":
-        assert body_of(reply) == {}
-    else:
-        assert ("sent" in reply) is (action in website_task.SENDS) and reply.get("sent", True) is True
-        assert fits(body_of(reply, "sent"), website_task.View), reply
+def test_a_command_and_its_reply(subtests):
+    for example in CONTRACT["commands"]:
+        with subtests.test(example["command"]["action"]):
+            command, reply = example["command"], example["reply"]
+            check_command(command)
+            assert reply["ok"] is True
+            action = command["action"]
+            if action == "state":
+                assert type(reply["changed"]) is bool and fits(body_of(reply, "changed"), website_task.Page)
+            elif action == "session":
+                assert body_of(reply).keys() == {"hasCookies"} and type(reply["hasCookies"]) is bool
+            elif action == "release":
+                assert body_of(reply) == {}
+            else:
+                assert ("sent" in reply) is (action in website_task.SENDS) and reply.get("sent", True) is True
+                assert fits(body_of(reply, "sent"), website_task.View), reply
 
 
-@pytest.mark.parametrize("example", CONTRACT["refusals"], ids=lambda e: e["reply"]["code"])
-def test_a_refusal(example):
-    command, reply = example["command"], example["reply"]
-    if reply["code"] != "BAD_COMMAND":
-        check_command(command)
-    assert reply["ok"] is False and reply["error"]
-    assert ("sent" in reply) is (command["action"] in website_task.SENDS)
-    shown = body_of(reply, "code", "error", "sent")
-    if reply["code"] in website_task.WITHOUT_VIEW:
-        assert shown == {}
-    else:
-        assert fits(shown, website_task.View), reply
+def test_a_refusal(subtests):
+    for example in CONTRACT["refusals"]:
+        with subtests.test(example["reply"]["code"]):
+            command, reply = example["command"], example["reply"]
+            if reply["code"] != "BAD_COMMAND":
+                check_command(command)
+            assert reply["ok"] is False and reply["error"]
+            assert ("sent" in reply) is (command["action"] in website_task.SENDS)
+            shown = body_of(reply, "code", "error", "sent")
+            if reply["code"] in website_task.WITHOUT_VIEW:
+                assert shown == {}
+            else:
+                assert fits(shown, website_task.View), reply
 
 
 def test_there_is_an_example_of_everything():

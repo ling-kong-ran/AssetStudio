@@ -237,18 +237,22 @@ def test_an_answer_between_the_record_and_the_waiting_status_still_wakes_the_run
     assert rt.records.pending_interrupts(run_id) == []
 
 
-def test_person_only_interrupt_survives_switch_to_auto(rt):
+def test_spend_cap_stops_before_an_ai_step_until_a_person_raises_it_and_not_in_auto(rt, counter):
     cap = {"mode": "auto", "spendCap": {"tokens": 10}}
     run_id = rt.start("demo.standard", {}, policy=cap)["run_id"]
     wait_for(lambda: pending(rt, run_id))
     request = pending(rt, run_id)[0]
     assert request["personOnly"] and request["data"]["reason"] == "spend_cap" and request["nodeId"] == "submit"
-    assert fx.provider_tasks() == []
+    assert request["data"]["kinds"] == ["tokens"] and fx.node_counts(counter).get("submit", 0) == 0 and fx.provider_tasks() == []
     rt.set_policy(run_id, cap)
     rt.set_policy(run_id, {"mode": "auto", "spendCap": {"tokens": 10}, "stops": {}})
     wait_for(lambda: rt._queue.empty(), 5)
     assert [r["interruptId"] for r in pending(rt, run_id)] == [request["interruptId"]]
     assert rt.records.run(run_id)["status"] == "waiting_human"
+    rt.resume(run_id, {"action": "approve", "interruptId": request["interruptId"],
+                       "formValues": {"spendCap": {"tokens": 100}}}, "in_app")
+    finish(rt, run_id)
+    assert len(fx.provider_tasks()) == 1 and rt.detail(run_id)["policy"]["spendCap"] == {"tokens": 100.0}
 
 
 def test_stop_set_while_running_applies_at_next_gate(rt):
@@ -326,18 +330,6 @@ def test_a_run_that_starts_while_it_is_being_stopped_is_stopped_too(rt, monkeypa
 
 class Started(Exception):
     """The run got past its status change."""
-
-
-def test_spend_cap_stops_before_ai_node_even_in_auto_and_raise_continues(rt, counter):
-    run_id = rt.start("demo.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
-    wait_for(lambda: pending(rt, run_id))
-    request = pending(rt, run_id)[0]
-    assert request["nodeId"] == "submit" and request["data"]["kinds"] == ["tokens"]
-    assert fx.node_counts(counter).get("submit", 0) == 0 and fx.provider_tasks() == []
-    rt.resume(run_id, {"action": "approve", "interruptId": request["interruptId"],
-                       "formValues": {"spendCap": {"tokens": 100}}}, "in_app")
-    finish(rt, run_id)
-    assert len(fx.provider_tasks()) == 1 and rt.detail(run_id)["policy"]["spendCap"] == {"tokens": 100.0}
 
 
 @pytest.mark.parametrize("policy, action, status", [

@@ -1,6 +1,12 @@
 """Interface documents for tests, written from the format alone: screens that have nothing to do with each other."""
 
+import io
 import math
+from contextlib import contextmanager
+
+from PIL import Image
+
+from core_daemon.ui_design.tree import expand, walk
 
 
 def text(id, words, style, **k):
@@ -195,3 +201,36 @@ def shelves():
 
 
 ALL = {"settings": settings, "dialogue": dialogue, "ring": ring, "recipes": recipes, "results": results, "shelves": shelves}
+
+
+# ------------------------------------------------------------------------------------------------- without a browser
+def rows(document, artboard):
+    """What the page measures, with every node below the one before it."""
+    board = next(board for board in document["artboards"] if board["id"] == artboard)
+    out = []
+    for i, node in enumerate(walk(expand(document, board["root"]))):
+        rect = [16, 16 + 50 * i, 200, 48]
+        out.append({"id": node["id"], "type": node["type"], "rect": rect, "visible": rect, **({"lines": [rect], "text": node["text"]} if node["type"] == "text" else {})})
+    return {"nodes": out, "texts": [], "controls": []}
+
+
+class Rows:
+    """Stands in for an open page: nothing overlaps, and the pictures are empty."""
+
+    def __init__(self, document):
+        self.document = document
+
+    def measure(self, artboard, **_how):
+        return rows(self.document, artboard)
+
+    def draw(self, artboard, *, size=None, **_how):
+        board = next(board for board in self.document["artboards"] if board["id"] == artboard)
+        out = io.BytesIO()
+        Image.new("RGBA", tuple(size or (board["width"], board["height"]))).save(out, "PNG")
+        return out.getvalue()
+
+
+@contextmanager
+def without_a_browser(_store, document, **_how):
+    """In the place of core_daemon.ui_design.look.view."""
+    yield Rows(document)

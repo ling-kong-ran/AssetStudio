@@ -24,7 +24,6 @@ def picture():
 
 
 DRAWN = picture()
-AWAY = [httpx.ConnectError("no route"), httpx.ConnectTimeout("slow"), httpx.ReadTimeout("slow"), 503]
 
 
 @pytest.fixture
@@ -95,11 +94,9 @@ def ask(request, store, concept, tmp_path, monkeypatch):
             }[request.param]
 
 
-@pytest.mark.parametrize("away", AWAY, ids=repr)
-def test_a_picture_that_cannot_be_downloaded_is_an_error_and_the_retry_draws_a_new_one(network, ask, away):
-    network.host = away
-    reason = f"HTTP {away}" if isinstance(away, int) else str(away)
-    for tries in (1, 2):
+def test_a_picture_that_cannot_be_downloaded_is_an_error_and_the_retry_draws_a_new_one(network, ask):
+    for tries, (away, reason) in enumerate(((httpx.ConnectTimeout("slow"), "slow"), (503, "HTTP 503")), 1):
+        network.host = away
         with pytest.raises(Problem, match=f"没有下载下来（{reason}）"):
             ask()
         assert len(network.drawn) == tries and len(network.fetched) == 3 * tries
@@ -108,9 +105,12 @@ def test_a_picture_that_cannot_be_downloaded_is_an_error_and_the_retry_draws_a_n
     assert len(network.drawn) == 3 and network.fetched[-1] == "https://pictures.example.invalid/3.png"
 
 
-def test_a_short_interruption_of_the_download_stops_nothing(network, ask):
-    network.host = [httpx.ConnectError("no route"), 502, None]
-    assert ask() and len(network.drawn) == 1 and len(network.fetched) == 3
+def test_a_short_interruption_of_the_download_stops_nothing(store, network):
+    network.host = [httpx.ConnectError("no route"), 502, httpx.ReadTimeout("slow")]
+    with pytest.raises(Problem, match="没有下载下来"):
+        one(store)
+    network.host = [httpx.ConnectError("no route"), httpx.ReadTimeout("slow"), None]
+    assert one(store) and len(network.drawn) == 2 and len(network.fetched) == 6
 
 
 def test_a_picture_that_is_here_is_not_handed_out_again(store, network):
@@ -120,12 +120,12 @@ def test_a_picture_that_is_here_is_not_handed_out_again(store, network):
         assert len(network.drawn) == number
 
 
-@pytest.mark.parametrize("status", [403, 404, 410])
-def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network, status):
-    network.host = status
-    with pytest.raises(Problem, match=f"HTTP {status}"):
-        one(store)
-    assert len(network.fetched) == 1
+def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network):
+    for tries, status in enumerate((403, 404, 410), 1):
+        network.host = status
+        with pytest.raises(Problem, match=f"HTTP {status}"):
+            one(store)
+        assert len(network.fetched) == tries
 
 
 @pytest.mark.parametrize("address", ["file:///etc/passwd", "http://pictures.example.invalid:none/1.png"])
@@ -133,27 +133,6 @@ def test_an_answer_that_is_no_address_is_an_error(store, network, address):
     with pytest.raises(Problem, match="没有下载下来"):
         net.fetch_picture(Outside(store), address)
     assert not network.fetched
-
-
-def test_a_step_that_was_cut_off_while_downloading_asks_again(store, network):
-    turn = step(store)
-    network.host = KeyboardInterrupt()
-    with pytest.raises(KeyboardInterrupt):
-        ai.draw(turn, "a crate", task="one")
-    network.host = None
-    assert ai.draw(turn, "a crate", task="one") and len(network.drawn) == 2
-
-
-def test_after_a_failed_download_the_channel_that_is_set_up_now_draws(store, network):
-    turn = step(store)
-    network.host = httpx.ConnectError("no route")
-    with pytest.raises(Problem):
-        ai.draw(turn, "a crate", task="one")
-    channels.delete_ai_provider(store, "own")
-    channel(store, "other")
-    network.host = None
-    assert ai.draw(turn, "a crate", task="one").details["provider"] == "other"
-    assert [address.split("/")[2] for address in network.drawn] == ["own.example.invalid", "other.example.invalid"]
 
 
 def test_a_picture_tool_that_answers_with_an_address_is_treated_the_same(store, network, monkeypatch):

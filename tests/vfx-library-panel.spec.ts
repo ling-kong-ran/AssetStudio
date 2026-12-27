@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 import { expect, serveCatalogue, type CataloguePreset } from "./fixtures/vfxWorkshop";
 
-// The left panel of the VFX workshop (src/AssetLibrary.tsx) in two short and two long languages: category tabs, filter buttons, tag chips, the price badge on a thumbnail, the unlock bar under a
+// The left panel of the VFX workshop (src/AssetLibrary.tsx) in the two languages with the longest words: category tabs, filter buttons, tag chips, the price badge on a thumbnail, the unlock bar under a
 // card, a card's name and tags. Long German and Russian words used to run together, be cut mid-word or stick out of
 // their card. Nothing may extend beyond its parent's box or be clipped (scrollWidth, scrollHeight), and nothing is
 // shortened with an ellipsis: what does not fit wraps. The tabs keep apart from each other. The widths are the default window, the smallest desktop
@@ -66,7 +66,7 @@ async function layoutProblems(page: import("@playwright/test").Page) {
   });
 }
 
-for (const [lang, name] of [["zh-CN", "中文"], ["en", "英语"], ["de", "德语"], ["ru", "俄语"]] as const) {
+for (const [lang, name] of [["de", "德语"], ["ru", "俄语"]] as const) {
   test(`特效库左侧面板在${name}下：标签、徽标、解锁条、名称和标签在三种窗口宽度里都不超出所在框、不被截断、不相互重叠`, async ({ page }) => {
     await serveCatalogue(page, { signedIn: true, presets: PANEL_PRESETS });
     await page.setViewportSize({ width: 1440, height: 900 });

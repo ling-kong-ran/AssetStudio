@@ -1,7 +1,6 @@
 """Outside points of an effect that actors of a scene move: the contract and the pictures, which need Edge or Chrome and Node."""
 
 import asyncio
-import io
 import json
 from pathlib import Path
 
@@ -40,22 +39,23 @@ def library(tmp_path):
     return store, motion_library.pack_clips_into_glb(store, body["id"], [{"name": "Walk", "assetId": walk["id"]}])["asset"]
 
 
-@pytest.mark.parametrize("rows, said", [
-    ({"a": "one"}, "pointBindings"),
-    ([{"point": "a", "actorId": "one"}], "boneName"),
-    ([bind("a", bone=" ")], "boneName"),
-    ([bind("a", mode="follow")], "mode"),
-    ([bind("a"), bind("a", bone="Head")], "a"),
-    ([bind("a", offset=[0, 1])], "offset"),
-    ([bind("a", offset=[0, 1, True])], "offset"),
-    ([bind("a", offset=[0, 1, 1000])], "offset"),
-    ([bind("tip")], "a, b"),
-    ([bind("a", "two")], "a"),
-])
-def test_a_binding_names_a_point_and_an_actor(rows, said):
-    with pytest.raises(Problem, match=said) as err:
-        manifest.check_point_bindings(item(pointBindings=rows), lines(), {"one"})
-    assert err.value.status == 422
+def test_a_binding_names_a_point_and_an_actor(subtests):
+    for rows, said in [
+        ({"a": "one"}, "pointBindings"),
+        ([{"point": "a", "actorId": "one"}], "boneName"),
+        ([bind("a", bone=" ")], "boneName"),
+        ([bind("a", mode="follow")], "mode"),
+        ([bind("a"), bind("a", bone="Head")], "a"),
+        ([bind("a", offset=[0, 1])], "offset"),
+        ([bind("a", offset=[0, 1, True])], "offset"),
+        ([bind("a", offset=[0, 1, 1000])], "offset"),
+        ([bind("tip")], "a, b"),
+        ([bind("a", "two")], "a"),
+    ]:
+        with subtests.test(rows=rows):
+            with pytest.raises(Problem, match=said) as err:
+                manifest.check_point_bindings(item(pointBindings=rows), lines(), {"one"})
+            assert err.value.status == 422
 
 
 def test_points_that_nothing_moves_are_told():

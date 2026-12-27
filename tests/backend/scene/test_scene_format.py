@@ -180,42 +180,44 @@ def _set(path, value):
     return change
 
 
-@pytest.mark.parametrize("path,value,where", [
-    (("version",), 3, "version"),
-    (("fps",), 0, "scene.fps"),
-    (("environment",), "studio", "scene"),
-    (("actors", 0, "pivot"), None, "scene.actors[0]"),
-    (("items", 0, "quality"), "ultra", "scene.items[0].quality"),
-    (("actors", 0, "scale"), 0, "scene.actors[0].scale"),
-    (("actors", 0, "role"), "hero", "scene.actors[0].role"),
-    (("items", 0, "id"), "a", "scene.items"),
-    (("items", 0, "socketBinding", "actorId"), "nobody", "scene.items[0].socketBinding.actorId"),
-    (("items", 0, "triggerEvent", "eventName"), "miss", "scene.items[0].triggerEvent.eventName"),
-    (("actors", 0, "sounds", 0, "when", "name"), "miss", "scene.actors[0].sounds[0].when.name"),
-    (("items", 0, "sounds", 0, "when"), {"type": "contacts"}, "scene.items[0].sounds[0].when"),
-    (("items", 0, "sounds", 0, "audioIds"), ["one", "one"], "scene.items[0].sounds[0].audioIds"),
-    (("audioClips", 0, "by", "sound"), "gone", "scene.audioClips[0].by"),
-    (("ui", 0, "to"), 5, "scene.ui[0].to"),
-    (("shots", 0, "from"), 1, "scene.shots[0].from"),
-    (("shots", 1, "from"), 0, "scene.shots[1].from"),
-    (("shots", 1, "from"), 120, "scene.shots[1].from"),
-    (("shots", 1, "blend"), 90, "scene.shots[1].blend"),
-    (("shots", 1, "pose", "target"), [1, 2, 3], "scene.shots[1].pose.target"),
-    (("shots", 0, "frame", "subjects"), ["a", "ghost"], "scene.shots[0].frame.subjects[1]"),
-    (("shots", 0, "move", "to"), {}, "scene.shots[0].move.to"),
-    (("shots", 0, "lens", "mm"), "wide", "scene.shots[0].lens.mm"),
-    (("shots",), [], "scene.shots"),
-    (("set", "sky", "type"), "beach", "scene.set.sky"),
-    (("set", "lights", 0, "color"), None, "scene.set.lights[0]"),
-])
-def test_a_wrong_scene_is_named_and_never_stored(library, everything, path, value, where):
+def test_a_wrong_scene_is_named_and_never_stored(library, everything, subtests):
     store, _ = library
-    made = copy.deepcopy(everything)
-    _set(path, value)(made)
-    assert any(p.path.startswith(where) for p in schema.problems(made)), [str(p) for p in schema.problems(made)]
-    refused = app(store)("post", "/scenes", json={"name": "Wrong", "scene": made})
-    assert refused.status_code == 422 and refused.json()["code"] == "INVALID_SCENE"
-    assert any(p["path"].startswith(where) for p in refused.json()["problems"]) and not scenes.list_scenes(store)
+    ask = app(store)
+    for path, value, where in [
+        (("version",), 3, "version"),
+        (("fps",), 0, "scene.fps"),
+        (("environment",), "studio", "scene"),
+        (("actors", 0, "pivot"), None, "scene.actors[0]"),
+        (("items", 0, "quality"), "ultra", "scene.items[0].quality"),
+        (("actors", 0, "scale"), 0, "scene.actors[0].scale"),
+        (("actors", 0, "role"), "hero", "scene.actors[0].role"),
+        (("items", 0, "id"), "a", "scene.items"),
+        (("items", 0, "socketBinding", "actorId"), "nobody", "scene.items[0].socketBinding.actorId"),
+        (("items", 0, "triggerEvent", "eventName"), "miss", "scene.items[0].triggerEvent.eventName"),
+        (("actors", 0, "sounds", 0, "when", "name"), "miss", "scene.actors[0].sounds[0].when.name"),
+        (("items", 0, "sounds", 0, "when"), {"type": "contacts"}, "scene.items[0].sounds[0].when"),
+        (("items", 0, "sounds", 0, "audioIds"), ["one", "one"], "scene.items[0].sounds[0].audioIds"),
+        (("audioClips", 0, "by", "sound"), "gone", "scene.audioClips[0].by"),
+        (("ui", 0, "to"), 5, "scene.ui[0].to"),
+        (("shots", 0, "from"), 1, "scene.shots[0].from"),
+        (("shots", 1, "from"), 0, "scene.shots[1].from"),
+        (("shots", 1, "from"), 120, "scene.shots[1].from"),
+        (("shots", 1, "blend"), 90, "scene.shots[1].blend"),
+        (("shots", 1, "pose", "target"), [1, 2, 3], "scene.shots[1].pose.target"),
+        (("shots", 0, "frame", "subjects"), ["a", "ghost"], "scene.shots[0].frame.subjects[1]"),
+        (("shots", 0, "move", "to"), {}, "scene.shots[0].move.to"),
+        (("shots", 0, "lens", "mm"), "wide", "scene.shots[0].lens.mm"),
+        (("shots",), [], "scene.shots"),
+        (("set", "sky", "type"), "beach", "scene.set.sky"),
+        (("set", "lights", 0, "color"), None, "scene.set.lights[0]"),
+    ]:
+        with subtests.test(path=path, value=value):
+            made = copy.deepcopy(everything)
+            _set(path, value)(made)
+            refused = ask("post", "/scenes", json={"name": "Wrong", "scene": made})
+            assert refused.status_code == 422 and refused.json()["code"] == "INVALID_SCENE"
+            assert any(p["path"].startswith(where) for p in refused.json()["problems"]), refused.json()["problems"]
+            assert not scenes.list_scenes(store)
 
 
 def test_the_app_and_the_models_read_the_same_tables(library, everything):

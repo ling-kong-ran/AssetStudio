@@ -33,17 +33,18 @@ def test_far_lod_capacity_is_redistributed_across_instances(target, expected):
     assert [len(m.faces) for m in meshes] == expected
 
 
-@pytest.mark.parametrize("invalid", [
-    {"name": "FIRST"}, {"name": "0pivot"}, {"mesh": 0}, {"scale": [1, 1, 1]}, {"translation": [0, 0, float("nan")]},
-])
-def test_editor_contract_per_mesh_ignores_asset_origin(invalid):
-    right = {"name": "Other_1", "mesh": 1, "translation": [1, 2, 3]}
-    doc = {"meshes": [{}, {}], "nodes": [{"name": "first", "mesh": 0}, right]}
-    assert _editor_compatible(doc, 2)
-    assert not _editor_compatible(doc, 1)
-    assert not _editor_compatible(dict(doc, images=[{"uri": "maps/albedo.png"}]), 2)
-    right.update(invalid)
-    assert not _editor_compatible(doc, 2)
+def test_editor_contract_per_mesh_ignores_asset_origin(subtests):
+    for invalid in [
+        {"name": "FIRST"}, {"name": "0pivot"}, {"mesh": 0}, {"scale": [1, 1, 1]}, {"translation": [0, 0, float("nan")]},
+    ]:
+        with subtests.test(invalid=invalid):
+            right = {"name": "Other_1", "mesh": 1, "translation": [1, 2, 3]}
+            doc = {"meshes": [{}, {}], "nodes": [{"name": "first", "mesh": 0}, right]}
+            assert _editor_compatible(doc, 2)
+            assert not _editor_compatible(doc, 1)
+            assert not _editor_compatible(dict(doc, images=[{"uri": "maps/albedo.png"}]), 2)
+            right.update(invalid)
+            assert not _editor_compatible(doc, 2)
 
 
 def _image(rgb):

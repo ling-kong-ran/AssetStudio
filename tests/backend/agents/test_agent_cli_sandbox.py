@@ -81,11 +81,10 @@ def _values(cmd: list[str], name: str) -> list[str]:
 
 
 @pytest.mark.parametrize("cli", RESTRICTED)
-@pytest.mark.parametrize("run", ("job", "text", "text with a picture"))
-def test_restricted_cli_has_no_bypass_flag(tmp_path: Path, cli: str, run: str) -> None:
-    cmd = _job(cli, tmp_path)[0] if run == "job" else _text(cli, tmp_path, picture=run != "text").argv
-    assert not BYPASS_FLAGS & set(cmd)
-    assert "auto" not in cmd  # antigravity "--mode auto" reads outside the workspace
+def test_restricted_cli_has_no_bypass_flag(tmp_path: Path, cli: str) -> None:
+    for cmd in (_job(cli, tmp_path / "job")[0], _text(cli, tmp_path / "text").argv, _text(cli, tmp_path / "picture", picture=True).argv):
+        assert not BYPASS_FLAGS & set(cmd)
+        assert "auto" not in cmd  # antigravity "--mode auto" reads outside the workspace
 
 
 @pytest.mark.parametrize("cli", (*RESTRICTED, *UNRESTRICTED))
@@ -102,20 +101,23 @@ LONG = "carve every rune of the gate\n" * 5000  # more than Windows takes on a c
 
 
 @pytest.mark.parametrize("cli", (*RESTRICTED, *UNRESTRICTED))
-@pytest.mark.parametrize("run", ("job", "text", "picture"))
-def test_an_instruction_of_any_length_reaches_the_program(tmp_path: Path, cli: str, run: str) -> None:
-    exe = f"/bin/{cli}"
-    made = (commands.build_picture(None, cli, exe, LONG, tmp_path, []) if run == "picture" else
-            commands.build(Store(tmp_path / "library"), cli, exe, LONG, tmp_path, tools=(MCP_URL, "tok") if run == "job" else None))
-    assert len(subprocess.list2cmdline(made.argv)) < 32_767
-    path = tmp_path.resolve() / agent_files.TASK_FILE
-    if made.stdin is not None:
-        said = made.stdin.decode()
-        assert LONG in said or json.dumps(LONG)[1:-1] in said
-        assert not path.exists()
-    else:
-        assert path.read_text(encoding="utf-8").endswith(LONG) and any(str(path) in word for word in made.argv)
-        assert cli != "copilot" or "read" in _values(made.argv, "--allow-tool"), "it has to be allowed to open the file"
+def test_an_instruction_of_any_length_reaches_the_program(tmp_path: Path, subtests, cli: str) -> None:
+    exe, store = f"/bin/{cli}", Store(tmp_path / "library")
+    for run in ("job", "text", "picture"):
+        work = tmp_path / run
+        work.mkdir()
+        with subtests.test(run):
+            made = (commands.build_picture(None, cli, exe, LONG, work, []) if run == "picture" else
+                    commands.build(store, cli, exe, LONG, work, tools=(MCP_URL, "tok") if run == "job" else None))
+            assert len(subprocess.list2cmdline(made.argv)) < 32_767
+            path = work.resolve() / agent_files.TASK_FILE
+            if made.stdin is not None:
+                said = made.stdin.decode()
+                assert LONG in said or json.dumps(LONG)[1:-1] in said
+                assert not path.exists()
+            else:
+                assert path.read_text(encoding="utf-8").endswith(LONG) and any(str(path) in word for word in made.argv)
+                assert cli != "copilot" or "read" in _values(made.argv, "--allow-tool"), "it has to be allowed to open the file"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="npm installs .cmd files on Windows only")

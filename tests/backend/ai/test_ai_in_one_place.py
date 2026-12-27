@@ -115,8 +115,9 @@ def _chain(node: ast.AST) -> list[str]:
     return [*before, node.attr] if before else []
 
 
-def _uses(source: str, package: str) -> set[str]:
-    """Every module, and every name in one, that the text of a module uses, written out in full."""
+@lru_cache(maxsize=None)
+def _written(source: str, package: str) -> set[str]:
+    """Every module, and every name in one, that the text of a module names, written out in full."""
     nodes = list(ast.walk(ast.parse(source)))
     names, bound = set(), _bound(nodes, package)
     for node in nodes:
@@ -131,7 +132,12 @@ def _uses(source: str, package: str) -> set[str]:
             called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             if called in ("import_module", "__import__"):
                 names.add(node.args[0].value)
-    return set().union(*map(_origins, names))
+    return names
+
+
+def _uses(source: str, package: str) -> set[str]:
+    """The same, with what it uses through other modules of the daemon."""
+    return set().union(*map(_origins, _written(source, package)))
 
 
 def outside(source: str, package: str = "core_daemon") -> set[str]:
@@ -158,48 +164,49 @@ def modules():
             yield inside.with_suffix("").as_posix(), path.read_text(encoding="utf-8"), _package(path)
 
 
-def test_only_what_the_package_exports_is_used():
-    found = {(name, used) for name, text, package in modules() for used in reached(text, package)}
-    assert found - set(REACH_INSIDE) == set(), "use a name that core_daemon.ai exports"
-    assert set(REACH_INSIDE) - found == set(), "no longer used: take them off the list"
+def test_the_daemon_uses_what_the_package_exports_and_no_way_out_that_is_not_known(subtests):
+    """Both in one test, because reading the whole daemon takes a quarter of a minute."""
+    daemon = list(modules())
+    for uses, listed, new in ((reached, REACH_INSIDE, "use a name that core_daemon.ai exports"),
+                              (outside, STAYS, "new ways to start a program or to reach a server")):
+        found = {(name, used) for name, text, package in daemon for used in uses(text, package)}
+        with subtests.test(uses.__name__):
+            assert found - set(listed) == set(), new
+            assert set(listed) - found == set(), "no longer used: take them off the list"
 
 
-def test_every_way_out_of_the_daemon_is_known():
-    found = {(name, used) for name, text, package in modules() for used in outside(text, package)}
-    assert found - set(STAYS) == set(), "new ways to start a program or to reach a server"
-    assert set(STAYS) - found == set(), "no longer used: take them off the list"
+def test_these_ways_of_writing_it_are_seen(subtests):
+    for source, package, used in [
+        ("import httpx", "core_daemon", {"httpx"}),
+        ("def f():\n    from urllib import request as r", "core_daemon", {"urllib.request"}),
+        ("from urllib import parse, error", "core_daemon", set()),
+        ("from mcp.client.streamable_http import streamable_http_client", "core_daemon", {"mcp.client"}),
+        ("from mcp.server.fastmcp import FastMCP", "core_daemon", set()),
+        ("from ..run_program import run", "core_daemon.vfx", {"core_daemon.run_program"}),
+        ("from . import run_program", "core_daemon", {"core_daemon.run_program"}),
+        ("import importlib\nimportlib.import_module('playwright.sync_api')", "core_daemon", {"playwright"}),
+        ("import os as o\no.execvp('a', [])\no.path.join('a')", "core_daemon", {"os.execvp"}),
+        ("from asyncio import create_subprocess_exec", "core_daemon", {"asyncio.create_subprocess_exec"}),
+        ("import asyncio\nasyncio.subprocess.create_subprocess_exec('a')", "core_daemon", {"asyncio.subprocess"}),
+        ("import asyncio\nasyncio.get_running_loop().subprocess_exec(None, 'a')", "core_daemon", {"subprocess_exec"}),
+        ("import urllib\nurllib.request.urlopen('a')", "core_daemon", {"urllib.request"}),
+        ("def f():\n    import httpx as m\ndef g():\n    from . import sound as m\n    m.play()", "core_daemon", {"httpx"}),
+        ("from google import genai\nimport openai, urllib3", "core_daemon", {"google.genai", "openai", "urllib3"}),
+    ]:
+        with subtests.test(source=source):
+            assert outside(source, package) == used
 
 
-@pytest.mark.parametrize(("source", "package", "used"), [
-    ("import httpx", "core_daemon", {"httpx"}),
-    ("def f():\n    from urllib import request as r", "core_daemon", {"urllib.request"}),
-    ("from urllib import parse, error", "core_daemon", set()),
-    ("from mcp.client.streamable_http import streamable_http_client", "core_daemon", {"mcp.client"}),
-    ("from mcp.server.fastmcp import FastMCP", "core_daemon", set()),
-    ("from ..run_program import run", "core_daemon.vfx", {"core_daemon.run_program"}),
-    ("from . import run_program", "core_daemon", {"core_daemon.run_program"}),
-    ("import importlib\nimportlib.import_module('playwright.sync_api')", "core_daemon", {"playwright"}),
-    ("import os as o\no.execvp('a', [])\no.path.join('a')", "core_daemon", {"os.execvp"}),
-    ("from asyncio import create_subprocess_exec", "core_daemon", {"asyncio.create_subprocess_exec"}),
-    ("import asyncio\nasyncio.subprocess.create_subprocess_exec('a')", "core_daemon", {"asyncio.subprocess"}),
-    ("import asyncio\nasyncio.get_running_loop().subprocess_exec(None, 'a')", "core_daemon", {"subprocess_exec"}),
-    ("import urllib\nurllib.request.urlopen('a')", "core_daemon", {"urllib.request"}),
-    ("def f():\n    import httpx as m\ndef g():\n    from . import sound as m\n    m.play()", "core_daemon", {"httpx"}),
-    ("from google import genai\nimport openai, urllib3", "core_daemon", {"google.genai", "openai", "urllib3"}),
-])
-def test_these_ways_of_writing_it_are_seen(source, package, used):
-    assert outside(source, package) == used
-
-
-@pytest.mark.parametrize(("source", "package", "used"), [
-    ("from .ai import channels", "core_daemon", {"channels"}),
-    ("from ...ai.net import send", "core_daemon.workflow.model3d", {"net"}),
-    ("import core_daemon.ai.chat", "core_daemon", {"chat"}),
-    ("def f():\n    from .. import ai as shared\n    shared.channels.x()", "core_daemon.vfx", {"channels"}),
-    ("from .. import ai_keys", "core_daemon.vfx", set()),
-])
-def test_these_ways_into_the_package_are_seen(source, package, used):
-    assert reached(source, package) == used
+def test_these_ways_into_the_package_are_seen(subtests):
+    for source, package, used in [
+        ("from .ai import channels", "core_daemon", {"channels"}),
+        ("from ...ai.net import send", "core_daemon.workflow.model3d", {"net"}),
+        ("import core_daemon.ai.chat", "core_daemon", {"chat"}),
+        ("def f():\n    from .. import ai as shared\n    shared.channels.x()", "core_daemon.vfx", {"channels"}),
+        ("from .. import ai_keys", "core_daemon.vfx", set()),
+    ]:
+        with subtests.test(source=source):
+            assert reached(source, package) == used
 
 
 @pytest.fixture
@@ -219,17 +226,18 @@ def neighbours(tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "__all__", ["ask"])
 
 
-@pytest.mark.parametrize(("source", "package", "used", "inside"), [
-    ("from . import tool\ntool.run_program.run(['a'])", "core_daemon", {"core_daemon.run_program"}, set()),
-    ("from .. import tool as t\nt.subprocess.run(['a'])\nt.web.urlopen('a')", "core_daemon.deep", {"subprocess", "urllib.request"}, set()),
-    ("import core_daemon.tool\ncore_daemon.tool.os.system('a')", "core_daemon", {"os.system"}, set()),
-    ("from .tool import subprocess as s", "core_daemon", {"subprocess"}, set()),
-    ("from . import deep\ndeep.runner.run(['a'])", "core_daemon", {"core_daemon.run_program"}, set()),
-    ("from . import tool\ntool.net.send('a')", "core_daemon", set(), {"net"}),
-    ("from .ai import net\nnet.httpx.get('a')", "core_daemon", {"httpx"}, {"net"}),
-    ("from . import ai, tool\nai.ask('a')\ntool.ask('a')\ntool.play()\ntool.request()", "core_daemon", set(), set()),
-    ("from .deep.circle import again", "core_daemon", set(), set()),
-])
-def test_what_is_used_through_another_module_is_seen(neighbours, source, package, used, inside):
-    assert outside(source, package) == used
-    assert reached(source, package) == inside
+def test_what_is_used_through_another_module_is_seen(neighbours, subtests):
+    for source, package, used, inside in [
+        ("from . import tool\ntool.run_program.run(['a'])", "core_daemon", {"core_daemon.run_program"}, set()),
+        ("from .. import tool as t\nt.subprocess.run(['a'])\nt.web.urlopen('a')", "core_daemon.deep", {"subprocess", "urllib.request"}, set()),
+        ("import core_daemon.tool\ncore_daemon.tool.os.system('a')", "core_daemon", {"os.system"}, set()),
+        ("from .tool import subprocess as s", "core_daemon", {"subprocess"}, set()),
+        ("from . import deep\ndeep.runner.run(['a'])", "core_daemon", {"core_daemon.run_program"}, set()),
+        ("from . import tool\ntool.net.send('a')", "core_daemon", set(), {"net"}),
+        ("from .ai import net\nnet.httpx.get('a')", "core_daemon", {"httpx"}, {"net"}),
+        ("from . import ai, tool\nai.ask('a')\ntool.ask('a')\ntool.play()\ntool.request()", "core_daemon", set(), set()),
+        ("from .deep.circle import again", "core_daemon", set(), set()),
+    ]:
+        with subtests.test(source=source):
+            assert outside(source, package) == used
+            assert reached(source, package) == inside

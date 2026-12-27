@@ -1,4 +1,5 @@
-"""The interface workshop's input box on the real runtime, checkpoints, renderer and document store; only the model that designs is a fake."""
+"""The interface workshop's input box on the real runtime, checkpoints and document store; the model that designs is a fake. A run of each
+kind is drawn by the real page, the others by a stand-in."""
 
 from __future__ import annotations
 
@@ -120,7 +121,9 @@ def model(monkeypatch):
 
 
 @pytest.fixture
-def runtime(store, model, page_browser):
+def runtime(request, store, model, monkeypatch):
+    if "page_browser" not in request.fixturenames:
+        monkeypatch.setattr("core_daemon.ui_design.look.view", ui_documents.without_a_browser)
     registry.load_builtin()
     runtime = WorkflowRuntime.for_store(store)
     yield runtime
@@ -281,7 +284,7 @@ def test_bad_input_is_refused_before_anything_starts(store, model):
 
 
 # --------------------------------------------------------------------------------------------------------------- new screens
-def test_new_screens_are_drawn_looked_at_once_and_become_a_project(runtime, store, model):
+def test_new_screens_are_drawn_looked_at_once_and_become_a_project(page_browser, runtime, store, model):
     model.give(postcards())
     run, asked = drive(runtime, "ui.standard", {"prompt": postcards()[0]})
     digest, document = delivered(store, run)
@@ -433,7 +436,7 @@ def test_an_empty_artboard_is_filled_in_its_place(runtime, store, model):
     assert after["artboards"][0]["root"]["children"] and set(after["colors"]) == {"paper", "ink", "stamp"}  # nothing of the start of an empty project is left
 
 
-def test_a_finished_document_needs_no_model(runtime, store, model):
+def test_a_finished_document_needs_no_model(page_browser, runtime, store, model):
     run, _ = drive(runtime, "ui.standard", {"document": ui_documents.dialogue(), "name": "Tower"})
     digest, document = delivered(store, run)
     assert not model.asked and document["name"] == "Tower" and digest["artboardIds"] == ["dialogue"]
@@ -441,9 +444,9 @@ def test_a_finished_document_needs_no_model(runtime, store, model):
 
 def test_artboards_that_were_given_stay_where_they_lie(runtime, store, model):
     """Also when one of them is changed on the way."""
-    given = {**ui_documents.results(), "artboards": []}
+    given = {**ui_documents.dialogue(), "artboards": []}
     for name, x, y in (("won", 300, -40), ("lost", 0, 900), ("draw", 2000, 120)):
-        given["artboards"].append({**ui_documents.results()["artboards"][0], "id": name, "name": name, "x": x, "y": y})
+        given["artboards"].append({**ui_documents.dialogue()["artboards"][0], "id": name, "name": name, "x": x, "y": y})
     model.answers = {("change", "lost"): [{"operations": [{"on": "artboard", "op": "set", "artboardId": "lost", "fields": {"name": "Beaten"}}]}]}
     run, _ = drive(runtime, "ui.standard", {"document": given}, answering({"action": "revise", "itemDecisions": {"lost": {"accept": False, "note": "another name"}}}, APPROVE), mode="key")
     _, document = delivered(store, run)
@@ -451,7 +454,7 @@ def test_artboards_that_were_given_stay_where_they_lie(runtime, store, model):
 
 
 # ----------------------------------------------------------------------------------------------------------------- changes
-def test_a_change_touches_only_what_is_selected(runtime, store, model):
+def test_a_change_touches_only_what_is_selected(page_browser, runtime, store, model):
     before = card_project(store)
     target = {"projectId": before["projectId"], "artboardId": "cards", "artboardName": "Postcards", "nodeIds": ["leave"]}
     words = [patched("leave", set={"plate-text": {"text": "Go home"}})]
@@ -547,60 +550,38 @@ def reopened(runtime):
     return again
 
 
-@pytest.mark.parametrize("where", ["open", "layout", "wait_screens", "draw", "check", "confirm", "deliver"])
-def test_a_run_goes_on_after_a_restart_in_every_step_and_pays_nothing_twice(runtime, store, model, where):
-    """The app ends right after the work of a step, before its result is kept."""
+def test_a_run_goes_on_after_a_restart_in_every_step_and_pays_nothing_twice(runtime, store, model, monkeypatch):
+    """The app ends right after the work of a step, before its result is kept: once in every step of the run."""
     model.give(postcards())
-    reached = threading.Event()
-    spec = next(node for one in registry.get("ui.standard").graphs.values() for node in one.nodes if node.id == where)
-    work = spec.fn
+    nodes = {node.id: node for one in registry.get("ui.standard").graphs.values() for node in one.nodes}
+    steps, cut, reached = {"open", "layout", "wait_screens", "draw", "check", "confirm", "deliver"}, [], threading.Event()
 
-    def cut_off(state):
-        out = work(state)
-        if not reached.is_set():
-            reached.set()
-            gates.context().cancel.wait(60)
-            raise Cancelled()
-        return out
+    def cutting(name, work):
+        def cut_off(state):
+            out = work(state)
+            if name not in cut:
+                cut.append(name)
+                reached.set()
+                gates.context().cancel.wait(60)
+                raise Cancelled()
+            return out
+        return cut_off
 
-    object.__setattr__(spec, "fn", cut_off)
+    for name in steps:
+        monkeypatch.setitem(vars(nodes[name]), "fn", cutting(name, nodes[name].fn))
+    run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
     try:
-        run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
-        assert reached.wait(120)
-        again = reopened(runtime)
-        try:
-            run, _ = follow(again, run_id)
-        finally:
-            again.close()
+        while set(cut) != steps:
+            assert reached.wait(120), cut
+            reached.clear()
+            runtime = reopened(runtime)
+        run, _ = follow(runtime, run_id)
     finally:
-        object.__setattr__(spec, "fn", work)
+        runtime.close()
     _, document = delivered(store, run)
     assert [board["id"] for board in document["artboards"]] == ["cards", "write", "shelf"] and len(ui_vector.list_projects(store)["projects"]) == 1
     questions = [text for _, _, text in model.asked]
     assert len(questions) == len(set(questions)) == 7
-
-
-def test_a_request_that_was_cut_off_is_sent_again_without_a_question_when_the_run_goes_on(runtime, store, model):
-    model.give(postcards())
-    asking = threading.Event()
-
-    def die():
-        if not asking.is_set():
-            asking.set()
-            gates.context().cancel.wait(60)
-            runtime.records.once_done = lambda *_: None  # nothing can be written down any more
-            raise Cancelled()
-
-    model.hooks["layout", None] = die
-    run_id = runtime.start("ui.standard", {"prompt": "x"}, policy={"mode": "auto"})["run_id"]
-    assert asking.wait(60)
-    again = reopened(runtime)
-    try:
-        run, asked = follow(again, run_id)
-    finally:
-        again.close()
-    delivered(store, run)
-    assert not asked and len(model.of("layout", None)) == 2
 
 
 def test_a_run_that_is_cancelled_asks_no_further_and_delivers_nothing(runtime, store, model):

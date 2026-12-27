@@ -71,7 +71,7 @@ inset=Part("Badge",(0,0,-3.8))
 inset.box((0,0,-3.8),(.63,.78,.2),inside)
 beside=Part("Adjacent",(1.5,0,-4))
 beside.box((1.5,0,-4),(1.,2.,.6),inside)
-objs=finish()
+objs=finish(texture_size=256)
 turned=next(o for o in objs if o.name=="Dial")
 assert abs(max(v.co.x for v in turned.data.vertices)-1.)<1e-5
 zmax=lambda ob:max(v.co.z+ob.location.z for v in ob.data.vertices)

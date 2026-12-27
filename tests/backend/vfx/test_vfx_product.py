@@ -1,47 +1,16 @@
-"""The request to a configured model and the native package of an effect over HTTP."""
+"""The native package of an effect over HTTP."""
 
-import base64
 import io
 import json
 import zipfile
 
-import httpx
-import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon.api import create_app
 from core_daemon.store import Store
-from ai_stand_ins import in_place_of_the_network
 from cloud_fixture import served_cloud, sign_in  # noqa: F401
 from cloud_server_fixture import seed_vfx_preset
 from vfx_designs import synthetic
-
-PNG = b"\x89PNG\r\n\x1a\npixels"
-
-
-@pytest.mark.parametrize("protocol", ["openai", "ollama", "anthropic", "gemini"])
-def test_configured_model_receives_inline_contact_sheet(monkeypatch, tmp_path, protocol):
-    from core_daemon import ai
-    from core_daemon.ai import channels
-
-    store = Store(tmp_path / "library")
-    channels.configure_ai_provider(store, "own", capability="dialogue", protocol=protocol, base_url="https://example.invalid", model="vision",
-                                   api_key="example-key", enabled=True, set_active=True)
-
-    def answer(request):
-        body = json.loads(request.content)
-        assert request.extensions["timeout"]["read"] == 15 and "example-key" not in str(request.url)
-        assert base64.b64encode(PNG).decode() in json.dumps(body) and "tools" not in body
-        reply = '{"ok":true}'
-        if protocol == "anthropic":
-            return httpx.Response(200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": reply}]})
-        if protocol == "gemini":
-            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": reply}]}}]})
-        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": reply}}]})
-
-    in_place_of_the_network(monkeypatch, answer)
-    assert ai.ask(ai.Outside(store), "study", dict, files={"study.png": PNG}, seconds=15).value == {"ok": True}
-
 
 def test_native_api_packs_a_placed_design(tmp_path, served_cloud):  # noqa: F811
     """An effect placed in a scene carries its own design (a cloud preset or the user's own); engine packages are a

@@ -2,11 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Set CONCEPT_SHOTS_DIR to keep screenshots of the panels for review.
-const shots = process.env.CONCEPT_SHOTS_DIR;
-const shot = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: join(shots, name + ".png") });
-};
 const image = readFileSync(join(process.cwd(), "public", "icon.png"));
 const noReviewer = "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行";
 const noChannel = "没有可用的生图渠道。如果 Agent 自己也不能画图，建模会停在画四视图这一步：请在「AI 渠道」配置生图渠道，"
@@ -43,28 +38,20 @@ test("没有生图渠道时，单图任务说明停在四视图以及去哪里�
   const watch = await openJob(page, () => state);
   await expect(watch.getByRole("status")).toHaveText(noChannel);
   await expect(watch).toContainText("等待四视图");
-  await shot(page, "1-no-channel");
   state = { ...state, waitingFor: null };
   await expect(watch.getByRole("status")).toHaveCount(0);
 });
 
-test("缺评审、重画四视图也没有成功时，两条说明分段显示", async ({ page }) => {
-  const both = [`第 1 版还缺模型评审：${noReviewer}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。`,
-    "重新画四视图没有成功，仍在用之前的那组。四视图没有画出来：生图渠道出错（连接超时）"].join("\n\n");
-  const watch = await openJob(page, () => job({ waitingFor: both, revisions: [revision(1, 95, missing)] }));
-  await expect(watch.getByRole("status")).toBeVisible();
-  expect(await watch.getByRole("status").innerText()).toBe(both);
-  await shot(page, "8-two-reasons");
-});
-
 test("评审没有做成的版本不能算通过，用户可以对照原图确认后交付", async ({ page }) => {
-  const waiting = `第 1 版还缺模型评审：${noReviewer}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。`;
+  const waiting = [`第 1 版还缺模型评审：${noReviewer}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。`,
+    "重新画四视图没有成功，仍在用之前的那组。四视图没有画出来：生图渠道出错（连接超时）"].join("\n\n");
   let state = job({ waitingFor: waiting, revisions: [revision(1, 95, missing)] });
   const watch = await openJob(page, () => state);
-  await expect(watch.getByRole("status")).toHaveText(waiting);
+  await expect(watch.getByRole("status")).toBeVisible();
+  // Two reasons stand in paragraphs of their own.
+  expect(await watch.getByRole("status").innerText()).toBe(waiting);
   await expect(watch).toContainText("没有做模型评审：" + noReviewer);
   await expect(watch).not.toContainText("能否交付只看");
-  await shot(page, "2-no-review");
   let accepted = "";
   await page.route("**/__studio/api/mcp/concepts/job-1/accept**", r => {
     accepted = new URL(r.request().url()).search;
@@ -75,36 +62,30 @@ test("评审没有做成的版本不能算通过，用户可以对照原图确�
   const dialog = page.getByRole("dialog", { name: "确认交付未达标的版本" });
   await expect(dialog).toContainText(noReviewer);
   await expect(dialog).toContainText("造型没有经过独立检查，请自己对照原图确认。");
-  await shot(page, "3-confirm");
   await dialog.getByRole("button", { name: "确认交付" }).click();
   await expect(watch).toContainText(`这一版由用户确认后交付，交付时没有做模型评审：${noReviewer}。`);
   expect(accepted).toBe("?revision=1");
-  await shot(page, "4-delivered");
 });
 
-test("通过评审的版本没有额外提示，轮廓没对上的版本不说成等评审", async ({ page }) => {
+test("通过评审的版本没有额外提示；轮廓没对上的不说成等评审；网格没通过的说明为什么还没有评审，也不能交付", async ({ page }) => {
+  const reason = "网格检查没有通过，通过之后才做模型评审";
   const watch = await openJob(page, () => job({ revisions: [
     revision(1, 95, passed), revision(2, 70, { ...missing, reason: "轮廓还没有对上图纸，对上之后才做模型评审" }),
+    { ...revision(3, 95, { ...missing, reason }), blockers: ["有 2 处网格没有闭合"] },
   ] }));
   await expect(watch).toContainText("造型分达到 6 分");
   await expect(watch.getByRole("status")).toHaveCount(0);
-  await expect(watch.getByRole("button", { name: /仍按 V1/ })).toHaveCount(0);
+  await expect(watch.getByRole("button", { name: /仍按 V/ })).toHaveCount(0);
+  await watch.getByRole("button", { name: "V3", exact: true }).click();
+  await expect(watch).toContainText("没有做模型评审：" + reason);
+  await expect(watch.getByRole("alert")).toHaveText("有 2 处网格没有闭合");
+  await expect(watch.getByRole("status")).toHaveCount(0);
+  await expect(watch.getByRole("button", { name: /仍按 V/ })).toHaveCount(0);
   await watch.getByRole("button", { name: "V2", exact: true }).click();
   await watch.getByRole("button", { name: "仍按 V2 交付…" }).click();
   const dialog = page.getByRole("dialog", { name: "确认交付未达标的版本" });
   await expect(dialog).toContainText("低于 90%");
   await expect(dialog).not.toContainText("造型没有经过独立检查");
-});
-
-test("轮廓对上了但网格没通过的版本，说明为什么还没有评审", async ({ page }) => {
-  const reason = "网格检查没有通过，通过之后才做模型评审";
-  const watch = await openJob(page, () => job({ revisions: [
-    { ...revision(1, 95, { ...missing, reason }), blockers: ["有 2 处网格没有闭合"] },
-  ] }));
-  await expect(watch).toContainText("没有做模型评审：" + reason);
-  await expect(watch.getByRole("alert")).toHaveText("有 2 处网格没有闭合");
-  await expect(watch.getByRole("status")).toHaveCount(0);
-  await expect(watch.getByRole("button", { name: /仍按 V1/ })).toHaveCount(0);
 });
 
 const candidate = (id: string) => ({ id, source: "agent_tool", round: 1, check: { ok: true, findings: [], unchecked: null as string | null },
@@ -131,7 +112,6 @@ test("概念图没有画出来时，草稿说明原因，重试后继续", async
   await expect(card.getByRole("alert")).toHaveText(silent);
   await expect(card).not.toContainText("等待概念图");
   await expect(card.getByRole("button", { name: "用这张建模" })).toHaveCount(0);
-  await shot(page, "6-draft-failed");
   const sent: unknown[] = [];
   await page.route("**/__studio/api/concept-drafts/cd_1/another", r => {
     sent.push(r.request().postDataJSON());
@@ -152,27 +132,19 @@ test("概念图没有画出来时，草稿说明原因，重试后继续", async
   expect(sent).toEqual([{}, {}]);
 });
 
-test("没有核对过的概念图不显示为符合出图建议，说明没有核对和原因", async ({ page }) => {
-  let unchecked: string | null = "画面内容没有核对：对话模型没有返回结果：HTTP 401";
+test("确认概念图之前就能看到它没有核对过和为什么，以及没有生图渠道；处理好以后都不再说", async ({ page }) => {
+  let unchecked: string | null = "画面内容没有核对：对话模型没有返回结果：HTTP 401", viewsWarning: string | null = noChannel;
   const card = await openDraft(page, () => {
     const row = candidate("c1");
-    return draft({ candidates: [{ ...row, check: { ...row.check, unchecked } }] });
+    return draft({ channelAvailable: false, viewsWarning, candidates: [{ ...row, check: { ...row.check, unchecked } }] });
   });
   await expect(card).toContainText(unchecked);
   await expect(card).not.toContainText("符合出图建议");
-  await shot(page, "7-draft-unchecked");
-  unchecked = null;
-  await expect(card).toContainText("符合出图建议");
-  await expect(card).not.toContainText("没有核对");
-});
-
-test("确认概念图之前就能看到没有生图渠道", async ({ page }) => {
-  let warning: string | null = noChannel;
-  const card = await openDraft(page, () => draft({ channelAvailable: false, viewsWarning: warning }));
   await expect(card.getByRole("status")).toHaveText(noChannel);
   await expect(card.getByRole("button", { name: "用这张建模" })).toBeEnabled();
-  await shot(page, "5-draft");
-  warning = null;
+  unchecked = viewsWarning = null;
+  await expect(card).toContainText("符合出图建议");
+  await expect(card).not.toContainText("没有核对");
   await expect(card.getByRole("status")).toHaveCount(0);
 });
 

@@ -58,8 +58,7 @@ def _edit(store: Store, *, text: bytes | None = None, record: str | None = None)
         meta.write_text(record, encoding="utf-8")
 
 
-@pytest.mark.parametrize("record", ["{bad", "[]", '{"baseVersion": "two"}'])
-@pytest.mark.parametrize("repair", ["restore", "save"])
+@pytest.mark.parametrize("record, repair", [("{bad", "restore"), ("[]", "save"), ('{"baseVersion": "two"}', "restore")])
 def test_the_record_beside_an_edit_stops_nobody_and_is_repaired_in_the_pane(store, pane, tmp_path, record, repair):
     _edit(store, record=record)
     assert _session(store, tmp_path)[SFX][f"{CHAPTER}.md"] == "# My layers\n", "the text is whole and is what counts"

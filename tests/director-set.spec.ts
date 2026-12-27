@@ -16,7 +16,7 @@ const scene = async (page: Page) => {
 };
 const undo = (page: Page) => page.locator(".dr.sd .stage-head").getByRole("button", { name: /^撤销/ }).click();
 
-test("自带的布景是一组取值：选中写进场景，逐项改只动那一项，撤销一次退一步", async ({ page }, info) => {
+test("自带的布景是一组取值：选中写进场景，逐项改只动那一项，撤销一次退一步", async ({ page }) => {
   test.setTimeout(400_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -49,7 +49,6 @@ test("自带的布景是一组取值：选中写进场景，逐项改只动那�
   const { finish, ...rest } = shipped("dark_studio");
   await expect.poll(async () => (await scene(page)).set).toEqual({ ...rest, finish: { ...finish, exposure: 9 } });
   await expect(card).toHaveAttribute("aria-pressed", "false");
-  await page.screenshot({ path: info.outputPath("changed.png") });
 
   await undo(page);
   await expect.poll(async () => (await scene(page)).set).toEqual(shipped("dark_studio"));

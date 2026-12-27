@@ -35,7 +35,7 @@ test("new scenes carry an explicit defaultName flag that survives reload, undo, 
   assert.equal(view(reloaded).sceneDefaultName, null);
 });
 
-test("drafts without explicit defaultName treat any non-empty name literally (no legacy name guessing)", () => {
+test("a name is taken literally, in a draft without defaultName and when a scene is renamed (no name guessing)", () => {
   const storage = new MemoryStorage();
   storage.setItem(DRAFT_KEY, JSON.stringify(blank("星环试验场")));
   assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, null);
@@ -44,20 +44,9 @@ test("drafts without explicit defaultName treat any non-empty name literally (no
   assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, null);
   assert.equal(view(new WorkspaceBus(storage)).sceneName, "未命名场景");
   storage.setItem(DRAFT_KEY, JSON.stringify(blank("")));
-  assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, "untitled");
-});
-
-test("renaming a scene to any literal name clears defaultName", () => {
-  const bus = new WorkspaceBus(null);
+  const bus = new WorkspaceBus(storage);
+  assert.equal(view(bus).sceneDefaultName, "untitled");
   run(bus, { type: "scene.rename", name: "未命名场景" });
   assert.equal(view(bus).sceneDefaultName, null);
   assert.equal(view(bus).sceneName, "未命名场景");
-});
-
-test("a scene leaves out an own effect without a valid category and says so (no category is guessed)", () => {
-  const bus = new WorkspaceBus(new MemoryStorage());
-  const own = { id: "fx-1", name: "Own", color: "#ff8800", vfx: { version: 1, layers: [] } };
-  const { data } = run(bus, { type: "scene.load", name: "Test", scene: { ...blank("Test"), customAssets: [{ ...own, category: "法阵光环" }] } });
-  assert.deepEqual(data.skippedRows.map((row) => [row.list, row.name]), [["customAssets", "Own"]]);
-  assert.equal(view(bus).customAssets.length, 0);
 });

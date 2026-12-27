@@ -161,14 +161,13 @@ def fails(times: int, make: Any, before: Any = lambda: None):
     return work, tried
 
 
-@pytest.mark.parametrize("times", [1, 2])
-def test_a_failure_that_passes_is_no_failure_of_the_run(rt, mini, pauses, times):
-    work, tried = fails(times, lambda n: Passing(503, f"no answer {n}"))
+def test_a_failure_that_passes_is_no_failure_of_the_run(rt, mini, pauses):
+    work, tried = fails(2, lambda n: Passing(503, f"no answer {n}"))
     mini.define(mini.step("work", fn=work), mini.step("other", fn=lambda s: {"log": ["other"]}))
     run_id = mini.start()
-    assert mini.settled(run_id) == "completed" and len(tried) == times + 1 and pauses == [5, 20][:times]
+    assert mini.settled(run_id) == "completed" and len(tried) == 3 and pauses == [5, 20]
     lines = [line for line in said(rt, run_id) if "no answer" in line]
-    assert len(lines) == times and all(f"no answer {n}" in line and f"第 {n + 1} 次，共 3 次" in line for n, line in enumerate(lines, 1))
+    assert len(lines) == 2 and all(f"no answer {n}" in line and f"第 {n + 1} 次，共 3 次" in line for n, line in enumerate(lines, 1))
     assert not said(rt, run_id, "node_error")
 
 
@@ -357,16 +356,14 @@ def test_no_step_catches_the_exception_a_pause_is_made_of():
     assert bad == []
 
 
-@pytest.mark.parametrize("handler, caught", [
-    pytest.param("except Exception:\n        return {}", True, id="swallowed"),
-    pytest.param("except GraphBubbleUp:\n        raise\n    except Exception:\n        return {}", False, id="passed-on"),
-])
-def test_the_search_finds_a_swallowed_pause(tmp_path, handler, caught):
+def test_the_search_finds_a_swallowed_pause(tmp_path):
     package = tmp_path / "pkg"
     package.mkdir()
     (package / "ask.py").write_text("from langgraph.types import interrupt\ndef ask():\n    return interrupt(1)\n")
-    (package / "step.py").write_text(f"from . import ask\ndef step(state):\n    try:\n        return ask.ask()\n    {handler}\n")
-    assert bool(swallowed_pauses(package)[1]) is caught
+    for name, handler in (("swallowed", "except Exception:\n        return {}"),
+                          ("passed_on", "except GraphBubbleUp:\n        raise\n    except Exception:\n        return {}")):
+        (package / f"{name}.py").write_text(f"from . import ask\ndef step(state):\n    try:\n        return ask.ask()\n    {handler}\n")
+    assert [place.partition(":")[0] for place in swallowed_pauses(package)[1]] == ["swallowed.py"]
 
 
 def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt, mini):

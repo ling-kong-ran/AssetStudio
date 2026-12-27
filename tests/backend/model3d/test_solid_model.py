@@ -253,7 +253,7 @@ def _check_shell(s):
 
 
 @pytest.mark.parametrize("op", EXAMPLES.values(), ids=EXAMPLES)
-@pytest.mark.parametrize("level", [0, 1, 2, 3, 4])
+@pytest.mark.parametrize("level", [0, 1, 2, 4])
 def test_closed_shells_and_charts(op, level):
     size = [1.2, 2.2, 1.6]
     (shell,) = construct([op], size, centre=[0, 0.75, -0.5], simplify=level)

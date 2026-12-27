@@ -71,7 +71,7 @@ test('拖放在地面落点创建独立实例，修改单条轨道可以撤回',
   await expect.poll(() => readItems(page)).toEqual(initial)
 })
 
-test('内容与画布独立，跳尾按实际帧数，隐藏后不可播放', async ({ page }) => {
+test('内容与画布独立，跳尾按实际帧数，游标可逐帧定位，隐藏后不可播放', async ({ page }) => {
   await openWorkshop(page)
   const play = page.getByRole('button', { name: '播放场景', exact: true })
   await expect(play).toBeDisabled()
@@ -81,7 +81,16 @@ test('内容与画布独立，跳尾按实际帧数，隐藏后不可播放', as
   const cursor = page.getByRole('slider', { name: '时间游标' })
   await page.getByRole('button', { name: '跳到结尾', exact: true }).click()
   await expect(cursor).toHaveValue(String(length - 1))
-  await expect(page.getByLabel('当前时间码')).toContainText((length / 30).toFixed(2) + ' s')
+  const output = page.getByLabel('当前时间码')
+  await expect(output).toContainText((length / 30).toFixed(2) + ' s')
+  await page.getByRole('button', { name: '跳到开头' }).click()
+  await expect(cursor).toHaveValue('0')
+  await page.getByRole('button', { name: '下一帧' }).click()
+  await expect(output).toContainText('00:01')
+  await cursor.press('End')
+  await expect(cursor).toHaveValue('179')
+  await page.getByRole('button', { name: '上一帧' }).click()
+  await expect(output).toContainText('05:28')
   await expect.poll(async () => (await readItems(page)).length).toBe(1)
   const item = (await readItems(page))[0]
   await runCommand(page, { type: 'item.update', id: item.id, patch: { startFrame: 184 } })
@@ -133,27 +142,7 @@ test('特效后台更新保留声音输入、焦点与已上传附件', async ({
   await expect(page.locator('.sfx-composer')).toContainText('notes.txt')
 })
 
-test('时间游标可逐帧定位，播放后可以暂停', async ({ page }) => {
-  await withEffect(page)
-  const scrubber = page.getByRole('slider', { name: '时间游标' })
-  const output = page.getByLabel('当前时间码')
-  await page.getByRole('button', { name: '跳到开头' }).click()
-  await expect(scrubber).toHaveValue('0')
-  await page.getByRole('button', { name: '下一帧' }).click()
-  await expect(output).toContainText('00:01')
-  await scrubber.focus()
-  await scrubber.press('End')
-  await expect(scrubber).toHaveValue('179')
-  await page.getByRole('button', { name: '上一帧' }).click()
-  await expect(output).toContainText('05:28')
-  await page.getByRole('button', { name: '跳到开头' }).click()
-  await page.getByRole('button', { name: '播放场景', exact: true }).click()
-  await expect.poll(async () => Number(await scrubber.inputValue())).toBeGreaterThan(1)
-  await page.getByRole('button', { name: '暂停场景', exact: true }).click()
-  await expect(page.getByRole('button', { name: '播放场景', exact: true })).toBeVisible()
-})
-
-test('特效可吸附移动锚点，逐帧跟随并通过保存的场景恢复绑定', async ({ page }) => {
+test('特效可吸附移动锚点：解绑落在该帧的世界坐标，撤回后恢复；逐帧跟随，保存的场景恢复绑定', async ({ page }) => {
   await withEffect(page)
   const stage = page.getByTestId('scene-canvas')
   const anchorToggle = page.getByRole('button', { name: '显示移动锚点' })
@@ -171,6 +160,19 @@ test('特效可吸附移动锚点，逐帧跟随并通过保存的场景恢复�
   await expect.poll(async () => (await readItems(page)).find(item => item.name === '测试护盾 2')?.anchor).toBe('preview')
   const original = await readItems(page)
   const trail = original.find(item => item.anchor === 'preview')!
+
+  const detach = page.getByRole('button', { name: '解绑并落地' })
+  const phase = Number(await page.getByRole('slider', { name: '时间游标' }).inputValue()) / 120 * Math.PI * 2
+  await detach.click()
+  await expect(detach).toHaveCount(0)
+  const landed = (await readItems(page)).find(item => item.id === trail.id)!
+  expect(landed.anchor).toBeUndefined()
+  expect(landed.x).toBeCloseTo(trail.x + Math.sin(phase) * 2.15, 1)
+  expect(landed.z).toBeCloseTo(trail.z + Math.cos(phase) * 0.92 - 1.35, 1)
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(detach).toBeVisible()
+  await expect.poll(() => readItems(page)).toEqual(original)
+
   await page.getByRole('button', { name: '跳到结尾' }).click()
   await expect.poll(async () => {
     const end = await screenPoint()
@@ -192,37 +194,12 @@ test('特效可吸附移动锚点，逐帧跟随并通过保存的场景恢复�
   await page.getByRole('button', { name: '打开场景', exact: true }).click()
   await dialog.getByRole('button', { name: new RegExp('^' + saved) }).click()
   await expect.poll(() => readItems(page)).toEqual(original)
-  await page.reload()
   await openWorkshop(page)
   await expect(track(page, '测试护盾 2')).toBeVisible()
   await expect.poll(() => readItems(page)).toEqual(original)
 })
 
-test('保存场景、另建空场景、刷新和重新载入都能保留独立实例', async ({ page }) => {
-  await withEffect(page)
-  const expectedItems = await readItems(page)
-  await page.getByRole('button', { name: '保存场景', exact: true }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('场景名称').fill(saved)
-  await dialog.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-  await page.getByRole('button', { name: '打开场景', exact: true }).click()
-  await dialog.getByRole('button', { name: '新建空场景' }).click()
-  await expect(track(page)).toHaveCount(0)
-  await page.reload()
-  await openWorkshop(page)
-  await expect(page.getByText('添加场景实例后，可在此安排播放时间。')).toBeVisible()
-  await page.getByRole('button', { name: '打开场景', exact: true }).click()
-  await dialog.getByRole('button', { name: new RegExp('^' + saved) }).click()
-  await expect(track(page)).toBeVisible()
-  await expect.poll(() => readItems(page)).toEqual(expectedItems)
-  await page.reload()
-  await openWorkshop(page)
-  await expect(track(page)).toBeVisible()
-  await expect.poll(() => readItems(page)).toEqual(expectedItems)
-})
-
-test('保存失败时保留表单并说明原因，重试成功后可载入', async ({ page }) => {
+test('保存失败时保留表单并说明原因，重试成功后可载入；另建的空场景刷新后还是空的', async ({ page }) => {
   await withEffect(page)
   let full = true
   await page.route('**/__studio/api/scenes', route => {
@@ -242,6 +219,8 @@ test('保存失败时保留表单并说明原因，重试成功后可载入', as
   await page.getByRole('button', { name: '打开场景', exact: true }).click()
   await dialog.getByRole('button', { name: '新建空场景' }).click()
   await expect(track(page)).toHaveCount(0)
+  await openWorkshop(page)
+  await expect(page.getByText('添加场景实例后，可在此安排播放时间。')).toBeVisible()
   await page.getByRole('button', { name: '打开场景', exact: true }).click()
   await dialog.getByRole('button', { name: new RegExp('^' + saved) }).click()
   await expect(track(page)).toBeVisible()
@@ -285,7 +264,7 @@ test('逐字输入负坐标与小数缩放按一次操作提交，按钮焦点�
   await expect(cursor).toHaveValue(startFrame)
 })
 
-test('播放首个 RAF 时间戳早于开始时间时不显示负帧', async ({ page }) => {
+test('播放首个 RAF 时间戳早于开始时间时不显示负帧，播放后可以暂停', async ({ page }) => {
   await page.addInitScript(() => {
     const native = window.requestAnimationFrame.bind(window)
     const seen = new WeakSet<FrameRequestCallback>()
@@ -315,37 +294,10 @@ test('播放首个 RAF 时间戳早于开始时间时不显示负帧', async ({ 
   await page.getByRole('button', { name: '播放场景', exact: true }).click()
   await expect.poll(async () => Number(await page.getByRole('slider', { name: '时间游标' }).inputValue())).toBeGreaterThan(2)
   await page.getByRole('button', { name: '暂停场景', exact: true }).click()
+  await expect(page.getByRole('button', { name: '播放场景', exact: true })).toBeVisible()
   const times = await samples.jsonValue()
   expect(times.length).toBeGreaterThan(1)
   expect(times.filter(time => time.includes('-'))).toEqual([])
-})
-
-test('解绑并落地保留该帧世界坐标，撤回后恢复锚点和本地偏移', async ({ page }) => {
-  await withEffect(page)
-  const stage = page.getByTestId('scene-canvas')
-  await page.getByRole('button', { name: '显示移动锚点' }).click()
-  await expect(stage).toHaveAttribute('data-anchor-screen-x', /^\d+$/)
-  const point = await stage.evaluate(node => ({
-    x: Number(node.getAttribute('data-anchor-screen-x')),
-    y: Number(node.getAttribute('data-anchor-screen-y')),
-  }))
-  await page.getByRole('button', { name: '添加测试护盾到场景' }).dragTo(stage.locator('canvas'), { targetPosition: point })
-  const detach = page.getByRole('button', { name: '解绑并落地' })
-  await expect(detach).toBeVisible()
-  const frame = Number(await page.getByRole('slider', { name: '时间游标' }).inputValue())
-  const phase = frame / 120 * Math.PI * 2
-  const before = await readItems(page)
-  const bound = before.find(item => item.anchor === 'preview')!
-  expect(bound.name).toBe('测试护盾 2')
-  await detach.click()
-  await expect(detach).toHaveCount(0)
-  const after = (await readItems(page)).find(item => item.id === bound.id)!
-  expect(after.anchor).toBeUndefined()
-  expect(after.x).toBeCloseTo(bound.x + Math.sin(phase) * 2.15, 1)
-  expect(after.z).toBeCloseTo(bound.z + Math.cos(phase) * 0.92 - 1.35, 1)
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
-  await expect(detach).toBeVisible()
-  await expect.poll(() => readItems(page)).toEqual(before)
 })
 
 test.describe('390px 窄屏', () => {

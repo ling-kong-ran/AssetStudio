@@ -15,7 +15,7 @@ import httpx
 import numpy as np
 import pytest
 from engine_clips import STANDARD, engine_character, engine_clip
-from motion_designs import design
+from motion_designs import design, plain_pictures
 from motion_fixtures import skeleton, stamps, track
 from PIL import Image
 import short_film
@@ -78,14 +78,6 @@ np.savez(args.output, times=times, fps=30.0, global_orient=np.zeros((30, 3)), bo
     assert report["correction"] == "in-place" and np.ptp(hips[:, 2]) < 0.02 and np.ptp(hips[:, 1]) > 0.1
 
 
-def test_a_chosen_capture_backend_that_is_missing_is_an_error(tmp_path, monkeypatch):
-    monkeypatch.delenv("ASSET_STUDIO_GVHMR_DIR", raising=False)
-    monkeypatch.delenv("ASSET_STUDIO_GVHMR_CMD", raising=False)
-    with pytest.raises(motion_mocap.MocapBackendError) as refused:
-        motion_engine.video_motion_glb(saved(tmp_path, "demo.mp4", b"x"), backend="gvhmr")
-    assert refused.value.backend == "gvhmr"
-
-
 def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeypatch):
     for name in ("ASSET_STUDIO_GVHMR_DIR", "ASSET_STUDIO_GVHMR_CMD", "ASSET_STUDIO_MOCAP_BACKEND"):
         monkeypatch.delenv(name, raising=False)
@@ -96,6 +88,10 @@ def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeyp
         with pytest.raises(motion_mocap.MocapBackendError, match="ASSET_STUDIO_GVHMR_DIR") as refused:
             motion_engine.video_motion_glb(video, backend=backend, root_motion_mode="world")
         assert refused.value.status_code == 503
+    # One that was chosen and is missing is an error without the path too.
+    with pytest.raises(motion_mocap.MocapBackendError) as refused:
+        motion_engine.video_motion_glb(video, backend="gvhmr")
+    assert refused.value.backend == "gvhmr"
     # The other modes do not ask for the path, and with GVHMR set up it is what an open choice means.
     for mode in ("auto", "in_place", "relative_hips"):
         assert motion_mocap.resolve_backend("auto", mode).id == light
@@ -138,6 +134,7 @@ def test_the_workshops_model_designs_by_default_and_refuses_settings_it_cannot_k
     monkeypatch.setattr(motion_t2m.DesignAdapter, "status", lambda self, store=None: (True, "ready"))
     answers = [{"title": "Stroll", "category": "locomotion", "design": design("walk")}, planning.KEEP]
     monkeypatch.setattr(designing, "ask_once", lambda *a, **k: answers.pop(0))
+    plain_pictures(monkeypatch)
     with pytest.raises(motion_t2m.T2MProviderError, match="seed") as refused:
         motion_t2m.generate_text_motion(motion_t2m.T2MRequest(prompt="a walk", seed=7))
     assert refused.value.status_code == 422 and len(answers) == 2
@@ -156,6 +153,7 @@ def test_what_was_sent_along_reaches_the_model_that_designs_and_is_refused_elsew
         return answers.pop(0)
 
     monkeypatch.setattr(designing, "ask_once", answer)
+    plain_pictures(monkeypatch)
     folder = store.root / "agent_attachments"
     short_film.write(folder / "walk.mp4")
     Image.new("RGB", (31, 20), "#304050").save(folder / "pose.png")
@@ -278,12 +276,11 @@ bpy.ops.mesh.primitive_cube_add(size=1.0)
 bpy.ops.export_scene.gltf(filepath=r"{packed}", export_format="GLB", export_draco_mesh_compression_enable=True)
 """, {}, cwd=tmp_path, what="cube", writes=[packed], timeout=60)
     assert "KHR_draco_mesh_compression" in glb_codec.inspect_glb_compression(packed.read_bytes())["extensions"]
-    doc = motion_edit._load_glb(packed)
-    assert doc.gltf["meshes"] and "KHR_draco_mesh_compression" not in (doc.gltf.get("extensionsRequired") or [])
     store = Store(tmp_path / "store")
     result = motion_library.import_mocap_file(store, packed, name="cube.glb")
     assert result["ok"] is True and result["decompressed"] is True
-    assert glb_codec.inspect_glb_compression(store.read_asset_bytes(result["asset"]["id"]))["compressed"] is False
+    unpacked = store.read_asset_bytes(result["asset"]["id"])
+    assert glb_codec.inspect_glb_compression(unpacked)["compressed"] is False and motion_edit._load_glb(unpacked).gltf["meshes"]
 
 
 # ------------------------------------------------------------------------------------------------------ onto a character

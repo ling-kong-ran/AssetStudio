@@ -37,6 +37,7 @@ from typing import Any, Callable, Iterator
 
 import httpx
 import pytest
+from no_authorities import trust_nobody
 from PIL import Image
 from places import FOLDERS, ROOT
 
@@ -301,6 +302,7 @@ class World:
         patch.setattr(RunCtx, "enter_node", entered)
         patch.setattr(run_program, "run", self._run)
         patch.setattr(procs, "carried", _pieces(procs.carried))
+        trust_nobody(patch)  # the lives that are killed have no conftest.py
         patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda _transport, request: self._web(_transport, request))
         patch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: self._nobody("the address")(request.url))
         patch.setattr(Store, "submit", lambda store, ident, command, **k: self._command(store, ident, command, **k))

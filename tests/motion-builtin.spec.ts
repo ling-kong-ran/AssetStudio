@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openIn } from "./fixtures/workshop";
 
 
 test.beforeEach(async ({ page }) => {
@@ -8,8 +9,7 @@ test.beforeEach(async ({ page }) => {
 test("动作库是空的也能看到人偶走路，内置动作可以筛选和预览", async ({ page }) => {
   await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
   const sample = page.waitForResponse((r) => r.url().includes("/production/motion/preview/sample-walk-cycle"));
-  await page.goto("/");
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  await openIn(page, "动作工坊");
   expect((await sample).status()).toBe(200);
   await expect(page.locator(".mo-empty")).toHaveCount(0);
 
@@ -30,8 +30,7 @@ test("动作库是空的也能看到人偶走路，内置动作可以筛选和�
 });
 
 test("没登录也能把内置动作加入动作库", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  await openIn(page, "动作工坊");
   const rows = page.locator(".mo-lib-row").filter({ hasText: "敏捷慢跑循环" });
   await rows.last().hover();
   await rows.last().getByRole("button", { name: "添加到动作库" }).click();
@@ -58,8 +57,7 @@ test("播放动作时，浏览器每一帧最多画一次舞台", async ({ page 
     requestAnimationFrame(next);
   });
   await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
-  await page.goto("/");
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  await openIn(page, "动作工坊");
   const read = () => page.evaluate(() => ({ ...(window as unknown as { seen: { pictures: number; frames: number } }).seen }));
   const drawn = async (since: number) => (await read()).pictures - since;
   // Only frames of the playing motion count: before it, the browser has frames without a picture that would hide a second one.

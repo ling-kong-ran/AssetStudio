@@ -1,7 +1,6 @@
 """One damaged local file: the list around it still opens, the user is told, and saving again works."""
 from __future__ import annotations
 
-import base64
 import io
 import json
 import os
@@ -15,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from core_daemon import (
     cloud_client, commercial, component_checks, component_sheets, concept_drafts, damaged_files, deliver, editor_updates,
-    editors, engine_projects, fidelity, i18n, live_turns, local_secrets, model_import, production, projects, publish, remote_mcp,
+    editors, engine_projects, fidelity, i18n, live_turns, local_secrets, model_import, projects, publish, remote_mcp,
     shared_files, single_asset_jobs, single_review, skill_packages, skill_store, store as store_module, ui_vector,
 )
 from core_daemon.ai import channels, programs
@@ -24,7 +23,6 @@ from core_daemon.const import const
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import runtime
-from core_daemon.workflow.graphs import model_3d
 
 TOKEN = "t" * 32
 HEADERS = {"Authorization": "Bearer " + TOKEN}
@@ -66,24 +64,24 @@ LISTS = {
 
 
 @pytest.mark.parametrize("kind", LISTS)
-@pytest.mark.parametrize("content", ["{broken json", "[]"])
-def test_a_damaged_record_does_not_take_its_list_with_it(tmp_path, kind, content):
+def test_a_damaged_record_does_not_take_its_list_with_it(tmp_path, kind):
     store = Store(tmp_path)
     root, file, damaged_id, good, read, open_one = LISTS[kind]
     if good:
         _write(root(store) / good["id"] / file, good)
     bad = root(store) / damaged_id / file
-    _write(bad, content)
-    rows = read(store)
-    rows = rows if isinstance(rows, list) else next(v for v in rows.values() if isinstance(v, list))
-    assert [r["id"] for r in rows] == ([good["id"]] if good else [])
-    damaged, = damaged_files.listed(store)
-    assert damaged["path"] == str(bad) and damaged["detail"]
-    if open_one and content == "{broken json":
-        _is_refused(lambda: open_one(store, bad.parent))
-    # Deleting (or repairing) the file ends the notice.
-    bad.unlink()
-    assert damaged_files.listed(store) == []
+    for content in ("{broken json", "[]"):
+        _write(bad, content)
+        rows = read(store)
+        rows = rows if isinstance(rows, list) else next(v for v in rows.values() if isinstance(v, list))
+        assert [r["id"] for r in rows] == ([good["id"]] if good else []), content
+        damaged, = damaged_files.listed(store)
+        assert damaged["path"] == str(bad) and damaged["detail"]
+        if open_one and content == "{broken json":
+            _is_refused(lambda: open_one(store, bad.parent))
+        # Deleting (or repairing) the file ends the notice.
+        bad.unlink()
+        assert damaged_files.listed(store) == []
 
 
 def test_a_single_asset_record_with_missing_fields_is_skipped_and_reported(tmp_path):

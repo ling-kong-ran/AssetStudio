@@ -110,7 +110,8 @@ def asking(store, runs, tmp_path, programs, monkeypatch):
 
 
 @needs_programs
-@pytest.mark.parametrize("what, cli", [(what, cli) for what in OUTCOMES for cli in ("claude", "codex", "antigravity")])
+@pytest.mark.parametrize("what, cli", [*((what, ("claude", "codex", "antigravity")[i % 3]) for i, what in enumerate(OUTCOMES)),
+                                       ("a session in a workshop", "codex"), ("a session in a workshop", "antigravity")])
 def test_a_program_that_fails(asking, place, what, cli):
     asked, found = asking(cli), {}
     for how, says in PROGRAM.items():

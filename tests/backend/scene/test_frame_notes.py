@@ -2,16 +2,19 @@
 import asyncio
 import base64
 from io import BytesIO
+import itertools
 import json
 from pathlib import Path
 import re
+import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from PIL import Image
 import pytest
 
-from core_daemon import frame_notes
+from core_daemon import frame_notes, mcp_compact
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_design import schema
@@ -99,15 +102,16 @@ def test_list_orders_by_frame_then_creation_time(tmp_path):
     assert frame_notes.list_notes(store, status="open") == expected
 
 
-@pytest.mark.parametrize("invalid", [
-    {"frame": schema.LONGEST + 1}, {"frame": True}, {"layer_id": "Not an id"}, {"comment": None}, {"comment": "   "},
-])
-def test_store_rejects_invalid_note_without_inserting(tmp_path, invalid):
-    store = Store(tmp_path)
-    with pytest.raises(Problem) as error:
-        frame_notes.create_note(store, **{"frame": 32, "comment": "Review", **invalid})
-    assert error.value.status == 422
-    assert frame_notes.list_notes(store) == []
+def test_store_rejects_invalid_note_without_inserting(tmp_path, subtests):
+    for invalid in [
+        {"frame": schema.LONGEST + 1}, {"frame": True}, {"layer_id": "Not an id"}, {"comment": None}, {"comment": "   "},
+    ]:
+        with subtests.test(invalid=invalid):
+            store = Store(tmp_path)
+            with pytest.raises(Problem) as error:
+                frame_notes.create_note(store, **{"frame": 32, "comment": "Review", **invalid})
+            assert error.value.status == 422
+            assert frame_notes.list_notes(store) == []
 
 
 def test_an_unknown_status_changes_nothing(tmp_path):
@@ -267,7 +271,7 @@ def test_mcp_seek_and_report_queue_workspace_commands(tmp_path):
     assert store.claim("ui")["command"]["active"] is False
 
 
-def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
+def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path, monkeypatch):
     store = Store(tmp_path)
     server = create_compact_mcp(store)
     dimensions = (960, 480)
@@ -304,7 +308,9 @@ def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
                 image.verify()
 
         asyncio.run(capture_and_ack())
-        # The compact capture always waits at least 10 s for the UI before answering with a pollable job.
+        # The compact capture always waits at least 10 s for the UI before answering with a pollable job. Here every look at the clock is 5 s.
+        looks = itertools.count(0, 5)
+        monkeypatch.setattr(mcp_compact, "time", SimpleNamespace(**{**vars(time), "monotonic": lambda: next(looks)}))
         queued = asyncio.run(mcp_data(server, "scene", action="capture_viewport"))["job"]
         assert queued["status"] == "queued"
         status = asyncio.run(mcp_data(server, "studio_info", action="command_status", command_id=queued["id"]))

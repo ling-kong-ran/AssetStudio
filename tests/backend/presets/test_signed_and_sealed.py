@@ -36,21 +36,22 @@ def test_a_signed_payload_is_given_back():
         assert signed.verified(key.sign(), keys, purpose="some", domain=DOMAIN)["what"] == "äß"
 
 
-@pytest.mark.parametrize("change, code", [
-    (lambda e: None, "INVALID_FORMAT"),
-    (lambda e: {**e, "v": 2}, "WRONG_PURPOSE"),
-    (lambda e: {**e, "purpose": "other"}, "WRONG_PURPOSE"),
-    (lambda e: {**e, "kid": "nobody"}, "UNKNOWN_KEY"),
-    (lambda e: {**e, "kid": ["one"]}, "INVALID_FORMAT"),
-    (lambda e: {**e, "payload": e["payload"].replace("äß", "ab")}, "BAD_SIGNATURE"),
-    (lambda e: {**e, "sig": "!!"}, "BAD_SIGNATURE"),
-    (lambda e: {**e, "sig": "é"}, "BAD_SIGNATURE"),
-])
-def test_an_envelope_that_was_changed_is_refused(change, code):
-    one = Key("one")
-    with pytest.raises(signed.PackageError) as refused:
-        signed.verified(change(one.sign()), {"one": one.public}, purpose="some", domain=DOMAIN)
-    assert refused.value.code == code
+def test_an_envelope_that_was_changed_is_refused(subtests):
+    for change, code in [
+        (lambda e: None, "INVALID_FORMAT"),
+        (lambda e: {**e, "v": 2}, "WRONG_PURPOSE"),
+        (lambda e: {**e, "purpose": "other"}, "WRONG_PURPOSE"),
+        (lambda e: {**e, "kid": "nobody"}, "UNKNOWN_KEY"),
+        (lambda e: {**e, "kid": ["one"]}, "INVALID_FORMAT"),
+        (lambda e: {**e, "payload": e["payload"].replace("äß", "ab")}, "BAD_SIGNATURE"),
+        (lambda e: {**e, "sig": "!!"}, "BAD_SIGNATURE"),
+        (lambda e: {**e, "sig": "é"}, "BAD_SIGNATURE"),
+    ]:
+        with subtests.test(code=code, change=change.__code__.co_firstlineno):
+            one = Key("one")
+            with pytest.raises(signed.PackageError) as refused:
+                signed.verified(change(one.sign()), {"one": one.public}, purpose="some", domain=DOMAIN)
+            assert refused.value.code == code
 
 
 def test_a_signature_for_one_purpose_is_none_for_another():
@@ -64,14 +65,15 @@ def test_a_signature_for_one_purpose_is_none_for_another():
     assert refused.value.code == "INVALID_MANIFEST"
 
 
-@pytest.mark.parametrize("rows, said", [
-    ({"kid": "a"}, "list"), (["a"], "needs a kid"), ([{"kid": "a"}], "needs a kid"), ([{"kid": "a", "publicKey": "*"}], "'a' is not base64"),
-    ([{"kid": "a", "publicKey": "AAAA"}], "'a' has not the length"),
-    ([{"kid": "a", "publicKey": base64.b64encode(bytes([n]) * 32).decode()} for n in (1, 2)], "two different keys are called 'a'"),
-])
-def test_a_list_of_keys_with_one_wrong_row_is_refused(rows, said):
-    with pytest.raises(ValueError, match=said):
-        signed.public_keys(rows)
+def test_a_list_of_keys_with_one_wrong_row_is_refused(subtests):
+    for rows, said in [
+        ({"kid": "a"}, "list"), (["a"], "needs a kid"), ([{"kid": "a"}], "needs a kid"), ([{"kid": "a", "publicKey": "*"}], "'a' is not base64"),
+        ([{"kid": "a", "publicKey": "AAAA"}], "'a' has not the length"),
+        ([{"kid": "a", "publicKey": base64.b64encode(bytes([n]) * 32).decode()} for n in (1, 2)], "two different keys are called 'a'"),
+    ]:
+        with subtests.test(said=said):
+            with pytest.raises(ValueError, match=said):
+                signed.public_keys(rows)
 
 
 # ---------------------------------------------------------------- out of an encrypted payload
@@ -84,20 +86,21 @@ def sealed(plain: bytes, chunk: int = CHUNK) -> tuple[bytes, bytes]:
     return crypto.encrypt_payload(plain, key, "ver-1", chunk=chunk), key
 
 
-@pytest.mark.parametrize("size", [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK, 3 * CHUNK + 17])
-def test_the_opened_payload_reads_like_the_plain_file(size):
-    plain = os.urandom(size)
-    blob, key = sealed(plain)
-    assert crypto.decrypt_payload(blob, key, "ver-1") == plain
-    with crypto.Opened(io.BytesIO(blob), key, "ver-1") as opened:
-        assert (opened.size, opened.seekable(), opened.readable()) == (size, True, True)
-        for start in {0, 1, size // 2, max(0, size - 5), size, size + 9, CHUNK - 1, CHUNK, CHUNK + 1}:
-            for length in (0, 1, 7, CHUNK, 5 * CHUNK):
-                opened.seek(start)
-                got = b"".join(iter(lambda: opened.read(min(length, 1000)), b"")) if length else opened.read(0)
-                assert got == (plain[start:] if length else b"")
-        opened.seek(-min(size, 3), io.SEEK_END)
-        assert opened.read() == plain[size - min(size, 3):]
+def test_the_opened_payload_reads_like_the_plain_file(subtests):
+    for size in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK, 3 * CHUNK + 17]:
+        with subtests.test(size=size):
+            plain = os.urandom(size)
+            blob, key = sealed(plain)
+            assert crypto.decrypt_payload(blob, key, "ver-1") == plain
+            with crypto.Opened(io.BytesIO(blob), key, "ver-1") as opened:
+                assert (opened.size, opened.seekable(), opened.readable()) == (size, True, True)
+                for start in {0, 1, size // 2, max(0, size - 5), size, size + 9, CHUNK - 1, CHUNK, CHUNK + 1}:
+                    for length in (0, 1, 7, CHUNK, 5 * CHUNK):
+                        opened.seek(start)
+                        got = b"".join(iter(lambda: opened.read(min(length, 1000)), b"")) if length else opened.read(0)
+                        assert got == (plain[start:] if length else b"")
+                opened.seek(-min(size, 3), io.SEEK_END)
+                assert opened.read() == plain[size - min(size, 3):]
 
 
 def test_what_was_changed_moved_or_cut_is_never_handed_out():

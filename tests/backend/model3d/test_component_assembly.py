@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 import numpy as np
 import pytest
+from component_fixtures import small_uv_pictures
 from test_engine_lods import _box, _embedded, _image
 
 from core_daemon.component_assembly import assemble_components
@@ -116,7 +117,8 @@ def test_shared_textured_master_keeps_one_palette_across_distinct_selections(tmp
     assert {p["material"] for p in result.gltf["meshes"][1]["primitives"]} == {2, 3}
 
 
-def test_multipart_mirror_textures_and_game_delivery(tmp_path):
+def test_multipart_mirror_textures_and_game_delivery(tmp_path, monkeypatch):
+    small_uv_pictures(monkeypatch)
     src, other, master = [
         tmp_path / f"{name}.glb" for name in ("src", "other", "master")
     ]

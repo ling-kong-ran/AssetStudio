@@ -38,9 +38,10 @@ def at(doc, name):
 
 
 # -------------------------------------------------------------------------------------------------------------- format
-@pytest.mark.parametrize("name", ALL)
-def test_screens_written_from_the_contract_are_in_order(name):
-    assert schema.problems(ALL[name]()) == []
+def test_screens_written_from_the_contract_are_in_order(subtests):
+    for name in ALL:
+        with subtests.test(name):
+            assert schema.problems(ALL[name]()) == []
 
 
 def test_the_shipped_examples_are_in_order():
@@ -50,31 +51,32 @@ def test_the_shipped_examples_are_in_order():
         assert schema.problems(json.loads(preset_store.open(example))) == [], example
 
 
-@pytest.mark.parametrize("screen, change, place, words", [
-    ("settings", lambda d: at(d, "root").update(blink=1), "artboards.settings.root", "blink"),
-    ("settings", lambda d: at(d, "root").pop("layout"), "artboards.settings.root", "layout"),
-    ("settings", lambda d: at(d, "root").update(ink="$gold"), "artboards.settings.root.ink", "$quiet"),
-    ("settings", lambda d: at(d, "card").update(id="tabs"), "artboards.settings.tabs", "重复"),
-    ("settings", lambda d: at(d, "speech-switch").update(component="lever"), "artboards.settings.speech-switch.component", "switch"),
-    ("settings", lambda d: at(d, "speech-switch").update(component=["switch"]), "artboards.settings.speech-switch.component", "switch"),
-    ("settings", lambda d: at(d, "root").update(ink=None), "artboards.settings.root.ink", "null"),
-    ("settings", lambda d: at(d, "tabs")["items"][1].update(ghost={}), "artboards.settings.tabs.items[1]", "ghost"),
-    ("settings", lambda d: at(d, "master-slider").update(value=500), "artboards.settings.master-slider.value", "100"),
-    ("settings", lambda d: d["artboards"][0].update(focus="tabs/9"), "artboards.settings.focus", "tabs/9"),
-    ("settings", lambda d: d["components"][0]["root"]["children"].append({"id": "again", "type": "use", "component": "switch"}), "components", "switch → switch"),
-    ("dialogue", lambda d: at(d, "line").update(key="nowhere"), "artboards.dialogue.line.key", "nowhere"),
-    ("dialogue", lambda d: at(d, "line").pop("lines") and at(d, "line").update(overflow="ellipsis"), "artboards.dialogue.line.lines", "行"),
-    ("dialogue", lambda d: at(d, "who").update(color="red"), "artboards.dialogue.who.color", "#RRGGBB"),
-    ("ring", lambda d: at(d, "pose-3")["states"].update(selected={}), "artboards.ring.pose-3.states", "pressed"),
-    ("ring", lambda d: at(d, "pose-3")["states"]["focused"]["parts"].update({"name-4": {}}), "artboards.ring.pose-3.states.focused.parts", "name-4"),
-    ("ring", lambda d: at(d, "wheel").update(gap=4), "artboards.ring.wheel", "gap"),
-    ("recipes", lambda d: at(d, "filter-icon").update(icon="whisk"), "artboards.list.filter-icon.icon", "gear"),
-])
-def test_what_is_wrong_is_told_with_its_place(screen, change, place, words):
-    doc = ALL[screen]()
-    change(doc)
-    found = schema.problems(doc)
-    assert any(problem.path == place and words in problem.message for problem in found), [str(problem) for problem in found]
+def test_what_is_wrong_is_told_with_its_place(subtests):
+    for screen, change, place, words in [
+        ("settings", lambda d: at(d, "root").update(blink=1), "artboards.settings.root", "blink"),
+        ("settings", lambda d: at(d, "root").pop("layout"), "artboards.settings.root", "layout"),
+        ("settings", lambda d: at(d, "root").update(ink="$gold"), "artboards.settings.root.ink", "$quiet"),
+        ("settings", lambda d: at(d, "card").update(id="tabs"), "artboards.settings.tabs", "重复"),
+        ("settings", lambda d: at(d, "speech-switch").update(component="lever"), "artboards.settings.speech-switch.component", "switch"),
+        ("settings", lambda d: at(d, "speech-switch").update(component=["switch"]), "artboards.settings.speech-switch.component", "switch"),
+        ("settings", lambda d: at(d, "root").update(ink=None), "artboards.settings.root.ink", "null"),
+        ("settings", lambda d: at(d, "tabs")["items"][1].update(ghost={}), "artboards.settings.tabs.items[1]", "ghost"),
+        ("settings", lambda d: at(d, "master-slider").update(value=500), "artboards.settings.master-slider.value", "100"),
+        ("settings", lambda d: d["artboards"][0].update(focus="tabs/9"), "artboards.settings.focus", "tabs/9"),
+        ("settings", lambda d: d["components"][0]["root"]["children"].append({"id": "again", "type": "use", "component": "switch"}), "components", "switch → switch"),
+        ("dialogue", lambda d: at(d, "line").update(key="nowhere"), "artboards.dialogue.line.key", "nowhere"),
+        ("dialogue", lambda d: at(d, "line").pop("lines") and at(d, "line").update(overflow="ellipsis"), "artboards.dialogue.line.lines", "行"),
+        ("dialogue", lambda d: at(d, "who").update(color="red"), "artboards.dialogue.who.color", "#RRGGBB"),
+        ("ring", lambda d: at(d, "pose-3")["states"].update(selected={}), "artboards.ring.pose-3.states", "pressed"),
+        ("ring", lambda d: at(d, "pose-3")["states"]["focused"]["parts"].update({"name-4": {}}), "artboards.ring.pose-3.states.focused.parts", "name-4"),
+        ("ring", lambda d: at(d, "wheel").update(gap=4), "artboards.ring.wheel", "gap"),
+        ("recipes", lambda d: at(d, "filter-icon").update(icon="whisk"), "artboards.list.filter-icon.icon", "gear"),
+    ]:
+        with subtests.test(place=place, words=words):
+            doc = ALL[screen]()
+            change(doc)
+            found = schema.problems(doc)
+            assert any(problem.path == place and words in problem.message for problem in found), [str(problem) for problem in found]
 
 
 def test_an_instance_can_go_without_an_optional_field_of_its_component():
@@ -306,27 +308,28 @@ def test_a_copy_has_names_and_links_of_its_own():
     assert find(expand(doc, doc["artboards"][0]["root"]), "left")["code"] == "left_pad" and at(doc, done[0]["id"])["set"] == {"pad": {}, "one": {"set": {"cap": {"text": "1"}}}}
 
 
-@pytest.mark.parametrize("screen, change, check", [
-    # A field that is null goes away; one that is given is replaced as a whole.
-    ("settings", {"on": "node", "op": "set", "artboardId": "settings", "id": "card", "fields": {"stroke": None, "radius": [1, 2, 3, 4]}}, lambda d, n: "stroke" not in at(d, "card") and at(d, "card")["radius"] == [1, 2, 3, 4]),
-    ("settings", {"on": "node", "op": "set", "componentId": "switch", "id": "knob", "fields": {"fill": "$go"}}, lambda d, n: d["components"][0]["root"]["children"][0]["fill"] == "$go"),
-    # Everything that uses a name follows it, in components and states as well.
-    ("settings", {"on": "colors", "op": "rename", "name": "go", "to": "accent"}, lambda d, n: '"$go"' not in json.dumps(d) and at(d, "master-slider")["bar"]["fill"] == "$accent" and d["components"][0]["root"]["states"]["selected"]["fill"] == "$accent"),
-    ("dialogue", {"on": "textStyles", "op": "rename", "name": "line", "to": "speech"}, lambda d, n: at(d, "line")["style"] == "speech"),
-    ("dialogue", {"on": "texts", "op": "set", "name": "de", "value": {"who": "Die Wächterin"}}, lambda d, n: d["texts"]["de"]["who"] == "Die Wächterin" and "a0" in d["texts"]["de"]),
-    # Links to what is gone are taken away and told.
-    ("ring", {"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-0"}, lambda d, n: "focus" not in d["artboards"][0] and len(n) == 1),
-    # Children say nothing any more about a layout they are not in.
-    ("ring", {"on": "node", "op": "set", "artboardId": "ring", "id": "wheel", "fields": {"layout": "column", "gap": 8}}, lambda d, n: "place" not in at(d, "pose-2") and len(n) == 1 and "pose-2" in n[0]),
-    ("recipes", {"on": "node", "op": "move", "artboardId": "list", "id": "filter", "parent": "root", "index": 0}, lambda d, n: d["artboards"][0]["root"]["children"][0]["id"] == "filter"),
-    # A state does not reach what was moved out of the control or is gone, and one that then says nothing is none.
-    ("ring", {"on": "node", "op": "move", "artboardId": "ring", "id": "name-1", "parent": "centre"}, lambda d, n: set(at(d, "pose-1")["states"]["focused"]["parts"]) == {"sector-1"} and len(n) == 2 and "name-1" in "".join(n)),
-    ("dialogue", {"on": "node", "op": "remove", "componentId": "answer", "id": "mark"}, lambda d, n: d["components"][0]["root"]["states"]["focused"] == {"fill": "$warm", "ink": "$night"} and "mark" in "".join(n)),
-    ("settings", {"on": "node", "op": "remove", "componentId": "switch", "id": "knob"}, lambda d, n: d["components"][0]["root"]["states"]["selected"] == {"fill": "$go"}),
-])
-def test_what_an_operation_does(screen, change, check):
-    doc, _, notes = changed(ALL[screen](), change)
-    assert check(doc, notes), notes
+def test_what_an_operation_does(subtests):
+    for screen, change, check in [
+        # A field that is null goes away; one that is given is replaced as a whole.
+        ("settings", {"on": "node", "op": "set", "artboardId": "settings", "id": "card", "fields": {"stroke": None, "radius": [1, 2, 3, 4]}}, lambda d, n: "stroke" not in at(d, "card") and at(d, "card")["radius"] == [1, 2, 3, 4]),
+        ("settings", {"on": "node", "op": "set", "componentId": "switch", "id": "knob", "fields": {"fill": "$go"}}, lambda d, n: d["components"][0]["root"]["children"][0]["fill"] == "$go"),
+        # Everything that uses a name follows it, in components and states as well.
+        ("settings", {"on": "colors", "op": "rename", "name": "go", "to": "accent"}, lambda d, n: '"$go"' not in json.dumps(d) and at(d, "master-slider")["bar"]["fill"] == "$accent" and d["components"][0]["root"]["states"]["selected"]["fill"] == "$accent"),
+        ("dialogue", {"on": "textStyles", "op": "rename", "name": "line", "to": "speech"}, lambda d, n: at(d, "line")["style"] == "speech"),
+        ("dialogue", {"on": "texts", "op": "set", "name": "de", "value": {"who": "Die Wächterin"}}, lambda d, n: d["texts"]["de"]["who"] == "Die Wächterin" and "a0" in d["texts"]["de"]),
+        # Links to what is gone are taken away and told.
+        ("ring", {"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-0"}, lambda d, n: "focus" not in d["artboards"][0] and len(n) == 1),
+        # Children say nothing any more about a layout they are not in.
+        ("ring", {"on": "node", "op": "set", "artboardId": "ring", "id": "wheel", "fields": {"layout": "column", "gap": 8}}, lambda d, n: "place" not in at(d, "pose-2") and len(n) == 1 and "pose-2" in n[0]),
+        ("recipes", {"on": "node", "op": "move", "artboardId": "list", "id": "filter", "parent": "root", "index": 0}, lambda d, n: d["artboards"][0]["root"]["children"][0]["id"] == "filter"),
+        # A state does not reach what was moved out of the control or is gone, and one that then says nothing is none.
+        ("ring", {"on": "node", "op": "move", "artboardId": "ring", "id": "name-1", "parent": "centre"}, lambda d, n: set(at(d, "pose-1")["states"]["focused"]["parts"]) == {"sector-1"} and len(n) == 2 and "name-1" in "".join(n)),
+        ("dialogue", {"on": "node", "op": "remove", "componentId": "answer", "id": "mark"}, lambda d, n: d["components"][0]["root"]["states"]["focused"] == {"fill": "$warm", "ink": "$night"} and "mark" in "".join(n)),
+        ("settings", {"on": "node", "op": "remove", "componentId": "switch", "id": "knob"}, lambda d, n: d["components"][0]["root"]["states"]["selected"] == {"fill": "$go"}),
+    ]:
+        with subtests.test(screen=screen, change=change):
+            doc, _, notes = changed(ALL[screen](), change)
+            assert check(doc, notes), notes
 
 
 def seen(doc):

@@ -119,18 +119,19 @@ REJECTED = {
     "studio_views.subprocess": "import studio_views\nstudio_views.subprocess.run(['id'])\n",
 }
 
-@pytest.mark.parametrize("name", sorted(ALLOWED))
-def test_modelling_scripts_pass(name: str) -> None:
-    assert script_check.violations(ALLOWED[name]) == []
-    script_check.check_blender_script(ALLOWED[name])
+def test_modelling_scripts_pass() -> None:
+    assert {name: found for name, script in ALLOWED.items() if (found := script_check.violations(script))} == {}
+    for script in ALLOWED.values():
+        script_check.check_blender_script(script)
 
 
-@pytest.mark.parametrize("name", sorted(REJECTED))
-def test_escape_attempts_are_rejected(name: str) -> None:
-    assert script_check.violations(REJECTED[name]), name
-    with pytest.raises(Problem) as err:
-        script_check.check_blender_script(REJECTED[name])
-    assert err.value.status == 422 and err.value.code == "SCRIPT_NOT_ALLOWED"
+def test_escape_attempts_are_rejected(subtests) -> None:
+    for name, script in REJECTED.items():
+        with subtests.test(name):
+            assert script_check.violations(script)
+            with pytest.raises(Problem) as err:
+                script_check.check_blender_script(script)
+            assert err.value.status == 422 and err.value.code == "SCRIPT_NOT_ALLOWED"
 
 
 def test_the_error_names_the_line_what_and_what_to_use() -> None:

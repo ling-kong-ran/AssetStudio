@@ -266,7 +266,6 @@ test("editing survives delayed acknowledgements, split focus, failed saves and i
     await width.press("Enter");
     await expect(width).toHaveValue("1280");
     await expect.poll(() => doc.artboards[1].width).toBe(1280);
-    if (process.env.STUDIO_UI_PROOF) await page.screenshot({path:process.env.STUDIO_UI_PROOF});
     assert.deepEqual(errors,[]);
   } finally {
     await browser.close();

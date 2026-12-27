@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
-import httpx
 import pytest
 
 from ai_stand_ins import WAIT_S, Cut, Work, good, only_this_computer, place, png  # noqa: F401
@@ -141,15 +139,7 @@ def test_a_stopped_download_is_given_up(place):
     assert waiting.result().code == "TURN_CANCELLED" and call.gone.wait(5)
 
 
-@pytest.fixture
-def client_trust(monkeypatch):
-    """Load the normal trust store before timing the loopback traffic. On Windows loading the
-    CA bundle alone can take longer than the deadline, before the server sees any request."""
-    context = httpx.create_ssl_context()
-    monkeypatch.setattr(httpx, "AsyncClient", partial(httpx.AsyncClient, verify=context))
-
-
-def test_nobody_waits_for_the_requests_of_others(place, client_trust):
+def test_nobody_waits_for_the_requests_of_others(place):
     """More than any pool of threads has."""
     held = place.hold("slow")
     slow = Work(*(lambda i=i: ask(Wanted(), place, f"slow-{i}") for i in range(60)))
@@ -176,16 +166,18 @@ SAYS = {**{str(status): (status, {"error": {"message": "words"}}) for status in 
 PASSES = {"429", "502", "503", "504", "529", "breaks off", "breaks off in the middle", "no JSON", "a list"}
 
 
-@pytest.mark.parametrize("what", SAYS)
-def test_what_goes_away_by_itself(ctx, place, what):
-    place.answer = lambda call: SAYS[what]
-    try:
-        reply = ask(ctx, place)
-        found = reply.problem(502, reply.said)
-    except Problem as exc:
-        found = exc
-        assert exc.status == 503 and exc.code == "CHANNEL_UNUSABLE"
-    assert isinstance(found, Passing) == (what in PASSES) and len(place.calls) == 1
+def test_what_goes_away_by_itself(ctx, place, subtests):
+    for what, says in SAYS.items():
+        place.calls.clear()
+        place.answer = lambda call, says=says: says
+        with subtests.test(what):
+            try:
+                reply = ask(ctx, place)
+                found = reply.problem(502, reply.said)
+            except Problem as exc:
+                found = exc
+                assert exc.status == 503 and exc.code == "CHANNEL_UNUSABLE"
+            assert isinstance(found, Passing) == (what in PASSES) and len(place.calls) == 1
 
 
 def test_a_provider_that_is_not_there_is_told_at_once(ctx, place):
@@ -204,7 +196,7 @@ def test_a_provider_that_takes_too_long(ctx, place):
     assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, Passing)
 
 
-def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place, client_trust):
+def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place):
     """Some gateways send a blank line now and then, until the model has thought."""
     started, over = threading.Event(), threading.Event()
 

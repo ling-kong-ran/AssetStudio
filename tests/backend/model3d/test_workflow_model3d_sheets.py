@@ -257,8 +257,9 @@ def test_a_picture_that_is_no_sheet_is_asked_for_again_by_the_retry(store, conce
     channel = Channel(monkeypatch, [*[blank_png()] * 3, fake_sheet_png(SIZE)])
     state = {"component": component(), "conceptPath": concept}
     with drawing(store):
-        with pytest.raises(Problem):
+        with pytest.raises(Problem, match="tower") as err:
             sheets.draw(state)
+        assert err.value.code == "WORKFLOW_DRAW_FAILED" and len(channel.prompts) == 3
         assert Path(sheets.draw(state)["sheet"]["path"]).is_file()
     assert len(channel.prompts) == 4
 
@@ -498,13 +499,6 @@ def test_a_person_cannot_send_a_given_sheet_back_to_draw(store):
     with run_context(store):
         update = sheets.apply_blueprint(state, {"action": "revise", "note": "again"})
     assert not update["sheet"].get("feedback") and sheets.route_blueprint({**state, **update}) is None
-
-
-def test_a_drawing_that_is_no_sheet_fails_and_names_the_part(store, concept, monkeypatch):
-    channel = Channel(monkeypatch, [blank_png()])
-    with drawing(store), pytest.raises(Problem, match="tower") as err:
-        sheets.draw({"component": component(), "conceptPath": concept})
-    assert err.value.code == "WORKFLOW_DRAW_FAILED" and len(channel.prompts) == 3
 
 
 def test_one_drawing_that_is_no_sheet_is_drawn_anew_and_ends_nothing(store, concept, monkeypatch):

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from engine_clips import STANDARD, engine_character, engine_clip
 from fastapi.testclient import TestClient
-from motion_designs import from_clip
+from motion_designs import from_clip, plain_pictures
 from motion_fixtures import asset_of, job_of
 from places import TESTS
 
@@ -427,7 +427,9 @@ def test_a_new_design_goes_under_the_keys(store, client):
     assert doc_of(client, bare)["overrides"] == [] and bare in listed(client)
 
 
-def test_an_agent_sets_keys_on_the_clips_own_skeleton_and_designs_under_them(store, client):
+def test_an_agent_sets_keys_on_the_clips_own_skeleton_and_designs_under_them(store, client, monkeypatch):
+    plain_pictures(monkeypatch)
+
     def motion(action, **given):
         answer = asyncio.run(create_compact_mcp(store).call_tool("motion", {"action": action, **given}))
         answer = answer[1] if isinstance(answer, tuple) else json.loads(answer[0].text)

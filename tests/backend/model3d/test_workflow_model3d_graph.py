@@ -594,14 +594,13 @@ def crew(runtime, concept, websites, tmp_path, monkeypatch) -> Crew:  # noqa: F8
 MIXED = [planned("crate", "organic"), planned("dragon", "hard_surface")]
 
 
-@pytest.mark.parametrize("mode", ["auto", "key"])
-@pytest.mark.parametrize("parts, signed, expected, said", [
-    pytest.param(MIXED, {"tripo": True, "meshy": False}, {"crate": "tripo", "dragon": "blender"}, None, id="one-site"),
-    pytest.param(MIXED, {"tripo": True, "meshy": True}, {"crate": "meshy", "dragon": "blender"}, None, id="two-sites"),
-    pytest.param(MIXED, {"tripo": False, "meshy": False}, {"crate": "blender", "dragon": "blender"}, "没有登录 Tripo；没有登录 Meshy", id="signed-out"),
-    pytest.param(MIXED, None, {"crate": "blender", "dragon": "blender"}, "桌面版没有在线", id="app-closed"),
-    pytest.param([planned("statue", "organic")], {"tripo": False, "meshy": True}, {"statue": "meshy"}, None, id="one-organic-object"),
-    pytest.param([planned("statue", "organic", backend="blender"), planned("tank", "hard_surface", backend="tripo")],
+@pytest.mark.parametrize("mode, parts, signed, expected, said", [
+    pytest.param("key", MIXED, {"tripo": True, "meshy": False}, {"crate": "tripo", "dragon": "blender"}, None, id="one-site"),
+    pytest.param("auto", MIXED, {"tripo": True, "meshy": True}, {"crate": "meshy", "dragon": "blender"}, None, id="two-sites"),
+    pytest.param("key", MIXED, {"tripo": False, "meshy": False}, {"crate": "blender", "dragon": "blender"}, "没有登录 Tripo；没有登录 Meshy", id="signed-out"),
+    pytest.param("auto", MIXED, None, {"crate": "blender", "dragon": "blender"}, "桌面版没有在线", id="app-closed"),
+    pytest.param("auto", [planned("statue", "organic")], {"tripo": False, "meshy": True}, {"statue": "meshy"}, None, id="one-organic-object"),
+    pytest.param("auto", [planned("statue", "organic", backend="blender"), planned("tank", "hard_surface", backend="tripo")],
                  {"tripo": True, "meshy": True}, {"statue": "blender", "tank": "tripo"}, None, id="named-in-the-request"),
 ])
 def test_every_part_goes_to_the_builder_of_its_form(crew, mode, parts, signed, expected, said):
@@ -619,8 +618,7 @@ def test_every_part_goes_to_the_builder_of_its_form(crew, mode, parts, signed, e
     assert said is None or said in doubts[0]["what"]
 
 
-@pytest.mark.parametrize("mode", ["auto", "key"])
-@pytest.mark.parametrize("answer, builder", [("approve", "tripo"), ("fallback", "blender")])
+@pytest.mark.parametrize("mode, answer, builder", [("auto", "approve", "tripo"), ("key", "fallback", "blender")])
 def test_a_site_that_asks_for_a_sign_in_waits_for_the_person_and_holds_up_no_other_part(crew, mode, answer, builder):
     crew.sites.signed.update(meshy=False)
     crew.sites.online(crew.runtime.store)

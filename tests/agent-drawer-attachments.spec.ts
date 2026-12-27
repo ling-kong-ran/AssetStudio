@@ -59,8 +59,8 @@ test("一次放进很多个文件，除了读不了的那个都加入，按放�
   await expect(drawer.locator(".as-agent-attach-tray .wa-attach-chip")).toHaveText(names.map((name) => new RegExp(name.replace(".", "\\."))));
 });
 
-test("之前的图片随历史一起再发，没答成的和停下的也带，只有回答过的写明是谁", async ({ page }) => {
-  type Said = { content: string; attachments?: { name: string }[]; shownTo?: unknown };
+test("历史是之前说过的话，不含这一次的要求；图片一起再发，没答成的和停下的也带，只有回答过的写明是谁", async ({ page }) => {
+  type Said = { role: string; content: string; attachments?: { name: string }[]; shownTo?: unknown };
   const sent: { message: string; history: Said[] }[] = [];
   await page.route("**/__studio/api/production/agent-attachments?*", (r) => {
     const name = new URL(r.request().url()).searchParams.get("name")!;
@@ -91,39 +91,14 @@ test("之前的图片随历史一起再发，没答成的和停下的也带，�
   await say("坏的", "bad.png");
   await say("停下", "stopped.png");
   await say("改成蓝色");
+  // Only what was said before: the request itself is not in it.
   expect(sent[0].history).toEqual([]);
-  expect(sent[3].history.map((m) => [m.content, m.attachments?.map((a) => a.name), m.shownTo])).toEqual([
-    ["第一张", ["sketch.png"], { id: "own", model: "talker" }],
-    ["好的", undefined, undefined],
-    ["坏的", ["bad.png"], undefined],
-    [expect.stringContaining("没有连上"), undefined, undefined],
-    ["停下", ["stopped.png"], undefined],
-    [expect.stringContaining("已手动停止"), undefined, undefined],
+  expect(sent[3].history.map((m) => [m.role, m.content, m.attachments?.map((a) => a.name), m.shownTo])).toEqual([
+    ["user", "第一张", ["sketch.png"], { id: "own", model: "talker" }],
+    ["assistant", "好的", undefined, undefined],
+    ["user", "坏的", ["bad.png"], undefined],
+    ["assistant", expect.stringContaining("没有连上"), undefined, undefined],
+    ["user", "停下", ["stopped.png"], undefined],
+    ["assistant", expect.stringContaining("已手动停止"), undefined, undefined],
   ]);
-});
-
-test("历史里只有之前说过的话，不会把这一次的要求再带一遍", async ({ page }) => {
-  const sent: { message: string; history: { role: string; content: string }[] }[] = [];
-  await page.route("**/__studio/api/production/ai/agent/turn", (r) => {
-    const body = r.request().postDataJSON() as (typeof sent)[number];
-    sent.push(body);
-    return r.fulfill({ json: { ok: true, turn: {
-      id: `t${sent.length}`, prompt: body.message, status: "completed", events: [], toolLogs: [], result: { reply: "好的", toolLogs: [], workspaceCommands: [] },
-    } } });
-  });
-  await page.goto("/");
-  await expect(async () => {
-    if (!(await page.locator(".as-agent-input-row").isVisible())) await page.keyboard.press("Control+k");
-    await expect(page.locator(".as-agent-input-row")).toBeVisible({ timeout: 2000 });
-  }).toPass();
-  const drawer = page.locator("aside").filter({ has: page.locator(".as-agent-input-row") });
-  for (const [index, text] of ["放一个箱子", "再放一盏灯"].entries()) {
-    await drawer.locator("textarea").fill(text);
-    await drawer.locator(".as-send-btn").click();
-    await expect.poll(() => sent.length).toBe(index + 1);
-    await expect(drawer.getByText("好的", { exact: true })).toHaveCount(index + 1);
-  }
-  expect(sent.map((s) => s.message)).toEqual(["放一个箱子", "再放一盏灯"]);
-  expect(sent[0].history).toEqual([]);
-  expect(sent[1].history).toEqual([{ role: "user", content: "放一个箱子" }, { role: "assistant", content: "好的" }]);
 });

@@ -10,6 +10,7 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 import pytest
+from component_fixtures import small_uv_pictures
 
 from core_daemon.game_asset import _decision
 from core_daemon.mcp_compact import create_compact_mcp
@@ -54,7 +55,8 @@ def _boxes(root, count):
     return views
 
 
-def test_part_hull_requires_measurable_separation_and_publishes_once(tmp_path):
+def test_part_hull_requires_measurable_separation_and_publishes_once(tmp_path, monkeypatch):
+    small_uv_pictures(monkeypatch)
     store = Store(tmp_path / "db")
     views = _boxes(tmp_path, 1)
     error = _model(store, views, method="part_hull")

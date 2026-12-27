@@ -50,12 +50,13 @@ def cloud(tmp_path: Path, monkeypatch) -> Cloud:
     preset_store.configure(store=None, root=None, client=None, cache_limit=None, pinned=False)
 
 
-@pytest.mark.parametrize("tier", ["plan", "credits", "pro", "", None])
-def test_a_tier_that_is_neither_free_nor_paid_is_an_error_that_names_the_two(tier) -> None:
-    with pytest.raises(Problem) as refused:
-        preset_store.is_paid_tier(tier)
-    assert refused.value.status == 502 and "free、paid" in str(refused.value)
-    assert (preset_store.is_paid_tier("free"), preset_store.is_paid_tier("paid")) == (False, True)
+def test_a_tier_that_is_neither_free_nor_paid_is_an_error_that_names_the_two(subtests) -> None:
+    for tier in ["plan", "credits", "pro", "", None]:
+        with subtests.test(tier=tier):
+            with pytest.raises(Problem) as refused:
+                preset_store.is_paid_tier(tier)
+            assert refused.value.status == 502 and "free、paid" in str(refused.value)
+            assert (preset_store.is_paid_tier("free"), preset_store.is_paid_tier("paid")) == (False, True)
 
 
 def test_a_list_leaves_out_an_entry_with_another_tier_and_counts_it(cloud: Cloud) -> None:

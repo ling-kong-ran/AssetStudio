@@ -91,8 +91,17 @@ def add(name, operator, **options):
     return bpy.context.active_object
 
 
-def bake(objects, ao_samples=4, **options):
-    ready = studio_bakes.ready_check(objects, budget={"atlasSize": 192}, auto_unwrap=True, strict=True)
+def bake(objects, ao_samples=4, unwrap=False, **options):
+    # Our own unwrap packs a few squares for eight seconds, so only the shapes that are measured for it get it.
+    if not unwrap:
+        for shape in objects:
+            shape.select_set(True)
+        bpy.context.view_layer.objects.active = objects[0]
+        bpy.ops.object.mode_set(mode="EDIT")
+        ops.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(island_margin=0.03)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    ready = studio_bakes.ready_check(objects, budget={"atlasSize": 192}, auto_unwrap=unwrap, strict=True)
     assert ready["passed"]
     return studio_bakes.bake_geometry_maps(
         objects, size=192, ao_samples=ao_samples, thickness_samples=4, bevel_samples=2, **options)
@@ -159,7 +168,7 @@ metrics["normalZ"] = [float(normals[:, 2].min()), float(normals[:, 2].max())]
 # Two blocks touching at X=0.
 reset()
 blocks = [add(name, ops.primitive_cube_add, size=1.0, location=(x, 0.0, 0.5)) for name, x in (("Metal", -0.5), ("Ice", 0.5))]
-maps = bake(blocks, part_material_tags={"Metal": {"metal"}, "Ice": {"ice"}})
+maps = bake(blocks, unwrap=True, part_material_tags={"Metal": {"metal"}, "Ice": {"ice"}})
 x, z = maps["position_ws"][..., 0], maps["position_ws"][..., 2]
 top = maps["covered"] & (maps["part_id"] == 0) & (z > 0.95)
 metrics["contactProximity"] = float(maps["material_proximity"]["ice"][top & (x > -0.15)].mean())

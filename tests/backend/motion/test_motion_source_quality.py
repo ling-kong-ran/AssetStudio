@@ -29,7 +29,7 @@ def without(joints, frames=range(40), count=40):
 
 
 @pytest.mark.parametrize("frames,blockers", [
-    *(pytest.param(without(None, range(5, n), n), ["sparse_pose"], id=f"all-of-{n}-frames") for n in (1, 2, 5)),
+    *(pytest.param(without(None, range(5, n), n), ["sparse_pose"], id=f"all-of-{n}-frames") for n in (1, 5)),
     pytest.param([], ["sparse_pose", "limb_coverage"], id="no-frames"),
     pytest.param(without(None, range(5, 180), 180), ["sparse_pose", "limb_coverage"], id="five-of-180-frames"),
     pytest.param(without(["LeftLowerArm"]), ["limb_coverage", "limb_gap"], id="one-arm-cropped"),

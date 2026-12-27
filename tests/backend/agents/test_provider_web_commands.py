@@ -1,22 +1,18 @@
 import asyncio
 import json
-from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import provider_login, turn_work
+from core_daemon import provider_login
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.store import Store, file_digest
-from glb_fixture import assert_glb_matches_except_licence, sample_glb
+from core_daemon.store import Store
 
 
-@pytest.mark.parametrize("provider", ["tripo", "meshy"])
-def test_web_mcp_command_routing_and_lease(tmp_path, provider):
+def test_web_mcp_command_routing_and_lease(tmp_path):
     store = Store(tmp_path / "store")
     mcp = create_compact_mcp(store)
-    command = {"type": "provider.browser", "provider": provider, "task": "run1_bell_1_1", "action": "look"}
+    command = {"type": "provider.browser", "provider": "tripo", "task": "run1_bell_1_1", "action": "look"}
     job_id = "web_1"
     store.submit(job_id, command, provider=True)
 
@@ -83,34 +79,3 @@ def test_agents_see_what_is_known_about_the_websites(tmp_path):
     provider_login.session_ended(store, "meshy", "model")
     store.claim("desktop", consumer="provider")
     assert [(s["id"], s["desktopOnline"], s["loggedIn"]) for s in listed()] == [("tripo", True, None), ("meshy", True, True)]
-
-
-@pytest.mark.blender
-def test_a_model_from_a_website_is_published_to_unreal(tmp_path):
-    """The desktop app hands a download over like this (desktop/providerDownloads.cjs)."""
-    store = Store(tmp_path / "store")
-    client = TestClient(create_app(store, "token"), headers={"Authorization": "Bearer token"})
-    mcp = create_compact_mcp(store)
-
-    def call(tool, **args):
-        res = asyncio.run(mcp.call_tool(tool, args))
-        envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
-        assert envelope["ok"] is True, envelope
-        return envelope["data"]
-
-    saved = client.post("/assets", params={"source": "meshy", "name": "bell.glb", "task": "run1_bell_1_1"},
-                        content=sample_glb(), headers={"Content-Type": "model/gltf-binary"})
-    assert saved.status_code == 200, saved.text
-    asset = saved.json()
-    assert asset["source"] == "meshy"
-    assert turn_work.of(store, "run1_bell_1_1", "asset") == [asset["id"]]
-    receipt = call("assets", action="publish", asset_id=asset["id"], target="unreal")
-    assert receipt["mode"] == "ue5_bundle"
-    assert receipt["licence"] == "commercial"
-    assert file_digest(store.asset_path(asset["id"])) == asset["sha256"]
-    assert_glb_matches_except_licence(
-        Path(receipt["glbPath"]).read_bytes(),
-        store.asset_path(asset["id"]).read_bytes(),
-        "commercial",
-        "perpetual",
-    )

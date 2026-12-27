@@ -5,7 +5,10 @@ import json
 import math
 from typing import Any
 
+from PIL import Image
 from places import TESTS
+
+from core_daemon.motion_design import look
 
 BEATS = [{"t": 0, "name": "start", "shows": "as it begins"}]
 FIXTURES = TESTS / "fixtures/motion"
@@ -14,6 +17,11 @@ FIXTURES = TESTS / "fixtures/motion"
 def design(name: str) -> dict[str, Any]:
     """An independent copy of tests/fixtures/motion/<name>.json: slash, walk or jump."""
     return json.loads((FIXTURES / f"{name}.json").read_text("utf8"))
+
+
+def plain_pictures(monkeypatch) -> None:
+    """A plain picture for every frame of a motion. Drawing the body takes seconds, and test_motion_design has it drawn."""
+    monkeypatch.setattr(look, "picture", lambda motion, frame, view, *, size=(340, 340), **_: Image.new("RGB", size, (frame % 256, 90, 40)))
 
 
 def from_clip(clip: str, seconds: float, *, loop: bool = False, **parts) -> dict[str, Any]:

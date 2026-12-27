@@ -1,3 +1,4 @@
+import functools
 import os
 import shutil
 import sys
@@ -121,6 +122,14 @@ def _a_computer_that_can_simulate():
         yield
 
 
+@functools.cache
+def _their_programs(path: str | None) -> set[str]:
+    """The agent programs of whoever runs the tests. Looking through a long PATH takes a tenth of a second on Windows, so once is enough."""
+    from core_daemon.ai import programs
+
+    return {found for program in programs.PROGRAMS.values() for name in program.binaries if (found := shutil.which(name, path=path))}
+
+
 @pytest.fixture(autouse=True)
 def _the_same_agent_program_everywhere():
     """Which agent programs whoever runs the tests has installed changes nothing: every test finds one, the same on every computer, and
@@ -130,17 +139,26 @@ def _the_same_agent_program_everywhere():
 
     from core_daemon.ai import programs
 
-    names = [name for program in programs.PROGRAMS.values() for name in program.binaries]
-    theirs, path = {found for name in names if (found := shutil.which(name))}, os.environ.get("PATH")
-    look, there = programs._which_cli, programs.PROGRAMS["claude"].binaries[0]
+    path = os.environ.get("PATH")
+    theirs, look, there = _their_programs(path), programs._which_cli, programs.PROGRAMS["claude"].binaries[0]
+    known = {name for program in programs.PROGRAMS.values() for name in program.binaries}
 
     def find(name):
-        if (found := look(name)) and found not in theirs:
-            return found
-        return f"/never/started/{name}" if name == there and os.environ.get("PATH") == path else None
+        if name in known and os.environ.get("PATH") == path:  # no stand-in was put on it
+            return f"/never/started/{name}" if name == there else None
+        return found if (found := look(name)) not in theirs else None
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(programs, "_which_cli", find)
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _nobody_is_trusted():
+    from no_authorities import trust_nobody
+
+    with pytest.MonkeyPatch.context() as patch:
+        trust_nobody(patch)
         yield
 
 

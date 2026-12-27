@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openIn } from "./fixtures/workshop";
 
 // Interfaces finished by hand, against the real daemon: a list to craft from and a dialogue box.
 
@@ -38,9 +39,8 @@ const DIALOGUE = {
 };
 
 async function open(page: Page, document: unknown) {
-  await page.goto("/");
   await call(page, "/documents", { document });
-  await page.getByRole("button", { name: "UI 矢量", exact: true }).click({ timeout: SLOW });
+  await openIn(page, "UI 矢量");
   await expect(page.locator(".uiv-ab-frame")).toBeVisible({ timeout: SLOW });
 }
 const node = (page: Page, id: string) => page.locator(`.uiv-ab-frame [data-node="${id}"]`);
@@ -270,6 +270,8 @@ test("一个对话框：焦点走向、译文，以及不合格式的改动在�
   await page.keyboard.press("Control+v");
   answer();
   await expect(node(page, "friend-2")).toBeVisible();
+  await expect(node(page, "friend-1")).toBeVisible();
+  await expect(page.locator(".uiv-insp")).toContainText("friend-1"); // what was pasted is selected, and nothing is on its way any more
 
   // It is deleted elsewhere while somebody writes in it: this is said, and the work goes on with what there is.
   const { projectId } = await saved(page);

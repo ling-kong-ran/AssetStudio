@@ -8,8 +8,13 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw
 
-from core_daemon import component_contracts
+from core_daemon import component_contracts, delivery_diagnostics
 from core_daemon.store import file_digest
+
+
+def small_uv_pictures(monkeypatch) -> None:
+    """An audit draws the UVs at a quarter of the size. That is most of the time of a build; test_delivery_audit has them whole."""
+    monkeypatch.setattr(delivery_diagnostics, "DIAG_SIZE", 256)
 
 
 def make_box_glb(

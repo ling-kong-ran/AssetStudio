@@ -51,14 +51,13 @@ const clickAt = async (page: Page, frame: number) => {
 };
 const cameraOf = (track: CameraTrack, frame: number) => track.position.slice(frame * 3, frame * 3 + 3);
 
-test("镜头轨：切开、改取景、拖动边界、用自由视图定机位、删除，画面和格式里的镜头一致", async ({ page }, info) => {
+test("镜头轨：切开、改取景、拖动边界、用自由视图定机位、删除，画面和格式里的镜头一致", async ({ page }) => {
   test.setTimeout(400_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await openDirector(page);
   const clips = lane(page).locator(".clip.shot"), readout = page.getByTestId("stage-readout");
   await expect(clips).toHaveCount(1);
-  await page.screenshot({ path: info.outputPath("one.png") });
 
   await clickAt(page, 60);
   await page.getByRole("button", { name: "在播放头切开镜头" }).click();
@@ -73,8 +72,6 @@ test("镜头轨：切开、改取景、拖动边界、用自由视图定机位�
   expect(second.frame).toMatchObject({ height: [0.85, 1], side: before[1].frame!.side });
   expect(cameraOf(track, 59)).not.toEqual(cameraOf(track, 60));
   expect(track.shots.map(({ from, to }) => [from, to])).toEqual([[0, 59], [60, track.frames - 1]]);
-  await page.waitForTimeout(800); // the picture is drawn on the next frames
-  await page.screenshot({ path: info.outputPath("close.png") });
 
   // The fields stand as the format has them: a number goes straight into the shot.
   const mm = page.getByRole("textbox", { name: "焦距", exact: false }).first();
@@ -117,7 +114,6 @@ test("镜头轨：切开、改取景、拖动边界、用自由视图定机位�
   await page.mouse.down();
   await page.mouse.move(stage.x + stage.width * 0.4, stage.y + stage.height * 0.35, { steps: 4 });
   await page.mouse.up();
-  await page.screenshot({ path: info.outputPath("free.png") });
   expect((await scene(page)).shots).toEqual(kept);
   const posed = await baked(page, () => page.getByRole("button", { name: "用作镜头" }).click(), (shots) => !!shots[0].pose);
   const [fixed, other] = (await scene(page)).shots;
@@ -139,8 +135,6 @@ test("镜头轨：切开、改取景、拖动边界、用自由视图定机位�
     const area = (await page.locator(".picture-area").boundingBox())!;
     return area.width / area.height;
   }).toBeCloseTo(9 / 16, 2);
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: info.outputPath("tall.png") });
   expect(errors).toEqual([]);
 });
 

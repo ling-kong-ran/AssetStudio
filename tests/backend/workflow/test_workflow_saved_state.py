@@ -36,17 +36,18 @@ def test_plain_data_and_what_langgraph_adds_comes_back_as_it_was(value):
     assert serde.loads_typed(serde.dumps_typed(value)) == value
 
 
-@pytest.mark.parametrize("value, name", [
-    (Plan("x"), NAME), ({"rows": [{"deep": Plan("x")}]}, NAME), ([Interrupt(value=Plan("x"), id="i")], NAME),
-    ({"file": Path("a")}, "Path"), ({"picture": np.zeros(3)}, "numpy.ndarray"), ({"names": {"a"}}, "builtins.set"),
-])
-def test_an_object_is_neither_saved_nor_read_as_something_else(value, name):
-    serde = WorkflowSerializer()
-    with pytest.raises(TypeError, match=name):
-        serde.dumps_typed(value)
-    with pytest.raises(Problem, match=name) as unread:  # saved before that was refused
-        serde.loads_typed(JsonPlusSerializer().dumps_typed(value))
-    assert unread.value.code == "WORKFLOW_STATE_UNREADABLE"
+def test_an_object_is_neither_saved_nor_read_as_something_else(subtests):
+    for value, name in [
+        (Plan("x"), NAME), ({"rows": [{"deep": Plan("x")}]}, NAME), ([Interrupt(value=Plan("x"), id="i")], NAME),
+        ({"file": Path("a")}, "Path"), ({"picture": np.zeros(3)}, "numpy.ndarray"), ({"names": {"a"}}, "builtins.set"),
+    ]:
+        with subtests.test(value=value):
+            serde = WorkflowSerializer()
+            with pytest.raises(TypeError, match=name):
+                serde.dumps_typed(value)
+            with pytest.raises(Problem, match=name) as unread:  # saved before that was refused
+                serde.loads_typed(JsonPlusSerializer().dumps_typed(value))
+            assert unread.value.code == "WORKFLOW_STATE_UNREADABLE"
 
 
 def test_measured_numbers_are_saved_as_the_plain_numbers_they_are(rt, mini):  # noqa: F811
@@ -69,27 +70,29 @@ def test_a_step_that_returns_an_object_fails_there_and_goes_on_once_it_returns_d
     assert mini.settled(run_id) == "completed" and mini.ran == ["first", "third"]
 
 
-@pytest.mark.parametrize("damage", [
-    "checkpoint = substr(checkpoint, 1, length(checkpoint) / 2)", "type = 'of-a-later-version'", "type = 'assetstudio-msgpack-z1'"])
-def test_progress_that_cannot_be_read_stops_only_its_own_run_which_can_start_again(tmp_path, rt, damage):
-    lost, other = (rt.start(fx.WORKFLOW, {}, policy={"mode": "key"})["run_id"] for _ in range(2))
-    for run_id in (lost, other):
+def test_progress_that_cannot_be_read_stops_only_its_own_run_which_can_start_again(tmp_path, rt, subtests):
+    damages = ("checkpoint = substr(checkpoint, 1, length(checkpoint) / 2)", "type = 'of-a-later-version'", "type = 'assetstudio-msgpack-z1'")
+    *broken, other = (rt.start(fx.WORKFLOW, {}, policy={"mode": "key"})["run_id"] for _ in range(4))
+    for run_id in (*broken, other):
         finish(rt, run_id, "waiting_human")
     rt.close()
     with closing(sqlite3.connect(rt.records.path)) as db, db:
-        done = db.execute(f"UPDATE checkpoints SET {damage} WHERE thread_id = ? AND checkpoint_id = "
-                          "(SELECT max(checkpoint_id) FROM checkpoints WHERE thread_id = ?)", (lost, lost))
-        assert done.rowcount == 1
+        for lost, damage in zip(broken, damages, strict=True):
+            done = db.execute(f"UPDATE checkpoints SET {damage} WHERE thread_id = ? AND checkpoint_id = "
+                              "(SELECT max(checkpoint_id) FROM checkpoints WHERE thread_id = ?)", (lost, lost))
+            assert done.rowcount == 1
     again = WorkflowRuntime(Store(tmp_path / "store"), bus=fx.RecordingBus())
     try:
         again.startup()
-        assert "从头重建" in finish(again, lost, "failed")["error"]
-        shown = again.detail(lost)  # where a person starts it again
-        assert (shown["status"], shown["history"], shown["doubts"]) == ("failed", [], [])
-        for on in (lambda: again.recover(lost), lambda: again.rollback(lost, node_id="plan")):
-            with pytest.raises(Problem) as refused:
-                on()
-            assert (refused.value.status, refused.value.code) == (409, "WORKFLOW_STATE_UNREADABLE")
+        for lost, damage in zip(broken, damages, strict=True):
+            with subtests.test(damage=damage):
+                assert "从头重建" in finish(again, lost, "failed")["error"]
+                shown = again.detail(lost)  # where a person starts it again
+                assert (shown["status"], shown["history"], shown["doubts"]) == ("failed", [], [])
+                for on in (lambda: again.recover(lost), lambda: again.rollback(lost, node_id="plan")):
+                    with pytest.raises(Problem) as refused:
+                        on()
+                    assert (refused.value.status, refused.value.code) == (409, "WORKFLOW_STATE_UNREADABLE")
         asked = again.records.pending_interrupts(other)[0]["interrupt_id"]
         again.resume(other, {"action": "approve", "interruptId": asked}, "app")
         finish(again, other)

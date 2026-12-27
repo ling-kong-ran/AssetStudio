@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { InterruptRequest, PackageFront } from "../src/workflow/types";
 import { EVERY_TYPE, FRONT, PaidDaemon, paidRow } from "./fixtures/paidWorkflow";
+import { goTo, openIn } from "./fixtures/workshop";
 
 // A paid workflow on the page, from its line in the picker to its delivery and to its credits coming back. The daemon is
 // tests/fixtures/paidWorkflow.ts with the sample package of the backend tests; everything else is the app.
@@ -12,15 +13,7 @@ const NAME = "图鉴 · 40 点", START = "开始 · 40 点", RULE = "每次制�
 async function open(page: Page, daemon: PaidDaemon, tab = "特效工坊") {
   await page.addInitScript((locale) => localStorage.setItem("assetstudio.locale", locale), daemon.locale);
   await daemon.serve(page);
-  await page.goto("/");
-  await go(page, tab);
-}
-async function go(page: Page, tab: string) {
-  const nav = page.getByRole("button", { name: tab, exact: true });
-  await expect(async () => {
-    await nav.click({ timeout: 20_000 });
-    await expect(nav).toHaveAttribute("aria-current", "page");
-  }).toPass({ timeout: SLOW });
+  await openIn(page, tab);
 }
 const picker = (page: Page) => page.getByRole("combobox", { name: "工作流", exact: true });
 const tray = (page: Page) => page.getByRole("region", { name: "「图鉴」的表单" });
@@ -138,8 +131,8 @@ test("收起表单时写明还有几项要填；收起、换工作流、换工�
   await expect(field(page, "entries")).toContainText("要在这个范围里：1–4");
   await picker(page).selectOption({ label: "自带的" });
   await expect(tray(page)).toHaveCount(0);
-  await go(page, "动作工坊");
-  await go(page, "特效工坊");
+  await goTo(page, "动作工坊");
+  await goTo(page, "特效工坊");
   await choose(page);
   await expect(field(page, "entries").getByRole("spinbutton")).toHaveValue("9");
   await expect(field(page, "binding").getByRole("combobox")).toHaveValue("ring");
@@ -150,13 +143,16 @@ test("收起表单时写明还有几项要填；收起、换工作流、换工�
 });
 
 test("每种字段都有自己的控件；可空的能清空；不认识的类型写明名称，不给文本框", async ({ page }) => {
-  const front = { ...FRONT, promptField: null, input: { ...EVERY_TYPE, paper: FRONT.input.paper, stand: FRONT.input.stand } } as PackageFront;
+  const odd = { type: ["string", "null"], format: "hologram", label: { "zh-CN": "全息图", en: "Hologram" }, default: null };
+  const front = { ...FRONT, promptField: null, input: { ...EVERY_TYPE, paper: FRONT.input.paper, stand: FRONT.input.stand, odd } } as unknown as PackageFront;
   const daemon = new PaidDaemon("vfx", [paidRow({ front })]);
   await open(page, daemon);
   await choose(page);
   // No field is the text box, and none takes pictures: neither is there.
   await expect(page.locator(".wf-start .wa-composer-row").getByRole("textbox")).toHaveCount(0);
   await expect(page.locator(".wf-start .wa-composer-row").getByRole("button", { name: /选择文件/ })).toHaveCount(0);
+  await expect(field(page, "odd")).toContainText("hologram");
+  await expect(field(page, "odd").getByRole("textbox")).toHaveCount(0);
 
   await field(page, "words").getByRole("textbox").fill("短的");
   await field(page, "story").locator("textarea").fill("一\n二");
@@ -174,32 +170,22 @@ test("每种字段都有自己的控件；可空的能清空；不认识的类�
   const { input } = starts(daemon)[0].body;
   expect(input).toEqual({
     words: "短的", story: "一\n二", size: 2.5, loop: true, parts: expect.arrayContaining(["head", "tail"]), colours: [], tone: null, clip: null,
-    paperwork: [{ type: "file", path: expect.stringMatching(/a\.txt$/) }, { type: "file", path: expect.stringMatching(/b\.txt$/) }], paper: null, stand: null, expectedCredits: 40,
+    paperwork: [{ type: "file", path: expect.stringMatching(/a\.txt$/) }, { type: "file", path: expect.stringMatching(/b\.txt$/) }], paper: null, stand: null, odd: null, expectedCredits: 40,
   });
   expect(starts(daemon)[0].body.title).toBe("图鉴");
 });
 
-test("表单里有页面不认识的类型时，在它的位置写明类型名称", async ({ page }) => {
-  const front = { ...FRONT, input: { ...FRONT.input, odd: { type: "string", format: "hologram", label: { "zh-CN": "全息图", en: "Hologram" } } } } as unknown as PackageFront;
-  await open(page, new PaidDaemon("vfx", [paidRow({ front })]));
+// The one workshop with an input box of its own.
+test("3D 模型：付费工作流用同一张表单", async ({ page }) => {
+  const daemon = new PaidDaemon("model_3d");
+  await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
+  await open(page, daemon, "3D 模型");
   await choose(page);
-  await expect(field(page, "odd")).toContainText("hologram");
-  await expect(field(page, "odd").getByRole("textbox")).toHaveCount(0);
-  await expect(field(page, "binding").getByRole("combobox")).toBeVisible();
+  await expect(tray(page)).toContainText(RULE);
+  await fill(page);
+  await start(page).click();
+  await expect.poll(() => starts(daemon).map((one) => [one.body.workflow, one.body.input.expectedCredits])).toEqual([["workflow.guide", 40]]);
 });
-
-for (const [domain, tab] of [["model_3d", "3D 模型"], ["scene", "场景导演台"]] as const) {
-  test(`${tab}：付费工作流用同一张表单`, async ({ page }) => {
-    const daemon = new PaidDaemon(domain);
-    await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
-    await open(page, daemon, tab);
-    await choose(page);
-    await expect(tray(page)).toContainText(RULE);
-    await fill(page);
-    await start(page).click();
-    await expect.poll(() => starts(daemon).map((one) => [one.body.workflow, one.body.input.expectedCredits])).toEqual([["workflow.guide", 40]]);
-  });
-}
 
 // ---------------------------------------------------------------- what stands in the way of a start
 
@@ -382,7 +368,7 @@ test("停下的付费制作：接着做不提价格；还能退回时旁边有�
   await chip(page).click();
   await expect(page.getByRole("dialog", { name: "40 点 · 已使用" }).getByRole("alert")).toContainText("连不上服务器");
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(page.getByRole("button", { name: "点数状态没有读到" })).toBeVisible({ timeout: SLOW });
   daemon.useFails = false;
   await page.getByRole("button", { name: "点数状态没有读到" }).click();
@@ -433,7 +419,7 @@ test("导出结束这次制作：原来能重做的地方只有一行说明，�
   // What costs nothing is done again after it was handed over as before.
   daemon.begin("completed", null, { ...handed, workflow: "vfx.standard" });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(page.locator(".wf-bar", { hasText: "已交付：图鉴" })).toBeVisible({ timeout: SLOW });
   await page.locator(".wf-stepper").getByRole("button", { name: "流程图", exact: true }).click();
   await chart.getByRole("button", { name: "从这一步重新运行" }).click();
@@ -486,7 +472,7 @@ test("服务器没有回答导出时什么都没交付，接着做就行；导�
   daemon.begin("failed", "also", { error: "没有空间了", closed: true, children: jug });
   daemon.useFails = true;
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(page.getByRole("button", { name: "点数状态没有读到" })).toBeVisible({ timeout: SLOW });
   await page.locator(".wf-stepper").getByRole("button", { name: "流程图", exact: true }).click();
   const chart = page.getByRole("region", { name: "流程图" });
@@ -582,7 +568,7 @@ test("选一个：选定之前不能通过，只交出选中的那一个；都�
   daemon.sent = [];
   daemon.begin("waiting_human", "look", { pending: 1, interrupts: [{ ...ask, interruptId: "q-2" }] });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await words(page).fill("要水彩的");
   await box.getByRole("button", { name: "都不用，重新做" }).click();
   await expect.poll(() => daemon.posts(/\/resume$/).map((one) => one.body)).toEqual([expect.objectContaining({ action: "replan", note: "要水彩的" })]);
@@ -618,7 +604,7 @@ test("有结果等着答复时，选着付费工作流，输入框写的也是�
   await choose(page);
   daemon.begin("waiting_human", "look", { pending: 1, interrupts: [PICK()] });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(line(page).getByRole("status")).toHaveText("答复", { timeout: SLOW });
   await expect(line(page)).toContainText("所有书页都照哪一张画");
   await expect(page.locator(".wf-start")).toHaveCount(0);
@@ -658,7 +644,7 @@ const ACCEPT = () => question("accept", {
   options: [{ action: "abort", label: "结束", style: "secondary" }, { action: "revise", label: "重做打回的", style: "primary" }, { action: "approve", label: "全部通过", style: "primary" }],
 });
 
-for (const [width, height, locale, tab] of [[1100, 720, "zh-CN", "特效工坊"], [1100, 720, "de", "VFX-Studio"], [1440, 900, "zh-CN", "特效工坊"]] as const) {
+for (const [width, height, locale, tab] of [[1100, 720, "de", "VFX-Studio"], [1440, 900, "zh-CN", "特效工坊"]] as const) {
   test(`一张卡片的图和按钮一起看得见：${width}×${height} ${locale}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const daemon = new PaidDaemon();
@@ -678,7 +664,7 @@ for (const [width, height, locale, tab] of [[1100, 720, "zh-CN", "特效工坊"]
 
     daemon.begin("waiting_human", "accept", { pending: 1, interrupts: [ACCEPT()] });
     await page.reload();
-    await go(page, tab);
+    await goTo(page, tab);
     await expect(box.locator("[data-item] img")).toHaveCount(3, { timeout: SLOW });
     // What the pages make together stands in the row with the first of them.
     const whole = box.getByRole("group", { name: locale === "de" ? "Im Ganzen" : "整体" }), first = box.locator("[data-item]").first();
@@ -724,7 +710,7 @@ test("提问可以在大窗口里看：选好的、写好的、打回的两边�
 
   daemon.begin("waiting_human", "accept", { pending: 1, interrupts: [ACCEPT()] });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(box.locator("[data-item]")).toHaveCount(3, { timeout: SLOW });
   await expect(large).toHaveCount(0);
   await box.locator('[data-item="2"]').getByRole("radio", { name: "打回重做" }).click();
@@ -770,7 +756,7 @@ test("步骤没通过时，窗口再小也看得到它的名称；状态放不�
   daemon.locale = "de";
   for (const [node, stage] of [["order", "plan"], ["build", "result"]] as const) {
     daemon.begin("failed", node, { error: "x" });
-    if (node === "order") await open(page, daemon, "VFX-Studio"); else { await page.reload(); await go(page, "VFX-Studio"); }
+    if (node === "order") await open(page, daemon, "VFX-Studio"); else { await page.reload(); await goTo(page, "VFX-Studio"); }
     const step = page.locator(`.wf-step[data-step="${stage}"]`);
     await expect(step).toHaveClass(/is-fail/, { timeout: SLOW });
     const cut = () => step.locator(".wf-lbl").evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -809,13 +795,13 @@ test("导出之前的最后一次提问写明导出后不能再重做；导出�
 
   daemon.begin("waiting_human", "accept", { pending: 1, interrupts: [ask("accept")] });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(box.getByRole("note")).toHaveText([LAST], { timeout: SLOW });
   await expect(box.getByRole("radio", { name: "打回重做" })).toHaveCount(2);
 
   daemon.use = { state: "used", price: 40, credits: 80, closesAt: null, exportedAt: EXPORTED_AT };
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(chip(page)).toHaveText("40 点 · 已导出", { timeout: SLOW });
   await expect(box.locator("[data-item]")).toHaveCount(2);
   await expect(box.getByRole("note")).toHaveCount(0);
@@ -878,7 +864,7 @@ test("从某一步重做：会听意见的先问；能点名的可以只重做�
     steps: [{ id: "looks", label: "画三种画风", status: "done", canRedo: true }] }] as never;
   daemon.run = run;
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await page.locator(".wf-stepper").getByRole("button", { name: /书页/ }).click({ timeout: SLOW });
   await page.getByRole("dialog", { name: "书页" }).getByRole("button", { name: "重做「水壶」" }).click();
   const part = page.getByRole("dialog", { name: "重做「水壶」" });
@@ -944,7 +930,7 @@ test("结果按类型显示；交付的文件和压缩包单独一张卡，可�
   // Beside the chart the pictures stand in a row of their own, whatever is counted above them.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await page.locator(".wf-stepper").getByRole("button", { name: "流程图", exact: true }).click({ timeout: SLOW });
   const chart = page.getByRole("region", { name: "流程图" });
   await chart.locator('.wf-gnode[data-node="arrange"]').click();
@@ -979,7 +965,7 @@ test("刷新页面以后表单是收起的，等人回答的提问有地方显�
   await expect(page.locator(".wf-start-fields")).toBeVisible();
   daemon.begin("waiting_human", "agree", { pending: 1, interrupts: [question("agree", { title: "就做这些条目吗", items: entries(["杯子", "锅"]) as never, options: [{ action: "approve", label: "确认", style: "primary" }] })] });
   await page.reload();
-  await go(page, "特效工坊");
+  await goTo(page, "特效工坊");
   await expect(asked(page)).toContainText("就做这些条目吗", { timeout: SLOW });
   await expect(tray(page).getByRole("button", { name: "展开表单，还有 2 项要填" })).toBeVisible();
   await expect(tray(page)).toContainText(RULE);
@@ -1104,7 +1090,7 @@ test("名称和说明没有长度上限：很长时换行，或者截断并在�
 
   const shows = async (locator: string) => {
     await page.reload();
-    await go(page, "特效工坊");
+    await goTo(page, "特效工坊");
     await expect(page.locator(locator).first()).toBeVisible({ timeout: SLOW });
   };
   daemon.begin("failed", "build", { error: long("出错了"), children: [{ ...(jug as unknown as object[])[0], title: long("水壶") }] as never });

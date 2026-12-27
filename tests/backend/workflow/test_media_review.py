@@ -23,7 +23,7 @@ from core_daemon.workflow.motion_steps import design_steps as motions
 from core_daemon.workflow.sfx_steps import steps as sounds
 from core_daemon.workflow.vfx_steps import steps as effects
 from limits_fixture import changed as changed_limits
-from motion_designs import from_clip
+from motion_designs import from_clip, plain_pictures
 from sound_designs import PLATE, changed
 from test_vfx_review import scene  # noqa: F401
 from test_workflow_assemble import WALL, state_of
@@ -179,7 +179,7 @@ def test_effect_feedback_returns_without_a_reference_video_and_stops_at_the_budg
 
 
 @pytest.mark.parametrize("workshop", ["effect", "motion", "sound", "model"])
-def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, workshop):
+def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, monkeypatch, workshop):
     """Without words the goal is only in the pictures: a reviewer who does not get them passes anything."""
     given = tmp_path / "given.png"
     Image.new("RGB", (40, 30), "#c05020").save(given)
@@ -188,6 +188,7 @@ def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, 
         effects.preview({"graph": fixture(), "effect": {"color": "#aaaaaa"},
                          "plan": {"planner": "model", "beats": [], "view": None, "closer": []}, **more})
     elif workshop == "motion":
+        plain_pictures(monkeypatch)
         motions.preview({"design": leaning(), "plan": {"planner": "model"}, "motion": {}, "looked": True, **more})
     elif workshop == "sound":
         sounds.render(sound(takes=1, **more))
@@ -205,24 +206,22 @@ def test_the_reviewer_sees_what_the_person_gave(ctx, tmp_path, reviewer, scene, 
     assert sent["files"]["reference_1.png"] == given.read_bytes()
     assert "reference_1.png is a picture the person gave" in instruction and "There is no goal in words." in instruction
     assert "zh-CN" in instruction, "nothing says in which language to answer but the language of the app"
+    assert "may change" not in instruction, "nothing is marked"
 
 
 @pytest.mark.parametrize("workshop", ["motion", "sound"])
-def test_the_reviewer_of_a_marked_part_knows_what_alone_may_change(ctx, reviewer, workshop):
+def test_the_reviewer_of_a_marked_part_knows_what_alone_may_change(ctx, reviewer, monkeypatch, workshop):
     """Otherwise it sends a version back for what the change leaves as it was."""
-    def scope(marked):
-        reviewer.requests.clear()
-        if workshop == "sound":
-            sounds.render(sound(takes=1, own=["plate"] if marked else None))
-        else:
-            before = recording(ctx.store)
-            whole = limit.marked(ctx.store, before, ["head"], None)
-            motions.preview({"prompt": "look aside", "assetId": before, "mark": whole if marked else None, "looked": True, "motion": {},
-                             "design": from_clip("casual_idle_breath", whole["seconds"], **BENT), "plan": {"planner": "model"}})
-        return reviewer.requests[-1][0]
-
+    if workshop == "sound":
+        sounds.render(sound(takes=1, own=["plate"]))
+    else:
+        plain_pictures(monkeypatch)
+        before = recording(ctx.store)
+        whole = limit.marked(ctx.store, before, ["head"], None)
+        motions.preview({"prompt": "look aside", "assetId": before, "mark": whole, "looked": True, "motion": {},
+                         "design": from_clip("casual_idle_breath", whole["seconds"], **BENT), "plan": {"planner": "model"}})
     only = 'Only the layers ["plate"] may change' if workshop == "sound" else "Only the joints neck, head may change"
-    assert only in scope(True) and "may change" not in scope(False)
+    assert only in reviewer.requests[-1][0]
 
 
 def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ctx, tmp_path, reviewer, monkeypatch):

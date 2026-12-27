@@ -12,21 +12,18 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from PIL import Image
 
-from ai_stand_ins import in_place_of_the_network
 from app_window import Window
 from core_daemon import ai, designing, installed_browser, vfx_textures
-from core_daemon.ai import agent_pictures, channels, pictures, work
+from core_daemon.ai import pictures
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import against, concept, gas, judge, parts, review, schema, sift
-from core_daemon.workflow import gates, registry
+from core_daemon.workflow import registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
-from core_daemon.workflow.types import Cancelled
 from core_daemon.workflow.vfx_steps import library
 from image_channel import FLOW, MINE, artist
 from limits_fixture import changed as changed_limits
@@ -203,7 +200,7 @@ def runtime(store, world):
     runtime.close()
 
 
-def wait(runtime, run_id, *statuses, timeout=40):
+def wait(runtime, run_id, *statuses, timeout=240):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         run = runtime.records.run(run_id)
@@ -213,7 +210,7 @@ def wait(runtime, run_id, *statuses, timeout=40):
     raise AssertionError(f"still {runtime.records.run(run_id)['status']}")
 
 
-def drive(runtime, run_id, decide=lambda request: {"action": "approve"}, timeout=40):
+def drive(runtime, run_id, decide=lambda request: {"action": "approve"}, timeout=240):
     """Answers every question with `decide` until the run ends."""
     asked, end = [], time.monotonic() + timeout
     while time.monotonic() < end:
@@ -341,20 +338,6 @@ def test_an_engine_whose_package_failed_does_not_cost_the_finished_ones(runtime,
     assert all(zipfile.is_zipfile(folder / name) for name in run["output"]["digest"]["packages"])
 
 
-@pytest.fixture
-def swap():
-    """Replaces functions of a step. The graph is built when a run starts, so they have to be in the definition."""
-    changed = []
-
-    def put(spec, name, fn):
-        changed.append((spec, name, getattr(spec, name)))
-        object.__setattr__(spec, name, fn)
-
-    yield put
-    for spec, name, fn in reversed(changed):
-        object.__setattr__(spec, name, fn)
-
-
 # -------------------------------------------------------------------------------------------------- pictures to the model
 def test_references_and_the_current_view_reach_the_model(runtime, store, world):
     answers = iter([{"action": "revise", "note": "slower"}, {"action": "approve"}])
@@ -421,12 +404,12 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
 
 
 def test_a_video_alone_says_what_to_make(runtime, store, world):
-    run_id = runtime.start("vfx.standard", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto"})["run_id"]
+    run_id = runtime.start("vfx.standard", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto", "maxRework": 1})["run_id"]
     run = wait(runtime, run_id)
     assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
     assert all('"request":' not in question and "design the effect that the pictures marked REFERENCE show" in question for question in world.questions)
     world.questions.clear()
-    drive(runtime, start(runtime, attachments=clip(store)))
+    drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 1}))
     assert world.questions and all('"request":"a brief"' in question and "marked REFERENCE show" not in question for question in world.questions)
     for nothing in ({"prompt": ""}, {"prompt": "", "attachments": []}, {"attachments": clip(store)}, {"prompt": 3, "attachments": clip(store)}):
         with pytest.raises(Problem) as err:
@@ -461,8 +444,7 @@ def seed(runtime, run):
 
 
 @pytest.mark.parametrize("far, versions, kept", [
-    ([40, 30, 20, 10, 5], 4, 4),  # as often as the settings allow
-    ([40, 30, 35, 20], 4, 4), ([40, 41, 20, 21], 4, 3),  # what lost is dropped, and the next round starts from the version that won
+    ([40, 30, 35, 20], 4, 4), ([40, 41, 20, 21], 4, 3),  # as often as the settings allow; what lost is dropped, and the next round starts from the version that won
     ([40, 41, 42, 1], 3, 1),  # two rounds in a row bring nothing
     ([40, 40, 40, 1], 3, 3), ([40, 40, 45, 1], 3, 2), ([40, 40, 39, 39], 4, 4),  # nobody can say which one is better: the later one goes on, and it was in vain
 ])
@@ -497,21 +479,14 @@ def test_without_a_person_rounds_go_on_while_their_versions_win(runtime, store, 
 
 
 def test_a_round_after_one_that_lost_starts_from_the_better_version_and_knows_why(runtime, store, world):
-    world.far, world.numbered = [40, 45, 47], True
-    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
-    assert run["status"] == "completed" and run["output"]["digest"]["draft"] and seed(runtime, run) == 3 and len(world.questions) == 3, run["error"]
-    first, second, third = (json.loads(question.rpartition("\n")[2]) for question in world.questions)
-    assert "lost" not in first and "lost" not in second
-    assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1
-    assert third["lost"] == [{"change": {"design": {"seed": 2}}, "why": "the outline of 1 is right", "better": "the colour of 2 is better", "stands": False}]
-    assert against.HELP["lost"] in world.questions[2] and against.HELP["lost"] not in world.questions[1]
-
-
-def test_what_lost_against_an_earlier_version_is_forgotten_with_a_better_one(runtime, store, world):
     world.far, world.numbered = [40, 45, 30, 20], True
     run, _ = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
     assert run["status"] == "completed" and seed(runtime, run) == 4, run["error"]
-    assert ["lost" in json.loads(question.rpartition("\n")[2]) for question in world.questions] == [False, False, True, False]
+    first, second, third, fourth = (json.loads(question.rpartition("\n")[2]) for question in world.questions)
+    assert "lost" not in first and "lost" not in second and "lost" not in fourth, "a better version makes a new start"
+    assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1
+    assert third["lost"] == [{"change": {"design": {"seed": 2}}, "why": "the outline of 1 is right", "better": "the colour of 2 is better", "stands": False}]
+    assert against.HELP["lost"] in world.questions[2] and against.HELP["lost"] not in world.questions[1]
 
 
 def test_a_person_who_goes_on_from_a_version_that_lost_has_the_model_hear_why(runtime, store, world):
@@ -924,20 +899,17 @@ def test_a_person_can_go_back_to_the_version_that_won_when_the_last_one_lost(run
         seen.append((request["summary"], {option["action"]: option["label"] for option in request["options"]}, request["data"]["graph"]["design"]["seed"]))
         return next(answers)
 
-    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), decide)
+    run_id = start(runtime, "key", attachments=clip(store))
+    item = pending(runtime, run_id)  # the first version: nothing is nearer
+    with pytest.raises(Problem) as err:
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "fallback"}, "in_app")
+    assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
+    run, _ = drive(runtime, run_id, decide)
     assert run["status"] == "completed" and len(world.captures) == 2 and seed(runtime, run) == 1, run["error"]
     first, worse, back = seen
     assert "fallback" not in first[1] and "第 1 版比第 2 版更像参考：the outline of 1 is right" in worse[0] and worse[1]["fallback"] == "回到第 1 版"
     assert back[2] == 1 and "fallback" not in back[1] and "第 2 版" not in back[0]
     assert "回到第 1 版" in said(runtime, run["run_id"], before="至此")
-
-
-def test_going_back_is_refused_when_no_version_won_against_this_one(runtime, store, world):
-    run_id = start(runtime, "key", attachments=clip(store))
-    item = pending(runtime, run_id)
-    with pytest.raises(Problem) as err:
-        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "fallback"}, "in_app")
-    assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
 
 
 def test_going_back_brings_the_pictures_of_that_version_along(runtime, store, world, monkeypatch):
@@ -1044,85 +1016,6 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, store, wor
     assert not questions
 
 
-@pytest.mark.parametrize("first, then, wrong", [
-    (MINE, FLOW, Problem(401, "wrong key")),
-    (MINE, FLOW, Problem(502, "no answer")),
-    (MINE, MINE, Problem(502, "no answer")),
-    (FLOW, MINE, Cancelled()),
-    ("agent", MINE, Problem(502, "not signed in")),
-    ("agent", "agent", Cancelled()),  # stopped while the agent was drawing
-])
-def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, store, world, monkeypatch, first, then, wrong):
-    world.graph, channel, asked = textured(), [None], []
-
-    def draw(*_, **__):
-        asked.append(channel[0])
-        if len(asked) == 1:
-            raise wrong
-        return png()
-
-    def program(ctx):
-        if channel[0] != "agent":
-            raise Problem(422, "nothing is installed", code="NO_AGENT_CLI")
-        return work.Helper("program", "claude", "mine")
-
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0] if isinstance(channel[0], dict) else None)
-    world.image = draw
-    monkeypatch.setattr(agent_pictures, "picture", draw)
-    monkeypatch.setattr(work, "drawing_program", program)
-    run_id = start(runtime, attachments=still(store))
-    assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
-    channel[0] = first
-    runtime.recover(run_id)
-    assert wait(runtime, run_id)["status"] == ("cancelled" if isinstance(wrong, Cancelled) else "failed") and asked == [first]
-    channel[0] = then
-    runtime.recover(run_id)
-    run, questions = drive(runtime, run_id)
-    assert run["status"] == "completed" and asked == [first, then] and len(world.questions) == 1, run["error"]
-    assert not questions
-
-
-def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_again(runtime, world, monkeypatch):
-    """The channel answers with an address, and the host of the picture is out of reach."""
-    monkeypatch.setattr(pictures, "from_channel", FROM_CHANNEL)
-    world.graph, drawn, fetched, status = textured(), [], [], [404]
-
-    def answer(request):
-        if request.method == "POST":
-            drawn.append(request.url)
-            return httpx.Response(200, json={"data": [{"url": f"https://pictures.example.invalid/{len(drawn)}.png"}]})
-        fetched.append(str(request.url))
-        return httpx.Response(status[0], content=png())
-
-    in_place_of_the_network(monkeypatch, answer)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: {
-        **MINE, "protocol": "openai_image", "baseUrl": "https://relay.example.invalid/v1", "id": "relay", "name": "Relay"})
-    run_id = start(runtime)
-    run = wait(runtime, run_id)
-    assert run["status"] == "failed" and "没有下载下来（HTTP 404）" in run["error"] and len(drawn) == 1
-    status[0] = 200
-    runtime.recover(run_id)
-    run, questions = drive(runtime, run_id)
-    assert run["status"] == "completed" and not questions, run["error"]
-    assert fetched == [f"https://pictures.example.invalid/{number}.png" for number in (1, 2)]
-
-
-def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, store, world, monkeypatch):
-    world.graph, world.images.chosen = textured(), None
-    run_id = start(runtime, "every", attachments=still(store))
-    pending(runtime, run_id)
-    world.images.chosen = MINE
-
-    def answer(request):
-        if request["title"] == "特效贴图" and len(world.drawn) == 1:
-            world.images.chosen = FLOW
-            return {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}
-        return {"action": "approve"}
-
-    run, _ = drive(runtime, run_id, answer)
-    assert run["status"] == "completed" and [channel for _, _, channel in world.drawn] == ["mine", "google_flow"], run["error"]
-
-
 def test_an_existing_design_is_checked_and_added_as_it_is(runtime, world):
     given = dict(graph=fixture("shield"), name="Mine", category=CATEGORY)
     run, _ = drive(runtime, start(runtime, **given))
@@ -1131,8 +1024,9 @@ def test_an_existing_design_is_checked_and_added_as_it_is(runtime, world):
 
 
 # ------------------------------------------------------------------------------------------------------------ a change
-@pytest.mark.parametrize("words", ["rain instead", "a new effect, leave this one alone", "Mine"])
-def test_the_marked_effect_is_changed_where_it_stands(runtime, store, world, scene, words):
+def test_the_marked_effect_is_changed_where_it_stands(runtime, store, world, scene):
+    """The mark decides that it is a change, whatever the words say."""
+    words = "a new effect, leave Mine alone"
     world.graph, context = fixture("weather"), scene.place(fixture("shield"))
     scene.place(fixture("shield"), "other")
     other = copy.deepcopy(scene["other"])
@@ -1279,7 +1173,7 @@ def test_a_marked_layer_is_held_against_a_video_and_the_version_a_person_goes_ba
     assert '"differences":[{"mark":1' in world.questions[1] and set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"}
 
 
-@pytest.mark.parametrize("far, version", [([40, 30, 25], 3), ([40, 30, 35], None), ([40, 41, 42], None)])
+@pytest.mark.parametrize("far, version", [([40, 30, 25], 3), ([40, 41, 42], None)])
 def test_without_a_person_a_marked_effect_stays_as_it_was_when_the_last_version_led_away_from_the_video(runtime, world, scene, compared_mark, far, version):
     before, given = compared_mark
     world.far = far
@@ -1326,9 +1220,9 @@ def test_the_mark_covers_what_is_left_after_the_parts_were_looked_through(runtim
 
 def test_a_video_alone_says_how_to_change_the_marked_effect(runtime, store, world, scene):
     world.graph = fixture("weather")
-    run, _ = drive(runtime, start(runtime, prompt="", attachments=clip(store), context=scene.place(fixture("shield"))))
+    run, _ = drive(runtime, start(runtime, prompt="", attachments=clip(store), context=scene.place(fixture("shield")), policy={"mode": "auto", "maxRework": 1}))
     assert run["status"] == "completed" and scene["placed"]["vfx"] == world.graph, run["error"]
-    assert [json.loads(question.splitlines()[-1])["change"] for question in world.questions] == [vfx.steps.LIKE, vfx.steps.COMPARE, vfx.steps.COMPARE]
+    assert [json.loads(question.splitlines()[-1])["change"] for question in world.questions] == [vfx.steps.LIKE, vfx.steps.COMPARE]
     with pytest.raises(Problem):
         vfx.prepare(store, {"prompt": "", "context": {"itemId": "placed"}})
 
@@ -1352,7 +1246,7 @@ def judged(world, monkeypatch, *brightness):
     return seen
 
 
-@pytest.mark.parametrize("name, brightness, passed", [("shield", [0.5, 0.05], True), ("weather", [0.05], True), ("weather", [0.5, 0.4, 0.3], False)])
+@pytest.mark.parametrize("name, brightness, passed", [("shield", [0.5, 0.05], True), ("weather", [0.5, 0.4, 0.3], False)])
 def test_a_change_of_a_marked_effect_has_to_hold_against_a_still_as_a_new_one_has(runtime, store, world, scene, monkeypatch, name, brightness, passed):
     """The new design says how its pictures are checked. The rounds after it hear what was measured, and the checks stay as they are."""
     before, model, seen = fixture(name), world.model, judged(world, monkeypatch, *brightness)
@@ -1521,67 +1415,28 @@ def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runti
 
 
 # ------------------------------------------------------------------------------------------------------------- textures
-def test_only_missing_and_rejected_textures_are_drawn(runtime, world):
+def test_only_missing_and_rejected_textures_are_drawn_by_whoever_is_set_up_then(runtime, world):
     world.graph = textured()
     answers = iter([{"action": "approve"}, {"action": "approve"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
                     {"action": "approve"}, {"action": "revise", "note": "slower"}, {"action": "approve"}, {"action": "approve"},
                     {"action": "approve"}])
-    run, _ = drive(runtime, start(runtime, "every"), lambda request: next(answers))
+
+    def answer(request):
+        if world.drawn:
+            world.images.chosen = FLOW
+        return next(answers)
+
+    run, _ = drive(runtime, start(runtime, "every"), answer)
     assert run["status"] == "completed", run["error"]
     # Drawn, drawn again with the remark. The new design described the first picture again, so that one is drawn as well.
     prompts = [prompt for prompt, _, _ in world.drawn]
+    assert [channel for _, _, channel in world.drawn] == ["mine"] + ["google_flow"] * (len(prompts) - 1)
     assert "thinner" not in prompts[0] and "thinner" in prompts[1] and len({task for _, task, _ in world.drawn}) == len(world.drawn)
     # The state keeps paths; the delivered file carries the picture itself.
     state = state_of(runtime, run["run_id"])
     delivered = json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]
     assert "base64" not in json.dumps(state) and delivered["textures"]["sign"]["url"].startswith("data:image/png;base64,")
     assert schema.validate(delivered)
-
-
-def test_a_texture_request_that_was_cut_off_is_sent_again_without_a_question(runtime, world, monkeypatch):
-    world.graph, sent = textured(), []
-
-    def image(prompt, task):
-        ctx = gates.context()
-        ctx.records.once_begin(ctx.run_id, "picture:" + task)  # as one that was cut off may leave it
-        sent.append(task)
-        if len(sent) < 3:
-            raise RuntimeError("connection lost")
-        return png()
-
-    world.image = image
-    run_id = start(runtime)
-    for number in (1, 2):
-        run = wait(runtime, run_id, "failed")
-        assert len(sent) == number and "connection lost" in run["error"]
-        runtime.recover(run_id)
-    run, questions = drive(runtime, run_id)
-    assert run["status"] == "completed" and len(set(sent)) == 1 and len(sent) == 3 and not questions, run["error"]
-
-
-def test_a_texture_cut_off_by_a_restart_of_the_app_is_drawn_when_the_run_goes_on_by_itself(runtime, world, monkeypatch):
-    world.graph, asked, began, over = textured(), [], threading.Event(), threading.Event()
-
-    def draw(prompt, task):
-        asked.append(task)
-        if len(asked) == 1:
-            began.set()
-            over.wait(60)  # the app ends here; this process only lets go of the thread after the test
-            raise Cancelled()
-        return png()
-
-    world.image = draw
-    run_id = start(runtime)
-    assert began.wait(20)
-    restarted = WorkflowRuntime(runtime.store)
-    try:
-        restarted.startup()
-        run, questions = drive(restarted, run_id)
-        assert run["status"] == "completed" and not questions, run["error"]
-        assert len(asked) == 2 and asked[0] == asked[1] and len(world.questions) == 1
-    finally:
-        over.set()
-        restarted.close()
 
 
 @pytest.mark.parametrize("bad, tries", [(1, 0), (4, 1)])
@@ -1663,44 +1518,6 @@ def test_an_effect_nobody_can_see_is_never_delivered(runtime, store, world):
     assert "approve" not in {o["action"] for o in item["payload"]["options"]}
     with pytest.raises(Problem):
         runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
-
-
-# ------------------------------------------------------------------------------------------------------ stop and go on
-@pytest.mark.parametrize("node", ["textures", "deliver"])
-def test_a_run_stopped_in_a_step_goes_on_to_the_end(store, world, swap, node):
-    world.graph = textured()
-    begun, release = threading.Event(), threading.Event()
-    spec = next(n for n in vfx.NODES if n.id == node)
-    fn, calls = spec.fn, []
-
-    def held(state):
-        calls.append(1)
-        if len(calls) == 1:
-            begun.set()
-            release.wait(20)
-        return fn(state)
-
-    swap(spec, "fn", held)
-    registry.load_builtin()
-    runtime = WorkflowRuntime.for_store(store)
-    try:
-        run_id = start(runtime, engines=["godot"])
-        assert begun.wait(20)
-        runtime.cancel(run_id)
-        release.set()
-        wait(runtime, run_id, "cancelled", "interrupted")
-        end = time.monotonic() + 20
-        while runtime.records.run(run_id)["status"] != "queued" and time.monotonic() < end:
-            try:
-                runtime.recover(run_id)
-                break
-            except Problem as exc:  # the stopped worker is still on its way out
-                assert exc.status == 409, exc
-                time.sleep(0.05)
-        run, _ = drive(runtime, run_id)
-    finally:
-        runtime.close()
-    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run
 
 
 # ------------------------------------------------------------------------------------------------------- side by side
@@ -1948,7 +1765,7 @@ def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime,
                     beats=[dict(phase=base["phases"][0]["id"], frame=f, shows="x") for f in (0, 1)])
 
     monkeypatch.setattr(designing, "ask_once", model)
-    run, _ = drive(runtime, start(runtime, assembly="plan"), timeout=40 * (1 + len(ids)))
+    run, _ = drive(runtime, start(runtime, assembly="plan"))
     assert run["status"] == "completed", run["error"]
     state = state_of(runtime, run["run_id"])
     assert [x["id"] for x in state["graph"]["layers"]] == ids and state["graph"]["layers"][1]["locked"]

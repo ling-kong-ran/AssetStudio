@@ -62,26 +62,27 @@ def test_uris_inside_the_job_directory_and_data_uris_pass(store: Store, tmp_path
     gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc(str(exports))), "f")  # asset store counts
 
 
-@pytest.mark.parametrize("image,buffer", [
-    ("../../../outside/secret.png", "model.bin"),
-    ("tex.png", "../../../outside/secret.bin"),
-    ("/etc/passwd", "model.bin"),
-    ("file:///etc/passwd", "model.bin"),
-    ("file://localhost/etc/passwd", "model.bin"),
-    ("tex.png", "%2e%2e/%2e%2e/outside/secret.bin"),
-    ("http://example.invalid/x.png", "model.bin"),
-    ("https://example.invalid/x.png", "model.bin"),
-    ("ftp://example.invalid/x.png", "model.bin"),
-    ("file://server/share/x.png", "model.bin"),
-    *([(uri, "model.bin") for uri in ("C:/Windows/win.ini", "\\\\server\\share\\x.png", "file:///C:/Windows/win.ini")]
-      if os.name == "nt" else []),  # absolute paths on Windows only
-])
-def test_references_outside_are_rejected_in_gltf_and_in_glb(store: Store, image: str, buffer: str) -> None:
-    job = _job(store)
-    for write, name in ((_gltf, "m.gltf"), (_glb, "m.glb"), (_gltf, "disguised.glb")):
-        with pytest.raises(Problem) as err:
-            gltf_guard.check_model_uris(store, write(job / name, _doc(image, buffer)), "params.base_glb_path")
-        assert err.value.code == "PATH_OUTSIDE_JOB_DIR" and "data: URI" in str(err.value)
+def test_references_outside_are_rejected_in_gltf_and_in_glb(store: Store, subtests) -> None:
+    for image, buffer in [
+        ("../../../outside/secret.png", "model.bin"),
+        ("tex.png", "../../../outside/secret.bin"),
+        ("/etc/passwd", "model.bin"),
+        ("file:///etc/passwd", "model.bin"),
+        ("file://localhost/etc/passwd", "model.bin"),
+        ("tex.png", "%2e%2e/%2e%2e/outside/secret.bin"),
+        ("http://example.invalid/x.png", "model.bin"),
+        ("https://example.invalid/x.png", "model.bin"),
+        ("ftp://example.invalid/x.png", "model.bin"),
+        ("file://server/share/x.png", "model.bin"),
+        *([(uri, "model.bin") for uri in ("C:/Windows/win.ini", "\\\\server\\share\\x.png", "file:///C:/Windows/win.ini")]
+          if os.name == "nt" else []),  # absolute paths on Windows only
+    ]:
+        with subtests.test(image=image, buffer=buffer):
+            job = _job(store)
+            for write, name in ((_gltf, "m.gltf"), (_glb, "m.glb"), (_gltf, "disguised.glb")):
+                with pytest.raises(Problem) as err:
+                    gltf_guard.check_model_uris(store, write(job / name, _doc(image, buffer)), "params.base_glb_path")
+                assert err.value.code == "PATH_OUTSIDE_JOB_DIR" and "data: URI" in str(err.value)
 
 
 def test_a_link_and_another_job_do_not_help(store: Store, tmp_path: Path) -> None:

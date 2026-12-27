@@ -77,7 +77,6 @@ OF_A_RUN = {
     "a 3D question": lambda text: engines.model_question(text, cli="codex"),
     "a picture of a program": lambda text: engines.picture_of_a_program(text, cli="codex"),
 }
-CHILD = "only the program itself is ended, and what it has started goes on"
 
 
 @pytest.mark.parametrize("what", OF_A_RUN)

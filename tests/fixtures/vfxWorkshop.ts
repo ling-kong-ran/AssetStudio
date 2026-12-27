@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { presetRow, servePresets, type State } from "./presets";
 import { png } from "./touchupGlb";
 import { design, fields, type DesignName } from "./vfxDesigns";
+import { goTo, openIn } from "./workshop";
 
 // What every browser spec of the VFX workshop does first. The app opens on the 3D model workshop; the VFX workshop is a
 // separately loaded chunk (the first visit is slow on a cold dev server), so the waits here are for conditions, with a
@@ -11,27 +12,16 @@ export const SLOW = 60_000;
 
 export { expect };
 
-/** Switches to one of the places of the app. The navigation is redrawn while the app loads (the language file, the lazy
- *  workshop), so this clicks until it took. */
-async function openPlace(page: Page, name: string) {
-  const nav = page.getByRole("button", { name, exact: true });
-  await expect(async () => {
-    await nav.click({ timeout: 20_000 });
-    await expect(nav).toHaveAttribute("aria-current", "page", { timeout: 10_000 });
-  }).toPass({ timeout: SLOW * 2 });
-}
-
 /** Switches to the director, and opens the app first when it is not open yet. */
 export async function openDirector(page: Page) {
   if (page.url() === "about:blank") await page.goto("/");
-  await openPlace(page, "场景导演台");
+  await goTo(page, "场景导演台");
   await expect(page.locator(".dr.sd .timeline")).toBeVisible({ timeout: SLOW * 2 });
 }
 
 /** Opens the app and switches to the VFX workshop (nav entry: text 特效, accessible name 特效工坊). */
 export async function openWorkshop(page: Page) {
-  await page.goto("/");
-  await openPlace(page, "特效工坊");
+  await openIn(page, "特效工坊");
   await expect(page.getByRole("heading", { name: "特效预览" })).toBeVisible({ timeout: SLOW });
   await expect(composer(page)).toBeVisible({ timeout: SLOW });
 }

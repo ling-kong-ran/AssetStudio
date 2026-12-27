@@ -87,17 +87,6 @@ test("不能接着做的运行不算进行中：有别的在做就看别的，�
   await expect(steps).toContainText("制作");
 });
 
-test("审批方式按工作流保存", async ({ page }) => {
-  const fake = new Fake(STANDARD);
-  await open(page, fake, "特效工坊");
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("button", { name: "审批与通知", exact: true }).click();
-  const win = page.locator('.sw-window[data-pane="approvals"]');
-  await win.getByLabel("特效 的审批方式").selectOption("every");
-  await win.getByRole("button", { name: "保存", exact: true }).click();
-  await expect.poll(() => fake.defaults.workflows["vfx.standard"]).toBe("every");
-});
-
 const bar = (page: Page) => page.locator(".wf-stepper");
 const chart = (page: Page) => page.getByRole("region", { name: "流程图" });
 /** The flow chart of the workshop, opened from the step bar over its stage. */

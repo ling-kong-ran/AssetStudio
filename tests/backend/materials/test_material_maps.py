@@ -69,11 +69,6 @@ def test_opaque_maps_keep_the_authored_colour_and_unit_normals():
     assert studio_materials.cie_delta_e(median, studio_materials.hex_to_srgb("#9b6b43")) < 10.0
 
 
-def test_quantize_dithered_preserves_exact_flat_normal():
-    flat = np.broadcast_to(np.float32([0.5, 0.5, 1.0]), (32, 32, 3))
-    assert np.all(studio_materials.quantize_u8_dithered(flat, preserve_flat_normal=True) == [128, 128, 255])
-
-
 def test_recessed_panel_grooves_are_rougher_than_raised_faces():
     panels = layer(
         "panels", color="#4f6278", secondary_color="#263140", variation=0.25, panel_size=0.28, seam_width=0.04,

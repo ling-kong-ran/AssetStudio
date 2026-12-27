@@ -75,14 +75,15 @@ def _network_forbidden(*args, **kwargs):
 
 # --------------------------------------------------------------------------- version parsing / comparison
 
-@pytest.mark.parametrize("kind, text, version", [
-    ("blender", "4.5.17 LTS", "4.5.17"), ("blender", "5.2", "5.2"),
-    ("godot", "4.7.2.stable.official.0123abcd", "4.7.2"), ("godot", "4.8.stable.official.deadbeef", "4.8"),
-    ("godot", "4.8.beta1.official.deadbeef", "4.8-beta1"),
-    ("unity", "6000.3.27f1", "6000.3.27f1"), ("unity", "2022.3.62f3c1", "2022.3.62f3"), ("unreal", "5.8.3", "5.8.3"),
-])
-def test_every_editor_writes_its_version_its_own_way(kind, text, version):
-    assert normalize_version(text, kind) == version
+def test_every_editor_writes_its_version_its_own_way(subtests):
+    for kind, text, version in [
+        ("blender", "4.5.17 LTS", "4.5.17"), ("blender", "5.2", "5.2"),
+        ("godot", "4.7.2.stable.official.0123abcd", "4.7.2"), ("godot", "4.8.stable.official.deadbeef", "4.8"),
+        ("godot", "4.8.beta1.official.deadbeef", "4.8-beta1"),
+        ("unity", "6000.3.27f1", "6000.3.27f1"), ("unity", "2022.3.62f3c1", "2022.3.62f3"), ("unreal", "5.8.3", "5.8.3"),
+    ]:
+        with subtests.test(kind=kind, text=text):
+            assert normalize_version(text, kind) == version
 
 
 def test_versions_are_ordered_by_number_and_stage():
@@ -449,17 +450,20 @@ def _extract(archive: Path, cancel: threading.Event | None = None) -> Path:
     return archive.parent / "out"
 
 
-@pytest.mark.parametrize("archive, name, content, kind", [
-    *[("a.zip", name, b"x", FILE) for name in ("../escape.txt", "a/../../escape.txt", "/abs/escape.txt", "C:/escape.txt", "..\\escape.txt")],
-    *[("a.tar.xz", name, b"x", FILE) for name in ("../escape.txt", "/etc/escape.txt")],
-    ("a.zip", "link", "../../etc/passwd", LINK), ("a.tar.xz", "link", "../../outside", LINK), ("a.tar.xz", "pipe", b"", PIPE),
-    ("a.zip", "big", b"x" * 5000, FILE), ("a.tar.xz", "big", b"x" * 5000, FILE),
-])
-def test_an_archive_that_reaches_outside_or_does_not_fit_on_the_disk_is_refused(tmp_path, monkeypatch, archive, name, content, kind):
+def test_an_archive_that_reaches_outside_or_does_not_fit_on_the_disk_is_refused(tmp_path, monkeypatch, subtests):
     monkeypatch.setattr(shutil, "disk_usage", lambda _folder: SimpleNamespace(free=1000))
-    with pytest.raises(Problem):
-        _extract(_archive(tmp_path / archive, [(name, content, kind, 0o644)]))
-    assert not (tmp_path / "escape.txt").exists()
+    for i, (archive, name, content, kind) in enumerate([
+        *[("a.zip", name, b"x", FILE) for name in ("../escape.txt", "a/../../escape.txt", "/abs/escape.txt", "C:/escape.txt", "..\\escape.txt")],
+        *[("a.tar.xz", name, b"x", FILE) for name in ("../escape.txt", "/etc/escape.txt")],
+        ("a.zip", "link", "../../etc/passwd", LINK), ("a.tar.xz", "link", "../../outside", LINK), ("a.tar.xz", "pipe", b"", PIPE),
+        ("a.zip", "big", b"x" * 5000, FILE), ("a.tar.xz", "big", b"x" * 5000, FILE),
+    ]):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        with subtests.test(archive=archive, name=name, kind=kind):
+            with pytest.raises(Problem):
+                _extract(_archive(folder / archive, [(name, content, kind, 0o644)]))
+            assert not (folder / "escape.txt").exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no executable bit, and links need a special right there")

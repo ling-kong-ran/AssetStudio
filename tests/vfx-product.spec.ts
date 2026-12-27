@@ -6,7 +6,7 @@ import { composer, expect, openDesign, openWorkshop, serveRuns, SLOW } from "./f
 
 test.use({ locale: "zh-CN" });
 
-test("修改特效：在工坊里跟着运行，查询失败两次也照常给出结果；解除关联后按全新创建发送", async ({ page }) => {
+test("修改特效：在工坊里跟着运行，查询失败两次也照常给出结果；解除关联后按全新创建发送，没做成时说明原因并给出重试", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const runs = await serveRuns(page);
@@ -40,21 +40,11 @@ test("修改特效：在工坊里跟着运行，查询失败两次也照常给�
   await composer(page).press("Enter");
   await expect.poll(() => runs.started.length).toBe(2);
   expect(runs.started[1]).toEqual({ workflow: "vfx.standard", title: "青色传送门，循环", input: { prompt: "青色传送门，循环", attachments: [] } });
-  expect(errors).toEqual([]);
-});
-
-test("修改失败时说明原因并给出重试", async ({ page }) => {
-  const runs = await serveRuns(page);
-  await openWorkshop(page);
-  await openDesign(page, "shield", "测试护盾");
-  await expect(page.getByRole("button", { name: "选中轨道 测试护盾", exact: true })).toBeVisible();
-  await composer(page).fill("提高外圈亮度");
-  await composer(page).press("Enter");
-  await expect.poll(() => runs.started.length).toBe(1);
   runs.finish({ error: "测试 Agent 没有响应" });
   await expect(page.getByText("测试 Agent 没有响应").first()).toBeVisible({ timeout: SLOW });
   await expect(page.getByRole("button", { name: "重试", exact: true })).toBeEnabled();
   await expect(composer(page)).toBeEnabled();
+  expect(errors).toEqual([]);
 });
 
 test("只放参考视频不写字也能开始：附件显示封面和时长，后台拆出各时刻", async ({ page }) => {

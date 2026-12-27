@@ -63,14 +63,15 @@ def test_the_estimate_sees_the_model_it_is_about(store: Store, tmp_path: Path, m
 
 
 @pytest.mark.parametrize("wrong", [{"category": "castle"}, {"maxTriangles": 20}, {"lodLevels": [1.0, "half"]}, {"lodLevels": []}])
-def test_a_budget_that_cannot_be_used_goes_back_with_the_reason(store: Store, tmp_path: Path, wrong: dict) -> None:
+def test_a_budget_that_cannot_be_used_is_refused_with_the_reason(store: Store, monkeypatch, wrong: dict) -> None:
     field, = wrong
     good = {"maxTriangles": 1500, "category": "architecture", "lodLevels": [1.0, 0.5]}
-    chosen_script(store, tmp_path, "Corrected", f"""\
-        import json, sys
-        good = {good!r}
-        told = '"{field}" must be' in " ".join(sys.argv)
-        print(json.dumps(good if told else {{**good, **{wrong!r}}}))
-        """)
+
+    def ask(ctx, instruction, check, **_):
+        with pytest.raises(ValueError, match=f'"{field}" must be'):
+            check({**good, **wrong})
+        return SimpleNamespace(value=check(good))
+
+    monkeypatch.setattr(triangle_budget.ai, "ask", ask)
     estimate = triangle_budget.estimate(store, prompt="a tower")
     assert {name: estimate[name] for name in good} == good

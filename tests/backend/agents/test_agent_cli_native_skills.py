@@ -348,19 +348,18 @@ def test_the_copied_files_and_the_tools_give_the_same_text_and_only_the_tools_br
     assert row["deliveredCount"] == 0, "a copied file is no delivery"
 
 
-@pytest.mark.parametrize("text", [
-    "# My own way\n",
-    f"---\nname: {SCENE}\n---\n# My own way\n",
-    f"---\nname: {SCENE}\ndescription:\n---\n# My own way\n",
-    "---\ndescription: Mine.\n---\n# My own way\n",
-    "---\nname: my-scenes\ndescription: Mine.\n---\n# My own way\n",
-    f"\n---\nname: {SCENE}\ndescription: Mine.\n---\n# My own way\n",
-])
-def test_an_edit_by_which_no_agent_would_find_the_skill_is_not_saved(store: Store, job: Path, text: str) -> None:
-    with pytest.raises(Problem) as refused:
-        skill_store.save_override(store, SCENE, "SKILL", text)
-    assert (refused.value.status, refused.value.code) == (422, "SKILL_FRONT_MATTER") and f"name: {SCENE}" in str(refused.value)
-    assert skill_store.get_override(store, SCENE, "SKILL") is None
+def test_an_edit_by_which_no_agent_would_find_the_skill_is_not_saved(store: Store, job: Path, subtests) -> None:
+    for text in ("# My own way\n",
+                 f"---\nname: {SCENE}\n---\n# My own way\n",
+                 f"---\nname: {SCENE}\ndescription:\n---\n# My own way\n",
+                 "---\ndescription: Mine.\n---\n# My own way\n",
+                 "---\nname: my-scenes\ndescription: Mine.\n---\n# My own way\n",
+                 f"\n---\nname: {SCENE}\ndescription: Mine.\n---\n# My own way\n"):
+        with subtests.test(text=text):
+            with pytest.raises(Problem) as refused:
+                skill_store.save_override(store, SCENE, "SKILL", text)
+            assert (refused.value.status, refused.value.code) == (422, "SKILL_FRONT_MATTER") and f"name: {SCENE}" in str(refused.value)
+            assert skill_store.get_override(store, SCENE, "SKILL") is None
     # Any other description is the person's to write, and other chapters need none.
     mine = f"---\nname: {SCENE}\ndescription: Mine.\n---\n# My own way\n"
     skill_store.save_override(store, SCENE, "SKILL", mine)

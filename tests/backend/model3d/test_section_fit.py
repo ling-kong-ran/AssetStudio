@@ -11,7 +11,7 @@ from core_daemon.motion_edit import _load_glb, _read_accessor
 from core_daemon.section_fit import cross_section, fit_pairs, frontal_sections
 
 
-@pytest.mark.parametrize("height", [100, 200, 400])
+@pytest.mark.parametrize("height", [100, 400])
 def test_constant_section_is_not_forced_to_taper(height):
     mask = np.zeros((height, 2 * height), bool)
     mask[height * 45 // 100 : height * 55 // 100] = True

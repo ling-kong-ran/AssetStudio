@@ -71,20 +71,21 @@ def test_a_computer_without_a_graphics_card_gets_the_same_design_and_a_warning(m
         assert not out[""]["warned"] and [("no adapter" in n) for n in out["no adapter"]["warned"]] == [True] * warned
 
 
-@pytest.mark.parametrize("shapes,columns", [
-    ([(960, 270)] * 16, 2), ([(1280, 720)] * 16, 3), ([(720, 1280)] * 16, 6), ([(500, 500)], 1), ([(640, 360)] * 2, 1)])
-def test_a_sheet_shows_every_picture_as_large_as_it_allows(shapes, columns):
-    colours, pictures = [(255, 0, 0), (0, 255, 0), (0, 0, 255)], []
-    for i, size in enumerate(shapes):
-        data = io.BytesIO()
-        Image.new("RGB", size, colours[i % 3]).save(data, "PNG")
-        pictures.append(designing.Picture("x", data.getvalue()))
-    with Image.open(io.BytesIO(designing.sheet(pictures))) as im:
-        assert max(im.size) <= designing.SHEET
-        assert round(designing._columns(shapes, designing.SHEET)[0]) == columns
-        areas = [(np.asarray(im.convert("RGB")) == colour).all(-1).mean() for colour in colours[:len(shapes)]]
-    assert min(areas) > 0 and (len(shapes) < 3 or sum(areas) > 0.6)
-    assert designing.sheet([]) is None
+def test_a_sheet_shows_every_picture_as_large_as_it_allows(subtests):
+    for shapes, columns in [
+        ([(960, 270)] * 16, 2), ([(1280, 720)] * 16, 3), ([(720, 1280)] * 16, 6), ([(500, 500)], 1), ([(640, 360)] * 2, 1)]:
+        with subtests.test(shapes=shapes[0], count=len(shapes)):
+            colours, pictures = [(255, 0, 0), (0, 255, 0), (0, 0, 255)], []
+            for i, size in enumerate(shapes):
+                data = io.BytesIO()
+                Image.new("RGB", size, colours[i % 3]).save(data, "PNG")
+                pictures.append(designing.Picture("x", data.getvalue()))
+            with Image.open(io.BytesIO(designing.sheet(pictures))) as im:
+                assert max(im.size) <= designing.SHEET
+                assert round(designing._columns(shapes, designing.SHEET)[0]) == columns
+                areas = [(np.asarray(im.convert("RGB")) == colour).all(-1).mean() for colour in colours[:len(shapes)]]
+            assert min(areas) > 0 and (len(shapes) < 3 or sum(areas) > 0.6)
+            assert designing.sheet([]) is None
 
 
 def test_the_result_follows_the_answer_and_never_the_words():

@@ -215,14 +215,14 @@ def test_the_graph_has_the_steps_ways_and_stops_of_the_package():
     assert defn.graphs["page"].output({"_result": {"score": 3}}) == {"score": 3} and defn.graphs["main"].output is None
 
 
-@pytest.mark.parametrize("kind", sorted(reader.APP.kinds))
-def test_a_kind_that_cannot_run_yet_is_refused_by_name(kind):
-    kinds = fx.Acting().product
-    front = public(fx.read_sample())
-    lame = dataclasses.replace(kinds, kinds={**kinds.kinds, kind: dataclasses.replace(kinds.kinds[kind], run=None, question=None)})
-    with pytest.raises(Problem) as refused:
-        build.definition(front, id=ID, label="Guide", version=1, opened=lambda: None, product=lame)
-    assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN" and f"kind {kind}" in str(refused.value)
+def test_a_kind_that_cannot_run_yet_is_refused_by_name(subtests):
+    kinds, front = fx.Acting().product, public(fx.read_sample())
+    for kind in reader.APP.kinds:
+        lame = dataclasses.replace(kinds, kinds={**kinds.kinds, kind: dataclasses.replace(kinds.kinds[kind], run=None, question=None)})
+        with subtests.test(kind=kind):
+            with pytest.raises(Problem) as refused:
+                build.definition(front, id=ID, label="Guide", version=1, opened=lambda: None, product=lame)
+            assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN" and f"kind {kind}" in str(refused.value)
 
 
 @pytest.mark.parametrize("version, code", [(2, "WORKFLOW_NEEDS_UPDATE"), (0, "WORKFLOW_BEING_UPDATED")])
@@ -502,23 +502,21 @@ def test_steps_of_the_loader_run_before_those_of_the_package(guide):
     assert "most" not in one.state()["input"]
 
 
-@pytest.mark.parametrize("form, field, reason", [
-    ({"binding": "glued"}, "binding", "one of folded, ring"), ({"entries": 9}, "entries", "above maximum 4"), ({"request": ""}, "request", "below minLength 1"),
-    ({"colour": "red"}, "colour", "no such field"), ({"spoken": None}, "spoken", "it is null"),
-    ({"references": ["/etc/passwd"]}, "references", "a picture"), ({"stand": "glb-1"}, "stand", "context.assetId"),
-])
-def test_a_form_that_is_filled_in_wrong_is_refused_before_the_run(guide, form, field, reason):
+def test_a_form_that_is_filled_in_wrong_is_refused_before_the_run(guide, subtests):
     one = guide()
-    with pytest.raises(Problem) as refused:
-        one.start(**form)
-    assert refused.value.code == "WORKFLOW_FORM" and reason in refused.value.extra["fields"][field]
-
-
-def test_a_field_without_a_default_has_to_be_filled_in(guide):
-    one = guide()
+    for form, field, reason in (
+        ({"binding": "glued"}, "binding", "one of folded, ring"), ({"entries": 9}, "entries", "above maximum 4"), ({"request": ""}, "request", "below minLength 1"),
+        ({"colour": "red"}, "colour", "no such field"), ({"spoken": None}, "spoken", "it is null"),
+        ({"references": ["/etc/passwd"]}, "references", "a picture"), ({"stand": "glb-1"}, "stand", "context.assetId"),
+    ):
+        with subtests.test(form=form):
+            with pytest.raises(Problem) as refused:
+                one.start(**form)
+            assert refused.value.code == "WORKFLOW_FORM" and reason in refused.value.extra["fields"][field]
     with pytest.raises(Problem) as refused:
         one.rt.start(ID, {"request": "x"})
-    assert set(refused.value.extra["fields"]) == {"binding", "spoken"}
+    assert set(refused.value.extra["fields"]) == {"binding", "spoken"}, "these have no default"
+    assert not one.rt.records.runs(limit=9)
 
 
 def test_a_picture_of_the_person_is_kept_and_one_from_elsewhere_refused(guide, tmp_path):

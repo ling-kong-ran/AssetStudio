@@ -14,14 +14,11 @@ const rows = (): { id: string; name: string; limits: Row[] }[] => [
     { id: "format.texture_side", name: "贴图的边长", value: 16384, standard: 16384, unit: "像素", why: "显卡和游戏引擎打不开更大的贴图", whole: true, fixed: true }] },
 ];
 
-async function open(page: Page, { locale = "zh-CN", theme = "dark", unreadable = null as string | null, broken = false } = {}) {
+async function open(page: Page, { locale = "zh-CN", unreadable = null as string | null, broken = false } = {}) {
   const groups = rows();
   const sent: { id: string; value: number | null }[] = [];
   const state = { broken };
-  await page.addInitScript(([loc, look]) => {
-    localStorage.setItem("asset-studio.theme", look);
-    localStorage.setItem("assetstudio.locale", loc);
-  }, [locale, theme]);
+  await page.addInitScript((loc) => localStorage.setItem("assetstudio.locale", loc), locale);
   await page.route("**/__studio/api/production/limits", (r) => state.broken
     ? r.fulfill({ status: 500, json: { detail: "读不出来" } }) : r.fulfill({ json: { groups, unreadable } }));
   await page.route("**/__studio/api/production/limits/*", async (r) => {
@@ -56,23 +53,16 @@ test("改一项：离开输入框就保存，可以恢复默认，由格式决�
   expect(sent).toEqual([{ id: "wait.blender", value: 12.5 }, { id: "wait.blender", value: null }]);
   await expect(pane.getByText("16384 像素")).toBeVisible();
   await expect(pane.getByLabel("贴图的边长")).toHaveCount(0);
-  if (process.env.WF_SHOTS) {
-    await blender.fill("20");
-    await blender.press("Enter");
-    await expect(pane.getByText("改过 1 项")).toBeVisible();
-    await page.screenshot({ path: `${process.env.WF_SHOTS}/limits-dark.png` });
-  }
 });
 
 test("不能用的数写明原因，填的内容还在", async ({ page }) => {
-  const { pane } = await open(page, { theme: "light", unreadable: "改过的限制读不出来（limits.json：不是数字），现在按默认值执行。" });
+  const { pane } = await open(page, { unreadable: "改过的限制读不出来（limits.json：不是数字），现在按默认值执行。" });
   await expect(pane.getByText("现在按默认值执行", { exact: false })).toBeVisible();
   const blender = pane.getByLabel("Blender 的一个步骤");
   await blender.fill("0");
   await blender.press("Enter");
   await expect(pane.getByRole("alert")).toHaveText("要填大于 0 的数");
   await expect(blender).toHaveValue("0");
-  if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/limits-light.png` });
   await blender.fill("6");
   await blender.press("Enter");
   await expect(pane.getByRole("alert")).toHaveCount(0);
@@ -94,5 +84,4 @@ test("长的语言里不溢出", async ({ page }) => {
   expect(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const widths = await pane.locator(".nf").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width));
   expect(new Set(widths).size, `${widths}`).toBe(1); // whatever the unit is
-  if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/limits-de.png` });
 });

@@ -55,38 +55,39 @@ def level(audio, start, end):
 
 
 # ------------------------------------------------------------------------------------------------------------- format
-@pytest.mark.parametrize("design, path, value, place", [
-    (PLATE, "loudness", 3, "design.loudness"),
-    (PLATE, "colour", "warm", "design"),
-    (PLATE, "marks.0.t", 0.9, "design.marks[0].t"),
-    (PLATE, "layers.1.name", "plate", "design.layers[1].name"),
-    (PLATE, "layers.1.name", "drum \ud83e", "design.layers[1].name"),
-    (PLATE, "layers.0.start", 0.8, "design.layers[0].start"),
-    (PLATE, "layers.1.seconds", 0.9, "design.layers[1].seconds"),
-    (PLATE, "layers.0.source.rate", 3, "design.layers[0].source"),
-    (PLATE, "layers.0.source.modes", ..., "design.layers[0].source"),
-    (PLATE, "layers.0.source.uneven", 1, "design.layers[0].source.uneven"),
-    (PLATE, "layers.0.source.events.1.t", 0.79, "design.layers[0].source.events[1].t"),
-    (PIPE, "layers.0.source.partials", [{"ratio": 1, "gain": 0}], "design.layers[0].source"),
-    (PIPE, "layers.0.source.type", "strings", "design.layers[0].source"),
-    (PIPE, "layers.0.gain", [[0, 0], [0.5, -6], [0.5, 0]], "design.layers[0].gain"),
-    (PIPE, "layers.0.moves.0", {"rate": 5, "shape": "sine"}, "design.layers[0].moves[0]"),
-    (PIPE, "layers.0.moves.0", {"rate": 5, "shape": "sine", "filter": 3}, "design.layers[0].moves[0].filter"),
-    (PIPE, "layers.1.moves", [{"rate": 5, "shape": "sine", "pitch": 3}], "design.layers[1].moves[0].pitch"),
-    (PIPE, "layers.0.moves.0.together", "gust", "design.layers[0].moves[0].together"),
-    (PIPE, "layers.1.filters", [{"type": "low", "freq": 900, "gain": 3}], "design.layers[1].filters[0].gain"),
-    (PIPE, "layers.1.filters", [{"type": "peak", "freq": 900}], "design.layers[1].filters[0].gain"),
-    (PIPE, "layers.0.source", {"type": "clip", "clip": "rain", "from": 0, "to": 1}, "design.layers[0].source.clip"),
-    (PIPE, "layers.0.source", {"type": "clip", "clip": "tape", "from": 0, "to": 3}, "design.layers[0].source"),
-    (STREAM, "layers.1.gain", [[0, 0], [1, -6]], "design.layers[1].gain"),
-    (STREAM, "layers.0.attack", 20, "design.layers[0].attack"),
-    (STREAM, "layers.2.source.partials.0.fade", 1, "design.layers[2].source.partials"),
-])
-def test_what_does_not_fit_is_refused_at_its_place(design, path, value, place):
-    known = {"tape": {"seconds": 2.0}}
-    assert not schema.problems(design, known)
-    found = [str(problem) for problem in schema.problems(changed(design, path, value), known)]
-    assert found and all(text.startswith(place) for text in found), found
+def test_what_does_not_fit_is_refused_at_its_place(subtests):
+    for design, path, value, place in [
+        (PLATE, "loudness", 3, "design.loudness"),
+        (PLATE, "colour", "warm", "design"),
+        (PLATE, "marks.0.t", 0.9, "design.marks[0].t"),
+        (PLATE, "layers.1.name", "plate", "design.layers[1].name"),
+        (PLATE, "layers.1.name", "drum \ud83e", "design.layers[1].name"),
+        (PLATE, "layers.0.start", 0.8, "design.layers[0].start"),
+        (PLATE, "layers.1.seconds", 0.9, "design.layers[1].seconds"),
+        (PLATE, "layers.0.source.rate", 3, "design.layers[0].source"),
+        (PLATE, "layers.0.source.modes", ..., "design.layers[0].source"),
+        (PLATE, "layers.0.source.uneven", 1, "design.layers[0].source.uneven"),
+        (PLATE, "layers.0.source.events.1.t", 0.79, "design.layers[0].source.events[1].t"),
+        (PIPE, "layers.0.source.partials", [{"ratio": 1, "gain": 0}], "design.layers[0].source"),
+        (PIPE, "layers.0.source.type", "strings", "design.layers[0].source"),
+        (PIPE, "layers.0.gain", [[0, 0], [0.5, -6], [0.5, 0]], "design.layers[0].gain"),
+        (PIPE, "layers.0.moves.0", {"rate": 5, "shape": "sine"}, "design.layers[0].moves[0]"),
+        (PIPE, "layers.0.moves.0", {"rate": 5, "shape": "sine", "filter": 3}, "design.layers[0].moves[0].filter"),
+        (PIPE, "layers.1.moves", [{"rate": 5, "shape": "sine", "pitch": 3}], "design.layers[1].moves[0].pitch"),
+        (PIPE, "layers.0.moves.0.together", "gust", "design.layers[0].moves[0].together"),
+        (PIPE, "layers.1.filters", [{"type": "low", "freq": 900, "gain": 3}], "design.layers[1].filters[0].gain"),
+        (PIPE, "layers.1.filters", [{"type": "peak", "freq": 900}], "design.layers[1].filters[0].gain"),
+        (PIPE, "layers.0.source", {"type": "clip", "clip": "rain", "from": 0, "to": 1}, "design.layers[0].source.clip"),
+        (PIPE, "layers.0.source", {"type": "clip", "clip": "tape", "from": 0, "to": 3}, "design.layers[0].source"),
+        (STREAM, "layers.1.gain", [[0, 0], [1, -6]], "design.layers[1].gain"),
+        (STREAM, "layers.0.attack", 20, "design.layers[0].attack"),
+        (STREAM, "layers.2.source.partials.0.fade", 1, "design.layers[2].source.partials"),
+    ]:
+        with subtests.test(path=path, value=value):
+            known = {"tape": {"seconds": 2.0}}
+            assert not schema.problems(design, known)
+            found = [str(problem) for problem in schema.problems(changed(design, path, value), known)]
+            assert found and all(text.startswith(place) for text in found), found
 
 
 def test_every_fault_is_told_at_once_and_what_is_no_design_too():

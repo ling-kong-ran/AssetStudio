@@ -50,6 +50,7 @@ def job(request, tmp_path):
     return store, path, write, read
 
 
+@pytest.mark.parametrize("job", ["agent", "production"], indirect=True)  # the other two write in one of these ways
 def test_a_job_is_read_while_it_is_being_written(job):
     store, path, write, read = job
     end, wrong, done = time.time() + 1.5, [], {"write": 0, "read": 0, "list": 0}

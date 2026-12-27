@@ -68,15 +68,16 @@ def test_paid_content_is_exported_for_good_and_carries_the_account_code(tmp_path
         assert grant.report_line() == "Licence: may be used in commercial projects, for good"
 
 
-@pytest.mark.parametrize("answer", [*({"assets": [{"assetId": "paid-1"}], **code} for code in
-                                      ({}, {"accountCode": None}, {"accountCode": ""}, {"accountCode": "  "}, {"accountCode": 7})),
-                                    {}, {"accountCode": "A-1"}, {"assets": None, "accountCode": "A-1"}])
-def test_an_answer_without_the_paid_content_or_the_account_code_exports_nothing(tmp_path, monkeypatch, answer):
+def test_an_answer_without_the_paid_content_or_the_account_code_exports_nothing(tmp_path, monkeypatch, subtests):
     """It would be the mark of own work."""
-    paid_answer(monkeypatch, **answer)
-    with pytest.raises(Problem) as refused:
-        paid_export.authorize_export(Store(tmp_path / "data"), target="glb", preset_ids=["paid-1"])
-    assert (refused.value.status, refused.value.code) == (502, "CLOUD_ERROR")
+    for answer in [*({"assets": [{"assetId": "paid-1"}], **code} for code in
+                                          ({}, {"accountCode": None}, {"accountCode": ""}, {"accountCode": "  "}, {"accountCode": 7})),
+                                        {}, {"accountCode": "A-1"}, {"assets": None, "accountCode": "A-1"}]:
+        with subtests.test(answer=answer):
+            paid_answer(monkeypatch, **answer)
+            with pytest.raises(Problem) as refused:
+                paid_export.authorize_export(Store(tmp_path / "data"), target="glb", preset_ids=["paid-1"])
+            assert (refused.value.status, refused.value.code) == (502, "CLOUD_ERROR")
 
 
 def test_what_the_cloud_finds_free_by_now_is_exported_without_an_account_code(tmp_path, monkeypatch):

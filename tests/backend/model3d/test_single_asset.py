@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from component_fixtures import small_uv_pictures
 from fastapi.testclient import TestClient
 from dialogue_channel import answers
 from image_channel import MINE, channel, flow, flow_model, painter
@@ -34,6 +35,7 @@ from scripts.blind_asset_benchmark import evaluate, prepare
 def studio(tmp_path, monkeypatch):
     # A machine with no dialogue model and no agent command line, whatever the developer has installed.
     installed(monkeypatch)
+    small_uv_pictures(monkeypatch)
     image = Image.new("RGB", (128, 128), "white")
     ImageDraw.Draw(image).rectangle((12, 48, 116, 80), fill="#4f80a3")
     src = tmp_path / "input.png"
@@ -157,9 +159,7 @@ def test_views_hint_names_what_the_product_changed(studio, tmp_path):
         {"time_budget_seconds": True},
         {"triangle_budget": -1},
         {"articulated": "yes"},
-        {"ref_4view_path": "extra"},
-        {"views": "maybe"},
-        {"prior": "trellis"},
+        {"another": "key"},
     ],
 )
 def test_validation(studio, bad):
@@ -432,7 +432,8 @@ def test_measured_build_traces_paints_and_delivers(studio, monkeypatch, tmp_path
     call = _tool(store)
 
     job = call(action="create_asset", name="Crate", params=dict(config, quality="quick"))["data"]
-    ready = call(action="asset_views", job_id=job["id"], params={"sheet_path": _sheet(tmp_path / "sheet.png")})
+    # A small thing gets small textures: a quarter of the size is a sixteenth of the bake.
+    ready = call(action="asset_views", job_id=job["id"], params={"sheet_path": _sheet(tmp_path / "sheet.png"), "size": 0.25})
     assert ready["ok"] and "rulersPath" in ready["nextHint"]
     # The agent's own job directory: script_path is only read from there.
     script = store.root / "agent_model_jobs" / "mdl_crate" / "crate.py"
@@ -445,7 +446,7 @@ def test_measured_build_traces_paints_and_delivers(studio, monkeypatch, tmp_path
         "body.form(paint, Z, front=(-w, 0, w, h * .7), side=(-d, 0, d, h * .7), power=10, steps=6, n=16)\n"
         "lid = Part('Lid', (0, d / 2, h * .7))\n"
         "lid.trace(paint, 'front', depth=(-d / 2, d / 2), box=(-w, h * .7, w, h))\n"
-        "finish(texture_size=512)\n",
+        "finish(texture_size=256)\n",
         "utf8",
     )
     # First preview without authored materials returns per-part measurements and blocks delivery
@@ -658,13 +659,6 @@ def test_the_panel_always_gets_a_review_with_its_reason(studio, monkeypatch, tmp
     assert "网格检查" in blocked["review"]["reason"] and "轮廓" in short["review"]["reason"]
 
 
-def test_worth_reviewing_needs_no_blockers_and_matching_outlines():
-    worth = single_asset._worth_reviewing
-    assert worth({"blockers": [], "turnaround": {"ready": True}})
-    assert not worth({"blockers": ["x"], "turnaround": {"ready": True}})
-    assert not worth({"blockers": [], "turnaround": {"ready": False}})
-
-
 def _hint(store, key, tmp_path, number):
     real, model = single_asset.run, tmp_path / "box.glb"
     with pytest.MonkeyPatch.context() as patch:
@@ -804,9 +798,9 @@ def _turnaround(store, key):
     return single_asset.run(store, "asset_status", key, {})["turnaround"]
 
 
-@pytest.mark.parametrize("failure", [Problem(504, "read timed out"), Problem(402, "read timed out")])
-def test_a_drawing_without_an_answer_is_drawn_by_the_next_call(studio, monkeypatch, tmp_path, failure):
+def test_a_drawing_without_an_answer_is_drawn_by_the_next_call(studio, monkeypatch, tmp_path):
     store, config = studio
+    failure = Problem(504, "read timed out")
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     asked = channel(monkeypatch, [failure, failure, _sheet(tmp_path / "drawn.png")])
     for number in (1, 2):
@@ -905,9 +899,9 @@ def _flow_job(studio, monkeypatch, tmp_path, quality="quick"):
     seen = flow(monkeypatch, store, _sheet(tmp_path / "drawn.png"))
     key = single_asset.create(store, dict(config, quality=quality))["id"]
 
-    def views(**params):
+    def views():
         try:
-            single_asset.run(store, "asset_views", key, {"generate": True, **params})
+            single_asset.run(store, "asset_views", key, {"generate": True})
         except Problem as exc:
             return exc.code
 
@@ -926,28 +920,15 @@ def test_a_retry_takes_the_picture_flow_has_by_then(studio, monkeypatch, tmp_pat
     assert seen.submitted == 1 and _turnaround(store, key)["status"] == "ready"
 
 
-@pytest.mark.parametrize("ending", [
-    "outcome_unknown", "ambiguous_result", "account_changed", "platform_restricted", BrowserError("net::ERR_NETWORK_CHANGED")])
+@pytest.mark.parametrize("ending", ["outcome_unknown", BrowserError("net::ERR_NETWORK_CHANGED")])
 def test_a_retry_draws_what_flow_does_not_have(studio, monkeypatch, tmp_path, ending):
     store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
     seen.loses = "outcome_unknown"
     assert views() == "FLOW_OUTCOME_UNKNOWN" and seen.submitted == 1
-    if ending == "account_changed":
-        seen.account, seen.loses = "somebody else", None
-    else:
-        seen.loses = ending
-        assert views().startswith("FLOW_") and seen.submitted == 2, "the next one failed as well"
-        seen.loses = None
-    assert views() is None and seen.submitted == 2
-
-
-def test_other_words_are_drawn_without_waiting_for_the_sheet_before(studio, monkeypatch, tmp_path):
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
-    seen.loses = "outcome_unknown"
-    assert views() == "FLOW_OUTCOME_UNKNOWN"
+    seen.loses = ending
+    assert views().startswith("FLOW_") and seen.submitted == 2, "the next one failed as well"
     seen.loses = None
-    assert views(notes="a round handle") is None and seen.submitted == 2
-    assert single_asset.run(store, "asset_status", key, {})["usage"]["imageCalls"] == 1
+    assert views() is None and seen.submitted == 2
 
 
 def test_a_request_flow_refused_holds_up_neither_another_model_nor_another_channel(studio, monkeypatch, tmp_path):
@@ -996,7 +977,10 @@ def test_a_worse_preview_does_not_hide_the_revision_that_waits_for_its_review(st
     store, _ = studio
     _, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0, 80.0, 80.0), (
         DOWN, _score(8, defects=())))
-    for number in range(1, 5):
+    hint = _hint(store, key, tmp_path, 1)
+    assert "nothing is delivered without it" in hint and "asset_deliver" in hint and "tell the user" in hint
+    assert "yourself" not in hint, "the agent does not review its own work"
+    for number in range(2, 5):
         hint = _hint(store, key, tmp_path, number)
     assert "Revision 1 matches the drawings and lacks only its independent review" in hint and "revision:1" in hint
     state = single_asset.run(store, "asset_status", key, {})
@@ -1048,14 +1032,6 @@ def test_a_repeated_review_can_fail_the_revision(studio, monkeypatch, tmp_path):
     with pytest.raises(Problem, match="shape 3/10"):
         _deliver(store, key)
     assert len(calls) == 2 and single_asset.run(store, "asset_status", key, {})["suggestedStep"] == "asset_preview"
-
-
-def test_the_hint_for_a_missing_review_does_not_make_the_agent_the_reviewer(studio, monkeypatch, tmp_path):
-    store, _ = studio
-    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (DOWN,))
-    hint = _hint(store, key, tmp_path, 1)
-    assert "nothing is delivered without it" in hint and "asset_deliver" in hint and "tell the user" in hint
-    assert "yourself" not in hint
 
 
 def test_the_person_can_deliver_an_unreviewed_revision_and_the_reason_is_kept(studio, monkeypatch, tmp_path):

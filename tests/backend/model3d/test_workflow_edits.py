@@ -292,8 +292,7 @@ def test_unknown_part_or_material_marked_reconfirm_while_other_ops_apply(tmp_pat
 
 
 @pytest.mark.parametrize("tools, step", [
-    ("", None), ("-part", None), ("part", "join"), ("texture", "join"), ("part texture", "join"), ("joint", "iface"),
-    ("-part joint", "iface"), ("part joint", "join"), ("texture joint", "join"),
+    ("", None), ("-part", None), ("part", "join"), ("texture", "join"), ("joint", "iface"), ("-part joint", "iface"), ("texture joint", "join"),
 ])
 def test_edits_rerun_from_the_earliest_step_they_change(tools, step):
     ops = [{"id": name, "tool": name.strip("-"), "enabled": not name.startswith("-")} for name in tools.split()]

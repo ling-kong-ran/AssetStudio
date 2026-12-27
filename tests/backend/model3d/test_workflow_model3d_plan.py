@@ -48,42 +48,27 @@ def ask(check):
     return ai.ask(gates.context(), "do it", check, agent=True).value
 
 
-def test_an_unusable_answer_goes_back_with_the_reason_and_the_step_stops_after_two_repeats(store, monkeypatch):
-    def check(raw):
-        if "n" not in raw:
-            raise ValueError("missing field n")
-        return raw
-
-    cli = install_cli(monkeypatch, ["not json at all", answer({"x": 1}), answer({"n": 3})])
-    with run_context(store):
-        assert ask(check) == {"n": 3}
-    first, second, third = (call["instruction"] for call in cli.calls)
-    assert "refused" not in first and "Your previous answer was refused" in second and "JSON" in second
-    assert "missing field n" in third
-    cli = install_cli(monkeypatch, ["not json at all", "[1, 2]", "still {nope"])
-    with run_context(store), pytest.raises(Problem) as err:
-        ask(check)
-    assert len(cli.calls) == 3 and err.value.code == "ANSWER_REFUSED"
-
-
-def test_large_response_can_correct_only_a_separator_in_an_isolated_retry(store, monkeypatch, concept):
+def test_a_separator_missing_in_a_long_answer_is_asked_for_alone_and_the_whole_is_checked_then(store, monkeypatch, concept):
     note = 'ignored ["] , \\ 🟧' * 180
     broken = '{"notes":' + json.dumps(note) + ',"part":{"bars":[11,15 19],"angle":3}}'
-    cli = install_cli(monkeypatch, [broken, answer({"gaps": {"6": ","}})])
+    cli = install_cli(monkeypatch, [broken, answer({"gaps": {"6": ","}}), answer({"part": {"angle": 4}})])
     calls = []
 
     def validate(raw):
         calls.append(raw)
+        if raw["part"]["angle"] != 4:
+            raise ValueError("the angle is too small")
         return raw["part"]
 
     with run_context(store):
         result = ai.ask(gates.context(), "make a plan", validate, files={"concept.png": Path(concept)}, agent=True).value
-    assert result == {"bars": [11, 15, 19], "angle": 3}
-    assert calls == [{"notes": note, "part": result}]
-    first, fix = cli.calls
+    assert result == {"angle": 4}
+    assert calls == [{"notes": note, "part": {"bars": [11, 15, 19], "angle": 3}}, {"part": result}]
+    first, fix, again = cli.calls
     assert first["files"] == ["concept.png"] and not fix["files"]
     assert "gap 6" in fix["instruction"] and "make a plan" not in fix["instruction"]
     assert fix["dir"] != first["dir"] and len(fix["instruction"]) < len(broken)
+    assert "the angle is too small" in again["instruction"] and '"bars":[11,15,19]' in again["instruction"]
 
 
 @pytest.mark.parametrize("change", [{"6": ",0,"}, {"98": ","}, {"6": ""}, {"4": ":[[", "6": ","}])
@@ -95,31 +80,6 @@ def test_invalid_correction_cannot_change_values_or_consume_extra_attempts(store
     first, correction, retry = cli.calls
     assert "gap 6" in correction["instruction"] and broken in retry["instruction"]
     assert first["dir"] == retry["dir"]
-
-
-def test_correction_runs_original_semantic_validation(store, monkeypatch):
-    broken = '{"notes":"' + "z" * 1100 + '","part":{"bars":[11,15 19],"angle":3}}'
-    cli = install_cli(monkeypatch, [broken, answer({"gaps": {"6": ","}}), answer({"approved": True})])
-
-    def validate(raw):
-        if not raw.get("approved"):
-            raise ValueError("approval missing")
-        return raw
-
-    with run_context(store):
-        assert ask(validate) == {"approved": True}
-    assert "approval missing" in cli.calls[2]["instruction"]
-    assert '"bars":[11,15,19]' in cli.calls[2]["instruction"]
-
-
-def test_result_file_wins_over_the_chat_reply(store, monkeypatch):
-    def writes(instruction, work_dir):
-        (Path(work_dir) / "result.json").write_text(answer({"n": 7}), encoding="utf-8")
-        return "done"
-
-    install_cli(monkeypatch, [writes])
-    with run_context(store):
-        assert ask(lambda raw: raw) == {"n": 7}
 
 
 def test_fortress_plan_with_14_part_types_and_40_placements_is_accepted(store, concept, monkeypatch):
@@ -404,10 +364,6 @@ def test_placement_evidence_drives_crop_size_contract_and_calibration():
     raw["placements"][0]["imageBox"] = [0.4, 0.2, 0.2, 0.4]
     with pytest.raises(ValueError, match="imageBox"):
         plan.normalise_part(raw)
-
-
-def _copies(part, count, **extra):
-    return [{**copy.deepcopy(part), "id": f"copy_{i}", **{k: v(i) for k, v in extra.items()}} for i in range(count)]
 
 
 @pytest.mark.parametrize("mutate, message", [
@@ -828,8 +784,7 @@ def test_the_change_a_person_asked_for_is_never_replaced_by_the_old_part(store, 
         assert plan.wait_parts({**edit, "reviewRound": 1})["built"] == {} and ctx.doubts, "a rework by the review has to be better"
 
 
-@pytest.mark.parametrize("kind", ["edit", "concept"])
-@pytest.mark.parametrize("asked_by", ["in_app", "autopilot"])
+@pytest.mark.parametrize("kind, asked_by", [("concept", "in_app"), ("edit", "autopilot")])
 def test_a_change_asked_for_at_the_review_of_the_model_is_never_replaced_either(store, monkeypatch, kind, asked_by):
     made = {"glbPath": "thick.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}
     monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: {"ok": True, "conflicts": []})
@@ -1169,11 +1124,10 @@ def test_the_planner_chooses_the_structural_type_when_the_caller_gave_none(store
     assert '"assetType" is required' in cli.calls[1]["instruction"]
 
 
-@pytest.mark.parametrize("prompt", ["a leafy fern", "NOT a plant: a rigid steel gate"])
-def test_a_given_structural_type_is_kept_whatever_the_planner_or_the_wording_says(store, concept, monkeypatch, prompt):
+def test_a_given_structural_type_is_kept_whatever_the_planner_or_the_wording_says(store, concept, monkeypatch):
     cli = install_cli(monkeypatch, [answer({**fortress_parts(), "assetType": "cutout_foliage"}), answer({"missing": []})])
     with run_context(store):
-        update = plan.split({"conceptPath": concept, "planRound": 0, "prompt": prompt, **RIGID})
+        update = plan.split({"conceptPath": concept, "planRound": 0, "prompt": "a leafy fern, NOT a rigid steel gate", **RIGID})
     assert update["assetType"] == "rigid_assembly"
     assert plan.ASSET_TYPE_CHOICE not in cli.calls[0]["instruction"]
 

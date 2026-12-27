@@ -69,23 +69,24 @@ def test_clean_policy_normalizes_and_validates():
     assert policy.clean_policy({"maxRework": 0})["maxRework"] == 0
 
 
-@pytest.mark.parametrize("bad", [
-    pytest.param(["auto"], id="not-an-object"),
-    pytest.param({"mode": "turbo"}, id="unknown-mode"),
-    pytest.param({"stops": ["blueprint"]}, id="stops-not-an-object"),
-    pytest.param({"stops": {"blueprint": 1}}, id="stop-not-a-boolean"),
-    pytest.param({"maxRework": -1}, id="rework-below-0"),
-    pytest.param({"maxRework": True}, id="rework-not-an-integer"),
-    pytest.param({"spendCap": [10]}, id="cap-not-an-object"),
-    pytest.param({"spendCap": {"tokens": -1}}, id="negative-cap"),
-    pytest.param({"spendCap": {"tokens": float("nan")}}, id="cap-not-finite"),
-    pytest.param({"spendCap": {"tokens": "100"}}, id="cap-not-a-number"),
-    pytest.param({"spendCap": {"": 10}}, id="cap-without-a-name"),
-])
-def test_clean_policy_rejects_invalid_inputs_with_422(bad):
-    with pytest.raises(Problem) as err:
-        policy.clean_policy(bad, DEFINITION)
-    assert err.value.status == 422
+def test_clean_policy_rejects_invalid_inputs_with_422(subtests):
+    for bad in [
+        ["auto"],
+        {"mode": "turbo"},
+        {"stops": ["blueprint"]},
+        {"stops": {"blueprint": 1}},
+        {"maxRework": -1},
+        {"maxRework": True},
+        {"spendCap": [10]},
+        {"spendCap": {"tokens": -1}},
+        {"spendCap": {"tokens": float("nan")}},
+        {"spendCap": {"tokens": "100"}},
+        {"spendCap": {"": 10}},
+    ]:
+        with subtests.test(bad=bad):
+            with pytest.raises(Problem) as err:
+                policy.clean_policy(bad, DEFINITION)
+            assert err.value.status == 422
 
 
 @pytest.mark.parametrize("mode, stops, stopping", [
@@ -99,16 +100,17 @@ def test_a_mode_stops_at_its_own_nodes_and_never_at_a_hidden_or_unknown_one(mode
     assert {n for n in nodes if policy.stops_at({"mode": mode, "stops": stops}, DEFINITION, n)} == stopping
 
 
-@pytest.mark.parametrize("cap, spent, over", [
-    ({}, {"tokens": 999999.0}, []),
-    ({"tokens": 50}, {"tokens": 49}, []),
-    ({"tokens": 50}, {"tokens": 50}, ["tokens"]),
-    ({"tokens": 0}, {}, ["tokens"]),
-    # Existing runs do not pause because of the retired provider limits.
-    ({"tripoCredits": 50.0, "meshyCredits": 0}, {"tripoCredits": 50, "meshyCredits": 25}, []),
-])
-def test_over_cap(cap, spent, over):
-    assert policy.over_cap({"spendCap": cap}, spent) == over
+def test_over_cap(subtests):
+    for cap, spent, over in [
+        ({}, {"tokens": 999999.0}, []),
+        ({"tokens": 50}, {"tokens": 49}, []),
+        ({"tokens": 50}, {"tokens": 50}, ["tokens"]),
+        ({"tokens": 0}, {}, ["tokens"]),
+        # Existing runs do not pause because of the retired provider limits.
+        ({"tripoCredits": 50.0, "meshyCredits": 0}, {"tripoCredits": 50, "meshyCredits": 25}, []),
+    ]:
+        with subtests.test(cap=cap, spent=spent):
+            assert policy.over_cap({"spendCap": cap}, spent) == over
 
 
 def test_defaults_load_save_and_default_policy(tmp_path):

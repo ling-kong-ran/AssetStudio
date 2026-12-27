@@ -323,28 +323,26 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path, monkey
     def send(**more):
         return client.post("/ui/send/unreal", json={"projectPath": str(game), **more})
 
-    for name, change in (("settings", {"on": "node", "op": "set", "artboardId": "settings", "id": "title", "fields": {"text": "Options"}}),
-                         ("ring", {"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-7"})):
-        doc = project(store, name)
-        whole, board = {"projectId": doc["projectId"]}, doc["artboards"][0]["id"]
-        first = send(**whole).json()
-        assert (first["ident"], first["reused"], first["shared"]) == (doc["projectId"], False, [PLUGIN])
-        assert send(**whole).json()["reused"] is True
-        known = {row["path"] for row in first["assets"]}
-        client.post("/ui/operations", json={**whole, "operations": [change]}).raise_for_status()
-        second = send(**whole).json()
-        assert (second["path"], second["updated"]) == (first["path"], True) and second["files"] != first["files"]
-        now = {row["path"] for row in second["assets"]}
-        assert now <= known and any(path.endswith(f".WBP_{board}") for path in now)
+    doc = project(store, "ring")
+    whole, board = {"projectId": doc["projectId"]}, doc["artboards"][0]["id"]
+    first = send(**whole).json()
+    assert (first["ident"], first["reused"], first["shared"]) == (doc["projectId"], False, [PLUGIN])
+    assert send(**whole).json()["reused"] is True
+    known = {row["path"] for row in first["assets"]}
+    client.post("/ui/operations", json={**whole, "operations": [{"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-7"}]}).raise_for_status()
+    second = send(**whole).json()
+    assert (second["path"], second["updated"]) == (first["path"], True) and second["files"] != first["files"]
+    now = {row["path"] for row in second["assets"]}
+    assert now <= known and any(path.endswith(f".WBP_{board}") for path in now)
 
-        alone = send(**whole, artboardId=board).json()
-        assert alone["ident"] == f"{doc['projectId']}/{board}" and not now & {row["path"] for row in alone["assets"]}
+    alone = send(**whole, artboardId=board).json()
+    assert alone["ident"] == f"{doc['projectId']}/{board}" and not now & {row["path"] for row in alone["assets"]}
 
-        # What someone made of it in the game is not written over.
-        path = next(path for path in now if path.endswith(f".WBP_{board}"))
-        (game / f"Content/{path.removeprefix('/Game/').partition('.')[0]}.uasset").write_text("mine", encoding="utf-8")
-        refused = send(**whole)
-        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED")
+    # What someone made of it in the game is not written over.
+    path = next(path for path in now if path.endswith(f".WBP_{board}"))
+    (game / f"Content/{path.removeprefix('/Game/').partition('.')[0]}.uasset").write_text("mine", encoding="utf-8")
+    refused = send(**whole)
+    assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED")
 
 
 # ------------------------------------------------------------------------------------------------------------- in the engine

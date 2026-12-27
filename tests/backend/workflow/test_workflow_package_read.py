@@ -83,10 +83,6 @@ def in_input(name, /, **values):
     return lambda doc, files: doc["input"][name].update(values)
 
 
-def in_main(**values):
-    return lambda doc, files: doc["graphs"]["main"].update(values)
-
-
 def result(name, /, **properties):
     key = {"ask": "answer", "agent": "makes"}
     return lambda doc, files: step(doc, name)["settings"][key.get(step(doc, name)["kind"], "result")]["properties"].update(properties)
@@ -338,11 +334,11 @@ BROKEN = {
 }
 
 
-@pytest.mark.parametrize("name", BROKEN)
-def test_a_broken_package_is_refused_with_its_place(name):
-    change, place, text = BROKEN[name]
-    found = faults(change)
-    assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
+def test_a_broken_package_is_refused_with_its_place(subtests):
+    for name, (change, place, text) in BROKEN.items():
+        with subtests.test(name):
+            found = faults(change)
+            assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
 
 
 def test_a_way_back_behind_an_export_is_said_once():
@@ -434,15 +430,16 @@ MISWRITTEN = [
 ]
 
 
-@pytest.mark.parametrize("path, value, place, text", MISWRITTEN, ids=lambda one: one if isinstance(one, str) and "/" in one else "")
-def test_what_is_written_wrong_is_told_with_its_place(path, value, place, text):
-    def change(doc, files):
-        step(doc, "plan")["settings"]["answer"]["properties"]["notes"] = NOTES
-        put(doc, path, value)
-
+def test_what_is_written_wrong_is_told_with_its_place(subtests):
     assert not [fault for fault in faults(lambda doc, files: put(doc, f"{PLAN}/answer/properties/notes", NOTES))]
-    found = faults(change)
-    assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
+    for path, value, place, text in MISWRITTEN:
+        def change(doc, files):
+            step(doc, "plan")["settings"]["answer"]["properties"]["notes"] = NOTES
+            put(doc, path, value)
+
+        with subtests.test(place=place, text=text):
+            found = faults(change)
+            assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
 
 
 def rounds(times):
@@ -548,11 +545,11 @@ ATTACKS = {
 }
 
 
-@pytest.mark.parametrize("attack", ATTACKS, ids=lambda one: one.__name__)
-def test_the_attacks_on_the_first_reader_are_refused(attack):
-    place, text = ATTACKS[attack]
-    found = faults(attack)
-    assert any(fault.place.startswith(place) and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
+def test_the_attacks_on_the_first_reader_are_refused(subtests):
+    for attack, (place, text) in ATTACKS.items():
+        with subtests.test(attack.__name__):
+            found = faults(attack)
+            assert any(fault.place.startswith(place) and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
 
 
 # ---------------------------------------------------------------- names mean nothing
@@ -609,15 +606,14 @@ def test_other_names_and_labels_change_nothing():
 
 # ---------------------------------------------------------------- what is no package at all
 
-@pytest.mark.parametrize("content, text", [
-    (None, "is missing"), (b"", "Expecting value"), (b"\xff{}", "utf-8"), (b"[]", "must be an object"), (b'{"format": 3, "format": 3}', "stands twice"),
-    (b'{"format": NaN}', "NaN is no number"), (b'{"format": 1e400}', "too large"), (b'{"format": ' + b"9" * 5000 + b"}", "too large"),
-    (b'{"x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested"),
-])
-def test_a_file_that_is_no_package(content, text):
-    with pytest.raises(t.Refused) as refused:
-        reader.read({"workflow.json": content} if content is not None else {})
-    assert refused.value.faults[0].place == "workflow.json" and text in str(refused.value)
+def test_a_file_that_is_no_package(subtests):
+    for content, text in ((None, "is missing"), (b"", "Expecting value"), (b"\xff{}", "utf-8"), (b"[]", "must be an object"), (b'{"format": 3, "format": 3}', "stands twice"),
+                          (b'{"format": NaN}', "NaN is no number"), (b'{"format": 1e400}', "too large"), (b'{"format": ' + b"9" * 5000 + b"}", "too large"),
+                          (b'{"x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested")):
+        with subtests.test(content and content[:30]):
+            with pytest.raises(t.Refused) as refused:
+                reader.read({"workflow.json": content} if content is not None else {})
+            assert refused.value.faults[0].place == "workflow.json" and text in str(refused.value)
 
 
 def test_values_of_every_other_type_never_break_the_reader():

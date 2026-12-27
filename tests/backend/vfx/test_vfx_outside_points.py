@@ -45,27 +45,28 @@ def way(compiled, name):
     return point, np.frombuffer(compiled.data, "<f4", point["frames"] * 4, point["rows"] * 16).reshape(-1, 4)
 
 
-@pytest.mark.parametrize("points,layer,says", [
-    (ONE, ribbon(WAKE, heldBy=["b"], width=1), r"heldBy\[0\].*没有外部点 b；已有 a"),
-    ({}, ribbon(WAKE, heldBy=["a"], width=1), "没有外部点 a；已有 无"),
-    (TWO, ribbon(WAKE, heldBy=["a", "a"]), "不同的外部点"),
-    (TWO, ribbon(WAKE, heldBy=[]), "1 到 2 个"),
-    (TWO, ribbon(WAKE, heldBy=["a", "b"], width=1), "width.*两点的距离"),
-    (TWO, ribbon(WAKE, heldBy=["a", "b"], facing="camera"), "facing.*flat"),
-    (ONE, ribbon(WAKE, heldBy=["a"]), "width.*需要写明"),
-    (ONE, ribbon(LINE, heldBy=["a"], width=1), "heldBy.*需要两个外部点"),
-    (ONE, ribbon(WAKE, heldBy=["a"], width=1, scale=2), "scale.*不能写"),
-    (TWO, ribbon(LINE, heldBy=["a", "b"], width=1, rotation=[0, 90, 0]), "rotation.*绕这条线"),
-    (TWO, ribbon(dict(type="arc", radius=1, start=0, sweep=360, rise=0, shrink=0), heldBy=["a", "b"], width=1), "path.*同一个点"),
-    ({}, ribbon(WAKE, width=1, tile=1), "tile.*没有 heldBy"),
-    ({}, ribbon(LINE), "width.*需要写明"),
-    (dict(a=dict(STILL, start=30)), ribbon(WAKE, heldBy=["a"], width=1), r"points\.a\.start"),
-    (dict(a=dict(STILL, phase="off")), ribbon(WAKE, heldBy=["a"], width=1), r"points\.a\.phase"),
-    (dict(a={k: v for k, v in STILL.items() if k != "position"}), ribbon(WAKE, heldBy=["a"], width=1), "points.a.*position"),
-])
-def test_what_does_not_fit_together_is_named(points, layer, says):
-    with pytest.raises(SpecError, match=says):
-        schema.validate(design(points, layer))
+def test_what_does_not_fit_together_is_named(subtests):
+    for points, layer, says in [
+        (ONE, ribbon(WAKE, heldBy=["b"], width=1), r"heldBy\[0\].*没有外部点 b；已有 a"),
+        ({}, ribbon(WAKE, heldBy=["a"], width=1), "没有外部点 a；已有 无"),
+        (TWO, ribbon(WAKE, heldBy=["a", "a"]), "不同的外部点"),
+        (TWO, ribbon(WAKE, heldBy=[]), "1 到 2 个"),
+        (TWO, ribbon(WAKE, heldBy=["a", "b"], width=1), "width.*两点的距离"),
+        (TWO, ribbon(WAKE, heldBy=["a", "b"], facing="camera"), "facing.*flat"),
+        (ONE, ribbon(WAKE, heldBy=["a"]), "width.*需要写明"),
+        (ONE, ribbon(LINE, heldBy=["a"], width=1), "heldBy.*需要两个外部点"),
+        (ONE, ribbon(WAKE, heldBy=["a"], width=1, scale=2), "scale.*不能写"),
+        (TWO, ribbon(LINE, heldBy=["a", "b"], width=1, rotation=[0, 90, 0]), "rotation.*绕这条线"),
+        (TWO, ribbon(dict(type="arc", radius=1, start=0, sweep=360, rise=0, shrink=0), heldBy=["a", "b"], width=1), "path.*同一个点"),
+        ({}, ribbon(WAKE, width=1, tile=1), "tile.*没有 heldBy"),
+        ({}, ribbon(LINE), "width.*需要写明"),
+        (dict(a=dict(STILL, start=30)), ribbon(WAKE, heldBy=["a"], width=1), r"points\.a\.start"),
+        (dict(a=dict(STILL, phase="off")), ribbon(WAKE, heldBy=["a"], width=1), r"points\.a\.phase"),
+        (dict(a={k: v for k, v in STILL.items() if k != "position"}), ribbon(WAKE, heldBy=["a"], width=1), "points.a.*position"),
+    ]:
+        with subtests.test(says):
+            with pytest.raises(SpecError, match=says):
+                schema.validate(design(points, layer))
 
 
 def test_a_layer_of_another_kind_cannot_be_held():

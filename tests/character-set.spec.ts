@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openIn } from "./fixtures/workshop";
 
 // The character set in the motion workshop: clips get their use from the user, never from their names, and only what was
 // chosen is saved and baked.
@@ -33,8 +34,7 @@ async function open(page: Page, stored: Array<Record<string, unknown>> = []) {
   await page.route("**/__studio/api/production/jobs/job1", r => r.fulfill({ json: {
     status: "succeeded", asset: { id: "done", name: "骑士.glb", source: "motion", warnings: ["“jump”里双脚没有离地"] },
   } }));
-  await page.goto("/");
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  await openIn(page, "动作工坊");
   await page.getByRole("tab", { name: "动作集" }).click();
   return { saved, baked };
 }
@@ -103,7 +103,6 @@ test("还没合成的改动不会因为切换动作集而悄悄丢掉", async ({
 test("读不到动作集时说明原因", async ({ page }) => {
   await page.route("**/__studio/api/production/assemblies", r => r.fulfill({ status: 500, json: { detail: "数据库打不开" } }));
   await page.route("**/__studio/api/assets", r => r.fulfill({ json: { assets: [] } }));
-  await page.goto("/");
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  await openIn(page, "动作工坊");
   await expect(page.locator(".mo-toast")).toContainText("数据库打不开"); // the figure is drawn in software here
 });

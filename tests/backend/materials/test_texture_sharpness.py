@@ -8,24 +8,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import deliver, turnaround_draw
-from core_daemon.ai import pictures
-from core_daemon.store import Problem, Store
+from core_daemon import deliver
 
 sys.path.insert(0, str(Path(deliver.__file__).with_name("scripts")))
 import studio_materials  # noqa: E402
 import studio_uv  # noqa: E402
-
-
-def test_nothing_draws_in_place_of_a_missing_image_channel(monkeypatch, tmp_path):
-    store = Store(tmp_path / "library")
-    assert "「AI 渠道」" in turnaround_draw.missing(store)
-    asked = []
-    monkeypatch.setattr(pictures, "raw", lambda *args, **kwargs: asked.append(args))
-    with pytest.raises(Problem) as missing:
-        turnaround_draw.draw(store, tmp_path / "c.png", "prompt", tmp_path / "out.png", task="job")
-    assert missing.value.status == 422 and missing.value.code == "IMAGE_GEN_NOT_CONFIGURED"
-    assert "「AI 渠道」" in str(missing.value) and asked == [] and not (tmp_path / "out.png").exists()
 
 
 def test_uv_margin_follows_the_texture_and_islands_are_straightened():

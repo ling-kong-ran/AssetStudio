@@ -20,7 +20,7 @@ from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
 from image_channel import one, shows
-from core_daemon import ai, blueprint_vision, mcp_workflows, studio_agent
+from core_daemon import blueprint_vision, mcp_workflows, studio_agent
 from core_daemon.ai import channels, chat, programs
 from core_daemon.api import create_app
 from core_daemon.const import const
@@ -223,27 +223,11 @@ def test_a_dialogue_channel_talks_calls_a_tool_and_ends(store, provider, monkeyp
         assert part in said
 
 
-@pytest.mark.parametrize("address,openai", [
-    ("https://api.openai.com/v1", True), ("https://eu.api.openai.com/v1", True), ("https://api.deepseek.com/v1", False),
-    ("https://relay.example.com/api.openai.com/v1", False), ("https://notapi.openai.com.example.com/v1", False), ("", False)])
-def test_only_openai_itself_is_asked_in_its_own_way(address, openai):
-    assert chat.is_openai(address) is openai
-
-
-@pytest.mark.parametrize("kind,name", every_channel("dialogue"))
-def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provider, kind, name):
-    channel = add(store, kind, name)
-
-    def answer(request, body):
-        assert set(body) <= {"model", "messages", "contents", "max_tokens"}
-        if "max_tokens" in body:
-            assert request.url.host == "api.anthropic.com" and body["max_tokens"] >= 16000, "thinking counts too"
-        text = '{"ok": true}'
-        return said(text)
-
-    provider.answer = answer
-    answered = ai.ask(ai.Outside(store), "judge this", dict, files={"study.png": picture()}, seconds=5)
-    assert answered.value == {"ok": True} and answered.by.id == channel["id"]
+def test_only_openai_itself_is_asked_in_its_own_way():
+    for address, openai in [
+        ("https://api.openai.com/v1", True), ("https://eu.api.openai.com/v1", True), ("https://api.deepseek.com/v1", False),
+        ("https://relay.example.com/api.openai.com/v1", False), ("https://notapi.openai.com.example.com/v1", False), ("", False)]:
+        assert chat.is_openai(address) is openai
 
 
 # --- a turn that does not end well ------------------------------------------------------------------------------------

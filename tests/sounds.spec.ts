@@ -7,6 +7,7 @@ import type { Scene, SceneActor } from "../src/types";
 import { WorkspaceBus } from "../src/commandBus";
 import { loadTables } from "./fixtures/sceneFormat";
 import { openDirector } from "./fixtures/vfxWorkshop";
+import { openIn } from "./fixtures/workshop";
 
 /* The sound workshop with the real daemon, and the sounds of a scene: what a rule or an open place asks for, and where the
    sound goes that is made or found for it. */
@@ -80,8 +81,7 @@ test("改一层能马上重新听到，存下之前音效库不变；存下的�
   const of = (route: string) => sent.filter((one) => one.route === route).map((one) => one.body);
   try {
     await begin(page);
-    await page.goto("/");
-    await page.getByRole("button", { name: "音效工坊", exact: true }).click();
+    await openIn(page, "音效工坊");
     await page.locator(".sfx-root .rail button", { hasText: "我的音效" }).click();
     await page.locator(".sfx-lib-row", { hasText: name }).locator(".row-main").click();
     const desk = page.getByRole("region", { name: "图层" }), inspector = page.locator(".sfx-insp");
@@ -147,8 +147,7 @@ test("名字很长又带表情的录音能加进声音两次；几条一起删�
     const brought = await bring(request, voice);
     made.push(((await brought.json()) as { audio: { id: string } }).audio.id);
     await begin(page);
-    await page.goto("/");
-    await page.getByRole("button", { name: "音效工坊", exact: true }).click();
+    await openIn(page, "音效工坊");
     await page.locator(".sfx-root .rail button", { hasText: "我的音效" }).click();
     const group = page.locator(".sfx-takes-row", { hasText: name }), takes = group.locator(".is-take"), inspector = page.locator(".sfx-insp");
     await group.locator(".sfx-takes-head").click();
@@ -322,8 +321,7 @@ test("发送到引擎工程：一组变体一起送，工程里已有时更新�
   });
   await begin(page);
   await page.addInitScript(() => localStorage.setItem("asset-studio.model.engine-folders", JSON.stringify({ godot: "D:/games/quarry" })));
-  await page.goto("/");
-  await page.getByRole("button", { name: "音效工坊", exact: true }).click();
+  await openIn(page, "音效工坊");
   await page.locator(".sfx-root .rail button", { hasText: "我的音效" }).click();
   await page.locator(".sfx-lib-row .row-main", { hasText: "石板" }).first().click();
   await page.getByRole("button", { name: "导出与发送" }).click();

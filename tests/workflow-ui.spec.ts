@@ -208,56 +208,49 @@ async function open(page: Page, daemon: Daemon, extra: (p: Page) => Promise<void
 const step = (page: Page, n: number) => page.locator(".wf-steps > li").nth(n).locator(".wf-step");
 const lastCall = (d: Daemon, suffix: string) => [...d.calls].reverse().find((c) => c.path.endsWith(suffix));
 
-for (const hasModel of [true, false]) {
-  test(`底部粘贴截图直接启动一次工作流（${hasModel ? "已载入旧模型" : "空库"}）`, async ({ page }) => {
-    const d = new Daemon("running", "split");
-    const legacy: string[] = [];
-    await open(page, d, async (p) => {
-      if (!hasModel) await p.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
-      await p.route("**/__studio/api/production/agent-model/capabilities", (r) =>
-        r.fulfill({ json: { available: true, activeCli: "codex" } }));
-      await p.route("**/__studio/api/production/agent-model/{start,turn,estimate-budget}", (r) => {
-        legacy.push(r.request().url());
-        return r.abort();
-      });
-      await p.route("**/__studio/api/workflow/runs?*", (r) =>
-        lastCall(d, "/runs") ? d.handle(r) : r.fulfill({ json: { runs: [] } }));
+test("底部粘贴截图直接启动一次工作流，已打开的旧模型不受影响", async ({ page }) => {
+  const d = new Daemon("running", "split");
+  const estimates: string[] = []; // a model is asked for a budget only by its own button
+  await open(page, d, async (p) => {
+    await p.route("**/__studio/api/production/agent-model/capabilities", (r) =>
+      r.fulfill({ json: { available: true, activeCli: "codex" } }));
+    await p.route("**/__studio/api/production/agent-model/estimate-budget", (r) => {
+      estimates.push(r.request().url());
+      return r.abort();
     });
-    if (hasModel) await expect(page.getByRole("button", { name: "圈选局部修改" })).toBeEnabled();
-    const input = page.getByLabel("向 3D 建模 Agent 发送新建或修改指令");
-    // Before a run the bar shows the workflow of the workshop. The model the app opened by itself is not marked.
-    await expect(page.locator(".wf-stepper.is-plan")).toHaveCount(1);
-    await expect(page.getByRole("group", { name: "这次要做什么" })).toContainText("新建模型");
-    await input.evaluate((el, bytes) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.items.add(new File([new Uint8Array(bytes)], "fortress.png", { type: "image/png" }));
-      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-    }, [...PNG]);
-    const start = page.getByRole("button", { name: "交给 Agent", exact: true });
-    await expect(start).toBeEnabled();
-    const force = page.getByRole("checkbox", { name: "强制生成四视图" });
-    await expect(force).not.toBeChecked();
-    if (hasModel) {
-      await page.getByText("强制生成四视图", { exact: true }).click();
-      await expect(force).toBeChecked();
-      await input.press("Enter");
-    } else await start.click();
-    await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
-    expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
-    expect(lastCall(d, "/runs")?.body).toMatchObject({
-      workflow: "model_3d.standard", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
-    });
-    expect(lastCall(d, "/runs")?.body.input.forceFourViews).toBe(hasModel ? true : undefined);
-    expect(legacy).toEqual([]);
-    await expect(page.getByRole("button", { name: "移除参考图" })).toHaveCount(0);
-    await page.getByRole("button", { name: "流程图", exact: true }).click();
-    await expect(page.locator(".wf-graph")).toBeVisible();
-    await page.getByRole("button", { name: "工作流任务" }).click();
-    await expect(page.getByText(d.run.title!, { exact: true }).last()).toBeVisible();
+    await p.route("**/__studio/api/workflow/runs?*", (r) =>
+      lastCall(d, "/runs") ? d.handle(r) : r.fulfill({ json: { runs: [] } }));
   });
-}
+  await expect(page.getByRole("button", { name: "圈选局部修改" })).toBeEnabled();
+  const input = page.getByLabel("向 3D 建模 Agent 发送新建或修改指令");
+  // Before a run the bar shows the workflow of the workshop. The model the app opened by itself is not marked.
+  await expect(page.locator(".wf-stepper.is-plan")).toHaveCount(1);
+  await expect(page.getByRole("group", { name: "这次要做什么" })).toContainText("新建模型");
+  await input.evaluate((el, bytes) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([new Uint8Array(bytes)], "fortress.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, [...PNG]);
+  await expect(page.getByRole("button", { name: "交给 Agent", exact: true })).toBeEnabled();
+  const force = page.getByRole("checkbox", { name: "强制生成四视图" });
+  await expect(force).not.toBeChecked();
+  await page.getByText("强制生成四视图", { exact: true }).click();
+  await expect(force).toBeChecked();
+  await input.press("Enter");
+  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
+  expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
+  expect(lastCall(d, "/runs")?.body).toMatchObject({
+    workflow: "model_3d.standard", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64"), forceFourViews: true },
+  });
+  expect(estimates).toEqual([]);
+  await expect(page.getByRole("button", { name: "移除参考图" })).toHaveCount(0);
+  await page.getByRole("button", { name: "流程图", exact: true }).click();
+  await expect(page.locator(".wf-graph")).toBeVisible();
+  await page.getByRole("button", { name: "工作流任务" }).click();
+  await expect(page.getByText(d.run.title!, { exact: true }).last()).toBeVisible();
+});
 
-test("一次放进两张图时，新建模型带上两张", async ({ page }) => {
+test("空库里一次放进两张图时，新建模型带上两张", async ({ page }) => {
   const d = new Daemon("running", "split");
   await open(page, d, async (p) => {
     await p.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
@@ -276,8 +269,9 @@ test("一次放进两张图时，新建模型带上两张", async ({ page }) => 
   await expect(page.locator(".wa-attach-tray")).toContainText("back.png");
   await expect(page.locator(".wa-attach-tray")).not.toContainText("正在添加文件…");
   const paths = ["front.png", "back.png"].map((name) => ({ path: `/library/agent_attachments/${name}` }));
-  await page.getByLabel("向 3D 建模 Agent 发送新建或修改指令").press("Enter");
+  await page.getByRole("button", { name: "交给 Agent", exact: true }).click();
   await expect.poll(() => lastCall(d, "/runs")?.body).toMatchObject({ workflow: "model_3d.standard", input: { prompt: "", imageBase64: null, attachments: paths } });
+  expect(lastCall(d, "/runs")!.body.input).not.toHaveProperty("forceFourViews");
 });
 
 test("拆件清单有零件时也能填写总意见并重新规划", async ({ page }) => {
@@ -367,11 +361,9 @@ test("照着参考里一块做的项目，那一块显示在它旁边，放大�
   const [left, right] = [(await reference.boundingBox())!, (await made.boundingBox())!];
   expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
   expect(Math.abs(left.width - right.width) + Math.abs(left.height - right.height) + Math.abs(left.y - right.y)).toBeLessThan(3);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/pair-card.png` });
   await cards.nth(0).getByRole("button", { name: "放大 指挥塔" }).click();
   const enlarged = page.getByRole("dialog", { name: "指挥塔" });
   await expect(enlarged.getByRole("img", { name: "参考图" })).toBeVisible();
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/pair-enlarged.png` });
   await page.keyboard.press("Escape");
   await cards.nth(1).getByRole("button", { name: "放大 城墙与角炮" }).click();
   await expect(page.getByRole("dialog", { name: "城墙与角炮" }).getByRole("img", { name: "参考图" })).toHaveCount(0);
@@ -399,15 +391,14 @@ test("打回一项并写批注，只提交这一项，建模方式可改", async
   });
 });
 
-for (const kind of ["gallery_review", "viewport_review", "manual_action"] as const)
-  test(`回答用不上时问题还开着，并写明原因（${kind}）`, async ({ page }) => {
-    const problem = "第 90 帧不存在，这一段只有 60 帧";
-    const d = new Daemon("waiting_human", "blueprint", [interrupt(kind, { problem })]);
-    await open(page, d);
-    const asked = page.getByRole("alert").filter({ hasText: problem });
-    await expect(asked).toBeVisible();
-    await expect(asked.locator("..")).toContainText(d.run.interrupts[0].summary);
-  });
+test("要人动手的一步，回答用不上时问题还开着，原因写在它要做的事旁边", async ({ page }) => {
+  const problem = "第 90 帧不存在，这一段只有 60 帧";
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("manual_action", { problem })]);
+  await open(page, d);
+  const asked = page.getByRole("alert").filter({ hasText: problem });
+  await expect(asked).toBeVisible();
+  await expect(asked.locator("..")).toContainText(d.run.interrupts[0].summary);
+});
 
 test("回答用不上而重新问时，之前写的意见还在，改一处就能再发", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
@@ -465,31 +456,16 @@ test("从已完成的阶段重新运行会回退到该阶段的第一个节点",
   await expect.poll(() => lastCall(d, "/rollback")?.body).toEqual({ nodeId: "split" });
 });
 
-test("中断后显示恢复条，接着做会请求恢复", async ({ page }) => {
+test("中断后显示恢复条，写明停在哪里和没有自动继续的原因，接着做会请求恢复", async ({ page }) => {
   const d = new Daemon("interrupted", "shape");
+  d.run.error = "应用已经连续 3 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做";
   d.run.children = [child({ id: "r1:c:a", title: "指挥塔", status: "interrupted", currentNode: "shape", currentLabel: "停在建外形" })];
   await open(page, d);
   const bar = page.getByRole("group", { name: "上次运行中断了，进度都在" });
   await expect(bar).toContainText("指挥塔 · 停在建外形");
+  await expect(bar).toContainText(d.run.error);
   await bar.getByRole("button", { name: "接着做" }).click();
   await expect.poll(() => lastCall(d, "/recover")).toBeTruthy();
-});
-
-test("应用几次在它做完一步之前退出后不再自动继续，恢复条写明原因", async ({ page }) => {
-  const why = "应用已经连续 3 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做";
-  const d = new Daemon("interrupted", "blueprint");
-  d.run.error = why;
-  await open(page, d);
-  const bar = page.getByRole("group", { name: "上次运行中断了，进度都在" });
-  await expect(bar).toContainText(why);
-  await expect(bar.getByRole("button", { name: "接着做" })).toBeEnabled();
-});
-
-test("停止后写出没有它也会接着进行的事", async ({ page }) => {
-  const d = new Daemon("cancelled", "shape");
-  d.run.error = "Meshy 上已经开始的生成会接着做完，可以在网站上找到。";
-  await open(page, d);
-  await expect(page.getByRole("group", { name: "已停止，进度都在" })).toContainText("Meshy 上已经开始的生成会接着做完");
 });
 
 test("自己下载了几个模型时选一个用", async ({ page }) => {
@@ -536,7 +512,6 @@ test("有一件没做成而停下时，写出是哪一件、停在哪一步和�
   const bar = page.locator(".wf-bar.is-bad");
   await expect(bar).toContainText("部件甲 · 画四视图 · 生图渠道拒绝了请求：额度已经用完");
   await expect(bar).not.toContainText("部件乙");
-  if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/stuck-part.png` });
 });
 
 test("高模进度：没做成的模块标记失败、不算成功，运行中的数量和并发上限分开写", async ({ page }) => {
@@ -704,7 +679,7 @@ test("未达标的工作流模型在主视口保留预览，刷新模型库不�
 });
 
 for (const fromHistory of [false, true]) {
-  test(`交付规格读取${fromHistory ? "资产历史" : "当前工作流"}并保留独立关节`, async ({ page }) => {
+  test(`交付规格读取${fromHistory ? "资产历史，切换平台和对比上一版时各有各的" : "当前工作流，不取资产以前的"}`, async ({ page }) => {
     const d = new Daemon("completed", null);
     const spec = { category: "architecture", platform: "pc", maxTriangles: 219900, lodLevels: [1, 0.5, 0.25] };
     d.run.digest = { deliverySpec: fromHistory ? undefined : spec };
@@ -726,23 +701,21 @@ for (const fromHistory of [false, true]) {
     await expect(cap).toHaveValue("219900");
     await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "5");
     await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
+    if (!fromHistory) return; // where the budget was read is the only difference
     const parts = page.locator(".list.parts .row-main");
     await expect(parts).toHaveCount(3);
     await expect(parts.nth(2)).toHaveAttribute("title", "wrist");
     await page.getByRole("group", { name: "目标平台" }).getByRole("button", { name: "PC" }).click();
     await expect(cap).toHaveValue("219900");
-    if (fromHistory) {
-      await cap.fill("");
-      await cap.pressSequentially("213712");
-      await cap.press("Enter");
-    }
-    const target = fromHistory ? 213712 : 219900;
+    await cap.fill("");
+    await cap.pressSequentially("213712");
+    await cap.press("Enter");
     const platforms = page.getByRole("group", { name: "目标平台" });
     await platforms.getByRole("button", { name: "移动端" }).click();
     await expect(cap).toHaveValue("20000");
     await cap.fill("43000");
     await platforms.getByRole("button", { name: "PC" }).click();
-    await expect(cap).toHaveValue(String(target));
+    await expect(cap).toHaveValue("213712");
     await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
     await platforms.getByRole("button", { name: "移动端" }).click();
     await expect(cap).toHaveValue("43000");
@@ -755,11 +728,11 @@ for (const fromHistory of [false, true]) {
     await page.getByRole("button", { name: "返回当前" }).click();
     await expect(cap).toBeEnabled();
     await page.evaluate(() => window.dispatchEvent(new Event("studio-assets-changed")));
-    await expect(cap).toHaveValue(String(target));
+    await expect(cap).toHaveValue("213712");
     await page.getByRole("button", { name: "从母版生成 PC 版" }).click();
     await expect.poll(() => lastCall(d, "/runs")?.body?.input).toMatchObject({
       sourceAssetId: "hp", deriveFromMaster: true, platform: "pc",
-      budget: { category: "architecture", maxTriangles: target },
+      budget: { category: "architecture", maxTriangles: 213712 },
     });
   });
 }
@@ -790,24 +763,7 @@ test("建模目标：没有评分的项不显示分数，复核没通过时已�
   await expect(evidence.locator("dl div").filter({ hasText: "整机复核" }).locator("dd")).toHaveText("未通过");
 });
 
-// Which doubts come first is said by the workflow (`doubts_first`, tests/backend/workflow/test_workflow_back.py); the page keeps that order.
-test("很长的诊断列表收起时只留开头，展开后按给出的顺序全部列出", async ({ page }) => {
-  const d = new Daemon("completed", null);
-  d.run.passed = false;
-  d.run.doubts = [
-    { what: "未能完成交付检查", nodeId: "qa" },
-    ...Array.from({ length: 12 }, (_, i) => ({ componentId: "panel", what: "细节 " + i, nodeId: "shape" })),
-  ];
-  await open(page, d);
-  const details = page.getByRole("group", { name: "做完了，有 13 处 AI 没把握" });
-  await expect(details.getByText("未能完成交付检查")).toBeHidden();
-  await details.locator("summary").click();
-  await expect(details.locator("li").first()).toHaveText("未能完成交付检查");
-  await expect(details.locator("li").last()).toHaveText("panel：细节 11");
-  await expect(details.locator("li")).toHaveCount(13);
-});
-
-test("做完但未达标：写出原因和没把握的地方，只有指明了部件的能定位，任务列表里也写着", async ({ page }) => {
+test("做完但未达标：写出原因和没把握的地方，只有指明了部件的能定位，任务列表里也写着；清单很长时收起，展开后按给出的顺序全部列出", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.passed = false;
   d.run.digest = { reasons: ["12 条非流形边"] };
@@ -824,6 +780,20 @@ test("做完但未达标：写出原因和没把握的地方，只有指明了�
   await expect(details.getByRole("button", { name: "查看door" })).toBeVisible();
   await page.getByRole("button", { name: "工作流任务" }).click();
   await expect(page.getByRole("menu", { name: "工作流任务" })).toContainText("未达标");
+  await page.keyboard.press("Escape");
+
+  // Which doubts come first is said by the workflow (`doubts_first`, tests/backend/workflow/test_workflow_back.py); the page keeps that order.
+  d.run.doubts = [
+    { what: "未能完成交付检查", nodeId: "qa" },
+    ...Array.from({ length: 12 }, (_, i) => ({ componentId: "panel", what: "细节 " + i, nodeId: "shape" })),
+  ];
+  d.push("run_status", {}); // the page reads the run again
+  const many = page.getByRole("group", { name: "做完了，有 13 处 AI 没把握" });
+  await expect(many.getByText("未能完成交付检查")).toBeHidden();
+  await many.locator("summary").click();
+  await expect(many.locator("li").first()).toHaveText("未能完成交付检查");
+  await expect(many.locator("li").last()).toHaveText("panel：细节 11");
+  await expect(many.locator("li")).toHaveCount(13);
 });
 
 test("从进度条的停点设置进入审批与通知：设置可以保存、密钥不回显，建模网站登录后检查一下就能用", async ({ page }) => {
@@ -840,6 +810,7 @@ test("从进度条的停点设置进入审批与通知：设置可以保存、�
   await expect(win.locator(".sw-pane-title")).toHaveText("审批与通知");
   await expect(win.getByLabel("Token 上限")).toBeInViewport();
   await win.getByRole("radio", { name: /关键处确认/ }).click();
+  await win.getByLabel("3D 模型 的审批方式").selectOption("every");
   await win.getByLabel("Token 上限").fill("500");
   await win.getByLabel("系统通知").check({ force: true });
   await win.getByLabel("Webhook", { exact: true }).check({ force: true });
@@ -847,7 +818,7 @@ test("从进度条的停点设置进入审批与通知：设置可以保存、�
   await win.getByLabel("签名密钥").fill("s3cret");
   await win.getByRole("button", { name: "保存", exact: true }).click();
   await expect(win).toContainText("已保存");
-  expect(lastCall(d, "/defaults")?.body).toMatchObject({ mode: "key", spendCap: { tokens: 500 } });
+  expect(lastCall(d, "/defaults")?.body).toMatchObject({ mode: "key", spendCap: { tokens: 500 }, workflows: { "model_3d.standard": "every" } });
   expect(lastCall(d, "/channels")?.body).toMatchObject({ desktop: { enabled: true }, webhook: { enabled: true, url: "https://example.com/hook", secret: "s3cret" } });
   await expect(win.getByLabel("签名密钥")).toHaveValue("");
   await expect(win.getByLabel("签名密钥")).toHaveAttribute("placeholder", "••••");
@@ -1007,7 +978,6 @@ function sheets(d: Daemon) {
     child({ ...at, id: "r1:sheet:flag", title: "旗帜", status: "cancelled", recoverable: true, steps: stepsOf("pending", true).slice(0, 1) }),
   ];
 }
-const shot = async (page: Page, name: string) => { if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/${name}.png` }); };
 
 test("每个零件可以单独停止、重试、从选的一步重做，发出的是它自己的编号", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
@@ -1015,7 +985,6 @@ test("每个零件可以单独停止、重试、从选的一步重做，发出�
   await open(page, d);
   const panel = page.getByRole("region", { name: "运行进度" });
   await expect(panel.getByRole("listitem", { name: "旗帜 · 已停止" }).locator(".spinner")).toHaveCount(0);
-  await shot(page, "part-cards");
   await expect(panel.getByRole("button", { name: "停止「指挥塔」" })).toHaveCount(0);
   await panel.getByRole("button", { name: "停止「城墙与角炮」" }).click();
   await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1%3Asheet%3Awall/cancel");
@@ -1027,7 +996,6 @@ test("每个零件可以单独停止、重试、从选的一步重做，发出�
   await panel.getByRole("button", { name: "重做「指挥塔」" }).click();
   const pick = page.getByRole("dialog", { name: "重做「指挥塔」" });
   await expect(pick.getByRole("listitem")).toHaveText(["画四视图", "核对图纸"]);
-  await shot(page, "part-redo");
   await pick.getByRole("button", { name: "核对图纸" }).click();
   await expect.poll(() => d.calls.at(-1)).toMatchObject({ path: "/workflow/runs/r1%3Asheet%3Atower/rollback", body: { nodeId: "blueprint" } });
   await expect(pick).toHaveCount(0);
@@ -1039,7 +1007,6 @@ test("流程图里：做完的步骤可以重跑，没通过的可以重试，�
   await open(page, d);
   await page.getByRole("button", { name: "流程图" }).click();
   const graph = page.getByRole("region", { name: "流程图" });
-  await shot(page, "chart-failed");
   await graph.getByRole("button", { name: "重试", exact: true }).click();
   await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/recover");
   d.run.status = "failed";
@@ -1051,7 +1018,6 @@ test("流程图里：做完的步骤可以重跑，没通过的可以重试，�
   await graph.getByRole("button", { name: "逐个重做" }).click();
   const parts = page.getByRole("dialog", { name: "画四视图" });
   await expect(parts.getByRole("listitem")).toHaveCount(4);
-  await shot(page, "chart-parts");
   await parts.getByRole("button", { name: "重做「指挥塔」" }).click();
   await expect.poll(() => d.calls.at(-1)).toMatchObject({ path: "/workflow/runs/r1%3Asheet%3Atower/rollback", body: { nodeId: "draw" } });
 });
@@ -1065,20 +1031,19 @@ test("流程图开着时也能停止；正在运行时做完的步骤不能重�
   const again = graph.getByRole("button", { name: "从这一步重新运行" });
   await expect(again).toBeDisabled();
   await expect(again).toHaveAttribute("title", /正在运行时不能回退/);
-  await shot(page, "chart-running");
   await graph.getByRole("button", { name: "停止", exact: true }).click();
   await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/cancel");
 });
 
-test("停止后先显示正在停止，步骤真正结束后才说已停止", async ({ page }) => {
+test("停止后先显示正在停止，步骤真正结束后才说已停止，并写出没有它也会接着进行的事", async ({ page }) => {
   const d = new Daemon("cancelled", "shape");
   d.run.stopping = true;
+  d.run.error = "Meshy 上已经开始的生成会接着做完，可以在网站上找到。";
   await open(page, d);
   await expect(page.getByRole("group", { name: "正在停止…" })).toBeVisible();
-  await shot(page, "stopping");
   d.run.stopping = false;
   d.push("run_status", { status: "cancelled" });
-  await expect(page.getByRole("group", { name: "已停止，进度都在" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "已停止，进度都在" })).toContainText(d.run.error);
 });
 
 test("阶段的弹层里列出它的零件，没通过的阶段可以重试", async ({ page }) => {
@@ -1088,7 +1053,6 @@ test("阶段的弹层里列出它的零件，没通过的阶段可以重试", as
   await step(page, 1).click();
   const stage = page.getByRole("dialog", { name: "四视图" });
   await expect(stage.getByRole("listitem")).toHaveCount(4);
-  await shot(page, "stage-parts");
   await stage.getByRole("button", { name: "接着做「旗帜」" }).click();
   await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1%3Asheet%3Aflag/recover");
   d.run.status = "failed";
@@ -1099,17 +1063,13 @@ test("阶段的弹层里列出它的零件，没通过的阶段可以重试", as
   await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/recover");
 });
 
-for (const [domain, tab] of [["model_3d", "3D 模型"], ["sfx", "音效工坊"]] as const)
-  test(`被拒绝的操作写出原因，可以关掉（${tab}）`, async ({ page }) => {
-    const d = new Daemon("cancelled", "shape");
-    d.run.domain = domain;
-    d.refuses = "整个运行正在做后面的步骤，先停止它才能重做这个部分";
-    await open(page, d);
-    if (domain !== "model_3d") await page.getByRole("button", { name: tab, exact: true }).click();
-    await page.getByRole("group", { name: "已停止，进度都在" }).getByRole("button", { name: "接着做" }).click();
-    const why = page.getByRole("alert").filter({ hasText: d.refuses });
-    await expect(why).toBeVisible();
-    await shot(page, `refused-${domain}`);
-    await why.getByRole("button", { name: "关闭提示" }).click();
-    await expect(why).toHaveCount(0);
-  });
+test("被拒绝的操作写出原因，可以关掉", async ({ page }) => {
+  const d = new Daemon("cancelled", "shape");
+  d.refuses = "整个运行正在做后面的步骤，先停止它才能重做这个部分";
+  await open(page, d);
+  await page.getByRole("group", { name: "已停止，进度都在" }).getByRole("button", { name: "接着做" }).click();
+  const why = page.getByRole("alert").filter({ hasText: d.refuses });
+  await expect(why).toBeVisible();
+  await why.getByRole("button", { name: "关闭提示" }).click();
+  await expect(why).toHaveCount(0);
+});

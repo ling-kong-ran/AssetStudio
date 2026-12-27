@@ -560,12 +560,9 @@ def test_the_webhook_secret_is_encrypted_kept_when_absent_and_cleared_when_empty
     assert cleared["webhook"]["secretMasked"] is None and settings.webhook_secret(records) is None
 
 
-@pytest.mark.parametrize("body", [
-    {"desktop": {"delaySeconds": -5}},
-    *({"webhook": {"enabled": True, "url": url}}
-      for url in ("ftp://example.com/hook", "file:///etc/passwd", "javascript:alert(1)", "http://", "not-a-url")),
-], ids=str)
-def test_bad_channel_settings_are_refused(hub, body):
-    with pytest.raises(Problem) as refused:
-        settings.save_channels(hub.store, hub.records, body)
-    assert refused.value.status == 422
+def test_bad_channel_settings_are_refused(hub, subtests):
+    for body in ({"desktop": {"delaySeconds": -5}}, *({"webhook": {"enabled": True, "url": url}} for url in (
+            "ftp://example.com/hook", "file:///etc/passwd", "javascript:alert(1)", "http://", "not-a-url"))):
+        with subtests.test(body), pytest.raises(Problem) as refused:
+            settings.save_channels(hub.store, hub.records, body)
+        assert refused.value.status == 422

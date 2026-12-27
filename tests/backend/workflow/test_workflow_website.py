@@ -516,15 +516,16 @@ def test_neither_the_code_nor_the_instruction_knows_a_site_or_a_button() -> None
     assert not [word for word in words if word in said.split() or (" " in word and word in said)]
 
 
-@pytest.mark.parametrize("one, other", [
-    (("r1", "铃铛", 1, 1), ("r1", "长剑", 1, 1)), (("r1", "a" * 300, 1, 1), ("r1", "a" * 300, 1, 2)),
-    (("r1", "a" * 300, 1, 1), ("r1", "a" * 300, 2, 1)), (("r1", "bell", 1, 1), ("r2", "bell", 1, 1)),
-    (("r1", "bell_1", 1, 1), ("r1", "bell", "1_1", 1)),
-])
-def test_every_task_has_a_short_id_of_its_own(one, other) -> None:
-    ids = {website_steps.task_id(*args) for args in (one, other)}
-    assert len(ids) == 2 and website_steps.task_id(*one) in ids
-    assert all(len(ident) <= 120 and ident.isascii() and set(ident) <= set("abcdefghijklmnopqrstuvwxyz0123456789_") for ident in ids)
+def test_every_task_has_a_short_id_of_its_own(subtests) -> None:
+    for one, other in [
+        (("r1", "铃铛", 1, 1), ("r1", "长剑", 1, 1)), (("r1", "a" * 300, 1, 1), ("r1", "a" * 300, 1, 2)),
+        (("r1", "a" * 300, 1, 1), ("r1", "a" * 300, 2, 1)), (("r1", "bell", 1, 1), ("r2", "bell", 1, 1)),
+        (("r1", "bell_1", 1, 1), ("r1", "bell", "1_1", 1)),
+    ]:
+        with subtests.test(one=one, other=other):
+            ids = {website_steps.task_id(*args) for args in (one, other)}
+            assert len(ids) == 2 and website_steps.task_id(*one) in ids
+            assert all(len(ident) <= 120 and ident.isascii() and set(ident) <= set("abcdefghijklmnopqrstuvwxyz0123456789_") for ident in ids)
 
 
 # ------------------------------------------------------------------ the agent program

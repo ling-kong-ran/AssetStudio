@@ -94,13 +94,14 @@ def test_the_pose_handles_get_the_bone_map_of_the_mannequin_they_are_drawn_on(cl
     assert client.get("/production/motion/mannequins/robot/rig-map").status_code == 422
 
 
-@pytest.mark.parametrize("operation,expected", [
-    ({"kind": "x", "loop": True}, True), ({"kind": "x", "loop": False}, False), ({"kind": "x"}, None),
-    ({"kind": "x", "loopBlendFrames": 6}, True), ({"kind": "x", "loopBlendFrames": 0}, None),
-    ({"kind": "x", "name": "Walk_Loop"}, None), (None, None),
-])
-def test_only_a_record_makes_a_clip_loop(operation, expected):
-    assert motion_doc.recorded_loop(operation) is expected
+def test_only_a_record_makes_a_clip_loop(subtests):
+    for operation, expected in [
+        ({"kind": "x", "loop": True}, True), ({"kind": "x", "loop": False}, False), ({"kind": "x"}, None),
+        ({"kind": "x", "loopBlendFrames": 6}, True), ({"kind": "x", "loopBlendFrames": 0}, None),
+        ({"kind": "x", "name": "Walk_Loop"}, None), (None, None),
+    ]:
+        with subtests.test(operation=operation):
+            assert motion_doc.recorded_loop(operation) is expected
 
 
 def test_the_loop_mark_survives_mirroring_and_reaches_the_engine(client, tmp_path):
@@ -132,13 +133,14 @@ def test_a_picture_the_app_archives_is_accepted_wherever_it_is_used_again(tmp_pa
         assert max(reference.size) == 2048, "what is sent to a provider stays small"
 
 
-@pytest.mark.parametrize("plan", [None, {}, {"metallic": 0.1}, {"metallic": 0.1, "roughness": 1.4},
-                                  {"metallic": True, "roughness": 0.4}, {"metallic": "0.1", "roughness": 0.4}])
-def test_a_missing_material_is_refused_before_anything_is_drawn(plan):
-    with pytest.raises(Problem) as err:
-        local_reconstruction.checked_material_plan(plan)
-    assert err.value.status == 422 and "roughness" in str(err.value)
-    local_reconstruction.checked_material_plan({"metallic": 0, "roughness": 0.6})
+def test_a_missing_material_is_refused_before_anything_is_drawn(subtests):
+    for plan in [None, {}, {"metallic": 0.1}, {"metallic": 0.1, "roughness": 1.4},
+                                      {"metallic": True, "roughness": 0.4}, {"metallic": "0.1", "roughness": 0.4}]:
+        with subtests.test(plan=plan):
+            with pytest.raises(Problem) as err:
+                local_reconstruction.checked_material_plan(plan)
+            assert err.value.status == 422 and "roughness" in str(err.value)
+            local_reconstruction.checked_material_plan({"metallic": 0, "roughness": 0.6})
 
 
 # --- Skill packages --------------------------------------------------------------------------------------------------

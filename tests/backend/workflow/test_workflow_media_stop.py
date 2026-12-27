@@ -123,12 +123,13 @@ def test_only_a_refusal_of_ffmpeg_says_something_about_the_file(store, tmp_path,
     assert told.value.status == status and ("其他本地程序" in str(told.value)) == ("sleep" in ends), told.value
 
 
-@pytest.mark.parametrize("code, windows, crash", [
-    (0, True, False), (1, True, False), (4294967274, True, False), (3199971767, True, False),  # -22 and "invalid data" of ffmpeg
-    (0xC0000005, True, True), (0xC0000409, True, True), (0xC000013A, True, True), (0xD0000000, True, False),
-    (0, False, False), (1, False, False), (234, False, False), (183, False, False), (-11, False, True), (139, False, True), (-9, False, True)])
-def test_what_a_program_says_with_its_exit_code_is_no_crash(code, windows, crash):
-    assert run_program.crashed(code, windows=windows) == crash
+def test_what_a_program_says_with_its_exit_code_is_no_crash(subtests):
+    for code, windows, crash in [
+        (0, True, False), (1, True, False), (4294967274, True, False), (3199971767, True, False),  # -22 and "invalid data" of ffmpeg
+        (0xC0000005, True, True), (0xC0000409, True, True), (0xC000013A, True, True), (0xD0000000, True, False),
+        (0, False, False), (1, False, False), (234, False, False), (183, False, False), (-11, False, True), (139, False, True), (-9, False, True)]:
+        with subtests.test(code=code, windows=windows):
+            assert run_program.crashed(code, windows=windows) == crash
 
 
 @pytest.mark.parametrize("line, windows, posix", [
@@ -235,7 +236,8 @@ def ground(store):
 
 
 # What is long: the function that is called again and again in it, and how often it may still begin after the stop, which is once for
-# every thread that works on it and for every call between two looks at the stop.
+# every thread that works on it and for every call between two looks at the stop. What is remembered is worked out once in a process,
+# so no two of them share a haze.
 LONG = {
     "hills": (relief, "_hill", 4, lambda store: relief.Relief(VALLEY, 500)),
     "furrows": (relief, "_furrows", 4, lambda store: relief.Relief(VALLEY, 500)),
@@ -244,8 +246,8 @@ LONG = {
     "far ground": (cover_module, "_height", 4, lambda store: Cover(skins.of(store, GRAVEL, (0,)), relief.Relief(None, 900), 1.0).picture()),
     "bodies of a material": (cells, "noise", 4, lambda store: grain.surface(GRAVEL)),
     "pictures of a material": (skins, "_jpeg", 4, lambda store: [level.result() for level in skins._grown(GRAVEL, (0, 1, 2)).levels]),
-    "light of the air": (air, "_towards_sun", 1, lambda store: air._often(air.Air(.3123), (.2,) * len(air.WAVES))),
-    "sky": (air, "_from_all_sides", 4, lambda store: air._seen(.3123, 30, (.2, .2, .2))),
+    "light of the air": (air, "_towards_sun", 1, lambda store: air._often(air.Air(.3124), (.2,) * len(air.WAVES))),
+    "sky": (air, "_from_all_sides", 4, lambda store: air._seen(.3125, 30, (.2, .2, .2))),
     "shade of the clouds": (cv2, "warpAffine", 0, lambda store: sky.make(SKY, np.full(3, .2), store)),
     "frames of a camera": (camera.Solver, "at", 0, filmed),
     "poses for a camera": (camera, "_outline", 0, filmed),
@@ -279,7 +281,13 @@ SILENT = "()=>new Promise(()=>{})"
 
 
 @pytest.fixture
-def browser(page_browser):
+def hurried(monkeypatch):
+    """Edge takes up to ten seconds to end when it is asked. Here it is ended by force after half a second."""
+    monkeypatch.setattr(headless, "CLOSES", 0.5)
+
+
+@pytest.fixture
+def browser(page_browser, hurried):
     made = headless.Browser("test")
     yield made
     made.call(made.close)
@@ -411,7 +419,7 @@ def test_a_browser_that_crashes_at_work_is_named_as_the_reason(browser):
     assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
 
 
-def test_a_page_that_crashes_is_a_crash_and_its_own_error_is_none(browser):
+def test_a_page_that_crashes_is_a_crash_and_its_own_error_is_none(run, browser):
     from playwright.sync_api import Error
 
     def crash():
@@ -441,16 +449,9 @@ def test_a_time_limit_ends_what_a_page_is_doing(browser, tmp_path):
     assert time.monotonic() - began < SOON
 
 
-def test_what_a_page_refused_before_the_stop_is_not_called_a_stop(run, browser):
-    from playwright.sync_api import Error
-
-    with pytest.raises(Error, match="broken"):
-        browser.call(lambda: page_of(browser).evaluate("()=>{throw new Error('broken')}"))
-
-
 # ------------------------------------------------------------------------------------------------------ gases
 @pytest.fixture
-def solver(page_browser, monkeypatch, tmp_path):
+def solver(page_browser, hurried, monkeypatch, tmp_path):
     """The page with a simulation that never ends."""
     built = tmp_path / "page.js"
     built.write_text("var StudioReview={simulate:()=>new Promise(()=>{}),noCard:async()=>''}", encoding="utf-8")

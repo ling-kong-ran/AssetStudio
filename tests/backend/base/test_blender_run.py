@@ -311,14 +311,15 @@ def test_only_a_crash_is_repeated(stand_in, start, job, then, options):
     assert _starts(job) == 1 and not isinstance(caught.value, blender.Crashed)
 
 
-@pytest.mark.parametrize("code, posix, windows", [
-    (0, False, False), (1, False, False),  # done, an exception in the script
-    (3, False, True), (11, False, True),  # no script of ours ends like this; Blender's own handler does on Windows
-    (-11, True, True), (139, True, True),  # SIGSEGV, also behind a shell script that starts Blender
-    (0xC0000005, False, True),  # access violation; no program ends like this elsewhere
-])
-def test_what_counts_as_a_crash(code, posix, windows):
-    assert (blender._crashed(code, windows=False), blender._crashed(code, windows=True)) == (posix, windows)
+def test_what_counts_as_a_crash(subtests):
+    for code, posix, windows in [
+        (0, False, False), (1, False, False),  # done, an exception in the script
+        (3, False, True), (11, False, True),  # no script of ours ends like this; Blender's own handler does on Windows
+        (-11, True, True), (139, True, True),  # SIGSEGV, also behind a shell script that starts Blender
+        (0xC0000005, False, True),  # access violation; no program ends like this elsewhere
+    ]:
+        with subtests.test(code=code):
+            assert (blender._crashed(code, windows=False), blender._crashed(code, windows=True)) == (posix, windows)
 
 
 @pytest.mark.parametrize("ending", ["crash", "crash twice", "exception", "time limit", "done"])
@@ -552,7 +553,8 @@ def test_nobody_gives_blender_a_time_of_its_own():
     benchmark is started by hand."""
     own = {}
     for path in (ROOT / "core_daemon").rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        source = path.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(source)) if "blender.run" in source or "_run_blender" in source else ():
             if (isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in ("run", "run_source", "_run_blender")
                     and ast.unparse(node.func) in ("blender.run", "blender.run_source", "_run_blender")):
                 own.setdefault(path.name, []).extend(key.arg for key in node.keywords if key.arg == "timeout")
@@ -560,8 +562,7 @@ def test_nobody_gives_blender_a_time_of_its_own():
 
 
 @pytest.mark.parametrize("site", ["decompress", "mocap", "variant", "audit", "diagnose", "repair", "materials", "project", "round_trip"])
-@pytest.mark.parametrize("code, reason", [(1, "Blender 意外退出（1）"), (0, "没有生成文件|没有返回可用的结果")])
-def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, monkeypatch, site, code, reason):
+def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, monkeypatch, site):
     """Blender's temporary folder lies in the folder of the job, and Windows may still hold a file of it."""
     from core_daemon import glb_codec, material_process, model_library, motion_library, motion_tools, rig_linter
     from core_daemon.workflow.model3d import deliver_steps, engineering
@@ -575,7 +576,7 @@ def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, m
 
     def fails(*_args, env, **_kwargs):
         held.append(Path(env["TEMP"], "held.tmp"))
-        held[0].write_text("x")
+        held[-1].write_text("x")
         return code, b"", b"", False
 
     def refuse(path, **options):
@@ -589,20 +590,23 @@ def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, m
     monkeypatch.setattr(os, "unlink", refuse)
     layers = [{"type": "base", "mask": {"source": "all"}, "opacity": 1.0, "blend": "normal", "color": "#8a5a32",
                "roughness": 0.6, "metallic": 0, "height_strength": 0.0}]
-    with pytest.raises((blender.BlenderError, glb_codec.GlbCompressionError), match=reason):
-        {
-            "decompress": lambda: glb_codec._decompress_via_blender(b"glTF", extensions=["draco"], store=store),
-            "mocap": lambda: motion_library.import_mocap_file(store, clip),
-            "variant": lambda: model_library._invoke_pbr_variant_blender(model, tmp_path / "out.glb", {}, store=store),
-            "audit": lambda: motion_tools.render_motion_audit(store, ident, include_hand_closeup=False),
-            "diagnose": lambda: rig_linter.diagnose_asset(store, ident),
-            "repair": lambda: rig_linter.repair_asset(store, ident),
-            "materials": lambda: material_process.bake_glb_materials_for_delivery(
-                model, tmp_path / "out.glb", materials={"Crate": {"layers": layers}}, store=store),
-            "project": lambda: engineering.imported(store, tmp_path / "masters", model),
-            "round_trip": lambda: deliver_steps._run_export_roundtrip_probe(model, tmp_path / "work", ["godot"], store=store),
-        }[site]()
-    assert held and held[0].exists()
+    run = {
+        "decompress": lambda: glb_codec._decompress_via_blender(b"glTF", extensions=["draco"], store=store),
+        "mocap": lambda: motion_library.import_mocap_file(store, clip),
+        "variant": lambda: model_library._invoke_pbr_variant_blender(model, tmp_path / "out.glb", {}, store=store),
+        "audit": lambda: motion_tools.render_motion_audit(store, ident, include_hand_closeup=False),
+        "diagnose": lambda: rig_linter.diagnose_asset(store, ident),
+        "repair": lambda: rig_linter.repair_asset(store, ident),
+        "materials": lambda: material_process.bake_glb_materials_for_delivery(
+            model, tmp_path / "out.glb", materials={"Crate": {"layers": layers}}, store=store),
+        "project": lambda: engineering.imported(store, tmp_path / "masters", model),
+        "round_trip": lambda: deliver_steps._run_export_roundtrip_probe(model, tmp_path / "work", ["godot"], store=store),
+    }[site]
+    for code, reason in ((1, "Blender 意外退出（1）"), (0, "没有生成文件|没有返回可用的结果")):
+        held.clear()
+        with pytest.raises((blender.BlenderError, glb_codec.GlbCompressionError), match=reason):
+            run()
+        assert held and held[-1].exists()
 
 
 @pytest.mark.parametrize("error, imported, published", [

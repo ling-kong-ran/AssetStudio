@@ -38,15 +38,15 @@ def store(tmp_path):
     return Store(tmp_path / "library")
 
 
-@pytest.mark.parametrize("tag, alt, expected", [
-    ("IMG", "生成的视频缩略图", "video"),
-    ("IMG", "Generated video thumbnail", "video"),
-    ("VIDEO", "", "video"),
-    ("IMG", "显示用户图片的图块", "image"),
-    ("IMG", "Generated image", "image"),
-])
-def test_card_kind_survives_the_video_player_swap(tag, alt, expected):
-    assert editor._kind(tag, alt) == expected
+def test_card_kind_survives_the_video_player_swap():
+    for tag, alt, expected in [
+        ("IMG", "生成的视频缩略图", "video"),
+        ("IMG", "Generated video thumbnail", "video"),
+        ("VIDEO", "", "video"),
+        ("IMG", "显示用户图片的图块", "image"),
+        ("IMG", "Generated image", "image"),
+    ]:
+        assert editor._kind(tag, alt) == expected
 
 
 def test_native_veo_without_size_selector_requires_known_model_and_native_target(monkeypatch):
@@ -68,18 +68,19 @@ def test_native_veo_without_size_selector_requires_known_model_and_native_target
     assert selections == ["720p"]
 
 
-@pytest.mark.parametrize("chosen, size, model, resolution", [
-    ("auto", "2048x2048", "nano-banana-3", "max"),
-    ("nano-banana-3", "2048x2048", "nano-banana-3", "max"),
-    ("nano-banana-2.1", "2048x2048", "nano-banana-2.1", "1K"),
-    ("auto", "1024x1024", "auto", "1K"),
-])
-def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
-    sent = []
-    monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
-    monkeypatch.setattr(provider, "generate", lambda ctx, req, task: sent.append(req) or "art")
-    assert provider.image(Outside(Store(tmp_path)), "a lantern", size=size, task="") == "art"
-    assert (sent[0].model, sent[0].resolution) == (model, resolution)
+def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it(monkeypatch, tmp_path, subtests):
+    for chosen, size, model, resolution in [
+        ("auto", "2048x2048", "nano-banana-3", "max"),
+        ("nano-banana-3", "2048x2048", "nano-banana-3", "max"),
+        ("nano-banana-2.1", "2048x2048", "nano-banana-2.1", "1K"),
+        ("auto", "1024x1024", "auto", "1K"),
+    ]:
+        with subtests.test(chosen=chosen, size=size):
+            sent = []
+            monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
+            monkeypatch.setattr(provider, "generate", lambda ctx, req, task: sent.append(req) or "art")
+            assert provider.image(Outside(Store(tmp_path)), "a lantern", size=size, task="") == "art"
+            assert (sent[0].model, sent[0].resolution) == (model, resolution)
 
 
 def test_a_video_is_made_after_its_references(monkeypatch, tmp_path):
@@ -111,58 +112,60 @@ def test_reference_thumbnails_need_positive_output_identity():
         assert not editor._eligible({**card, **extra}, req.kind, req)
 
 
-@pytest.mark.parametrize("label, credits", [
-    ("0 个点数", 0), ("0 點數", 0), ("6 credits", 6), (" 1,240 AI credits ", 1240),
-    *[(label, None) for label in ("", "free", "-1 credits", "4.5 credits", "2 credits per clip", "10+ credits", "4,8 credits",
-                                  "8 credits 2x", "20 credits → 0")],
-])
-def test_only_a_plain_price_is_a_quote(label, credits):
-    if credits is None:
-        with pytest.raises(browser.FlowError, match="quote_unknown"):
-            editor.quote(label)
-    else:
-        assert editor.quote(label) == credits
+def test_only_a_plain_price_is_a_quote(subtests):
+    for label, credits in [
+        ("0 个点数", 0), ("0 點數", 0), ("6 credits", 6), (" 1,240 AI credits ", 1240),
+        *[(label, None) for label in ("", "free", "-1 credits", "4.5 credits", "2 credits per clip", "10+ credits", "4,8 credits",
+                                      "8 credits 2x", "20 credits → 0")],
+    ]:
+        with subtests.test(label=label):
+            if credits is None:
+                with pytest.raises(browser.FlowError, match="quote_unknown"):
+                    editor.quote(label)
+            else:
+                assert editor.quote(label) == credits
 
 
-@pytest.mark.parametrize("url", [
-    "https://flow.google.com.example.org/project/abcdefgh",
-    "https://evil.test@flow.google.com/project/abcdefgh",
-    "http://flow.google.com/project/abcdefgh",
-    "https://flow.google.com:4000/project/abcdefgh",
-    "https://labs.google/project/abcdefgh",
-    "https://flow.google.com/project/../../../",
-    "https://flow.google.com/project/abcdefgh/edit",
-])
-def test_only_a_project_page_of_flow_itself_is_a_project(url):
-    with pytest.raises(browser.FlowError):
-        editor.project_url(url)
+def test_only_a_project_page_of_flow_itself_is_a_project(subtests):
+    for url in [
+        "https://flow.google.com.example.org/project/abcdefgh",
+        "https://evil.test@flow.google.com/project/abcdefgh",
+        "http://flow.google.com/project/abcdefgh",
+        "https://flow.google.com:4000/project/abcdefgh",
+        "https://labs.google/project/abcdefgh",
+        "https://flow.google.com/project/../../../",
+        "https://flow.google.com/project/abcdefgh/edit",
+    ]:
+        with subtests.test(url=url), pytest.raises(browser.FlowError):
+            editor.project_url(url)
     assert editor.project_url(PROJECT + "?share=none#hash") == PROJECT
 
 
-@pytest.mark.parametrize("name, size, choose", [
-    ("download\n原始大小 (720p)", "720p", True),
-    ("Original size", "2K", True),
-    ("720p（原始尺寸）", "720p", True),
-    ("720p / 1080p", "720p", False),
-    ("原始分辨率 (1080p)", "720p", False),
-    ("2K Upscale", "2K", False),
-    ("2K（放大）", "2K", False),
-    ("720p · 1 点数", "720p", False),
-    ("4K", "720p", False),
-    ("Original GIF", "720p", False),
-    ("下载", "720p", False),
-])
-def test_downloads_choose_only_the_native_size(name, size, choose):
-    assert editor._native_option(name, size) is choose
+def test_downloads_choose_only_the_native_size(subtests):
+    for name, size, choose in [
+        ("download\n原始大小 (720p)", "720p", True),
+        ("Original size", "2K", True),
+        ("720p（原始尺寸）", "720p", True),
+        ("720p / 1080p", "720p", False),
+        ("原始分辨率 (1080p)", "720p", False),
+        ("2K Upscale", "2K", False),
+        ("2K（放大）", "2K", False),
+        ("720p · 1 点数", "720p", False),
+        ("4K", "720p", False),
+        ("Original GIF", "720p", False),
+        ("下载", "720p", False),
+    ]:
+        with subtests.test(name=name, size=size):
+            assert editor._native_option(name, size) is choose
 
 
-@pytest.mark.parametrize("labels, hidden, tier", [
-    (("1K", "2K", "4K"), (), "4K"), (("1K", "2K", "4K Upscale"), (), "2K"), (("1K", "4K", "2K"), ("4K",), "2K"), (("720p",), (), None),
-])
-def test_the_highest_native_tier_is_chosen_and_upscales_are_not_native(labels, hidden, tier):
-    options = [SimpleNamespace(get_attribute=lambda name, label=label: label if name == "aria-label" else None,
-                               inner_text=lambda label=label: label, is_visible=lambda label=label: label not in hidden) for label in labels]
-    assert editor._highest_tier(SimpleNamespace(all=lambda: options)) == tier
+def test_the_highest_native_tier_is_chosen_and_upscales_are_not_native():
+    for labels, hidden, tier in [
+        (("1K", "2K", "4K"), (), "4K"), (("1K", "2K", "4K Upscale"), (), "2K"), (("1K", "4K", "2K"), ("4K",), "2K"), (("720p",), (), None),
+    ]:
+        options = [SimpleNamespace(get_attribute=lambda name, label=label: label if name == "aria-label" else None,
+                                   inner_text=lambda label=label: label, is_visible=lambda label=label: label not in hidden) for label in labels]
+        assert editor._highest_tier(SimpleNamespace(all=lambda: options)) == tier
 
 
 def test_os_profile_lock_releases_after_failure(tmp_path):
@@ -431,19 +434,20 @@ def test_flow_jpeg_result_and_reference_without_animation_attribute(store, tmp_p
         assert decoded.size == (details["width"], details["height"])
 
 
-@pytest.mark.parametrize("tier, size, code", [
-    ("4K", (4096, 4096), None), ("2K", (2048, 2048), None), ("1K", (1024, 1024), None),
-    ("4K", (2048, 2048), "unexpected_resolution"), ("1K", (256, 256), "unexpected_resolution"), ("1K", (1500, 1000), "unexpected_aspect"),
-])
-def test_a_download_must_have_the_size_and_the_shape_asked_for(tmp_path, tier, size, code):
-    path = tmp_path / "x.png"
-    Image.new("RGB", size, (90, 90, 90)).save(path)
-    request = editor.MediaRequest("image", "x", "nano-banana-3", "1:1", tier)
-    if code is None:
-        assert provider._verify(path, request)["width"] == size[0]
-    else:
-        with pytest.raises(browser.FlowError, match=code):
-            provider._verify(path, request)
+def test_a_download_must_have_the_size_and_the_shape_asked_for(tmp_path, subtests):
+    for tier, size, code in [
+        ("4K", (4096, 4096), None), ("2K", (2048, 2048), None), ("1K", (1024, 1024), None),
+        ("4K", (2048, 2048), "unexpected_resolution"), ("1K", (256, 256), "unexpected_resolution"), ("1K", (1500, 1000), "unexpected_aspect"),
+    ]:
+        with subtests.test(tier=tier, size=size):
+            path = tmp_path / "x.png"
+            Image.new("RGB", size, (90, 90, 90)).save(path)
+            request = editor.MediaRequest("image", "x", "nano-banana-3", "1:1", tier)
+            if code is None:
+                assert provider._verify(path, request)["width"] == size[0]
+            else:
+                with pytest.raises(browser.FlowError, match=code):
+                    provider._verify(path, request)
 
 
 def test_signing_in_opens_the_channels_and_a_failed_sign_in_does_not(store, monkeypatch):
@@ -590,23 +594,24 @@ class Node:
         return self.text
 
 
-@pytest.mark.parametrize("nodes,blocked", [
-    ([Node("light partly blocked by the column", editor=True)], False),
-    ([Node("Light partly blocked by the column")], False),
-    ([Node("light partly blocked by…")], False),
-    ([Node("Prompt: light partly blocked by the column")], False),
-    ([Node("This request was blocked by our policy")], True),
-    ([Node("light partly blocked by the column"), Node("This request was blocked by our policy")], True),
-])
-def test_only_messages_of_the_platform_count_as_a_refusal(nodes, blocked):
-    page = SimpleNamespace(url=PROJECT, get_by_text=lambda pattern: SimpleNamespace(
-        all=lambda: [n for n in nodes if pattern.search(n.text)]))
-    prompt = "light partly blocked by the column"
-    if blocked:
-        with pytest.raises(browser.FlowError, match="platform_restricted"):
-            editor._guard(page, PROJECT, prompt)
-    else:
-        editor._guard(page, PROJECT, prompt)
+def test_only_messages_of_the_platform_count_as_a_refusal(subtests):
+    for nodes, blocked in [
+        ([Node("light partly blocked by the column", editor=True)], False),
+        ([Node("Light partly blocked by the column")], False),
+        ([Node("light partly blocked by…")], False),
+        ([Node("Prompt: light partly blocked by the column")], False),
+        ([Node("This request was blocked by our policy")], True),
+        ([Node("light partly blocked by the column"), Node("This request was blocked by our policy")], True),
+    ]:
+        with subtests.test(nodes=[(n.text, n.editor) for n in nodes]):
+            page = SimpleNamespace(url=PROJECT, get_by_text=lambda pattern: SimpleNamespace(
+                all=lambda: [n for n in nodes if pattern.search(n.text)]))
+            prompt = "light partly blocked by the column"
+            if blocked:
+                with pytest.raises(browser.FlowError, match="platform_restricted"):
+                    editor._guard(page, PROJECT, prompt)
+            else:
+                editor._guard(page, PROJECT, prompt)
 
 
 def test_login_pid_marker_detects_pid_reuse_and_cleans_stale_file(tmp_path, monkeypatch):

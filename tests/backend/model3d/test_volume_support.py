@@ -27,8 +27,7 @@ def _samples(volume, omit=("bottom",)):
     return {k: volume.any(axis=i) for i, pair in enumerate(_VIEWS) for k in pair if k not in omit}
 
 
-@pytest.mark.parametrize("axis", range(3))
-@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("axis, reverse", [(0, True), (1, False), (2, True)])
 def test_only_hidden_intersection_is_removed(axis, reverse):
     original = _hull()
     target = original.copy()

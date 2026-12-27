@@ -153,7 +153,7 @@ test("铺开的许多份离得越远用的三角形越少，看上去还是那�
   const both = async (kind: "stone" | "grass") => [await run(page, "field", kind, false, { ...SCENE, boxes: [] }, from, wide, high), await run(page, "field", kind, true, { ...SCENE, boxes: [] }, from, wide, high)];
   const [stones, fewer] = await both("stone");
   expect(fewer.triangles).toBeLessThan(stones.triangles / 2);
-  expect(apart(stones.shot, fewer.shot).mean).toBeLessThan(1.5);
+  expect(apart(stones.shot, fewer.shot).mean).toBeLessThan(0.75);
   // Blades are thinner than the grid from which stones are made simpler: they stay what they are.
   const [grass, same] = await both("grass");
   expect(apart(grass.shot, same.shot).mean).toBeLessThan(0.5);

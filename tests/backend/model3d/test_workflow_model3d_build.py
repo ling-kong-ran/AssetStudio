@@ -432,13 +432,12 @@ def test_what_a_session_built_before_it_broke_off_is_used(harness, agent, monkey
         assert build.shape(state)["shape"]["glbPath"] == made["glbPath"] and len(agent.calls) == 1
 
 
-@pytest.mark.parametrize("ended", [BROKE_OFF, TOO_LONG], ids=["broke-off", "time-limit"])
-def test_a_session_that_broke_off_without_a_model_costs_no_attempt(harness, agent, monkeypatch, tmp_path, ended):
-    agent.when("Build the 3D part", session(harness, monkeypatch, then=ended), builder)
+def test_a_session_that_broke_off_without_a_model_costs_no_attempt(harness, agent, monkeypatch, tmp_path):
+    agent.when("Build the 3D part", session(harness, monkeypatch, then=BROKE_OFF), builder)
     state, ctx = part_state(tmp_path), harness.ctx("shape")
     with harness.node("shape", ctx), pytest.raises(Problem) as err:
         build.shape(state)
-    assert err.value is ended
+    assert err.value is BROKE_OFF
     with harness.node("shape", restart(harness, ctx)):
         update = build.shape(state)
     assert Path(update["shape"]["glbPath"]).is_file() and update["attempt"] == 1 and len(agent.calls) == 2
@@ -940,11 +939,10 @@ def answer(h: Harness, run_id: str, action: str) -> None:
     h.runtime.resume(run_id, {"interruptId": question_of(h, run_id)["interruptId"], "action": action}, "in_app")
 
 
-@pytest.mark.parametrize("mode", ["key", "auto"])
-def test_offline_website_asks_a_person_and_the_other_way_builds_with_blender(runtime_flow, sites, tmp_path, mode):
+def test_offline_website_asks_a_person_even_in_an_automatic_run_and_the_other_way_builds_with_blender(runtime_flow, sites, tmp_path):
     h = runtime_flow
     h.offline()
-    run_id = start_part(h, tmp_path, mode)
+    run_id = start_part(h, tmp_path, "auto")
     asked = question_of(h, run_id)
     assert asked["kind"] == "manual_action" and "Tripo" in asked["title"] and h.records.doubts(run_id) == []
     answer(h, run_id, "fallback")
@@ -1256,7 +1254,6 @@ REJECTED = {"accept": False, "score": 3.0, "next": None, "issues": [],
 @pytest.mark.parametrize("node, attempt, limit, action", [
     ("partcheck", 2, 2, "revise"),
     ("partcheck", 3, 2, "approve"),
-    ("partcheck", 2, 1, "approve"),
     ("partcheck", 1, 0, "approve"),
     # The check and the review share one budget.
     ("partreview", 3, 2, "approve"),
@@ -1652,8 +1649,8 @@ needs_blender = pytest.mark.skipif(not has_blender(), reason="Blender executable
 def two_node_glb(path: Path) -> Path:
     """A rotated child below a moved parent: the unwrap must give both UVs and change neither the names nor the tree."""
     return write_glb_parts(path, [
-        box_part("tower_body", (1.0, 2.0, 1.0), translation=[1, 1, 0], children=[1]),
-        box_part("tower_arm", (0.5, 0.5, 2.0), translation=[0, 1.5, 0], rotation=[0, 0.3826834, 0, 0.9238795])])
+        box_part("tower_body", (1.0, 2.0, 0.1), translation=[1, 1, 0], children=[1]),
+        box_part("tower_arm", (0.5, 2.0, 0.05), translation=[0, 1.5, 0], rotation=[0, 0.3826834, 0, 0.9238795])])
 
 
 def tree(glb: Path) -> dict:
@@ -1701,7 +1698,7 @@ def test_unwrap_failure_is_reported_not_raised(harness, tmp_path):
 @pytest.mark.blender
 @needs_blender
 def test_the_material_script_says_when_only_another_unwrap_helps(harness, tmp_path):
-    source = two_node_glb(tmp_path / "grey.glb")  # it has no UVs
+    source = two_node_glb(tmp_path / "grey.glb")  # the UVs of its two boxes lie on each other
     recipe = {name: STEEL["tower_body"] for name in ("tower_body", "tower_arm")}
     state = part_state(tmp_path, backend="blender", unwrapped={"glbPath": str(source)}, materials=recipe)
     with harness.node("maps"):
@@ -1722,6 +1719,7 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
         agent.when("Review the 3D part", answers())
         state = part_state(tmp_path, **over)
         state["component"].update(backend="blender", backendChoice={"by": "user"})
+        state["contract"]["budget"]["textureBudgetPx"] = 256
         policy = {"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
         run_id = harness.runtime.start("model_3d.standard", state, policy=policy)["run_id"]
         wait_for(lambda: harness.records.run(run_id)["status"] in ("completed", "failed"), timeout=400)

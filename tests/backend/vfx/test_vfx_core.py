@@ -49,27 +49,25 @@ def test_every_family_compiles_the_same_way_twice(name):
         assert raw[8 + size + at : 8 + size + at + 4] == b"\x89PNG" and length > 60
 
 
-@pytest.mark.parametrize(
-    "path,value,says",
-    [
-        (("layers", 0, "kind"), "fire", "kind"),
-        (("layers", 0, "kind"), ["sprite"], "kind"),
-        (("layers", 0, "phase"), "flight", "flight"),
-        (("layers", 0, "colour"), "#ffffff", "colour"),
-        (("layers", 0, "start"), 900, "start"),
-        (("design", "phases", 0, "loop"), "yes", "loop"),
-        (("design", "seed"), 1.5, "seed"),
-    ],
-)
-def test_values_outside_the_contract_name_their_place(path, value, says):
-    g = graph("melee_slash")
-    at = g
-    for key in path[:-1]:
-        at = at[key]
-    at[path[-1]] = value
-    with pytest.raises(schema.SpecError) as error:
-        schema.validate(g)
-    assert says in str(error.value)
+def test_values_outside_the_contract_name_their_place(subtests):
+    for path, value, says in [
+            (("layers", 0, "kind"), "fire", "kind"),
+            (("layers", 0, "kind"), ["sprite"], "kind"),
+            (("layers", 0, "phase"), "flight", "flight"),
+            (("layers", 0, "colour"), "#ffffff", "colour"),
+            (("layers", 0, "start"), 900, "start"),
+            (("design", "phases", 0, "loop"), "yes", "loop"),
+            (("design", "seed"), 1.5, "seed"),
+        ]:
+        with subtests.test(path=path, value=value):
+            g = graph("melee_slash")
+            at = g
+            for key in path[:-1]:
+                at = at[key]
+            at[path[-1]] = value
+            with pytest.raises(schema.SpecError) as error:
+                schema.validate(g)
+            assert says in str(error.value)
 
 
 def test_a_missing_field_is_an_error_and_not_a_default():

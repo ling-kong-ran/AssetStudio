@@ -9,7 +9,7 @@ const DRAFT = "asset-studio.v1.scene-director-draft";
 /* The director lets bones of actors move the outside points of an effect. Real daemon, real model, software WebGL. */
 test.use({ locale: "zh-CN" });
 
-test("外部点：选角色和骨骼、写偏移，画面跟着走；删掉角色后回到预览运动", async ({ page }, info) => {
+test("外部点：选角色和骨骼、写偏移，画面跟着走；删掉角色后回到预览运动", async ({ page }) => {
   test.setTimeout(400_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -56,8 +56,6 @@ test("外部点：选角色和骨骼、写偏移，画面跟着走；删掉角�
     { point: "b", actorId: actor, boneName: "Root" },
   ]);
   await expect(page.getByText("当前角色不含骨骼")).toHaveCount(0);
-  await page.waitForTimeout(1500); // the picture is drawn on the next frames
-  await page.screenshot({ path: info.outputPath("bound.png") });
 
   await page.locator(".dr.sd").getByText("人偶", { exact: true }).first().click({ button: "right" });
   await page.locator(".as-ctx-item", { hasText: "移除角色" }).first().click();

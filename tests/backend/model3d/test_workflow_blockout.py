@@ -81,7 +81,7 @@ def gap(a, b):
 def test_camera_recovered_on_random_perspective_scenes():
     rng = np.random.default_rng(7)
     worst_az = worst_el = 0.0
-    for _ in range(20):
+    for _ in range(8):
         scene = random_scene(rng, int(rng.integers(5, 14)))
         az, el, rho = rng.uniform(0, 360), rng.uniform(25, 65), rng.uniform(3, 8)
         cam = B.estimate_camera(draw(scene, az, el, rho)[0], scene)

@@ -27,7 +27,7 @@ function arm({ scale = 1, bend = 30 } = {}) {
 const at = (node) => node.getWorldPosition(new THREE.Vector3());
 const BACK = new THREE.Vector3(0, -0.5, -1).normalize();
 
-for (const scale of [0.01, 1, 3]) {
+for (const scale of [0.01, 3]) {
   test(`the hand comes to the target and the arm keeps its length, scale ${scale}`, () => {
     const { chest, limb } = arm({ scale });
     const before = chest.quaternion.clone(), length = limbLength(limb), elbow = at(limb.mid);

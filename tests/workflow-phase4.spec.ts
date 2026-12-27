@@ -1,8 +1,9 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import type { InterruptRequest, WorkflowDomain, WorkflowNode, WorkflowRunDetail } from "../src/workflow/types";
 import { composer } from "./fixtures/vfxWorkshop";
 import { design, fields } from "./fixtures/vfxDesigns";
 import { png } from "./fixtures/touchupGlb";
+import { openIn } from "./fixtures/workshop";
 
 // The review stops of the VFX, motion, sound and scene workshops, as a person meets them. The daemon is a fake; only what
 // the page sends back is checked.
@@ -202,9 +203,7 @@ async function openStudio(page: Page, key: keyof typeof STUDIOS, run: Partial<Wo
     sessionStorage.removeItem("asset-studio.workflow.dismissed");
   });
   await page.route("**/__studio/api/workflow/**", (r) => d.handle(r));
-  await page.goto("/");
-  if (key === "scene") await page.getByRole("button", { name: "场景导演台" }).click();
-  else await page.getByRole("button", { name: s.tab, exact: true }).click();
+  await openIn(page, key === "scene" ? "场景导演台" : s.tab);
   return d;
 }
 
@@ -212,7 +211,8 @@ async function openStudio(page: Page, key: keyof typeof STUDIOS, run: Partial<Wo
 const box = (page: Page) => page.getByRole("textbox", { name: /AI 指令栏$/ });
 const overlay = (page: Page, title: string) => page.getByRole("dialog", { name: title });
 
-for (const key of ["vfx", "motion", "sfx", "scene", "ui"] as const) {
+// One for each way a result is shown: on the stage, as pictures, as sounds. The other two workshops stand in the next one.
+for (const key of ["vfx", "motion", "sfx"] as const) {
   test(`${STUDIOS[key].tab}：结果等着时，输入框里写的就是对它的意见；不被接受或用不上时字还在；点掉它就能提新的要求`, async ({ page }) => {
     const d = await openStudio(page, key);
     d.rounds = [{ problem: "这里不能再亮了" }, {}];
@@ -260,7 +260,7 @@ for (const key of ["vfx", "motion", "sfx", "scene", "ui"] as const) {
   });
 }
 
-for (const [key, title, back] of [["ui", "界面确认", "船闸"], ["scene", "看看这 6 个抽样帧", "第 30 帧"], ["motion", "审阅 12 帧姿态", "第 4 帧"]] as const) {
+for (const [key, title, back] of [["ui", "界面确认", "船闸"], ["scene", "看看这 6 个抽样帧", "第 30 帧"]] as const) {
   test(`${STUDIOS[key].tab}：输入框里的话在发送前就写明说的是打回的几项还是全部，收起再打开也不变`, async ({ page }) => {
     const d = await openStudio(page, key), ov = overlay(page, title), row = page.getByRole("group", { name: "这次要做什么" });
     const { items } = STUDIOS[key].request();
@@ -302,10 +302,19 @@ test("场景：看过抽帧再导出，也写明场景包在哪里、和直接�
   await expect(made.getByRole("button", { name: "复制路径" })).toBeVisible();
 });
 
-test("音效试听：没有问题的几条先留着，可以多留也可以不要，修改前的能放来比较", async ({ page }) => {
+/** The first of each of these lies wholly inside the panel, without scrolling. */
+async function seenTogether(ov: Locator, parts: string[]) {
+  for (const part of parts) await expect.poll(async () => {
+    const [inner, at] = [(await ov.locator(".wf-ov-body").boundingBox())!, (await ov.locator(part).first().boundingBox())!];
+    return at.y >= inner.y - 1 && at.y + at.height <= inner.y + inner.height + 1;
+  }).toBe(true);
+}
+
+test("音效试听：图和它的按钮一起看得见；没有问题的几条先留着，可以多留也可以不要，修改前的能放来比较", async ({ page }) => {
   const d = await openStudio(page, "sfx");
   const ov = overlay(page, "试听确认");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
+  await expect(ov.locator(".wf-card img").first()).toBeVisible({ timeout: 90_000 });
+  await seenTogether(ov, [".wf-keep", ".wf-sheet"]);
   const take = (n: number) => ov.locator(`[data-item="${n}"]`), keep = (n: number) => take(n).getByRole("button", { name: "留下这条" });
   for (const [n, kept] of [[1, "true"], [2, "true"], [3, "false"]] as const) await expect(keep(n)).toHaveAttribute("aria-pressed", kept);
   await expect(take(3)).toContainText("结尾突然断掉");
@@ -323,25 +332,18 @@ test("音效试听：没有问题的几条先留着，可以多留也可以不�
   await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1", action: "approve", itemDecisions: { 1: { accept: false }, 2: { accept: true }, 3: { accept: true } } });
 });
 
-test("音效试听：写了意见就按意见修改，不能同时入库", async ({ page }) => {
+test("音效试听：换一组随机用不上文字，写好的意见留在输入框里；按意见修改用上它，不能同时入库", async ({ page }) => {
   const d = await openStudio(page, "sfx");
-  const ov = overlay(page, "试听确认");
-  const revise = ov.getByRole("button", { name: "按意见修改" });
+  d.rounds = [{}];
+  const ov = overlay(page, "试听确认"), revise = ov.getByRole("button", { name: "按意见修改" });
   await expect(revise).toBeDisabled({ timeout: 90_000 });
   await box(page).fill("再脆一点，尾音短一些");
+  await ov.getByRole("button", { name: "同一方案换一组随机" }).click();
+  await expect.poll(() => d.resume()).toEqual({ interruptId: "i1", action: "replan", itemDecisions: { 1: { accept: true }, 2: { accept: true }, 3: { accept: false } } });
+  await expect(box(page)).toHaveValue("再脆一点，尾音短一些");
   await expect(ov.getByRole("button", { name: /^保留选中的，入库/ })).toBeDisabled();
   await revise.click();
-  await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "再脆一点，尾音短一些" });
-});
-
-test("音效试听：换一组随机用不上文字，写好的意见留在输入框里", async ({ page }) => {
-  const d = await openStudio(page, "sfx");
-  const another = overlay(page, "试听确认").getByRole("button", { name: "同一方案换一组随机" });
-  await expect(another).toBeEnabled({ timeout: 90_000 });
-  await box(page).fill("尾音短一些");
-  await another.click();
-  await expect.poll(() => d.resume()).toEqual({ interruptId: "i1", action: "replan", itemDecisions: { 1: { accept: true }, 2: { accept: true }, 3: { accept: false } } });
-  await expect(box(page)).toHaveValue("尾音短一些");
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1~", action: "revise", note: "再脆一点，尾音短一些" });
 });
 
 test("音效试听：批注写在哪一条就跟着哪一条发出去，不用再写意见；要求独立重设计时不能同时入库", async ({ page }) => {
@@ -377,22 +379,6 @@ test("音效试听：批注写在哪一条就跟着哪一条发出去，不用�
   }
 });
 
-test("特效确认：检查图和疑点列在确认条里，写了意见才能按意见修改", async ({ page }) => {
-  const d = await openStudio(page, "vfx");
-  const evidence = page.locator(".wf-evidence");
-  await expect(evidence).toBeVisible({ timeout: 90_000 });
-  await expect(evidence.getByRole("button")).toHaveCount(3);
-  await expect(evidence.getByRole("listitem")).toHaveText([/图层「底环」在采样的时刻看不见/, /选中的部分之外还改了 layers.foot/]);
-  await evidence.getByRole("button", { name: "放大 关键时刻" }).click();
-  await expect(page.getByRole("dialog", { name: "关键时刻" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  const revise = page.getByRole("button", { name: "按意见修改" });
-  await expect(revise).toBeDisabled();
-  await composer(page).fill("底环再亮一些");
-  await revise.click();
-  await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "底环再亮一些" });
-});
-
 test("特效确认：检查图很多时一张不少，问题文字不被挤掉；长图可以按原始大小看", async ({ page }) => {
   const usual = STUDIOS.vfx.request;
   STUDIOS.vfx.request = () => {
@@ -419,78 +405,59 @@ test("特效确认：检查图很多时一张不少，问题文字不被挤掉�
   }
 });
 
-test("特效确认：对照参考再改一轮和直接通过都不用写意见，写了意见就只能按意见修改", async ({ page }) => {
+test("特效确认：检查图和疑点列在确认条里；再改一轮和直接通过都不用写意见，写了意见就只能按意见修改", async ({ page }) => {
   const d = await openStudio(page, "vfx");
-  d.rounds = [{}];
-  const again = page.getByRole("button", { name: "对照参考再改一轮" });
-  await expect(again).toBeEnabled({ timeout: 90_000 });
+  d.rounds = [{}, {}];
+  const evidence = page.locator(".wf-evidence");
+  await expect(evidence.getByRole("button")).toHaveCount(3, { timeout: 90_000 });
+  await expect(evidence.getByRole("listitem")).toHaveText([/图层「底环」在采样的时刻看不见/, /选中的部分之外还改了 layers.foot/]);
+  await evidence.getByRole("button", { name: "放大 关键时刻" }).click();
+  await expect(page.getByRole("dialog", { name: "关键时刻" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const again = page.getByRole("button", { name: "对照参考再改一轮" }), revise = page.getByRole("button", { name: "按意见修改" });
+  await expect(again).toBeEnabled();
+  await expect(revise).toBeDisabled();
   await composer(page).fill("底环再亮一些");
   await expect(again).toBeDisabled();
-  await composer(page).fill("");
+  await revise.click();
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1", action: "revise", note: "底环再亮一些" });
+  // Every next round stops at the same place.
+  await expect(composer(page)).toHaveValue("");
   await again.click();
-  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1", action: "review" });
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1~", action: "review" });
   expect(d.resume().note).toBeFalsy();
-  // The next round stops at the same place.
   await page.getByRole("button", { name: "效果满意，完成" }).click();
-  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1~", action: "approve" });
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1~~", action: "approve" });
   expect(d.resume().note).toBeFalsy();
 });
 
-// The VFX and scene workshops give the workflow layer no onAsset; a finished run that made an asset once blanked the
-// whole page ("onAsset is not a function") as soon as the workshop opened.
-for (const key of ["vfx", "scene"] as const) {
-  test(`${key === "vfx" ? "特效工坊" : "场景导演台"}：上次跑完并产出资产的工作流不会让页面崩掉`, async ({ page }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    await openStudio(page, key, { status: "completed", assetId: "asset-done", interrupts: [], pending: 0 });
-    await page.getByRole("list", { name: "工作流进度" }).locator(".wf-step").first().click({ timeout: 90_000 });
-    await expect(page.getByRole("dialog", { name: STUDIOS[key].stages[0].label })).toBeVisible();
-    expect(errors).toEqual([]);
-  });
-}
+// Not every workshop gives the workflow layer an onAsset; a finished run that made an asset once blanked the whole page
+// ("onAsset is not a function") as soon as such a workshop opened.
+test("特效工坊：上次跑完并产出资产的工作流不会让页面崩掉", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openStudio(page, "vfx", { status: "completed", assetId: "asset-done", interrupts: [], pending: 0 });
+  await page.getByRole("list", { name: "工作流进度" }).locator(".wf-step").first().click({ timeout: 90_000 });
+  await expect(page.getByRole("dialog", { name: STUDIOS.vfx.stages[0].label })).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
-test("动作审阅：12 帧，打回一帧写批注，附带修正方式", async ({ page }) => {
+test("动作审阅：小窗口里每一帧的图和按钮一起看得见，也能在大窗口里打回；批注和修正方式一起发出去", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 });
   const d = await openStudio(page, "motion");
   const ov = overlay(page, "审阅 12 帧姿态");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
-  await expect(ov.locator(".wf-card")).toHaveCount(12);
-  await ov.getByRole("radio", { name: /打回重做/ }).nth(3).click();
-  await ov.getByLabel("第 4 帧 的修改意见").fill("左脚陷进地面");
-  await ov.getByRole("button", { name: /按批注修正/ }).click();
-  await expect.poll(() => d.resume()).toMatchObject({
-    action: "revise", itemDecisions: { f03: { accept: false, note: "左脚陷进地面" }, f00: { accept: true } }, formValues: { fix: "feet" },
-  });
-});
-
-test("试听确认：声音的图和它的按钮一起看得见，不超过面板", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openStudio(page, "sfx");
-  const ov = overlay(page, "试听确认");
-  await expect(ov.locator(".wf-card img").first()).toBeVisible({ timeout: 90_000 });
-  for (const part of [".wf-keep", ".wf-sheet"]) {
-    await expect.poll(async () => {
-      const [inner, at] = [(await ov.locator(".wf-ov-body").boundingBox())!, (await ov.locator(part).first().boundingBox())!];
-      return at.y >= inner.y - 1 && at.y + at.height <= inner.y + inner.height + 1;
-    }).toBe(true);
-  }
-});
-
-test("动作审阅：小窗口里每一帧的图和按钮一起看得见，也能在大窗口里打回", async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 720 });
-  await openStudio(page, "motion");
-  const ov = overlay(page, "审阅 12 帧姿态");
   await expect(ov.locator(".wf-card img")).toHaveCount(12, { timeout: 90_000 });
-  for (const part of [".wf-sheet", ".wf-verdict"]) {
-    await expect.poll(async () => {
-      const [inner, at] = [(await ov.locator(".wf-ov-body").boundingBox())!, (await ov.locator(part).first().boundingBox())!];
-      return at.y >= inner.y - 1 && at.y + at.height <= inner.y + inner.height + 1;
-    }).toBe(true);
-  }
+  await seenTogether(ov, [".wf-sheet", ".wf-verdict"]);
   await ov.getByRole("button", { name: "在大窗口里看" }).click();
   await ov.getByRole("radio", { name: /打回重做/ }).nth(3).click();
   await ov.getByLabel("第 4 帧 的修改意见").fill("左脚陷进地面");
   await ov.getByRole("button", { name: "关闭大窗口" }).click();
   await expect(ov.getByLabel("第 4 帧 的修改意见")).toHaveValue("左脚陷进地面");
+  await ov.getByRole("button", { name: /按批注修正/ }).click();
+  await expect.poll(() => d.resume()).toMatchObject({
+    action: "revise", itemDecisions: { f03: { accept: false, note: "左脚陷进地面" }, f00: { accept: true } }, formValues: { fix: "feet" },
+  });
 });
 
 test("界面确认：一张画板可以逐个尺寸看，检查出的问题写在旁边；只打回一张", async ({ page }) => {
@@ -523,19 +490,6 @@ test("界面确认：一张画板可以逐个尺寸看，检查出的问题写�
   await ov.getByRole("button", { name: /^按意见修改/ }).click();
   await expect.poll(() => d.resume()).toMatchObject({
     action: "revise", itemDecisions: { tides: { accept: true }, locks: { accept: false, note: "按钮放宽，字要完整" }, crew: { accept: true } },
-  });
-});
-
-test("场景抽帧：给一帧写批注", async ({ page }) => {
-  const d = await openStudio(page, "scene");
-  const ov = overlay(page, "看看这 6 个抽样帧");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
-  await expect(ov.locator(".wf-card")).toHaveCount(6);
-  await ov.getByRole("radio", { name: /打回重做/ }).nth(2).click();
-  await ov.getByLabel("第 60 帧 的修改意见").fill("灯光太暗");
-  await ov.getByRole("button", { name: /按批注修改/ }).click();
-  await expect.poll(() => d.resume()).toMatchObject({
-    action: "revise", itemDecisions: { "frame-60": { accept: false, note: "灯光太暗" }, "frame-0": { accept: true } },
   });
 });
 

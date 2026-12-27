@@ -221,10 +221,10 @@ def test_what_was_learned_comes_with_each_section_and_is_counted_once(store, ste
         assert said.startswith(text + "\n") and said.endswith("Cut the slot last.") and delivered() == count
 
 
-@pytest.mark.parametrize("name", ["assetstudio-motion/design", "assetstudio-vfx/design"])
-def test_a_step_that_asks_a_model_itself_has_the_chapter_as_pinned_for_its_run(store, tmp_path, name):
+def test_a_step_that_asks_a_model_itself_has_the_chapter_as_pinned_for_its_run(store, tmp_path):
     from core_daemon import designing, skill_store
 
+    name = "assetstudio-motion/design"
     skill, title = name.split("/")
     skill_store.save_override(store, skill, title, "Mine, first.")
     with run_context(store) as ctx:
@@ -233,20 +233,6 @@ def test_a_step_that_asks_a_model_itself_has_the_chapter_as_pinned_for_its_run(s
         skill_store.save_override(store, skill, title, "Mine, second.")
         assert designing.chapter(name, store)[0] == "Mine, first."
     assert designing.chapter(name, store)[0] == "Mine, second."
-
-
-def test_a_step_that_asks_a_model_itself_stops_when_the_version_in_effect_lacks_its_chapter(store, tmp_path, monkeypatch):
-    from core_daemon import designing
-
-    def older(ref, chapter=None, **_):
-        raise Problem(404, "no such chapter", code="SKILL_CHAPTER_MISSING")
-
-    monkeypatch.setattr(agent_skills, "read_skill_layered", older)
-    with run_context(store) as ctx:
-        ctx.run_dir, ctx.skills = tmp_path, lambda: (("assetstudio-vfx/design",), ("assetstudio-vfx/design",))
-        with pytest.raises(Problem) as stopped:
-            designing.chapter("assetstudio-vfx/design", store)
-    assert "assetstudio-vfx" in str(stopped.value) and "design" in str(stopped.value)
 
 
 # ---------------------------------------------------------------- the session that builds a part

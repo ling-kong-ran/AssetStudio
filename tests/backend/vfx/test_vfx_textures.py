@@ -1,6 +1,7 @@
 """Pictures of an effect: from a file or an image provider into the archive, into a design and to the workshop."""
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import socket
@@ -228,9 +229,10 @@ def test_a_channel_that_cannot_be_reached_is_named_with_the_reason(tmp_path, mon
                                       model="painter", api_key="sk-test-0123456789", enabled=True)
         if answers:
             def close():
-                while True:
-                    with server.accept()[0] as line:
-                        line.recv(65536)
+                with contextlib.suppress(OSError):  # the end of the test closes the server
+                    while True:
+                        with server.accept()[0] as line:
+                            line.recv(65536)
 
             threading.Thread(target=close, daemon=True).start()
         else:
@@ -396,17 +398,18 @@ def test_a_place_that_is_not_there_is_named_with_what_there_is(tmp_path):
         assert found.path == f"textures.a.reference{at}" and words in found.message, (where, str(found))
 
 
-@pytest.mark.parametrize("where, at", [
-    (place(picture=1), ""), (place(seconds=None), ""), (place(seconds=-1), ".seconds"), (place(seconds=None, picture=0), ".picture"), (place(across=[-0.6, 0]), ".across[0]"),
-    (place(across=[0.2, 0.2]), ".across"), (place(up=[0.1, -0.1]), ".up"), (place(flat="yes"), ".flat"), (place(where="left"), ""),
-    ({key: value for key, value in place().items() if key != "flat"}, ""), ("the left", ""),
-])
-def test_a_place_that_does_not_fit_the_format_is_a_problem_of_the_design(where, at):
-    graph = textured()["graph"]
-    graph["textures"]["ramp"]["reference"] = where
-    assert [one.path for one in schema.problems(graph)] == ["textures.ramp.reference" + at]
-    graph["textures"]["ramp"]["reference"] = place()
-    assert schema.validate(graph)
+def test_a_place_that_does_not_fit_the_format_is_a_problem_of_the_design(subtests):
+    for where, at in [
+        (place(picture=1), ""), (place(seconds=None), ""), (place(seconds=-1), ".seconds"), (place(seconds=None, picture=0), ".picture"), (place(across=[-0.6, 0]), ".across[0]"),
+        (place(across=[0.2, 0.2]), ".across"), (place(up=[0.1, -0.1]), ".up"), (place(flat="yes"), ".flat"), (place(where="left"), ""),
+        ({key: value for key, value in place().items() if key != "flat"}, ""), ("the left", ""),
+    ]:
+        with subtests.test(where=where):
+            graph = textured()["graph"]
+            graph["textures"]["ramp"]["reference"] = where
+            assert [one.path for one in schema.problems(graph)] == ["textures.ramp.reference" + at]
+            graph["textures"]["ramp"]["reference"] = place()
+            assert schema.validate(graph)
 
 
 def test_a_design_that_names_a_place_is_refused_where_nobody_has_the_reference(tmp_path, painted):

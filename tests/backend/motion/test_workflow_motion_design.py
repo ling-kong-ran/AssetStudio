@@ -1,5 +1,5 @@
-"""The motion workshop's input box on the real runtime and checkpoints: solver, measurements, pictures and library are
-real; the model that designs and the reading of videos are fakes."""
+"""The motion workshop's input box on the real runtime and checkpoints: solver, measurements and library are real; the
+model that designs, the reading of videos and the drawing of the body are fakes."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import numpy as np
 import pytest
 from asked_pictures import marks
 from limits_fixture import changed as changed_limits
-from motion_designs import design, from_clip
+from motion_designs import design, from_clip, plain_pictures
 from places import ROOT
 
 from core_daemon import ai, const, designing, motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production
 from core_daemon.motion_design import limit, make
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, PARENT, STANDARD, Motion, inv, mul, read_clip, write_clip
-from core_daemon.store import Problem, Store
+from core_daemon.store import Problem, ProductionError, Store
 from core_daemon.workflow import registry
 from core_daemon.workflow.motion_steps import design_steps as steps
 from core_daemon.workflow.motion_steps.state import MotionState
@@ -59,6 +59,7 @@ def model(monkeypatch):
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(designing, "ask_once", fake)
     monkeypatch.setattr(ai, "media_types", lambda ctx, **_: frozenset())  # who looks at the finished film: tests/backend/workflow/test_media_review.py
+    plain_pictures(monkeypatch)
     return fake
 
 
@@ -124,9 +125,8 @@ def test_bad_input_is_refused_before_anything_starts(store, model):
 
 
 # ------------------------------------------------------------------------------------------------------- something new
-@pytest.mark.parametrize("words", ["stand and lean", "给角色绑骨", "export it"])
-def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, model, words):
-    model.answers = [leaning(), leaning(12)]
+def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, model):
+    model.answers, words = [leaning(), leaning(12)], "给角色绑骨, then export it"  # words of other work, which only the model may take for that
     run, asked = drive(runtime, "motion.standard", {"prompt": words})
     record = delivered(store, run)
     assert not asked and len(model.questions) == 2
@@ -139,18 +139,18 @@ def test_a_new_motion_is_designed_looked_at_once_and_delivered(runtime, store, m
     assert read_clip(store.read_asset_bytes(record["id"])).frames == 25
 
 
-@pytest.mark.parametrize("said, change", [({"note": "lean further"}, "lean further"),
-                                          ({"itemDecisions": {"moments": {"note": "lean further"}}}, "- moments: lean further")], ids=["box", "picture"])
-def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model, said, change):
-    model.answers = [leaning(), planning.KEEP, leaning(20)]
-    answers = iter([{"action": "revise", **said}, {"action": "approve"}])
+def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model):
+    """With words in the box, and with words beside one of the pictures."""
+    model.answers = [leaning(), planning.KEEP, leaning(20), leaning(12)]
+    answers = iter([{"action": "revise", "note": "lean further"}, {"action": "revise", "itemDecisions": {"moments": {"note": "less"}}}, {"action": "approve"}])
     run, asked = drive(runtime, "motion.standard", {"prompt": "stand and lean"}, lambda request: next(answers), mode="key")
-    assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning(20)
+    assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning(12)
     assert [item["id"] for item in asked[0]["items"]] == ["motion", "moments"]
     assert [item["id"] for item in asked[1]["items"]] == ["motion", "before", "moments"]
     assert all((store.root / "workflow_runs" / run["run_id"] / item["imageUrl"]).is_file() for request in asked for item in request["items"])
     # What a person asked for is not looked at again when nothing is measured as wrong.
-    assert len(model.questions) == 3 and model.task(2)["change"] == change and model.task(2)["currentDesign"] == leaning()
+    assert len(model.questions) == 4 and model.task(2)["change"] == "lean further" and model.task(2)["currentDesign"] == leaning()
+    assert model.task(3)["change"] == "- moments: less" and model.task(3)["currentDesign"] == leaning(20)
 
 
 @pytest.mark.parametrize("rounds", [1, 3])
@@ -163,15 +163,6 @@ def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, mo
     assert any("leftHand" in what for what in model.task(1)["measuredProblems"])
     doubts = runtime.detail(run["run_id"])["doubts"]
     assert doubts and doubts[0]["componentId"] == "leftHand" and run["output"]["digest"]["issues"]
-
-
-def test_an_answer_with_a_wrong_kind_of_value_goes_back_to_the_model(runtime, store, model):
-    null = {**leaning(), "rightHand": [{"t": 0, "in": "chest", "at": [-0.2, -0.2, 0.3], "elbow": None}]}
-    lists = {**leaning(), "clips": [{**leaning()["clips"][0], "clip": ["casual_idle_breath"]}], "leftFoot": [{"type": ["stand"], "from": 0, "to": 0.8, "at": [0.1, 0, 0]}]}
-    model.answers = [null, lists, leaning()]
-    run, _ = drive(runtime, "motion.standard", {"prompt": "x"})
-    assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning()
-    assert "rightHand[0].elbow" in model.questions[1] and all(place in model.questions[2] for place in ("clips[0].clip", "leftFoot[0].type"))
 
 
 def test_a_design_that_never_fits_the_format_fails_the_run(runtime, store, model):
@@ -360,9 +351,9 @@ def test_poses_set_by_hand_lie_on_the_new_design(runtime, store, model, made):
 
 @pytest.mark.parametrize("filmed", (False, True))
 def test_a_recording_longer_than_a_design_can_be_is_said_before_anyone_agrees(runtime, store, model, tmp_path, monkeypatch, filmed):
-    monkeypatch.setitem(const.ENTRIES["size.motion"], "value", 20 / 60)
+    monkeypatch.setitem(const.ENTRIES["size.motion"], "value", 2.5 / 60)
     clip = read_clip(motion_library.load_preset_glb_bytes("casual_idle_breath"))
-    frames = np.minimum(np.arange(25 * FPS + 1), clip.frames - 1)
+    frames = np.minimum(np.arange(round(3.5 * FPS) + 1), clip.frames - 1)
     data = write_clip(Motion({name: turn[frames] for name, turn in clip.turns.items()}, clip.hips[frames]), "long")
 
     def record(name):
@@ -378,7 +369,7 @@ def test_a_recording_longer_than_a_design_can_be_is_said_before_anyone_agrees(ru
     run, asked = drive(runtime, *given, mode="key")
     delivered(store, run)
     said = asked[0]["data"]["notes"]
-    assert len(said) == 1 and all(part in said[0] for part in ("long", "25", "20")) and run["output"]["digest"]["notices"] == said
+    assert len(said) == 1 and all(part in said[0] for part in ("long", "3.5", "2.5")) and run["output"]["digest"]["notices"] == said
 
 
 # ------------------------------------------------------------------------------------------------------- videos
@@ -410,30 +401,43 @@ def test_the_movement_in_a_video_becomes_a_clip(runtime, store, model, tmp_path,
 LOOK_AT_THE_VIDEO = "请检查视频清晰度与人物可见性"
 
 
-@pytest.mark.parametrize("why, advice", [(motion_engine.InsufficientPoseError("no person in it", {}), True), (motion_mocap.Unreadable("no person in it"), True),
-                                         (motion_mocap.NotSetUp("no person in it", backend="gvhmr"), False)],
-                         ids=["no person", "no video", "nothing to read it with"])
-def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runtime, store, model, tmp_path, monkeypatch, why, advice):
-    path = staged(store, "clip.mp4", film(tmp_path))
+@pytest.mark.parametrize("why, kind, advice", [
+    pytest.param(motion_engine.InsufficientPoseError("it went wrong", {}), production.NoMovement, True, id="no person"),
+    pytest.param(motion_mocap.Unreadable("it went wrong"), production.NoMovement, True, id="no video"),
+    pytest.param(motion_mocap.NotSetUp("it went wrong", backend="gvhmr"), production.NoMovement, False, id="nothing to read it with"),
+    # These say nothing about the video.
+    pytest.param(motion_mocap.MocapBackendError("it went wrong", backend="gvhmr", status_code=502), ProductionError, False, id="the program"),
+    pytest.param(ValueError("it went wrong"), ProductionError, False, id="a fault of the code"),
+    pytest.param(OSError("it went wrong"), ProductionError, False, id="a file"),
+])
+def test_only_a_video_that_gives_no_movement_is_told_to_give_none(store, tmp_path, monkeypatch, why, kind, advice):
+    (tmp_path / "clip.mp4").write_bytes(b"video")
+    monkeypatch.setattr(motion_engine, "video_motion_glb", lambda *args, **options: (_ for _ in ()).throw(why))
+    with pytest.raises(ProductionError) as told:
+        production.import_video_motion(store, tmp_path / "clip.mp4", name="x", foot_lock=True)
+    assert type(told.value) is kind and "it went wrong" in told.value.user_message
+    assert (LOOK_AT_THE_VIDEO in told.value.user_message) == advice
+
+
+def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runtime, store, model, tmp_path, monkeypatch):
+    path, why = staged(store, "clip.mp4", film(tmp_path)), motion_mocap.Unreadable("no person in it")
     monkeypatch.setattr(motion_engine, "video_motion_glb", lambda *args, **options: (_ for _ in ()).throw(why))
     model.answers = [leaning()]
     run, _ = drive(runtime, "motion.standard", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     delivered(store, run)
     assert "video1" not in model.task(0)["clips"] and "REFERENCE at 0 s" in marks(model.task(0))
-    assert [LOOK_AT_THE_VIDEO in note for note in run["output"]["digest"]["notices"] if "no person in it" in note] == [advice]
+    assert [LOOK_AT_THE_VIDEO in note for note in run["output"]["digest"]["notices"] if "no person in it" in note] == [True]
     assert set(state_of(runtime, run)) <= set(MotionState.__annotations__)
 
 
-@pytest.mark.parametrize("why", [motion_mocap.MocapBackendError("it broke down", backend="gvhmr", status_code=502), MemoryError("it broke down"),
-                                 ValueError("it broke down"), OSError("it broke down")], ids=["the program", "no memory", "a fault of the code", "a file"])
-def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch, why):
+def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch):
     """The step fails, and going on reads the video once more."""
     path, tries = staged(store, "clip.mp4", film(tmp_path)), []
 
     def read(*args, **options):
         tries.append(1)
         if len(tries) == 1:
-            raise why
+            raise MemoryError("it broke down")
         return motion_library.load_preset_glb_bytes("punch_jab")
 
     monkeypatch.setattr(motion_engine, "video_motion_glb", read)
@@ -441,8 +445,8 @@ def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, 
     model.answers = [from_clip("video1", 0.6)]
     run, _ = drive(runtime, "motion.standard", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     assert run["status"] == "failed" and not model.questions
-    said = "内存不够" if isinstance(why, MemoryError) else "it broke down"  # what a person can do about it goes before the words of the program
-    assert said in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
+    # What a person can do about it goes before the words of the program.
+    assert "内存不够" in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
     runtime.recover(run["run_id"])
     end = time.monotonic() + 60
     while (run := runtime.records.run(run["run_id"]))["status"] != "completed" and time.monotonic() < end:

@@ -44,17 +44,21 @@ VALUES = [
 ]
 
 
-@pytest.mark.parametrize("have, want", itertools.product(SHAPES, SHAPES), ids=lambda shape: json.dumps(shape)[:40])
-def test_what_fits_beforehand_is_of_the_type_later(have, want):
-    """Only the length of a text is left to the run."""
-    have, want = read_type(have), read_type(want)
-    of_have = [value for value in VALUES if t.mismatch(value, have) is None]
-    if t.misfit(have, want) is None:
-        loose = want.but(least=None) if want.kind == "string" else want
-        assert [value for value in of_have if t.mismatch(value, loose)] == []
-    both = t.merged([have, want])
-    if both is not None:
-        assert [value for value in of_have if t.mismatch(value, both)] == []
+def test_what_fits_beforehand_is_of_the_type_later():
+    """Of every type for every other one. Only the length of a text is left to the run."""
+    of = {json.dumps(shape): [value for value in VALUES if t.mismatch(value, read_type(shape)) is None] for shape in SHAPES}
+    wrong, fitting, joined = [], 0, 0
+    for have, want in itertools.product(SHAPES, SHAPES):
+        kind, wanted = read_type(have), read_type(want)
+        later = []
+        if t.misfit(kind, wanted) is None:
+            later.append(wanted.but(least=None) if wanted.kind == "string" else wanted)
+            fitting += 1
+        if (both := t.merged([kind, wanted])) is not None:
+            later.append(both)
+            joined += 1
+        wrong += [(have, want, value) for one in later for value in of[json.dumps(have)] if t.mismatch(value, one)]
+    assert wrong == [] and fitting > len(SHAPES) and joined > len(SHAPES)
 
 
 def test_a_type_is_read_and_written_the_same():
@@ -71,15 +75,14 @@ def test_json_schema_for_a_model_says_what_is_required():
             "id": {"type": "string"}, "ink": {"type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$"}, "size": {"type": ["string", "null"], "enum": ["s", "l", None]}}}}
 
 
-@pytest.mark.parametrize("raw, count", [
-    ({"type": "boolean"}, 2), ({"type": ["boolean", "null"]}, 3), ({"type": "string", "enum": ["a", "b", "c"]}, 3), ({"type": "integer", "minimum": 1, "maximum": 6}, 6),
-    ({"type": "string"}, 10_000), ({"type": "number", "minimum": 0, "maximum": 1}, 10_000), ({"type": "integer", "minimum": 1}, 10_000),
-    ({"type": "array", "minItems": 1, "maxItems": 2, "items": {"type": "string", "enum": ["a", "b", "c"]}}, 12),
-    ({"type": "object", "properties": {"a": {"type": "boolean"}, "b": {"type": "string", "enum": ["a", "b", "c"]}}}, 6),
-    ({"type": "array", "items": {"type": "object", "properties": {}}, "maxItems": 4}, 5),
-])
-def test_how_many_values_a_type_has(raw, count):
-    assert t.ways(read_type(raw), 10_000) == count
+def test_how_many_values_a_type_has():
+    for raw, count in (
+            ({"type": "boolean"}, 2), ({"type": ["boolean", "null"]}, 3), ({"type": "string", "enum": ["a", "b", "c"]}, 3), ({"type": "integer", "minimum": 1, "maximum": 6}, 6),
+            ({"type": "string"}, 10_000), ({"type": "number", "minimum": 0, "maximum": 1}, 10_000), ({"type": "integer", "minimum": 1}, 10_000),
+            ({"type": "array", "minItems": 1, "maxItems": 2, "items": {"type": "string", "enum": ["a", "b", "c"]}}, 12),
+            ({"type": "object", "properties": {"a": {"type": "boolean"}, "b": {"type": "string", "enum": ["a", "b", "c"]}}}, 6),
+            ({"type": "array", "items": {"type": "object", "properties": {}}, "maxItems": 4}, 5)):
+        assert t.ways(read_type(raw), 10_000) == count, raw
 
 
 # ---------------------------------------------------------------- values
@@ -131,15 +134,14 @@ def draw(kind, dice):
     return {"type": kind.format, "path": f"/p{dice.randint(1, 9)}"} if kind.format else dice.choice(["", "k1", "k2", "k3"])
 
 
-@pytest.mark.parametrize("raw", FORMS, ids=lambda raw: json.dumps(raw)[:60])
-def test_every_value_is_of_the_type_that_was_foreseen(raw):
-    node, faults = form(raw)
-    foreseen = node.type(known(faults))
-    faults.stop()
-    dice = random.Random(1)
-    for _ in range(300):
-        now = v.Now({"input": draw(read_type(WORDS["input"]), dice)}, lambda path: "{{name}} {{count}} {{more}}", lambda texts: texts["en"])
-        assert t.mismatch(node.value(now), foreseen) is None
+def test_every_value_is_of_the_type_that_was_foreseen():
+    dice, kind = random.Random(1), read_type(WORDS["input"])
+    given = [v.Now({"input": draw(kind, dice)}, lambda path: "{{name}} {{count}} {{more}}", lambda texts: texts["en"]) for _ in range(300)]
+    for raw in FORMS:
+        node, faults = form(raw)
+        foreseen = node.type(known(faults))
+        faults.stop()
+        assert [found for now in given if t.mismatch(found := node.value(now), foreseen)] == [], raw
 
 
 CONDITIONS = [
@@ -149,22 +151,21 @@ CONDITIONS = [
 ]
 
 
-@pytest.mark.parametrize("raw", CONDITIONS, ids=lambda raw: json.dumps(raw)[:60])
-def test_what_a_condition_teaches_is_true(raw):
+def test_what_a_condition_teaches_is_true():
     """For every input: what is known after the condition came out so fits the input, and asking again is certain."""
-    faults = t.Faults()
-    condition = v.Forms(faults).condition(raw, "x")
-    dice, seen = random.Random(2), set()
-    for _ in range(400):
-        given = draw(read_type(WORDS["input"]), dice)
-        truth = condition.holds(v.Now({"input": given}, str, str))
-        seen.add(truth)
-        inside = known().assuming(condition, truth)
-        for path, kind in inside.narrowed.items():
-            assert t.mismatch(given[path.partition(".")[2]], kind) is None, (path, given)
-        assert condition.decide(inside) in (truth, None)
-        assert condition.decide(known()) is None
-    assert seen == {True, False}
+    dice, kind = random.Random(2), read_type(WORDS["input"])
+    inputs = [draw(kind, dice) for _ in range(200)]
+    for raw in CONDITIONS:
+        condition, seen = v.Forms(t.Faults()).condition(raw, "x"), set()
+        assert condition.decide(known()) is None, raw
+        for given in inputs:
+            truth = condition.holds(v.Now({"input": given}, str, str))
+            seen.add(truth)
+            inside = known().assuming(condition, truth)
+            for path, one in inside.narrowed.items():
+                assert t.mismatch(given[path.partition(".")[2]], one) is None, (raw, path, given)
+            assert condition.decide(inside) in (truth, None), (raw, given)
+        assert seen == {True, False}, raw
 
 
 def test_given_makes_a_field_certain_in_its_case_and_to_its_right():
@@ -222,18 +223,15 @@ def test_a_step_that_has_not_run_is_never_read_as_nothing():
     assert v.Test(v.Reference("x", ("plan", "name")), "given", False).holds(now)
 
 
-@pytest.mark.parametrize("kind", ["frame", "keep", "look"])
-def test_words_a_kind_names_stay_apart_from_the_forms(kind):
+def test_words_a_kind_names_stay_apart_from_the_forms():
     """`file` is a field of what `save_asset` takes, and may be the name of a file for a script."""
     doc, files = fx.sample()
-    if kind == "frame":
-        settings = fx.step(doc, "frame")["settings"]
-        settings["files"], settings["values"] = {"file": F("paint.picture")}, {"from": F("input.ink"), "cases": F("paint.warning")}
-    if kind == "look":
-        fx.step(doc, "look")["settings"]["auto"]["picked"] = {"file": "x", "fill": "y"}
-        with pytest.raises(t.Refused, match="has a meaning of its own"):
-            fx.reader.read(fx.packed(doc, files), product=fx.PRODUCT)
-        return
+    settings = fx.step(doc, "frame")["settings"]
+    settings["files"], settings["values"] = {"file": F("paint.picture")}, {"from": F("input.ink"), "cases": F("paint.warning")}
     package = fx.reader.read(fx.packed(doc, files), product=fx.PRODUCT)
-    node = package.graphs["page" if kind == "frame" else "main"].steps[kind].written.nodes["files" if kind == "frame" else "input"]
-    assert isinstance(node, v.Fields) and "file" in node.fields
+    for graph, step, setting in (("page", "frame", "files"), ("main", "keep", "input")):
+        node = package.graphs[graph].steps[step].written.nodes[setting]
+        assert isinstance(node, v.Fields) and "file" in node.fields, step
+    fx.step(doc, "look")["settings"]["auto"]["picked"] = {"file": "x", "fill": "y"}
+    with pytest.raises(t.Refused, match="has a meaning of its own"):
+        fx.reader.read(fx.packed(doc, files), product=fx.PRODUCT)

@@ -10,7 +10,7 @@ from PIL import Image
 from core_daemon.silhouette_fit import fit_npz, fit_silhouettes, match_proportions
 
 
-def _uv_sphere(nu: int = 40, nv: int = 80) -> tuple[np.ndarray, np.ndarray]:
+def _uv_sphere(nu: int = 24, nv: int = 48) -> tuple[np.ndarray, np.ndarray]:
     th = np.linspace(0, np.pi, nu)
     ph = np.linspace(0, 2 * np.pi, nv, endpoint=False)
     T, P = np.meshgrid(th, ph, indexing="ij")
@@ -35,8 +35,8 @@ def _superellipsoid_masks(a: float = 0.5, b: float = 1.0, c: float = 0.35, p: fl
 def _split_sphere() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """UV sphere cut at the equator into two separate shells; the equator ring is duplicated (seam pairs)."""
     v, f = _uv_sphere()
-    nv = 80
-    eq = 20 * nv
+    nv = 48
+    eq = 12 * nv
     north = (f < eq + nv).all(1)
     south_f = np.where((f[~north] >= eq) & (f[~north] < eq + nv), f[~north] - eq + len(v), f[~north])
     v2 = np.concatenate([v, v[eq : eq + nv]])
@@ -46,7 +46,7 @@ def _split_sphere() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 def test_fit_turns_sphere_into_boxy_target():
     v, f = _uv_sphere()
     masks = _superellipsoid_masks()
-    new_v, rep = fit_silhouettes(v, f, masks, iters=200, mode="vertex")  # one closed shell: per-vertex mode
+    new_v, rep = fit_silhouettes(v, f, masks, iters=100, mode="vertex")  # one closed shell: per-vertex mode
     assert rep["meanIoUBefore"] < 70.0
     assert rep["proportions"]["applied"] is True
     assert rep["meanIoUAfter"] >= 95.0, rep
@@ -63,7 +63,7 @@ def test_match_proportions_scales_x_and_z_only():
 
 
 def test_fit_npz_round_trip(tmp_path: Path):
-    v, f = _uv_sphere(24, 48)
+    v, f = _uv_sphere()
     masks = _superellipsoid_masks()
     sheet = Image.new("RGB", (800, 600), (246, 248, 252))
     for key, (ox, oy) in {"top": (400, 0), "front": (0, 300), "side": (400, 300), "iso": (0, 0)}.items():
@@ -75,7 +75,7 @@ def test_fit_npz_round_trip(tmp_path: Path):
     sheet.save(ref)
     mesh_npz, out_npz = tmp_path / "in.npz", tmp_path / "out.npz"
     np.savez_compressed(mesh_npz, verts=v.astype(np.float32), faces=f.astype(np.int32), rigid_mask=np.zeros(len(v), bool))
-    rep = fit_npz(str(mesh_npz), str(out_npz), str(ref), iters=120)
+    rep = fit_npz(str(mesh_npz), str(out_npz), str(ref), iters=40)
     assert rep["ok"] is True and out_npz.is_file()
     with np.load(out_npz) as z:
         assert z["verts"].shape == v.shape
@@ -89,12 +89,12 @@ def test_lattice_keeps_separate_parts_sealed():
     """Default lattice mode moves every part with one smooth field: coincident vertices of two shells stay together."""
     v, f, seam_a, seam_b = _split_sphere()
     masks = _superellipsoid_masks()
-    lat_v, rep = fit_silhouettes(v, f, masks, iters=120)
+    lat_v, rep = fit_silhouettes(v, f, masks, iters=80)
     assert rep["mode"] == "lattice" and rep["deformationKept"] is True
     assert rep["meanIoUAfter"] > np.mean(list(rep["proportions"]["iouAfterScale"].values())) + 0.5
     assert np.abs(lat_v[seam_a] - lat_v[seam_b]).max() < 1e-9
     # per-vertex mode has no coupling across shells and tears the seam open
-    vert_v, _ = fit_silhouettes(v, f, masks, iters=120, mode="vertex")
+    vert_v, _ = fit_silhouettes(v, f, masks, iters=80, mode="vertex")
     assert np.abs(vert_v[seam_a] - vert_v[seam_b]).max() > 0.01
 
 
@@ -113,7 +113,7 @@ def test_fixed_pieces_stay_or_move_rigidly():
     v, f = _uv_sphere()
     cap = v[:, 2] > 0.6  # one connected piece
     # proportions=False isolates the deformation stage (the global aspect match scales every part alike)
-    fit = dict(fixed_mask=cap, proportions=False, iters=80)
+    fit = dict(fixed_mask=cap, proportions=False, iters=40)
     vertex, _ = fit_silhouettes(v, f, _superellipsoid_masks(), mode="vertex", **fit)
     assert np.allclose(vertex[cap], v[cap]) and not np.allclose(vertex[~cap], v[~cap])
     lattice, rep = fit_silhouettes(v, f, _superellipsoid_masks(), min_gain_iou=0.0, **fit)

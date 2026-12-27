@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from component_fixtures import small_uv_pictures
 from core_daemon.game_asset import build_game_asset, _decision, _score
 from core_daemon.local_detail import transverse_bands, detail_grid, band_height, longitudinal_zones
 from core_daemon.mcp_compact import create_compact_mcp
@@ -35,18 +36,32 @@ def _call(store, **params):
     return json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
 
 
-def test_game_roundtrip_single_publish_and_exact_master(tmp_path):
-    store = Store(tmp_path / "store")
+@pytest.fixture(scope="module", autouse=True)
+def small_pictures():
+    with pytest.MonkeyPatch.context() as patch:
+        small_uv_pictures(patch)
+        yield
+
+
+@pytest.fixture(scope="module")
+def made(tmp_path_factory):
+    """A library with one asset that was made of three views, and what the agent was told about it."""
+    folder = tmp_path_factory.mktemp("made")
+    store = Store(folder / "store")
     reply = _call(
         store,
-        views=_inputs(tmp_path),
+        views=_inputs(folder),
         resolution=32,
         method="visual_hull",
         budget=2400,
         material_plan={"metallic": 0.0, "roughness": 0.6},
     )
     assert reply["ok"], reply
-    data = reply["data"]
+    return store, reply["data"]
+
+
+def test_game_roundtrip_single_publish_and_exact_master(made):
+    store, data = made
     folder = Path(data["reportPath"]).parent
     report = json.loads((folder / "report.json").read_text(encoding="utf8"))
     picked = report["passes"][data["selectedPass"] - 1]
@@ -75,18 +90,9 @@ def test_game_roundtrip_single_publish_and_exact_master(tmp_path):
     assert derivative["asset"]["parentRevision"] == data["asset"]["revisionId"]
 
 
-def test_existing_flat_named_glb_includes_editor_importers(tmp_path):
+def test_existing_flat_named_glb_includes_editor_importers(made, tmp_path):
     store = Store(tmp_path / "store")
-    generated = build_game_asset(
-        store,
-        views=_inputs(tmp_path),
-        resolution=32,
-        method="visual_hull",
-        budget=2400,
-        max_passes=1,
-        material_plan={"metallic": 0.0, "roughness": 0.6},
-    )
-    doc = _load_glb(Path(generated["path"]))
+    doc = _load_glb(Path(made[1]["path"]))
     assert len(doc.gltf["nodes"]) == 1
     doc.gltf["nodes"][0]["name"] = "Outer_1"
     file = tmp_path / "independent.glb"

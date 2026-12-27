@@ -98,6 +98,7 @@ def test_the_steps_on_a_page_are_listed_but_not_announced(store, client, session
     with Desktop(store, page := Page()):
         page.answers["look"] = lambda command: seen.append(live(since=before["seq"])) or {"ok": True, **page.view()}
         assert Tool(client, app_url(store, "website", session.work_dir))("look")[0]["ok"]
+        website_task.close(session)  # later it would wait for an app that has gone
     for now in (*seen, live(since=before["seq"])):
         assert (now["seq"], now["changed"], now["active"], now["newEvents"]) == (before["seq"], False, [], [])
     listed = client.get("/mcp/activity", headers={"Authorization": "Bearer tok"}).json()["items"]
@@ -107,8 +108,9 @@ def test_the_steps_on_a_page_are_listed_but_not_announced(store, client, session
     assert [(row["tool"], row["scope"]) for row in live(since=before["seq"])["newEvents"]] == [("studio_info", "model_3d")]
 
 
-@pytest.mark.parametrize("site", list(provider_login.SITES))
-def test_a_file_from_a_site_belongs_to_its_task_or_to_the_person(store, client, site):
+def test_a_file_from_a_site_belongs_to_its_task_or_to_the_person(store, client):
+    site = "tripo"
+
     def upload(number, **query):
         return client.post("/assets", params={"name": f"m{number}.glb", **query}, content=model(number), headers={"Authorization": "Bearer tok"})
 

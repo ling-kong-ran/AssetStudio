@@ -78,15 +78,16 @@ def runs(monkeypatch):
     return asked
 
 
-@pytest.mark.parametrize("size", [(2, 3, 2), (9, 2.6, 9), (4, 9, 4), (0.5, 0.5, 0.5), (16, 1, 1), (1, 16, 1)])
-def test_pictures_have_the_proportions_of_the_box_and_fit_every_player(size):
-    longest, sides = gas.cells(size)
-    assert max(sides) == longest <= gas.LONGEST and np.prod(sides) <= gas.CELLS * 1.35
-    x, y, z = (n // 2 for n in sides)
-    assert x * z <= 16384 and all(4 <= n <= 256 for n in (x, y, z))
-    big = max(range(3), key=lambda i: size[i])
-    for i in range(3):
-        assert sides[i] == pytest.approx(max(8, longest * size[i] / size[big]), abs=4)
+def test_pictures_have_the_proportions_of_the_box_and_fit_every_player(subtests):
+    for size in [(2, 3, 2), (9, 2.6, 9), (4, 9, 4), (0.5, 0.5, 0.5), (16, 1, 1), (1, 16, 1)]:
+        with subtests.test(size=size):
+            longest, sides = gas.cells(size)
+            assert max(sides) == longest <= gas.LONGEST and np.prod(sides) <= gas.CELLS * 1.35
+            x, y, z = (n // 2 for n in sides)
+            assert x * z <= 16384 and all(4 <= n <= 256 for n in (x, y, z))
+            big = max(range(3), key=lambda i: size[i])
+            for i in range(3):
+                assert sides[i] == pytest.approx(max(8, longest * size[i] / size[big]), abs=4)
 
 
 def test_the_run_has_the_numbers_of_the_design():
@@ -146,16 +147,17 @@ def test_a_steady_gas_goes_round_and_another_one_ends():
     assert np.all(np.diff(held[:60, 0, 12]) >= 0) and held[59, 0, 12] == gas.job([2, 3, 2], STEAM)["physics"]["frames"] - 1
 
 
-@pytest.mark.parametrize("change,size,place", [
-    (dict(source=dict(type="disc", radius=0.4, inner=0.4, thickness=0.1)), (2, 3, 2), "field.source.inner"),
-    (dict(source=dict(type="sphere", radius=1.1, inner=0)), (2, 3, 2), "field.source.radius"),
-    (dict(height=3), (2, 3, 2), "field.height"),
-    (dict(open=0.5), (2, 3, 2), "field.open"),
-    ({}, (40, 2, 40), "size"),
-])
-def test_what_cannot_be_simulated_is_named(change, size, place):
-    found = schema.problems(design({**FLAME, **change}, size=size))
-    assert [p.path.split("].", 1)[-1] for p in found] == [place]
+def test_what_cannot_be_simulated_is_named(subtests):
+    for change, size, place in [
+        (dict(source=dict(type="disc", radius=0.4, inner=0.4, thickness=0.1)), (2, 3, 2), "field.source.inner"),
+        (dict(source=dict(type="sphere", radius=1.1, inner=0)), (2, 3, 2), "field.source.radius"),
+        (dict(height=3), (2, 3, 2), "field.height"),
+        (dict(open=0.5), (2, 3, 2), "field.open"),
+        ({}, (40, 2, 40), "size"),
+    ]:
+        with subtests.test(place):
+            found = schema.problems(design({**FLAME, **change}, size=size))
+            assert [p.path.split("].", 1)[-1] for p in found] == [place]
 
 
 def test_one_gas_is_drawn_shining_or_lit_or_both():

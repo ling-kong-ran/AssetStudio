@@ -439,7 +439,7 @@ def test_a_page_that_gives_no_picture(store):
     assert answer["picture"] is None and jpeg is None
 
 
-@pytest.mark.parametrize("action, fields", [
+WRONG_CALLS = [
     ("click", {}), ("click", {"view": "v1"}), ("click", {"view": "v1", "x": 3}), ("click", {"element": 1}),
     ("click", {"view": "v1", "element": 1, "x": 3, "y": 4}), ("hover", {"view": "v1", "y": 4}),
     ("press", {"view": "v1", "key": "Tab"}), ("press", {"view": "v1"}), ("type", {"view": "v1", "element": 2}),
@@ -454,10 +454,14 @@ def test_a_page_that_gives_no_picture(store):
     ("finish", {"outcome": "done", "reason": "x"}), ("finish", {"outcome": "model", "reason": "x"}),
     ("finish", {"outcome": "needs_person", "reason": "x"}), ("finish", {"outcome": "needs_person", "reason": "x", "what": "help"}),
     ("finish", {"outcome": "failed", "reason": "x", "what": "other"}), ("finish", {"outcome": "failed", "reason": "x", "asset_id": "glb-1"}),
-])
-def test_a_wrong_call_never_reaches_the_page(store, action, fields):
+]
+
+
+def test_a_wrong_call_never_reaches_the_page(store, subtests):
     with Agent(store, task()) as agent:
-        assert agent.refused(action, **fields) == "BAD_COMMAND"
+        for action, fields in WRONG_CALLS:
+            with subtests.test(action=action, fields=fields):
+                assert agent.refused(action, **fields) == "BAD_COMMAND"
         assert commands(store) == []
 
 

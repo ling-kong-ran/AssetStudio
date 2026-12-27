@@ -57,7 +57,7 @@ test("工作流步骤里的 Agent 用别的工坊的工具时，窗口停在用�
   await expect(page.getByRole("button", { name: "3D 模型", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
-test("供应商窗口收在左下角，点击才展开", async ({ page }, info) => {
+test("供应商窗口收在左下角，点击才展开", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("assetstudio.locale", "zh-CN");
     const listeners = new Set<(list: unknown[]) => void>();
@@ -85,10 +85,7 @@ test("供应商窗口收在左下角，点击才展开", async ({ page }, info) 
   const box = (await item.boundingBox())!, size = page.viewportSize()!;
   expect(box.x).toBeLessThan(60);
   expect(box.y).toBeGreaterThan(size.height * 0.7);
-  await page.screenshot({ path: info.outputPath("dock.png") });
 
-  await item.hover();
-  await page.screenshot({ path: info.outputPath("dock-tip.png") });
   await item.click();
   expect(await page.evaluate(() => (window as unknown as { __dock: { opened: string[] } }).__dock.opened)).toEqual(["tripo"]);
   await emit({ visible: true });

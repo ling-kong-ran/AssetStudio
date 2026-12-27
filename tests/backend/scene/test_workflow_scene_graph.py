@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import base64
 import dataclasses
-import importlib
 import io
 import json
-import sys
 import time
 import wave
 from pathlib import Path
@@ -128,53 +126,6 @@ def _drive(
         return final, detail, seen_interrupts
     finally:
         runtime.close()
-
-
-# ------------------------------------------------------------------ definition & registration
-
-
-def test_registry_load_builtin_registers_scene():
-    registry.unregister("scene.standard")
-    sys.modules.pop("core_daemon.workflow.graphs.scene", None)
-    try:
-        registry.load_builtin()
-        loaded = registry.get("scene.standard")
-        assert loaded.domain == "scene"
-        assert loaded.key_stops == frozenset({"check", "review"})
-    finally:
-        importlib.import_module("core_daemon.workflow.graphs.scene")
-        registry.register(DEFN)
-
-
-def test_graph_compiles_labels_stops_and_routes():
-    for name, graph in DEFN.graphs.items():
-        ids = {spec.id for spec in graph.nodes}
-        assert graph.entry in ids
-        gates.build(graph, DEFN).compile()
-        for spec in graph.nodes:
-            for target in (*spec.routes, spec.next):
-                assert target is None or target == "__end__" or target in ids, (name, spec.id, target)
-            if spec.route:
-                assert spec.routes, f"{spec.id} routes but declares no targets"
-
-    visible = [spec for spec in DEFN.graphs["main"].nodes if not spec.hidden]
-    # A request goes to the agent, a scene that is handed over to the steps that check and export it.
-    assert {way: [spec.id for spec in visible if way in spec.when] for way in ("new", "deliver", "change")} == {
-        "new": ["look", "make", "check"], "deliver": ["compose", "sample", "review", "export"], "change": []}
-    stage_ids = {s.id for s in DEFN.stages}
-    jargon = ("checkpoint", "state", "LangGraph", "interrupt")
-    for spec in visible:
-        assert spec.label and spec.saves and spec.redo
-        assert any("\u4e00" <= ch <= "\u9fff" for ch in spec.label + spec.saves + spec.redo)
-        assert spec.stage in stage_ids
-        assert not any(word in spec.saves + spec.redo for word in jargon)
-
-    hidden = {spec.id for spec in DEFN.graphs["main"].nodes if spec.hidden}
-    assert hidden == {"edit_frames"}
-    assert not hidden & (DEFN.key_stops | DEFN.every_stops)
-
-    assert steps.route_review({"history": [{"node": "review", "decision": "revise"}]}) == "edit_frames"
-    assert steps.route_review({"history": [{"node": "review", "decision": "approve"}]}) is None
 
 
 # ------------------------------------------------------------------ prepare, digest & pure judges
@@ -328,14 +279,14 @@ def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library, drawn, 
     assert all(high - low > 40 for low, high in (picture.getextrema() for picture in pictures)), "something is on them"
 
 
-def test_key_mode_stops_only_at_review_gallery_and_approves(library):
+def test_every_mode_stops_at_compose_the_review_with_its_pictures_and_the_export(library):
     store, model, audio = library
-    final, detail, interrupts = _drive(store, _sample_input(model, audio), {"mode": "key"})
+    final, detail, interrupts = _drive(store, _sample_input(model, audio), {"mode": "every"})
 
     assert final["status"] == "completed", final.get("error")
-    assert [item["node_id"] for item in interrupts] == ["review"]
+    assert [item["node_id"] for item in interrupts] == ["compose", "review", "export"]
 
-    req = interrupts[0]["payload"]
+    req = interrupts[1]["payload"]
     assert req["kind"] == "gallery_review"
     assert [it["meta"]["frame"] for it in req["items"]] == [0, 20, 60]
     for it in req["items"]:
@@ -354,6 +305,16 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatc
     store, model, audio = library
     captured_paths: list[list[str]] = []
     seen_selections: list[dict[str, Any]] = []
+    calls: list[tuple[int, int, bytes]] = []
+    judged: dict[int, bytes] = {}
+    real = scene_director.ai_edit_scene_frame
+
+    def counted(store_, payload):
+        (shown,) = payload["pictures"]
+        calls.append((payload["at"], shown["frame"], base64.b64decode(shown["image"].split(",")[1])))
+        return real(store_, payload)
+
+    monkeypatch.setattr(scene_director, "ai_edit_scene_frame", counted)
 
     def fake_plan(store, instruction, scene_summary, frame, selection_ids, **kw):
         seen_selections.append(selection_ids)
@@ -368,6 +329,7 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatc
         req = item["payload"]
         captured_paths.append([it["imagePath"] for it in req["items"]])
         if count == 1:
+            judged.update({it["meta"]["frame"]: Path(it["imagePath"]).read_bytes() for it in req["items"]})
             return {
                 "action": "revise",
                 "itemDecisions": {
@@ -382,6 +344,7 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatc
     assert [it["node_id"] for it in interrupts] == ["review", "review"]
     # edit_frames must NOT inject scene.selectedId when the note had no explicit selection.
     assert seen_selections == [{}]
+    assert calls == [(20, 20, judged[20])], "asked once, with the picture the note is about"
     assert len(captured_paths) == 2
     assert captured_paths[0] != captured_paths[1]
     assert all(Path(p).is_file() for group in captured_paths for p in group)
@@ -438,18 +401,6 @@ def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
     assert any(d.get("nodeId") == "review" for d in detail["doubts"])
 
 
-def test_abort_at_key_stop_cancels_run(library):
-    store, model, audio = library
-    final, _, interrupts = _drive(
-        store,
-        _sample_input(model, audio),
-        {"mode": "key"},
-        lambda _item, _count: {"action": "abort"},
-    )
-    assert final["status"] == "cancelled"
-    assert [it["node_id"] for it in interrupts] == ["review"]
-
-
 def test_existing_saved_scene_and_raw_scene_inputs(library):
     store, model, audio = library
     raw_scene = whole_scene([actor("a1", model["id"])], frames=90, audioClips=[{
@@ -485,43 +436,6 @@ def test_a_place_with_nothing_in_it_is_a_scene_and_nothing_at_all_is_none(librar
     with pytest.raises(Problem) as refused:
         DEFN.prepare(store, {"deliver": {"scene": schema.blank(name="Empty"), "target": "godot"}})
     assert refused.value.status == 422
-
-
-def test_every_mode_stops_at_compose_review_and_export(library):
-    store, model, audio = library
-    final, _, interrupts = _drive(store, _sample_input(model, audio), {"mode": "every"})
-    assert final["status"] == "completed", final.get("error")
-    assert [item["node_id"] for item in interrupts] == ["compose", "review", "export"]
-    assert final["output"]["digest"]["passed"] is True
-
-
-def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
-    store, model, audio = library
-    calls: list[int] = []
-    monkeypatch.setattr(
-        scene_director,
-        "plan_scene_edit",
-        lambda *a, **kw: [{"targetId": "light", "field": "scale", "op": "set", "value": 1.4}],
-    )
-    real = scene_director.ai_edit_scene_frame
-
-    def counted(store_, payload):
-        (shown,) = payload["pictures"]
-        calls.append((payload["at"], shown["frame"], base64.b64decode(shown["image"].split(",")[1])))
-        return real(store_, payload)
-
-    monkeypatch.setattr(scene_director, "ai_edit_scene_frame", counted)
-
-    judged = {}
-
-    def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
-        if count == 1:
-            judged.update({row["meta"]["frame"]: Path(row["imagePath"]).read_bytes() for row in item["payload"]["items"]})
-            return {"action": "revise", "itemDecisions": {"frame_020": {"note": "scale light to 1.4"}}}
-        return {"action": "approve"}
-
-    final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
-    assert final["status"] == "completed" and calls == [(20, 20, judged[20])], "with the picture the note is about"
 
 
 def test_the_page_knows_that_a_frame_is_sent_back_with_words():

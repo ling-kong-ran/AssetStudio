@@ -2,9 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 /** What the inputs of the picture tool of an MCP channel take: read from the tool, said by the person, kept with the channel. */
 
-// Set SHOTS_DIR to also write screenshots (reviewed by hand, not asserted).
-const shotsDir = process.env.SHOTS_DIR;
-
 const NOTHING = { description: null, size: null, references: null, form: null };
 
 const channel = (id: string, protocol: string, name: string, model: string) => ({
@@ -92,8 +89,6 @@ test("只有生图 MCP 渠道有工具输入项，选好后随渠道保存", asy
   await pane.getByRole("button", { name: "测试连通性" }).click();
   await expect(pane.locator(".as-status-box.err")).toContainText("还没有选好「尺寸填到」");
   expect(tested[0]).toMatchObject({ providerId: "tools", model: "odd", toolInputs: said });
-  await pane.locator(".as-status-box.err").scrollIntoViewIfNeeded();
-  if (shotsDir) await page.screenshot({ path: `${shotsDir}/tested-1440-zh-CN.png` });
 
   await pane.getByRole("button", { name: "保存渠道配置" }).click();
   await expect.poll(() => saved.length).toBe(1);
@@ -140,10 +135,8 @@ test("读不到工具时说明原因，不显示空的选项", async ({ page }) 
   await expect(pane.getByRole("combobox", { name: "画面描述填到", exact: true })).toHaveCount(0);
 });
 
-const SHOTS = [
-  { width: 1440, locale: "zh-CN" }, { width: 1100, locale: "zh-CN" }, { width: 1100, locale: "de" }, { width: 1440, locale: "ja" },
-];
-for (const { width, locale } of SHOTS) {
+// The widest window with the shortest words, and the narrowest with the longest.
+for (const { width, locale } of [{ width: 1440, locale: "zh-CN" }, { width: 1100, locale: "de" }]) {
   test(`工具输入项在 ${width} 宽、${locale} 界面里排得整齐`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const { pane } = await openChannels(page, { locale });
@@ -156,8 +149,6 @@ for (const { width, locale } of SHOTS) {
     await selects.nth(2).selectOption("across");
     await selects.nth(4).selectOption("after");
     await expect(selects).toHaveCount(6);
-    await selects.last().scrollIntoViewIfNeeded();
-    if (shotsDir) await page.screenshot({ path: `${shotsDir}/open-${width}-${locale}.png` });
     // Two columns of the same width, and no label or value is cut off or runs over.
     const boxes = await selects.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
     for (const [i, box] of boxes.entries()) {
@@ -165,8 +156,5 @@ for (const { width, locale } of SHOTS) {
       expect(Math.abs(box.top - boxes[i - (i % 2)].top)).toBeLessThan(1);
     }
     expect(await grid.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await pane.locator(".as-model-chip", { hasText: "plain" }).click();
-    await selects.last().scrollIntoViewIfNeeded();
-    if (shotsDir) await page.screenshot({ path: `${shotsDir}/settled-${width}-${locale}.png` });
   });
 }

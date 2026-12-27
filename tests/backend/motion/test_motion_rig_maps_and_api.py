@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from engine_clips import STANDARD, engine_character, engine_clip
 from fastapi.testclient import TestClient
-from motion_designs import design
+from motion_designs import design, plain_pictures
 from motion_fixtures import job_of, track
 from PIL import Image
 
@@ -217,7 +217,8 @@ def test_a_result_whose_record_cannot_be_written_is_a_failure(store, client, mon
 
 
 # ------------------------------------------------------------------------------------------------------ the library
-def test_an_agent_reads_the_format_measures_a_design_and_saves_it(store):
+def test_an_agent_reads_the_format_measures_a_design_and_saves_it(store, monkeypatch):
+    plain_pictures(monkeypatch)
     contract = motion(store, "contract")["data"]
     assert contract["format"] and "walk_cycle" in contract["clips"]
     given = design("walk")

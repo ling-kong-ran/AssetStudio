@@ -122,10 +122,11 @@ def test_the_agent_of_a_workshop_is_told_of_the_tools_it_has_and_of_no_other():
         assert {tool for tool in every if re.search(rf"\b{tool}\b", text)} == mcp_scopes.SCOPES[scope], scope
 
 
-@pytest.mark.parametrize("ref", ["", "skill/", "skill#part", "../secret", "skill/../../x", "Skill/chapter"])
-def test_a_malformed_reference_is_an_error(ref):
-    with pytest.raises(ValueError, match="skill reference"):
-        agent_skills.split_ref(ref)
+def test_a_malformed_reference_is_an_error(subtests):
+    for ref in ["", "skill/", "skill#part", "../secret", "skill/../../x", "Skill/chapter"]:
+        with subtests.test(ref=ref):
+            with pytest.raises(ValueError, match="skill reference"):
+                agent_skills.split_ref(ref)
 
 
 def test_a_chapter_comes_once_for_each_job_and_session(tmp_path, monkeypatch):
@@ -183,16 +184,17 @@ def test_the_way_out_of_an_error_comes_once_and_the_log_keeps_it(tmp_path):
     assert "assetstudio-modeling/reference-kernel" in log["job:sa_1"]["requested"]
 
 
-@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "USER_ONLY_ACTION", "REVIEW_UNAVAILABLE", "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"])
-def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: str) -> None:
-    tracker = agent_skills.SkillDeliveryTracker(Store(tmp_path))
-    refused = {"ok": False, "error": {"code": "HTTP_409", "message": "x", "details": {"code": code}}}
-    ref, inlined, _ = tracker.attach("model_3d", "asset_deliver", refused)
-    assert ref == f"assetstudio-modeling/reference-errors#{code}" and inlined
-    assert refused["skill"]["content"].startswith("## " + code) and "user" in refused["skill"]["content"]
-    # Without one the status still brings the general section.
-    plain = {"ok": False, "error": {"code": "HTTP_409", "message": "x"}}
-    assert tracker.attach("model_3d", "asset_deliver", plain)[0].endswith("#HTTP_409")
+def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, subtests) -> None:
+    for code in ["IMAGE_GEN_NOT_CONFIGURED", "USER_ONLY_ACTION", "REVIEW_UNAVAILABLE", "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"]:
+        with subtests.test(code):
+            tracker = agent_skills.SkillDeliveryTracker(Store(tmp_path))
+            refused = {"ok": False, "error": {"code": "HTTP_409", "message": "x", "details": {"code": code}}}
+            ref, inlined, _ = tracker.attach("model_3d", "asset_deliver", refused)
+            assert ref == f"assetstudio-modeling/reference-errors#{code}" and inlined
+            assert refused["skill"]["content"].startswith("## " + code) and "user" in refused["skill"]["content"]
+            # Without one the status still brings the general section.
+            plain = {"ok": False, "error": {"code": "HTTP_409", "message": "x"}}
+            assert tracker.attach("model_3d", "asset_deliver", plain)[0].endswith("#HTTP_409")
 
 
 def test_a_preview_without_a_review_is_not_ready_to_deliver() -> None:

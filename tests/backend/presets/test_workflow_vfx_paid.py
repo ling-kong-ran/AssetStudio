@@ -21,7 +21,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.vfx import parts, sift
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.vfx_steps import library
-from test_workflow_vfx_graph import CATEGORY, FADES, LEFT, RED, clip, drive, halves, is_, judged, match, pending, png, runtime, said, scene, state_of, still, swap, wait, watched, world  # noqa: F401  (fixtures)
+from test_workflow_vfx_graph import CATEGORY, FADES, LEFT, RED, clip, drive, halves, is_, judged, match, pending, png, runtime, said, scene, state_of, still, wait, watched, world  # noqa: F401  (fixtures)
 from vfx_designs import textured
 
 TOKEN = "local-token-0123456789abcdef0123"
@@ -217,14 +217,14 @@ def test_whoever_watches_a_paid_effect_hears_the_number_of_the_marked_layer(stor
     assert leaks(store, runtime, run["run_id"], graph) == []
 
 
-def test_what_the_model_says_when_it_hands_a_paid_effect_on_is_not_written_down(store, runtime, world, scene, swap, monkeypatch):  # noqa: F811
+def test_what_the_model_says_when_it_hands_a_paid_effect_on_is_not_written_down(store, runtime, world, scene, monkeypatch):  # noqa: F811
     def handed_on(_state):
         raise Problem(500, "an agent begins here")
 
     graph = vfx_library.design("paid_dome")["graph"]
     scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
     monkeypatch.setattr(designing, "ask_once", lambda *_args, **_options: {"tools": f"{PAID} has to move"})
-    swap(next(node for node in vfx.NODES if node.id == "make"), "fn", handed_on)
+    monkeypatch.setitem(vars(next(node for node in vfx.NODES if node.id == "make")), "fn", handed_on)  # the graph is built when a run starts
     run_id = runtime.start("vfx.standard", {"prompt": "to the left", "context": {"itemId": "dome"}}, policy={"mode": "auto"})["run_id"]
     assert "an agent begins here" in wait(runtime, run_id)["error"]
     assert "to the left" in state_of(runtime, run_id)["notices"][0] and leaks(store, runtime, run_id, graph) == []

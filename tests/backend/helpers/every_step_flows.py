@@ -19,12 +19,12 @@ from core_daemon.motion_design.rig import STANDARD, Motion, read_clip, write_cli
 from core_daemon.sound_design import make
 from core_daemon.vfx import judge, parts, schema
 from core_daemon.ui_design import design as ui_design, make as ui_make
-from core_daemon.ui_design.tree import expand, walk
 from core_daemon.workflow import registry
 
 import motion_designs
 import scene_fixtures
 import sound_designs
+import ui_documents
 import website_desktop
 from _workflow_model3d_helpers import fake_sheet_png
 from app_window import Window
@@ -138,15 +138,8 @@ def _laid_out(page: FakePage, code: str, argument: Any) -> Any:
     """The page of the interfaces: every node below the one before it."""
     if "show(i)" in code:
         page.shown = argument
-        board = next(board for board in argument["document"]["artboards"] if board["id"] == argument["artboard"])
-        page.nodes = list(walk(expand(argument["document"], board["root"])))
     elif "measure()" in code:
-        rows = []
-        for i, node in enumerate(page.nodes):
-            rect = [16, 16 + 50 * i, 200, 48]
-            rows.append({"id": node["id"], "type": node["type"], "rect": rect, "visible": rect,
-                         **({"lines": [rect], "text": node["text"]} if node["type"] == "text" else {})})
-        return {"nodes": rows, "texts": [], "controls": []}
+        return ui_documents.rows(page.shown["document"], page.shown["artboard"])
     return None
 
 

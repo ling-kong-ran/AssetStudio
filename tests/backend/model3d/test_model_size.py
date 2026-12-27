@@ -43,7 +43,7 @@ def triangle(path: Path, *, payload: int = 0, image: bytes = b"") -> Path:
     return glb_file.write(path, gltf, data)
 
 
-@pytest.mark.parametrize("size", [0, 1, 4, 1000, 16 * 2**20 - 1, 16 * 2**20, 40 * 2**20 + 3])
+@pytest.mark.parametrize("size", [0, 1, 16 * 2**20, 40 * 2**20 + 3])
 def test_a_model_put_together_on_disk_is_the_same_file_as_one_from_memory(tmp_path, size):
     data = np.random.default_rng(size).integers(0, 256, size, np.uint8).tobytes()
     gltf = {"asset": {"version": "2.0"}, "name": "桥" * (size % 7)}

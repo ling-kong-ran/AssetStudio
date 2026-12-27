@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from component_fixtures import small_uv_pictures
 from image_channel import MINE, artist, channel
 from PIL import Image, ImageDraw
 from test_turnaround import _sheet
@@ -17,6 +18,11 @@ from core_daemon.ai import channels
 from core_daemon.local_reconstruction import reconstruct
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, Problem
+
+
+@pytest.fixture(autouse=True)
+def small_pictures(monkeypatch):
+    small_uv_pictures(monkeypatch)
 
 
 def _call(server, action, **params):
@@ -226,8 +232,8 @@ def test_concept_views_are_refused_without_an_image_channel(tmp_path):
     assert str(later.value) == message and later.value.code == "IMAGE_GEN_NOT_CONFIGURED"
 
 
-@pytest.mark.parametrize("failure", [Problem(402, "no credit left"), Problem(504, "no credit left")])
-def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeypatch, failure):
+def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeypatch):
+    failure = Problem(402, "no credit left")
     store = Store(tmp_path / "catalog")
     server = create_compact_mcp(store)
     asked = channel(monkeypatch, [failure, failure, _asymmetric_sheet(tmp_path / "drawn.png")])

@@ -10,6 +10,7 @@ from PIL import Image
 
 from core_daemon import blender, deliver, delivery_audit, material_process
 from core_daemon.motion_edit import _load_glb
+from component_fixtures import small_uv_pictures
 from material_fixtures import SCRIPTS_DIR, build_fixture_part
 
 
@@ -98,7 +99,8 @@ Path(report).write_text(json.dumps({
 
 
 @pytest.mark.blender
-def test_exported_glb_carries_only_the_extensions_each_material_needs(tmp_path: Path) -> None:
+def test_exported_glb_carries_only_the_extensions_each_material_needs(tmp_path: Path, monkeypatch) -> None:
+    small_uv_pictures(monkeypatch)
     script, plan, glb, report = (tmp_path / name for name in ("export.py", "plan.json", "sample.glb", "report.json"))
     script.write_text(EXPORT_SCRIPT, encoding="utf-8")
     plan.write_text(json.dumps({

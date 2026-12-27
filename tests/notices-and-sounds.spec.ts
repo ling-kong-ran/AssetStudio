@@ -3,6 +3,7 @@ import { WorkspaceBus, type WorkspaceCommand } from "../src/commandBus";
 import { blank } from "../src/scene/format";
 import { loadTables } from "./fixtures/sceneFormat";
 import { openDirector } from "./fixtures/vfxWorkshop";
+import { openIn } from "./fixtures/workshop";
 
 /* What the user is told when something could not be read, and the sounds of the time line. */
 
@@ -27,7 +28,7 @@ async function start(page: Page, draft?: string) {
   await page.goto("/");
 }
 
-test("损坏的本地记录：启动后提示一次，在运行环境里逐个列出文件和原因", async ({ page }, info) => {
+test("损坏的本地记录：启动后提示一次，在运行环境里逐个列出文件和原因", async ({ page }) => {
   const path = "/library/agent_turns/turn_1/turn.json";
   await page.route("**/__studio/api/production/status", async (r) => {
     const real = await (await r.fetch()).json();
@@ -45,11 +46,9 @@ test("损坏的本地记录：启动后提示一次，在运行环境里逐个�
   await expect(pane).toContainText("已损坏的本地记录");
   await expect(pane).toContainText(path);
   await expect(pane).toContainText("Expecting value");
-  await pane.getByText(path).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("environment.png") });
 });
 
-test("打开保存的场景时，读不出的条目被点名，其余照常打开", async ({ page }, info) => {
+test("打开保存的场景时，读不出的条目被点名，其余照常打开", async ({ page }) => {
   const sound = { url: "/x.wav", durationSec: 1.5, volume: 1, muted: false, category: "ambient" };
   const scene = {
     ...blank("港口"),
@@ -66,10 +65,8 @@ test("打开保存的场景时，读不出的条目被点名，其余照常打�
   await page.locator(".dr.sd .stage-head").getByRole("button", { name: /场景/ }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("港口");
-  await page.screenshot({ path: info.outputPath("scene-dialog.png") });
   await dialog.getByText("港口").first().click();
   await expect(page.getByText(/场景里有 1 项无法读取.*钟声/).first()).toBeVisible();
-  await page.screenshot({ path: info.outputPath("scene-skipped.png") });
   await expect(page.locator(".dr.sd .tl-lane .clip.sfx")).toHaveCount(1);
 });
 
@@ -182,7 +179,7 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
   await expect(volume).toHaveValue("0.9");
 });
 
-test("读不出的音效单独列出并能删除，其余音效照常显示", async ({ page }, info) => {
+test("读不出的音效单独列出并能删除，其余音效照常显示", async ({ page }) => {
   const deleted: string[] = [];
   const good = { id: "aaaaaaaaaaaa", name: "木门", prompt: "", source: "imported", url: "/x.wav", fileRoute: "/x.wav", durationSec: 1, sampleRate: 44100, size: 10, category: "sfx", waveform: [0.5], spectrum: [], tags: [], warnings: [], seed: 0, createdAt: 1, loop: false, designed: false, group: "" };
   const bad = { id: "bbbbbbbbbbbb", name: "旧铃声", detail: "unknown source" };
@@ -193,13 +190,11 @@ test("读不出的音效单独列出并能删除，其余音效照常显示", as
     return r.fulfill({ json: { ok: true, id: bad.id } });
   });
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
-  await page.goto("/");
-  await page.getByRole("button", { name: "音效工坊", exact: true }).click();
+  await openIn(page, "音效工坊");
   await page.locator(".sfx-root .rail button", { hasText: "我的音效" }).click();
   const drawer = page.locator(".sfx-drawer");
   await expect(drawer.locator(".sfx-lib-row")).toHaveCount(1);
   await expect(drawer.locator(".sfx-unreadable")).toContainText("旧铃声");
-  await page.screenshot({ path: info.outputPath("unreadable.png") });
   await drawer.locator(".sfx-unreadable").getByRole("button", { name: "删除「旧铃声」" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   await expect(drawer.locator(".sfx-unreadable")).toHaveCount(0);

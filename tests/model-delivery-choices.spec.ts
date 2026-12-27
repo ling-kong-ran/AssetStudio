@@ -3,7 +3,6 @@ import { touchupGlb } from "./fixtures/touchupGlb";
 
 /* Where a model is delivered: every chosen engine gets its turn, and the choices are the project's own and are kept. */
 
-
 type Version = { assetId: string; name: string; path: string; direct: boolean };
 type Sent = { target: string; projectPath: string | null };
 
@@ -48,25 +47,19 @@ async function showFolders(page: Page) {
   await expect(page.locator(".engine-dirs")).toBeVisible();
 }
 
-test("一个引擎交付失败，后面的引擎照常交付，结果逐个说明", async ({ page }, info) => {
+test("一个引擎交付失败，后面的引擎照常交付，结果和每个引擎里看起来不同的地方逐个说明", async ({ page }) => {
   const { sent } = await open(page, {}, ["godot"]);
   await deliver(page).click();
   await expect.poll(() => sent.map((s) => s.target)).toEqual(["godot", "unity", "unreal"]);
   await expect(page.getByText(/Godot 没有交付成功：未检测到 godot/).first()).toBeVisible();
   await expect(page.getByText(/已导入 Unity：\/game\/unity\/model/).first()).toBeVisible();
   await expect(page.getByText(/已导入 Unreal[^：]*：\/game\/unreal\/model/).first()).toBeVisible();
+  for (const engine of ["unity", "unreal"]) await expect(page.locator(".toast").first()).toContainText(`${engine} 里看起来不同`);
   // Something was delivered, so the settings window stays out of the way.
   await expect(page.locator(".sw-window")).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("deliver.png") });
 });
 
-test("每个引擎里和应用里看起来不同的地方都说给用户", async ({ page }) => {
-  await open(page, {});
-  await deliver(page).click();
-  for (const engine of ["godot", "unity", "unreal"]) await expect(page.locator(".toast").first()).toContainText(`${engine} 里看起来不同`);
-});
-
-test("选过的工程目录刷新后还在，交付时使用；清除后回到应用的导出文件夹", async ({ page }, info) => {
+test("选过的工程目录刷新后还在，交付时使用；清除后回到应用的导出文件夹", async ({ page }) => {
   const { sent } = await open(page, { targetEngine: "unity" });
   await showFolders(page);
   await expect(folder(page, "Unity")).toContainText("应用的导出文件夹");
@@ -79,8 +72,6 @@ test("选过的工程目录刷新后还在，交付时使用；清除后回到�
   await expect(deliver(page)).toBeEnabled();
   await showFolders(page);
   await expect(folder(page, "Unity")).toContainText("/work/harbour");
-  await folder(page, "Unity").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath("folder.png") });
   await deliver(page).click();
   await expect.poll(() => sent).toEqual([{ target: "unity", projectPath: "/work/harbour" }]);
 
@@ -160,7 +151,7 @@ test("没有选 Unreal 工程时，结果说明只是一份交换包，不说已
   await expect(page.getByText(/已导出并自动打开/)).toHaveCount(0);
 });
 
-test("没有 WebGL 2 时舞台说明原因，不画线框代替；交付照常", async ({ page }, info) => {
+test("没有 WebGL 2 时舞台说明原因；交付照常", async ({ page }) => {
   await page.addInitScript(() => {
     const real = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
@@ -171,8 +162,6 @@ test("没有 WebGL 2 时舞台说明原因，不画线框代替；交付照常",
   const { sent } = await open(page, { targetEngine: "unity" });
   await expect(page.locator('canvas[aria-label="模型三维视口"]')).toBeAttached();
   await expect(page.getByRole("alert").filter({ hasText: "不支持 WebGL 2" })).toBeVisible();
-  await expect(page.getByText("几何线框预览")).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("no-webgl.png") });
   await deliver(page).click();
   await expect.poll(() => sent.map((s) => s.target)).toEqual(["unity"]);
 });

@@ -7,6 +7,7 @@ import { FRONT, MARKED, PaidDaemon, paidRow } from "./fixtures/paidWorkflow";
 import { boxesGlb, png } from "./fixtures/touchupGlb";
 import { design, fields, type DesignName } from "./fixtures/vfxDesigns";
 import { Fake, openWith, SLOW, STANDARD } from "./fixtures/workflows";
+import { openIn } from "./fixtures/workshop";
 import { forget, jobAsset, library, openMotion, posable, still } from "./motion-stage";
 
 // One workflow per workshop: what is marked is changed, with nothing marked something new is made. The line over the box
@@ -126,12 +127,7 @@ async function openPaid(page: Page, shop: Shop, marked: object | null) {
   await shop.put(page);
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
   await daemon.serve(page);
-  await page.goto("/");
-  const nav = page.getByRole("button", { name: shop.tab, exact: true });
-  await expect(async () => {
-    await nav.click({ timeout: 20_000 });
-    await expect(nav).toHaveAttribute("aria-current", "page");
-  }).toPass({ timeout: SLOW });
+  await openIn(page, shop.tab);
   await expect(back(page)).toBeVisible({ timeout: SLOW });
   await page.getByRole("combobox", { name: "工作流", exact: true }).selectOption({ label: "图鉴 · 40 点" });
   const words = page.getByRole("textbox", { name: "这本图鉴讲什么" });
@@ -534,7 +530,7 @@ test("特效：新做的特效放进场景时用的是运行给的编号，外�
 });
 
 test("特效：资产库里同一个特效的几个版本，点哪一个就打开哪一个，已经在场景里的不会再加", async ({ page }) => {
-  const versions = { new: "lightning", old: "weather" } as const;
+  const versions = { new: "swept_surface", old: "held_lines" } as const;
   await openOn(page, shopOf("vfx"));
   await page.route("**/__studio/api/workflow/vfx/finished", (route) => route.fulfill({ json: { missing: 0, items: Object.entries(versions).map(([id, name]) => ({
     id, runId: id, itemId: "fx-0123456789abcdef", projectId: "default", name: `${id} version`, brief: "", category: "战斗特效", file: "effect.json", preview: "preview", updatedAt: 1 })) } }));

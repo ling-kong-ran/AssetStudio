@@ -1,5 +1,6 @@
-import { expect, type Page, type Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { servePresets, type Row } from "./presets";
+import { openIn } from "./workshop";
 
 export const SLOW = 90_000;
 
@@ -126,11 +127,6 @@ export async function openWith(page: Page, fake: Fake, tab: string) {
     rows: { workflow: fake.paid, motion: fake.motions }, skipped: fake.paidSkipped,
     ...(fake.paidFails ? { fails: { status: 502, code: "BAD", detail: "目录打不开" } } : {}),
   }));
-  await page.goto("/");
-  const nav = page.getByRole("button", { name: tab, exact: true });
-  await expect(async () => {
-    await nav.click({ timeout: 20_000 });
-    await expect(nav).toHaveAttribute("aria-current", "page");
-  }).toPass({ timeout: SLOW });
+  await openIn(page, tab);
   return asked;
 }

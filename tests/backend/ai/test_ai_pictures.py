@@ -364,67 +364,70 @@ def called(properties, required=(), files=(), **said):
     return image_channels._arguments(image_channels.read(tool), image_channels.ToolInputs(**said), "a crate", "2048x1024", files)
 
 
-@pytest.mark.parametrize("properties, required, given", [
-    # The only text there is, whatever it is called.
-    ({"beschreibung": TEXT}, ["beschreibung"], {"beschreibung": "a crate"}),
-    ({"q": OPTIONAL, "seed": WHOLE}, [], {"q": "a crate"}),
-    ({"scene": TEXT, "style": {"type": "string", "enum": ["ink", "oil"]}, "link": {"type": "string", "format": "uri"}}, [], {"scene": "a crate"}),
-    ({"prompt": WHOLE, "scene": TEXT}, ["scene"], {"scene": "a crate"}),
-    ({"image": TEXT, "description": {"type": "boolean"}}, ["image"], {"image": "a crate"}),
-    # A text with the form of a size is the size, whatever it is called.
-    ({"scene": TEXT, "canvas": SIZES}, ["scene"], {"scene": "a crate", "canvas": "2048x1024"}),
-    ({"scene": TEXT, "canvas": PATTERN}, ["scene"], {"scene": "a crate", "canvas": "2048x1024"}),
-    ({"scene": TEXT, "canvas": {"type": "string", "default": "1024x1024"}}, ["scene", "canvas"], {"scene": "a crate", "canvas": "2048x1024"}),
-    ({"scene": TEXT, "size": {"type": "string", "enum": ["small", "large"]}}, ["scene"], {"scene": "a crate"}),
-])
-def test_the_types_of_a_tool_say_what_goes_where(properties, required, given):
-    assert called(properties, required) == given
+def test_the_types_of_a_tool_say_what_goes_where(subtests):
+    for properties, required, given in [
+        # The only text there is, whatever it is called.
+        ({"beschreibung": TEXT}, ["beschreibung"], {"beschreibung": "a crate"}),
+        ({"q": OPTIONAL, "seed": WHOLE}, [], {"q": "a crate"}),
+        ({"scene": TEXT, "style": {"type": "string", "enum": ["ink", "oil"]}, "link": {"type": "string", "format": "uri"}}, [], {"scene": "a crate"}),
+        ({"prompt": WHOLE, "scene": TEXT}, ["scene"], {"scene": "a crate"}),
+        ({"image": TEXT, "description": {"type": "boolean"}}, ["image"], {"image": "a crate"}),
+        # A text with the form of a size is the size, whatever it is called.
+        ({"scene": TEXT, "canvas": SIZES}, ["scene"], {"scene": "a crate", "canvas": "2048x1024"}),
+        ({"scene": TEXT, "canvas": PATTERN}, ["scene"], {"scene": "a crate", "canvas": "2048x1024"}),
+        ({"scene": TEXT, "canvas": {"type": "string", "default": "1024x1024"}}, ["scene", "canvas"], {"scene": "a crate", "canvas": "2048x1024"}),
+        ({"scene": TEXT, "size": {"type": "string", "enum": ["small", "large"]}}, ["scene"], {"scene": "a crate"}),
+    ]:
+        with subtests.test(properties=properties):
+            assert called(properties, required) == given
 
 
 # What the person has to say in the settings, with the words of the error for each part of it.
 DESCRIPTION, SIZE, REFERENCES, FORM = "画面描述填到", "尺寸填到", "参考图填到", "参考图的传法"
 
 
-@pytest.mark.parametrize("properties, open_, said, given", [
-    # Two texts, and the second is what to draw. That the first one is required, or called so, says nothing.
-    ({"title": TEXT, "scene": TEXT}, DESCRIPTION, {"description": "scene", "size": ()}, {"scene": "a crate"}),
-    ({"prompt": TEXT, "scene": TEXT}, DESCRIPTION, {"description": "scene", "size": ("prompt",)}, {"scene": "a crate", "prompt": "2048x1024"}),
-    ({"prompt": TEXT, "negative_prompt": TEXT}, DESCRIPTION, {"description": "prompt", "size": ()}, {"prompt": "a crate"}),
-    # A text that is called size and could be any other, and numbers.
-    ({"prompt": TEXT, "size": TEXT}, DESCRIPTION, {"description": "prompt", "size": ("size",)}, {"prompt": "a crate", "size": "2048x1024"}),
-    ({"prompt": TEXT, "width": WHOLE, "height": WHOLE}, SIZE, {"size": ("width", "height")}, {"prompt": "a crate", "width": 2048, "height": 1024}),
-    ({"prompt": TEXT, "height": WHOLE, "width": WHOLE}, SIZE, {"size": ("height", "width")}, {"prompt": "a crate", "height": 2048, "width": 1024}),
-    ({"prompt": TEXT, "seed": WHOLE, "steps": WHOLE}, SIZE, {"size": ()}, {"prompt": "a crate"}),
-    # A pattern that takes more than sizes, and two that both take them.
-    ({"prompt": TEXT, "code": {"type": "string", "pattern": r"^\w+$"}, "a": WHOLE, "b": WHOLE}, SIZE, {"size": ()}, {"prompt": "a crate"}),
-    ({"prompt": TEXT, "canvas": SIZES, "tile": SIZES}, SIZE, {"size": ("canvas",)}, {"prompt": "a crate", "canvas": "2048x1024"}),
-])
-def test_what_the_types_leave_open_the_person_says(properties, open_, said, given):
-    with pytest.raises(Problem) as failed:
-        called(properties)
-    told = str(failed.value)
-    assert failed.value.code == "IMAGE_TOOL" and all(word in told for word in ("「draw」", f"「{open_}」", ", ".join(properties), "AI 模型与密钥")), told
-    assert called(properties, **said) == given
+def test_what_the_types_leave_open_the_person_says(subtests):
+    for properties, open_, said, given in [
+        # Two texts, and the second is what to draw. That the first one is required, or called so, says nothing.
+        ({"title": TEXT, "scene": TEXT}, DESCRIPTION, {"description": "scene", "size": ()}, {"scene": "a crate"}),
+        ({"prompt": TEXT, "scene": TEXT}, DESCRIPTION, {"description": "scene", "size": ("prompt",)}, {"scene": "a crate", "prompt": "2048x1024"}),
+        ({"prompt": TEXT, "negative_prompt": TEXT}, DESCRIPTION, {"description": "prompt", "size": ()}, {"prompt": "a crate"}),
+        # A text that is called size and could be any other, and numbers.
+        ({"prompt": TEXT, "size": TEXT}, DESCRIPTION, {"description": "prompt", "size": ("size",)}, {"prompt": "a crate", "size": "2048x1024"}),
+        ({"prompt": TEXT, "width": WHOLE, "height": WHOLE}, SIZE, {"size": ("width", "height")}, {"prompt": "a crate", "width": 2048, "height": 1024}),
+        ({"prompt": TEXT, "height": WHOLE, "width": WHOLE}, SIZE, {"size": ("height", "width")}, {"prompt": "a crate", "height": 2048, "width": 1024}),
+        ({"prompt": TEXT, "seed": WHOLE, "steps": WHOLE}, SIZE, {"size": ()}, {"prompt": "a crate"}),
+        # A pattern that takes more than sizes, and two that both take them.
+        ({"prompt": TEXT, "code": {"type": "string", "pattern": r"^\w+$"}, "a": WHOLE, "b": WHOLE}, SIZE, {"size": ()}, {"prompt": "a crate"}),
+        ({"prompt": TEXT, "canvas": SIZES, "tile": SIZES}, SIZE, {"size": ("canvas",)}, {"prompt": "a crate", "canvas": "2048x1024"}),
+    ]:
+        with subtests.test(properties=properties):
+            with pytest.raises(Problem) as failed:
+                called(properties)
+            told = str(failed.value)
+            assert failed.value.code == "IMAGE_TOOL" and all(word in told for word in ("「draw」", f"「{open_}」", ", ".join(properties), "AI 模型与密钥")), told
+            assert called(properties, **said) == given
 
 
-@pytest.mark.parametrize("properties, required, said, words", [
-    ({"seed": WHOLE}, [], {}, [DESCRIPTION, "seed"]),
-    ({}, [], {}, [DESCRIPTION]),
-    ({"prompt": TEXT, "session": WHOLE}, ["prompt", "session"], {}, ["还要求填写 session"]),  # there is nothing to put in
-    # What the tool does not have, or has for something else.
-    ({"prompt": TEXT}, [], {"description": "scene"}, [DESCRIPTION, "「scene」", "prompt"]),
-    ({"prompt": WHOLE, "scene": TEXT}, [], {"description": "prompt"}, [DESCRIPTION, "「prompt」"]),
-    ({"prompt": TEXT, "seed": WHOLE}, [], {"size": ("seed",)}, [SIZE, "「seed」"]),
-    ({"prompt": TEXT, "size": SIZES, "w": WHOLE}, [], {"size": ("w", "size")}, [SIZE, "「size」"]),
-    ({"prompt": TEXT, "image": {"type": "string", "enum": ["png", "jpeg"]}}, [], {"references": "image"}, [REFERENCES, "「image」"]),
-    # One input for two things.
-    ({"prompt": TEXT, "w": WHOLE, "h": WHOLE}, [], {"size": ("w", "w")}, ["「w」", "不止一次"]),
-    ({"a": TEXT, "b": TEXT}, [], {"description": "a", "size": ("a",)}, ["「a」", "不止一次"]),
-])
-def test_a_tool_that_cannot_be_called_is_named_with_the_reason(properties, required, said, words):
-    with pytest.raises(Problem) as failed:
-        called(properties, required, **said)
-    assert failed.value.code == "IMAGE_TOOL" and all(word in str(failed.value) for word in ["「draw」", *words, "AI 模型与密钥"]), failed.value
+def test_a_tool_that_cannot_be_called_is_named_with_the_reason(subtests):
+    for properties, required, said, words in [
+        ({"seed": WHOLE}, [], {}, [DESCRIPTION, "seed"]),
+        ({}, [], {}, [DESCRIPTION]),
+        ({"prompt": TEXT, "session": WHOLE}, ["prompt", "session"], {}, ["还要求填写 session"]),  # there is nothing to put in
+        # What the tool does not have, or has for something else.
+        ({"prompt": TEXT}, [], {"description": "scene"}, [DESCRIPTION, "「scene」", "prompt"]),
+        ({"prompt": WHOLE, "scene": TEXT}, [], {"description": "prompt"}, [DESCRIPTION, "「prompt」"]),
+        ({"prompt": TEXT, "seed": WHOLE}, [], {"size": ("seed",)}, [SIZE, "「seed」"]),
+        ({"prompt": TEXT, "size": SIZES, "w": WHOLE}, [], {"size": ("w", "size")}, [SIZE, "「size」"]),
+        ({"prompt": TEXT, "image": {"type": "string", "enum": ["png", "jpeg"]}}, [], {"references": "image"}, [REFERENCES, "「image」"]),
+        # One input for two things.
+        ({"prompt": TEXT, "w": WHOLE, "h": WHOLE}, [], {"size": ("w", "w")}, ["「w」", "不止一次"]),
+        ({"a": TEXT, "b": TEXT}, [], {"description": "a", "size": ("a",)}, ["「a」", "不止一次"]),
+    ]:
+        with subtests.test(properties=properties):
+            with pytest.raises(Problem) as failed:
+                called(properties, required, **said)
+            assert failed.value.code == "IMAGE_TOOL" and all(word in str(failed.value) for word in ["「draw」", *words, "AI 模型与密钥"]), failed.value
 
 
 @pytest.fixture
@@ -449,21 +452,22 @@ def test_the_references_go_where_the_tool_takes_them(files):
         assert [base64.b64decode(text) for text in sent["after"]] == [png(), png()]
 
 
-@pytest.mark.parametrize("properties, required, said, words", [
-    ({"prompt": TEXT}, [], {}, "不收参考图"),
-    ({"prompt": TEXT, "image": {"type": "string", "enum": ["png", "jpeg"]}}, [], {}, "不收参考图"),  # the form of what it draws
-    ({"prompt": TEXT, "size": {"type": "string", "default": "1024x1024"}, "reference_count": WHOLE}, [], {}, "不收参考图"),
-    ({"prompt": TEXT, "reference_images": TEXTS}, [], {}, f"还没有选好「{REFERENCES}」.*prompt, reference_images"),  # it could be words
-    ({"prompt": TEXT, "images": TEXTS, "tags": TEXTS}, ["images"], {}, f"还没有选好「{REFERENCES}」"),
-    ({"prompt": TEXT, "images": TEXTS}, ["images"], {}, f"还没有选好「{FORM}」"),
-    ({"prompt": TEXT, "images": TEXTS}, [], {"references": "images"}, f"还没有选好「{FORM}」"),
-    ({"prompt": TEXT, "after": {"type": "string", "format": "path"}}, [], {"references": "after"}, "「after」一次只收一张参考图，这张图要照着好几张画"),
-    ({"prompt": TEXT, "images": TEXTS, "tags": TEXTS}, ["tags"], {"references": "images", "form": "path"}, "还要求填写 tags"),
-])
-def test_a_reference_is_never_left_out_or_put_somewhere_by_its_name(files, properties, required, said, words):
-    with pytest.raises(Problem, match=words) as failed:
-        called(properties, required, files, **said)
-    assert failed.value.code == "IMAGE_TOOL"
+def test_a_reference_is_never_left_out_or_put_somewhere_by_its_name(files, subtests):
+    for properties, required, said, words in [
+        ({"prompt": TEXT}, [], {}, "不收参考图"),
+        ({"prompt": TEXT, "image": {"type": "string", "enum": ["png", "jpeg"]}}, [], {}, "不收参考图"),  # the form of what it draws
+        ({"prompt": TEXT, "size": {"type": "string", "default": "1024x1024"}, "reference_count": WHOLE}, [], {}, "不收参考图"),
+        ({"prompt": TEXT, "reference_images": TEXTS}, [], {}, f"还没有选好「{REFERENCES}」.*prompt, reference_images"),  # it could be words
+        ({"prompt": TEXT, "images": TEXTS, "tags": TEXTS}, ["images"], {}, f"还没有选好「{REFERENCES}」"),
+        ({"prompt": TEXT, "images": TEXTS}, ["images"], {}, f"还没有选好「{FORM}」"),
+        ({"prompt": TEXT, "images": TEXTS}, [], {"references": "images"}, f"还没有选好「{FORM}」"),
+        ({"prompt": TEXT, "after": {"type": "string", "format": "path"}}, [], {"references": "after"}, "「after」一次只收一张参考图，这张图要照着好几张画"),
+        ({"prompt": TEXT, "images": TEXTS, "tags": TEXTS}, ["tags"], {"references": "images", "form": "path"}, "还要求填写 tags"),
+    ]:
+        with subtests.test(properties=properties):
+            with pytest.raises(Problem, match=words) as failed:
+                called(properties, required, files, **said)
+            assert failed.value.code == "IMAGE_TOOL"
 
 
 def test_an_input_described_elsewhere_in_the_schema_is_read_as_well():
@@ -486,23 +490,24 @@ def says(text):
     return SimpleNamespace(type="text", text=text)
 
 
-@pytest.mark.parametrize("given, found", [
-    (answer(SimpleNamespace(type="image", data=BASE)), LARGE),
-    (answer(SimpleNamespace(type="resource", resource=SimpleNamespace(blob=BASE))), LARGE),
-    (answer(SimpleNamespace(type="resource_link", uri="https://pictures.example.invalid/1")), "https://pictures.example.invalid/1"),
-    # What a value is counts, not what its field is called.
-    (answer(says('{"ergebnis": [{"daten": "%s"}]}' % BASE)), LARGE),
-    (answer(says(f"data:image/png;base64,{BASE}")), LARGE),
-    (answer(structured={"out": {"href": "https://pictures.example.invalid/1.png?sign=a"}}), "https://pictures.example.invalid/1.png?sign=a"),
-    # The picture itself comes before an address, and the picture before its small preview.
-    (answer(says('{"page": "https://pictures.example.invalid/1.png"}'), SimpleNamespace(type="image", data=BASE)), LARGE),
-    (answer(says('{"thumb": "%s", "full": "%s"}' % (base64.b64encode(SMALL).decode(), BASE))), LARGE),
-    # Of several addresses the one of a picture.
-    (answer(says('{"page": "https://pictures.example.invalid/view/1", "file": "https://pictures.example.invalid/1.webp"}')),
-     "https://pictures.example.invalid/1.webp"),
-])
-def test_the_picture_is_found_in_what_a_tool_answers(given, found):
-    assert image_channels._picture_in(given, "") == found
+def test_the_picture_is_found_in_what_a_tool_answers(subtests):
+    for given, found in [
+        (answer(SimpleNamespace(type="image", data=BASE)), LARGE),
+        (answer(SimpleNamespace(type="resource", resource=SimpleNamespace(blob=BASE))), LARGE),
+        (answer(SimpleNamespace(type="resource_link", uri="https://pictures.example.invalid/1")), "https://pictures.example.invalid/1"),
+        # What a value is counts, not what its field is called.
+        (answer(says('{"ergebnis": [{"daten": "%s"}]}' % BASE)), LARGE),
+        (answer(says(f"data:image/png;base64,{BASE}")), LARGE),
+        (answer(structured={"out": {"href": "https://pictures.example.invalid/1.png?sign=a"}}), "https://pictures.example.invalid/1.png?sign=a"),
+        # The picture itself comes before an address, and the picture before its small preview.
+        (answer(says('{"page": "https://pictures.example.invalid/1.png"}'), SimpleNamespace(type="image", data=BASE)), LARGE),
+        (answer(says('{"thumb": "%s", "full": "%s"}' % (base64.b64encode(SMALL).decode(), BASE))), LARGE),
+        # Of several addresses the one of a picture.
+        (answer(says('{"page": "https://pictures.example.invalid/view/1", "file": "https://pictures.example.invalid/1.webp"}')),
+         "https://pictures.example.invalid/1.webp"),
+    ]:
+        with subtests.test(given=given):
+            assert image_channels._picture_in(given, "") == found
 
 
 def test_a_picture_file_of_the_server_is_read(tmp_path):

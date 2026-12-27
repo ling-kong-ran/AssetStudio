@@ -27,12 +27,13 @@ def row(answer, name):
     return next(row for group in answer.json()["groups"] for row in group["limits"] if row["id"] == name)
 
 
-@pytest.mark.parametrize("name", const.ENTRIES)
-def test_every_limit_says_how_much_of_what_and_why(name):
-    entry = const.ENTRIES[name]
-    assert {"name", "value", "unit", "why"} <= set(entry) <= {"name", "value", "unit", "why", "least", "most", "fixed"}
-    assert const.fits(name, entry["value"]) and const.const(name) >= entry["value"]
-    assert all(entry[field].strip() for field in ("name", "unit", "why"))
+def test_every_limit_says_how_much_of_what_and_why(subtests):
+    for name in const.ENTRIES:
+        with subtests.test(name):
+            entry = const.ENTRIES[name]
+            assert {"name", "value", "unit", "why"} <= set(entry) <= {"name", "value", "unit", "why", "least", "most", "fixed"}
+            assert const.fits(name, entry["value"]) and const.const(name) >= entry["value"]
+            assert all(entry[field].strip() for field in ("name", "unit", "why"))
 
 
 def test_every_limit_is_used_and_every_name_that_is_used_exists():
@@ -75,13 +76,14 @@ def test_a_server_for_agents_alone_uses_the_limits_of_its_library(limits, tmp_pa
     assert const.const("model3d.part_kinds") == 12 and gas.folder() == store.root / "vfx_gas"
 
 
-@pytest.mark.parametrize("name, value, status", [
-    ("wait.blender", 0, 422), ("wait.blender", -3, 422), ("wait.blender", "5", 422), ("wait.blender", True, 422),
-    ("again.answer", 1.5, 422), ("model3d.part_kinds", 6.5, 422), ("format.glb", 8, 409), ("wait.nothing", 5, 404)])
-def test_what_cannot_be_is_refused_and_changes_nothing(limits, name, value, status):
-    store, client = limits
-    assert client.put(f"/production/limits/{name}", json={"value": value}).status_code == status
-    assert not (store.root / "limits.json").exists()
+def test_what_cannot_be_is_refused_and_changes_nothing(limits, subtests):
+    for name, value, status in [
+        ("wait.blender", 0, 422), ("wait.blender", -3, 422), ("wait.blender", "5", 422), ("wait.blender", True, 422),
+        ("again.answer", 1.5, 422), ("model3d.part_kinds", 6.5, 422), ("format.glb", 8, 409), ("wait.nothing", 5, 404)]:
+        with subtests.test(name, value=value):
+            store, client = limits
+            assert client.put(f"/production/limits/{name}", json={"value": value}).status_code == status
+            assert not (store.root / "limits.json").exists()
 
 
 def test_a_file_that_cannot_be_read_is_told_and_the_next_change_repairs_it(limits):

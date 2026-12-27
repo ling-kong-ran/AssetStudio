@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { openIn } from "./fixtures/workshop";
 
 export interface JointSeen {
   /** Where it is drawn, in pixels of the page. */
@@ -11,13 +12,8 @@ export interface JointSeen {
 
 export const headers = { "X-Studio-Client": "workspace" };
 
-async function openTab(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
-}
-
 /** Opens the motion workshop and notes the figure that is drawn, so that `joints` can read it. */
-export async function openMotion(page: Page, open: () => Promise<unknown> = () => openTab(page)) {
+export async function openMotion(page: Page, open: () => Promise<unknown> = () => openIn(page, "动作工坊")) {
   await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   await open();
   await expect.poll(() => page.evaluate(async () => {

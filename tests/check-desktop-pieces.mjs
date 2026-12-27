@@ -32,6 +32,7 @@ const server = http.createServer((req, res) => {
   req.on("data", (chunk) => { size += chunk.length; last = chunk.at(-1); });
   req.on("end", () => { received.push({ size, last, said: Number(req.headers["content-length"]) }); res.end("{}"); });
 });
+server.keepAliveTimeout = 1000; // ms; a write that nobody reads comes back when the connection closes
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 process.env.ASSET_STUDIO_CORE_PORT = String(server.address().port);
@@ -58,7 +59,7 @@ for (const size of [1, PIECE, 300 * 1024 * 1024 + 5]) {
 }
 
 test("the service's refusal of a large file reaches the window", async () => {
-  const answer = await send("/assets/refused", 200 * 1024 * 1024);
+  const answer = await send("/assets/refused", 5 * PIECE);
   assert.equal(answer.status, 507);
   assert.deepEqual(await answer.json(), { detail: "no room" });
 });

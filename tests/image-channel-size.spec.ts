@@ -2,9 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 /** The size an image channel draws at: chosen next to its model, saved with the channel, offered for no other kind. */
 
-// Set SHOTS_DIR to also write screenshots (reviewed by hand, not asserted).
-const shotsDir = process.env.SHOTS_DIR;
-
 const channel = (id: string, capability: string, name: string, model: string) => ({
   id, name, shortName: name, capability, protocol: capability === "image" ? "openai_image" : "openai",
   requiresKey: true, configured: true, enabled: true, maskedKey: "sk-t...st", baseUrl: "https://api.example.com/v1",
@@ -55,7 +52,6 @@ test("生图渠道可以选图片尺寸，保存后仍是选过的，对话渠�
   await expect(size.locator("option")).toHaveText(["自动", "1024 × 1024", "2048 × 2048", "4096 × 4096"]);
   await size.selectOption("1024x1024");
   await size.scrollIntoViewIfNeeded();
-  if (shotsDir) await page.screenshot({ path: `${shotsDir}/image-size-zh-CN.png` });
   await pane.getByRole("button", { name: "保存渠道配置" }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0]).toMatchObject({ providerId: "paint", imageSize: "1024x1024" });
@@ -73,5 +69,4 @@ test("德语界面里图片尺寸和旁边的设置一样排列", async ({ page 
   const [own, above] = await Promise.all([size.boundingBox(), pane.getByPlaceholder("https://api.example.com/v1").boundingBox()]);
   expect(own!.width).toBe(above!.width);
   expect(own!.height).toBe(above!.height);
-  if (shotsDir) await page.screenshot({ path: `${shotsDir}/image-size-de.png` });
 });

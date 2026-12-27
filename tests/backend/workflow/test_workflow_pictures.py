@@ -70,6 +70,7 @@ def studio(monkeypatch, agent_draws):
 def test_a_picture_without_an_answer_is_asked_for_again_by_the_next_try(studio, tmp_path, channel, failure):
     with run_context(Store(tmp_path / "studio"), receipts=True) as ctx:
         studio.channel, studio.fails = channel, failure
+        ctx.records.once_begin(ctx.run_id, "picture:sign:0")  # an older version of the app left such a mark behind
         with pytest.raises(type(failure), match=str(failure)):
             studio.draw(ctx)
         assert studio.draw(ctx).by.kind == ("channel" if channel else "program")

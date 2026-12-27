@@ -327,36 +327,34 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path):
     def identities(folder):
         return {path.relative_to(folder).as_posix(): re.search(r"^guid: (\w+)", path.read_text(encoding="utf-8"), re.M)[1] for path in Path(folder).rglob("*.meta")}
 
-    for name, change in (("settings", {"on": "node", "op": "set", "artboardId": "settings", "id": "title", "fields": {"text": "Options"}}),
-                         ("ring", {"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-7"})):
-        doc = project(store, name)
-        whole, board = {"projectId": doc["projectId"]}, doc["artboards"][0]["id"]
-        first = send(**whole).json()
-        assert (first["ident"], first["reused"], first["shared"]) == (doc["projectId"], False, [SHARED.rstrip("/")])
-        assert send(**whole).json()["reused"] is True
-        known = identities(first["path"])
-        client.post("/ui/operations", json={**whole, "operations": [change]}).raise_for_status()
-        second = send(**whole).json()
-        assert (second["path"], second["updated"]) == (first["path"], True) and second["files"] != first["files"]
-        now = identities(second["path"])
-        assert now == {path: known[path] for path in now} and any(path.endswith(".prefab.meta") for path in now)
+    doc = project(store, "ring")
+    whole, board = {"projectId": doc["projectId"]}, doc["artboards"][0]["id"]
+    first = send(**whole).json()
+    assert (first["ident"], first["reused"], first["shared"]) == (doc["projectId"], False, [SHARED.rstrip("/")])
+    assert send(**whole).json()["reused"] is True
+    known = identities(first["path"])
+    client.post("/ui/operations", json={**whole, "operations": [{"on": "node", "op": "remove", "artboardId": "ring", "id": "pose-7"}]}).raise_for_status()
+    second = send(**whole).json()
+    assert (second["path"], second["updated"]) == (first["path"], True) and second["files"] != first["files"]
+    now = identities(second["path"])
+    assert now == {path: known[path] for path in now} and any(path.endswith(".prefab.meta") for path in now)
 
-        # A project may have it a second time: as one screen alone, or unpacked from an archive.
-        alone = send(**whole, artboardId=board).json()
-        assert alone["ident"] == f"{doc['projectId']}/{board}" and alone["path"] != first["path"]
-        unpacked = {re.search(rb"^guid: (\w+)", content, re.M)[1].decode(): path for path, content in package(store, doc)[2].items() if path.endswith(".meta")}
-        assert not set(identities(alone["path"]).values()) & set(now.values())
-        # The one with other identities refers to its own files.
-        for folder in (first["path"], alone["path"]):
-            mine = {*identities(folder).values(), *identities(game / SHARED).values()}
-            for path in Path(folder).rglob("*.u[sx]*"):
-                assert {guid for _, guid, _ in REFERENCE.findall(path.read_text(encoding="utf-8"))} <= mine
-        assert {path for guid, path in unpacked.items() if guid in {*now.values(), *identities(game / SHARED).values()}} == {path for path in unpacked.values() if path.startswith(SHARED)}
+    # A project may have it a second time: as one screen alone, or unpacked from an archive.
+    alone = send(**whole, artboardId=board).json()
+    assert alone["ident"] == f"{doc['projectId']}/{board}" and alone["path"] != first["path"]
+    unpacked = {re.search(rb"^guid: (\w+)", content, re.M)[1].decode(): path for path, content in package(store, doc)[2].items() if path.endswith(".meta")}
+    assert not set(identities(alone["path"]).values()) & set(now.values())
+    # The one with other identities refers to its own files.
+    for folder in (first["path"], alone["path"]):
+        mine = {*identities(folder).values(), *identities(game / SHARED).values()}
+        for path in Path(folder).rglob("*.u[sx]*"):
+            assert {guid for _, guid, _ in REFERENCE.findall(path.read_text(encoding="utf-8"))} <= mine
+    assert {path for guid, path in unpacked.items() if guid in {*now.values(), *identities(game / SHARED).values()}} == {path for path in unpacked.values() if path.startswith(SHARED)}
 
-        # What someone made of it in the game is not written over.
-        (Path(first["path"]) / f"{board}.uss").write_text("mine", encoding="utf-8")
-        refused = send(**whole)
-        assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED") and "重新发送" in (Path(first["path"]) / "README.md").read_text(encoding="utf-8")
+    # What someone made of it in the game is not written over.
+    (Path(first["path"]) / f"{board}.uss").write_text("mine", encoding="utf-8")
+    refused = send(**whole)
+    assert (refused.status_code, refused.json()["code"]) == (409, "FILES_CHANGED") and "重新发送" in (Path(first["path"]) / "README.md").read_text(encoding="utf-8")
 
 
 # -------------------------------------------------------------------------------------------------------------- in the engine

@@ -479,20 +479,22 @@ def test_nothing_is_asked_once_it_is_stopped(store, provider):
 # ------------------------------------------------------------------------------------------------ the reader
 
 
-@pytest.mark.parametrize("text", [
-    '{"a": [1, 2]}', '\ufeff{"a": [1, 2]}', '```json\n{"a": [1, 2]}\n```', '```\n{"a": [1, 2]}```', 'Here it is:\n{"a": [1, 2]}\nAnything else?',
-    'Done.\n```json\n{"a": [1, 2]}\n```\nI hope {this} helps.', '{"a": [1, 2],}', '{"a": [1, 2]]}'])
-def test_the_object_is_found_in_what_a_model_says(text):
-    assert reading.read(text) == {"a": [1, 2]}
+def test_the_object_is_found_in_what_a_model_says(subtests):
+    for text in [
+        '{"a": [1, 2]}', '\ufeff{"a": [1, 2]}', '```json\n{"a": [1, 2]}\n```', '```\n{"a": [1, 2]}```', 'Here it is:\n{"a": [1, 2]}\nAnything else?',
+        'Done.\n```json\n{"a": [1, 2]}\n```\nI hope {this} helps.', '{"a": [1, 2],}', '{"a": [1, 2]]}']:
+        with subtests.test(text=text):
+            assert reading.read(text) == {"a": [1, 2]}
 
 
-@pytest.mark.parametrize("text", ["", "I cannot help with that.", "[1, 2]", '{"a": [1, 2', '{"a": 1}{"b": 2}', '{"a": 1, "a": 2}', '{"a": NaN}',
-                                  '{"a": [1, 2}', '{"a": "x',
-                                  # A wrong or missing bracket, and then the answer broke off: what came next would be lost without a word.
-                                  '{"a": [{"x": 1}}, {"y": 2', '{"a": {"b": [{"x": 1}}, "c": 3, "d": [', '{"a": [[{"x": 1}}], [2'])
-def test_what_has_no_single_reading_is_not_made_up(text):
-    with pytest.raises(reading.Unreadable):
-        reading.read(text)
+def test_what_has_no_single_reading_is_not_made_up(subtests):
+    for text in ["", "I cannot help with that.", "[1, 2]", '{"a": [1, 2', '{"a": 1}{"b": 2}', '{"a": 1, "a": 2}', '{"a": NaN}',
+                                      '{"a": [1, 2}', '{"a": "x',
+                                      # A wrong or missing bracket, and then the answer broke off: what came next would be lost without a word.
+                                      '{"a": [{"x": 1}}, {"y": 2', '{"a": {"b": [{"x": 1}}, "c": 3, "d": [', '{"a": [[{"x": 1}}], [2']:
+        with subtests.test(text=text):
+            with pytest.raises(reading.Unreadable):
+                reading.read(text)
 
 
 def test_a_bracket_lost_before_the_next_field_is_put_back_where_only_one_place_is_left():

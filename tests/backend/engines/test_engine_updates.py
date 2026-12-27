@@ -96,17 +96,18 @@ class Engine:
         return refused.value
 
 
-@pytest.mark.parametrize("name, folder", [
-    ("crate.glb", "crate_12345678"),
-    ("写实 海盗铁箍宝箱（v2.1）", "写实_海盗铁箍宝箱_v2_1_12345678"),
-    ("../../a\\b:c*?.glb", "a_b_c_12345678"),
-    (".glb", "12345678"),
-    ("★ !!", "12345678"),
-    ("x" * 90, "x" * 40 + "_12345678"),
-    ("cafe\u0301", "caf\u00e9_12345678"),
-])
-def test_a_delivered_folder_has_a_name_people_can_read(name, folder):
-    assert publish._folder_name(name, "glb-12345678" + "9" * 56) == folder
+def test_a_delivered_folder_has_a_name_people_can_read(subtests):
+    for name, folder in [
+        ("crate.glb", "crate_12345678"),
+        ("写实 海盗铁箍宝箱（v2.1）", "写实_海盗铁箍宝箱_v2_1_12345678"),
+        ("../../a\\b:c*?.glb", "a_b_c_12345678"),
+        (".glb", "12345678"),
+        ("★ !!", "12345678"),
+        ("x" * 90, "x" * 40 + "_12345678"),
+        ("cafe\u0301", "caf\u00e9_12345678"),
+    ]:
+        with subtests.test(name=name):
+            assert publish._folder_name(name, "glb-12345678" + "9" * 56) == folder
 
 
 class FakeGodot(Engine):

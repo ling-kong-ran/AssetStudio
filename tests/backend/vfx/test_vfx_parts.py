@@ -38,15 +38,16 @@ def test_no_change_leaves_the_design_as_it_is_and_the_given_one_is_never_touched
     assert before == kept
 
 
-@pytest.mark.parametrize("change, place", [
-    ("all of it", "graph"), ({"version": 2}, "graph.version"), ({"design": {"phases": []}}, "graph.design.phases"), ({"layers": {}}, "graph.layers"),
-    ({"layers": [{"name": "nameless"}]}, "graph.layers"), ({"layers": [{"id": "a"}, {"id": "a"}]}, "graph.layers"), ({"textures": []}, "graph.textures"),
-    ({"remove": {"layers": "orb"}}, "graph.remove.layers"), ({"remove": {"layers": ["nobody"]}}, "graph.remove.layers"),
-    ({"remove": {"layers": ["orb"]}, "layers": [{"id": "orb"}]}, "graph.remove.layers"), ({"remove": {"radius": ["x"]}}, "graph.remove.radius"),
-    ({"order": {"layers": ["orb"]}}, "graph.order.layers"), ({"order": {"markers": []}}, "graph.order.markers")])
-def test_a_change_that_cannot_be_put_in_is_told_with_its_place(before, change, place):
-    _, wrong = parts.put(change, before)
-    assert [one.path for one in wrong] == [place]
+def test_a_change_that_cannot_be_put_in_is_told_with_its_place(before, subtests):
+    for change, place in [
+        ("all of it", "graph"), ({"version": 2}, "graph.version"), ({"design": {"phases": []}}, "graph.design.phases"), ({"layers": {}}, "graph.layers"),
+        ({"layers": [{"name": "nameless"}]}, "graph.layers"), ({"layers": [{"id": "a"}, {"id": "a"}]}, "graph.layers"), ({"textures": []}, "graph.textures"),
+        ({"remove": {"layers": "orb"}}, "graph.remove.layers"), ({"remove": {"layers": ["nobody"]}}, "graph.remove.layers"),
+        ({"remove": {"layers": ["orb"]}, "layers": [{"id": "orb"}]}, "graph.remove.layers"), ({"remove": {"radius": ["x"]}}, "graph.remove.radius"),
+        ({"order": {"layers": ["orb"]}}, "graph.order.layers"), ({"order": {"markers": []}}, "graph.order.markers")]:
+        with subtests.test(change=change):
+            _, wrong = parts.put(change, before)
+            assert [one.path for one in wrong] == [place]
 
 
 def test_what_a_design_can_do_without_is_gone_when_the_last_one_goes(before):

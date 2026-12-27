@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from component_fixtures import small_uv_pictures
 from core_daemon import component_sheets
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, file_digest
@@ -40,6 +41,7 @@ def _piece():
 
 @pytest.fixture
 def pipeline(tmp_path, monkeypatch):
+    small_uv_pictures(monkeypatch)
     store = Store(tmp_path / "assets")
     mcp = create_compact_mcp(store)
     generated = []
@@ -103,15 +105,16 @@ def _assert_closeups(package):
         assert set(view) == {"clay", "color"} and all(Path(path).is_file() for path in view.values())
 
 
-def test_assembly_revision_and_delivery(pipeline, tmp_path):
+def test_assembly_revision_and_delivery(pipeline, tmp_path, monkeypatch):
     store, call, generated = pipeline
+    monkeypatch.setattr("core_daemon.component_repeat.radial_repeat", lambda *_: None)
     whole = _sheet(tmp_path / "whole.png", 50)
     part = _sheet(tmp_path / "piece.png", 170)
     start = call("component_views", ref_image_path=whole, target_length=2.0)
     assert start["stage"] == "planning"
     assert start["workflow"] == "image_model_v1" and start["imageRedrawAvailable"]
     call("component_views", start["id"], components=[{"id": "a", "sheet_path": part}], error=422)
-    parts = [_piece(), {"id": "b", "mirror_of": "a"}]
+    parts = [dict(_piece(), radial_counts={"front": 12, "top": 6}), {"id": "b", "mirror_of": "a"}]
     draft = _wait_for_sheets(call, call("component_views", start["id"], components=parts))
     assert draft["pendingReview"] == ["a"]
     assert len(generated) == 1
@@ -152,6 +155,7 @@ def test_assembly_revision_and_delivery(pipeline, tmp_path):
     model = package["componentModels"][0]
     assert model["details"] == parts[0]["details"]
     assert model["generation"] == generation and model["sheetReview"] == review
+    assert {view: row["status"] for view, row in model["clayRadialCounts"].items()} == {"front": "uncertain", "top": "uncertain"}
     _assert_closeups(package)
     aid = package["asset"]["id"]
     # A finished asset can stand in for a reviewed component, and its mirrored copy follows.
@@ -170,20 +174,6 @@ def test_assembly_revision_and_delivery(pipeline, tmp_path):
     assert [c["mirrorX"] for c in upgraded["components"]] == [False, True]
     assert [n["name"] for c in upgraded["components"] for n in c["nodes"]] == ["a__a", "a__b", "b__a", "b__b"]
     assert all(c["pivotMode"] == "source_nodes" for c in upgraded["components"])
-
-
-def test_clay_counts_that_cannot_be_made_out_are_reported_as_uncertain(pipeline, tmp_path, monkeypatch):
-    _, call, _ = pipeline
-    monkeypatch.setattr("core_daemon.component_repeat.radial_repeat", lambda *_: None)
-    source = _sheet(tmp_path / "whole.png", 50)
-    piece = dict(_piece(), radial_counts={"front": 12, "top": 6})
-    draft = _wait_for_sheets(call, call("component_views", ref_image_path=source, target_length=2.0, components=[piece]))
-    reviewed = _submit_review(call, draft, _review(draft))
-    package = call("build_game_asset", component_set_id=reviewed["id"], **BUILD)
-    model = package["componentModels"][0]
-    assert {view: row["status"] for view, row in model["clayRadialCounts"].items()} == {
-        "front": "uncertain", "top": "uncertain",
-    }
 
 
 def test_single_concept_and_tampered_references(pipeline, tmp_path):

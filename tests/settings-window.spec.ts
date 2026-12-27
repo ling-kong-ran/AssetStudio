@@ -325,13 +325,14 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
   await expect(page.locator(".mo-lib-main[aria-current]")).toContainText("巨剑劈斩");
 });
 
-for (const open of [false, true]) {
-  test(open ? "后台开放订阅后，设置和顶栏出现方案与点数" : "后台没有开放订阅时，设置和顶栏都不出现方案与点数", async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem("asset-studio.settings-pane", "plans")); // where the window was last left
-    // The switch is the only thing that differs; everything else is what this daemon says.
-    const headers = { "X-Studio-Client": "workspace" };
-    const status = await (await page.request.get("/__studio/api/production/commercial/status", { headers })).json();
-    await serveAccount(page, () => ({ ...status, subscriptionOpen: open }));
+test("后台没有开放订阅时，设置和顶栏都不出现方案与点数；开放以后才出现", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("asset-studio.settings-pane", "plans")); // where the window was last left
+  // The switch is the only thing that differs; everything else is what this daemon says.
+  const headers = { "X-Studio-Client": "workspace" };
+  const status = await (await page.request.get("/__studio/api/production/commercial/status", { headers })).json();
+  let open = false;
+  await serveAccount(page, () => ({ ...status, subscriptionOpen: open }));
+  for (open of [false, true]) {
     const known = page.waitForResponse((r) => r.url().endsWith("/production/commercial/status"));
     await page.goto("/");
     await known;
@@ -340,8 +341,8 @@ for (const open of [false, true]) {
     await expect(page.locator(".sw-window")).toHaveAttribute("data-pane", open ? "plans" : "account");
     await expect(page.locator('[data-nav-pane="account"]')).toHaveCount(1);
     for (const pane of ["plans", "drops"]) await expect(page.locator(`[data-nav-pane="${pane}"]`)).toHaveCount(open ? 1 : 0);
-  });
-}
+  }
+});
 
 test("损坏的技能修改在技能页里标出来，点恢复就能修好", async ({ page }) => {
   await page.addInitScript(() => {
