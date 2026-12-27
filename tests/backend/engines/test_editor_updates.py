@@ -7,6 +7,7 @@ import os
 import plistlib
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -187,8 +188,27 @@ def test_a_program_that_hangs_is_given_up_on(monkeypatch):
     assert "Python" in run_version_probe([sys.executable, "--version"])
     monkeypatch.setattr(editors, "PROBE_TIMEOUT_SECONDS", 0.3)
     started = time.monotonic()
-    assert run_version_probe([sys.executable, "-c", "import time; time.sleep(30)"]) == ""
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_version_probe([sys.executable, "-c", "import time; time.sleep(30)"])
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("kind, prints", [("blender", "Blender 5.2.5"), ("godot", "4.7.2.stable.official.0a1b2c3")])
+def test_a_version_nobody_answered_for_is_asked_again(store, tmp_path, monkeypatch, kind, prints):
+    """A busy computer lets a program start slowly once; that says nothing about its version."""
+    answers = [subprocess.TimeoutExpired(kind, 1), prints]
+
+    def probe(args):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    editors.save_editor_override(store, kind, str(_file(tmp_path / "own" / kind)))
+    monkeypatch.setattr(editors, "_run_version_probe", probe)
+    monkeypatch.setattr(editors, "_VERSION_CACHE", {})
+    found = [editors.discover_editor(kind, store, probe_version=True)["versionNumber"] for _ in range(3)]
+    assert found == [None, *[prints.split()[-1].split(".stable")[0]] * 2] and not answers, "and what was answered is kept"
 
 
 def test_managed_install_is_discovered_last_and_flagged(store, tmp_path, monkeypatch):

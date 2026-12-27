@@ -620,6 +620,7 @@ _GODOT_NAME_VER_RE = re.compile(r"v?(\d+\.\d+(?:\.\d+)?)[-_.]?(stable|beta\d*|rc
 
 
 def _run_version_probe(args: list[str]) -> str:
+    """What a program prints about its version. Raises TimeoutExpired when it has not said anything in time."""
     try:
         proc = subprocess.run(
             args,
@@ -631,18 +632,26 @@ def _run_version_probe(args: list[str]) -> str:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return proc.stdout or ""
+    except subprocess.TimeoutExpired:
+        raise
     except Exception:
         return ""
 
 
 def _probe_godot_version(exe: Path) -> str | None:
-    out = _run_version_probe([str(exe), "--version"]).strip()
+    late = None
+    try:
+        out = _run_version_probe([str(exe), "--version"]).strip()
+    except subprocess.TimeoutExpired as exc:
+        out, late = "", exc
     # "4.7.2.stable.official.0123abc" -> "4.7.2"; the GUI-only Windows build prints nothing, so fall back to the file name
     version = normalize_version(out.splitlines()[0], "godot") if out else None
     if version is None:
         m = _GODOT_NAME_VER_RE.search(exe.name) or _GODOT_NAME_VER_RE.search(exe.parent.name)
         if m:
             version = normalize_version(f"{m.group(1)}.{m.group(2)}", "godot")
+    if version is None and late:
+        raise late
     return version
 
 
@@ -715,6 +724,8 @@ def _probe_version(kind: EditorKind, exe: Path) -> str | None:
             version = _unity_version_from_path(exe)
         elif kind == "unreal":
             version = _unreal_version_from_build_file(exe)
+    except subprocess.TimeoutExpired:
+        return None  # a busy computer: it is asked again the next time
     except Exception:
         version = None
     with _VERSION_LOCK:
