@@ -347,7 +347,7 @@ def test_a_marked_paid_effect_has_to_hold_against_a_still_and_gives_nothing_away
 
     monkeypatch.setattr(designing, "ask_once", changed)
     given = {"prompt": "like this", "context": {"itemId": "dome"}, "attachments": still(store)}
-    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "auto"})["run_id"])
+    run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "auto", "maxRework": 2})["run_id"])
     digest = run["output"]["digest"]
     assert run["status"] == "completed" and len(seen) == len(brightness), run["error"]
     assert (digest["passed"], digest["referenceStatus"]) == (passed, "passed" if passed else "failed")
