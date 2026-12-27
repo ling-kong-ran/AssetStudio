@@ -1,6 +1,6 @@
 """Words and pictures to a design. One path for new effects and for changes to existing ones.
 
-The model that designs gets the craft chapter, the format written out from schema.py, the request, the current design
+The model that designs gets the chapter about the format, the format written out from schema.py, the request, the current design
 and pictures: references and, for a change, how the effect looks now. What it returns is checked and
 compiled; every problem goes back to it at once. Nothing is guessed or repaired here.
 """
@@ -15,7 +15,7 @@ from typing import Any
 from .. import designing, input_checks, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
-from . import against, cutout, gas, measure, parts, schema
+from . import against, cutout, gas, measure, native, parts, schema
 from .compile import compile_design
 from .schema import CATEGORIES, TEXTURE, SpecError, contract, problems
 
@@ -108,9 +108,8 @@ def _instruction(guidance, prompt, *, category, color, points, bodies, markers, 
         "# Answer",
         '{"title": short name in ' + ("the language of the request, " if prompt else f"{current_locale()}, ") +
         f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in CATEGORIES)}, '
-        '"beats": [{"phase": id, "frame": integer inside that phase, "shows": what the player sees at that moment and what becomes of it until the next: where it is, whether its '
-        'outline is soft or sharp, whether it stays whole, thins out or tears, and which way its parts go. Say it in shapes and movement, not by the name '
-        'of a substance, and choose from it what draws each layer}, 2 to 10 of them], '
+        '"beats": [{"phase": id, "frame": integer inside that phase, "shows": what is seen at that moment and what becomes of it until the next}, '
+        'one or more; a picture is taken of each], '
         + ('"view": {"part": [left, top, right, bottom] of the part of the reference video that shows the wanted effect, as shares of its '
            'picture from the top left corner: [0, 0, 1, 1] unless there are borders, captions or other pictures beside it, '
            '"down": degrees the camera looks down there, "width": metres that part covers from left to right at the effect, '
@@ -126,6 +125,8 @@ def _instruction(guidance, prompt, *, category, color, points, bodies, markers, 
         "" if shown else "There is no reference that a texture can be painted after: leave `reference` out.",
         "requiredPoints, requiredBodies and requiredMarkers are names the game refers to: design.points, design.bodies and design.markers must have them."
         if points or bodies or markers else "",
+        "The effect is delivered for the engines in gameEngines. The players there cannot show a layer on a model of `bodies`, nor particles that leave one."
+        if counted.get("gameEngines") else "",
         measure.HELP if counted.get("measured") else "",
         *(text for name, text in against.HELP.items() if counted.get(name)),
         designing.only(own) if own is not None else "",
@@ -221,6 +222,8 @@ def _answer(raw, previous, category, color, points, bodies, markers, filmed, fil
             wrong.append(exc if previous is None else parts.named(exc, graph))
     if not wrong:
         wrong += _beats(raw["beats"], graph["design"]["phases"]) + _to_draw(graph)
+        if counted.get("gameEngines"):
+            wrong += [SpecError(f"layers.{ident}", "要交付给游戏引擎，引擎里的播放器还不能把图层放在外部模型的表面上，也不能让粒子从它的表面出发") for ident in native.unported(graph)]
         for key, wanted in (("points", points), ("bodies", bodies), ("markers", markers)):
             wrong += [SpecError(f"design.{key}", f"需要名为 {name} 的一项") for name in wanted if name not in graph["design"].get(key, {})]
     if not wrong and own is not None:
@@ -288,7 +291,7 @@ def _to_draw(graph):
         if "textureId" in graph["textures"][name]:
             continue  # it has its picture already
         try:
-            vfx_textures.grid_of(graph, name)
+            vfx_textures.asked_of(graph["layers"], name)
         except Problem as exc:
             wrong.append(SpecError(f"textures.{name}", str(exc)))
     return wrong
@@ -343,8 +346,8 @@ def _keep_locked(graph, previous):
 
 def _beats(beats, phases):
     frames = {p["id"]: p["frames"] for p in phases}
-    if not isinstance(beats, list) or not 2 <= len(beats) <= 10:
-        return [SpecError("beats", "需要 2 到 10 个节点")]
+    if not isinstance(beats, list) or not beats:
+        return [SpecError("beats", "需要至少一个节点")]
     for i, beat in enumerate(beats):
         if (not isinstance(beat, dict) or set(beat) != {"phase", "frame", "shows"} or beat["phase"] not in frames
                 or type(beat["frame"]) is not int or not 0 <= beat["frame"] < frames[beat["phase"]]

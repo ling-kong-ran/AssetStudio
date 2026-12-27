@@ -3,7 +3,7 @@ import { NoCardError } from "../vfxSim/gpu";
 import { recordGas, type GasJob } from "../vfxSim/recording";
 export { noCard } from "../vfxSim/recording";
 import { bytes, fill, freshCanvas, gas, type Things } from "./pageFiles";
-import { createEffectStage, type StageOptions } from "./stage";
+import { createEffectStage, NEUTRAL, type StageOptions } from "./stage";
 
 // The page the daemon opens to take pictures of effects and to simulate gas.
 async function encoded(canvas: HTMLCanvasElement): Promise<string> {
@@ -17,18 +17,9 @@ async function encoded(canvas: HTMLCanvasElement): Promise<string> {
   });
 }
 
-/** The shape of a person, as `figure` of core_daemon/vfx/stage.py packs it: how many corners, their places, their normals, the triangles. */
-function shapeOf(packed: ArrayBuffer) {
-  const [corners] = new Uint32Array(packed, 0, 1), geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(packed, 4, corners * 3), 3));
-  geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(packed, 4 + corners * 12, corners * 3), 3));
-  return geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(packed, 4 + corners * 24), 1));
-}
-
 /** Pictures of effects on a neutral stage. */
-export async function open(input: { stage: Omit<StageOptions, "person"> } & Things) {
-  const person = input.stage.figures.length ? shapeOf(await bytes("/figure")) : undefined;
-  const canvas = freshCanvas(), stage = createEffectStage(canvas, gas, { ...input.stage, person });
+export async function open(input: { stage: StageOptions } & Things) {
+  const canvas = freshCanvas(), stage = createEffectStage(canvas, gas, input.stage);
   await fill(stage, input);
   return {
     async capture(shot: {
@@ -37,15 +28,15 @@ export async function open(input: { stage: Omit<StageOptions, "person"> } & Thin
       height: number;
       eye: [number, number, number];
       target: [number, number, number];
-      figures: [number, number][];
-      daylight: number;
+      daylight: number | null;
       only: string | null;
       without: string | null;
       counting: boolean;
+      ruled: boolean;
     }) {
       stage.look(shot.eye, shot.target);
-      stage.place(shot.figures);
-      stage.light(shot.counting ? null : shot.daylight);
+      stage.light(shot.counting ? null : (shot.daylight ?? NEUTRAL));
+      stage.rule(shot.ruled);
       stage.setSize(shot.width, shot.height);
       stage.render(shot.frame, shot);
       return encoded(canvas);

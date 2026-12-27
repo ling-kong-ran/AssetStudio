@@ -59,6 +59,11 @@ def shows(data, colour):
         return any(max(abs(a - b) for a, b in zip(pixel, colour)) < 12 for _, pixel in image.convert("RGB").getcolors(1 << 24))
 
 
+def using(texture, kind="surface", grid=(1, 1), **fields):
+    """As much of a layer as says how its texture lies on it."""
+    return dict(kind=kind, look=dict(mask=dict(type="image", texture=texture, grid=list(grid), cycles=0)), **fields)
+
+
 @pytest.fixture
 def client(tmp_path):
     with TestClient(create_app(Store(tmp_path), TOKEN), headers=HEADERS) as made:
@@ -119,8 +124,60 @@ def test_the_words_reach_the_provider_unchanged(client, provider):
     for prompt in ("哥特血纹法阵", "没有闪电的圆环", "a hexagon, twice"):
         assert client.post("/vfx/textures/generate", json={"prompt": prompt}).json()["source"] == "mine"
         assert prompt in provider[-1]
-    client.post("/vfx/textures/generate", json={"prompt": "smoke", "grid": [4, 2]})
+    client.post("/vfx/textures/generate", json={"prompt": "smoke", "name": "puffs", "layers": [using("puffs", grid=[4, 2])]})
     assert "4 columns and 2 rows" in provider[-1] and len(provider) == 4
+
+
+LIES = {"card": using("one"), "streak": using("one", "particles", draw=dict(type="streak")), "ribbon": using("one", "ribbon"),
+        "solid": using("one", "mesh", shape=dict(type="revolve")), "body": using("one", "mesh", shape=dict(type="body"))}
+
+
+@pytest.mark.parametrize("on, layer", LIES.items())
+def test_whoever_draws_knows_what_the_picture_is_laid_on(client, provider, on, layer):
+    """The kind of the layer says it, and nothing in the words or the name does."""
+    for name, words in (("one", "a wrapped ribbon"), ("ribbon_streak", "a leaf")):
+        used = {**layer, "look": using(name)["look"]}
+        assert vfx_textures.asked_of([used, using("another", "ribbon")], name) == ([1, 1], [on])
+        assert client.post("/vfx/textures/generate", json={"prompt": words, "name": name, "layers": [used]}).status_code == 200
+        assert vfx_textures.LAID[on] in provider[-1] and not any(text in provider[-1] for key, text in vfx_textures.LAID.items() if key != on)
+
+
+def test_one_texture_can_be_laid_in_several_ways_but_has_one_layout_of_frames(client, provider):
+    for layers in ([using("one"), using("one", grid=(2, 2))], [using("another")]):
+        told = client.post("/vfx/textures/generate", json={"prompt": "a leaf", "name": "one", "layers": layers})
+        assert told.status_code == 422 and "one" in told.json()["detail"]
+    assert not provider
+    assert vfx_textures.asked_of([using("one"), using("one", "particles", draw=dict(type="sprite"))], "one")[1] == ["card"]
+    assert client.post("/vfx/textures/generate", json={"prompt": "a leaf", "name": "one", "layers": list(LIES.values())[1:3]}).status_code == 200
+    assert vfx_textures.LAID["streak"] in provider[-1] and vfx_textures.LAID["ribbon"] in provider[-1] and vfx_textures.LAID["card"] not in provider[-1]
+
+
+def test_nobody_but_the_design_decides_how_many_shapes_there_are_and_where(client, provider):
+    """What the app says by itself are facts about the square, not a wish for one shape, its place, its size or an empty margin."""
+    client.post("/vfx/textures/generate", json={"prompt": "BRIEF"})
+    own = vfx_textures.texture_prompt("", [1, 1], list(vfx_textures.LAID)).lower()
+    assert "BRIEF" in provider[-1] and not [word for word in ("centred", "one shape", "margin", "stay clear", "stays clear", "no text", "no frame") if word in own]
+
+
+def test_an_agent_says_what_its_texture_is_laid_on(tmp_path, provider):
+    store = Store(tmp_path)
+    assert tool(store, action="generate_texture", prompt="a leaf", params={"on": ["ribbon"]})["ok"] and vfx_textures.LAID["ribbon"] in provider[-1]
+    told = tool(store, action="generate_texture", prompt="a leaf", params={"on": ["water"]})
+    assert not tool(store, action="generate_texture", prompt="a leaf", params={"on": "ribbon"})["ok"]
+    assert not told["ok"] and all(on in json.dumps(told, ensure_ascii=False) for on in vfx_textures.LAID) and len(provider) == 1
+
+
+def test_a_picture_that_goes_around_a_body_has_no_step_where_it_meets_itself(tmp_path, monkeypatch):
+    ramp = np.repeat(np.linspace(0, 255, 256)[None], 64, 0).astype("u1")
+    artist(monkeypatch, lambda prompt, task: encode(Image.fromarray(ramp)))
+    step = {}
+    for on in ("solid", "ribbon"):
+        made = vfx_textures.generate_vfx_texture(Store(tmp_path), prompt="a ramp", on=[on])
+        with Image.open(made["path"]) as image:
+            row = np.asarray(image.convert("RGB"), float)[32, :, 0]
+        step[on] = abs(row[0] - row[-1])
+        assert (made["width"], made["height"]) == image.size
+    assert step["solid"] < 4 and step["ribbon"] > 240
 
 
 def test_a_person_orders_a_texture_with_pictures_and_with_the_one_it_replaces(client, painted):

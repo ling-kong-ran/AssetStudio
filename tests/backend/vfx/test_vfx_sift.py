@@ -65,7 +65,7 @@ def filmed(monkeypatch):
     def stage(*, effects, check_cancelled):
         on = [json.loads(effects[0].data)]
 
-        def capture(frame, wide, high, *, eye, target, figures, daylight, only=None):
+        def capture(frame, wide, high, *, eye, target, daylight, only=None):
             clock.now += clock.each
             taken.append((frame, on[0]))
             return against.encoded(Image.fromarray(drawn(on[0], frame, (wide, high), daylight)))

@@ -131,12 +131,6 @@ def milliseconds(counted) -> float:
     return float(np.where(level <= 0.04045, level / 12.92, ((level + 0.055) / 1.055) ** 2.4).mean()) * READS * READ * GAME
 
 
-def _beside(extent) -> tuple[tuple[float, float], ...]:
-    """Where the two people stand who show how large an effect is."""
-    side = 0.75 * max(extent[0], 1.2) + 0.6
-    return (side, 0.4), (-side, -0.4)
-
-
 def _compared(held, save, private) -> dict:
     """What came out against the reference videos, as `capture` returns it."""
     telling = [Picture(f"{m.seconds:g} s", against.pair(m)) for one in held for m in one.moments if m.telling]
@@ -185,14 +179,14 @@ class _Standing:
         away = dict(eye=eye, target=target)
         extent = room(np.max([self.changed(f, self.film(f, TINY, **away), TINY, **away) for f in keys], 0), extent)
         eye, target = stage.framing(extent)
-        self.front = dict(eye=eye, target=target, figures=_beside(extent))
+        self.front = dict(eye=eye, target=target)
 
 
 @contextmanager
 def _on_stage(compiled, check_cancelled):
     extent = compiled.header["extent"]
     eye, target = stage.framing(extent)
-    with stage.stage(effects=[stage.Effect(compiled.pack())], eye=eye, target=target, figures=_beside(extent), check_cancelled=check_cancelled) as shot:
+    with stage.stage(effects=[stage.Effect(compiled.pack())], eye=eye, target=target, check_cancelled=check_cancelled) as shot:
         yield _Standing(shot, compiled.header)
 
 
@@ -244,7 +238,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
             over = frame >= total
             if camera is None:
                 return against.opened(film(frame, WIDE, empty=over, **front, **options))
-            return against.opened(shot(-1 if over else frame, *size, **{"figures": front["figures"], **camera, **options}))
+            return against.opened(shot(-1 if over else frame, *size, **camera, **options))
 
         def comparison(i, data):
             keep = private if private and checks[i]["target"]["type"] == "layer" else save
@@ -284,11 +278,12 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
             for f in _layer_frames(header, draws):
                 check_cancelled()
                 # Screen at low resolution, then measure at preview resolution with identical camera and seed.
-                for light in (0.0, 1.0):
-                    by = {**front, "daylight": light}
-                    if not bends and not light and changed(f, film(f, SMALL, **by, only=ident), SMALL, **by).max() <= SEEN:
+                # In the light it is judged in first; what does not show there may at night or in daylight.
+                for light in (None, 0.0, 1.0):
+                    by = {**front, "daylight": light, **({"ruled": True} if bends else {})}
+                    if not bends and light != 1.0 and changed(f, film(f, SMALL, **by, only=ident), SMALL, **by).max() <= SEEN:
                         continue
-                    full = _pixels(shown[f] if not light and f in shown else film(f, WIDE, **by))
+                    full = _pixels(shown[f] if light is None and f in shown and not bends else film(f, WIDE, **by))
                     less = _pixels(film(f, WIDE, **by, without=ident))
                     coverage = float((np.abs(full - less).max(-1) > SEEN).mean())
                     alone = None if bends else float((changed(f, film(f, WIDE, **by, only=ident), WIDE, **by) > SEEN).mean())

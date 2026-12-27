@@ -193,11 +193,11 @@ def _nothing_missing(store, rows, opened, target):
                for name in design.to_simulate(found["graph"])], again=True)
 
 
-def _picture_task(row, name: str, prompt: str, grid: list[int], shown: list[dict[str, Any]]) -> str:
+def _picture_task(row, name: str, prompt: str, grid: list[int], on: list[str], shown: list[dict[str, Any]]) -> str:
     """What a picture is asked for under: in a run the same while its step goes on, and another one when the step is run again."""
     from .workflow import gates
 
-    asked = [gates.task_id() if gates.current() else "", row["id"], name, prompt, grid, [Path(one["path"]).name for one in shown]]
+    asked = [gates.task_id() if gates.current() else "", row["id"], name, prompt, grid, on, [Path(one["path"]).name for one in shown]]
     return "scene-texture:" + hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -222,11 +222,11 @@ def _make(store, rows, opened, target, keep, seen):
             found["graph"] = design.with_blanks(plan["graph"])
     # Again, now that every design is known.
     _nothing_missing(store, rows, opened, target)
-    notes, todo = [], [(row, name, prompt, vfx_textures.grid_of(row["vfx"], name)) for row in rows for name, prompt in _undrawn(row).items()]
-    for row, name, prompt, grid in todo:
+    notes, todo = [], [(row, name, prompt, *vfx_textures.asked_of(row["vfx"]["layers"], name)) for row in rows for name, prompt in _undrawn(row).items()]
+    for row, name, prompt, grid, on in todo:
         procs.check_stop()
         try:
-            made = vfx_textures.draw(ai.here(store), prompt, grid, task=_picture_task(row, name, prompt, grid, seen[row["id"]]), references=seen[row["id"]])
+            made = vfx_textures.draw(ai.here(store), prompt, grid, on, task=_picture_task(row, name, prompt, grid, on, seen[row["id"]]), references=seen[row["id"]])
         except Problem as exc:
             raise Problem(exc.status, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)), code=exc.code, extra={**exc.extra, "texture": name}) from exc
         if made.get("warning"):
@@ -386,7 +386,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
                 except vfx_schema.SpecError as exc:
                     raise vfx_api.refusal(exc) from exc
                 for name in _undrawn(row):
-                    vfx_textures.grid_of(found["graph"], name)
+                    vfx_textures.asked_of(found["graph"]["layers"], name)
         opened.append(found)
         placed.append(_placed(row, found, actors, fps)[0])
         loose(placed[-1])

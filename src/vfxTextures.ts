@@ -1,6 +1,6 @@
 import { readDataUrl, toAttachmentPayloads, type AgentAttachment } from "./agentAttachments";
 import { apiBytes, apiJson, post } from "./coreApi";
-import type { VfxGraph, VfxTexture } from "./vfx";
+import type { VfxGraph, VfxLayer, VfxTexture } from "./vfx";
 
 /** A design whose textures are named by `textureId`, with their pictures from the texture archive. */
 export async function withDrawnTextures(graph: VfxGraph): Promise<VfxGraph> {
@@ -19,9 +19,9 @@ type Made = VfxTexture & { textureId: string; prompt: string; warning?: string }
 const entry = ({ url, prompt, textureId }: Made): VfxTexture => ({ url, prompt, textureId });
 
 /** Draws a texture with the user's picture channel: from words, from files that show what is wanted, and after `soFar`, the picture it
- *  replaces. `warning`: the picture came out smaller than it should. */
-export async function drawTexture(prompt: string, files: AgentAttachment[], soFar?: string): Promise<{ texture: VfxTexture; warning?: string }> {
-  const made = await apiJson<Made>("/vfx/textures/generate", post({ prompt, attachments: toAttachmentPayloads(files), ...(soFar ? { soFar } : {}) }));
+ *  replaces. The `layers` that use the texture `name` decide how it is painted. `warning`: the picture came out smaller than it should. */
+export async function drawTexture(name: string, layers: VfxLayer[], prompt: string, files: AgentAttachment[], soFar?: string): Promise<{ texture: VfxTexture; warning?: string }> {
+  const made = await apiJson<Made>("/vfx/textures/generate", post({ prompt, name, layers, attachments: toAttachmentPayloads(files), ...(soFar ? { soFar } : {}) }));
   return { texture: entry(made), warning: made.warning };
 }
 

@@ -260,6 +260,25 @@ def test_a_film_plays_slower_and_the_answer_is_in_seconds_of_the_work(ctx, tmp_p
         media._checked({**ACCEPT, "end": 1.5 * moments + .1}, 1.5)
 
 
+@pytest.mark.parametrize("moments, seconds", [(8, [0, .13, .27, .37, .5, .63, .73, .87, 1, 1.13, 1.27, 1.37, 1.47]), (2, [0, .5, 1, 1.47]), (60, [n / 30 for n in range(45)])])
+def test_who_takes_no_film_sees_the_same_moments_as_pictures(ctx, tmp_path, reviewer, monkeypatch, moments, seconds):
+    monkeypatch.setattr(ai, "media_types", lambda ctx, review, program_only: {"image/png"})
+    sheets = []
+    monkeypatch.setattr(media.designing, "shown", lambda pictures, real=media.designing.shown: sheets.append(pictures) or real(pictures))
+    with changed_limits(ctx.store.root, told__review_moments=moments):
+        review = media.prepare(ctx, media.VIDEO)
+        path = review.movie(tmp_path / "work.mp4", [Image.new("RGB", (32, 32), (5 * n, 5 * n, 5 * n)) for n in range(45)], 45, 30)
+        reviewer.response = {**REVISE, "end": 1.5}
+        result = review.assess(path, count=45, rate=30, goal="g", scope="", references=None)
+    (instruction, sent), = reviewer.requests
+    assert not review.skipped and result["decision"] == "revise" and "smooth it" in result["note"] and result["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert set(sent["files"]) == {f"moments-{i}.png" for i in range(1, -(-len(seconds) // media.designing.ON_SHEET) + 1)} and all(name in instruction for name in sent["files"])
+    assert "times slower" not in instruction and "preview.mp4" not in instruction
+    assert [picture.label for picture in sheets[-1]] == [f"{second:.2f} s" for second in seconds]
+    shades = [Image.open(io.BytesIO(picture.png)).convert("L").getpixel((16, 16)) for picture in sheets[-1]]
+    assert shades == pytest.approx([5 * 30 * second for second in seconds], abs=6)
+
+
 def test_incomplete_media_and_invalid_reviews_are_refused(ctx, tmp_path):
     with pytest.raises(Problem, match="帧"):
         media.Review(ctx, media.VIDEO, False, "", "", False).movie(tmp_path / "short.mp4", [Image.new("RGB", (32, 32))], 2, 30)

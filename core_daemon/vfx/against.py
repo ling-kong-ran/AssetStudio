@@ -62,7 +62,7 @@ HELP = {  # what the numbers mean, by the name they have in the task
 }
 SHOWS = {
     "compare.png": "the telling moments, above REFERENCE, below CURRENT",
-    "differences.png": "the moments that differ most. The numbers in DIFFERENCE are the `mark` of `differences`, without the people who show the size",
+    "differences.png": "the moments that differ most. The numbers in DIFFERENCE are the `mark` of `differences`",
     "close.png": "moments close together, above REFERENCE, below CURRENT",
     "alone.png": "the `layers` of the current design that change the picture at those moments, each alone, on a stage with some light",
 }
@@ -266,23 +266,22 @@ def hold(reference: Film, view, header, shoot, *, asked=(), share: float = 1.0, 
         return over[key]
 
     lit = {"daylight": _light(was, quiet, lambda **options: take(header["total"], SMALL, **options))}
-    counted = {**lit, "figures": ()}  # the people who show how large the effect is stand elsewhere than those of the film
-    empty = take(header["total"], movement.WIDE, **counted)
+    empty = take(header["total"], movement.WIDE, **lit)
     places = (quiet and compare.cells(quiet), compare.cells(empty))
 
-    def moment(at_second, picture, longer, telling=False, **people):
-        return Moment(at_second, picture, take(round(at_second * FPS), longer, **lit, **people), telling)
+    def moment(at_second, picture, longer, telling=False):
+        return Moment(at_second, picture, take(round(at_second * FPS), longer, **lit), telling)
 
     held = Held([moment(at, picture, WIDE, True) for at, picture in telling.items()])
     count, playing = len(was.seconds), sum(seconds * FPS < header["total"] for seconds in was.seconds)
     for i in range(1, PACE + 1):  # the first picture takes longer than those after it
-        take(round(was.seconds[playing * i // (PACE + 1)] * FPS), movement.WIDE, **counted)
+        take(round(was.seconds[playing * i // (PACE + 1)] * FPS), movement.WIDE, **lit)
     pace = took[movement.WIDE]
     chosen = evenly(count, max(2, int(count * min(1.0, left(COUNTED) / (pace * max(1, playing))))))
     if len(chosen) < count:
         log(tr("这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
                seconds=f"{pace:.1f}", taken=str(len(chosen)), total=str(count), limit=shown_limit("wait.effect_film")))
-    now = watched(((was.seconds[at], np.asarray(take(round(was.seconds[at] * FPS), movement.WIDE, **counted))) for at in chosen), quiet and empty)
+    now = watched(((was.seconds[at], np.asarray(take(round(was.seconds[at] * FPS), movement.WIDE, **lit))) for at in chosen), quiet and empty)
     held.moved = motion(was, now)
     seconds, cells = [round(was.seconds[at], 2) for at in chosen], ([was.cells[at] for at in chosen], now.cells)
     found = compare.differences(*cells, seconds, places)[:LARGEST]
@@ -292,7 +291,7 @@ def hold(reference: Film, view, header, shoot, *, asked=(), share: float = 1.0, 
     pictures = film.picked(reference.path, {chosen[at] for at, _ in worst[:SHOWN]}, view["part"])
     for at, _ in worst[:SHOWN]:
         if not held.shown or left(BESIDE) > 0:
-            held.shown.append((at, _marked(moment(seconds[at], pictures[chosen[at]], LARGE, figures=()), at, found, loud, quiet and (quiet, empty))))
+            held.shown.append((at, _marked(moment(seconds[at], pictures[chosen[at]], LARGE), at, found, loud, quiet and (quiet, empty))))
     held.shown = [picture for _, picture in sorted(held.shown, key=lambda one: one[0])]
     close = film.closely(was.seconds, small, asked=asked, room=CLOSE)
     fits = max(film.RUN, int(left(BESIDE) / took.get(WIDE, pace)))  # one stretch in any case: it may be one that was asked for
@@ -367,7 +366,7 @@ def snapshots(checks, stills, shot, save=None):
         size, camera = as_filmed(check, crop, LARGE)
         reference = crop.resize(size, Image.Resampling.LANCZOS)
         layer = check["target"].get("id")
-        current = opened(shot(check["frame"], *size, **camera, only=layer, figures=(), daylight=check["daylight"]))
+        current = opened(shot(check["frame"], *size, **camera, only=layer, daylight=check["daylight"]))
         values, shift = compare.still(reference, current, check["mask"], check["limits"])
         missing = sorted(set(check["limits"]) - values.keys())
         failed = [key for key, value in values.items() if value > check["limits"][key]]

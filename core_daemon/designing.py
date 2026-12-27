@@ -1,4 +1,4 @@
-"""One request to the model that designs: the craft chapter, the pictures it looks at, and its answer, which goes back
+"""One request to the model that designs: the chapter about its format, the pictures it looks at, and its answer, which goes back
 with everything that is wrong with it until it is right. What a design is, its workshop says."""
 
 from __future__ import annotations
@@ -71,9 +71,11 @@ def shown(pictures) -> Shown:
 
 
 def references(rows) -> list[Picture]:
-    """What was sent along, as `references.workshop_pictures` gives it: pictures, and the moments of videos."""
+    """What was sent along, as `references.workshop_pictures` gives it: pictures, and the moments of videos. A picture that a run has drawn
+    of what it is going to make has `at`, the second of the work it shows."""
     several = len({row["video"] for row in rows if row["seconds"] is not None}) > 1
-    return [Picture(f"REFERENCE {i}", Path(row["path"]).read_bytes()) if row["seconds"] is None else
+    return [Picture(f"REFERENCE {i}" + (f", drawn before the work began: how it looks {row['at']:g} s after its beginning" if "at" in row else ""),
+                    Path(row["path"]).read_bytes()) if row["seconds"] is None else
             Picture(f"REFERENCE {'VIDEO %d ' % row['video'] if several else ''}at {row['seconds']:g} s", Path(row["path"]).read_bytes(), f"video {row['video']}")
             for i, row in enumerate(rows, 1)]
 

@@ -3141,5 +3141,21 @@
   "一共做了 {count} 版，留下第 {kept} 版": "Versions made: {count}. Kept version {kept}",
   "回到第 {number} 版": "Go back to version {number}",
   "现在这一版没有输给更早的版本，不用回去": "This version did not lose to an earlier one, so there is nothing to go back to",
-  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": "Of {count} changes, {left} were not kept: with them the picture met the set checks less well"
+  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": "Of {count} changes, {left} were not kept: with them the picture met the set checks less well",
+  "共 {n} 张。特效的形状、质感、明暗和颜色都照这些图来做，贴图也可以照着画。哪张不对就打回，写下要改什么": "{n} in all. The shape, material, light and dark, and colour of the effect are made after these pictures, and textures can be painted after them. Send back any that is wrong and write what to change",
+  "几个关键时刻的效果图": "Pictures of the key moments of the effect",
+  "只有文字时要先画出效果图，现在画不了：{reason} 也可以带上一张参考图重新发送": "With words alone the effect is drawn first, and that is not possible now: {reason} You can also send the request again with a reference picture",
+  "当前通道看不了视频，改为逐个时刻把画面交给模型复核": "The current channel cannot watch videos, so the model reviews the picture moment by moment",
+  "按文字、参考图或参考视频设计分层特效，只有文字时先画出效果图；或在选中的特效上修改；确认效果后入库，需要时导出引擎包": "Designs a layered effect from words, reference pictures or a reference video, and draws it first when there are only words; or changes the selected effect; once you confirm it, it goes to the library, with engine packages if wanted",
+  "效果图": "Concept pictures",
+  "模型逐个时刻复核未通过": "The model reviewed it moment by moment and did not pass it",
+  "模型逐个时刻复核通过": "The model reviewed it moment by moment and passed it",
+  "正在决定画哪几张效果图": "Deciding which concept pictures to draw",
+  "正在画效果图：第 {seconds} 秒": "Drawing the concept picture at {seconds} s",
+  "照这些图来做": "Make it like these",
+  "画效果图": "Draw concept pictures",
+  "第 {seconds} 秒": "At {seconds} s",
+  "贴图铺在什么上面要从 {allowed} 里选一种或几种，现在是 {value}": "What the texture is laid on has to be one or more of {allowed}; now it is {value}",
+  "重新画效果图": "Draw the concept pictures again",
+  "重画打回的效果图": "Redraw the ones sent back"
 }

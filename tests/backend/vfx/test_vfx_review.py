@@ -42,12 +42,11 @@ def scene(monkeypatch):
         middle = False
         reads = staticmethod(lambda frame, only: 1)
 
-    def shot(frame, width, height, *, eye=None, target=None, figures=(), daylight=0.0, only=None, without=None, counting=False):
+    def shot(frame, width, height, *, eye=None, target=None, daylight=0.0, only=None, without=None, counting=False, ruled=False):
         if counting:
             return png(Scene.reads(frame, only), width, height)
         calls.append(frame)
         Scene.cameras[(width, height)] = (eye, target)
-        Scene.figures[(width, height)] = figures
         Scene.views.append((frame, eye, target, (width, height)))
         return png(10, width, height, 0 if frame < 0 else Scene.shows(frame, only, without, daylight), Scene.middle)
 
@@ -56,7 +55,7 @@ def scene(monkeypatch):
         yield shot
 
     monkeypatch.setattr(stage, "stage", opened)
-    Scene.calls, Scene.cameras, Scene.figures, Scene.views = calls, {}, {}, []
+    Scene.calls, Scene.cameras, Scene.views = calls, {}, []
     return Scene
 
 
@@ -181,10 +180,11 @@ def test_the_stage_is_lit_as_brightly_as_the_place_of_the_reference(tmp_path, sc
     @contextlib.contextmanager
     def lit(**options):
         with plain(**options) as shot:
-            def by(frame, width, height, daylight=0.0, only=None, **rest):
+            def by(frame, width, height, daylight=None, only=None, **rest):
                 if only is None and not rest.get("counting"):
                     seen.append(((width, height), daylight))
-                return png(round(90 + (160 if daylight > 0 else 90) * daylight), width, height, 0) if frame < 0 else shot(frame, width, height, daylight=daylight, only=only, **rest)
+                bright = 0.0 if daylight is None else daylight
+                return png(round(90 + (160 if bright > 0 else 90) * bright), width, height, 0) if frame < 0 else shot(frame, width, height, daylight=daylight, only=only, **rest)
 
             yield by
 
@@ -197,8 +197,6 @@ def test_an_effect_is_filmed_at_every_picture_of_the_reference_or_the_log_says_a
     said = []
     look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED, log=said.append)
     assert {view[0] for view in scene.views if view[3] == (240, 135)} >= set(range(30)) and not said
-    # The people beside the effect are for the eye: what is measured is measured without them.
-    assert scene.figures[(240, 135)] == () and scene.figures[(640, 360)] == scene.figures[review.WIDE] != ()
     # With no time for it a few are left, from the first to the last.
     scene.views.clear()
     monkeypatch.setattr(against, "const", lambda name: 0.0)
@@ -286,15 +284,12 @@ def test_the_camera_stands_where_what_shows_fills_the_picture():
     assert review.room(np.zeros(review.TINY[::-1]), extent) == extent
 
 
-def test_pictures_checks_and_people_follow_what_shows(tmp_path, scene):
+def test_pictures_and_checks_follow_what_shows(tmp_path, scene):
     scene.middle, scene.shows = True, staticmethod(lambda frame, only, without, daylight: 0.2)
     compiled, _, _ = look(tmp_path, "area_burst")
     far, near = np.subtract(*stage.framing(compiled.header["extent"])), np.subtract(*scene.cameras[(1280, 720)])
     assert np.linalg.norm(near) < 0.6 * np.linalg.norm(far)
     assert scene.cameras[review.SMALL] == scene.cameras[review.WIDE] == scene.cameras[(1280, 720)]
-    beside = scene.figures[(1280, 720)]
-    assert scene.figures[review.SMALL] == scene.figures[review.WIDE] == beside
-    assert max(abs(x) for x, _ in beside) < 0.6 * compiled.header["extent"][0]
 
 
 def test_the_look_of_a_design_that_is_to_be_changed_is_that_of_its_review(tmp_path, scene):
@@ -354,17 +349,23 @@ def burning(grid, reach):
     return out
 
 
-def test_people_on_a_stage_can_be_left_out_of_single_pictures(page_browser):
-    """Drawn for real: a stage that was opened with two people shows none of them where a picture asks for none."""
-    effect = lambda: stage.Effect(compile_design(json.loads((FIXTURES / "shield.json").read_text(encoding="utf-8"))["graph"]).pack())
-    view = dict(eye=(0, 1.5, 7), target=(0, 1, 0))
-    take = lambda shot, **options: np.asarray(Image.open(io.BytesIO(shot(-1, 240, 135, **options))).convert("RGB"), int)
-    with stage.stage(effects=[effect()], figures=((1.5, 0.4), (-1.5, -0.4)), **view) as shot:
-        both, none, one, again = take(shot), take(shot, figures=()), take(shot, figures=((1.5, 0.4),)), take(shot)
-    with stage.stage(effects=[effect()], **view) as shot:
-        empty = take(shot)
-    assert np.abs(none - empty).max() <= 2 and np.abs(both - again).max() <= 2
-    assert (np.abs(both - none).max(-1) > 20).sum() > 1.6 * (np.abs(one - none).max(-1) > 20).sum() > 0
+def test_nothing_but_the_effect_stands_on_the_stage(page_browser):
+    """Drawn for real: the ground of the empty stage is alike on both sides, from one edge of the picture to the other."""
+    with stage.stage(effects=[stage.Effect(compile_design(json.loads((FIXTURES / "shield.json").read_text(encoding="utf-8"))["graph"]).pack())],
+                     eye=(0, 1.5, 7), target=(0, 1, 0)) as shot:
+        empty = np.asarray(Image.open(io.BytesIO(shot(-1, 240, 135))).convert("RGB"), int)
+    steps = np.abs(np.diff(empty, axis=1)).max(-1)
+    assert steps.max() < 20
+
+
+def test_a_layer_that_only_bends_what_is_behind_it_is_seen_on_the_plain_stage(page_browser, tmp_path):
+    """Drawn for real, by itself, with nothing of the effect behind it. One that is not there to be seen is still named."""
+    graph = json.loads((FIXTURES / "melee_slash.json").read_text(encoding="utf-8"))["graph"]
+    layers = [layer for layer in graph["layers"] if (layer.get("look") or {}).get("blend") == "refract"]
+    idle = {**copy.deepcopy(layers[0]), "id": "idle", "name": "idle"}
+    idle["look"]["opacity"] = 0
+    seen = review.capture(compile_design({**graph, "layers": [layers[0], idle]}), tmp_path, layers=[layers[0], idle])
+    assert [one["layerId"] for one in seen["issues"] if one["code"] == "LAYER_UNSEEN"] == ["idle"]
 
 
 def test_another_design_takes_the_place_of_an_effect_on_an_open_stage(page_browser):

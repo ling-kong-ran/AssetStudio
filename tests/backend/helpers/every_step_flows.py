@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +109,18 @@ def _designs(new: dict[str, Any], changed: dict[str, Any]):
     return model
 
 
+def _shown(model: Callable[[str], Any]) -> Callable[[str], Any]:
+    """The same model, asked as well which pictures show what is wanted, and whether the finished work, moment by moment, is right."""
+    def answer(question: str) -> Any:
+        if "Say which pictures are drawn" in question:
+            return {"pictures": [{"seconds": 0.1, "prompt": "it stands"}, {"seconds": 0.5, "prompt": "it goes"}]}
+        if "Review the work in moments-1.png" in question:
+            return {"decision": "accept", "observation": "it moves", "start": 0, "end": 0.1, "correction": ""}
+        return model(question)
+
+    return answer
+
+
 def _sounds(world: World) -> None:
     world.channels()
     world.model = _designs({"category": "sfx", "design": sound_designs.one({"type": "tone", "pitch": 700}, seconds=0.3)},
@@ -117,8 +130,8 @@ def _sounds(world: World) -> None:
 def _motions(world: World) -> None:
     world.channels()
     lean = [{"t": 0, "turn": [8, 0, 0]}, {"t": 0.3, "turn": [8, 0, 0]}]
-    world.model = _designs({"category": "combat", "design": motion_designs.from_clip("casual_idle_breath", 0.3, chest=lean)},
-                           motion_designs.from_clip("casual_idle_breath", 0.3))
+    world.model = _shown(_designs({"category": "combat", "design": motion_designs.from_clip("casual_idle_breath", 0.3, chest=lean)},
+                                  motion_designs.from_clip("casual_idle_breath", 0.3)))
 
 
 def _laid_out(page: FakePage, code: str, argument: Any) -> Any:
@@ -186,8 +199,8 @@ def _effects(world: World) -> None:
     world.channels()
     graph = _shield()
     phase, change = graph["design"]["phases"][0]["id"], parts.between(scene_fixtures.effect("a")["vfx"], graph)
-    world.model = lambda question: {"title": "Made", "category": schema.CATEGORIES[0], "graph": change if "currentDesign" in _task(question) else graph,
-                                    "beats": [{"phase": phase, "frame": frame, "shows": "x"} for frame in (0, 2)]}
+    world.model = _shown(lambda question: {"title": "Made", "category": schema.CATEGORIES[0], "graph": change if "currentDesign" in _task(question) else graph,
+                                           "beats": [{"phase": phase, "frame": frame, "shows": "x"} for frame in (0, 2)]})
     world.page = _on_stage
 
 
@@ -205,7 +218,7 @@ def _effects_after_a_film(world: World) -> None:
             answer["graph"] = {"design": {"seed": 5}, "layers": [{**answer["graph"]["layers"][0], "name": "Again"}]}
         return answer
 
-    world.model = model
+    world.model = _shown(model)
 
 
 def _effect_of_parts(world: World) -> None:
@@ -224,7 +237,7 @@ def _effect_of_parts(world: World) -> None:
         own = {**layer, "id": name, "name": name, "phase": phase, "look": {**layer["look"], "mask": {**layer["look"]["mask"], "texture": f"sign_{name}"}}}
         return {**whole, "title": name, "graph": {"version": schema.VERSION, "design": shared, "layers": [own], "textures": {f"sign_{name}": {"prompt": f"a crack on the {name}"}}}}
 
-    world.model = model
+    world.model = _shown(model)
 
 
 def _placed_effects(world: World) -> None:

@@ -21,7 +21,7 @@ from .. import headless, installed_browser
 from ..headless import ORIGIN, ask, picture
 from ..i18n import tr
 from ..store import Problem
-from . import gas, geometry
+from . import gas
 from .compile import packed_header
 
 # Chromium offers WebGPU on Linux only when it is asked to.
@@ -105,12 +105,6 @@ def framing(extent) -> tuple[tuple[float, float, float], tuple[float, float, flo
     return (0.0, high * 0.42 + away * 0.3, away * 0.95), (0.0, high * 0.42, 0.0)
 
 
-def figure() -> bytes:
-    """A person of 1.75 m for the page (shapeOf in src/vfx/review.ts): how many corners, their places, their normals, the triangles."""
-    places, normals, _, triangles = geometry.build(dict(type="figure", height=1.75), 0)
-    return np.uint32(len(places)).tobytes() + b"".join(part.astype(kind).tobytes() for part, kind in ((places, "<f4"), (normals, "<f4"), (triangles, "<u4")))
-
-
 def _simulated(effect: bytes, check_cancelled) -> None:
     """Gas that was never simulated on this computer is now, before a page waits for it."""
     for name in gas.missing(packed_header(effect)["gases"]):
@@ -178,19 +172,19 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
 
 
 @contextmanager
-def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0), fov=FOV, figures=(), daylight=0.0, reach=9.0, fps=30, check_cancelled=lambda: None):
-    """A neutral place to look at effects. Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target, places of
-    the figures and light of the stage hold for every shot that does not name its own; `reach` is how many metres around the
+def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0), fov=FOV, daylight=None, reach=9.0, fps=30, check_cancelled=lambda: None):
+    """A neutral place to look at effects. Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target and
+    light of the stage hold for every shot that does not name its own, and without a light it is NEUTRAL of src/vfx/stage.ts; `reach` is how many metres around the
     middle belong to it, `fps` the rate of its frames; `only` shows a single layer, `without` leaves one out, `counting` shows
-    what the picture costs instead of what it is (READS in src/vfx/shaders.ts). `capture.change(effect, i)` puts another design in the
+    what the picture costs instead of what it is (READS in src/vfx/shaders.ts), `ruled` puts squares on the ground and behind it: what only bends the
+    picture of what is behind it is not seen before a plain place. `capture.change(effect, i)` puts another design in the
     place of the effect number `i`, which takes much less time than another stage."""
-    opening = {"stage": dict(figures=list(figures), eye=eye, target=target, fov=fov, daylight=daylight, reach=reach, fps=fps)}
-    files = {"/figure": (figure(), "application/octet-stream")} if len(figures) else {}
-    with _opened("vfx", opening, effects, actors, files, check_cancelled) as run:
+    opening = {"stage": dict(eye=eye, target=target, fov=fov, reach=reach, fps=fps)}
+    with _opened("vfx", opening, effects, actors, {}, check_cancelled) as run:
 
-        def capture(frame, width, height, *, eye=eye, target=target, figures=figures, daylight=daylight, only=None, without=None, counting=False) -> bytes:
-            shot = dict(frame=frame, width=width, height=height, eye=eye, target=target, figures=list(figures), daylight=daylight, only=only, without=without,
-                        counting=counting)
+        def capture(frame, width, height, *, eye=eye, target=target, daylight=daylight, only=None, without=None, counting=False, ruled=False) -> bytes:
+            shot = dict(frame=frame, width=width, height=height, eye=eye, target=target, daylight=daylight, only=only, without=without,
+                        counting=counting, ruled=ruled)
             return base64.b64decode(run(lambda page: ask(page, "i=>window.view.capture(i)", shot)), validate=True)
 
         def change(effect: Effect, i: int = 0) -> None:

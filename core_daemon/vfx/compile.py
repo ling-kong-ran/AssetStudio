@@ -264,7 +264,14 @@ class _Build:
                                         uvs=self.blob.add(uv), indices=self.blob.add(idx), count=len(idx)))
         return self.shapes[key]
 
-    def look(self, layer, seconds):
+    def pattern(self, look, along=None):
+        """The name of the picture of a pattern. `along`: on which side of a ribbon the upper border of a drawn one lies (images.mask_png)."""
+        png = images.mask_png(look["mask"], self.design["seed"], self.graph.get("textures") or {}, along=along)
+        name = "mask_" + hashlib.sha256(png).hexdigest()[:10]
+        self.images[name] = png
+        return name
+
+    def look(self, layer, seconds, along=None):
         look = layer["look"]
         t = np.linspace(0, 1, LUT)
         lut = np.zeros((2, LUT, 4), "f4")
@@ -274,12 +281,9 @@ class _Build:
         lut[1, :, 1] = curves.curve(look["opacity"], t)
         lut[1, :, 2] = curves.curve(look["erode"], t) if look.get("erode") is not None else 0
         lut[1, :, 3] = curves.curve(look["reveal"], t) if look.get("reveal") is not None else 1
-        png = images.mask_png(look["mask"], self.design["seed"], self.graph.get("textures") or {})
         sheet = look["mask"] if look["mask"]["type"] == "image" else dict(grid=[1, 1], cycles=0)
-        name = "mask_" + hashlib.sha256(png).hexdigest()[:10]
-        self.images[name] = png
         noise = look.get("noise")
-        out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=name,
+        out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=self.pattern(look, along),
                    # The checker asks for these where they show; elsewhere the shaders do not use them.
                    edge=look["edge"] if look.get("edge") is not None else 1, rim=look.get("rim") or 0,
                    roughness=look["roughness"] if look.get("roughness") is not None else 1,
@@ -345,7 +349,7 @@ class _Build:
                   facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid", **more)
         if layer.get("trail"):
             lines, first = particles.trails(layer, sim, self.phase, gen, follow, held=self.blob.size)
-            self.trail(layer, lines, first, look, "camera", False)
+            self.trail(layer, lines, first, {**look, "mask": self.pattern(layer["look"], 0)}, "camera", False)
 
     def trail(self, layer, lines, first, look, facing, body):
         """Lines drawn anew every frame. Each point knows how long ago the effect was at the place it belongs to."""
@@ -536,7 +540,9 @@ class _Build:
             row[..., 7] = np.maximum(age[:, None] - then, 0) / FPS
             if standing:
                 row[..., 8:11] = curves.rotate(q, np.array([1.0, 0, 0])).reshape(row.shape[0], points, 3)
-        self.trail(layer, lines, first, self.look(layer, total / FPS), layer["facing"], True)
+        # The side of the second place, or of the layer's +X. What is flat behind a single place, or turns to the viewer, has it on its left.
+        side = 1 if between or standing else 0
+        self.trail(layer, lines, first, self.look(layer, total / FPS, side), layer["facing"], True)
 
     def ribbon(self, layer):
         path = layer["path"]
@@ -562,6 +568,10 @@ class _Build:
                 if np.linalg.matrix_rank(spread, tol=1e-6) >= 2:
                     normal = np.linalg.svd(spread, full_matrices=False)[2][-1]
             sets = [np.concatenate([p, curves.curve(layer["width"], u)[:, None], u[:, None], np.zeros((len(u), 3))], 1)[None]]
+        # Which side is on the left for who goes along it and is seen from above, or of what stands upright, from the front. Of a flat arc it is the outer one.
+        side = 0
+        if layer["facing"] == "flat":
+            side = int(path["sweep"] > 0) if path["type"] == "arc" else int(tuple(np.round(normal, 4)[[1, 2, 0]]) < (0, 0, 0))
         lines, chord = np.stack(sets), 0.0
         metres = float(np.linalg.norm(np.diff(lines[0, 0, :, :3], axis=0), axis=1).sum())
         held = self.held(layer, first, first + len(rows) - 1)
@@ -581,7 +591,7 @@ class _Build:
             self.cover(turned + np.repeat(seen[:, :3], len(course), 0), 0)
         self.draw(layer, "strips", rows, first, lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1],
                   points=lines.shape[2], texels=2, hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
-                  held=held, chord=chord, metres=metres, tile=layer.get("tile") or 0, look=self.look(layer, self.phase["frames"] / FPS))
+                  held=held, chord=chord, metres=metres, tile=layer.get("tile") or 0, look=self.look(layer, self.phase["frames"] / FPS, side))
 
     def bolt(self, path, layer, gen):
         """A broken line by midpoint displacement, with branches that leave it and die out."""

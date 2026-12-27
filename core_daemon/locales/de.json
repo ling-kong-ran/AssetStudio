@@ -3177,5 +3177,21 @@
   "一共做了 {count} 版，留下第 {kept} 版": "Erstellte Versionen: {count}. Behalten wurde Version {kept}",
   "回到第 {number} 版": "Zurück zu Version {number}",
   "现在这一版没有输给更早的版本，不用回去": "Diese Version hat gegen keine frühere verloren, es gibt also nichts, wozu man zurückgehen könnte",
-  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": "Änderungen insgesamt: {count}, davon nicht behalten: {left}. Mit ihnen erfüllte das Bild die festgelegten Prüfungen schlechter"
+  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": "Änderungen insgesamt: {count}, davon nicht behalten: {left}. Mit ihnen erfüllte das Bild die festgelegten Prüfungen schlechter",
+  "共 {n} 张。特效的形状、质感、明暗和颜色都照这些图来做，贴图也可以照着画。哪张不对就打回，写下要改什么": "Insgesamt {n}. Form, Material, Hell und Dunkel und Farbe des Effekts richten sich nach diesen Bildern, auch Texturen können danach gemalt werden. Weisen Sie zurück, was nicht stimmt, und schreiben Sie, was anders sein soll",
+  "几个关键时刻的效果图": "Bilder der wichtigsten Momente",
+  "只有文字时要先画出效果图，现在画不了：{reason} 也可以带上一张参考图重新发送": "Gibt es nur Text, wird der Effekt zuerst gezeichnet, und das geht gerade nicht: {reason} Sie können die Anfrage auch mit einem Referenzbild erneut senden",
+  "当前通道看不了视频，改为逐个时刻把画面交给模型复核": "Der aktuelle Kanal kann keine Videos ansehen, daher prüft das Modell die Bilder Moment für Moment",
+  "按文字、参考图或参考视频设计分层特效，只有文字时先画出效果图；或在选中的特效上修改；确认效果后入库，需要时导出引擎包": "Entwirft einen Effekt aus Ebenen nach Text, Referenzbildern oder einem Referenzvideo und zeichnet ihn zuerst, wenn es nur Text gibt; oder ändert den ausgewählten Effekt; nach Ihrer Bestätigung kommt er in die Bibliothek, bei Bedarf mit Engine-Paketen",
+  "效果图": "Entwurfsbilder",
+  "模型逐个时刻复核未通过": "Das Modell hat Moment für Moment geprüft und nicht zugestimmt",
+  "模型逐个时刻复核通过": "Das Modell hat Moment für Moment geprüft und zugestimmt",
+  "正在决定画哪几张效果图": "Es wird entschieden, welche Entwurfsbilder gezeichnet werden",
+  "正在画效果图：第 {seconds} 秒": "Entwurfsbild bei {seconds} s wird gezeichnet",
+  "照这些图来做": "So umsetzen",
+  "画效果图": "Entwurfsbilder zeichnen",
+  "第 {seconds} 秒": "Bei {seconds} s",
+  "贴图铺在什么上面要从 {allowed} 里选一种或几种，现在是 {value}": "Worauf die Textur liegt, muss eines oder mehrere von {allowed} sein; jetzt ist es {value}",
+  "重新画效果图": "Entwurfsbilder neu zeichnen",
+  "重画打回的效果图": "Zurückgewiesene neu zeichnen"
 }

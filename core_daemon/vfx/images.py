@@ -204,17 +204,34 @@ def _mask_png(raw: str, seed: int) -> bytes:
     return _pattern_png(v, order, height)
 
 
-def mask_png(mask: dict, seed: int, textures: dict, *, square=True) -> bytes:
+def mask_png(mask: dict, seed: int, textures: dict, *, along=None) -> bytes:
+    """`along`: a picture is laid along a ribbon, its left border at the start, with its upper border on that side of the ribbon: 0 is
+    where the pattern has its left border, 1 its right one."""
     if mask["type"] == "image":
-        return _image_mask(textures[mask["texture"]]["url"], square)
+        return _image_mask(textures[mask["texture"]]["url"], None if along is None else (along, *mask["grid"]))
     return _mask_png(json.dumps(mask, sort_keys=True), seed)
 
 
+def _laid(image, side, columns, rows):
+    """Every frame turned to run from the lower border, where a ribbon starts, to the upper one."""
+    wide, high = image.size
+    out = Image.new(image.mode, image.size)
+    for row in range(rows):
+        for column in range(columns):
+            box = [round(v) for v in (wide * column / columns, high * row / rows, wide * (column + 1) / columns, high * (row + 1) / rows)]
+            frame = image.crop(box)
+            if side:
+                frame = frame.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            out.paste(frame.transpose(Image.Transpose.ROTATE_90).resize((box[2] - box[0], box[3] - box[1]), Image.Resampling.LANCZOS), box[:2])
+    return out
+
+
 @functools.lru_cache(maxsize=32)
-def _image_mask(url: str, square: bool) -> bytes:
+def _image_mask(url: str, along: tuple[int, int, int] | None) -> bytes:
     with Image.open(io.BytesIO(base64.b64decode(url.removeprefix(DATA_URL)))) as im:
         side = max(SIZE, min(2 * SIZE, max(im.size)))  # Flipbooks need the pixels.
-        rgba = np.asarray(im.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS), float) / 255
+        image = im.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS)
+        rgba = np.asarray(image if along is None else _laid(image, *along), float) / 255
     light = rgba[..., :3] @ [0.2126, 0.7152, 0.0722]
     # A picture with real transparency carries its outline there; otherwise its brightness is the pattern.
     v = light * rgba[..., 3]

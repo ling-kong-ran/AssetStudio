@@ -216,7 +216,8 @@ test("贴图照着附上的参考画；没画成时附件还在，重画时把�
   const redraw = editor.getByRole("button", { name: "重画", exact: true });
   await redraw.click();
   await expect.poll(() => asked.length).toBe(3);
-  expect(asked[2]).toEqual({ prompt: "一圈磨损的纹样", attachments: [], soFar: `data:image/png;base64,${png(32).toString("base64")}` });
+  // No layer uses it yet, so nothing is said about what it lies on.
+  expect(asked[2]).toEqual({ name: "texture_1", layers: [], prompt: "一圈磨损的纹样", attachments: [], soFar: `data:image/png;base64,${png(32).toString("base64")}` });
 });
 
 test("外部点：改名时条带跟着改，新点补全位置前不生效，还有条带用着的点不能删", async ({ page }) => {

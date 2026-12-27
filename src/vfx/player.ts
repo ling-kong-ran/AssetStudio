@@ -53,8 +53,8 @@ type Part = {
   dispose(): void;
 };
 
-/** What stands in for a person or a model of the game. */
-export const CLOTH = { color: 0x8d8a86, roughness: 0.75 };
+/** What stands in for a model of the game. */
+const CLOTH = { color: 0x8d8a86, roughness: 0.75 };
 
 /** Pictures that the shadow of the key may have, KEY_VIEWS in shaders.ts. */
 const KEY_VIEWS = 3;
@@ -164,8 +164,12 @@ async function lattice(bytes: Uint8Array<ArrayBuffer>) {
 /** three's own lit material, with its vertices read from the tables and its colours from the look. */
 function litMaterial(look: Look, uniforms: Uniforms, lies: Lies) {
   const clear = look.clear > 0;
-  // What is behind a clear body is drawn into it, so nothing of it is blended.
-  const material = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide, transparent: clear, forceSinglePass: true });
+  // What is behind a clear body is drawn into it. Any other stays among what is solid in the scene, before every layer that lets something
+  // through, and is blended with what is solid behind it while it comes or goes.
+  const material = new THREE.MeshStandardMaterial({
+    roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide, transparent: clear, forceSinglePass: true,
+    ...(!clear && { blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }),
+  });
   const defines = lies === "skin" ? { ON_BODY: "" } : {};
   Object.assign((material as unknown as THREE.ShaderMaterial).defines, defines);
   const vertex = (source: string, view = "viewMatrix") =>
@@ -190,7 +194,8 @@ function litMaterial(look: Look, uniforms: Uniforms, lies: Lies) {
         `vec3 worn = pattern(HERE);
   vec4 state = lut(lutBase, 1, vLife);
   float solid = smoothstep(.25, .5, worn.z) * worn.y * state.y * vShow;
-  if (solid < .004 + .992 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
+  if (solid < .004) discard;
+  diffuseColor.a = solid;
   diffuseColor.rgb = paint(worn.x * worn.y);`,
       )
       .replace(
@@ -449,7 +454,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     type Dress = { material: THREE.Material; depth?: THREE.Material; distance?: THREE.Material };
     /** What a layer with this appearance is drawn with. */
     function dress(look: Look, u: Uniforms, lies: Lies, side: THREE.Side = THREE.DoubleSide): Dress {
-      if (look.blend === "refract" || look.clear) u.scenePicture = { value: null };
+      // Layers share programs, and a sampler that nobody sets still points to where the layer before had its picture, whatever lies there now.
+      u.scenePicture = { value: null };
       if (look.blend === "lit") return litMaterial(look, u, lies);
       return {
         material: new THREE.ShaderMaterial({

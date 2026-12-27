@@ -17,7 +17,8 @@ class VfxState(WorkshopState, total=False):
     color: str | None
     name: str | None
     engines: list[str]
-    pictures: list[dict[str, Any]]  # references: {"path", "seconds"}, a moment of a video also {"film"}: the video itself
+    pictures: list[dict[str, Any]]  # references: {"path", "seconds"}, a moment of a video also {"film"}: the video itself; one of `concept` {"at"}
+    concept: list[dict[str, Any]]  # what words alone asked for, drawn before the design, in the order in which they are drawn: {"id", "seconds", "prompt", "path"}
     profile: dict[str, Any]
     referenceChecks: list[dict[str, Any]]
     assembly: str | dict[str, Any]

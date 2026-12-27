@@ -26,9 +26,9 @@ from ... import ai, designing, installed_browser, scenes, vfx_textures
 from ...const import const
 from ...formats import SpecError
 from ...i18n import tr
-from ...references import archive_once
+from ...references import archive_once, clean_image
 from ...store import Problem
-from ...vfx import against, api, cutout, design as planning, film, gas, item as effects, judge, measure, parts, review, schema, sift
+from ...vfx import against, api, concept as drafts, cutout, design as planning, film, gas, item as effects, judge, measure, parts, review, schema, sift
 from ...vfx.compile import compile_design
 from .. import gates, inputs, media_review, open_work, pictures, workshop_steps
 from ..types import InterruptRequest, ResumeDecision
@@ -262,6 +262,12 @@ def _references(state: dict[str, Any]) -> cutout.References | None:
                              (state.get("plan") or {}).get("view")) if rows else None
 
 
+def _given(state: dict[str, Any]) -> dict[int, str]:
+    """The stills the person gave, which the design is held against. What was drawn here before the design shows how it is meant: whoever sees
+    the pictures compares with it, no number does."""
+    return {i: row["path"] for i, row in enumerate(state.get("pictures") or [], 1) if row["seconds"] is None and "at" not in row}
+
+
 def places(graph: dict[str, Any], data: dict[str, Any]) -> list[SpecError]:
     """What is wrong with the places of the references that a design somebody hands in names."""
     entries = graph.get("textures")
@@ -342,10 +348,11 @@ def _made_of(state):
 
 
 def _requirements(state):
-    refs = _references(state)
     requirements = {}
-    if refs and refs.stills:
-        requirements["stills"] = list(refs.stills)
+    if state.get("engines"):
+        requirements["gameEngines"] = list(state["engines"])
+    if given := _given(state):
+        requirements["stills"] = list(given)
     if state.get("componentContract"):
         requirements["componentContract"] = state["componentContract"]
     if made_of := _made_of(state):
@@ -372,6 +379,78 @@ def _held(state: dict[str, Any], change: str, by_itself: bool) -> str:
     return f"{change}\nThe person asked for this change at first. It still holds where the above does not say otherwise: {state['prompt']}"
 
 
+# --------------------------------------------------------------------------------------------------------- concept
+def concept(state: dict[str, Any]) -> dict[str, Any]:
+    """The effect as pictures before anything of it is designed, for a request in words alone. What the person has seen and wanted so is what
+    the design, its textures and every look at a version go by, as if they had given the pictures themselves."""
+    ctx, redraw = gates.context(), state.get("redraw") or {}
+    if nobody := ai.who(ctx).missing.get("draws"):
+        raise Problem(nobody.status, tr("只有文字时要先画出效果图，现在画不了：{reason} 也可以带上一张参考图重新发送", reason=str(nobody)), code=nobody.code)
+    rows = copy.deepcopy(state.get("concept") or [])
+    if not rows:
+        ctx.log(tr("正在决定画哪几张效果图"))
+        asked = drafts.moments(ctx.store, state["prompt"], category=state.get("category"), color=state.get("color"),
+                               on_call=lambda attempt: ctx.check_cancelled())
+        rows = [{"id": str(i), **one} for i, one in enumerate(asked, 1)]
+    turns, first = threading.Semaphore(const("together.pictures")), rows[0]
+
+    def draw(one: dict[str, Any]) -> None:
+        with turns:
+            ctx.check_cancelled()
+            ctx.log(tr("正在画效果图：第 {seconds} 秒", seconds=f"{one['seconds']:g}"))
+            # Of this execution: running the step again is how the person gets other pictures.
+            task = f"vfx-concept:{gates.task_id()}:{one['id']}"
+            made = drafts.draw(ctx, one, task=task, first=None if one is first else first, so_far=one.get("path"), change=redraw.get(one["id"], ""))
+        pictures.warn(ctx, ai.task_for(ctx, task), made.warning)
+        one["path"] = str(clean_image(ctx.store, made.path))
+
+    todo = [one for one in rows if "path" not in one or one["id"] in redraw]
+    if first in todo:  # the others follow it
+        draw(first)
+    _side_by_side([lambda one=one: draw(one) for one in todo if one is not first])
+    return {"concept": rows, "pictures": [{"path": one["path"], "seconds": None, "at": one["seconds"]} for one in _in_time(rows)], "redraw": {}, "goto": ""}
+
+
+def _in_time(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The pictures as the effect goes. The step keeps them in the order in which they are drawn."""
+    return sorted(rows, key=lambda one: one["seconds"])
+
+
+def review_concept(state: dict[str, Any]) -> InterruptRequest:
+    return {
+        "kind": "gallery_review", "title": tr("效果图"),
+        "summary": tr("共 {n} 张。特效的形状、质感、明暗和颜色都照这些图来做，贴图也可以照着画。哪张不对就打回，写下要改什么", n=len(state["concept"])),
+        "items": [{"id": one["id"], "label": tr("第 {seconds} 秒", seconds=f"{one['seconds']:g}"), "imagePath": one["path"], "status": "pending",
+                   "meta": {"description": one["prompt"]}} for one in _in_time(state["concept"])],
+        "assetId": None,
+        "options": [{"action": "approve", "label": tr("照这些图来做"), "style": "primary"},
+                    {"action": "revise", "label": tr("重画打回的效果图"), "style": "secondary"}, _stop()],
+        "data": {},
+    }
+
+
+def _changes(state: dict[str, Any], decision: ResumeDecision) -> dict[str, str]:
+    return gates.wishes(decision, [one["id"] for one in state["concept"]])
+
+
+def validate_concept(decision: ResumeDecision, state: dict[str, Any]) -> None:
+    if decision.get("action") == "revise":
+        _changes(state, decision)
+
+
+def judge_concept(state: dict[str, Any]) -> ResumeDecision:
+    return {"action": "approve"}
+
+
+def apply_concept(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
+    if decision.get("action") != "revise":
+        return {"goto": "split" if state.get("assembly") else "", "history": [{"node": "concept", "decision": "approve"}]}
+    redraw = _changes(state, decision)
+    return {"redraw": redraw, "goto": "concept", "rounds": _rounds(state, "concept"),
+            "wishes": _wished(state, "; ".join(dict.fromkeys(redraw.values()))), "history": [{"node": "concept", "decision": "revise"}]}
+
+
+# ---------------------------------------------------------------------------------------------------------- design
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     asked_for = (state.get("change") or "").strip()
@@ -492,18 +571,18 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             entry["prompt"] = f"{entry['prompt']} {redraw[name]}"
         elif name not in missing:
             continue
-        grid = vfx_textures.grid_of(graph, name)
-        todo.append((name, grid, "vfx-texture:" + _digest(name, entry["prompt"], entry.get("reference"), grid, (state.get("rounds") or {}).get("textures", 0))))
+        grid, on = vfx_textures.asked_of(graph["layers"], name)
+        todo.append((name, grid, on, "vfx-texture:" + _digest(name, entry["prompt"], entry.get("reference"), grid, on, (state.get("rounds") or {}).get("textures", 0))))
     # What stops the step does so before a picture is asked for.
     names = planning.to_simulate(graph)
     gas.check(names, again=True)
-    to_draw = sum(ai.drawn(ctx, task) is None for _, _, task in todo)
+    to_draw = sum(ai.drawn(ctx, task) is None for *_, task in todo)
     if to_draw and (nobody := vfx_textures.nobody_draws(ctx, to_draw)):
         raise nobody
     turns = threading.Semaphore(const("together.pictures"))
     so_far, shown = {**(state.get("replaced") or {}), **{name: one["path"] for name, one in made.items()}}, _references(state)
 
-    def draw(name, grid, task):
+    def draw(name, grid, on, task):
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
@@ -512,7 +591,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
                 place = ctx.new_dir() / f"{name}.png"
                 cutout.cut(where, shown).save(place)
             # Of the references the one place that shows the pattern, all of them when the design names none.
-            drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, task=task, place=place, so_far=so_far.get(name) and Path(so_far[name]),
+            drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, on, task=task, place=place, so_far=so_far.get(name) and Path(so_far[name]),
                                       references=state.get("pictures") or [] if place is None else [])
         pictures.warn(ctx, ai.task_for(ctx, task), drawn.get("warning"), componentId=name)
         return {**drawn, **({} if place is None else {"cutout": str(place)})}
@@ -528,7 +607,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             gas_runs[name] = round((time.monotonic() - begun) * 1000, 1)
 
     _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
-    for (name, _, _), kept in zip(todo, drawn):
+    for (name, *_), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt", "cutout") if key in kept}
     made = {name: made[name] for name in entries if name in made}
@@ -555,7 +634,7 @@ def validate_textures(decision: ResumeDecision, state: dict[str, Any]) -> None:
         return
     graph = _design(state)
     for name in gates.wishes(decision, state["textures"]):
-        vfx_textures.grid_of(graph, name)  # a picture that no layer uses, or in two ways, cannot be drawn again
+        vfx_textures.asked_of(graph["layers"], name)  # a picture that no layer uses, or in two ways, cannot be drawn again
 
 
 def judge_textures(state: dict[str, Any]) -> ResumeDecision:
@@ -709,7 +788,7 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
             "profile": evidence.get("profile"), "contacts": compiled.contacts}, ensure_ascii=False, indent=2), encoding="utf-8")
         evidence["measurements"] = {"type": "file", "path": str(details)}
     result = check.assess(path, count=evidence["totalFrames"], rate=schema.FPS, goal=state["plan"].get("goal", state["prompt"]),
-                          references=state.get("pictures"), scope="This is the complete effect in its preview scene. Judge the effect, not the stage or scale figures."
+                          references=state.get("pictures"), scope="This is the complete effect in its preview scene. Judge the effect, not the stage."
                           + _marked(graph, state.get("own")))
     evidence["mediaReview"] = result
     evidence["notes"].append(result["note"])
@@ -974,9 +1053,8 @@ def route(state: dict[str, Any]) -> str | None:
 
 
 def assembly_problems(contract, state):
-    refs = _references(state)
     try:
-        schema.assembly(contract, stills=refs.stills if refs else {}, films=bool(_films(state)),
+        schema.assembly(contract, stills=_given(state), films=bool(_films(state)),
                         checks=state.get("referenceChecks"), category=state.get("category"), color=state.get("color"))
     except SpecError as exc:
         return [exc]
@@ -1041,7 +1119,7 @@ def join(state):
     compiled = compile_design(schema.validate(_with_drawn(graph, made)))
     checks = state.get("referenceChecks") or contract.get("referenceChecks")
     if checks:
-        schema.still_checks(checks, _references(state).stills, graph, compiled.header)
+        schema.still_checks(checks, _given(state), graph, compiled.header)
     return {"effect": dict(name=state.get("name") or contract["title"], description=state["prompt"], color=contract["design"]["color"],
                            category=contract["category"]),
             "graph": graph, "textures": made, "members": {ident: part["id"] for part in contract["components"] for ident in part["layers"]},

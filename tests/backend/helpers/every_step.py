@@ -485,7 +485,9 @@ class World:
             status, said = (503, BROKE) if verdict == "fail" else (401, REFUSED)
             return httpx.Response(status, json={"error": {"message": said}}, request=request)
         if host == "pictures":
-            data = [{"b64_json": base64.b64encode(self.draw(body.decode("utf-8", "replace"))).decode()}]
+            # What parts the pictures from the words in a request is another random word each time.
+            parting = request.headers.get("content-type", "").rpartition("boundary=")[2].encode()
+            data = [{"b64_json": base64.b64encode(self.draw(body.replace(parting, b"").decode("utf-8", "replace"))).decode()}]
             return httpx.Response(200, json={"data": data}, request=request)
         asked = json.loads(body)["messages"][0]["content"]
         text = asked if isinstance(asked, str) else asked[0]["text"]  # then come its pictures, each with its name
@@ -855,7 +857,8 @@ class Walk:
             if visit:
                 visit = self.back(visit)
             else:
-                assert self.next() is None
+                late = self.next()
+                assert late is None, f"{node} of {run_id} done again: {late} was never met before the run had ended"
             until(lambda: self.run.row(run_id)["status"] not in ("queued", "running") or any(
                 asked.run_id == run_id and asked.place.node != node for asked in self.trap.known[started:]), 120, f"{node} of {run_id} does not end")
             self.asked_again(run_id, node, started)

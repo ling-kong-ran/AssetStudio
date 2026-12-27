@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import threading
 import time
 import zipfile
@@ -17,11 +18,11 @@ from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
 from app_window import Window
-from core_daemon import designing, installed_browser, vfx_textures
+from core_daemon import ai, designing, installed_browser, vfx_textures
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import against, gas, judge, parts, review, schema, sift
+from core_daemon.vfx import against, concept, gas, judge, parts, review, schema, sift
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -82,6 +83,8 @@ class World:
         # were asked; and whether the number of a version is its seed.
         self.far, self.compared, self.numbered = [30], [], False
         self.checks = None  # what the design says about its pictures when it is held against stills
+        # What is drawn before the design for a request in words alone, how that was asked for, and what was drawn: prompt and task.
+        self.moments, self.planned, self.sketched = [{"seconds": 0.1, "prompt": "how it looks"}], [], []
 
     def model(self, ctx, instruction, **options):
         self.questions.append(instruction)
@@ -96,6 +99,13 @@ class World:
             filmed["referenceChecks"] = self.checks or [{"type": "style", "picture": i} for i in task["stills"]]
         return {**filmed, "title": TITLE, "category": CATEGORY, "graph": graph if now is None else parts.between(now, graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
+
+    def sketch(self, ctx, one, *, task, **more):
+        """One picture of what is wanted, for the tests of what comes after: whoever draws there draws textures."""
+        self.sketched.append((one["prompt"], task))
+        path = ctx.new_dir() / "sketch.png"
+        path.write_bytes(png(150 + len(self.sketched)))
+        return SimpleNamespace(path=path, warning=None)
 
     def compare(self, ctx, question, check, *, files, review):
         """Knows the versions by the shade of their pictures, as a person knows them by their looks."""
@@ -149,7 +159,10 @@ def world(monkeypatch):
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(designing, "ask_once", fake.model)
     monkeypatch.setattr(judge, "ai", SimpleNamespace(ask=fake.compare))
+    monkeypatch.setattr(ai, "media_types", lambda ctx, **_: frozenset())  # who looks at the finished film: tests/backend/workflow/test_media_review.py
     fake.images = artist(monkeypatch, lambda prompt, task: fake.image(prompt, task))
+    monkeypatch.setattr(concept, "moments", lambda *_, **more: copy.deepcopy(fake.moments))
+    monkeypatch.setattr(concept, "draw", fake.sketch)
     monkeypatch.setattr(review, "capture", fake.capture)
     monkeypatch.setattr(review, "moments", lambda compiled, _check: fake.stood.append(compiled) or [(0.0, png(210)), (0.17, png(211))])
     monkeypatch.setattr(gas, "obstacle", lambda names, again=False: None)
@@ -218,6 +231,19 @@ def pending(runtime, run_id):
     wait(runtime, run_id, "waiting_human")
     (item,) = runtime.records.pending_interrupts(run_id)
     return item
+
+
+def after_the_drawing(runtime, run_id):
+    """Says yes to what was drawn before the design, and gives the next question."""
+    first = pending(runtime, run_id)
+    assert first["payload"]["nodeId"] == "concept"
+    runtime.resume(run_id, {"interruptId": first["interrupt_id"], "action": "approve"}, "in_app")
+    end = time.monotonic() + 40
+    while time.monotonic() < end:
+        if found := [item for item in runtime.records.pending_interrupts(run_id) if item["interrupt_id"] != first["interrupt_id"]]:
+            return found[0]
+        time.sleep(0.02)
+    raise AssertionError(f"still {runtime.records.run(run_id)['status']}")
 
 
 def state_of(runtime, run_id):
@@ -517,17 +543,17 @@ def test_two_versions_are_compared_by_their_pictures_beside_the_reference(runtim
     assert "版" not in asked[0]["summary"] and any(text.startswith("第 2 版比第 1 版更像参考") for text in said(runtime, run["run_id"], before="至此"))
 
 
-def test_with_words_alone_the_versions_are_held_against_all_that_was_asked_for(runtime, world):
+def test_with_words_alone_the_versions_are_held_against_the_drawing_and_all_that_was_asked_for(runtime, world):
     world.far, world.numbered = [40, 30, 35], True
-    answers = iter([{"action": "revise", "note": "and red"}, {"action": "revise", "note": "slower"}, {"action": "fallback"}, {"action": "approve"}])
+    answers = iter([{"action": "approve"}, {"action": "revise", "note": "and red"}, {"action": "revise", "note": "slower"}, {"action": "fallback"}, {"action": "approve"}])
     run, asked = drive(runtime, start(runtime, "key"), lambda request: next(answers))
     assert run["status"] == "completed" and seed(runtime, run) == 2 and len(world.compared) == 4, run["error"]
     tasks = [json.loads(question.rpartition("\n")[2]) for question, _ in world.compared]
-    assert all("does better what the request asks for" in question and "REFERENCE" not in question for question, _ in world.compared)
+    assert all("REFERENCE" in question for question, _ in world.compared), "the picture that was drawn before the design"
     assert all("and red" in task["request"] and "a brief" in task["request"] for task in tasks) and ["slower" in task["request"] for task in tasks] == [False, False, True, True]
-    assert all(sorted(label[0] for label in task["pictures"].values()) == ["ONE at 0 s", "TWO at 0 s"] for task in tasks)
-    assert "第 2 版比第 1 版更符合要求" in asked[1]["summary"] and "第 2 版比第 3 版更符合要求" in asked[2]["summary"]
-    assert [option["label"] for option in asked[2]["options"] if option["action"] == "fallback"] == ["回到第 2 版"]
+    assert all([label[0] for label in task["pictures"].values() if label[0].startswith(("ONE", "TWO"))] == ["ONE at 0 s", "TWO at 0 s"] for task in tasks)
+    assert "第 2 版比第 1 版更像参考" in asked[2]["summary"] and "第 2 版比第 3 版更像参考" in asked[3]["summary"]
+    assert [option["label"] for option in asked[3]["options"] if option["action"] == "fallback"] == ["回到第 2 版"]
 
 
 def test_a_comparison_that_gets_no_answer_stops_the_run_and_only_that_question_is_asked_again(runtime, store, world, monkeypatch):
@@ -846,8 +872,8 @@ def test_whoever_paints_a_rejected_texture_again_sees_it(runtime, store, world):
 def test_a_texture_without_a_place_is_painted_with_all_references_in_view(runtime, store, world):
     world.graph = textured()
     drive(runtime, start(runtime))
-    (words, given), = world.images.shown
-    assert given == [] and "Picture" not in words, "there is nothing to see"
+    (words, (one,)), = world.images.shown
+    assert colour(one) == colour(png(151)) and f"Picture 1 is {vfx_textures.DRAWN.format(at=0.1)}." in words, "what was drawn before the design"
     drive(runtime, start(runtime, attachments=still(store)))
     words, (one,) = world.images.shown[1]
     assert colour(one) == ((64, 64), (200,) * 3) and f"Picture 1 is {vfx_textures.GIVEN}." in words
@@ -879,7 +905,7 @@ def test_a_painter_that_takes_no_pictures_stops_the_run_and_paints_nothing_from_
     assert run["status"] == "failed" and "不收参考图" in run["error"] and not called
     world.graph = textured()
     run, _ = drive(runtime, start(runtime))
-    assert run["status"] == "completed" and len(called) == 1, run["error"]
+    assert run["status"] == "failed" and "不收参考图" in run["error"] and not called, "nor without what was drawn before the design"
 
 
 @pytest.mark.parametrize("rounds", [1, 4])
@@ -967,27 +993,27 @@ def test_a_person_asks_for_another_comparison_without_writing_anything(runtime, 
     assert run["status"] == "completed" and seen[0].count("review") == 1 and vfx.steps.COMPARE in world.questions[1] and len(world.questions) == 2
     # Without a video there is nothing to compare: it is not offered, and refused when it is sent all the same.
     run_id = start(runtime, "key")
-    item = pending(runtime, run_id)
+    item = after_the_drawing(runtime, run_id)
     assert "review" not in {option["action"] for option in item["payload"]["options"]}
     with pytest.raises(Problem) as err:
         runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "review"}, "in_app")
     assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
 
 
-def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textures(runtime, world, monkeypatch):
-    drive(runtime, start(runtime))
+def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textures(runtime, store, world, monkeypatch):
+    drive(runtime, start(runtime, attachments=still(store)))
     world.images.chosen = None
-    run, _ = drive(runtime, start(runtime))
+    run, _ = drive(runtime, start(runtime, attachments=still(store)))
     assert run["status"] == "completed" and not run["output"]["digest"]["notices"], "nothing in it has to be drawn"
     world.graph = textured()
-    run_id = start(runtime)
+    run_id = start(runtime, attachments=still(store))
     run = wait(runtime, run_id)
     assert run["status"] == "failed" and "生图渠道" in run["error"] and not world.drawn
     assert len(set(world.questions)) == 1, "the model is asked the same with and without a channel"
     kept = state_of(runtime, run_id)
     assert kept["graph"]["textures"] == {"sign": {"prompt": "a crack"}}
     assert "生图渠道" in said(runtime, run_id, before="方案来自")[-1], "the last line in sight while the model works"
-    asked = pending(runtime, start(runtime, "every"))
+    asked = pending(runtime, start(runtime, "every", attachments=still(store)))
     assert "生图渠道" in asked["payload"]["summary"]
     world.images.chosen = MINE
     monkeypatch.setattr(designing, "ask_once", lambda *a, **k: pytest.fail("the design is there already"))
@@ -997,7 +1023,7 @@ def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textu
     assert "生图渠道" not in str(run["output"]["digest"]["notices"]), "what was put right is not reported any more"
 
 
-def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, monkeypatch, simulated):
+def test_finished_pictures_stay_when_another_channel_goes_on(runtime, store, world, monkeypatch, simulated):
     world.graph, asked, world.images.chosen = signs(3), [], None
 
     def image(prompt, task):
@@ -1007,7 +1033,7 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, mon
         return png()
 
     world.image = image
-    run_id = start(runtime)
+    run_id = start(runtime, attachments=still(store))
     assert wait(runtime, run_id)["status"] == "failed" and not asked
     for channel in (MINE, FLOW):
         world.images.chosen = channel
@@ -1026,7 +1052,7 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, mon
     ("agent", MINE, Problem(502, "not signed in")),
     ("agent", "agent", Cancelled()),  # stopped while the agent was drawing
 ])
-def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
+def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, store, world, monkeypatch, first, then, wrong):
     world.graph, channel, asked = textured(), [None], []
 
     def draw(*_, **__):
@@ -1044,7 +1070,7 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
     world.image = draw
     monkeypatch.setattr(agent_pictures, "picture", draw)
     monkeypatch.setattr(work, "drawing_program", program)
-    run_id = start(runtime)
+    run_id = start(runtime, attachments=still(store))
     assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
     channel[0] = first
     runtime.recover(run_id)
@@ -1081,9 +1107,9 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
     assert fetched == [f"https://pictures.example.invalid/{number}.png" for number in (1, 2)]
 
 
-def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, world, monkeypatch):
+def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, store, world, monkeypatch):
     world.graph, world.images.chosen = textured(), None
-    run_id = start(runtime, "every")
+    run_id = start(runtime, "every", attachments=still(store))
     pending(runtime, run_id)
     world.images.chosen = MINE
 
@@ -1497,7 +1523,7 @@ def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runti
 # ------------------------------------------------------------------------------------------------------------- textures
 def test_only_missing_and_rejected_textures_are_drawn(runtime, world):
     world.graph = textured()
-    answers = iter([{"action": "approve"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
+    answers = iter([{"action": "approve"}, {"action": "approve"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
                     {"action": "approve"}, {"action": "revise", "note": "slower"}, {"action": "approve"}, {"action": "approve"},
                     {"action": "approve"}])
     run, _ = drive(runtime, start(runtime, "every"), lambda request: next(answers))
@@ -1577,6 +1603,7 @@ def test_an_answer_that_cannot_be_carried_out_leaves_the_question_open(runtime, 
     world.graph = textured()
     run_id = start(runtime, "every", policy={"mode": "every", "maxRework": 0})
     refused = {
+        "concept": [{"action": "revise"}, {"action": "revise", "itemDecisions": {"9": {"accept": False, "note": "x"}}}],
         "design": [{"action": "revise"}],
         "textures": [{"action": "revise"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False}}},
                      {"action": "revise", "itemDecisions": {"other": {"accept": False, "note": "x"}}}],
@@ -1599,7 +1626,7 @@ def test_an_answer_that_cannot_be_carried_out_leaves_the_question_open(runtime, 
 
 def test_words_from_the_box_are_about_the_pictures_that_are_sent_back(runtime, world):
     world.graph = textured()
-    answers = iter([{"action": "approve"}, {"action": "revise", "note": "less contrast", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
+    answers = iter([{"action": "approve"}, {"action": "approve"}, {"action": "revise", "note": "less contrast", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
                     {"action": "revise", "note": "rounder", "itemDecisions": {"sign": {"accept": True}}}])
     run, _ = drive(runtime, start(runtime, "every"), lambda request: next(answers, {"action": "approve"}))
     assert run["status"] == "completed" and len(world.drawn) == 3, run["error"]
@@ -1607,9 +1634,9 @@ def test_words_from_the_box_are_about_the_pictures_that_are_sent_back(runtime, w
 
 
 def test_a_person_gets_another_round_whatever_the_limit(runtime, world):
-    answers = iter([{"action": "revise", "note": "slower"}, {"action": "revise", "itemDecisions": {"moments": {"note": "longer"}}}])
+    answers = iter([{"action": "approve"}, {"action": "revise", "note": "slower"}, {"action": "revise", "itemDecisions": {"moments": {"note": "longer"}}}])
     run, asked = drive(runtime, start(runtime, policy={"mode": "key", "maxRework": 0}), lambda request: next(answers, {"action": "retain"}))
-    assert run["status"] == "completed" and len(asked) == len(world.questions) == 3, run["error"]
+    assert run["status"] == "completed" and len(asked) == 1 + len(world.questions) == 4, run["error"]
     assert "slower" in world.questions[1] and "- moments: longer" in world.questions[2]
     assert run["output"]["digest"]["draft"] and not run["output"]["digest"]["passed"]
 
@@ -1632,7 +1659,7 @@ def test_an_effect_nobody_can_see_is_never_delivered(runtime, store, world):
     assert run["status"] == "completed" and not run["output"]["digest"]["passed"]
     assert library.finished(store, runtime.records, None) == {"items": [], "missing": 0}
     run_id = start(runtime, "key")
-    item = pending(runtime, run_id)
+    item = after_the_drawing(runtime, run_id)
     assert "approve" not in {o["action"] for o in item["payload"]["options"]}
     with pytest.raises(Problem):
         runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
@@ -1867,8 +1894,8 @@ def test_refusal_to_check_does_not_count_as_success(runtime, store, world, monke
     assert run["status"] == "failed" and "referenceChecks" in run["error"]
 
 
-@pytest.mark.parametrize("mode, stops", [("auto", []), ("key", ["component_confirm"] * 2 + ["confirm"]),
-                                         ("every", ["component_confirm"] * 2 + ["component_design"] * 2 + ["confirm", "design"])])
+@pytest.mark.parametrize("mode, stops", [("auto", []), ("key", ["concept"] + ["component_confirm"] * 2 + ["confirm"]),
+                                         ("every", ["concept"] + ["component_confirm"] * 2 + ["component_design"] * 2 + ["confirm", "design"])])
 def test_a_component_stops_where_a_whole_effect_does_and_is_changed_by_itself(runtime, world, monkeypatch, mode, stops):
     shield, ids, asked = fixture("shield"), ["left", "right"], []
     contract = dict(title="Combined", category=CATEGORY, design=shield["design"], outputs=[],
@@ -1989,3 +2016,117 @@ def test_a_component_that_is_delivered_alone_has_to_work_alone():
     assert design._joined({second: "one"}, graph, made_of) == []
     assert [one.path for wrong in ({}, {second: "other"}, {second: "one", first: "one"}) for one in design._joined(wrong, graph, made_of)] == [
         "components", f"components.{second}", "components"]
+
+
+# ------------------------------------------------------------------------------------------------- drawn before the design
+MOMENTS, DRAW = concept.moments, concept.draw
+
+
+@pytest.fixture
+def drawn_first(world, monkeypatch):
+    """The step itself, with somebody who says what is drawn and somebody who draws."""
+    design, texture = world.model, world.image
+
+    def model(ctx, instruction, **options):
+        if "Say which pictures are drawn" not in instruction:
+            return design(ctx, instruction, **options)
+        world.planned.append(instruction)
+        return {"pictures": copy.deepcopy(world.moments)}
+
+    def image(prompt, task):
+        if not task.startswith("vfx-concept:"):
+            return texture(prompt, task)
+        world.sketched.append((prompt, task))
+        return png(150 + len(world.sketched))
+
+    monkeypatch.setattr(concept, "moments", MOMENTS)
+    monkeypatch.setattr(concept, "draw", DRAW)
+    monkeypatch.setattr(designing, "ask_once", model)
+    monkeypatch.setattr(world, "image", image)
+    return world
+
+
+def test_words_alone_are_drawn_first_and_a_person_looks_before_anything_is_designed(runtime, store, world, drawn_first):
+    world.moments = [{"seconds": 0.4, "prompt": "it is strongest"}, {"seconds": 0.1, "prompt": "it begins"}, {"seconds": 0.8, "prompt": "it ends"}]
+    ident = start(runtime, mode="key")
+    asked = pending(runtime, ident)["payload"]
+    assert asked["title"] == "效果图" and not world.questions and [item["meta"]["description"] for item in asked["items"]] == ["it begins", "it is strongest", "it ends"]
+    assert len({Path(item["imagePath"]).read_bytes() for item in asked["items"]}) == 3
+    # The one the model named first is drawn by itself, the others see it; a person sees them as the effect goes.
+    drawn = {prompt.partition(" The picture")[0]: [colour(one) for one in shown] for prompt, shown in world.images.shown}
+    first = colour(png(151))
+    assert drawn["it is strongest"] == [] and drawn["it begins"] == drawn["it ends"] == [first]
+    run, rest = drive(runtime, ident)
+    assert run["status"] == "completed" and [one["title"] for one in rest] == ["效果图", "效果确认"], run["error"]
+    # The design sees each of them with its second. It has not to hold itself against them by numbers.
+    (question,), (files,) = world.questions, world.files
+    labels = [label for label in json.loads(question.rpartition("\n")[2])["pictures"].values()]
+    assert [label.partition(",")[0] for label in labels] == ["REFERENCE 1", "REFERENCE 2", "REFERENCE 3"]
+    assert ["0.1 s" in labels[0], "0.4 s" in labels[1], "0.8 s" in labels[2]] == [True] * 3 and len(files) == 3
+    assert '"referenceChecks"' not in question and "stills" not in json.loads(question.rpartition("\n")[2])
+
+
+def test_only_the_pictures_a_person_sends_back_are_drawn_anew_after_their_words(runtime, store, world, drawn_first):
+    world.moments = [{"seconds": 0.1, "prompt": "it begins"}, {"seconds": 0.4, "prompt": "it is strongest"}]
+    ident, rounds = start(runtime, mode="key"), []
+
+    def decide(request):
+        if request["title"] != "效果图":
+            return {"action": "approve"}
+        rounds.append([Path(item["imagePath"]).read_bytes() for item in request["items"]])
+        return {"action": "approve"} if len(rounds) == 2 else {"action": "revise", "itemDecisions": {"2": {"accept": False, "note": "thinner at the end"}}}
+
+    run, _ = drive(runtime, ident, decide)
+    assert run["status"] == "completed" and len(world.planned) == 1 and len(world.sketched) == 3, run["error"]
+    (before, after), again = rounds, world.images.shown[2]
+    assert before[0] == after[0] and before[1] != after[1]
+    assert again[0].startswith("it is strongest") and "thinner at the end" in again[0] and again[1] == before
+    assert after[1] in world.files[0].values() and before[1] not in world.files[0].values()
+    # What was asked for there also holds in the rounds that follow.
+    assert state_of(runtime, ident)["wishes"] == [{"words": "thinner at the end", "after": 0}]
+
+
+def test_sending_pictures_back_without_a_word_is_refused_and_asked_again(runtime, store, world, drawn_first):
+    ident = start(runtime, mode="key")
+    asked = pending(runtime, ident)
+    with pytest.raises(Problem, match="请写下要改什么"):
+        runtime.resume(ident, {"interruptId": asked["interrupt_id"], "action": "revise"}, "in_app")
+    assert len(world.sketched) == 1 and drive(runtime, ident)[0]["status"] == "completed"
+
+
+def test_without_a_person_the_drawn_pictures_are_gone_by_at_once(runtime, store, world, drawn_first):
+    run, asked = drive(runtime, start(runtime))
+    assert run["status"] == "completed" and not asked and len(world.sketched) == 1 and len(world.files[0]) == 1, run["error"]
+
+
+@pytest.mark.parametrize("given", ["picture", "video", "design"])
+def test_who_shows_what_is_wanted_gets_nothing_drawn(runtime, store, world, drawn_first, given):
+    more = {"picture": lambda: {"attachments": still(store)}, "video": lambda: {"attachments": clip(store)},
+            "design": lambda: {"graph": fixture(), "name": "Mine", "category": CATEGORY}}[given]()
+    run, _ = drive(runtime, start(runtime, **more, policy={"mode": "auto", "maxRework": 0}))
+    assert run["status"] in ("completed", "failed") and not world.planned and not world.sketched
+
+
+def test_without_anybody_who_draws_the_run_stops_before_it_asks_and_goes_on_later(runtime, store, world, drawn_first):
+    chosen, world.images.chosen = world.images.chosen, None
+    ident = start(runtime)
+    run = wait(runtime, ident)
+    assert run["status"] == "failed" and "只有文字时要先画出效果图" in str(run["error"]) and not world.planned and not world.questions
+    world.images.chosen = chosen
+    runtime.recover(ident)
+    assert drive(runtime, ident)[0]["status"] == "completed" and len(world.sketched) == 1
+
+
+@pytest.mark.parametrize("answer, wrong", [
+    ([], "pictures"), ([{"seconds": -1, "prompt": "a"}], "pictures[0].seconds"), ([{"seconds": 0, "prompt": " "}], "pictures[0].prompt"),
+    ([{"seconds": 0, "prompt": "a", "style": "b"}], "pictures[0]")])
+def test_a_plan_of_pictures_that_cannot_be_drawn_goes_back(answer, wrong):
+    assert [one.path for one in concept._checked({"pictures": answer})[1]] == [wrong]
+
+
+def test_whoever_plans_and_paints_hears_what_the_pictures_are_for_and_nothing_about_their_looks(runtime, store, world, drawn_first):
+    drive(runtime, start(runtime, color="#33ccff"))
+    (plan,), (painted, _) = world.planned, world.images.shown[0]
+    assert '"mainColour":"#33ccff"' in plan and painted.startswith("how it looks ")
+    for said in (plan.partition("# Task")[0], painted):
+        assert not re.search(r"\b(should|centred|centered|dramatic|cinematic|beautiful|style|background|avoid|at least|at most|typical)\b", said, re.I), said

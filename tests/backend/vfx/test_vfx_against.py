@@ -103,13 +103,6 @@ def test_a_share_of_the_time_is_what_one_of_several_films_has(tmp_path, monkeypa
     assert half < 0.75 * whole
 
 
-def test_people_who_show_the_size_are_in_no_picture_that_is_counted_or_marked(tmp_path, monkeypatch):
-    fast, _, _ = held(tmp_path, monkeypatch, 0.02)
-    without = {size for _, size, options in fast.shots if options.get("figures") == ()}
-    assert {max(size) for size in without} == {against.movement.WIDE, against.LARGE}
-    assert not any(max(size) in (against.movement.WIDE, against.LARGE) and options.get("figures") != () for _, size, options in fast.shots)
-
-
 @pytest.mark.parametrize("film, known, wanted", [
     ([30, 30, 200, 210, 220, 180, 170, 160, 150, 140], None, 30),  # an effect lights the place up most of the time
     ([0, 80, 80, 80, 80, 80, 80, 80, 80, 80], None, 80),  # it is cut to black for a moment

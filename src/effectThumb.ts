@@ -68,7 +68,7 @@ function roomOf(change: Float32Array, columns: number, eye: number[], target: nu
 async function draw(graph: VfxGraph, color: string): Promise<EffectPicture> {
   const bytes = await compiledEffect(graph, color);
   const canvas = document.createElement("canvas");
-  const stage = createEffectStage(canvas, daemonGas, { figures: [], eye: [0, 2, 6], target: [0, 1, 0], fov: 40, daylight: 0.35, reach: 9, fps: 30 });
+  const stage = createEffectStage(canvas, daemonGas, { eye: [0, 2, 6], target: [0, 1, 0], fov: 40, reach: 9, fps: 30 });
   try {
     const player = await stage.addEffect(bytes, { id: "effect", x: 0, y: 0, z: 0, rotation: 0, scale: 1, startFrame: 0, intensity: 1, visible: true });
     const [wide, tall] = player.header!.extent;

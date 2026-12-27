@@ -3291,5 +3291,21 @@
   "一共做了 {count} 版，留下第 {kept} 版": "Liczba wykonanych wersji: {count}. Zachowano wersję {kept}",
   "回到第 {number} 版": "Wróć do wersji {number}",
   "现在这一版没有输给更早的版本，不用回去": "Ta wersja nie przegrała z żadną wcześniejszą, więc nie ma do czego wracać",
-  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": "Zmian łącznie: {count}, niezachowanych: {left}. Z nimi obraz gorzej spełniał ustalone kontrole"
+  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": "Zmian łącznie: {count}, niezachowanych: {left}. Z nimi obraz gorzej spełniał ustalone kontrole",
+  "共 {n} 张。特效的形状、质感、明暗和颜色都照这些图来做，贴图也可以照着画。哪张不对就打回，写下要改什么": "Razem {n}. Kształt, materiał, światło i cień oraz kolor efektu powstają według tych obrazów, można też według nich malować tekstury. Odeślij ten, który się nie zgadza, i napisz, co zmienić",
+  "几个关键时刻的效果图": "Obrazy kluczowych momentów",
+  "只有文字时要先画出效果图，现在画不了：{reason} 也可以带上一张参考图重新发送": "Gdy jest tylko tekst, efekt najpierw się rysuje, a teraz to niemożliwe: {reason} Możesz też wysłać prośbę ponownie z obrazem referencyjnym",
+  "当前通道看不了视频，改为逐个时刻把画面交给模型复核": "Obecny kanał nie potrafi oglądać filmów, więc model sprawdza obraz moment po momencie",
+  "按文字、参考图或参考视频设计分层特效，只有文字时先画出效果图；或在选中的特效上修改；确认效果后入库，需要时导出引擎包": "Projektuje efekt z warstw według tekstu, obrazów lub filmu referencyjnego, a gdy jest tylko tekst, najpierw go rysuje; albo zmienia zaznaczony efekt; po potwierdzeniu trafia do biblioteki, w razie potrzeby z pakietami dla silników",
+  "效果图": "Obrazy koncepcyjne",
+  "模型逐个时刻复核未通过": "Model sprawdził moment po momencie i nie zatwierdził",
+  "模型逐个时刻复核通过": "Model sprawdził moment po momencie i zatwierdził",
+  "正在决定画哪几张效果图": "Wybieranie obrazów koncepcyjnych do narysowania",
+  "正在画效果图：第 {seconds} 秒": "Rysowanie obrazu koncepcyjnego: {seconds} s",
+  "照这些图来做": "Zrób według nich",
+  "画效果图": "Narysuj obrazy koncepcyjne",
+  "第 {seconds} 秒": "{seconds} s",
+  "贴图铺在什么上面要从 {allowed} 里选一种或几种，现在是 {value}": "To, na czym leży tekstura, musi być jednym lub kilkoma z {allowed}; teraz jest {value}",
+  "重新画效果图": "Narysuj obrazy koncepcyjne od nowa",
+  "重画打回的效果图": "Narysuj ponownie odesłane"
 }

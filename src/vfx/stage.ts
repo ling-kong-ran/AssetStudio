@@ -2,18 +2,14 @@ import * as THREE from "three";
 import { createContent, throwCamera } from "../scene/picture/content";
 import type { GasSource } from "./gas";
 import { createEffectOutput } from "./output";
-import { CLOTH, readSceneLight, type EffectView } from "./player";
+import { readSceneLight, type EffectView } from "./player";
 
 export type StageOptions = {
-  // Stand-ins as tall as a person, at these places on the ground, so that light, size and shadow can be judged, and their shape, which
-  // is not needed without them.
-  figures: [number, number][];
-  person?: THREE.BufferGeometry;
   eye: [number, number, number];
   target: [number, number, number];
   fov: number;
-  // 0 is night, 1 a bright studio, -1 has no light at all.
-  daylight: number;
+  // From 0 at night to 1 at noon; NEUTRAL when nobody says.
+  daylight?: number;
   // Of the frames that are asked for, and of the start frames of actors and effects.
   fps: number;
   // Metres around the middle that have shadows; the ground loses itself behind them.
@@ -39,6 +35,18 @@ function surroundings(renderer: THREE.WebGLRenderer) {
   return { light, mean: above.add(below).multiplyScalar(0.5) };
 }
 
+/** Squares, light and dark in turn: `across` and `up` of them on a picture that lies over something once. */
+function squares(across: number, up: number) {
+  const picture = new THREE.DataTexture(new Uint8Array([40, 40, 40, 255, 215, 215, 215, 255, 215, 215, 215, 255, 40, 40, 40, 255]), 2, 2);
+  picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
+  picture.repeat.set(across / 2, up / 2);
+  picture.needsUpdate = true;
+  return picture;
+}
+
+/** The light in which an effect is looked at for itself: what shines and what only takes light can both be seen. */
+export const NEUTRAL = 0.35;
+
 /** A plain place to look at effects and characters: ground, stand-ins, a key light and the workshop's picture output. Pictures of
  * whole scenes are taken by scene/picture/stills.ts. */
 export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, options: StageOptions) {
@@ -49,10 +57,12 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   const background = new THREE.Color();
   scene.background = background;
   scene.fog = new THREE.Fog(background, options.reach * 1.55, options.reach * 5.1);
+  const wide = options.reach * 22;
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(options.reach * 22, options.reach * 22).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(wide, wide).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92 }),
   );
+  const tiles = squares(wide * 4, wide * 4), wall = squares(48, 27);
   ground.receiveShadow = true;
   scene.add(ground);
   const key = new THREE.DirectionalLight(0xdfe8ff);
@@ -75,25 +85,14 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     scene.environmentIntensity = (left * (0.12 + 1.1 * day)) / Math.PI;
     around.copy(sky.mean).multiplyScalar(scene.environmentIntensity);
   }
-  light(options.daylight);
-  const cloth = new THREE.MeshStandardMaterial(CLOTH);
-  const figures = options.figures.map(() => {
-    if (!options.person) throw new Error("Figures without a shape");
-    const one = new THREE.Mesh(options.person, cloth);
-    one.castShadow = one.receiveShadow = true;
-    return one;
-  });
-  if (figures.length) scene.add(...figures);
-  /** Where the figures of the options stand. Those that are left over are not shown. */
-  function place(places: [number, number][]) {
-    if (places.length > figures.length) throw new Error(`${places.length} places for ${figures.length} figures`);
-    figures.forEach((one, i) => (one.visible = i < places.length));
-    places.forEach(([x, z], i) => {
-      figures[i].position.set(x, 0, z);
-      figures[i].lookAt(0, 0, 0);
-    });
+  light(options.daylight ?? NEUTRAL);
+  /** Whether squares are on the ground and behind it. What only bends the picture of what is behind it is not seen before a plain place. */
+  function rule(on: boolean) {
+    scene.background = on ? wall : background;
+    if ((ground.material.map !== null) === on) return;
+    ground.material.map = on ? tiles : null;
+    ground.material.needsUpdate = true;
   }
-  place(options.figures);
   const camera = new THREE.PerspectiveCamera(options.fov, 1, 0.05, options.reach * 22);
   const output = createEffectOutput(renderer);
   const target = new THREE.Vector3(...options.target), eye = new THREE.Vector3(...options.eye);
@@ -102,7 +101,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     renderer,
     camera,
     light,
-    place,
+    rule,
     addEffect: content.addEffect,
     changeEffect: content.changeEffect,
     addActor: content.addActor,
@@ -130,6 +129,8 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     dispose() {
       content.dispose();
       sky.light.dispose();
+      tiles.dispose();
+      wall.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

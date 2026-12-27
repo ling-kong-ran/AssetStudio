@@ -176,7 +176,7 @@ def test_what_the_places_do_to_the_picture(page_browser):
         design(dict(hub=hub, tip=turning(0)), ribbon(dict(type="wake", seconds=0.25), id="swept", heldBy=["hub", "tip"]), loop=True),
         design(dict(hub=hub, tip=turning(90)), ribbon(dict(type="wake", seconds=0.25), id="other", heldBy=["hub", "tip"]), loop=True),
     ]
-    with stage.stage(effects=[stage.Effect(compile_design(e).pack()) for e in effects], eye=(0, 0, 5), target=(0, 0, 0)) as shot:
+    with stage.stage(effects=[stage.Effect(compile_design(e).pack()) for e in effects], eye=(0, 0, 5), target=(0, 0, 0), daylight=0) as shot:
         see = lambda only, frame=15: np.asarray(Image.open(io.BytesIO(shot(frame, 480, 270, only=only))).convert("L"), float)
         empty = see("held", 2000) * 0 + see("none")
         free, held = see("free"), see("held")

@@ -55,10 +55,15 @@ def check_target(target):
         raise Problem(422, tr("不支持的引擎 {target}，可用 {names}", target=target, names="、".join(TARGETS)), code="VFX_TARGET")
 
 
+def unported(graph) -> list[str]:
+    """The ids of the layers that the players in the engines do not have yet: those on a model of the game. Goes when the players can show them."""
+    return [layer["id"] for layer in graph["layers"] if layer.get("visible", True) and body_of(layer) is not None]
+
+
 def check_ported(graph):
-    """Refuses a design with layers on a model of the game: the players in the engines do not have them yet. Asked before the export is
-    authorized, and again by `_effect`, so that nothing leaves incomplete. Goes when the players can show them."""
-    names = [layer["name"] for layer in graph["layers"] if layer.get("visible", True) and body_of(layer) is not None]
+    """Refuses a design with such layers. Asked before the export is authorized, and again by `_effect`, so that nothing leaves incomplete."""
+    missing = set(unported(graph))
+    names = [layer["name"] for layer in graph["layers"] if layer["id"] in missing]
     if names:
         raise Problem(422, tr("还不能导出到游戏引擎：图层 {names} 在外部模型的表面上，引擎里的播放器还不支持。先隐藏或删掉这些图层再导出。", names="、".join(names)), code="VFX_ON_BODY")
 

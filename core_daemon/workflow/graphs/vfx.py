@@ -1,4 +1,4 @@
-"""The effects workshop: design an effect from words, pictures and videos, as a whole or in components that are made at the same
+"""The effects workshop: draw what words alone ask for, design an effect after words, pictures and videos, as a whole or in components that are made at the same
 time and joined, or change the design of the marked one, make its textures and gas, look at it in the workshop's own player, let a
 person confirm or change it, then deliver it as a file and as engine packages, or put it back where the marked one stands. A request
 about effects as they stand in the scene goes to an agent with the tools of the workshop."""
@@ -18,8 +18,8 @@ from ..types import END, GraphSpec, NodeSpec, State, WorkflowDefinition
 from ..vfx_steps import steps
 from ..vfx_steps.state import VfxState
 
-KEY_STOPS = frozenset({"confirm", "check", "component_confirm"})
-EVERY_STOPS = frozenset({"design", "textures", "confirm", "check", "component_design", "component_textures", "component_confirm"})
+KEY_STOPS = frozenset({"concept", "confirm", "check", "component_confirm"})
+EVERY_STOPS = frozenset({"concept", "design", "textures", "confirm", "check", "component_design", "component_textures", "component_confirm"})
 INPUT = frozenset({"prompt", "context", "graph", "originPreset", "color", "name", "category", "engines", "attachments", "cli", "cliModel", "referenceChecks", "assembly", "profile"})
 WORKED_OUT = frozenset({"attachments", "pictures", "referencesPath", "textures", "effect", "sealed", "plan"})
 CONTEXT = frozenset({"itemId", "itemName", "frame", "layerId"})
@@ -29,6 +29,9 @@ NEW_ONLY = ("graph", "originPreset", "color", "name", "category", "referenceChec
 NODES = (
     NodeSpec(id="open_effect", label=tr("读取选中的特效"), stage="design", fn=steps.open_effect, next="design", route=steps.route, routes=("make",),
              when=("change",), saves=tr("选中的特效现在的方案"), redo=tr("重新读取"), writes=("effect", "graph", "sealed", "textures", "stood")),
+    NodeSpec(id="concept", label=tr("画效果图"), stage="design", by="ai", fn=steps.concept, next="design", routes=("concept", "split"), when=("new",),
+             saves=tr("几个关键时刻的效果图"), redo=tr("重新画效果图"), review=steps.review_concept, judge=steps.judge_concept,
+             apply=steps.apply_concept, route=steps.route, validate_decision=steps.validate_concept, writes=("concept", "pictures")),
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design", "make"), when=("new", "change"),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
@@ -201,15 +204,15 @@ def _handed_over(given: dict[str, Any]) -> bool:
 def _first(state: State) -> str | None:
     if state.get("context"):
         return "open_effect"
-    if state.get("assembly"):
+    if state.get("assembly") and state.get("pictures"):
         return "split"
-    return "textures" if _handed_over(state) else None
+    return "textures" if _handed_over(state) else None if state.get("pictures") else "concept"
 
 
 registry.register(WorkflowDefinition(
     id="vfx.standard", domain="vfx", target="itemId", delivers=_handed_over,
-    label=tr("制作特效"), summary=tr("按文字、参考图或参考视频设计分层特效，或在选中的特效上修改；确认效果后入库，需要时导出引擎包"),
-    version=5, input_since=3,  # a change had a workflow of its own before 3
+    label=tr("制作特效"), summary=tr("按文字、参考图或参考视频设计分层特效，只有文字时先画出效果图；或在选中的特效上修改；确认效果后入库，需要时导出引擎包"),
+    version=6, input_since=3,  # a change had a workflow of its own before 3
     rework="again.effect_look",
     options={"profile": steps.schema.words(steps.schema.PROFILE, 1), "assembly": steps.schema.ASSEMBLY, "referenceChecks": steps.schema.words(steps.schema.STILL_CHECKS, 1),
              "engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
@@ -218,7 +221,7 @@ registry.register(WorkflowDefinition(
     graphs={"component": GraphSpec(name="component", state=VfxState, entry="component_design", nodes=COMPONENT,
                                    parent_node="wait_components", output=steps.component_output),
             "main": GraphSpec(name="main", state=VfxState, entry="design", nodes=(*NODES, *ASSEMBLY),
-                              enters=("open_effect", "split", "textures"), enter=_first,
+                              enters=("open_effect", "concept", "split", "textures"), enter=_first,
                               output=lambda state: {"passed": bool(state.get("passed") and state.get("delivered")), "assetId": None})},
     stages=(stages.DESIGN, stages.MAKE, stages.LOOK, stages.DELIVER), key_stops=KEY_STOPS, every_stops=EVERY_STOPS, prepare=prepare, digest=digest,
     on_delete=inputs.drop_films, inactive_graphs=lambda state: frozenset() if state.get("assembly") else frozenset({"component"})))

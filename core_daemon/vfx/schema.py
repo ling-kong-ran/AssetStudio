@@ -79,7 +79,9 @@ MASKS = {
     "image": dict(
         texture=ref("texture", "name of a texture of this design", (
             "a texture of this design, painted by an image model; brightness times alpha is the pattern. Use it wherever the pattern has "
-            "a drawing of its own; the other types are bare geometry")),
+            "a drawing of its own; the other types are bare geometry. Whoever paints it is told what kind of layer "
+            "it is for and how it lies on that: a sprite and a surface show the square as it is, a streak flies towards its upper border, a ribbon, a "
+            "solid and a body are covered from border to border")),
         grid=vector(1, 16, 2, "columns and rows of a flipbook, [1, 1] is a single picture"),
         cycles=number(0, 60, "how often the flipbook plays over the life"),
     ),
@@ -93,17 +95,17 @@ REFERENCE = dict(
     flat=flag("true: what is seen there lies on the ground and is straightened to how it looks from above, which only a video with a `view` allows"),
 )
 TEXTURE = dict(
-    prompt=text(None, "what the picture shows, white on black"),
+    prompt=text(None, "what the picture shows, white on black, and how it lies in the square: how much of it is filled, what reaches the borders and what stays clear of them. Nobody else decides that"),
     reference=group(REFERENCE, "the place of a reference that shows this pattern: it is cut out, and the pattern is painted after it",
                     optional=True),
 )
 MASK = variant(MASKS, called="MASK", help="outline and structure, a square picture whose centre is the layer's centre")
 NOISES = ("clouds", "cells", "streaks", "veins")
 LOOK = dict(
-    blend=choice(("add", "mix", "lit", "refract"), "add emits light, mix covers what is behind it, lit is an opaque body shaded by the scene lights, refract bends the picture behind it, and a `glow` of 1 moves it by up to a tenth of a metre"),
+    blend=choice(("add", "mix", "lit", "refract"), "add emits light, mix covers what is behind it and shows its colours in its own `glow` alone, whatever light there is, lit is a surface with a side towards the light and one away from it, refract bends the picture behind it, and a `glow` of 1 moves it by up to a tenth of a metre"),
     color=gradient("colours from 0 to 1"),
     colorBy=choice(("life", "value", "along"), "what runs through the colours: age, brightness of the pattern, or distance along the shape"),
-    glow=curve(0, 60, "brightness multiplier, 1 is a white sheet of paper; more burns out towards white but does not spread, a halo needs a layer of its own"),
+    glow=curve(0, 60, "brightness of its own, 1 is a white sheet of paper; without it add and refract are nothing and mix is black, lit is seen by the light of the scene as well; more burns out towards white but does not spread, a halo needs a layer of its own"),
     opacity=curve(0, 1, "opacity"),
     mask=MASK,
     noise=group(dict(
@@ -287,10 +289,12 @@ KINDS = {
             "the line between them has swept. Any other path needs two: its first and last point are carried to them and the rest keeps "
             "its shape between them. `position` is then an offset from the points; for a path other than wake its x lies across the line, "
             "y up and z along it, `rotation` may only roll it around the line, and ring or scatter copies stand around the line")),
-        width=curve(0, 30, "width along the ribbon, required except for a wake held by two points, whose width is their distance", "m", optional=True),
+        width=curve(0, 30, "width along the ribbon, from the start of its path at 0 to its end at 1; of a wake 0 is the oldest place and 1 where it is now. Required except for a wake held by two points, whose width is their distance", "m", optional=True),
         tile=number(0.01, 100, "length of ribbon one picture covers before it repeats; without it one picture is stretched over the whole ribbon. Not for a wake without heldBy", "m", optional=True),
         facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path, or for a wake stands along the layer's own X axis; flat for a wake held by one point lies level, and one held by two is always flat"),
-        look=group(LOOK, "appearance, the picture runs along the ribbon"),
+        look=group(LOOK, "appearance. The pattern runs along the ribbon, and so does `colorBy` along, from the same start. A texture lies on it unrolled: its left border "
+                         "where the path starts, its right border where it ends, its upper border on the outer side of a flat arc, at the second point of a wake "
+                         "held by two, on the +X side of a flat wake, and otherwise on the left of the way. The path bends it, so the texture itself is straight"),
     ),
     "surface": dict(
         source=SOURCE,
@@ -333,8 +337,8 @@ KINDS = {
         ), "gas that emits light", optional=True),
         scattering=group(dict(
             color=gradient("colour over the layer's life"),
-            density=curve(0, 80, "opacity per metre"),
-            roughness=number(0.02, 1, "gives a dense fluid a closed surface that mirrors lamps and surroundings: 0.05 sharply, 0.5 dull. Without it the fluid has none and only gets denser", optional=True),
+            density=curve(0, 80, "opacity per metre of full fluid: at 1 a third of what is behind comes through one metre, at 10 through ten centimetres"),
+            roughness=number(0.02, 1, "gives the fluid a closed surface that mirrors lamps and surroundings and bends what is seen through it, 0.05 sharply, 0.5 dull; `density` alone says how much is seen through it. Without it the fluid has no surface", optional=True),
         ), "gas that catches light", optional=True),
     ),
     "light": dict(

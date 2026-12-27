@@ -44,10 +44,13 @@ class PlanBody(RequestBody):
 
 
 class TextureBody(RequestBody):
-    """`attachments`: uploaded pictures and videos that show what is wanted. `soFar`: the picture that the new one is to replace, as a data URL."""
+    """`layers`: the layers of a design that use the texture `name`, whoever paints is told what it is laid on; without
+    them it is shown as it is, as on sprites and surfaces. `attachments`: uploaded pictures and videos that show what is wanted. `soFar`: the picture that the new one is
+    to replace, as a data URL."""
 
     prompt: str
-    grid: list[int] | None = Field(default=None, min_length=2, max_length=2)
+    name: str = ""
+    layers: list[dict[str, Any]] = Field(default_factory=list)
     attachments: list[dict[str, Any]] | None = None
     soFar: str | None = None
 
@@ -271,7 +274,8 @@ async def send_to_project(target: str, body: SendBody, request: Request) -> dict
 @router.post("/vfx/textures/generate")
 async def generate_texture(body: TextureBody, request: Request) -> dict[str, Any]:
     so_far = None if body.soFar is None else vfx_textures.decode_image_base64(body.soFar)
-    texture = await run_in_threadpool(vfx_textures.generate_vfx_texture, request.app.state.store, prompt=body.prompt, grid=body.grid,
+    grid, on = vfx_textures.asked_of(body.layers, body.name) if body.layers else ([1, 1], [vfx_textures.CARD])
+    texture = await run_in_threadpool(vfx_textures.generate_vfx_texture, request.app.state.store, prompt=body.prompt, grid=grid, on=on,
                                       attachments=body.attachments, so_far=so_far)
     return {k: v for k, v in texture.items() if k != "path"}
 

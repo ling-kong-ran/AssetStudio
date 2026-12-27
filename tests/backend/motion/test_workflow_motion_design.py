@@ -14,7 +14,7 @@ from limits_fixture import changed as changed_limits
 from motion_designs import design, from_clip
 from places import ROOT
 
-from core_daemon import const, designing, motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production
+from core_daemon import ai, const, designing, motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production
 from core_daemon.motion_design import limit, make
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, PARENT, STANDARD, Motion, inv, mul, read_clip, write_clip
@@ -58,6 +58,7 @@ def model(monkeypatch):
     fake = Model()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(designing, "ask_once", fake)
+    monkeypatch.setattr(ai, "media_types", lambda ctx, **_: frozenset())  # who looks at the finished film: tests/backend/workflow/test_media_review.py
     return fake
 
 

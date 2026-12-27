@@ -490,8 +490,8 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
       setBusy("");
     }
   };
-  const draw = async (prompt: string, soFar?: string) => {
-    const made = await drawTexture(prompt, files.attachments, soFar);
+  const draw = async (name: string, prompt: string, soFar?: string) => {
+    const made = await drawTexture(name, textureUsers(graph, name), prompt, files.attachments, soFar);
     files.clear();
     return made;
   };
@@ -523,7 +523,7 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
                 onChange={(next) => edit((g) => ({ ...g, textures: { ...g.textures, [name]: { ...texture, prompt: next } } }))} />
               <div className="vfx-acts">
                 <button type="button" className="btn btn-quiet has-icon" disabled={drawing || !prompt.trim()} title={paid ? t("原来的图片属于付费特效，不交给画图的模型看") : undefined}
-                  onClick={() => void make(name, () => draw(prompt.trim(), paid ? undefined : texture.url))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
+                  onClick={() => void make(name, () => draw(name, prompt.trim(), paid ? undefined : texture.url))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
                 {upload(name, prompt, t("换成图片"))}
                 <button type="button" className="ibtn cmp" disabled={!!busy || users.length > 0} aria-label={t("删除贴图 {name}", { name })}
                   title={users.length ? t("还有图层依赖它：{names}", { names: users.map((l) => l.name).join(" / ") }) : t("删除")}
@@ -551,7 +551,10 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
           void files.addFiles(Array.from(e.target.files ?? []));
           e.target.value = "";
         }} />
-        <button type="button" className="btn btn-secondary has-icon" disabled={drawing || !words.trim()} onClick={() => void make(fresh(), () => draw(words.trim()))}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
+        <button type="button" className="btn btn-secondary has-icon" disabled={drawing || !words.trim()} onClick={() => {
+          const name = fresh();
+          void make(name, () => draw(name, words.trim()));
+        }}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
         {upload(fresh(), words, t("导入图片"))}
       </div>
       {error && <p className="vfx-error" role="alert">{error}</p>}

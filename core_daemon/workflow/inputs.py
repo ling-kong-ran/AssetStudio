@@ -99,7 +99,8 @@ def _archived(store: Any, sheet: bytes) -> Path:
 def _as_files(store: Any, pictures: list[dict[str, Any]]) -> list[tuple[Path, str]]:
     """The references as files, each with what it is: a still by itself and as large as it is, the moments of a video together."""
     given = designing.references(pictures)
-    single = {one.label: (Path(row["path"]), "a picture the person gave" if row["seconds"] is None
+    single = {one.label: (Path(row["path"]), f"how the work looks {row['at']:g} s after its beginning, drawn before it was made" if "at" in row
+                          else "a picture the person gave" if row["seconds"] is None
                           else f"the moment at {row['seconds']:g} s of a video the person gave") for one, row in zip(given, pictures)}
     shown = designing.shown(given)
     return [(_archived(store, shown.files[name]), f"{len(label)} moments of a video the person gave, one after another, each with its second above it")
@@ -113,8 +114,9 @@ def add_to_question(store: Any, pictures: list[dict[str, Any]] | None, files: di
         name = f"reference_{number}{path.suffix}"
         files[name] = path
         said.append(f"{name} is {what}.")
-    return ("\nThe person gave more pictures with the request. " + " ".join(said) + " They count like the words of the request. Boxes and "
-            "positions in an image never refer to them.") if said else ""
+    drawn = any("at" in row for row in pictures or [])
+    return ("\n" + ("What was asked for was drawn first. " if drawn else "The person gave more pictures with the request. ") + " ".join(said)
+            + " They count like the words of the request. Boxes and positions in an image never refer to them.") if said else ""
 
 
 def add_to_drawing(store: Any, pictures: list[dict[str, Any]] | None, references: list[Path]) -> str:

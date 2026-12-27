@@ -158,7 +158,7 @@ test("付费预设：先确认价格，取消不扣点；确认后按云端价�
   const redraw = editor.getByRole("button", { name: "重画", exact: true });
   await expect(redraw).toHaveAttribute("title", "原来的图片属于付费特效，不交给画图的模型看");
   await redraw.click();
-  await expect.poll(() => asked).toEqual(Array(2).fill({ prompt: "一圈纹样", attachments: [] }));
+  await expect.poll(() => asked).toEqual(Array(2).fill({ name: "texture_1", layers: [], prompt: "一圈纹样", attachments: [] }));
 });
 
 test("离线时说明哪些预设还能用", async ({ page }) => {

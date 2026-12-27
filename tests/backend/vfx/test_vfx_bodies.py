@@ -12,7 +12,7 @@ from scene_fixtures import box, walker
 from vfx_designs import synthetic
 
 from core_daemon.store import Problem
-from core_daemon.vfx import curves, native, particles, schema, stage
+from core_daemon.vfx import curves, design as planning, native, particles, schema, stage
 from core_daemon.vfx.compile import compile_design
 from core_daemon.vfx.schema import SpecError
 
@@ -171,6 +171,14 @@ def test_an_export_to_an_engine_stops_and_names_the_layer():
     native.check_ported(design(ONE, free(), cover(visible=False)))
 
 
+@pytest.mark.parametrize("engines, right", [(["unity"], False), ([], True)])
+def test_a_design_for_an_engine_is_sent_back_at_once_for_what_its_player_cannot_show(engines, right):
+    graph = design(ONE, cover(id="skin", name="第一层"), free())
+    raw = dict(title="x", category=schema.CATEGORIES[0], graph=graph, beats=[dict(phase=graph["design"]["phases"][0]["id"], frame=0, shows="x")])
+    got, wrong = planning._answer(raw, None, None, None, (), (), (), False, 0.0, None, False, None, {"gameEngines": engines})
+    assert (got is not None) == right and [one.path for one in wrong] == ([] if right else ["layers.skin"])
+
+
 # ---------------------------------------------------------------------------------------------- pictures
 SIZE = 480, 360
 
@@ -196,8 +204,8 @@ def test_a_layer_covers_the_moving_body_and_its_pattern_stays_on_it(page_browser
     cells = dict(FLAT, color=[[0, "#000000"], [1, "#ffffff"]], colorBy="value", noise=dict(type="cells", scale=[12, 12], flow=[0, 0], amount=1, warp=0))
     layers = cover(id="plain", length=120), cover(id="cells", length=120, look=cells), leaving(id="stuck", length=120, attached=True, speed=0, life=4, count=400, release=[0, 0])
     effect = stage.Effect(compile_design(design(dict(a=dict(STILL, length=120)), *layers, frames=120)).pack(), bound(a=0))
-    # It goes 1 m along z in a second and turns one arm. The camera goes with it.
-    with stage.stage(effects=[effect], actors=[stage.Actor(walker(), dict(loop=False))], fov=20) as shot:
+    # It goes 1 m along z in a second and turns one arm. The camera goes with it. At night nothing else is bright.
+    with stage.stage(effects=[effect], actors=[stage.Actor(walker(), dict(loop=False))], fov=20, daylight=0) as shot:
         beside = lambda frame: dict(eye=(6, 1.2, frame / 30), target=(0, 0.9, frame / 30))
         early, late = (seen(shot, f, only="cells", **beside(f)) - seen(shot, f, only="none", **beside(f)) for f in (15, 60))
         whole = lit(shot, 15, "plain", **beside(15))
