@@ -133,7 +133,7 @@ def _validate_local_file(raw_path: Any, field: str) -> Path:
 
 
 def _defects(critic: dict[str, Any]) -> str:
-    return " ".join(f"{n}) {d}" for n, d in enumerate(critic.get("defects", [])[:2], 1))
+    return " ".join(f"{n}) {d}" for n, d in enumerate(critic.get("defects", []), 1))
 
 
 def _budget(job: dict[str, Any]) -> str:

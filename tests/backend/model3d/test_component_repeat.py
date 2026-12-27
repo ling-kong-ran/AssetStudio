@@ -22,7 +22,7 @@ def _face(count=0, *, spokes=False, noise=0):
     return np.repeat(gray.clip(0, 255).astype(np.uint8)[:, :, None], 3, axis=2), mask
 
 
-@pytest.mark.parametrize("count, spokes", [(3, True), (24, False)])
+@pytest.mark.parametrize("count, spokes", [(3, True), (24, False), (36, True)])
 def test_repeats_with_noise(count, spokes):
     result = radial_repeat(*_face(count, spokes=spokes, noise=13))
     assert result is not None

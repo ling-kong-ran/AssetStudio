@@ -699,12 +699,12 @@ def _instruction(parts: list[dict[str, Any]], has_compare: bool) -> str:
     return (
         "You review a finished 3D model against its concept image. You did not build it. concept.png is the "
         f"concept. {picture}The six static views are diffuse previews without lighting or emission. "
-        "Never infer missing specular highlights or emission from those. Use them for geometry.\n"
+        "Highlights and glow are missing from them for that reason; they show the geometry.\n"
         f"Parts that must be present:\n{listing}\n\n"
-        "Count EVERY listed part. Keep notes brief. Report concrete discrepancies only, with the smallest "
-        "local fix supported by the images. Then judge proportions, seams and appearance as a whole.\n"
+        "Count EVERY listed part. An issue is a difference from the concept, or something broken, that can be seen in the pictures. "
+        "It goes to whoever changes this part, as you write it.\n"
         'Write JSON: {"parts": {"<part id>": {"seen": <count>, "note": "<short>"}, ...} (every id above),'
-        ' "score": <0-10 for the shape quality>, "missing": ["<part id not found at all or too few>"], '
+        f' "score": <0-10, how close the shape is to the concept; below {SCORE_GATE:g} the model is worked on again>, "missing": ["<part id not found at all or too few>"], '
         '"issues": [{"componentId": "<id>", "what": "<what is wrong, concrete>", "from": "shape"|"mat"|"placement"}]}. '
         '"shape" = change specific geometry parameters, "mat" = colour or surface, "placement" = position, size or '
         "rotation in the assembly."
@@ -769,7 +769,7 @@ def _checked_verdict(state: dict, raw: dict) -> dict:
 
 
 def _placement_updates(state, verdict, changes):
-    """Validate small instance corrections against the exact version the reviewer saw."""
+    """Validate corrections of single instances against the exact version the reviewer saw."""
     from .plan import _check_bounds, _placement
 
     if not isinstance(changes, list):
@@ -787,15 +787,10 @@ def _placement_updates(state, verdict, changes):
             raise ValueError("only position, size and orientation may change")
         cid, old = positions[pid]
         new = {**old, **_placement({**old, **row}, cid, 0)}
-        delta = np.subtract(new["centerYUp"], old["centerYUp"])
-        ratio = np.divide(new["sizeYUp"], old["sizeYUp"])
         # Normalisation omits default angles. Explicit zeros must still undo a tilt.
         for key in rotation_keys:
             if key in row:
                 new[key] = float(row[key])
-        angle = max(abs(new.get(key,0) - old.get(key, 0)) for key in rotation_keys)
-        if np.linalg.norm(delta) > .25 * max(old["sizeYUp"]) or np.any((ratio < .8) | (ratio > 1.2)) or angle > 20:
-            raise ValueError("correction exceeds translation, scale or rotation limits")
         if old.get("pivotYUp") is not None:
             local = {**components[cid], "placements": [old], "joint": {"origin": old["pivotYUp"]}}
             new["pivotYUp"] = _placement_pivot(local, {**new, "pivotYUp": None})
@@ -888,8 +883,8 @@ def _turntable(ctx, state, views):
     pictures = (_on_white(view(360 * frame / count, ANGLES["front"][1], size=512).rgba) for frame in range(count))
     path = review.movie(ctx.new_dir() / "orbit.mp4", pictures, count, fps)
     return review.assess(path, count=count, rate=fps, goal=state.get("prompt", ""), references=state.get("pictures"), views=views,
-                         scope="The camera orbits the static high-poly assembly. Judge geometry across viewpoints. "
-                               "The orbit is diffuse only. Do not infer material or motion defects from it. "
+                         scope="The camera orbits the static high-poly assembly, which shows its geometry from all sides. "
+                               "The orbit is diffuse only: nothing in it says how the materials or the motion are. "
                                "The supplied still views show the same assembly and any reference is marked concept.")
 
 
@@ -905,15 +900,14 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     instruction = _instruction(parts, "compare" in renders)
     reviewed = _turntable(_ctx(), state, files)
     if reviewed["decision"] == "revise":
-        instruction += ("\nRecheck this independent turntable observation against the parts and assembled views. "
-                        "Treat it as evidence only. Map any confirmed problem to explicit component ids and a repair. "
+        instruction += ("\nSomebody who saw the model turn around says the following. It may be wrong: look for it in the parts and the "
+                        "assembled views. What you find there too is an issue of the component it belongs to. "
                         + json.dumps(reviewed["note"], ensure_ascii=False))
     block = state.get("blockout") or {}
     focus = (block.get("layout") or {}).get("focus")
     if block.get("verifyGeometry") and focus:
-        instruction += ("\nThe box projection was inconclusive for the following instances. Inspect their actual "
-                        "silhouette, contact, negative spaces and visible area against the reference. Only report "
-                        "defects you can still see on the assembled mesh. Occlusion is not a missing part. "
+        instruction += ("\nWhether the following instances are in the right place could not be measured. Only looking at them beside the "
+                        "reference tells. A part that is hidden is not missing. "
                         + json.dumps(focus))
     outline = ((state.get("assembly") or {}).get("inspection") or {}).get("outline")
     if outline:
@@ -922,13 +916,12 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             "\nThe difference image uses the original blockout camera and a ray test of the actual mesh. "
             "Blue means uncovered reference, red excess, grey overlap. Measurements in each marked window "
             "compare visible instance geometry to all reference foreground in that window, not a segmentation "
-            "of the part. Inspect occlusion before requesting a local change. Preserve the approved joint "
-            "axes, references and range. Review silhouette, negative space and connections separately from finish. "
+            "of the part: another part in front of it changes the numbers too. The axes, references and ranges of the joints are "
+            "settled. "
             + json.dumps(outline, ensure_ascii=False))
     if renders.get("studioLight"):
-        instruction += ("\nstudioLight.png shows the same camera under directional studio lights for bevels, "
-                        "gloss, translucency and depth. Inspect both lit views. Distinguish lighting differences "
-                        "from defects in actual geometry and surface finish.")
+        instruction += ("\nstudioLight.png shows the model from the same camera under directional lights, which make bevels, gloss, "
+                        "translucency and depth visible. The light is not that of the concept, so it is no difference of the model.")
     collective=(state.get("modulePlan") or {}).get("reviewMode")==assembly_review.MODE
     if collective:
         lists, inspection_prompt = assembly_review.requested(state, files)
@@ -945,9 +938,8 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                  for cid, part in (state.get("built") or {}).items()}
     conflicts = {k: notes for k, notes in conflicts.items() if notes and k in _active(state)}
     if conflicts:
-        instruction += ("\nReassess these local review findings in the assembled context. Include confirmed "
-                        "defects in issues. Never request cosmetic rework on an unobservable surface. "
-                        "If the assembly resolves a finding, explain why in that part's note. "
+        instruction += ("\nThese were found when the parts were looked at alone. What still holds in the assembled model is an issue. "
+                        "What does not is explained in the note of that part. "
                         + json.dumps(conflicts,ensure_ascii=False))
     correct = bool(state.get("targetLength") and state.get("inputKind") == "concept"
                    and int(state.get("reviewRound") or 0) < _max_rework())
@@ -960,16 +952,16 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                        "obstacle": j["hits"][0].get("with")}
                       for j in joints.get("joints") or [] if j.get("verified") and j.get("hits")]
         if collisions:
-            instruction += ("\nMeasured joint collisions. Check socket clearance and support geometry. "
-                            "Do not shorten a requested motion to hide a collision. " + json.dumps(collisions))
+            instruction += ("\nMeasured joint collisions: a part cannot move through its whole declared range, because the obstacle is in the "
+                            "way. The range was asked for and stays. " + json.dumps(collisions))
         instruction += (
             "\nThese are the actual placements in metres, Y up, +Z front. Use them for counts. "
-            "Do not call an occluded copy missing. When only placement is wrong, give a placement issue "
-            "and optional top-level changes for that component. Keep attachments and spacing. No edits "
-            "for missing types. Shape and placement issues may coexist. Only change fields supported by visible evidence. "
-            'Example: "changes":[{"id":"instance_id","centerYUp":[0,1,0]}]. Absolute values, translation '
-            "at most 25% of that instance's longest side, sizeYUp per axis within 20%, rotationYDeg/XDeg/ZDeg within "
-            "20 degrees of current. If uncertain omit changes. " + json.dumps(instances, separators=(",", ":")))
+            "A hidden copy is not missing. When something is in the wrong place, give a placement issue of its component, "
+            "and with it, if you know the right place, top-level changes: "
+            '"changes":[{"id":"instance_id","centerYUp":[0,1,0]}] with centerYUp, sizeYUp, rotationYDeg, rotationXDeg or rotationZDeg, '
+            "as absolute values. They are applied without building the part again: a new sizeYUp stretches the finished part, and a "
+            "copy that loses the contact it has now or runs into another part is not moved. "
+            + json.dumps(instances, separators=(",", ":")))
 
     from .plan import add_whole_sheet
 
@@ -1002,7 +994,7 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         with material_source.during_review(state, ctx if collective else None):
             return ai.ask(
                 ctx, instruction + (
-                    "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
+                    "\nThe concept camera image is a neutral Cycles render: it shows the surface finish."
                     if renders.get("conceptCamera") else ""), validate,
                 files=files, review=True, agent=True,
                 schema=_highpoly_schema(

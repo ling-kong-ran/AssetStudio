@@ -9,7 +9,7 @@ from typing import Any
 
 from PIL import Image
 
-from ... import ai, component_sheets
+from ... import ai, component_sheets, turnaround
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, inputs, pictures
@@ -117,20 +117,19 @@ def _registration(comp):
     facts["instances"] = [{k: p[k] for k in ("id", "imageBox", "centerYUp", "sizeYUp", "rotationYDeg",
                                              "rotationXDeg", "rotationZDeg", "mirrorX", "jointParent") if k in p}
                           for p in comp.get("placements") or []]
-    return ("\nCheck relative scale, axis, visible landmarks and declared interfaces against these instances. "
-            "Use imageBox only for its marked copy. Separate observed and inferred surfaces. Never report "
-            "a hidden side as measured. In the checklist notes identify the conflicting view and landmark, "
-            "or mark it unsure if occluded. Placements (metres, Y up): " + json.dumps(facts, ensure_ascii=False))
+    return ("\nThe instances of this part in the model, for its relative scale, axis, visible landmarks and declared interfaces. "
+            "An imageBox belongs to its own copy only. What the concept hides cannot be checked against it: answer unsure there. "
+            "In a note, name the view and the landmark that contradict each other. Placements (metres, Y up): " + json.dumps(facts, ensure_ascii=False))
 
 
-def _sheet_prompt(comp: dict[str, Any], description: str, cropped: bool) -> str:
+def _sheet_prompt(comp: dict[str, Any], description: str, concept: Path, cropped: bool) -> str:
     x, y, z = size_of(comp)
     text = (f"{comp.get('label') or comp['id']} - {description}. Details: {'; '.join(_details(comp))}. "
             f"Dimensions in metres (width, height, depth): {[x, y, z]}. Width to height of the outline: top view {x / z:.2f}, "
-            f"front view {x / y:.2f}, right view {z / y:.2f}. Never write these numbers in the picture.")
+            f"front view {x / y:.2f}, right view {z / y:.2f}. These numbers are for you and are not part of the picture.")
     if cropped:
         text += " The second reference is an enlarged crop of this part."
-    return component_sheets.sheet_prompt(text, top_front="down")
+    return component_sheets.sheet_prompt(text, background=turnaround.key_colour(concept), top_front="down")
 
 
 def _checked(comp: dict[str, Any], picture: Path, source: Path, views: dict[str, Any], out: Path) -> dict[str, Any]:
@@ -180,10 +179,10 @@ def draw(state: State) -> dict[str, Any]:
             raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=comp["id"], errors=exc), code="WORKFLOW_DRAW_FAILED") from exc
 
     refs = [concept, *([crop] if crop else [])]
-    prompt = _sheet_prompt(comp, description, bool(crop))
+    prompt = _sheet_prompt(comp, description, concept, bool(crop))
     if feedback and state["sheet"].get("path"):
         refs.append(Path(state["sheet"]["path"]))
-        prompt += f" Reference {len(refs)} is the last drawing of this sheet, which was refused for the reasons above. Correct those and keep the rest."
+        prompt += f" Reference {len(refs)} is the last drawing of this sheet, which was refused for the reasons above. Change what they name and keep the rest."
     prompt += inputs.add_to_drawing(ctx.store, state.get("pictures"), refs)
     drawn = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", prompt, refs, check)
     return {"sheet": {**base, **drawn.checked}, "round": round_no}

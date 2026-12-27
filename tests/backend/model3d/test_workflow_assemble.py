@@ -212,11 +212,14 @@ def test_placement_only_reuses_models_rechecks_interfaces_and_moves_pivots(tmp_p
     assert update["components"]["skirt"]["joint"]["origin"] == pytest.approx([0, .15, 0])
     assert state["components"]["skirt"]["placements"][0]["centerYUp"] == [0., .1, 0.]
     assert assemble.route_highpoly(update) == "join"
-    for bad in [[{"id": "wall", "rotationYDeg": 1}], [{"id": "skirt", "rotationYDeg": 40}],
-                [{"id": "skirt", "sizeYUp": [1, 1, 1]}], [{"id": "skirt", "centerYUp": [0, 30, 1]}],
+    for bad in [[{"id": "wall", "rotationYDeg": 1}], [{"id": "skirt", "centerYUp": [0, 30, 1]}],
                 [{"id": "skirt", "mirrorX": True}], raw["changes"] * 2]:
         with pytest.raises(ValueError):
             assemble._placement_updates(state, state["verdict"], bad)
+    # The reviewer sees the picture: how far a piece has to turn or grow is the reviewer's to say.
+    wide = assemble._placement_updates(state, state["verdict"], [{"id": "skirt", "rotationYDeg": 40, "sizeYUp": [1, 1, 1]}])
+    [placed] = wide["skirt"]["placements"]
+    assert placed["rotationYDeg"] == 40 and placed["sizeYUp"] == [1, 1, 1]
 
 
 def test_high_score_cannot_hide_missing_or_bad_interfaces(tmp_path):

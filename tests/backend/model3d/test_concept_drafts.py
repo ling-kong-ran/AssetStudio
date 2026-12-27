@@ -97,7 +97,8 @@ def test_every_rule_and_everything_the_user_said_reaches_the_prompts(store):
         assert spec["clause"] in prompt and spec["clause"] in redraw, spec["id"]
     for said in ("a crate with two latches", "make the latches larger", "stylised low-poly winter"):
         assert said in prompt
-    assert "no_ground_shadow" in redraw and "remove floor shadow" in redraw
+    [shadow] = [spec["agent"] for spec in concept_guide.RULE_SPECS if spec["id"] == "no_ground_shadow"]
+    assert shadow in redraw and shadow not in prompt and "remove floor shadow" in redraw
     with pytest.raises(Problem) as error:  # nothing is made up for a missing description
         concept_guide.build_concept_prompt("   ")
     assert error.value.status == 422
@@ -134,12 +135,12 @@ def test_the_answer_of_a_vision_model_counts_only_with_the_code_from_the_picture
     monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
 
     def checked(proof):
-        reply = {"proof": proof, "text_or_watermark": True, "several_objects": False, "view_direction": "front", "cropped": False, "heavy_shadow": False}
+        reply = {"proof": proof, "overlay": True, "several_objects": False, "single_side": True, "cropped": False, "heavy_shadow": False}
         answers(monkeypatch, reply)
         return concept_guide.check(_clean_image(), store=store, use_vision=True)
 
     seen = checked("123456")
-    assert seen["vision"]["used"] is True and {"no_overlay", "three_quarter_above"} <= {f["ruleId"] for f in seen["findings"]}
+    assert seen["vision"]["used"] is True and {"no_overlay", "depth_shown"} <= {f["ruleId"] for f in seen["findings"]}
     guessed = checked("999999")
     assert guessed["vision"]["used"] is False and "校验码" in guessed["vision"]["error"] and guessed["findings"] == []
 
@@ -156,11 +157,11 @@ def test_a_check_that_did_not_look_at_the_picture_says_so(store, tmp_path, monke
         return concept_guide.localize_check(concept_guide.check(_clean_image(), store=store))["unchecked"]
 
     monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
-    clean = {"proof": "123456", "text_or_watermark": False, "several_objects": False, "view_direction": "three_quarter_above",
-             "cropped": False, "heavy_shadow": False}
+    clean = {"proof": "123456", "overlay": False, "several_objects": False, "single_side": False, "cropped": False,
+             "heavy_shadow": False}
     assert unchecked(clean) is None
     assert "校验码" in unchecked({**clean, "proof": "1"})
-    assert "true" in unchecked({**clean, "cropped": "no"}) and "three_quarter_above" in unchecked({**clean, "view_direction": "sideways"})
+    assert "true" in unchecked({**clean, "cropped": "no"}) and "true" in unchecked({**clean, "single_side": "front"})
     assert "I see nothing." in unchecked("I see nothing.")
     assert "没有返回结果：HTTP 401" in unchecked(Problem(503, "HTTP 401"))
     # Every reason the check gives has its words, and no result at all is not a pass either.

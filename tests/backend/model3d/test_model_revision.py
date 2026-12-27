@@ -77,7 +77,7 @@ def test_review_requests_missing_global_judgment_without_rewriting_observations(
     with pytest.raises(Repair) as error:
         review.repair_fields(raw, checks, lambda x: x)
     fix = error.value
-    assert "whole-model shape" in fix.instruction and "trim" not in fix.instruction
+    assert "how close the whole model is to the concept" in fix.instruction and "trim" not in fix.instruction
     for change in [
         {"score": 7, "issues": []},
         {"score": 6, "grades": {}},

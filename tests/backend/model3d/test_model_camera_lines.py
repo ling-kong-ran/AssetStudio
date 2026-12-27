@@ -22,11 +22,9 @@ def test_independent_line_camera_handles_clutter():
     assert abs(estimate["elevationDeg"] - 40) < 1
     assert abs(estimate["inverseFocalWidths"] - 0.38) < 0.04
     assert estimate["heldOut"] > 0.7
-    assert "4 to 6" in module_plan.lead_request(6, 20, estimate)
-    assert "4 to 8" in module_plan.lead_request(48, 20)
-    assert "4 to 4" in module_plan.lead_request(2, 20)
-    assert "4 to 5" in module_plan.lead_request(48, 5) and "at most 5 members" in module_plan.lead_request(48, 5)
-    assert "1 to 1" in module_plan.lead_request(48, 1)
+    for capacity, most in ((6, 20), (48, 5), (2, 1)):
+        asked = module_plan.lead_request(capacity, most, estimate)
+        assert f"{capacity} workers work at the same time" in asked and f"at most {most} members" in asked
 
 
 def test_sparse_or_parallel_edges_cannot_set_camera():

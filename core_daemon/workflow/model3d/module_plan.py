@@ -11,48 +11,34 @@ from ...solid_surfaces import validate_palette
 from ..types import ChildSpec
 
 
-MAX_MODULES = 8  # the most the model is asked for; a plan with more is taken as well
-REQUEST = """You are the lead 3D modeller. Inspect concept.png. Plan the actual complete asset in world space.
-Keep total complexity appropriate for the image. Use {few} to {capacity} balanced structural modules for a complex asset.
-A module is a spatial or mechanical subsystem, built by ONE worker with the whole image. Group related fixed
-details, recesses, trim, lights and brackets with their host. A member is a distinct placement prototype inside
-one module. Separate members ONLY for placement, silhouette, repetition, contact, or a real independent motion.
-The whole plan has at most {most} members, whatever the number of copies. When the asset needs more, join fixed
-neighbours, the smallest first, name all that was joined in the details, give the member boxes that hold all of it,
-and keep moving members apart as long as there is room.
-Model every visible feature; assign the small ones as details, never as individual jobs. Use fewer modules for
-a simple object. Make every member substantial. Keep coupled fixed and moving members in the same module.
-The tool builds custom lofts, offset profiles, cutouts, recessed panels, curved sweeps, tapered solids,
-facets, path arrays and seeded surface variation. "formType" of a member is {form_types}
+REQUEST = """You are the lead 3D modeller. You plan how the whole asset in concept.png is built, in world space.
+The plan has modules, and every module has members. A module is one job: ONE worker builds all of it, with the whole image to
+look at. {capacity} workers work at the same time, without seeing what the others make. A member is a piece that is placed,
+repeated or moved as a whole; its details are built with it, as part of it. What is in no member and in no details is not built.
+The whole plan has at most {most} members, whatever the number of copies, because each is built, checked and textured on its
+own. When you find more, neighbours that do not move against each other are joined into one: its details name all that was
+joined, and its box holds all of it.
+The workers' tool makes lofts, offset profiles, cutouts, recessed panels, curved sweeps, tapered solids, facets, arrays along
+paths, seeded surface variation, and repeats of these inside a member. "formType" of a member is {form_types}
 {freeform}, return {"freeform":true} instead: such an asset is planned part by part.
 
-Establish one scale, perspective, balanced proportions, shared materials and lighting-independent sRGB colours.
-Y up in metres, centred on x=z=0, ground y=0, +Z front. Use a common grid for all mounts and boundaries.
-Local dimensions precede yaw about Y. Ensure mating faces actually meet. Allow clearance along moving ranges.
-Every functional moving member needs a joint relative to a parent member. A hinge/spin origin is on the
-first copy's actual bearing in WORLD metres. Infer only necessary mechanisms; decorative fasteners stay fixed.
-When copies of one moving prototype sit on different supports, keep that single prototype. Add
-"parents":["base_a","base_b",...] inside its joint in placement order. Each value is a host
-member ID or exact placement ID. The default "parent" is still the first host member ID.
-Respect occlusion. Estimate each clearly visible copy's own [left,top,right,bottom] box in 0..1 image fractions.
-Give the best representative copy first. Omit boxes for uncertain or hidden copies. Use the same member
-for all copies with the same design, even when scaled or rotated. Plan one complete unit of each repeated
-subassembly. List the repeated world placements on each of its members. Do not include multiple copies
-in a prototype, crop or detail list. Identify the same physical unit first for every member. Use local
-arrays inside a host for fixed repeats. Reuse geometry only when its shape and interfaces agree.
-Balance worker effort by unique geometry and surface complexity. Respect observed orientations and
-negative spaces. Check contact surfaces and motion clearance in world space.
-Use degrees in local Y,X,Z order for yaw, pitch and roll. Zero means upright.
-Reuse one prototype across varying inclinations. Locate the centre so its base remains attached.
-Trace all visible contours, occlusions and voids. Allow for relative thickness and visible detail in each
-placement's dimensions. Workers build inside those bounds. Specify joint ranges relative to the shown pose.
-Choose colours and surface responses from the current brief and visual evidence only.
+Y up in metres, centred on x=z=0, ground y=0, +Z front.
+width, height and depth of a placement are those of the member itself, before yaw, pitch and roll, which turn it in local Y,X,Z
+order in degrees; zero is upright. The workers build inside these boxes, and the finished member is scaled into its box.
+Contact is looked for at every mountOn, and collisions along the range of every joint, in world space.
+A member that moves has a joint relative to a parent member. The origin of a hinge or spin is on the bearing of the first copy
+in WORLD metres. When copies of one moving member sit on different supports, add "parents":["base_a","base_b",...] inside its
+joint in placement order. Each value is a host member ID or exact placement ID. "parent" is still the first host member ID.
+One member describes one copy; every copy is a row of its own, also when it is scaled or turned, and all copies have the same
+geometry. The first row is the copy that the worker is shown in the image, so where several members make up one repeated unit,
+the same unit is first in all of them. [left,top,right,bottom] is the box of this copy in 0..1 image fractions: positions are
+measured with it, so leave it out where a copy is hidden or uncertain.
 
-Return compact JSON, one independent record per prototype. Use short snake_case IDs, concise
-human-readable names in the user's language. Put dimensions and interfaces in the form. Keep details as
-short concrete phrases with location, shape and depth. Avoid restating coordinates or shared style in prose.
-{ "title": "short name of the whole asset", "targetLength": longest world dimension in metres, "style": "surface treatment, proportions and detailing rules",
-  "palette": {"finish_id":["rrggbb",roughness01,metallic01,surface,emission0to8,coverage01,variation0to2]},
+Return compact JSON, one record per member. IDs are short snake_case, names in the user's language.
+form says what the member is, its shape and what it touches. details are what the worker builds and what the result is compared
+with, one phrase for each feature with its place, shape and depth.
+{ "title": "short name of the whole asset", "targetLength": longest world dimension in metres, "style": "what holds for all modules, every worker is given it",
+  "palette": {"finish_id":["rrggbb",roughness01,metallic01,surface,emission,opacity01,variation]},
   "groups": {"module_id":"label"},
   "layout": {
     "member_id":{"group":"module_id","label":"label","form":"form and contact description",
@@ -61,23 +47,27 @@ short concrete phrases with location, shape and depth. Avoid restating coordinat
       "mountOn":["member_id"],"embedIn":["member_id"],"thin":false,"inferred":["unseen side"],
       "joint":{"parent":"member_id","type":"hinge","axis":"X","origin":[x,y,z],"range":[min,max]}}
   }}
-Each pose is a flat numeric row. Omit ONLY the final four numbers when visibility is uncertain.
-Use one row per copy. Keep every member in layout. Omit absent options. Embed only where penetration is
-intentional. A static member must specify mountOn for real supporting seams required for EVERY copy.
-Do not declare incidental neighbours as mounts. Joint parents are automatic mounts. Give joint axes in
-the prototype's LOCAL coordinates before yaw and mirroring. Every copy rotates around its own real axis.
+Each pose is a flat numeric row. ONLY its final four numbers can be left out. Absent options are left out.
+embedIn names members that this one is meant to penetrate; any other overlap is reported as a fault. mountOn of a fixed member
+names those that EVERY copy rests on: a copy that does not touch them is reported. The parent of a joint is a mount already.
+Joint axes are in the member's LOCAL coordinates before yaw and mirroring; every copy turns around its own axis.
 Joint type hinge (range in degrees), slide (range in metres, omit origin), spin (omit range);
-axis X,Y,Z; ranges include 0.
-Each finish requires the first three values. Optional fields default to {}, 0, 1, 1 respectively.
-Surface is an object. Omitted effects contribute nothing. Use only the controls needed for this reference.
-- layers: up to 12 rows [op,u,v,tone,roughDelta,relief,warp?,metalDelta?]. op is noise, wave, ridge or cells.
-  Integer u,v are signed periods per tile in [-128,128], not both zero. tone is a relative sRGB change
-  (scalar or RGB triple). tone, deltas and relief are in [-1,1]. warp is in [0,2] cycles.
-- seed: unsigned 32-bit integer. micro: [tone,roughnessVariation,relief] in [0,1] for fine octaves.
-- edge and contact: [darkening01,roughDelta,metalDelta] on measured curvature and occlusion respectively.
-- clearcoat: [amount01,roughness01]. transmission: [amount01,ior1to4], independent of area coverage.
-  For positive transmission, optional volume: [attenuationRGBHex,attenuationDistanceM,thicknessM].
-Do not put scene illumination, shadows, or highlights into the paint. No background, floor or cast shadow.
+axis X,Y,Z; the range is relative to the pose in the plan and includes 0.
+A finish needs its first three values. The others default to {}, 0, 1, 1. The colour is the sRGB colour of the surface itself:
+the renderer adds light, shadow and highlights. emission multiplies the colour into light: 0 none, 1 the colour itself, more is
+brighter. opacity is the coverage of the surface. variation multiplies everything the layers and micro of the surface do.
+surface is an object; {} is a uniform finish. Each of its fields adds one effect:
+- layers: rows [op,u,v,tone,roughDelta,relief,warp?,metalDelta?] that are added up on a repeating tile. op is noise, wave
+  (a sine), ridge (thin lines) or cells (the borders of irregular cells). Integer u,v are signed periods per tile in
+  [-128,128], because the tile is 256 samples wide, not both zero. tone changes the sRGB colour relative to itself (one number
+  or an RGB triple; -1 is black, 1 twice as bright). roughDelta and metalDelta in [-1,1] are added to roughness and metallic.
+  relief is a height in texels. warp in cycles, 0 or more, bends the pattern.
+- seed: unsigned 32-bit integer. micro: [tone,roughnessVariation,relief], 0 or more, noise finer than the tile, down to one
+  texel. At 1 it changes the colour by about a fifth, the roughness by about 0.1 and the slope by about 3 degrees.
+- edge and contact: [darkening01,roughDelta,metalDelta] on convex edges and where surfaces meet, measured on the finished model.
+- clearcoat: [amount01,roughness01]. transmission: [amount01,ior1to4] is light that passes through, independent of opacity.
+  With transmission, optional volume: [attenuationRGBHex,attenuationDistanceM,thicknessM].
+The background, the ground and the shadow on it are not part of the asset.
 """
 
 
@@ -123,38 +113,34 @@ def reference_outline(image):
 
 
 def lead_request(capacity, most, prior=None, outline=None, organic=False):
-    """`most`: the members of the whole plan. No module is without one, so there are not more modules either.
+    """`capacity`: the jobs that run at the same time. `most`: the members of the whole plan.
     `organic`: single organic members are planned as modules too, because no website can build them."""
     from .plan import FORM_TYPE_MEANING
 
-    n = min(most, max(4, min(MAX_MODULES, int(capacity))))
-    prompt = REQUEST.replace("{few}", str(min(4, n))).replace("{capacity}", str(n)).replace("{most}", str(most))
+    prompt = REQUEST.replace("{capacity}", str(int(capacity))).replace("{most}", str(most))
     prompt = prompt.replace("{form_types}", FORM_TYPE_MEANING).replace("{freeform}", "If " + (
         "the primary subject is organic" if organic else "any member of the asset is organic")
         + ", or the brief names the tool or website that is to build a part")
     if prior:
         prompt += (
-            "\nIndependent perspective estimate from straight edges (weak evidence, axes may swap). "
-            "Azimuth is modulo 90, choose quadrant from visible front. Use this pitch and lens to "
-            "infer dimensions where consistent with the concept. " + compact(prior)
+            "\nThe perspective of the image, estimated from its straight edges. The estimate is weak: axes may be swapped, "
+            "and azimuth is known modulo 90, so which side is the front is seen only in the image. " + compact(prior)
         )
     if outline:
         prompt += (
-            "\nEstimated visible contour [x,y] in image fractions, origin top left. Cross-check against the "
-            "image. Use tips and notches to locate individual copies and their tilt. Preserve the width of "
-            "gaps and exposed top faces between raised edges. Describe depth steps, surface slopes and "
-            "layer thickness in each host's local proportions. These are projection cues, never a profile "
-            "to extrude. Do not echo the points. " + compact(outline)
+            "\nThe visible contour [x,y] of the asset in image fractions, origin top left, measured in the picture and coarse: its "
+            "tips and notches show where copies stand and how they lean. It is a projection and says nothing about depth. "
+            + compact(outline)
         )
     return prompt
 
 
-CHECK = """Audit the structural plan against concept.png for omissions. Check copy counts, silhouette, opposing
-faces, motion pivots, contact and trim. The worker builds details WITH the host. Add missing details to that host.
-Return {"details":{"member":["feature"]},"missing":{"module_id":[member_array,...]}}. Use {} for empty maps.
-Only add new members for missing independent prototypes. Use existing modules, palette, member array and
-placement syntax. Do not duplicate an existing member or placement.
-There is room for {room} more members in the whole plan. What has no room goes into the details of its host.
+CHECK = """This is the plan of the model of concept.png. The model gets what is in the plan and nothing else. Find what the
+image shows and the plan does not have. A detail is built by the worker of the member it is added to, as part of it; a new member
+is for a piece that is placed, repeated or moved on its own. The plan is kept as it is, and what you return is added to it:
+{"details":{"member":["feature"]},"missing":{"module_id":[member_array,...]}}. Use {} for empty maps.
+New members go into the existing modules, with the finishes of the palette and the member array and placement syntax below.
+There is room for {room} more members in the whole plan. What has no room goes into the details of a member.
 """
 
 

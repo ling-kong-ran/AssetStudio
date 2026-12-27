@@ -691,7 +691,7 @@ def test_hints_name_the_defects_and_the_budget_that_matter_next(studio, monkeypa
 
     narrow = _hint(store, key, tmp_path, 4)
     assert "passes narrowly: shape 6 against a bar of 6" in narrow
-    assert "1) Handle is a flat slab 2) Ears are plates" in narrow and "Tail is missing" not in narrow
+    assert "1) Handle is a flat slab 2) Ears are plates 3) Tail is missing" in narrow
     assert narrow.count("Handle is a flat slab") == 1
 
 

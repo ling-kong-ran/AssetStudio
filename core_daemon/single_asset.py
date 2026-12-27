@@ -47,7 +47,7 @@ START = (
     + """Step 1, complete a 4-view orthographic turnaround sheet (front, side, back, top) — fill only what is missing:
 - 1 concept image: call model_3d(action="asset_views", job_id=..., params={"generate":true}) or draw all 4 views with your own image tool from turnaround.prompt with conceptPath attached and pass params.sheet_path.
 - 3-view sheet: preserve the 3 existing views, draw only the missing 4th view matching them, and pass all 4 via params.images={front,side,back,top} (or a completed sheet_path).
-- Invalid/inconsistent 4-view sheet: regenerate a clean, consistent 4-view sheet via asset_views or your image tool.
+- Invalid/inconsistent 4-view sheet: draw it again via asset_views or your image tool.
 Pass params.size (longest dimension in metres) when you know the real size. Then follow the returned nextHint.
 Nothing is modelled without the drawings. If AssetStudio has no image channel and you have no image tool, stop and tell
 the user to set up an image channel in AI Channels or to give you four drawings of their own. The job stays at this step:
@@ -70,8 +70,8 @@ with params.notes saying what to correct, or with a sheet
 from your own image tool. That also works after a preview, when the check shows two drawings placing a part
 differently. Revisions built from replaced drawings cannot be delivered, so preview again afterwards.
 
-Plan parts by function: the fixed body, each part a game would move, swap or animate. 2 to 8 parts is typical.
-Read every coordinate off the rulers. Never guess a depth that the side or top view shows.
+A Part is what a game can move, swap or animate on its own: it has its own name, pivot and material slots.
+Every coordinate can be read off the rulers; depth is in the side and top views.
 
 Write a Blender Python script, then call
 asset_preview(job_id, params={script_path, inventory:{PartName:"what it is; what is inferred"}, materials:{...}}).
@@ -80,7 +80,7 @@ from studio_forms import Part, mat, finish, X, Y, Z, VIEWS
 paint = mat(slot_name, srgb_hex, metal=metallic, rough=roughness, glow=emission, transmission=amount, ior=ior)
 body = Part(part_id, pivot=pivot_xyz)     # unique ASCII name, pivot in world metres
 
-Shapes measured from the drawings. Prefer these: they follow the drawn outline exactly.
+Shapes measured from the drawings, which follow the drawn outline exactly:
   body.form(paint, Z, front=(x0,z0,x1,z1), side=(y0,z0,y1,z1), power=2, steps=40, n=32)
     Solid whose sections along an axis are sized by two views that both show that axis.
     Z uses front (or back) + side. X uses front + top. Y uses side + top. A box (u0,v0,u1,v1) selects the region
@@ -89,7 +89,7 @@ Shapes measured from the drawings. Prefer these: they follow the drawn outline e
   body.trace(paint, "side", depth=(x0,x1), box=(y0,z0,y1,z1), color=None, tol=60, round=0, edge=None)
     The outline of a region, holes included, between two coordinates along the view direction (front and back
     along y, side along x, top along z). color="rrggbb" keeps only pixels near that colour. By default its sides
-    are flat and its rims square. Control roundness and taper with round and edge.
+    are flat and its rims square; round and edge change that.
   body.tubes(paint, view, depth=y, box=(x0,z0,x1,z1), radius=None)
     Sweep the measured centre lines. Depth can be constant or a series of (z,y) pairs from a second view.
   VIEWS.spans(view, "v" or "u", box) returns [(position, low, high)] if you need raw measurements. VIEWS.size is (W,D,H).
@@ -103,35 +103,34 @@ Primitives in world coordinates:
 finish()   # once, last. Runs the Standard Material Process (UV check, geometry bakes, layered PBR maps).
 Script limits: import only bpy, bmesh, mathutils, math, random, numpy and studio_forms. No open/eval/exec/getattr, no dunder attributes, no os/sys, no bpy.ops.wm/script/import_*/export_*, no handlers, drivers or text blocks. A script that breaks this is not run and the error names the line.
 
-What to model and what to leave to the material process: anything that changes the silhouette, has thickness, an opening,
-or moves is geometry. Author surfaces explicitly using per-part layers and masks from core_daemon/data/materials.json.
-Use a painted_surface layer only with a dedicated, evenly lit, front-facing material sample.
-First preview geometry to receive per-part measurements
+The material process adds colour, gloss and fine relief to the surface. It cannot change the silhouette, add thickness or an
+opening, or make anything move: that is geometry. Surfaces are authored per part from the layers and masks of
+core_daemon/data/materials.json. A painted_surface layer uses its picture as it is, so light and shadow in it stay on the surface.
+The first preview returns per-part measurements
 (shading-removed colours, size, curvature/AO stats, touching parts, and concept crops), then author an explicit stack
 for every part via params.materials in asset_preview. Each part is checked against its concept crop under neutral light
 and sent back with images and numbers if it fails; duplicate stacks across visibly different parts are rejected outright.
 
 After each preview read check.turnaround.sheetPath: drawing, model and difference for each view, then two oblique
 renders next to the concept. Red is drawing the model does not cover, cyan is model outside the drawing.
-check.turnaround.hints lists the largest regions as boxes in that view's metres, fix those first.
+check.turnaround.hints lists the largest regions as boxes in that view's metres.
 check.turnaround.ready says whether every trusted view matches at 90 or better. A back or top drawing that disagrees
 with front and side is not trusted and not a target. ready only says the outlines agree: a block that fills every
 outline passes it. So check.review is a second, independent look: another model that never saw your drawings or
-script compares the concept with two oblique renders, scores shape, surface and clean from 1 to 10 and lists up to
-three defects. It costs the user a model call, so it runs only on a preview whose outlines agree with the
+script compares the concept with two oblique renders, scores shape, surface and clean from 1 to 10 and lists
+the defects it sees. It costs the user a model call, so it runs only on a preview whose outlines agree with the
 drawings (check.turnaround.ready) and that has no check.blockers; until then check.review is absent and you work
 from the per-view differences and hints. asset_deliver refuses a revision that is not ready, whose review shape
-is below 6 or that has no review. Once check.review arrives, fix check.review.defects first: round what the object
-shows as round, give each part its own shape instead of a stand-in box or tube. When check.review.available is false
+is below 6 or that has no review. check.review.defects says what keeps the score down. When check.review.available is false
 the review could not run (reason says why): asset_deliver runs it again for that revision, without a preview. If it
 still cannot run, stop and tell the user the reason. Your own look at the renders does not take its place.
 If the previews run out first, stop and tell the user what
 still fails: every revision stays in the job for them to inspect, and only they can accept one below a bar, in the
 desktop panel. check.warnings reports parts that float or intersect.
-A preview takes well under a minute, so iterate instead of over-planning. To change numbers only, pass
+A preview takes well under a minute. To change numbers only, pass
 params.parameters and read them as PARAMS["name"] in the script.""" + JOINTS_GUIDE + """
 Deliver with asset_deliver(job_id, params={review:{PartName:"what you verified; what remains inferred"}}).
-Review every inventory entry. The drawings are inferred views, so never report them as independent validation.
+Review every inventory entry. The drawings are inferred from the concept, so a match with them is no independent validation.
 """
 
 def compact_textures(path):

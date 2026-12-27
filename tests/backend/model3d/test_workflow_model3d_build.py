@@ -1569,7 +1569,7 @@ def test_partreview_goes_through_a_checklist_with_a_fresh_reviewer(harness, agen
         "surface looks like: weathered steel",
     ]
     assert "iso_color.png" in call["files"] and "concept_crop.png" in call["files"]
-    assert "Do NOT judge whether it looks similar" in call["instruction"]
+    assert "components that are built separately; they are not part of it" in call["instruction"]
     review = update["review"]
     assert (
         review["accept"] is True

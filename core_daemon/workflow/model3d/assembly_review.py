@@ -74,35 +74,29 @@ def requested(state, files):
         k: {"view": assignments.get(k), "flagCount": len(rows), "checks": [x["text"] for x in rows]}
         for k, rows in lists.items()
     }
-    instruction = """
-You are the independent final visual reviewer. Unit views (first angle, opposite, front, side) isolate
-one module, including repeated mechanisms ONCE. Use these attachments to distinguish missing geometry
-from occlusion in the whole. Do not expect neighbours or lighting in these isolated diffuse views.
-For each id listed below include "features" (one Y, N or ? per check, in order) and "score" (0-10)
-inside its parts entry beside "seen" and "note". E.g. {"seen":2,"note":"...","features":"YYN?","score":7}.
-Use ? only for occlusion. Every N needs a matching issue. Report real holes through supports, floating
-structures, unintended overlaps, interference or missing materials in issues. Distinguish intended openings.
-Set "kind" to "opening" only for an unintended THROUGH gap between surfaces, "penetration" for visible
-intersections, "motion" for obstructed travel, "texture" for missing or broken maps. Use "other" for
-recess depth, trim, styling, material variation, roughness, translucency and colour or lighting differences.
-Still report these as real discrepancies, with the affected finish key or layer when evident.
-Use "mat" for reassignment of existing surfaces to the shared finishes. If a lip, strip, recess or
-other physical feature must be added or reshaped, use "shape" even for emissive trims.
-State a short local fix, with affected dimensions or features. Keep unaffected shapes intact.
-Do not invent a defect to fill a note. Give honest counts and grade all criteria. Prioritize visible
-reference differences, not optional inventions. Combine related defects on one member in one actionable
-issue. Give "priority" as "critical" for broken structure or motion, "major" for a visible discrepancy
-or "minor" for close-up polish. Return exactly flagCount explicit answers per requested part.
-Both top-level fields are required: "score" (whole-model shape quality, 0..10) and "grades"
-(five independent 0..10 judgments with keys silhouette, spatial, geometry, materials, lighting).
-The application computes a separate 100-point delivery score. Reserve 9+ for close agreement.
+    instruction = f"""
+Unit views (first angle, opposite, front, side) show one module alone, with repeated mechanisms ONCE. They tell missing geometry
+from hidden geometry. There are no neighbours and no lighting in these diffuse views.
+For each id listed below include "features" (one Y, N or ? per check, in order) and "score" (0-10, how close the part is to the
+concept; below {surface.REVIEW_GATE:g} it is built again) inside its parts entry beside "seen" and "note". E.g. {{"seen":2,"note":"...","features":"YYN?","score":7}}.
+? is for what is hidden. Every N needs an issue that says what is wrong.
+"kind" of an issue is "opening" for a hole through surfaces that should be closed, "penetration" for visible
+intersections, "motion" for obstructed travel, "texture" for missing or broken maps, and "other" for everything else.
+"from" is "mat" when the surface that is there needs another finish or another value of a shared one (name the finish and the
+layer), and "shape" when geometry is added or changed, also for a feature that glows.
+One issue for each member and cause, with the dimensions or features it is about: whoever changes the member reads only this.
+"priority" is "critical" for broken structure or motion, "major" for a difference that is seen when the whole
+model is seen, or "minor" for one that is seen only from close up. Give exactly flagCount answers per requested part.
+Both top-level fields are required: "score" (whole model, 0..10) and "grades" (five independent 0..10 judgments of how close the
+model is to the concept, with keys silhouette, spatial, geometry, materials, lighting).
+A separate 100-point delivery score is measured by the application.
 Feature checks per prototype (in order):
 """ + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     palette = (state.get("modulePlan") or {}).get("palette")
     if palette:
         instruction += (
             "\nShared finishes [sRGB, roughness, metallic, surface controls, emission, coverage, variation]."
-            " Name the existing or replacement finish in a material correction. "
+            " A material correction names the finish that is there, or the one that replaces it. "
             + json.dumps(palette, separators=(",", ":"))
         )
     return lists, instruction
@@ -188,7 +182,7 @@ def repair_fields(raw, lists, validate_full):
 
     request = "Review only these incomplete fields against the attached images. Return one JSON object. "
     if shape_missing:
-        request += 'Include top-level "score" for whole-model shape quality, a number from 0 to 10. '
+        request += 'Include top-level "score" for how close the whole model is to the concept, a number from 0 to 10. '
     if axes:
         request += 'Include top-level "grades" with 0..10 scores only for these keys: ' + ", ".join(axes) + ". "
     if problems:
@@ -337,9 +331,6 @@ def safe_moves(state, changes):
             old = poses[p["id"]]
             if p == old:
                 continue
-            delta = np.linalg.norm(np.subtract(p["centerYUp"], old["centerYUp"]))
-            if delta > span * 0.06:
-                return False
             for neighbour, q in poses.items():
                 if neighbour == p["id"]:
                     continue

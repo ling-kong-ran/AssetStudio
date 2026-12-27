@@ -1514,22 +1514,20 @@ def build_microscope_audit_sheet(
 
 
 _CRITIC_PROMPT = (
-    "You are an independent, ruthless AAA 3D hard-surface art director running inside AssetStudio's automated "
-    "critic_audit gate. DO NOT run shell commands or modify files. Inspect the attached 4x Microscope Audit Grid "
+    "You compare the render of a 3D model with its reference for AssetStudio's automated critic_audit gate. You did not build the "
+    "model. DO NOT run shell commands or modify files. Inspect the attached 4x Microscope Audit Grid "
     "(Col1=Reference, Col2=Render, Col3=50/50 Overlay, Col4=3D Surface-Tilt Heatmap where RED/ORANGE indicates "
     "3D surface angle/curvature mismatch) and the full dual-diff sheet.\n"
-    "Check EVERY zone ruthlessly for:\n"
-    "1. Obtuse vs Right-angle vs Acute structural junctions (e.g. sloped concave channel vs puffed convex blob or 90-deg shelf);\n"
-    "2. Flat slab vs Curved cylindrical/conical reflection shading;\n"
-    "3. Rib/fin/bevel thickness, swallowed details, boxy un-beveled edges, or Z-fighting/mesh tearing;\n"
-    "4. Exact panel height splits, silhouette transitions, concentric symmetry, appendage sweep/angles, and stepped surface tiers.\n"
+    "Go through EVERY zone. The reference is the only measure: whatever the reference shows is right, and every difference from it is a "
+    "defect, in outline, angles, the curvature of surfaces, thickness, depth, the place and size of features, and what is missing or "
+    "too much. Holes, torn surfaces and Z-fighting that the reference does not show are defects too.\n"
     "Output ONLY a valid JSON object (no markdown fences) with schema:\n"
-    '{"criticScore": <0-100 int, brutal honest, 99+ only if near-identical>, '
-    '"verdict": "<concise 1-2 sentence Chinese summary>", '
+    '{"criticScore": <0-100 int, how close the render is to the reference, 100 no difference can be seen>, '
+    '"verdict": "<1-2 sentence Chinese summary>", '
     '"defects": [{"zone": "<SIDE_LEFT|SIDE_CENTER|SIDE_RIGHT|FRONT|TOP|ISO>", '
     '"severity": "<P0|P1|P2>", '
     '"defect": "<exact visual error in Chinese>", '
-    '"geometryFix": "<exact Blender Python geometry/modifier fix in Chinese>"}]}'
+    '"geometryFix": "<what has to change in the geometry, in Chinese>"}]}'
 )
 
 

@@ -12,7 +12,7 @@ from typing import Any, Callable, Mapping, Sequence, TypeVar
 
 from PIL import Image
 
-from ... import ai, blueprint_vision, component_assembly, component_contracts, input_checks, joints, provider_login, quality_render
+from ... import ai, blueprint_vision, component_assembly, component_contracts, concept_guide, input_checks, joints, provider_login, quality_render
 from ...const import const
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
@@ -29,8 +29,7 @@ ASSET_TYPES = ("rigid_assembly", "organic_character", "cutout_foliage")
 ENGINES = ("generic", "unity", "unreal", "godot")
 PRIMITIVES = ("box", "cylinder", "sphere", "cone", "capsule", "torus")
 BOUNDS_FACTOR = 1.6
-# The remesher finds no surface with fewer.
-MIN_TRIANGLES = 500
+MIN_TRIANGLES = 1
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
 
 
@@ -160,14 +159,14 @@ def shape_guidance(asset_type: str | None) -> str | None:
     """Explicit structural modelling guidance dispatched strictly by `assetType`."""
     if asset_type == "organic_character":
         return (
-            "- Structural assetType is organic_character: build a continuous deformable character mesh with clean "
-            "quad deformation loops suitable for skeletal rigging and skinning in a neutral A-pose or T-pose "
-            "grounded at y=0, instead of rigid box-fitted panel splits."
+            "- Structural assetType is organic_character: the model becomes one skin over a skeleton. The skin follows the bones at its "
+            "vertices, so it bends only where it has edges to bend along. Rigging in the application reads the joints of a two-legged body "
+            "from its shape as it stands on y=0; an arm or leg that merges with the rest of the body cannot be told from it."
         )
     if asset_type == "cutout_foliage":
         return (
-            "- Structural assetType is cutout_foliage: open double-sided alpha-masked leaf/frond cards with clean "
-            "outward/transferred canopy normals are supported; do not crush flat foliage cards into closed boxes."
+            "- Structural assetType is cutout_foliage: open, double-sided surfaces with an alpha mask are accepted in this model, and "
+            "custom normals on them are kept. The check for closed bodies is off."
         )
     return None
 
@@ -195,8 +194,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
     if not ctx.marked(asked) and (ctx.unattended() or ai.drawn(ctx, task) or pictures.drawer(ctx)):
         try:
             drawn = ai.draw(ctx, (
-                f"Concept art of a game asset: {raw_prompt or 'the object in the references'}. One object, three-quarter view "
-                f"from slightly above, the whole object in frame, plain light background, even lighting, no text.{given}"
+                concept_guide.build_concept_prompt(raw_prompt or "the object in the references") + given
             ), task=task, references=references)
         except Problem as exc:
             if exc.code != "AGENT_NO_PICTURE" or ctx.unattended():
@@ -474,14 +472,14 @@ def _clean_budget(raw: dict[str, Any], platform: str) -> dict[str, Any]:
 
 
 CATEGORIES = ("small_prop", "medium_prop", "large_prop", "character", "vehicle", "architecture")
-BUDGET_PROMPT = """Decide how many triangles each part of a game-ready {platform} model may use (the final low-poly \
-mesh; fine surface detail goes into normal maps). Look at concept.png first.
+BUDGET_PROMPT = """Decide how many triangles each part of a {platform} game model may use. This is the final low-poly mesh, derived \
+from a high-poly one: the relief that it does not have itself is baked into its normal map, and its outline is only what \
+its own triangles give. concept.png shows the model.
 The whole model: {request}. Longest side {length} m.
 Part types, with the number of copies and the size of one copy in metres:
 {listing}
-For every id give the triangles of ONE copy: enough that the outline and the listed details read as real shapes at the \
-distance a player sees this model, and no more. Round and organic shapes need more than boxes, a hero part more than \
-background clutter, and a part with many copies should be economical, because every copy counts.
+For every id give the triangles of ONE copy, a whole number above 0. The total is the sum over all copies: the graphics card \
+draws every one of them in every frame the model is seen, and the game mesh is reduced until it keeps to this total.
 "category" is one of: {categories}. "reason" is one short sentence in {language} for the person.
 Return a single JSON object with category, reason and parts. Map each input id to its integer triangle count in parts."""
 
@@ -504,8 +502,8 @@ def _check_budget(copies: dict[str, int]):
         if set(given) != set(copies):
             raise ValueError(f"missing part ids {sorted(set(copies) - set(given))}, unknown {sorted(set(given) - set(copies))}")
         for cid, value in given.items():
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 12 <= value < math.inf:
-                raise ValueError(f"the triangles of '{cid}' must be a number, 12 or more")
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 1 <= value < math.inf:
+                raise ValueError(f"the triangles of '{cid}' must be a whole number above 0")
         if raw.get("category") not in CATEGORIES:
             raise ValueError(f'"category" must be one of {", ".join(CATEGORIES)}')
         parts = {cid: int(given[cid]) for cid in copies}
@@ -534,7 +532,7 @@ def _budget_schema(part_ids: list[str]) -> dict[str, Any]:
                 "type": "object",
                 "required": list(part_ids),
                 "properties": {
-                    cid: {"type": "integer", "minimum": 12}
+                    cid: {"type": "integer", "minimum": 1}
                     for cid in part_ids
                 },
                 "additionalProperties": False,
@@ -637,33 +635,29 @@ def route_budget(state: State) -> str | None:
 # ---------------------------------------------------------------- split
 
 
-SPLIT_PROMPT = """You plan how a 3D model is built from one concept image (concept.png in this folder). Look at the \
-image first, then write the plan.
+SPLIT_PROMPT = """You plan how a 3D model is built from one concept image, concept.png in this folder.
 
-Work in this order:
-1. COUNT. List distinct reusable objects and functional units. Keep fixed surface details and small attached \
-features within their host unless they need separate placement or motion. \
-Put that number in "visibleKinds".
-2. GROUP repeated geometry into one part with several placements. Use mirrorX for mirrored copies.
-3. Specify id, label, assembly, description and material (observed appearance) as text, details (a list of 1 to 12
-texts, the visible features), embedIn (a list of the ids of parts it may intersect, [] when none), thin (true or
+1. "visibleKinds" is the number of different part types you count in the image. A part type is what is built once, as one piece, \
+and then placed, repeated or moved as a whole. A feature that never does this apart from its host can be one of the details of its host.
+2. Repeated geometry is one part with several placements. mirrorX makes a copy mirrored.
+3. Every part has id, label, assembly, description and material (observed appearance) as text, details (a list of at least one
+text: the features that the part and later its model are compared with, one by one), embedIn (a list of the ids of parts it may intersect, [] when none), thin (true or
 false), inferred (a list of texts naming features the image does not show, [] when none), cropBox (bounds of one
 clear instance) and placements. Set "joint" to null for fixed parts. A moving part needs a joint with parent id,
 type (hinge, slide, spin), axis (X, Y or Z), range [low,high] including zero in degrees or metres except spin,
 and origin [x,y,z] on the first placement's world axis except slide.
 Set "formType" of every part: {form_types} When one object has surfaces of both types and they can be separated, make them different parts as long as there is room. Set "backend" to one of {backends} only for a part that the user's modelling brief wants built with that tool or website, and to null when the brief names none. Say nothing else about how a part is built.
-4. Each placement needs a unique id, centerYUp, sizeYUp in metres, rotationYDeg and mirrorX. Use Y up, +Z
-front, ground at y=0 and centre on x=z=0. Include the individual imageBox for each clearly visible copy.
-Omit it for uncertain or hidden copies. Bounds are [left,top,right,bottom] in 0..1 image coordinates.
-5. Set "primitive" to one of {primitives} ONLY if one such basic shape, its dimensions and the clear crop fully \
-describe this part. For complex outlines, multiple shapes, hidden features or uncertainty use null. \
-Set "cropSufficient": true only for a simple static part whose silhouette, depth, orientation and all features \
-are unambiguous from one clear crop plus dimensions. Otherwise omit it.
-Rules: list every copy the model has, in at most {most} part types. Every part type is drawn and built on its own, so \
-equal parts are one type with several placements. When you counted more kinds than that, "visibleKinds" stays what you \
-counted: join fixed neighbours into one part, the smallest first and those of one "formType" before others, name all \
-that was joined in its details, give it boxes that hold all of it and the "formType" of most of its surface, and keep a \
-part that moves on its own apart as long as there is room for it. Preserve each visible detail on its own host. \
+4. Each placement needs a unique id, centerYUp, sizeYUp in metres, rotationYDeg and mirrorX. Y is up, +Z the
+front, the ground y=0, and the model is centred on x=z=0. imageBox is where this copy is seen in the image. The positions
+are measured with it, so leave it out for a copy that is hidden or uncertain. Bounds are [left,top,right,bottom] in 0..1 image coordinates.
+5. "primitive" is one of {primitives} when one such basic shape in these dimensions is the whole part, otherwise null: \
+such a part gets no drawings of its own. \
+"cropSufficient" is true when the crop of the image and the dimensions show everything about the part, which then gets no \
+drawings either: what the crop does not show would be missing. Otherwise leave it out.
+Every copy the model has is listed, in at most {most} part types: every part type is drawn and built on its own, and each \
+takes model calls that the person pays for. When you counted more kinds than that, "visibleKinds" stays what you \
+counted, and fixed neighbours are joined into one part whose details name all that was joined and whose boxes hold all of it. \
+What is joined has one "formType" and cannot move against itself. \
 Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
 "targetLength" is the longest side of the whole model in metres.
 {feedback}
@@ -672,9 +666,9 @@ Return one JSON object with title, visibleKinds, targetLength, notes and a parts
 
 SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part types somebody planned for it:
 {listing}
-Look again for visible geometry absent from this inventory, including smaller structures.
+The model gets what is in this inventory and nothing else. Find what the image shows and the inventory does not have.
 Do not repeat listed parts, nor what stands behind them: that is already planned as part of them. {room} Each missing part has these fields: id (letters, digits and underscores), label, \
-assembly, description and material as text; formType, {form_types} details as a list of 1 to 12 texts; embedIn and mountOn as lists of \
+assembly, description and material as text; formType, {form_types} details as a list of at least one text; embedIn and mountOn as lists of \
 part ids, listed or new ([] when none); inferred as a list of texts naming features the image does not show \
 ([] when none); thin as true or false; cropBox as [left, top, right, bottom] in 0..1 or null; joint as null for a \
 part that does not move. A moving part's joint is {{"parent": part id, "type": "hinge", "slide" or "spin", \
@@ -700,7 +694,7 @@ def _room(count: int) -> str:
     """What the second look is told about the limit: a part that has no room goes into the part it belongs to."""
     rest = 'into "details": the id of the listed part it belongs to, with a list of texts that say what to add there.'
     if count:
-        return f"There is room for {count} more part types. When more are missing, list the most important ones and put the others " + rest
+        return f"There is room for {count} more part types. When more are missing, put the others " + rest
     return 'There is no room for more part types, so "missing" stays empty. Put whatever is missing ' + rest
 
 
@@ -1063,7 +1057,7 @@ def _feedback(state: State) -> str:
     if issues:
         notes.append(
             "A rough model built from your previous plan did not match the image. Measured differences: "
-            + "; ".join(str(i) for i in issues) + ". Fix the sizes and positions."
+            + "; ".join(str(i) for i in issues) + "."
         )
         previous = [
             {"id": cid, "placements": (state.get("components") or {}).get(cid, {}).get("placements")}
@@ -1271,18 +1265,17 @@ def _correct_placements(state: State, files: dict[str, Path], given: str) -> dic
                            "embedIn": p.get("embedIn"), "mountOn": p.get("mountOn"), "placements": p["placements"]} for p in parts]}
     return ai.ask(
         gates.context(),
-        "Keep the approved inventory. Correct only misplaced or mis-sized instances in Y-up metres, +Z front. "
-        "Use the concept and projected boxes. Allow for occlusion and loose bounding boxes. Preserve contacts, "
-        "including the concealed base of any partly visible feature. occlusion gives [fraction visible, "
-        "used visible bounds for error]. Never shrink an entire part to its exposed tip. Use rotationXDeg "
-        "or rotationZDeg for tilt where required, retaining the attachment. Preserve "
-        "motion clearance and repeated spacing. For a repeated moving part with a distant parent only, "
-        "set jointParent on that placement to the ID of its actual supporting placement. Keep the bearing "
-        "and joint travel. suggestedCentersYUp preserves height and reduces image error "
-        'but does not verify attachment. Only after checking contacts use {"id":"...", "useSuggestion":true} '
-        "for a suggested center. Otherwise return only changed fields as JSON "
-        '{"changes":[{"id":"placement_id","centerYUp":[0,1,0],"sizeYUp":[1,2,1],"rotationYDeg":0}]}. '
-        'If no correction is justified return {"changes":[]}. Evidence: '
+        "The parts of this model were placed as boxes, and seen from the camera of concept.png they do not match it. Correct the "
+        "placements that are wrong. The list of parts is settled: only placements change here, in Y-up metres, +Z front. "
+        "A box holds all of its part, also what is hidden in the image or lies inside another part: what is seen of it can be smaller. "
+        "occlusion gives, for a partly hidden placement, [fraction visible, whether the visible bounds were used for its error]. "
+        "embedIn, mountOn and joint say what a part touches and what it moves on: a box moved away from it no longer touches it. "
+        "rotationXDeg and rotationZDeg tilt a box, rotationYDeg turns it. When the copies of a moving part hang on different "
+        "placements of its parent, jointParent on a placement is the id of the one it hangs on. "
+        "suggestedCentersYUp are centres that reduce the error in the image at the same height; whether the part still touches what it "
+        'hangs on was not looked at. {"id":"...", "useSuggestion":true} takes one. Otherwise return only the changed fields as JSON '
+        '{"changes":[{"id":"placement_id","centerYUp":[0,1,0],"sizeYUp":[1,2,1],"rotationYDeg":0}]}, '
+        'and {"changes":[]} when the placements are right as they are. Evidence: '
         + json.dumps(evidence, separators=(",", ":"), ensure_ascii=False) + given,
         apply, files=files, schema=PLACEMENT_CORRECTION_SCHEMA, agent=True,
     ).value
@@ -1337,8 +1330,8 @@ def _module_split(state, files, most, drawable, given_pictures=""):
     extra_note = "" if given else "\n" + ASSET_TYPE_CHOICE
     if given == "cutout_foliage":
         extra_note = (
-            "\nStructural assetType is cutout_foliage: declare explicit alphaMode='MASK', alphaCutoff, and "
-            "doubleSided=true on foliage cutout finishes where needed."
+            "\nStructural assetType is cutout_foliage: open surfaces are accepted. A finish is cut out by alphaMode='MASK' with "
+            "alphaCutoff, and is seen from behind with doubleSided=true."
         )
     return _ask_once(
         gates.context(), _split_name(state),
@@ -1363,14 +1356,12 @@ def _split_by_part(state: State, files: dict[str, Path], asset_type: str | None,
         guidance = "\n" + ASSET_TYPE_CHOICE
     elif asset_type == "organic_character":
         guidance = (
-            "\nStructural assetType is organic_character: plan a continuous deformable organic/character body "
-            "mesh (plus only explicitly separate attached props if needed) suitable for skeletal rigging and "
-            "Motion Studio handoff, NOT rigid box-fitted hard-surface panel splits."
+            "\nStructural assetType is organic_character: a skeleton bends this model as one skin. What is one part here is one "
+            "connected mesh; between two parts the skin is not connected."
         )
     elif asset_type == "cutout_foliage":
         guidance = (
-            "\nStructural assetType is cutout_foliage: preserve open double-sided alpha-masked leaf/frond "
-            "cards rather than enclosing foliage into solid boxes."
+            "\nStructural assetType is cutout_foliage: open, double-sided surfaces with an alpha mask are accepted in this model."
         )
     else:
         guidance = ""

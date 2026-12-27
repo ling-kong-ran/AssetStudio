@@ -794,7 +794,7 @@ def test_radial_count_contract_is_checked_on_revisions(call, generated, tmp_path
     from core_daemon import component_repeat
 
     path = _sheet(tmp_path / "input.png")
-    for invalid in [42, {"iso": 4}, {"top": True}, {"front": 25}, {"right": 2}, {"top": 4.5}]:
+    for invalid in [42, {"iso": 4}, {"top": True}, {"front": component_repeat.COUNTS[1] + 1}, {"right": 2}, {"top": 4.5}]:
         call(ref_4view_path=path, components=[_spec(radial_counts=invalid)], error="HTTP_422")
     spec = _spec(radial_counts={"front": 12})
     measured = {"count": 10, "confidence": 0.92}
@@ -836,8 +836,14 @@ def test_front_down_workflow_uses_the_same_frame_for_geometry_and_projection(tmp
     assert not check["requiresRegeneration"]
     assert check["projection"]["views"]["top"]["expectedAspect"] == 0.6667
     assert check["crossViewAspectErrorPct"] == check["projection"]["crossViewErrorPct"] == 0
-    assert "front pointing down" in component_sheets.sheet_prompt("", top_front="down")
-    assert "top-down orthographic view (front pointing left)" in component_sheets.sheet_prompt("")
+    assert "front pointing down" in component_sheets.sheet_prompt("", background="white", top_front="down")
+    assert "top-down orthographic view (front pointing left)" in component_sheets.sheet_prompt("", background="white")
+
+
+def test_a_component_is_drawn_on_a_colour_that_its_picture_does_not_have():
+    for colour, words in (("magenta", "#ff00ff"), ("grey", "#808080")):
+        for isolate_only in (False, True):
+            assert words in component_sheets.sheet_prompt("a lid", background=colour, isolate_only=isolate_only)
 
 
 @pytest.mark.parametrize(

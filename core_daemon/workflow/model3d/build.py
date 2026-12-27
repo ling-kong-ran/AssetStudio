@@ -20,10 +20,10 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from ... import ai, blender, component_sheets, provider_login
+from ... import ai, blender, component_sheets, provider_login, turnaround
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
-from ...i18n import tr
+from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb, _save_glb
 from ...publish import bridge_scripts
 from ...store import Problem, file_digest
@@ -168,7 +168,7 @@ def _choice_instruction(state: dict[str, Any], facts: dict[str, Any], candidates
                 },
                 ensure_ascii=False,
             ),
-            'Answer {"backend": "<one candidate>", "reason": "one or two sentences in Simplified Chinese"}.',
+            f'Answer {{"backend": "<one candidate>", "reason": "why, for the person, in {current_locale()}"}}.',
         ]
     )
 
@@ -306,16 +306,15 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
     centre, pivot = bounds.get("centerYUp"), bounds.get("pivotYUp") or bounds.get("centerYUp")
     offset = [round(c - p, 4) for c, p in zip(centre, pivot)] if centre and pivot else [0, 0, 0]
     lines = [
-        f"Build the 3D part `{component_id(state)}` ({part_label(state)}) as GREY geometry for a game asset, with "
+        f"Build the 3D part `{component_id(state)}` ({part_label(state)}) as GREY geometry, with "
         "Blender through the AssetStudio MCP (scope model_3d).",
-        "Use the supplied contract and available images. If only the whole concept is shown, isolate the named part.",
+        "The images are the reference. Where only the whole concept is there, the part is a piece of it.",
         f"- Size in glTF Y-up metres: {bounds.get('sizeYUp')}. The origin (0,0,0) is the pivot: the centre of the "
         f"bounding box sits at {offset}. Up is +Y, the front is +Z, the part rests where the contract says.",
-        "- Build the editable high-poly master. Shape real bevels, support edges, curved sections, cutouts "
-        "and weighted normals where appropriate. Use clean edge flow and leave game reduction for delivery.",
-        "- Name each distinct surface or moving part in snake_case, no Blender defaults such as Cube.001. "
-        "Combine repeated fixed details with the same finish into one mesh per semantic group. Keep separate "
-        "objects for different finishes, pivots, articulation and contact interfaces.",
+        "- This is the high-poly master. The game mesh is derived from it in a later step, which bakes the relief that it loses into its "
+        "normal map: the number of faces here is free.",
+        "- An object is the smallest thing that can be named, moved or given a finish later: what gets another finish, moves, or touches "
+        "another part is an object of its own. Names are snake_case; Blender's own ones such as Cube.001 are refused.",
         "- One neutral grey material and no textures. UVs and materials are made in later steps.",
     ]
     from . import plan
@@ -326,18 +325,18 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
     if comp.get("description"):
         lines.append(f"- It is: {comp['description']}")
     if comp.get("details"):
-        lines.append("- Preserve the structure needed for each detail. Reserve separate surface domains for "
-                     "paint, light strips and transparent regions. Leave colour and weathering to materials: "
+        lines.append("- The result is compared with these details one by one. Colour and what is only on the surface come with the "
+                     "materials, which are given to whole objects: "
                      + "; ".join(str(d) for d in comp["details"]))
     if comp.get("thin"):
-        lines.append("- Preserve the measured thickness and silhouette of thin parts.")
+        lines.append("- It is a thin part: its smallest dimension above is measured.")
     if comp.get("embedIn"):
         lines.append(f"- It grows into {comp['embedIn']}: let it reach into them instead of stopping at the surface.")
     if comp.get("inferred"):
-        lines.append(f"- The concept does not show {comp['inferred']}; infer them symmetrically.")
+        lines.append(f"- The concept does not show {comp['inferred']}; what they look like is yours to decide.")
     if baseline:
         lines.append(
-            "- previous.glb (and previous_build.py) is an earlier version: improve it instead of starting over."
+            "- previous.glb (and previous_build.py) is the earlier version of this part. What the request does not mention is to stay as it is there."
         )
     if required := wishes(state):
         lines.append(f"REQUIRED FIXES:\n{required}")
@@ -582,7 +581,8 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
             raise Problem(502, tr("{label} 的单件图不能用：{reason}", label=part_label(state), reason=exc),
                           code="WORKFLOW_DRAW_FAILED") from exc
 
-    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(text, isolate_only=True), refs, check)
+    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(
+        text, background=turnaround.key_colour(refs[0]), isolate_only=True), refs, check)
     return {"singlePath": str(drawn.path)}
 
 

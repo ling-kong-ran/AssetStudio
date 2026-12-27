@@ -315,7 +315,7 @@ def _modules() -> dict[str, Any]:
 
 def _drawn(body: str) -> bytes:
     """What the image model draws for the modelling: the concept, a sheet with four views, or one part."""
-    whole = "Concept art of a game asset" in body
+    whole = "A 3D model of the object is built from this picture" in body
     if sides := re.search(r"width, height, depth\): \[([\d., ]+)\]", body):
         return fake_sheet_png([float(side) for side in sides[1].split(",")])
     im = Image.new("RGB", (512, 512), (255, 255, 255))
@@ -343,7 +343,7 @@ def _lid_from_a_website(request: dict[str, Any]) -> dict[str, Any]:
 
 def _from_a_picture(world: World) -> dict[str, Any]:
     concept = world.folder / "concept.png"
-    concept.write_bytes(_drawn("Concept art of a game asset"))
+    concept.write_bytes(_drawn("A 3D model of the object is built from this picture"))
     return {"conceptPath": str(concept), "name": "Chest"}
 
 
@@ -365,7 +365,7 @@ def _from_nothing(world: World) -> None:
             return "built"
         for start, answer in reversed({
             "You plan how a 3D model is built": lambda: _plan(),
-            "Correct only misplaced or mis-sized instances": lambda: {"changes": []},
+            "Correct the placements that are wrong": lambda: {"changes": []},
             "Here is a concept image": lambda: {"missing": []},
             "Check a drawn four-view sheet": lambda: {"copies": dict(iso=1, top=1, front=1, right=1), "direction": good, "isolated": good,
                                                       "details": [{"detail": "a plain front", **good}]},
@@ -375,12 +375,12 @@ def _from_nothing(world: World) -> None:
                 {"id": row["id"], "present": "yes", "note": ""} for row in _read(session, "checklist.json")["items"]]},
             "Decide how many triangles": lambda: {"category": "small_prop", "reason": "x", "parts": {name: 300 for name in PARTS}},
             "You review a finished 3D model": lambda: {"parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
-            "You are the independent final visual reviewer": lambda: {
+            "Feature checks per prototype": lambda: {
                 "parts": {name: {"seen": 1, "note": "", "score": 9.5, "features": "Y" * int(count)}
                           for name, count in re.findall(r'"(\w+)":\{"view":[^,]*,"flagCount":(\d+)', told)},
                 "score": 9.5, "missing": [], "issues": [], "grades": dict.fromkeys(("silhouette", "spatial", "geometry", "materials", "lighting"), 9.5)},
-            "Audit the structural plan": lambda: {"details": {}, "missing": {}},
-            "Estimated visible contour": lambda: _modules(),
+            "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
+            "The visible contour [x,y] of the asset": lambda: _modules(),
             '{"module":': lambda: {"members": {
                 name: [["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3}]] for name in PARTS if f'"{name}_group","required"' in told}},
         }.items()):

@@ -305,7 +305,7 @@ def test_however_many_pictures_there_are_each_is_a_file_of_its_own_and_only_a_vi
     call = cli.calls[0]
     assert_shown(call, given[:12])
     assert len([name for name in call["files"] if name.startswith("reference_")]) == 13
-    assert "reference_13.png is 3 moments of a video the person gave, one after another, each with its second above it." in call["instruction"]
+    assert "reference_13.png is 3 moments of a video the person gave, one after another, each with its second above it, which was added and is not part of the picture." in call["instruction"]
     with Image.open(call["dir"] / "reference_13.png") as sheet:
         colours = {pixel for _, pixel in sheet.convert("RGB").getcolors(1 << 24)}
     assert {(250, 10 * number, 5) for number in (12, 13, 14)} <= colours and (250, 110, 5) not in colours
@@ -509,7 +509,8 @@ def test_an_estimate_may_be_as_large_as_the_model_needs():
     check = plan._check_budget({"spike": 80})
     assert check({"category": "architecture", "parts": {"spike": 40_000}})["maxTriangles"] == 3_200_000
     with pytest.raises(ValueError, match="spike"):
-        check({"category": "architecture", "parts": {"spike": 2}})
+        check({"category": "architecture", "parts": {"spike": 0}})
+    assert check({"category": "small_prop", "parts": {"spike": 2}})["maxTriangles"] == 160
 
 
 def test_a_run_saved_before_the_split_existed_is_split_first():
@@ -527,7 +528,7 @@ def test_budget_confirmation_applies_the_typed_value_and_refuses_nonsense():
     update = plan.apply_budget(state, {"action": "approve", "formValues": {"maxTriangles": "9000"}})
     assert update["budget"] == {"maxTriangles": 9000, "source": "user", "reason": "big"}
     with pytest.raises(Problem):
-        plan.apply_budget(state, {"action": "approve", "formValues": {"maxTriangles": 10}})
+        plan.apply_budget(state, {"action": "approve", "formValues": {"maxTriangles": 0}})
 
 
 def test_triangle_budget_split_sums_to_the_total_and_passes_embed_and_thin(store):
@@ -1010,7 +1011,7 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     with run_context(store, receipts=True):
         update = plan.split({"conceptPath": concept, **RIGID})
     assert len(update["order"]) == 13 and len(cli.calls) == 1
-    assert "Look again" in cli.calls[0]["instruction"]
+    assert "the inventory does not have" in cli.calls[0]["instruction"]
     # Another plan round or another concept image is a new request.
     other = tmp_path / "other.png"
     Image.new("RGB", (300, 200), (90, 60, 30)).save(other)
@@ -1019,7 +1020,7 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
         cli = install_cli(monkeypatch, [answer(first), answer({"missing": []})])
         with run_context(store, receipts=True):
             plan.split(state)
-        assert len(cli.calls) == 2 and "Look again" not in cli.calls[0]["instruction"]
+        assert len(cli.calls) == 2 and "the inventory does not have" not in cli.calls[0]["instruction"]
 
 
 def test_every_refused_part_is_reported_with_the_answer_written_to_result_json(store, concept, monkeypatch):
@@ -1040,7 +1041,7 @@ def test_every_refused_part_is_reported_with_the_answer_written_to_result_json(s
         update = plan.split({"conceptPath": concept, **RIGID})
     retry, again = cli.calls[2]["instruction"], cli.calls[3]["instruction"]
     assert "inferred of 'fin'" in retry and "joint of 'vane'" in retry
-    assert '"type":"ball"' in retry and "Done, the answer" not in retry and "Look again" not in retry
+    assert '"type":"ball"' in retry and "Done, the answer" not in retry and "the inventory does not have" not in retry
     assert '"targetLength":20' in retry and '"wall":[{"id"' in retry, "a joint is placed beside the other parts"
     assert "with exactly these" in again and '"vane": ["joint"]' in again
     assert update["components"]["fin"]["inferred"] == ["back"] and update["components"]["vane"]["joint"]["type"] == "spin"
@@ -1056,7 +1057,7 @@ def test_a_field_written_wrong_in_every_part_is_asked_for_alone_and_the_plan_is_
     with run_context(store) as ctx:
         update = plan.split({"conceptPath": concept, **RIGID})
     first, retry = cli.calls[0]["instruction"], cli.calls[1]["instruction"]
-    assert "inferred (a list of texts" in first and "Work in this order" not in retry and "centerYUp" not in retry
+    assert "inferred (a list of texts" in first and "You plan how a 3D model is built" not in retry and "centerYUp" not in retry
     assert update["order"] == [part["id"] for part in good["parts"]]
     assert all(part["inferred"] == ["the back"] for part in update["components"].values())
     assert update["components"]["wall"]["placements"] == plan.check_split(good, FORTRESS)["parts"][0]["placements"]
@@ -1086,7 +1087,7 @@ def test_a_plan_that_is_wrong_beyond_its_fields_goes_back_whole(store, concept, 
     with run_context(store):
         plan.split({"conceptPath": concept, **RIGID})
     whole = cli.calls[2]["instruction"]
-    assert "Work in this order" in whole and "you counted 17" in whole and '"inferred":[]' in whole
+    assert "You plan how a 3D model is built" in whole and "you counted 17" in whole and '"inferred":[]' in whole
     with pytest.raises(ValueError) as same:
         plan.normalise_parts(twice["parts"])
     assert not isinstance(same.value, plan.BadFields), "two parts of one name cannot be told apart"

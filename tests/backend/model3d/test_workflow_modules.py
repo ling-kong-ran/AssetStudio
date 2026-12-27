@@ -261,7 +261,7 @@ def test_a_member_without_room_goes_into_the_details_of_its_host(tmp_path, monke
     with run_context(FakeStore(tmp_path)):
         update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
     lead, look, refused = (call["instruction"] for call in cli.calls)
-    assert "4 to 5 balanced" in lead and "at most 5 members" in lead
+    assert "at most 5 members" in lead
     assert "room for 0 more members" in look and "there is room for 0" in refused
     assert len(update["order"]) == update["partLimit"] == 5
     assert update["components"]["case"]["details"] == ["frame", "a round lamp on the front"]
@@ -721,7 +721,7 @@ def test_multiple_bad_operations_use_one_local_repair():
         "design": {"palette": {"skin": ["445566", 0.6, 0.3, {}]}},
     }
     box = ["box", "skin", 0, 0, 0, 10, 10, 10]
-    bad = [[*box, {"cut": 99}], box, [*box, {"n": 700}]]
+    bad = [[*box, {"cut": 99}], box, [*box, {"n": 2}]]
     with pytest.raises(Repair) as got:
         worker._validate_answer({"members": {"cover": bad}}, state, ["cover"], {})
     with pytest.raises(ValueError):

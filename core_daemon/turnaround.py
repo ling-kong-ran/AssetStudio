@@ -69,23 +69,30 @@ def key_colour(concept_path):
     return max(scores, key=scores.get)
 
 
-def prompt(key="white", notes=""):
+def background_words(key):
+    """A colour of KEYS as an image model is told it."""
     r, g, b = KEYS[key]
-    background = "pure white" if key == "white" else f"flat {key} (#{r:02x}{g:02x}{b:02x})"
+    return "pure white" if key == "white" else f"flat {key} (#{r:02x}{g:02x}{b:02x})"
+
+
+def prompt(key="white", notes=""):
     extra = f" Design notes from the modeller: {notes.strip()}" if notes.strip() else ""
     return (
         "Using the attached concept image as the exact design reference, draw an orthographic "
         "turnaround model sheet of this same object for a 3D modeller. Lay out FOUR views in a "
-        "2x2 grid of equal cells with clear empty margins between them: top-left = FRONT view, "
+        "2x2 grid of equal cells with empty background between them, because the sheet is cut there: top-left = FRONT view, "
         "top-right = RIGHT SIDE view with the front of the object pointing to the LEFT, "
         "bottom-left = BACK view, bottom-right = TOP view looking straight down with the front "
-        "of the object pointing to the BOTTOM of the cell. Strict orthographic projection: no "
-        "perspective, no three-quarter angle. Same scale in all four cells; front, side and back "
-        "share one ground level and one height. Keep every part, proportion, colour and material "
-        "of the reference. Infer hidden sides plausibly and keep them consistent between views. "
-        "Flat even lighting, no cast shadows, no ground shadow, no ground line. The whole background, including "
-        f"every see-through gap inside the object, is one {background} colour that appears "
-        "nowhere on the object. No text, labels, arrows, borders, dividing lines or grid lines." + extra
+        "of the object pointing to the BOTTOM of the cell. Every size is measured in the drawings with "
+        "one ruler: the projection is orthographic, without any perspective, all four cells have the "
+        "same scale, and front, side and back share one ground level and one height. Keep every part, "
+        "proportion, colour and material of the reference. What it does not show is yours to decide; "
+        "all four views show one and the same object. Colours are measured too, so the light is flat "
+        "and even. The outline is found by the background colour: the whole background, including "
+        f"every see-through gap inside the object, is one {background_words(key)} colour that appears "
+        "nowhere on the object, without ground, ground line or cast shadow. Nothing is laid over the "
+        "views or between them, such as captions, arrows, borders or lines: it would be read as part "
+        "of the object. Lettering on the object itself belongs to it." + extra
     )
 
 

@@ -26,7 +26,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image
 
-from . import ai, fidelity, projects
+from . import ai, component_repeat, fidelity, projects, turnaround
 from .const import const
 from .i18n import current_locale, tr, use_locale
 from .local_reconstruction import local_file
@@ -48,54 +48,53 @@ DRAWN = "channel_redraw"  # a sheet that AssetStudio had drawn; "agent_image": o
 VALID_SHEET_SOURCES = (DRAWN, "agent_image")
 
 
-_GUIDE = """Use the original whole concept or full reference sheet BEFORE making geometry.
+_GUIDE = """The sheets are made from the whole concept or the full reference sheet, before there is any geometry.
 Call model_3d(action='component_views', params={'ref_image_path':'...'}), or use
-ref_4view_path for a 2x2 sheet. Inspect sourcePath and sourceViews. Identify
-complete functional units, occluded surfaces, moving parts, and symmetry.
-For every independent unit generate a NEW isolated 2x2 sheet (iso,top / front,right)
+ref_4view_path for a 2x2 sheet. sourcePath and sourceViews show what was taken in.
+Every unit gets a NEW isolated 2x2 sheet (iso,top / front,right)
 from the entire input — either via AssetStudio's configured image extension (API Key
 or custom Image MCP configured in AI Channels), or by generating the isolated 2x2
-sheet with your own image generation tool (e.g. Nano Banana) and passing `sheet_path`
-on that component. Never crop or trace the source, paint over tiles, pass the raw
-whole input, or substitute mesh renders. If no server image extension is configured
+sheet with your own image generation tool and passing `sheet_path`
+on that component. A crop or trace of the source, painted-over tiles, the raw whole
+input and renders of a mesh are refused as sheets: they show nothing the source does
+not show already. If no server image extension is configured
 and you have no image generation tool, ask the user to configure an image API key or
 Image MCP extension in AI Channels.
 
 Use the last data.id as top-level job_id. Submit all units in params.components:
-[{"id":"core","label":"enclosure","description":"Identify the unit by location, shape and materials. Explain what belongs, which surfaces to complete and which neighbours to exclude.","details":["recessed vent openings","raised edge with inset fasteners"],"center_y_up":[0,0.4,0],"size_y_up":[1,0.8,2]}].
-Write specific descriptions and visible detail lists in the source language.
-Minimize independent sheets. {kinds}
-Start with a few functional assemblies (often 2-4);
-keep related surfaces, trim, fasteners and small moving pieces together. Give
-each visible feature a home in the assembly's details, including mounts and
-connections. Use one donor plus mirror_of for symmetric instances. Split further
-only when occlusion or repeated failures require it. Separate pivot nodes may
-share one sheet. Check generationPlan to see how many model calls are needed.
-generationUsage reports the completed redraw workers in this revision and its
-ancestors. Inspect the time spent before adding another independent sheet.
+[{"id":"core","label":"...","description":"...","details":["...","..."],"center_y_up":[x,y,z],"size_y_up":[w,h,d]}].
+description says which part of the object this is, what belongs to it and what does not;
+the image model draws the unit from it. details lists what the drawings and later the
+model are compared with, one by one: a feature that is in no unit's details is not
+looked for. Write both in the source language.
+{kinds}
+What becomes a unit of its own is your decision. A unit is drawn on one sheet, and built,
+fitted and checked as one piece. Several meshes with pivots of their own may share a
+sheet. Every sheet is one or more calls of the image model, which the user pays:
+generationPlan says how many are planned, generationUsage what the finished ones took
+in this revision and its ancestors. mirror_of and instance_of take the sheet and the
+model of another unit, so both come out the same.
 Before generating, submit params.inventory as a map from
 component id to a short observation in the original. You may generate in batches.
-Compare missingComponents with the original before building. Removing a unit,
+missingComponents lists what the inventory has and the components do not. Removing a unit,
 converting an independent part to a mirror, or dropping required details or
 counts leaves an unresolved planChanges entry. Restore them or give an explicit
 params.replan_reason and the corrected inventory. Revisions keep this history.
 Use view_notes:{"top":"...","front":"...","right":"...","iso":"..."} to describe
-what must be visible, occluded and aligned in each view. Use isolate_first:true
-on a small part that remains attached to its neighbours. The image model first
-generates an isolated close-up, then a new sheet using that and the full input.
-Check the intermediate isolationPath as well as the final image.
-For a centred, evenly spaced circular pattern seen face-on, optionally add
-radial_counts:{"front":12} (3..24 in top, front or right). Use only a count
-visible in the reference. A clear mismatch triggers one retry, then blocks
-approval. Inspect check.radialCounts and verify uncertain results visually.
-For a small distinct colour feature, add optional landmarks to an independent
+what is visible, occluded and aligned in each view. With isolate_first:true
+the image model first draws a close-up of the unit alone, then the sheet from that and
+the full input; isolationPath is that close-up.
+For a circular pattern of evenly spaced units seen face-on, optionally add
+radial_counts:{"front":12} ({repeats} in top, front or right): the units are counted in
+the drawing, and in the clay render of the model. A clear mismatch triggers one retry, then blocks
+approval. check.radialCounts has the results; uncertain means that they could not be counted.
+For a feature of a colour of its own, add optional landmarks to an independent
 unit even after generation. Each entry specifies a name, colour and per-view
 boxes [left,top,right,bottom,expectedCount] relative to the subject, 0..1:
-[{"name":"indicator","color":"#42ccff","views":{"front":[0,0,1,0.5,2]}}].
-Check check.landmarks for missing or extra colour clusters. Exclude hidden
-angles. These are local review hints only and never require another model call.
-Use mirror_of with a donor id only for genuine symmetric instances of the same
-part. Metres, Y up from floor, X right, +Z towards front camera, centred in X,Z.
+[{"name":"...","color":"#rrggbb","views":{"front":[0,0,1,0.5,2]}}].
+check.landmarks reports missing or extra clusters of that colour. Leave out the views in
+which it is hidden. These are local review hints only and never require another model call.
+Metres, Y up from floor, X right, +Z towards front camera, centred in X,Z.
 target_length, the longest dimension in metres, is required in the first call. Optional pivot_y_up. Methods: auto, axial,
 component_loft, visual_hull, part_hull. Keep the server alive while generating.
 Poll component_views(job_id=data.id) until review or incomplete.
@@ -104,55 +103,47 @@ Retry them explicitly via components:[{"id":"unit"}] or supply revised inputs.
 If only saving the review failed, submit components:[] to reuse completed sheets.
 
 Open reviewPath and every sheetPath at native size. The grid is iso,top/front,right.
-Read check.projection. Use its redrawViews and correction when they match your
-observations. A symmetrical part may legitimately have two identical projections.
-Check each view's direction, structure, count, material, connections and hidden
-surfaces against the original. Reject missing details, flat fills, cropped edges,
-duplicate views and neighbours. If a sheet fails, revise that id with a new seed,
+check.projection says where the views of a sheet contradict each other, with redrawViews
+and a correction for them. Two identical projections are flagged too; a symmetrical part has them rightly.
+Compare each view's direction, structure, count, material, connections and hidden
+surfaces with the original. If a sheet fails, revise that id with a new seed,
 description or details. This regenerates all four views from the whole original.
-For targeted corrections submit {id,correction:"what to keep and what to fix",seed}.
+For targeted corrections submit {id,correction:"what to keep and what to change",seed}.
 This feeds the verified previous generated sheet and full original back to the image model.
 Optionally include redraw_views:["front","right"] with correction to resample
-only failed angles. The whole original and the unaffected generated angles
+only those angles. The whole original and the unaffected generated angles
 stay visible to the image model. Locked views must be prior image-model output.
-For localized mistakes restrict that edit with redraw_boxes:{"top":[[0.1,0.2,0.4,0.6]]}.
+redraw_boxes:{"top":[[0.1,0.2,0.4,0.6]]} restricts that edit to boxes.
 Each box is [left,top,right,bottom] in one generated tile (0..1, never in the
-source). Include room for the missing detail and its joins. Selected angles
-without boxes regenerate their entire tile. Other pixels stay identical.
-Inspect check.repairEdges for hard cuts at mask boundaries. segmentPx
-uses generated tile coordinates. Check the joins before accepting a repair.
-Use a self-contained correction for a local repair, naming all affected views.
-Never replace tiles manually. Inspect the fresh four-view result again.
+source). Only pixels inside it change, so a box that ends at the edge of a detail cuts
+its join. Selected angles without boxes regenerate their entire tile.
+check.repairEdges lists hard cuts at the edges of the boxes; segmentPx
+uses generated tile coordinates.
 Record actual findings for each sheet with params.components like:
-[{"id":"core","review":{"accept":true,"sheet_sha256":"<sheetSha256>","views":{"iso":"Describe visible forms","top":"Check footprint","front":"Check symmetry","right":"Check depth"},"details":["Describe the actual openings and where visible","Describe the fasteners and any inferred portion"]}}].
+[{"id":"core","review":{"accept":true,"sheet_sha256":"<sheetSha256>","views":{"iso":"...","top":"...","front":"...","right":"..."},"details":["...","..."]}}].
+Each text says what is seen in this view, and for each detail in order where it is seen or what of it is inferred.
 Set accept:false on a failed sheet. It remains blocked until regenerated.
-Give one concrete observation per detail in order. You are the reviewer unless
+You are the reviewer unless
 the user requested approval. Each revision gets a NEW job_id. Unchanged sheets
 and reviews persist. Use remove=[ids] to remove units. Placement or method edits
 do not redraw. When pendingReview and errors are empty, use the latest id with
-build_game_asset(params={component_set_id:'cs_...',budget:32000}).
-For a high-fidelity hard-surface brief, plan distinct moving assemblies and
-author their geometry in Blender from the reviewed reference sheets, using
-the MCP workflow below. Match real edge profiles, seams, trim and openings.
-Build as many named components together as practical, one object per pivot.
-Use the common origin of the reference frame. Render and inspect before
-delivery. If structure is
-painted on, warped or missing, rebuild those components via model_3d(blender_build,
-preserve_parts=true, bake_ao=false, bake_pbr=false). Use actual geometry for
-mechanical details, trim and recesses. Keep editable axes separate. Pass
+build_game_asset(params={component_set_id:'cs_...',budget:<triangles>}).
+The methods above build a unit from the outlines and colours of its sheet: what does not
+show in an outline stays flat and is only painted on. The other way is a script of your own:
+model_3d(blender_build, preserve_parts=true, bake_ao=false, bake_pbr=false), with
+one object for each pivot, in the common origin of the reference frame. Pass
 build_game_asset params.component_assets={"core":{"asset_id":"glb-...","nodes":["Case","Trim"],"preserve_nodes":true}}
 to replace individual meshes. Omit nodes to take all meshes from that library
 asset. preserve_nodes retains one independent root and pivot per mesh, applying
-the same group fit and mirror to all. Join fixed details in the source mesh.
+the same group fit and mirror to all.
 Each replacement is fitted to the planned bounds, audited against its
 own four views, mirrored as requested and assembled alongside all other parts.
 Inspect componentModels, assemblyRenders, contactChecks, independent pivots and
-LOD budgets. Compare the three GLBs at the same camera; a triangle target
-alone cannot detect lost structure. Check reverse, underside and clay views.
-Inspect every componentModels[].inspectionPath at close range in colour and clay.
-Rebuild if relief, seams or openings are missing or painted on.
-If a model.clayRadialCounts view is uncertain, count the actual structural units
-in its clay render. Never pass over a mismatch.
+LOD budgets. The number of triangles does not show lost structure: compare the three
+GLBs at the same camera. componentModels[].inspectionPath shows each unit in colour and
+in clay, where relief that is only painted on disappears.
+If a model.clayRadialCounts view is uncertain, count the units
+in its clay render.
 Inferred sheets are never held-out observations."""
 
 
@@ -163,7 +154,7 @@ def kinds_rule():
 
 
 def guide():
-    return _GUIDE.replace("{kinds}", kinds_rule())
+    return _GUIDE.replace("{kinds}", kinds_rule()).replace("{repeats}", f"{component_repeat.COUNTS[0]}..{component_repeat.COUNTS[1]}")
 
 
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
@@ -206,25 +197,32 @@ def _sign_provenance(store, source_sha, sheet_sha, source_kind, model):
     return hmac.new(secret, payload, hashlib.sha256).hexdigest()
 
 
-def sheet_prompt(prompt, *, has_draft=False, isolate_only=False, top_front="left"):
+def sheet_prompt(prompt, *, background, has_draft=False, isolate_only=False, top_front="left"):
+    """`background`: `turnaround.key_colour` of the picture the component is drawn from."""
+    colour = ("the plain colour that the background of the draft has" if has_draft
+              else f"one plain {turnaround.background_words(background)} colour that appears nowhere on the component")
+    alone = (
+        "Everything in the picture that is not background is read as this component: leave out the rest of the assembly, every "
+        "neighbouring part, the ground and cast shadows, and lay no captions, borders or lines over the picture. Lettering on the "
+        f"component itself belongs to it. The outline is found by the background, which is {colour}. Colours are measured in the "
+        "picture, so the light is flat and even. "
+    )
     if isolate_only:
         return (
-            "Using the attached full reference image, render ONE clean isolated 3/4 studio close-up of ONLY this single component "
-            "on a pure solid white (#FFFFFF) background. Completely remove the rest of the assembly and every neighbouring part. "
-            "Flat even studio lighting, no shadows, no text, no borders. Component details: " + prompt
+            "The attached full reference image shows an assembly. Draw ONLY this single component of it, large and complete, from a side "
+            "where its width, height and depth can all be seen: its shape is read from this one picture. " + alone + "The component: " + prompt
         )
     prefix = (
-        "Using the attached full reference image"
-        + (" and previous component draft" if has_draft else "")
-        + ", draw a clean 2x2 four-view studio reference sheet of ONLY this isolated single component on a pure solid white (#FFFFFF) background. "
-        "Completely remove the rest of the assembly and all neighbouring parts. "
-        "Layout in 4 equal quadrants with clean white margins (no text, no labels, no borders, no dividing lines): "
+        "The attached full reference image"
+        + (" and the previous draft of a component show" if has_draft else " shows")
+        + " an assembly. Draw a 2x2 four-view sheet of ONLY this single component of it. "
+        "The sheet is cut at its middle into 4 equal quadrants, with background around the component in each: "
         "top-left = 3/4 isometric perspective view; "
         f"top-right = top-down orthographic view (front pointing {top_front}); "
         "bottom-left = front orthographic view; "
         "bottom-right = right-side orthographic view (front pointing left). "
-        "Exact same scale and proportions across all four quadrants, flat even studio lighting, no ground shadows. "
-        "Component details: "
+        "Sizes are measured across the views: scale and proportions are the same in all four quadrants. " + alone +
+        "The component: "
     )
     return prefix + prompt
 
@@ -234,9 +232,10 @@ def _redraw(store, src, out, prompt, *, task, usage, draft=None, redraw_views=No
     what it says about one that came out smaller than asked for."""
     ctx, started = ai.here(store), time.monotonic()
     refs, smaller = [Path(src)], None
+    background = turnaround.key_colour(src)
     if isolate is not None:
         portrait = Path(out).with_name("isolation.png")
-        closeup = ai.draw(ctx, sheet_prompt(isolate, isolate_only=True), task=f"{task}:isolation", references=refs)
+        closeup = ai.draw(ctx, sheet_prompt(isolate, background=background, isolate_only=True), task=f"{task}:isolation", references=refs)
         smaller = closeup.warning
         with Image.open(closeup.path) as im:
             im.convert("RGB").save(portrait)
@@ -244,7 +243,7 @@ def _redraw(store, src, out, prompt, *, task, usage, draft=None, redraw_views=No
     elif draft is not None:
         refs.append(Path(draft))
 
-    drawn = ai.draw(ctx, sheet_prompt(prompt, has_draft=draft is not None, top_front=top_front), task=task, references=refs)
+    drawn = ai.draw(ctx, sheet_prompt(prompt, background=background, has_draft=draft is not None, top_front=top_front), task=task, references=refs)
     with Image.open(drawn.path) as im:
         fresh = im.convert("RGB")
     if draft is not None and redraw_views:
@@ -414,14 +413,14 @@ def _check_spec(spec):
             )
     if "radial_counts" in spec:
         counts = spec["radial_counts"]
-        # `radial_repeat` counts them in the picture and cannot tell more of them apart.
         if not isinstance(counts, dict) or any(
-            k not in ORTHO_LABELS or type(n) is not int or not 3 <= n <= 24
+            k not in ORTHO_LABELS or type(n) is not int or not component_repeat.COUNTS[0] <= n <= component_repeat.COUNTS[1]
             for k, n in counts.items()
         ):
             raise Problem(
                 422,
-                tr("radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数"),
+                tr("radial_counts 需为正交视角到环形阵列数量的映射，数量为 {low} 至 {high} 的整数，图里再多就数不清了",
+                   low=component_repeat.COUNTS[0], high=component_repeat.COUNTS[1]),
             )
     if ("mirror_of" in spec or "instance_of" in spec) and set(spec) & (GENERATION_FIELDS | {"review", "landmarks"}):
         raise Problem(422, tr("镜像实例共用源件的生成图和复核记录，请只修订源件"))
@@ -605,11 +604,9 @@ def _sheet_check(path, source_views=None, radial_counts=None, size_y_up=None, la
     if iso.get("sharedLandmarks", 0) >= 32 and iso.get("landmarkSpan", 0) >= 0.4:
         evidence["strongWholeMatch"] = True
     if radial_counts:
-        from .component_repeat import radial_repeat
-
         result["radialCounts"] = {}
         for key, expected in radial_counts.items():
-            measured = radial_repeat(*views[key])
+            measured = component_repeat.radial_repeat(*views[key])
             status = (
                 "uncertain"
                 if not measured
@@ -981,7 +978,7 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, usage,
             )
         else:
             prompt = (
-                "只画一个拆下来的零部件，彻底移除完整产品、底座与所有相邻组件。"
+                "上一次的图里画进了原图的其他部分。画面里不是背景的一切都会被当成这个组件，只画这一个组件。"
                 + prompt
             )
     if edge_issues:

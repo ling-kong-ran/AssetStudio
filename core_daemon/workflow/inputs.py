@@ -103,7 +103,8 @@ def _as_files(store: Any, pictures: list[dict[str, Any]]) -> list[tuple[Path, st
                           else "a picture the person gave" if row["seconds"] is None
                           else f"the moment at {row['seconds']:g} s of a video the person gave") for one, row in zip(given, pictures)}
     shown = designing.shown(given)
-    return [(_archived(store, shown.files[name]), f"{len(label)} moments of a video the person gave, one after another, each with its second above it")
+    return [(_archived(store, shown.files[name]), f"{len(label)} moments of a video the person gave, one after another, each with its second above it, "
+             "which was added and is not part of the picture")
             if isinstance(label, list) else single[label] for name, label in shown.labels.items()]
 
 
@@ -125,4 +126,4 @@ def add_to_drawing(store: Any, pictures: list[dict[str, Any]] | None, references
     for path, what in _as_files(store, pictures or []):
         references.append(path)
         said.append(f"Reference {len(references)} is {what}.")
-    return " " + " ".join(said) + " Draw no labels from them." if said else ""
+    return " " + " ".join(said) if said else ""

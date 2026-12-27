@@ -1879,8 +1879,12 @@
       "core_daemon/model_critic.py"
     ]
   },
-  "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": {
-    "text": "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数",
+  "radial_counts 需为正交视角到环形阵列数量的映射，数量为 {low} 至 {high} 的整数，图里再多就数不清了": {
+    "text": "radial_counts 需为正交视角到环形阵列数量的映射，数量为 {low} 至 {high} 的整数，图里再多就数不清了",
+    "params": [
+      "high",
+      "low"
+    ],
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -2221,16 +2225,6 @@
     "files": [
       "core_daemon/scene_compose.py",
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "{field} 需要是 {values} 之一": {
-    "text": "{field} 需要是 {values} 之一",
-    "params": [
-      "field",
-      "values"
-    ],
-    "files": [
-      "core_daemon/concept_guide.py"
     ]
   },
   "{field} 需要是列表，可用 {names}": {
@@ -4994,8 +4988,8 @@
       "core_daemon/concept_guide.py"
     ]
   },
-  "不要文字、水印、边框或界面元素": {
-    "text": "不要文字、水印、边框或界面元素",
+  "不要盖上文字标注、水印、边框或界面元素": {
+    "text": "不要盖上文字标注、水印、边框或界面元素",
     "files": [
       "core_daemon/concept_guide.py"
     ]
@@ -5972,12 +5966,6 @@
     ],
     "files": [
       "core_daemon/game_asset.py"
-    ]
-  },
-  "偏俯视四分之三视角": {
-    "text": "偏俯视四分之三视角",
-    "files": [
-      "core_daemon/concept_guide.py"
     ]
   },
   "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": {
@@ -7300,12 +7288,6 @@
     "text": "同名 Godot 场景已有内容，请核对后重新发布",
     "files": [
       "core_daemon/publish.py"
-    ]
-  },
-  "同时看清正面、一侧和顶面，推算立体比例和厚度时最稳妥。": {
-    "text": "同时看清正面、一侧和顶面，推算立体比例和厚度时最稳妥。",
-    "files": [
-      "core_daemon/concept_guide.py"
     ]
   },
   "同步放大": {
@@ -8748,6 +8730,12 @@
       "core_daemon/api.py"
     ]
   },
+  "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。": {
+    "text": "宽、高和厚度从画面上看得到的面读出来，看不到的面只能推断。",
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
   "密码、验证码和银行卡只能由你自己填写": {
     "text": "密码、验证码和银行卡只能由你自己填写",
     "files": [
@@ -9887,22 +9875,10 @@
       "core_daemon/workflow/bend.py"
     ]
   },
-  "弱透视，避免广角畸变": {
-    "text": "弱透视，避免广角畸变",
-    "files": [
-      "core_daemon/concept_guide.py"
-    ]
-  },
   "强弱差别": {
     "text": "强弱差别",
     "files": [
       "core_daemon/scene_director.py"
-    ]
-  },
-  "强透视会拉歪前后比例，导致各视图尺寸对不上。": {
-    "text": "强透视会拉歪前后比例，导致各视图尺寸对不上。",
-    "files": [
-      "core_daemon/concept_guide.py"
     ]
   },
   "归档高模": {
@@ -9993,12 +9969,6 @@
     "text": "当前系统没有官方便携包，已打开官方下载页",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "当前视角不是偏俯视的四分之三视角，侧面或顶面结构信息较少。": {
-    "text": "当前视角不是偏俯视的四分之三视角，侧面或顶面结构信息较少。",
-    "files": [
-      "core_daemon/concept_guide.py"
     ]
   },
   "当前通道未确认支持 {mime} 输入": {
@@ -16118,8 +16088,8 @@
       "core_daemon/scene_design/look.py"
     ]
   },
-  "画面中包含文字、水印、边框或界面元素，建议清除后再建模。": {
-    "text": "画面中包含文字、水印、边框或界面元素，建议清除后再建模。",
+  "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。": {
+    "text": "画面上盖着不属于物体的文字、水印、边框或界面元素，会被当成物体的一部分。",
     "files": [
       "core_daemon/concept_guide.py"
     ]
@@ -16141,6 +16111,12 @@
   },
   "画面只放一个完整物体": {
     "text": "画面只放一个完整物体",
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
+  "画面只看得到物体的一个面，厚度和其余的面要靠推断。": {
+    "text": "画面只看得到物体的一个面，厚度和其余的面要靠推断。",
     "files": [
       "core_daemon/concept_guide.py"
     ]
@@ -16185,12 +16161,6 @@
     "text": "画面里什么都没有",
     "files": [
       "core_daemon/scene_design/camera.py"
-    ]
-  },
-  "画面里的文字和装饰框会被当成物体表面或轮廓的一部分。": {
-    "text": "画面里的文字和装饰框会被当成物体表面或轮廓的一部分。",
-    "files": [
-      "core_daemon/concept_guide.py"
     ]
   },
   "界面一出现，它第一个可以操作的控件就有焦点，键盘和手柄直接能用，所以显示成有焦点的样子；应用里的画面没有焦点。": {
@@ -16284,6 +16254,12 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
+  "盖在画面上的东西会被当成物体的一部分。物体自己表面上的文字没有关系。": {
+    "text": "盖在画面上的东西会被当成物体的一部分。物体自己表面上的文字没有关系。",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "目录中有多个 Unreal 工程，请指定目标 .uproject 文件": {
@@ -18009,6 +17985,12 @@
     "text": "胸对胯扭转",
     "files": [
       "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "能看到物体不止一个面": {
+    "text": "能看到物体不止一个面",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "脚低于地面 {n} 厘米": {

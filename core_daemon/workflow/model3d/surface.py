@@ -1073,8 +1073,8 @@ def _checklist(state: dict[str, Any]) -> list[dict[str, str]]:
         ranked = sorted(check["failedParts"], key=lambda row: -(visible.get(row.get("part")) or {}).get("pixels", 0))
         names = ", ".join(str(row.get("part")) for row in ranked[:6])
         items.append({"id": "surface_match", "kind": "mat", "text": (
-            f"Do the main visible surfaces ({names}) match the reference colour, finish and transparency? "
-            "Only crop bounds are aligned. Ignore shadows, adjacent objects and occluded surfaces. "
+            f"Do the visible surfaces {names} match the reference in colour, finish and transparency? "
+            "Only the bounds of the crop are aligned, and it can hold shadows and neighbouring objects. "
             "If no, identify the surface and required change in the note."
         )})
     return items
@@ -1156,16 +1156,14 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
         f"Review the 3D part `{component_id(state)}` ({part_label(state)}) as someone who did not build it. "
         "The pictures are renders of the model (clay and colour); concept_crop.png and sheet.png are the reference, or the whole "
         "concept.png when there is no picture of the part alone. "
-        "Do NOT judge whether it looks similar overall. Only assess this part's contract and checklist. "
-        "Exclude neighbouring attachments, background and separately built components visible in the reference. "
-        "Use lit.png for finish, emission and transparency if supplied. Other colour images are diffuse previews "
-        "without reflections. Never infer missing highlights or glow from those. Mark unobservable features unsure. "
+        "The reference can show neighbours, background and components that are built separately; they are not part of it. "
+        "lit.png, when supplied, shows finish, emission and transparency. The other colour images are diffuse previews "
+        "without reflections, so highlights and glow are missing from them. "
         "Go through checklist.json item by item and say for each whether it is "
         'present in the renders: "yes", "no" or "unsure" (hidden or too small to see), with a short note. Then give '
-        "a score from 0 to 10 for how complete and clean the part is. Report only additional demonstrable defects "
-        "requiring repair in issues, empty if none. Route surface, colour and finish defects to mat. Reserve shape "
-        "for structural defects. For each no, include fix=mat when changing just the surface can solve it, "
-        "fix=shape if geometry must change. No speculative improvements.\n"
+        f"a score from 0 to 10 for how close the part is to the reference; below {REVIEW_GATE:g} it is made again. issues are further "
+        "differences from the reference that can be seen, empty if there are none. from and fix are mat when changing the surface "
+        "alone solves it, and shape when geometry has to change.\n"
         'Answer {"checklist": [{"id": "...", "present": "yes|no|unsure", "note": "...", "fix":"mat|shape"}], "score": <number>, '
         '"issues": [{"from":"mat|shape|placement","what":"specific problem and fix"}]}.'
     )
@@ -1175,10 +1173,9 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
         instruction += (
             f"\nRequired XYZ extents (width, height, depth in metres): {target}. "
             f"Actual extents: {measured.get('actualSize')}. "
-            "Assembly fits each axis to the contract. If the overall extents meet the contract but the "
-            "reference suggests a different aspect ratio, record an issue from placement for whole-model "
-            "review. Rebuilding locally cannot change the contracted box. Internal silhouette or relative "
-            "feature sizes still require shape. Do not count a box conflict twice."
+            "Assembly scales the part into the required box on each axis, so building it again cannot change its overall "
+            "proportions. When the reference has others, that is an issue from placement, which goes to the review of the "
+            "whole model. What is wrong inside the box is shape."
         )
     instruction += inputs.add_to_question(ctx.store, state.get("pictures"), files)
     review = ai.ask(ctx, instruction, lambda raw: _check_review(raw, checklist), files=files, review=True, agent=True).value

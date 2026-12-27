@@ -108,7 +108,7 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
         {"conceptPath": str(tmp_path / "none.png"), **RIGID},
         {"prompt": "x", **RIGID, "platform": "console"},
         {"prompt": "x", **RIGID, "engines": ["quake"]},
-        {"prompt": "x", **RIGID, "maxTriangles": 12, "category": "small_prop"},
+        {"prompt": "x", **RIGID, "maxTriangles": 0, "category": "small_prop"},
         # The low-poly step needs the category for textures and LODs: without it the run would fail there, after most of the work.
         {"prompt": "x", **RIGID, "maxTriangles": 9000},
         {"prompt": "x", **RIGID, "maxTriangles": 9000, "category": "castle"},
@@ -337,7 +337,7 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime
     assert question["nodeId"] == "budget"
     decision = {"action": "approve", "interruptId": question["interruptId"]}
     with pytest.raises(Problem) as exc:
-        runtime.resume(run_id, {**decision, "formValues": {"maxTriangles": 123}}, "in_app")
+        runtime.resume(run_id, {**decision, "formValues": {"maxTriangles": 0}}, "in_app")
     assert exc.value.status == 422 and runtime.detail(run_id)["interrupts"] == [question]
     assert state()["master"]["assetId"] == "m1"
     monkeypatch.setattr(runtime, "_dispatch", lambda *args: None)
@@ -548,7 +548,7 @@ class Crew:
             return json.dumps({"backend": self.pick, "reason": "picked"})
         if instruction.startswith("You are the lead 3D modeller"):
             return json.dumps({"freeform": True})
-        if "Look again for visible geometry" in instruction:
+        if "the inventory does not have" in instruction:
             return json.dumps({"missing": []})
         return json.dumps({"title": "Kit", "visibleKinds": len(self.parts), "targetLength": 1.0, "notes": "", "parts": self.parts})
 

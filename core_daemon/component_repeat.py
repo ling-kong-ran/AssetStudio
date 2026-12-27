@@ -5,9 +5,14 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+# One or two bright sides of the light look like one or two repeats. A ring is read at SAMPLES places, and a repeat with
+# fewer than 8 of them has no shape to be recognised by.
+SAMPLES = 720
+COUNTS = (3, SAMPLES // 8)
+
 
 def radial_repeat(rgb: np.ndarray, mask: np.ndarray) -> dict[str, int | float] | None:
-    """Return 3–24 repeats per revolution, or None for weak or ambiguous evidence.
+    """Return the repeats per revolution, within COUNTS, or None for weak or ambiguous evidence.
 
     Confidence is the power-weighted median fraction of angular contrast
     explained per ring by the fundamental and its harmonics.
@@ -28,7 +33,7 @@ def radial_repeat(rgb: np.ndarray, mask: np.ndarray) -> dict[str, int | float] |
     # Leave the hub and rim out. Sample the RGB even at gaps in the mask:
     # through-holes can show the background, which is itself useful contrast.
     radii = np.linspace(0.16, 0.92, 96, dtype=np.float32)[:, None]
-    theta = np.linspace(0, 2 * np.pi, 720, endpoint=False, dtype=np.float32)
+    theta = np.linspace(0, 2 * np.pi, SAMPLES, endpoint=False, dtype=np.float32)
     u = width / 2 * radii * np.cos(theta)
     v = height / 2 * radii * np.sin(theta)
     a = np.deg2rad(angle)
@@ -48,7 +53,7 @@ def radial_repeat(rgb: np.ndarray, mask: np.ndarray) -> dict[str, int | float] |
     if np.count_nonzero(active) < 4:
         return None
     spectrum = power[active].sum(axis=0)
-    count = 3 + int(np.argmax(spectrum[3:25]))
+    count = COUNTS[0] + int(np.argmax(spectrum[COUNTS[0]:COUNTS[1] + 1]))
     # A narrow slot has many strong harmonics. Require the fundamental
     # itself to stand out against frequencies unrelated to this repeat.
     unrelated = np.arange(3, len(spectrum)) % count != 0

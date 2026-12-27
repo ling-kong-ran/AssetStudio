@@ -43,131 +43,106 @@ class ModuleState(TypedDict, total=False):
     history: list
 
 
-CONTEXT = """Build your assigned structural module of this 3D game asset. Read the whole concept, neighbour grid,
-and assigned local envelopes. Match the drawing closely in three dimensions, including large negative spaces.
-Do not reproduce any neighbour geometry. Each assigned member is a LOCAL prototype centred on the origin.
-The program handles all copies, placements, pivots, motion, UVs, textures and LOD. No scripting or file calls.
+CONTEXT = """You build one structural module of the 3D asset in the concept image. The other modules are built by others at the
+same time, from the same image; what you add of a neighbour would be there twice. Each assigned member is a LOCAL prototype
+centred on the origin. The program makes the copies, placements, pivots, motion, UVs, textures and levels of detail. The answer is
+data: there are no scripts and no file calls. The finished asset is compared with the concept.
 """
 
 OPERATIONS = """A solid is
 ["kind","finish",cx,cy,cz,w,h,d,options?]. All 6 numbers are PERCENT of the member's full X,Y,Z size.
 The nominal box is -50 to +50 on every axis. +Y up, +Z front. yaw from the layout is applied later.
-A 100 wide slab uses the full member width. The complete set is fitted to the envelope once.
-Use only shared palette keys. Match the observed depth, contact and separation between surfaces.
-Use geometry for visible profile and relief changes. Preserve uninterrupted surfaces where shown.
-Avoid invisible filler, coincident edges and overlapping coplanar sheets.
-Keep all declared mountOn seams touching. clearanceBoxes maps neighbouring moving nodes to swept
-[worldMin,worldMax] metre bounds, including descendants. Leave space in these envelopes except at
-mounted bearings. Preserve real nonzero gaps around moving parts, including at the ends of travel.
-Build the high-poly source at full fidelity. Retain curved profiles,
-bearing seats, fine bevels, support loops and visible seams. The game mesh is derived separately later.
+A 100 wide slab uses the full member width. The complete set is scaled to the envelope once, so it may be larger or smaller.
+Finishes are the keys of the shared palette; the names in the examples below stand for them.
+This is the high-poly source. The game mesh is derived from it later: relief that the game mesh loses is baked into its normal map.
+Two coplanar surfaces in the same place flicker, because the graphics card cannot tell which of them is in front.
+A member has to touch what its mountOn names; that contact is measured. clearanceBoxes maps neighbouring moving nodes to swept
+[worldMin,worldMax] metre bounds, including descendants: what stands in them outside a mounted bearing collides with the moving
+part, and that is measured too, along the whole range.
 
-kind box: bevel=0..40 percent of shortest edge; cut=0..45 percent of shorter cross-section axis, for clipped corners.
-cylinder: n=even side count 4..64, bevel optional. tube adds hole=1..97 percent inner diameter.
-loft: rings array from bottom (-50) to top (+50). Each is [height,width,depth,du,dv] in % of THIS solid.
-Width/depth are full positive sizes, 100 is full extent; offsets optional. Use a thin flat tip, never zero.
-A loft is rectangular with optional cut, or round if n is given. Use multiple sections to match sloping profiles.
-For a changing contour use a loft with outline and optionally endOutline (two convex polygons, matching
-corners in the same order). Each ring can also append a sixth value, absolute roll in degrees. Use
-interpolate="smooth" for flowing forms with a few measured shoulders, necks and tips. It passes through
-each specified ring without bulging beyond it. Keep deliberate planes and creases linear. bands always
-corresponds to authored gaps. Prefer one continuous shaped shell to stacked primitives for these forms.
-prism: outline=[[u,v],...] simple polygon (-50..50) in cyclic order, extruded along axis. No crossing edges.
-Concave profiles may have notches but cannot use hole. Use 3-32 perimeter points, no duplicate endpoint.
+kind box: bevel=0..49 percent of shortest edge; cut=0..49 percent of shorter cross-section axis, for clipped corners. At 50 the
+opposite edges would meet.
+cylinder: n=side count from 3, an odd one becomes the next even one, bevel optional. tube adds hole=0.1..99.9 percent inner diameter.
+loft: rings array from bottom to top. Each is [height,width,depth,du,dv] in % of THIS solid, -50 is its bottom and +50 its top.
+Width/depth are full sizes above 0, 100 is full extent; offsets optional. A loft can taper to a tiny ring, not to a point.
+A loft is rectangular with optional cut, or round if n is given. With outline and optionally endOutline (two convex polygons,
+matching corners in the same order) its contour changes from one to the other. Each ring can also append a sixth value, absolute
+roll in degrees. interpolate="linear" goes straight from ring to ring, "smooth" passes through each ring in a curve without
+bulging beyond it. bands always corresponds to authored gaps.
+prism: outline=[[u,v],...] simple polygon (-50..50) in cyclic order, extruded along axis. No crossing edges, 3 points or more,
+no duplicate endpoint. A concave outline cannot have a hole or an inset.
 rod is different: ["rod","finish",x1,y1,z1,x2,y2,z2,diameter,options?]. Endpoints in member coordinates,
-diameter as % of shortest member dimension, computed circular in real metres. Use for diagonal braces.
+diameter as % of shortest member dimension, computed circular in real metres.
 options are one JSON object, omit defaults. axis="y" (u=X v=Z), "x" (u=Y v=Z), "z" (u=X v=Y).
 rotate=[rx,ry,rz] local degrees about the solid centre before arraying. cap and rim are finish ids for
 end caps and bevel bands. smooth=true/false. mirror="x" adds a copy across member x=0. array=[count,dx,dy,dz]
-includes original, deltas in member %. Count is the FIRST number, an integer 1..48. radial=["y",count]
-repeats 2..48 times about member origin. All ring values within -200..200. detail=0 silhouette
-or required mount, 1 secondary structure, 2 trim, 3 micro features. Use array and mirror for repeating trim.
-Prefer clean feature loops to overlapping faces. Use 32-64 sectors for a prominent round form. Give long
-edges a real highlight-catching bevel. The tool expands arrays. A module can contain hundreds of solids.
+includes original, deltas in member %. Count is the FIRST number. radial=["y",count] repeats about member origin.
+detail=0..3 says how soon the game mesh and the distant levels lose this solid: 3 first, 0 last.
+The number of solids, copies, points, rings and steps is free. One part holds as many faces as there is memory for.
 The layout copies are [x,y,z,w,h,d,yaw,mirrorX,imageBox] in WORLD metres. A yaw triple means
-[yaw,pitch,roll] about local Y,X,Z degrees, already applied by assembly. Observe the assigned size and
-the visible copy's orientation when interpreting its crop. Keep all members in your scope distinct.
+[yaw,pitch,roll] about local Y,X,Z degrees, already applied by assembly: a lean that the copy has there is not built again.
 For the referenceCopy, imageAxes lists the three projected displacements [dx,dy] from the negative
 to the positive end of the local X,Y,Z axes, in thousandths of the FULL image (right,down).
-They already include the copy's rotations and mirror. Use them to distinguish depth from elevation.
+They already include the copy's rotations and mirror.
 When imageAxesError is present these are estimates common to several camera fits. Each error is
-the largest offset of that axis vector across the fits in the same units. Do not infer small slopes
-from shifts within this tolerance. The whole camera estimate is provisional in this case.
+the largest offset of that axis vector across the fits in the same units; smaller slopes cannot be read from them.
+The whole camera estimate is provisional in this case.
 faceEvidence estimates the visible local box faces of the reference copy using the depth-tested layout.
 Each face gives [median sRGB hex, light P10, P90, optional accents [hex,cx,cy,cz,w,h,d] in local %].
-Check the crop for each accent. These are lit observations, not paint values. Ignore shadows and
-neighbours. Respect broad value differences and the widths of actual stripes, panels and apertures.
-Match large offsets, overhangs, tapers, asymmetric cross sections and exposed openings before trim.
-Seat the actual rotating geometry on pivotLocal, in member %. Cut space for the travel of its neighbours.
+These are lit observations with shadows and neighbours in them, not paint values.
+pivotLocal is where the member turns, in member %.
 For your representative copy, bearingLocal gives [child pivot,axis line] on the host and hostBoundsLocal
-gives the [min,max] envelopes of your supports. Both are in YOUR local percentages. A rotated box corner
-is not a solid seat. Match the mounting face, leave free travel and keep the load-bearing surface detail=0.
-Follow the visible width and height of the main faces, then compare the depths of successive relief layers.
-Break up wide planes only where the source has joints, inset frames, stepped rims or real open gaps.
-On a pitched copy do not apply the same slope twice. Use the projected axes for any additional local lean.
-Where the source has a broken outer edge, vary the envelope at the base as well as the tips.
-More options. Pick a few that explain the actual silhouette and relief. Angles are degrees.
+gives the [min,max] envelopes of your supports. Both are in YOUR local percentages. An envelope is a box around the support:
+its corners can be empty.
+More options. Angles are degrees.
 * Rectangular corners=[r0,r1,r2,r3] are independent rounded radii in % of the shorter section, starting at
-  (-u,-v) around the perimeter. Use instead of cut. bevelEnds=[bottom,top] replaces bevel on straight bodies.
-* inset=[[82,82,4,"edge"],[68,68,-18,"lining"]] forms a raised shoulder then a real recessed floor in
-  the POSITIVE cap of a convex closed form. Rows [width%,depth%,relative rise%,optional wall finish].
-  For off-centre relief add two final offsets in % of top width/depth, e.g. [54,62,-8,"lining",12,3].
-  Offsets and sizes refer to the original cap at every step. Only rise accumulates between steps.
-  Use strictly decreasing footprints inside the top. Rotate the host to aim its cap. cap sets the floor finish.
-* bend=[25,-5] bends the axis towards +u,-v. twist=24 rotates the end. taper=[44,68] scales the end
-  to 44%,68%. Use subtle changes with loft rings, asymmetric offsets and oblique ends on organic forms.
-* difference=[solid,...] subtracts up to 8 simple unarrayed boxes, prisms or cylinders in SAME member
-  coordinates before host rotation. Cross the target wall. Cutter finish lines the opening. Use sparingly.
-* fracture=[5,13,27] cuts 5 irregular planes, depth 13%, seed 27.
-* Paint real surfaces, never overlay thin colour copies. On lofts, bands=[null,"edge",null] overrides
+  (-u,-v) around the perimeter, instead of cut. bevelEnds=[bottom,top] replaces bevel on straight bodies.
+* inset=[[82,82,4,"edge"],[68,68,-18,"lining"]] raises or sinks nested steps into the POSITIVE cap of a convex closed form.
+  Rows [width%,depth%,relative rise%,optional wall finish], and optionally two final offsets in % of top width/depth, e.g.
+  [54,62,-8,"lining",12,3]. Offsets and sizes refer to the original cap at every step. Only rise accumulates between steps.
+  Each step lies within the one before it. rotate turns the cap elsewhere. cap sets the floor finish.
+* bend=[25,-5] bends the axis towards +u,-v, up to 360 together, where the ends meet. twist=24 rotates the end.
+  taper=[44,68] scales the end to 44%,68%.
+* difference=[solid,...] subtracts unarrayed solids in SAME member coordinates before host rotation. Each has to reach into the
+  host. Cutter finish lines the opening.
+* fracture=[5,13,27] cuts 5 irregular planes, each up to 13% deep, seed 27.
+* A finish colours the surface itself. On lofts, bands=[null,"edge",null] overrides
   the wall finish between consecutive rings (one entry per gap). On sectioned solids except rods and
   sweeps, facets=[null,"lining",null,"edge"] selects walls facing local +u,+v,-u,-v, before deformation.
-  Eight entries also cover diagonal sectors. A null band uses facets, then the base finish. Keep distinct
-  treatments on exposed and inset faces when the reference shows a transition, without painting shadows.
+  Eight entries also cover diagonal sectors. A null band uses facets, then the base finish.
 * ["sweep","finish",[[x,y,z],...],width,depth,options?] follows a path with true mitred corners. Width,
-  depth in % of shortest MEMBER dimension. Choose n for round, cut for box, outline for convex section.
-  On smoothly turning rails, tubing or stems add bendRadius in those units. Use a few tangent corners,
-  radius larger than the half-diagonal of the section and straight spans longer than two radii.
-  Optional up=[0,1,0] orients section depth on the first span. Leave sharp mitres on angular frames.
+  depth in % of shortest MEMBER dimension. n makes it round, cut boxed, outline gives a convex section.
+  bendRadius in those units rounds the corners of the path. It has to be larger than the half-diagonal of the section, and
+  each span longer than the two bends at its ends take.
+  Optional up=[0,1,0] orients section depth on the first span.
   To close a loop, repeat its first path point exactly as the final point. The seam is welded without caps.
-* curve=[count,[x,y,z],[x,y,z],...] spaces copies along a path with local X tangent. Place near local 0.
+* curve=[count,[x,y,z],[x,y,z],...] spaces copies along a path with local X tangent. The solid's own place is then relative to
+  the path: near local 0 it lies on it.
   scatter={"on":0,"count":10,"seed":4,"normal":[0,1,0],"tilt":20,"scale":25,"spacing":"auto"} samples
-  an earlier solid's real surface facing normal. Local +Y points out. Use a small local offset to seat
-  the base. Use "auto" to spread centres on the available faces. Keep each copy small enough to fit.
+  an earlier solid's real surface facing normal. Local +Y points out; a local offset moves the copies in or out.
+  "auto" spreads the centres over the available faces.
   Numeric spacing is a hard minimum in % of the entire support's longest span, even for a small cap.
   tilt, spin, scale variation (%) and spacing are optional.
-Read the whole image for large breaks, slopes and relief before detailing. Keep broad support surfaces
-continuous except designed openings. Put major structure first, then add details supported by the reference.
-Compare widths at the base, middle and tip of a taper. Match offsets of its centreline and the visible
-overlap between layers. Vary heights and spacing where the source has an irregular silhouette.
-Match the observed regularity of repeated forms. Keep local surface changes within their measured extent.
-Use rim or facets only where the corresponding surface differs. Brightness alone does not imply emission.
-Never fill a motion clearance box with stationary detail. Surface geometry and voids must work from
-all directions. Finish keys are names from the palette, including examples above, substitute actual names.
 """
 
 CREATE = 'Output {"members":{"member_id":[solid,solid,...]}} for each required new member.\n'
 BUILD = CONTEXT + CREATE + OPERATIONS
 
-REVISE = """Local repair. Prior operations are already retained by the editor. Do not reprint them.
-Use assembly_comparison.png when supplied (concept left, last assembly right), circled images when supplied
-(what the person circled on the last assembly when they asked for the change), previous_unit images
-and feedback together. Verify which profile, gap or finish needs changing before selecting an edit.
-Visible-copy statistics pool the first surfaces in the concept view. Use them to locate a reported
-discrepancy. Values include lighting and occlusion. Never use lit RGB as albedo, bake shadows into a
-finish or grow a neighbour to cover a gap. Work only on visible faults confirmed in the images.
-Do not duplicate neighbouring features in an isolated view. A finishOnly member accepts edits to
+REVISE = """The members in previous exist. You change them by patches; what a patch does not name stays as it is.
+fix says what is to change. assembly_comparison.png, when supplied, has the concept on the left and the last assembly on the
+right; circled images show what the person circled on the last assembly; previous_unit images show the member alone.
+Visible-copy statistics pool the first surfaces in the concept view. Their values include lighting and occlusion, so they are not
+the colours of a finish. A gap that shows a neighbour belongs to the neighbour when it is the neighbour that is out of place.
+A finishOnly member accepts edits to
 finish, rim, cap, bands and facets, AND may include a top-level "palettePatch" mapping finish keys to
 refined palette parameters (array or object with color, roughness, metallic, surface, clearcoat,
 transmission, ior, volume, edge, contact, emission, opacity, variation, alphaMode, alphaCutoff, doubleSided).
-Keep a finishOnly member's shape, placement, detail, and count unchanged.
+Its shape, placement, detail, and count are settled, and an answer that changes them is refused.
 Return {"patches":{"member_id":{"edit":{"1":{"cy":12,"bend":[9,0],"bevel":3}},"replace":{"0":solid},"remove":[2],"append":[solid]}},"palettePatch":{"finish_id":{"color":"aabbcc","roughness":0.35}}}.
-Prefer edit with changed fields only. Allowed fields are finish,cx,cy,cz,w,h,d (rod uses x1,y1,z1,x2,y2,z2,diameter,
-sweep uses path,width,depth) and individual option names. null removes an option. Use replace to change kind.
+edit changes the named fields of a solid. Allowed fields are finish,cx,cy,cz,w,h,d (rod uses x1,y1,z1,x2,y2,z2,diameter,
+sweep uses path,width,depth) and individual option names. null removes an option. A solid of another kind is a replace.
 Keys in previous are the exact operation indices. For identical field edits on several operations, use a
-comma-separated index key such as "1,3,5". Never edit, replace or remove the same index twice. Omit
-unused fields. Keep good silhouettes, colours, all unaffected operations and neighbouring members intact.
-Change just the fields causing the discrepancy. Reserve complete reconstruction for a different design.
+comma-separated index key such as "1,3,5". An index can only be edited, replaced or removed once. Leave out what is unused.
 """
 
 
