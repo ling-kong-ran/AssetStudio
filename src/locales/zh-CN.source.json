@@ -8434,6 +8434,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "向外": {
+    "text": "向外",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "向外速度": {
     "text": "向外速度",
     "files": [
@@ -22293,12 +22299,6 @@
     "text": "用预览里的替身",
     "files": [
       "src/director/DirectorInspector.tsx"
-    ]
-  },
-  "由中心向外": {
-    "text": "由中心向外",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "由其他粒子触发": {

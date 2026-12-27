@@ -4,6 +4,7 @@ The pictures at the end need Edge or Chrome and Node."""
 import copy
 import io
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
@@ -208,10 +209,11 @@ def test_a_layer_covers_the_moving_body_and_its_pattern_stays_on_it(page_browser
         apart = lambda pixels: np.abs(early[legs] - np.roll(late[legs], pixels, 1)).mean()
         assert early[legs].std() > 10, "there is a pattern"
         assert apart(0) < 0.2 * apart(3), "and it is where it was on the body"
+        radius = 0.025 * SIZE[1] / (2 * 6 * np.tan(np.radians(10)))
         for frame in (15, 60):
-            around = lit(shot, frame, "plain", **beside(frame))
             dots = lit(shot, frame, "stuck", **beside(frame))
-            assert dots.sum() > 300 and (dots & ~around).sum() < 0.25 * dots.sum(), "what is attached stays on the surface"
+            around = cv2.dilate(lit(shot, frame, "plain", **beside(frame)).astype("u1"), np.ones((3, 3), "u1"), iterations=round(radius) + 1) > 0
+            assert dots.sum() > 300 and not (dots & ~around).any(), "what is attached stays on the surface"
 
 
 def test_a_layer_covers_the_whole_body_whatever_its_size(page_browser):

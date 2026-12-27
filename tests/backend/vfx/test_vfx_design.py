@@ -151,7 +151,16 @@ def test_the_names_a_game_uses_are_asked_for_and_checked():
     assert "impact" in model.questions[1].split("# Correction")[1] and "tip" in model.questions[2].split("# Correction")[1].split("Your last answer:")[0]
     plain = Model(answer(held))
     design.plan(None, "x", invoke=plain)
-    assert "requiredPoints" not in plain.questions[0]
+    assert "requiredPoints" not in plain.questions[0] and "requiredBodies" not in plain.questions[0]
+
+
+def test_the_models_a_game_gives_are_asked_for_by_name_and_checked():
+    covering = fixture("on_a_body")
+    renamed = json.loads(json.dumps(covering).replace('"a"', '"wearer"'))
+    model = Model(answer(covering), answer(renamed))
+    out = design.plan(None, "x", bodies=["wearer"], invoke=model)
+    assert out["graph"] == renamed and out["calls"] == 2 and '"requiredBodies":["wearer"]' in model.questions[0]
+    assert "wearer" in model.questions[1].split("# Correction")[1].split("Your last answer:")[0]
 
 
 def test_locked_parts_survive_any_answer():

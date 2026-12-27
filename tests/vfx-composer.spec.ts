@@ -277,6 +277,7 @@ test("外部模型：改名时图层跟着改，还有图层用着的不能删�
   await expect(body("wearer").getByRole("button", { name: "删除", exact: true })).toBeDisabled();
 
   await page.locator(".vfx-layer-name").nth(1).click();
+  await page.locator(".vfx-layer-body").getByRole("button", { name: "出生范围", exact: true }).click();
   await page.locator(".vfx-layer-body").getByRole("combobox", { name: "外部模型", exact: true }).selectOption("wearer");
   await expect.poll(async () => (await placed(page)).layers[1].area.name).toBe("wearer");
   await body("b").locator("summary").click();

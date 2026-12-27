@@ -42,12 +42,22 @@ test("外部模型：选角色后图层贴到它身上，换回替身，删掉�
 
   const who = (name: string) => page.getByRole("group", { name: `外部模型 ${name}` }).getByRole("combobox", { name: `作为外部模型 ${name} 的角色` });
   await expect(who("a")).toHaveValue("", { timeout: SLOW });
-  await page.waitForTimeout(1500); // the picture is drawn on the next frames
-  await page.screenshot({ path: info.outputPath("stand-in.png") });
+  /** The picture of the scene, once two in a row are the same. */
+  const picture = async (name: string) => {
+    await expect(page.getByText("无法显示三维画面")).toHaveCount(0);
+    let last = Buffer.alloc(0);
+    await expect.poll(async () => {
+      const next = await page.locator(".dr.sd canvas").first().screenshot(), same = next.equals(last);
+      last = next;
+      return same;
+    }, { intervals: [1500], timeout: SLOW }).toBe(true);
+    await page.screenshot({ path: info.outputPath(`${name}.png`) });
+    return last;
+  };
+  const standIn = await picture("stand-in");
   await who("a").selectOption({ label: "人偶" });
   await expect.poll(async () => (await item())?.bodyBindings).toEqual([{ body: "a", actorId: actor }]);
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: info.outputPath("bound.png") });
+  expect((await picture("bound")).equals(standIn), "the layer is somewhere else now").toBe(false);
   await who("b").selectOption({ label: "人偶" });
   await expect.poll(async () => (await item())?.bodyBindings).toEqual([{ body: "a", actorId: actor }, { body: "b", actorId: actor }]);
   await who("a").selectOption("");

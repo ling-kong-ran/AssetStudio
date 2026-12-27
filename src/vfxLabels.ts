@@ -195,7 +195,7 @@ const OPTIONS: Record<string, () => string> = {
   "area.line": () => t("线段"),
   "area.body": () => t("外部模型的表面"),
   "direction.axis": () => t("沿自身竖轴"),
-  "direction.outward": () => t("由中心向外"),
+  "direction.outward": () => t("向外"),
   "direction.random": () => t("随机"),
   "draw.sprite": () => t("朝向镜头的图案"),
   "draw.streak": () => t("沿运动拉长的图案"),

@@ -182,10 +182,10 @@ def studio(library, monkeypatch):
 
     seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], shown=[], drawn=[], refused={})
 
-    def plan(store, *, prompt, category, color, points, markers, pictures):
+    def plan(store, *, prompt, category, color, points, bodies, markers, pictures):
         seen.planned.append(prompt)
         seen.shown.append([(picture.label, Image.open(io.BytesIO(picture.png)).size) for picture in pictures])
-        seen.names.append((points, markers))
+        seen.names.append((points, bodies, markers))
         return {**seen.designs[prompt], **({"category": category} if category else {}), **({"color": color} if color else {})}
 
     def draw(prompt, task):
@@ -672,6 +672,8 @@ def test_what_is_wrong_with_a_request_stops_it_before_a_design_is_paid_for(studi
                   {"items": [{**row, "color": "red"}]}, {"items": [{**row, "color": ""}]}, {"items": [{**row, "color": "#38b8ff "}]}, {"items": [{**row, "category": "fancy"}]},
                   {"items": [{"prompt": "\u0007"}]}, {"items": [{**row, "pointBindings": [{"point": "a"}]}]},
                   {"items": [{**row, "pointBindings": [bound("a", "nobody")]}]}, {"items": [{**row, "pointBindings": [bound("The Tip")]}], "actors": [hero]},
+                  {"items": [{**row, "bodyBindings": [{"body": "a", "actorId": "nobody"}]}]}, {"items": [{**row, "bodyBindings": [{"body": "The Hero", "actorId": "hero"}]}], "actors": [hero]},
+                  {"items": [row, {**mine, "bodyBindings": [{"body": "unheard", "actorId": "hero"}]}], "actors": [hero]},
                   {"items": [{**row, "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "Hit!"}}], "actors": [hero]},
                   {"items": [row, {**mine, "color": "red"}]}, {"items": [row, {**mine, "category": "fancy"}]},
                   {"items": [row, {**mine, "pointBindings": [bound("unheard")]}], "actors": [hero]},
@@ -715,12 +717,15 @@ def test_a_design_from_words_gets_the_names_the_scene_uses_and_a_name_of_its_own
     hero = {"id": "hero", "assetId": library[1]["id"], "events": [{"name": "hit", "frame": 40}]}
     held = json.loads((TESTS / "fixtures/vfx/held_lines.json").read_text(encoding="utf-8"))
     held["graph"]["design"]["markers"]["impact"] = {"phase": "on", "frame": 12}
+    covering = synthetic("on_a_body")["graph"]
+    held["graph"]["design"]["bodies"], held["graph"]["layers"] = covering["design"]["bodies"], [*held["graph"]["layers"], *covering["layers"]]
     studio.designs = {"x": held}
     made = compose_scene(studio.store, {"actors": [hero], "items": [{
-        "prompt": "x", "name": "", "pointBindings": [bound("a"), bound("b")], "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "impact"}}]})
+        "prompt": "x", "name": "", "pointBindings": [bound("a"), bound("b")], "bodyBindings": [{"body": "b", "actorId": "hero"}, {"body": "a", "actorId": "hero"}],
+        "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "impact"}}]})
     (item,) = scenes.get_scene(studio.store, made["sceneId"], reveal=True)["scene"]["items"]
-    assert studio.names == [(["a", "b"], ["impact"])]
-    assert item["name"] == held["name"] and item["startFrame"] == 28 and len(item["pointBindings"]) == 2
+    assert studio.names == [(["a", "b"], ["b", "a"], ["impact"])]
+    assert item["name"] == held["name"] and item["startFrame"] == 28 and len(item["pointBindings"]) == len(item["bodyBindings"]) == 2
 
 
 @pytest.mark.parametrize("target, cause", [(None, Problem(502, "HTTP 500")), ("godot", OSError("disk full"))])
