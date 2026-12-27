@@ -33,6 +33,12 @@ def test_the_budget_is_the_agents_estimate_or_an_error(store: Store, tmp_path: P
     estimate = triangle_budget.estimate(store, prompt="冰霜科幻要塞", platform="pc")
     assert (estimate["source"], estimate["maxTriangles"], estimate["category"]) == ("agent", 19500, "architecture")
     assert estimate["reason"] == "多炮台要塞"
+    chosen_script(store, tmp_path, "Card", """\
+        import json
+        print(json.dumps({"maxTriangles": 2, "category": "small_prop", "lodLevels": [1, 0.02], "reason": "一张卡片"}))
+        """)
+    card = triangle_budget.estimate(store, prompt="一张卡片", platform="pc")
+    assert (card["maxTriangles"], card["lodLevels"]) == (2, [1.0, 0.02]), "a number the estimate gives is taken as it is"
     with pytest.raises(Problem):
         triangle_budget.estimate(store, platform="pc")
     chosen_script(store, tmp_path, "BrokenEstimator", "raise SystemExit(1)")
@@ -62,7 +68,7 @@ def test_the_estimate_sees_the_model_it_is_about(store: Store, tmp_path: Path, m
     assert asked[1][1] == {} and ".png" not in asked[1][0]
 
 
-@pytest.mark.parametrize("wrong", [{"category": "castle"}, {"maxTriangles": 20}, {"lodLevels": [1.0, "half"]}, {"lodLevels": []}])
+@pytest.mark.parametrize("wrong", [{"category": "castle"}, {"maxTriangles": 0}, {"lodLevels": [1.0, "half"]}, {"lodLevels": [0.5, 0.2]}, {"lodLevels": []}])
 def test_a_budget_that_cannot_be_used_is_refused_with_the_reason(store: Store, monkeypatch, wrong: dict) -> None:
     field, = wrong
     good = {"maxTriangles": 1500, "category": "architecture", "lodLevels": [1.0, 0.5]}

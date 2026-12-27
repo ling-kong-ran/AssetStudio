@@ -42,6 +42,13 @@ def test_scale_check_reports_the_planted_defect(tmp_path: Path, parts: list[dict
     assert len(report["metrics"]["pivotAxisViolations"]) == ("part_pivots" in defects)
 
 
+@pytest.mark.parametrize("longest", [0.004, 1.0, 700.0])
+def test_an_object_can_have_any_size_that_was_asked_for(tmp_path: Path, longest: float) -> None:
+    path = write_glb_parts(tmp_path / "prop.glb", [box_part("Body", (longest, longest / 2, longest / 4), (0.0, longest / 4, 0.0))])
+    for asked, right in ((None, True), (longest, True), (longest * 100, False)):
+        assert ("metre_bounds" not in failed_checks(check_scale_and_pivots(path, expected_longest=asked))) == right
+
+
 def test_product_pipeline_enforces_unit_scale(tmp_path: Path) -> None:
     report = audit_delivery(write_glb_parts(tmp_path / "scaled.glb", [_pedestal(scale=[2.0, 2.0, 2.0])]))
     assert report["scalePivots"]["passed"] is False

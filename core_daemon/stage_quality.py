@@ -84,8 +84,6 @@ def check_scale_and_pivots(
     cfg = {**load_stage_thresholds("scalePivots"), **(thresholds or {})}
     unit_tol = float(cfg.get("unitScaleTol", 0.001))
     shear_tol = float(cfg.get("maxShear", 0.001))
-    min_longest = float(cfg.get("minLongestMeters", 0.02))
-    max_longest = float(cfg.get("maxLongestMeters", 50.0))
     ground_tol = float(cfg.get("groundContactTolMeters", 0.05))
     pivot_abs_tol = float(cfg.get("pivotBoxAbsTolMeters", 0.05))
     pivot_rel_tol = float(cfg.get("pivotBoxRelTol", 0.25))
@@ -258,12 +256,10 @@ def check_scale_and_pivots(
     if not unit_ok:
         defects.append(checks[-1]["detail"])
 
-    # 2. Metre scale range (and optional expected longest)
-    metre_ok = (min_longest <= longest <= max_longest)
-    metre_thr = f"[{min_longest}, {max_longest}] m"
+    # 2. The size that was asked for. An object can have any size, so without one there is nothing to hold it to.
+    metre_ok, metre_thr = True, "any size"
     if expected_longest is not None and expected_longest > 0:
-        rel_err = abs(longest - expected_longest) / expected_longest
-        metre_ok = metre_ok and (rel_err <= 0.05)
+        metre_ok = abs(longest - expected_longest) / expected_longest <= 0.05
         metre_thr = f"{expected_longest:.3f}m ±5%"
     checks.append({
         "name": "metre_bounds",

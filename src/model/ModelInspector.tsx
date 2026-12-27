@@ -166,8 +166,8 @@ export default function ModelInspector({
   const max = delivery.customMaxTriangles && delivery.customMaxTriangles > 0
     ? delivery.customMaxTriangles
     : budget[delivery.platform];
-  // An incomplete number is a normal part of typing. Do not replace its
-  // first digit with 500 while the user is entering the next one.
+  // An incomplete number is a normal part of typing. Do not replace it
+  // while the user is entering the next digit.
   const [editingLimit, setEditingLimit] = useState<string | null>(null);
   useEffect(() => {
     setEditingLimit(null);
@@ -358,7 +358,7 @@ export default function ModelInspector({
                       <input
                         type="number"
                         className="mono"
-                        min={500}
+                        min={1}
                         step={1}
                         aria-label={t("三角面预算")}
                         disabled={versions.showingParent}
@@ -366,14 +366,14 @@ export default function ModelInspector({
                         onChange={(e) => {
                           setEditingLimit(e.target.value);
                           const n = e.target.valueAsNumber;
-                          if (Number.isInteger(n) && n >= 500) {
+                          if (Number.isInteger(n) && n >= 1) {
                             delivery.onChangeMaxTriangles?.(n);
                           }
                         }}
                         onBlur={(e) => {
                           const n = e.target.valueAsNumber;
                           if (editingLimit !== null && Number.isFinite(n) && n > 0 && n !== max) {
-                            delivery.onChangeMaxTriangles?.(Math.max(500, Math.round(n)));
+                            delivery.onChangeMaxTriangles?.(Math.max(1, Math.round(n)));
                           }
                           setEditingLimit(null);
                         }}

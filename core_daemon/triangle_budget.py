@@ -29,8 +29,8 @@ def budget_text(budget: dict[str, Any] | None) -> str | None:
     prefix = f"{' / '.join(parts)}, " if parts else ""
     return (
         f"- Target delivery budget (confirmed): {prefix}final low-poly <= {int(max_tris):,} tris{lod_str}. "
-        f"Workflow: build a clean high-poly mesh with crisp silhouettes & bevels first (do not sacrifice detail early), "
-        f"then retopo/decimate and bake normal/AO maps (e.g. model_3d refine decimate/quad_retopo with preserve_uv=true, bake_maps=true) to meet the cap."
+        f"This counts the mesh that is delivered. It can be made from a mesh of any size: model_3d refine decimate or quad_retopo reduces "
+        f"one, and with preserve_uv=true, bake_maps=true the relief that is lost goes into its normal and AO maps."
     )
 
 
@@ -80,24 +80,25 @@ def estimate(
     locale = current_locale()
     reason_lang = "Chinese" if locale.startswith("zh") else locale
     eval_lines = [
-        "Evaluate a realistic game-ready final low-poly triangle cap (after high-poly sculpt + retopo/normal bake) for this 3D asset.",
+        "Say how many triangles this 3D asset may have as a game mesh. It is the final low-poly mesh, derived from a high-poly one: relief "
+        "that it does not have itself is baked into its normal map, and its outline is only what its own triangles give.",
         f"Target platform: {plat.upper()}.",
-        *(["Inspect study.png for visual complexity."] if "study.png" in files else []),
+        *(["study.png shows the asset."] if "study.png" in files else []),
         *([asset_note] if asset_note else []),
         *([f"User request: {clean_prompt}"] if clean_prompt else []),
-        "Account for visible geometry, instance counts, intended viewing distance and the target platform.",
-        f'Return ONLY valid JSON: {{"maxTriangles": <int, 500 or more>, "category": "<one of: {", ".join(valid_cats)}>", "lodLevels": [1.0, 0.5, 0.25, 0.1], "reason": "<one concise sentence in {reason_lang}>"}}',
+        "The graphics card draws every copy of the asset in every frame it is seen.",
+        f'Return ONLY valid JSON: {{"maxTriangles": <int, 1 or more>, "category": "<one of: {", ".join(valid_cats)}>", "lodLevels": [<shares of maxTriangles for the levels of detail seen from farther away, above 0 and up to 1, the first is 1>], "reason": "<one concise sentence in {reason_lang}>"}}',
     ]
 
     def check(raw: dict[str, Any]) -> dict[str, Any]:
         most, kind, lods = raw.get("maxTriangles"), raw.get("category"), raw.get("lodLevels")
-        if type(most) not in (int, float) or most < 500:
-            raise ValueError(f'"maxTriangles" must be a number of 500 or more, not {most!r}')
+        if type(most) not in (int, float) or most < 1:
+            raise ValueError(f'"maxTriangles" must be a number of 1 or more, not {most!r}')
         if kind not in valid_cats:
             raise ValueError(f'"category" must be one of {", ".join(valid_cats)}, not {kind!r}')
-        if not isinstance(lods, list) or not lods or any(type(x) not in (int, float) or not 0 < x <= 1 for x in lods):
-            raise ValueError('"lodLevels" must be a list of shares above 0 and up to 1')
-        return {"category": kind, "maxTriangles": round(most), "lodLevels": [round(max(0.05, x), 2) for x in lods],
+        if not isinstance(lods, list) or not lods or lods[0] != 1 or any(type(x) not in (int, float) or not 0 < x <= 1 for x in lods):
+            raise ValueError('"lodLevels" must be a list of shares above 0 and up to 1, the first is 1')
+        return {"category": kind, "maxTriangles": round(most), "lodLevels": [round(float(x), 4) for x in lods],
                 "reason": str(raw.get("reason") or "").strip()}
 
     try:

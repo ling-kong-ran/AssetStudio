@@ -33,8 +33,6 @@
     "scalePivots": {
       "unitScaleTol": 0.001,
       "maxShear": 0.001,
-      "minLongestMeters": 0.02,
-      "maxLongestMeters": 50.0,
       "groundContactTolMeters": 0.05,
       "pivotBoxAbsTolMeters": 0.05,
       "pivotBoxRelTol": 0.25,
