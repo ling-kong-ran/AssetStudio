@@ -110,10 +110,6 @@ export function getProjectsSnapshot(): ProjectsSnapshot {
   return state;
 }
 
-export function getSelectedProjectId(): string {
-  return state.selectedProjectId;
-}
-
 export function getEffectiveProjectId(): string {
   if (state.selectedProjectId && state.selectedProjectId !== ALL_PROJECTS_ID) {
     return state.selectedProjectId;
@@ -146,10 +142,6 @@ export function projectCompositionPrefix(projectId?: string): string {
 
 export function reportOpenItemProject(projectId: string | null | undefined): void {
   openItemProjectId = projectId || null;
-}
-
-export function getOpenItemProject(): string | null {
-  return openItemProjectId;
 }
 
 export function projectNameById(projectId: string | null | undefined): string {

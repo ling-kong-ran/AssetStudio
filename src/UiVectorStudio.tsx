@@ -136,7 +136,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     select: (ab, next) => { mark.set(markOf(ab)); picks.select(ab, next); },
     open: (ab, instance, id) => { mark.set(markOf(ab)); picks.open(ab, instance, id); },
   };
-  const { board: selectedArtboard, setBoardId, placed, places, ids: chosen, subjects, subject, isRoot, inside, state: shownState, setState, item, setItem, subjectFor, select, setSelected, clear: clearSelection, open: openInstance, leave: leaveComponent } = selection;
+  const { board: selectedArtboard, setBoardId, placed, places, ids: chosen, subjects, subject, isRoot, inside, state: shownState, setState, item, setItem, subjectFor, select, clear: clearSelection, open: openInstance, leave: leaveComponent } = selection;
   /** What a request to the model may change: an instance or a repeat is the smallest thing the artboard itself has. */
   const changeable = [...new Set(chosen.map((id) => id.split("/")[0]))].filter((id) => id !== selectedArtboard?.root.id);
   /** Takes picks back; an artboard without any is selected as a whole. */

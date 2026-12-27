@@ -104,12 +104,6 @@
       "src/workflow/workshops.ts"
     ]
   },
-  "3D 模型与动作": {
-    "text": "3D 模型与动作",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "3D 模型工坊": {
     "text": "3D 模型工坊",
     "files": [
@@ -457,12 +451,6 @@
     "text": "AI 自己审核和返工，中途不停。以后用它开始的都这样",
     "files": [
       "src/workflow/WorkflowStepper.tsx"
-    ]
-  },
-  "AI 音效轨道": {
-    "text": "AI 音效轨道",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": {
@@ -1853,16 +1841,6 @@
       "src/director/ShotTrack.tsx"
     ]
   },
-  "{n} 个骨骼/节点": {
-    "text": "{n} 个骨骼/节点",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "{n} 任务": {
     "text": "{n} 任务",
     "params": [
@@ -2025,16 +2003,6 @@
     "plural": true,
     "files": [
       "src/MotionExportModal.tsx"
-    ]
-  },
-  "{n} 段动作": {
-    "text": "{n} 段动作",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "{n} 段声音": {
@@ -3230,12 +3198,6 @@
       "src/workflow/Marks.tsx"
     ]
   },
-  "不绑定（自由场景坐标）": {
-    "text": "不绑定（自由场景坐标）",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "不结束": {
     "text": "不结束",
     "files": [
@@ -3764,12 +3726,6 @@
     "text": "从动作库选择，或用文字描述来生成。",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "从场景移除模型": {
-    "text": "从场景移除模型",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "从头开始": {
@@ -5093,8 +5049,7 @@
   "免费版": {
     "text": "免费版",
     "files": [
-      "src/settings/PlansPane.tsx",
-      "src/settings/commercialTypes.ts"
+      "src/settings/PlansPane.tsx"
     ]
   },
   "全局": {
@@ -6544,12 +6499,6 @@
       "src/director/ShotTrack.tsx"
     ]
   },
-  "删除音效轨": {
-    "text": "删除音效轨",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "删除音轨": {
     "text": "删除音轨",
     "files": [
@@ -6938,12 +6887,6 @@
       "src/sceneActors.ts"
     ]
   },
-  "动作与时间": {
-    "text": "动作与时间",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "动作分类筛选": {
     "text": "动作分类筛选",
     "files": [
@@ -7019,7 +6962,6 @@
   "动作片段": {
     "text": "动作片段",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx"
     ]
   },
@@ -7448,12 +7390,6 @@
     "text": "发光面越大，阴影越柔和。",
     "files": [
       "src/scene/setLabels.ts"
-    ]
-  },
-  "发声": {
-    "text": "发声",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "发射方向": {
@@ -8031,12 +7967,6 @@
     "text": "可旋转的三维特效预览场景",
     "files": [
       "src/Viewport.tsx"
-    ]
-  },
-  "可用挂点": {
-    "text": "可用挂点",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "可用点数": {
@@ -8637,7 +8567,6 @@
     "files": [
       "src/settings/DropsPane.tsx",
       "src/settings/PlansPane.tsx",
-      "src/settings/commercialTypes.ts",
       "src/viewport/stageContent.ts"
     ]
   },
@@ -9338,12 +9267,6 @@
       "src/scene/setLabels.ts"
     ]
   },
-  "地编": {
-    "text": "地编",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "地面": {
     "text": "地面",
     "files": [
@@ -9436,12 +9359,6 @@
     "text": "场景和 Timeline",
     "files": [
       "src/director/model.ts"
-    ]
-  },
-  "场景地编": {
-    "text": "场景地编",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "场景地面": {
@@ -9550,7 +9467,6 @@
   "场景道具": {
     "text": "场景道具",
     "files": [
-      "src/Inspector.tsx",
       "src/coreApi.ts"
     ]
   },
@@ -12120,12 +12036,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "已删除音效轨": {
-    "text": "已删除音效轨",
-    "files": [
-      "src/App.tsx"
-    ]
-  },
   "已删除项目「{name}」": {
     "text": "已删除项目「{name}」",
     "params": [
@@ -13200,12 +13110,6 @@
       "src/workflow/LiveFeed.tsx"
     ]
   },
-  "已移除场景模型": {
-    "text": "已移除场景模型",
-    "files": [
-      "src/App.tsx"
-    ]
-  },
   "已经存好了": {
     "text": "已经存好了",
     "files": [
@@ -13462,7 +13366,6 @@
   "已静音": {
     "text": "已静音",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx"
     ]
   },
@@ -14338,7 +14241,6 @@
       "bone"
     ],
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
       "src/viewport/stageContent.ts"
     ]
@@ -14515,12 +14417,6 @@
     "text": "循环播放开关",
     "files": [
       "src/director/DirectorTimeline.tsx"
-    ]
-  },
-  "循环播放骨骼动作": {
-    "text": "循环播放骨骼动作",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "循环模式": {
@@ -16172,15 +16068,6 @@
       "src/uivector/UiFindings.tsx"
     ]
   },
-  "提示词：{prompt}": {
-    "text": "提示词：{prompt}",
-    "params": [
-      "prompt"
-    ],
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "插入": {
     "text": "插入",
     "files": [
@@ -16474,12 +16361,6 @@
     "text": "播放遍数",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "播速倍率": {
-    "text": "播速倍率",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "操作": {
@@ -18656,15 +18537,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "朝向角度 ({unit})": {
-    "text": "朝向角度 ({unit})",
-    "params": [
-      "unit"
-    ],
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "朝向镜头的图案": {
     "text": "朝向镜头的图案",
     "files": [
@@ -18759,7 +18631,6 @@
   "未指定": {
     "text": "未指定",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
@@ -19671,7 +19542,6 @@
   "模型": {
     "text": "模型",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
       "src/scene/setLabels.ts",
       "src/settings/DropsPane.tsx"
@@ -19714,22 +19584,10 @@
       "src/ModelViewer.tsx"
     ]
   },
-  "模型动作片段": {
-    "text": "模型动作片段",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "模型历史产物（点击切换预览）": {
     "text": "模型历史产物（点击切换预览）",
     "files": [
       "src/model/ModelInspector.tsx"
-    ]
-  },
-  "模型变换": {
-    "text": "模型变换",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "模型名称（Model ID）": {
@@ -19742,12 +19600,6 @@
     "text": "模型含外部资源，请先将网格缓冲与贴图嵌入 GLB",
     "files": [
       "src/ModelViewer.tsx"
-    ]
-  },
-  "模型场景角色": {
-    "text": "模型场景角色",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "模型已完成": {
@@ -22621,7 +22473,6 @@
   "登录": {
     "text": "登录",
     "files": [
-      "src/presets.tsx",
       "src/settings/AccountPane.tsx",
       "src/viewport/stageContent.ts",
       "src/workflow/PaidStart.tsx"
@@ -23376,7 +23227,6 @@
   "立即试听": {
     "text": "立即试听",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorAssets.tsx",
       "src/director/useDirector.tsx"
     ]
@@ -23657,7 +23507,6 @@
   "类型": {
     "text": "类型",
     "files": [
-      "src/Inspector.tsx",
       "src/scene/setLabels.ts",
       "src/sfx/labels.ts",
       "src/vfxLabels.ts"
@@ -24027,12 +23876,6 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
-  "绑定到角色骨骼挂点": {
-    "text": "绑定到角色骨骼挂点",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "绑定底模": {
     "text": "绑定底模",
     "files": [
@@ -24043,12 +23886,6 @@
     "text": "绑定的角色不在场景里",
     "files": [
       "src/viewport/stageContent.ts"
-    ]
-  },
-  "绑定目标模型": {
-    "text": "绑定目标模型",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "绑定角色底模": {
@@ -24078,7 +23915,6 @@
   "绑定骨骼名称": {
     "text": "绑定骨骼名称",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorStage.tsx"
     ]
   },
@@ -25172,7 +25008,6 @@
     "text": "角色",
     "files": [
       "src/AssetLibraryPanel.tsx",
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
       "src/director/useDirector.tsx",
       "src/motion/CharacterSet.tsx"
@@ -25272,15 +25107,8 @@
   "角色骨骼未加载": {
     "text": "角色骨骼未加载",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
       "src/director/DirectorStage.tsx"
-    ]
-  },
-  "角色（含动作与挂点）": {
-    "text": "角色（含动作与挂点）",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "解压中": {
@@ -25338,12 +25166,6 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "触发帧脱手落地": {
-    "text": "触发帧脱手落地",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "触发时机": {
     "text": "触发时机",
     "files": [
@@ -25371,12 +25193,6 @@
     "text": "触发点名称",
     "files": [
       "src/VfxComposer.tsx"
-    ]
-  },
-  "触发起始帧": {
-    "text": "触发起始帧",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "触发间隔": {
@@ -25841,7 +25657,6 @@
   "请选择已加载骨骼…": {
     "text": "请选择已加载骨骼…",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx"
     ]
   },
@@ -28143,7 +27958,6 @@
     "text": "道具",
     "files": [
       "src/AssetLibraryPanel.tsx",
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx"
     ]
   },
@@ -29042,12 +28856,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "随骨骼跟随": {
-    "text": "随骨骼跟随",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
   "随高度变薄": {
     "text": "随高度变薄",
     "files": [
@@ -29558,7 +29366,6 @@
   "音量": {
     "text": "音量",
     "files": [
-      "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
       "src/director/SoundFields.tsx",
       "src/sfx/labels.ts"
@@ -29917,18 +29724,6 @@
     ],
     "files": [
       "src/ModelViewer.tsx"
-    ]
-  },
-  "骨骼动作控制": {
-    "text": "骨骼动作控制",
-    "files": [
-      "src/Inspector.tsx"
-    ]
-  },
-  "骨骼挂点绑定": {
-    "text": "骨骼挂点绑定",
-    "files": [
-      "src/Inspector.tsx"
     ]
   },
   "骨骼映射": {

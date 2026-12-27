@@ -8,8 +8,8 @@ import { buildMoveToProjectEntry } from "../projectMenu";
 import { formatNumber, tc, tcName, useT } from "../i18n";
 import { localizeVfxCategory } from "../i18nTerms";
 import { VFX_CATEGORIES } from "../library";
-import { presetErrorText, presetName } from "../presets";
-import { isPresetId, presetThumbUrl } from "../vfxPresets";
+import { presetName } from "../presets";
+import { presetThumbUrl } from "../vfxPresets";
 import type { VfxCategory } from "../types";
 import { fNum, isAnimatedModel, type AssetsTab } from "./model";
 import { useDirectorContext } from "./useDirector";
@@ -52,7 +52,7 @@ export default function DirectorAssets() {
   const projectsSnap = useProjects();
   const showProjectName = projectsSnap.selectedProjectId === ALL_PROJECTS_ID;
   const d = useDirectorContext();
-  const { studio, frame } = d;
+  const { frame } = d;
   const tabs: Array<{ id: AssetsTab; label: string; n: number }> = [
     { id: "models", label: t("3D 模型"), n: d.collapsedModels.length },
     { id: "animated", label: t("动作角色"), n: d.animatedModelsCount },

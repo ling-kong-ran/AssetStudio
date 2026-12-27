@@ -41,7 +41,6 @@ export function loadSceneFormat(): Promise<SceneFormat> {
 
 /** The fields of one row of a list, null until the format is here. */
 export const rowFields = (part: SceneParts): SceneFields | null => (known?.scene[part] as { fields: SceneFields } | undefined)?.fields ?? null;
-export const sceneFormat = () => known;
 
 /** The format, null until it has arrived, or why it did not. */
 export function useSceneFormat(): { format: SceneFormat | null; error: string } {

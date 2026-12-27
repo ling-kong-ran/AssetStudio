@@ -56,7 +56,6 @@ import { useVfxPresets } from "./useVfxPresets";
 import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets";
 import { previewAnchorAt } from "./anchor";
 import { sceneAudioEngine } from "./audioEngine";
-import type { ActorMeta } from "./sceneActors";
 import type { EffectSource, SceneAudioClip, SceneItem } from "./types";
 import { apiJson, errorCode } from "./coreApi";
 import { ProviderDock } from "./ProviderDock";
@@ -259,12 +258,8 @@ export default function App() {
   const [frameAllKey, setFrameAllKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
-  const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
-  const [actorMeta, setActorMeta] = useState<Record<string, ActorMeta>>({});
   const selectedActor =
     activeStudio.actors.find((a) => a.id === selectedActorId) ?? null;
-  const selectedAudio =
-    activeStudio.audioClips.find((c) => c.id === selectedAudioId) ?? null;
   const [liveAi, setLiveAi] = useState<LiveAiStatusEvent | null>(null);
   const liveAiTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const captureRef = useRef<CaptureViewport | null>(null);
@@ -1494,7 +1489,6 @@ export default function App() {
         });
         if (createdId) {
           sceneStudio.select(null);
-          setSelectedAudioId(null);
           setSelectedActorId(createdId);
           if (switchToScene) revealSceneStage();
           notify(
@@ -1611,7 +1605,6 @@ export default function App() {
   function onSceneChanged() {
     seek(0);
     setSelectedActorId(null);
-    setSelectedAudioId(null);
     setMobilePane(null);
     setResetKey((k) => k + 1);
   }
@@ -1823,7 +1816,6 @@ export default function App() {
                       const id = sceneStudio.addActor({ assetId, name });
                       if (id) {
                         sceneStudio.select(null);
-                        setSelectedAudioId(null);
                         setSelectedActorId(id);
                         revealSceneStage();
                         notify(t("已将「{name}」放入场景导演台", { name }));
@@ -1854,7 +1846,6 @@ export default function App() {
                       const id = sceneStudio.addActor({ assetId, name });
                       if (id) {
                         sceneStudio.select(null);
-                        setSelectedAudioId(null);
                         setSelectedActorId(id);
                         revealSceneStage();
                         notify(t("已将动作模型「{name}」放入场景导演台", { name }));
@@ -1926,7 +1917,6 @@ export default function App() {
                 const id = studio.addActor({ assetId, name });
                 if (id) {
                   studio.select(null);
-                  setSelectedAudioId(null);
                   setSelectedActorId(id);
                   notify(t("已放入场景模型：{name}", { name }));
                 }
@@ -1936,7 +1926,6 @@ export default function App() {
                 if (id) {
                   studio.select(null);
                   setSelectedActorId(null);
-                  setSelectedAudioId(id);
                   notify(t("已添加音效：{name}", { name: audio.name }));
                 }
               }}
@@ -2040,19 +2029,10 @@ export default function App() {
                 onStageError={reportError}
                 captureRef={captureRef}
                 onSelect={(id) => {
-                  if (id) {
-                    setSelectedActorId(null);
-                    setSelectedAudioId(null);
-                  }
+                  if (id) setSelectedActorId(null);
                   pickEffect(id, id && id === activeLayer?.itemId ? activeLayer.layerId : null);
                 }}
-                onSelectActor={(id) => {
-                  setSelectedAudioId(null);
-                  setSelectedActorId(id);
-                }}
-                onActorMeta={(actorId, meta) => {
-                  setActorMeta((prev) => ({ ...prev, [actorId]: meta }));
-                }}
+                onSelectActor={setSelectedActorId}
                 onDropAsset={add}
                 replay={replay ? { id: replay.id, frame: replay.frame } : null}
                 grid={grid}
@@ -2265,10 +2245,6 @@ export default function App() {
             <Inspector
               key={selected?.id ?? "empty"}
               item={selected}
-              actors={[]}
-              selectedActor={null}
-              selectedAudio={null}
-              actorMeta={{}}
               activeLayerId={activeLayerId}
               soloLayerId={activeSoloLayerId}
               onSoloLayer={(layerId) => selected && toggleLayerSolo(selected.id, layerId)}
@@ -2277,23 +2253,6 @@ export default function App() {
               lastFrame={effectsEnd}
               onSeekFrame={seek}
               onUpdate={studio.update}
-              onUpdateActor={studio.updateActor}
-              onRemoveActor={(id) => {
-                studio.removeActor(id);
-                if (selectedActorId === id) setSelectedActorId(null);
-                notify(t("已移除场景模型"));
-              }}
-              onUpdateAudio={studio.updateAudio}
-              onRemoveAudio={(id) => {
-                studio.removeAudio(id);
-                if (selectedAudioId === id) setSelectedAudioId(null);
-                notify(t("已删除音效轨"));
-              }}
-              onAuditionAudio={(clip) => {
-                void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => {
-                  reportError(err instanceof Error ? err.message : t("音频解码或加载失败"));
-                });
-              }}
               onBeginEdit={studio.beginEdit}
               onUpdatePreview={studio.updatePreview}
               onCommitEdit={studio.commitEdit}

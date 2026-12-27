@@ -47,19 +47,3 @@ export const BUILD_SITE_CONFIG = {
   /** Download mirror prefixes (comma-separated); the website offers the first one to rewrite release links. */
   downloadMirrors: (VITE_ENV.VITE_DOWNLOAD_MIRRORS || "").split(",").map((s) => s.trim()).filter(Boolean),
 } as const;
-
-export function buildWebsiteUrl(path = "/website/index.html"): string {
-  const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  return `${BUILD_SITE_CONFIG.siteOrigin}${cleanPath}`;
-}
-
-export function extractHostname(originOrDomain: string): string {
-  const raw = (originOrDomain || "").trim();
-  if (!raw) return "";
-  try {
-    const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    return new URL(withProto).host;
-  } catch {
-    return raw.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
-  }
-}

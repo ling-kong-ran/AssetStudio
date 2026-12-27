@@ -197,18 +197,6 @@ export function presetErrorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Logged out: one line and a button that opens the account dialog. */
-export function PresetLoginLine({ text }: { text: string }) {
-  const t = useT();
-  return (
-    <p className="mo-status-line">
-      <span className="dot" />
-      <span>{text}</span>
-      <button type="button" className="btn btn-quiet" onClick={openAccountDialog}>{t("登录")}</button>
-    </p>
-  );
-}
-
 /** Download progress of one preset, as the design system's meter. */
 export function PresetMeter({ fraction }: { fraction: number }) {
   const t = useT();

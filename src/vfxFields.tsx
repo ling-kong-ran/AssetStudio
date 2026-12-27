@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Plus, Spline, Trash2, X } from "lucide-react";
 import { useT } from "./i18n";
 import CurvePlot, { type CurveKey } from "./shell/CurvePlot";

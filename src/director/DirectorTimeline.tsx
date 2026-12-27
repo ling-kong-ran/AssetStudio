@@ -33,7 +33,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { openContextMenu } from "../ContextMenu";
-import { formatPercent, tc, tcName, useT } from "../i18n";
+import { formatPercent, tcName, useT } from "../i18n";
 import { layerSpan, previewLength } from "../vfx";
 import { fNum, type TimeScale } from "./model";
 import { ShotTrack } from "./ShotTrack";

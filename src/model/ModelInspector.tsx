@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Bone, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
-  Loader2, PackageCheck, Sparkles, Stethoscope, X, XCircle,
+  Loader2, PackageCheck, Sparkles, Stethoscope, XCircle,
 } from "lucide-react";
 import { formatDate, formatNumber, formatRelativeTime, tc, tcName, useT } from "../i18n";
 import type { ModelInfo } from "../ModelViewer";

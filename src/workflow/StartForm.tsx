@@ -51,7 +51,6 @@ export function useStartForm(choice: WorkflowChoice, box: {
   /** The item that is marked in the workshop, null when none is. */
   marked: string | null;
 }): StartFormState | null {
-  const t = useT();
   const paid = choice.offered.find((one) => one.id === choice.chosen)?.paid ?? null;
   const [form, change] = useFilledForm(paid);
   const credits = useCredits(!!paid && paid.access !== "login");

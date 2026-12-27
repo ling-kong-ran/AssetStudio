@@ -128,8 +128,6 @@ export const clipPayload = (clip: SfxRecord) => ({
   kind: "sfx" as const, id: clip.id, name: clip.name, url: clip.url, durationSec: clip.durationSec, category: clip.category, prompt: clip.prompt, waveform: clip.waveform,
 });
 
-export const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
-
 export function formatTimecode(sec: number): string {
   const ms = Math.round(Math.max(0, sec) * 1000), two = (n: number) => String(n).padStart(2, "0");
   return `${two(Math.floor(ms / 60000))}:${two(Math.floor(ms / 1000) % 60)}.${String(ms % 1000).padStart(3, "0")}`;
@@ -146,14 +144,6 @@ export function saveFile(bytes: ArrayBuffer, type: string, name: string) {
 // ---------------------------------------------------------------------------------------------------- drawing
 export interface VuTelemetry { l: number; r: number; peakL: number; peakR: number; clipL: boolean; clipR: boolean }
 export const VU_SEGMENTS = 18;
-
-export function miniWave(points: number[] | undefined): string {
-  if (!points?.length) return "";
-  const step = 100 / Math.max(1, points.length - 1), tall = points.map((v) => Math.min(1, Math.abs(v)) * 48);
-  const top = tall.map((v, i) => `${i ? "L" : "M"}${(i * step).toFixed(2)},${(50 - v).toFixed(2)}`);
-  const back = tall.map((v, i) => `L${(i * step).toFixed(2)},${(50 + v).toFixed(2)}`).reverse();
-  return `${top.join("")}${back.join("")}Z`;
-}
 
 export interface Envelope { max: number[]; rms: number[] }
 export function envelopeOf(buffer: AudioBuffer, buckets: number): Envelope {

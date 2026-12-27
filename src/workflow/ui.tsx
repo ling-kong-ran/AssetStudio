@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
 import { useT } from "../i18n";
 import { loadWorkflowFile } from "./api";
-import type { NodeStatus, PolicyMode, RunStatus } from "./types";
+import type { PolicyMode } from "./types";
 import "./workflow.css";
 
 export const clock = (seconds: number) => {
@@ -147,6 +147,3 @@ export function LargePicture({ src, label, children }: { src?: string | null; la
     </figure>
   );
 }
-
-export const stageStatus = (s: NodeStatus): NodeStatus => s;
-export const isTerminal = (s: RunStatus) => s === "completed" || s === "failed" || s === "cancelled";

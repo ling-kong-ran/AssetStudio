@@ -122,13 +122,6 @@ export function planText(p: PlanEntry, field: "name" | "badge" | "description" |
   return localizeBilingual(raw, p[`${field}En`]);
 }
 
-export function planHighlights(p: PlanEntry): string[] {
-  const loc = getLocale();
-  if (loc.startsWith("zh")) return p.highlights;
-  if (loc === "en" && p.featuresEn?.length) return p.featuresEn;
-  return p.highlights.map((h, i) => localizeBilingual(h, p.featuresEn?.[i]));
-}
-
 export function planPrice(local?: string | null, global?: string | null): string | undefined {
   return (getLocale().startsWith("zh") ? local || global : global || local) ?? undefined;
 }
@@ -141,13 +134,6 @@ export function isCommercialStatus(status: CommercialStatus | null | undefined):
   if (!status) return false;
   if (typeof status.commercial === "boolean") return status.commercial;
   return status.plan === "commercial" || status.plan === "commercial_monthly" || status.plan === "commercial_yearly";
-}
-
-export function planDisplayName(plan: string): string {
-  if (plan === "commercial" || plan === "commercial_monthly" || plan === "commercial_yearly") {
-    return t("商业授权");
-  }
-  return t("免费版");
 }
 
 export function getWebsiteUrl(): string {

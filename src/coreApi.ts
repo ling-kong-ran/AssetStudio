@@ -282,10 +282,6 @@ export function uploadAsset(file:File,source="local"){
   return apiJson<{id:string;name:string;source:string}>("/assets?source="+encodeURIComponent(source)+"&name="+encodeURIComponent(file.name),
     {method:"POST",body:file,headers:{"Content-Type":contentType}});
 }
-export function uploadVideo(file:File,footLock=true){
-  return apiJson<{jobId:string}>("/production/motion/video?name="+encodeURIComponent(file.name)+"&footLock="+String(footLock),
-    {method:"POST",body:file,headers:{"Content-Type":file.type||"video/mp4"}});
-}
 export interface PublishReceipt {
   assetId: string;
   status: string;
@@ -519,10 +515,6 @@ export function configureEditor(editor: PublishTarget, path: string | null) {
     "/production/editors/config",
     post({ editor, path }),
   );
-}
-
-export function fetchEditorUpdates() {
-  return apiJson<{ editors: Record<PublishTarget, EditorUpdateStatus> }>("/production/editors/updates");
 }
 
 /** Queries the official sources (12h cache unless refresh). Offline resolves with status "unknown", it does not reject. */

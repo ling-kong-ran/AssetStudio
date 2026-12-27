@@ -121,7 +121,6 @@ export function EndRunButton({ wf }: { wf: WorkflowController }) {
 
 /** Starts a paid workflow over with the input of the followed run. That is a new use: the price stands there first. */
 export function RestartPaid({ wf, label, primary }: { wf: WorkflowController; label: string; primary?: boolean }) {
-  const t = useT();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   return (
     <>

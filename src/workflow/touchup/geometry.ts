@@ -26,10 +26,6 @@ export const stateOf = (params: EditParams | undefined): PartState => ({
   mirrorCopy: Boolean(params?.mirrorCopy),
 });
 
-export const isRest = (s: PartState) =>
-  s.translate.every((v) => Math.abs(v) < 1e-6) && s.scale.every((v) => Math.abs(v - 1) < 1e-6) &&
-  Math.abs(Math.abs(s.rotate[3]) - 1) < 1e-7 && !s.mirrorCopy;
-
 export function paramsOf(s: PartState): EditParams {
   const out: EditParams = {};
   if (s.translate.some((v) => Math.abs(v) > 1e-6)) out.translate = s.translate.map((v) => round(v)) as PartState["translate"];

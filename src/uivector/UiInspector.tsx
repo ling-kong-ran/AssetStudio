@@ -7,7 +7,7 @@ import { NodeIcon } from "./UiDrawers";
 import UiFields, { FieldProvider, FocusFields, type FieldContext } from "./UiFields";
 import { contentOf, differing, InstanceContent, Items, Translations, VectorKind, type Parts } from "./UiContent";
 import { fieldLabel, kindLabel, kindOf, placeLabel, stateLabel } from "./labels";
-import { ENGINES, fieldsOf, type UiArtboard, type UiComponent, type UiDocument, type UiEngine, type UiFields as Specs, type UiFinding, type UiFormat, type UiNode } from "./model";
+import { ENGINES, fieldsOf, type UiArtboard, type UiComponent, type UiDocument, type UiEngine, type UiFields as Specs, type UiFinding, type UiNode } from "./model";
 import { firstValue } from "./parts";
 import { pathTo, type Place, type Subject } from "./places";
 

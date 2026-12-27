@@ -1785,66 +1785,6 @@ button {
   color: #a550d6;
   font: 600 9px/1.45 Consolas, monospace;
 }
-.ins-socket-box {
-  margin-top: 8px;
-  padding: 7px 8px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.288);
-  border: 1px solid color-mix(in srgb, var(--track-vfx) 50%, transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ins-socket-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--track-vfx);
-  font-weight: 600;
-}
-.ins-socket-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-}
-.ins-socket-row select,
-.ins-inline-select {
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  color: var(--text-1);
-  font-size: 11px;
-  min-width: 0;
-}
-.ins-socket-mode {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-}
-.ins-socket-mode button {
-  height: 22px;
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--text-3);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-}
-.ins-socket-mode button.active {
-  color: var(--text-1);
-  background: var(--bg-raised);
-  border-color: var(--accent);
-}
-.ins-checkbox-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--text-1);
-  margin-top: 6px;
-}
 .scene-dialog-hint {
   font-size: 11px;
   color: var(--text-3);

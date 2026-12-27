@@ -2,24 +2,18 @@ import { EffectEditor } from "./VfxComposer";
 import { useEffect, useId, useRef } from "react";
 import type { CSSProperties, ChangeEvent, ReactNode } from "react";
 import {
-  Box,
   Copy,
   Eye,
   EyeOff,
-  Link2,
-  Music2,
   Play,
   RotateCcw,
   Sliders,
   Sparkles,
   Trash2,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import "./inspector.css";
-import type { ActorRole, SceneActor, SceneAudioClip, SceneItem } from "./types";
-import type { ActorMeta } from "./sceneActors";
-import type { ActorPatch, AudioPatch, ItemPatch, WorkspaceCommand } from "./commandBus";
+import type { SceneItem } from "./types";
+import type { ItemPatch, WorkspaceCommand } from "./commandBus";
 import { MAX_INTENSITY as INTENSITY_MAX } from "./sceneLimits";
 import { formatFixed, t, tcName, useT } from "./i18n";
 import { localizeVfxCategory } from "./i18nTerms";
@@ -28,10 +22,6 @@ export interface InspectorProps {
   onDetachAnchor: () => void;
   headerAction?: ReactNode;
   item: SceneItem | null;
-  actors?: SceneActor[];
-  selectedActor?: SceneActor | null;
-  selectedAudio?: SceneAudioClip | null;
-  actorMeta?: Record<string, ActorMeta>;
   activeLayerId: string | null;
   soloLayerId: string | null;
   onSelectLayer: (layerId: string | null) => void;
@@ -41,11 +31,6 @@ export interface InspectorProps {
   lastFrame: number;
   onSeekFrame: (frame: number) => void;
   onUpdate: (id: string, patch: ItemPatch) => void;
-  onUpdateActor?: (id: string, patch: ActorPatch) => void;
-  onRemoveActor?: (id: string) => void;
-  onUpdateAudio?: (id: string, patch: AudioPatch) => void;
-  onRemoveAudio?: (id: string) => void;
-  onAuditionAudio?: (clip: SceneAudioClip) => void;
   onBeginEdit?: (id: string) => void;
   onUpdatePreview?: (id: string, patch: ItemPatch) => void;
   onCommitEdit?: () => void;
@@ -114,10 +99,6 @@ function NumericField({id, value, min, max, step, className, integer = false, co
 
 export default function Inspector({
   item,
-  actors = [],
-  selectedActor = null,
-  selectedAudio = null,
-  actorMeta = {},
   activeLayerId,
   soloLayerId,
   onSelectLayer,
@@ -126,11 +107,6 @@ export default function Inspector({
   lastFrame,
   onSeekFrame,
   onUpdate,
-  onUpdateActor,
-  onRemoveActor,
-  onUpdateAudio,
-  onRemoveAudio,
-  onAuditionAudio,
   onBeginEdit,
   onUpdatePreview,
   onCommitEdit,
@@ -152,311 +128,6 @@ export default function Inspector({
   const startFrameId = `${baseId}-start-frame`;
   const colorId = `${baseId}-color`;
   const draggingRef = useRef(false);
-  if (!item && selectedActor) {
-    const meta = actorMeta[selectedActor.id];
-    const clips = meta?.clips ?? [];
-    const bones = meta?.bones ?? ["Root"];
-    return (
-      <aside className="ins-panel" aria-label={t("实例检查器")}>
-        <header className="ins-header">
-          <div className="ins-header-title">
-            <Box className="ins-header-icon" size={14} aria-hidden="true" />
-            <span>{t("3D 模型与动作")}</span>
-          </div>
-          <button
-            type="button"
-            className={`ins-vis-btn ${selectedActor.visible ? "ins-vis-btn--on" : "ins-vis-btn--off"}`}
-            aria-pressed={selectedActor.visible}
-            onClick={() =>
-              onUpdateActor?.(selectedActor.id, { visible: !selectedActor.visible })
-            }
-          >
-            {selectedActor.visible ? <Eye size={13} /> : <EyeOff size={13} />}
-            <span>{selectedActor.visible ? t("可见") : t("已隐藏")}</span>
-          </button>
-          {headerAction}
-        </header>
-        <div className="ins-body">
-          <section className="ins-section ins-identity">
-            <div className="ins-identity-top">
-              <h2 className="ins-item-name" title={tcName(selectedActor.name)}>
-                {tcName(selectedActor.name)}
-              </h2>
-              <span className="ins-kind-badge">
-                {selectedActor.role === "character"
-                  ? t("角色")
-                  : selectedActor.role === "environment"
-                    ? t("地编")
-                    : selectedActor.role === "prop" ? t("道具") : t("模型")}
-              </span>
-            </div>
-            <div className="ins-meta-row">
-              <span className="ins-meta-label">{t("类型")}</span>
-              <select
-                className="ins-inline-select"
-                aria-label={t("模型场景角色")}
-                value={selectedActor.role ?? ""}
-                onChange={(e) =>
-                  onUpdateActor?.(selectedActor.id, {
-                    role: e.target.value ? (e.target.value as ActorRole) : null,
-                  })
-                }
-              >
-                <option value="">{t("未指定")}</option>
-                <option value="character">{t("角色（含动作与挂点）")}</option>
-                <option value="environment">{t("场景地编")}</option>
-                <option value="prop">{t("场景道具")}</option>
-              </select>
-            </div>
-            <div className="ins-meta-row">
-              <span className="ins-meta-label">{t("可用挂点")}</span>
-              <span className="ins-meta-value">{t("{n} 个骨骼/节点", { n: bones.length })}</span>
-            </div>
-          </section>
-
-          <section className="ins-section" aria-label={t("模型变换")}>
-            <div className="ins-section-head">
-              <h3 className="ins-section-title">{t("变换")}</h3>
-              <button
-                type="button"
-                className="ins-reset-btn"
-                onClick={() =>
-                  onUpdateActor?.(selectedActor.id, {
-                    x: 0,
-                    y: 0,
-                    z: 0,
-                    rotation: 0,
-                    scale: 1,
-                  })
-                }
-              >
-                <RotateCcw size={11} /> {t("重置")}
-              </button>
-            </div>
-            <div className="ins-vec3">
-              {(["x", "y", "z"] as const).map((axis) => (
-                <label key={axis} className="ins-axis-field">
-                  <span className={`ins-axis-tag ins-axis-tag--${axis}`}>
-                    {axis.toUpperCase()}
-                  </span>
-                  <NumericField
-                    id={`${baseId}-actor-${axis}`}
-                    className="ins-num-input"
-                    value={selectedActor[axis]}
-                    step={0.1}
-                    min={-100}
-                    max={100}
-                    commit={(val) =>
-                      onUpdateActor?.(selectedActor.id, { [axis]: val })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-            <div className="ins-grid-2">
-              <label className="ins-field-stack">
-                <span className="ins-label">{t("朝向角度 ({unit})", { unit: "°" })}</span>
-                <NumericField
-                  id={`${baseId}-actor-rot`}
-                  className="ins-num-input"
-                  value={selectedActor.rotation}
-                  step={5}
-                  min={-360}
-                  max={360}
-                  commit={(rotation) =>
-                    onUpdateActor?.(selectedActor.id, { rotation })
-                  }
-                />
-              </label>
-              <label className="ins-field-stack">
-                <span className="ins-label">{t("缩放")}</span>
-                <NumericField
-                  id={`${baseId}-actor-scale`}
-                  className="ins-num-input"
-                  value={selectedActor.scale}
-                  step={0.1}
-                  min={0.1}
-                  max={10}
-                  commit={(scale) => onUpdateActor?.(selectedActor.id, { scale })}
-                />
-              </label>
-            </div>
-          </section>
-
-          <section className="ins-section" aria-label={t("骨骼动作控制")}>
-            <div className="ins-section-head">
-              <h3 className="ins-section-title">{t("动作与时间")}</h3>
-              <span className="ins-hint">{t("{n} 段动作", { n: clips.length })}</span>
-            </div>
-            {clips.length > 0 && (
-              <div className="ins-field-row">
-                <span className="ins-label">{t("动作片段")}</span>
-                <select
-                  className="ins-inline-select"
-                  aria-label={t("模型动作片段")}
-                  value={String(selectedActor.clipIndex)}
-                  onChange={(e) =>
-                    onUpdateActor?.(selectedActor.id, {
-                      clipIndex: Number(e.target.value),
-                    })
-                  }
-                >
-                  {clips.map((c, idx) => (
-                    <option key={idx} value={idx}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="ins-grid-2">
-              <label className="ins-field-stack">
-                <span className="ins-label">{t("起始帧")}</span>
-                <NumericField
-                  id={`${baseId}-actor-start`}
-                  integer
-                  className="ins-num-input"
-                  value={selectedActor.startFrame}
-                  step={1}
-                  min={0}
-                  commit={(startFrame) =>
-                    onUpdateActor?.(selectedActor.id, { startFrame })
-                  }
-                />
-              </label>
-              <label className="ins-field-stack">
-                <span className="ins-label">{t("播速倍率")}</span>
-                <NumericField
-                  id={`${baseId}-actor-speed`}
-                  className="ins-num-input"
-                  value={selectedActor.speed}
-                  step={0.1}
-                  min={0.1}
-                  max={3}
-                  commit={(speed) => onUpdateActor?.(selectedActor.id, { speed })}
-                />
-              </label>
-            </div>
-            <label className="ins-checkbox-row">
-              <input
-                type="checkbox"
-                checked={selectedActor.loop}
-                onChange={(e) =>
-                  onUpdateActor?.(selectedActor.id, { loop: e.target.checked })
-                }
-              />
-              <span>{t("循环播放骨骼动作")}</span>
-            </label>
-          </section>
-        </div>
-        <footer className="ins-footer">
-          <div className="ins-footer-row">
-            <button
-              type="button"
-              className="ins-btn ins-btn--danger"
-              onClick={() => onRemoveActor?.(selectedActor.id)}
-            >
-              <Trash2 size={13} /> {t("从场景移除模型")}
-            </button>
-          </div>
-        </footer>
-      </aside>
-    );
-  }
-
-  if (!item && selectedAudio) {
-    return (
-      <aside className="ins-panel" aria-label={t("实例检查器")}>
-        <header className="ins-header">
-          <div className="ins-header-title">
-            <Music2 className="ins-header-icon" size={14} aria-hidden="true" />
-            <span>{t("AI 音效轨道")}</span>
-          </div>
-          <button
-            type="button"
-            className={`ins-vis-btn ${!selectedAudio.muted ? "ins-vis-btn--on" : "ins-vis-btn--off"}`}
-            onClick={() =>
-              onUpdateAudio?.(selectedAudio.id, { muted: !selectedAudio.muted })
-            }
-          >
-            {selectedAudio.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-            <span>{selectedAudio.muted ? t("已静音") : t("发声")}</span>
-          </button>
-          {headerAction}
-        </header>
-        <div className="ins-body">
-          <section className="ins-section ins-identity">
-            <div className="ins-identity-top">
-              <h2 className="ins-item-name" title={tcName(selectedAudio.name)}>
-                {tcName(selectedAudio.name)}
-              </h2>
-              <span className="ins-kind-badge">
-                {formatFixed(selectedAudio.durationSec, 1)}s
-              </span>
-            </div>
-            {selectedAudio.prompt && (
-              <p className="ins-empty-desc" style={{ textAlign: "left", margin: "4px 0 0" }}>
-                {t("提示词：{prompt}", { prompt: selectedAudio.prompt })}
-              </p>
-            )}
-          </section>
-          <section className="ins-section">
-            <div className="ins-field-row">
-              <span className="ins-label">{t("触发起始帧")}</span>
-              <NumericField
-                id={`${baseId}-audio-start`}
-                integer
-                className="ins-num-input"
-                value={selectedAudio.startFrame}
-                min={0}
-                step={1}
-                commit={(startFrame) =>
-                  onUpdateAudio?.(selectedAudio.id, { startFrame })
-                }
-              />
-            </div>
-            <div className="ins-field-row">
-              <span className="ins-label">{t("音量")}</span>
-              <input
-                type="range"
-                min={0}
-                max={1.5}
-                step={0.05}
-                value={selectedAudio.volume}
-                onChange={(e) =>
-                  onUpdateAudio?.(selectedAudio.id, {
-                    volume: Number(e.target.value),
-                  })
-                }
-              />
-              <span className="ins-hex-code">
-                {Math.round(selectedAudio.volume * 100)}%
-              </span>
-            </div>
-            <button
-              type="button"
-              className="ins-btn ins-btn--primary"
-              onClick={() => onAuditionAudio?.(selectedAudio)}
-            >
-              <Play size={13} /> {t("立即试听")}
-            </button>
-          </section>
-        </div>
-        <footer className="ins-footer">
-          <div className="ins-footer-row">
-            <button
-              type="button"
-              className="ins-btn ins-btn--danger"
-              onClick={() => onRemoveAudio?.(selectedAudio.id)}
-            >
-              <Trash2 size={13} /> {t("删除音效轨")}
-            </button>
-          </div>
-        </footer>
-      </aside>
-    );
-  }
-
   if (!item) {
     return (
       <aside className="ins-panel ins-panel--empty" aria-label={t("实例检查器")}>
@@ -593,109 +264,6 @@ export default function Inspector({
               </button>
             )}
           </div>
-          {actors.length > 0 && (
-            <div className="ins-socket-box" aria-label={t("骨骼挂点绑定")}>
-              <div className="ins-socket-head">
-                <Link2 size={11} /> {t("绑定到角色骨骼挂点")}
-              </div>
-              <div className="ins-socket-row">
-                <select
-                  aria-label={t("绑定目标模型")}
-                  value={item.socketBinding?.actorId ?? ""}
-                  onChange={(e) => {
-                    const actorId = e.target.value;
-                    if (!actorId) {
-                      onUpdate(item.id, { socketBinding: null });
-                      return;
-                    }
-                    const bones = actorMeta[actorId]?.bones ?? [];
-                    if (!bones.length) return;
-                    const currentBone = item.socketBinding?.boneName ?? "";
-                    const nextBone = bones.includes(currentBone) ? currentBone : bones[0];
-                    onUpdate(item.id, {
-                      socketBinding: {
-                        actorId,
-                        boneName: nextBone,
-                        mode: item.socketBinding?.mode ?? "follow",
-                      },
-                    });
-                  }}
-                >
-                  <option value="">{t("不绑定（自由场景坐标）")}</option>
-                  {actors.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {tcName(a.name)}
-                    </option>
-                  ))}
-                </select>
-                {item.socketBinding && (() => {
-                  const loadedBones = actorMeta[item.socketBinding.actorId]?.bones ?? [];
-                  const boneMissing = loadedBones.length > 0 && !loadedBones.includes(item.socketBinding.boneName);
-                  return (
-                    <>
-                      <select
-                        aria-label={t("绑定骨骼名称")}
-                        value={loadedBones.includes(item.socketBinding.boneName) ? item.socketBinding.boneName : ""}
-                        onChange={(e) => {
-                          if (!e.target.value) return;
-                          onUpdate(item.id, {
-                            socketBinding: {
-                              ...item.socketBinding!,
-                              boneName: e.target.value,
-                            },
-                          });
-                        }}
-                      >
-                        {!loadedBones.length && <option value="">{t("角色骨骼未加载")}</option>}
-                        {boneMissing && <option value="">{t("请选择已加载骨骼…")}</option>}
-                        {loadedBones.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                      </select>
-                      {boneMissing && (
-                        <div className="ins-error" role="alert">
-                          {t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: item.socketBinding.boneName })}
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-              {item.socketBinding && (
-                <div className="ins-socket-mode">
-                  <button
-                    type="button"
-                    className={item.socketBinding.mode === "follow" ? "active" : ""}
-                    onClick={() =>
-                      onUpdate(item.id, {
-                        socketBinding: { ...item.socketBinding!, mode: "follow" },
-                      })
-                    }
-                  >
-                    {t("随骨骼跟随")}
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      item.socketBinding.mode === "detach_at_start" ? "active" : ""
-                    }
-                    onClick={() =>
-                      onUpdate(item.id, {
-                        socketBinding: {
-                          ...item.socketBinding!,
-                          mode: "detach_at_start",
-                        },
-                      })
-                    }
-                  >
-                    {t("触发帧脱手落地")}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </section>
 
         <section className="ins-section" aria-label={t("变换")}>

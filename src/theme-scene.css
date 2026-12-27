@@ -444,9 +444,7 @@
 
 /* Selects that lost the chevron to legacy `background:` shorthands */
 .asset-ai-row select,
-.lib-subpanel-bar select,
-.ins-socket-row select,
-.ins-inline-select {
+.lib-subpanel-bar select {
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239b9085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -1554,63 +1552,6 @@
     0 0 0 3.5px var(--accent);
 }
 
-/* Socket binding */
-.ins-socket-box {
-  margin-top: 4px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--bg-sunken);
-  gap: 8px;
-}
-.ins-socket-head {
-  font-size: var(--fs-small);
-  color: var(--text-1);
-  gap: 6px;
-}
-.ins-socket-head svg {
-  color: var(--track-vfx);
-}
-.ins-socket-row {
-  gap: 6px;
-}
-.ins-socket-row select,
-.ins-inline-select {
-  height: 28px;
-  padding: 0 24px 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background-color: var(--bg-panel);
-  background-position: right 8px center;
-  font-size: var(--fs-small);
-}
-.ins-socket-mode {
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--r-sm);
-  background: var(--fill-control);
-}
-.ins-socket-mode button {
-  height: 24px;
-  border: none;
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-  font-weight: 500;
-}
-.ins-socket-mode button.active {
-  background: var(--bg-panel);
-  color: var(--text-1);
-  border-color: transparent;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-}
-.ins-checkbox-row {
-  gap: 8px;
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-
 /* Footer actions */
 .ins-footer {
   padding: 12px 16px 16px;
@@ -1638,20 +1579,17 @@
   border-color: transparent;
   background: rgba(118, 118, 128, 0.18);
 }
-.ins-btn--accent,
-.ins-btn--primary {
+.ins-btn--accent {
   background: var(--bg-raised);
   color: var(--text-1);
   font-weight: 500;
   box-shadow: var(--shadow-raised);
 }
-.ins-btn--accent svg,
-.ins-btn--primary svg {
+.ins-btn--accent svg {
   color: var(--text-2);
   fill: currentColor;
 }
-.ins-btn--accent:hover,
-.ins-btn--primary:hover {
+.ins-btn--accent:hover {
   background: var(--bg-hover);
   color: var(--text-1);
 }
