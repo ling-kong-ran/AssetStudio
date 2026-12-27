@@ -42,6 +42,9 @@ from test_workflow_vfx_graph import FILMED, clip
 
 registry.load_builtin()
 FIXTURES = TESTS / "fixtures"
+# How a finished work is looked at by who takes pictures but no film, and an answer that lets it pass.
+WATCHED = "Review the work in moments-1.png"
+ACCEPTED = {"decision": "accept", "observation": "it moves", "start": 0, "end": 0.1, "correction": ""}
 
 
 def data_uri(png: bytes) -> str:
@@ -114,8 +117,8 @@ def _shown(model: Callable[[str], Any]) -> Callable[[str], Any]:
     def answer(question: str) -> Any:
         if "Say which pictures are drawn" in question:
             return {"pictures": [{"seconds": 0.1, "prompt": "it stands"}, {"seconds": 0.5, "prompt": "it goes"}]}
-        if "Review the work in moments-1.png" in question:
-            return {"decision": "accept", "observation": "it moves", "start": 0, "end": 0.1, "correction": ""}
+        if WATCHED in question:
+            return dict(ACCEPTED)
         return model(question)
 
     return answer
@@ -364,6 +367,7 @@ def _from_nothing(world: World) -> None:
             (session.dir / "build.py").write_text("# a box", encoding="utf-8")
             return "built"
         for start, answer in reversed({
+            WATCHED: lambda: dict(ACCEPTED),
             "You plan how a 3D model is built": lambda: _plan(),
             "Correct the placements that are wrong": lambda: {"changes": []},
             "Here is a concept image": lambda: {"missing": []},

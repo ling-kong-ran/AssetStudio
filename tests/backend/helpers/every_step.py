@@ -591,6 +591,7 @@ _NOISE = (
     (re.compile(r"(?<=-)[0-9a-f]{6}(?=[/\\])"), "<id>"),
     (re.compile(r"(?<=[/\\]workflow_open[/\\])\d+-[\d.]+"), "<process>"),
     (re.compile(r"(?<=[/\\])tmp\w{8}(?=[/\\])"), "<folder>"),  # as Python names one
+    (re.compile(r"(?<=[/\\]question_)\w{8}\b"), "<folder>"),  # where the files of a question lie (core_daemon/ai/answer.py)
     (re.compile(r"(?<=_)[0-9a-f]{8}(?=[/\\])"), "<id>"),  # the folder of a scene in a project, by the id of the scene
     (re.compile(r"(?<=[/\\])\d+\b"), "#"),
 )
