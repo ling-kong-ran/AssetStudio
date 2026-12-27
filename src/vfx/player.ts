@@ -5,13 +5,17 @@ import {
   pointAt,
   previewed,
   readEffect,
+  standInAt,
   travelAt,
   type CompiledEffect,
   type Draw,
+  type InstancesDraw,
   type LightDraw,
   type Look,
   type PhaseState,
   type ShakeDraw,
+  type SkinDraw,
+  type StripsDraw,
   type Vec4,
   type Way,
 } from "./effect";
@@ -22,25 +26,35 @@ import {
   drawFragment,
   instanceVertex,
   litFragmentHead,
+  litVertexCall,
   litVertexHead,
+  skinVertex,
   stripVertex,
   volumeFragment,
   volumeVertex,
+  type Lies,
 } from "./shaders";
+import { createBirths, surfaceOf, type Body, type Sown, type Surface } from "./skin";
 
 const HISTORY = 128;
 const BLEND = { add: 0, mix: 1, lit: 2, refract: 3 } as const;
 const COLOR_BY = { life: 0, value: 1, along: 2 } as const;
 const FIELD = { recorded: 0, ellipsoid: 1, column: 2, slab: 3, torus: 4 } as const;
-const ROW = { instances: 3, strips: 3, volume: 7, light: 2, shake: 2 } as const;
+const ROW = { instances: 3, skin: 3, strips: 3, volume: 7, light: 2, shake: 2 } as const;
+
+const BLENDING = { transparent: true, premultipliedAlpha: true, depthWrite: false, toneMapped: false } as const;
 
 type Uniforms = Record<string, THREE.IUniform>;
 type Part = {
   draw: Draw;
   phase: number;
-  show(state: PhaseState | undefined, intensity: number, counting: boolean): void;
+  /** `now`: the frame since the effect began; `moved`: what was found out about earlier frames no longer holds. */
+  show(state: PhaseState | undefined, intensity: number, counting: boolean, now: number, moved: boolean): void;
   dispose(): void;
 };
+
+/** What stands in for a person or a model of the game. */
+export const CLOTH = { color: 0x8d8a86, roughness: 0.75 };
 
 /** Pictures that the shadow of the key may have, KEY_VIEWS in shaders.ts. */
 const KEY_VIEWS = 3;
@@ -148,13 +162,16 @@ async function lattice(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 /** three's own lit material, with its vertices read from the tables and its colours from the look. */
-function litMaterial(look: Look, uniforms: Uniforms, strips: boolean) {
+function litMaterial(look: Look, uniforms: Uniforms, lies: Lies) {
   const clear = look.clear > 0;
   // What is behind a clear body is drawn into it, so nothing of it is blended.
   const material = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide, transparent: clear, forceSinglePass: true });
+  const defines = lies === "skin" ? { ON_BODY: "" } : {};
+  Object.assign((material as unknown as THREE.ShaderMaterial).defines, defines);
   const vertex = (source: string, view = "viewMatrix") =>
-    source
-      .replace("void main() {", `${litVertexHead(strips)}\nvoid main() {\n  ${strips ? "readStrip();" : "readInstance(position, normal, uv);"}`)
+    // What is read has the bones and shapes of a body in it already.
+    (lies === "skin" ? source.replace(/#include <(skinbase|skinnormal|skinning|morphinstance|morphnormal|morphtarget)_vertex>/g, "") : source)
+      .replace("void main() {", () => `${litVertexHead(lies)}\nvoid main() {\n  ${litVertexCall(lies)}`)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = instanceNormal;")
       .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = (viewMatrix * vec4(instanceNormal, 0.)).xyz;")
       .replace("#include <begin_vertex>", "vec3 transformed = instancePoint;")
@@ -170,7 +187,7 @@ function litMaterial(look: Look, uniforms: Uniforms, strips: boolean) {
       .replace("void main() {", `${litFragmentHead}${clear ? clearHead : ""}\nvoid main() {`)
       .replace(
         "#include <color_fragment>",
-        `vec3 worn = pattern(vUv);
+        `vec3 worn = pattern(HERE);
   vec4 state = lut(lutBase, 1, vLife);
   float solid = smoothstep(.25, .5, worn.z) * worn.y * state.y * vShow;
   if (solid < .004 + .992 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
@@ -188,9 +205,9 @@ function litMaterial(look: Look, uniforms: Uniforms, strips: boolean) {
   diffuseColor.rgb *= 1. - clear;` : ""}`,
       );
   };
-  material.customProgramCacheKey = () => `effect-lit-${strips}-${clear}`;
+  material.customProgramCacheKey = () => `effect-lit-${lies}-${clear}`;
   const shadow = <M extends THREE.Material>(m: M) => {
-    Object.assign(m, { defines: { FOR_SHADOW: "" } });
+    Object.assign(m, { defines: { FOR_SHADOW: "", ...defines } });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       // For the six looks of a point lamp three.js turns one camera and does not always send its viewMatrix again.
@@ -198,14 +215,14 @@ function litMaterial(look: Look, uniforms: Uniforms, strips: boolean) {
       shader.fragmentShader = shader.fragmentShader.replace(/void main ?\(\) \{/, `${litFragmentHead}
 uniform float clear;
 void main() {
-  vec3 worn = pattern(vUv);
+  vec3 worn = pattern(HERE);
   if (smoothstep(.25, .5, worn.z) * worn.y * lut(lutBase, 1, vLife).y * vShow < .5) discard;
   // Light comes through a clear body, so only some of its shadow is there.
   ivec2 cell = ivec2(gl_FragCoord.xy) & 3, fine = cell & 1, wide = cell >> 1;
   float order = float(4 * ((fine.x ^ fine.y) * 2 + fine.y) + (wide.x ^ wide.y) * 2 + wide.y);
   if ((order + .5) / 16. < clear * .85) discard;`);
     };
-    m.customProgramCacheKey = () => `effect-shadow-${strips}`;
+    m.customProgramCacheKey = () => `effect-shadow-${lies}`;
     return m;
   };
   return {
@@ -225,6 +242,15 @@ export type EffectView = {
   counting?: boolean;
   // The ways of outside points in the world. A point that is not named moves as the design's preview says.
   outside?: Record<string, Way>;
+  // The models that its layers lie on or leave. One that is not named has the shape of the design's preview, which is drawn as well.
+  bodies?: Record<string, Body>;
+};
+
+/** A body of the design and what is there for it now. */
+type Guest = {
+  body: Body;
+  // What stands in for it, and puts that where it is at a frame.
+  own: { body: Body; mesh: THREE.Mesh; stand(frame: number): void };
 };
 
 /**
@@ -241,6 +267,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
   let parts: Part[] = [];
   let owned: { dispose(): void }[] = [];
   let gases: { release(): void }[] = [];
+  let guests: Guest[] = [];
   let historySpan = 1;
   let generation = 0;
   let loading = false;
@@ -254,6 +281,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     parts = [];
     owned = [];
     gases = [];
+    guests = [];
     group.clear();
   }
 
@@ -322,22 +350,51 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     historySpan = header.memory;
     history.dispose();
     history = historyTexture(header.points.length);
+    if (header.bodies) {
+      const cloth = new THREE.MeshStandardMaterial(CLOTH);
+      owned.push(cloth);
+      guests = header.bodies.map(({ geometry }, i) => {
+        const mesh = new THREE.Mesh(shapes[geometry], cloth);
+        mesh.castShadow = mesh.receiveShadow = true;
+        group.add(mesh);
+        let now = 0;
+        const stand = (frame: number) => {
+          standInAt(source, i, frame, mesh.position, mesh.quaternion);
+          mesh.position.sub(group.position);
+          mesh.updateWorldMatrix(true, false);
+        };
+        const body: Body = {
+          meshes: [mesh],
+          root: mesh,
+          during(frames, look) {
+            for (const frame of frames) {
+              if (frame !== null) stand(frame);
+              look(frame);
+            }
+            stand(now);
+          },
+        };
+        return { body, own: { body, mesh, stand: (frame) => stand((now = frame)) } };
+      });
+    }
     header.phases.forEach((phase, index) => {
       for (const draw of phase.draws) {
         if (draw.type === "light") parts.push(lightPart(draw, index, floats));
+        else if (draw.type === "skin") parts.push(skinPart(draw, index));
         else if (draw.type !== "shake") parts.push(meshPart(draw, index));
       }
     });
 
-    function meshPart(draw: Exclude<Draw, LightDraw | ShakeDraw>, index: number): Part {
+    /** What every drawn layer has in its shaders. */
+    function common(draw: Exclude<Draw, LightDraw | ShakeDraw>, index: number): Uniforms {
       const phase = header.phases[index];
-      const u: Uniforms = {
+      return {
         data: { value: table },
         history: { value: history },
         historyStep: { value: 1 },
         rowBase: { value: draw.rows },
         rowCount: { value: draw.count },
-        rowTexels: { value: ROW[draw.type] },
+        rowTexels: { value: draw.type === "instances" && draw.births !== undefined ? 4 : ROW[draw.type] },
         frameA: { value: 0 },
         frameB: { value: 0 },
         fraction: { value: 0 },
@@ -356,9 +413,78 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         cameraNear: { value: 0.1 },
         cameraFar: { value: 100 },
       };
-      let mesh: THREE.Mesh;
+    }
+    function show(u: Uniforms, state: PhaseState, at: { a: number; b: number; f: number }, intensity: number, counting: boolean) {
+      u.frameA.value = at.a;
+      u.frameB.value = at.b;
+      u.fraction.value = at.f;
+      u.entered.value = state.entered;
+      u.left.value = state.left;
+      u.seconds.value = state.frame / header.fps;
+      u.intensity.value = intensity;
+      u.counting.value = counting;
+      u.historyStep.value = historySpan / (HISTORY - 2);
+    }
+    /** The appearance of a layer, for its shaders. */
+    function painted(look: Look): Uniforms {
+      const mask = pictures[look.mask];
+      return {
+        mask: { value: mask },
+        noise: { value: pictures.noise ?? mask },
+        lutBase: { value: look.lut },
+        colorBy: { value: COLOR_BY[look.colorBy] },
+        noiseChannel: { value: look.noise },
+        noiseScale: { value: look.scale },
+        noiseFlow: { value: look.flow },
+        sheet: { value: look.sheet },
+        noiseAmount: { value: look.amount },
+        noiseWarp: { value: look.warp },
+        edge: { value: look.edge },
+        rim: { value: look.rim },
+        bump: { value: look.bump },
+        clear: { value: look.clear },
+        blend: { value: BLEND[look.blend] },
+      };
+    }
+    type Dress = { material: THREE.Material; depth?: THREE.Material; distance?: THREE.Material };
+    /** What a layer with this appearance is drawn with. */
+    function dress(look: Look, u: Uniforms, lies: Lies, side: THREE.Side = THREE.DoubleSide): Dress {
+      if (look.blend === "refract" || look.clear) u.scenePicture = { value: null };
+      if (look.blend === "lit") return litMaterial(look, u, lies);
+      return {
+        material: new THREE.ShaderMaterial({
+          ...BLENDING,
+          uniforms: u,
+          vertexShader: { instances: instanceVertex, strips: stripVertex, skin: skinVertex }[lies],
+          fragmentShader: drawFragment,
+          side,
+          defines: lies === "skin" ? { ON_BODY: "" } : {},
+        }),
+      };
+    }
+    function take(mesh: THREE.Mesh, draw: Draw, uniforms: Uniforms, order: number) {
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      Object.assign(mesh.userData, { uniforms, layer: draw.layer });
+      group.add(mesh);
+    }
+    function finish(mesh: THREE.Mesh, draw: InstancesDraw | SkinDraw | StripsDraw, { depth, distance }: Dress, u: Uniforms) {
+      const { blend, clear } = draw.look;
+      if (depth) mesh.customDepthMaterial = depth;
+      if (distance) mesh.customDistanceMaterial = distance;
+      if (blend === "lit") {
+        mesh.castShadow = draw.type !== "instances" || draw.facing === "none";
+        mesh.receiveShadow = true;
+      }
+      if (blend === "refract" || clear || (blend !== "lit" && draw.type === "instances" && draw.facing === "camera"))
+        mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
+      take(mesh, draw, u, blend === "refract" || clear ? BEND_ORDER : 10 + draw.order);
+    }
+
+    function meshPart(draw: Exclude<Draw, LightDraw | ShakeDraw | SkinDraw>, index: number): Part {
+      const phase = header.phases[index], u = common(draw, index);
+      let mesh: THREE.Mesh, births: ReturnType<typeof createBirths> | undefined;
       const throwaway: { dispose(): void }[] = [];
-      const blending = { transparent: true, premultipliedAlpha: true, depthWrite: false, toneMapped: false } as const;
       if (draw.type === "volume") {
         Object.assign(u, {
           gasA: { value: null },
@@ -378,7 +504,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         });
         const geometry = instanced(box, draw.count);
         const material = new THREE.ShaderMaterial({
-          ...blending,
+          ...BLENDING,
           uniforms: u,
           vertexShader: volumeVertex,
           fragmentShader: volumeFragment,
@@ -389,31 +515,13 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         throwaway.push(geometry, material);
         mesh = new THREE.Mesh(geometry, material);
         mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
+        take(mesh, draw, u, 10 + draw.order);
       } else {
         const look = draw.look;
-        const mask = pictures[look.mask];
-        Object.assign(u, {
-          mask: { value: mask },
-          noise: { value: pictures.noise ?? mask },
-          lutBase: { value: look.lut },
-          colorBy: { value: COLOR_BY[look.colorBy] },
-          noiseChannel: { value: look.noise },
-          noiseScale: { value: look.scale },
-          noiseFlow: { value: look.flow },
-          sheet: { value: look.sheet },
-          noiseAmount: { value: look.amount },
-          noiseWarp: { value: look.warp },
-          edge: { value: look.edge },
-          rim: { value: look.rim },
-          bump: { value: look.bump },
-          clear: { value: look.clear },
-          blend: { value: BLEND[look.blend] },
-        });
+        Object.assign(u, painted(look));
         let geometry: THREE.BufferGeometry;
-        let vertexShader = instanceVertex;
         if (draw.type === "strips") {
           geometry = stripGeometry(draw.strips, draw.points, draw.count);
-          vertexShader = stripVertex;
           Object.assign(u, {
             lineBase: { value: draw.lines },
             lineSets: { value: draw.sets },
@@ -433,70 +541,38 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           });
         } else {
           geometry = instanced(shapes[draw.geometry], draw.count);
+          if (draw.births !== undefined) {
+            births = createBirths(floats.subarray(draw.births * 4, draw.births * 4 + draw.born! * 8), draw.born!, DATA_WIDTH);
+            throwaway.push(births.texture);
+          }
           Object.assign(u, {
             facing: { value: draw.facing === "none" ? 0 : draw.facing === "camera" ? 1 : 2 },
             relief: { value: !!draw.relief },
+            sown: { value: !!births },
+            births: { value: births?.texture ?? null },
+            smear: { value: draw.smear ?? 0 },
             tile: { value: 0 },
             curved: { value: draw.curved },
           });
         }
-        throwaway.push(geometry);
-        if (look.blend === "lit") {
-          const lit = litMaterial(look, u, draw.type === "strips");
-          if (look.clear) u.scenePicture = { value: null };
-          throwaway.push(lit.material, lit.depth, lit.distance);
-          mesh = new THREE.Mesh(geometry, lit.material);
-          mesh.customDepthMaterial = lit.depth;
-          mesh.customDistanceMaterial = lit.distance;
-          mesh.castShadow = draw.type === "strips" || draw.facing === "none";
-          mesh.receiveShadow = true;
-          if (look.clear) mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
-        } else {
-          const bend = look.blend === "refract";
-          if (bend) u.scenePicture = { value: null };
-          const material = new THREE.ShaderMaterial({
-            ...blending,
-            uniforms: u,
-            vertexShader,
-            fragmentShader: drawFragment,
-            side: THREE.DoubleSide,
-          });
-          throwaway.push(material);
-          mesh = new THREE.Mesh(geometry, material);
-          if (bend || (draw.type === "instances" && draw.facing === "camera"))
-            mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
-        }
+        const worn = dress(look, u, draw.type);
+        throwaway.push(geometry, ...Object.values(worn));
+        mesh = new THREE.Mesh(geometry, worn.material);
+        finish(mesh, draw, worn, u);
+        // Sheets share the requested world height even after regrouping. Bias only the
+        // depth test against opaque geometry. Transparent sheets draw in declared order.
+        if (draw.type === "instances" && draw.relief !== undefined)
+          Object.assign(worn.material, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
       }
-      // Sheets share the requested world height even after regrouping. Bias only the
-      // depth test against opaque geometry. Transparent sheets draw in declared order.
-      if (draw.type === "instances" && draw.relief !== undefined) {
-        for (const material of [mesh.material].flat()) {
-          material.polygonOffset = true;
-          material.polygonOffsetFactor = -1;
-          material.polygonOffsetUnits = -1;
-        }
-      }
-      mesh.frustumCulled = false;
-      mesh.renderOrder = draw.type !== "volume" && (draw.look.blend === "refract" || draw.look.clear) ? BEND_ORDER : 10 + draw.order;
-      mesh.userData.uniforms = u;
-      mesh.userData.layer = draw.layer;
-      group.add(mesh);
+      let body: Body | undefined;
       const part: Part & { gas?: THREE.Data3DTexture[] } = {
         draw,
         phase: index,
-        show(state, intensity, counting) {
+        show(state, intensity, counting, now, moved) {
           const at = state ? place(draw, phase.loop, state) : undefined;
           mesh.visible = !!at && (draw.type !== "volume" || !draw.gas || !!part.gas);
           if (!at || !state || !mesh.visible) return;
-          u.frameA.value = at.a;
-          u.frameB.value = at.b;
-          u.fraction.value = at.f;
-          u.entered.value = state.entered;
-          u.left.value = state.left;
-          u.seconds.value = state.frame / header.fps;
-          u.intensity.value = intensity;
-          u.counting.value = counting;
-          u.historyStep.value = historySpan / (HISTORY - 2);
+          show(u, state, at, intensity, counting);
           if (draw.type === "volume" && part.gas) {
             // Every copy of a volume plays the same moment of its recording as the first one that is alive.
             const row = (draw.rows + at.a * draw.count * ROW.volume + 3) * 4;
@@ -507,10 +583,107 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             u.gasB.value = part.gas[Math.min(part.gas.length - 1, i + 1)];
             u.gasMix.value = moment - i;
           }
+          if (draw.type === "instances" && births) {
+            const guest = guests[draw.on!], sown: Sown[] = [];
+            for (let i = 0; i < draw.born!; i++) {
+              const [born, lives] = floats.subarray((draw.births! + i * 2) * 4, (draw.births! + i * 2) * 4 + 2);
+              const age = phase.loop ? (((state.frame - born) % phase.frames) + phase.frames) % phase.frames : state.frame - born;
+              // Those that are over at this frame may still be seen on the way to it, and those of the next one already.
+              if (age > -1 && age < lives + 1 && age < state.entered + 1) sown.push({ number: i, since: now - age });
+            }
+            births.update(guest.body, sown, draw.offset! * group.getWorldScale(scratch).x, draw.attached, moved || body !== guest.body);
+            body = guest.body;
+          }
         },
         dispose: () => throwaway.forEach((o) => o.dispose()),
       };
       return part;
+    }
+
+    /** A layer that lies on a body: each mesh of that once more, with the same corners, bones and shapes. */
+    function skinPart(draw: SkinDraw, index: number): Part {
+      const phase = header.phases[index], guest = () => guests[draw.on].body;
+      const u: Uniforms = {
+        ...common(draw, index),
+        ...painted(draw.look),
+        effect: { value: new THREE.Matrix4() },
+        bodyPlace: { value: new THREE.Vector3() },
+        restLow: { value: new THREE.Vector3() },
+        restSize: { value: new THREE.Vector3() },
+        standOff: { value: draw.offset },
+        tile: { value: 0 },
+        curved: { value: true },
+      };
+      // The far side of one that stands off is behind the body, save for a rim around it, and over small hollows it is inside out.
+      const worn = dress(draw.look, u, "skin", draw.offset > 0 ? THREE.FrontSide : THREE.DoubleSide);
+      // Without a distance it lies exactly in the surface of the body, which would be seen through it here and there.
+      Object.assign(worn.material, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      let meshes: THREE.Mesh[] = [], lies: Surface | undefined;
+      const strip = () => {
+        for (const mesh of meshes) {
+          group.remove(mesh);
+          // The corners and bones belong to the body.
+          for (const name of Object.keys(mesh.geometry.attributes)) mesh.geometry.deleteAttribute(name);
+          mesh.geometry.setIndex(null);
+          mesh.geometry.dispose();
+        }
+        meshes = [];
+      };
+      const put = (surface: Surface) => {
+        strip();
+        lies = surface;
+        u.restLow.value.copy(surface.box.min);
+        surface.box.getSize(u.restSize.value);
+        meshes = surface.hides.map(({ mesh: under, rest, restNormal, away, normal }) => {
+          const geometry = instanced(under.geometry, draw.count);
+          for (const [name, values] of Object.entries({ normal, rest, restNormal, away })) geometry.setAttribute(name, values);
+          geometry.morphAttributes = under.geometry.morphAttributes;
+          geometry.morphTargetsRelative = under.geometry.morphTargetsRelative;
+          let mesh = new THREE.Mesh(geometry, worn.material);
+          if (under instanceof THREE.SkinnedMesh) {
+            const skinned = new THREE.SkinnedMesh(geometry, worn.material);
+            skinned.bindMode = under.bindMode;
+            skinned.bind(under.skeleton, under.bindMatrix);
+            // Kept right for every pose by who moves the body.
+            skinned.boundingSphere = under.boundingSphere;
+            mesh = skinned;
+          }
+          mesh.morphTargetInfluences = under.morphTargetInfluences;
+          mesh.morphTargetDictionary = under.morphTargetDictionary;
+          // It is where the body is, whatever moves that and whenever.
+          mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+          const update = mesh.updateMatrixWorld;
+          mesh.updateMatrixWorld = function (force) {
+            under.updateWorldMatrix(true, false);
+            this.matrixWorld.copy(under.matrixWorld);
+            u.effect.value.copy(group.matrixWorld);
+            u.bodyPlace.value.setFromMatrixPosition(guest().root.matrixWorld);
+            update.call(this, force);
+          };
+          finish(mesh, draw, worn, u);
+          return mesh;
+        });
+      };
+      return {
+        draw,
+        phase: index,
+        show(state, intensity, counting) {
+          const at = state ? place(draw, phase.loop, state) : undefined;
+          if (at) {
+            const surface = surfaceOf(guest());
+            if (surface !== lies) put(surface);
+          }
+          for (const mesh of meshes) {
+            mesh.visible = !!at;
+            if (at) mesh.updateMatrixWorld(true);
+          }
+          if (at && state) show(u, state, at, intensity, counting);
+        },
+        dispose() {
+          strip();
+          Object.values(worn).forEach((material) => material.dispose());
+        },
+      };
     }
 
     function lightPart(draw: LightDraw, index: number, values: Float32Array): Part {
@@ -567,13 +740,15 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
   const scratch = new THREE.Vector3();
   type Seat = { frame: number; at: THREE.Vector3; turn: THREE.Quaternion; size: number; matrix: THREE.Matrix4 };
   let seats: Seat[] = [];
-  /** Remembers where the effect was, so that what it leaves behind stays there. After a jump it stood here all the time. */
-  function remember(frame: number, outside: Record<string, Way>) {
+  /** Remembers where the effect was, so that what it leaves behind stays there. After a jump it stood here all the time. Says whether
+   * something else is remembered now than before. */
+  function remember(frame: number, outside: Record<string, Way>): boolean {
     const span = historySpan * effect!.header.fps;
     const base = group.parent ?? group;
     base.updateWorldMatrix(true, false);
     const passed = seats.length ? frame - seats[0].frame : -1;
-    if (passed < 0 || passed > 8) seats = [];
+    const jumped = passed < 0 || passed > 8, moved = jumped || (passed === 0 && !seats[0].matrix.equals(base.matrixWorld));
+    if (jumped) seats = [];
     if (seats.length > 1 && seats[0].matrix.equals(base.matrixWorld) && seats[1].matrix.equals(base.matrixWorld)) seats[0].frame = frame;
     else {
       if (passed === 0) seats.shift();
@@ -616,6 +791,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       });
     });
     history.needsUpdate = true;
+    return moved;
   }
 
   return {
@@ -638,12 +814,17 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       if (!effect) return;
       const states = phasesAt(effect.header, frame);
       travelAt(effect.header, frame, group.position);
-      remember(frame, view.outside ?? {});
+      const moved = remember(frame, view.outside ?? {});
+      guests.forEach((guest, i) => {
+        guest.body = view.bodies?.[effect!.header.bodies![i].name] ?? guest.own.body;
+        guest.own.stand(frame);
+        guest.own.mesh.visible = guest.body === guest.own.body && !view.counting;
+      });
       for (const part of parts) {
         const state = states.find((s) => s.index === part.phase);
         const hidden = (view.only && view.only !== part.draw.layer) || view.without === part.draw.layer;
-        const { type } = part.draw, uncounted = type === "light" || (type === "instances" && part.draw.look.blend === "lit");
-        part.show(hidden || (view.counting && uncounted) ? undefined : state, view.intensity, !!view.counting);
+        const { type } = part.draw, uncounted = type === "light" || ((type === "instances" || type === "skin") && part.draw.look.blend === "lit");
+        part.show(hidden || (view.counting && uncounted) ? undefined : state, view.intensity, !!view.counting, frame, moved);
       }
     },
     /** Camera offset in metres and tilt in degrees for someone standing at `eye`. */

@@ -11,12 +11,12 @@ from ..formats import SpecError
 from .schema import DESIGN
 
 LISTS = ("phases", "layers")  # parts with an id, in an order that means something
-NAMED = ("markers", "points", "textures")
+NAMED = ("markers", "points", "bodies", "textures")
 FIELDS = ("design", *LISTS, *NAMED, "remove", "order")
 
 FORMAT = (
-    '{"design"?: {the fields of DESIGN that change}, "phases"?: [phase], "layers"?: [layer], "markers"?: {name: marker}, "points"?: {name: point}, '
-    '"textures"?: {name: texture}, "remove"?: {"phases" | "layers" | "markers" | "points" | "textures": [ids or names that go]}, '
+    '{"design"?: {the fields of DESIGN that change}, "phases"?: [phase], "layers"?: [layer], "markers"?: {name: marker}, "points"?: {name: point}, "bodies"?: {name: body}, '
+    '"textures"?: {name: texture}, "remove"?: {"phases" | "layers" | "markers" | "points" | "bodies" | "textures": [ids or names that go]}, '
     '"order"?: {"phases" | "layers": [every id in its new order]}}, only the parts of currentDesign that change or are new, each of these whole as the format says. '
     "What you leave out stays exactly as it is. What is new comes after the others unless `order` says otherwise.")
 

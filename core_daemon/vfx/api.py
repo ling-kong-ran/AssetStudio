@@ -127,7 +127,7 @@ async def effect_format() -> dict[str, Any]:
     from . import native
 
     return {"version": schema.VERSION, "fps": schema.FPS, "maxFrames": schema.longest(),
-            **plain({"eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS}),
+            **plain({"eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "body": schema.BODY, "layer": schema.COMMON, "kinds": schema.KINDS}),
             "targets": list(native.TARGETS), "compiled": native.compiled()}
 
 
@@ -241,6 +241,7 @@ async def engine_package(target: str, body: PackageBody, request: Request):
 
     native.check_target(target)
     item = await run_in_threadpool(source, body.item)
+    native.check_ported(item["graph"])
     grant = paid_export.authorize_export(request.app.state.store, target=f"vfx_{target}", vfx_items=[body.item])
     content = await run_in_threadpool(native.package, item, target, account_code=grant.account_code)
     return Response(grant.apply_export_bytes(content, family="vfx"), media_type="application/zip",
@@ -259,6 +260,7 @@ async def send_to_project(target: str, body: SendBody, request: Request) -> dict
     item, ident, store = await run_in_threadpool(source, body.item), body.item.get("id"), request.app.state.store
     if not isinstance(ident, str) or not ident:
         raise Problem(422, tr("{where} 缺少 {field}。", where=tr("特效"), field="id"), code="VFX_FORMAT")
+    native.check_ported(item["graph"])
     # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.
     engine_projects.approve(store, body.projectPath)
     await run_in_threadpool(native.check_can_send, store, target, body.projectPath)

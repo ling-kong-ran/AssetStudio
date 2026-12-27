@@ -40,7 +40,18 @@ export type InstancesDraw = Table & {
   // A body whose own surface bends the picture behind it, unlike a flat picture.
   curved: boolean;
   relief?: boolean;
+  // Only of particles that leave the surface of a body: its number in the header's list, the metres between them at the start, the first
+  // texel of where and when each of the `born` particles starts (rows of 8), and how much longer a streak is for each metre a second. Their
+  // rows have 4 texels (table in core_daemon/vfx/particles.py).
+  on?: number;
+  offset?: number;
+  births?: number;
+  born?: number;
+  smear?: number;
 };
+/** A layer on the surface of a body: the number of that in the header's list, and the metres between them. Its rows are counted from
+ * the place of the body, along the axes of the effect. */
+export type SkinDraw = Table & { type: "skin"; look: Look; on: number; offset: number };
 export type StripsDraw = Table & {
   type: "strips";
   look: Look;
@@ -75,7 +86,7 @@ export type VolumeDraw = Table & {
 };
 export type LightDraw = Table & { type: "light"; shadows: boolean };
 export type ShakeDraw = Table & { type: "shake" };
-export type Draw = InstancesDraw | StripsDraw | VolumeDraw | LightDraw | ShakeDraw;
+export type Draw = InstancesDraw | SkinDraw | StripsDraw | VolumeDraw | LightDraw | ShakeDraw;
 export type Phase = {
   id: string;
   frames: number;
@@ -107,6 +118,9 @@ export type EffectHeader = {
   markers: Record<string, { phase: string; frame: number }>;
   // Places outside the effect that a game moves. One texel for each preview frame: place, and the way come so far.
   points: { name: string; memory: number; rows: number; frames: number }[];
+  // Models outside the effect that a game gives: the shape that stands in for each in the preview, and two texels for each preview frame,
+  // where that stands and how it is turned.
+  bodies?: { name: string; geometry: number; rows: number; frames: number }[];
   phases: Phase[];
   geometries: Shape[];
   gases: string[];
@@ -193,14 +207,27 @@ export function smoothly(a: Vec4, b: Vec4, c: Vec4, d: Vec4, ab: number, bc: num
 /** The way of an outside place, one row per frame since the effect began: where it is, and how far it has come. */
 export type Way = (frame: number) => Vec4;
 
+/** The row of a table with one for each preview frame, and how many turns of the last phase came after them: a loop at the end goes on
+ * after the preview, anything else stays where it was. */
+function previewRow(header: EffectHeader, last: number, i: number): [row: number, turns: number] {
+  const phase = header.phases[header.phases.length - 1], turns = phase.loop && i > last ? Math.ceil((i - last) / phase.frames) : 0;
+  return [Math.min(last, Math.max(0, i - turns * phase.frames)), turns];
+}
+
+/** Where what stands in for a body is at a frame of the preview, in the effect's own metres. */
+export function standInAt({ header, floats }: CompiledEffect, index: number, frame: number, place: THREE.Vector3, turn: THREE.Quaternion) {
+  const { rows, frames } = header.bodies![index], i = Math.floor(frame);
+  const [a, b] = [i, i + 1].map((n) => (rows + previewRow(header, frames - 1, n)[0] * 2) * 4);
+  place.fromArray(floats, a).lerp(new THREE.Vector3().fromArray(floats, b), frame - i);
+  turn.fromArray(floats, a + 4).slerp(new THREE.Quaternion().fromArray(floats, b + 4), frame - i);
+}
+
 /** The way of an outside place in the preview, in the effect's own metres. */
 export function previewed({ header, floats }: CompiledEffect, index: number): Way {
   const point = header.points[index], last = point.frames - 1;
   const phase = header.phases[header.phases.length - 1];
   return (i) => {
-    // A loop at the end goes on after the preview; anything else stays where it was.
-    const turns = phase.loop && i > last ? Math.ceil((i - last) / phase.frames) : 0;
-    const at = (point.rows + Math.min(last, Math.max(0, i - turns * phase.frames))) * 4;
+    const [row, turns] = previewRow(header, last, i), at = (point.rows + row) * 4;
     const turn = turns ? floats[(point.rows + last) * 4 + 3] - floats[(point.rows + last - phase.frames) * 4 + 3] : 0;
     return [floats[at], floats[at + 1], floats[at + 2], floats[at + 3] + turns * turn];
   };

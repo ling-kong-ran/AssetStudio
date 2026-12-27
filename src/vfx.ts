@@ -26,6 +26,8 @@ export interface VfxDesign {
   phases: VfxPhase[];
   markers: Record<string, { phase: string; frame: number }>;
   points?: Record<string, VfxPoint>;
+  /** Models outside the effect that the game gives. What is written here stands in for them in the preview. */
+  bodies?: Record<string, VfxPoint>;
   /** Design fields a revision has to keep. */
   locks?: string[];
 }
@@ -64,7 +66,7 @@ const isCount = (value: unknown, least: number) => Number.isInteger(value) && (v
 export function isGraph(value: unknown): value is VfxGraph {
   if (!isRow(value) || value.version !== 2 || !isRow(value.design) || !Array.isArray(value.layers) || !value.layers.length)
     return false;
-  const { phases, markers, points, radius, color } = value.design;
+  const { phases, markers, points, bodies, radius, color } = value.design;
   if (typeof radius !== "number" || typeof color !== "string" || !isRow(markers) || !Array.isArray(phases) || !phases.length)
     return false;
   const names = new Set<unknown>();
@@ -75,7 +77,7 @@ export function isGraph(value: unknown): value is VfxGraph {
   }
   return (
     Object.values(markers).every((m) => isRow(m) && names.has(m.phase) && isCount(m.frame, 0)) &&
-    (points === undefined || (isRow(points) && Object.values(points).every((p) => isRow(p) && names.has(p.phase)))) &&
+    [points, bodies].every((given) => given === undefined || (isRow(given) && Object.values(given).every((one) => isRow(one) && names.has(one.phase)))) &&
     value.layers.every(
       (l) =>
         isRow(l) && typeof l.id === "string" && typeof l.name === "string" && typeof l.kind === "string" &&

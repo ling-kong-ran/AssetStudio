@@ -64,22 +64,60 @@ def _cone(axis, degrees, gen):
     return curves.rotate(curves.quat_up_to(axis), local)
 
 
-def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None):
+class Sown:
+    """Where particles start, `offset` metres from a surface of triangles: `chosen` are three numbers from 0 to 1 for each of them, the first for the triangle,
+    by area, the others for the place in it. The players do the same with the model that the game gives (src/vfx/skin.ts)."""
+
+    def __init__(self, geometry, offset, n, gen):
+        p, normals, _, faces = geometry
+        a, b, c = (p[faces.reshape(-1, 3)[:, i]].astype(float) for i in range(3))
+        area = np.cumsum(np.linalg.norm(np.cross(b - a, c - a), axis=1))
+        # Steps of the golden ratio: those that start one after the other are spread over the whole surface.
+        first = (gen.random() + np.arange(n) * 0.6180339887498949) % 1
+        self.chosen = np.concatenate([first[:, None], gen.random((n, 2))], 1)
+        one = np.minimum(np.searchsorted(area, first * area[-1], side="right"), len(area) - 1)
+        root = np.sqrt(self.chosen[:, 1])
+        share = np.stack([1 - root, root * (1 - self.chosen[:, 2]), root * self.chosen[:, 2]], 1)
+        self.places = share[:, :1] * a[one] + share[:, 1:2] * b[one] + share[:, 2:] * c[one]
+        # The axes at each place: y leaves the surface, x runs along the first side of the triangle.
+        y = (share[:, :, None] * normals[faces.reshape(-1, 3)[one]]).sum(1)
+        y /= np.linalg.norm(y, axis=1, keepdims=True)
+        x = b[one] - a[one]
+        x -= y * (x * y).sum(1, keepdims=True)
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
+        self.axes = np.stack([x, y, np.cross(x, y)], 2)
+        self.places += y * offset
+        self.leans = np.zeros((n, 3))  # directions in which they start, in these axes
+
+    def move(self, places, turns):
+        """Puts the surface where the model stands when each of them starts."""
+        self.places = places + curves.rotate(turns, self.places)
+        self.axes = np.stack([curves.rotate(turns, self.axes[:, :, i]) for i in range(3)], 2)
+
+    def outward(self, leans):
+        """These directions of the axes at each place, as directions of the effect."""
+        self.leans = leans
+        return (self.axes * leans[:, None, :]).sum(2)
+
+
+def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None, sown=None):
     """States by age: dict of arrays [age, particle, ...], plus the age at which each particle first lands. `air_at`: how fast the
-    air moves at these places and frames, where it does not stand still."""
+    air moves at these places and frames, where it does not stand still. `sown`: where on a body they start, instead of an area of the layer."""
     n = len(births)
-    local, outward = _start(layer["area"], gen, n)
+    local, outward = (sown.places, None) if sown else _start(layer["area"], gen, n)
     life = np.maximum(1, np.round(_span(layer["life"], gen, n) * FPS)).astype(int)
     size = _span(layer["size"], gen, n) * scale
     speed = _span(layer["speed"], gen, n)
-    if layer["direction"] == "axis":
+    leaves = sown is not None and layer["direction"] == "outward"
+    if layer["direction"] == "axis" or leaves:
         axis = np.tile([0.0, 1.0, 0.0], (n, 1))
     elif layer["direction"] == "outward":
         axis = outward
     else:
         axis = _ball(gen, n)
-    velocity = curves.rotate(turn, _cone(axis, layer["spread"], gen) * speed[:, None])
-    start = curves.rotate(turn, local * scale[:, None])
+    lean = _cone(axis, layer["spread"], gen)
+    velocity = sown.outward(lean) * speed[:, None] if leaves else curves.rotate(turn, lean * speed[:, None])
+    start = local if sown else curves.rotate(turn, local * scale[:, None])
     base = origin if events is None else events
     attached = layer["attached"]
     p = start + (0 if attached else base)
@@ -159,6 +197,13 @@ def simulate(layer, gen, births, origin, turn, scale, events=None, air_at=None):
                 pose = curves.quat_mul(curves.quat_axis(tumble, turn_now), pose)
     if collide:
         out.update(contact=contact, incoming=incoming, normal=normal)
+    if sown:
+        # What the start speed alone does, slowed down by the air: only this turns with the surface, on another model or when it moves.
+        step = decay ** np.arange(1, STEPS * ages) * dt
+        gone = np.concatenate([[0], np.cumsum(step)])[::STEPS]
+        quick = decay ** (STEPS * np.arange(ages))
+        own = speed if leaves else np.zeros(n)
+        out.update(sown=sown, heading=sown.outward(lean) if leaves else curves.rotate(turn, lean), far=gone[:, None] * own, quick=quick[:, None] * own)
     out.update(life=life, size=size, landed=np.where(landed > life, -1, landed), births=births)
     return out
 
@@ -191,6 +236,13 @@ def slots(births, life):
     return rows, count
 
 
+def sowing(sim):
+    """What a player needs to put particles on another body, rows of 8 by their number: the frame of the phase in which each one starts,
+    how many frames it lives, the three numbers that choose its place, and its start direction in the axes there."""
+    sown = sim["sown"]
+    return np.concatenate([sim["births"][:, None], sim["life"][:, None], sown.chosen, sown.leans], 1).astype("f4")
+
+
 def fits(place, shape, held=0):
     """Raises SpecError when numbers of this shape and the `held` bytes an effect has already are more than one effect may have."""
     needs, most = held + 4 * math.prod(shape), const("size.effect_data")
@@ -201,7 +253,10 @@ def fits(place, shape, held=0):
 
 def table(layer, sim, phase, gen, follow=None, held=0):
     """Rows [frame, slot, 12]: position, age 0..1 (-1 not alive), turn, scale, lifetime in seconds. Also the frame
-    the table starts at. It runs on past the end of a phase that plays once, until the last particle is gone."""
+    the table starts at. It runs on past the end of a phase that plays once, until the last particle is gone.
+    Of particles that start on a body, which stands elsewhere in the game, rows of 16: the position is counted from where the particle
+    started and leaves out how far it has gone in its own start direction; that is in 12, and in 13 the number of the particle. A streak
+    has its speed where the turn is, xyz along the axes of the effect and w in its own start direction, and its length at rest."""
     loop, end = phase["loop"], phase["frames"]
     births, life = sim["births"], sim["life"]
     n = len(births)
@@ -213,8 +268,10 @@ def table(layer, sim, phase, gen, follow=None, held=0):
         row, count = slots(whole, life)
         first = int(max(0, whole.min()))
         last = int((whole + life).max() + 1)
-    fits(f"layers.{layer['id']}.count", (last - first + 1, count, 12), held)
-    rows = np.zeros((last - first + 1, count, 12), "f4")
+    sown = sim.get("sown")
+    shape = last - first + 1, count, 16 if sown else 12
+    fits(f"layers.{layer['id']}.count", shape, held)
+    rows = np.zeros(shape, "f4")
     rows[..., 3] = -1
     rows[..., 7] = 1
     draw = layer["draw"]
@@ -239,6 +296,11 @@ def table(layer, sim, phase, gen, follow=None, held=0):
         size = sim["size"][i] * curves.curve(layer["grow"], u)
         r = rows[f - first]
         at = row[i]
+        if sown:
+            far, quick = (sim[key][lo, i] * (1 - w[:, 0]) + sim[key][hi, i] * w[:, 0] for key in ("far", "quick"))
+            heading = sim["heading"][i]
+            p = p - sown.places[i] - heading * far[:, None]
+            r[at, 12], r[at, 13] = far, i
         r[at, :3], r[at, 3], r[at, 11] = p, np.minimum(u, 1), life[i] / FPS
         if draw["type"] == "sprite":
             a = angle[i] + turn[i] * age[i] / FPS
@@ -247,6 +309,16 @@ def table(layer, sim, phase, gen, follow=None, held=0):
             r[at, 8:11] = size[:, None]
             if draw.get("aspect") is not None:
                 r[at, 9] *= curves.curve(draw["aspect"], u)
+        elif draw["type"] == "streak" and sown:
+            v = v - heading * quick[:, None]
+            # One that stands still points where it would start to.
+            still = np.linalg.norm(v, axis=1) + np.abs(quick) < 1e-3
+            if layer["direction"] == "outward":
+                quick = np.where(still, 1e-3, quick)
+            else:
+                v = np.where(still[:, None], heading * 1e-3, v)
+            r[at, 4:7], r[at, 7] = v, quick
+            r[at, 8], r[at, 9], r[at, 10] = size, size * draw["aspect"], size
         elif draw["type"] == "streak":
             fast = np.linalg.norm(v, axis=1)
             d = np.where(fast[:, None] > 1e-4, v / np.maximum(fast, 1e-9)[:, None], [0.0, 1.0, 0.0])

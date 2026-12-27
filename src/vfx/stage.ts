@@ -2,11 +2,13 @@ import * as THREE from "three";
 import { createContent, throwCamera } from "../scene/picture/content";
 import type { GasSource } from "./gas";
 import { createEffectOutput } from "./output";
-import { readSceneLight, type EffectView } from "./player";
+import { CLOTH, readSceneLight, type EffectView } from "./player";
 
 export type StageOptions = {
-  // Stand-ins as tall as a person, at these places on the ground, so that light, size and shadow can be judged.
+  // Stand-ins as tall as a person, at these places on the ground, so that light, size and shadow can be judged, and their shape, which
+  // is not needed without them.
   figures: [number, number][];
+  person?: THREE.BufferGeometry;
   eye: [number, number, number];
   target: [number, number, number];
   fov: number;
@@ -17,26 +19,6 @@ export type StageOptions = {
   // Metres around the middle that have shadows; the ground loses itself behind them.
   reach: number;
 };
-
-function figure() {
-  const group = new THREE.Group();
-  const cloth = new THREE.MeshStandardMaterial({ color: 0x8d8a86, roughness: 0.75 });
-  const add = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, tilt = 0) => {
-    const mesh = new THREE.Mesh(geometry, cloth);
-    mesh.position.set(x, y, z);
-    mesh.rotation.z = tilt;
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-  add(new THREE.SphereGeometry(0.115, 24, 16), 0, 1.66, 0);
-  add(new THREE.CapsuleGeometry(0.17, 0.36, 8, 20), 0, 1.22, 0);
-  add(new THREE.CapsuleGeometry(0.14, 0.12, 8, 20), 0, 0.92, 0);
-  for (const s of [-1, 1]) {
-    add(new THREE.CapsuleGeometry(0.075, 0.7, 6, 14), 0.1 * s, 0.45, 0, 0.03 * s);
-    add(new THREE.CapsuleGeometry(0.052, 0.5, 6, 14), 0.27 * s, 1.14, 0, 0.16 * s);
-  }
-  return group;
-}
 
 /** Light from all around, brighter from above, so that what mirrors has something to mirror. */
 function surroundings(renderer: THREE.WebGLRenderer) {
@@ -94,7 +76,13 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     around.copy(sky.mean).multiplyScalar(scene.environmentIntensity);
   }
   light(options.daylight);
-  const figures = options.figures.map(() => figure());
+  const cloth = new THREE.MeshStandardMaterial(CLOTH);
+  const figures = options.figures.map(() => {
+    if (!options.person) throw new Error("Figures without a shape");
+    const one = new THREE.Mesh(options.person, cloth);
+    one.castShadow = one.receiveShadow = true;
+    return one;
+  });
   if (figures.length) scene.add(...figures);
   /** Where the figures of the options stand. Those that are left over are not shown. */
   function place(places: [number, number][]) {

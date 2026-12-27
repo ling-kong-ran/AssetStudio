@@ -939,6 +939,7 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
     stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_")[:64] or "Effect", []
 
     def pack(target: str) -> dict[str, str]:
+        native.check_ported(item["graph"])
         grant = paid_export.authorize_export(ctx.store, target=f"vfx_{target}", vfx_items=[item])
         content = native.package(item, target, account_code=grant.account_code)
         out = folder / f"{stem}-{target}.zip"

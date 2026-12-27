@@ -81,9 +81,10 @@ def group(fields, help, **k):
     return dict(type="group", fields=fields, help=help, **k)
 
 
-def variant(options, help, **k):
-    """An object whose `type` picks one of several field sets."""
-    return dict(type="variant", options=options, help=help, **k)
+def variant(options, help, more=None, **k):
+    """An object whose `type` picks one of several field sets. `more`: those that only this one has beside `options`, when these are
+    explained elsewhere (`called`)."""
+    return dict(type="variant", options={**options, **(more or {})}, help=help, **({"more": list(more)} if more else {}), **k)
 
 
 def rows(fields, most, help, **k):
@@ -314,7 +315,8 @@ def words(spec, depth):
         return f"list of {spec.get('least', 1)}{' or more' if spec['most'] is None else '..' + str(spec['most'])} {{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + kinds + f"\n{pad}}}"
     if kind == "variant":
         if spec.get("called"):
-            return f"{spec['called']}{note}"
+            own = {name: spec["options"][name] for name in spec.get("more", ())}
+            return f"{spec['called']}{' or one of these' if own else ''}{note}" + ("\n" + options_in_words(own, depth + 1) if own else "")
         return f"object with type{note}\n" + options_in_words(spec["options"], depth + 1)
     if "said" in spec:
         return spec["said"] + note

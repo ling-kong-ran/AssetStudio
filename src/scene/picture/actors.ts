@@ -3,6 +3,7 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { fileNodeName } from "../../gltfNames";
 import type { SceneActor, Vec3 } from "../../types";
 import { offsetFrom } from "../../vfx/effect";
+import type { Body } from "../../vfx/skin";
 
 /** What of an actor of a scene decides how it is seen. */
 export type ActorRow = Pick<SceneActor, "id" | "x" | "y" | "z" | "rotation" | "scale" | "pivot" | "visible" | "clipIndex" | "startFrame" | "speed" | "loop">;
@@ -63,6 +64,11 @@ export function createActorBody(root: THREE.Object3D, { scene: body, animations 
   });
   const mixer = new THREE.AnimationMixer(body);
   let action: THREE.AnimationAction | null = null, shown = "";
+  /** Bones and skins are where the pose puts them. A skin keeps the way back from there, which only this call brings up to date. */
+  const settle = () => {
+    root.updateWorldMatrix(true, false);
+    root.updateMatrixWorld(true);
+  };
 
   const self = {
     model,
@@ -87,7 +93,7 @@ export function createActorBody(root: THREE.Object3D, { scene: body, animations 
           shown = key;
         }
       }
-      root.updateWorldMatrix(true, true);
+      settle();
       for (const update of balls) update();
     },
     has: (bone: string) => bone === WHOLE || named.has(bone),
@@ -98,6 +104,25 @@ export function createActorBody(root: THREE.Object3D, { scene: body, animations 
       stand(root, row);
       self.pose(row, frame, fps);
       return offsetFrom(node.matrixWorld, offset);
+    },
+    /** The actor for layers of an effect that lie on it or leave it. `sceneFrame` is the frame of the scene for one since the effect began,
+     * `shownFrame` the one that the scene is at. */
+    lent(row: ActorRow, sceneFrame: (frame: number) => number, shownFrame: () => number, fps: number): Body {
+      return {
+        meshes,
+        root,
+        during(frames, look) {
+          for (const frame of frames) {
+            if (frame === null) {
+              mixer.stopAllAction();
+              [action, shown] = [null, ""];
+              settle();
+            } else self.pose(row, sceneFrame(frame), fps);
+            look(frame);
+          }
+          self.pose(row, shownFrame(), fps);
+        },
+      };
     },
     /** The room the posed model takes up, in its own units. Leaves the actor in that pose. */
     extent(row: ActorRow, frame: number, fps: number): THREE.Box3 | null {

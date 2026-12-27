@@ -154,6 +154,8 @@ GEOMETRY = {
     ),
 }
 SHAPE = variant(GEOMETRY, called="SHAPE", help="solid shape")
+BODY_NAME = "name of design.bodies"
+OFF_SURFACE = number(-10, 10, "distance from the surface of the model, along its normals; negative lies inside", "m")
 PATHS = {
     "points": dict(
         points=points(3, 2, 24, -100, 100, "points the ribbon passes through", "m"),
@@ -229,6 +231,10 @@ KINDS = {
             "disc": dict(radius=number(0, 50, "radius", "m"), inner=number(0, 50, "empty radius", "m")),
             "box": dict(size=vector(0, 100, 3, "size", "m")),
             "line": dict(end=vector(-100, 100, 3, "end point relative to the layer", "m")),
+            "body": dict(name=ref("body", BODY_NAME, (
+                "they start all over the surface of this model, evenly, and `position` is an offset from there. `outward` then leaves the surface "
+                "where each one starts, and `attached` keeps a living one at its place on the surface. Without follow, source, collide, vortex, "
+                "carriedBy and trail")), offset=OFF_SURFACE),
         }, "where they start, around the layer's position"),
         direction=choice(("axis", "outward", "random"), "axis is the layer's own +Y, outward leaves the centre of the area"),
         spread=number(0, 180, "cone half angle around that direction", "deg"),
@@ -295,9 +301,15 @@ KINDS = {
     ),
     "mesh": dict(
         source=SOURCE,
-        shape=SHAPE,
+        shape=variant(GEOMETRY, "solid shape", called="SHAPE", more={"body": dict(
+            name=ref("body", BODY_NAME, (
+                "the layer is drawn on the surface of this model and moves as it moves. `position`, `rotation`, `scale` and `stretch` move, turn and "
+                "enlarge the layer about the place of the model, along the axes of the effect. Without follow and source")),
+            offset=OFF_SURFACE,
+        )}),
         stretch=track(0, 100, 3, "its own x, y and z change by these factors, each by itself, on top of `scale`", optional=True),
-        look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top"),
+        look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top. On a body it is laid on from every side, once over the "
+                         "longest side of the body, and `along` and `reveal` run from its lowest point to its highest, as it stands without a motion"),
     ),
     "volume": dict(
         source=SOURCE,
@@ -359,7 +371,7 @@ COMMON = dict(
         outward=flag("turn each copy to face away from the centre"),
     ), "several copies, not for particles", optional=True),
 )
-LISTS = ("phases", "markers", "points")  # what a design names for its layers and for the game
+LISTS = ("phases", "markers", "points", "bodies")  # what a design names for its layers and for the game
 SWITCHES = {"visible": True, "locked": False}
 PHASE = dict(
     frames=integer(3, longest, "length", "frames"),
@@ -371,13 +383,20 @@ PHASE = dict(
 # A place outside the effect: a bone, a target, the tip of something. The game moves it; the preview uses what is written here.
 POINT = dict(
     phase=ref("phase", "id of a phase", "phase in which it moves in the preview, again with every turn of a loop"),
-    start=integer(0, longest, "first frame of that movement in the phase, before it the point waits where the movement begins", "frames"),
+    start=integer(0, longest, "first frame of that movement in the phase; until then it waits where the movement begins", "frames"),
     length=integer(1, longest, "how long it moves, afterwards it stays where the movement ends", "frames"),
     position=track(-200, 200, 3, "where it is, measured from the place of the effect; `travel` does not carry it along", "m"),
     turn=group(dict(
         rotation=track(-3600, 3600, 3, "pitch, yaw, roll", "deg"),
         arm=vector(-100, 100, 3, "from `position` to the point before it is turned", "m"),
     ), "the point sits at the end of an arm that turns about `position`, for swings and orbits", optional=True),
+)
+# A model outside the effect, whose surface layers lie on or leave. The game gives and moves it; the preview uses what is written here.
+BODY = dict(
+    shape=variant(GEOMETRY, "what stands there in the preview. In the game it is any model", called="SHAPE", more={"figure": dict(
+        height=number(0.1, 20, "of an upright person, with the feet on the place of the body", "m"))}),
+    **{key: POINT[key] for key in ("phase", "start", "length", "position")},
+    turn={**POINT["turn"], "help": "it stands at the end of an arm that turns about `position`, and turns with the arm; an `arm` of [0, 0, 0] turns it on its place"},
 )
 DESIGN = dict(
     radius=number(0.1, 100, "gameplay radius; games scale the effect through it", "m"),
@@ -402,6 +421,12 @@ def _held_ref(value, spec, path, ctx):
             fail(f"{path}[{i}]", f"没有外部点 {name}；已有 {', '.join(ctx['points']) or '无'}")
 
 
+def body_of(layer):
+    """The body of the design that a layer lies on or whose surface its particles leave, None for any other layer."""
+    place = layer.get({"mesh": "shape", "particles": "area"}.get(layer.get("kind")))
+    return place.get("name") if isinstance(place, dict) and place.get("type") == "body" else None
+
+
 def _named(key, what, listed=True):
     def look_up(value, spec, path, ctx):
         if not isinstance(value, str) or value not in ctx[key]:
@@ -411,7 +436,7 @@ def _named(key, what, listed=True):
 
 
 REFS = {"layer": _layer_ref, "held": _held_ref, "marker": _named("markers", "触发点"), "phase": _named("phases", "阶段"),
-        "texture": _named("textures", "贴图", False)}
+        "texture": _named("textures", "贴图", False), "body": _named("bodies", "外部模型")}
 
 
 def problems(graph: Any) -> list[SpecError]:
@@ -432,7 +457,7 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
     names = shared_design(design, found)
     if names is None:
         return graph
-    markers, points = design["markers"], design.get("points", {})
+    markers, points, bodies = design["markers"], design.get("points", {}), design.get("bodies", {})
     textures = graph.get("textures") or {}
     if not isinstance(textures, dict):
         fail("textures", "需要对象")
@@ -461,7 +486,7 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             if layer.get("phase") not in names:
                 fail(f"{path}.phase", f"没有阶段 {layer.get('phase')}；已有 {', '.join(names)}")
             mates = [l["id"] for l in layers if l.get("phase") == layer["phase"]]
-            ctx = dict(refs=REFS, null=True, layers=mates, id=layer["id"], phases=names, textures=textures, points=points, found=found,
+            ctx = dict(refs=REFS, null=True, layers=mates, id=layer["id"], phases=names, textures=textures, points=points, bodies=bodies, found=found,
                        markers=[k for k, m in markers.items() if m["phase"] == layer["phase"]])
             _layer(layer, layers, fields, path, ctx, design)
     if len(found or ()) == before:
@@ -500,6 +525,7 @@ def _layer(layer, layers, fields, path, ctx, design):
     if not 0 <= begin < frames:
         fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")
     _source(layer, layers, path, design)
+    _on_body(layer, layers, path)
     if layer["kind"] == "volume" and not (layer.get("emission") or layer.get("scattering")):
         fail(path, "体积图层需要 emission 或 scattering")
     if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
@@ -510,6 +536,17 @@ def _layer(layer, layers, fields, path, ctx, design):
         fail(f"{path}.repeat", "震屏图层不能重复")
     if layer["kind"] == "ribbon":
         _ribbon(layer, path)
+
+
+def _on_body(layer, layers, path):
+    """Where a model of the game is, only the game knows: nothing can be worked out before that needs it."""
+    if body_of(layer) is not None:
+        for key in ("follow", "source", "collide", "vortex", "carriedBy", "trail"):
+            if layer.get(key) is not None:
+                fail(f"{path}.{key}", "在外部模型表面上的图层不能写这一项")
+    for key, other in (("follow", layer.get("follow")), ("source.layer", (layer.get("source") or {}).get("layer"))):
+        if other is not None and body_of(next(l for l in layers if l["id"] == other)) is not None:
+            fail(f"{path}.{key}", f"图层 {other} 在外部模型的表面上，它的位置只有游戏知道")
 
 
 def _simulated(layer, path):
@@ -682,6 +719,9 @@ DESIGN
   points?: object of named places outside the effect that the game moves, such as a bone, a target or the tip of something, only for ribbons with heldBy, each {{
 {fields_in_words(POINT, 2)}
   }}
+  bodies?: object of named models outside the effect that the game gives and moves, only for a mesh with the shape body and particles with the area body, each {{
+{fields_in_words(BODY, 2)}
+  }}
 
 LAYER
   id: lower case letters, digits and _, unique
@@ -802,16 +842,17 @@ def shared_design(design, found=None):
         if marker["phase"] not in names:
             fail(f"{path}.phase", f"没有阶段 {marker['phase']}")
         real(marker["frame"], 0, phase_of(design, marker["phase"])["frames"] - 1, f"{path}.frame", True)
-    points = design.get("points", {})
-    if not isinstance(points, dict):
-        fail("design.points", "需要对象")
-    for name, point in points.items():
-        path = f"design.points.{name}"
-        if not ID.fullmatch(name):
-            fail(path, "名称用小写字母、数字和下划线")
-        check_fields(point, POINT, path, dict(refs=REFS, null=True, phases=names, found=found))
-        if len(found or ()) == before and point["start"] >= phase_of(design, point["phase"])["frames"]:
-            fail(f"{path}.start", f"需要在 0 到 {phase_of(design, point['phase'])['frames'] - 1} 之间")
+    for key, spec in (("points", POINT), ("bodies", BODY)):
+        named = design.get(key, {})
+        if not isinstance(named, dict):
+            fail(f"design.{key}", "需要对象")
+        for name, one in named.items():
+            path = f"design.{key}.{name}"
+            if not ID.fullmatch(name):
+                fail(path, "名称用小写字母、数字和下划线")
+            check_fields(one, spec, path, dict(refs=REFS, null=True, phases=names, found=found))
+            if len(found or ()) == before and one["start"] >= phase_of(design, one["phase"])["frames"]:
+                fail(f"{path}.start", f"需要在 0 到 {phase_of(design, one['phase'])['frames'] - 1} 之间")
     locks = design.get("locks") or []
     if not isinstance(locks, list) or any(k not in (*DESIGN, *LISTS) for k in locks):
         fail("design.locks", f"只能锁定 {', '.join((*DESIGN, *LISTS))}")
@@ -822,7 +863,7 @@ ASSEMBLY = ("Use 'plan' to request component design, or provide an explicit obje
             "{title, category, design: DESIGN, components: [{id, goal, layers: [layer ids in drawing order], after: [upstream component ids], "
             "locked: boolean}], outputs: [{id, components: [component ids]}], referenceChecks if still pictures, view and closer if videos}. "
             "All ids unique lower-case identifiers. Each component is independently renderable, has unique texture names and receives "
-            "the shared design verbatim (same origin, metres, +Y up, phases, seed, markers, points and 30fps time base). "
+            "the shared design verbatim (same origin, metres, +Y up, phases, seed, markers, points, bodies and 30fps time base). "
             "Use after for information needed from a finished upstream component. Never invent undeclared dependencies. "
             "Specify concrete spatial and temporal interfaces in each goal. Components draw in list order even when execution differs. "
             "Outputs are independently reusable files in addition to the checked full composition. Use [] for only the composition.")

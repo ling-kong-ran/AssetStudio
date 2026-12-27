@@ -178,6 +178,67 @@ def _plate(s):
     return _faceted(verts, faces, uv)
 
 
+# A person who stands upright, in metres: lines with a thickness around them, each from one end to the other.
+FIGURE = [((0, 1.66, 0), (0, 1.66, 0), 0.115), ((0, 1.4, 0), (0, 1.6, 0), 0.065), ((0, 1.04, 0), (0, 1.33, 0), 0.17), ((0, 0.86, 0), (0, 0.98, 0), 0.14),
+          *(((0.1105 * side, 0.1, 0), (0.0895 * side, 0.8, 0), 0.075) for side in (-1, 1)),
+          *(((0.31 * side, 0.893, 0), (0.23 * side, 1.387, 0), 0.052) for side in (-1, 1))]
+
+
+def _outside_figure(p):
+    """How far places are outside the figure, negative inside. Its parts run into each other."""
+    out = np.full(len(p), np.inf)
+    for a, b, r in FIGURE:
+        a, way = np.array(a), np.subtract(b, a)
+        along = np.clip(((p - a) * way).sum(1) / max((way * way).sum(), 1e-12), 0, 1)
+        d = np.linalg.norm(p - a - along[:, None] * way, axis=1) - r
+        near = np.maximum(0.05 - np.abs(out - d), 0) if np.isfinite(out[0]) else 0
+        out = np.minimum(out, d) - near ** 2 / 0.2
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def _figure(cell=0.024):
+    """One closed skin around the figure, one metre high, its feet on the ground: a net with a knot in every cell that the skin runs through."""
+    def slopes(p):
+        n = np.stack([_outside_figure(p + step) - _outside_figure(p - step) for step in np.eye(3) * 1e-4], 1)
+        return n / np.linalg.norm(n, axis=1, keepdims=True)
+
+    size = np.array([34, 78, 18])  # even, so that both sides are alike
+    corner = np.array([-size[0] / 2, -1, -size[2] / 2]) * cell
+    at = np.stack(np.meshgrid(*(np.arange(n + 1) for n in size), indexing="ij"), -1)
+    inside = (_outside_figure((at * cell + corner).reshape(-1, 3)) < 0).reshape(at.shape[:3])
+    eight = np.stack([inside[i:size[0] + i, j:size[1] + j, k:size[2] + k] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+    cells = eight.any(0) & ~eight.all(0)
+    knot = np.full(cells.shape, -1)
+    knot[cells] = np.arange(cells.sum())
+    p = (np.argwhere(cells) + 0.5) * cell + corner
+    for _ in range(4):
+        p = p - _outside_figure(p)[:, None] * slopes(p)
+    faces = []
+    for axis in range(3):
+        # Every edge of the grid with one end inside has four cells around it, whose knots are a face.
+        low = [slice(1, n) for n in size]
+        low[axis] = slice(0, size[axis])
+        high = list(low)
+        high[axis] = slice(1, size[axis] + 1)
+        a, b = inside[tuple(low)], inside[tuple(high)]
+        one, two = (axis + 1) % 3, (axis + 2) % 3
+        for goes_out in (True, False):
+            edge = np.argwhere(a & ~b if goes_out else b & ~a) + [int(i != axis) for i in range(3)]
+            around = []
+            for i, j in ((1, 1), (0, 1), (0, 0), (1, 0)) if goes_out else ((1, 1), (1, 0), (0, 0), (0, 1)):
+                step = np.zeros(3, int)
+                step[one], step[two] = i, j
+                around.append(knot[tuple((edge - step).T)])
+            q = np.stack(around, 1)
+            # Cut along the shorter way across, which follows the shape.
+            short = np.linalg.norm(p[q[:, 0]] - p[q[:, 2]], axis=1) <= np.linalg.norm(p[q[:, 1]] - p[q[:, 3]], axis=1)
+            faces += [q[short][:, [0, 1, 2]], q[short][:, [0, 2, 3]], q[~short][:, [1, 2, 3]], q[~short][:, [1, 3, 0]]]
+    n, foot = slopes(p), p[:, 1].min()
+    p = (p - [0, foot, 0]) / (p[:, 1].max() - foot)
+    return p, n, _wrap(p), np.concatenate(faces).ravel()
+
+
 def _asset(s, load):
     """A model of the library, centred and scaled so that its longest side is `size`."""
     p, n, uv, idx = load(s["asset"])
@@ -202,6 +263,9 @@ def _cached(raw, seed):
 def build(shape, seed, load=None):
     if shape["type"] == "asset":
         mesh = _asset(shape, load)
+    elif shape["type"] == "figure":
+        p, n, uv, idx = _figure()
+        mesh = p * shape["height"], n, uv, idx
     else:
         mesh = _cached(json.dumps(shape, sort_keys=True), seed)
     p, n, uv, idx = mesh

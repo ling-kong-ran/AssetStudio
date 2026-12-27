@@ -21,7 +21,7 @@ from .. import headless, installed_browser
 from ..headless import ORIGIN, ask, picture
 from ..i18n import tr
 from ..store import Problem
-from . import gas
+from . import gas, geometry
 from .compile import packed_header
 
 # Chromium offers WebGPU on Linux only when it is asked to.
@@ -105,6 +105,12 @@ def framing(extent) -> tuple[tuple[float, float, float], tuple[float, float, flo
     return (0.0, high * 0.42 + away * 0.3, away * 0.95), (0.0, high * 0.42, 0.0)
 
 
+def figure() -> bytes:
+    """A person of 1.75 m for the page (shapeOf in src/vfx/review.ts): how many corners, their places, their normals, the triangles."""
+    places, normals, _, triangles = geometry.build(dict(type="figure", height=1.75), 0)
+    return np.uint32(len(places)).tobytes() + b"".join(part.astype(kind).tobytes() for part, kind in ((places, "<f4"), (normals, "<f4"), (triangles, "<u4")))
+
+
 def _simulated(effect: bytes, check_cancelled) -> None:
     """Gas that was never simulated on this computer is now, before a page waits for it."""
     for name in gas.missing(packed_header(effect)["gases"]):
@@ -179,7 +185,8 @@ def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0),
     what the picture costs instead of what it is (READS in src/vfx/shaders.ts). `capture.change(effect, i)` puts another design in the
     place of the effect number `i`, which takes much less time than another stage."""
     opening = {"stage": dict(figures=list(figures), eye=eye, target=target, fov=fov, daylight=daylight, reach=reach, fps=fps)}
-    with _opened("vfx", opening, effects, actors, {}, check_cancelled) as run:
+    files = {"/figure": (figure(), "application/octet-stream")} if len(figures) else {}
+    with _opened("vfx", opening, effects, actors, files, check_cancelled) as run:
 
         def capture(frame, width, height, *, eye=eye, target=target, figures=figures, daylight=daylight, only=None, without=None, counting=False) -> bytes:
             shot = dict(frame=frame, width=width, height=height, eye=eye, target=target, figures=list(figures), daylight=daylight, only=only, without=without,

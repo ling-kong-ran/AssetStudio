@@ -19,7 +19,7 @@ import numpy as np
 
 from ..i18n import current_locale, tr
 from . import curves, gas as simulation, geometry, images, particles
-from .schema import FPS, SpecError, length_of, phase_of, start_of, validate
+from .schema import FPS, SpecError, body_of, length_of, phase_of, start_of, validate
 
 LUT = 64
 NOISE_CHANNEL = {"clouds": 0, "cells": 1, "streaks": 2, "veins": 3}
@@ -89,6 +89,7 @@ class _Build:
         self.sims, self.paths, self.shapes = {}, {}, {}
         self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
         self.points = {}  # outside places that layers are held by: their preview, and how long a player remembers them
+        self.given = {}  # models of the game that layers lie on or leave: what stands in for them in the preview
         self.wide = self.high = self.low = 0.0  # metres most of it covers around, above and below its origin
 
     # ---------------------------------------------------------------------------------------------- outside places
@@ -97,22 +98,47 @@ class _Build:
         before = self.design["phases"][:self.design["phases"].index(phase_of(self.design, ident))]
         return sum(p["frames"] * p["repeats"] for p in before)
 
+    def moves(self, outside):
+        """Where something outside the effect is in the preview, and how it is turned, at every frame."""
+        phase = phase_of(self.design, outside["phase"])
+        lasts = phase["frames"] * phase["repeats"]
+        at = np.arange(length_of(self.design) + 1) - self.begins(phase["id"])
+        local = np.where((at >= 0) & (at < lasts), at % phase["frames"], np.where(at < 0, 0, phase["frames"]))
+        t = (local - outside["start"]) / outside["length"]
+        p, q = curves.track(outside["position"], t, 3), np.tile([0.0, 0, 0, 1], (len(t), 1))
+        if outside.get("turn"):
+            q = curves.quat_euler(curves.track(outside["turn"]["rotation"], t, 3))
+            p = p + curves.rotate(q, np.tile(np.asarray(outside["turn"]["arm"], float), (len(t), 1)))
+        return p, q
+
     def point(self, name, seconds):
         """Number of an outside place in the header. `seconds` is how far back the layer looks for it."""
         if name not in self.points:
-            point, phase = self.design["points"][name], phase_of(self.design, self.design["points"][name]["phase"])
-            lasts = phase["frames"] * phase["repeats"]
-            at = np.arange(length_of(self.design) + 1) - self.begins(phase["id"])
-            local = np.where((at >= 0) & (at < lasts), at % phase["frames"], np.where(at < 0, 0, phase["frames"]))
-            t = (local - point["start"]) / point["length"]
-            p = curves.track(point["position"], t, 3)
-            if point.get("turn"):
-                p = p + curves.rotate(curves.quat_euler(curves.track(point["turn"]["rotation"], t, 3)), np.tile(np.asarray(point["turn"]["arm"], float), (len(t), 1)))
+            p, _ = self.moves(self.design["points"][name])
             way = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
             self.points[name] = dict(number=len(self.points), way=np.concatenate([p, way[:, None]], 1), memory=1 / FPS)
         held = self.points[name]
         held["memory"] = max(held["memory"], seconds)
         return held["number"]
+
+    def body(self, name):
+        """What stands in for a model of the game: its number in the header, its shape, and where it stands at every frame of the preview."""
+        if name not in self.given:
+            body = self.design["bodies"][name]
+            places, turns = self.moves(body)
+            for i in range(1, len(turns)):  # the short way round from one frame to the next
+                turns[i] *= -1 if turns[i] @ turns[i - 1] < 0 else 1
+            shape = self.shape(body["shape"])
+            self.given[name] = dict(number=len(self.given), shape=shape, geometry=geometry.build(body["shape"], self.design["seed"], self.load), places=places, turns=turns)
+        return self.given[name]
+
+    def standing(self, body, frames):
+        """Place and turn of such a stand-in at frames of the phase, also between two of them."""
+        at = np.clip(self.begins(self.phase["id"]) + frames, 0, len(body["places"]) - 1)
+        lo = np.floor(at).astype(int)
+        hi, w = np.minimum(lo + 1, len(body["places"]) - 1), (at - lo)[:, None]
+        q = body["turns"][lo] * (1 - w) + body["turns"][hi] * w
+        return body["places"][lo] * (1 - w) + body["places"][hi] * w, q / np.linalg.norm(q, axis=1, keepdims=True)
 
     def held(self, layer, first, last, seconds=0.0):
         """Numbers of the places that hold a layer, -1 for none. They count as part of the effect while the layer is there."""
@@ -282,9 +308,10 @@ class _Build:
             self.low = max(self.low, float(np.percentile(half - places[:, 1], share)))
 
     def draw(self, layer, kind, rows, first, **more):
-        if kind in ("instances", "volume"):
+        if kind in ("instances", "volume", "skin"):
             seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
-            self.cover(seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
+            if body_of(layer) is None:
+                self.cover(seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
             active = np.any(rows[..., 3] >= 0, axis=1)
             edges = np.flatnonzero(np.diff(np.r_[False, active, False])).reshape(-1, 2)
             more["intervals"] = [[first + int(a), first + int(b) - 1] for a, b in edges]
@@ -306,10 +333,16 @@ class _Build:
         if follow is None:
             self.memory = max(self.memory, float(sim["life"].max()) / FPS)
         look = self.look(layer, self.phase["frames"] / FPS)
-        kind = layer["draw"]["type"]
+        kind, more = layer["draw"]["type"], {}
+        if name := body_of(layer):
+            seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)].astype(float)
+            who = seen[:, 13].astype(int)
+            self.cover(sim["sown"].places[who] + sim["heading"][who] * seen[:, 12:13] + seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
+            more = dict(on=self.body(name)["number"], births=self.blob.add(particles.sowing(sim)) // 4, born=len(sim["births"]), offset=layer["area"]["offset"],
+                        smear=layer["draw"]["smear"] if kind == "streak" else 0)
         self.draw(layer, "instances", rows, first, look=look,
                   geometry=self.shape(layer["draw"]["shape"] if kind == "solid" else "quad"),
-                  facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid")
+                  facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid", **more)
         if layer.get("trail"):
             lines, first = particles.trails(layer, sim, self.phase, gen, follow, held=self.blob.size)
             self.trail(layer, lines, first, look, "camera", False)
@@ -346,7 +379,12 @@ class _Build:
         sim = None
         if len(births):
             at = None if owner is None else events["p"][owner] + curves.track(layer["position"], t, 3)
-            sim = particles.simulate(layer, gen, births, origin, turn, scale, at, self.air(layer))
+            sown = None
+            if name := body_of(layer):
+                body = self.body(name)
+                sown = particles.Sown(body["geometry"], layer["area"]["offset"], len(births), gen)
+                sown.move(*self.standing(body, births))
+            sim = particles.simulate(layer, gen, births, origin, turn, scale, at, self.air(layer), sown)
             if layer.get("collide"):
                 ids = np.flatnonzero(sim["landed"] >= 0)
                 frame = births[ids] + sim["landed"][ids]
@@ -451,7 +489,22 @@ class _Build:
                   geometry=self.shape(("sheet", 96 if layer.get("relief") is not None else 1)), facing="none", curved=False,
                   relief=layer.get("relief") is not None)
 
+    def skin(self, layer):
+        """A layer on a model that the game gives. Its rows are those of a mesh, counted from the place of that model."""
+        rows, first = self.bodies(layer)
+        body = self.body(body_of(layer))
+        # A few hundred points of the stand-in say how much room it takes up.
+        some = body["geometry"][0].astype(float)
+        some = np.concatenate([some[np.r_[some.argmin(0), some.argmax(0)]], some[::max(1, len(some) // 300)]])
+        places, turns = self.standing(body, np.arange(first, first + len(rows)))
+        for f, i in np.argwhere((rows[..., 3] >= 0) & (rows[..., 3] <= 1)):
+            row, all_ = rows[f, i].astype(float), np.ones((len(some), 1))
+            self.cover(places[f] + row[:3] + curves.rotate(all_ * row[4:8], curves.rotate(all_ * turns[f], some) * row[8:11]), 0, 100)
+        self.draw(layer, "skin", rows, first, look=self.look(layer, self.phase["frames"] / FPS), on=body["number"], offset=layer["shape"]["offset"])
+
     def mesh(self, layer):
+        if body_of(layer) is not None:
+            return self.skin(layer)
         rows, first = self.bodies(layer)
         self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
                   geometry=self.shape(layer["shape"]), facing="none", curved=True)
@@ -671,9 +724,12 @@ class _Build:
         total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
         # Preview of the outside places, one texel per frame: place, and the way it has come so far.
         points = [dict(name=name, memory=p["memory"], rows=self.blob.add(p["way"]) // 4, frames=len(p["way"])) for name, p in self.points.items()]
+        # What stands in for the models of the game, two texels per frame of the preview: place, turn.
+        bodies = [dict(name=name, geometry=b["shape"], rows=self.blob.add(np.concatenate([b["places"], np.zeros((len(b["places"]), 1)), b["turns"]], 1)) // 4,
+                       frames=len(b["places"])) for name, b in self.given.items()]
         header = dict(version=3, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], low=round(self.low, 3), memory=self.memory, markers=d["markers"],
                       points=points, phases=phases,
-                      geometries=self.geometries, gases=self.gases, notes=self.notes)
+                      geometries=self.geometries, gases=self.gases, notes=self.notes, **({"bodies": bodies} if bodies else {}))
         return Compiled(header, b"".join(self.blob.parts), self.images, self.contacts)
 
 

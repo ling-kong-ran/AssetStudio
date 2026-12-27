@@ -61,6 +61,12 @@ void place(float seconds, inout vec3 p, inout vec3 n, inout float size) {
 const instance = /* glsl */ `
 uniform int facing, lutBase;
 uniform bool relief;
+// Particles that start on a body: where in the scene each one did, and in which direction, two texels one after the other. The rows hold how
+// they moved on from there.
+uniform bool sown;
+uniform highp sampler2D births;
+uniform float smear;
+vec3 birth(int i) { int wide = textureSize(births, 0).x; return texelFetch(births, ivec2(i % wide, i / wide), 0).xyz; }
 uniform sampler2D mask;
 varying vec2 vUv;
 varying float vLife, vAlong, vShow;
@@ -79,16 +85,36 @@ void readInstance(vec3 corner, vec3 cornerNormal, vec2 cornerUv) {
   vAlong = cornerUv.y;
   vSeed = fract(float(gl_InstanceID) * .618034);
   vSoft = 0.;
-  float size = 1.;
-  vec3 none = vec3(0., 1., 0.);
+  float size = 1., gone = 0.;
+  vec3 from = vec3(0.), heading = vec3(0.);
+  if (sown) {
+    vec4 way = texel(a + 3);
+    int one = int(way.y + .5) * 2;
+    gone = mix(way.x, texel(b + 3).x, f);
+    heading = birth(one + 1);
+    // place() adds where the effect was; they are counted from where they started.
+    vec3 origin = vec3(0.), skip = vec3(0.);
+    place(vLife * sa.w, origin, skip, size);
+    from = birth(one) + heading * gone * size - origin;
+    size = 1.;
+  }
   if (facing == 0) {
     if (relief) corner.y += texture2D(mask, vec2(cornerUv.x, 1. - cornerUv.y)).b * lut(lutBase, 0, vLife).a;
     instancePoint = centre + turn(q, corner * scale);
     instanceNormal = turn(q, cornerNormal / max(scale, vec3(1e-5)));
     place(vLife * sa.w, instancePoint, instanceNormal, size);
+    instancePoint += from;
   } else {
-    vec3 axis = turn(q, vec3(0., 1., 0.));
+    // The rows of a streak that started on a body have its speed instead of its turn.
+    vec4 speed = mix(qa, qb, f);
+    vec3 axis = sown && facing == 2 ? speed.xyz : turn(q, vec3(0., 1., 0.));
+    float along = length(axis);
     place(vLife * sa.w, centre, axis, size);
+    centre += from;
+    if (sown && facing == 2) {
+      axis = (along > 0. ? normalize(axis) * along : vec3(0.)) + heading * speed.w;
+      scale.y += length(axis) * smear;
+    }
     vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
@@ -110,6 +136,53 @@ void readInstance(vec3 corner, vec3 cornerNormal, vec2 cornerUv) {
     instancePoint = centre + right * c.x + up * c.y;
     instanceNormal = back;
   }
+  if (vShow <= 0.) instancePoint = vec3(0., -1e6, 0.);
+}
+`;
+
+// A layer on a body is the mesh of that body once more, with the bones and the shapes it has there: modelMatrix is that of the mesh.
+const skinReader = /* glsl */ `
+uniform int lutBase;
+uniform mat4 effect; // the effect in the scene
+uniform vec3 bodyPlace, restLow, restSize; // where the body is in the scene, and the box around it without a motion
+uniform float standOff;
+attribute vec3 rest, restNormal, away;
+varying vec2 vUv;
+varying vec3 vRest, vRestNormal;
+varying float vLife, vAlong, vShow, vSeed, vSoft;
+vec3 instancePoint, instanceNormal;
+void readSkin() {
+  int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
+  vec4 pa = texel(a), pb = texel(b), qa = texel(a + 1), qb = texel(b + 1), sa = texel(a + 2), sb = texel(b + 2);
+  float f = joined(pa.w, pb.w) ? fraction : 0.;
+  vec3 centre = mix(pa.xyz, pb.xyz, f), scale = mix(sa.xyz, sb.xyz, f);
+  vec4 q = normalize(mix(qa, dot(qa, qb) < 0. ? -qb : qb, f));
+  vLife = ageBetween(pa.w, pb.w);
+  vShow = presence(vLife, sa.w);
+  vSeed = fract(float(gl_InstanceID) * .618034);
+  vSoft = 0.;
+  // The picture covers the longest side once, from the middle; the height alone says how far along a place is.
+  vRest = (rest - restLow - .5 * restSize) / max(max(restSize.x, restSize.y), restSize.z) + .5;
+  vRestNormal = restNormal;
+  vAlong = restSize.y > 0. ? (rest.y - restLow.y) / restSize.y : 0.;
+  vUv = vRest.xy;
+  vec3 transformed = position, objectNormal = normal, outward = away;
+  #include <skinbase_vertex>
+  #include <morphinstance_vertex>
+  #include <morphnormal_vertex>
+  #include <skinnormal_vertex>
+  #include <morphtarget_vertex>
+  #include <skinning_vertex>
+#ifdef USE_SKINNING
+  outward = (skinMatrix * vec4(outward, 0.)).xyz;
+#endif
+  mat3 upright = transpose(inverse(mat3(modelMatrix)));
+  float whole = length(effect[0].xyz);
+  mat3 axes = mat3(effect) / whole;
+  // Moved, turned and enlarged about the place of the body, along the axes of the effect.
+  vec3 from = ((modelMatrix * vec4(transformed, 1.)).xyz + normalize(upright * outward) * standOff * whole - bodyPlace) * axes;
+  instancePoint = bodyPlace + axes * (centre * whole + turn(q, from * scale));
+  instanceNormal = axes * turn(q, normalize(upright * objectNormal) * axes / max(scale, vec3(1e-5)));
   if (vShow <= 0.) instancePoint = vec3(0., -1e6, 0.);
 }
 `;
@@ -241,11 +314,27 @@ uniform vec3 sheet;
 uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity, tile, bump;
 varying vec2 vUv;
 varying float vLife, vAlong, vShow, vSeed;
+#ifdef ON_BODY
+varying vec3 vRest, vRestNormal;
+// How the place on the picture changes from this pixel to the next. Not every side is looked at everywhere, so it is worked out before.
+vec2 slopeX, slopeY;
+#define SPOT vec3
+#define HERE vRest
+#else
+#define SPOT vec2
+#define HERE vUv
+#endif
 vec4 picture(vec2 uv) {
   // Slopes are taken before the ribbon is cut into pictures, or the step from one to the next would count as one.
-  vec2 cell = vec2(clamp(uv.x, 0., 1.), 1. - (tile > 0. ? uv.y : clamp(uv.y, 0., 1.))), dx = dFdx(cell), dy = dFdy(cell);
+  vec2 cell = vec2(clamp(uv.x, 0., 1.), 1. - (tile > 0. ? uv.y : clamp(uv.y, 0., 1.)));
+#ifdef ON_BODY
+  vec2 dx = slopeX * vec2(1., -1.), dy = slopeY * vec2(1., -1.);
+  if (sheet.x * sheet.y < 1.5) return textureGrad(mask, cell, dx, dy);
+#else
+  vec2 dx = dFdx(cell), dy = dFdy(cell);
   if (tile > 0.) cell.y = fract(cell.y);
   if (sheet.x * sheet.y < 1.5) return tile > 0. ? textureGrad(mask, cell, dx, dy) : texture2D(mask, cell);
+#endif
   float at = vLife * sheet.z * sheet.x * sheet.y, i = floor(at);
   cell /= sheet.xy;
   dx /= sheet.xy;
@@ -257,30 +346,72 @@ vec4 picture(vec2 uv) {
   vec2 b = vec2(mod(i + 1., sheet.x), mod(floor((i + 1.) / sheet.x), sheet.y)) / sheet.xy;
   return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
 }
-vec3 pattern(vec2 uv) {
+// What the picture and the noise have at a place: what is drawn, the noise, and in which order it wears away and is uncovered.
+vec4 seenAt(vec2 uv) {
   float n = 1.;
   vec2 bend = vec2(0.);
   if (noiseAmount + noiseWarp > 0.) {
     vec2 at = uv * noiseScale - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
+#ifdef ON_BODY
+    vec2 dx = slopeX * noiseScale, dy = slopeY * noiseScale;
+    n = dot(textureGrad(noise, at, dx, dy), noiseChannel);
+    bend = vec2(textureGrad(noise, at * .5 + .37, dx * 1.41, dy * 1.41).r, textureGrad(noise, at.yx * .5 + .71, dx.yx * 1.41, dy.yx * 1.41).r);
+#else
     n = dot(texture2D(noise, at), noiseChannel);
+    bend = vec2(texture2D(noise, at * .5 + .37, 1.5).r, texture2D(noise, at.yx * .5 + .71, 1.5).r);
+#endif
     // No farther than the grain of the noise, or the picture would fold over itself.
-    bend = (vec2(texture2D(noise, at * .5 + .37, 1.5).r, texture2D(noise, at.yx * .5 + .71, 1.5).r) - .5)
-      * noiseWarp * min(vec2(1.), 1.2 / noiseScale);
+    bend = (bend - .5) * noiseWarp * min(vec2(1.), 1.2 / noiseScale);
   }
   vec4 m = picture(uv + bend);
   // Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
-  float drawn = max(m.r, m.a / 16.);
+  return vec4(max(m.r, m.a / 16.), n, m.b, m.g);
+}
+vec3 pattern(SPOT spot) {
+#ifdef ON_BODY
+  // Laid on from three sides, each where the surface faces it, and going around the body the same way on all of them.
+  vec3 n = normalize(vRestNormal), share = n * n, side = sign(n), dx = dFdx(vRest), dy = dFdy(vRest);
+  share *= share;
+  share = max(share / (share.x + share.y + share.z) - .02, 0.);
+  share /= share.x + share.y + share.z;
+  vec4 seen = vec4(0.);
+  if (share.x > 0.) {
+    vec2 way = vec2(-side.x, 1.);
+    slopeX = dx.zy * way; slopeY = dy.zy * way;
+    seen += share.x * seenAt((spot.zy - .5) * way + .5);
+  }
+  if (share.y > 0.) {
+    vec2 way = vec2(1., -side.y);
+    slopeX = dx.xz * way; slopeY = dy.xz * way;
+    seen += share.y * seenAt((spot.xz - .5) * way + .5);
+  }
+  if (share.z > 0.) {
+    vec2 way = vec2(side.z, 1.);
+    slopeX = dx.xy * way; slopeY = dy.xy * way;
+    seen += share.z * seenAt((spot.xy - .5) * way + .5);
+  }
+  // Two patterns laid over each other lose contrast, and less of them would wear away or stay.
+  seen.y = clamp(.5 + (seen.y - .5) / length(share), 0., 1.);
+#else
+  vec4 seen = seenAt(spot);
+#endif
+  float drawn = seen.x, grain = seen.y;
   vec4 state = lut(lutBase, 1, vLife);
-  float value = drawn * mix(1., n, noiseAmount);
-  float order = mix(m.b, n, noiseAmount);
+  float value = drawn * mix(1., grain, noiseAmount);
+  float order = mix(seen.z, grain, noiseAmount);
   float worn = state.z * (1. + edge), open = state.w * (1. + edge);
-  float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, tile > 0. ? vAlong : m.g));
+#ifdef ON_BODY
+  float reached = vAlong;
+#else
+  float reached = tile > 0. ? vAlong : seen.w;
+#endif
+  float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, reached));
   return vec3(value, cover, drawn);
 }
 // The normal of a surface whose brightest places stand out by \`bump\`. \`at\` is the place of the pixel, \`value\` its pattern.
 vec3 bumped(vec3 n, vec3 at, float value) {
   if (bump == 0.) return n;
-  vec2 high = bump * (vec2(pattern(vUv + dFdx(vUv)).x, pattern(vUv + dFdy(vUv)).x) - value);
+  vec2 high = bump * (vec2(pattern(HERE + dFdx(HERE)).x, pattern(HERE + dFdy(HERE)).x) - value);
   vec3 right = dFdx(at), up = dFdy(at), a = cross(up, n), b = cross(n, right);
   float size = dot(right, a);
   return normalize(abs(size) * n - sign(size) * (high.x * a + high.y * b));
@@ -321,6 +452,10 @@ void main() {
 
 export const instanceVertex = drawVertex(instance, "readInstance(position, normal, uv);");
 export const stripVertex = drawVertex(stripReader, "readStrip();");
+export const skinVertex = `#include <common>
+#include <morphtarget_pars_vertex>
+#include <skinning_pars_vertex>
+${drawVertex(skinReader, "readSkin();")}`;
 
 /**
  * Instead of the picture a drawn layer can show what a graphics card does for it: the reads of textures behind every
@@ -339,7 +474,7 @@ varying vec3 vWorld, vNormal;
 varying float vReach;
 void main() {
   if (counting) { gl_FragColor = counted(5.); return; }
-  vec3 p = pattern(vUv);
+  vec3 p = pattern(HERE);
   vec4 state = lut(lutBase, 1, vLife);
   float alpha = p.x * p.y * state.y * vShow;
   vec2 slope = vec2(dFdx(p.x), dFdy(p.x));
@@ -373,7 +508,10 @@ void main() {
 }`;
 
 // Bodies lit by the scene use three's standard material; these pieces are put into it.
-export const litVertexHead = (strips: boolean) => `${data}${rowReader}${strips ? stripReader : instance}`;
+export type Lies = "instances" | "strips" | "skin";
+const READERS = { instances: [instance, "readInstance(position, normal, uv);"], strips: [stripReader, "readStrip();"], skin: [skinReader, "readSkin();"] } as const;
+export const litVertexHead = (lies: Lies) => `${data}${rowReader}${READERS[lies][0]}`;
+export const litVertexCall = (lies: Lies) => READERS[lies][1];
 export const litFragmentHead = `${data}${surface}`;
 const behind = /* glsl */ `
 uniform sampler2D scenePicture;

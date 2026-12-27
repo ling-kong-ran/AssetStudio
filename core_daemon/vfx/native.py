@@ -26,6 +26,7 @@ from ..presets.licence_mark import LICENCE, manifest_fields, report_line
 from ..store import Problem
 from . import gas as simulation, unreal_build
 from .compile import compile_design
+from .schema import body_of
 
 TARGETS = ("godot", "unity", "unreal")
 # Where the player and the effects lie in a game project.
@@ -52,6 +53,14 @@ CALLS = {
 def check_target(target):
     if target not in TARGETS:
         raise Problem(422, tr("不支持的引擎 {target}，可用 {names}", target=target, names="、".join(TARGETS)), code="VFX_TARGET")
+
+
+def check_ported(graph):
+    """Refuses a design with layers on a model of the game: the players in the engines do not have them yet. Asked before the export is
+    authorized, and again by `_effect`, so that nothing leaves incomplete. Goes when the players can show them."""
+    names = [layer["name"] for layer in graph["layers"] if layer.get("visible", True) and body_of(layer) is not None]
+    if names:
+        raise Problem(422, tr("还不能导出到游戏引擎：图层 {names} 在外部模型的表面上，引擎里的播放器还不支持。先隐藏或删掉这些图层再导出。", names="、".join(names)), code="VFX_ON_BODY")
 
 
 def package(item, target, *, account_code=None) -> bytes:
@@ -94,6 +103,7 @@ def delivery(item, target, grant) -> dict:
 def _effect(item, target, stem, inside, account_code):
     """The files of an effect by their paths below its folder, the header of its tables, and a name for its content.
     `stem` names the file a game uses, and `inside` what the importers of Unity and Unreal make of it."""
+    check_ported(item["graph"])
     compiled = compile_design(item["graph"], color=item["color"], clear=CLEAR)
     packed, header, name = compiled.pack(), compiled.header, item["name"]
     lit = _lit(item["graph"])

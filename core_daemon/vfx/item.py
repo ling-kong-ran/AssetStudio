@@ -11,7 +11,7 @@ from ..i18n import tr
 from ..presets import crypto as preset_crypto
 from ..store import Problem
 from .api import checked
-from .schema import CATEGORIES, phase_of
+from .schema import CATEGORIES, body_of, phase_of
 
 SOURCE = ("name", "category", "color", "tags", "description", "graph")
 # Where it came from, which decides whether it may leave the app.
@@ -86,11 +86,16 @@ def points(graph: dict[str, Any]) -> list[str]:
     return sorted({name for layer in graph["layers"] if layer.get("visible", True) for name in layer.get("heldBy") or ()})
 
 
+def bodies(graph: dict[str, Any]) -> list[str]:
+    """The models that a game has to give, whose surface the effect lies on or leaves."""
+    return sorted({name for layer in graph["layers"] if layer.get("visible", True) and (name := body_of(layer)) is not None})
+
+
 def facts(graph: dict[str, Any]) -> dict[str, Any]:
     """What a catalogue says about a design without opening it."""
     design = graph["design"]
     return {"color": design["color"], "phases": [{k: p[k] for k in ("id", "frames", "loop")} for p in design["phases"]],
-            "markers": sorted(design["markers"]), "points": points(graph)}
+            "markers": sorted(design["markers"]), "points": points(graph), "bodies": bodies(graph)}
 
 
 def marker_frame(design: dict[str, Any], name: str) -> int:

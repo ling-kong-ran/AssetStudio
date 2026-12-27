@@ -72,12 +72,14 @@ def undrawn(graph) -> dict[str, Any]:
     return {name: entry for name, entry in entries.items() if isinstance(entry, dict) and "url" not in entry and "textureId" not in entry} if isinstance(entries, dict) else {}
 
 
-def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, own, tools, labels, sheets, filmed, film, brief, found, counted, view, shown):
+def _instruction(guidance, prompt, *, category, color, points, bodies, markers, revision, previous, own, tools, labels, sheets, filmed, film, brief, found, counted, view, shown):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
     if sheets:
         job["morePictures"] = {one.name: one.shows for one in sheets}
     if points:
         job["requiredPoints"] = list(points)
+    if bodies:
+        job["requiredBodies"] = list(bodies)
     if markers:
         job["requiredMarkers"] = list(markers)
     if brief:
@@ -96,7 +98,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         guidance,
         "# Format",
         contract(),
-        "If componentContract is present, keep its shared design exactly (including phases, seed, markers and points). "
+        "If componentContract is present, keep its shared design exactly (including phases, seed, markers, points and bodies). "
         "Produce only the assigned layers, in order. Do not reproduce upstream effects. Use their actual dimensions, poses "
         "and timing for synchronization. The complete output is checked again in composition." if counted.get("componentContract") else "",
         "components says which component every layer belongs to, and which components are also delivered by themselves (outputs), each of these "
@@ -122,8 +124,8 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         + '"graph": ' + ("the design}" if previous is None else f"{parts.FORMAT}}}"),
         "A category or mainColour that is not null is fixed by the user.",
         "" if shown else "There is no reference that a texture can be painted after: leave `reference` out.",
-        "requiredPoints and requiredMarkers are names the game refers to: design.points and design.markers must have them."
-        if points or markers else "",
+        "requiredPoints, requiredBodies and requiredMarkers are names the game refers to: design.points, design.bodies and design.markers must have them."
+        if points or bodies or markers else "",
         measure.HELP if counted.get("measured") else "",
         *(text for name, text in against.HELP.items() if counted.get(name)),
         designing.only(own) if own is not None else "",
@@ -165,7 +167,7 @@ def strayed(before, after, own):
     return [error.path for error in wrong]
 
 
-def _answer(raw, previous, category, color, points, markers, filmed, film, own, tools, shown, counted, paid=False):
+def _answer(raw, previous, category, color, points, bodies, markers, filmed, film, own, tools, shown, counted, paid=False):
     """The checked parts of an answer, and what is wrong with it. `paid`: its notes are kept as they are, so they name no layer."""
     if tools and designing.for_tools(raw):
         return {"tools": designing.for_tools(raw)}, []
@@ -219,7 +221,7 @@ def _answer(raw, previous, category, color, points, markers, filmed, film, own, 
             wrong.append(exc if previous is None else parts.named(exc, graph))
     if not wrong:
         wrong += _beats(raw["beats"], graph["design"]["phases"]) + _to_draw(graph)
-        for key, wanted in (("points", points), ("markers", markers)):
+        for key, wanted in (("points", points), ("bodies", bodies), ("markers", markers)):
             wrong += [SpecError(f"design.{key}", f"需要名为 {name} 的一项") for name in wanted if name not in graph["design"].get(key, {})]
     if not wrong and own is not None:
         wrong, beside = designing.outside({"design": _beside(graph, own), "outside": raw.get("outside")}, _beside(previous, own), own, "id")
@@ -351,14 +353,14 @@ def _beats(beats, phases):
     return []
 
 
-def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, own=None, tools=False, origin=None, pictures=(), found=(), sheets=(),
+def plan(store, prompt, *, category=None, color=None, points=(), bodies=(), markers=(), revision="", previous=None, own=None, tools=False, origin=None, pictures=(), found=(), sheets=(),
          counted=None, view=None, filmed=False, film=0.0, shown=None, invoke=None, on_call=None):
     """`own`: ids of the only layers of `previous` that may change, None without such a limit; the result says what it covers
     afterwards, and in `beside` what had to change beside them all the same. `tools`: the model may say that the request is no design work; the result then only has that, as `tools`. `pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `sheets` further pictures (Sheet), `counted` what was counted on them: `measured`, rows of `measure.picture` for moments of the reference
     and of the current state, `differences` and `layers` of `against.hold`. `film`: how many seconds the reference video lasts, 0 without one.
     `view` how the reference was filmed once that is known. `shown`: what a texture can be painted after (cutout.References), None where
-    nobody paints after a reference. `points` and `markers` are names the design has to have.
+    nobody paints after a reference. `points`, `bodies` and `markers` are names the design has to have.
     `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
     prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or sheets) else ""
@@ -369,9 +371,9 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     guidance, trace = designing.chapter(GUIDE, store)
     seen = designing.shown(pictures)
     counted = counted or {}
-    text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous, own=own, tools=tools,
+    text = _instruction(guidance, prompt, category=category, color=color, points=points, bodies=bodies, markers=markers, revision=revision, previous=previous, own=own, tools=tools,
                         labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted, view=view, shown=shown, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, own, tools, shown, counted, origin is not None),
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, bodies, markers, filmed, film, own, tools, shown, counted, origin is not None),
                                   files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
     if "tools" in result:

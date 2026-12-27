@@ -31,7 +31,7 @@ from .vfx.schema import CATEGORIES  # noqa: F401 - for the checks of a content p
 
 FAMILY = "vfx"
 DESIGN = "design.json"
-META_KEYS = ("category", "tags", "color", "phases", "markers", "points")
+META_KEYS = ("category", "tags", "color", "phases", "markers", "points", "bodies")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")
 
@@ -103,7 +103,7 @@ def meta_of(graph: dict[str, Any], *, category: str, tags: list[str], drop: dict
 # ------------------------------------------------------------------------------------------------ the client side
 def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
     """What only an effect has in the list of finished assets (presets/library.py)."""
-    return library.fields(entry, "color", "category", "phases", "markers", "points")
+    return library.fields(entry, "color", "category", "phases", "markers", "points", "bodies")
 
 
 def design(preset_id: str) -> dict[str, Any]:

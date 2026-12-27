@@ -23,6 +23,7 @@ export interface VfxPreset extends PresetEntry {
   markers: string[];
   /** Places outside the effect that a game has to provide, such as the two ends of a line. */
   points: string[];
+  bodies: string[];
 }
 
 export const VFX_PRESET_PREFIX = "vfx.";

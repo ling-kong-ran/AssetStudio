@@ -44,20 +44,20 @@ export function createContent(scene: THREE.Object3D, gas: GasSource, fps: number
     /** Everything as it is at a frame, and how far the effects throw a camera at `eye`: metres, the last in degrees. */
     show(frame: number, eye: THREE.Vector3, layers: Pick<EffectView, "only" | "without" | "counting"> = {}): THREE.Vector4 {
       // Places and ways pose the actors at other moments, so they come first.
-      const seen = effects.map((one) => ({ ...one, at: found(one.row.id, places.placeOf(one.row, frame, fps)), outside: found(one.row.id, places.pointsOf(one.row, frame, fps)) }));
+      const seen = effects.map((one) => ({ ...one, at: found(one.row.id, places.placeOf(one.row, frame, fps)), outside: found(one.row.id, places.pointsOf(one.row, frame, fps)), bodies: found(one.row.id, places.bodiesOf(one.row, frame, fps)) }));
       for (const { row, body, root } of actors.values()) {
         root.visible = row.visible;
         stand(root, row);
         body.pose(row, frame, fps);
       }
       const thrown = new THREE.Vector4(0, 0, 0, 0), one = new THREE.Vector4();
-      for (const { row, player, root, at, outside } of seen) {
+      for (const { row, player, root, at, outside, bodies } of seen) {
         const now = effectFrame(row, frame, fps);
         root.visible = row.visible && now >= 0 && row.intensity > 0;
         stand(root, row);
         root.position.set(...at);
         root.updateMatrixWorld(true);
-        player.update(now, { intensity: row.intensity, outside, ...layers });
+        player.update(now, { intensity: row.intensity, outside, bodies, ...layers });
         if (root.visible) thrown.add(player.shake(now, eye, one));
       }
       return thrown;

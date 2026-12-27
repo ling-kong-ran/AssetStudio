@@ -29,6 +29,12 @@ export interface PointBinding {
   offset?: [number, number, number];
 }
 
+/** Lets layers of an effect lie on an actor or leave its surface. */
+export interface BodyBinding {
+  body: string;
+  actorId: string;
+}
+
 /** What is heard because of an actor or effect: at which of its moments, and which sounds take turns there. The daemon
  * deals them out as clips of the time line (core_daemon/sound_design/deal.py). */
 export interface RowSound {
@@ -136,6 +142,8 @@ export interface SceneItem {
   triggerEvent?: TriggerEvent;
   /** Outside points of the design that actors move; the others move as the design's preview says. */
   pointBindings?: PointBinding[];
+  /** The actors that are the outside models of the design; for the others stands what the design's preview says. */
+  bodyBindings?: BodyBinding[];
   x: number;
   y: number;
   z: number;

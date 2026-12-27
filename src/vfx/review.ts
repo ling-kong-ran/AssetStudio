@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { NoCardError } from "../vfxSim/gpu";
 import { recordGas, type GasJob } from "../vfxSim/recording";
 export { noCard } from "../vfxSim/recording";
@@ -16,9 +17,18 @@ async function encoded(canvas: HTMLCanvasElement): Promise<string> {
   });
 }
 
+/** The shape of a person, as `figure` of core_daemon/vfx/stage.py packs it: how many corners, their places, their normals, the triangles. */
+function shapeOf(packed: ArrayBuffer) {
+  const [corners] = new Uint32Array(packed, 0, 1), geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(packed, 4, corners * 3), 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(packed, 4 + corners * 12, corners * 3), 3));
+  return geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(packed, 4 + corners * 24), 1));
+}
+
 /** Pictures of effects on a neutral stage. */
-export async function open(input: { stage: StageOptions } & Things) {
-  const canvas = freshCanvas(), stage = createEffectStage(canvas, gas, input.stage);
+export async function open(input: { stage: Omit<StageOptions, "person"> } & Things) {
+  const person = input.stage.figures.length ? shapeOf(await bytes("/figure")) : undefined;
+  const canvas = freshCanvas(), stage = createEffectStage(canvas, gas, { ...input.stage, person });
   await fill(stage, input);
   return {
     async capture(shot: {
