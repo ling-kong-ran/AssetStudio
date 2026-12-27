@@ -404,11 +404,6 @@
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
     ]
   },
-  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": {
-    "sources": [
-      "core_daemon/data/const.json limits.why"
-    ]
-  },
   "对话渠道不保存图片，每发一句话都要把之前的图片重新发一遍，也重新算一遍钱": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -689,7 +684,7 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。对照参考视频时，连着两次没有明显更接近就提前停下": {
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -747,6 +742,11 @@
   "烘焙贴图，或没有显卡时出图": {
     "sources": [
       "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "特效的一个阶段": {

@@ -267,7 +267,8 @@ def test_a_change_that_cannot_be_opened_any_more_never_reaches_the_window(shop, 
 def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world, scene, monkeypatch):  # noqa: F811
     graph = vfx_library.design("paid_dome")["graph"]
     scene.place(graph, "dome", name="Dome", color="#3366ff", originPreset="vfx.paid_dome")
-    world.graph, world.far = deepcopy(graph), [40, 30, 35]
+    judged(world, monkeypatch, 0.05)
+    world.checks, world.graph, world.far = [match()], deepcopy(graph), [40, 30, 35]
     world.graph["design"]["color"] = "#3366ff"
     del world.graph["textures"]["ramp"]["url"]
     ask = world.model
@@ -281,16 +282,18 @@ def test_what_is_taken_back_of_a_paid_effect_is_sealed_too(store, runtime, world
         return sift.Sifted(parts.put({"design": {"seed": new["design"]["seed"]}}, old)[0], 2, [{"change": {"layers": layer}, "farther": 2.0}])
 
     monkeypatch.setattr(designing, "ask_once", model)
-    monkeypatch.setattr(sift, "sift", sifted)
+    monkeypatch.setattr(sift, "snapshots", sifted)
     answers = iter([{"action": "review"}, {"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
-    given = {"prompt": "wider", "context": {"itemId": "dome"}, "attachments": clip(store)}
+    given = {"prompt": "wider", "context": {"itemId": "dome"}, "attachments": [*still(store), *clip(store)]}
     run, _ = drive(runtime, runtime.start("vfx.standard", given, policy={"mode": "key"})["run_id"], lambda request: next(answers))
     assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
-    # The model that changes the design hears which of its layers were tried, no file of the run says it.
-    told = [json.loads(question.rpartition("\n")[2]).get("tried") for question in world.questions]
+    # The model that changes the design hears which of its layers were tried, no file of the run says it, and whoever compares two versions
+    # sees nothing but pictures of the whole effect.
+    told = [json.loads(question.rpartition("\n")[2]).get("lost") for question in world.questions]
     assert told[:2] == [None, None] and [row["change"]["layers"][0]["name"] for row in told[2]] == [PAID]
     state = state_of(runtime, run["run_id"])
-    assert len(vfx.steps._taken_back(state)) == 3 and PAID not in Path(state["tried"]).read_text(encoding="utf-8")
+    assert len(vfx.steps._lost(state)) == 3 and PAID not in Path(state["lost"]).read_text(encoding="utf-8")
+    assert len(world.compared) == 4 and not any(PAID in question for question, _ in world.compared)
     assert leaks(store, runtime, run["run_id"], graph) == []
     assert scene["dome"]["vfx"]["design"]["seed"] >= 20 and pictures(scene["dome"]["vfx"]) == pictures(graph)
 

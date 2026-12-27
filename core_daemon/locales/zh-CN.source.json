@@ -4320,6 +4320,16 @@
       "core_daemon/scene_design/camera.py"
     ]
   },
+  "一共做了 {count} 版，留下第 {kept} 版": {
+    "text": "一共做了 {count} 版，留下第 {kept} 版",
+    "params": [
+      "count",
+      "kept"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": {
     "text": "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。",
     "files": [
@@ -4995,54 +5005,6 @@
   },
   "与参考对照": {
     "text": "与参考对照",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "与参考视频的差距 {now}": {
-    "text": "与参考视频的差距 {now}",
-    "params": [
-      "now"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "与参考视频的差距 {now}，上一版 {before}": {
-    "text": "与参考视频的差距 {now}，上一版 {before}",
-    "params": [
-      "before",
-      "now"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "与参考视频的差距从 {before} 变成 {now}，没有更接近": {
-    "text": "与参考视频的差距从 {before} 变成 {now}，没有更接近",
-    "params": [
-      "before",
-      "now"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "与参考视频的差距从 {before} 降到 {now}": {
-    "text": "与参考视频的差距从 {before} 降到 {now}",
-    "params": [
-      "before",
-      "now"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": {
-    "text": "与参考视频的差距是 {now}（0 是一样，100 是完全不同）",
-    "params": [
-      "now"
-    ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -7589,10 +7551,9 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "回到第 {number} 版（差距 {distance}）": {
-    "text": "回到第 {number} 版（差距 {distance}）",
+  "回到第 {number} 版": {
+    "text": "回到第 {number} 版",
     "params": [
-      "distance",
       "number"
     ],
     "files": [
@@ -8752,28 +8713,6 @@
   },
   "对照参考再改一轮": {
     "text": "对照参考再改一轮",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": {
-    "text": "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近",
-    "params": [
-      "all",
-      "count",
-      "kept"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": {
-    "text": "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版",
-    "params": [
-      "all",
-      "count",
-      "kept"
-    ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -14192,6 +14131,16 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "正在请模型比较第 {number} 版和第 {earlier} 版": {
+    "text": "正在请模型比较第 {number} 版和第 {earlier} 版",
+    "params": [
+      "earlier",
+      "number"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "正在读取视频里的动作：{name}": {
     "text": "正在读取视频里的动作：{name}",
     "params": [
@@ -14199,12 +14148,6 @@
     ],
     "files": [
       "core_daemon/workflow/motion_steps/design_steps.py"
-    ]
-  },
-  "正在逐项比较这次修改，留下让画面更接近参考视频的": {
-    "text": "正在逐项比较这次修改，留下让画面更接近参考视频的",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "正在通过 {name} 规划与调用工具…": {
@@ -15568,8 +15511,8 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "现在这一版就是最接近参考视频的": {
-    "text": "现在这一版就是最接近参考视频的",
+  "现在这一版没有输给更早的版本，不用回去": {
+    "text": "现在这一版没有输给更早的版本，不用回去",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -16712,12 +16655,43 @@
       "core_daemon/character_set.py"
     ]
   },
-  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": {
-    "text": "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版",
+  "第 {number} 版和第 {other} 版分不出哪一版更像参考": {
+    "text": "第 {number} 版和第 {other} 版分不出哪一版更像参考",
     "params": [
-      "best",
-      "now",
-      "number"
+      "number",
+      "other"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "第 {number} 版和第 {other} 版分不出哪一版更符合要求": {
+    "text": "第 {number} 版和第 {other} 版分不出哪一版更符合要求",
+    "params": [
+      "number",
+      "other"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "第 {number} 版比第 {other} 版更像参考：{why}": {
+    "text": "第 {number} 版比第 {other} 版更像参考：{why}",
+    "params": [
+      "number",
+      "other",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "第 {number} 版比第 {other} 版更符合要求：{why}": {
+    "text": "第 {number} 版比第 {other} 版更符合要求：{why}",
+    "params": [
+      "number",
+      "other",
+      "why"
     ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
@@ -16764,6 +16738,16 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "第 {other} 版也有更好的地方：{worse}": {
+    "text": "第 {other} 版也有更好的地方：{worse}",
+    "params": [
+      "other",
+      "worse"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。": {
@@ -20525,8 +20509,8 @@
       "core_daemon/production.py"
     ]
   },
-  "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下": {
-    "text": "这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下",
+  "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下": {
+    "text": "这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下",
     "params": [
       "count",
       "left"
@@ -20901,31 +20885,11 @@
       "core_daemon/component_inspection.py"
     ]
   },
-  "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长": {
-    "text": "逐项比较的时间不够，剩下的 {count} 处修改合在一起比较。想逐项比较，可以在「设置 → 运行限制」里把「{limit}」改长",
-    "params": [
-      "count",
-      "limit"
-    ],
-    "files": [
-      "core_daemon/vfx/sift.py"
-    ]
-  },
   "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长": {
     "text": "逐项比较的时间不够，有 {count} 处修改没有复查。想复查，可以在「设置 → 运行限制」里把「{limit}」改长",
     "params": [
       "count",
       "limit"
-    ],
-    "files": [
-      "core_daemon/vfx/sift.py"
-    ]
-  },
-  "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": {
-    "text": "逐项比较这次修改时，每段参考视频取 {taken} 帧。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
-    "params": [
-      "limit",
-      "taken"
     ],
     "files": [
       "core_daemon/vfx/sift.py"

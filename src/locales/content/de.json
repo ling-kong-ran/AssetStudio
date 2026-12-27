@@ -184,7 +184,6 @@
   "等我们的服务器": "Warten auf unseren Server",
   "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Unser Server verwaltet die Credits, die Schlüssel und einen Teil der Schritte von kostenpflichtigen Workflows. Bei Netzausfall oder ausgelastetem Server versucht die App es von selbst erneut und hört erst nach dieser Zeit auf. Alles bereits Fertige bleibt erhalten",
   "逐项比较特效的一次修改": "Änderungen an einem Effekt einzeln vergleichen",
-  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "Nach einer Überarbeitung anhand des Referenzvideos wird jede Änderung einzeln gerendert und behalten, wenn sie das Bild näher bringt. Reicht die Zeit nicht, werden weniger Bilder verwendet und die letzten Änderungen zusammen verglichen; das Protokoll vermerkt es",
   "复核视频时每秒看几个时刻": "Gesehene Momente pro Sekunde bei der Videoprüfung",
   "看视频的模型每播放一秒只看一帧。送去复核的视频按这个倍数放慢，很快的变化才看得见，时间也才说得准。越多越费额度": "Modelle, die ein Video ansehen, betrachten pro abgespielter Sekunde nur ein Bild. Das Video zur Prüfung läuft um diesen Faktor langsamer, damit schnelle Änderungen sichtbar und die Zeitangaben richtig sind. Höhere Werte verbrauchen mehr Kontingent",
   "右髋 (R UpperLeg)": "Rechte Hüfte (R UpperLeg)",
@@ -198,7 +197,8 @@
   "左肘 (L LowerArm)": "Linker Ellbogen (L LowerArm)",
   "左手腕 (L Hand)": "Linkes Handgelenk (L Hand)",
   "没有人确认时，自动修改特效": "Effekt automatisch korrigieren, wenn niemand bestätigt",
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。对照参考视频时，连着两次没有明显更接近就提前停下": "Jedes Mal wird das Modell einmal gefragt und die Vorschau einmal gerendert; das kostet Minuten und Kontingent. Beim Vergleich mit einem Referenzvideo endet es früher, wenn zwei Runden nacheinander nicht deutlich näher kommen",
   "没有人确认时，检查没通过的步骤自动返工": "Schritt mit nicht bestandener Prüfung automatisch wiederholen, wenn niemand bestätigt",
-  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Gilt für 3D-Modelle, Bewegungen, Klänge, Szenen und Oberflächen; Effekte haben einen eigenen Eintrag. Jedes Mal wird der Schritt neu gemacht, das kostet Zeit und Kontingent. Änderungen, die du selbst verlangst, zählen nicht und sind nicht begrenzt"
+  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Gilt für 3D-Modelle, Bewegungen, Klänge, Szenen und Oberflächen; Effekte haben einen eigenen Eintrag. Jedes Mal wird der Schritt neu gemacht, das kostet Zeit und Kontingent. Änderungen, die du selbst verlangst, zählen nicht und sind nicht begrenzt",
+  "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Wird ein Effekt gegen Einzelbilder geprüft, wird jede nach der Referenz gemachte Änderung einzeln zurückgenommen und gerendert. Sie bleibt nicht, wenn die Prüfungen ohne sie besser erfüllt sind. Reicht die Zeit nicht, werden die übrigen Änderungen nicht mehr geprüft; das Laufprotokoll nennt das",
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Jedes Mal wird der Effekt neu entworfen, die Vorschau gerendert und das Modell vergleicht beide Versionen; das kostet Minuten und Kontingent. Beim Vergleich mit einem Referenzvideo endet es früher, wenn zwei Versionen nacheinander die bis dahin beste nicht übertreffen"
 }

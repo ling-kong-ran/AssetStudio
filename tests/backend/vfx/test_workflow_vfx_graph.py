@@ -21,7 +21,7 @@ from core_daemon import designing, installed_browser, vfx_textures
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import against, gas, parts, review, schema, sift
+from core_daemon.vfx import against, gas, judge, parts, review, schema, sift
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -57,6 +57,15 @@ def textured(prompt="a crack"):
     return graph
 
 
+SHADE = 25  # of the pictures of a version, for every one before it
+
+
+def seen_version(data):
+    """Which version a picture or a sheet of several shows."""
+    shades = Image.open(io.BytesIO(data)).convert("L").histogram()
+    return max(range(1, 10), key=lambda number: shades[SHADE * number])
+
+
 FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1, "quiet": 0}
 
 
@@ -69,7 +78,10 @@ class World:
         self.closer, self.asks, self.layers = [], [], [{"seconds": 0.5, "mark": 1, "layers": {}, "unseen": []}]
         self.stood = []  # the marked effects that were looked at before their change
         self.named = []  # what the preview calls the layers in the texts of its checks
-        self.far, self.numbered = [30, 29.9], False  # how far every version is from the reference video; whether its number is its seed
+        # How far every version looks from what is wanted to whoever compares two of them, who sees no difference between equal ones; what they
+        # were asked; and whether the number of a version is its seed.
+        self.far, self.compared, self.numbered = [30], [], False
+        self.checks = None  # what the design says about its pictures when it is held against stills
 
     def model(self, ctx, instruction, **options):
         self.questions.append(instruction)
@@ -81,9 +93,22 @@ class World:
         graph, now = copy.deepcopy(self.graph), json.loads(instruction.rpartition("\n")[2]).get("currentDesign")
         task = json.loads(instruction.rpartition("\n")[2])
         if task.get("stills") and not task.get("referenceChecks"):
-            filmed["referenceChecks"] = [{"type": "style", "picture": i} for i in task["stills"]]
+            filmed["referenceChecks"] = self.checks or [{"type": "style", "picture": i} for i in task["stills"]]
         return {**filmed, "title": TITLE, "category": CATEGORY, "graph": graph if now is None else parts.between(now, graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
+
+    def compare(self, ctx, question, check, *, files, review):
+        """Knows the versions by the shade of their pictures, as a person knows them by their looks."""
+        task = json.loads(question.rpartition("\n")[2])
+        self.compared.append((question, files))
+        said = {name: label if isinstance(label, str) else label[0] for name, label in task["pictures"].items()}
+        one, two = (seen_version(files[next(name for name in said if said[name].startswith(side))]) for side in ("ONE ", "TWO "))
+        far = lambda number: self.far[min(number, len(self.far)) - 1]
+        side = "same" if far(one) == far(two) else "one" if far(one) < far(two) else "two"
+        won, lost = (one, two) if side == "one" else (two, one)
+        aspects = {name: {"seen": "x", "nearer": side} for name in judge.ORDER}
+        return SimpleNamespace(value=check({"compared": aspects, "nearer": side, "why": f"the outline of {won} is right",
+                                            **({} if side == "same" else {"worse": f"the colour of {lost} is better"})}))
 
     def image(self, prompt, task):
         self.drawn.append((prompt, task, self.images.chosen["id"]))
@@ -103,11 +128,12 @@ class World:
         beside["alonePath"] = private("alone.png", png(77)) if pairs else None
         beside["layersPath"] = private("layers.json", json.dumps(self.layers).encode()) if pairs else None
         beside["differences"], beside["motion"] = ([{"mark": 1, "what": ["darker"]}], [{"changes": {"reference": [], "current": []}, "moves": []}]) if pairs else ([], [])
-        far = float(self.far[min(len(self.captures), len(self.far)) - 1])
-        beside["distance"] = {"value": far, "parts": {"brightness": far}} if pairs and view else None
-        for path in [*paths.values(), *(Path(row["path"]) for row in moments), *([folder / n for n in ("compare.png", "differences.png", "close.png")] if pairs else [])]:
+        filmed = [{"film": i, "seconds": s, "path": str(folder / f"film-{i}-{n}.png")} for i, one in enumerate(films) for n, (s, _) in enumerate(one.moments)]
+        for row in [*moments, *filmed]:
+            Path(row["path"]).write_bytes(png(SHADE * len(self.captures)))
+        for path in [*paths.values(), *([folder / n for n in ("compare.png", "differences.png", "close.png")] if pairs else [])]:
             path.write_bytes(png(len(self.captures)))
-        return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs,
+        return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs, "filmed": filmed,
                 **beside, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
                 "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"milliseconds": 2.4, "drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
 
@@ -122,6 +148,7 @@ def world(monkeypatch):
     fake = World()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(designing, "ask_once", fake.model)
+    monkeypatch.setattr(judge, "ai", SimpleNamespace(ask=fake.compare))
     fake.images = artist(monkeypatch, lambda prompt, task: fake.image(prompt, task))
     monkeypatch.setattr(review, "capture", fake.capture)
     monkeypatch.setattr(review, "moments", lambda compiled, _check: fake.stood.append(compiled) or [(0.0, png(210)), (0.17, png(211))])
@@ -388,7 +415,7 @@ def test_without_a_person_a_reference_video_is_compared_until_two_rounds_bring_n
     first, second, third = world.questions
     assert vfx.steps.COMPARE in third and vfx.steps.COMPARE not in first and "measuredProblems" not in first.split("# Task")[1]
     assert vfx.steps.COMPARE in second and "above REFERENCE, below CURRENT" in second and '"measuredProblems":["measured by a check"]' in second
-    assert len(world.captures) == 3 and state_of(runtime, run["run_id"])["previousMotionPath"] and '"distance":{"value":30.0' in second
+    assert len(world.captures) == 3 and state_of(runtime, run["run_id"])["previousMotionPath"] and '"differences":[{"mark":1' in second and '"distance"' not in second
     said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
     assert said.count("正在按参考和需求设计方案") == 1 and said.count("正在对照参考修改方案") == 2, "the run says that it compares"
     # Neither pictures without a time nor a limit of no rework bring a second design.
@@ -409,11 +436,11 @@ def seed(runtime, run):
 
 @pytest.mark.parametrize("far, versions, kept", [
     ([40, 30, 20, 10, 5], 4, 4),  # as often as the settings allow
-    ([40, 30, 35, 20], 4, 4), ([40, 41, 20, 21], 4, 3),  # what got farther away is dropped, and the next round starts from the nearest one
-    ([40, 41, 42, 1], 3, 1), ([40, 39, 38.9, 1], 3, 3),  # two rounds in a row bring nothing, or hardly anything
-    ([40, 39, 38, 1], 4, 4),  # each brings little, both together enough
+    ([40, 30, 35, 20], 4, 4), ([40, 41, 20, 21], 4, 3),  # what lost is dropped, and the next round starts from the version that won
+    ([40, 41, 42, 1], 3, 1),  # two rounds in a row bring nothing
+    ([40, 40, 40, 1], 3, 3), ([40, 40, 45, 1], 3, 2), ([40, 40, 39, 39], 4, 4),  # nobody can say which one is better: the later one goes on, and it was in vain
 ])
-def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtime, store, world, far, versions, kept):
+def test_without_a_person_rounds_go_on_while_their_versions_win(runtime, store, world, far, versions, kept):
     world.far, world.numbered = far, True
     run, asked = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
     digest = run["output"]["digest"]
@@ -421,45 +448,129 @@ def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtim
     state = state_of(runtime, run["run_id"])
     assert len(world.questions) == len(world.captures) == versions and seed(runtime, run) == versions
     assert state["best"]["preview"]["version"] == kept
-    assert state["looks"] == far[:versions]
+    best, first, rows = 1, *state["looks"][:1], state["looks"][1:]
+    assert first == {"version": 1} and len(rows) == versions - 1
+    for number, row in enumerate(rows, 2):
+        won = None if far[best - 1] == far[number - 1] else min(best, number, key=lambda one: far[one - 1])
+        assert (row["version"], row["against"], row["nearer"]) == (number, best, won)
+        if won:
+            assert (row["why"], row["worse"]) == (f"the outline of {won} is right", f"the colour of {best + number - won} is better")
+        best = won or number
     assert not any(row["decision"] == "fallback" for row in state["history"])
     if kept < versions:
-        # The nearest version used to replace a failed revision automatically. Its
+        # The version that won used to replace a failed revision automatically. Its
         # evidence survives, but only an explicit fallback may restore and deliver it.
         assert not digest["passed"] and digest["draft"] and not state["delivered"]
         assert state["best"]["graph"]["design"]["seed"] == kept
     else:
         assert digest["passed"]
         assert json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["design"]["seed"] == kept
-        (line,) = [text for text in digest["notices"] if f"第 {kept} 版" in text]
-        assert "、".join(f"{one:g}" for one in far[:versions]) in line
-        assert line in said(runtime, run["run_id"], before="至此")
+        line, why = [text for text in digest["notices"] if f"第 {kept} 版" in text]
+        assert f"做了 {versions} 版" in line and ("分不出" in why if not rows[-1]["nearer"] else f"the outline of {kept} is right" in why)
+        assert {line, why} <= set(said(runtime, run["run_id"], before="至此"))
 
 
-def test_a_round_after_one_that_went_too_far_starts_from_the_nearest_version_and_knows_what_was_tried(runtime, store, world):
+def test_a_round_after_one_that_lost_starts_from_the_better_version_and_knows_why(runtime, store, world):
     world.far, world.numbered = [40, 45, 47], True
     run, _ = drive(runtime, start(runtime, attachments=clip(store)))
     assert run["status"] == "completed" and run["output"]["digest"]["draft"] and seed(runtime, run) == 3 and len(world.questions) == 3, run["error"]
     first, second, third = (json.loads(question.rpartition("\n")[2]) for question in world.questions)
-    assert "tried" not in first and "tried" not in second
-    assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1 and third["distance"]["value"] == 40
-    assert third["tried"] == [{"change": {"design": {"seed": 2}}, "farther": 5.0}]
-    assert against.HELP["tried"] in world.questions[2] and against.HELP["tried"] not in world.questions[1]
+    assert "lost" not in first and "lost" not in second
+    assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1
+    assert third["lost"] == [{"change": {"design": {"seed": 2}}, "why": "the outline of 1 is right", "better": "the colour of 2 is better", "stands": False}]
+    assert against.HELP["lost"] in world.questions[2] and against.HELP["lost"] not in world.questions[1]
 
 
-def test_what_was_tried_from_an_earlier_version_is_forgotten_with_a_nearer_one(runtime, store, world):
+def test_what_lost_against_an_earlier_version_is_forgotten_with_a_better_one(runtime, store, world):
     world.far, world.numbered = [40, 45, 30, 20], True
     run, _ = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
     assert run["status"] == "completed" and seed(runtime, run) == 4, run["error"]
-    assert ["tried" in json.loads(question.rpartition("\n")[2]) for question in world.questions] == [False, False, True, False]
+    assert ["lost" in json.loads(question.rpartition("\n")[2]) for question in world.questions] == [False, False, True, False]
 
 
-def sieve(monkeypatch, *keeps):
-    """Stands in for the stage: `keeps` are the colours, sizes and layers of each round that bring the effect closer. Returns what was asked."""
+def test_a_person_who_goes_on_from_a_version_that_lost_has_the_model_hear_why(runtime, store, world):
+    world.far, world.numbered = [40, 45], True
+    answers = iter([{"action": "review"}, {"action": "review"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
+    assert run["status"] == "completed", run["error"]
+    third = json.loads(world.questions[2].rpartition("\n")[2])
+    assert third["currentDesign"]["design"]["seed"] == 2 and [(row["change"], row["stands"]) for row in third["lost"]] == [({"design": {"seed": 2}}, True)]
+
+
+def test_two_versions_are_compared_by_their_pictures_beside_the_reference(runtime, store, world):
+    """Twice, with the two exchanged, and by nothing but what is to be seen and what was asked for."""
+    world.far, world.numbered = [40, 30], True
+    answers = iter([{"action": "review"}, {"action": "approve"}])
+    run, asked = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
+    assert run["status"] == "completed" and len(world.compared) == 2, run["error"]
+    seconds, order = [row["seconds"] for row in state_of(runtime, run["run_id"])["pictures"]], []
+    for question, files in world.compared:
+        task = json.loads(question.rpartition("\n")[2])
+        assert set(task) == {"request", "pictures"} and task["request"] == "a brief" and set(task["pictures"]) == set(files)
+        shown = {side: [(name, one) for name, label in task["pictures"].items() for one in ([label] if isinstance(label, str) else label) if one.startswith(side)]
+                 for side in ("REFERENCE", "ONE", "TWO")}
+        assert all([label for _, label in rows] == [f"{side} at {second:g} s" for second in seconds] for side, rows in shown.items())
+        order.append([{seen_version(files[name]) for name, _ in shown[side]} for side in ("ONE", "TWO")])
+        assert "version 1" not in question and "version 2" not in question
+    assert sorted(order, key=str) == [[{1}, {2}], [{2}, {1}]]
+    assert "第 2 版比第 1 版更像参考：the outline of 2 is right" in asked[1]["summary"] and "第 1 版也有更好的地方：the colour of 1 is better" in asked[1]["summary"]
+    assert "版" not in asked[0]["summary"] and any(text.startswith("第 2 版比第 1 版更像参考") for text in said(runtime, run["run_id"], before="至此"))
+
+
+def test_with_words_alone_the_versions_are_held_against_all_that_was_asked_for(runtime, world):
+    world.far, world.numbered = [40, 30, 35], True
+    answers = iter([{"action": "revise", "note": "and red"}, {"action": "revise", "note": "slower"}, {"action": "fallback"}, {"action": "approve"}])
+    run, asked = drive(runtime, start(runtime, "key"), lambda request: next(answers))
+    assert run["status"] == "completed" and seed(runtime, run) == 2 and len(world.compared) == 4, run["error"]
+    tasks = [json.loads(question.rpartition("\n")[2]) for question, _ in world.compared]
+    assert all("does better what the request asks for" in question and "REFERENCE" not in question for question, _ in world.compared)
+    assert all("and red" in task["request"] and "a brief" in task["request"] for task in tasks) and ["slower" in task["request"] for task in tasks] == [False, False, True, True]
+    assert all(sorted(label[0] for label in task["pictures"].values()) == ["ONE at 0 s", "TWO at 0 s"] for task in tasks)
+    assert "第 2 版比第 1 版更符合要求" in asked[1]["summary"] and "第 2 版比第 3 版更符合要求" in asked[2]["summary"]
+    assert [option["label"] for option in asked[2]["options"] if option["action"] == "fallback"] == ["回到第 2 版"]
+
+
+def test_a_comparison_that_gets_no_answer_stops_the_run_and_only_that_question_is_asked_again(runtime, store, world, monkeypatch):
+    ask, broken = world.compare, []
+
+    def fails(ctx, question, check, **options):
+        first = json.loads(question.rpartition("\n")[2])["pictures"]
+        if not broken and seen_version(options["files"][next(name for name, label in first.items() if label[0].startswith("ONE "))]) == 1:
+            broken.append(question)
+            raise Problem(503, "nobody answers")
+        return ask(ctx, question, check, **options)
+
+    monkeypatch.setattr(judge, "ai", SimpleNamespace(ask=fails))
+    monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
+    run_id = start(runtime, attachments=clip(store))
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "failed" and "nobody answers" in run["error"] and len(state_of(runtime, run_id)["looks"]) == 1
+    # The second look films the design anew; only what had no answer is asked, for the pictures are the same.
+    film_ = review.capture
+    monkeypatch.setattr(review, "capture", lambda *given, **options: world.captures.pop() and film_(*given, **options))
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and len(world.compared) == 2 and len(state_of(runtime, run_id)["looks"]) == 2, run["error"]
+
+
+def test_a_version_that_keeps_to_the_checks_is_not_left_for_one_that_does_not(runtime, store, world, monkeypatch):
+    judged(world, monkeypatch, 0.5, 0.05)
+    world.checks, world.far, world.numbered = [match()], [30, 40], True
+    run, _ = drive(runtime, start(runtime, attachments=still(store)))
+    state = state_of(runtime, run["run_id"])
+    assert run["status"] == "completed" and state["best"]["preview"]["version"] == 1 and state["preview"]["version"] == 2, run["error"]
+    assert run["output"]["digest"]["passed"] and seed(runtime, run) == 2
+
+
+def sieve(world, monkeypatch, *keeps):
+    """The effect is held against a still as well, and `keeps` are the colours, sizes and layers of each round that do not go beyond its limits.
+    Returns what was asked."""
     asked, rounds = [], iter(keeps)
+    judged(world, monkeypatch, 0.05)
+    world.checks = [match()]
 
-    def sift_(old, new, films, view, make, *, check_cancelled, log):
-        asked.append((old, new, films, view))
+    def snapshots(old, new, checks, stills, make, *, check_cancelled, log):
+        asked.append((old, new, checks, stills))
         graph, left, keep = old, [], next(rounds)
         for _, part in sift.singles(parts.between(old, new)):
             name = next(iter(part.get("design", {}))) if "design" in part else part["layers"][0]["id"]
@@ -470,12 +581,17 @@ def sieve(monkeypatch, *keeps):
         make(graph)
         return sift.Sifted(graph, len(left) + len(keep), left)
 
-    monkeypatch.setattr(sift, "sift", sift_)
+    monkeypatch.setattr(sift, "snapshots", snapshots)
     return asked
 
 
-def test_of_a_comparison_the_parts_that_help_are_kept_and_the_next_round_knows_the_others(runtime, store, world, monkeypatch):
-    asked = sieve(monkeypatch, {"seed"}, {"seed"}, {"seed"})
+def both(store):
+    """A still, by number the first picture, and a video."""
+    return [*still(store), *clip(store)]
+
+
+def test_of_a_comparison_the_parts_that_keep_to_the_checks_stay_and_the_next_round_knows_the_others(runtime, store, world, monkeypatch):
+    asked = sieve(world, monkeypatch, {"seed"}, {"seed"}, {"seed"})
     world.far, world.numbered = [40, 30, 35, 36], True
     first, name = fixture(), fixture()["layers"][0]["id"]
     ask, colours = world.model, iter(("#111111", "#222222", "#333333", "#444444"))
@@ -486,66 +602,67 @@ def test_of_a_comparison_the_parts_that_help_are_kept_and_the_next_round_knows_t
         return ask(ctx, instruction, **options)
 
     monkeypatch.setattr(designing, "ask_once", model)
-    run, _ = drive(runtime, start(runtime, attachments=clip(store), policy={"mode": "auto", "maxRework": 3}))
+    run, _ = drive(runtime, start(runtime, attachments=both(store), policy={"mode": "auto", "maxRework": 3}))
     assert run["status"] == "completed" and len(world.captures) == 4, run["error"]
     state = state_of(runtime, run["run_id"])
     assert not state["delivered"] and state["draft"] and state["graph"]["design"]["seed"] == 4
     made = state["best"]["graph"]
     assert (made["design"]["seed"], made["design"]["color"], made["layers"][0]["name"]) == (2, "#111111", "round 1")
-    assert [(old["design"]["seed"], new["design"]["seed"]) for old, new, _, _ in asked] == [(1, 2), (2, 3), (2, 4)]
-    assert all(view == FILMED and len(films) == 1 for *_, films, view in asked)
+    assert [(old["design"]["seed"], new["design"]["seed"]) for old, new, _, _ in asked] == [(1, 2), (2, 3), (3, 4)]
+    assert all(checks == [match()] and list(stills) == [1] for *_, checks, stills in asked)
     told = [json.loads(question.rpartition("\n")[2]) for question in world.questions]
-    colour = lambda value: {"change": {"design": {"color": value}}, "farther": 3.5}
-    assert "tried" not in told[0] and "tried" not in told[1] and told[2]["currentDesign"]["design"]["color"] == "#111111"
-    assert told[2]["tried"][0] == colour("#222222") and [row["id"] for row in told[2]["tried"][1]["change"]["layers"]] == [name] and len(told[2]["tried"]) == 2
-    # The third round did not help: what was left out of it, and what was in it.
-    assert colour("#333333") in told[3]["tried"] and {"change": {"design": {"seed": 3}}, "farther": 5.0} in told[3]["tried"] and colour("#222222") in told[3]["tried"]
+    taken = lambda row: {key: row[key] for key in ("why", "better", "stands")}
+    beyond = {"why": "it went farther beyond the limits of `referenceChecks`", "better": None, "stands": False}
+    assert "lost" not in told[0] and "lost" not in told[1] and told[2]["currentDesign"]["design"]["color"] == "#111111"
+    colour, layer = told[2]["lost"]
+    assert colour == {"change": {"design": {"color": "#222222"}}, **beyond} and [row["id"] for row in layer["change"]["layers"]] == [name] and taken(layer) == beyond
+    # The third round did not win: what was taken out of it, and what was in it and still is.
+    assert told[3]["lost"][:2] == told[2]["lost"] and told[3]["lost"][2]["change"] == {"design": {"color": "#333333"}} and len(told[3]["lost"]) == 5
+    assert told[3]["lost"][4] == {"change": {"design": {"seed": 3}}, "why": "the outline of 2 is right", "better": "the colour of 3 is better", "stands": True}
     assert any("改了 3 处" in text and "2 处" in text for text in said(runtime, run["run_id"], before="至此"))
 
 
 def test_what_a_person_asks_for_is_done_whatever_the_video_shows(runtime, store, world, monkeypatch):
-    asked = sieve(monkeypatch, ())
+    asked = sieve(world, monkeypatch, ())
     world.numbered, world.far = True, [40, 60, 70]
     answers = iter([{"action": "revise", "note": "larger"}, {"action": "revise", "note": "and red"}, {"action": "approve"}])
-    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
+    run, _ = drive(runtime, start(runtime, "key", attachments=both(store)), lambda request: next(answers))
     assert run["status"] == "completed" and seed(runtime, run) == 3 and not asked, run["error"]
-    # Going on from a version that is not the nearest, the model does not hear what was tried from that one.
-    assert all("tried" not in json.loads(question.rpartition("\n")[2]) for question in world.questions)
+    # Why a version lost that has more of what was asked for is not told: the model would turn that back.
+    assert all("lost" not in json.loads(question.rpartition("\n")[2]) for question in world.questions)
 
 
 def test_a_picture_a_person_sent_back_in_a_comparison_stays_whatever_the_video_shows(runtime, store, world, monkeypatch):
-    asked = sieve(monkeypatch, ())
+    asked = sieve(world, monkeypatch, ())
     world.graph, world.numbered, world.far = textured(), True, [40, 60]
     answers = iter([*[{"action": "approve"}] * 2, {"action": "review"}, {"action": "approve"},
                     {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}, *[{"action": "approve"}] * 2])
-    run, _ = drive(runtime, start(runtime, "every", attachments=clip(store)), lambda request: next(answers))
+    run, _ = drive(runtime, start(runtime, "every", attachments=both(store)), lambda request: next(answers))
     state = state_of(runtime, run["run_id"])
     assert run["status"] == "completed" and not asked and len(world.drawn) == 2, run["error"]
     assert state["textures"]["sign"]["prompt"].endswith("thinner") and seed(runtime, run) == 2
 
 
 @pytest.mark.parametrize("far, nearest", [([40, 60, 50], 3), ([40, 60, 70], 2)])
-def test_without_a_person_a_nearer_version_that_lacks_what_was_asked_for_does_not_count(runtime, store, world, monkeypatch, far, nearest):
+def test_without_a_person_a_nearer_version_that_lacks_what_was_asked_for_does_not_count(runtime, store, world, far, nearest):
     """Somebody looks at the designs only: the words said there hold, and the rounds after them are held against each other."""
-    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(new, 1))
     world.numbered, world.far = True, far
     answers = iter([{"action": "approve"}, {"action": "revise", "note": "and red"}])
-    run, _ = drive(runtime, start(runtime, policy={"mode": "custom", "stops": {"design": True}}, attachments=clip(store)), lambda request: next(answers, {"action": "approve"}))
+    run, _ = drive(runtime, start(runtime, policy={"mode": "custom", "stops": {"design": True}, "maxRework": 2}, attachments=clip(store)), lambda request: next(answers, {"action": "approve"}))
     state = state_of(runtime, run["run_id"])
     assert run["status"] == "completed" and len(world.captures) == 3, run["error"]
     # The first version is nearer than all others in both cases and has not what was asked for. The last one is delivered when it is the
     # nearest of those that have it; otherwise it stays a draft, for only a person goes back.
     digest = run["output"]["digest"]
     assert state["best"]["preview"]["version"] == nearest and state["preview"]["version"] == 3 and digest["passed"] == bool(state["delivered"]) == (nearest == 3)
-    assert any("确认的是第 3 版" in said for said in digest["notices"]) == digest["passed"]
+    assert any("留下第 3 版" in said for said in digest["notices"]) == digest["passed"]
     # A round that compares hears it too: it would turn it back, as the video shows something else.
     tasks = [json.loads(question.splitlines()[-1]) for question in world.questions]
     assert tasks[2]["change"] == "and red" and "change" not in tasks[0] and "and red" not in tasks[1]["change"]
     assert all(task["change"].startswith(vfx.steps.COMPARE) and "and red" in task["change"] for task in tasks[3:])
 
 
-def test_what_was_asked_for_goes_with_the_version_a_person_leaves(runtime, store, world, monkeypatch):
-    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(new, 1))
+def test_what_was_asked_for_goes_with_the_version_a_person_leaves(runtime, store, world):
     world.far = [40, 60, 30]
     answers = iter([{"action": "revise", "note": "and red"}, {"action": "fallback"}, {"action": "review"}, {"action": "approve"}])
     run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), lambda request: next(answers))
@@ -554,7 +671,8 @@ def test_what_was_asked_for_goes_with_the_version_a_person_leaves(runtime, store
 
 
 def test_a_preview_that_broke_does_not_look_through_the_parts_again(runtime, store, world, monkeypatch):
-    asked, film_ = sieve(monkeypatch, {"seed"}), review.capture
+    asked = sieve(world, monkeypatch, {"seed"})
+    film_ = review.capture
     world.numbered = True
 
     def breaks(*given, **options):
@@ -566,7 +684,7 @@ def test_a_preview_that_broke_does_not_look_through_the_parts_again(runtime, sto
     broken: list[int] = []
     monkeypatch.setattr(review, "capture", breaks)
     monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
-    run_id = start(runtime, attachments=clip(store))
+    run_id = start(runtime, attachments=both(store))
     run, _ = drive(runtime, run_id)
     if run["status"] == "failed":
         runtime.recover(run_id)
@@ -586,20 +704,22 @@ def test_a_texture_goes_with_the_part_it_was_drawn_for(runtime, store, world, mo
         return ask(ctx, instruction, **options)
 
     kept = []
+    judged(world, monkeypatch, 0.05)
+    world.checks = [match()]
 
-    def sift_(old, new, *given, **options):
+    def snapshots(old, new, *given, **options):
         kept.append((set(old["textures"]), set(new["textures"]), old["textures"]["sign"]["url"]))
         return sift.Sifted(old, 1, [{"change": {"textures": new["textures"]}, "farther": 1.0}])
 
     monkeypatch.setattr(designing, "ask_once", model)
-    monkeypatch.setattr(sift, "sift", sift_)
+    monkeypatch.setattr(sift, "snapshots", snapshots)
     monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
-    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    run, _ = drive(runtime, start(runtime, attachments=both(store)))
     state = state_of(runtime, run["run_id"])
     assert run["status"] == "completed" and len(world.drawn) == 2 and kept[0][:2] == ({"sign"}, {"other"}), run["error"]
     assert set(state["textures"]) == set(state["graph"]["textures"]) == {"sign"} and "url" not in state["graph"]["textures"]["sign"]
     assert json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]["textures"]["sign"]["url"] == kept[0][2]
-    assert "base64" not in Path(state["tried"]).read_text(encoding="utf-8"), "the pictures of what was taken back say nothing to a model"
+    assert "base64" not in Path(state["lost"]).read_text(encoding="utf-8"), "the pictures of what was taken back say nothing to a model"
 
 
 RED, BLUE, GREEN = (220, 20, 20), (20, 20, 220), (20, 200, 20)
@@ -770,7 +890,7 @@ def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store,
     assert run["status"] == "completed" and len(world.captures) == rounds + 1
 
 
-def test_a_person_can_go_back_to_the_nearest_version_when_the_last_one_is_farther_away(runtime, store, world):
+def test_a_person_can_go_back_to_the_version_that_won_when_the_last_one_lost(runtime, store, world):
     world.far, world.numbered = [40, 45], True
     seen, answers = [], iter([{"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
 
@@ -781,11 +901,12 @@ def test_a_person_can_go_back_to_the_nearest_version_when_the_last_one_is_farthe
     run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), decide)
     assert run["status"] == "completed" and len(world.captures) == 2 and seed(runtime, run) == 1, run["error"]
     first, worse, back = seen
-    assert "40" in first[0] and "fallback" not in first[1] and "45" in worse[0] and "40" in worse[0] and "40" in worse[1]["fallback"]
-    assert back[2] == 1 and "fallback" not in back[1] and "45" not in back[0]
+    assert "fallback" not in first[1] and "第 1 版比第 2 版更像参考：the outline of 1 is right" in worse[0] and worse[1]["fallback"] == "回到第 1 版"
+    assert back[2] == 1 and "fallback" not in back[1] and "第 2 版" not in back[0]
+    assert "回到第 1 版" in said(runtime, run["run_id"], before="至此")
 
 
-def test_going_back_is_refused_when_no_version_is_nearer(runtime, store, world):
+def test_going_back_is_refused_when_no_version_won_against_this_one(runtime, store, world):
     run_id = start(runtime, "key", attachments=clip(store))
     item = pending(runtime, run_id)
     with pytest.raises(Problem) as err:
@@ -1010,7 +1131,9 @@ def test_whoever_changes_the_marked_effect_sees_how_it_looks_now(runtime, store,
                                   context=scene.place(fixture("lightning"))), lambda request: next(answers, {"action": "approve"}))
     assert run["status"] == "completed" and len(world.stood) == 1, run["error"]
     assert all(one.pop("REFERENCE 1") for one in shown)
-    assert shown == [{"CURRENT at 0 s": png(210), "CURRENT at 0.17 s": png(211)}, {}, {"CURRENT at 0 s": png(1), "CURRENT at 0.17 s": png(1)}]
+    designed = [one for one in shown if "ONE at 0 s" not in one]  # the others are the two versions beside each other
+    assert designed == [{"CURRENT at 0 s": png(210), "CURRENT at 0.17 s": png(211)}, {}, {"CURRENT at 0 s": png(SHADE), "CURRENT at 0.17 s": png(SHADE)}]
+    assert len(shown) == len(designed) + 2
 
 
 @pytest.mark.parametrize("fault", [Problem(503, "no browser is here to draw it"), None])
@@ -1075,11 +1198,13 @@ def test_what_had_to_change_beside_the_mark_is_said_whichever_round_did_it(runti
     assert run["status"] == "completed" and scene["placed"]["vfx"]["layers"][1]["name"] == "moved", run["error"]
     assert [second in said and "it covers the other one" in said for said in run["output"]["digest"]["notices"]].count(True) == 1
 
-    # What a comparison took back again did not change.
+    # What the checks took out again did not change.
+    judged(world, monkeypatch, 0.05)
+    world.checks, given["attachments"] = [match()], both(store)
     world.questions.clear()
     world.graph = copy.deepcopy(before)
     monkeypatch.setattr(designing, "ask_once", changed(2))
-    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(old, 1))
+    monkeypatch.setattr(sift, "snapshots", lambda old, new, *_given, **_options: sift.Sifted(old, 1))
     answers = iter([{"action": "review"}, {"action": "approve"}])
     run, _ = drive(runtime, start(runtime, "key", context={**scene.place(before), "layerId": first}, **given), lambda request: next(answers))
     assert run["status"] == "completed" and scene["placed"]["vfx"]["layers"][1] == before["layers"][1], run["error"]
@@ -1099,7 +1224,6 @@ def compared_mark(store, world, scene, monkeypatch):
     before, model = fixture("shield"), world.model
     count = len(before["layers"])
     world.graph = copy.deepcopy(before)
-    monkeypatch.setattr(sift, "sift", lambda old, new, *_given, **_options: sift.Sifted(new, 1))
 
     def changed(ctx, instruction, **options):
         number = len(world.questions) + 1
@@ -1126,7 +1250,7 @@ def test_a_marked_layer_is_held_against_a_video_and_the_version_a_person_goes_ba
     tasks = [json.loads(question.splitlines()[-1]) for question in world.questions]
     assert [task["request"] for task in tasks] == ["a brief"] * 4 and tasks[0]["change"] == "like this, but blue"
     assert all(task["change"].startswith(vfx.steps.COMPARE) and task["change"].endswith("like this, but blue") for task in tasks[1:])
-    assert '"distance":{"value":40.0' in world.questions[1] and set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"}
+    assert '"differences":[{"mark":1' in world.questions[1] and set(world.files[1]) == {"compare.png", "differences.png", "close.png", "alone.png"}
 
 
 @pytest.mark.parametrize("far, version", [([40, 30, 25], 3), ([40, 30, 35], None), ([40, 41, 42], None)])
@@ -1148,13 +1272,15 @@ def test_without_a_person_a_marked_effect_stays_as_it_was_when_the_last_version_
 
 
 def test_the_mark_covers_what_is_left_after_the_parts_were_looked_through(runtime, store, world, scene, monkeypatch):
-    """A layer that a round adds and that does not help is gone from the mark too, and one that it took away and that comes back is in it again."""
+    """A layer that a round adds and that goes beyond the checks is gone from the mark too, and one that it took away and that comes back is in it again."""
     before, model = fixture("shield"), world.model
     first = before["layers"][0]["id"]
     added = {**copy.deepcopy(before["layers"][0]), "id": "added"}
     designs = iter([[*before["layers"], added], [*before["layers"][1:], {**added, "id": "useless"}]])
     monkeypatch.setattr("core_daemon.workflow.runtime.const", lambda name: {"again.effect_look": 1}.get(name) or const(name))
     asked = []
+    judged(world, monkeypatch, 0.05)
+    world.checks = [match()]
 
     def changed(ctx, instruction, **options):
         world.graph = {**copy.deepcopy(before), "layers": copy.deepcopy(next(designs))}
@@ -1165,8 +1291,8 @@ def test_the_mark_covers_what_is_left_after_the_parts_were_looked_through(runtim
         return sift.Sifted(old, 3, [])
 
     monkeypatch.setattr(designing, "ask_once", changed)
-    monkeypatch.setattr(sift, "sift", nothing_helps)
-    run, _ = drive(runtime, start(runtime, attachments=clip(store), context={**scene.place(before), "layerId": first}))
+    monkeypatch.setattr(sift, "snapshots", nothing_helps)
+    run, _ = drive(runtime, start(runtime, attachments=both(store), context={**scene.place(before), "layerId": first}))
     assert run["status"] == "completed" and len(asked) == 1 and first not in asked[0] and "useless" in asked[0], run["error"]
     state = state_of(runtime, run["run_id"])
     assert state["own"] == [first, "added"] and [row["id"] for row in scene["placed"]["vfx"]["layers"]] == [row["id"] for row in [*before["layers"], added]]

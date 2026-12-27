@@ -88,6 +88,10 @@ def test_every_moment_of_a_reference_stands_above_the_same_moment_of_the_effect(
     assert tuple(during[10, 10]) == (0, 0, 250) and tuple(during[334, 10]) == (200, 200, 200) and tuple(after[334, 10]) == (10, 10, 10)
     assert seen["pairs"][1]["current"]["mean"] > 0.1 > 0.05 > seen["pairs"][2]["current"]["mean"], "an effect that is over leaves the empty stage"
     assert Path(seen["comparePath"]).is_file()
+    # The effect alone is there too, as large as it was filmed, for whoever compares two versions of it.
+    assert [(row["film"], row["seconds"]) for row in seen["filmed"]] == [(0, 0.0), (0, 0.5), (0, 500.0)]
+    alone = [Image.open(row["path"]) for row in seen["filmed"]]
+    assert all(one.size == review.WIDE for one in alone) and np.asarray(alone[1]).max() > 100 > 20 > np.asarray(alone[2]).max()
     # Nobody knows yet how the video was filmed, so places in the two pictures say nothing.
     assert seen["differences"] == [] and seen["differencePath"] is None and seen["layersPath"] is None
 
@@ -200,7 +204,7 @@ def test_an_effect_is_filmed_at_every_picture_of_the_reference_or_the_log_says_a
     monkeypatch.setattr(against, "const", lambda name: 0.0)
     _, _, seen = look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED, log=said.append)
     few = {view[0] for view in scene.views if view[3] == (240, 135)}
-    assert len(few) < 6 and {0, 29} <= few and any("（共 30 帧）" in line for line in said) and seen["distance"]
+    assert len(few) < 6 and {0, 29} <= few and any("（共 30 帧）" in line for line in said) and seen["differences"]
 
 
 def test_which_layers_are_there_at_a_moment():
@@ -213,7 +217,7 @@ def test_which_layers_are_there_at_a_moment():
 
 def test_without_a_reference_video_there_is_nothing_to_compare(tmp_path, scene):
     _, _, seen = look(tmp_path)
-    assert seen["pairs"] == [] and seen["comparePath"] is None
+    assert seen["pairs"] == seen["filmed"] == [] and seen["comparePath"] is None
     assert [round(row["seconds"] * 30) for row in seen["moments"]] == seen["keyFrames"]
     assert all(Path(row["path"]).is_file() for row in seen["moments"])
 

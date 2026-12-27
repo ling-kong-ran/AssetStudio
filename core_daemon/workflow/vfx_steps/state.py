@@ -47,10 +47,12 @@ class VfxState(WorkshopState, total=False):
     # Pictures and measurements of the current version.
     preview: dict[str, Any]
     previousMotionPath: str
-    looks: list[float]  # how far every version was from the reference video, one after another
-    best: dict[str, Any]  # the nearest of them: `steps.VERSION`
-    before: dict[str, Any] | None  # the version that the last round with the reference video changed, while its parts are not looked through
-    tried: str | None  # a file with the changes of the nearest version that were tried and taken back: [{"change", "farther"}]
+    # Every version that was looked at, one after another: {"version"}, and from the second one on what came out against the best one before it:
+    # {"against", "nearer": the number of the one that won, None when it is undecided, "why", "worse": what the other one does better, or None}
+    looks: list[dict[str, Any]]
+    best: dict[str, Any]  # the one that won last, or the later one when it was undecided: `steps.VERSION`
+    before: dict[str, Any] | None  # the version that the last round with the references changed, while its parts are not held to the checks
+    lost: str | None  # a file with the changes of `best` that lost against it: [{"change", "why", "better", "version": None for a part that the checks took out}]
     # Outcome
     draft: bool
     approved: str

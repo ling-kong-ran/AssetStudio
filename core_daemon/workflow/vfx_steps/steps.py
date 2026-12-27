@@ -16,6 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from ...formats import SpecError
 from ...i18n import tr
 from ...references import archive_once
 from ...store import Problem
-from ...vfx import against, api, cutout, design as planning, film, gas, item as effects, measure, parts, review, schema, sift
+from ...vfx import against, api, cutout, design as planning, film, gas, item as effects, judge, measure, parts, review, schema, sift
 from ...vfx.compile import compile_design
 from .. import gates, inputs, media_review, open_work, pictures, workshop_steps
 from ..types import InterruptRequest, ResumeDecision
@@ -39,8 +40,7 @@ COMPARE = ("Bring the current state closer to the reference. Compare every pair 
            "numbers: a value that you cannot give a reason for in the pictures stays. The request wins where it differs from the reference.")
 LIKE = "Make it look as the pictures marked REFERENCE show."  # the change when somebody only adds pictures or a video to a marked effect
 ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
-PATIENCE = 2  # rounds one after another without anything put right, after which there are no more: the first one may have gone too far, the second one knows that
-WORTH = 0.03  # of the distance to the reference. Chance alone moves it by less than 1 %, one that is put right and fills much of the picture by 4 % and more, a small one hardly
+PATIENCE = 2  # rounds one after another whose version did not win, after which there are no more: the first one may have gone too far, the second one knows that
 VERSION = ("effect", "graph", "sealed", "textures", "own", "plan", "preview")  # what one version of a design is in the state
 
 
@@ -308,21 +308,24 @@ def _kept(state: dict[str, Any], path: str) -> bytes:
 
 
 def _measured(state: dict[str, Any]) -> dict[str, Any]:
-    """The moments of a reference video in numbers and, once there is a current state, those of that and what differs."""
+    """The moments of a reference video in numbers and, once there is a current state, those of that, what differs, and what was tried in vain."""
     seen = state.get("preview") or {}
     if not seen.get("pairs"):
-        return {"measured": [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
-                             for row in state.get("pictures") or [] if row["seconds"] is not None],
-                "motion": [against.motion(against.watched(film.frames(one.path))) for one in _films(state)]}
-    out = {"measured": seen["pairs"], "distance": seen["distance"], "differences": seen["differences"], "motion": seen["motion"], "layers": json.loads(_kept(state, seen["layersPath"])) if seen["layersPath"] else []}
-    if state.get("tried") and not _worse(state):
-        out["tried"] = _taken_back(state)
+        out = {"measured": [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
+                            for row in state.get("pictures") or [] if row["seconds"] is not None],
+               "motion": [against.motion(against.watched(film.frames(one.path))) for one in _films(state)]}
+    else:
+        out = {"measured": seen["pairs"], "differences": seen["differences"], "motion": seen["motion"],
+               "layers": json.loads(_kept(state, seen["layersPath"])) if seen["layersPath"] else []}
+    # A version that has more of what the person has asked for than the one it lost against is not to be turned back for that.
+    if (lost := _lost(state)) and (not _worse(state) or _too_far(state)):
+        out["lost"] = [{**{key: row[key] for key in ("change", "why", "better")}, "stands": row["version"] == seen.get("version")} for row in lost]
     return out
 
 
-def _taken_back(state: dict[str, Any]) -> list[dict[str, Any]]:
-    """The changes of the nearest version that were tried and are not in it."""
-    return json.loads(_kept(state, state["tried"])) if state.get("tried") else []
+def _lost(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The changes of the best version that lost against it."""
+    return json.loads(_kept(state, state["lost"])) if state.get("lost") else []
 
 
 def _lacking(state: dict[str, Any], graph: dict[str, Any]) -> list[str]:
@@ -374,7 +377,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     asked_for = (state.get("change") or "").strip()
     if (asked_for == COMPARE and _worse(state) and not state["preview"].get("checks")
             and gates.context().unattended()):
-        # Use the best measurements as a working basis. Do not replace the current
+        # Use the version that won as a working basis. Do not replace the current
         # checkpoint or approve an earlier draft without a person's decision.
         state = {**state, **state["best"]}
     current = _design(state)
@@ -430,7 +433,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     return {
         **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "own": result["own"], "effect": effect,
         "members": {**(state.get("members") or {}), **(result["components"] or {})},
-        # A round that nobody but the reference video asked for is looked through part by part before it counts.
+        # A round that nobody but the references asked for is held to the checks part by part before it counts.
         "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures", "own", "plan") if state.get(key) is not None} if asked_for == COMPARE else None,
         "plan": {**{key: result[key] for key in ("planner", "model", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
                  "notices": list(dict.fromkeys([*beside, *((state.get("stood") or {}).get("unseen") or []), *result["notices"]])), "beside": list(dict.fromkeys([*beside, *result["beside"]])),
@@ -563,40 +566,39 @@ def apply_textures(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
     if decision.get("action") != "revise":
         return {"goto": "", "history": [{"node": "textures", "decision": "approve"}]}
     rejected = gates.wishes(decision, state["textures"])
-    # What the person asks for here stays, however far it is from a reference video: the round is not looked through any more.
+    # What the person asks for here stays, whatever the checks say: the round is not looked through any more.
     return {"redraw": rejected, "goto": "textures", "rounds": _rounds(state, "textures"), "before": None,
             "wishes": _wished(state, "; ".join(f"{name}: {note}" for name, note in rejected.items())),
             "history": [{"node": "textures", "decision": "revise"}]}
 
 
 # ---------------------------------------------------------------------------------------------------------- preview
+def _matches(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The checks that hold the effect to a fixed picture by numbers a person or the design has set."""
+    return [row for row in state["plan"].get("referenceChecks") or [] if row["type"] == "match"]
+
+
 def _sifted(ctx, state: dict[str, Any]) -> dict[str, Any]:
-    """Of the last change the parts that bring the effect closer to the reference video, as the state keeps a design. `taken_back` is a file
-    with the others."""
+    """Of the last change the parts that do not go beyond the limits of the checks, as the state keeps a design. `taken_back` is a file with
+    the others."""
     made: dict[str, Any] = {}
     old, new = whole(state["before"]), whole(state)
-    checks = [row for row in state["plan"].get("referenceChecks") or [] if row["type"] == "match"]
-    stills = _references(state).stills if checks else {}
+    checks, stills = _matches(state), _references(state).stills
 
     def compiled(graph):
         out = compile_design(schema.validate(graph), color=state["effect"]["color"])
-        if checks:
-            schema.still_checks(state["plan"]["referenceChecks"], stills, graph, out.header)
+        schema.still_checks(state["plan"]["referenceChecks"], stills, graph, out.header)
         if gas.missing(out.header["gases"]):
             raise SpecError("layers", "这样组合要另外模拟气体")
         if made_of := _made_of(state):
             planning.alone(graph, made_of["layers"], made_of["outputs"])
         return out
 
-    if checks:
-        found = sift.snapshots(old, new, checks, stills, compiled, check_cancelled=ctx.check_cancelled, log=ctx.log)
-    else:
-        ctx.log(tr("正在逐项比较这次修改，留下让画面更接近参考视频的"))
-        found = sift.sift(old, new, _films(state), state["plan"]["view"], compiled, check_cancelled=ctx.check_cancelled, log=ctx.log)
+    found = sift.snapshots(old, new, checks, stills, compiled, check_cancelled=ctx.check_cancelled, log=ctx.log)
     if found.left:
-        if not checks:
-            ctx.log(tr("这次改了 {count} 处，其中 {left} 处让画面离参考视频更远或不能单独成立，没有留下", count=str(found.parts), left=str(len(found.left))))
-        left = [{**one, "change": planning.without_pictures(one["change"])} for one in found.left]
+        ctx.log(tr("这次改了 {count} 处，其中 {left} 处让画面更不符合定好的检查，没有留下", count=str(found.parts), left=str(len(found.left))))
+        left = [{"change": planning.without_pictures(one["change"]), "why": "it went farther beyond the limits of `referenceChecks`", "better": None, "version": None}
+                for one in found.left]
         made["taken_back"] = _private(ctx, state, ctx.new_dir(), "left.json", json.dumps(left, ensure_ascii=False).encode("utf-8"))
     graph, textures = _as_kept(found.graph, state.get("textures") or {}, state["before"].get("textures") or {})
     phases = {phase["id"]: phase["frames"] for phase in graph["design"]["phases"]}
@@ -669,7 +671,7 @@ def _marked(graph: dict[str, Any], own: list[str] | None) -> str:
 
 def preview(state: dict[str, Any]) -> dict[str, Any]:
     ctx, taken_back, changed = gates.context(), None, {}
-    if state.get("before") and (state["plan"]["view"] or any(r["type"] == "match" for r in state["plan"].get("referenceChecks") or [])):
+    if state.get("before") and _matches(state):
         found = ctx.kept(f"sift:{gates.task_id()}", lambda: _sifted(ctx, state))
         taken_back, changed = found.get("taken_back"), {**found["design"], "before": None}
         state = {**state, **changed}
@@ -681,7 +683,7 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
     def record(frames, count, fps):
         check.movie(path, frames, count, fps)
 
-    checks = [r for r in state["plan"].get("referenceChecks") or [] if r["type"] == "match"]
+    checks = _matches(state)
     compiled = compile_design(graph, color=state["effect"]["color"])
     evidence = review.capture(compiled, folder, layers=_visible(graph),
                               **({"checks": checks, "stills": _references(state).stills} if checks else {}),
@@ -717,60 +719,100 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
                calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"], spent=review.spending(evidence["cost"]["milliseconds"])))
     # <runs>/<run>/<node>/<component>/<n>: the gallery finds the pictures from the folder of the run.
     evidence["folder"] = folder.relative_to(folder.parents[2]).as_posix()
-    return {**changed, "preview": evidence, **_nearest(ctx, state, evidence, taken_back), "passed": False, "approved": "", "delivered": {}, "goto": ""}
+    return {**changed, "preview": evidence, **_judged(ctx, state, evidence, taken_back), "passed": False, "approved": "", "delivered": {}, "goto": ""}
 
 
-def _nearest(ctx, state: dict[str, Any], evidence: dict[str, Any], taken_back: str | None) -> dict[str, Any]:
-    """How far every version of the run was from the reference video, the nearest one with all that belongs to it, and what was tried from
-    there and taken back."""
-    if not evidence["distance"]:
-        return {}
-    looks, best, now = state.get("looks") or [], state.get("best"), evidence["distance"]["value"]
-    evidence["version"] = len(looks) + 1
-    if not looks:
-        ctx.log(tr("与参考视频的差距是 {now}（0 是一样，100 是完全不同）", now=now))
-    elif now < looks[-1]:
-        ctx.log(tr("与参考视频的差距从 {before} 降到 {now}", before=looks[-1], now=now))
-    else:
-        ctx.log(tr("与参考视频的差距从 {before} 变成 {now}，没有更接近", before=looks[-1], now=now))
-    if best is None or now < best["preview"]["distance"]["value"]:
-        return {"looks": [*looks, now], "best": {**{key: state[key] for key in VERSION if state.get(key) is not None}, "preview": evidence}, "tried": taken_back}
-    # What the last round left out of it, what this one did, and that all together did not help either.
-    this = {"change": parts.between(planning.without_pictures(_design(best)), planning.without_pictures(_design(state))),
-            "farther": round(now - best["preview"]["distance"]["value"], 1)}
-    rows = [*_taken_back(state), *_taken_back({**state, "tried": taken_back}), *([this] if this["change"] else [])]
-    return {"looks": [*looks, now], "best": best,
-            "tried": _private(ctx, state, ctx.new_dir(), "tried.json", json.dumps(rows, ensure_ascii=False).encode("utf-8")) if rows else None}
+def _goal(state: dict[str, Any]) -> str:
+    """What the person has asked for in words so far."""
+    return state["plan"].get("goal", state["prompt"])
+
+
+def _filmed(state: dict[str, Any], seen: dict[str, Any]) -> list[designing.Picture]:
+    """A version as the judge sees it: the whole effect at the telling moments of the reference videos, and without one at its own key moments."""
+    if not seen["filmed"]:
+        return [designing.Picture(f"at {row['seconds']:g} s", Path(row["path"]).read_bytes(), "film") for row in seen["moments"]]
+    numbers = list(dict.fromkeys(row["video"] for row in state["pictures"] if row["seconds"] is not None))
+    named = lambda row: f"VIDEO {numbers[row['film']]} " if len(numbers) > 1 else ""
+    return [designing.Picture(f"{named(row)}at {row['seconds']:g} s", Path(row["path"]).read_bytes(), f"video {row['film']}") for row in seen["filmed"]]
+
+
+def _aim(state: dict[str, Any]) -> list[designing.Picture]:
+    """The references for the judge: of a video the part that shows the effect."""
+    view = state["plan"]["view"]
+    return [replace(one, png=against.encoded(against.wanted(against.opened(one.png), view))) if one.series and view else one
+            for one in designing.references(state.get("pictures") or [])]
+
+
+def _judged(ctx, state: dict[str, Any], evidence: dict[str, Any], taken_back: str | None) -> dict[str, Any]:
+    """Every version of the run and what came out when it was held against the best one before it, the best one with all that belongs to it,
+    and the changes that lost against that. Only whole pictures of the effect are shown to the judge, also of a paid one."""
+    looks, best = state.get("looks") or [], state.get("best")
+    number = evidence["version"] = len(looks) + 1
+    this = {**{key: state[key] for key in VERSION if state.get(key) is not None}, "preview": evidence}
+    if best is None:
+        return {"looks": [*looks, {"version": number}], "best": this, "lost": taken_back}
+    earlier = best["preview"]["version"]
+    ctx.log(tr("正在请模型比较第 {number} 版和第 {earlier} 版", number=str(number), earlier=str(earlier)))
+    found = gates.kept_charge(ctx, f"judged:{gates.task_id()}", lambda: judge.nearer(
+        ctx, [_filmed(state, one) for one in (best["preview"], evidence)], reference=_aim(state), request=_goal(state),
+        turned=int(_digest(ctx.run_id, number), 16) % 2 == 1))
+    won = {None: None, 0: earlier, 1: number}[found["nearer"]]
+    row = {"version": number, "against": earlier, "nearer": won, "why": found["why"], "worse": found["worse"]}
+    ctx.log(_verdict(state, row))
+    if won != earlier:  # the later one is gone on with, also when nobody can say which one is better
+        return {"looks": [*looks, row], "best": this, "lost": taken_back}
+    # What the last rounds changed, what the checks took out of this one, and what is left of it.
+    change = {"change": parts.between(planning.without_pictures(_design(best)), planning.without_pictures(_design(state))),
+              "why": found["why"], "better": found["worse"], "version": number}
+    rows = [*_lost(state), *_lost({**state, "lost": taken_back}), change]
+    return {"looks": [*looks, row], "best": best,
+            "lost": _private(ctx, state, ctx.new_dir(), "lost.json", json.dumps(rows, ensure_ascii=False).encode("utf-8"))}
+
+
+def _verdict(state: dict[str, Any], row: dict[str, Any]) -> str:
+    """What came out between two versions, for the person."""
+    aimed = bool(state.get("pictures"))
+    if row["nearer"] is None:
+        names = {"number": str(row["version"]), "other": str(row["against"])}
+        return tr("第 {number} 版和第 {other} 版分不出哪一版更像参考", **names) if aimed else tr("第 {number} 版和第 {other} 版分不出哪一版更符合要求", **names)
+    names = {"number": str(row["nearer"]), "other": str(row["against"] if row["nearer"] == row["version"] else row["version"]), "why": row["why"]}
+    said = tr("第 {number} 版比第 {other} 版更像参考：{why}", **names) if aimed else tr("第 {number} 版比第 {other} 版更符合要求：{why}", **names)
+    return said if row["worse"] is None else " ".join([said, tr("第 {other} 版也有更好的地方：{worse}", other=names["other"], worse=row["worse"])])
 
 
 def _worse(state: dict[str, Any]) -> bool:
-    """Whether an earlier version is nearer to the reference video than the one at hand."""
-    best = state.get("best")
-    current = (state.get("preview") or {}).get("distance")
-    return bool(best and current and best["preview"]["distance"]["value"] < current["value"])
+    """Whether the version at hand lost against an earlier one."""
+    best, current = state.get("best"), state.get("preview")
+    return bool(best and current and best["preview"]["version"] != current["version"])
 
 
 def _too_far(state: dict[str, Any]) -> bool:
-    """Whether that earlier version also has all the person has asked for in words, so that nothing speaks for the one at hand."""
-    return _worse(state) and all(one["after"] < state["best"]["preview"]["version"] for one in state.get("wishes") or [])
+    """Whether that earlier version also has all the person has asked for in words, and keeps to the checks if this one does, so that nothing
+    speaks for the one at hand."""
+    if not _worse(state):
+        return False
+    earlier = state["best"]["preview"]
+    return all(one["after"] < earlier["version"] for one in state.get("wishes") or []) and (_still_failed(state["preview"]) or not _still_failed(earlier))
 
 
-def _in_vain(looks: list[float]) -> int:
-    """How many of the last versions did not come clearly closer to the reference video than the ones before them."""
-    near, vain = looks[0], 0
-    for one in looks[1:]:
-        near, vain = (one, 0) if one <= (1 - WORTH) * near else (near, vain + 1)
+def _in_vain(looks: list[dict[str, Any]]) -> int:
+    """How many of the last versions did not win against the best one before them."""
+    vain = 0
+    for row in reversed(looks[1:]):
+        if row["nearer"] == row["version"]:
+            break
+        vain += 1
     return vain
 
 
 def compared(state: dict[str, Any]) -> list[str]:
-    """Which version is delivered after several were held against the reference video, and why."""
+    """Which version is delivered after several were held against each other, and what came out for it."""
     looks, kept = state.get("looks") or [], state["preview"].get("version")
     if len(looks) < 2 or not kept:
         return []
-    far = "、".join(f"{one:g}" for one in looks)
-    return [tr("对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近", count=str(len(looks)), all=far, kept=str(kept)) if looks[kept - 1] == min(looks) else
-            tr("对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版", count=str(len(looks)), all=far, kept=str(kept))]
+    said = tr("一共做了 {count} 版，留下第 {kept} 版", count=str(len(looks)), kept=str(kept))
+    last = next((row for row in reversed(looks[1:]) if kept in (row["version"], row["against"])), None)
+    return [said, *([_verdict(state, last)] if last else [])]
 
 
 # ---------------------------------------------------------------------------------------------------------- confirm
@@ -788,11 +830,9 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
              ("angles", tr("侧面、俯视与亮背景"), shown["anglesPath"]))
     summary = tr("技术检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))
     summary += " · " + review.spending(shown["cost"]["milliseconds"])
-    looks, options = state.get("looks") or [], []
-    if shown["distance"]:
-        others = looks[:shown["version"] - 1]
-        summary += " · " + (tr("与参考视频的差距 {now}，上一版 {before}", now=shown["distance"]["value"], before=others[-1]) if others else
-                            tr("与参考视频的差距 {now}", now=shown["distance"]["value"]))
+    options, last = [], next((row for row in state.get("looks") or [] if row["version"] == shown["version"]), {})
+    if "against" in last:
+        summary += " · " + _verdict(state, last)
     if not blocked:
         options.append({"action": "approve", "style": "primary", "label": tr("效果满意，替换选中的特效") if state.get("placed") else tr("效果满意，完成")})
     if shown["pairs"] or _still_failed(shown):
@@ -800,8 +840,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     elif media_review.decision(shown) == "revise":
         options.append({"action": "review", "label": tr("按视频复核意见再改一轮"), "style": "secondary"})
     if _worse(state):
-        nearest = state["best"]["preview"]
-        options.append({"action": "fallback", "label": tr("回到第 {number} 版（差距 {distance}）", number=str(nearest["version"]), distance=nearest["distance"]["value"]), "style": "secondary"})
+        options.append({"action": "fallback", "label": tr("回到第 {number} 版", number=str(state["best"]["preview"]["version"])), "style": "secondary"})
     return {
         "kind": "viewport_review", "title": tr("效果确认"), "summary": summary, "assetId": None,
         "items": [*[{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],
@@ -830,18 +869,18 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
             and media_review.decision(state["preview"]) != "revise"):
         raise Problem(422, tr("没有参考视频可以对照。请写下修改意见"), code="WORKFLOW_BAD_INPUT")
     if action == "fallback" and not _worse(state):
-        raise Problem(422, tr("现在这一版就是最接近参考视频的"), code="WORKFLOW_BAD_INPUT")
+        raise Problem(422, tr("现在这一版没有输给更早的版本，不用回去"), code="WORKFLOW_BAD_INPUT")
 
 
 def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
-    """Without a person a design made here goes on while rounds bring it closer to the references, as often as the run may. A round that
-    compares starts from the nearest version and knows what the last one did, but only a person brings an earlier version back: when the
-    last one is farther away, the run ends as a draft. A nearer one without what the person has asked for since does not count. One that
-    was handed over stays as it is. What the checks found is left for the person as doubts."""
+    """Without a person a design made here goes on while its versions win against the ones before them, as often as the run may. A round that
+    compares starts from the best version and knows why the last one lost, but only a person brings an earlier version back: when the last
+    one lost, the run ends as a draft. A better one without what the person has asked for since does not count. One that was handed over
+    stays as it is. What the checks found is left for the person as doubts."""
     looks, rounds, limit = state.get("looks") or [], (state.get("rounds") or {}).get("confirm", 0), gates.context().policy()["maxRework"]
     if _still_failed(state["preview"]):
         return {"action": "review" if state["plan"]["planner"] != "given" and rounds < limit else "retain"}
-    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (_in_vain(looks) < PATIENCE if looks else not rounds):
+    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and _in_vain(looks) < PATIENCE:
         return {"action": "review"}
     decision = media_review.decision(state["preview"])
     if decision == "revise" and not state["preview"]["pairs"] and rounds < limit:
@@ -852,9 +891,9 @@ def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
 def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     action = decision.get("action")
     if action in ("revise", "review"):
-        # Going on from here, a nearer version without the person's last words is none to return to.
+        # Going on from here, a better version without the person's last words is none to return to.
         here = {key: state[key] for key in VERSION if state.get(key) is not None} if _worse(state) and not _too_far(state) else None
-        said = {"wishes": _wished(state, gates.in_words(decision))} if action == "revise" else {"best": here, "tried": None} if here else {}
+        said = {"wishes": _wished(state, gates.in_words(decision))} if action == "revise" else {"best": here, "lost": None} if here else {}
         change = gates.in_words(decision)
         if action == "review":
             change = COMPARE if state["preview"]["pairs"] or _still_failed(state["preview"]) else state["preview"]["mediaReview"]["note"]
@@ -862,8 +901,7 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
                 "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": action}]}
     if action == "fallback":
         best = state["best"]
-        gates.context().log(tr("第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版", number=str(best["preview"]["version"]),
-                               best=best["preview"]["distance"]["value"], now=state["preview"]["distance"]["value"]))
+        gates.context().log(tr("回到第 {number} 版", number=str(best["preview"]["version"])))
         return {**best, "previousMotionPath": state["preview"]["motionPath"], "change": "", "redraw": {}, "goto": "confirm",
                 "wishes": [one for one in state.get("wishes") or [] if one["after"] < best["preview"]["version"]],
                 "history": [{"node": "confirm", "decision": action}]}

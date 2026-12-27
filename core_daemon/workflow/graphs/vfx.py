@@ -40,12 +40,12 @@ NODES = (
              reads=("graph", "sealed", "plan", "replaced"), writes=("textures",)),
     NodeSpec(id="preview", label=tr("渲染与检查"), stage="look", fn=steps.preview, next="confirm",
              saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览"),
-             reads=("effect", "graph", "sealed", "plan", "textures", "own", "before", "best", "tried"),
-             writes=("preview", "looks", "best", "tried", "graph", "sealed", "textures", "plan", "own", "before")),
+             reads=("effect", "graph", "sealed", "plan", "textures", "own", "before", "looks", "best", "lost"),
+             writes=("preview", "looks", "best", "lost", "graph", "sealed", "textures", "plan", "own", "before")),
     NodeSpec(id="confirm", label=tr("效果确认"), stage="look", fn=steps.confirm, next="deliver", routes=("design", "confirm", "deliver", END),
              saves=tr("确认的版本"), redo=tr("按意见修改方案并重新预览"), review=steps.review_confirm, judge=steps.judge_confirm,
              apply=steps.apply_confirm, route=steps.route, validate_decision=steps.validate_confirm,
-             reads=("effect", "graph", "sealed", "plan", "preview", "looks", "best", "tried"), writes=("approved",)),
+             reads=("effect", "graph", "sealed", "plan", "preview", "looks", "best", "lost"), writes=("approved",)),
     NodeSpec(id="deliver", label=tr("入库与导出"), stage="deliver", fn=steps.deliver, saves=tr("可编辑的特效文件和引擎包"),
              redo=tr("重新写出文件"),
              reads=("effect", "graph", "sealed", "textures", "approved", "assembly", "members"), writes=("delivered",)),
@@ -209,7 +209,7 @@ def _first(state: State) -> str | None:
 registry.register(WorkflowDefinition(
     id="vfx.standard", domain="vfx", target="itemId", delivers=_handed_over,
     label=tr("制作特效"), summary=tr("按文字、参考图或参考视频设计分层特效，或在选中的特效上修改；确认效果后入库，需要时导出引擎包"),
-    version=4, input_since=3,  # a change had a workflow of its own before 3
+    version=5, input_since=3,  # a change had a workflow of its own before 3
     rework="again.effect_look",
     options={"profile": steps.schema.words(steps.schema.PROFILE, 1), "assembly": steps.schema.ASSEMBLY, "referenceChecks": steps.schema.words(steps.schema.STILL_CHECKS, 1),
              "engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "

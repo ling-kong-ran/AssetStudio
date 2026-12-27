@@ -15,7 +15,6 @@ from PIL import Image
 from ..const import const, shown as shown_limit
 from ..designing import Picture
 from ..i18n import tr
-from ..references import telling_moments
 from . import compare, film, measure, movement, stage
 from .schema import FPS, draws_at
 
@@ -41,9 +40,6 @@ ALONE = 0.3  # light of the stage on which a layer is shown alone: dark ones and
 
 
 HELP = {  # what the numbers mean, by the name they have in the task
-    "distance": (
-        "`distance` says how far CURRENT is from the reference, 0 is the same and 100 has nothing in common; `parts` how much of it comes from what, "
-        "`change` from how the brightness goes up and down from one moment to the next. How the two places differ is only left out when `view` has a `quiet` second."),
     "differences": (
         "`differences` were counted on all pictures of both, the largest first: `what` CURRENT is, compared with the reference, from the first to the last of its `seconds`, "
         "in the part of the picture `across` and `up`. `darkest` and `brightest` are the ends of the brightness in that part. CURRENT stands on an empty stage that is lit about "
@@ -58,12 +54,11 @@ HELP = {  # what the numbers mean, by the name they have in the task
         "before it grows and when it is strongest, `covers` the share of the picture and `centre` its middle, across and up. `moves`: in this stretch and part of the picture things "
         "move so fast to the right and upwards, in widths of the picture a second, below 0 to the left and downwards, `reference` and `current` beside each other where both could be followed. `camera`: the camera of the video itself moves then and `goes` so far "
         "in all, on a `way` that is longer when it shakes; it is not in the other numbers."),
-    "tried": (
-        "`tried` are changes of the current design that were made before and taken back: with this `change` alone the reference was `farther` away by so much of `distance`. "
-        "What it was after may still have been right and only gone too far, or be right in another way. null: it could not be done without others that were taken back. "
-        "`moments` say when, one list for every reference video: in these `seconds` the change took the reference `farther` away, or below 0 brought it nearer, and where it shows "
-        "the picture was `brighter` than the reference by so much of 1, below 0 darker. What is nearer at one time and farther at another is right there and wrong in its course: "
-        "the same thing with another course may be what is missing."),
+    "lost": (
+        "`lost` are changes of the version that is the best one so far, and that did not make it better: with this `change` it lost against that version when both were compared by eye, "
+        "or a part of a change went beyond the limits of `referenceChecks`. `why` is the reason, in which `this version` is the one that won and `the other` the one with the change, "
+        "`better` what the change nevertheless did better, null for nothing. `stands`: whether the current design has it; when it does not, the design is again as it was before. What a "
+        "change was after may still have been right, and only gone too far or be right in another way: keep what it did better, without what made it lose."),
 }
 SHOWS = {
     "compare.png": "the telling moments, above REFERENCE, below CURRENT",
@@ -112,7 +107,6 @@ class Held:
     alone: list[Picture] = field(default_factory=list)
     shown: list[Picture] = field(default_factory=list)  # the moments that differ most, with where they do
     moved: dict[str, Any] | None = None  # `motion` of the two
-    distance: dict[str, Any] | None = None  # `distance` of the two
 
 
 def opened(png) -> Image.Image:
@@ -201,28 +195,6 @@ def motion(reference: Seen, current: Seen | None = None) -> dict[str, Any]:
     return {**out, "camera": goes} if goes else out
 
 
-def apart(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, np.ndarray]:
-    """How far apart two films are, all together from 0 to 100, by what it comes from and for every moment what it has of it. `chosen`: which
-    pictures of the reference `current` has; `empty`: its stage with nothing on it; `quiet`: the place of the reference, if that is known."""
-    found = compare.distances([reference.cells[at] for at in chosen], current.cells, compare.cells(empty), current.seconds, quiet and compare.cells(quiet))
-    most = sum(most.sum() for _, most in found.values())
-    return {name: 100 * far / most if most else np.zeros(len(far)) for name, (far, _) in found.items()}
-
-
-def distance(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image, quiet: Image.Image | None = None) -> dict[str, Any]:
-    """`apart` as one number and its parts, as they are shown."""
-    parts = {name: float(part.sum()) for name, part in apart(reference, current, chosen, empty, quiet).items()}
-    return {"value": round(sum(parts.values()), 1), "parts": {name: round(part, 1) for name, part in parts.items()}}
-
-
-def together(distances: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The distance to several films as one."""
-    if not distances:
-        return None
-    mean = lambda values: round(float(np.mean(values)), 1)
-    return {"value": mean([one["value"] for one in distances]), "parts": {name: mean([one["parts"][name] for one in distances]) for name in distances[0]["parts"]}}
-
-
 def _light(reference: Seen, quiet: Image.Image | None, take) -> float:
     """How brightly the stage has to be lit to be as bright as the place in a film. `take(daylight=)` shows it empty. While nobody knows a
     `quiet` picture of that place, the darkest moments of the film stand for it: what lights the place up is the effect."""
@@ -238,13 +210,6 @@ def _light(reference: Seen, quiet: Image.Image | None, take) -> float:
 
 def evenly(count: int, room: int) -> list[int]:
     return sorted({round(i * (count - 1) / max(1, min(count, room) - 1)) for i in range(min(count, room))})
-
-
-def telling(seen: Seen, room: int) -> list[int]:
-    """As many moments of a film as there is room for, more of them where its picture changes. Each one weighs as much as the time it stands
-    for (compare.lasts), so what is over after a few pictures is neither missed by chance nor counts for more than it is."""
-    changes = np.abs(np.diff([one.mean for one in seen.cells], axis=0))
-    return telling_moments([0.0, *changes.mean(axis=tuple(range(1, changes.ndim))).tolist()], room)
 
 
 def _worst(found: list[compare.Difference]) -> list[tuple[int, int]]:
@@ -318,7 +283,7 @@ def hold(reference: Film, view, header, shoot, *, asked=(), share: float = 1.0, 
         log(tr("这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
                seconds=f"{pace:.1f}", taken=str(len(chosen)), total=str(count), limit=shown_limit("wait.effect_film")))
     now = watched(((was.seconds[at], np.asarray(take(round(was.seconds[at] * FPS), movement.WIDE, **counted))) for at in chosen), quiet and empty)
-    held.moved, held.distance = motion(was, now), distance(was, now, chosen, empty, quiet)
+    held.moved = motion(was, now)
     seconds, cells = [round(was.seconds[at], 2) for at in chosen], ([was.cells[at] for at in chosen], now.cells)
     found = compare.differences(*cells, seconds, places)[:LARGEST]
     held.told = [{"mark": i, **compare.told(one, seconds, *cells)} for i, one in enumerate(found, 1)]

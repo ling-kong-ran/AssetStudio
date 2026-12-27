@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from core_daemon import designing, mcp_compact, motion_edit, motion_library, rig_linter, ui_vector
 from core_daemon.motion_design.rig import STANDARD, Motion, read_clip, write_clip
 from core_daemon.sound_design import make
-from core_daemon.vfx import parts, schema
+from core_daemon.vfx import judge, parts, schema
 from core_daemon.ui_design import design as ui_design, make as ui_make
 from core_daemon.ui_design.tree import expand, walk
 from core_daemon.workflow import registry
@@ -192,11 +192,14 @@ def _effects(world: World) -> None:
 
 
 def _effects_after_a_film(world: World) -> None:
-    """An effect held against a video, with two parts changed after that. The page shows the same whatever the design is, so no round brings anything."""
+    """An effect held against a video, with two parts changed after that. The page shows the same whatever the design is, so whoever compares two
+    versions sees no difference and no round brings anything."""
     _effects(world)
     first = world.model
 
     def model(question: str) -> dict[str, Any]:
+        if set(_task(question)) == {"request", "pictures"}:
+            return {"compared": {name: {"seen": "nothing", "nearer": "same"} for name in judge.ORDER}, "nearer": "same", "why": "they are alike"}
         answer = {**first(question), **({"view": FILMED} if '"view": {"part"' in question else {}), **({"closer": []} if '"closer": [[' in question else {})}
         if "currentDesign" in _task(question):
             answer["graph"] = {"design": {"seed": 5}, "layers": [{**answer["graph"]["layers"][0], "name": "Again"}]}

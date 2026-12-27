@@ -146,12 +146,13 @@ def _compared(held, save, private) -> dict:
     return {
         "pairs": [{"seconds": m.seconds, "reference": measure.picture(m.reference), "current": measure.picture(m.current)}
                   for one in held for m in one.moments if m.telling],
+        "filmed": [{"film": i, "seconds": m.seconds, "path": save(f"film-{i}-{m.frame:04}.png", against.encoded(m.current))}
+                   for i, one in enumerate(held) for m in one.moments if m.telling],
         "comparePath": save("compare.png", sheet(telling, columns=6, across=2304)) if telling else None,
         "closePath": save("close.png", sheet(close)) if close else None,
         "differencePath": save("differences.png", sheet(marked, columns=1)) if marked else None,
         "differences": [row for one in held for row in one.told],
         "motion": [one.moved for one in held if one.moved],
-        "distance": against.together([one.distance for one in held if one.distance]),
         "alonePath": private("alone.png", sheet(alone)) if alone else None,
         "layersPath": private("layers.json", json.dumps(layers).encode("ascii")) if layers else None,
     }

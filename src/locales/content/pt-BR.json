@@ -184,7 +184,6 @@
   "等我们的服务器": "Espera pelo nosso servidor",
   "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nosso servidor cuida dos créditos, das chaves e de parte das etapas dos fluxos de trabalho pagos. Sem rede ou com o servidor ocupado, o aplicativo tenta de novo sozinho e só para depois desse tempo. Tudo o que já foi feito é mantido",
   "逐项比较特效的一次修改": "Comparar uma a uma as mudanças de um efeito",
-  "对照参考视频修改以后，每一处修改都单独渲染，留下让画面更接近的。时间不够时少取几帧，最后剩下的合在一起比较，运行日志会写明": "Depois de revisar um efeito pelo vídeo de referência, cada mudança é renderizada sozinha e mantida se aproximar a imagem. Se faltar tempo, são usados menos quadros e as últimas mudanças são comparadas juntas; o registro informa",
   "复核视频时每秒看几个时刻": "Momentos vistos por segundo ao revisar um vídeo",
   "看视频的模型每播放一秒只看一帧。送去复核的视频按这个倍数放慢，很快的变化才看得见，时间也才说得准。越多越费额度": "Os modelos que assistem a um vídeo olham um único quadro por segundo de reprodução. O vídeo enviado para revisão é reproduzido este número de vezes mais devagar, para que mudanças rápidas apareçam e os tempos fiquem certos. Quanto maior o valor, mais cota é usada",
   "右髋 (R UpperLeg)": "Quadril direito (R UpperLeg)",
@@ -198,7 +197,8 @@
   "左肘 (L LowerArm)": "Cotovelo esquerdo (L LowerArm)",
   "左手腕 (L Hand)": "Pulso esquerdo (L Hand)",
   "没有人确认时，自动修改特效": "Corrigir um efeito automaticamente sem confirmação",
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。对照参考视频时，连着两次没有明显更接近就提前停下": "Cada vez pergunta uma vez ao modelo e renderiza uma vez a prévia, o que leva minutos e cota. Ao comparar com um vídeo de referência, para antes se duas rodadas seguidas não chegarem claramente mais perto",
   "没有人确认时，检查没通过的步骤自动返工": "Refazer automaticamente uma etapa reprovada na verificação, sem confirmação",
-  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Vale para modelos 3D, movimentos, sons, cenas e interfaces; os efeitos têm item próprio. Cada vez refaz a etapa, o que leva tempo e cota. As mudanças que você mesmo pede não contam e não têm limite"
+  "3D 模型、动作、音效、场景和界面都用这一项，特效另有一项。每次都要重新做一遍，要花时间和额度。你自己要求的修改不算在内，不限次数": "Vale para modelos 3D, movimentos, sons, cenas e interfaces; os efeitos têm item próprio. Cada vez refaz a etapa, o que leva tempo e cota. As mudanças que você mesmo pede não contam e não têm limite",
+  "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Quando um efeito é verificado com imagens estáticas, cada alteração feita conforme a referência é retirada sozinha e renderizada uma vez; não fica se as verificações forem mais bem atendidas sem ela. Se faltar tempo, as alterações restantes não são mais conferidas; o registro informa isso",
+  "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "A cada vez o efeito é redesenhado, a prévia é renderizada e o modelo compara as duas versões, o que leva minutos e consome cota. Na comparação com um vídeo de referência, para antes se duas versões seguidas não superarem a melhor até então"
 }
