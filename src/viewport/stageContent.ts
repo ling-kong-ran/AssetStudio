@@ -86,6 +86,7 @@ export function createStageContent(scene: THREE.Object3D, onChange: () => void, 
   function said(not: Unplaced | undefined): string | null {
     if (!not || not.reason === "loading") return null;
     if (not.reason === "bone") return t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: not.bone });
+    if (not.body !== undefined) return t("外部模型 {body} 关联的角色不存在", { body: not.body });
     return not.point === undefined ? t("绑定的角色不在场景里") : t("外部点 {point} 关联的角色不存在", { point: not.point });
   }
 
@@ -105,17 +106,18 @@ export function createStageContent(scene: THREE.Object3D, onChange: () => void, 
       const notices: Notice[] = now.actors.flatMap(actorNotice);
       const seen = asked(() => now.items.map((item) => {
         const own: Vec3 = item.anchor === "preview" && !item.socketBinding ? [item.x + anchor[0], item.y + anchor[1], item.z + anchor[2]] : [item.x, item.y, item.z];
-        return { item, place: places.placeOf(item, now.frame, now.fps, own), outside: places.pointsOf(item, now.replay?.id === item.id ? item.startFrame + (now.replay.frame * now.fps) / 30 : now.frame, now.fps) };
+        const replayed = now.replay?.id === item.id, at = replayed ? item.startFrame + (now.replay!.frame * now.fps) / 30 : now.frame;
+        return { item, place: places.placeOf(item, now.frame, now.fps, own), outside: places.pointsOf(item, at, now.fps), bodies: places.bodiesOf(item, now.frame, now.fps, replayed) };
       }));
-      for (const { item, place, outside } of seen) {
+      for (const { item, place, outside, bodies } of seen) {
         const effect = effects.get(item.id), above = 0.9 * item.scale;
         if (!effect) {
           if (item.visible) notices.push({ key: `item:${item.id}`, at: new THREE.Vector3(item.x, item.y + above, item.z), name: item.name, ...unavailable(item) });
           continue;
         }
-        effect.update(item, frameOf(item), place.is ?? null, item.id === now.selectedId ? now.soloLayerId : null, outside.is ?? null);
+        effect.update(item, frameOf(item), place.is ?? null, item.id === now.selectedId ? now.soloLayerId : null, outside.is && bodies.is ? { outside: outside.is, bodies: bodies.is } : null);
         if (!item.visible) continue;
-        const held = said(place.not) ?? said(outside.not);
+        const held = said(place.not) ?? said(outside.not) ?? said(bodies.not);
         const notice = held ? { status: held }
           : effect.problem ? { status: effect.problem, action: { label: t("重试"), run: effect.retry } }
           : effect.awaitsGas ? { status: t("正在准备流体，第一次模拟需要几秒到几分钟") } : null;

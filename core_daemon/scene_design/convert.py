@@ -163,11 +163,12 @@ def _held(item, actors, notes):
     loose = []
     if isinstance(bound, dict) and bound.get("actorId") not in actors:
         loose.append(item.pop("socketBinding"))
-    points = item.get("pointBindings")
-    if isinstance(points, list):
-        left = [row for row in points if isinstance(row, dict) and row.get("actorId") in actors]
-        loose += [None] * (len(points) - len(left))
-        item["pointBindings"] = left
+    for key in ("pointBindings", "bodyBindings"):
+        rows = item.get(key)
+        if isinstance(rows, list):
+            left = [row for row in rows if isinstance(row, dict) and row.get("actorId") in actors]
+            loose += [None] * (len(rows) - len(left))
+            item[key] = left
     trigger = item.get("triggerEvent")
     if isinstance(trigger, dict) and not any(e.get("name") == trigger.get("eventName") for e in actors.get(trigger.get("actorId"), {}).get("events") or ()):
         loose.append(item.pop("triggerEvent"))

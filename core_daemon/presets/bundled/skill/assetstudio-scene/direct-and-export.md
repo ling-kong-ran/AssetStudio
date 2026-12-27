@@ -11,6 +11,10 @@
   ```json
   scene(action="bind_vfx_points", item_id="<vfx_item_id>", params={"pointBindings": [{"point": "<name in design.points>", "actorId": "<actor_id>", "boneName": "RightHand", "offset": [0, 0.8, 0]}]})
   ```
+- A design with `bodies` lies on models from outside. Say which actor, or prop among the actors, each one is. The list replaces the one before, and for a body you leave out the stand-in of the design is shown:
+  ```json
+  scene(action="bind_vfx_bodies", item_id="<vfx_item_id>", params={"bodyBindings": [{"body": "<name in design.bodies>", "actorId": "<actor_id>"}]})
+  ```
 
 ## 2. Sounds
 `sounds` of an actor or effect are rules; dealing them puts the clips on the time line. They follow when the row starts elsewhere, runs faster or plays another motion.

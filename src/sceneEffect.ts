@@ -2,9 +2,8 @@ import * as THREE from "three";
 import type { SceneItem } from "./types";
 import type { VfxGraph } from "./vfx";
 import { compiledEffect } from "./vfxCompiled";
-import type { Way } from "./vfx/effect";
 import { daemonGas } from "./vfx/gas";
-import { createEffectPlayer } from "./vfx/player";
+import { createEffectPlayer, type EffectView } from "./vfx/player";
 
 /**
  * An effect placed in a scene: its compiled design, moved, scaled and turned like the item. An item without a design
@@ -83,16 +82,16 @@ export function createSceneEffect(onChange: () => void) {
       const at = local.intersectBox(box, hit);
       return at ? at.applyMatrix4(player.group.matrixWorld).distanceTo(ray.ray.origin) : Infinity;
     },
-    /** Shows a frame of the effect at a place, null while that cannot be told: then nothing is shown. `outside` are the ways
-     * of the points that actors move, null in the same case. */
-    update(next: SceneItem, frame: number, at: readonly [number, number, number] | null, soloLayerId: string | null = null, outside: Record<string, Way> | null = {}) {
+    /** Shows a frame of the effect at a place, null while that cannot be told: then nothing is shown. `given` are the ways of the points
+     * that actors move and the actors that its layers lie on, null in the same case. */
+    update(next: SceneItem, frame: number, at: readonly [number, number, number] | null, soloLayerId: string | null = null, given: Pick<EffectView, "outside" | "bodies"> | null = {}) {
       item = next;
       if (next.vfx) void fetchLatest(wanted);
-      group.visible = !!next.vfx && !!at && !!outside && next.visible && frame >= 0 && next.intensity > 0;
+      group.visible = !!next.vfx && !!at && !!given && next.visible && frame >= 0 && next.intensity > 0;
       if (at) group.position.set(...at);
       group.scale.setScalar(next.scale);
       group.rotation.y = (next.rotation * Math.PI) / 180;
-      if (group.visible) player.update(frame, { intensity: next.intensity, only: soloLayerId, outside: outside! });
+      if (group.visible) player.update(frame, { intensity: next.intensity, only: soloLayerId, ...given });
     },
     /** How far this effect throws a camera at `eye`; adds to `out` (metres, last in degrees). */
     shake(frame: number, eye: THREE.Vector3, out: THREE.Vector4) {

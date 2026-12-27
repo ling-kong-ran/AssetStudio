@@ -96,6 +96,8 @@ ITEMS = rows(dict(
     pointBindings=rows(dict(point=text(64, "an outside point of the design"), actorId=ACTOR, boneName=BONE,
                             offset=vector(-100, 100, 3, "along the axes of the bone", "m", optional=True)), None,
                        "actors that move the outside points of the effect", least=0, once="point", optional=True),
+    bodyBindings=rows(dict(body=text(64, "an outside model of the design"), actorId=ACTOR), None,
+                      "actors that layers of the effect lie on or leave", least=0, once="body", optional=True),
     triggerEvent=group(dict(actorId=ACTOR, eventName=text(None, ""), marker=text(None, "moment of the effect that meets the event, else its start", optional=True),
                             frameOffset=integer(-LONGEST, LONGEST, "", "frames", optional=True)), "the event of an actor it was timed to", optional=True),
     quality=choice(("low", "medium", "high"), "", optional=True),

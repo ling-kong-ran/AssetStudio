@@ -212,7 +212,7 @@ function patchedItem(base:SceneItem,raw:unknown,named?:Named,strict=true):SceneI
     if(!isGraph(given.vfx)) fail("INVALID",t("特效方案不完整，或不是当前版本的格式。"));
     if(given.unavailable===undefined) delete item.unavailable;
   }
-  if(item.pointBindings==null||jsonEqual(item.pointBindings,[])) delete item.pointBindings;
+  for(const key of ["pointBindings","bodyBindings"] as const) if(item[key]==null||jsonEqual(item[key],[])) delete item[key];
   if(!item.previewOnly) delete item.previewOnly;
   if(!strict) return item;
   if(typeof item.name==="string") item.name=item.name.trim();
@@ -221,6 +221,10 @@ function patchedItem(base:SceneItem,raw:unknown,named?:Named,strict=true):SceneI
   if(given.pointBindings!=null&&item.vfx) {
     const points=Object.keys(item.vfx.design.points??{}), wrong=item.pointBindings?.find(b=>!points.includes(b.point));
     if(wrong) fail("INVALID",t("特效没有外部点 {point}，可用：{names}。",{point:wrong.point,names:points.join(", ")||"-"}));
+  }
+  if(given.bodyBindings!=null&&item.vfx) {
+    const bodies=Object.keys(item.vfx.design.bodies??{}), wrong=item.bodyBindings?.find(b=>!bodies.includes(b.body));
+    if(wrong) fail("INVALID",t("特效没有外部模型 {body}，可用：{names}。",{body:wrong.body,names:bodies.join(", ")||"-"}));
   }
   return item;
 }

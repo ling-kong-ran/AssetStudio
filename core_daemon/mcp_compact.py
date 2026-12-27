@@ -5968,7 +5968,7 @@ def create_compact_mcp(
                 # is missing: plan the subscription, credits the unlock, login), state (ready, download, locked, offline, or
                 # login when nobody is signed in) and price.
                 listed = await asyncio.to_thread(library.listing, "vfx")
-                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "tier", "price", "access",
+                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "bodies", "tier", "price", "access",
                         "state")
                 rows = [{k: r[k] for k in keys} for r in listed["presets"]]
                 if category:
@@ -6194,6 +6194,7 @@ def create_compact_mcp(
             "deal_sounds",
             "bind_vfx_socket",
             "bind_vfx_points",
+            "bind_vfx_bodies",
             "seek_timeline",
             "capture_viewport",
             "format",
@@ -6217,7 +6218,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Compose, direct, preview and export 3D scenes of models, effects, sounds and camera shots.
         Use for saved scenes (compose/export) or the one open in the app (staging, timeline, sockets, capture). Not for making models, motions, effects or sounds (use their tools first).
-        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked; an item can have a prompt and pictures: [paths] instead of an id), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, with params.revision from get_saved), load (into the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: bones move its points), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all), check_shots (the camera and its faults, of a saved scene or params.scene), ai_frame_edit (instruction, params.pictures: captures [{frame, image_path}]), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export (params.target: engine; params.format: project, or package for one; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without, if the user agreed).
+        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked; an item can have a prompt and pictures: [paths] instead of an id), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, with params.revision from get_saved), load (into the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: bones move its points), bind_vfx_bodies (params.bodyBindings: its layers lie on actors), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all), check_shots (the camera and its faults, of a saved scene or params.scene), ai_frame_edit (instruction, params.pictures: captures [{frame, image_path}]), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export (params.target: engine; params.format: project, or package for one; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without, if the user agreed).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6332,6 +6333,13 @@ def create_compact_mcp(
                 scenes.check_bindings(rows, "params.pointBindings", {row.get("actorId") for row in rows or () if isinstance(row, dict) and isinstance(row.get("actorId"), str)})
                 return _command_envelope("scene", action, await _run_command(
                     {"type": "item.update", "id": iid, "patch": {"pointBindings": rows}, "target": "scene"}, wait_seconds=wait_seconds))
+            if action == "bind_vfx_bodies":
+                iid = _require_str(item_id, "item_id")
+                _check_params(p, "bodyBindings", "waitSeconds")
+                rows = p.get("bodyBindings")
+                scenes.check_bindings(rows, "params.bodyBindings", {row.get("actorId") for row in rows or () if isinstance(row, dict) and isinstance(row.get("actorId"), str)}, "bodyBindings")
+                return _command_envelope("scene", action, await _run_command(
+                    {"type": "item.update", "id": iid, "patch": {"bodyBindings": rows}, "target": "scene"}, wait_seconds=wait_seconds))
             if action == "seek_timeline":
                 f = 0 if frame is None else int(frame)
                 return _command_envelope("scene", action, await _run_command({"type": "timeline.seek", "frame": f, "itemId": item_id}, wait_seconds=wait_seconds))

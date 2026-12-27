@@ -12,7 +12,7 @@ from . import camera, schema, sets
 
 
 def _needs(item) -> set[str]:
-    return {one["actorId"] for one in (item.get("socketBinding"), *(item.get("pointBindings") or ())) if one}
+    return {one["actorId"] for one in (item.get("socketBinding"), *(item.get("pointBindings") or ()), *(item.get("bodyBindings") or ())) if one}
 
 
 def seen(scene: dict[str, Any], track: dict[str, Any], frame: int) -> dict[str, Any]:

@@ -54,6 +54,7 @@ from ...ui_design import engines as ui_engines
 from ...vfx import design as vfx_design
 from ...vfx import gas
 from ...vfx import item as vfx_item
+from ...vfx import native
 from ...vfx.compile import compile_design
 from ...workflow import procs
 from .. import bounds, camera, schema, sets
@@ -91,7 +92,7 @@ class Scene:
 def gathered(store: Store, scene: dict[str, Any], target: str, *, ident: str, title: str, names: Names, left_out: dict[str, Any], project: Path | None = None) -> Scene:
     """`scene` has passed its check. `left_out`: what the package goes without, see `check_complete`."""
     scene, notes = copy.deepcopy(scene), []
-    needed = {hold["actorId"] for row in scene["items"] if row["visible"] for hold in (row.get("socketBinding"), *(row.get("pointBindings") or ())) if hold}
+    needed = {hold["actorId"] for row in scene["items"] if row["visible"] for hold in (row.get("socketBinding"), *(row.get("pointBindings") or ()), *(row.get("bodyBindings") or ())) if hold}
     actors = [row for row in scene["actors"] if row["visible"] or row["id"] in needed]
     items = [] if "effects" in left_out else [row for row in scene["items"] if row["visible"]]
     clips = scene["audioClips"]
@@ -165,8 +166,11 @@ def _designs(items: list[dict[str, Any]], names: Names, notes: list[str]) -> tup
         portable = scenes.bake_item(row)
         paid.append(portable)
         effect = vfx_item.source(portable, row["id"])
+        native.check_ported(effect["graph"])
         if loose := check_point_bindings(row, effect["graph"]):
             notes.append(loose_points(effect["name"], loose))
+        if loose := check_body_bindings(row, effect["graph"]):
+            notes.append(loose_bodies(effect["name"], loose))
         if (marker := (row.get("triggerEvent") or {}).get("marker")) is not None:
             vfx_item.marker_frame(effect["graph"]["design"], marker)  # refused when the design has no such moment; `startFrame` counts it already
         same = next((key for key, other in effects.items() if (other["graph"], other["color"]) == (effect["graph"], effect["color"])), None)
@@ -260,5 +264,24 @@ def check_point_bindings(item: dict[str, Any], graph: dict[str, Any] | None, act
     return [name for name in vfx_item.points(graph) if name not in bound]
 
 
+def check_body_bindings(item: dict[str, Any], graph: dict[str, Any] | None, actor_ids=None) -> list[str]:
+    """The same for the models that its layers lie on or leave. For the returned ones stands what the design's preview says."""
+    rows = item.get("bodyBindings") or []
+    if actor_ids is not None:
+        scenes.check_bindings(rows, f"{item['id']}.bodyBindings", actor_ids, "bodyBindings")
+    if graph is None:
+        return []
+    known = graph["design"].get("bodies", {})
+    for row in rows:
+        if row["body"] not in known:
+            raise Problem(422, tr("特效「{id}」没有外部模型 {body}，可用：{names}。", id=item["id"], body=row["body"], names=", ".join(known) or "-"))
+    bound = {row["body"] for row in rows}
+    return [name for name in vfx_item.bodies(graph) if name not in bound]
+
+
 def loose_points(name: str, points: list[str]) -> str:
     return tr("特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。", name=name, points=", ".join(points))
+
+
+def loose_bodies(name: str, bodies: list[str]) -> str:
+    return tr("特效「{name}」的外部模型 {bodies} 没有绑定到角色，画面上是设计里的替身。", name=name, bodies=", ".join(bodies))

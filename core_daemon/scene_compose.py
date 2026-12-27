@@ -212,9 +212,8 @@ def _make(store, rows, opened, target, keep, seen):
     for row, found in zip(rows, opened):
         if _in_words(row):
             procs.check_stop()
-            points, markers = _names(row)
             plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"),
-                                   points=points, markers=markers, pictures=designing.references(seen[row["id"]]))
+                                   **_names(row), pictures=designing.references(seen[row["id"]]))
             del row["prompt"]
             row.update(assetId=found["assetId"], vfx=design.without_pictures(plan["graph"]),
                        **{key: plan[key] for key in ("name", "category", "color") if not row.get(key)})
@@ -328,10 +327,11 @@ def _placed(row, opened, actors, fps):
     return item, notes
 
 
-def _names(row) -> tuple[list[str], list[str]]:
-    """The points and the moments that a row expects of its design by name."""
+def _names(row) -> dict[str, list[str]]:
+    """The points, the models and the moments that a row expects of its design by name."""
     marker = (row.get("triggerEvent") or {}).get("marker")
-    return [bound["point"] for bound in row.get("pointBindings") or ()], [marker] if marker is not None else []
+    return {"points": [bound["point"] for bound in row.get("pointBindings") or ()], "bodies": [bound["body"] for bound in row.get("bodyBindings") or ()],
+            "markers": [marker] if marker is not None else []}
 
 
 def _check_words(row) -> None:
@@ -346,9 +346,8 @@ def _check_words(row) -> None:
         raise Problem(422, tr("颜色格式无效，请使用 #RRGGBB"), code="VFX_INPUT")
     if row.get("category") not in (None, *vfx_schema.CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=row["category"], names="、".join(vfx_schema.CATEGORIES)), code="VFX_INPUT")
-    points, markers = _names(row)
-    if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not vfx_schema.ID.fullmatch(name)]:
-        raise Problem(422, tr("外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
+    if wrong := [name for names in _names(row).values() for name in names if not isinstance(name, str) or not vfx_schema.ID.fullmatch(name)]:
+        raise Problem(422, tr("外部点、外部模型和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
 
 
 def _effects(store, rows, shown, scene, target, leave_out, keep):
@@ -361,10 +360,12 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
     actors, fps = scene["actors"], scene["fps"]
     known = {actor["id"] for actor in actors}
 
-    def loose_points(item) -> list[str]:
-        """Checks an item as far as its design is known. Returns the points that nothing in the scene moves."""
+    def loose(item) -> list[tuple[str, str]]:
+        """Checks an item as far as its design is known. Returns what of it nothing in the scene moves or gives."""
         graph = None if item["vfx"] is None else vfx_item.source(scenes.bake_item(item), item["id"])["graph"]
-        return manifest.check_point_bindings(item, graph, known)
+        points, bodies = manifest.check_point_bindings(item, graph, known), manifest.check_body_bindings(item, graph, known)
+        return [*([("VFX_POINTS", manifest.loose_points(item["name"], points))] if points else []),
+                *([("VFX_BODIES", manifest.loose_bodies(item["name"], bodies))] if bodies else [])]
 
     # Whatever is wrong with a row stops the request before anything is made.
     opened, placed, closed, seen = [], [], [], {}
@@ -388,7 +389,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
                     vfx_textures.grid_of(found["graph"], name)
         opened.append(found)
         placed.append(_placed(row, found, actors, fps)[0])
-        loose_points(placed[-1])
+        loose(placed[-1])
         if _in_words(row):
             _check_words(row)
         if found.get("closed"):
@@ -410,9 +411,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
             continue
         if item["id"] in shown and shown[item["id"]] != item["vfx"]:
             notes.append({"assetId": item["assetId"], "status": "replaced", "code": "VFX_PREVIEW", "message": scenes.replaced_previews([item["name"]])})
-        if loose := loose_points(item):
-            notes.append({"assetId": item["assetId"], "status": "unbound", "code": "VFX_POINTS",
-                          "message": manifest.loose_points(item["name"], loose)})
+        notes += [{"assetId": item["assetId"], "status": "unbound", "code": code, "message": said} for code, said in loose(item)]
     # A gas that this computer cannot show does not make the design worse: it is placed, and said.
     for item in items:
         names = design.to_simulate(item["vfx"]) if item["vfx"] is not None else []

@@ -248,6 +248,43 @@ function PointsSection({ item }: { item: SceneItem }) {
   );
 }
 
+/** Which actor each outside model of the effect is. */
+function BodiesSection({ item }: { item: SceneItem }) {
+  const t = useT();
+  const d = useDirectorContext();
+  const { studio } = d;
+  const rows = item.bodyBindings ?? [];
+  const names = Object.keys(item.vfx?.design.bodies ?? {});
+  // A binding of a model the design no longer has stays in sight until the user removes it.
+  const all = [...names, ...rows.map((r) => r.body).filter((b) => !names.includes(b))];
+  if (!all.length) return null;
+  const put = (body: string, actorId: string) => {
+    const next = actorId ? [{ body, actorId }] : [];
+    studio.update(item.id, { bodyBindings: rows.some((r) => r.body === body) ? rows.flatMap((r) => (r.body === body ? next : [r])) : [...rows, ...next] });
+  };
+  return (
+    <Section id="vfx.bodies" title={t("外部模型")} collapsed={Boolean(d.collapsedSections["vfx.bodies"])} onToggle={d.toggleSection}
+      summary={t("已绑定 {n} / {total}", { n: names.filter((b) => rows.some((r) => r.body === b)).length, total: names.length })}>
+      {all.map((body) => {
+        const row = rows.find((r) => r.body === body), known = names.includes(body);
+        return (
+          <div key={body} className="point-binding" role="group" aria-label={t("外部模型 {body}", { body })}>
+            <Prop label={body}>
+              <select className="fill" aria-label={t("作为外部模型 {body} 的角色", { body })} value={row?.actorId ?? ""} onChange={(e) => put(body, e.target.value)}>
+                <option value="">{known ? t("用预览里的替身") : t("移除绑定")}</option>
+                {known && studio.actors.map((a) => <option key={a.id} value={a.id}>{tcName(a.name)}</option>)}
+                {row && (!known || studio.actors.every((a) => a.id !== row.actorId)) && <option value={row.actorId}>{row.actorId}</option>}
+              </select>
+            </Prop>
+            {!known && <p className="section-note" role="alert">{t("设计里已经没有这个外部模型，请移除绑定")}</p>}
+          </div>
+        );
+      })}
+      <p className="section-note">{t("外部模型是场景里的角色或道具，特效的图层贴在它的表面，或从它的表面出发，并随它的动作一起动。")}</p>
+    </Section>
+  );
+}
+
 function VfxInspector() {
   const t = useT();
   const d = useDirectorContext();
@@ -358,6 +395,7 @@ function VfxInspector() {
         )}
       </Section>
       <PointsSection item={item} />
+      <BodiesSection item={item} />
       <Section id="vfx.render" title={t("渲染")} collapsed={sec("vfx.render")} onToggle={d.toggleSection}
         summary={formatPercent(item.intensity * 100)}>
         {item.color !== undefined && (

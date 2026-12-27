@@ -53,9 +53,9 @@ def check_scene(scene) -> None:
                       extra={"problems": [{"path": p.path, "message": p.message} for p in wrong]})
 
 
-def check_bindings(rows, path: str, actors) -> None:
-    """The `pointBindings` of an item, each to one of these actors."""
-    for wrong in schema.row_problems(rows, {**schema.ITEMS["fields"]["pointBindings"], "optional": False}, path, actors):
+def check_bindings(rows, path: str, actors, field: str = "pointBindings") -> None:
+    """The `pointBindings` or `bodyBindings` of an item, each to one of these actors."""
+    for wrong in schema.row_problems(rows, {**schema.ITEMS["fields"][field], "optional": False}, path, actors):
         raise Problem(422, tr("场景有 {n} 处不符合格式：{list}", n=1, list=str(wrong)), code="INVALID_SCENE")
 
 

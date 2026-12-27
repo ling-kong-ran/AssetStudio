@@ -107,11 +107,11 @@ export function sceneWithout<S extends Pick<Scene, "actors" | "items" | "audioCl
     const next = { ...item };
     if (item.socketBinding && gone.has(item.socketBinding.actorId)) delete next.socketBinding;
     if (item.triggerEvent && gone.has(item.triggerEvent.actorId)) delete next.triggerEvent;
-    if (item.pointBindings?.some((row) => gone.has(row.actorId))) {
-      const left = item.pointBindings.filter((row) => !gone.has(row.actorId));
-      if (left.length) next.pointBindings = left;
-      else delete next.pointBindings;
-    }
+    const kept = <T extends { actorId: string }>(rows: T[] | undefined) => rows?.filter((row) => !gone.has(row.actorId));
+    next.pointBindings = kept(item.pointBindings);
+    next.bodyBindings = kept(item.bodyBindings);
+    if (!next.pointBindings?.length) delete next.pointBindings;
+    if (!next.bodyBindings?.length) delete next.bodyBindings;
     return next;
   };
   return {
