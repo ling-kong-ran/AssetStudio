@@ -2460,6 +2460,15 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": {
+    "text": "{id} 已复用三维草稿重新投影，等待图纸复核。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/drawing_draft.py"
+    ]
+  },
   "{id} 已退回，须重新生成且核对后才可建模": {
     "text": "{id} 已退回，须重新生成且核对后才可建模",
     "params": [
@@ -2498,8 +2507,8 @@
       "core_daemon/workflow/model3d/edit_views.py"
     ]
   },
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": {
-    "text": "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": {
+    "text": "{id} 的四视图已投影，已保存可编辑的三维草稿。",
     "params": [
       "id"
     ],
@@ -2525,6 +2534,16 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": {
+    "text": "{id} 的草稿重投影失败，交给设计模型修正。{why}",
+    "params": [
+      "id",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/drawing_draft.py"
+    ]
+  },
   "{id} 的补充投影 · {camera}": {
     "text": "{id} 的补充投影 · {camera}",
     "params": [
@@ -2543,6 +2562,15 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": {
+    "text": "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/module_build.py"
     ]
   },
   "{id} 缺少整图生成记录，请重新生成或传入独立四视图": {
@@ -5708,6 +5736,17 @@
     "text": "仅检查静态网格，未应用骨骼、变形或动画。",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": {
+    "text": "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py",
+      "core_daemon/workflow/model3d/drawing_hull.py"
     ]
   },
   "从 LOD{level} 起，部分纯色网格已移除材质未引用的 UV 和切线，保留法线、顶点色和材质分区。": {
@@ -9621,6 +9660,15 @@
     "text": "局部截图",
     "files": [
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "局部摆放校验失败，保留原位置。{why}": {
+    "text": "局部摆放校验失败，保留原位置。{why}",
+    "params": [
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/drawing_hull.py"
     ]
   },
   "局部组件没有闭合": {
@@ -22916,6 +22964,7 @@
       "id"
     ],
     "files": [
+      "core_daemon/workflow/model3d/module_build.py",
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
@@ -22977,6 +23026,15 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": {
+    "text": "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/drawing_draft.py"
     ]
   },
   "部件 {id} 的模型缺失或已改变，请重新建模": {

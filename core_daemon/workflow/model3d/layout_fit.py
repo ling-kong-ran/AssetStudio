@@ -434,6 +434,50 @@ def _step(rig, z, terms, local=None):
     return y
 
 
+def translate_outliers(parts, length, camera, deviations):
+    """One constrained translation step at fixed camera, rotation and dimensions.
+
+    Propose changes only for measured centres outside tolerance. A hidden or
+    cropped face is not evidence for moving the centre of the entire part.
+    The caller verifies the proposal against the full drawing silhouettes.
+    """
+    from . import plan
+
+    rows = {r["id"]: r for r in deviations if not r.get("hidden") and not r.get("visibleOnly")
+            and r["shift"] > bo.THRESHOLDS["PART_SHIFT"]}
+    places = bo.placements_of({"components": parts})
+    moving = np.array([p["id"] in rows and not parts[p["componentId"]].get("joint")
+                       and p.get("pivotYUp") is None and not p.get("spanSeat") for p in places])
+    if not moving.any():
+        return None
+    rig = Rig(parts, places, length)
+    rig.limit[:, 3:] = 0.
+    rig.limit[rig.foot, 1] = 0.
+    z = np.zeros(rig.width)
+    px, jac = _jacobian(rig, z, camera)
+    terms = []
+    for i in np.flatnonzero(moving):
+        p = places[i]
+        box, row = p["imageBox"], rows[p["id"]]
+        lo, hi = px[i].argmin(0), px[i].argmax(0)
+        derivative = (jac[i, lo, [0, 1]] + jac[i, hi, [0, 1]]) * .5
+        span = np.maximum(np.subtract(box[2:], box[:2]), bo.THRESHOLDS["MIN_BOX"])
+        # The shift tolerance is radial in the two normalised image axes.
+        sigma = span * bo.THRESHOLDS["PART_SHIFT"] / math.sqrt(2.)
+        terms.append((np.array([i, i]), derivative / sigma[:, None], -np.array([row["dx"], row["dy"]]) / sigma))
+    step = _step(rig, z, terms, moving)
+    if not np.any(step) or not rig.safe(step):
+        return None
+    centres = rig.centres + rig.span[:, None] * step[6:].reshape(-1, 6)[:, :3]
+    edits = {places[i]["id"]: centres[i].tolist() for i in np.flatnonzero(moving)}
+    proposed = {cid: {**part, "placements": [
+        dict(p, centerYUp=edits[p["id"]]) if p["id"] in edits else p for p in part["placements"]
+    ]} for cid, part in parts.items()}
+    plan.check_parts(list(proposed.values()), length)
+    mounts.validate_parents(proposed)
+    return proposed
+
+
 def solve(parts, length, base, obs, check, *, steps=7, seconds=5.):
     """Only return a coherent improvement that survives a fresh ray test."""
     from . import plan

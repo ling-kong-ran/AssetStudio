@@ -1,8 +1,8 @@
 """Resolve box outline ambiguity using the checked drawings, without carving from the assembly reference.
 
 The three orthographic panels define a local visual hull. The fourth panel is for the independent visual review.
-Hold placements and the measured foreground fixed, including its holes. When box symmetry leaves the camera
-ambiguous, registered outlines provide additional evidence about the camera, independent of the assembly reference.
+Hold the measured foreground fixed, including its holes. Fit the lens before testing any local translation.
+Only accept a move if the assembly improves and the original drawings and contact constraints still hold.
 This measurement cannot authorize an unverified drawing or override a structural error.
 """
 
@@ -203,7 +203,7 @@ def _fit_camera(ctx, state, mask, camera):
         return ref.match(trial.reshape(ref.size[::-1]).astype(np.int8) - 1)[0]
 
     results = []
-    for option in camera["candidates"]:
+    for option in camera.get("candidates") or (camera,):
         start = np.array([option["azimuthDeg"], option["elevationDeg"], scene.radius / option["distance"]])
         simplex = np.vstack([start, start + np.diag([8., -6., .25])])
         fit = optimize.minimize(cost, start, method="Nelder-Mead",
@@ -243,12 +243,13 @@ def _reproject(ctx, state, mask, obs, actual, folder):
         return None
     deviations = bo.part_deviations(candidate, places, visibility=bool(state.get("modulePlan")))
     local = bo.deviation_issues(deviations)
-    if local and not previous["localIssues"]:
+    if len(local) > len(previous["localIssues"]):
         return None
     projected, _ = project(ctx, state, candidate, mask.shape[::-1])
     before = {**outline_review.compare_masks(mask, actual), "iou": fidelity._iou(mask, actual)}
     after = {**outline_review.compare_masks(mask, projected), "iou": fidelity._iou(mask, projected)}
-    if (not projected.any() or after["iou"] <= before["iou"] or after["boundaryPx"] >= before["boundaryPx"]):
+    if (not projected.any() or after["iou"] <= before["iou"] or after["boundaryPx"] >= before["boundaryPx"]
+            or _gap_failures(obs, projected)[2]):
         return None
     delta = folder / "hull_before.png"
     outline_review.differences(mask, actual, delta)
@@ -260,13 +261,61 @@ def _reproject(ctx, state, mask, obs, actual, folder):
                "cameraFit": {"before": original, "beforeHull": before, "afterHull": after,
                              "differencePath": str(delta)}}
     if previous.get("layout"):
-        updated["layout"] = {**previous["layout"], "after": metrics}
+        updated["layout"] = {**previous["layout"], "after": metrics,
+                             "focus": [r["id"] for r in deviations if bo.deviation_issues([r])]}
+    updated.pop("faceEvidence", None)
     if state.get("modulePlan"):
         updated["occlusion"] = {r["id"]: [r["visibleFraction"], bool(r.get("visibleOnly"))]
                                 for r in deviations if "visibleFraction" in r}
     ctx.log(tr("按已核对的图纸重新测量镜头，轮廓重合度从 {before} 变为 {after}。各件的尺寸和摆放未改动。",
                before=bo.percentage(before["iou"]), after=bo.percentage(after["iou"])), picture=overlay)
     return updated, candidate, projected
+
+
+def _align(ctx, state, mask, obs, actual, folder):
+    """Try a rigid correction without invalidating any drawing or previously accepted model."""
+    previous, camera = state["blockout"], state["camera"]
+    parts = {cid: state["components"][cid] for cid in state["order"]}
+    places = bo.placements_of(state)
+    deviations = bo.part_deviations(camera, places, visibility=True)
+    proposed = layout_fit.translate_outliers(parts, state["targetLength"], camera, deviations)
+    if proposed is None:
+        return None
+    revised = {**state, "components": proposed}
+    moved = bo.placements_of(revised)
+    after = bo.part_deviations(camera, moved, visibility=True)
+    if bo.deviation_issues(after) or sheets.pending_sheets(revised):
+        return None
+    refreshed = layout_fit._refresh(mask, moved, camera, {})
+    candidate = {k: v for k, v in refreshed.items() if not k.startswith("_")}
+    metrics = obs.measure(candidate, moved)[0]
+    issues = layout_fit._blockers(proposed, state["targetLength"], candidate, metrics, obs)
+    if (set(issues) - {layout_fit._OUTLINE_FAILURE, layout_fit._VOID_FAILURE}
+            or metrics["landmarks"] >= obs.measure(camera, places)[0]["landmarks"]):
+        return None
+    projected, _ = project(ctx, revised, candidate, mask.shape[::-1])
+    if (not projected.any() or fidelity._iou(mask, projected) < bo.THRESHOLDS["IOU_PASS"]
+            or fidelity._iou(mask, projected) <= fidelity._iou(mask, actual)
+            or _gap_failures(obs, projected)[2]
+            or outline_review.compare_masks(mask, projected)["boundaryPx"]
+            >= outline_review.compare_masks(mask, actual)["boundaryPx"]):
+        return None
+    changes = {a["id"]: a["centerYUp"] for a, b in zip(places, moved, strict=True)
+               if a["centerYUp"] != b["centerYUp"]}
+    with Image.open(state["conceptPath"]) as source:
+        colors = bo._mean_colors(np.asarray(source.convert("RGB")), bo.project_boxes(candidate, moved))
+        glb = bo.boxes_glb(moved, folder / "blockout.glb", colors)
+        overlay = bo.draw_overlay(source, candidate, moved, mask, folder / "aligned.png")
+    layout = {k: v for k, v in previous["layout"].items() if k != "alternative"}
+    updated = {**previous, **outline_review.measure(revised, mask, moved, after, candidate, folder),
+               "layout": {**layout, "after": metrics, "focus": [], "previousCentres": changes},
+               "pendingOutline": signature(candidate, moved), "projection": candidate, "iou": candidate["iou"],
+               "overlayPath": str(overlay), "glbPath": str(glb), "localIssues": [],
+               "occlusion": {r["id"]: [r["visibleFraction"], bool(r.get("visibleOnly"))]
+                             for r in after if "visibleFraction" in r}}
+    updated.pop("faceEvidence", None)
+    ctx.log(tr("仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。", n=len(changes)), picture=overlay)
+    return updated, candidate, projected, proposed
 
 
 def correction(state, files):
@@ -299,7 +348,10 @@ def measure(ctx, state, folder):
         raise Problem(422, tr("按粗模镜头投影四视图后没有可见轮廓，请检查零件与摆放"), code="WORKFLOW_LAYOUT_MISMATCH")
     obs = layout_fit.Observation(source)
     faults = []
-    if (camera.get("ambiguous") and camera.get("candidates") and not state.get("cameraHint")
+    updates = {}
+    automatic = (not state.get("cameraHint") and (previous.get("layout") or {}).get("selected") != "manual"
+                 and not any((state.get("built") or {}).values()))
+    if (automatic and (not camera.get("ambiguous") or camera.get("candidates"))
             and (fidelity._iou(source, actual) < bo.THRESHOLDS["IOU_PASS"] or _gap_failures(obs, actual)[2])):
         try:
             if fitted := _reproject(ctx, state, source, obs, actual, folder):
@@ -307,6 +359,15 @@ def measure(ctx, state, folder):
         except (ValueError, ArithmeticError, cv2.error) as exc:
             # Keep the failed comparison available for manual mask correction if calibration has no usable edges.
             faults.append(tr("无法用四视图校准镜头。请检查前景蒙版并重新测量。{why}", why=str(exc)))
+            ctx.log(faults[-1])
+    if (automatic and not faults and previous["localIssues"] and not camera.get("ambiguous")
+            and previous.get("layout") and state.get("modulePlan") and not previous.get("structural")):
+        try:
+            aligned = _align(ctx, {**state, "camera": camera, "blockout": previous}, source, obs, actual, folder)
+            if aligned:
+                previous, camera, actual, updates["components"] = aligned
+        except (ValueError, ArithmeticError, cv2.error) as exc:
+            faults.append(tr("局部摆放校验失败，保留原位置。{why}", why=str(exc)))
             ctx.log(faults[-1])
     delta = folder / "hull_difference.png"
     measured = outline_review.differences(source, actual, delta)
@@ -339,4 +400,4 @@ def measure(ctx, state, folder):
             "differencePath": fit["differencePath"], "camera": {k: fit["before"][k] for k in attempt["camera"]},
             "iou": fit["beforeHull"]["iou"], "box": fit["beforeHull"],
         }
-    return {"blockout": result, "camera": camera, "history": [attempt]}
+    return {**updates, "blockout": result, "camera": camera, "history": [attempt]}

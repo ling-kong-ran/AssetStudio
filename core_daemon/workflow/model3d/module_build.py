@@ -12,7 +12,7 @@ from typing import Any, TypedDict
 import numpy as np
 from PIL import Image
 
-from ... import ai, component_assembly, finish_layers, solid_surfaces, stage_quality
+from ... import ai, component_assembly, finish_layers, solid_ops, solid_surfaces, stage_quality
 from ...i18n import tr
 from ...solid_surfaces import export_glb
 from ...store import Problem
@@ -151,10 +151,19 @@ _OPTIONS = """More options. Angles are degrees.
   tilt, spin, scale variation (%) and spacing are optional.
 """
 
+_OPTIONS += ("For sweep, only these options and the shared weldGroup are implemented: "
+             + ", ".join(sorted(solid_ops.SWEEP_OPTIONS)) + ". cut, outline and n are mutually exclusive.\n")
 LOCAL_OPERATIONS = _SOLID + _KINDS + _OPTIONS
 OPERATIONS = _SOLID + _BUILD + _KINDS + _LAYOUT + _OPTIONS
 CREATE = 'Output {"members":{"member_id":[solid,solid,...]}} for each required new member.\n'
 BUILD = CONTEXT + CREATE + OPERATIONS
+
+PATCH_FIELDS = """A patch is {"edit":{"index":fields},"replace":{"index":solid},"remove":[index],"append":[solid]}.
+edit changes the named fields of a solid. Allowed fields are finish,cx,cy,cz,w,h,d (rod uses x1,y1,z1,x2,y2,z2,diameter,
+sweep uses path,width,depth) and individual option names. null removes an option. A solid of another kind is a replace.
+Keys in previous are the exact operation indices. For identical field edits on several operations, use a
+comma-separated index key such as "1,3,5". An index can only be edited, replaced or removed once. Leave out what is unused.
+"""
 
 REVISE = """The members in previous exist. You change them by patches; what a patch does not name stays as it is.
 fix says what is to change. assembly_comparison.png, when supplied, has the concept on the left and the last assembly on the
@@ -168,12 +177,8 @@ Changing a palette value affects all members using that key. Conflicting values 
 For a surface correction limited to palette parameters, omit the unmodified member's patch. At least one altered key
 must be used by that member. The physical checks and material comparison run on the actual GLB after the change.
 Its shape, placement, detail, and count are settled, and an answer that changes them is refused.
-Return {"patches":{"member_id":{"edit":{"index":fields},"replace":{"index":solid},"remove":[index],"append":[solid]}},"palettePatch":{"finish_id":parameters}}.
-edit changes the named fields of a solid. Allowed fields are finish,cx,cy,cz,w,h,d (rod uses x1,y1,z1,x2,y2,z2,diameter,
-sweep uses path,width,depth) and individual option names. null removes an option. A solid of another kind is a replace.
-Keys in previous are the exact operation indices. For identical field edits on several operations, use a
-comma-separated index key such as "1,3,5". An index can only be edited, replaced or removed once. Leave out what is unused.
-"""
+Return {"patches":{"member_id":patch},"palettePatch":{"finish_id":parameters}}.
+""" + PATCH_FIELDS
 
 
 def _profile_options(row):
@@ -287,6 +292,25 @@ def _sources(state, active):
     return previous
 
 
+def _drawing_sources(state, active, previous):
+    """Offer a verified primary board only on the first construction of its own component."""
+    from . import sheets
+
+    drawings = {}
+    for cid in active:
+        row = state["members"][cid]
+        sheet = row.get("sheet") or {}
+        if (cid in previous or row.get("previous") or row.get("assemblyRevision") or "draftSource" not in sheet
+                or sheet.get("baseline") or sheet.get("given") or row.get("start") not in (None, "shape")):
+            continue
+        recipe = sheets._verify_file(sheet, cid)
+        if not sheets.accepted(sheet, row["component"], sheets._source(state)) or recipe["size"] != _dimensions(row):
+            raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=cid),
+                          code="WORKFLOW_SHEET_UNVERIFIED")
+        drawings[cid] = recipe["solids"]
+    return drawings
+
+
 def _project_axes(centre, frame, camera):
     """Use only local directions and scales supported by every plausible camera."""
     from . import reference_fit
@@ -386,7 +410,7 @@ def _interface_peers(state, row):
             and cid in siblings}
 
 
-def _instructions(state, active, previous):
+def _instructions(state, active, previous, drawings=None):
     from . import part_views
 
     required = {}
@@ -419,7 +443,9 @@ def _instructions(state, active, previous):
         for k in ("azimuthDeg", "elevationDeg", "fovDeg", "roll", "ambiguous")
         if k in state["camera"]
     }
-    instruction = BUILD
+    creation = ('For new IDs without drawings, supply {"members":{"member_id":[solid,solid,...]}}.\n'
+                if drawings else CREATE)
+    instruction = CONTEXT + creation + OPERATIONS
     indexed = {cid: dict(enumerate(rows)) for cid, rows in previous.items()}
     if previous:
         instruction = CONTEXT + OPERATIONS + REVISE
@@ -430,9 +456,19 @@ def _instructions(state, active, previous):
                 "actual meshes. A camera observation does not change the stated dimensions or joint locations.\n"
             )
         if set(active) - previous.keys():
-            instruction += "Include a members map only for required IDs absent from previous. " + CREATE
+            instruction += "Include a members map only for required IDs absent from previous. " + creation
         else:
             instruction += "All members already exist. Return only patches for the required IDs.\n"
+    if drawings:
+        instruction += (
+            "\nFor each ID in drawings, its approved four-view operations are available as an optional starting point. "
+            'Choose exactly one source per ID: a complete entry in members, or {"drawingPatches":{"member_id":patch}}. '
+            "An explicit empty patch {} keeps that drawing's operations. Other patches address the indices in drawings. "
+            "These operations are compiled at high resolution with the assigned materials, UVs and textures. "
+            "The result is inspected against the brief, concept, interfaces and all approved views.\n"
+        )
+        if not previous:
+            instruction += PATCH_FIELDS
     instruction += part_views.opposite_guidance({cid: state["members"][cid].get("sheet") for cid in active})
     return instruction + modelling_brief(state) + compact(
         {
@@ -443,6 +479,7 @@ def _instructions(state, active, previous):
             "palette": state["design"]["palette"],
             "layout": _task_layout(state, active),
             "previous": indexed,
+            **({"drawings": {cid: dict(enumerate(rows)) for cid, rows in drawings.items()}} if drawings else {}),
         }
     )
 
@@ -486,7 +523,7 @@ def _invalid_rows(recipe, first, reason):
     return errors
 
 
-def _module_shape_schema(active: list[str], previous: dict[str, Any]) -> dict[str, Any]:
+def _module_shape_schema(active: list[str], previous: dict[str, Any], drawings=None) -> dict[str, Any]:
     missing_prev = [cid for cid in active if cid not in previous]
     props: dict[str, Any] = {
         "members": {
@@ -512,20 +549,33 @@ def _module_shape_schema(active: list[str], previous: dict[str, Any]) -> dict[st
         },
     }
     schema: dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": False}
-    if not previous:
+    if drawings:
+        props["drawingPatches"] = props["patches"]
+        schema["anyOf"] = [{"required": [name]} for name in ("members", "drawingPatches")]
+    elif not previous:
         schema["required"] = ["members"]
     elif not missing_prev:
         schema["anyOf"] = [{"required": ["patches"]}, {"required": ["palettePatch"]}]
     return schema
 
 
-def _validate_answer(raw, state, active, previous):
+def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawings=frozenset()):
     unknown_top = set(raw) - {"members", "patches", "palettePatch"}
+    if drawings:
+        unknown_top.discard("drawingPatches")
     if unknown_top:
         raise ValueError(f"unexpected fields in module answer: {sorted(unknown_top)}")
     made, patches = raw.get("members", {}), raw.get("patches", {})
     if not isinstance(made, dict) or not isinstance(patches, dict):
         raise ValueError("members and patches must be maps")  # noqa: TRY004 - `ai.ask` sends a ValueError back
+    selected = raw.get("drawingPatches", {})
+    if (not isinstance(selected, dict) or set(selected) - set(drawings or {})
+            or set(selected).intersection(previous) or set(selected).intersection(made)):
+        raise ValueError("drawingPatches must refer only to supplied drawings, once per member")
+    if selected:
+        from_drawings = frozenset(selected)
+        made = {**made, **{cid: (list(drawings[cid]) if patch == {} else _changes(drawings[cid], patch))
+                           for cid, patch in selected.items()}}
 
     base_palette = solid_surfaces.validate_palette(state["design"]["palette"])
     raw_palette_patch = raw.get("palettePatch")
@@ -586,6 +636,7 @@ def _validate_answer(raw, state, active, previous):
                 "density": 1024,
                 "tileSize": 512,
                 "constructionVersion": module_lods.CONSTRUCTION_VERSION,
+                **({"drawingSourceSha256": row["sheet"]["draftSource"]["sha256"]} if cid in from_drawings else {}),
             }
             if cid in finish_only_ids:
                 # Preserve the construction frame and tessellation of older
@@ -648,12 +699,7 @@ def _validate_answer(raw, state, active, previous):
             payload = {"members": {k: v for k, v in fixed.items() if k not in locked and k not in omitted}, "patches": locked}
             if raw_palette_patch is not None:
                 payload["palettePatch"] = raw_palette_patch
-            return _validate_answer(
-                payload,
-                state,
-                active,
-                previous,
-            )
+            return _validate_answer(payload, state, active, previous, from_drawings=from_drawings)
 
         task = (
             BUILD + "\nCorrect only these invalid solid operations. Retain their intended shape and finish. "
@@ -800,22 +846,32 @@ def module_shape(state):
     recipes = {}
     if active:
         previous = _sources(state, active)
+        drawings = _drawing_sources(state, active, previous)
         files = _sources_for_cli(state, active)
         if state.get("previews") and set(active) == set(state["members"]):
             files["previous_preview.png"] = Path(state["previews"]["sheet"])
         given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
         task = f"modules:{int(state.get('round') or 0)}"
+        if drawings:
+            identities = {cid: [state["members"][cid]["sheet"]["draftSource"]["sha256"],
+                                state["members"][cid].get("contract")] for cid in drawings}
+            task += ":" + hashlib.sha256(compact(identities).encode()).hexdigest()
         if repaired:
             task += ":" + hashlib.sha256(compact(active).encode()).hexdigest()
         asked = ai.task_for(ctx, task)
         recipes = ctx.kept(asked, lambda: ai.ask(
             ctx,
-            _instructions(state, active, previous) + given,
-            lambda data: _validate_answer(data, state, active, previous),
+            _instructions(state, active, previous, drawings) + given,
+            lambda data: _validate_answer(data, state, active, previous, drawings),
             files=files,
-            schema=_module_shape_schema(active, previous),
+            schema=_module_shape_schema(active, previous, drawings),
             agent=True,
         ).value)
+        if drawings:
+            _drawing_sources(state, active, previous)
+            for cid in drawings:
+                if "drawingSourceSha256" in recipes[cid]:
+                    ctx.log(tr("{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。", id=cid))
     try:
         built = _compile_stage({**state, **resumed}, "shape", {**recipes, **repaired})
     except (ValueError, Problem):

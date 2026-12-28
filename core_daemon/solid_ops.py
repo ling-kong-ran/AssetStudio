@@ -19,6 +19,8 @@ from .const import const
 SHAPING = {"bend", "twist", "taper"}
 CUTTING = {"difference", "fracture"}
 EXTRA = SHAPING | CUTTING | {"bevelEnds", "corners", "inset", "curve", "scatter"}
+SWEEP_OPTIONS = frozenset({"n", "outline", "cut", "cap", "smooth", "rotate", "detail", "mirror", "array", "radial",
+                           "up", "bendRadius", "sections", "interpolate", "bands", "facets"})
 
 
 def rounded_section(width, depth, radii, segments, *, capsule=False):
@@ -440,9 +442,8 @@ def sweep(args, size, opt, finish, high, level, *, close_loops=False):
         raise ValueError("sweep requires a path, width and depth")
     path, direction, length = _path(args[0], size)
     w, d = [sm._number(x, 1e-6, sm.FAR, "sweep width/depth") * min(size) / 100 for x in args[1:]]
-    if set(opt) - {"n", "outline", "cut", "cap", "smooth", "rotate", "detail", "mirror", "array", "radial",
-                   "up", "bendRadius", "sections", "interpolate", "bands", "facets"}:
-        raise ValueError("use a simple sweep section, cap and placement options")
+    if unknown := set(opt) - SWEEP_OPTIONS:
+        raise ValueError(f"unsupported sweep options {sorted(unknown)}. Sweep accepts {sorted(SWEEP_OPTIONS)}.")
     if sum(k in opt for k in ("cut", "outline", "n")) > 1:
         raise ValueError("use a cut, polygon or circular sweep section")
     if "outline" in opt:

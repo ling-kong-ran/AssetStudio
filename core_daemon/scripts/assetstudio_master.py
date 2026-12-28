@@ -6,6 +6,7 @@ The resulting project contains no executable scripts, drivers or network URIs.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sys
@@ -239,15 +240,93 @@ def _mesh(cid, data, slots, offset):
     return mesh
 
 
+def _identity(value):
+    data = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def _previous(scene):
+    """Reopen a verified native assembly. Only producer-written IDs establish a correspondence."""
+    old, meshes, instances, collections, controls = {}, {}, {}, {}, set()
+    if not scene.get("project"):
+        return old, meshes, instances, collections, None
+    old = json.loads(bpy.data.texts["AssetStudio.json"].as_string())
+    if (old["master"] != scene["previousMaster"] or bpy.context.scene.get("assetstudio_master") != old["master"]
+            or _identity(old) != scene["previousIdentity"]):
+        raise ValueError("The native project does not match the selected source revision")
+    bindings = {cid: {p["id"] for p in row["placements"]} for cid, row in old["components"].items()}
+    counts = dict.fromkeys(bindings, 0)
+    for obj in list(bpy.context.scene.objects):
+        cid = obj.get("prototype")
+        if obj.type != "MESH" or cid not in bindings or len(obj.users_collection) != 1:
+            raise ValueError("Missing native component binding")
+        counts[cid] += 1
+        module = old["components"][cid].get("assembly") or "Model"
+        collection, = obj.users_collection
+        if collections.setdefault(module, collection) != collection:
+            raise ValueError("Inconsistent native collection binding")
+        modifier, = obj.modifiers
+        if modifier.type != "NODES" or not modifier.node_group:
+            raise ValueError("Missing native operation controls")
+        controls.add(modifier.node_group)
+        meshes.setdefault(cid, set()).add(obj.data)
+        placement = obj.get("assetstudio_instance")
+        if placement is None:
+            # Earlier archives identify prototypes but not instances. Their meshes remain reusable;
+            # recreate instance bindings from the manifest, never object names or collection order.
+            bpy.data.objects.remove(obj, do_unlink=True)
+            continue
+        if placement not in bindings[cid] or placement in instances:
+            raise ValueError("Inconsistent native instance binding")
+        instances[placement] = obj
+        obj.parent = None
+        if "declared_joint" in obj:
+            del obj["declared_joint"]
+    if any(counts[cid] != len(ids) for cid, ids in bindings.items()) or len(controls) != 1:
+        raise ValueError("Incomplete native assembly")
+    group, = controls
+    if bool(old.get("surfaceProfile")) != bool(scene["design"].get("surfaceProfile")):
+        group = None
+    return old, meshes, instances, collections, group
+
+
+def _source_mesh(meshes, data, offset):
+    # Distinct joint pivots of the same prototype can require different local mesh origins.
+    expected = _xyz(data["points"] + offset)
+    matches = []
+    for mesh in meshes:
+        if len(mesh.vertices) != len(expected) or len(mesh.polygons) != int(data["face_count"]):
+            raise ValueError("Native source topology does not match its recipe")
+        vertices = np.empty_like(expected)
+        mesh.vertices.foreach_get("co", vertices.ravel())
+        if np.array_equal(vertices, expected):
+            matches.append(mesh)
+    if len(matches) != 1:
+        raise ValueError("Missing or ambiguous prototype origin in native project")
+    return matches[0]
+
+
 def _build(folder, scene):
     design = scene["design"]
-    bpy.data.texts.new("AssetStudio.json").write(json.dumps(design, ensure_ascii=False, indent=2))
+    old, sources, original, collections, group = _previous(scene)
+    record = bpy.data.texts["AssetStudio.json"] if old else bpy.data.texts.new("AssetStudio.json")
+    record.clear()
+    record.write(json.dumps(design, ensure_ascii=False, indent=2))
     bpy.context.scene["assetstudio_master"] = design["master"]
     images = {}
-    materials = {k: _finish(folder, r, images) for k, r in scene["materials"].items()}
-    group = _controls(bool(design.get("surfaceProfile")))
-    collections = {}
+    available = {material["assetstudio_finish"]: material for material in bpy.data.materials if "assetstudio_finish" in material}
+    materials = {}
+    for key, finish in scene["materials"].items():
+        tag = _identity(finish)
+        material = available.get(tag)
+        if material is None:
+            material = _finish(folder, finish, images)
+            material["assetstudio_finish"] = tag
+        materials[key] = material
+    if not group:
+        group = _controls(bool(design.get("surfaceProfile")))
     objects = {}
+    reused = []
     for cid, row in scene["components"].items():
         name = row["module"]
         if name not in collections:
@@ -257,14 +336,38 @@ def _build(folder, scene):
         instances = {}
         with np.load(folder / row["data"], allow_pickle=False) as archive:
             data = {k: archive[k] for k in archive.files}
+        retain = cid in scene.get("reuse", ())
+        slots = [materials[k] for k in row["slots"]]
         for copy_index, copy in enumerate(row["copies"]):
             offset = tuple(round(v, 7) for v in copy["offset"])
             if offset not in instances:
-                instances[offset] = _mesh(cid, data, [materials[k] for k in row["slots"]], offset)
-            obj = bpy.data.objects.new(copy["name"], instances[offset])
+                if not retain:
+                    mesh = _mesh(cid, data, slots, offset)
+                else:
+                    mesh = _source_mesh(sources[cid], data, offset)
+                    if len(mesh.materials) != len(slots):
+                        raise ValueError("Native material binding does not match the prototype")
+                    for index, material in enumerate(slots):
+                        mesh.materials[index] = material
+                    reused.append({"prototype": cid, "offset": offset})
+                instances[offset] = mesh
+            obj = original.pop(copy["name"], None)
+            if obj is None:
+                obj = bpy.data.objects.new(copy["name"], instances[offset])
+                collections[name].objects.link(obj)
+                mod = obj.modifiers.new("Solid controls", "NODES")
+            else:
+                if obj["prototype"] != cid:
+                    raise ValueError("A native instance changed prototype")
+                obj.data = instances[offset]
+                collection, = obj.users_collection
+                if collection != collections[name]:
+                    collection.objects.unlink(obj)
+                    collections[name].objects.link(obj)
+                mod, = obj.modifiers
             objects[copy["name"]] = obj
-            collections[name].objects.link(obj)
             obj["prototype"] = cid
+            obj["assetstudio_instance"] = copy["name"]
             sx, sy, sz = copy["scale"]
             obj.matrix_world = (
                 Matrix.Translation(Vector(_xyz(copy["pivot"])))
@@ -273,11 +376,10 @@ def _build(folder, scene):
                 @ Matrix.Rotation(-math.radians(copy.get("roll", 0)), 4, "Y")
                 @ Matrix.Diagonal((sx, sz, sy, 1))
             )
-            mod = obj.modifiers.new("Solid controls", "NODES")
             mod.node_group = group
             if "tint" in data:
                 key = "as_tint_" + str(copy_index)
-                field = obj.data.attributes.new(key, "FLOAT_COLOR", "CORNER")
+                field = obj.data.attributes.get(key) or obj.data.attributes.new(key, "FLOAT_COLOR", "CORNER")
                 color = np.ones((len(field.data), 4), np.float32)
                 color[:, :3] = data["tint"][copy_index]
                 field.data.foreach_set("color", color.ravel())
@@ -286,6 +388,16 @@ def _build(folder, scene):
                     mod.properties.inputs[socket]["value"] = key
                 else:
                     mod[socket] = key
+    if old:
+        for obj in original.values():
+            bpy.data.objects.remove(obj, do_unlink=True)
+        for collection in (bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.node_groups):
+            for block in list(collection):
+                if block.users == 0:
+                    collection.remove(block)
+        bpy.context.scene["assetstudio_snapshot"] = json.dumps({
+            "projectSha256": scene["projectSha256"], "master": old["master"], "retainedMeshes": reused,
+        }, ensure_ascii=False)
     bpy.context.view_layer.update()
     for name, spec in design.get("joints", {}).items():
         obj = objects.get(name)
@@ -307,8 +419,15 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = json.loads(src.read_bytes())
     if scene.get("project"):
+        digest = hashlib.sha256()
+        with Path(scene["project"]).open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+        if digest.hexdigest() != scene["projectSha256"]:
+            raise ValueError("Native source changed before opening")
         if "FINISHED" not in bpy.ops.wm.open_mainfile(filepath=scene["project"], load_ui=False, use_scripts=False):
             raise ValueError("cannot open high-poly project")
+    if "licence" in scene:
         bpy.context.scene["assetstudio_licence"] = json.dumps(scene["licence"], ensure_ascii=False)
     elif scene.get("import"):
         if "FINISHED" not in bpy.ops.import_scene.gltf(filepath=scene["import"]):

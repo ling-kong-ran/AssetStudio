@@ -3180,7 +3180,6 @@
   "{from_}–{to} 秒 · {goal}": "{from_}–{to} s · {goal}",
   "{id} 四视图对照": "Porównanie czterech widoków części {id}",
   "{id} 的 {view} 视图需要修正：{what}": "Popraw widok {view} części {id}. {what}",
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": "Cztery widoki części {id} to rzuty niezależnego szkicu w jednakowej skali. Szkic nie jest używany do modelowania.",
   "{id} 的斜视角由上一版三个正交轮廓推算，仅作为相机参照。": "Widok ukośny części {id} oszacowano na podstawie trzech poprzednich rzutów prostokątnych. Służy tylko do ustawienia kamery.",
   "{id} 的相机参考中，黄色区域是另外两个正交视图允许的最大外形。": "Na obrazie pomocniczym kamery dla {id} żółty obszar pokazuje maksymalny obrys dozwolony przez dwa pozostałe rzuty prostokątne.",
   "{id} 的补充投影 · {camera}": "Dodatkowy rzut części {id} · {camera}",
@@ -3455,5 +3454,12 @@
   "部件 {id} 的装配检查未完成，请重试": "Nie ukończono sprawdzania dopasowania części {id}. Spróbuj ponownie.",
   "当前组件版本已改变，无法试合成": "Wersja elementu się zmieniła. Podgląd całości jest niedostępny.",
   "确认此组件": "Zatwierdź element",
-  "还不能试合成，缺少组件：{names}": "Brakujące elementy potrzebne do podglądu: {names}"
+  "还不能试合成，缺少组件：{names}": "Brakujące elementy potrzebne do podglądu: {names}",
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": "Ponownie wykonano rzut {id} z zapisanego szkicu 3D. Rysunek czeka na weryfikację.",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": "Wykonano cztery rzuty części {id} i zapisano edytowalny szkic 3D.",
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": "Nie udało się ponownie wykonać rzutu szkicu {id}. Model projektowy poprawi szkic. {why}",
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": "Model {id} o wysokiej szczegółowości korzysta z operacji zatwierdzonego szkicu. Gotowy model zostanie osobno wyrenderowany i sprawdzony.",
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": "Zmieniono tylko położenie. Liczba przesuniętych instancji: {n}. Zachowano wymiary i zatwierdzone rysunki.",
+  "局部摆放校验失败，保留原位置。{why}": "Weryfikacja lokalnego rozmieszczenia nie powiodła się. Zachowano pierwotne położenie. {why}",
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": "Brak szkicu rzutu części {id}, szkic został zmieniony lub nie pasuje do rysunku. Utwórz ponownie cztery widoki tej części."
 }

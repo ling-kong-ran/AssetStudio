@@ -3040,7 +3040,6 @@
   "{from_}–{to} 秒 · {goal}": "{from_}–{to} s · {goal}",
   "{id} 四视图对照": "Four-view comparison for {id}",
   "{id} 的 {view} 视图需要修正：{what}": "The {view} view of {id} needs correction. {what}",
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": "The four views of {id} were projected at the same scale from an independent draft. The draft is discarded before modelling.",
   "{id} 的斜视角由上一版三个正交轮廓推算，仅作为相机参照。": "The oblique view of {id} is estimated from the three previous orthographic outlines. It serves only as a camera guide.",
   "{id} 的相机参考中，黄色区域是另外两个正交视图允许的最大外形。": "The yellow region in the camera guide for {id} is the largest outline consistent with the other two orthographic views.",
   "{id} 的补充投影 · {camera}": "{camera} · Additional projection of {id}",
@@ -3309,5 +3308,12 @@
   "部件 {id} 的装配检查未完成，请重试": "The fit check for component {id} did not finish. Try again.",
   "当前组件版本已改变，无法试合成": "This component version is no longer available for a composite preview.",
   "确认此组件": "Approve component",
-  "还不能试合成，缺少组件：{names}": "Composite preview needs these components: {names}"
+  "还不能试合成，缺少组件：{names}": "Composite preview needs these components: {names}",
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": "Reprojected {id} from its saved 3D draft. Drawing review is pending.",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": "Projected all four views of {id} and saved its editable 3D draft.",
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": "Could not reproject the draft for {id}. The designer will revise it. {why}",
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": "The high-poly model of {id} uses the approved draft’s modelling operations. The finished model will be rendered and reviewed separately.",
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": "Only positions changed. Instances moved: {n}. Dimensions and approved drawings were preserved.",
+  "局部摆放校验失败，保留原位置。{why}": "The local placement check failed. Original positions were kept. {why}",
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": "The projection draft for part {id} is missing, changed or does not match its drawing. Redo this part’s four views."
 }

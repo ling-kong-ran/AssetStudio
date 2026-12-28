@@ -101,6 +101,53 @@ def _publish(path, data):
         raise _failure()
 
 
+def _edit_project(state, store, design):
+    """Resolve the chosen revision, not the most recently exported project with the same model name."""
+    if state.get("inputKind") != "edit" or not state.get("sourceAssetId"):
+        return None
+    from ... import model_masters
+    from . import assemble
+
+    pair = model_masters.lookup(store, state["sourceAssetId"], verify=True)
+    if not pair or not pair["version"]:
+        # An imported GLB has no original operation-to-mesh bindings.
+        return None
+    digest = pair["masterId"][4:]
+    root = source_root(store, digest)
+    manifest = root / (pair["version"] + ".json")
+    if manifest.is_symlink() or not manifest.resolve().is_relative_to(root.resolve()):
+        raise _failure()
+    master = {**pair, "path": pair["previewPath"], "sha256": digest, "previewSha256": digest,
+              "recipePath": str(manifest), "recipeSha256": pair["version"]}
+    bundle = load_recipe(master, Path(master["path"]))
+    if not bundle or bundle.get("schema") != 2 or set(bundle["recipes"]) != set(state["order"]):
+        raise _failure()
+    # The editor captures every pre-edit GLB, including parts that require a replacement drawing.
+    keep = []
+    mesh = ("geometrySha256", "solids", "size", "density", "tileSize", "constructionVersion", "resolutions")
+    redraws = state.get("editBaselines") or {}
+    for cid, recipe in bundle["recipes"].items():
+        original = redraws[cid] if cid in redraws else (state.get("sheets") or {}).get(cid)
+        if (not isinstance(original, dict) or original.get("componentId") != cid or not recipe.get("prototypeSha256")
+                or original.get("baseline") != recipe["prototypeSha256"]):
+            raise _failure()
+        # The mesh includes UVs, operation masks and profile derivatives. Colour, optics and
+        # texture pages are rebound separately and never determine the mesh's identity.
+        before, after = bundle["components"][cid], design["components"][cid]
+        # Without a separate pivot the mesh always has zero local offset. A moved copy
+        # needs a new world matrix and contact colours, not a rebuilt mesh.
+        same_origin = all(before.get(k) == after.get(k) for k in ("joint", "placements")) or all(
+            assemble._placement_pivot(comp, p) is None for comp in (before, after) for p in comp["placements"]
+        )
+        if (recipe.get("geometrySha256")
+                and all(recipe.get(k) == design["recipes"][cid].get(k) for k in mesh)
+                and same_origin
+                and bool(bundle.get("surfaceProfile")) == bool(design.get("surfaceProfile"))):
+            keep.append(cid)
+    return {"project": pair["engineeringPath"], "projectSha256": pair["engineeringSha256"],
+            "previousMaster": digest, "previousIdentity": bundle["identity"], "reuse": keep}
+
+
 def archive(state, store, source, digest, check=lambda: None, *, version=None):
     """Keep the recipe beside the catalogue, independent of workflow retention.
 
@@ -181,6 +228,7 @@ def archive(state, store, source, digest, check=lambda: None, *, version=None):
         if profile:
             design["surfaceProfile"] = profile
         identity = sha256(material_source._json(design)).hexdigest()
+        snapshot = _edit_project(state, store, design)
         for old in candidates:
             if file_digest(old) != old.stem:
                 raise _failure()
@@ -192,7 +240,9 @@ def archive(state, store, source, digest, check=lambda: None, *, version=None):
                     "recipeSha256": old.stem,
                     **material_source.verify(root, previous["sourceAssets"]),
                 }
-        assets = engineering.publish(store, root, source, design, check)
+        assets = engineering.publish(store, root, source, design, check, **({"snapshot": snapshot} if snapshot else {}))
+        if snapshot and snapshot != _edit_project(state, store, design):
+            raise _failure()
         data = material_source._json({**design, "sourceAssets": assets, "identity": identity})
         key = sha256(data).hexdigest()
         path = root / (key + ".json")

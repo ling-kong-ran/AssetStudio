@@ -25,8 +25,9 @@ DRAWING_CHOICE = (
     '"drawingMethod" selects the source of the independent four-view reference. '
     '"picture" asks the image channel for a drawing from the references. '
     '"projection" uses a separate designer to specify local solids, paths, cutouts and surface colours without image generation. '
-    'The review cameras project that temporary design at the declared dimensions. Its designer can also request '
-    'additional cameras for occluded features. Only the drawings are passed to construction. '
+    'The review cameras project that design at the declared dimensions. Its designer can also request '
+    'additional cameras for occluded features. Approved operations can be edited for construction; '
+    'the finished mesh and materials are rendered and checked separately. '
     'This method shows geometry and colour, without painted textures or lighting effects. '
     'Both methods require a review of all four views before modelling.'
 )
@@ -167,7 +168,8 @@ class Sheet(TypedDict, total=False):
     feedback: str | None
     redrawViews: list[str]           # camera-only correction from this draft's own checklist
     drawingMethod: Literal["picture", "projection"]  # actual source of the current drawing
-    draftSha256: str              # only a digest survives, so a draft cannot stand in for the finished model
+    draftSha256: str              # fingerprint of the transient projection mesh, never an accepted model
+    draftSource: dict[str, str]   # editable operations, bound to this component and the exact reference board
     extraViews: dict[str, dict[str, str]]  # explicitly selected supplementary projection files and SHA-256
     oppositeViews: dict[str, dict[str, Any]]  # paired silhouette and enclosed-background measurements
     chooseMethod: bool             # a refused checkpoint predates source selection
@@ -233,6 +235,7 @@ class Model3DState(TypedDict, total=False):
     planFeedback: str | None         # what a person wants changed in the plan
     planRound: int
     sheets: Annotated[dict[str, Sheet], replace_sheets]
+    projectionSeeds: dict[str, Sheet]  # prior references available for reprojection, never approvals for the new size
     editBaselines: dict[str, Sheet]  # pre-edit sheets of the parts needing a separate target drawing
     redraw: list[str]                # component ids to draw (again)
     manifestPath: str | None         # contracts/manifest.json
@@ -299,6 +302,7 @@ class SheetState(TypedDict, total=False):
     pictures: list[dict[str, Any]]
     prompt: str
     sheet: Sheet
+    projectionSeed: Sheet            # a checked drawing of the same part before a change in dimensions
     before: Sheet                    # existing component's pre-edit views, distinct from the drawing of the target
     missingChannel: bool              # a user retried the preflight with no image generator available
     design: dict[str, Any]         # shared style and only the assigned finishes

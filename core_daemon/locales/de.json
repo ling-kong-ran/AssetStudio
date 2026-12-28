@@ -3076,7 +3076,6 @@
   "{from_}–{to} 秒 · {goal}": "{from_}–{to} s · {goal}",
   "{id} 四视图对照": "Vier Ansichten von {id} vergleichen",
   "{id} 的 {view} 视图需要修正：{what}": "Ansicht {view} von {id} korrigieren. {what}",
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": "Die vier Ansichten von {id} sind maßstäbliche Projektionen eines separaten Entwurfs. Er wird nicht ins Modell übernommen.",
   "{id} 的斜视角由上一版三个正交轮廓推算，仅作为相机参照。": "Die Schrägansicht von {id} wurde aus den drei vorherigen orthogonalen Umrissen berechnet und dient nur als Kamerareferenz.",
   "{id} 的相机参考中，黄色区域是另外两个正交视图允许的最大外形。": "In der Kamerareferenz von {id} zeigt Gelb den maximalen Umriss, den die beiden anderen orthogonalen Ansichten zulassen.",
   "{id} 的补充投影 · {camera}": "Zusatzprojektion von {id} · {camera}",
@@ -3345,5 +3344,12 @@
   "部件 {id} 的装配检查未完成，请重试": "Die Passungsprüfung für Bauteil {id} wurde nicht abgeschlossen. Bitte erneut versuchen.",
   "当前组件版本已改变，无法试合成": "Keine Gesamtvorschau für die geänderte Komponentenversion möglich.",
   "确认此组件": "Komponente freigeben",
-  "还不能试合成，缺少组件：{names}": "Fehlende Komponenten für die Gesamtvorschau: {names}"
+  "还不能试合成，缺少组件：{names}": "Fehlende Komponenten für die Gesamtvorschau: {names}",
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": "{id} wurde aus dem gespeicherten 3D-Entwurf neu projiziert. Die Zeichnungsprüfung steht aus.",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": "Die vier Ansichten von {id} wurden projiziert und der bearbeitbare 3D-Entwurf gespeichert.",
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": "Der Entwurf von {id} lässt sich nicht neu projizieren. Das Entwurfsmodell korrigiert ihn. {why}",
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": "Das hochauflösende Modell von {id} übernimmt die Modellierschritte des genehmigten Entwurfs. Das fertige Modell wird separat gerendert und geprüft.",
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": "Nur Positionen wurden angepasst. Verschobene Instanzen: {n}. Maße und genehmigte Zeichnungen bleiben erhalten.",
+  "局部摆放校验失败，保留原位置。{why}": "Die lokale Platzierung konnte nicht bestätigt werden. Die ursprünglichen Positionen bleiben erhalten. {why}",
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": "Der Projektionsentwurf von Teil {id} fehlt, wurde geändert oder passt nicht zur Zeichnung. Erstellen Sie die vier Ansichten dieses Teils neu."
 }

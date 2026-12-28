@@ -37,6 +37,28 @@ def _fixture():
     return parts, camera, mask.astype(bool)
 
 
+def test_registered_views_allow_only_measured_translations_with_sizes_and_joint_unchanged():
+    parts, camera, _ = _fixture()
+    place = parts["sign"]["placements"][0]
+    place["centerYUp"][0] += .14
+    place["sizeYUp"][2] += .000000001
+    before = deepcopy(parts)
+    rows = bo.part_deviations(camera, bo.placements_of({"components": parts}))
+    assert bo.deviation_issues(rows)
+    corrected = fit.translate_outliers(parts, 4.5, camera, rows)
+    assert corrected and parts == before
+    for key in parts.keys() - {"sign"}:
+        assert corrected[key] == parts[key]
+    adjusted = corrected["sign"]["placements"][0]
+    assert adjusted["sizeYUp"] == place["sizeYUp"]
+    assert not bo.deviation_issues(bo.part_deviations(camera, [adjusted]))
+    assert abs(constraints.signed_gap(adjusted, corrected["bar"]["placements"][0])) < .001
+    for flag in ("hidden", "visibleOnly"):
+        assert fit.translate_outliers(parts, 4.5, camera, [{**row, flag: True} for row in rows]) is None
+    place["pivotYUp"] = [0, 0, 0]
+    assert fit.translate_outliers(parts, 4.5, camera, rows) is None
+
+
 def test_mounted_prototype_shares_scale_only_between_equal_copies():
     parts, camera, mask = _fixture()
     item = parts["left"]

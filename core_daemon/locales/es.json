@@ -3128,7 +3128,6 @@
   "{from_}–{to} 秒 · {goal}": "{from_}–{to} s · {goal}",
   "{id} 四视图对照": "Comparación de las cuatro vistas de {id}",
   "{id} 的 {view} 视图需要修正：{what}": "Corrige la vista {view} de {id}. {what}",
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": "Las cuatro vistas de {id} son proyecciones a escala de un boceto independiente que no interviene en el modelado.",
   "{id} 的斜视角由上一版三个正交轮廓推算，仅作为相机参照。": "La vista oblicua de {id} se estimó con los tres perfiles ortogonales anteriores y solo sirve para orientar la cámara.",
   "{id} 的相机参考中，黄色区域是另外两个正交视图允许的最大外形。": "En la guía de cámara de {id}, la zona amarilla muestra el contorno máximo admitido por las otras dos vistas ortogonales.",
   "{id} 的补充投影 · {camera}": "Proyección adicional de {id} · {camera}",
@@ -3400,5 +3399,12 @@
   "部件 {id} 的装配检查未完成，请重试": "No se completó la comprobación de ajuste de la pieza {id}. Inténtalo de nuevo.",
   "当前组件版本已改变，无法试合成": "Cambió la versión del componente. No se puede previsualizar la composición.",
   "确认此组件": "Aprobar componente",
-  "还不能试合成，缺少组件：{names}": "Faltan componentes para previsualizar la composición: {names}"
+  "还不能试合成，缺少组件：{names}": "Faltan componentes para previsualizar la composición: {names}",
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": "Se ha vuelto a proyectar {id} a partir del borrador 3D guardado. El plano está pendiente de revisión.",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": "Se proyectaron las cuatro vistas de {id} y se guardó el borrador 3D editable.",
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": "No se pudo volver a proyectar el borrador de {id}. El modelo de diseño lo corregirá. {why}",
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": "El modelo de alta resolución de {id} reutiliza las operaciones del borrador aprobado. El modelo final se renderizará y revisará por separado.",
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": "Solo se ajustaron posiciones. Instancias desplazadas: {n}. Se conservaron las dimensiones y los planos aprobados.",
+  "局部摆放校验失败，保留原位置。{why}": "Falló la comprobación de la colocación local. Se conservaron las posiciones originales. {why}",
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": "Falta el borrador de proyección de la pieza {id}, se ha modificado o no coincide con el plano. Vuelve a crear las cuatro vistas de esta pieza."
 }

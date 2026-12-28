@@ -356,6 +356,76 @@ def blueprint_state(tmp_path):
             "conceptPath": str(tmp_path / "c.png")}
 
 
+def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval(store, concept, monkeypatch):
+    import json
+
+    from core_daemon.workflow.model3d import drawing_draft, module_build, plan
+
+    comp = component(drawingMethod="projection", material="stone")
+    palette = {"stone": ["737373", .4, .2]}
+    solids = [["box", "stone", 0, 0, 0, 100, 100, 100]]
+    approved = {**CHECKLIST, "details": [dict(d, status="yes", note="confirmed") for d in CHECKLIST["details"]],
+                "copies": {**CHECKLIST["copies"], "back": 1},
+                "cameras": {**camera_checks(), "back": {"status": "yes", "note": "confirmed"}}}
+    cli = install_cli(monkeypatch, [answer({"solids": solids, "extraViews": ["back"]}), answer(approved),
+                                    answer(approved)])
+    shared = {"components": {"tower": comp}, "order": ["tower"], "conceptPath": concept,
+              "modulePlan": {"style": "unpolished", "palette": palette}, "prompt": "not painted"}
+    with drawing(store):
+        child = sheets.sheet_children(shared)[0]["input"]
+        child.update(sheets.draw(child))
+        child.update(sheets.sheetcheck(child))
+        child.update(sheets.blueprint(child))
+        child.update(sheets.apply_blueprint(child, sheets.judge_blueprint(child)))
+        old = child["sheet"]
+        assert sheets.verified(old, comp)
+        shared["sheets"] = {"tower": old}
+        updated = {**comp, "placements": [dict(comp["placements"][0], sizeYUp=[1.25, 1., 1.])]}
+        changed, _ = plan.invalidated(shared, {"tower": updated}, shared["modulePlan"])
+        assert set(changed) == {"tower"}
+        revision = {**shared, "components": {"tower": updated}, "sheets": {},
+                    "projectionSeeds": sheets.projection_seeds(shared, changed)}
+        revision = json.loads(json.dumps(revision))
+        assert sheets.pending_sheets(revision) == ["tower"]
+        for incompatible in (dict(revision, prompt="different requirement"),
+                             dict(revision, components={"tower": dict(updated, description="changed")})):
+            assert "projectionSeed" not in sheets.sheet_children(incompatible)[0]["input"]
+        job = sheets.sheet_children(revision)[0]["input"]
+        assert job["projectionSeed"]["sha256"] == old["sha256"] and not job["sheet"]
+        job.update(sheets.draw(job))
+        sheet = job["sheet"]
+        assert sheet["check"]["ok"] and len(cli.calls) == 2
+        assert sheet["sha256"] != old["sha256"] and sheet["binding"] != old["binding"]
+        assert set(sheet["extraViews"]) == {"back"}
+        assert not sheets.verified(sheet, updated) and not sheet.get("verdict")
+        with pytest.raises(Problem):
+            sheets.apply_blueprint(job, {"action": "approve"})
+        job.update(sheets.sheetcheck(job))
+        job.update(sheets.blueprint(job))
+        job.update(sheets.apply_blueprint(job, sheets.judge_blueprint(job)))
+        assert len(cli.calls) == 3 and sheets.accepted(job["sheet"], updated, sheets._source(revision))
+        assert drawing_draft.read(old, "tower")["size"] == SIZE
+        assert drawing_draft.read(job["sheet"], "tower")["size"] == [1.25, 1., 1.]
+        batch = dict(revision, members={"tower": job}, design=shared["modulePlan"])
+        drawings = module_build._drawing_sources(batch, ["tower"], {})
+        assert drawings == {"tower": solids}
+        assert not module_build._drawing_sources(batch, ["tower"], {"tower": solids})
+        for patch in ({}, {"edit": {"0": {"cx": 2}}}):
+            made = module_build._validate_answer({"drawingPatches": {"tower": patch}}, batch,
+                                                 ["tower"], {}, drawings)["tower"]
+            assert made["drawingSourceSha256"] == sheet["draftSource"]["sha256"]
+            assert made["solids"][0][2] == (2 if patch else 0)
+        for bad in ({"drawingPatches": {"other": {}}}, {"drawingPatches": {"tower": {}}, "members": drawings}):
+            with pytest.raises(ValueError, match="drawingPatches"):
+                module_build._validate_answer(bad, batch, ["tower"], {}, drawings)
+        assert drawings == {"tower": [["box", "stone", 0, 0, 0, 100, 100, 100]]}
+        with pytest.raises(Problem, match="投影草稿"):
+            drawing_draft.read(dict(sheet, draftSource=old["draftSource"]), "tower")
+        Path(sheet["draftSource"]["path"]).write_text("{}", encoding="utf8")
+        with pytest.raises(Problem, match="投影草稿"):
+            module_build._drawing_sources(batch, ["tower"], {})
+
+
 @pytest.mark.parametrize("extra", [[], ["underside", "reverse"], ["back", "left", "bottom"]])
 def test_projection_draws_one_independent_design_in_all_cameras_before_construction(store, concept, monkeypatch, tmp_path, extra):
     from joint_fixtures import box, write_glb

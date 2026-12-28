@@ -1,4 +1,4 @@
-"""A separate technical drawing task. Its transient geometry is never a build input or an asset."""
+"""Editable drawing operations. The temporary projection mesh is never a deliverable."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ... import ai, component_sheets, quality_render, solid_model, solid_surfaces
+from ... import ai, component_sheets, quality_render, shared_files, solid_model, solid_surfaces
 from ...i18n import tr
 from ...store import Problem, file_digest
 from .. import gates, inputs
@@ -116,16 +116,54 @@ def _project(ctx, raw, size, palette, path: Path, *, only_extra=False) -> dict:
     return {**({} if only_extra else {"draftSha256": digest}), **({"extraViews": images} if images else {})}
 
 
-def draw(ctx, files, prompt, size, palette, path, check, requested=(), *, only_extra=False):
-    """One design answer instead of the picture call. Never render a construction or an edited result here."""
+def _save(path, raw, size, palette, evidence, owner):
+    """Commit the operations beside their own completed board, never the temporary GLB."""
+    source = path.with_name("projection.json")
+    recipe = {
+        **owner, "constructionVersion": solid_model.CONSTRUCTION_VERSION, "size": size,
+        "solids": raw["solids"], "palette": palette if palette is not None else raw["palette"],
+        "sheetSha256": evidence["sha256"], "draftSha256": evidence["draftSha256"],
+    }
+    shared_files.write_text(source, json.dumps(recipe, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+    return {"path": str(source), "sha256": file_digest(source)}
+
+
+def read(sheet, cid):
+    """Validate the sidecar against the exact component, revision and projected board before use."""
+    try:
+        source = sheet["draftSource"]
+        path = Path(source["path"])
+        if (sheet["componentId"] != cid or sheet["drawingMethod"] != "projection"
+                or path.resolve() != Path(sheet["path"]).resolve().with_name("projection.json")):
+            raise ValueError("source")
+        data = shared_files.read_text(path)
+        if hashlib.sha256(data.encode()).hexdigest() != source["sha256"]:
+            raise ValueError("SHA-256")
+        recipe = json.loads(data)
+        if (not isinstance(recipe, dict) or recipe["componentId"] != cid or recipe["binding"] != sheet["binding"]
+                or recipe["draftSha256"] != sheet["draftSha256"] or recipe["sheetSha256"] != sheet["sha256"]
+                or not isinstance(recipe["solids"], list) or not recipe["solids"]
+                or not isinstance(recipe["palette"], dict) or not recipe["intent"]
+                or not isinstance(recipe["size"], list) or len(recipe["size"]) != 3
+                or type(recipe["constructionVersion"]) is not int
+                or recipe["constructionVersion"] != solid_model.CONSTRUCTION_VERSION):
+            raise ValueError("projection")
+        return recipe
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Problem(422, tr("部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图", id=cid),
+                      code="WORKFLOW_DRAFT_CHANGED") from exc
+
+
+def draw(ctx, files, prompt, size, palette, path, check, requested=(), *, owner, only_extra=False, seed=None, resize=False):
+    """Project compatible operations locally. The resulting board still needs both review gates."""
     fields = {"solids": {"type": "array", "items": {"type": "array"}, "minItems": 1}}
     if palette is None:
         fields["palette"] = {"type": "object"}
-        output = ('Return {"solids":[solid,...],"palette":{"finish_id":["rrggbb",roughness01,metallic01]}}. '
+        output = ('Full design format: {"solids":[solid,...],"palette":{"finish_id":["rrggbb",roughness01,metallic01]}}. '
                   'The surface format uses one byte per finish with 0 reserved. It holds 1 to 255 entries. '
                   'Finish keys have up to 47 lowercase letters, numbers or underscores, starting with a letter.')
     else:
-        output = 'Return {"solids":[solid,...]}. Finish keys are from the assigned palette.'
+        output = 'Full design format: {"solids":[solid,...]}. Finish keys are from the assigned palette.'
     required = list(fields)
     if requested:
         required.append("extraViews")
@@ -140,7 +178,7 @@ def draw(ctx, files, prompt, size, palette, path, check, requested=(), *, only_e
         )
     fields["extraViews"] = {"type": "array", "items": {"type": "string", "enum": list(sheet_camera.EXTRA)}, "uniqueItems": True}
     instruction = f"""Design the independent reference drawing for ONE instance of the assigned part in its local axes.
-The resulting sheet is inspected against the request and references. The builder receives the approved drawing only.
+The sheet is inspected against the request and references. Its operations can be edited after approval.
 {cameras} Declared local width, height and depth in metres: {size}.
 The projection shows surface colour, geometry and neutral shading, without applied textures or environment reflections.
 {output} If details require other viewing directions, the optional "extraViews" list adds named orthographic
@@ -158,12 +196,65 @@ Only JSON data is used. The part is called a member in the solid format below.
             if only_extra and set(raw["extraViews"]) != set(requested):
                 raise ValueError(f"Only these extraViews were requested: {list(requested)}")
             evidence = _project(ctx, raw, size, palette, path, only_extra=only_extra)
-            return evidence if only_extra else {**check(path), **evidence}
+            if only_extra:
+                return evidence
+            result = {**check(path), **evidence}
+            result["draftSource"] = _save(path, raw, size, palette, result, owner)
+            return result
         except (KeyError, IndexError, TypeError, OverflowError, np.linalg.LinAlgError) as exc:
             raise ValueError(f"Cannot project this drawing: {exc}") from exc
         except OSError as exc:
             raise Problem(500, tr("无法写出投影图纸：{error}", error=exc), code="WORKFLOW_DRAW_FAILED") from exc
 
-    return ai.ask(ctx, instruction, render, files=files, agent=True, schema={
-        "type": "object", "properties": fields, "required": required, "additionalProperties": False,
-    }).value
+    if seed is not None and (resize or only_extra):
+        raw = {"solids": seed["solids"], "extraViews": list(requested)}
+        if palette is None:
+            raw["palette"] = seed["palette"]
+        try:
+            result = render(raw)
+        except ValueError as exc:
+            # Size-dependent bends, intersections and tessellation can invalidate just one operation.
+            ctx.log(tr("{id} 的草稿重投影失败，交给设计模型修正。{why}", id=owner["componentId"], why=str(exc)),
+                    level="notice")
+            instruction += "\nReprojection at the requested dimensions failed: " + str(exc)
+        else:
+            ctx.log(tr("{id} 已复用三维草稿重新投影，等待图纸复核。", id=owner["componentId"]))
+            return result
+
+    def repair(original, why):
+        return (instruction + "\n" + module_build.PATCH_FIELDS
+                + '\nThe prior drawing operations below are indexed from zero. Return {"patch":{...}} to change '
+                  'operations. Unnamed operations and required camera names are retained. A full design is also accepted. '
+                  'For a patch, omitted extraViews retain all required cameras. '
+                + ('Omit palette to retain it. ' if palette is None else 'Use only the assigned palette. ')
+                + json.dumps({"issue": why, "previous": dict(enumerate(original["solids"])),
+                              "size": original.get("size", size), "palette": original.get("palette", palette),
+                              "extraViews": original.get("extraViews", list(requested))},
+                             ensure_ascii=False, separators=(",", ":")))
+
+    def validate(raw, base=None):
+        if isinstance(raw, dict) and "patch" in raw:
+            if base is None or set(raw) - {"patch", "extraViews", "palette"} or ("palette" in raw and palette is not None):
+                raise ValueError("A patch requires an existing drawing. Supply either patch or solids.")
+            raw = {**raw, "solids": module_build._changes(base["solids"], raw["patch"])}
+            del raw["patch"]
+            if palette is None and "palette" not in raw:
+                raw["palette"] = base["palette"]
+            if "extraViews" not in raw:
+                raw["extraViews"] = list(dict.fromkeys([*requested, *sheet_camera.extra_angles(base.get("extraViews", []))]))
+        try:
+            return render(raw)
+        except ValueError as exc:
+            if (not isinstance(raw, dict) or not isinstance(raw.get("solids"), list) or not raw["solids"]
+                    or (palette is None and not isinstance(raw.get("palette"), dict))):
+                raise
+            raise ai.Repair(str(exc), repair(raw, str(exc)), lambda corrected: validate(corrected, raw)) from exc
+
+    schema = {"type": "object", "properties": fields, "required": required, "additionalProperties": False}
+    question = instruction
+    if seed is not None:
+        question = repair(seed, "Use the current assignment and review findings.")
+        fields["patch"] = {"type": "object"}
+        schema.pop("required")
+        schema["oneOf"] = [{"required": required}, {"required": ["patch"]}]
+    return ai.ask(ctx, question, lambda raw: validate(raw, seed), files=files, agent=True, schema=schema).value

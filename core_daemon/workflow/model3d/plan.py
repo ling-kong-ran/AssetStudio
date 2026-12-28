@@ -1678,6 +1678,8 @@ def split(state: State) -> dict[str, Any]:
             part.update(backend=previous["backend"], backendChoice=previous["backendChoice"])
         elif not part.get("backend"):
             part.update(backend=None, backendChoice=None)
+    from . import sheets
+
     components = {p["id"]: p for p in parts}
     drawings, discard = invalidated(state, components, design)
     for cid in drawings:
@@ -1697,6 +1699,7 @@ def split(state: State) -> dict[str, Any]:
         "partLimit": state.get("partLimit") if correcting else most if len(parts) == most else None,
         "planNotes": plan["notes"], "planFeedback": None, "planRound": int(state.get("planRound") or 0) + 1,
         "redraw": list(drawings), "sheets": {**removed, **drawings}, "built": {**removed, **discard},
+        "projectionSeeds": sheets.projection_seeds(state, drawings),
         "workQueue": {}, "viewBatch": [], "viewRetries": {},
         "manifestPath": None, "camera": {}, "blockout": {}, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {},
     }

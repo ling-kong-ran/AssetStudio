@@ -742,11 +742,14 @@ def review_blockout(state: dict[str, Any]) -> InterruptRequest | None:
                                  "geometry": h.get("geometry"), "version": h["foreground"]["version"],
                                  **({"cameraFit": stage} if stage else {})})
     scope = foreground.get("measurement") if foreground else None
+    summary = tr("轮廓重合度 {iou}，发现 {n} 处偏差", iou=percentage(b["iou"]) if b.get("iou") is not None else "—",
+                 n=len(b.get("issues") or []))
+    if moved := (b.get("layout") or {}).get("previousCentres"):
+        summary += " · " + tr("仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。", n=len(moved))
     return {
         "kind": "gallery_review", "title": tr("粗模和概念图的比例对得上吗"),
         "personOnly": corrected or (required and (bool(b.get("maskError")) or _failures(state) >= 3)),
-        "summary": tr("轮廓重合度 {iou}，发现 {n} 处偏差", iou=percentage(b["iou"]) if b.get("iou") is not None else "—",
-                      n=len(b.get("issues") or [])),
+        "summary": summary,
         "items": items,
         "options": [*([{"action": "review", "label": tr("重新测量"), "style": "secondary"}] if foreground else []),
                     *([] if required else [{"action": "approve", "label": tr("继续"), "style": "primary"}]),

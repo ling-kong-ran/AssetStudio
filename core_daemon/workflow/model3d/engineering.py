@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ... import blender, component_assembly, glb_file, solid_surfaces
+from ... import blender, component_assembly, glb_file, solid_surfaces, storage
 from ...i18n import tr
 from ...store import file_digest
 from . import assemble, master_source, material_source, module_lods
@@ -180,7 +180,7 @@ def _source_corners(shells, palette, placements, layers):
     return tint.reshape(len(placements), offset * 4, 3)
 
 
-def _arrays(recipe, path, placements=None, layers=None):
+def _arrays(recipe, path, placements=None, layers=None, *, reuse=False):
     shells = module_lods.detail_shells(recipe)
     palette = solid_surfaces.validate_palette(recipe["palette"])
     fields = []
@@ -190,6 +190,17 @@ def _arrays(recipe, path, placements=None, layers=None):
     offset = 0
     td = recipe["density"] / recipe.get("tileSize", 256)
     names = sorted({key for s in shells for key in s.finishes})
+    slots = {key: material_source.material_key(palette[key]) for key in names}
+    points = np.vstack([s.points for s in shells])
+    low, high = points.min(0), points.max(0)
+    centre = (low + high) * 0.5
+    extra = {}
+    if layers is not None:
+        extra["tint"] = _source_corners(shells, palette, placements, layers)
+    if reuse:
+        # Send only what Blender needs for origin checks and per-instance contact fields.
+        np.savez(path, **extra, points=points - centre, face_count=sum(len(s.faces) for s in shells))
+        return slots, high - low
     for i, s in enumerate(shells):
         q = s.points[s.faces]
         faces.append(s.faces + offset)
@@ -197,15 +208,9 @@ def _arrays(recipe, path, placements=None, layers=None):
         normals.append(solid_surfaces._normals(s, q))
         charts.append(solid_surfaces.material_uv(s, i, 1 / td))
         offset += len(s.points)
-    points = np.vstack([s.points for s in shells])
-    low, high = points.min(0), points.max(0)
-    centre = (low + high) * 0.5
     centers = np.vstack([np.tile((s.points.min(0) + s.points.max(0)) * 0.5, (len(s.points), 1)) for s in shells])
     tex = np.vstack(charts).reshape(-1, 2)
     tex[:, 1] = 1 - tex[:, 1]
-    extra = {}
-    if layers is not None:
-        extra["tint"] = _source_corners(shells, palette, placements, layers)
     np.savez(
         path,
         **extra,
@@ -218,19 +223,33 @@ def _arrays(recipe, path, placements=None, layers=None):
         profile=_profile(recipe, shells),
         operation=np.concatenate([np.full(len(s.points), s.source, np.int32) for s in shells]),
     )
-    return {key: material_source.material_key(palette[key]) for key in names}, high - low
+    return slots, high - low
 
 
 def _run(store, folder, scene):
+    if scene.get("project"):
+        # Blender must open the exact bytes just verified, even when the catalogue is changed mid-export.
+        project = Path(scene["project"])
+        staged = folder / "original.blend"
+        if project.is_symlink() or not project.is_file():
+            raise master_source._failure()
+        storage.need_room(folder, project.stat().st_size)
+        shutil.copyfile(project, staged)
+        if file_digest(staged) != scene["projectSha256"]:
+            raise master_source._failure()
+        scene = {**scene, "project": str(staged)}
     path = folder / "project.json"
     path.write_bytes(material_source._json(scene))
     result = folder / "project.blend"
     blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result],
                 reads=[p for p in folder.iterdir() if p.is_file()], store=store)
+    if scene.get("project") and (file_digest(staged) != scene["projectSha256"]
+                                 or file_digest(project) != scene["projectSha256"]):
+        raise master_source._failure()
     return result
 
 
-def _scene(folder, assets, bundle, check, source=None):
+def _scene(folder, assets, bundle, check, source=None, *, reuse=()):
     layers, optical = None, {}
     if bundle.get("surfaceProfile"):
         layers, optical = _read_layers(source, bundle["surfaceProfile"])
@@ -240,7 +259,7 @@ def _scene(folder, assets, bundle, check, source=None):
         rec = bundle["recipes"][cid]
         comp = bundle["components"][cid]
         path = folder / f"part_{i}.npz"
-        slots, dim = _arrays(rec, path, comp["placements"], layers)
+        slots, dim = _arrays(rec, path, comp["placements"], layers, reuse=cid in reuse)
         palette = solid_surfaces.validate_palette(rec["palette"])
         for slot, k in slots.items():
             scene["materials"][k] = {
@@ -280,7 +299,7 @@ def _scene(folder, assets, bundle, check, source=None):
     return scene
 
 
-def publish(store, root, source, bundle, check):
+def publish(store, root, source, bundle, check, *, snapshot=None):
     """Only content-addressed, complete files survive successful publication."""
     root.mkdir(parents=True, exist_ok=True)
     # In particular Blender and libpng on Windows may still enforce MAX_PATH.
@@ -288,7 +307,9 @@ def publish(store, root, source, bundle, check):
     with tempfile.TemporaryDirectory(prefix="as-author-", dir=store.stage, ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         assets = material_source.publish(folder, source, bundle["recipes"], check, ctx=SimpleNamespace(store=store))
-        scene = _scene(folder, assets, bundle, check, source)
+        scene = _scene(folder, assets, bundle, check, source, reuse=snapshot["reuse"] if snapshot else ())
+        if snapshot:
+            scene.update(snapshot)
         native = _run(store, folder, scene)
         exchange = folder / "master.glb"
         spans = _exchange(folder / "source", assets, exchange, check, bundle.get("joints"))

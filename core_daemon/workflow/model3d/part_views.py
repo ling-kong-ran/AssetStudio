@@ -447,6 +447,9 @@ requested result. Requested changes take priority. Compare what should remain an
         reference = "The reference is this component's verified drawing. Explicit later changes supersede its old details.\n"
     if source := sheet_camera.surface_reference(sheet):
         reference += source + " Check textures against the request and its visual references.\n"
+        if "draftSource" in sheet:
+            reference += ("The builder had access to the drawing operations. A matching outline can share the same "
+                          "mistake. Use the original request, assigned details and concept as independent evidence.\n")
         if state.get("conceptPath"):
             files["concept.png"] = Path(state["conceptPath"])
             reference += "concept.png shows the whole design. " + concept_context(state)
@@ -481,6 +484,7 @@ requested result. Requested changes take priority. Compare what should remain an
     result = ai.ask(ctx, question, check, files=files, review=True, agent=True).value
     responses = result.pop("responses", None)
     report = {**result, "componentId": cid, "sheetSha256": sheet["sha256"], "modelSha256": part["sha256"],
+              **({"drawingSourceSha256": sheet["draftSource"]["sha256"]} if "draftSource" in sheet else {}),
               **({"extraSha256": extra} if extra else {}),
               **({"renderSha256": part["renderSha256"]} if "rendered" in part else {}),
               "overlap": metrics, "measurements": measurements, "studio": studio,
@@ -621,6 +625,8 @@ def require_complete(state, *, placed=False):
                      or sheet["binding"] != (part.get("viewReview") or {}).get("binding")))):
                 raise _missing(cid)
             given = {"part": part, "sheet": sheet}
+            if _uses_projection(sheet, part):
+                given["requiredFeatures"] = master_features.required(state["components"][cid], part)
         else:
             given = _assignment(state, cid)
             sheet = given["sheet"]
@@ -640,8 +646,13 @@ def require_complete(state, *, placed=False):
                 raise _missing(cid)
         extra = _extra_hashes(sheet)
         evidence.append({**row, "angles": [*VIEWS, *extra], **({"extraSha256": extra} if extra else {}),
+                         **({"drawingSourceSha256": sheet["draftSource"]["sha256"]} if "draftSource" in sheet else {}),
                          "comparisonSha256": part["viewReview"]["comparisonSha256"]})
     return evidence
+
+
+def _uses_projection(sheet, part):
+    return "draftSource" in sheet and part.get("backend") == "procedural"
 
 
 def _assignment(state, cid):
@@ -652,7 +663,8 @@ def _assignment(state, cid):
     part = (state.get("built") or {}).get(cid) or {}
     checked_mesh(cid, part)
     sheet = checked_sheet(state, cid)
-    needed = [item for item in master_features.required(comp, part) if state.get("masterOnly") or "surface" in item]
+    full = state.get("masterOnly") or _uses_projection(sheet, part)
+    needed = [item for item in master_features.required(comp, part) if full or "surface" in item]
     job = (state.get("workQueue") or {}).get(cid) or {}
     request = (state.get("viewRequests") or {}).get(cid)
     if proof := job.get("synchronized"):
@@ -678,6 +690,7 @@ def checked_report(cid: str, given: dict, report: dict) -> dict:
         if given.get("requiredFeatures") and (report.get("featureProof") or {}).get("items") != given["requiredFeatures"]:
             raise _missing(cid)
         valid = (not sheet_camera.from_draft(given["sheet"], given["part"]["sha256"])
+                 and report.get("drawingSourceSha256") == given["sheet"].get("draftSource", {}).get("sha256")
                  and report.get("extraSha256", {}) == extra
                  and report.get("componentId") == cid and report.get("sheetSha256") == given["sheet"]["sha256"]
                  and report.get("modelSha256") == given["part"]["sha256"]

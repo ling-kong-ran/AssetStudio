@@ -82,7 +82,7 @@ def lookup(store, ident, *, verify=False, history=None):
     try:
         info = _read(root, version)
         if not info:
-            if linked:
+            if linked or (verify and len(list(root.glob("*.json"))) > 1):
                 raise master_source._failure()
             return None
         resources, version = info
@@ -252,7 +252,11 @@ def download(store, ident, tier):
 
     directory = tempfile.TemporaryDirectory(prefix="as-copy-", dir=store.stage, ignore_cleanup_errors=True)
     try:
-        result = engineering._run(store, Path(directory.name), {"project": str(path), "licence": grant.manifest_fields()})
+        result = engineering._run(store, Path(directory.name), {
+            "project": str(path), "projectSha256": pair["engineeringSha256"], "licence": grant.manifest_fields(),
+        })
+        if lookup(store, ident) != pair or any(store.is_protected(key) for key in ids):
+            raise master_source._failure()
         return FileResponse(
             result,
             filename="master.blend",

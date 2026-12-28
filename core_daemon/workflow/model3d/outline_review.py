@@ -222,7 +222,7 @@ def _paint(state, strokes, folder):
 
 
 def _correct(state, form, ctx):
-    from . import plan
+    from . import plan, sheets
     from .assemble import _placement_pivot
 
     if not isinstance(form, dict) or set(form) - {"placement", "joint", "strokes"}:
@@ -269,7 +269,7 @@ def _correct(state, form, ctx):
     retained = state.get("built") or {}
     pending = [k for k in state["order"] if k in drop or not retained.get(k)]
     update.update(components={k: {**parts[k], "cropPath": None} if k in drawings else parts[k] for k in drop},
-                  built=drop, sheets=drawings,
+                  built=drop, sheets=drawings, projectionSeeds={} if strokes else sheets.projection_seeds(state, drawings),
                   rebuild=pending if retained else [], buildFrom="shape", buildFromByPart={}, buildFeedback={},
                   inspectionVersions=[], assembly={}, interfaces={}, renders={}, verdict={},
                   manifestPath=None, redraw=list(drawings), layoutPrior=None, bestAssembly={},

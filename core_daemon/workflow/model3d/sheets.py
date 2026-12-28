@@ -154,6 +154,30 @@ def binding(comp: dict[str, Any], source: str) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def _owner(state):
+    """Only dimensions and instance transforms can vary on a local reprojection."""
+    comp, source = state["component"], _source(state)
+    _, _, *fields = _drawing_inputs(comp)
+    intent = [comp["id"], source, fields, comp.get("editSource"), comp.get("mountOn"), comp.get("dependsOn"),
+              state.get("prompt"), state.get("design"), state.get("measurement"), state.get("pictures"),
+              (state.get("before") or {}).get("sha256"),
+              _file_sha(Path(state["sheetPath"])) if state.get("sheetPath") else None]
+    return {"componentId": comp["id"], "binding": binding(comp, source),
+            "intent": hashlib.sha256(json.dumps(intent, sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
+
+
+def projection_seeds(state, changed):
+    """Keep only checked sources. They cannot satisfy pending_sheets or release a build."""
+    seeds = {}
+    for cid in changed:
+        sheet = (state.get("sheets") or {}).get(cid)
+        comp = (state.get("components") or {}).get(cid)
+        if (sheet and comp and "draftSource" in sheet and accepted(sheet, comp, _source(state))):
+            _verify_file(sheet, cid)
+            seeds[cid] = sheet
+    return seeds
+
+
 def _whole(state: State, paths: list[Path]) -> str:
     if not state.get("sheetPath"):
         return ""
@@ -233,7 +257,8 @@ def _preserved(previous, comp, base, requested):
             or not sheet_camera.can_keep(previous.get("verdict") or {})):
         raise Problem(422, tr("部件 {id} 的四个规定视角还不能复用，请核对图纸", id=comp["id"]),
                       code="WORKFLOW_SHEET_UNVERIFIED")
-    retain = ("componentId", "binding", "given", "path", "sha256", "check", "drawingMethod", "draftSha256", "extraViews")
+    retain = ("componentId", "binding", "given", "path", "sha256", "check", "drawingMethod", "draftSha256",
+              "draftSource", "extraViews")
     current = {**base, **{key: previous[key] for key in retain if key in previous}}
     if "drawingMethod" not in current and not current.get("given"):
         # Before independent projection was available, generated drawings only came from the picture channel.
@@ -298,11 +323,34 @@ def draw(state: State) -> dict[str, Any]:
                 return {"path": str(path), "sha256": digest, "check": _summary(result)}
 
             retained = _preserved(previous, comp, base, requested) if keep else None
+            owner = _owner(state)
+            original = state.get("projectionSeed") if round_no == 1 else None
+            seed = None
+            if original:
+                if "draftSource" not in original or not verified(original, comp):
+                    raise Problem(422, tr("部件 {id} 的四视图未完成复核，请重做四视图", id=comp["id"]),
+                                  code="WORKFLOW_SHEET_UNVERIFIED")
+            start = original or previous
+            if "draftSource" in start:
+                recipe = _verify_file(start, comp["id"])
+                if original:
+                    existing = tuple(original.get("extraViews", {}))
+                if recipe["intent"] == owner["intent"]:
+                    seed = recipe
+                elif original:
+                    raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=comp["id"]),
+                                  code="WORKFLOW_SHEET_UNVERIFIED")
             data = drawing_draft.draw(ctx, files, given, size, (state.get("design") or {}).get("palette"),
                                       folder / "sheet.png", inspect,
-                                      requested if keep else tuple(dict.fromkeys([*existing, *requested])), only_extra=keep)
+                                      requested if keep else tuple(dict.fromkeys([*existing, *requested])),
+                                      owner=owner, only_extra=keep, seed=seed, resize=bool(original))
+            if original:
+                _verify_file(original, comp["id"])
+            if owner != _owner(state):
+                raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=comp["id"]),
+                              code="WORKFLOW_SHEET_UNVERIFIED")
             if not keep:
-                ctx.log(tr("{id} 的四面图由独立草稿等比例投影，草稿不参加建模。", id=comp["id"]), picture=Path(data["path"]))
+                ctx.log(tr("{id} 的四视图已投影，已保存可编辑的三维草稿。", id=comp["id"]), picture=Path(data["path"]))
             for key, item in data.get("extraViews", {}).items():
                 ctx.log(tr("{id} 的补充投影 · {camera}", id=comp["id"], camera=component_inspection._views(all_axes=True)[key]),
                         picture=Path(item["path"]))
@@ -315,7 +363,7 @@ def draw(state: State) -> dict[str, Any]:
                 _verify_file(retained, comp["id"])
                 return {"sheet": retained, "round": round_no}
             return {"sheet": {**base, **data, "componentId": comp["id"], "drawingMethod": method,
-                              "binding": binding(comp, _source(state))}, "round": round_no}
+                              "binding": owner["binding"]}, "round": round_no}
     if keep:
         current = _preserved(previous, comp, base, requested)
         return {"sheet": _supplement(ctx, state, current, requested, folder, crop), "round": round_no}
@@ -788,12 +836,18 @@ def sheet_output(state: State) -> dict[str, Any]:
 # ---------------------------------------------------------------- hidden node of the main graph
 
 
-def _verify_file(sheet: dict[str, Any], cid: str) -> None:
+def _verify_file(sheet: dict[str, Any], cid: str) -> dict[str, Any] | None:
+    """Verify all the reference bytes, returning the bound operations when present."""
+    recipe = None
     try:
         if not sheet.get("path") or not sheet.get("sha256") or _file_sha(Path(sheet["path"])) != sheet["sha256"]:
             raise ValueError("sheet")
         if "drawingMethod" in sheet and drawing_method(sheet["drawingMethod"]) == "projection" and not sheet.get("draftSha256"):
             raise ValueError("draft")
+        if "draftSource" in sheet:
+            from . import drawing_draft
+
+            recipe = drawing_draft.read(sheet, cid)
         extras = sheet.get("extraViews", {})
         if not isinstance(extras, dict):
             raise ValueError("extraViews")
@@ -803,6 +857,7 @@ def _verify_file(sheet: dict[str, Any], cid: str) -> None:
                 raise ValueError(key)
             if _file_sha(Path(extras[key]["path"])) != extras[key]["sha256"]:
                 raise ValueError(key)
+        return recipe
     except (KeyError, OSError, ValueError, TypeError) as exc:
         raise Problem(422, tr("部件 {id} 的四视图缺失或已改变，请重做四视图", id=cid),
                       code="WORKFLOW_SHEET_CHANGED") from exc
@@ -866,7 +921,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
         if _review_existing(previous, comp, source):
             _verify_file(previous, cid)
             retained = ("path", "sha256", "binding", "componentId", "cropPath", "given",
-                        "drawingMethod", "draftSha256", "extraViews")
+                        "drawingMethod", "draftSha256", "draftSource", "extraViews")
             given = {k: previous[k] for k in retained if k in previous}
         elif _given(state):
             given = {"path": state["sheetPath"], "given": True, "componentId": cid,
@@ -885,6 +940,12 @@ def sheet_children(state: State) -> list[ChildSpec]:
             data["prompt"] = "\n".join(filter(None, [data["prompt"], state.get("editRequest")]))
         elif state.get("inputKind") == "edit":
             data["before"] = state["editBaselines"][cid]
+        candidate = (state.get("projectionSeeds") or {}).get(cid) or previous
+        if (not given and "draftSource" in candidate and _method(comp, {}) == "projection"
+                and candidate.get("componentId") == cid and verified(candidate, comp)):
+            recipe = _verify_file(candidate, cid)
+            if recipe["intent"] == _owner(data)["intent"]:
+                data["projectionSeed"] = candidate
         children.append({"graph": "sheet", "key": cid, "title": comp.get("label") or cid, "required": True, "input": data})
     return children
 
@@ -893,7 +954,7 @@ def wait_sheets(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     specs = sheet_children(state)
     if not specs:
-        return {"redraw": []}
+        return {"redraw": [], **({"projectionSeeds": {}} if state.get("projectionSeeds") else {})}
     missing = [spec["input"] for spec in specs
                if not spec["input"]["sheet"] and _method(spec["input"]["component"], {}) == "picture"]
     if missing and not gates.answering() and not pictures.drawer(ctx):
@@ -919,7 +980,7 @@ def wait_sheets(state: State) -> dict[str, Any]:
         _verify_file(item, cid)
         sheets[cid] = item
         comps[cid] = {k: output[k] for k in ("cropPath", "backend", "backendChoice") if output.get(k)}
-    return {"sheets": sheets, "components": comps, "redraw": recheck}
+    return {"sheets": sheets, "components": comps, "redraw": recheck, "projectionSeeds": {}}
 
 
 def route_wait_sheets(state: State) -> str | None:

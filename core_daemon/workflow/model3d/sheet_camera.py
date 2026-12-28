@@ -26,8 +26,8 @@ EXTRA_HELP = ", ".join(f"{key} (azimuth {az}°, elevation {el}°)" for key, (az,
 REDRAW_HELP = (
     'A retry can name additional views for otherwise occluded features in the optional list "extraViews": '
     + EXTRA_HELP + '. These supplement the four required views and are checked on the finished mesh. '
-    'For drawingMethod="picture", each extra camera costs one picture. For "projection", a separate design session '
-    'defines temporary 3D geometry. It needs no image generation. With "keepPanels":true either method preserves '
+    'For drawingMethod="picture", each extra camera costs one picture. For "projection", the assigned drawing '
+    'operations can be projected locally or revised without image generation. With "keepPanels":true either method preserves '
     'the four existing panels and draws only the requested extra views. This requires verified direction, isolation, '
     'projection and counts for all four panels, with no conflicting visible detail. '
     'If only specific camera checks or copy counts fail, the verified panels can stay in place while those cameras '

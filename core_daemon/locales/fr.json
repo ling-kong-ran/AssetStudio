@@ -3128,7 +3128,6 @@
   "{from_}–{to} 秒 · {goal}": "{from_}–{to} s · {goal}",
   "{id} 四视图对照": "Comparaison des quatre vues de {id}",
   "{id} 的 {view} 视图需要修正：{what}": "Corrigez la vue {view} de {id}. {what}",
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": "Les quatre vues de {id} sont des projections à l’échelle d’une ébauche distincte, exclue de la modélisation.",
   "{id} 的斜视角由上一版三个正交轮廓推算，仅作为相机参照。": "La vue oblique de {id} est estimée à partir des trois contours orthogonaux précédents. Elle sert uniquement de repère de caméra.",
   "{id} 的相机参考中，黄色区域是另外两个正交视图允许的最大外形。": "Sur le repère de caméra de {id}, le jaune indique le contour maximal permis par les deux autres vues orthogonales.",
   "{id} 的补充投影 · {camera}": "Projection supplémentaire de {id} · {camera}",
@@ -3400,5 +3399,12 @@
   "部件 {id} 的装配检查未完成，请重试": "La vérification de l’assemblage de la pièce {id} n’a pas abouti. Réessayez.",
   "当前组件版本已改变，无法试合成": "La version du composant a changé. Aperçu du montage indisponible.",
   "确认此组件": "Valider le composant",
-  "还不能试合成，缺少组件：{names}": "Composants manquants pour l’aperçu du montage : {names}"
+  "还不能试合成，缺少组件：{names}": "Composants manquants pour l’aperçu du montage : {names}",
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": "Nouvelle projection de {id} à partir du brouillon 3D enregistré. Dessin en attente de vérification.",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": "Les quatre vues de {id} ont été projetées et le brouillon 3D modifiable a été enregistré.",
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": "Échec de la reprojection de {id}. Le modèle de conception corrigera le brouillon. {why}",
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": "Le modèle haute résolution de {id} reprend les opérations du brouillon approuvé. Le rendu et la vérification du modèle final seront effectués séparément.",
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": "Seules les positions ont changé. Instances déplacées : {n}. Dimensions et dessins approuvés conservés.",
+  "局部摆放校验失败，保留原位置。{why}": "Échec de la vérification du placement local. Les positions initiales sont conservées. {why}",
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": "Le brouillon de projection de la pièce {id} est absent, modifié ou incompatible avec le dessin. Refaites les quatre vues de cette pièce."
 }

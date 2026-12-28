@@ -3076,7 +3076,6 @@
   "{from_}–{to} 秒 · {goal}": "{from_}–{to} sn · {goal}",
   "{id} 四视图对照": "{id} için dört görünüş karşılaştırması",
   "{id} 的 {view} 视图需要修正：{what}": "{id} parçasının {view} görünüşünü düzeltin. {what}",
-  "{id} 的四面图由独立草稿等比例投影，草稿不参加建模。": "{id} için dört görünüş bağımsız bir taslağın ölçekli izdüşümüdür. Taslak modellemeye katılmaz.",
   "{id} 的斜视角由上一版三个正交轮廓推算，仅作为相机参照。": "{id} için eğik görünüş önceki üç dik siluetten hesaplandı ve yalnızca kamera referansıdır.",
   "{id} 的相机参考中，黄色区域是另外两个正交视图允许的最大外形。": "{id} kamera referansında sarı alan diğer iki dik görünüşün izin verdiği en geniş sınırı gösterir.",
   "{id} 的补充投影 · {camera}": "{id} için ek izdüşüm · {camera}",
@@ -3345,5 +3344,12 @@
   "部件 {id} 的装配检查未完成，请重试": "{id} bileşeninin montaj kontrolü tamamlanamadı. Yeniden deneyin.",
   "当前组件版本已改变，无法试合成": "Bileşen sürümü değiştiği için birleşik önizleme kullanılamıyor.",
   "确认此组件": "Bileşeni onayla",
-  "还不能试合成，缺少组件：{names}": "Birleşik önizleme için eksik bileşenler: {names}"
+  "还不能试合成，缺少组件：{names}": "Birleşik önizleme için eksik bileşenler: {names}",
+  "{id} 已复用三维草稿重新投影，等待图纸复核。": "{id} için kayıtlı 3B taslaktan yeni izdüşüm alındı. Çizim inceleme bekliyor.",
+  "{id} 的四视图已投影，已保存可编辑的三维草稿。": "{id} için dört görünümün izdüşümü alındı ve düzenlenebilir 3B taslak kaydedildi.",
+  "{id} 的草稿重投影失败，交给设计模型修正。{why}": "{id} taslağı yeniden yansıtılamadı. Tasarım modeli taslağı düzeltecek. {why}",
+  "{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。": "{id} için yüksek çözünürlüklü model, onaylanmış taslağın modelleme işlemlerini kullanıyor. Bitmiş model ayrıca işlenip incelenecek.",
+  "仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。": "Yalnızca {n} örneğin konumu değişti. Ölçüler ve onaylı çizimler korundu.",
+  "局部摆放校验失败，保留原位置。{why}": "Yerel yerleşim doğrulanamadı. İlk konumlar korundu. {why}",
+  "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": "{id} parçasının izdüşüm taslağı eksik, değişmiş veya çizimle eşleşmiyor. Bu parçanın dört görünümünü yeniden oluşturun."
 }
