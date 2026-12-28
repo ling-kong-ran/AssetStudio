@@ -245,6 +245,7 @@ def _fake_definition(concept_path: str, **real):
     def verify(s):
         views = {key: {"status": "match", "note": "verified"} for key in part_views.VIEWS}
         return {"report": {**part_views.verdict({"views": views}), "componentId": s["component"]["id"],
+                **({"drawingSourceSha256": s["sheet"]["draftSource"]["sha256"]} if "draftSource" in s["sheet"] else {}),
                 "sheetSha256": s["sheet"]["sha256"], "modelSha256": s["part"]["sha256"],
                 "comparison": str(card), "comparisonSha256": card_sha}}
 
