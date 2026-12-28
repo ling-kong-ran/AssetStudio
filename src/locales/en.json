@@ -134,7 +134,6 @@
   "{boards} 画板 · {nodes} 节点 · Rev {rev}": "Artboards: {boards} · nodes: {nodes} · Rev {rev}",
   "{copied} / {total} 个文件": "{copied} / {total} files",
   "{desc} · {hint}": "{desc} · {hint}",
-  "{desc} · 点击或拖入场景": "{desc} · Click or drag into the scene",
   "{done}/{total} 个已完成": "{done}/{total} done",
   "{done}/{total} 个步骤已完成": "{done}/{total} steps completed",
   "{done}/{total} 已校验": "{done}/{total} verified",
@@ -1496,7 +1495,6 @@
   "拉弓勾弦": "Draw bow",
   "拉红框": "Draw box",
   "拓扑、UV 与烘焙": "Topology, UVs and baking",
-  "拖入场景，或点击添加": "Drag into the scene or click to add",
   "拖动可移动画板位置 · 双击重命名 · 右键更多操作": "Drag to move · double-click to rename · right-click for more",
   "拖动时固定双脚": "Pin feet while dragging",
   "拖动时间轴到任意帧，在这里标记修改意见；接入 MCP 的 AI 会逐条处理并实时在 3D 视口演示修改过程。": "Scrub the timeline to any frame and leave an edit note here. An AI connected through MCP works through the notes and shows each edit live in the 3D viewport.",
@@ -2043,7 +2041,6 @@
   "深色": "Dark",
   "添加": "Add",
   "添加 {name}": "Add {name}",
-  "添加{name}到场景": "Add {name} to scene",
   "添加到动作库": "Add to motion library",
   "添加到当前特效预览": "Add to current effect preview",
   "添加动作到拼接序列": "Add motion to sequence",
@@ -4896,5 +4893,6 @@
   "从素材库选模型": "Choose a model from the library",
   "同一模型只需选择一次": "Select each model only once",
   "直接使用所选模型，无需重新建模": "Use the selected models without rebuilding them",
-  "选中的模型只能用于新建特效，请移除模型或切换到新建": "Selected models can only be used for a new effect. Remove them or switch to creating an effect."
+  "选中的模型只能用于新建特效，请移除模型或切换到新建": "Selected models can only be used for a new effect. Remove them or switch to creating an effect.",
+  "单击切换预览，拖入可叠加": "Click to switch previews, drag to layer"
 }

@@ -31,7 +31,6 @@ export function LibraryPreview({ choice, close, open }: {
       if (controller.signal.aborted) return;
       const source = presetId ? await loadPresetPreview(presetId, controller.signal) : undefined;
       if (controller.signal.aborted) return;
-      if (presetId && source?.preset.assetId !== presetId) throw new Error(t("素材与所选特效不符"));
       const graph = source ? source.graph : asset.vfx;
       if (!graph?.design || !graph.layers.length) throw new Error(t("无法读取这个特效的源文件"));
       const { color, category, tags } = source ? source.preset : asset;

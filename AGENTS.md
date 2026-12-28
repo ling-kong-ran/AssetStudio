@@ -77,6 +77,7 @@
 | 付费工作流的开始：表单、价格、余额、发送的内容、被拒绝的原因 | `src/workflow/StartForm.tsx`（两个输入框共用）、`PaidFacts.tsx`、`PaidStart.tsx`；一次制作的状态和退回点数在 `RunControls.tsx` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次。图层在游戏给出的模型表面上时（设计里的 `bodies`），问是哪个模型用 `schema.body_of`；网页里量一个模型的表面、按面积取点、记下粒子出生的位置用 `src/vfx/skin.ts` |
+| 特效草稿的大文件 | `src/draftTextures.ts` 的 `rememberVfxData` 在写草稿前保存可持久化的贴图、网格和姿势。草稿只写摘要，由 `warmDrafts` 和 `parseDraft` 核对与恢复。付费和仅预览的预设不把设计写入此缓存 |
 | 查看工作流耗时和并行程度 | `core_daemon/workflow/procs.py` 的 `span` 记录开始、结束和失败，`workflow/timing.py` 的 `report` 合并并发的时间段，`src/workflow/RunClock.tsx` 显示详情 |
 | 模型按文件中姿势展开的三角形和法线 | `core_daemon/scene_design/bounds.py` 的 `primitives`，布景和特效共用。按动作时间求顶点用 `Model.placed`，已求出世界矩阵和形态权重时用 `Model.deformed`，`part_slices[(node_index, primitive_index)]` 指明顶点区间。给 `core_daemon/quality_render.py` 的 `load_scene` 传 `sources` 列表，可得到各部件的节点、网格和图元索引。它的 `posed` 将材质、法线和这一帧的顶点对应起来，`project` 把表面和辅助线按同一正交相机投影到像素中心。实际画面的裁剪和按行编号由 `core_daemon/draft_views.py` 的 `_pixels` 按 `width` 和 `height` 完成。特效里随设计保存的独立网格用 `core_daemon/vfx/meshes.py`，从素材库选用或委托建模的网格均由其中的 `dimensions` 核对版本和尺寸，`attached` 按指定版本读取，按 glTF 材质和三角面对应关系保存与展开底色用 `core_daemon/vfx/albedo.py`。按三角形包围盒分批遍历 UV 像素用 `core_daemon/scripts/studio_bakes.py` 的 `pixel_batches`，贴图烘焙和交付审查共用 |
 | 按设计里的数字模拟一份流体，得到每个时刻的多少和流速 | `core_daemon/vfx/gas.py` 的 `simulate`：散开的气体由 `src/vfxSim` 在显卡上算，抱成团、会落下的由 Blender 自带的流体求解器算（`core_daemon/scripts/blender_fluid.py`）。不再往里写新的求解器 |

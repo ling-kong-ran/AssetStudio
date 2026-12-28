@@ -8,10 +8,10 @@ import {
   FolderInput,
   Grip,
   Layers3,
+  Loader2,
   Lock,
   MousePointer2,
   Play,
-  Plus,
   Search,
   Send,
   Sparkles,
@@ -58,6 +58,9 @@ type Filter = (typeof filters)[number]["label"];
 
 export default function AssetLibrary({
   onAdd,
+  onPreview,
+  activeAssetId,
+  preparingAssetId,
   customAssets = [],
   onOpenEffect,
   onPlaceLibrary,
@@ -65,6 +68,9 @@ export default function AssetLibrary({
   headerAction,
 }: {
   onAdd: (id: string) => void;
+  onPreview: (id: string) => Promise<void>;
+  activeAssetId?: string;
+  preparingAssetId?: string;
   onAddActor?: (assetId: string, name: string, role: ActorRole) => void;
   onAddAudio?: (audio: Omit<SceneAudioClip, "id">) => void;
   currentFrame?: number;
@@ -123,6 +129,16 @@ export default function AssetLibrary({
   const byAsset = useMemo(() => new Map(presets.map((p) => [p.assetId, p])), [presets]);
   const [presetNotice, setPresetNotice] = useState("");
   const [preview, setPreview] = useState<LibrarySelection>();
+  const [pending, setPending] = useState<{ id: string }>();
+  async function showAsset(id: string) {
+    const request = { id };
+    setPending(request);
+    try {
+      await onPreview(id);
+    } finally {
+      setPending((active) => active === request ? undefined : active);
+    }
+  }
   const allAssets = useMemo(
     () => [
       ...customAssets,
@@ -341,6 +357,7 @@ export default function AssetLibrary({
             const rawTags = (asset.tags ?? []).filter((tag) => tagText(tag));
             const cardTags = rawTags[0] && rawTags[0].length > 2 ? rawTags.slice(0, 1) : rawTags.slice(0, 2);
             const info = presetInfo(asset);
+            const loading = pending?.id === asset.id || preparingAssetId === asset.id;
             const preset = info.preset;
             const isLocked = info.locked || info.expired || info.onlineRequired || preset?.state === "login";
             const label = preset ? presetName(preset) : tc(asset.name);
@@ -361,11 +378,13 @@ export default function AssetLibrary({
                   className={
                     "asset-tile" + (dragId === asset.id ? " is-dragging" : "")
                   }
-                  aria-label={t("添加{name}到场景", { name: label })}
+                  aria-label={t("打开特效 {name}", { name: label })}
+                  aria-pressed={asset.id === activeAssetId}
+                  aria-busy={loading}
                   title={
                     info.hint
                       ? t("{desc} · {hint}", { desc: description, hint: info.hint })
-                      : t("{desc} · 点击或拖入场景", { desc: description })
+                      : t("{desc} · {hint}", { desc: description, hint: t("单击切换预览，拖入可叠加") })
                   }
                   draggable
                   onDragStart={(event) => {
@@ -436,7 +455,7 @@ export default function AssetLibrary({
                       },
                     ]);
                   }}
-                  onClick={() => onAdd(asset.id)}
+                  onClick={() => void showAsset(asset.id)}
                 >
                   <span className="asset-tile-cover">
                     <AssetThumb color={asset.color} graph={asset.vfx} thumbUrl={preset ? presetThumbUrl(preset) : undefined} />
@@ -452,10 +471,12 @@ export default function AssetLibrary({
                       </span>
                     ) : null}
                     <span className="asset-tile-add">
-                      {dragId === asset.id ? (
+                      {loading ? (
+                        <Loader2 className="spin" size={14} aria-label={t("读取中…")} />
+                      ) : dragId === asset.id ? (
                         <Check size={12} />
                       ) : (
-                        <Plus size={12} />
+                        <Play size={12} />
                       )}
                     </span>
                   </span>
@@ -571,7 +592,7 @@ export default function AssetLibrary({
         <span className="asset-library-grip">
           <Grip size={13} aria-hidden="true" />
         </span>
-        <span>{showFinished?t("悬停预览，点击打开编辑"):t("拖入场景，或点击添加")}</span>
+        <span>{showFinished?t("悬停预览，点击打开编辑"):t("单击切换预览，拖入可叠加")}</span>
         <MousePointer2 size={12} aria-hidden="true" />
       </footer>
     </aside>

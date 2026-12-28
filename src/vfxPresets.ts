@@ -1,4 +1,6 @@
 import { apiJson, errorCode, errorPayload } from "./coreApi";
+import { rememberVfxData } from "./draftTextures";
+import { t } from "./i18n";
 import type { PresetEntry } from "./presets";
 import type { Asset, VfxCategory } from "./types";
 import type { VfxGraph } from "./vfx";
@@ -45,9 +47,13 @@ export function loadPresetDesign(assetId: string) {
 }
 
 /** Live 3D viewport preview of any VFX preset (works without login; marks `previewOnly` when unentitled so export stays gated). */
-export function loadPresetPreview(assetId: string, signal?: AbortSignal) {
+export async function loadPresetPreview(assetId: string, signal?: AbortSignal) {
   const slug = assetId.startsWith(VFX_PRESET_PREFIX) ? assetId.slice(VFX_PRESET_PREFIX.length) : assetId;
-  return apiJson<{ preset: VfxPreset; graph: VfxGraph; previewOnly?: boolean }>(`${route}/${encodeURIComponent(slug)}/preview`, { signal });
+  const source = await apiJson<{ preset: VfxPreset; graph: VfxGraph; previewOnly?: boolean }>(`${route}/${encodeURIComponent(slug)}/preview`, { signal });
+  if (source.preset?.assetId !== VFX_PRESET_PREFIX + slug) throw new Error(t("素材与所选特效不符"));
+  if (!source.graph?.design || !source.graph.layers?.length) throw new Error(t("无法读取这个特效的源文件"));
+  if (!signal?.aborted && !source.previewOnly && source.preset.tier === "free") await rememberVfxData(source.graph);
+  return source;
 }
 
 export type LoadedPreset = Awaited<ReturnType<typeof loadPresetPreview>>;

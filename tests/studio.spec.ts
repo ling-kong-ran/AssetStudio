@@ -3,8 +3,7 @@ import { design } from './fixtures/vfxDesigns'
 import { expect, openDesign, openWorkshop, runCommand } from './fixtures/vfxWorkshop'
 
 // The VFX workshop's scene: instances of an effect, the time cursor, the moving anchor, saved scenes and the
-// narrow layout. The workshop carries no finished effects (they are cloud presets, tests/vfx-cloud-library.spec.ts), so
-// each test starts from one effect opened from a source.json file, "测试护盾", which is also what the library then offers.
+// narrow layout. Start from an imported effect so that the library also has a project asset.
 
 interface Item {
   id: string
@@ -40,7 +39,7 @@ test.beforeEach(() => {
 
 test('拖放在地面落点创建独立实例，修改单条轨道可以撤回', async ({ page }) => {
   await withEffect(page)
-  const add = page.getByRole('button', { name: '添加测试护盾到场景' })
+  const add = page.getByRole('button', { name: '打开特效 测试护盾' })
   const canvas = page.getByTestId('viewport').locator('canvas')
   await expect(canvas).toBeVisible()
   const bounds = await canvas.boundingBox()
@@ -155,7 +154,7 @@ test('特效可吸附移动锚点：解绑落在该帧的世界坐标，撤回�
   }))
   const start = await screenPoint()
   const canvas = stage.locator('canvas')
-  await page.getByRole('button', { name: '添加测试护盾到场景' }).dragTo(canvas, { targetPosition: start })
+  await page.getByRole('button', { name: '打开特效 测试护盾' }).dragTo(canvas, { targetPosition: start })
   await expect(track(page, '测试护盾 2')).toBeVisible()
   await expect.poll(async () => (await readItems(page)).find(item => item.name === '测试护盾 2')?.anchor).toBe('preview')
   const original = await readItems(page)
@@ -179,7 +178,9 @@ test('特效可吸附移动锚点：解绑落在该帧的世界坐标，撤回�
     return Math.hypot(end.x - start.x, end.y - start.y)
   }).toBeGreaterThan(10)
   await track(page).click()
-  // A design opened from a file is shown alone while it is selected; show everything to pick the other instance.
+  // A drop explicitly layers both effects. Isolating a track and restoring the pair is still possible.
+  await page.getByText('仅看当前', { exact: true }).click()
+  await expect(page.locator('.stage-count')).toContainText('1 个实例')
   await page.getByText('显示全部', { exact: true }).click()
   await canvas.click({ position: await screenPoint() })
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('asset-studio.v1.vfx-lab-draft')!).selectedId)).toBe(trail.id)
@@ -231,7 +232,7 @@ test('逐字输入负坐标与小数缩放按一次操作提交，按钮焦点�
   const x = page.getByLabel(/位置\s*X$/)
   const scale = page.getByLabel('缩放', { exact: true })
   const undo = page.getByRole('button', { name: '撤销', exact: true })
-  const asset = page.getByRole('button', { name: '添加测试护盾到场景' })
+  const asset = page.getByRole('button', { name: '打开特效 测试护盾' })
   const color = page.getByRole('button', { name: '预设颜色：熔岩橙' })
   const cursor = page.getByRole('slider', { name: '时间游标' })
   // Opening the file is itself an undoable step; what follows is measured from here.
@@ -337,7 +338,7 @@ test.describe('390px 窄屏', () => {
     await expect(panel).toBeHidden()
   })
 
-  test('可展开资源库，用搜索和筛选添加资产，再打开检查器', async ({ page }) => {
+  test('展开资源库，用搜索和筛选切换项目特效，复用原轨道并打开检查器', async ({ page }) => {
     await openWorkshop(page)
     await openDesign(page, 'shield', '测试护盾')
     await openDesign(page, 'weather', '测试雨天')
@@ -346,13 +347,15 @@ test.describe('390px 窄屏', () => {
     await page.getByRole('button', { name: '打开资产库' }).click()
     await expect(library).toBeVisible()
     await page.getByRole('button', { name: '战斗', exact: true }).click()
-    await expect(page.getByRole('button', { name: '添加测试雨天到场景' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '打开特效 测试雨天' })).toHaveCount(0)
     await page.getByRole('button', { name: '#测试', exact: true }).click()
     await page.getByRole('textbox', { name: '搜索资产' }).fill('护盾')
-    await expect(page.getByRole('button', { name: '添加测试雨天到场景' })).toHaveCount(0)
-    await page.getByRole('button', { name: '添加测试护盾到场景' }).click()
+    await expect(page.getByRole('button', { name: '打开特效 测试雨天' })).toHaveCount(0)
+    await page.getByRole('button', { name: '打开特效 测试护盾' }).click()
     await expect(library).toBeHidden()
-    await expect(track(page, '测试护盾 2')).toBeVisible()
+    await expect(track(page)).toBeVisible()
+    await expect(track(page, '测试护盾 2')).toHaveCount(0)
+    await expect.poll(async () => (await readItems(page)).map(item => item.name)).toEqual(['测试护盾', '测试雨天'])
     await page.getByRole('button', { name: '打开检查器' }).click()
     const inspector = page.getByRole('complementary', { name: '实例属性面板' })
     await expect(inspector).toBeVisible()

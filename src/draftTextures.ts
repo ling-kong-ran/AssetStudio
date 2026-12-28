@@ -1,15 +1,15 @@
 /**
- * Drafts live in the browser's small text store, and a design may carry several megabytes of pictures. The command bus
- * is synchronous, so a picture is first put into IndexedDB; drafts written after that name it by its digest. Commands,
- * exports and saved scenes always carry the picture itself.
+ * Drafts live in the browser's small text store. Pictures, mesh buffers and poses go into the existing IndexedDB
+ * store first so the synchronous command bus can write their digests. Commands, exports and saved scenes still
+ * carry the original data. Keep the database and store names so earlier drafts remain readable.
  */
 import type { VfxGraph } from "./vfx";
 
-const prefix = "data:image/png;base64,";
 const scheme = "draft-texture:";
-const ref = /"url":"draft-texture:([a-f0-9]{64})"/g;
+const meshScheme = "draft-mesh:";
+const ref = /(?:"url":"draft-texture:|"data":"draft-mesh:)([a-f0-9]{64})"/g;
 const dbName = "asset-studio-draft-textures";
-const urls = new Map<string, string>();
+const values = new Map<string, string>();
 const digests = new Map<string, string>();
 
 function openStore(): Promise<IDBDatabase> {
@@ -23,44 +23,61 @@ function openStore(): Promise<IDBDatabase> {
   });
 }
 
-async function digestOf(url: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url));
+async function digestOf(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function keep(id: string, url: string) {
-  urls.set(id, url);
-  digests.set(url, id);
+function keep(id: string, value: string) {
+  values.set(id, value);
+  digests.set(value, id);
 }
 
-/** Stores the pictures of a design before a command brings it into a draft. */
-export async function rememberTextures(graph: Pick<VfxGraph, "textures">) {
-  const fresh = Object.values(graph.textures ?? {}).map((x) => x.url).filter((url) => url.startsWith(prefix) && !digests.has(url));
-  if (!fresh.length) return;
+/** Store only the binary fields declared by the effect format, never arbitrary command text. */
+export async function rememberVfxData(graph: Pick<VfxGraph, "textures" | "meshes">) {
+  const fresh = new Set<string>();
+  const add = (value?: string) => {
+    if (value && !digests.has(value)) fresh.add(value);
+  };
+  const image = (url?: string) => {
+    if (url?.startsWith("data:image/")) add(url);
+  };
+  for (const texture of Object.values(graph.textures ?? {})) image(texture.url);
+  for (const mesh of Object.values(graph.meshes ?? {})) {
+    add(mesh.data);
+    add(mesh.poses?.data);
+    for (const surface of mesh.surfaces ?? []) {
+      image(surface.url);
+      image(surface.metalRough?.url);
+      image(surface.detailNormal?.url);
+      image(surface.occlusion?.url);
+    }
+  }
+  if (!fresh.size) return;
   try {
-    const rows = await Promise.all(fresh.map(async (url) => [await digestOf(url), url] as const));
+    const rows = await Promise.all(Array.from(fresh, async (value) => [await digestOf(value), value] as const));
     const db = await openStore();
     try {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("png", "readwrite");
         tx.oncomplete = () => resolve();
         tx.onabort = tx.onerror = () => reject(tx.error);
-        for (const [id, url] of rows) tx.objectStore("png").put(url, id);
+        for (const [id, value] of rows) tx.objectStore("png").put(value, id);
       });
-      for (const [id, url] of rows) keep(id, url);
+      for (const [id, value] of rows) keep(id, value);
     } finally {
       db.close();
     }
   } catch {
-    // Without this store (private browsing, a full disk) the draft carries the picture itself.
+    // The draft retains the full data inline. WorkspaceBus reports any failure to save it.
   }
 }
 
-/** Loads the pictures that drafts refer to, before one is read. */
+/** Load and verify referenced data before reading the draft. */
 export async function warmDrafts(changed?: string) {
   const ids = new Set<string>();
   const scan = (text: string) => {
-    for (const [, id] of text.matchAll(ref)) if (!urls.has(id)) ids.add(id);
+    for (const [, id] of text.matchAll(ref)) if (!values.has(id)) ids.add(id);
   };
   try {
     if (changed !== undefined) scan(changed);
@@ -75,12 +92,12 @@ export async function warmDrafts(changed?: string) {
       const table = db.transaction("png", "readonly").objectStore("png");
       await Promise.all(
         [...ids].map(async (id) => {
-          const url = await new Promise<unknown>((resolve, reject) => {
+          const value = await new Promise<unknown>((resolve, reject) => {
             const get = table.get(id);
             get.onsuccess = () => resolve(get.result);
             get.onerror = () => reject(get.error);
           });
-          if (typeof url === "string" && (await digestOf(url)) === id) keep(id, url);
+          if (typeof value === "string" && (await digestOf(value)) === id) keep(id, value);
         }),
       );
     } finally {
@@ -93,18 +110,19 @@ export async function warmDrafts(changed?: string) {
 
 export function serializeDraft(value: unknown): string {
   return JSON.stringify(value, (key, item) => {
-    if (key !== "url" || typeof item !== "string") return item;
+    if ((key !== "url" && key !== "data") || typeof item !== "string") return item;
     const id = digests.get(item);
-    return id ? scheme + id : item;
+    return id ? (key === "url" ? scheme : meshScheme) + id : item;
   });
 }
 
 export function parseDraft(text: string): unknown {
-  if (!text.includes(scheme)) return JSON.parse(text);
+  if (!text.includes(scheme) && !text.includes(meshScheme)) return JSON.parse(text);
   return JSON.parse(text, (key, item) => {
-    if (key !== "url" || typeof item !== "string" || !item.startsWith(scheme)) return item;
-    const url = urls.get(item.slice(scheme.length));
-    if (!url) throw new Error("TEXTURE_CACHE_MISSING");
-    return url;
+    const prefix = key === "url" ? scheme : key === "data" ? meshScheme : null;
+    if (!prefix || typeof item !== "string" || !item.startsWith(prefix)) return item;
+    const value = values.get(item.slice(prefix.length));
+    if (!value) throw new Error(key === "url" ? "TEXTURE_CACHE_MISSING" : "MESH_CACHE_MISSING");
+    return value;
   });
 }

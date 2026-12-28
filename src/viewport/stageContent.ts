@@ -197,6 +197,9 @@ export function createStageContent(scene: THREE.Object3D, onChange: () => void, 
       for (const item of now.items) effects.get(item.id)?.shake(frameOf(item), eye, out);
       return out;
     },
+    get replayBusy() {
+      return !!now.replay && effects.get(now.replay.id)?.busy === true;
+    },
     get busy() {
       return [...effects.values()].some((effect) => effect.busy) || [...actors.values()].some((actor) => !actor.body && !actor.unavailable);
     },

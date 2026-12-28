@@ -1000,15 +1000,6 @@
       "src/AssetLibrary.tsx"
     ]
   },
-  "{desc} · 点击或拖入场景": {
-    "text": "{desc} · 点击或拖入场景",
-    "params": [
-      "desc"
-    ],
-    "files": [
-      "src/AssetLibrary.tsx"
-    ]
-  },
   "{done}/{total} 个已完成": {
     "text": "{done}/{total} 个已完成",
     "params": [
@@ -7367,6 +7358,12 @@
     "text": "半音",
     "files": [
       "src/shell/FormatFields.tsx"
+    ]
+  },
+  "单击切换预览，拖入可叠加": {
+    "text": "单击切换预览，拖入可叠加",
+    "files": [
+      "src/AssetLibrary.tsx"
     ]
   },
   "单击聚焦 · 双击进入单画板独显模式": {
@@ -15840,7 +15837,9 @@
       "name"
     ],
     "files": [
-      "src/FinishedVfx.tsx"
+      "src/AssetLibrary.tsx",
+      "src/FinishedVfx.tsx",
+      "src/commandBus.ts"
     ]
   },
   "打开登录页": {
@@ -16239,12 +16238,6 @@
     "text": "拓扑、UV 与烘焙",
     "files": [
       "src/workflow/ModelQuality.tsx"
-    ]
-  },
-  "拖入场景，或点击添加": {
-    "text": "拖入场景，或点击添加",
-    "files": [
-      "src/AssetLibrary.tsx"
     ]
   },
   "拖动可移动画板位置 · 双击重命名 · 右键更多操作": {
@@ -18431,7 +18424,9 @@
     "text": "无法读取这个特效的源文件",
     "files": [
       "src/App.tsx",
-      "src/vfx/LibraryPreview.tsx"
+      "src/useStudio.ts",
+      "src/vfx/LibraryPreview.tsx",
+      "src/vfxPresets.ts"
     ]
   },
   "无法连接账号服务，请检查网络后重试": {
@@ -22126,15 +22121,6 @@
       "src/workflow/AskedFields.tsx"
     ]
   },
-  "添加{name}到场景": {
-    "text": "添加{name}到场景",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/AssetLibrary.tsx"
-    ]
-  },
   "添加不同之处": {
     "text": "添加不同之处",
     "files": [
@@ -24979,7 +24965,7 @@
   "素材与所选特效不符": {
     "text": "素材与所选特效不符",
     "files": [
-      "src/vfx/LibraryPreview.tsx"
+      "src/vfxPresets.ts"
     ]
   },
   "素材库": {
@@ -27253,6 +27239,7 @@
   "读取中…": {
     "text": "读取中…",
     "files": [
+      "src/AssetLibrary.tsx",
       "src/model/ModelInspector.tsx",
       "src/shell/ImageCompare.tsx",
       "src/vfx/LibraryPreview.tsx",

@@ -1,7 +1,7 @@
 import { editDesign, type WorkspaceCommand } from "./commandBus";
 import { apiJson, post } from "./coreApi";
 import { t } from "./i18n";
-import { rememberTextures } from "./draftTextures";
+import { rememberVfxData } from "./draftTextures";
 import type { SceneItem } from "./types";
 import type { VfxGraph } from "./vfx";
 import { withPresetDesigns } from "./vfxPresets";
@@ -43,11 +43,11 @@ export async function prepareCommand(raw: Record<string, unknown>, items: readon
     const { graph } = editDesign(item, command as Extract<WorkspaceCommand, { type: "vfx.layer.set" | "vfx.texture" }>);
     const problems = await designProblems(graph);
     if (problems) throw new Error(problems);
-    await rememberTextures(graph);
+    if (!item.originPreset) await rememberVfxData(graph);
     return command;
   }
   const patch = command.patch as { vfx?: VfxGraph } | undefined;
   for (const graph of [command.graph, command.vfx, patch?.vfx])
-    if (graph && typeof graph === "object") await rememberTextures(graph as VfxGraph);
+    if (!command.originPreset && graph && typeof graph === "object") await rememberVfxData(graph as VfxGraph);
   return command;
 }

@@ -569,6 +569,10 @@
   background: transparent;
   border-color: transparent;
 }
+.asset-tile[aria-pressed="true"] .asset-tile-cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .asset-tile:active:not(:disabled) {
   transform: scale(0.98);
 }
@@ -610,6 +614,10 @@
   transition:
     opacity var(--dur) var(--ease),
     transform var(--dur) var(--ease);
+}
+.asset-tile[aria-busy="true"] .asset-tile-add {
+  opacity: 1;
+  transform: scale(1);
 }
 .asset-tile:hover .asset-tile-add,
 .asset-tile:focus-visible .asset-tile-add {

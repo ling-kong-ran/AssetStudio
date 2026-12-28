@@ -49,7 +49,7 @@ export type WorkspaceCommand = (
   | {type: "item.select"; id: string | null}
   | {type: "item.update"; id: string; patch: ItemPatch}
   /** `id`: the id the item gets, when it is known elsewhere already. */
-  | {type: "item.add"; assetId: string; id?: string; x?: number; y?: number; z?: number; anchor?: "preview"; vfx?: VfxGraph; preset?: PresetFields; originPreset?: string; previewOnly?: boolean}
+  | {type: "item.add" | "item.preview"; assetId: string; id?: string; x?: number; y?: number; z?: number; anchor?: "preview"; vfx?: VfxGraph; preset?: PresetFields; originPreset?: string; previewOnly?: boolean}
   | {type: "actor.add"; actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name">}
   | {type: "actor.update"; id: string; patch: ActorPatch}
   | {type: "actor.remove"; id: string}
@@ -524,7 +524,7 @@ function replay(state:BusState,ids:string[]) {
   for(const id of ids) {
     const src=state.nodes.get(id);
     if(!src?.parentId||!src.delta) fail("UNSUPPORTED_REPLAY",t("根或未知修订不可重放。"));
-    if(!["item.add","item.update","item.remove","item.duplicate","vfx.create","vfx.layer.set","vfx.texture"].includes(src.type))
+    if(!["item.add","item.preview","item.update","item.remove","item.duplicate","vfx.create","vfx.layer.set","vfx.texture"].includes(src.type))
       fail("UNSUPPORTED_REPLAY",t("此修订包含整场景或分支操作，不支持重放。"));
     const current=staged.nodes.get(staged.head)!.snapshot;
     const original=state.nodes.get(src.parentId)!.snapshot;
@@ -762,23 +762,45 @@ export class WorkspaceBus {
         if(command.id!==null)findItem(scene,command.id);
         return {state:command.id===scene.selectedId?state:{...state,selectedId:command.id}};
       }
+      case "item.preview":
       case "item.add": {
         // A cloud preset arrives with its design and its fields (src/vfxPresets.ts); anything else is a custom effect.
         const asset=scene.customAssets.find(a=>a.id===command.assetId)
           ??(command.preset&&command.vfx?effectAsset(command.preset,command.vfx,command.assetId):undefined);
         if(!asset)fail("NOT_FOUND",t("找不到源资产。"));
+        const browse=command.type==="item.preview";
+        let base=scene;
+        if(browse) {
+          // Only an untouched instance created by the last library click is replaceable.
+          // A drag, an edit or a workflow result has its own revision and stays in the project.
+          const head=state.nodes.get(state.head)!;
+          const previous=head.type==="item.preview" && this.view.unsaved && !head.replayedFrom && !head.requestId
+            ? head.delta?.added.find(i=>i.id===head.snapshot.selectedId) : undefined;
+          // A moved, tinted, bound or retimed copy is not a preview of the source asset.
+          const matches=scene.items.filter(i=>i.assetId===asset.id && jsonEqual(i, {
+            ...NEW.items,id:i.id,name:i.name,assetId:asset.id,category:asset.category,color:asset.color,
+            originPreset:command.originPreset,previewOnly:command.previewOnly || undefined,vfx:asset.vfx,
+          }));
+          const current=matches.find(i=>i.id===scene.selectedId) ?? (matches.length===1?matches[0]:undefined);
+          if(current && (!previous || previous.id===current.id)) {
+            return {state:scene.selectedId===current.id?state:{...state,selectedId:current.id},data:{id:current.id}};
+          }
+          if(previous) base=sceneWithout(scene,new Set([previous.id]));
+          if(current) return {state:commit({...base,selectedId:current.id},t("打开特效 {name}",{name:current.name})),data:{id:current.id}};
+        }
         const id=command.id===undefined?generateId():madeId(command,"",actorId);
         const item=patchedItem(makeItem(asset,id),{
           x:command.x??0,
           y:command.y??0,
           z:command.z??0,
           anchor:command.anchor,
-          name:uniqueName(asset.name,scene),
+          name:uniqueName(asset.name,base),
           ...(command.vfx?{vfx:command.vfx}:{}),
           ...(command.originPreset?{originPreset:command.originPreset}:{}),
           ...(command.previewOnly?{previewOnly:true}:{}),
         });
-        return {state:commit({...scene,selectedId:id,items:[...scene.items,item]},t("添加 {name}",{name:item.name})),data:{id}};
+        const label=browse?t("打开特效 {name}",{name:item.name}):t("添加 {name}",{name:item.name});
+        return {state:commit({...base,selectedId:id,items:[...base.items,item]},label),data:{id}};
       }
       case "item.duplicate": {
         const source=findItem(scene,command.id),id=generateId();

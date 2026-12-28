@@ -81,6 +81,8 @@ interface ViewportProps {
   resetKey: number;
   frameAllKey?: number;
   replay: { id: string; frame: number } | null;
+  /** Let the effect workshop start its replay clock after drawing the loaded effect for the first time. */
+  onReplayReady?: () => void;
   playing?: boolean;
   captureRef?: MutableRefObject<CaptureViewport | null>;
   onSelect(id: string | null): void;
@@ -242,6 +244,7 @@ export default function Viewport(props: ViewportProps) {
       labels.placeNotices(notices);
       look.scene.updateMatrixWorld(true);
       drawSight(shot);
+      if (latest.current.replay && !content.replayBusy) latest.current.onReplayReady?.();
       canvas.dataset.renderCount = String(Number(canvas.dataset.renderCount ?? 0) + 1);
     }
 

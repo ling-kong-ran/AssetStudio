@@ -1,5 +1,5 @@
 import { test } from "@playwright/test";
-import { composer, expect, openDesign, openWorkshop, serveRuns, SLOW } from "./fixtures/vfxWorkshop";
+import { composer, expect, openDesign, openWorkshop, serveCatalogue, serveRuns, SLOW } from "./fixtures/vfxWorkshop";
 import { design, fields } from "./fixtures/vfxDesigns";
 
 // The input box under the preview (WorkshopComposer) starts a workflow either way: the one that changes the attached
@@ -201,6 +201,7 @@ test("历史审片按保留版打开，切版保留时间，组件独立且只�
 
 test("草稿三维舞台与视频对齐，单看图层后能在同一帧留下多条独立意见", async ({ page }) => {
   const runs = await serveRuns(page);
+  await serveCatalogue(page, { signedIn: true, presets: [{slug: "side", name: "另一件素材", state: "ready"}] });
   await page.route("**/workflow/runs/*/files/*/review.webm", r => r.fulfill({ path: "tests/fixtures/clip.webm", contentType: "video/webm" }));
   await openWorkshop(page);
   await composer(page).fill("先看看动作中的两个不同细节");
@@ -243,6 +244,11 @@ test("草稿三维舞台与视频对齐，单看图层后能在同一帧留下�
   await words.fill("这里不动");
   await dialog.getByRole("button", {name: "关闭"}).click();
   await expect(scrub).toHaveValue("10");
+  await page.getByRole("button", {name: "打开特效 另一件素材"}).click();
+  await expect(page.getByRole("button", {name: "选中轨道 另一件素材"})).toBeVisible();
+  await page.getByRole("button", {name: "三维审片", exact: true}).click();
+  await expect(scrub).toHaveValue("10");
+  await expect(solo).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", {name: "显示全部图层"}).click();
   await expect(solo).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", {name: "审片 · 3 条批注"}).click();

@@ -173,7 +173,7 @@ export function useStudio(options?: UseStudioOptions) {
     let live = true;
     async function onStorage(event: StorageEvent) {
       if (event.key && event.key !== draftKey) return;
-      if (event.newValue?.includes("draft-texture:")) await warmDrafts(event.newValue);
+      if (event.newValue) await warmDrafts(event.newValue);
       if (live) bus.syncStorage();
     }
     window.addEventListener("storage", onStorage);
@@ -185,19 +185,17 @@ export function useStudio(options?: UseStudioOptions) {
       const settled = bus.commitEdit();
       return settled.ok ? bus.dispatchCommand(command) : settled;
     }
-    function placePreset({ preset, graph, previewOnly }: LoadedPreset, x: number, z: number, anchor?: SceneItem["anchor"], y = 0) {
-      const result = execute({
-        type: "item.add",
+    function presetItem({ preset, graph, previewOnly }: LoadedPreset) {
+      return {
         assetId: preset.assetId,
-        x,
-        y,
-        z,
-        anchor,
         vfx: graph,
         preset: presetFields(preset),
         originPreset: previewOnly || preset.tier === "paid" ? preset.assetId : undefined,
         previewOnly: Boolean(previewOnly),
-      });
+      };
+    }
+    function placePreset(source: LoadedPreset, x: number, z: number, anchor?: SceneItem["anchor"], y = 0) {
+      const result = execute({ type: "item.add", ...presetItem(source), x, y, z, anchor });
       return result.ok &&
         isObject(result.data) &&
         typeof result.data.id === "string"
@@ -230,6 +228,16 @@ export function useStudio(options?: UseStudioOptions) {
       /** Places a cloud VFX preset: its design is fetched through the preset store (throws with its codes, see
        * presetErrorText) and the placed effect carries it as the user's own scene data. */
       placePreset,
+      previewAsset: (assetId: string, source?: LoadedPreset) => {
+        const result = execute({ type: "item.preview", ...(source ? presetItem(source) : { assetId }) });
+        if (!result.ok || !isObject(result.data) || typeof result.data.id !== "string")
+          throw new Error(result.error || t("无法读取这个特效的源文件"));
+        const snapshot = bus.getSnapshot();
+        const { id } = result.data;
+        const item = snapshot.items.find((row) => row.id === id);
+        if (!item?.vfx || !item.color) throw new Error(t("无法读取这个特效的源文件"));
+        return { id, graph: item.vfx, color: item.color, hasOthers: snapshot.items.length > 1 };
+      },
       addPreset: async (assetId: string, x = 0, z = 0, anchor?: SceneItem["anchor"], y = 0) =>
         placePreset(await loadPresetPreview(assetId), x, z, anchor, y),
       update: (id: string, patch: ItemPatch) =>

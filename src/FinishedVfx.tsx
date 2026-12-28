@@ -19,8 +19,8 @@ export type FinishedEffect = {
 export const FINISHED_VFX_EVENT = "studio-finished-vfx";
 
 /** The effect a run made, as a file with its pictures. */
-export async function readFinishedEffect({ runId, file }: Pick<FinishedEffect, "runId" | "file">) {
-  return JSON.parse(new TextDecoder().decode(await loadWorkflowFile(runFileUrl(runId, file)!))) as EffectSource;
+export async function readFinishedEffect({ runId, file }: Pick<FinishedEffect, "runId" | "file">, signal?: AbortSignal) {
+  return JSON.parse(new TextDecoder().decode(await loadWorkflowFile(runFileUrl(runId, file)!, signal))) as EffectSource;
 }
 
 export function useFinishedVfx(project:string|undefined){

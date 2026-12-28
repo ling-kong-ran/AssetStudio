@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { downloadVfxPackage, engineName, saveVfxSource } from "./VfxComposer";
-import { rememberTextures } from "./draftTextures";
+import { rememberVfxData } from "./draftTextures";
 import AssetLibrary from "./AssetLibrary";
 import HistoryDrawer from "./HistoryDrawer";
 import Inspector from "./Inspector";
@@ -43,7 +43,7 @@ import SettingsWindow, {
 } from "./settings/SettingsWindow";
 import { BlenderMissingBanner } from "./settings/BlenderMissingBanner";
 import type { CommercialStatus } from "./settings/commercialTypes";
-import { isPresetId } from "./vfxPresets";
+import { isPresetId, loadPresetPreview } from "./vfxPresets";
 import { prepareCommand } from "./prepareCommand";
 import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./FinishedVfx";
 import { effectPicture } from "./effectThumb";
@@ -146,7 +146,11 @@ export default function App() {
     studio.items.find((item) => item.id === studio.selectedId) ?? null;
   const [soloDesign, setSoloDesign] = useState<string | null>(null);
   const solo = selected?.vfx?.design && selected.id === soloDesign ? selected.id : null;
-  const [reviewed, setReviewed] = useState<ReviewPlayer | null>(null);
+  const [reviewPlayer, setReviewed] = useState<ReviewPlayer | null>(null);
+  const [reviewHidden, setReviewHidden] = useState(false);
+  const reviewed = reviewHidden ? null : reviewPlayer;
+  const opening = useRef<AbortController | null>(null);
+  useEffect(() => () => opening.current?.abort(), [studio.documentId, workshopKey]);
   const reviewing = useRef<AbortController | null>(null);
   useEffect(() => () => reviewing.current?.abort(), []);
   const shownVfx = useMemo(()=>solo ? studio.items.filter(it=>it.id===solo) : studio.items,[studio.items,solo]);
@@ -271,7 +275,7 @@ export default function App() {
     itemId: string;
     layerId: string;
   } | null>(null);
-  const [replay, setReplay] = useState<{ id: string; frame: number; seq: number } | null>(
+  const [replay, setReplay] = useState<{ id: string; frame: number; seq: number; ready?: boolean } | null>(
     null,
   );
   const activeLayerId =
@@ -1199,11 +1203,14 @@ export default function App() {
 
   const replaySeq = replay?.seq ?? 0;
   const replayId = replay?.id ?? "";
-  const replayDesign = studio.items.find((i) => i.id === replayId)?.vfx?.design;
+  const replayReady = replay?.ready === true;
+  const replayItem = shownVfx.find((i) => i.id === replayId);
+  const replayDesign = replayItem?.vfx?.design;
   const replayLength = replayDesign ? previewLength(replayDesign) : 0;
   useEffect(() => {
     if (!replaySeq || !replayId) return;
     if (!replayLength) { setReplay(null); return; }
+    if (!replayReady) return;
     let startTime: number | undefined;
     let raf = 0;
     function step(now: number) {
@@ -1224,7 +1231,7 @@ export default function App() {
     }
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [replaySeq, replayId, replayLength]);
+  }, [replaySeq, replayId, replayLength, replayReady]);
 
   const keyStateRef = useRef({
     tab,
@@ -1295,37 +1302,56 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKey);
   }, []);
 
-  // A cloud preset is placed with its design, fetched through the preset store (docs/PRESET_DELIVERY.md); from then on
-  // it is the user's own scene data.
-  async function addPreset(assetId: string, x: number, z: number, anchor?: "preview") {
+  function beginOpen() {
+    opening.current?.abort();
+    const controller = new AbortController();
+    opening.current = controller;
+    return controller.signal;
+  }
+
+  function playEffect(id: string, isolate: boolean) {
+    setReviewHidden(true);
+    pickEffect(id);
+    setLayerSolo(false);
+    setSoloDesign(isolate ? id : null);
+    seek(0);
+    setReplay({ id, frame: 0, seq: ++seq.current });
+    setMobilePane(null);
+  }
+
+  function presetFailure(error: unknown) {
+    const msg = presetErrorText(error);
+    reportError(msg);
+    const code = errorCode(error);
+    if (code === "AUTH_REQUIRED" || code === "LICENCE_EXPIRED") promptAccountLogin(msg);
+  }
+
+  // Keep the current picture until the newly chosen asset is ready. Superseded requests cannot take the stage back.
+  async function previewAsset(assetId: string) {
+    const signal = beginOpen();
     try {
-      const id = await studio.addPreset(assetId, x, z, anchor);
-      if (id) {
-        setReplay({ id, frame: 0, seq: ++seq.current });
-        setMobilePane(null);
-        notify(t("已添加场景实例"));
-      }
+      const source = isPresetId(assetId) ? await loadPresetPreview(assetId, signal) : undefined;
+      if (signal.aborted) return;
+      const { id, graph, color, hasOthers } = studio.previewAsset(assetId, source);
+      playEffect(id, hasOthers);
+      restOnPicture(graph, color, signal);
     } catch (error) {
-      const msg = presetErrorText(error);
-      reportError(msg);
-      const code = errorCode(error);
-      if (code === "AUTH_REQUIRED" || code === "LICENCE_EXPIRED") {
-        promptAccountLogin(msg);
-      }
+      if (!signal.aborted) presetFailure(error);
     }
   }
 
-  function add(assetId: string, x = 0, z = 0, anchor?: "preview") {
-    if (isPresetId(assetId)) {
-      void addPreset(assetId, x, z, anchor);
-      return;
-    }
-    const id = studio.add(assetId, x, z, anchor);
-    if (id) {
-      effectMark.set(id);
-      setReplay({ id, frame: 0, seq: ++seq.current });
-      setMobilePane(null);
+  // A drop or the explicit Add action keeps the other instances.
+  async function add(assetId: string, x = 0, z = 0, anchor?: "preview") {
+    opening.current?.abort();
+    try {
+      const id = isPresetId(assetId)
+        ? await studio.addPreset(assetId, x, z, anchor)
+        : studio.add(assetId, x, z, anchor);
+      if (!id) return reportError(t("已生成源文件，加入场景失败"));
+      playEffect(id, false);
       notify(t("已添加场景实例"));
+    } catch (error) {
+      presetFailure(error);
     }
   }
 
@@ -1334,7 +1360,9 @@ export default function App() {
     reviewing.current?.abort();
     const effect = request?.data?.effect as Omit<EffectSource, "graph"> | undefined;
     setReviewed(null);
+    setReviewHidden(false);
     if (!request || !effect) return;
+    opening.current?.abort();
     setPlaying(false);
     setReplay(null);
     const controller = new AbortController();
@@ -1349,27 +1377,20 @@ export default function App() {
         reportError(t("无法播放待确认的特效：{reason}", { reason: error instanceof Error ? error.message : String(error) }));
     }
   }
-  const lastVfxRequest = useRef("");
-  /** Opens the design that was approved. Following the same run again must not add a second instance. */
+  /** Opens an approved run, or a file supplied directly in the workshop. */
   async function openFinishedVfx(effect: Pick<FinishedEffect, "runId" | "file" | "itemId">) {
-    const key = effect.runId + "/" + effect.file;
-    if (lastVfxRequest.current === key) return;
-    lastVfxRequest.current = key;
+    const signal = beginOpen();
     try {
-      const source = await readFinishedEffect(effect);
-      if (lastVfxRequest.current === key) await openEffect(source, effect.itemId ?? undefined);
+      const source = await readFinishedEffect(effect, signal);
+      if (!signal.aborted) await openEffect(source, effect.itemId ?? undefined, signal);
     } catch (error) {
-      if (lastVfxRequest.current === key)
-        reportError(error instanceof Error ? error.message : t("无法读取这个特效的源文件"));
-    } finally {
-      if (lastVfxRequest.current === key) lastVfxRequest.current = "";
+      if (!signal.aborted) reportError(error instanceof Error ? error.message : t("无法读取这个特效的源文件"));
     }
   }
 
-  /** Puts an effect on the stage alone and plays it once, a new one under the id `as` while no other version of it has that.
-   *  One that stands there with this very design is not added again. */
-  async function openEffect(source: EffectSource, as?: string) {
-    await rememberTextures(source.graph);
+  async function openEffect(source: EffectSource, as?: string, signal = beginOpen()) {
+    await rememberVfxData(source.graph);
+    if (signal.aborted) return;
     const same = studio.customAssets.find((a) => a.name === source.name && a.color === source.color && jsonEqual(a.vfx, source.graph));
     let assetId = same?.id;
     if (!assetId) {
@@ -1379,20 +1400,23 @@ export default function App() {
       assetId = (created.data as { assetId: string }).assetId;
     }
     const there = studio.items.filter((i) => (i.id === as || i.assetId === assetId) && jsonEqual(i.vfx, source.graph));
-    const id = (there.find((i) => i.id === as) ?? there[0])?.id
+    const id = (there.find((i) => i.id === as) ?? there.find((i) => i.id === studio.selectedId)
+      ?? (there.length === 1 ? there[0] : undefined))?.id
       ?? studio.add(assetId, 0, 0, undefined, { id: studio.items.some((i) => i.id === as) ? undefined : as });
     if (!id) return reportError(t("已生成源文件，加入场景失败"));
-    pickEffect(id);
-    setSoloDesign(id);
-    seek(0);
-    setReplay({ id, frame: 0, seq: ++seq.current });
-    // Once it has played, the stage rests on the moment that shows most of it, unless the user went elsewhere.
-    void effectPicture(source.graph, source.color).then(
-      (picture) => frameRef.current === 0 && showFrame(picture.frame),
+    playEffect(id, true);
+    restOnPicture(source.graph, source.color, signal);
+    notify(t("已打开分层特效 {name}", { name: source.name }));
+  }
+
+  function restOnPicture(graph: VfxGraph, color: string, signal: AbortSignal) {
+    const playback = seq.current;
+    void effectPicture(graph, color).then(
+      (picture) => {
+        if (!signal.aborted && playback === seq.current && frameRef.current === 0) showFrame(picture.frame);
+      },
       () => undefined, // The stage itself says why an effect cannot be drawn.
     );
-    setMobilePane(null);
-    notify(t("已打开分层特效 {name}", { name: source.name }));
   }
 
   function toggleLayerSolo(itemId: string, layerId: string) {
@@ -1414,6 +1438,7 @@ export default function App() {
   function arrangeCompare() {
     const list = studio.items;
     if (list.length < 2) return;
+    setSoloDesign(null);
     const spacing = 5.4;
     const startX = -((list.length - 1) * spacing) / 2;
     list.forEach((item, idx) => {
@@ -1432,6 +1457,7 @@ export default function App() {
   function stackCenter() {
     const list = studio.items;
     if (list.length < 2) return;
+    setSoloDesign(null);
     list.forEach((item) => {
       studio.update(item.id, {
         x: 0,
@@ -1917,6 +1943,9 @@ export default function App() {
           >
             <AssetLibrary
               onAdd={add}
+              activeAssetId={reviewed ? undefined : selected?.assetId}
+              preparingAssetId={!replayReady ? replayItem?.assetId : undefined}
+              onPreview={previewAsset}
               currentFrame={frame}
               onAddActor={async (assetId, name) => {
                 const id = await studio.addActor({ assetId, name }, reportError);
@@ -1937,13 +1966,10 @@ export default function App() {
               customAssets={studio.customAssets}
               onOpenEffect={(effect) => void openEffect(effect)}
               onPlaceLibrary={(assetId, source, edit) => {
+                opening.current?.abort();
                 const id = source ? studio.placePreset(source, 0, 0) : studio.add(assetId, 0, 0);
                 if (!id) return false;
-                pickEffect(id);
-                setSoloDesign(edit ? id : null);
-                seek(0);
-                setReplay({ id, frame: 0, seq: ++seq.current });
-                setMobilePane(null);
+                playEffect(id, edit);
                 notify(t("已添加场景实例"));
                 return true;
               }}
@@ -1982,6 +2008,12 @@ export default function App() {
                 </button>
                 <Box size={18} />
                 <h1>{reviewed ? t("三维审片") : t("特效预览")}</h1>
+                {reviewHidden && reviewPlayer && <button type="button" className="ms-pill-btn" onClick={() => {
+                  opening.current?.abort();
+                  setReviewHidden(false);
+                  setPlaying(false);
+                  setReplay(null);
+                }}>{t("三维审片")}</button>}
               </div>
               <div>
                 {reviewed ? <span className="stage-count"><i />{reviewed.clip ? t("第 {n} 版", { n: reviewed.clip.version }) : t("草稿")}</span> : <>
@@ -2049,12 +2081,15 @@ export default function App() {
                 onStageError={reportError}
                 captureRef={captureRef}
                 onSelect={(id) => {
+                  if (!id && solo) return;
                   if (id) setSelectedActorId(null);
                   pickEffect(id, id && id === activeLayer?.itemId ? activeLayer.layerId : null);
                 }}
                 onSelectActor={setSelectedActorId}
                 onDropAsset={add}
-                replay={replay ? { id: replay.id, frame: replay.frame } : null}
+                replay={replay}
+                onReplayReady={!replayReady && replay ? () => setReplay((now) =>
+                  now?.seq === replaySeq && !now.ready ? { ...now, ready: true } : now) : undefined}
                 grid={grid}
                 view={view}
                 resetKey={resetKey}

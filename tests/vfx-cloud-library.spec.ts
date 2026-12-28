@@ -9,9 +9,84 @@ import { png } from "./fixtures/touchupGlb";
 
 test.use({ locale: "zh-CN" });
 
-const tile = (page: Page, name: string) => page.getByRole("button", { name: `添加${name}到场景` });
+const tile = (page: Page, name: string) => page.getByRole("button", { name: `打开特效 ${name}`, exact: true });
 const items = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") ?? '{"items":[]}').items);
+
+test("单击切换预览、重播同一资产不重复建轨，右键仍可叠加，编辑过的实例可找回", async ({ page }) => {
+  await serveCatalogue(page, { signedIn: true, presets: [
+    { slug: "one", name: "第一件", state: "ready" },
+    { slug: "two", name: "第二件", state: "ready" },
+    { slug: "three", name: "第三件", state: "ready" },
+  ] });
+  await openWorkshop(page);
+  const first = tile(page, "第一件"), second = tile(page, "第二件");
+  const ids = async () => (await items(page)).map((i: { assetId: string }) => i.assetId);
+  let compile!: () => void;
+  const waiting = new Promise<void>((resolve) => { compile = resolve; });
+  await page.route("**/production/vfx/compile", async (route) => {
+    await waiting;
+    await route.continue();
+  }, { times: 1 });
+  const started = page.waitForRequest("**/production/vfx/compile");
+  await first.click();
+  await started;
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(first).toHaveAttribute("aria-busy", "true");
+  compile();
+  await expect(first).toHaveAttribute("aria-busy", "false");
+  await second.click();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(ids).toEqual(["vfx.two"]);
+  const original = await items(page);
+  await second.click();
+  await expect.poll(ids).toEqual(["vfx.two"]);
+  await first.click();
+  await expect.poll(ids).toEqual(["vfx.one"]);
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect.poll(() => items(page)).toEqual(original);
+  await page.getByRole("button", { name: "隐藏 第二件", exact: true }).click();
+  await first.click();
+  await expect.poll(ids).toEqual(["vfx.two", "vfx.one"]);
+  expect((await items(page))[0].visible).toBe(false);
+  await expect(page.locator(".stage-count")).toContainText("1 个实例");
+  await tile(page, "第三件").click();
+  await expect.poll(ids).toEqual(["vfx.two", "vfx.three"]);
+  await expect(page.locator(".stage-count")).toContainText("1 个实例");
+  await page.getByRole("button", { name: "显示全部", exact: true }).click();
+  await expect(page.locator(".stage-count")).toContainText("2 个实例");
+  await first.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "添加到当前特效预览" }).click();
+  await expect.poll(ids).toEqual(["vfx.two", "vfx.three", "vfx.one"]);
+  await expect(page.locator(".stage-count")).toContainText("3 个实例");
+});
+
+test("先点的预览后返回，舞台仍停在最后一次选中的资产", async ({ page }) => {
+  const catalogue = await serveCatalogue(page, { signedIn: true, presets: [
+    { slug: "slow", name: "较早选择", state: "ready" },
+    { slug: "next", name: "最后选择", state: "ready" },
+  ] });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/vfx/presets/slow/preview", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await openWorkshop(page);
+  const requested = page.waitForRequest("**/vfx/presets/slow/preview");
+  await tile(page, "较早选择").click();
+  await requested;
+  await expect(tile(page, "较早选择")).toHaveAttribute("aria-busy", "true");
+  await tile(page, "最后选择").click();
+  await expect(tile(page, "最后选择")).toHaveAttribute("aria-pressed", "true");
+  release();
+  await expect.poll(() => catalogue.designs).toContain("slow");
+  await expect(page.getByRole("button", { name: "选中轨道 最后选择", exact: true })).toBeVisible();
+  await expect(tile(page, "较早选择")).toHaveAttribute("aria-pressed", "false");
+  await expect(tile(page, "较早选择")).toHaveAttribute("aria-busy", "false");
+  expect((await items(page)).map((i: { assetId: string }) => i.assetId)).toEqual(["vfx.next"]);
+});
 
 test("未登录：说明要登录，缩略图和名称仍可见，点用时说明原因且不放进场景", async ({ page }) => {
   const catalogue = await serveCatalogue(page, {

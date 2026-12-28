@@ -3,7 +3,7 @@ import { ChevronRight, Copy, Download, Eye, EyeOff, Focus, ImagePlus, Loader2, L
 import { useAgentAttachments } from "./agentAttachments";
 import { AttachmentChip } from "./AttachmentChip";
 import { apiBytes, apiJson, chooseProject, fetchPlaced, post, type PublishTarget } from "./coreApi";
-import { rememberTextures } from "./draftTextures";
+import { rememberVfxData } from "./draftTextures";
 import { useT } from "./i18n";
 import { useDeliveredVersions } from "./model/deliveredVersions";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
@@ -62,7 +62,7 @@ type Edit = (change: (graph: VfxGraph) => VfxGraph) => void;
  * Edits go into a working copy first. The copy reaches the effect as soon as the checker has nothing against it; until
  * then the stage keeps showing the last good design and the form says what is missing.
  */
-function useDesignEdit(vfx: VfxGraph, apply: (graph: VfxGraph) => void) {
+function useDesignEdit(vfx: VfxGraph, apply: (graph: VfxGraph) => void, cacheData: boolean) {
   const [working, setWorking] = useState<VfxGraph | null>(null);
   const [problems, setProblems] = useState<VfxProblem[]>([]);
   const [failure, setFailure] = useState("");
@@ -85,7 +85,7 @@ function useDesignEdit(vfx: VfxGraph, apply: (graph: VfxGraph) => void) {
       try {
         const { problems: found, graph: ready } = await checkDesign(next, true);
         if (latest.current !== next) return;
-        if (!found.length) await rememberTextures(ready);
+        if (cacheData && !found.length) await rememberVfxData(ready);
         if (latest.current !== next) return;
         setFailure("");
         setProblems(found);
@@ -162,7 +162,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
 }) {
   const t = useT();
   const { format, error } = useVfxFormat();
-  const { graph, edit, reset, problems, failure } = useDesignEdit(item.vfx, onUpdate);
+  const { graph, edit, reset, problems, failure } = useDesignEdit(item.vfx, onUpdate, !item.originPreset && !item.previewOnly);
   const sections = useSections("vfx-effect", { design: true, textures: true });
   const wrong = useMemo(() => new Set(problems.map((p) => p.path)), [problems]);
   if (error) return <p className="section-note" role="alert">{t("读不到特效格式，无法编辑：{reason}", { reason: error })}</p>;

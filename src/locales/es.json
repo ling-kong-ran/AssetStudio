@@ -141,7 +141,6 @@
   "{boards} 画板 · {nodes} 节点 · Rev {rev}": "Mesas de trabajo: {boards} · nodos: {nodes} · Rev {rev}",
   "{copied} / {total} 个文件": "{copied} / {total} archivos",
   "{desc} · {hint}": "{desc} · {hint}",
-  "{desc} · 点击或拖入场景": "{desc} · Haz clic o arrastra a la escena",
   "{done}/{total} 个已完成": "{done}/{total} terminados",
   "{done}/{total} 个步骤已完成": "{done}/{total} pasos completados",
   "{done}/{total} 已校验": "{done}/{total} verificados",
@@ -1615,7 +1614,6 @@
   "拉弓勾弦": "Tensar el arco",
   "拉红框": "Dibujar recuadro",
   "拓扑、UV 与烘焙": "Topología, UV y horneado",
-  "拖入场景，或点击添加": "Arrastra a la escena o haz clic para añadir",
   "拖动可移动画板位置 · 双击重命名 · 右键更多操作": "Arrastra para mover · doble clic para renombrar · clic derecho para más",
   "拖动时固定双脚": "Fijar los pies al arrastrar",
   "拖动时间轴到任意帧，在这里标记修改意见；接入 MCP 的 AI 会逐条处理并实时在 3D 视口演示修改过程。": "Arrastra la línea de tiempo a cualquier fotograma y deja aquí una nota de edición; una IA conectada mediante MCP procesará cada nota y mostrará los cambios en tiempo real en el visor 3D.",
@@ -2173,7 +2171,6 @@
   "深色": "Oscuro",
   "添加": "Añadir",
   "添加 {name}": "Añadir {name}",
-  "添加{name}到场景": "Añadir {name} a la escena",
   "添加到动作库": "Añadir a la biblioteca de movimientos",
   "添加到当前特效预览": "Añadir a la vista previa del efecto actual",
   "添加动作到拼接序列": "Añadir movimiento a la secuencia",
@@ -5071,5 +5068,6 @@
   "从素材库选模型": "Elegir un modelo de la biblioteca",
   "同一模型只需选择一次": "Selecciona cada modelo una sola vez",
   "直接使用所选模型，无需重新建模": "Usar los modelos elegidos sin volver a crearlos",
-  "选中的模型只能用于新建特效，请移除模型或切换到新建": "Los modelos seleccionados solo se usan en efectos nuevos. Quítalos o cambia a crear un efecto."
+  "选中的模型只能用于新建特效，请移除模型或切换到新建": "Los modelos seleccionados solo se usan en efectos nuevos. Quítalos o cambia a crear un efecto.",
+  "单击切换预览，拖入可叠加": "Haz clic para cambiar la vista previa o arrastra para superponer"
 }
