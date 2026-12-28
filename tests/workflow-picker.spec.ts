@@ -42,6 +42,38 @@ test("只有一个工作流时没有可选的；有两个时启动选中的那�
   await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual([PAID.id, PAID.id, "vfx.standard"]);
 });
 
+test("免费任务重建前说明后果，取消或收起不会启动任务", async ({page}) => {
+  const fake = new Fake(STANDARD);
+  fake.runs = [fake.run("draft", "vfx.standard", {status: "failed", currentNode: "make", error: "详细记录".repeat(600)})];
+  await open(page, fake, "特效工坊");
+  const bar = page.getByRole("group", {name: "没有做完，出了问题"});
+  await expect(bar.getByText("查看详情")).toBeVisible({timeout: SLOW});
+  await expect(bar.locator("details")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".wf-stepper .is-spinning")).toHaveCount(0);
+  await bar.getByRole("button", {name: "从头重建"}).click();
+  const question = page.getByRole("dialog", {name: "从头重建"});
+  await expect(question).toContainText("原任务和进度会保留");
+  await question.getByRole("button", {name: "取消"}).click();
+  await expect(question).toHaveCount(0);
+  await bar.getByRole("button", {name: "收起任务"}).click();
+  await expect(bar).toHaveCount(0);
+  expect(fake.again).toEqual([]);
+  expect(fake.started).toEqual([]);
+  expect(fake.runs).toHaveLength(1);
+});
+
+test("确认后才按原任务重建，动作工坊也遵循同一约定", async ({page}) => {
+  const fake = new Fake(STANDARD);
+  fake.runs = [fake.run("old", "motion.standard", {status: "cancelled"})];
+  await open(page, fake, "动作工坊");
+  await page.getByRole("button", { name: "从头重建" }).click({timeout: SLOW});
+  const question = page.getByRole("dialog", {name: "从头重建"});
+  await expect(question).toBeVisible();
+  expect(fake.again).toEqual([]);
+  await question.getByRole("button", { name: "确认重建" }).click();
+  await expect.poll(() => fake.again).toEqual(["old"]);
+});
+
 test("从头重建用的是那次运行的工作流，不是现在选的；不能重建时说明原因", async ({ page }) => {
   const fake = new Fake(STANDARD);
   fake.paid = [PAID];

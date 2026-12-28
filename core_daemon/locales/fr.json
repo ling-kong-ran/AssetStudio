@@ -3397,5 +3397,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "La source choisie sera dépliée à nouveau avant la cuisson des textures.",
   "没有可供检查的画面": "Aucune image à examiner",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "Le projet fourni définit ses maillages. Référencez les modèles dans ce projet et omettez modelIds.",
-  "部件 {id} 的装配检查未完成，请重试": "La vérification de l’assemblage de la pièce {id} n’a pas abouti. Réessayez."
+  "部件 {id} 的装配检查未完成，请重试": "La vérification de l’assemblage de la pièce {id} n’a pas abouti. Réessayez.",
+  "当前组件版本已改变，无法试合成": "La version du composant a changé. Aperçu du montage indisponible.",
+  "确认此组件": "Valider le composant",
+  "还不能试合成，缺少组件：{names}": "Composants manquants pour l’aperçu du montage : {names}"
 }

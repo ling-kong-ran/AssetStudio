@@ -10736,6 +10736,13 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "当前组件版本已改变，无法试合成": {
+    "text": "当前组件版本已改变，无法试合成",
+    "files": [
+      "core_daemon/workflow/api.py",
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "当前通道未确认支持 {mime} 输入": {
     "text": "当前通道未确认支持 {mime} 输入",
     "params": [
@@ -17897,6 +17904,12 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "确认此组件": {
+    "text": "确认此组件",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "确认的版本": {
     "text": "确认的版本",
     "files": [
@@ -21707,6 +21720,15 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "还不能试合成，缺少组件：{names}": {
+    "text": "还不能试合成，缺少组件：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "还没有可供确认的候选图": {

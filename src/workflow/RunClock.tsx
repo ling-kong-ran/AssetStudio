@@ -5,7 +5,7 @@ import { Select } from "../shell/Plate";
 import { workflowApi } from "./api";
 import { Popover } from "./Popover";
 import { clock } from "./ui";
-import type { RunTiming, TimedOperation, WorkflowChild } from "./types";
+import type { RunTiming, TimedOperation, WorkflowChild, WorkflowRunDetail } from "./types";
 
 function Breakdown({ data }: { data: RunTiming }) {
   const t = useT();
@@ -78,16 +78,49 @@ function Clocks({ id, parts }: { id: string; parts: WorkflowChild[] }) {
   </>;
 }
 
-/** Only opening the popover reads activity events. A ticking clock never polls the daemon. */
-export function RunClock({ id, elapsed, parts }: { id: string; elapsed?: number; parts: WorkflowChild[] }) {
+/** Running takes precedence when one job needs a person and another is still working, as in timing.report. */
+export function clockState(run: Pick<WorkflowRunDetail, "status" | "children" | "interrupts">) {
+  if (run.status !== "waiting_children") return run.status;
+  if (run.children.some(c => c.status === "running")) return "running";
+  if (run.children.some(c => c.status === "queued")) return "queued";
+  if (run.interrupts.length || run.children.some(c => c.status === "waiting_human")) return "waiting_human";
+  return run.status;
+}
+
+/** Read once at each state change. Ticks advance only the active counter, without polling the daemon. */
+export function RunClock({ id, elapsed, parts, state }: {
+  id: string; elapsed?: number; parts: WorkflowChild[]; state?: WorkflowRunDetail["status"];
+}) {
   const t = useT();
   const key = useId();
+  const [sample, setSample] = useState<{id: string; state: typeof state; data?: RunTiming; error?: string}>();
+  useEffect(() => {
+    if (!state) return;
+    let alive = true;
+    workflowApi.timing(id).then(data => {
+      if (alive) setSample({id, state, data});
+    }).catch(error => {
+      if (alive) setSample({id, state, error: error instanceof Error ? error.message : String(error)});
+    });
+    return () => { alive = false; };
+  }, [id, state]);
+  const result = sample?.id === id && sample.state === state ? sample : undefined;
+  const timing = result?.data;
+  const extra = timing && elapsed !== undefined ? Math.max(0, elapsed - timing.elapsed) : 0;
+  const time = (name: "running" | "waiting_human" | "queued") =>
+    clock((timing?.seconds[name] ?? 0) + (state === name ? extra : 0));
   const [anchor, open] = useState<DOMRect | null>(null);
   return <>
     <button type="button" className={elapsed === undefined ? "ibtn cmp" : "wf-clock"} data-wf-clock={key}
-      aria-expanded={!!anchor} aria-haspopup="dialog" title={t("耗时明细")} aria-label={elapsed === undefined ? t("耗时明细") : t("查看运行耗时")}
+      aria-expanded={!!anchor} aria-haspopup="dialog" title={result?.error || t("耗时明细")} aria-label={elapsed === undefined ? t("耗时明细") : t("查看运行耗时")}
       onClick={(e) => open(anchor ? null : e.currentTarget.getBoundingClientRect())}>
-      <Timer className="i" />{elapsed !== undefined && <span className="num" data-clock>{clock(elapsed)}</span>}
+      <Timer className="i" />{elapsed !== undefined && <span className="num" data-clock>
+        {timing?.seconds ? <>
+          {t("实际运行")} {time("running")}
+          {state === "queued" ? <> · {t("排队")} {time("queued")}</>
+            : (state === "waiting_human" || timing.seconds.waiting_human > 0) && <> · {t("等你确认")} {time("waiting_human")}</>}
+        </> : <>{t("总耗时")} {clock(elapsed)}{result?.error && <span className="bad"> !</span>}</>}
+      </span>}
     </button>
     {anchor && <Popover anchor={anchor} label={t("耗时明细")} onClose={() => open(null)} keep={'[data-wf-clock="' + key + '"]'} wide>
       <Clocks key={id} id={id} parts={parts} />

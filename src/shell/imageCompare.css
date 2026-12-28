@@ -4,6 +4,7 @@
 .image-compare :is(.image-compare-plane, .image-compare-drag, img, input) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .image-compare, .image-compare-plane, .image-compare img { background: var(--bg-hover); }
 .image-compare-plane { overflow: hidden; }
+.image-compare-live { position: absolute; inset: 0; pointer-events: none; isolation: isolate; }
 .image-compare img { object-fit: contain; user-select: none; pointer-events: none; }
 .image-compare-drag { cursor: grab; touch-action: none; }
 .image-compare-drag:active { cursor: grabbing; }
@@ -16,8 +17,8 @@
 .image-compare-zoom span { font-variant-numeric: tabular-nums; min-width: 6ch; font-size: var(--fs-sm); text-align: center; }
 .image-compare input { opacity: 0; margin: 0; cursor: ew-resize; touch-action: none; }
 .image-compare:focus-within { outline: 2px solid var(--accent); }
-.image-compare span { position: absolute; top: var(--sp-3); max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-control); background: var(--bg-panel); }
-.image-compare span:first-of-type { left: var(--sp-3); }
-.image-compare span:last-of-type { right: var(--sp-3); }
+.image-compare > span { position: absolute; top: var(--sp-3); max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-control); background: var(--bg-panel); }
+.image-compare > span:first-of-type { left: var(--sp-3); }
+.image-compare > span:last-of-type { right: var(--sp-3); }
 .image-compare i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); transform: translateX(-50%); }
 .image-compare .i { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); box-sizing: content-box; color: var(--on-accent); background: var(--accent); padding: var(--sp-2); border-radius: 50%; }

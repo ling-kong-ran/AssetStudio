@@ -1084,8 +1084,14 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
             "profile": evidence.get("profile"), "contacts": compiled.contacts}, ensure_ascii=False, indent=2), encoding="utf-8")
         evidence["measurements"] = {"type": "file", "path": str(details)}
     sheets = [evidence["sheetPath"], *evidence.get("moreSheets", [])]
-    scope = ("This is the independently rendered component. Judge its assigned goal. The references show the composition "
-             "and other tasks are absent here. " if state.get("componentContract") else "This is the complete effect in its preview scene. ")
+    component = state.get("componentContract")
+    if component:
+        scope = ("Only the assigned component is in the film. Review only its visible contribution to the goal. "
+                 "The references include the other components. A component decision cannot verify the assembled result. "
+                 f"Assigned component: {json.dumps(component['id'])}. ")
+    else:
+        scope = ("This film shows the complete effect. Judge the combined result against the original request, including "
+                 "relationships between visible elements. A change relative to a previous version does not establish a match. ")
     views = {"angles.png": Path(evidence["anglesPath"]), **{f"timeline-{i}.png": Path(p) for i, p in enumerate(sheets, 1)}}
     if state.get("libraryModels"):
         views.update((f"{source}.png", png) for source, png in _model_views(state))
@@ -1095,6 +1101,17 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
         scope += ("Detail sheets are independent crops from the same camera at the labelled frames. "
                   "Labels give top-left x,y and width x height in pixels, then full frame size. "
                   "The crop scale can change between frames. Reference pictures may have different framing. ")
+    if not component and evidence["concepts"]:
+        # Reference and render are deliberately separate attachments. Only the full work has this obligation.
+        stamps = {}
+        for row in evidence["concepts"]:
+            frame = row["frame"]
+            stamps[frame] = f"render-F{frame}.png"
+            views[stamps[frame]] = Path(row["path"])
+        scope += ("The render-F images are actual full frames. At each listed reference time report what is visible in "
+                  "both images and what is absent or different, distinguishing camera framing from the content. "
+                  "Use revise for a visible unmet requirement, unavailable for missing evidence. "
+                  f"Time in seconds and corresponding film frame: {[(f / schema.FPS, name) for f, name in stamps.items()]}. ")
     result = check.assess(path, count=evidence["totalFrames"], rate=schema.FPS, goal=state["plan"].get("goal", state["prompt"]),
                           views=views,
                           references=state.get("pictures"), scope=scope + "Judge the effect, not the stage. "
@@ -1290,7 +1307,8 @@ def _concept_items(shown):
 
 def _film_data(state):
     shown = state["preview"]
-    return {"clip": _clip(shown), "previousClip": state.get("previousClip"), "frameNotes": shown.get("frameNotes", []),
+    return {**({"componentId": state["componentContract"]["id"]} if state.get("componentContract") else {}),
+            "clip": _clip(shown), "previousClip": state.get("previousClip"), "frameNotes": shown.get("frameNotes", []),
             "assessment": media_review.assessment(shown),
             "frameTargets": [{"id": key, "label": label} for key, label in _note_layers(state).items()],
             "frameTargetOptional": True, "frames": shown["keyFrames"]}
@@ -1320,8 +1338,10 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     options, last = [], next((row for row in state.get("looks") or [] if row["version"] == shown["version"]), {})
     if "against" in last:
         summary += " · " + _verdict(state, last)
-    if not blocked:
-        options.append({"action": "approve", "style": "primary", "label": tr("效果满意，替换选中的特效") if state.get("placed") else tr("效果满意，完成")})
+    component = state.get("componentContract")
+    if not blocked and not _still_failed(shown):
+        label = tr("确认此组件") if component else tr("效果满意，替换选中的特效") if state.get("placed") else tr("效果满意，完成")
+        options.append({"action": "approve", "style": "primary", "label": label})
     if shown["pairs"] or _still_failed(shown):
         options.append({"action": "review", "label": tr("对照参考再改一轮"), "style": "secondary"})
     elif media_review.decision(shown) == "revise":
@@ -1329,7 +1349,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     if _worse(state):
         options.append({"action": "fallback", "label": tr("回到第 {number} 版", number=str(state["best"]["preview"]["version"])), "style": "secondary"})
     return {
-        "kind": "viewport_review", "title": tr("效果确认"), "summary": summary, "assetId": None,
+        "kind": "viewport_review", "title": tr("特效组件") if component else tr("效果确认"), "summary": summary, "assetId": None,
         "items": [*[{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],
                   *_concept_items(shown),
                   *[{"id": f"check-{i}", "label": _check_label(row), "imagePath": row["path"], "status": "pending"}
@@ -1707,7 +1727,7 @@ def _component_job(state, part, done):
 
 def _child_spec(state, part, done):
     key = part["id"]
-    spec = {"key": key, "title": part["goal"], "required": True}
+    spec = {"key": key, "title": key, "required": True}
     job = _component_job(state, part, done)
     if "workflow" not in part:
         if upstream := job["componentContract"]["upstream"]:
@@ -1840,7 +1860,7 @@ def _scoped(part, result, reserved):
     return graph, {textures[k]: v for k, v in result["textures"].items()}, layer_ids
 
 
-def _assemble(contract, components):
+def _assemble(contract, components, *, draft_id=None):
     """Identical names, order, transforms and material links for session renders and final assembly."""
     layers, textures, snapshots, made, beats, notices = [], {}, {}, {}, [], []
     members, local = {}, {}
@@ -1852,7 +1872,7 @@ def _assemble(contract, components):
                 raise Problem(422, tr("模型组件 {name} 未通过四视图和整机复核，不能用于特效", name=part["id"]), code="VFX_COMPONENT")
             continue
         graph = result["graph"]
-        if (not result.get("passed") or graph["design"] != contract["design"]
+        if ((part["id"] != draft_id and not result.get("passed")) or graph["design"] != contract["design"]
                 or "layers" in part and [row["id"] for row in graph["layers"]] != part["layers"]):
             raise Problem(422, tr("特效方案不符合格式：{problem}", problem=part["id"]), code="VFX_COMPONENT")
         graph, images, names = _scoped(part, result, fixed)
@@ -1873,6 +1893,48 @@ def _assemble(contract, components):
     if snapshots:
         graph["meshes"] = snapshots
     return graph, made, members, local, beats, notices
+
+
+def trial(parent, child, component_id, version, clip):
+    """A read-only composite of this exact local revision with the siblings retained by its parent.
+    An earlier approved sibling in the repair plan is explicitly identified in the preview.
+    No draft is added to the parent's accepted results or passed into a design session.
+    """
+    contract = parent.get("assembly")
+    own = child.get("componentContract") or {}
+    shown = child.get("preview") or {}
+    movie = _clip(shown)
+    if (not contract or not component_id or own.get("id") != component_id or child.get("sealed")
+            or not movie or movie["version"] != version or movie["src"] != clip
+            or component_id not in {item["id"] for item in contract["components"] if "workflow" not in item}):
+        raise Problem(409, tr("当前组件版本已改变，无法试合成"), code="VFX_COMPONENT")
+    done = dict(parent.get("components") or {})
+    done[component_id] = child
+    earlier, missing = [], []
+    for part in contract["components"]:
+        key = part["id"]
+        if key in done:
+            continue
+        previous = (parent.get("repairs") or {}).get(key, {}).get("previous")
+        if previous and previous.get("passed") is True:
+            earlier.append(key)
+            done[key] = previous
+        else:
+            missing.append(key)
+    if missing:
+        raise Problem(409, tr("还不能试合成，缺少组件：{names}", names="、".join(missing)), code="VFX_COMPONENT")
+    try:
+        graph, made, *_ = _assemble(contract, done, draft_id=component_id)
+        compiled = compile_design(schema.validate(_with_drawn(graph, made)), color=contract["design"]["color"])
+    except SpecError as exc:
+        raise api.refusal(exc) from exc
+    last = parent.get("preview") or {}
+    index = {"name": contract["title"], "upstream": [], "together": False,
+             "graph": {"design": graph["design"], "layers": []},
+             "trial": {"componentId": component_id, "version": version, "clip": clip,
+                       "components": [p["id"] for p in contract["components"]], "previous": earlier,
+                       "camera": last.get("camera"), "lastDecision": media_review.decision(last)}}
+    return replace(compiled, header={**compiled.header, "review": index}).pack()
 
 
 def join(state):

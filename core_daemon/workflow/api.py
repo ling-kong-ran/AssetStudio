@@ -496,6 +496,26 @@ def create_router(store) -> APIRouter:
         result = steps.stage_bytes(state, path, together, expected=data.get("fileSha256"))
         return Response(result, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
+    @router.get("/runs/{run_id}/vfx-trial/{version}")
+    def trial_effect(run_id: str, version: int, clip: str):
+        """Only a component still at its own gate, including a stopped gate in playback history."""
+        from .vfx_steps import steps
+
+        run = runtime._need(run_id)
+        if (run["workflow_id"] != "vfx.standard" or run["graph"] != "component" or not run["parent_run_id"]
+                or run["current_node"] != "component_confirm" or run["status"] not in ("waiting_human", "cancelled")):
+            raise Problem(409, tr("当前组件版本已改变，无法试合成"), code="VFX_COMPONENT")
+        parent = runtime._need(run["parent_run_id"])
+        if (parent["workflow_id"] != run["workflow_id"] or parent["current_node"] != "wait_components"
+                or not any(child["run_id"] == run_id for child in runtime._latest_children(parent["run_id"]))):
+            raise Problem(409, tr("当前组件版本已改变，无法试合成"), code="VFX_COMPONENT")
+        waiting = runtime._graph(parent).get_state(runtime._config(parent["run_id"]))
+        if run["parent_interrupt_id"] not in {item.id for item in waiting.interrupts}:
+            raise Problem(409, tr("当前组件版本已改变，无法试合成"), code="VFX_COMPONENT")
+        draft = runtime._graph(run).get_state(runtime._config(run_id)).values
+        result = steps.trial(waiting.values, draft, run["component_id"], version, clip)
+        return Response(result, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
     @router.get("/runs/{run_id}/outputs")
     def run_outputs(run_id: str, nodes: str = ""):
         wanted = [n for n in nodes.split(",") if n.strip()]

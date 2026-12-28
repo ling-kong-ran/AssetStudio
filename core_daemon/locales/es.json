@@ -3397,5 +3397,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "Se desplegarán las UV del original seleccionado antes de hornear las texturas.",
   "没有可供检查的画面": "No hay imágenes para la revisión",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "El diseño proporcionado define sus mallas. Referencia allí los modelos y omite modelIds.",
-  "部件 {id} 的装配检查未完成，请重试": "No se completó la comprobación de ajuste de la pieza {id}. Inténtalo de nuevo."
+  "部件 {id} 的装配检查未完成，请重试": "No se completó la comprobación de ajuste de la pieza {id}. Inténtalo de nuevo.",
+  "当前组件版本已改变，无法试合成": "Cambió la versión del componente. No se puede previsualizar la composición.",
+  "确认此组件": "Aprobar componente",
+  "还不能试合成，缺少组件：{names}": "Faltan componentes para previsualizar la composición: {names}"
 }

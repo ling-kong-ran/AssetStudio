@@ -2262,10 +2262,6 @@
   "第 {n} 轮": "Round {n}",
   "第 {round} 轮": "Round {round}",
   "第 {round} 轮 {view}": "Round {round} {view}",
-  "等 {n} 件": {
-    "one": "({n} total)",
-    "other": "({n} total)"
-  },
   "等你操作": "Action needed",
   "等你确认": "Waiting for you",
   "等待 Agent 交付模型": "Waiting for the agent to deliver a model",
@@ -4894,5 +4890,21 @@
   "同一模型只需选择一次": "Select each model only once",
   "直接使用所选模型，无需重新建模": "Use the selected models without rebuilding them",
   "选中的模型只能用于新建特效，请移除模型或切换到新建": "Selected models can only be used for a new effect. Remove them or switch to creating an effect.",
-  "单击切换预览，拖入可叠加": "Click to switch previews, drag to layer"
+  "单击切换预览，拖入可叠加": "Click to switch previews, drag to layer",
+  "上次整片复核未通过": "Last full review failed",
+  "仅复核此组件": "Review of this component only",
+  "仅看组件": "Component only",
+  "停止整个任务": "Stop entire task",
+  "子任务已停止。重试会保留已完成的部分。": "A subtask stopped. Retrying keeps finished work.",
+  "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。": "This starts a new run immediately with the original inputs and may use more model credits. The original task and its progress are kept.",
+  "当前组件": "Current component",
+  "批注与确认只作用于当前组件": "Notes and approval apply only to this component.",
+  "收起任务": "Hide task",
+  "整片待复核": "Full review pending",
+  "查看详情": "View details",
+  "沿用上版": "Using previous version",
+  "特效组件": "Effect component",
+  "确认此组件": "Approve component",
+  "确认重建": "Start over now",
+  "试合成": "Preview composite"
 }

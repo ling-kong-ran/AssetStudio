@@ -2313,10 +2313,6 @@
   },
   "第 {round} 轮": "Runde {round}",
   "第 {round} 轮 {view}": "Runde {round} {view}",
-  "等 {n} 件": {
-    "one": "… ({n} Teil insgesamt)",
-    "other": "… ({n} Teile insgesamt)"
-  },
   "等你操作": "Aktion erforderlich",
   "等你确认": "Wartet auf dich",
   "等待 Agent 交付模型": "Warten auf Modelllieferung durch den Agenten",
@@ -4954,5 +4950,21 @@
   "同一模型只需选择一次": "Wähle jedes Modell nur einmal aus",
   "直接使用所选模型，无需重新建模": "Ausgewählte Modelle ohne Neubau verwenden",
   "选中的模型只能用于新建特效，请移除模型或切换到新建": "Ausgewählte Modelle können nur für einen neuen Effekt verwendet werden. Entferne sie oder wechsle zu Neu.",
-  "单击切换预览，拖入可叠加": "Klicken zum Wechseln, Ziehen zum Überlagern"
+  "单击切换预览，拖入可叠加": "Klicken zum Wechseln, Ziehen zum Überlagern",
+  "上次整片复核未通过": "Letzte Gesamtprüfung nicht bestanden",
+  "仅复核此组件": "Nur diese Komponente geprüft",
+  "仅看组件": "Nur Komponente",
+  "停止整个任务": "Gesamte Aufgabe stoppen",
+  "子任务已停止。重试会保留已完成的部分。": "Teilaufgabe gestoppt. Beim erneuten Versuch bleiben fertige Teile erhalten.",
+  "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。": "Ein neuer Lauf mit den ursprünglichen Eingaben startet sofort und kann erneut Modellkontingent verbrauchen. Die bisherige Aufgabe und ihr Fortschritt bleiben erhalten.",
+  "当前组件": "Aktuelle Komponente",
+  "批注与确认只作用于当前组件": "Hinweise und Freigabe gelten nur für diese Komponente.",
+  "收起任务": "Aufgabe ausblenden",
+  "整片待复核": "Gesamtprüfung ausstehend",
+  "查看详情": "Details anzeigen",
+  "沿用上版": "Vorversion wird verwendet",
+  "特效组件": "Effektkomponente",
+  "确认此组件": "Komponente freigeben",
+  "确认重建": "Neu starten",
+  "试合成": "Gesamtvorschau"
 }

@@ -72,6 +72,8 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const clock = live?.interruptId === request.interruptId ? live : null;
   const timed = frameNotes.length > 0;
   const film = !!request.data?.clip;
+  const component = request.domain === "vfx" && request.nodeId === "component_confirm";
+  const part = component ? String(request.data?.componentId || "") : "";
   const change = () => onSend({ action: "revise", ...(note ? { note } : {}), ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}) });
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
@@ -83,8 +85,10 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
   const bar = (
-    <GateBar title={changes ? revise.label : request.title}
-      sub={<QuestionText request={request} more={more} text={text} />}>
+    <GateBar title={changes ? revise.label : component ? [t("特效组件"), part, t("整片待复核")].filter(Boolean).join(" · ") : request.title}
+      sub={component ? <><QuestionText request={request} more={more} text={t("批注与确认只作用于当前组件")} />
+        <details className="wf-compare-note"><summary>{t("查看详情")}</summary>{text}</details></>
+        : <QuestionText request={request} more={more} text={text} />}>
       {film && <button type="button" className="btn btn-secondary has-icon" onClick={() => setWatch({frame: clock?.pauseAt() ?? 0})}>
         <Clapperboard className="i" />{timed ? t("审片 · {n} 条批注", { n: frameNotes.length }) : t("审片与修改")}
       </button>}
@@ -106,7 +110,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
       )}
       {!changes && approve && (
         <button type="button" className={"btn has-icon " + (note || timed ? "btn-secondary" : "btn-primary")} disabled={busy || timed} onClick={() => onSend({ action: "approve" })}>
-          <Check className="i" />{approve.label}
+          <Check className="i" />{component ? t("确认此组件") : approve.label}
         </button>
       )}
     </GateBar>
@@ -115,7 +119,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   return (
     <>
       {bar}
-      {watch !== null && film && <VideoReview request={request}
+      {watch !== null && film && <VideoReview request={request} component={component ? part : undefined} canTrial={!!part}
         start={watch} focus={clock?.focused?.()} onClose={frame => { clock?.follow(frame); setWatch(null); }}
         editor={{ notes: frameNotes, setNotes: onFrameNotes, error, busy, onRevise: change, canRevise: !!revise && ready, note }} />}
       <div className="wf-evidence">
@@ -131,6 +135,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
           </button>
         ))}</div>}
         {assessment && <div className="wf-review-note">
+          {component && <b>{t("仅复核此组件")} · </b>}
           {assessment.start != null && assessment.end != null && <button type="button" className="btn btn-quiet"
             onClick={() => {
               const frame = Math.round(assessment.start! * (request.data!.clip as Screening["data"]["clip"]).fps);
@@ -140,7 +145,8 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
           {assessment.correction ? <details key={request.interruptId}>
             <summary>{t("建议修改：{change}", { change: assessment.correction })}</summary>
             <p>{assessment.note}</p>
-          </details> : <p>{assessment.note}</p>}
+          </details> : component ? <details><summary>{t("查看详情")}</summary><p>{assessment.note}</p></details>
+            : <p>{assessment.note}</p>}
         </div>}
         {said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
         {finishes.length > 0 && <FinishChanges key={request.interruptId} finishes={finishes}

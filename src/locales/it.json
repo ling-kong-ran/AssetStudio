@@ -2403,11 +2403,6 @@
   },
   "第 {round} 轮": "Ciclo {round}",
   "第 {round} 轮 {view}": "Ciclo {round} {view}",
-  "等 {n} 件": {
-    "one": "e altro ({n} in totale)",
-    "many": "e altri ({n} in totale)",
-    "other": "e altri ({n} in totale)"
-  },
   "等你操作": "Azione richiesta",
   "等你确认": "In attesa di conferma",
   "等待 Agent 交付模型": "In attesa che l'agente consegni il modello",
@@ -5069,5 +5064,21 @@
   "同一模型只需选择一次": "Seleziona ogni modello una sola volta",
   "直接使用所选模型，无需重新建模": "Usa i modelli selezionati senza ricrearli",
   "选中的模型只能用于新建特效，请移除模型或切换到新建": "I modelli selezionati sono disponibili solo per un nuovo effetto. Rimuovili o crea un effetto.",
-  "单击切换预览，拖入可叠加": "Fai clic per cambiare anteprima, trascina per sovrapporre"
+  "单击切换预览，拖入可叠加": "Fai clic per cambiare anteprima, trascina per sovrapporre",
+  "上次整片复核未通过": "Ultima verifica completa non superata",
+  "仅复核此组件": "Verifica del solo componente",
+  "仅看组件": "Solo componente",
+  "停止整个任务": "Interrompi tutta l’attività",
+  "子任务已停止。重试会保留已完成的部分。": "Sottoattività interrotta. Riprovando si conserva il lavoro finito.",
+  "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。": "Una nuova esecuzione con i dati originali partirà subito e potrebbe consumare altri crediti del modello. L’attività originale e i progressi restano salvati.",
+  "当前组件": "Componente attuale",
+  "批注与确认只作用于当前组件": "Note e approvazione valgono solo per questo componente.",
+  "收起任务": "Nascondi attività",
+  "整片待复核": "Verifica completa in attesa",
+  "查看详情": "Vedi dettagli",
+  "沿用上版": "In uso la versione precedente",
+  "特效组件": "Componente dell’effetto",
+  "确认此组件": "Approva componente",
+  "确认重建": "Conferma riavvio",
+  "试合成": "Anteprima composita"
 }

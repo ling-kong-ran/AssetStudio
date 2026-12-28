@@ -3452,5 +3452,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "Przed wypaleniem tekstur UV wybranego źródła zostaną rozwinięte ponownie.",
   "没有可供检查的画面": "Brak obrazów do sprawdzenia",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "Podany projekt określa siatki. Odwołaj się do modeli w projekcie i pomiń modelIds.",
-  "部件 {id} 的装配检查未完成，请重试": "Nie ukończono sprawdzania dopasowania części {id}. Spróbuj ponownie."
+  "部件 {id} 的装配检查未完成，请重试": "Nie ukończono sprawdzania dopasowania części {id}. Spróbuj ponownie.",
+  "当前组件版本已改变，无法试合成": "Wersja elementu się zmieniła. Podgląd całości jest niedostępny.",
+  "确认此组件": "Zatwierdź element",
+  "还不能试合成，缺少组件：{names}": "Brakujące elementy potrzebne do podglądu: {names}"
 }

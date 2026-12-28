@@ -3397,5 +3397,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "Le UV della sorgente scelta verranno ricalcolate prima del baking delle texture.",
   "没有可供检查的画面": "Nessuna immagine da verificare",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "Il progetto fornito definisce le mesh. Indica i modelli nel progetto e ometti modelIds.",
-  "部件 {id} 的装配检查未完成，请重试": "La verifica di assemblaggio del componente {id} non è stata completata. Riprova."
+  "部件 {id} 的装配检查未完成，请重试": "La verifica di assemblaggio del componente {id} non è stata completata. Riprova.",
+  "当前组件版本已改变，无法试合成": "La versione del componente è cambiata. Anteprima non disponibile.",
+  "确认此组件": "Approva componente",
+  "还不能试合成，缺少组件：{names}": "Componenti mancanti per l’anteprima: {names}"
 }

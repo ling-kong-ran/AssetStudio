@@ -3306,5 +3306,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "The selected source will be unwrapped again before baking textures.",
   "没有可供检查的画面": "No images are available for review",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "The supplied design defines its meshes. Reference models there and omit modelIds.",
-  "部件 {id} 的装配检查未完成，请重试": "The fit check for component {id} did not finish. Try again."
+  "部件 {id} 的装配检查未完成，请重试": "The fit check for component {id} did not finish. Try again.",
+  "当前组件版本已改变，无法试合成": "This component version is no longer available for a composite preview.",
+  "确认此组件": "Approve component",
+  "还不能试合成，缺少组件：{names}": "Composite preview needs these components: {names}"
 }

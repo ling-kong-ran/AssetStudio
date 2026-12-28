@@ -2312,10 +2312,6 @@
   },
   "第 {round} 轮": "{round}. tur",
   "第 {round} 轮 {view}": "{round}. tur {view}",
-  "等 {n} 件": {
-    "one": "vb. (toplam {n} öğe)",
-    "other": "vb. (toplam {n} öğe)"
-  },
   "等你操作": "İşleminiz bekleniyor",
   "等你确认": "Onayınız bekleniyor",
   "等待 Agent 交付模型": "Agent'ın modeli teslim etmesi bekleniyor",
@@ -4948,5 +4944,21 @@
   "同一模型只需选择一次": "Her modeli yalnızca bir kez seçin",
   "直接使用所选模型，无需重新建模": "Seçilen modelleri yeniden oluşturmadan kullan",
   "选中的模型只能用于新建特效，请移除模型或切换到新建": "Seçilen modeller yalnızca yeni bir efekt için kullanılabilir. Modelleri kaldırın veya yeni efekt oluşturun.",
-  "单击切换预览，拖入可叠加": "Önizlemeyi değiştirmek için tıkla, üst üste eklemek için sürükle"
+  "单击切换预览，拖入可叠加": "Önizlemeyi değiştirmek için tıkla, üst üste eklemek için sürükle",
+  "上次整片复核未通过": "Son tam inceleme başarısız",
+  "仅复核此组件": "Yalnız bu bileşen incelendi",
+  "仅看组件": "Yalnızca bileşen",
+  "停止整个任务": "Görevin tamamını durdur",
+  "子任务已停止。重试会保留已完成的部分。": "Alt görev durdu. Yeniden denediğinizde tamamlanan kısımlar korunur.",
+  "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。": "İlk girdilerle yeni görev hemen başlar ve model kotasını tekrar kullanabilir. İlk görev ve ilerlemesi korunur.",
+  "当前组件": "Geçerli bileşen",
+  "批注与确认只作用于当前组件": "Notlar ve onay yalnızca bu bileşen için geçerlidir.",
+  "收起任务": "Görevi gizle",
+  "整片待复核": "Tam inceleme bekleniyor",
+  "查看详情": "Ayrıntıları gör",
+  "沿用上版": "Önceki sürüm kullanılıyor",
+  "特效组件": "Efekt bileşeni",
+  "确认此组件": "Bileşeni onayla",
+  "确认重建": "Yeniden başlatmayı onayla",
+  "试合成": "Birleşik önizleme"
 }

@@ -134,7 +134,13 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   });
   const selected: InterruptRequest | undefined = pending.find(r => r.interruptId === turn.asked) ?? pending[0];
   // Once the result was exported nothing is sent back any more.
-  const first = useMemo(() => (selected && wf.exported ? { ...selected, options: selected.options.filter((one) => one.action !== "revise" && one.action !== "replan") } : selected), [selected, wf.exported]);
+  const partId = selected?.domain === "vfx" && selected.nodeId === "component_confirm"
+    ? run?.children.find(c => c.id === selected.runId)?.componentId : undefined;
+  const first = useMemo(() => {
+    if (!selected) return;
+    const question = partId ? {...selected, data: {...selected.data, componentId: partId}} : selected;
+    return wf.exported ? {...question, options: question.options.filter(one => one.action !== "revise" && one.action !== "replan")} : question;
+  }, [selected, partId, wf.exported]);
 
   // The model that is ready for review, or the finished one, goes into the viewer once.
   useEffect(() => {

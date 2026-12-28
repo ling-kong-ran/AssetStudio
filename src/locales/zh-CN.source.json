@@ -2881,6 +2881,12 @@
       "src/workflow/VideoReview.tsx"
     ]
   },
+  "上次整片复核未通过": {
+    "text": "上次整片复核未通过",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "上次检查": {
     "text": "上次检查",
     "files": [
@@ -3742,6 +3748,13 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "仅复核此组件": {
+    "text": "仅复核此组件",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "仅左臂": {
     "text": "仅左臂",
     "files": [
@@ -3779,6 +3792,12 @@
     "text": "仅看当前",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "仅看组件": {
+    "text": "仅看组件",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "仅调整对照视图，不修改原图": {
@@ -5039,6 +5058,12 @@
     ],
     "files": [
       "src/StudioAgentDrawer.tsx"
+    ]
+  },
+  "停止整个任务": {
+    "text": "停止整个任务",
+    "files": [
+      "src/workflow/PartActions.tsx"
     ]
   },
   "停用": {
@@ -7884,7 +7909,8 @@
       "src/settings/shared.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/UiDialogs.tsx",
-      "src/uivector/UiDrawers.tsx"
+      "src/uivector/UiDrawers.tsx",
+      "src/workflow/RecoverBar.tsx"
     ]
   },
   "取消全选": {
@@ -10794,6 +10820,12 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "子任务已停止。重试会保留已完成的部分。": {
+    "text": "子任务已停止。重试会保留已完成的部分。",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "字体": {
     "text": "字体",
     "files": [
@@ -11664,6 +11696,12 @@
     "text": "将当前选中的特效（含调色与分层参数）发送到独立的「场景合成」舞台",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。": {
+    "text": "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
     ]
   },
   "将此步修改重放到当前分支": {
@@ -14958,6 +14996,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "当前组件": {
+    "text": "当前组件",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "当前角色不含骨骼「{bone}」，请重新选择已加载骨骼": {
     "text": "当前角色不含骨骼「{bone}」，请重新选择已加载骨骼",
     "params": [
@@ -15968,6 +16012,13 @@
     "text": "扭转",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "批注与确认只作用于当前组件": {
+    "text": "批注与确认只作用于当前组件",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "批注对象": {
@@ -17292,6 +17343,12 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
+  "收起任务": {
+    "text": "收起任务",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "收起会话日志": {
     "text": "收起会话日志",
     "files": [
@@ -17792,6 +17849,13 @@
     "text": "整机复核",
     "files": [
       "src/workflow/ModelQuality.tsx"
+    ]
+  },
+  "整片待复核": {
+    "text": "整片待复核",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "文件": {
@@ -19821,6 +19885,7 @@
       "src/FinishedVfx.tsx",
       "src/model/ModelInspection.tsx",
       "src/workflow/ModelQuality.tsx",
+      "src/workflow/VideoReview.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
@@ -20278,6 +20343,14 @@
     ],
     "files": [
       "src/FrameNotesDrawer.tsx"
+    ]
+  },
+  "查看详情": {
+    "text": "查看详情",
+    "files": [
+      "src/workflow/RecoverBar.tsx",
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "查看运行耗时": {
@@ -21799,6 +21872,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "沿用上版": {
+    "text": "沿用上版",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "沿用文件原点 · 缩放": {
     "text": "沿用文件原点 · 缩放",
     "files": [
@@ -23053,6 +23132,13 @@
       "src/commandBus.ts"
     ]
   },
+  "特效组件": {
+    "text": "特效组件",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "特效组合": {
     "text": "特效组合",
     "files": [
@@ -24060,6 +24146,12 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "确认此组件": {
+    "text": "确认此组件",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx"
+    ]
+  },
   "确认清理": {
     "text": "确认清理",
     "files": [
@@ -24076,6 +24168,12 @@
     "text": "确认迁移资产库",
     "files": [
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "确认重建": {
+    "text": "确认重建",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
     ]
   },
   "碰撞": {
@@ -24686,16 +24784,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "等 {n} 件": {
-    "text": "等 {n} 件",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/workflow/RecoverBar.tsx"
-    ]
-  },
   "等你操作": {
     "text": "等你操作",
     "files": [
@@ -25098,7 +25186,8 @@
     "files": [
       "src/UiVectorStudio.tsx",
       "src/uivector/UiComponents.tsx",
-      "src/uivector/labels.ts"
+      "src/uivector/labels.ts",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "组件 {index}": {
@@ -26937,6 +27026,12 @@
     "text": "试动",
     "files": [
       "src/JointTryout.tsx"
+    ]
+  },
+  "试合成": {
+    "text": "试合成",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "试听": {
@@ -29598,7 +29693,8 @@
     "files": [
       "src/FinishedVfx.tsx",
       "src/model/ModelInspection.tsx",
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "速度": {

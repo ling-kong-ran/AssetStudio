@@ -1879,6 +1879,41 @@ def test_active_stage_compiles_only_its_own_file_and_declared_inputs(store, worl
         assert all(client.get(path).status_code == 404 for path in checked)
 
 
+def test_trial_uses_bound_component_and_labels_prior_siblings_without_approving_draft(tmp_path):
+    original = fixture("shield")
+    design = original["design"]
+    names = ["outside", "shared", "current"]
+    contract = dict(title="Combined", design=design, components=[
+        dict(id=x, layers=[x], locked=False) for x in names])
+
+    def result(key, passed):
+        graph = dict(version=schema.VERSION, design=design, layers=[{**original["layers"][0], "id": key}])
+        return dict(graph=graph, passed=passed, textures={}, plan={"beats": [], "notices": []})
+
+    path = tmp_path / "preview" / "test" / "v" / "review.webm"
+    child = {**result("current", False), "componentContract": {"id": "current"},
+             "preview": dict(version=5, totalFrames=90, screenPath=str(path))}
+    parent = dict(assembly=contract, components={"shared": result("shared", True)},
+                  repairs={"outside": {"previous": result("outside", True)}},
+                  preview={"mediaReview": {"decision": "revise"}})
+    saved = copy.deepcopy((parent, child))
+    clip = vfx.steps._clip(child["preview"])["src"]
+    packed = vfx.steps.trial(parent, child, "current", 5, clip)
+    header = json.loads(packed[8:8 + int.from_bytes(packed[4:8], "little")].rstrip(b"\x00 "))
+    trial = header["review"]["trial"]
+    assert trial["components"] == names and trial["previous"] == ["outside"]
+    assert trial["lastDecision"] == "revise" and trial["version"] == 5
+    assert saved == (parent, child)
+    with pytest.raises(Problem):
+        vfx.steps._assemble(contract, dict(parent["components"], current=child, outside=result("outside", True)))
+    for key, version, source in [("shared", 5, clip), ("current", 4, clip), ("current", 5, "other")]:
+        with pytest.raises(Problem):
+            vfx.steps.trial(parent, child, key, version, source)
+    for repairs in [{}, {"outside": {"previous": result("outside", False)}}]:
+        with pytest.raises(Problem, match="outside"):
+            vfx.steps.trial({**parent, "repairs": repairs}, child, "current", 5, clip)
+
+
 def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime, store, world, monkeypatch):
     original = fixture("shield")
     base = original["design"]

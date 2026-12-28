@@ -632,6 +632,24 @@ test("有一件没做成而停下时，写出是哪一件、停在哪一步和�
   await expect(bar).not.toContainText("部件乙");
 });
 
+test("子任务等待确认时冻结实际运行耗时，停止整个任务指向父任务", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.children = [child({ id: "r1:module:m", title: "一项", graph: "module", status: "waiting_human" })];
+  const elapsed = 50000;
+  d.run.createdAt = Date.now() / 1000 - elapsed;
+  await open(page, d, async p => {
+    await p.route("**/workflow/runs/*/timing", route => route.fulfill({json: {
+      elapsed, peakWorkers: 1, peakSessions: 0, unmatched: 0, activities: {}, sessionsAlone: null,
+      seconds: { running: 3900, queued: 0, waiting_human: 46100, other: 0, parallel: 0, parallelSessions: 0 }
+    }}));
+  });
+  const feed = page.locator(".wf-feed-head");
+  await expect(feed).toContainText("实际运行 1:05:00 · 等你确认 12:");
+  await expect(feed.locator(".spinner")).toHaveCount(0);
+  await feed.getByRole("button", {name: "停止", exact: true}).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/cancel");
+});
+
 test("耗时范围跟随所选任务，读不到子任务时清掉上一份明细，刷新重读同一项", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   const id = "r1:module:m";

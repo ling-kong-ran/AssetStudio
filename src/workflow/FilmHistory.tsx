@@ -53,6 +53,8 @@ function Films({ id, close }: { id: string; close: () => void }) {
     {saving && <div role="alert" className="bad">{saving}</div>}
   </div>;
   return <VideoReview key={group.id + "/" + group.node + "/" + clip.src} request={{ runId: group.id, items: film.items, data: film.data }}
+    component={group.node === "component_preview" && group.component ? group.component : undefined}
+    canTrial={group.current === clip.version && !!group.canTrial}
     start={{frame: position.current}} onClose={close} history={{ film, controls, position: frame => { position.current = frame; } }} />;
 }
 

@@ -24,7 +24,12 @@ import "./reviewStage.css";
 
 type Point = [number, number, number];
 type View = { eye: Point; target: Point };
+type Trial = {
+  componentId: string; version: number; clip: string; components: string[]; previous: string[];
+  lastDecision: string | null; camera?: View;
+};
 type ReviewIndex = {
+  trial?: Trial;
   name: string;
   graph: Pick<VfxGraph, "design" | "layers">;
   upstream: string[];
@@ -47,6 +52,19 @@ export async function loadReview(request: InterruptRequest, signal: AbortSignal)
   const route = `/workflow/runs/${encodeURIComponent(request.runId)}/vfx/${encodeURIComponent(request.interruptId)}`;
   const bytes = await apiBytes(route, {signal});
   return new ReviewPlayer({...indexOfReview(bytes, false), bytes, route}, request);
+}
+
+/** This draft is rendered from the parent checkpoint. It cannot change the library or answer a gate. */
+export async function loadTrial(runId: string, component: string, clip: {version: number; src: string}, signal: AbortSignal) {
+  const route = `/workflow/runs/${encodeURIComponent(runId)}/vfx-trial/${clip.version}?clip=${encodeURIComponent(clip.src)}`;
+  const bytes = await apiBytes(route, {signal});
+  const index = indexOfReview(bytes, false);
+  const trial = index.trial;
+  if (!trial || trial.componentId !== component || trial.version !== clip.version || trial.clip !== clip.src ||
+      !trial.components.includes(component)) throw new Error(t("特效审片数据无效，请重新加载"));
+  const player = new ReviewPlayer({...index, bytes, route}, {assetId: runId});
+  player.pauseAt(0);
+  return {player, trial};
 }
 
 type Reading = { inspection: Inspection; together: boolean; frame: number; playing: boolean; speed: number; loop: boolean; only: string | null };
@@ -83,7 +101,7 @@ export class ReviewPlayer implements ReviewClock {
     this.clip = request?.data?.clip as ReviewPlayer["clip"];
     // A recorded preview includes the final phase's tail, after the last emission.
     this.#length = this.clip?.count ?? previewLength(effect.graph.design);
-    this.camera = request?.data?.camera as View | undefined;
+    this.camera = "trial" in effect && effect.trial ? effect.trial.camera : request?.data?.camera as View | undefined;
     this.frames = (request?.data?.frames as number[] | undefined)?.filter(f => f >= 0 && f < this.length) ?? [];
   }
   useCompiledLength(count: number) {
@@ -114,7 +132,7 @@ function useReading(player: ReviewPlayer) {
   return useSyncExternalStore(player.subscribe, player.read);
 }
 
-export function ReviewStage({ player, gap }: {player: ReviewPlayer; gap: boolean}) {
+export function ReviewStage({ player, gap, plain }: {player: ReviewPlayer; gap: boolean; plain?: boolean}) {
   const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [loaded, setLoaded] = useState(false);
@@ -164,7 +182,7 @@ export function ReviewStage({ player, gap }: {player: ReviewPlayer; gap: boolean
       if (closed) return;
       let header = showing.header!;
       player.useCompiledLength(header.total);
-      const fitted = player.library ? frameSequence(stage, node, header.extent, header.total) : undefined;
+      const fitted = player.library && !player.camera ? frameSequence(stage, node, header.extent, header.total) : undefined;
       const view = player.camera ?? fitted;
       const [eye, aim] = view ? [view.eye, view.target] : frameOn(...header.extent);
       const control = stage.camera.clone();
@@ -209,7 +227,8 @@ export function ReviewStage({ player, gap }: {player: ReviewPlayer; gap: boolean
         const { clientWidth: w, clientHeight: h } = node;
         if (closed || failed || !w || !h) return;
         stage.setSize(w, h);
-        const referenceAspect = fitted?.aspect ?? 16 / 9;
+        // In the wipe viewer the stage fills the reference's frame at the original vertical field of view.
+        const referenceAspect = plain ? control.aspect : (fitted?.aspect ?? 16 / 9);
         control.aspect = w / h;
         control.fov = stage.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(20)) * Math.max(1, referenceAspect / control.aspect)));
         stage.camera.updateProjectionMatrix();
@@ -242,7 +261,7 @@ export function ReviewStage({ player, gap }: {player: ReviewPlayer; gap: boolean
     }
     void open().catch(fail);
     return () => { closed = true; controller.abort(); tools.current = null; dispose?.(); };
-  }, [player]);
+  }, [player, plain]);
   useEffect(() => { if (loaded) tools.current?.lighting(light, grid); }, [light, grid, loaded]);
 
   const viewing = player.effect.graph.layers.find(layer => layer.id === only);
@@ -254,7 +273,7 @@ export function ReviewStage({ player, gap }: {player: ReviewPlayer; gap: boolean
       <Layers3 size={14}/>{t("与前置组件同看")}<small>{player.upstream.length}</small>
     </button>}
     {problem ? <span role="alert" className="bad">{problem}</span> : !loaded && <span>{t("读取中…")}</span>}
-    <div className="fx-screen-tools">
+    {!plain && <><div className="fx-screen-tools">
       <label><Sun size={15}/><input type="range" aria-label={t("舞台亮度")} min="-1" max="1" step="0.01" value={light}
         onChange={e => setLight(e.currentTarget.valueAsNumber)} /></label>
       <button type="button" aria-pressed={grid} title={t("网格")} aria-label={t("网格")} onClick={() => setGrid(!grid)}><Grid2X2 size={15} /></button>
@@ -268,7 +287,7 @@ export function ReviewStage({ player, gap }: {player: ReviewPlayer; gap: boolean
       <InspectionControls view={inspection} onChange={next => player.set({inspection: next})}/>
     </Popover>}
     <div className="fx-screen-tag"><Box size={14}/>{viewing ? viewing.name : player.effect.name}</div>
-    <output>F {String(frame).padStart(3,"0")}</output>
+    <output>F {String(frame).padStart(3,"0")}</output></>}
   </div>;
 }
 

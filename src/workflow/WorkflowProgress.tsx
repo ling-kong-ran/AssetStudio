@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock3, Minimize2,
 import ImageCompare from "../shell/ImageCompare";
 import { Select } from "../shell/Plate";
 import { useT } from "../i18n";
-import { RunClock } from "./RunClock";
+import { clockState, RunClock } from "./RunClock";
 import { DaemonImage, runFileUrl, useDaemonImage, useSeen } from "./ui";
 import { eventLine } from "./LiveFeed";
 import PartActions, { PartMark, partState, usePartSays } from "./PartActions";
@@ -202,6 +202,7 @@ function useNow() {
 export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowController; onCollapse: () => void }) {
   const t = useT();
   const run = wf.run as WorkflowRunDetail;
+  const state = clockState(run);
   const now = useNow();
   const node = run.nodes.find((n) => n.id === run.currentNode);
   const label = node?.label ?? run.currentLabel ?? t("准备中");
@@ -237,9 +238,10 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
     <section className={`wf-overlay wf-progress${gallery ? " with-pictures" : ""}`} role="region" aria-label={t("运行进度")}>
       <header className="wf-ov-head">
         <div className="wf-ov-titles">
-          <h2 className="wf-ov-title"><span className="spinner sm is-spinning" aria-hidden="true" />{lead}</h2>
+          <h2 className="wf-ov-title">{state === "waiting_human" ? <i className="wf-tally" /> :
+            <span className="spinner sm is-spinning" aria-hidden="true" />}{lead}</h2>
           <div className="wf-ov-sub">
-            <RunClock id={run.id} parts={run.children} elapsed={Math.max(0, now - run.createdAt)} />
+            <RunClock id={run.id} parts={run.children} state={state} elapsed={Math.max(0, now - run.createdAt)} />
             {sub && <> · {sub}</>}{parallel && <> · {parallel}</>}
           </div>
         </div>

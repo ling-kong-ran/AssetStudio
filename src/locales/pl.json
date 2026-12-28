@@ -2494,12 +2494,6 @@
   },
   "第 {round} 轮": "Runda {round}",
   "第 {round} 轮 {view}": "Runda {round} {view}",
-  "等 {n} 件": {
-    "one": "i inne (łącznie {n} element)",
-    "few": "i inne (łącznie {n} elementy)",
-    "many": "i inne (łącznie {n} elementów)",
-    "other": "i inne (łącznie {n} elementu)"
-  },
   "等你操作": "Wymaga Twojej akcji",
   "等你确认": "Czeka na potwierdzenie",
   "等待 Agent 交付模型": "Oczekiwanie na dostarczenie modelu przez agenta",
@@ -5179,5 +5173,21 @@
   "同一模型只需选择一次": "Każdy model wybierz tylko raz",
   "直接使用所选模型，无需重新建模": "Użyj wybranych modeli bez ponownego modelowania",
   "选中的模型只能用于新建特效，请移除模型或切换到新建": "Wybrane modele są dostępne tylko dla nowego efektu. Usuń je lub przejdź do tworzenia efektu.",
-  "单击切换预览，拖入可叠加": "Kliknij, aby zmienić podgląd, przeciągnij, aby nałożyć"
+  "单击切换预览，拖入可叠加": "Kliknij, aby zmienić podgląd, przeciągnij, aby nałożyć",
+  "上次整片复核未通过": "Ostatnia kontrola całości niezaliczona",
+  "仅复核此组件": "Sprawdzono tylko ten element",
+  "仅看组件": "Tylko element",
+  "停止整个任务": "Zatrzymaj całe zadanie",
+  "子任务已停止。重试会保留已完成的部分。": "Podzadanie zatrzymano. Ponowienie zachowa ukończone części.",
+  "将按原始输入新建并立即运行，可能再次消耗模型额度。原任务和进度会保留。": "Nowe zadanie ruszy od razu z pierwotnymi danymi i może ponownie wykorzystać limit modelu. Poprzednie zadanie i jego postęp zostaną zachowane.",
+  "当前组件": "Bieżący element",
+  "批注与确认只作用于当前组件": "Uwagi i zatwierdzenie dotyczą tylko tego elementu.",
+  "收起任务": "Ukryj zadanie",
+  "整片待复核": "Całość czeka na sprawdzenie",
+  "查看详情": "Zobacz szczegóły",
+  "沿用上版": "Użyto poprzedniej wersji",
+  "特效组件": "Element efektu",
+  "确认此组件": "Zatwierdź element",
+  "确认重建": "Potwierdź start od nowa",
+  "试合成": "Podgląd całości"
 }

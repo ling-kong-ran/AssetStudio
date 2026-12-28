@@ -3397,5 +3397,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "Os UVs da origem selecionada serão abertos novamente antes de gerar as texturas.",
   "没有可供检查的画面": "Não há imagens para revisão",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "O projeto fornecido define as malhas. Referencie os modelos nele e omita modelIds.",
-  "部件 {id} 的装配检查未完成，请重试": "A verificação de encaixe da peça {id} não foi concluída. Tente novamente."
+  "部件 {id} 的装配检查未完成，请重试": "A verificação de encaixe da peça {id} não foi concluída. Tente novamente.",
+  "当前组件版本已改变，无法试合成": "A versão do componente mudou. Não é possível visualizar a composição.",
+  "确认此组件": "Aprovar componente",
+  "还不能试合成，缺少组件：{names}": "Faltam componentes para a prévia da composição: {names}"
 }

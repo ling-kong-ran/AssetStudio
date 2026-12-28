@@ -154,6 +154,8 @@ export function StepActions({ wf, node }: { wf: WorkflowController; node: Workfl
 /** Stops the whole run. */
 export function StopButton({ wf }: { wf: WorkflowController }) {
   const t = useT();
-  if (!["queued", "running", "waiting_children"].includes(wf.run?.status ?? "")) return null;
-  return <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy} onClick={() => void wf.cancel()}><Square className="i xs" />{t("停止")}</button>;
+  const status = wf.run?.status;
+  if (!status || !["queued", "running", "waiting_children", "waiting_human"].includes(status)) return null;
+  const all = status === "waiting_human" || status === "waiting_children" && !!wf.run?.interrupts.length;
+  return <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy} onClick={() => void wf.cancel()}><Square className="i xs" />{all ? t("停止整个任务") : t("停止")}</button>;
 }

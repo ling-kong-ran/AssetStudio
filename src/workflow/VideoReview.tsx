@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, MessageSquarePlus, Pause, Play, Trash2 } from "lucide-react";
 import { useT } from "../i18n";
 import { Select } from "../shell/Plate";
 import ImageCompare from "../shell/ImageCompare";
+import { loadTrial, ReviewStage } from "../vfx/ReviewStage";
 import { messageOf } from "../useProduction";
 import { useRunFile } from "./Shown";
 import { DaemonImage, Modal, runFileUrl } from "./ui";
@@ -36,7 +37,8 @@ function Film({ runId, clip, video, ended, onReady, onError }: {
 
 /** Full-rate, zero-based frames. On a seek both players pause on the centre of the same time slot.
  * During playback the longer clip drives the clock. Never hold the shorter clip's last image as a match. */
-export default function VideoReview({ request, start, focus, onClose, editor, history }: {
+export default function VideoReview({ request, component, canTrial, start, focus, onClose, editor, history }: {
+  component?: string; canTrial?: boolean;
   request: Pick<InterruptRequest, "runId" | "items" | "data">; start: {frame: number; item?: string};
   focus?: string | null; onClose: (frame: number) => void;
 } & ({
@@ -69,9 +71,26 @@ export default function VideoReview({ request, start, focus, onClose, editor, hi
   const [speed, setSpeed] = useState(1);
   const [problem, setProblem] = useState("");
   const [otherProblem, setOtherProblem] = useState("");
-  const both = compare && previous;
+  const local = component !== undefined;
+  const [composite, showComposite] = useState(!!start.item && !!canTrial);
+  const [trial, setTrial] = useState<Awaited<ReturnType<typeof loadTrial>>>();
+  const [trialError, failTrial] = useState("");
+  const useTrial = composite && canTrial;
+  useEffect(() => {
+    if (!useTrial || trial || !component) return;
+    const controller = new AbortController();
+    failTrial("");
+    loadTrial(request.runId, component, clip, controller.signal).then(result => {
+      if (!controller.signal.aborted) setTrial(result);
+    }).catch(error => { if (!controller.signal.aborted) failTrial(messageOf(error)); });
+    return () => controller.abort();
+  }, [useTrial, trial, component, request.runId, clip.src, clip.version]);
+  useLayoutEffect(() => {
+    if (useTrial && trial) trial.player.pauseAt(frame);
+  }, [trial, useTrial, frame]);
+  const both = !useTrial && compare && previous;
   const last = Math.max(clip.count, both ? previous.count : 0) - 1;
-  const usable = ready && (!both || (otherReady && !otherProblem)) && !problem;
+  const usable = (!useTrial || !!trial) && ready && (!both || (otherReady && !otherProblem)) && !problem;
   const time = (f: number) => (f / clip.fps).toFixed(3);
   const [picked, pick] = useState<{ frame: number; slot: number; id: string } | null>(null);
   const here = notes.filter(row => row.frame === frame);
@@ -154,19 +173,44 @@ export default function VideoReview({ request, start, focus, onClose, editor, hi
     {earlier.map((row, i) => <div key={i}><button type="button" disabled={!usable || row.frame > last}
       onClick={() => seek(row.frame)}><b>F{row.frame} · {time(row.frame)} s{row.target && " · " + targetName(row.target)}</b>{row.note}</button></div>)}
   </>;
-  const finding = <>
-    {assessment?.start != null && assessment.end != null && <div><button type="button" disabled={!usable}
+  const decision = assessment?.decision;
+  const finding = <section className="wf-film-verdict">
+    {assessment?.note && <header>
+      {local && <strong>{t("仅复核此组件")}</strong>}
+      {decision && <span data-verdict={decision}>{decision === "accept" ? t("通过") : decision === "revise" ? t("未通过") : t("没有视频复核记录")}</span>}
+    </header>}
+    {assessment?.start != null && assessment.end != null && <button type="button" disabled={!usable}
       onClick={() => seek(Math.min(clip.count - 1, Math.round(assessment.start! * clip.fps)))}>
-      <b>{t("跳到复核片段")} · {assessment.start}–{assessment.end} s</b></button></div>}
-    {assessment?.note ? <p>{assessment.note}</p> : history && <p>{t("没有视频复核记录")}</p>}
-  </>;
+      <Play className="i xs" />{t("跳到复核片段")} · {assessment.start}–{assessment.end} s</button>}
+    {assessment?.correction && <p>{assessment.correction}</p>}
+    {assessment?.note ? <details><summary>{t("查看详情")}</summary><p>{assessment.note}</p></details>
+      : history && <p>{t("没有视频复核记录")}</p>}
+  </section>;
+  const stage = trial && <ReviewStage key={trial.trial.clip} player={trial.player} gap={false} plain={!!match} />;
+  const version = t("第 {n} 版", { n: clip.version });
+  const whole = t("试合成") + " · " + t("整片待复核");
   return (
     <Modal label={editor ? t("审片与修改") : t("回看审片记录")} onClose={() => onClose(Math.min(frame, clip.count - 1))} wide>
       <div className="wf-film-review">
         <main>
-          {match && <ImageCompare alignable key={match.id} left={runFileUrl(request.runId, match.referenceUrl)!}
-            right={runFileUrl(request.runId, match.imageUrl)!} a={match.label} b={t("第 {n} 版", { n: clip.version })} />}
-          <div className={"wf-films" + (both ? " both" : "")} hidden={!!match}>
+          {local && <div className="wf-film-scope">
+            <strong>{t("特效组件")} · {component}</strong>
+            {canTrial && <button type="button" className="btn btn-secondary" aria-pressed={!useTrial}
+              onClick={() => { pause(); showComposite(false); }}>{t("仅看组件")}</button>}
+            {canTrial && <button type="button" className="btn btn-secondary" aria-pressed={!!useTrial}
+              onClick={() => { pause(); setFrame(Math.min(clip.count - 1, frame)); showComposite(true); }}>{t("试合成")}</button>}
+            {editor && <small>{t("批注与确认只作用于当前组件")}</small>}
+          </div>}
+          {useTrial && (trial ? <div className="wf-film-scope wf-assembly-status">
+            <b title={trial.trial.components.join(" · ")}>{whole} · {trial.trial.components.length} {t("组件")}</b>
+            {trial.trial.previous.length > 0 && <span>{t("沿用上版")} · {trial.trial.previous.join(" · ")}</span>}
+            {trial.trial.lastDecision === "revise" && <span className="bad">{t("上次整片复核未通过")}</span>}
+          </div> : trialError ? <p role="alert" className="bad">{trialError}</p> : <p role="status">{t("读取中…")}</p>)}
+          {match && (!useTrial || stage) && <ImageCompare alignable key={match.id} left={runFileUrl(request.runId, match.referenceUrl)!}
+            right={useTrial ? stage! : runFileUrl(request.runId, match.imageUrl)!}
+            a={match.label} b={useTrial ? whole : local ? t("仅看组件") + " · " + version : version} />}
+          {useTrial && !match && stage && <div className="wf-trial-stage">{stage}</div>}
+          <div className={"wf-films" + (both ? " both" : "")} hidden={!!match || !!useTrial}>
             {both && <Film runId={request.runId} clip={previous} video={before} ended={frame >= previous.count}
               onReady={() => { setOtherReady(true); before.current!.currentTime = (frame + 0.5) / clip.fps; }}
               onError={message => { pause(); setOtherProblem(message); }} />}
@@ -188,13 +232,16 @@ export default function VideoReview({ request, start, focus, onClose, editor, hi
               setSpeed(rate);
               for (const player of players()) player.playbackRate = rate;
             }}>{rate}×</button>)}
-            {previous && <button type="button" className="btn btn-secondary" aria-pressed={compare} onClick={() => {
+            {previous && !useTrial && <button type="button" className="btn btn-secondary" aria-pressed={compare} onClick={() => {
               seek(Math.min(frame, clip.count - 1)); setCompare(!compare); setOtherReady(false); setOtherProblem("");
             }}>{t("对照上一版")}</button>}
           </div>
           {concepts.length > 0 && <div className="wf-film-references" aria-label={t("效果图对照")}>
             {concepts.map(it => <button key={it.id} type="button" aria-pressed={it.id === still}
-              title={it.label} onClick={() => seek(it.meta!.frame as number, still === it.id ? undefined : it.id)}>
+              title={it.label} onClick={() => {
+                if (canTrial && still !== it.id) showComposite(true);
+                seek(it.meta!.frame as number, still === it.id ? undefined : it.id);
+              }}>
               <DaemonImage src={runFileUrl(request.runId, it.referenceUrl)} alt="" />
               <span>{it.label}</span>
             </button>)}
@@ -211,7 +258,7 @@ export default function VideoReview({ request, start, focus, onClose, editor, hi
             {history.controls}
             <div className="wf-film-remarks">
               {finding}
-              {history.film.comparison && <p>{history.film.comparison}</p>}
+              {history.film.comparison && <details className="wf-compare-note"><summary>{t("对照上一版")}</summary><p>{history.film.comparison}</p></details>}
               {earlierNotes}
             </div>
           </>}
@@ -219,11 +266,11 @@ export default function VideoReview({ request, start, focus, onClose, editor, hi
           <label><MessageSquarePlus className="i" />{t("第 {n} 版", { n: clip.version })} · F{frame}</label>
           {targets && targets.length > 0 && <div className="wf-film-target" onFocusCapture={pause}>
             <Select label={t("批注对象")} value={target} disabled={readOnly}
-              display={targetName(target) || (optional ? t("整个画面") : t("选择批注对象"))} onChange={id => {
+              display={targetName(target) || (optional ? local ? t("当前组件") : t("整个画面") : t("选择批注对象"))} onChange={id => {
                 pick({ frame, slot: entry ? slot : here.length, id });
                 if (entry) editor.setNotes(notes.map(row => row === entry ? { frame, note: entry.note, ...(id && { target: id }) } : row));
               }}>
-              <option value="" disabled={!optional}>{optional ? t("整个画面") : t("选择批注对象")}</option>
+              <option value="" disabled={!optional}>{optional ? local ? t("当前组件") : t("整个画面") : t("选择批注对象")}</option>
               {targets.map(row => <option value={row.id} key={row.id}>{row.label}</option>)}
             </Select>
           </div>}

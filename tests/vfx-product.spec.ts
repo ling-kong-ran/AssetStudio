@@ -273,15 +273,22 @@ test("并行的待审组件可任意切换，意见与时间码始终只交给�
   const question = (id: string) => ({
     interruptId: id, domain: "vfx", nodeId: "component_confirm", kind: "viewport_review", title: id, summary: "完成", assetId: null,
     items: [], options: [{action: "revise", label: "按意见修改", style: "secondary", requiresNote: true}, {action: "approve", label: "确认", style: "primary"}],
-    data: {clip: {src: id + "/review.webm", fps: 30, version: 1, count: 26}, frames: [0, 7], frameNotes: []},
+    data: {componentId: id, clip: {src: id + "/review.webm", fps: 30, version: 1, count: 26}, frames: [0, 7], frameNotes: []},
   });
   runs.ask(question("alpha"), question("beta"));
   const choice = page.getByRole("combobox", {name:"切换待审事项"});
   await expect(choice).toHaveValue("alpha", {timeout: SLOW});
+  await expect(page.getByRole("button", {name:"确认此组件"})).toBeVisible();
+  await expect(page.locator(".wf-bar-title")).toContainText("alpha · 整片待复核");
+  await page.route("**/workflow/runs/*/vfx-trial/*", route => route.fulfill({status: 409, json: {detail: "缺少组件 beta"}}));
   await composer(page).fill("只改第一组");
   await page.getByRole("button", {name:"审片与修改"}).click();
   const dialog = page.getByRole("dialog", {name:"审片与修改"});
   await dialog.getByRole("button", {name:"F7",exact:true}).click();
+  await dialog.getByRole("button", {name:"试合成"}).click();
+  await expect(dialog.getByRole("alert")).toContainText("缺少组件 beta");
+  await dialog.getByRole("button", {name:"仅看组件"}).click();
+  await expect(dialog.getByRole("slider", {name:"审片进度"})).toHaveValue("7");
   await dialog.getByRole("textbox", {name:"这一帧的修改意见"}).fill("第七帧要改");
   await dialog.getByRole("button", {name:"关闭"}).click();
   await choice.selectOption("beta");

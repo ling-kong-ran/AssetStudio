@@ -3342,5 +3342,8 @@
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": "Dokular pişirilmeden önce seçilen kaynağın UV’leri yeniden açılacak.",
   "没有可供检查的画面": "İncelenecek görüntü yok",
   "自带方案已指定网格，请在方案里引用模型，不要同时传 modelIds": "Verilen tasarım ağları tanımlar. Modellere orada başvurun ve modelIds göndermeyin.",
-  "部件 {id} 的装配检查未完成，请重试": "{id} bileşeninin montaj kontrolü tamamlanamadı. Yeniden deneyin."
+  "部件 {id} 的装配检查未完成，请重试": "{id} bileşeninin montaj kontrolü tamamlanamadı. Yeniden deneyin.",
+  "当前组件版本已改变，无法试合成": "Bileşen sürümü değiştiği için birleşik önizleme kullanılamıyor.",
+  "确认此组件": "Bileşeni onayla",
+  "还不能试合成，缺少组件：{names}": "Birleşik önizleme için eksik bileşenler: {names}"
 }

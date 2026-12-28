@@ -126,7 +126,7 @@
 | 工坊媒体评审 | `core_daemon/workflow/media_review.py` 负责装配完整媒体、关联评语和返工依据；看不了视频但看得到图片的通道，由它把同样的时刻逐张交过去。通过 `core_daemon/ai/` 公开的 `media_types`、`media_identity` 核对可传格式和所选通道，再用 `ask(..., media=True, identity=...)` 提问。协议编码和会话能力协商只在 AI 包内处理。 |
 | 制作过程中展示的图片 | 步骤用 `ctx.log(文字, picture=文件路径)`，工具用 `core_daemon/workflow/procs.py` 的 `log`。只交本次工作生成的预览，图片按 `workflow/files.py` 的规则放进运行文件夹，`src/workflow/WorkflowProgress.tsx` 展示过程和回看，按图片所属的运行筛选，用 `ImageCompare` 对照选中的两张 |
 | 在确认步骤里审片、逐帧批注和对照两版 | `core_daemon/workflow/media_review.py` 的 `Review.movie` 从同一批画面输出原速 WebM，`src/workflow/VideoReview.tsx` 通过 `Shown.tsx` 的 `useRunFile` 读取，批注由 `review.ts` 随当前问题保存，后端用 `media_review.frame_notes` 校验批注。帧号从 0 开始，按原速计算。`NodeSpec.screening` 由 `/workflow/runs/{run_id}/screenings` 提供每版的公开审片记录，`src/workflow/FilmHistory.tsx` 用同一播放器只读回看 |
-| 在同一位置滑动对照两张图片 | `src/shell/ImageCompare.tsx` 的 `ImageCompare`，两张图片的地址和标签由调用方给出。需要临时缩放和移动对齐时传 `alignable`，各图的变换只在这一组对照中生效 |
+| 在同一位置滑动对照两张图片 | `src/shell/ImageCompare.tsx` 的 `ImageCompare`，由调用方给出图片地址和标签，右侧也可传实时预览组件。需要临时缩放和移动对齐时传 `alignable`，各图的变换只在这一组对照中生效 |
 | 沿路径逐截面缩放并旋转二维轮廓 | `core_daemon/sweep.py` 的 `profiles`，建模和特效共用。调用方给出截面位置、局部坐标系和网格连接方式 |
 | 时间轴播放和三维草稿审片 | `src/Timeline.tsx` 的 `PlaybackControls` 共用播放、循环和逐帧按钮。通过 `src/workflow/reviewClock.ts` 的 `ReviewClockContext` 对齐视频与工坊的帧号，特效草稿舞台、时间轴和图层共用 `src/vfx/ReviewStage.tsx` 的 `ReviewPlayer`，不改动正在编辑的工程。审片、素材库和编辑器用 `src/vfx/InspectionControls.tsx` 选择显示通道和曝光，各自持有状态，试做也用同一个 `src/vfx/output.ts` 输出画面。待确认的特效由 `core_daemon/workflow/vfx_steps/steps.py` 的 `stage_bytes` 按这次提问的文件生成播放数据，试做和审片用同一处 `_render_with` 合成明确依赖。素材库用 `src/vfx/LibraryPreview.tsx` 打开独立预览，`src/effectThumb.ts` 的 `frameSequence` 供缩略图和预览共用取景测量 |
 | MCP 直播与详情 | `src/shell/StatusLine.tsx` 的 activity 插槽和 `src/shell/McpActivity.tsx` 展示连接来源、当前操作和详情，不遮挡工坊 |

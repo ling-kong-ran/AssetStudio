@@ -212,7 +212,7 @@ export interface Screening {
 }
 
 export interface RunScreenings {
-  groups: Array<{ id: string; node: string; title: string; component: string | null; current: number | null; versions: Screening[] }>;
+  groups: Array<{ id: string; node: string; title: string; component: string | null; current: number | null; versions: Screening[]; canTrial?: boolean }>;
   warnings: string[];
 }
 

@@ -1618,6 +1618,8 @@ class WorkflowRuntime:
                     current = spec.screening(self._values(member, lineage[-1]))
                     groups.append({"id": member["run_id"], "node": spec.id, "component": member.get("component_id"),
                                    "title": member["title"], "versions": list(films.values()),
+                                   "canTrial": member.get("status") in ("cancelled", "waiting_human")
+                                   and member.get("current_node") == "component_confirm" and root.get("current_node") == "wait_components",
                                    "current": current["data"]["clip"]["version"] if current else None})
         return {"groups": groups, "warnings": list(dict.fromkeys(warnings))}
 

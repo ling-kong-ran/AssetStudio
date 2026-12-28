@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
 import PartActions, { PartMark, partState, StopButton, usePartSays } from "./PartActions";
 import { clock } from "./ui";
-import { RunClock } from "./RunClock";
+import { clockState, RunClock } from "./RunClock";
 import type { WorkflowController } from "./useWorkflow";
 import type { WorkflowEvent, WorkflowNode, WorkflowRunDetail } from "./types";
 
@@ -37,15 +37,17 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
   const t = useT();
   const run = wf.run as WorkflowRunDetail;
   const [open, setOpen] = useState(false);
-  const running = run.status === "running" || run.status === "queued" || run.status === "waiting_children";
-  const now = useNow(running);
+  const state = clockState(run);
+  const running = state === "running" || state === "queued";
+  const live = running || state === "waiting_human" || state === "waiting_children";
+  const now = useNow(live);
   const node = run.nodes.find((n) => n.id === run.currentNode);
   const label = node?.label ?? run.currentLabel ?? "";
   const lines = wf.events.map((e) => ({ e, l: eventLine(e, run.nodes, t) })).filter((x) => x.l);
   const last = lines[lines.length - 1]?.l?.text ?? "";
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open && body.current) body.current.scrollTop = body.current.scrollHeight; }, [open, lines.length]);
-  const elapsed = Math.max(0, (running ? now : run.updatedAt) - run.createdAt);
+  const elapsed = Math.max(0, (live ? now : run.updatedAt) - run.createdAt);
   const says = usePartSays();
   const selection = run.selection;
   const channels = [selection?.answers, selection?.reviews].filter((v, i, a) => v && a.findIndex((c) => c?.identity === v.identity) === i);
@@ -56,10 +58,10 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
   return (
     <div className="wf-feed" aria-label={t("运行进度")}>
       <div className="wf-feed-head">
-        {running && <span className="spinner sm is-spinning" aria-hidden="true" />}
+        {running ? <span className="spinner sm is-spinning" aria-hidden="true" /> : state === "waiting_human" && <i className="wf-tally" />}
         <span className="wf-node">{label || t("运行记录")}</span>
         {node?.progress && node.progress.total > 0 && <span className="num dim">{node.progress.done}/{node.progress.total}</span>}
-        <RunClock id={run.id} parts={run.children} elapsed={elapsed} />
+        <RunClock id={run.id} parts={run.children} elapsed={elapsed} state={state} />
         <span className="trunc wf-last" role="status" aria-live="polite">{open ? "" : last}</span>
         {onShowProgress && <button type="button" className="ibtn" aria-label={t("看生成进度")} title={t("看生成进度")} onClick={onShowProgress}><LayoutGrid className="i" /></button>}
         <StopButton wf={wf} />

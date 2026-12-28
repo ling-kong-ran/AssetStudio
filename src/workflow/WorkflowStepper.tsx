@@ -45,10 +45,10 @@ export function stepInfos({ stages, nodes: all, run }: WorkflowFlow): StepInfo[]
       (run.passed === false && nodes.some(n => n.id === run.digest?.unmetNode))) state = "fail";
     else if (run.status === "interrupted" && here) { state = "wait"; hold = "interrupted"; }
     else if (has("waiting")) { state = "wait"; hold = "confirm"; }
-    else if (has("running")) state = "run";
+    else if (has("running") && (run.status === "running" || run.status === "queued" || run.status === "waiting_children")) state = "run";
     else if (members.length && !nodes.length) state = "skipped";
     else if (nodes.length > 0 && done === nodes.length) state = "done";
-    else if (done > 0) state = "run";
+    else if (done > 0 && here && (run.status === "running" || run.status === "queued" || run.status === "waiting_children")) state = "run";
     return { stage, nodes, state, done, seconds, hold };
   });
 }

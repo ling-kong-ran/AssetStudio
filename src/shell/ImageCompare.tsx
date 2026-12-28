@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ChevronsLeftRight, Move, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { useT } from "../i18n";
 import { useDaemonImageState } from "../workflow/ui";
 import "./imageCompare.css";
 
-type Pair = { left: string; right: string; a: string; b: string; alignable?: boolean };
+type Pair = { left: string; right: string | ReactElement; a: string; b: string; alignable?: boolean };
 type Side = "left" | "right";
 type View = { x: number; y: number; scale: number };
 
@@ -25,13 +25,13 @@ function zoom(view: View, ratio: number, x = 0, y = 0): View {
 
 /** Alignment is local to one pair of pictures. Calibrated comparisons can keep the original registration. */
 export default function ImageCompare(props: Pair) {
-  return <Comparison key={props.alignable ? JSON.stringify([props.left, props.right]) : undefined} {...props} />;
+  return <Comparison key={props.alignable ? JSON.stringify([props.left, typeof props.right === "string" ? props.right : props.right.key]) : undefined} {...props} />;
 }
 
 function Comparison({ left, right, a, b, alignable }: Pair) {
   const t = useT();
   const first = useDaemonImageState(left);
-  const second = useDaemonImageState(right);
+  const second = useDaemonImageState(typeof right === "string" ? right : undefined);
   const [at, setAt] = useState(50);
   const [aspect, setAspect] = useState(1);
   const [broken, setBroken] = useState<string>();
@@ -62,14 +62,16 @@ function Comparison({ left, right, a, b, alignable }: Pair) {
   if (first.failed || second.failed || (broken && (first.url === broken || second.url === broken))) {
     return <p role="alert">{t("图像读取失败")}</p>;
   }
-  if (!first.url || !second.url) return <p>{t("读取中…")}</p>;
+  if (!first.url || (typeof right === "string" && !second.url)) return <p>{t("读取中…")}</p>;
   const changed = views !== full;
   const wipe = { clipPath: `inset(0 ${100 - at}% 0 0)` };
   const reference = <img src={first.url} alt={a} style={alignable ? { transform: transform(views.left) } : wipe}
     onError={e => setBroken(e.currentTarget.src)}
     onLoad={({ currentTarget: img }) => setAspect(img.naturalWidth / img.naturalHeight)} />;
   const picture = <div className="image-compare" style={{ aspectRatio: aspect, maxWidth: `calc(var(--compare-height, 56vh) * ${aspect})` }}>
-    <img src={second.url} alt={b} style={{ transform: transform(views.right) }} onError={e => setBroken(e.currentTarget.src)} />
+    {typeof right === "string"
+      ? <img src={second.url!} alt={b} style={{ transform: transform(views.right) }} onError={e => setBroken(e.currentTarget.src)} />
+      : <div className="image-compare-live" style={{ transform: transform(views.right) }}>{right}</div>}
     {alignable ? <div className="image-compare-plane" style={aligning ? { opacity: .5 } : wipe}>{reference}</div> : reference}
     <span>{a}</span><span>{b}</span>
     {aligning ? <div className="image-compare-drag" role="group" tabIndex={0} ref={surface}

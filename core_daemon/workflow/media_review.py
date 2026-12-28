@@ -194,7 +194,7 @@ class Review:
             'Return only a JSON object with "decision" (accept, revise or unavailable), "observation" (what you perceived or why '
             'you could not), "start" and "end" (seconds of the relevant interval, null when unavailable), "correction" (specific '
             'change and what to preserve for revise, otherwise empty string). '
-            f"Write descriptions in {'the language of the goal' if goal.strip() else current_locale()}. "
+            f"Write descriptions for the person reviewing the result in {current_locale()}. "
             + (f"Goal: {json.dumps(goal, ensure_ascii=False)}" if goal.strip() else "There is no goal in words.")
             + (f"{given} They are part of the goal, not of the work: hold {name} against them, what shows a second against the "
                "same second of the work, and revise when a player would notice how they differ." if given else ""))
