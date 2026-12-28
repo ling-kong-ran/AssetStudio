@@ -149,4 +149,7 @@ def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(rt, cli
     run_id = rt.records.runs()[0]["run_id"]
     before = len(rt.events(run_id))
     call()
-    assert [(e["kind"], e["payload"]["text"]) for e in rt.events(run_id)[before:]] == [("log", "I will build it."), ("tool", "read"), ("log", "done")]
+    delivered = rt.events(run_id)[before:]
+    assert [e["payload"]["activity"] for e in delivered if e["kind"] == "activity"] == ["agent"]
+    assert [(e["kind"], e["payload"]["text"]) for e in delivered if e["kind"] != "activity"] == [
+        ("log", "I will build it."), ("tool", "read"), ("log", "done")]

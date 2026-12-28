@@ -13,7 +13,8 @@ from places import ROOT
 
 from core_daemon import auto_rig, motion_edit
 from core_daemon.api import create_app
-from core_daemon.motion_edit import _GLBDocument, _append_float32_accessor, _build_hierarchy, _dump_glb, _load_glb, _read_accessor
+from core_daemon import glb_file
+from core_daemon.motion_edit import _append_float32_accessor, _build_hierarchy, _dump_glb, _load_glb, _read_accessor
 from core_daemon.store import Problem, Store
 
 WALK = ROOT / "bridges" / "mannequins" / "demo_walk_cycle.glb"
@@ -55,7 +56,7 @@ def _box(size, cells=4):
 
 def _glb(parts, *, front="+Z", prefix="", mirrored=(), change=None) -> bytes:
     """Each part is a node with its own mesh; a mirrored part is a node with a negative scale."""
-    doc = _GLBDocument({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [], "meshes": [],
+    doc = glb_file.Document({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [], "meshes": [],
                         "accessors": [], "bufferViews": [], "buffers": [{"byteLength": 0}]}, bytearray(), True, [])
     angle = np.radians(TURN[front])
     doc.gltf["nodes"].append({"name": prefix + "root", "rotation": [0, float(np.sin(angle / 2)), 0, float(np.cos(angle / 2))], "children": []})

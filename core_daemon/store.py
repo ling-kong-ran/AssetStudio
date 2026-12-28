@@ -464,7 +464,8 @@ class Store:
         op = operation if isinstance(operation, dict) else {}
         draft = (op.get("workflowIntermediate") is True or str(source).startswith("workflow:")
                  or (source == "workflow" and op.get("node") in ("join","iface","render"))
-                 or (op.get("kind") == "highpoly_master" and bool(op.get("runId"))))
+                 or (op.get("kind") == "highpoly_master" and bool(op.get("runId"))
+                     and op.get("masterOnly") is not True))
         if draft and was_new:
             db.execute("UPDATE assets SET workflow_only=1 WHERE id=?", (ident,))
         elif not draft and not was_new:

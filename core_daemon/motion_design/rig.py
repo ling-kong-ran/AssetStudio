@@ -7,12 +7,11 @@ are (frames, 3), rotations (frames, 4) as x, y, z, w.
 
 from __future__ import annotations
 
-import json
-import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
+from .. import glb_file, motion_doc
 from .skeleton import JOINTS, STANDARD
 
 FPS = 30
@@ -23,6 +22,11 @@ X, Y, Z = np.eye(3)
 
 
 # ---------------------------------------------------------------- vectors and rotations
+def frame_index(seconds):
+    """Nearest stage frame, with an exact half-frame rounded up as on the timeline."""
+    return int(np.floor(seconds * FPS + .5))
+
+
 def unit(v):
     v = np.asarray(v, float)
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
@@ -143,6 +147,7 @@ class Motion:
 
     turns: dict[str, np.ndarray]
     hips: np.ndarray
+    ground: dict[str, np.ndarray] = field(default_factory=dict)  # Per foot: metres above the rest floor.
 
     @property
     def frames(self) -> int:
@@ -169,25 +174,39 @@ class Motion:
 
 
 # ---------------------------------------------------------------- clips
+def library_indices(nodes: list[dict]) -> dict[str, int]:
+    """The library's explicit joint names must each correspond to a single node."""
+    index = {}
+    for i, node in enumerate(nodes):
+        name = node.get("name")
+        if name in PARENT:
+            if name in index:
+                raise ValueError(f"library skeleton joint {name!r} corresponds to nodes {index[name]} and {i}")
+            index[name] = i
+    missing = [name for name in NAMES if name not in index]
+    if missing:
+        raise ValueError(f"not on the library's skeleton: {', '.join(missing)}")
+    return index
+
+
 def read_clip(glb: bytes) -> Motion:
     """A clip on the library's skeleton, sampled at FPS."""
     from .. import motion_edit
 
     clip = motion_edit._SampledClip(motion_edit._load_glb(glb), 0, FPS, skeleton_standard=STANDARD)
-    index = {node.get("name"): i for i, node in enumerate(clip.nodes)}
-    missing = [name for name in NAMES if name not in index]
-    if missing:
-        raise ValueError(f"not on the library's skeleton: {', '.join(missing[:5])}")
+    index = library_indices(clip.nodes)
     world, place = {}, {}
     for name in NAMES:
         up, node = PARENT[name], index[name]
         turn, step = unit(clip.track(node, "rotation")), np.asarray(clip.track(node, "translation"), float)
         world[name] = turn if up is None else mul(world[up], turn)
         place[name] = step if up is None else place[up] + rot(world[up], step)
-    return Motion({name: mul(world[name], inv(TURN[name])) for name in NAMES[1:]}, place["Hips"])
+    levels = motion_doc.ground_at(clip.anim, clip.times)
+    return Motion({name: mul(world[name], inv(TURN[name])) for name in NAMES[1:]}, place["Hips"],
+                  {"left": levels[:, 0], "right": levels[:, 1]})
 
 
-def write_clip(motion: Motion, name: str, *, extras: dict | None = None) -> bytes:
+def write_clip(motion: Motion, name: str, *, extras: dict | None = None, loop: bool | None = None) -> bytes:
     """GLB 2.0 with the skeleton as a skin and one animation, like the clips of the library."""
     blob, accessors, views = bytearray(), [], []
 
@@ -212,7 +231,8 @@ def write_clip(motion: Motion, name: str, *, extras: dict | None = None) -> byte
         # Columns, as GLTF stores a matrix.
         binds[i, :3, :3], binds[i, 3, :3] = rot(np.tile(back, (3, 1)), np.eye(3)), -rot(back, PLACE[joint])
     binds = add(binds.reshape(-1, 16), "MAT4")
-    times = add(np.arange(motion.frames) / FPS, "SCALAR")
+    seconds = np.arange(motion.frames) / FPS
+    times = add(seconds, "SCALAR")
     channels, samplers = [], []
     for i, joint in enumerate(NAMES[1:], 1):
         world, up = mul(motion.turn(joint), TURN[joint]), mul(motion.turn(PARENT[joint]), TURN[PARENT[joint]])
@@ -227,8 +247,8 @@ def write_clip(motion: Motion, name: str, *, extras: dict | None = None) -> byte
            "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes,
            "skins": [{"name": "Armature", "skeleton": 0, "joints": list(range(len(NAMES))), "inverseBindMatrices": binds}], "accessors": accessors, "bufferViews": views,
            "buffers": [{"byteLength": len(blob)}], "animations": [{"name": name, "channels": channels, "samplers": samplers}]}
-    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
-    text += b" " * (-len(text) % 4)
-    blob += b"\0" * (-len(blob) % 4)
-    return (struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(text) + 8 + len(blob)) + struct.pack("<I4s", len(text), b"JSON") + text
-            + struct.pack("<I4s", len(blob), b"BIN\0") + bytes(blob))
+    animation = doc["animations"][0]
+    motion_doc.write_loop(animation, loop)
+    if motion.ground:
+        motion_doc.write_ground(animation, seconds, np.column_stack([motion.ground["left"], motion.ground["right"]]))
+    return glb_file.dump(doc, blob)

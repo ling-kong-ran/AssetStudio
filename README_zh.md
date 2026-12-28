@@ -89,6 +89,8 @@ npm install
 uv venv --python 3.11 .venv
 uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Windows
 # uv pip install --python .venv/bin/python -r requirements.txt       # macOS / Linux
+.venv/Scripts/python.exe -m playwright install chromium --no-shell   # Windows
+# .venv/bin/python -m playwright install chromium --no-shell          # macOS / Linux
 
 # 4. 构建绘制特效和界面的离线页面并启动本地工坊
 node scripts/build-pages.mjs
@@ -96,6 +98,8 @@ npm run dev
 ```
 
 浏览器打开 **`http://127.0.0.1:5173/`** 即可开始创作，或运行 `npm run desktop` 启动 Electron 桌面端。
+
+后台出图、审片和模拟使用 Python Playwright 配套的独立 Chromium，桌面版构建时会一起打包。界面测试使用 Node 项目配套的版本，测试前运行 `npx playwright install chromium --no-shell`。两者都不会回退到 Edge。
 
 ---
 
@@ -116,7 +120,7 @@ npm run dev
 
 ## 🤖 接入你自己的 AI Agent（MCP）
 
-在标准 3D 建模工坊新建模型时，勾选输入栏的「强制生成四视图」，或通过 MCP 给 `model_3d.standard` 传入 `options: {"forceFourViews": true}`。即使开启无人托管，每种零件也会生成一张四视图，检查后供高模使用。默认关闭。开启后需要配置生图渠道，耗时和生图用量会增加。
+标准 3D 建模工坊为每种独立零件准备并核对四视图，无人托管也会执行。同型的重复件共用一份图纸。建成后，工坊按对应视角渲染实际模型，逐角对照，返修后重新检查。补画缺失视图需要可用的生图渠道，会增加耗时和生图用量。
 
 AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` 工具按人的方式进入各工坊，也就是工坊的输入框：`list` 列出工坊、各工坊是否就绪（Agent 命令行、Blender、模型、生图渠道、应用窗口）和输入框接受的内容；`run` 提交请求，可同时运行多个；`runs` 查看所有运行，包括在应用里启动的；`status` 加 `detail` 查看运行的步骤、部件、待确认问题和中间产物；`cancel` 停止运行。运行中需要确认的环节在应用里由人完成。工坊内部的工具和 [`core_daemon/presets/bundled/skill/`](./core_daemon/presets/bundled/skill/) 里的技能只给 AssetStudio 在输入框背后启动的 Agent 使用。
 
@@ -139,7 +143,7 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 }
 ```
 
-> **Windows 路径提示**：将 `.venv/bin/python` 替换为 `E:\\code\\AssetStudio\\.venv\\Scripts\\python.exe`。
+> 在 Windows 上，把 `command` 设为项目内 `.venv/Scripts/python.exe` 的完整路径。JSON 中可以直接使用正斜杠 `/`。
 
 </details>
 

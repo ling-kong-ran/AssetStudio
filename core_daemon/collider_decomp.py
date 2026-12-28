@@ -18,7 +18,7 @@ Strategy:
 """
 from __future__ import annotations
 
-from itertools import product
+from itertools import count, product
 from typing import Any
 
 import numpy as np
@@ -271,9 +271,10 @@ def _cluster_components_split(
 
     # Initialize one cluster per component
     clusters: list[dict[str, Any]] = []
-    for c in components:
+    for index, c in enumerate(components):
         cpts = c["hull_pts"]
         clusters.append({
+            "id": index,
             "items": [c],
             "pts": cpts,
             "vol": float(c["hull_vol"]),
@@ -286,14 +287,13 @@ def _cluster_components_split(
     # stop before merging across an actual opening (where added empty volume > 3% of component sum).
     free_merge_tol = max(1e-5, 0.03 * total_base_vol)
 
-    # Pre-cache pairwise merge cost keyed by (id_a, id_b)
-    cost_cache: dict[tuple[int, int], tuple[float, np.ndarray, float]] = {}
+    # Unchanged pairs have the same ordered hull points after other merges.
+    # Cache just the scalar cost by stable id, never the shifting list index
+    # or a large merged point cloud for every possible pair.
+    cost_cache: dict[tuple[int, int], float] = {}
+    new_ids = count(n)
 
     def _pair_cost(ia: int, ib: int) -> tuple[float, np.ndarray, float]:
-        key = (ia, ib) if ia < ib else (ib, ia)
-        cached = cost_cache.get(key)
-        if cached is not None:
-            return cached
         ca, cb = clusters[ia], clusters[ib]
         comb = np.vstack([ca["pts"], cb["pts"]])
         try:
@@ -306,12 +306,11 @@ def _cluster_components_split(
             mvol = float(np.prod(np.maximum(hi - lo, 1e-5)))
             mpts = comb
         added = max(0.0, mvol - (ca["vol"] + cb["vol"]))
-        res = (added, mpts, mvol)
-        cost_cache[key] = res
-        return res
+        return added, mpts, mvol
 
     # Fast AABB distance prefilter so even 60 components merge in < 50ms
     while len(clusters) > 2:
+        procs.check_stop()
         m = len(clusters)
         best_pair: tuple[int, int] | None = None
         best_added = float("inf")
@@ -329,33 +328,46 @@ def _cluster_components_split(
         cand_pairs.sort(key=lambda t: t[0])
         # Check all touching/overlapping pairs + top 48 nearest pairs
         limit = max(48, sum(1 for t in cand_pairs if t[0] <= 1e-3))
+        retained = {}
         for _, ia, ib in cand_pairs[:limit]:
-            added, mpts, mvol = _pair_cost(ia, ib)
+            key = (clusters[ia]["id"], clusters[ib]["id"])
+            added = cost_cache.get(key)
+            data = None
+            if added is None:
+                added, mpts, mvol = _pair_cost(ia, ib)
+                data = mpts, mvol
+            retained[key] = added
             if added < best_added:
                 best_added = added
                 best_pair = (ia, ib)
-                best_data = (mpts, mvol)
+                best_data = data
+                if added == 0:
+                    break  # Costs are non-negative and ties keep the first pair.
 
-        if best_pair is None or best_data is None:
+        if best_pair is None:
             break
         # Once within max_clusters, stop merging if the cheapest remaining merge adds real empty space
         if len(clusters) <= max_clusters and best_added > free_merge_tol:
             break
 
         ia, ib = best_pair
-        mpts, mvol = best_data
+        if best_data is None:
+            _, mpts, mvol = _pair_cost(ia, ib)
+        else:
+            mpts, mvol = best_data
         ca, cb = clusters[ia], clusters[ib]
         merged = {
+            "id": next(new_ids),
             "items": ca["items"] + cb["items"],
             "pts": mpts,
             "vol": mvol,
             "lo": np.minimum(ca["lo"], cb["lo"]),
             "hi": np.maximum(ca["hi"], cb["hi"]),
         }
-        # Remove higher index first, replace lower index, invalidate cache cleanly
+        # Keep the order of all untouched clusters, including equal-distance pairs.
         clusters.pop(ib)
         clusters[ia] = merged
-        cost_cache.clear()
+        cost_cache = retained
 
     return [cl["items"] for cl in clusters]
 
@@ -827,11 +839,7 @@ def build_model_colliders(
                         ch_pts = c_w
                     comp_dicts.append({"pts": cpts, "faces": cfaces, "hull_pts": ch_pts, "hull_vol": cv})
 
-                if len(comp_dicts) <= part_max_k:
-                    # Merge only zero/negligible-cost touching components if desired, or keep all components
-                    grouped = _cluster_components_split(comp_dicts, max_clusters=part_max_k)
-                else:
-                    grouped = _cluster_components_split(comp_dicts, max_clusters=part_max_k)
+                grouped = _cluster_components_split(comp_dicts, max_clusters=part_max_k)
 
                 if grouped and len(grouped) >= 2:
                     merged_subs: list[tuple[np.ndarray, np.ndarray]] = []

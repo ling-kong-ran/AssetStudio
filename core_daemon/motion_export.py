@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from . import blender, motion_doc, motion_edit
+from . import blender, glb_file, motion_doc, motion_edit
 from .i18n import tr
 from .publish import bridge_scripts
 from .store import Problem, Store
@@ -39,9 +39,12 @@ def _quat_to_euler_zxy_deg(q: np.ndarray) -> tuple[float, float, float]:
     Matches BVH `CHANNELS 3 Zrotation Xrotation Yrotation` where R = Rz(rz) @ Rx(rx) @ Ry(ry).
     """
     r = motion_edit._quat_to_mat3(q)
-    sx = max(-1.0, min(1.0, float(r[2, 1])))
-    rx = math.asin(sx)
-    if abs(sx) < 0.99999:
+    # The pitch can be arbitrarily close to 90° during a turn. Preserve both
+    # other axes until they actually coincide, as even a small angle lost at
+    # the hip displaces every joint below it.
+    cx = math.hypot(float(r[2, 0]), float(r[2, 2]))
+    rx = math.atan2(float(r[2, 1]), cx)
+    if cx > 1e-10:
         rz = math.atan2(-float(r[0, 1]), float(r[1, 1]))
         ry = math.atan2(-float(r[2, 0]), float(r[2, 2]))
     else:
@@ -67,52 +70,26 @@ def _end_site_offset(canonical_name: str | None) -> tuple[float, float, float]:
     return (0.0, 0.06, 0.0)
 
 
-def _compute_bone_rename_map(
-    doc: motion_edit._GLBDocument,
+def _rename_glb_nodes(
+    doc: glb_file.Document,
     skeleton_standard: str,
-    clip_index: int = 0,
     *,
-    store: Store | None = None,
-    asset_id: str | None = None,
-    rig_profile: dict[str, Any] | None = None,
-    bone_map: dict[str, Any] | None = None,
-    source_skeleton_standard: str | None = None,
-) -> dict[str, str]:
-    """Map current GLB node/bone names to the requested target skeleton standard."""
-    std = str(skeleton_standard or "source").strip().lower()
-    if std == "source":
-        return {}
-    mapping = SKELETON_STANDARD_MAPS.get(std)
-    if not mapping:
-        raise ValueError(f"Unsupported skeleton_standard: {skeleton_standard!r}")
-    anims = doc.gltf.get("animations") or []
-    anim = anims[clip_index] if 0 <= clip_index < len(anims) else {}
-    animated = {
-        ch["target"]["node"]
-        for ch in anim.get("channels", [])
-        if isinstance(ch.get("target"), dict) and "node" in ch["target"]
-    }
+    store: Store,
+    asset_id: str,
+) -> bytes:
+    """Rename by file node, before Blender can uniquify names or split bones across armatures."""
+    mapping = SKELETON_STANDARD_MAPS[skeleton_standard]
     nodes = doc.gltf.get("nodes", [])
     resolved = motion_edit.resolve_rig_map(
         doc.gltf,
         candidate_nodes=list(range(len(nodes))),
-        preferred_nodes=animated,
         store=store,
         asset_id=asset_id,
-        rig_profile=rig_profile,
-        bone_map=bone_map,
-        skeleton_standard=source_skeleton_standard,
-        allow_empty=False,
     )
-    rename_map: dict[str, str] = {}
     for canon, node_idx in resolved.slot_map.items():
-        target_name = mapping.get(canon)
-        if not target_name or not (0 <= node_idx < len(nodes)):
-            continue
-        raw_name = str(nodes[node_idx].get("name") or "").strip()
-        if raw_name and raw_name != target_name:
-            rename_map[raw_name] = target_name
-    return rename_map
+        if canon in mapping:
+            nodes[node_idx]["name"] = mapping[canon]
+    return motion_edit._dump_glb(doc)
 
 
 def export_motion_bvh(
@@ -263,17 +240,6 @@ def export_motion_bvh(
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _rename_glb_nodes(glb_path: Path, rename_map: dict[str, str]) -> bytes:
-    doc = motion_edit._load_glb(glb_path)
-    if not rename_map:
-        return motion_edit._dump_glb(doc)
-    for node in doc.gltf.get("nodes", []):
-        old = node.get("name")
-        if isinstance(old, str) and old in rename_map:
-            node["name"] = rename_map[old]
-    return motion_edit._dump_glb(doc)
-
-
 def _merge_glbs_into_multiclip(
     clip_entries: list[tuple[str, Path]],
     base_rig_path: Path,
@@ -289,71 +255,17 @@ def _merge_glbs_into_multiclip(
     """Pack multiple single-clip GLBs into one multi-clip GLB on `base_rig_path`."""
     out_doc = motion_edit._load_glb(base_rig_path)
     out_doc.gltf["animations"] = []
-    out_node_count = len(out_doc.gltf.get("nodes", []))
 
-    with tempfile.TemporaryDirectory(prefix="as_exp_pack_") as tmp_str:
-        tmp = Path(tmp_str)
-        for idx, (clip_name, src_path) in enumerate(clip_entries):
-            src_spec = (source_specs[idx] if source_specs and idx < len(source_specs) else {}) or {}
-            if retarget_all or idx > 0:
-                ret_bytes = motion_edit.retarget_motion(
-                    src_path,
-                    base_rig_path,
-                    align_rest_pose=True,
-                    ground_feet=True,
-                    loop_blend_frames=0,
-                    bone_map=bone_map,
-                    rig_profile=rig_profile,
-                    store=store,
-                    source_asset_id=src_spec.get("asset_id"),
-                    source_rig_profile=src_spec.get("rig_profile"),
-                    source_skeleton_standard=src_spec.get("skeleton_standard"),
-                    target_asset_id=target_asset_id,
-                    target_skeleton_standard=target_skeleton_standard,
-                )
-                ret_path = tmp / f"ret_{idx}.glb"
-                ret_path.write_bytes(ret_bytes)
-                r_doc = motion_edit._load_glb(ret_path)
-            else:
-                r_doc = motion_edit._load_glb(src_path)
-
-            anims = r_doc.gltf.get("animations") or []
-            if not anims:
-                raise ValueError(f"Clip {clip_name!r} contains no animations to pack")
-            r_anim = anims[0]
-            new_samplers: list[dict[str, Any]] = []
-            new_channels: list[dict[str, Any]] = []
-            for ch_idx, ch in enumerate(r_anim.get("channels", [])):
-                target = ch.get("target")
-                if not isinstance(target, dict) or "node" not in target:
-                    continue
-                target_node = int(target["node"])
-                if not (0 <= target_node < out_node_count):
-                    raise ValueError(
-                        f"Clip {clip_name!r} channel {ch_idx} targets out-of-range node {target_node} "
-                        f"(base rig has {out_node_count} nodes)"
-                    )
-                smp = r_anim["samplers"][int(ch["sampler"])]
-                t_arr = motion_edit._read_accessor(r_doc, int(smp["input"])).reshape(-1).astype(np.float32)
-                raw_out = motion_edit._read_accessor(r_doc, int(smp["output"]))
-                acc_type = r_doc.gltf["accessors"][int(smp["output"])]["type"]
-                in_acc = motion_edit._append_float32_accessor(out_doc, t_arr, "SCALAR")
-                out_acc = motion_edit._append_float32_accessor(out_doc, raw_out.astype(np.float32), acc_type)
-                s_idx = len(new_samplers)
-                new_samplers.append({
-                    "input": in_acc,
-                    "output": out_acc,
-                    "interpolation": smp.get("interpolation", "LINEAR"),
-                })
-                new_channels.append({"sampler": s_idx, "target": dict(target)})
-
-            if not new_channels:
-                raise ValueError(f"Clip {clip_name!r} has no valid animation channels to pack")
-            out_doc.gltf["animations"].append({
-                "name": clip_name,
-                "samplers": new_samplers,
-                "channels": new_channels,
-            })
+    for idx, (clip_name, src_path) in enumerate(clip_entries):
+        src_spec = source_specs[idx] if source_specs else {}
+        data = motion_edit.retarget_motion(
+            src_path, base_rig_path, align_rest_pose=True, ground_feet=True,
+            bone_map=bone_map, rig_profile=rig_profile, store=store,
+            source_asset_id=src_spec.get("asset_id"), source_rig_profile=src_spec.get("rig_profile"),
+            source_skeleton_standard=src_spec.get("skeleton_standard"), target_asset_id=target_asset_id,
+            target_skeleton_standard=target_skeleton_standard,
+        ) if retarget_all or idx > 0 else src_path
+        motion_edit.append_clip(out_doc, motion_edit._load_glb(data), clip_index=0, name=clip_name)
 
     if not out_doc.gltf["animations"]:
         raise ValueError("No valid animations available to pack for export")
@@ -476,14 +388,14 @@ def export_motion_package(
                 )
                 st_path = tmp_dir / f"styled_{idx}.glb"
                 st_path.write_bytes(styled)
-                resampled = motion_edit.resample_motion_fps(st_path, target_fps=float(fps_int), clip_index=0)
+                resampled = motion_edit.resample_motion_fps(st_path, target_fps=float(fps_int), clip_index=0, operation=store.operation(mid))
                 rs_path = tmp_dir / f"resampled_{idx}.glb"
                 rs_path.write_bytes(resampled)
                 prepared_entries.append((clip_label, rs_path))
                 source_specs.append({"asset_id": mid})
 
             # Step 2: Retarget onto optional model_id and/or batch-pack multiple clips
-            final_asset_id: str | None = model_id or sources[0][0]
+            final_asset_id = model_id or sources[0][0]
             if model_path is not None:
                 packed_bytes = _merge_glbs_into_multiclip(
                     prepared_entries,
@@ -512,6 +424,9 @@ def export_motion_package(
 
         # Step 3: Emit requested format
         licence_fields = export_auth.manifest_fields()
+        if clean_fmt in ("glb", "fbx") and clean_std != "source":
+            data = _rename_glb_nodes(motion_edit._load_glb(prepared_glb), clean_std, store=store, asset_id=final_asset_id)
+            prepared_glb.write_bytes(data)
         if clean_fmt == "bvh":
             bvh_bytes = export_motion_bvh(
                 prepared_glb,
@@ -524,26 +439,17 @@ def export_motion_package(
             )
             final_path.write_bytes(export_auth.apply_export_bytes(bvh_bytes, family="motion"))
         elif clean_fmt == "glb":
-            if clean_std != "source":
-                doc = motion_edit._load_glb(prepared_glb)
-                rename_map = _compute_bone_rename_map(doc, clean_std, clip_index=0, store=store, asset_id=final_asset_id)
-                final_path.write_bytes(export_auth.stamp_glb_bytes(_rename_glb_nodes(prepared_glb, rename_map), family="motion"))
-            else:
-                final_path.write_bytes(export_auth.stamp_glb_bytes(prepared_glb.read_bytes(), family="motion"))
+            final_path.write_bytes(export_auth.stamp_glb_bytes(prepared_glb.read_bytes(), family="motion"))
         else:
             # FBX via local headless Blender bridge
-            doc = motion_edit._load_glb(prepared_glb)
-            rename_map = _compute_bone_rename_map(doc, clean_std, clip_index=0, store=store, asset_id=final_asset_id)
             cfg_path = tmp_dir / "fbx_cfg.json"
             cfg_path.write_text(
                 json.dumps(
                     {
                         "inputGlb": str(prepared_glb),
                         "outputFbx": str(final_path),
-                        "skeletonStandard": clean_std,
                         "onlyAnimation": bool(only_animation),
                         "fps": fps_int,
-                        "boneRenameMap": rename_map,
                     },
                     ensure_ascii=False,
                 ),

@@ -8,14 +8,19 @@ compiled; every problem goes back to it at once. Nothing is guessed or repaired 
 from __future__ import annotations
 
 import copy
+import functools
+import io
 import json
 from dataclasses import dataclass, replace
 from typing import Any
 
+from PIL import Image
+
 from .. import designing, input_checks, vfx_textures
+from ..const import const
 from ..i18n import current_locale, tr
 from ..store import Problem
-from . import against, cutout, gas, measure, native, parts, schema
+from . import against, cutout, gas, measure, meshes, native, parts, prototype, schema
 from .compile import compile_design
 from .schema import CATEGORIES, TEXTURE, SpecError, contract, problems
 
@@ -39,9 +44,11 @@ TOOLS = ("work on effects as they stand in the scene: placing, moving, turning, 
          "binding it to something, or exporting it")
 
 
-def without_pictures(graph):
-    """A design as text: the bytes of its textures say nothing to a language model."""
+def without_pictures(graph, *, keep_meshes=False):
+    """The layers already name their models. A design for the next step keeps its geometry, the model needs no bytes."""
     out = copy.deepcopy(graph)
+    if not keep_meshes:
+        out.pop("meshes", None)
     for entry in (out.get("textures") or {}).values():
         entry.pop("url", None)
     return out
@@ -72,7 +79,7 @@ def undrawn(graph) -> dict[str, Any]:
     return {name: entry for name, entry in entries.items() if isinstance(entry, dict) and "url" not in entry and "textureId" not in entry} if isinstance(entries, dict) else {}
 
 
-def _instruction(guidance, prompt, *, category, color, points, bodies, markers, revision, previous, own, tools, labels, sheets, filmed, film, brief, found, counted, view, shown):
+def _instruction(guidance, prompt, *, category, color, points, bodies, markers, revision, previous, own, tools, labels, sheets, filmed, film, brief, found, counted, view, shown, working=False):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
     if sheets:
         job["morePictures"] = {one.name: one.shows for one in sheets}
@@ -90,17 +97,46 @@ def _instruction(guidance, prompt, *, category, color, points, bodies, markers, 
             job["measuredProblems"] = list(found)
     ask_checks = counted.get("stills") and not counted.get("referenceChecks")
     job.update(counted)
+    # File hashes belong to the renderer's binding, not the designer's task.
+    def facts(models):
+        return {key: {k: v for k, v in row.items() if k != "sha256"} for key, row in models.items()}
+
+    if (task := counted.get("componentContract")) and task.get("models"):
+        job["componentContract"] = {**task, "models": facts(task["models"])}
+    for field in ("commissionedModels", "libraryModels"):
+        if counted.get(field):
+            job[field] = facts(counted[field])
     if view:
         job["view"] = view
     return "\n".join([
-        "Design a real-time game effect. Answer with one JSON object and nothing else. Use no tools, files or commands.",
-        designing.look([*labels, *(one.name for one in sheets)]),
+        "Design a real-time game effect. Your final answer is one JSON object.",
+        ("Choose the work breakdown for this request before building. A whole design is the Answer below. "
+         "For separate tasks return ONLY {\"assembly\": " + schema.ASSEMBLY + "}. " + schema.TASKS + " "
+         "This schedules independent sessions. The assembly itself contains no graph, tool results or drafts. "
+         "Components can use shared phases and markers. A live layer-to-layer link is local to one task. "
+         "The referenceChecks, view and closer formats below also apply to assembly.") if "componentSources" in counted else "",
+        designing.look([*labels, *(one.name for one in sheets)], working=working),
         guidance,
         "# Format",
         contract(),
-        "If componentContract is present, keep its shared design exactly (including phases, seed, markers, points and bodies). "
-        "Produce only the assigned layers, in order. Do not reproduce upstream effects. Use their actual dimensions, poses "
-        "and timing for synchronization. The complete output is checked again in composition." if counted.get("componentContract") else "",
+        ("The request is your own component's goal. componentContract.request is the user's request for the composition. "
+         "Keep componentContract.design exactly, including phases, seed, markers, points and bodies. "
+         "If componentContract.layers is present, those ids in that order are the layer contract. Otherwise choose the layers. "
+         "Layer and texture links resolve inside your task. upstream contains the results of named prerequisites for synchronization. "
+         "The draft and component review contain just your task. For an additional combined render, prototype accepts "
+         "params.withComponents, a nonempty list of distinct componentContract.upstream ids, with nonempty frames. "
+         "The selected prerequisites appear in assembly order. Probes, texture queries and the saved draft remain local. "
+         "The complete output is reviewed separately.") if counted.get("componentContract") else "",
+        ("libraryModels lists meshes supplied by the user, with bounds in metres at fileScale 1, +Y up and +Z forward. "
+         "Use each exact assetId as shape.asset of a mesh or draw.shape.asset of solid particles. "
+         "For a split design include each supplied source id (model1 etc.) in references of the effect task(s) "
+         "that will draw it. Only those tasks receive that source. Model views show the asset before placement.")
+        if counted.get("libraryModels") else "",
+        ("componentContract.models contains the library models commissioned for your task. Include each exact assetId "
+         "in shape.asset of a mesh or draw.shape.asset of solid particles. min and max bound the vertices in metres "
+         "at fileScale 1. File axes are +Y up, +Z forward.") if (counted.get("componentContract") or {}).get("models") else "",
+        "commissionedModels lists the reviewed models of the composition. Keep each assetId in shape.asset or draw.shape.asset. "
+        "Changing those models is a component revision." if counted.get("commissionedModels") else "",
         "components says which component every layer belongs to, and which components are also delivered by themselves (outputs), each of these "
         "as a design of its own: it has to keep a layer and to work without the others. The answer's components names the component of every new layer." if counted.get("components") else "",
         "referenceChecks is fixed, do not change the target, framing, time, mask or criteria. Each check sheet shows reference, "
@@ -121,6 +157,7 @@ def _instruction(guidance, prompt, *, category, color, points, bodies, markers, 
         + ('"referenceChecks": ' + schema.words(schema.STILL_CHECKS, 1) + ', ' if ask_checks else "")
         + ('"components": {id of a layer that components.layers does not name: id of a component}, {} without a new layer, ' if counted.get("components") else "")
         + '"graph": ' + ("the design}" if previous is None else f"{parts.FORMAT}}}"),
+        prototype.help_with_limits() if working else "",
         "A category or mainColour that is not null is fixed by the user.",
         "" if shown else "There is no reference that a texture can be painted after: leave `reference` out.",
         "requiredPoints, requiredBodies and requiredMarkers are names the game refers to: design.points, design.bodies and design.markers must have them."
@@ -158,7 +195,7 @@ def _closer(rows, film):
 
 def _beside(graph, own):
     """A design as text without the textures that only its marked layers use: these belong to the mark."""
-    used = {((layer.get("look") or {}).get("mask") or {}).get("texture") for layer in graph["layers"] if layer["id"] not in own}
+    used = {name for layer in graph["layers"] if layer["id"] not in own for name in schema.texture_names(layer)}
     return {**without_pictures(graph), "textures": {name: entry for name, entry in (without_pictures(graph).get("textures") or {}).items() if name in used}}
 
 
@@ -168,10 +205,33 @@ def strayed(before, after, own):
     return [error.path for error in wrong]
 
 
-def _answer(raw, previous, category, color, points, bodies, markers, filmed, film, own, tools, shown, counted, paid=False):
+def assembly_problems(value, *, stills, film, checks, category, color, sources):
+    try:
+        schema.assembly(value, stills=stills, films=bool(film), checks=checks, category=category, color=color, sources=sources)
+    except SpecError as exc:
+        return [exc]
+    return [*_view(value["view"], film), *_closer(value["closer"], film)] if film else []
+
+
+def _model_sets(counted):
+    return ((counted.get("componentContract") or {}).get("models"),
+            counted.get("commissionedModels"), counted.get("libraryModels"))
+
+
+def _pinned_models(counted):
+    # Older commissioned contracts did not carry a digest.
+    return {entry["assetId"]: entry["sha256"] for models in _model_sets(counted) if models
+            for entry in models.values() if "sha256" in entry}
+
+
+def _answer(raw, previous, category, color, points, bodies, markers, filmed, film, own, tools, shown, counted, paid=False, *, store=None):
     """The checked parts of an answer, and what is wrong with it. `paid`: its notes are kept as they are, so they name no layer."""
     if tools and designing.for_tools(raw):
         return {"tools": designing.for_tools(raw)}, []
+    if "componentSources" in counted and isinstance(raw, dict) and set(raw) == {"assembly"}:
+        return raw, assembly_problems(raw["assembly"], stills=counted.get("stills"), film=film,
+                                      checks=counted.get("referenceChecks"), category=category, color=color,
+                                      sources=counted["componentSources"])
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
     if counted.get("stills") and not counted.get("referenceChecks"):
         fields.add("referenceChecks")
@@ -179,6 +239,8 @@ def _answer(raw, previous, category, color, points, bodies, markers, filmed, fil
         fields.add("components")
     if not isinstance(raw, dict) or set(raw) - ({"outside"} if own is not None else set()) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
+    if isinstance(raw.get("graph"), dict) and set(raw["graph"]) == {"draft"}:
+        return None, [SpecError("graph.draft", "这个编号不属于本次会话中已完成的草稿。请用本次试做返回的编号，或直接填写设计。")]
     wrong = [*(_view(raw["view"], film) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
     if not isinstance(raw["title"], str) or not raw["title"].strip():
         wrong.append(SpecError("title", "需要名称"))
@@ -188,6 +250,8 @@ def _answer(raw, previous, category, color, points, bodies, markers, filmed, fil
         graph = copy.deepcopy(raw["graph"])
         if not isinstance(graph, dict):
             return None, [*wrong, SpecError("graph", "需要对象")]
+        if "meshes" in graph:
+            return None, [*wrong, SpecError("graph.meshes", "网格由系统嵌入，在 shape.asset 填入模型编号即可")]
     else:
         graph, misplaced = parts.put(raw["graph"], previous)
         wrong += misplaced
@@ -198,6 +262,14 @@ def _answer(raw, previous, category, color, points, bodies, markers, filmed, fil
         wrong += cutout.problems(undrawn(graph), replace(shown, view=raw["view"]) if shown and filmed else shown)
     if previous is not None:
         wrong += _keep_locked(graph, previous)
+    if not wrong:
+        try:
+            graph = meshes.attached(store, graph, pinned=_pinned_models(counted))
+            graph = vfx_textures.with_pictures(store, graph)
+        except SpecError as exc:
+            return None, [exc]
+        except Problem as exc:
+            return None, [SpecError("textures", str(exc))]
     if color is not None and isinstance(graph.get("design"), dict) and graph["design"].get("color") != color:
         wrong.append(SpecError("design.color", f"用户指定了主色 {color}"))
     drawn = with_blanks(graph)
@@ -205,6 +277,7 @@ def _answer(raw, previous, category, color, points, bodies, markers, filmed, fil
     notes, beside = [], []
     if not wrong:
         try:
+            meshes.include(graph, graph)
             header = compile_design(nameless(drawn) if paid else drawn).header
             notes = header["notes"]
             if counted.get("stills"):
@@ -212,8 +285,15 @@ def _answer(raw, previous, category, color, points, bodies, markers, filmed, fil
             if contract_ := counted.get("componentContract"):
                 if graph["design"] != contract_["design"]:
                     wrong.append(SpecError("design", "需要保持 componentContract.design"))
-                if [row["id"] for row in graph["layers"]] != contract_["layers"]:
+                if "layers" in contract_ and [row["id"] for row in graph["layers"]] != contract_["layers"]:
                     wrong.append(SpecError("layers", "需要保持 componentContract.layers 顺序和标识"))
+            for models in _model_sets(counted):
+                if not models:
+                    continue
+                used = {shape["asset"] for _, shape in meshes.used({"layers": graph["layers"]})}
+                for key, model in models.items():
+                    if model["assetId"] not in used:
+                        wrong.append(SpecError("layers", f"组件 {key} 的网格需使用 shape.asset={model['assetId']}"))
             if made_of := counted.get("components"):
                 wrong += _joined(raw["components"], graph, made_of)
                 if not wrong:
@@ -251,9 +331,10 @@ def alone(graph, belongs, outputs):
         layers = [layer for layer in graph["layers"] if belongs[layer["id"]] in output["components"]]
         if not layers:
             raise SpecError("layers", f"单独交付的 {output['id']} 至少要有一个图层")
-        used = {(layer.get("look") or {}).get("mask", {}).get("texture") for layer in layers}
+        used = {name for layer in layers for name in schema.texture_names(layer)}
         textures = {name: row for name, row in (graph.get("textures") or {}).items() if name in used}
         out[output["id"]] = dict(version=graph["version"], design=graph["design"], layers=layers, textures=textures)
+        meshes.include(graph, out[output["id"]])
         try:
             compile_design(out[output["id"]])
         except SpecError as exc:
@@ -274,9 +355,14 @@ def _textures(graph, previous):
             continue  # the answer left it alone, so it is here with its picture
         if not isinstance(entry, dict) or not isinstance(entry.get("prompt"), str) or not entry["prompt"].strip():
             wrong.append(SpecError(f"textures.{name}", "需要 prompt"))
-        elif extra := sorted(set(entry) - {*TEXTURE, "textureId"}):
+        elif extra := sorted(set(entry) - set(TEXTURE)):
             wrong.append(SpecError(f"textures.{name}", f"不认识的字段 {', '.join(extra)}；可用 {', '.join(TEXTURE)}"))
-        elif name in known and all(known[name].get(key) == entry.get(key) for key in TEXTURE):
+        elif "rgba" in entry and type(entry["rgba"]) is not bool:
+            wrong.append(SpecError(f"textures.{name}.rgba", "需要布尔值"))
+        elif entry.get("textureId") is not None:
+            if entry.get("reference") is not None:
+                wrong.append(SpecError(f"textures.{name}", "已有贴图使用 textureId，按参考重新绘制使用 reference，两者不能同时出现"))
+        elif name in known and all(known[name].get(key) == entry.get(key) for key in TEXTURE if key != "textureId"):
             entries[name] = copy.deepcopy(known[name])
         else:
             entries[name] = {key: entry[key] for key in TEXTURE if entry.get(key) is not None}
@@ -305,10 +391,18 @@ def settled(graph):
     return out
 
 
+@functools.lru_cache(maxsize=1)
+def _preflight_picture(side):
+    """A cell must exist for every actual frame even during the preflight before textures are made."""
+    stream = io.BytesIO()
+    Image.new("L", (side, side), 255).save(stream, "PNG")
+    return vfx_textures.data_url(stream.getvalue())
+
+
 def with_blanks(graph):
     out = dict(graph)
     if isinstance(graph.get("textures"), dict):
-        out["textures"] = {name: entry if not isinstance(entry, dict) or "url" in entry else {**entry, "url": BLANK}
+        out["textures"] = {name: entry if not isinstance(entry, dict) or "url" in entry else {**entry, "url": _preflight_picture(const("size.effect_texture") // 2)}
                            for name, entry in graph["textures"].items()}
     return out
 
@@ -357,7 +451,7 @@ def _beats(beats, phases):
 
 
 def plan(store, prompt, *, category=None, color=None, points=(), bodies=(), markers=(), revision="", previous=None, own=None, tools=False, origin=None, pictures=(), found=(), sheets=(),
-         counted=None, view=None, filmed=False, film=0.0, shown=None, invoke=None, on_call=None):
+         counted=None, view=None, filmed=False, film=0.0, shown=None, invoke=None, on_call=None, workshop=None):
     """`own`: ids of the only layers of `previous` that may change, None without such a limit; the result says what it covers
     afterwards, and in `beside` what had to change beside them all the same. `tools`: the model may say that the request is no design work; the result then only has that, as `tools`. `pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `sheets` further pictures (Sheet), `counted` what was counted on them: `measured`, rows of `measure.picture` for moments of the reference
@@ -374,12 +468,22 @@ def plan(store, prompt, *, category=None, color=None, points=(), bodies=(), mark
     guidance, trace = designing.chapter(GUIDE, store)
     seen = designing.shown(pictures)
     counted = counted or {}
+    if origin is not None:
+        workshop = None
+    elif workshop is None:
+        workshop = prototype.Workshop(store, previous)
+    elif workshop.earlier is not None:
+        counted = {**counted, "currentBuild": workshop.describe_build()}
+    if workshop is not None:
+        workshop.pinned = _pinned_models(counted)
     text = _instruction(guidance, prompt, category=category, color=color, points=points, bodies=bodies, markers=markers, revision=revision, previous=previous, own=own, tools=tools,
-                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted, view=view, shown=shown, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, bodies, markers, filmed, film, own, tools, shown, counted, origin is not None),
-                                  files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call)
+                        labels=seen.labels, sheets=sheets, filmed=filmed, film=film, found=found, counted=counted, view=view, shown=shown, brief=None if counted.get("componentContract") else designing.brief(store),
+                        working=origin is None)
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, bodies, markers, filmed, film, own, tools, shown, counted, origin is not None, store=store),
+                                  files={**seen.files, **{one.name: one.png for one in sheets}}, origin=origin, invoke=invoke, on_call=on_call,
+                                  workshop=workshop)
     told = designing.told(store, trace, calls)
-    if "tools" in result:
+    if "tools" in result or "assembly" in result:
         return {**told, **result}
     return {
         **told, "referenceChecks": result["referenceChecks"], "components": result["components"],

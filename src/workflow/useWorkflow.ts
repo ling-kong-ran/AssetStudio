@@ -100,6 +100,8 @@ function startPresence(): () => void {
 }
 
 export interface WorkflowController extends UseOfRun {
+  /** The question selected by this workshop. Its box draft stays separate from sibling questions. */
+  selectedQuestion?: string;
   run: WorkflowRunDetail | null;
   /** The workflow of the followed run; null while there is none, or when this app does not have it. */
   definition: WorkflowDefinition | null;
@@ -160,8 +162,16 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   const { definition, error: unopened } = useDefinition(run?.workflow ?? null, !!run?.fits && run.workflowLabel !== null, run?.workflowVersion ?? null);
   useEffect(() => { if (unopened) setError(unopened); }, [unopened]);
 
-  // A run opened from a notification, before or after this workshop was mounted.
-  useEffect(() => onWorkflowOpenRequest(domain, ({ runId }) => setFollowId(runId)), [domain]);
+  // Never allow a response to the previous task while the selected one is being loaded.
+  const follow = useCallback((runId: string) => {
+    if (runId === runRef.current?.id) return;
+    setRun(null);
+    setEvents([]);
+    setLoading(true);
+    setError("");
+    setFollowId(runId);
+  }, []);
+  useEffect(() => onWorkflowOpenRequest(domain, ({ runId }) => follow(runId)), [domain, follow]);
 
   // A run belongs to a project, and this workshop may stay open while the project changes.
   useEffect(() => {
@@ -409,10 +419,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     setRun(null);
     setEvents([]);
     setFollowId(null);
-  }, [domain]);
-
-  const follow = useCallback((runId: string) => {
-    if (runId !== runRef.current?.id) { setRun(null); setFollowId(runId); }
   }, [domain]);
 
   useEffect(() => {

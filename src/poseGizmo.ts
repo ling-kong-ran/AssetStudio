@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { TransformHandle } from "./transformHandle";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { fileNodeName } from "./gltfNames";
+import { mappedNodes } from "./gltfNames";
 import { JointMarkers, type JointMark } from "./jointMarkers";
 import { handOf, jointLabel, laneOf, limbOf } from "./jointSlots";
 import { keyedPose, keyedTracks, momentOf, type ClipSpan, type KeyedTrack, type KeyPath, type PoseKey, type Quat, type Vec3 } from "./motion/poseKeys";
@@ -33,8 +33,8 @@ export interface PoseGizmoOptions extends ClipSpan {
   showTrajectories: boolean;
   showGhosting: boolean;
   hideHandlesWhilePlaying: boolean;
-  /** Slot of each joint to the name of its bone. */
-  boneMap: Record<string, string> | null;
+  /** Slot to glTF node index on the preview character. */
+  boneMap: Record<string, number> | null;
   /** The slots that can have a key. */
   joints: readonly string[];
   selected: string | null;
@@ -57,7 +57,7 @@ const CLICK_PX = 4;
 /** What of the trunk helps an arm that is too short, the first of these a rig has. */
 const LEANS = ["chest", "upper_chest", "spine"];
 
-function rigMapKey(boneMap: Record<string, string> | null): string {
+function rigMapKey(boneMap: Record<string, number> | null): string {
   if (!boneMap) return "";
   return Object.keys(boneMap)
     .sort()
@@ -229,17 +229,7 @@ export class PoseRigController {
     this.comSphere.scale.setScalar(this.charScale);
     this.comGroundDisc.scale.setScalar(this.charScale);
 
-    const byName = new Map<string, THREE.Object3D>();
-    root.traverse((obj) => {
-      const name = fileNodeName(obj);
-      if (!name || obj.userData?.__asMannequin) return;
-      const existing = byName.get(name);
-      if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) byName.set(name, obj);
-    });
-    for (const [slot, name] of Object.entries(this.options.boneMap ?? {})) {
-      const node = byName.get(name);
-      if (node) this.bones.set(slot, node);
-    }
+    for (const [slot, node] of mappedNodes(root, this.options.boneMap)) this.bones.set(slot, node);
     const slots = new Map([...this.bones].map(([slot, node]) => [node, slot]));
     for (const [slot, node] of this.bones) {
       let above = node.parent;

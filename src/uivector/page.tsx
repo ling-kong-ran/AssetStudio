@@ -1,4 +1,5 @@
 import { createRoot, type Root } from "react-dom/client";
+import { bytes } from "../headlessBytes";
 import { flushSync } from "react-dom";
 import { familyOf, loadFonts } from "./fonts";
 import type { UiDocument, UiIcons, UiNode } from "./model";
@@ -72,7 +73,7 @@ export async function show(shown: Shown): Promise<void> {
   const board = shown.document.artboards.find((one) => one.id === shown.artboard)!;
   tree = expand(shown.document, board.root);
   const fonts = Object.values(shown.document.fonts).map((font) => font.file).filter((file) => shown.files.includes(file));
-  await loadFonts(shown.faces, [...new Set(fonts)], async (file) => (await fetch(`/files/${file}`)).arrayBuffer());
+  await loadFonts(shown.faces, [...new Set(fonts)], (file) => bytes(`/files/${file}`));
   const pictures = new Set(walk(tree).flatMap((node) => (node.asset && shown.files.includes(node.asset) ? [node.asset] : [])));
   if (typeof board.backdrop === "object" && board.backdrop.type === "picture" && shown.files.includes(board.backdrop.asset)) pictures.add(board.backdrop.asset);
   await Promise.all([...pictures].map((id) => Object.assign(new Image(), { src: `/files/${id}` }).decode()));

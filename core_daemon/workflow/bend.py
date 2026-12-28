@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .. import glb_file
 from ..i18n import tr
 from ..store import Problem
 from . import edits
@@ -46,7 +47,7 @@ _COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 
 # ---------------------------------------------------------------------------
 
 
-def _read_accessor(doc: edits._GlbDoc, index: int) -> np.ndarray:
+def _read_accessor(doc: glb_file.Document, index: int) -> np.ndarray:
     """All components of an accessor as (count, components); normalized integers become floats in 0..1."""
     accessors = doc.gltf.get("accessors") or []
     if not isinstance(index, int) or not 0 <= index < len(accessors):
@@ -105,7 +106,7 @@ class _Prim:
 class _Rig:
     """One skin of the model with all vertices of the primitives it deforms pooled together."""
 
-    doc: edits._GlbDoc
+    doc: glb_file.Document
     skin: int
     nodes: list[int]
     names: list[str]
@@ -162,7 +163,7 @@ def _top_influences(jids: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, 
     return top_j, top_w / total[:, None]
 
 
-def _load_rig(doc: edits._GlbDoc, skin_index: int) -> _Rig | None:
+def _load_rig(doc: glb_file.Document, skin_index: int) -> _Rig | None:
     gltf = doc.gltf
     skin = gltf["skins"][skin_index]
     joint_nodes = [int(n) for n in skin.get("joints") or []]
@@ -226,7 +227,7 @@ def _load_rig(doc: edits._GlbDoc, skin_index: int) -> _Rig | None:
     return rig
 
 
-def _rigs(doc: edits._GlbDoc) -> list[_Rig]:
+def _rigs(doc: glb_file.Document) -> list[_Rig]:
     found = []
     for index in range(len(doc.gltf.get("skins") or [])):
         rig = _load_rig(doc, index)
@@ -563,7 +564,7 @@ def _clean_op(op: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _write_weights(doc: edits._GlbDoc, rig: _Rig, jids: np.ndarray, weights: np.ndarray) -> None:
+def _write_weights(doc: glb_file.Document, rig: _Rig, jids: np.ndarray, weights: np.ndarray) -> None:
     gltf = doc.gltf
     buffers = gltf.get("buffers") or []
     if not doc.has_bin or not buffers or "uri" in buffers[0]:

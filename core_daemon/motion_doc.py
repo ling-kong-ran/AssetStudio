@@ -7,11 +7,12 @@ from pathlib import Path
 import sqlite3
 from typing import Annotated, Any, Callable, Iterator, Literal, TypeVar
 
+import numpy as np
 from pydantic import Field, FiniteFloat, model_validator
 
 from . import damaged_files
 from .i18n import tr
-from .store import Problem, Store
+from .store import Problem, Store, inspect_glb_document
 from .request_body import RequestBody
 
 
@@ -111,12 +112,18 @@ class SocketConstraint(RequestBody):
     collisionCapsules: list[SocketCapsule] = Field(default_factory=list)
 
 
+class JointNode(RequestBody):
+    """A glTF node belongs to exactly one content-addressed GLB."""
+    assetId: str = Field(min_length=1)
+    node: int = Field(strict=True, ge=0)
+
+
 class RigProfileModel(RequestBody):
     version: Literal[2] = 2
     rigType: Literal["humanoid", "quadruped", "winged", "multi_limb", "custom"] = "humanoid"
     skeletonStandard: str | None = None
     rootBone: str | None = None
-    slotMap: dict[str, str] = Field(default_factory=dict)
+    slotMap: dict[str, str | JointNode] = Field(default_factory=dict)
     directPairs: dict[str, str] = Field(default_factory=dict)
     chains: list[list[str]] = Field(default_factory=list)
 
@@ -211,17 +218,22 @@ def _save_bone_map(store: Store, model_id: str, payload: dict[str, Any]) -> None
 
 
 def save_bone_map(store: Store, model_id: str, bone_map: dict[str, Any]) -> dict[str, Any]:
+    if "version" not in bone_map and any(isinstance(value, dict) for value in bone_map.values()):
+        bone_map = {"version": 2, "slotMap": bone_map}
     if isinstance(bone_map, dict) and bone_map.get("version") == 2:
         profile = RigProfileModel.model_validate(bone_map)
+        explicit = [v for v in profile.slotMap.values() if isinstance(v, JointNode)]
+        if any(v.assetId != model_id for v in explicit):
+            raise Problem(422, tr("节点编号来自另一份角色文件，请在当前角色的骨骼映射中重新选择"), code="INVALID_RIG_PROFILE")
         cleaned_payload: dict[str, Any] = {
             "version": 2,
             "rigType": profile.rigType,
             "skeletonStandard": (profile.skeletonStandard or "").strip() or None,
             "rootBone": (profile.rootBone or "").strip() or None,
             "slotMap": {
-                str(k).strip(): str(v).strip()
+                k.strip(): v.model_dump() if isinstance(v, JointNode) else v.strip()
                 for k, v in profile.slotMap.items()
-                if str(k).strip() and str(v).strip()
+                if k.strip() and (isinstance(v, JointNode) or v.strip())
             },
             "directPairs": {
                 str(k).strip(): str(v).strip()
@@ -321,18 +333,132 @@ def recorded_loop(operation: Any) -> bool | None:
     return True if isinstance(frames, (int, float)) and int(frames) > 0 else None
 
 
-def inherited_loop(store: Store, motion_id: str, blended_frames: int = 0) -> dict[str, bool]:
-    """The `loop` entry for the operation of a motion made from `motion_id` over its full length: a clip that loops
-    still loops after a retarget or an edit. Blending the end into the start makes it loop whatever the source was."""
-    loop = True if blended_frames > 0 else recorded_loop(store.operation(motion_id))
-    return {} if loop is None else {"loop": loop}
+def clip_loop(animation: dict, operation: Any) -> bool | None:
+    """The explicit mark for this clip, as read by a scene and the engine importers.
+
+    A pack records the exact clip identifiers it wrote. Without such a mark
+    an individual clip's extras take precedence over the whole asset's mark.
+    """
+    packed = operation.get("clipLoops") if isinstance(operation, dict) else None
+    if isinstance(packed, dict) and isinstance(name := animation.get("name"), str):
+        if isinstance(mark := packed.get(name), bool):
+            return mark
+    extras = animation.get("extras")
+    if isinstance(extras, dict) and isinstance(extras.get("loop"), bool):
+        return extras["loop"]
+    return None if isinstance(packed, dict) else recorded_loop(operation)
 
 
-def copy_rig_profile(store: Store, src_model_id: str | None, dst_model_id: str) -> None:
+def write_loop(animation: dict, mark: bool | None) -> None:
+    """Write the clip's own mark so an exported GLB and later edits retain it."""
+    if mark is None:
+        return
+    extras = animation.setdefault("extras", {})
+    if not isinstance(extras, dict):
+        raise Problem(422, tr("动作的 extras 不是对象，无法在保留它的同时写入循环标记"))
+    extras["loop"] = mark
+
+
+def ground_keys(animation: dict) -> np.ndarray:
+    """[seconds, left, right] in animation.extras.assetStudioGround. Heights are metres above
+    the rest sole of this file. Ordinary GLBs without this track use their rest floor on both sides.
+    """
+    extras = animation.get("extras")
+    if not isinstance(extras, dict) or "assetStudioGround" not in extras:
+        return np.empty((0, 3))
+    rows = extras["assetStudioGround"]
+    if isinstance(rows, list) and rows and all(isinstance(row, list) and len(row) == 3
+                                               and all(type(v) in (float, int) for v in row) for row in rows):
+        try:
+            keys = np.asarray(rows, float)
+        except OverflowError as exc:
+            raise Problem(422, tr("动作的 assetStudioGround 超出浮点数范围")) from exc
+        if np.isfinite(keys).all() and keys[0, 0] >= 0 and np.all(np.diff(keys[:, 0]) > 0):
+            return keys
+    raise Problem(422, tr("动作的 assetStudioGround 必须逐行写入非负秒数、左右脚地面相对站姿的高度（米），时间递增且数值有限"))
+
+
+def ground_at(animation: dict, times: np.ndarray) -> np.ndarray:
+    """Linear between samples. The nearest value holds outside the keyed interval."""
+    keys = ground_keys(animation)
+    if not len(keys):
+        return np.zeros((len(times), 2))
+    return np.column_stack([np.interp(times, keys[:, 0], keys[:, i]) for i in (1, 2)])
+
+
+def write_ground(animation: dict, times: np.ndarray, levels: np.ndarray) -> None:
+    """Keep both ends of each constant stretch. A level track of zero is the file's ordinary rest ground."""
+    if not np.any(levels):
+        if isinstance(extras := animation.get("extras"), dict):
+            extras.pop("assetStudioGround", None)
+        return
+    extras = animation.setdefault("extras", {})
+    if not isinstance(extras, dict):
+        raise Problem(422, tr("动作的 extras 不是对象，无法在保留它的同时写入支撑高度"))
+    different = np.any(np.diff(levels, axis=0) != 0, axis=1)
+    keep = np.r_[True, different] | np.r_[different, True]
+    extras["assetStudioGround"] = np.column_stack([times, levels])[keep].tolist()
+
+
+def retime_ground(animation: dict, speed: float) -> None:
+    keys = ground_keys(animation)
+    if len(keys):
+        write_ground(animation, keys[:, 0] / speed, keys[:, 1:])
+
+
+def output_loops(path: Path) -> dict:
+    """A new operation describes only the clips it actually marked, never the rest of a model's clips."""
+    clips = inspect_glb_document(path)["animations"]
+    if len(clips) == 1:
+        mark = clip_loop(clips[0], None)
+        return {} if mark is None else {"loop": mark}
+    # Use each animation's extras for a multi-clip GLB. glTF names may repeat or be absent.
+    return {"clipLoops": {}}
+
+
+def asset_loop(store: Store, motion_id: str, clip_index: int = 0) -> bool | None:
+    """Lookup for the design and pose editors, including files that carry their own clip marks."""
+    with store.open_asset_path(motion_id) as path:
+        clips = inspect_glb_document(path).get("animations", [])
+    if type(clip_index) is not int or not 0 <= clip_index < len(clips):
+        raise Problem(422, tr("动作有 {count} 个片段，没有序号为 {index} 的片段。序号从 0 开始",
+                              count=len(clips), index=clip_index))
+    return clip_loop(clips[clip_index], store.operation(motion_id))
+
+
+def inherited_loop(store: Store, motion_id: str) -> dict[str, Any]:
+    """Edits that keep the original clips carry both the file's and a pack's playback settings."""
+    operation = store.operation(motion_id)
+    loop = recorded_loop(operation)
+    marks = operation.get("clipLoops") if isinstance(operation, dict) else None
+    return {**({"loop": loop} if loop is not None else {}), **({"clipLoops": marks} if isinstance(marks, dict) else {})}
+
+
+def copy_rig_profile(store: Store, src_model_id: str | None, dst_model_id: str, *,
+                     bone_map: dict | None = None, rig_profile: dict | None = None) -> None:
+    """Carry the chosen mapping to an animation-only derivative, without changing the source asset."""
+    from . import motion_edit
+
     if not src_model_id or src_model_id == dst_model_id:
         return
     profile = load_rig_profile(store, src_model_id)
+    if bone_map or rig_profile:
+        slots, pairs, root, chains, kind, standard = motion_edit._extract_rig_profile_full(profile, bone_map, rig_profile)
+        profile = RigProfileModel(slotMap=slots, directPairs=pairs, rootBone=root, chains=chains,
+                                  skeletonStandard=standard, **({"rigType": kind} if kind else {})).model_dump()
     if profile:
+        # Animation-only edits preserve the rig, but node references must belong to the new file.
+        # Do not transfer a numerical choice to a rebuilt or reordered skeleton.
+        refs = [v for v in profile["slotMap"].values() if isinstance(v, dict)]
+        if refs:
+            def structure(ident):
+                with store.open_asset_path(ident) as path:
+                    return motion_edit.rig_structure(inspect_glb_document(path))
+
+            if any(v["assetId"] != src_model_id for v in refs) or structure(src_model_id) != structure(dst_model_id):
+                raise Problem(422, tr("派生动作的骨架或节点顺序不同，无法沿用原节点编号，请重新指定骨骼映射"), code="INVALID_RIG_PROFILE")
+            for ref in refs:
+                ref["assetId"] = dst_model_id
         save_bone_map(store, dst_model_id, profile)
 
 

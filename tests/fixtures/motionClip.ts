@@ -24,8 +24,14 @@ export function unmappedClip(name: string): Buffer {
 
 /** The same clip as another file. A joint map stays with the content of a file after the asset is deleted, so what an earlier
  *  run has saved would still be there for the same bytes. */
-export function anotherFile(glb: Buffer): Buffer {
+export function anotherFile(glb: Buffer, change?: (doc: {
+  nodes: Array<{ name?: string; skin?: number }>;
+  skins: Array<{ joints: number[] }>;
+  scenes: Array<{ nodes: number[] }>;
+  scene: number;
+}) => void): Buffer {
   const end = 20 + glb.readUInt32LE(12), json = JSON.parse(glb.toString("utf8", 20, end));
+  change?.(json);
   json.asset.extras = { ...json.asset.extras, file: crypto.randomUUID() };
   let text = Buffer.from(JSON.stringify(json));
   text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);

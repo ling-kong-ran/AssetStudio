@@ -1,0 +1,96 @@
+import { Fragment, useEffect, useId, useState } from "react";
+import { RefreshCw, Timer } from "lucide-react";
+import { useT } from "../i18n";
+import { Select } from "../shell/Plate";
+import { workflowApi } from "./api";
+import { Popover } from "./Popover";
+import { clock } from "./ui";
+import type { RunTiming, TimedOperation, WorkflowChild } from "./types";
+
+function Breakdown({ data }: { data: RunTiming }) {
+  const t = useT();
+  const { seconds, activities, peakWorkers, peakSessions } = data;
+  const labels: Record<TimedOperation, string> = {
+    agent: t("Agent 会话"), channel: t("渠道请求"), tool: t("工具调用"), blender: "Blender",
+    render: t("渲染与读回"), renderQueue: t("等待渲染"), retry: t("重试执行"), backoff: t("等待重试"),
+  };
+  const interval = (s: number) => s > 0 && s < 1 ? "< 0:01" : clock(s);
+  return <>
+    <dl className="wf-times">
+      <dt>{t("总耗时")}</dt><dd className="num">{interval(data.elapsed)}</dd>
+      <dt>{t("实际运行")}</dt><dd className="num">{interval(seconds.running)}</dd>
+      <dt>{t("排队")}</dt><dd className="num">{interval(seconds.queued)}</dd>
+      <dt>{t("等你确认")}</dt><dd className="num">{interval(seconds.waiting_human)}</dd>
+      <dt>{t("中断及其他等待")}</dt><dd className="num">{interval(seconds.other)}</dd>
+    </dl>
+    <dl className="wf-times">
+      <dt>{t("任务同时运行 · 最多 {n} 个", { n: String(peakWorkers) })}</dt><dd className="num">{interval(seconds.parallel)}</dd>
+      {peakSessions > 0 && <>
+        <dt>{t("同时请求模型 · 最多 {n} 个", { n: String(peakSessions) })}</dt><dd className="num">{interval(seconds.parallelSessions)}</dd>
+      </>}
+      {(Object.keys(labels) as TimedOperation[]).map((key) => {
+        const row = activities[key];
+        return row && <Fragment key={key}>
+          <dt>{labels[key]} <small className="dim">× {row.count}</small>
+            {row.failed > 0 && <small className="bad"> {t("失败 {n} 次", { n: String(row.failed) })}</small>}</dt>
+          <dd className="num">{interval(row.seconds)}</dd>
+        </Fragment>;
+      })}
+      {data.sessionsAlone !== null && <>
+        <dt>{t("扣除工具与渲染后的会话")}</dt><dd className="num">{interval(data.sessionsAlone)}</dd>
+      </>}
+    </dl>
+    <p className="wf-fine">{t("运行和等待按实际经过时间统计。下方只列已结束且有计时记录的操作，同类重叠只算一次，不同项可能重叠。会话包含传输时间。")}</p>
+    {data.unmatched > 0 && <p className="wf-fine">{t("有 {n} 条记录缺少起止时间，未计入操作明细。", { n: String(data.unmatched) })}</p>}
+  </>;
+}
+
+function Clocks({ id, parts }: { id: string; parts: WorkflowChild[] }) {
+  const t = useT();
+  const [selected, select] = useState(id);
+  const [stamp, update] = useState(0);
+  const [record, set] = useState<{id: string; value: RunTiming | string} | null>(null);
+  const result = record?.id === selected ? record.value : null;
+  const options = [
+    {value: id, label: t("整个工作流")},
+    ...parts.map((part, index) => ({value: part.id,
+      label: [String(index + 1), part.componentId || part.title, part.currentLabel || part.graph].filter(Boolean).join(" · ")})),
+  ];
+  const known = options.some(option => option.value === selected);
+  useEffect(() => {
+    let alive = true;
+    set(null);
+    workflowApi.timing(selected).then((r) => { if (alive) set({id: selected, value: r}); })
+      .catch((e) => { if (alive) set({id: selected, value: e instanceof Error ? e.message : String(e)}); });
+    return () => { alive = false; };
+  }, [selected, stamp]);
+  return <>
+    <div className="wf-pop-head">{t("耗时明细")}<span className="spacer" />
+      <button type="button" className="ibtn" aria-label={t("刷新")} title={t("刷新")} disabled={result === null} onClick={() => update(stamp + 1)}>
+        <RefreshCw className="i" />
+      </button>
+    </div>
+    {(parts.length > 0 || !known) && <Select label={t("耗时范围")} value={selected} onChange={select}
+      options={known ? options : [...options, {value: selected, label: t("原任务 · {id}", {id: selected})}]} />}
+    {selected !== id && <p className="wf-fine">{t("包含所选任务与它的子任务。")}</p>}
+    {result === null ? <span role="status" className="spinner sm is-spinning" />
+      : typeof result === "string" ? <span role="alert" className="bad">{result}</span> : <Breakdown data={result} />}
+  </>;
+}
+
+/** Only opening the popover reads activity events. A ticking clock never polls the daemon. */
+export function RunClock({ id, elapsed, parts }: { id: string; elapsed?: number; parts: WorkflowChild[] }) {
+  const t = useT();
+  const key = useId();
+  const [anchor, open] = useState<DOMRect | null>(null);
+  return <>
+    <button type="button" className={elapsed === undefined ? "ibtn cmp" : "wf-clock"} data-wf-clock={key}
+      aria-expanded={!!anchor} aria-haspopup="dialog" title={t("耗时明细")} aria-label={elapsed === undefined ? t("耗时明细") : t("查看运行耗时")}
+      onClick={(e) => open(anchor ? null : e.currentTarget.getBoundingClientRect())}>
+      <Timer className="i" />{elapsed !== undefined && <span className="num" data-clock>{clock(elapsed)}</span>}
+    </button>
+    {anchor && <Popover anchor={anchor} label={t("耗时明细")} onClose={() => open(null)} keep={'[data-wf-clock="' + key + '"]'} wide>
+      <Clocks key={id} id={id} parts={parts} />
+    </Popover>}
+  </>;
+}

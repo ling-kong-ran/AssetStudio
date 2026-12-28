@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 from functools import wraps
 from pathlib import Path
 
+from ... import shared_files, storage
 from ...i18n import tr
 from ...store import Problem, file_digest
 from .. import gates
+from . import master_source
 
 
 def _invalid():
@@ -55,6 +58,44 @@ def confirm_inspection(qa, hashes):
         "lodSha256" in qa and qa["lodSha256"] != hashes
     ):
         raise _invalid()
+
+
+def archived_file(store, base, digest):
+    """A content address below the same immutable catalogue as the master, never a request path."""
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise _invalid()
+    root = master_source.source_root(store, base)
+    path = root / "levels" / (digest + ".glb")
+    if any(p.is_symlink() for p in (root.parent, root, path.parent, path)):
+        raise _invalid()
+    if not path.resolve().is_relative_to(root.parent.parent.resolve()):
+        raise _invalid()
+    return path
+
+
+def archive(ctx, paths, hashes, levels):
+    """Retain the reviewed lower levels across run cleanup. LOD0 itself is a library asset."""
+    if len(levels) != 3 or [row.get("level") for row in levels] != [0, 1, 2]:
+        raise _incomplete()
+    files = []
+    for index, (path, digest, level) in enumerate(zip(paths, hashes, levels, strict=True)):
+        ctx.check_cancelled()
+        size = path.stat().st_size
+        if index:
+            target = archived_file(ctx.store, hashes[0], digest)
+            if not target.exists():
+                storage.need_room(ctx.store.stage, size)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                # A workflow file can be replaced later. Do not hard-link
+                # it into a surviving library version.
+                with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+                    verified = Path(temp) / "level.glb"
+                    copy_level(path, verified, digest)
+                    shared_files.replace(verified, target)
+            elif file_digest(target) != digest:
+                raise _invalid()
+        files.append({"level": index, "triangles": level["triangles"], "bytes": size, "sha256": digest})
+    return files
 
 
 def _restore(ctx, state, lods, paths, expected, damaged):

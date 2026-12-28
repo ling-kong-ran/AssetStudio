@@ -11,10 +11,10 @@ import pytest
 from motion_designs import BEATS, bent, design, from_clip
 
 from core_daemon import input_checks
-from core_daemon.motion_design import clips, limbs, look, make, measure, schema
+from core_daemon.motion_design import clips, curves, limbs, look, make, measure, rig, schema
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, STANDARD, Y, about, angle, between_degrees, read_clip, rot, write_clip
-from core_daemon.motion_design.solve import solve
+from core_daemon.motion_design.solve import _Clock, _foot, _mirrored, _palm, _sampled, _space, _started_from, solve
 from core_daemon.scene_design import schema as scene_schema
 from core_daemon.sound_design import schema as sound_schema
 from core_daemon.store import Problem, Store
@@ -55,6 +55,61 @@ def test_feet_stand_still_where_the_design_puts_them(name):
             assert np.abs(stood - stood[0]).max() < 0.01, (name, side, item)
 
 
+@pytest.mark.parametrize("arrival", [False, True])
+@pytest.mark.parametrize("moving", [False, True])
+def test_a_moving_hip_does_not_snap_a_knee_past_both_poses_next_to_a_support(arrival, moving):
+    # With the same vertical displacement of ankle and hip, stopping only the ankle
+    # at the support used to add 6.9 mm of extension between two equal leg lengths.
+    rise = .12
+    heights = [-.2, -.2 + (rise if moving else 0)]
+    if arrival:
+        heights.reverse()
+    hips = [{"t": t, "move": [0, y, 0], "turn": [0, 0, 0], "ease": "linear"} for t, y in enumerate(heights)]
+    given = {"seconds": 1, "loop": False, "beats": BEATS, "hips": hips}
+    for side, sign in limbs.SIDES.items():
+        air = {"type": "air", "t": .2 if arrival else .8, "at": [.1 * sign, rise * .6, 0]}
+        stand = {"type": "stand", "from": .8 if arrival else 0, "to": 1 if arrival else .2, "at": [.1 * sign, 0, 0]}
+        given[side + "Foot"] = [air, stand] if arrival else [stand, air]
+    assert not schema.problems(given)
+    pose = solve(given).motion.places()
+    for side, sign in limbs.SIDES.items():
+        names = limbs.names_of(side)
+        frames = slice(24, 5, -1) if arrival else slice(6, 25)
+        foot = pose[names["Foot"]][frames]
+        reach = np.linalg.norm(foot - pose[names["UpperLeg"]][frames], axis=1)
+        np.testing.assert_allclose(foot[:, 0], .1 * sign, atol=1e-8)
+        np.testing.assert_allclose(foot[:, 2], 0, atol=1e-8)
+        np.testing.assert_allclose(foot[[0, -1], 1] - limbs.ANKLE, [0, rise * .6], atol=1e-8)
+        assert reach.max() <= max(reach[0], reach[-1]) + 1e-8 and (np.diff(foot[:, 1]) >= -1e-8).all()
+        if not moving:
+            np.testing.assert_allclose(foot[:, 1] - limbs.ANKLE, rise * .6 * curves.rise(np.linspace(0, 1, len(foot))), atol=1e-8)
+
+
+@pytest.mark.parametrize("angle", [0, -40, 40])
+@pytest.mark.parametrize("arrival", [False, True])
+def test_swing_across_a_loop_seam_matches_the_same_swing_inside_two_rounds(angle, arrival):
+    clock = _Clock(1, True, np.zeros(3), np.array([0., 0., .025]), angle)
+    t = clock.times
+    heights = np.interp(t, [0, .2, .5, .8, 1], [.04, .08, 0, 0, .04])
+    root = np.column_stack([.1 + 0 * t, .72 + (heights[::-1] if arrival else heights), t * 0])
+    # Keep the horizontal motion continuous as the character turns.
+    root += t[:, None] * (clock.ground(root[-1], 1) - root[-1])
+    air = {"type": "air", "t": .8 if arrival else .2, "at": [.1, .08, 0]}
+    stand = {"type": "stand", "from": .2 if arrival else .5, "to": .5 if arrival else .8, "at": [.1, 0, 0]}
+    keys = [stand, air] if arrival else [air, stand]
+    one = _foot("left", keys, clock, root, 0 * t, 0)[0]
+    np.testing.assert_allclose(one[-1], clock.ground(one[0], 1), atol=1e-8)
+
+    def twice(rows):
+        return np.concatenate([rows, clock.ground(rows[1:], 1)])
+
+    next_keys = [{**{k: v + 1 if k in ("t", "from", "to") else v for k, v in key.items()},
+                  "at": clock.ground(np.array(key["at"]), 1), "yaw": angle} for key in keys]
+    both = _Clock(2, True, clock.begin, clock.ground(clock.end, 1), 2 * angle)
+    two = _foot("left", keys + next_keys, both, twice(root), 0 * both.times, 0)[0]
+    np.testing.assert_allclose(twice(one), two, atol=1e-8)
+
+
 def test_a_hand_reaches_its_place_and_two_hands_keep_their_distance():
     given, result = solved("slash")
     held = grips(result.motion)
@@ -81,6 +136,207 @@ def test_a_jump_flies_as_gravity_has_it():
     centre = measure.weight(result.motion, result.motion.places())[frames, 1]
     fall = np.diff(centre, 2) * FPS ** 2
     assert -14 < fall.mean() < -6
+
+
+@pytest.mark.parametrize("source", [None, "run_cycle", "casual_idle_breath"])
+def test_flights_take_the_recorded_height_into_account_and_do_not_pull_the_hips_down(source):
+    given = {"seconds": 4, "loop": False, "beats": BEATS}
+    if source:
+        given.update(clips=[{"clip": source, "from": 0, "to": 4, "at": 0}])
+    base = solve(given, CLIPS).motion
+    flown = {**given, "jumps": [{"from": 2, "to": 2.5}, {"from": 3.1, "to": 3.5}]}
+    assert not schema.problems(flown, clips.catalogue())
+    result = solve(flown, CLIPS)
+    motion = result.motion
+    air = np.zeros(motion.frames, bool)
+    for jump in flown["jumps"]:
+        a, b = (round(jump[key] * FPS) for key in ("from", "to"))
+        air[a + 1:b] = True
+        acceleration = np.diff(motion.hips[a:b + 1, 1], 2) * FPS ** 2
+        assert np.allclose(acceleration, -9.81, atol=1e-6)
+    assert np.allclose(motion.hips[~air], base.hips[~air])
+    # During free flight the legs still do what the underlying clip says relative to the hips.
+    for name in ("LeftFoot", "RightFoot"):
+        def relative(m):
+            return (m.places((name,))[name] - m.hips)[air, 1]
+        assert np.allclose(relative(motion), relative(base), atol=1e-3)
+    assert not measure.findings(flown, result)
+
+
+def test_flight_preserves_the_chosen_ground_heights_including_between_keys():
+    def key(t, y):
+        return {"t": t, "move": [0, y, 0], "turn": [0, 0, 0]}
+
+    given = {"seconds": 4, "loop": False, "beats": BEATS, "jumps": [{"from": 2, "to": 2.5}],
+             "hips": [key(0, -0.15), key(2, -0.12), key(2.25, -0.65), key(2.5, 0.06), key(4, -0.02)]}
+    motion = solve(given).motion
+    offset = motion.hips[:, 1] - limbs.standing().hips[0, 1]
+    assert np.allclose(offset[[0, 60, 75, 120]], [-0.15, -0.12, 0.06, -0.02])
+    assert np.all(np.diff(offset[:61]) >= -1e-8) and np.all(np.diff(offset[75:]) <= 1e-8)
+    assert np.allclose(np.diff(offset[60:76], 2) * FPS ** 2, -9.81)
+    # A height given inside a flight changes neither the trajectory nor the take-off and landing heights.
+    given["hips"].pop(2)
+    assert np.allclose(solve(given).motion.hips, motion.hips)
+
+
+@pytest.mark.parametrize("side, x", [("left", 0.1), ("right", -0.1)])
+def test_repeated_air_targets_are_held_instead_of_inserting_an_extra_step(side, x):
+    place = [x, 0.23, 0.12]
+    given = still(**{f"{side}Foot": [{"type": "air", "t": t, "at": place} for t in (0, 1)]})
+    motion = solve(given).motion
+    assert np.allclose(motion.places()[limbs.names_of(side)["Foot"]], place + limbs.ANKLE * Y, atol=1e-5)
+
+
+@pytest.mark.parametrize("side,sign", [("left", 1), ("right", -1)])
+def test_the_knee_pole_stays_with_the_foot_even_when_the_body_turns_the_other_way(side, sign):
+    def pivot(knee):
+        given = still(
+            path=[{"t": 0, "at": [0, 0], "face": 0}, {"t": 1, "at": [0, 0], "face": sign * 360}],
+            hips=[{"t": 0, "move": [0, -0.18, 0], "turn": [0, 0, 0]}],
+            **{f"{side}Foot": [{"type": "stand", "from": 0, "to": 1, "at": [0.1 * sign, 0, 0], "knee": knee}]})
+        return solve(given).motion
+
+    names = limbs.names_of(side)
+    a, b = pivot(0), pivot(24)
+    for m in (a, b):
+        thigh = m.turn(names["UpperLeg"])
+        assert angle(thigh[1:], thigh[:-1]).max() < 5
+        assert np.ptp(m.places()[names["ToeBase"]], axis=0).max() < 1e-5
+    assert np.allclose(between_degrees(limbs.knee_way(a, side), limbs.knee_way(b, side)), 24, atol=1e-3)
+
+
+def test_mirroring_preserves_sparse_finger_toe_and_spine_tracks():
+    hips = np.array([[1, 2, 3], [4, 5, 6]], float)
+    turn = about(rig.unit([2, -1, 3]), [0, 58])
+    source = rig.Motion({"index_04_leaf_l": turn, "ball_leaf_r": -turn, "Spine2": turn}, hips)
+    opposite = _mirrored(source)
+    assert set(opposite.turns) == {"index_04_leaf_r", "ball_leaf_l", "Spine2"}
+    np.testing.assert_allclose(opposite.hips, hips * [-1, 1, 1])
+    for key in opposite.turns:
+        np.testing.assert_allclose(rot(opposite.turn(key), Y), rot(turn, Y) * [-1, 1, 1])
+    original = _mirrored(opposite)
+    for key in source.turns:
+        np.testing.assert_allclose(original.turn(key), source.turn(key))
+    assert measure._seam(rig.Motion({"index_02_l": turn}, hips)) == pytest.approx(58)
+
+
+@pytest.mark.parametrize("side, sign", [("left", 1), ("right", -1)])
+@pytest.mark.parametrize("start, stop, loop", [(80, 240, False), (-130, -230, False), (360, 0, True), (-360, 360, True)])
+def test_turning_a_held_grip_past_half_a_turn_keeps_the_forearm_continuous(side, sign, start, stop, loop):
+    times = np.linspace(0, 1.6, 9)
+    angles = np.radians(np.linspace(start, stop, len(times)))
+    place = [.24 * sign, 1.35, .39]
+    keys = [{"t": float(t), "in": "world", "at": place, "curl": [.4, .8, .85, .89, .9],
+             "thumb": [float(sign * np.sin(a)), float(np.cos(a)), 0], "fingers": [0, 0, 1]} for t, a in zip(times, angles)]
+    given = {"seconds": 1.6, "loop": loop, "beats": BEATS, side + "Hand": keys[:-1] if loop else keys}
+    assert not schema.problems(given)
+    result = solve(given)
+    assert np.max(np.linalg.norm(result.hands[side][0] - place, axis=1)) < .001
+    assert result.off[side].max() < .01
+    for motion in (result.motion, read_clip(write_clip(result.motion, "wrist"))):
+        def peak(part):
+            q = motion.turn(side.capitalize() + part)
+            return angle(q[1:], q[:-1]).max()
+
+        assert peak("LowerArm") < 2 * peak("Hand")
+        if loop:
+            assert measure._seam(motion) < .01
+
+
+@pytest.mark.parametrize("ease", ["linear", "smooth", "stop", "hit"])
+def test_a_half_turn_of_the_palm_keeps_the_grip_and_easing_on_both_sides(ease):
+    given = {"seconds": 1, "loop": False, "beats": BEATS}
+    for side, sign in limbs.SIDES.items():
+        # Their lengths and the component of the fingers along the thumb do not define the pose.
+        given[side + "Hand"] = [
+            {"t": t, "in": "world", "at": [.26 * sign, 1.31, .49], "ease": ease,
+             "thumb": [0, y, 0], "fingers": [0, .4, 2]} for t, y in [(0, 1), (1, -3)]]
+    assert schema.problems(given) == []
+    result = solve(given)
+    u = np.arange(FPS + 1) / FPS
+    expected = 180 * (u if ease == "linear" else u ** 2 if ease == "hit" else curves.rise(u))
+    for side in limbs.SIDES:
+        at, axes = result.hands[side]
+        assert np.linalg.norm(at - given[side + "Hand"][0]["at"], axis=1).max() < 1e-5
+        np.testing.assert_allclose(between_degrees(Y, axes[:, 1]), expected, atol=1e-5)
+        np.testing.assert_allclose(axes[:, 2], np.tile(rig.Z, (len(u), 1)), atol=1e-6)
+        q = result.motion.turn(side.capitalize() + "Hand")
+        np.testing.assert_allclose(angle(q[:-1], q[1:]), np.diff(expected), atol=1e-5)
+    np.testing.assert_allclose(result.hands["left"][1] * [-1, 1, 1], result.hands["right"][1], atol=1e-6)
+
+
+@pytest.mark.parametrize("start, stop", [(165, 195), (-540, 540), (540, -540)])
+def test_crossing_two_axes_in_moving_spaces_keeps_a_single_rotation_branch(start, stop):
+    clock = _Clock(4, False, np.zeros(3), np.zeros(3), 0)
+    yaw = np.linspace(start, stop, len(clock.times))
+    path = _space(np.zeros((len(yaw), 3)), about(Y, yaw))
+    keys = [{"t": t, "in": name, "thumb": Y, "fingers": rig.Z, "ease": "linear"}
+            for t, name in [(0, "world"), (clock.seconds, "path")]]
+    fixed, ways = _palm(keys, clock, {"path": path}, "left")
+    assert fixed.all()
+    forward = ways["fingers"]
+    np.testing.assert_allclose(forward[0], rig.Z, atol=1e-7)
+    np.testing.assert_allclose(forward[-1], path.way(rig.Z)[-1], atol=1e-7)
+    # A sign chosen separately per frame would flip at a half turn or lose a whole turn.
+    phase = np.degrees(np.unwrap(np.arctan2(forward[:, 0], forward[:, 2])))
+    assert phase[-1] == pytest.approx(stop)
+    assert np.abs(np.diff(phase)).max() < 2 * max(abs(stop), abs(stop - start)) / (len(phase) - 1)
+    np.testing.assert_allclose(np.linalg.norm(np.cross(ways["thumb"], forward), axis=1), 1)
+
+
+def test_swapping_thumb_and_fingers_does_not_lose_a_direction_and_a_free_axis_stays_free():
+    clock = _Clock(1, False, np.zeros(3), np.zeros(3), 0)
+    keys = [{"t": 0, "in": "world", "thumb": rig.X, "fingers": rig.Z, "ease": "linear"},
+            {"t": .6, "in": "world", "thumb": rig.Z, "fingers": rig.X, "ease": "linear"},
+            {"t": 1, "in": "world", "thumb": Y}]
+    fixed, ways = _palm(keys, clock, {}, "left")
+    np.testing.assert_array_equal(fixed, clock.times <= .6)
+    up, ahead = ways["thumb"][fixed], ways["fingers"][fixed]
+    np.testing.assert_allclose(np.linalg.norm(np.cross(up, ahead), axis=1), 1)
+    q = rig.frame(up, ahead)
+    np.testing.assert_allclose(angle(q[:-1], q[1:]), 10, atol=1e-6)
+    np.testing.assert_allclose(up[-1], rig.Z, atol=1e-7)
+    np.testing.assert_allclose(ahead[-1], rig.X, atol=1e-7)
+
+
+def test_an_opposed_finger_target_still_obeys_and_reports_the_wrist_limit():
+    fore = rig.Z[None, :]
+    hand, thumb, miss = limbs._hand(fore, Y[None, :], lambda up: up, lambda _: -fore, np.zeros_like(fore))
+    assert between_degrees(hand, fore)[0] <= 65
+    np.testing.assert_allclose(between_degrees(hand, -fore), miss)
+    np.testing.assert_allclose(np.linalg.norm(np.cross(hand, thumb), axis=1), 1)
+    np.testing.assert_array_equal(limbs._steady(np.array([Y, -Y, Y]), np.ones((3, 1))), [Y, -Y, Y])
+
+
+def test_repeated_clips_continue_their_own_ground_path_without_adding_height():
+    at = np.array([[2, 1, 4], [3, 2, 3], [4, 1, 2]], float)
+    repeated = _sampled(rig.Motion({}, at), np.array([0, 1, 2, 2.5, 4.5]), True)
+    np.testing.assert_allclose(repeated.hips, [*at, [4.5, 1.5, 1.5], [6.5, 1.5, -.5]])
+    still = rig.Motion({"Head": about(Y, [35])}, at[:1])
+    assert clips.facts(still, True, "static")["footDown"] == {"left": [], "right": []}
+    for loop in (False, True):
+        held = _sampled(still, np.array([0, 1, 10]), loop)
+        np.testing.assert_allclose(held.hips, np.repeat(still.hips, 3, axis=0))
+        np.testing.assert_allclose(held.turn("Head"), np.repeat(still.turn("Head"), 3, axis=0))
+
+
+@pytest.mark.parametrize(("cut", "blend"), [(1, 0), (1.25, 0), (1.75, .125), (1.25, 1.5)])
+def test_a_change_between_frames_preserves_both_speeds_across_distant_origins(cut, blend):
+    # Times here are in frames. First motion is along X, second along Z.
+    time = np.arange(6)[:, None] / FPS
+    first = rig.Motion({"Spine": about(Y, np.zeros(6))}, time * rig.X + [3, 1, -2])
+    second = rig.Motion({"Head": about(Y, np.full(6, 70))}, time * rig.Z + [-7, 2, 80])
+    rows = [{"clip": "one", "from": 0, "to": 5 / FPS, "at": 0},
+            {"clip": "two", "from": 0, "to": 5 / FPS, "at": cut / FPS, "blend": blend / FPS}]
+    both = {"one": {"motion": first, "loop": False}, "two": {"motion": second, "loop": False}}
+    motion, _, _ = _started_from(rows, both, _Clock(5 / FPS, False, np.zeros(3), np.zeros(3), 0))
+    assert motion.frames == 6
+    x = (cut + blend * 0.5) / FPS
+    np.testing.assert_allclose(motion.hips[-1], [3 + x, 2, -2 + 5 / FPS - x], atol=1e-7)
+    if not blend:
+        assert motion.hips[int(np.ceil(cut)), 1] == 2
+        assert motion.hips[int(np.ceil(cut)) - 1, 1] == 1
+        assert angle(motion.turn("Head")[int(np.ceil(cut))], rig.ID) == pytest.approx(70)
 
 
 def test_a_clip_with_nothing_added_stays_what_was_recorded():
@@ -185,6 +441,68 @@ def test_a_design_that_is_turned_as_a_whole_gives_the_motion_turned():
 # ------------------------------------------------------------------------------------------------------- spaces and heights
 def still(**parts):
     return {"seconds": 1.0, "loop": False, "beats": BEATS, **parts}
+
+
+@pytest.mark.parametrize("side,sign", [("left", 1), ("right", -1)])
+@pytest.mark.parametrize("space", ["world", "path"])
+def test_a_grip_stays_on_its_line_as_the_thumb_passes_the_forearm_axis(side, sign, space):
+    start, end = [sign * .22, 1.31, .37], [-sign * .05, 1.42, .15]
+    part = side + "Hand"
+    given = still(**{part: [{"t": t, "in": space, "at": pos, "thumb": [0, 0, 1], "ease": "linear"}
+                            for t, pos in enumerate((start, end))]})
+    if space == "path":
+        given["path"] = [{"t": 0, "at": [.3, -.4], "face": 0, "ease": "linear"},
+                         {"t": 1, "at": [.6, .2], "face": 65 * sign, "ease": "linear"}]
+    assert not schema.problems(given, {})
+    result = solve(given, {})
+    expected = np.linspace(start, end, FPS + 1)
+    if space == "path":
+        expected = np.linspace([.3, 0, -.4], [.6, 0, .2], FPS + 1) + rot(about(Y, 65 * sign * result.times), expected)
+    # Reconstruct the palm point independently from the final world joints.
+    actual = np.linalg.norm(grips(result.motion)[side.capitalize()] - expected, axis=1)
+    np.testing.assert_allclose(result.short[part], actual, atol=1e-8)
+    assert actual.max() < .001
+    for joint in ("UpperArm", "LowerArm", "Hand"):
+        turns = result.motion.turn(side.capitalize() + joint)
+        assert angle(turns[1:], turns[:-1]).max() < 10
+
+
+@pytest.mark.parametrize("target", [[.18, 1.43, -.06], [1.4, 1.33, .1]])
+def test_an_unreachable_grip_reports_the_final_miss_even_when_fully_folded(target):
+    given = still(leftHand=[{"t": t, "in": "world", "at": target} for t in (0, 1)])
+    result = solve(given, {})
+    actual = np.linalg.norm(grips(result.motion)["Left"] - target, axis=1)
+    assert actual.min() > measure.SHORT
+    np.testing.assert_allclose(result.short["leftHand"], actual, atol=1e-8)
+    assert any(f.part == "leftHand" and f.fails for f in measure.findings(given, result))
+
+
+def test_a_folded_leg_at_zero_distance_retains_both_bone_lengths_and_reports_the_error():
+    neutral, hips = rig.ID[None], rig.PLACE["Hips"][None]
+    target = hips + rig.STEP["LeftUpperLeg"]
+    turns, miss = limbs.leg("left", neutral, hips, target, neutral, neutral, rig.Z[None])
+    foot = target + rot(turns["LeftUpperLeg"], rig.STEP["LeftLowerLeg"]) + rot(turns["LeftLowerLeg"], rig.STEP["LeftFoot"])
+    np.testing.assert_allclose(miss, np.linalg.norm(foot - target, axis=1), atol=1e-8)
+    assert miss[0] > measure.SHORT
+
+
+@pytest.mark.parametrize("first", [-3.0, -.25, 0, .25])
+def test_a_hit_accelerates_from_the_smooth_key_in_both_directions_and_stops(first):
+    times = [0, .25, 1., 1.5]
+    keys = [[v, -v] for v in [first, 0., 1., 1.]]
+    ease = ["stop", "smooth", "hit", "stop"]
+    into, out = curves.slopes(times, keys, ease)
+    np.testing.assert_allclose(into[1], out[1])
+    np.testing.assert_allclose(out[2], 0)
+    np.testing.assert_allclose((out[1] + into[2]) / 2, np.array([1, -1]) / .75)
+    points = curves.through(times, keys, ease, np.linspace(.25, 1, 31))
+    velocity = np.diff(points, axis=0)
+    assert np.min(np.diff(velocity[:, 0])) > -1e-12
+    np.testing.assert_allclose(velocity[:, 0], -velocity[:, 1], atol=1e-12)
+    # The local moving-space sampler must see the tangent of the key before the hit as well.
+    given = still(path=[{"t": t, "at": p, "ease": e, "face": 0} for t, p, e in zip(times, keys, ease)][:3])
+    result = solve(given, {})
+    np.testing.assert_allclose(result.path[:, [0, 2]], curves.through(times, keys, ease, result.times), atol=1e-9)
 
 
 def test_the_look_follows_a_hand_and_a_hand_the_head():
@@ -392,7 +710,7 @@ def test_a_motion_goes_as_far_high_and_fast_as_it_is_written(tmp_path):
     assert np.allclose(again.hips, result.motion.hips, atol=1e-3)
 
 
-@pytest.mark.parametrize("speed", [0.1, 9])
+@pytest.mark.parametrize("speed", [0.001, 0.1, 9])
 def test_a_clip_plays_as_fast_as_it_is_told(speed):
     given = from_clip("walk_cycle", 1.0)
     given["clips"][0].update(speed=speed, to=6.0)
@@ -413,6 +731,17 @@ def test_a_motion_can_be_as_short_as_four_frames(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------------------- pictures
+def test_pictures_use_the_stage_camera_handedness_and_actor_left():
+    for right, up, near in look.VIEWS.values():
+        np.testing.assert_allclose(np.cross(right, up), near)
+    still = rig.Motion({}, rig.PLACE["Hips"][None])
+    pair, = look.moments(still, [0], size=(160, 160))
+    red, _, blue = np.moveaxis(np.asarray(pair, int)[:, :160], -1, 0)
+    # In a front view the actor's left (blue) appears on the viewer's right.
+    assert (blue[:, 80:] - red[:, 80:] > 40).sum() > 100
+    assert (red[:, :80] - blue[:, :80] > 40).sum() > 100
+
+
 def test_the_pictures_follow_the_beats(tmp_path):
     given, result = solved("jump")
     shown = make.pictures(given, result, tmp_path, "x")

@@ -459,6 +459,12 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
+  "Agent 会话": {
+    "text": "Agent 会话",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "Agent 会话历史": {
     "text": "Agent 会话历史",
     "files": [
@@ -606,13 +612,13 @@
   "GLB 文件头不完整": {
     "text": "GLB 文件头不完整",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "GLB 文件长度与文件头不符": {
     "text": "GLB 文件长度与文件头不符",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "GLB 模型": {
@@ -630,7 +636,7 @@
   "GLB 缺少完整的场景描述": {
     "text": "GLB 缺少完整的场景描述",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "Gemini 生图": {
@@ -682,13 +688,13 @@
   "MCP 中心": {
     "text": "MCP 中心",
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "MCP 实时交互直播": {
     "text": "MCP 实时交互直播",
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "MCP 实时同步": {
@@ -700,13 +706,13 @@
   "MCP 实时直播": {
     "text": "MCP 实时直播",
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "MCP 已同步": {
     "text": "MCP 已同步",
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "MCP 应用内审核确认": {
@@ -927,6 +933,12 @@
     "text": "dB/八度",
     "files": [
       "src/shell/FormatFields.tsx"
+    ]
+  },
+  "rgba 需要布尔值": {
+    "text": "rgba 需要布尔值",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "{agent} 正在继续执行…": {
@@ -2130,6 +2142,16 @@
       "src/director/DirectorStage.tsx"
     ]
   },
+  "{n} 面": {
+    "text": "{n} 面",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "{n} 音效": {
     "text": "{n} 音效",
     "params": [
@@ -2357,6 +2379,16 @@
       "src/workflow/WorkflowChart.tsx"
     ]
   },
+  "{source}，放大后可看{views}": {
+    "text": "{source}，放大后可看{views}",
+    "params": [
+      "source",
+      "views"
+    ],
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "{step}没通过": {
     "text": "{step}没通过",
     "params": [
@@ -2384,7 +2416,8 @@
     ],
     "plural": true,
     "files": [
-      "src/Timeline.tsx"
+      "src/Timeline.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "{views}图与正视、右视对不上，不作为建模目标。": {
@@ -2728,6 +2761,27 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "三维审片": {
+    "text": "三维审片",
+    "files": [
+      "src/App.tsx"
+    ]
+  },
+  "三维预览": {
+    "text": "三维预览",
+    "files": [
+      "src/AssetLibrary.tsx"
+    ]
+  },
+  "三维预览 {name}": {
+    "text": "三维预览 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/AssetLibrary.tsx"
+    ]
+  },
   "三角面": {
     "text": "三角面",
     "files": [
@@ -2765,13 +2819,15 @@
     "files": [
       "src/DopeSheet.tsx",
       "src/Timeline.tsx",
-      "src/director/DirectorTimeline.tsx"
+      "src/director/DirectorTimeline.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "上一张": {
     "text": "上一张",
     "files": [
-      "src/workflow/NodeOutputs.tsx"
+      "src/workflow/NodeOutputs.tsx",
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "上一张画板": {
@@ -2820,6 +2876,18 @@
     "text": "上半身",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "上排是单张图案，下排是四张平铺。数据表示两侧边缘像素的差值，范围为 0 到 1。": {
+    "text": "上排是单张图案，下排是四张平铺。数据表示两侧边缘像素的差值，范围为 0 到 1。",
+    "files": [
+      "src/vfx/PatternReview.tsx"
+    ]
+  },
+  "上次批注": {
+    "text": "上次批注",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "上次检查": {
@@ -2887,7 +2955,8 @@
     "plural": true,
     "files": [
       "src/shell/FormatFields.tsx",
-      "src/uivector/UiContent.tsx"
+      "src/uivector/UiContent.tsx",
+      "src/vfxFields.tsx"
     ]
   },
   "上胸": {
@@ -2913,13 +2982,15 @@
     "files": [
       "src/DopeSheet.tsx",
       "src/Timeline.tsx",
-      "src/director/DirectorTimeline.tsx"
+      "src/director/DirectorTimeline.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "下一张": {
     "text": "下一张",
     "files": [
-      "src/workflow/NodeOutputs.tsx"
+      "src/workflow/NodeOutputs.tsx",
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "下一张画板": {
@@ -2948,6 +3019,12 @@
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
+  "下次运行": {
+    "text": "下次运行",
+    "files": [
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "下移": {
     "text": "下移",
     "files": [
@@ -2968,7 +3045,8 @@
     "plural": true,
     "files": [
       "src/shell/FormatFields.tsx",
-      "src/uivector/UiContent.tsx"
+      "src/uivector/UiContent.tsx",
+      "src/vfxFields.tsx"
     ]
   },
   "下载": {
@@ -3079,6 +3157,12 @@
     ],
     "files": [
       "src/workflow/PaidFacts.tsx"
+    ]
+  },
+  "下面是各步的路径范围。橙色表示多处路径经过同一像素。": {
+    "text": "下面是各步的路径范围。橙色表示多处路径经过同一像素。",
+    "files": [
+      "src/vfx/PatternReview.tsx"
     ]
   },
   "下颌": {
@@ -3257,16 +3341,16 @@
   "不透明度": {
     "text": "不透明度",
     "files": [
-      "src/VfxComposer.tsx",
       "src/model/FinishChanges.tsx",
       "src/uivector/labels.ts",
+      "src/vfx/InspectionControls.tsx",
       "src/vfxLabels.ts"
     ]
   },
   "不透明物体深度": {
     "text": "不透明物体深度",
     "files": [
-      "src/VfxComposer.tsx"
+      "src/vfx/InspectionControls.tsx"
     ]
   },
   "不限": {
@@ -3280,6 +3364,24 @@
     "text": "不限制",
     "files": [
       "src/uivector/UiFields.tsx"
+    ]
+  },
+  "与上一步对比": {
+    "text": "与上一步对比",
+    "files": [
+      "src/model/ModelInspection.tsx"
+    ]
+  },
+  "与前置组件同看": {
+    "text": "与前置组件同看",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
+    ]
+  },
+  "与母版对比": {
+    "text": "与母版对比",
+    "files": [
+      "src/model/ModelInspection.tsx"
     ]
   },
   "与组件不同之处": {
@@ -3298,6 +3400,12 @@
     "text": "两次输入的密码不一致",
     "files": [
       "src/settings/AccountPane.tsx"
+    ]
+  },
+  "两版需要同一机位和同一通道的图才能滑动对比": {
+    "text": "两版需要同一机位和同一通道的图才能滑动对比",
+    "files": [
+      "src/model/ModelInspection.tsx"
     ]
   },
   "两端分开": {
@@ -3330,6 +3438,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "中断及其他等待": {
+    "text": "中断及其他等待",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "中断后": {
     "text": "中断后",
     "files": [
@@ -3360,10 +3474,22 @@
       "src/SceneDirectorStudio.tsx"
     ]
   },
+  "主任务": {
+    "text": "主任务",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
   "主体一共占画面高或宽的多少，先到哪边算哪边。超过 100% 会切掉一部分。": {
     "text": "主体一共占画面高或宽的多少，先到哪边算哪边。超过 100% 会切掉一部分。",
     "files": [
       "src/scene/labels.ts"
+    ]
+  },
+  "主图案运动": {
+    "text": "主图案运动",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "主题色": {
@@ -3526,14 +3652,14 @@
       "src/workflow/ModelQuality.tsx"
     ]
   },
-  "交付流程按这个比例生成多级细节": {
-    "text": "交付流程按这个比例生成多级细节",
+  "交付流程生成的碰撞体面数上限": {
+    "text": "交付流程生成的碰撞体面数上限",
     "files": [
       "src/model/ModelInspector.tsx"
     ]
   },
-  "交付流程生成的碰撞体面数上限": {
-    "text": "交付流程生成的碰撞体面数上限",
+  "交付版本已改变，请重新选择要导出的模型": {
+    "text": "交付版本已改变，请重新选择要导出的模型",
     "files": [
       "src/model/ModelInspector.tsx"
     ]
@@ -3662,6 +3788,12 @@
     "text": "仅看当前",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "仅调整对照视图，不修改原图": {
+    "text": "仅调整对照视图，不修改原图",
+    "files": [
+      "src/shell/ImageCompare.tsx"
     ]
   },
   "仍按 V{rev} 交付…": {
@@ -3815,7 +3947,14 @@
   "从第几帧": {
     "text": "从第几帧",
     "files": [
+      "src/DopeSheet.tsx",
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "从素材库选模型": {
+    "text": "从素材库选模型",
+    "files": [
+      "src/WorkshopComposer.tsx"
     ]
   },
   "从视频提取动作": {
@@ -3849,7 +3988,8 @@
   "从高模母版派生游戏资产": {
     "text": "从高模母版派生游戏资产",
     "files": [
-      "src/ModelStudio.tsx"
+      "src/ModelStudio.tsx",
+      "src/model/ModelInspector.tsx"
     ]
   },
   "付款渠道": {
@@ -3956,10 +4096,35 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "任务同时运行 · 最多 {n} 个": {
+    "text": "任务同时运行 · 最多 {n} 个",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
+  "任务已开始，但无法保存进度。离开后不能自动恢复：{reason}": {
+    "text": "任务已开始，但无法保存进度。离开后不能自动恢复：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "src/useProduction.ts"
+    ]
+  },
   "任务结束，未收到资产结果": {
     "text": "任务结束，未收到资产结果",
     "files": [
       "src/useProduction.ts"
+    ]
+  },
+  "任务说明": {
+    "text": "任务说明",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "仿制": {
@@ -4056,12 +4221,17 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "位移量": {
+    "text": "位移量",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "位置": {
     "text": "位置",
     "files": [
       "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
-      "src/model/ModelInspection.tsx",
       "src/model/OutlineReview.tsx",
       "src/scene/setLabels.ts",
       "src/settings/StoragePane.tsx",
@@ -4145,6 +4315,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "余效": {
+    "text": "余效",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
+    ]
+  },
   "余音时间": {
     "text": "余音时间",
     "files": [
@@ -4213,6 +4389,12 @@
     "text": "作为新的声音加入",
     "files": [
       "src/sfx/SfxDialogs.tsx"
+    ]
+  },
+  "作用通道": {
+    "text": "作用通道",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "你": {
@@ -4370,6 +4552,12 @@
       "src/workflow/DeliveryCard.tsx"
     ]
   },
+  "保存原速视频": {
+    "text": "保存原速视频",
+    "files": [
+      "src/workflow/FilmHistory.tsx"
+    ]
+  },
   "保存场景": {
     "text": "保存场景",
     "files": [
@@ -4498,16 +4686,40 @@
       "src/MotionExportModal.tsx"
     ]
   },
+  "保留原色时，图片颜色与图层颜色相乘，透明度由图片控制。关闭后，亮度决定可见度，黑色透明。": {
+    "text": "保留原色时，图片颜色与图层颜色相乘，透明度由图片控制。关闭后，亮度决定可见度，黑色透明。",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
   "保留工程和交换母版，按当前平台和面数重新生成游戏资产": {
     "text": "保留工程和交换母版，按当前平台和面数重新生成游戏资产",
     "files": [
       "src/model/ModelInspector.tsx"
     ]
   },
+  "保留水平位移": {
+    "text": "保留水平位移",
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "保留真实位移（Root Motion）": {
     "text": "保留真实位移（Root Motion）",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "保留贴图原色": {
+    "text": "保留贴图原色",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
+  "保留起止两帧。过渡为 0 时只裁切，大于 0 时把末尾这些帧逐渐过渡到起始姿势。": {
+    "text": "保留起止两帧。过渡为 0 时只裁切，大于 0 时把末尾这些帧逐渐过渡到起始姿势。",
+    "files": [
+      "src/DopeSheet.tsx"
     ]
   },
   "修复办法": {
@@ -4610,6 +4822,7 @@
   "俯视": {
     "text": "俯视",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
@@ -4894,6 +5107,12 @@
       "src/director/SceneExport.tsx"
     ]
   },
+  "先加入动作库，再裁切": {
+    "text": "先加入动作库，再裁切",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "先占个位置": {
     "text": "先占个位置",
     "files": [
@@ -5060,6 +5279,12 @@
     "text": "光影一致性",
     "files": [
       "src/workflow/ModelQuality.tsx"
+    ]
+  },
+  "免费": {
+    "text": "免费",
+    "files": [
+      "src/AssetLibrary.tsx"
     ]
   },
   "免费下载 Blender": {
@@ -5237,6 +5462,12 @@
       "src/sfx/SfxStage.tsx"
     ]
   },
+  "全部通道": {
+    "text": "全部通道",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "全部音轨取消静音": {
     "text": "全部音轨取消静音",
     "files": [
@@ -5361,7 +5592,8 @@
   "关键时刻": {
     "text": "关键时刻",
     "files": [
-      "src/sfx/labels.ts"
+      "src/sfx/labels.ts",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "关闭": {
@@ -5399,7 +5631,7 @@
   "关闭 MCP 直播条": {
     "text": "关闭 MCP 直播条",
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "关闭|switch": {
@@ -5512,7 +5744,8 @@
   "关闭检查器": {
     "text": "关闭检查器",
     "files": [
-      "src/App.tsx"
+      "src/App.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "关闭流程图": {
@@ -5706,6 +5939,12 @@
     "text": "写下要改什么，或圈出要改的地方",
     "files": [
       "src/model/Composer.tsx"
+    ]
+  },
+  "写下这一刻要改什么，切到别的帧可继续批注": {
+    "text": "写下这一刻要改什么，切到别的帧可继续批注",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "写下这一帧要让 AI 改什么（如：第 24 帧冰锥压低，地表换哥特血纹贴图）…": {
@@ -5925,12 +6164,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "分组件设计（会增加模型调用）": {
-    "text": "分组件设计（会增加模型调用）",
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
   "分配声音": {
     "text": "分配声音",
     "files": [
@@ -5982,6 +6215,12 @@
     "text": "切换到此界面稿",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "切换待审事项": {
+    "text": "切换待审事项",
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "切换本地 Agent": {
@@ -6392,6 +6631,16 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "删除第 {n} 帧的批注": {
+    "text": "删除第 {n} 帧的批注",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "删除第 {n} 项": {
     "text": "删除第 {n} 项",
     "params": [
@@ -6583,6 +6832,7 @@
   "到第几帧": {
     "text": "到第几帧",
     "files": [
+      "src/DopeSheet.tsx",
       "src/motion/MotionInspector.tsx"
     ]
   },
@@ -6598,12 +6848,19 @@
       "src/workflow/useWorkflowSurface.tsx"
     ]
   },
+  "制作过程": {
+    "text": "制作过程",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
   "刷新": {
     "text": "刷新",
     "files": [
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/McpPane.tsx",
-      "src/settings/StoragePane.tsx"
+      "src/settings/StoragePane.tsx",
+      "src/workflow/RunClock.tsx"
     ]
   },
   "刷新任务列表": {
@@ -6700,6 +6957,18 @@
       "src/vfxLabels.ts"
     ]
   },
+  "前置任务": {
+    "text": "前置任务",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
+  "前置组件已改变，请重新加载": {
+    "text": "前置组件已改变，请重新加载",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
+    ]
+  },
   "剩余 {time}": {
     "text": "剩余 {time}",
     "params": [
@@ -6713,6 +6982,12 @@
     "text": "剪贴板写入被拒绝，请手动选中复制",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "副本编号": {
+    "text": "副本编号",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "力度": {
@@ -7051,6 +7326,12 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "包含所选任务与它的子任务。": {
+    "text": "包含所选任务与它的子任务。",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "包埋": {
     "text": "包埋",
     "files": [
@@ -7118,10 +7399,25 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "单张与平铺对照": {
+    "text": "单张与平铺对照",
+    "files": [
+      "src/vfx/PatternReview.tsx"
+    ]
+  },
   "单张图案长度": {
     "text": "单张图案长度",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "单独查看 {name}": {
+    "text": "单独查看 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "单独查看此画板": {
@@ -7204,6 +7500,15 @@
     "files": [
       "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
+    ]
+  },
+  "原任务 · {id}": {
+    "text": "原任务 · {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "原地": {
@@ -7331,12 +7636,19 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "参考 LOD": {
+    "text": "参考 LOD",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "参考图": {
     "text": "参考图",
     "files": [
       "src/FinishedVfx.tsx",
       "src/model/OutlineReview.tsx",
       "src/workflow/InterruptOverlay.tsx",
+      "src/workflow/StageApprovalBar.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
@@ -7395,6 +7707,18 @@
     "text": "双脚自动贴地",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "双轴曲线": {
+    "text": "双轴曲线",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "双边曲面": {
+    "text": "双边曲面",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "反复播放的声音用几条轮换，听起来不会每次都一样。": {
@@ -7537,6 +7861,12 @@
       "src/scene/labels.ts"
     ]
   },
+  "取样通道": {
+    "text": "取样通道",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "取消": {
     "text": "取消",
     "files": [
@@ -7544,6 +7874,7 @@
       "src/ConceptReview.tsx",
       "src/ModelViewer.tsx",
       "src/SceneDialog.tsx",
+      "src/director/BoneBinding.tsx",
       "src/model/AutoRig.tsx",
       "src/model/ConceptDraftCard.tsx",
       "src/motion/MotionInspector.tsx",
@@ -7569,6 +7900,12 @@
     "text": "取消右脚锁定",
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "取消对照": {
+    "text": "取消对照",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "取消左脚锁定": {
@@ -7639,6 +7976,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "变亮": {
+    "text": "变亮",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "变体": {
     "text": "变体",
     "files": [
@@ -7670,7 +8013,40 @@
     "text": "变换",
     "files": [
       "src/Inspector.tsx",
-      "src/director/DirectorInspector.tsx"
+      "src/director/DirectorInspector.tsx",
+      "src/vfxLabels.ts"
+    ]
+  },
+  "变暗": {
+    "text": "变暗",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "变速后 {n} 帧": {
+    "text": "变速后 {n} 帧",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "变速后最多重叠 {n} 帧": {
+    "text": "变速后最多重叠 {n} 帧",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "变速后的帧数超出可计算的范围，请提高速度": {
+    "text": "变速后的帧数超出可计算的范围，请提高速度",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "叠加到上身的动作": {
@@ -7740,20 +8116,16 @@
       "src/SceneDialog.tsx"
     ]
   },
+  "另存副本": {
+    "text": "另存副本",
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "只上传你勾选的已验证经验文字与量化指标，经人工审核后才会进入下一版官方技能。": {
     "text": "只上传你勾选的已验证经验文字与量化指标，经人工审核后才会进入下一版官方技能。",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "只保留第 {start}–{end} 帧并做成无缝循环": {
-    "text": "只保留第 {start}–{end} 帧并做成无缝循环",
-    "params": [
-      "start",
-      "end"
-    ],
-    "files": [
-      "src/DopeSheet.tsx"
     ]
   },
   "只发送这里列出的内容，其他的都留在这台电脑上。": {
@@ -7995,7 +8367,8 @@
   "可旋转的三维特效预览场景": {
     "text": "可旋转的三维特效预览场景",
     "files": [
-      "src/Viewport.tsx"
+      "src/Viewport.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "可用点数": {
@@ -8066,7 +8439,14 @@
   "右侧": {
     "text": "右侧",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/scene/framings.ts"
+    ]
+  },
+  "右图": {
+    "text": "右图",
+    "files": [
+      "src/shell/ImageCompare.tsx"
     ]
   },
   "右手": {
@@ -8284,6 +8664,17 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "合计 {n} 帧，时长 {seconds} 秒": {
+    "text": "合计 {n} 帧，时长 {seconds} 秒",
+    "params": [
+      "n",
+      "seconds"
+    ],
+    "plural": true,
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "同一个声音写了两次": {
     "text": "同一个声音写了两次",
     "files": [
@@ -8302,10 +8693,26 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "同一模型只需选择一次": {
+    "text": "同一模型只需选择一次",
+    "files": [
+      "src/WorkshopComposer.tsx"
+    ]
+  },
   "同一请求 ID 对应不同命令。": {
     "text": "同一请求 ID 对应不同命令。",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "同时请求模型 · 最多 {n} 个": {
+    "text": "同时请求模型 · 最多 {n} 个",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "同样的声音换一个先后和轻重": {
@@ -8668,6 +9075,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "四视图轮廓": {
+    "text": "四视图轮廓",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
   "回溯切换到此历史版本": {
     "text": "回溯切换到此历史版本",
     "files": [
@@ -8678,6 +9091,13 @@
     "text": "回溯时长",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "回看审片记录": {
+    "text": "回看审片记录",
+    "files": [
+      "src/workflow/FilmHistory.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "回读失败": {
@@ -8775,6 +9195,12 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
+  "图像绘制": {
+    "text": "图像绘制",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "图像读取失败": {
     "text": "图像读取失败",
     "files": [
@@ -8783,6 +9209,8 @@
       "src/Master3DStudioPanel.tsx",
       "src/McpReviewModal.tsx",
       "src/model/ConceptDraftCard.tsx",
+      "src/shell/ImageCompare.tsx",
+      "src/workflow/WorkflowProgress.tsx",
       "src/workflow/ui.tsx"
     ]
   },
@@ -8792,7 +9220,9 @@
       "src/UiVectorStudio.tsx",
       "src/VfxComposer.tsx",
       "src/sfx/LayerDesk.tsx",
-      "src/uivector/UiLayers.tsx"
+      "src/uivector/UiLayers.tsx",
+      "src/vfx/LibraryPreview.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "图层 · {name}": {
@@ -8820,12 +9250,6 @@
       "src/commandBus.ts"
     ]
   },
-  "图层的图案选「贴图」后，可以使用这里的图片。亮的地方显示，黑的地方透明。": {
-    "text": "图层的图案选「贴图」后，可以使用这里的图片。亮的地方显示，黑的地方透明。",
-    "files": [
-      "src/VfxComposer.tsx"
-    ]
-  },
   "图标": {
     "text": "图标",
     "files": [
@@ -8844,8 +9268,47 @@
       "src/vfxLabels.ts"
     ]
   },
+  "图案位移": {
+    "text": "图案位移",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "图案变换": {
+    "text": "图案变换",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "图案叠加": {
+    "text": "图案叠加",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "图案处理顺序": {
+    "text": "图案处理顺序",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "图案明暗": {
     "text": "图案明暗",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "图案检查 · {layer}": {
+    "text": "图案检查 · {layer}",
+    "params": [
+      "layer"
+    ],
+    "files": [
+      "src/vfx/PatternReview.tsx"
+    ]
+  },
+  "图案转角": {
+    "text": "图案转角",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -8893,6 +9356,12 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
+  "图片来源": {
+    "text": "图片来源",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
   "圆": {
     "text": "圆",
     "files": [
@@ -8909,6 +9378,12 @@
     "text": "圆柱",
     "files": [
       "src/scene/setLabels.ts"
+    ]
+  },
+  "圆柱投影": {
+    "text": "圆柱投影",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "圆滑": {
@@ -8957,12 +9432,6 @@
     "text": "圈选局部修改",
     "files": [
       "src/model/Composer.tsx"
-    ]
-  },
-  "在 3D 舞台预览此段动作": {
-    "text": "在 3D 舞台预览此段动作",
-    "files": [
-      "src/MotionStudio.tsx"
     ]
   },
   "在 3D 视口中预览": {
@@ -9078,12 +9547,6 @@
     "text": "在修改前后之间切换试听",
     "files": [
       "src/sfx/SfxStage.tsx"
-    ]
-  },
-  "在动作卡片上点击「＋」，或使用上方菜单，添加至少 2 段动作即可拼接。": {
-    "text": "在动作卡片上点击「＋」，或使用上方菜单，添加至少 2 段动作即可拼接。",
-    "files": [
-      "src/motion/MotionInspector.tsx"
     ]
   },
   "在原点生成古代符文石阶祭坛，并在旁边加两棵东方曲干樱花树与落樱飞瓣特效": {
@@ -9264,6 +9727,12 @@
     "files": [
       "src/director/DirectorStage.tsx",
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "在这一帧另记一条": {
+    "text": "在这一帧另记一条",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "在进度条和视口里提示": {
@@ -9448,6 +9917,13 @@
       "src/SceneDialog.tsx"
     ]
   },
+  "场景或项目已切换，未添加角色。素材仍在库中，请在目标场景重新添加。": {
+    "text": "场景或项目已切换，未添加角色。素材仍在库中，请在目标场景重新添加。",
+    "files": [
+      "src/motion/playback.ts",
+      "src/useStudio.ts"
+    ]
+  },
   "场景文件和时间线": {
     "text": "场景文件和时间线",
     "files": [
@@ -9554,6 +10030,16 @@
     "text": "场景里还没有资产",
     "files": [
       "src/director/DirectorStage.tsx"
+    ]
+  },
+  "均值 {mean} · 最大 {peak}": {
+    "text": "均值 {mean} · 最大 {peak}",
+    "params": [
+      "mean",
+      "peak"
+    ],
+    "files": [
+      "src/vfx/PatternReview.tsx"
     ]
   },
   "垂直靠": {
@@ -9708,6 +10194,12 @@
     "text": "处理已附加的文件",
     "files": [
       "src/StudioAgentDrawer.tsx"
+    ]
+  },
+  "处理方式": {
+    "text": "处理方式",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "复位": {
@@ -10223,6 +10715,16 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
+  "失败 {n} 次": {
+    "text": "失败 {n} 次",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "头部": {
     "text": "头部",
     "files": [
@@ -10484,7 +10986,8 @@
     "files": [
       "src/AssetLibraryPanel.tsx",
       "src/uivector/UiInspector.tsx",
-      "src/workflow/PartActions.tsx"
+      "src/workflow/PartActions.tsx",
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "完成：{step}": {
@@ -10617,10 +11120,28 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "实片复核建议修改": {
+    "text": "实片复核建议修改",
+    "files": [
+      "src/FinishedVfx.tsx"
+    ]
+  },
+  "实片复核通过": {
+    "text": "实片复核通过",
+    "files": [
+      "src/FinishedVfx.tsx"
+    ]
+  },
   "实际时长": {
     "text": "实际时长",
     "files": [
       "src/sfx/SfxInspector.tsx"
+    ]
+  },
+  "实际运行": {
+    "text": "实际运行",
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "审批与通知": {
@@ -10641,6 +11162,41 @@
     "text": "审核后导出",
     "files": [
       "src/motion/MotionStage.tsx"
+    ]
+  },
+  "审片 · {n} 条批注": {
+    "text": "审片 · {n} 条批注",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/StageApprovalBar.tsx"
+    ]
+  },
+  "审片与修改": {
+    "text": "审片与修改",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
+  "审片对象": {
+    "text": "审片对象",
+    "files": [
+      "src/workflow/FilmHistory.tsx"
+    ]
+  },
+  "审片版本": {
+    "text": "审片版本",
+    "files": [
+      "src/workflow/FilmHistory.tsx"
+    ]
+  },
+  "审片进度": {
+    "text": "审片进度",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "客户端": {
@@ -10744,6 +11300,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "对照上一版": {
+    "text": "对照上一版",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "对着主体": {
     "text": "对着主体",
     "files": [
@@ -10789,6 +11351,12 @@
     "files": [
       "src/director/DirectorInspector.tsx",
       "src/director/SoundFields.tsx"
+    ]
+  },
+  "对齐画面": {
+    "text": "对齐画面",
+    "files": [
+      "src/shell/ImageCompare.tsx"
     ]
   },
   "对齐触发帧到播放头 (F{frame})": {
@@ -11158,6 +11726,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "尚未开始": {
+    "text": "尚未开始",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
   "尚未检查": {
     "text": "尚未检查",
     "files": [
@@ -11216,8 +11790,8 @@
       "ip"
     ],
     "files": [
-      "src/App.tsx",
-      "src/McpReviewModal.tsx"
+      "src/McpReviewModal.tsx",
+      "src/shell/McpActivity.tsx"
     ]
   },
   "局域网地址 {ip}": {
@@ -11233,6 +11807,12 @@
     "text": "居中",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "居中 · 最长边": {
+    "text": "居中 · 最长边",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "居中叠合": {
@@ -11487,6 +12067,12 @@
       "src/settings/ToolInputFields.tsx"
     ]
   },
+  "工具调用": {
+    "text": "工具调用",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "工程 .blend": {
     "text": "工程 .blend",
     "files": [
@@ -11563,6 +12149,7 @@
   "左侧": {
     "text": "左侧",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/scene/framings.ts"
     ]
   },
@@ -11614,6 +12201,12 @@
     "text": "左右镜像",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "左图": {
+    "text": "左图",
+    "files": [
+      "src/shell/ImageCompare.tsx"
     ]
   },
   "左手": {
@@ -11750,6 +12343,12 @@
     "text": "左髋",
     "files": [
       "src/jointSlots.ts"
+    ]
+  },
+  "差值": {
+    "text": "差值",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "已下架": {
@@ -11921,7 +12520,8 @@
   "已入库": {
     "text": "已入库",
     "files": [
-      "src/AssetLibrary.tsx"
+      "src/AssetLibrary.tsx",
+      "src/FinishedVfx.tsx"
     ]
   },
   "已关闭 MCP 直播条，可在 MCP 中心重新打开": {
@@ -11940,6 +12540,16 @@
     "text": "已关闭远程 MCP 接入，仅允许本机调用",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "已内嵌 · {n} 个三角面": {
+    "text": "已内嵌 · {n} 个三角面",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/vfxFields.tsx"
     ]
   },
   "已分享 {n} 条经验供官方审核": {
@@ -13106,7 +13716,8 @@
   "已生成源文件，加入场景失败": {
     "text": "已生成源文件，加入场景失败",
     "files": [
-      "src/App.tsx"
+      "src/App.tsx",
+      "src/vfx/LibraryPreview.tsx"
     ]
   },
   "已生成资源包 {name}，安装方法见包内 README。": {
@@ -13686,6 +14297,12 @@
       "src/scene/framings.ts"
     ]
   },
+  "平铺噪声": {
+    "text": "平铺噪声",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "平铺层": {
     "text": "平铺层",
     "files": [
@@ -13723,6 +14340,12 @@
     "text": "序列帧列与行",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "序列帧格号": {
+    "text": "序列帧格号",
+    "files": [
+      "src/vfx/PatternReview.tsx"
     ]
   },
   "应用": {
@@ -13783,16 +14406,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "应用裁切并无缝循环 ({start}–{end}f)": {
-    "text": "应用裁切并无缝循环 ({start}–{end}f)",
-    "params": [
-      "start",
-      "end"
-    ],
-    "files": [
-      "src/DopeSheet.tsx"
-    ]
-  },
   "应用视口姿态修改": {
     "text": "应用视口姿态修改",
     "files": [
@@ -13803,6 +14416,12 @@
     "text": "应用调校",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "底层图案": {
+    "text": "底层图案",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "底模 · {name}": {
@@ -13867,6 +14486,15 @@
     "text": "建模迭代中",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "建议修改：{change}": {
+    "text": "建议修改：{change}",
+    "params": [
+      "change"
+    ],
+    "files": [
+      "src/workflow/StageApprovalBar.tsx"
     ]
   },
   "开": {
@@ -14107,12 +14735,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "强制生成四视图": {
-    "text": "强制生成四视图",
-    "files": [
-      "src/model/Composer.tsx"
-    ]
-  },
   "强化戏剧氛围布光": {
     "text": "强化戏剧氛围布光",
     "files": [
@@ -14171,6 +14793,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "当前分类的参考比例，实际档数和面数以交付结果为准。": {
+    "text": "当前分类的参考比例，实际档数和面数以交付结果为准。",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "当前动作集的改动还没有合成，切换后会丢失。继续吗？": {
     "text": "当前动作集的改动还没有合成，切换后会丢失。继续吗？",
     "files": [
@@ -14216,7 +14844,8 @@
   "当前时间码": {
     "text": "当前时间码",
     "files": [
-      "src/Timeline.tsx"
+      "src/Timeline.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "当前有任务正在运行，请等待或停止后再更改资产库位置。": {
@@ -14253,6 +14882,24 @@
     "text": "当前版本",
     "files": [
       "src/settings/UpdatesPane.tsx"
+    ]
+  },
+  "当前版本 .glb": {
+    "text": "当前版本 .glb",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
+  "当前版本包含已保存的修改，隐藏的部件也会导出。": {
+    "text": "当前版本包含已保存的修改，隐藏的部件也会导出。",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
+  "当前版本是 LOD0。各档均来自这次交付，隐藏的部件也会导出。": {
+    "text": "当前版本是 LOD0。各档均来自这次交付，隐藏的部件也会导出。",
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "当前特效的引擎资源包，含源文件与安装说明": {
@@ -14320,7 +14967,7 @@
       "bone"
     ],
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/BoneBinding.tsx",
       "src/viewport/stageContent.ts"
     ]
   },
@@ -14393,6 +15040,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "形态键序号 · 0 为初始姿态": {
+    "text": "形态键序号 · 0 为初始姿态",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "形状": {
     "text": "形状",
     "files": [
@@ -14414,6 +15067,15 @@
     "text": "影响距离",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "影棚环境光未能加载：{reason}": {
+    "text": "影棚环境光未能加载：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "src/ModelViewer.tsx"
     ]
   },
   "径向渐变": {
@@ -14520,6 +15182,26 @@
     "text": "循环试听，不改变声音本身",
     "files": [
       "src/sfx/SfxStage.tsx"
+    ]
+  },
+  "循环过渡": {
+    "text": "循环过渡",
+    "files": [
+      "src/DopeSheet.tsx",
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "循环过渡帧": {
+    "text": "循环过渡帧",
+    "files": [
+      "src/DopeSheet.tsx",
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "循环过渡帧数须为正整数": {
+    "text": "循环过渡帧数须为正整数",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "微调": {
@@ -14645,6 +15327,12 @@
       "src/director/ShotInspector.tsx"
     ]
   },
+  "总耗时": {
+    "text": "总耗时",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "恢复": {
     "text": "恢复",
     "files": [
@@ -14680,6 +15368,12 @@
     "text": "恢复官方版本失败",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "恢复审片视角": {
+    "text": "恢复审片视角",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "恢复显示全部图层": {
@@ -14813,6 +15507,21 @@
       "src/scene/setLabels.ts"
     ]
   },
+  "成品 LOD": {
+    "text": "成品 LOD",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
+  "成品已保存在库中，但无法清除任务记录，未执行后续操作：{reason}": {
+    "text": "成品已保存在库中，但无法清除任务记录，未执行后续操作：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "src/useProduction.ts"
+    ]
+  },
   "成群": {
     "text": "成群",
     "files": [
@@ -14860,6 +15569,30 @@
       "src/i18nTerms.ts",
       "src/motion/MotionLibrary.tsx",
       "src/motion/model.ts"
+    ]
+  },
+  "截面横向倍率": {
+    "text": "截面横向倍率",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "截面纵向倍率": {
+    "text": "截面纵向倍率",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "截面转角": {
+    "text": "截面转角",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "截面轮廓": {
+    "text": "截面轮廓",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "所在位置": {
@@ -15089,6 +15822,12 @@
       "src/workflow/PaidFacts.tsx"
     ]
   },
+  "打开源动作": {
+    "text": "打开源动作",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "打开源文件": {
     "text": "打开源文件",
     "files": [
@@ -15150,6 +15889,12 @@
     "text": "托管编辑器",
     "files": [
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "扣除工具与渲染后的会话": {
+    "text": "扣除工具与渲染后的会话",
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "执行中": {
@@ -15224,6 +15969,12 @@
     "text": "扭转",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "批注对象": {
+    "text": "批注对象",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "批注状态筛选": {
@@ -15544,6 +16295,12 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "拖动移位，滚轮缩放": {
+    "text": "拖动移位，滚轮缩放",
+    "files": [
+      "src/shell/ImageCompare.tsx"
+    ]
+  },
   "拖动设置结束帧": {
     "text": "拖动设置结束帧",
     "files": [
@@ -15789,6 +16546,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "按图案位移": {
+    "text": "按图案位移",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "按帧 AI 修改执行失败": {
     "text": "按帧 AI 修改执行失败",
     "files": [
@@ -15817,6 +16580,12 @@
     "text": "按建议改材质",
     "files": [
       "src/model/FinishChanges.tsx"
+    ]
+  },
+  "按意见修改": {
+    "text": "按意见修改",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "按文件内网格合计，含多级细节和碰撞体。实际开销以引擎为准。": {
@@ -15848,12 +16617,6 @@
     "files": [
       "src/uivector/labels.ts",
       "src/uivector/parts.ts"
-    ]
-  },
-  "按顺序串联多段动作，衔接处自动平滑过渡": {
-    "text": "按顺序串联多段动作，衔接处自动平滑过渡",
-    "files": [
-      "src/motion/MotionInspector.tsx"
     ]
   },
   "按预算拓扑烘焙": {
@@ -15959,6 +16722,12 @@
     "text": "排列范围",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "排队": {
+    "text": "排队",
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "排队中": {
@@ -16145,6 +16914,12 @@
     "text": "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。",
     "files": [
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "提取动作片段": {
+    "text": "提取动作片段",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "提示": {
@@ -16349,7 +17124,8 @@
       "src/director/DirectorTimeline.tsx",
       "src/model/ModelStage.tsx",
       "src/sfx/SfxStage.tsx",
-      "src/workflow/AudioReview.tsx"
+      "src/workflow/AudioReview.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "播放 ({shortcut})": {
@@ -16783,6 +17559,7 @@
     "text": "放大",
     "files": [
       "src/director/DirectorTimeline.tsx",
+      "src/shell/ImageCompare.tsx",
       "src/uivector/UiStage.tsx",
       "src/workflow/touchup/LayoutPane.tsx"
     ]
@@ -16876,6 +17653,12 @@
       "src/sfx/model.ts"
     ]
   },
+  "效果图对照": {
+    "text": "效果图对照",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "散布": {
     "text": "散布",
     "files": [
@@ -16956,6 +17739,19 @@
       "src/sfx/labels.ts"
     ]
   },
+  "整个工作流": {
+    "text": "整个工作流",
+    "files": [
+      "src/workflow/RunClock.tsx",
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
+  "整个画面": {
+    "text": "整个画面",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "整份文档": {
     "text": "整份文档",
     "files": [
@@ -16976,6 +17772,12 @@
     "text": "整体",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "整体修改意见": {
+    "text": "整体修改意见",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "整体缩放 ({scale}x)": {
@@ -17086,6 +17888,12 @@
     "text": "斜坡上的物体跟着倾斜。",
     "files": [
       "src/scene/setLabels.ts"
+    ]
+  },
+  "斜视": {
+    "text": "斜视",
+    "files": [
+      "src/model/ModelInspection.tsx"
     ]
   },
   "斜角": {
@@ -17296,6 +18104,12 @@
   },
   "新触发点的名称": {
     "text": "新触发点的名称",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
+  "新贴图保留原色": {
+    "text": "新贴图保留原色",
     "files": [
       "src/VfxComposer.tsx"
     ]
@@ -17517,6 +18331,15 @@
       "src/workflow/AudioReview.tsx"
     ]
   },
+  "无法恢复上次任务：{reason}": {
+    "text": "无法恢复上次任务：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "src/useProduction.ts"
+    ]
+  },
   "无法捕获当前 3D 视口画面": {
     "text": "无法捕获当前 3D 视口画面",
     "files": [
@@ -17536,6 +18359,16 @@
     ],
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "无法播放第 {n} 版的审片视频": {
+    "text": "无法播放第 {n} 版的审片视频",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}": {
@@ -17582,6 +18415,12 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "无法读取片段名称或时长": {
+    "text": "无法读取片段名称或时长",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "无法读取网格统计，请在引擎中确认。": {
     "text": "无法读取网格统计，请在引擎中确认。",
     "files": [
@@ -17591,7 +18430,8 @@
   "无法读取这个特效的源文件": {
     "text": "无法读取这个特效的源文件",
     "files": [
-      "src/App.tsx"
+      "src/App.tsx",
+      "src/vfx/LibraryPreview.tsx"
     ]
   },
   "无法连接账号服务，请检查网络后重试": {
@@ -17611,6 +18451,12 @@
     "text": "无限矢量画布",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "旧映射失效": {
+    "text": "旧映射失效",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "时刻": {
@@ -17682,7 +18528,8 @@
     "text": "时间轴",
     "files": [
       "src/Timeline.tsx",
-      "src/director/DirectorTimeline.tsx"
+      "src/director/DirectorTimeline.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "时间轴 · F{frame} ({clock})": {
@@ -17730,17 +18577,31 @@
   "明亮影棚": {
     "text": "明亮影棚",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "明暗": {
     "text": "明暗",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/sfx/labels.ts"
+    ]
+  },
+  "明暗与透明度": {
+    "text": "明暗与透明度",
+    "files": [
+      "src/vfx/PatternReview.tsx",
+      "src/vfxLabels.ts"
     ]
   },
   "明暗强度": {
     "text": "明暗强度",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "明暗重映射": {
+    "text": "明暗重映射",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -17776,12 +18637,21 @@
       "src/vfxLabels.ts"
     ]
   },
+  "显现顺序": {
+    "text": "显现顺序",
+    "files": [
+      "src/vfx/PatternReview.tsx",
+      "src/vfxLabels.ts"
+    ]
+  },
   "显示": {
     "text": "显示",
     "files": [
       "src/VfxComposer.tsx",
       "src/motion/MotionStage.tsx",
-      "src/uivector/UiLayers.tsx"
+      "src/uivector/UiLayers.tsx",
+      "src/vfx/InspectionControls.tsx",
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "显示 {name}": {
@@ -17849,6 +18719,12 @@
     "plural": true,
     "files": [
       "src/workflow/Shown.tsx"
+    ]
+  },
+  "显示全部图层": {
+    "text": "显示全部图层",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "显示前后几帧的姿态": {
@@ -18000,7 +18876,8 @@
     "files": [
       "src/DopeSheet.tsx",
       "src/director/DirectorTimeline.tsx",
-      "src/model/ModelStage.tsx"
+      "src/model/ModelStage.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "暂停 ({shortcut})": {
@@ -18130,6 +19007,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "暂时跳过": {
+    "text": "暂时跳过",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "暗角": {
     "text": "暗角",
     "files": [
@@ -18139,8 +19022,8 @@
   "曝光": {
     "text": "曝光",
     "files": [
-      "src/VfxComposer.tsx",
-      "src/scene/setLabels.ts"
+      "src/scene/setLabels.ts",
+      "src/vfx/InspectionControls.tsx"
     ]
   },
   "更亮金属": {
@@ -18228,6 +19111,12 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
+  "更新此动作": {
+    "text": "更新此动作",
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "更新渠道": {
     "text": "更新渠道",
     "files": [
@@ -18274,6 +19163,12 @@
     "text": "更短更干脆",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "替换": {
+    "text": "替换",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "替换工程里的这个场景，对它的引用都会保留。": {
@@ -18463,8 +19358,8 @@
       "src/Inspector.tsx"
     ]
   },
-  "有 Agent 调用 MCP 时，在窗口右上角显示它正在做什么。": {
-    "text": "有 Agent 调用 MCP 时，在窗口右上角显示它正在做什么。",
+  "有 Agent 调用 MCP 时，底部状态栏会显示当前活动，点开可看详情。": {
+    "text": "有 Agent 调用 MCP 时，底部状态栏会显示当前活动，点开可看详情。",
     "files": [
       "src/settings/McpPane.tsx"
     ]
@@ -18520,6 +19415,16 @@
       "src/motion/usePoseKeys.ts"
     ]
   },
+  "有 {n} 条本地审片批注无法恢复，请核对这一版的帧号和修改对象。": {
+    "text": "有 {n} 条本地审片批注无法恢复，请核对这一版的帧号和修改对象。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
   "有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。": {
     "text": "有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。",
     "params": [
@@ -18528,6 +19433,16 @@
     "plural": true,
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "有 {n} 条记录缺少起止时间，未计入操作明细。": {
+    "text": "有 {n} 条记录缺少起止时间，未计入操作明细。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "有一项还空着": {
@@ -18692,8 +19607,8 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "未找到 Edge 或 Chrome": {
-    "text": "未找到 Edge 或 Chrome",
+  "未找到 Chromium 或 Chrome": {
+    "text": "未找到 Chromium 或 Chrome",
     "files": [
       "src/settings/FlowChannel.tsx"
     ]
@@ -18823,6 +19738,18 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "未能在本机保存审片批注，离开页面前请先提交。": {
+    "text": "未能在本机保存审片批注，离开页面前请先提交。",
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
+  "未能复核实片": {
+    "text": "未能复核实片",
+    "files": [
+      "src/FinishedVfx.tsx"
+    ]
+  },
   "未能生成新的候选图": {
     "text": "未能生成新的候选图",
     "files": [
@@ -18854,6 +19781,12 @@
     "text": "未运行",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "未进行实片复核": {
+    "text": "未进行实片复核",
+    "files": [
+      "src/FinishedVfx.tsx"
     ]
   },
   "未连接": {
@@ -18892,7 +19825,8 @@
     "files": [
       "src/FinishedVfx.tsx",
       "src/model/ModelInspection.tsx",
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "未配置": {
@@ -19008,7 +19942,7 @@
   "本机 AI": {
     "text": "本机 AI",
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "本机 AI Agent": {
@@ -19045,6 +19979,12 @@
     "text": "本机授权无效，请联网后点击「同步」。期间按免费版使用。",
     "files": [
       "src/settings/AccountPane.tsx"
+    ]
+  },
+  "本机旧批注未能清除，重新打开时请核对。": {
+    "text": "本机旧批注未能清除，重新打开时请核对。",
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "本机的旧草稿还没有转换好，转换之前不能修改。": {
@@ -19097,6 +20037,12 @@
     "text": "本次会话调用",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "本版已结束": {
+    "text": "本版已结束",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "本轮已送达": {
@@ -19213,7 +20159,7 @@
   "柔和审模": {
     "text": "柔和审模",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "柔和的阴影和角落里的暗部。播放时画面跟不上就关掉；截图和导出的画面总是最好的": {
@@ -19247,6 +20193,12 @@
     "text": "查看 Agent 建模进度与运行日志",
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "查看 MCP 直播详情": {
+    "text": "查看 MCP 直播详情",
+    "files": [
+      "src/shell/McpActivity.tsx"
     ]
   },
   "查看{name}": {
@@ -19331,6 +20283,12 @@
     ],
     "files": [
       "src/FrameNotesDrawer.tsx"
+    ]
+  },
+  "查看运行耗时": {
+    "text": "查看运行耗时",
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "查看这一步的产出，或从这里重跑": {
@@ -19483,6 +20441,12 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "检查图案": {
+    "text": "检查图案",
+    "files": [
+      "src/vfx/PatternReview.tsx"
+    ]
+  },
   "检查孔洞和薄件后，再确认面数与引擎回读结果。": {
     "text": "检查孔洞和薄件后，再确认面数与引擎回读结果。",
     "files": [
@@ -19534,6 +20498,12 @@
     "text": "检查没有完成",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "检查没有返回网格信息，无法应用修改": {
+    "text": "检查没有返回网格信息，无法应用修改",
+    "files": [
+      "src/prepareCommand.ts"
     ]
   },
   "检查版本": {
@@ -19624,6 +20594,12 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
+  "概念图轮廓差异": {
+    "text": "概念图轮廓差异",
+    "files": [
+      "src/model/ModelInspection.tsx"
+    ]
+  },
   "概念视角还原度": {
     "text": "概念视角还原度",
     "files": [
@@ -19633,6 +20609,7 @@
   "模型": {
     "text": "模型",
     "files": [
+      "src/WorkshopComposer.tsx",
       "src/director/DirectorInspector.tsx",
       "src/scene/setLabels.ts",
       "src/settings/DropsPane.tsx"
@@ -19690,7 +20667,7 @@
   "模型含外部资源，请先将网格缓冲与贴图嵌入 GLB": {
     "text": "模型含外部资源，请先将网格缓冲与贴图嵌入 GLB",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "模型已完成": {
@@ -19717,6 +20694,12 @@
       "src/scene/setLabels.ts"
     ]
   },
+  "模型文件为空": {
+    "text": "模型文件为空",
+    "files": [
+      "src/coreApi.ts"
+    ]
+  },
   "模型无法读取": {
     "text": "模型无法读取",
     "files": [
@@ -19728,12 +20711,6 @@
     "text": "模型正面",
     "files": [
       "src/model/AutoRig.tsx"
-    ]
-  },
-  "模型编号": {
-    "text": "模型编号",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "模型评审": {
@@ -19800,10 +20777,28 @@
       "src/App.tsx"
     ]
   },
+  "横向明暗": {
+    "text": "横向明暗",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "横截线": {
+    "text": "横截线",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "横排": {
     "text": "横排",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "横纵格数": {
+    "text": "横纵格数",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "橡皮": {
@@ -20111,6 +21106,12 @@
       "src/settings/StoragePane.tsx"
     ]
   },
+  "正在等待": {
+    "text": "正在等待",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
   "正在结束…": {
     "text": "正在结束…",
     "files": [
@@ -20179,6 +21180,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "正在读取片段…": {
+    "text": "正在读取片段…",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "正在读取状态…": {
     "text": "正在读取状态…",
     "files": [
@@ -20213,7 +21220,8 @@
   "正在重新连接…": {
     "text": "正在重新连接…",
     "files": [
-      "src/workflow/WorkflowStepper.tsx"
+      "src/workflow/WorkflowStepper.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "正在重新连接任务 · {error}": {
@@ -20231,6 +21239,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "正在预览调校，应用或复位后才能裁切": {
+    "text": "正在预览调校，应用或复位后才能裁切",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "正在验证重启后的登录状态": {
     "text": "正在验证重启后的登录状态",
     "files": [
@@ -20243,6 +21257,12 @@
       "src/scene/labels.ts"
     ]
   },
+  "正片叠底": {
+    "text": "正片叠底",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "正视": {
     "text": "正视",
     "files": [
@@ -20252,6 +21272,7 @@
   "正面": {
     "text": "正面",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/motion/MotionStage.tsx",
       "src/scene/framings.ts"
     ]
@@ -20266,6 +21287,18 @@
     "text": "此刻有声音响起",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "此动作没有角色网格。请先在 3D 模型库添加带骨骼的角色。": {
+    "text": "此动作没有角色网格。请先在 3D 模型库添加带骨骼的角色。",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "此动作没有角色网格。选择角色后，成品会保存到 3D 模型库并加入场景。": {
+    "text": "此动作没有角色网格。选择角色后，成品会保存到 3D 模型库并加入场景。",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "此工作区没有可用的持久化存储。": {
@@ -20283,13 +21316,13 @@
   "此模型含未嵌入的外部资源": {
     "text": "此模型含未嵌入的外部资源",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "此模型需要 glTF 2.0 场景描述": {
     "text": "此模型需要 glTF 2.0 场景描述",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "步长": {
@@ -20330,6 +21363,12 @@
     "text": "武器握持",
     "files": [
       "src/motion/model.ts"
+    ]
+  },
+  "母版不包含归档后的修改。": {
+    "text": "母版不包含归档后的修改。",
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "每一块和旁边的差多少。": {
@@ -20444,12 +21483,6 @@
     "text": "每步确认才会停",
     "files": [
       "src/workflow/WorkflowStepper.tsx"
-    ]
-  },
-  "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。": {
-    "text": "每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "每秒来回": {
@@ -20664,6 +21697,12 @@
       "src/workflow/ModelSites.tsx"
     ]
   },
+  "没有视频复核记录": {
+    "text": "没有视频复核记录",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
   "没有读到这个声音的内容": {
     "text": "没有读到这个声音的内容",
     "files": [
@@ -20759,8 +21798,44 @@
       "src/vfxLabels.ts"
     ]
   },
+  "沿截面": {
+    "text": "沿截面",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "沿用文件原点 · 缩放": {
+    "text": "沿用文件原点 · 缩放",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "沿用模型底色": {
+    "text": "沿用模型底色",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "沿自身竖轴": {
     "text": "沿自身竖轴",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "沿路径弯曲": {
+    "text": "沿路径弯曲",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "沿路径扫掠": {
+    "text": "沿路径扫掠",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "沿路径拉直": {
+    "text": "沿路径拉直",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -21004,6 +22079,12 @@
       "src/settings/AppearancePane.tsx"
     ]
   },
+  "混合图案": {
+    "text": "混合图案",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "混合方式": {
     "text": "混合方式",
     "files": [
@@ -21069,7 +22150,8 @@
   "添加到当前特效预览": {
     "text": "添加到当前特效预览",
     "files": [
-      "src/AssetLibrary.tsx"
+      "src/AssetLibrary.tsx",
+      "src/vfx/LibraryPreview.tsx"
     ]
   },
   "添加动作到动作集": {
@@ -21349,10 +22431,22 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "渠道请求": {
+    "text": "渠道请求",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "渲染": {
     "text": "渲染",
     "files": [
       "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "渲染与读回": {
+    "text": "渲染与读回",
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "游戏": {
@@ -21379,6 +22473,12 @@
     "text": "湍流",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "源动作里没有此片段，请重新选择": {
+    "text": "源动作里没有此片段，请重新选择",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "源头": {
@@ -21424,6 +22524,13 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "滑动对比": {
+    "text": "滑动对比",
+    "files": [
+      "src/model/ModelInspection.tsx",
+      "src/shell/ImageCompare.tsx"
+    ]
+  },
   "滑块": {
     "text": "滑块",
     "files": [
@@ -21452,6 +22559,12 @@
     "text": "滤波频率",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "滤色": {
+    "text": "滤色",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "演示": {
@@ -21539,6 +22652,12 @@
     "text": "点击从这里开始播放",
     "files": [
       "src/sfx/SfxStage.tsx"
+    ]
+  },
+  "点击动作卡片上的「＋」或使用上方菜单。添加一段可提取片段或变速，添加多段可连续拼接。": {
+    "text": "点击动作卡片上的「＋」或使用上方菜单。添加一段可提取片段或变速，添加多段可连续拼接。",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "点击打开 · 拖入音效填充 · 右键更多操作": {
@@ -21874,6 +22993,12 @@
       "src/App.tsx"
     ]
   },
+  "特效审片数据无效，请重新加载": {
+    "text": "特效审片数据无效，请重新加载",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
+    ]
+  },
   "特效导入失败": {
     "text": "特效导入失败",
     "files": [
@@ -21993,6 +23118,12 @@
     "text": "独立工程，打开就能播放",
     "files": [
       "src/director/SceneExport.tsx"
+    ]
+  },
+  "独立投影": {
+    "text": "独立投影",
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
     ]
   },
   "独立放置（不绑定）": {
@@ -22334,7 +23465,7 @@
   "电影逆光": {
     "text": "电影逆光",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "男性": {
@@ -22650,6 +23781,12 @@
       "src/presets.tsx"
     ]
   },
+  "白模": {
+    "text": "白模",
+    "files": [
+      "src/model/ModelInspection.tsx"
+    ]
+  },
   "监听地址": {
     "text": "监听地址",
     "files": [
@@ -22689,6 +23826,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "直接使用所选模型，无需重新建模": {
+    "text": "直接使用所选模型，无需重新建模",
+    "files": [
+      "src/WorkshopComposer.tsx"
+    ]
+  },
   "直接使用操作系统的功能": {
     "text": "直接使用操作系统的功能",
     "files": [
@@ -22723,10 +23866,28 @@
       "src/vfxLabels.ts"
     ]
   },
+  "相减": {
+    "text": "相减",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "相加": {
+    "text": "相加",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "相对原动作转过的角度": {
     "text": "相对原动作转过的角度",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "相对高度": {
+    "text": "相对高度",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "相机感光面的高度，不设就是 24 mm。": {
@@ -23426,6 +24587,60 @@
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
+  "第 {n} 步 · 重叠 {overlaps} / {covered} 像素": {
+    "text": "第 {n} 步 · 重叠 {overlaps} / {covered} 像素",
+    "params": [
+      "n",
+      "overlaps",
+      "covered"
+    ],
+    "plural": true,
+    "files": [
+      "src/vfx/PatternReview.tsx"
+    ]
+  },
+  "第 {n} 步的路径范围": {
+    "text": "第 {n} 步的路径范围",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/vfx/PatternReview.tsx"
+    ]
+  },
+  "第 {n} 段的片段": {
+    "text": "第 {n} 段的片段",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "第 {n} 版": {
+    "text": "第 {n} 版",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/App.tsx",
+      "src/workflow/FilmHistory.tsx",
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
+  "第 {n} 版 · 当前": {
+    "text": "第 {n} 版 · 当前",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/FilmHistory.tsx"
+    ]
+  },
   "第 {n} 轮": {
     "text": "第 {n} 轮",
     "params": [
@@ -23467,6 +24682,18 @@
       "src/scene/shots.ts"
     ]
   },
+  "第一条边": {
+    "text": "第一条边",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "第二条边": {
+    "text": "第二条边",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "第二种成分": {
     "text": "第二种成分",
     "files": [
@@ -23493,6 +24720,7 @@
     "text": "等你确认",
     "files": [
       "src/workflow/PartActions.tsx",
+      "src/workflow/RunClock.tsx",
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
@@ -23552,6 +24780,12 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
+  "等待渲染": {
+    "text": "等待渲染",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "等待登录窗口关闭": {
     "text": "等待登录窗口关闭",
     "files": [
@@ -23562,6 +24796,12 @@
     "text": "等待秒数",
     "files": [
       "src/workflow/ChannelSettings.tsx"
+    ]
+  },
+  "等待重试": {
+    "text": "等待重试",
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "答复": {
@@ -23677,7 +24917,14 @@
     "text": "粗糙度",
     "files": [
       "src/model/FinishChanges.tsx",
+      "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
+      "src/vfxLabels.ts"
+    ]
+  },
+  "粗糙度倍率": {
+    "text": "粗糙度倍率",
+    "files": [
       "src/vfxLabels.ts"
     ]
   },
@@ -23727,6 +24974,12 @@
     "text": "系统通知",
     "files": [
       "src/workflow/ChannelSettings.tsx"
+    ]
+  },
+  "素材与所选特效不符": {
+    "text": "素材与所选特效不符",
+    "files": [
+      "src/vfx/LibraryPreview.tsx"
     ]
   },
   "素材库": {
@@ -23780,6 +25033,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "红色通道": {
+    "text": "红色通道",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "纯享播放": {
     "text": "纯享播放",
     "files": [
@@ -23808,6 +25067,12 @@
     "text": "纵向",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "纵向明暗": {
+    "text": "纵向明暗",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "线头": {
@@ -24007,15 +25272,40 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "绑定并加入场景": {
+    "text": "绑定并加入场景",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "绑定并打开场景": {
+    "text": "绑定并打开场景",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "绑定底模": {
     "text": "绑定底模",
     "files": [
       "src/coreApi.ts"
     ]
   },
+  "绑定成品已保存。后续操作记录有误，无法自动加入场景，请从 3D 模型库添加。": {
+    "text": "绑定成品已保存。后续操作记录有误，无法自动加入场景，请从 3D 模型库添加。",
+    "files": [
+      "src/motion/playback.ts"
+    ]
+  },
+  "绑定的网格编号": {
+    "text": "绑定的网格编号",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "绑定的角色不在场景里": {
     "text": "绑定的角色不在场景里",
     "files": [
+      "src/director/BoneBinding.tsx",
       "src/viewport/stageContent.ts"
     ]
   },
@@ -24174,6 +25464,12 @@
       "src/workflow/ModelQuality.tsx"
     ]
   },
+  "绿色通道": {
+    "text": "绿色通道",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "缓动": {
     "text": "缓动",
     "files": [
@@ -24218,6 +25514,12 @@
     "text": "编辑分类、名称与标签",
     "files": [
       "src/AssetLibraryPanel.tsx"
+    ]
+  },
+  "编辑副本": {
+    "text": "编辑副本",
+    "files": [
+      "src/vfx/LibraryPreview.tsx"
     ]
   },
   "编辑名称与游戏标签": {
@@ -24289,6 +25591,7 @@
     "text": "缩小",
     "files": [
       "src/director/DirectorTimeline.tsx",
+      "src/shell/ImageCompare.tsx",
       "src/uivector/UiStage.tsx",
       "src/workflow/touchup/LayoutPane.tsx"
     ]
@@ -24351,6 +25654,12 @@
       "src/shell/AppBar.tsx"
     ]
   },
+  "缺少任务标识或名称": {
+    "text": "缺少任务标识或名称",
+    "files": [
+      "src/useProduction.ts"
+    ]
+  },
   "缺少命令类型。": {
     "text": "缺少命令类型。",
     "files": [
@@ -24392,6 +25701,7 @@
     "text": "网格",
     "files": [
       "src/ModelStudio.tsx",
+      "src/vfx/ReviewStage.tsx",
       "src/vfxLabels.ts"
     ]
   },
@@ -24405,6 +25715,12 @@
     "text": "网格体检完成",
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "网格投影": {
+    "text": "网格投影",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "网格排列": {
@@ -24437,6 +25753,18 @@
       "src/uivector/labels.ts"
     ]
   },
+  "耗时明细": {
+    "text": "耗时明细",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
+  "耗时范围": {
+    "text": "耗时范围",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "聚光": {
     "text": "聚光",
     "files": [
@@ -24458,6 +25786,7 @@
   "背面": {
     "text": "背面",
     "files": [
+      "src/model/ModelInspection.tsx",
       "src/motion/MotionStage.tsx",
       "src/scene/framings.ts"
     ]
@@ -24596,7 +25925,14 @@
     "text": "自发光",
     "files": [
       "src/model/FinishChanges.tsx",
+      "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts"
+    ]
+  },
+  "自发光倍率": {
+    "text": "自发光倍率",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "自定义": {
@@ -24773,6 +26109,12 @@
       "src/workflow/fields.ts"
     ]
   },
+  "舞台亮度": {
+    "text": "舞台亮度",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
+    ]
+  },
   "舞台视图": {
     "text": "舞台视图",
     "files": [
@@ -24833,13 +26175,32 @@
   "草稿": {
     "text": "草稿",
     "files": [
+      "src/App.tsx",
       "src/AssetLibraryPanel.tsx"
+    ]
+  },
+  "草稿图层": {
+    "text": "草稿图层",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
+    ]
+  },
+  "草稿时间轴": {
+    "text": "草稿时间轴",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "草稿未写入本机存储，当前编辑仅保存在本次会话。": {
     "text": "草稿未写入本机存储，当前编辑仅保存在本次会话。",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "草稿进度": {
+    "text": "草稿进度",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "荧光青": {
@@ -24878,10 +26239,22 @@
       "src/model/OutlineReview.tsx"
     ]
   },
+  "蓝色通道": {
+    "text": "蓝色通道",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "薄荷绿": {
     "text": "薄荷绿",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "虚线框为自动测量范围。可在蒙版上涂改，再重新测量。": {
+    "text": "虚线框为自动测量范围。可在蒙版上涂改，再重新测量。",
+    "files": [
+      "src/model/OutlineReview.tsx"
     ]
   },
   "行之间": {
@@ -24944,12 +26317,25 @@
       "src/uivector/labels.ts"
     ]
   },
+  "裁切": {
+    "text": "裁切",
+    "files": [
+      "src/DopeSheet.tsx",
+      "src/MotionStudio.tsx"
+    ]
+  },
   "裁切 {start}–{end}": {
     "text": "裁切 {start}–{end}",
     "params": [
       "start",
       "end"
     ],
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
+  "裁切与循环": {
+    "text": "裁切与循环",
     "files": [
       "src/DopeSheet.tsx"
     ]
@@ -24968,6 +26354,18 @@
     "text": "裁切时间区间并无缝循环",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "裁切需要至少两帧": {
+    "text": "裁切需要至少两帧",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
+  "裁去边界外": {
+    "text": "裁去边界外",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "裁掉": {
@@ -25055,6 +26453,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "观察角度": {
+    "text": "观察角度",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "规划结构": {
     "text": "规划结构",
     "files": [
@@ -25089,7 +26493,8 @@
   "视图": {
     "text": "视图",
     "files": [
-      "src/ConceptReview.tsx"
+      "src/ConceptReview.tsx",
+      "src/model/ModelInspection.tsx"
     ]
   },
   "视觉与多模态扩展": {
@@ -25238,8 +26643,7 @@
   "角色骨骼未加载": {
     "text": "角色骨骼未加载",
     "files": [
-      "src/director/DirectorInspector.tsx",
-      "src/director/DirectorStage.tsx"
+      "src/director/BoneBinding.tsx"
     ]
   },
   "解压中": {
@@ -25407,6 +26811,12 @@
       "src/uivector/UiStyles.tsx"
     ]
   },
+  "设为对照": {
+    "text": "设为对照",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
   "设了光圈后，哪里清晰。": {
     "text": "设了光圈后，哪里清晰。",
     "files": [
@@ -25565,7 +26975,8 @@
   "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": {
     "text": "该动作资产不含角色网格，请先在动作工坊重定向绑定角色",
     "files": [
-      "src/sceneActors.ts"
+      "src/sceneActors.ts",
+      "src/useStudio.ts"
     ]
   },
   "该账号已停用，请联系客服": {
@@ -25788,19 +27199,25 @@
   "请选择 glTF 2.0 二进制模型（.glb）": {
     "text": "请选择 glTF 2.0 二进制模型（.glb）",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/model/lighting.ts"
     ]
   },
   "请选择已加载骨骼…": {
     "text": "请选择已加载骨骼…",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/BoneBinding.tsx"
     ]
   },
   "请选择有效的 source.json 文件": {
     "text": "请选择有效的 source.json 文件",
     "files": [
       "src/AssetLibrary.tsx"
+    ]
+  },
+  "请选择目标角色模型": {
+    "text": "请选择目标角色模型",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "请选择要重放的修订，每个只选一次。": {
@@ -25837,8 +27254,21 @@
     "text": "读取中…",
     "files": [
       "src/model/ModelInspector.tsx",
+      "src/shell/ImageCompare.tsx",
+      "src/vfx/LibraryPreview.tsx",
+      "src/vfx/PatternReview.tsx",
+      "src/vfx/ReviewStage.tsx",
+      "src/workflow/FilmHistory.tsx",
       "src/workflow/NodeOutputs.tsx",
-      "src/workflow/Shown.tsx"
+      "src/workflow/Shown.tsx",
+      "src/workflow/VideoReview.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
+  "读取动作循环信息失败。": {
+    "text": "读取动作循环信息失败。",
+    "files": [
+      "src/motion/playback.ts"
     ]
   },
   "读取图像": {
@@ -25857,6 +27287,12 @@
     "text": "读取网格拓扑、部件与骨骼信息。",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "读取贴图通道": {
+    "text": "读取贴图通道",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "调姿态": {
@@ -25918,6 +27354,12 @@
     "text": "调整镜头",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "调整面数预算": {
+    "text": "调整面数预算",
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "调整音效 {name}": {
@@ -26045,6 +27487,12 @@
       "src/commandBus.ts"
     ]
   },
+  "贴图处理顺序": {
+    "text": "贴图处理顺序",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "贴图平铺图，在这里画和在模型上画是同一张": {
     "text": "贴图平铺图，在这里画和在模型上画是同一张",
     "files": [
@@ -26156,6 +27604,13 @@
     ],
     "files": [
       "src/director/SoundFields.tsx"
+    ]
+  },
+  "起伏与消蚀": {
+    "text": "起伏与消蚀",
+    "files": [
+      "src/vfx/PatternReview.tsx",
+      "src/vfxLabels.ts"
     ]
   },
   "起伏高度": {
@@ -26290,6 +27745,18 @@
       "src/vfxLabels.ts"
     ]
   },
+  "跟随最新": {
+    "text": "跟随最新",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
+  "跟随网格顶点": {
+    "text": "跟随网格顶点",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "跟随默认": {
     "text": "跟随默认",
     "files": [
@@ -26331,6 +27798,13 @@
     ],
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "跳到复核片段": {
+    "text": "跳到复核片段",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "跳到开头": {
@@ -26719,6 +28193,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "边界处理": {
+    "text": "边界处理",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "边的弧度": {
     "text": "边的弧度",
     "files": [
@@ -26770,6 +28250,18 @@
   },
   "过渡帧": {
     "text": "过渡帧",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "过渡帧数须为非负整数": {
+    "text": "过渡帧数须为非负整数",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "过渡帧是两段变速后重叠的帧数，同时混合姿势和水平速度。填 0 可直接切换。": {
+    "text": "过渡帧是两段变速后重叠的帧数，同时混合姿势和水平速度。填 0 可直接切换。",
     "files": [
       "src/motion/MotionInspector.tsx"
     ]
@@ -26844,6 +28336,12 @@
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
+  "运行和等待按实际经过时间统计。下方只列已结束且有计时记录的操作，同类重叠只算一次，不同项可能重叠。会话包含传输时间。": {
+    "text": "运行和等待按实际经过时间统计。下方只列已结束且有计时记录的操作，同类重叠只算一次，不同项可能重叠。会话包含传输时间。",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "运行模式": {
     "text": "运行模式",
     "files": [
@@ -26861,7 +28359,8 @@
   "运行记录": {
     "text": "运行记录",
     "files": [
-      "src/workflow/LiveFeed.tsx"
+      "src/workflow/LiveFeed.tsx",
+      "src/workflow/WorkflowStepper.tsx"
     ]
   },
   "运行进度": {
@@ -26882,6 +28381,12 @@
     "text": "近景",
     "files": [
       "src/scene/framings.ts"
+    ]
+  },
+  "返回任务列表": {
+    "text": "返回任务列表",
+    "files": [
+      "src/workflow/WorkflowProgress.tsx"
     ]
   },
   "返回全览": {
@@ -26920,6 +28425,18 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "返回视频": {
+    "text": "返回视频",
+    "files": [
+      "src/workflow/VideoReview.tsx"
+    ]
+  },
+  "还原对齐": {
+    "text": "还原对齐",
+    "files": [
+      "src/shell/ImageCompare.tsx"
+    ]
+  },
   "还在准备": {
     "text": "还在准备",
     "files": [
@@ -26955,16 +28472,6 @@
     "plural": true,
     "files": [
       "src/uivector/UiTexts.tsx"
-    ]
-  },
-  "还有 {n} 项在等你。": {
-    "text": "还有 {n} 项在等你。",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/workflow/StageApprovalBar.tsx"
     ]
   },
   "还有 {n} 项要填": {
@@ -27121,6 +28628,12 @@
     ],
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "这一帧的修改意见": {
+    "text": "这一帧的修改意见",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "这一步和后面的步骤会重跑，前面的结果保留。": {
@@ -27429,6 +28942,12 @@
       "src/workflow/RunControls.tsx"
     ]
   },
+  "这次制作没有保存原速视频": {
+    "text": "这次制作没有保存原速视频",
+    "files": [
+      "src/workflow/FilmHistory.tsx"
+    ]
+  },
   "这次要做什么": {
     "text": "这次要做什么",
     "files": [
@@ -27496,6 +29015,12 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
+  "这版模型交付时各档相对主模型的目标面数比例。": {
+    "text": "这版模型交付时各档相对主模型的目标面数比例。",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "这边没有控件": {
     "text": "这边没有控件",
     "files": [
@@ -27538,7 +29063,7 @@
       "percent"
     ],
     "files": [
-      "src/App.tsx"
+      "src/shell/McpActivity.tsx"
     ]
   },
   "进度条": {
@@ -27777,6 +29302,12 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
+  "选中的模型只能用于新建特效，请移除模型或切换到新建": {
+    "text": "选中的模型只能用于新建特效，请移除模型或切换到新建",
+    "files": [
+      "src/WorkshopComposer.tsx"
+    ]
+  },
   "选中轨道 {name}": {
     "text": "选中轨道 {name}",
     "params": [
@@ -27828,6 +29359,12 @@
       "src/uivector/DeliverDialog.tsx"
     ]
   },
+  "选好骨骼后才会更改绑定": {
+    "text": "选好骨骼后才会更改绑定",
+    "files": [
+      "src/director/BoneBinding.tsx"
+    ]
+  },
   "选择 {engine} 工程目录": {
     "text": "选择 {engine} 工程目录",
     "params": [
@@ -27864,6 +29401,12 @@
       "src/director/SetFields.tsx"
     ]
   },
+  "选择导出版本": {
+    "text": "选择导出版本",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "选择工作流": {
     "text": "选择工作流",
     "files": [
@@ -27880,6 +29423,12 @@
     "text": "选择或生成模型后，这里显示部件、交付检查与版本。",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "选择批注对象": {
+    "text": "选择批注对象",
+    "files": [
+      "src/workflow/VideoReview.tsx"
     ]
   },
   "选择接收项目…": {
@@ -27915,6 +29464,12 @@
     "text": "选择模型后可在此查看版本历史。",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "选择片段": {
+    "text": "选择片段",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "选择用途…": {
@@ -27968,6 +29523,12 @@
   },
   "透光": {
     "text": "透光",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "透明通道": {
+    "text": "透明通道",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -28066,6 +29627,12 @@
     ],
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "速度须大于 0": {
+    "text": "速度须大于 0",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "造型 {shape}　表面 {surface}　干净 {clean}（满分 10）": {
@@ -28407,6 +29974,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "重复平铺": {
+    "text": "重复平铺",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "重复排列": {
     "text": "重复排列",
     "files": [
@@ -28415,6 +29988,12 @@
   },
   "重复排布": {
     "text": "重复排布",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "重复次数": {
+    "text": "重复次数",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -28506,6 +30085,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "重新测量时使用涂改后的蒙版，框外的笔画也会生效。": {
+    "text": "重新测量时使用涂改后的蒙版，框外的笔画也会生效。",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
   "重新登录": {
     "text": "重新登录",
     "files": [
@@ -28517,6 +30102,12 @@
     "text": "重新获取验证码",
     "files": [
       "src/settings/AccountPane.tsx"
+    ]
+  },
+  "重映射": {
+    "text": "重映射",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "重画": {
@@ -28577,13 +30168,16 @@
       "src/ModelPresets.tsx",
       "src/SfxStudio.tsx",
       "src/StudioAgentDrawer.tsx",
+      "src/director/BoneBinding.tsx",
       "src/director/DirectorStage.tsx",
       "src/director/SoundFields.tsx",
       "src/model/Composer.tsx",
       "src/model/ConceptDraftCard.tsx",
+      "src/motion/MotionInspector.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/DropsPane.tsx",
       "src/settings/LimitsPane.tsx",
+      "src/vfx/LibraryPreview.tsx",
       "src/viewport/stageContent.ts",
       "src/workflow/PartActions.tsx",
       "src/workflow/RecoverBar.tsx",
@@ -28609,6 +30203,12 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
+  "重试执行": {
+    "text": "重试执行",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "量出": {
     "text": "量出",
     "files": [
@@ -28619,7 +30219,14 @@
     "text": "金属度",
     "files": [
       "src/model/FinishChanges.tsx",
+      "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
+      "src/vfxLabels.ts"
+    ]
+  },
+  "金属度倍率": {
+    "text": "金属度倍率",
+    "files": [
       "src/vfxLabels.ts"
     ]
   },
@@ -28774,6 +30381,18 @@
       "src/scene/shots.ts"
     ]
   },
+  "镜头校准前": {
+    "text": "镜头校准前",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
+  "镜头校准后": {
+    "text": "镜头校准后",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
   "镜头算不出来，画面还是上一次的：{reason}": {
     "text": "镜头算不出来，画面还是上一次的：{reason}",
     "params": [
@@ -28819,6 +30438,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "长方体轮廓": {
+    "text": "长方体轮廓",
+    "files": [
+      "src/model/OutlineReview.tsx"
+    ]
+  },
   "长短差异": {
     "text": "长短差异",
     "files": [
@@ -28833,6 +30458,12 @@
   },
   "闪烁频率": {
     "text": "闪烁频率",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "闭合截面": {
+    "text": "闭合截面",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -29008,6 +30639,12 @@
     "text": "随机种子",
     "files": [
       "src/scene/setLabels.ts",
+      "src/vfxLabels.ts"
+    ]
+  },
+  "随贴图变化的材质": {
+    "text": "随贴图变化的材质",
+    "files": [
       "src/vfxLabels.ts"
     ]
   },
@@ -29574,6 +31211,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "顶点编号": {
+    "text": "顶点编号",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "顶视": {
     "text": "顶视",
     "files": [
@@ -29590,6 +31233,7 @@
   "项目": {
     "text": "项目",
     "files": [
+      "src/AssetLibrary.tsx",
       "src/settings/ProjectsPane.tsx",
       "src/settings/SettingsWindow.tsx"
     ]
@@ -29642,7 +31286,7 @@
     "files": [
       "src/Master3DStudioPanel.tsx",
       "src/ModelStudio.tsx",
-      "src/VfxComposer.tsx"
+      "src/vfx/InspectionControls.tsx"
     ]
   },
   "预览播放次数": {
@@ -29667,6 +31311,12 @@
     "text": "预览角色",
     "files": [
       "src/motion/MotionStage.tsx"
+    ]
+  },
+  "预览进度": {
+    "text": "预览进度",
+    "files": [
+      "src/vfx/ReviewStage.tsx"
     ]
   },
   "预览锚点": {
@@ -29731,9 +31381,11 @@
     "files": [
       "src/Inspector.tsx",
       "src/model/FinishChanges.tsx",
+      "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
       "src/uivector/UiStyles.tsx",
       "src/uivector/labels.ts",
+      "src/vfx/PatternReview.tsx",
       "src/vfxLabels.ts"
     ]
   },
@@ -29753,6 +31405,12 @@
     "text": "颜色反差",
     "files": [
       "src/scene/setLabels.ts"
+    ]
+  },
+  "颜色通道": {
+    "text": "颜色通道",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "颜色随": {
@@ -29776,6 +31434,17 @@
   "首尾无缝循环": {
     "text": "首尾无缝循环",
     "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "首帧后只有 {n} 帧可用于循环过渡": {
+    "text": "首帧后只有 {n} 帧可用于循环过渡",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/DopeSheet.tsx",
       "src/motion/MotionInspector.tsx"
     ]
   },
@@ -29952,12 +31621,6 @@
     "files": [
       "src/model/ModelInspector.tsx",
       "src/workflow/ModelQuality.tsx"
-    ]
-  },
-  "高模母版文件为空": {
-    "text": "高模母版文件为空",
-    "files": [
-      "src/coreApi.ts"
     ]
   },
   "高角度": {

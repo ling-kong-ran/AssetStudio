@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from core_daemon import material_process
-from material_fixtures import build_fixture_part, build_synthetic_bakes, layer
+from material_fixtures import build_fixture_part, build_synthetic_bakes, layer, with_tagged_point
 import studio_materials
 
 BROWN = ["#9b6b43", "#6e4628", "#b98a5f"]
@@ -18,7 +18,7 @@ ORANGE = ["#c67025", "#7c4115", "#df8c3d"]
 
 def _render(part: dict, bakes: dict | None = None) -> np.ndarray:
     """Unlit colour of a part as an upright image: v grows upwards in the bakes, rows go down in an image."""
-    bakes = bakes or build_synthetic_bakes(128, "cube")
+    bakes = with_tagged_point(bakes or build_synthetic_bakes(128, "cube"), "ice", [2., 0., 0.])
     maps = studio_materials.generate_maps(bakes, {bakes["part_names"][0]: part})
     return np.uint8(np.rint(maps["base_color_srgb"] * 255.0))[::-1]
 

@@ -15,7 +15,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
 from ...store import Problem
-from . import blockout, reference_fit as rf
+from . import blockout, outline_review, reference_fit as rf
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ def measure(state, image):
             or camera.get("ambiguous") or camera.get("roll") or not blockout.concept_projection(camera)):
         return {}
     try:
-        ref = rf.Reference.load(Path(state["conceptPath"]), 384)
+        ref = rf.Reference.load(outline_review.measured_reference(state), 384)
         w, h = camera["image"]["aspect"]
         if abs(h / w - ref.aspect) > max(.012, 1.5 / w):
             return {}

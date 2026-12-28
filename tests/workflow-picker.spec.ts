@@ -97,6 +97,43 @@ async function openChart(page: Page) {
 }
 const tab = (page: Page, name: RegExp) => chart(page).getByRole("navigation", { name: "这个工坊的工作流" }).getByRole("button", { name });
 
+test("上次完成后，进度条保留记录，托管设置用于下次发送并等待保存", async ({page}) => {
+  const fake = new Fake(STANDARD);
+  fake.defaults.mode = "key";
+  fake.runs = [fake.run("saved", "vfx.standard", {status: "completed", passed: true})];
+  await open(page, fake, "特效工坊");
+  const auto = bar(page).getByLabel("无人托管", {exact: true});
+  await expect(bar(page).getByText("下次运行", {exact: false})).toBeVisible();
+  await expect(auto).not.toBeChecked();
+  await expect(bar(page).getByRole("button", {name: "关闭进度条"})).toBeVisible();
+  let release!: () => void;
+  const saved = new Promise<void>(resolve => {release = resolve;});
+  const changes: string[] = [];
+  await page.route("**/workflow/defaults", async route => {
+    if (route.request().method() === "PUT") {
+      changes.push("save");
+      await saved;
+    }
+    await route.fallback();
+  });
+  page.on("request", req => {
+    if (req.url().endsWith("/workflow/runs/saved/policy")) changes.push("history");
+    if (req.url().endsWith("/workflow/runs") && req.method() === "POST")
+      changes.push("start-" + fake.defaults.workflows["vfx.standard"]);
+  });
+  const box = page.getByRole("textbox", { name: "特效 AI 指令栏" });
+  await box.fill("新建一次");
+  await auto.click({force: true});
+  await expect.poll(() => changes).toEqual(["save"]);
+  await box.press("Enter");
+  expect(fake.started).toHaveLength(0);
+  release();
+  await expect.poll(() => fake.started.length).toBe(1);
+  expect(changes).toEqual(["save", "start-auto"]);
+  await expect(auto).toBeChecked();
+  await expect(bar(page).getByText("下次运行", {exact: false})).toHaveCount(0);
+});
+
 test("没有运行时，步骤条和流程图显示将要用的工作流；停在哪一步可以先设好，开始后同一张图变成进度", async ({ page }) => {
   const own = { id: "vfx.standard", domain: "vfx", label: "自带的", summary: "一格一格地画",
     stages: [{ id: "a", label: "设计" }, { id: "b", label: "检查" }, { id: "c", label: "交付" }], keyStops: ["look"], everyStops: ["look", "draw"],

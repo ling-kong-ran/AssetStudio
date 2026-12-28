@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import json
-import threading
-from collections import OrderedDict
 from hashlib import sha256
 
 import numpy as np
 
+from ...memory_cache import MemoryCache
 from ...solid_model import construct
 
-_MAX_BYTES = 96 * 1024 * 1024
-_cache = OrderedDict()
-_lock = threading.RLock()
-_allocated = 0
+_cache = MemoryCache(96 * 1024 * 1024)
 
 
 def key_for(solids, size, level, resolutions, high, construction_version=2, game_sampling=0):
@@ -33,12 +29,10 @@ def key_for(solids, size, level, resolutions, high, construction_version=2, game
 def geometry(
     solids, size, *, simplify=0, resolutions=None, high_poly=False, construction_version=2, game_sampling=0
 ):
-    global _allocated
     key = key_for(solids, size, simplify, resolutions, high_poly, construction_version, game_sampling)
-    with _lock:
-        if key in _cache:
-            _cache.move_to_end(key)
-            return _cache[key][0]
+    cached = _cache.get(key)
+    if cached is not None:
+        return cached
     shells = tuple(
         construct(
             solids,
@@ -56,13 +50,7 @@ def geometry(
         for array in (s.points, s.faces, s.charts):
             array.setflags(write=False)
             cost += array.nbytes
-    with _lock:
-        if key not in _cache and cost <= _MAX_BYTES:
-            while _cache and _allocated + cost > _MAX_BYTES:
-                _, (_, old) = _cache.popitem(last=False)
-                _allocated -= old
-            _cache[key] = (shells, cost)
-            _allocated += cost
+    _cache.put(key, shells, size=cost)
     return shells
 
 

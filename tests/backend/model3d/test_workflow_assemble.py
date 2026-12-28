@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from _workflow_model3d_helpers import assert_shown, given_pictures, install_cli, run_context
+from _workflow_model3d_helpers import apertured_mesh, assert_shown, given_pictures, install_cli, measured_drawings, run_context
 from core_daemon import ai
 from core_daemon.ai import programs
 from core_daemon.motion_edit import _load_glb
@@ -205,14 +205,16 @@ GOOD = {"parts": {"wall": {"seen": 1, "note": "ok"}, "skirt": {"seen": 1, "note"
         "missing": [], "issues": []}
 
 
-def test_placement_only_reuses_models_rechecks_interfaces_and_moves_pivots(tmp_path, store, monkeypatch):
-    state = review_state(tmp_path, targetLength=5., inputKind="concept")
+@pytest.mark.parametrize("source", ["concept", "text"])
+def test_placement_only_reuses_models_rechecks_interfaces_and_moves_pivots(tmp_path, store, monkeypatch, source):
+    state = review_state(tmp_path, targetLength=5., inputKind=source, prompt="Match the seam on the hidden side.")
     state["components"]["skirt"]["joint"] = {"origin": [0., .2, 0.]}
     raw = {**GOOD, "issues": [{"componentId": "skirt", "what": "floating", "from": "placement"}],
            "changes": [{"id": "skirt", "centerYUp": [0., .05, 0.]}]}
-    install_cli(monkeypatch, [write_result(raw)])
+    reviewer = install_cli(monkeypatch, [write_result(raw)])
     with run_context(store):
         state.update(assemble.highpoly(state))
+        assert state["prompt"] in reviewer.calls[0]["instruction"]
         decision = assemble.judge_highpoly(state)
         update = assemble.apply_highpoly(state, decision)
     assert update["rebuild"] == [] and update["reviewRound"] == 1
@@ -272,6 +274,16 @@ def test_the_reviewer_of_the_whole_sees_what_the_person_gave_besides(tmp_path, s
     assert len(fake.calls) == 2
     for call in fake.calls:  # also when its first answer goes back
         assert_shown(call, given)
+
+
+def test_assembly_review_explains_only_bound_reference_conflicts_without_assuming_a_mesh_fault(tmp_path, store, monkeypatch):
+    sheet = measured_drawings(tmp_path, "wall", apertured_mesh(tmp_path), other_mesh=apertured_mesh(tmp_path, False))
+    fake = install_cli(monkeypatch, [write_result(GOOD)])
+    with run_context(store):
+        out = assemble.highpoly(review_state(tmp_path, sheets={"wall": sheet, "retired": sheet}))
+    text = fake.calls[0]["instruction"]
+    assert '"wall": {"front/back"' in text and '"enclosedIoU": 0.0' in text and "retired" not in text
+    assert "between the references" in text and out["verdict"]["accept"]
 
 
 def test_restoring_best_assembly_restores_its_artifacts_and_interfaces(tmp_path, store, monkeypatch):
@@ -375,6 +387,73 @@ def test_what_a_person_circles_on_the_model_reaches_whoever_builds_the_part_agai
     for other in ({"action": "approve"}, {"action": "revise", "formValues": {"restore": {}}}):
         with pytest.raises(Problem, match="圈出的画面"):
             assemble.validate_highpoly({**other, "viewportSnips": views}, state)
+
+
+def test_turntable_notes_follow_the_chosen_part_and_the_exact_previous_version(store, tmp_path):
+    import numpy as np
+    from core_daemon.vfx import film
+    from core_daemon.workflow.model3d import plan, surface
+
+    state = state_of(tmp_path, {"wall": WALL, "skirt": skirt(*SUNK)}, assetType="rigid_assembly")
+    with run_context(store, mode="manual") as ctx:
+        state.update(assemble.join(state))
+        state.update(assemble.render(state))
+        # The person still gets all frames when the AI accepts no media.
+        seen = assemble._turntable(ctx, state, {})
+        assert seen["decision"] == "skipped"
+        assert assemble._turntable(ctx, state, {}) == seen
+        state["verdict"] = {**verdict(9, []), "mediaReview": seen}
+        shown = assemble.review_highpoly(state)["data"]
+        assert shown["clip"]["version"] == 1 and shown["previousClip"] is None
+        assert shown["frameTargets"] == [{"id": "wall", "label": "wall"}, {"id": "skirt", "label": "ice skirt · skirt"}]
+        assert shown["frames"] == [0, 15, 30, 45]
+        screen = ctx.run_dir / shown["clip"]["src"]
+        marks = [{"frame": 0, "target": "skirt", "note": "不要改颜色"},
+                 {"frame": 15, "target": "wall", "note": "leave size unchanged"}]
+        answer = {"action": "revise", "formValues": {"frameNotes": marks}}
+        assemble.validate_highpoly(answer, state)
+        update = assemble.apply_highpoly(state, answer)
+        assert update["rebuild"] == ["skirt", "wall"]
+        parts = {j["key"]: j["input"] for j in plan.part_children({**state, **update})}
+        expected = film.picked(screen, [0, 15])
+        for this, other in (marks, marks[::-1]):
+            part = parts[this["target"]]
+            assert this["note"] in part["request"] and other["note"] not in part["request"]
+            only = f"orbit_{this['frame']}.png"
+            assert list(part["orbitPictures"]) == [only] and only in part["request"]
+            files = {}
+            assert only in surface.add_faulty(part, files)
+            with Image.open(files[only]) as picture:
+                np.testing.assert_array_equal(picture, expected[this["frame"]])
+        assert not np.array_equal(expected[0], expected[15])
+        after = assemble.review_highpoly({**state, **update})["data"]
+        assert after["previousClip"] == seen["clip"] and after["frameNotes"] == marks
+        # A later answer without notes must not send old frames on a new assignment.
+        later = assemble.apply_highpoly({**state, **update}, {"action": "revise", "selectedParts": ["skirt"], "note": "new"})
+        job, = plan.part_children({**state, **update, **later})
+        assert "orbitPictures" not in job["input"] and job["input"]["request"] == "new"
+        wrong = {**state, "assembly": {**state["assembly"], "glbPath": state["built"]["wall"]["glbPath"]}}
+        with pytest.raises(Problem, match="模型已变更"):
+            assemble.apply_highpoly(wrong, answer)
+        screen.write_bytes(b"replaced")
+        with pytest.raises(Problem, match="审片文件已变更"):
+            assemble.apply_highpoly(state, answer)
+
+
+@pytest.mark.parametrize("row", [
+    {"frame": 0, "note": "no target"}, {"frame": 0, "note": "unknown", "target": "not_in_this_version"},
+    {"frame": 0, "note": "removed", "target": "skirt"}, {"frame": 60, "note": "past end", "target": "wall"},
+])
+def test_bad_orbit_notes_never_trigger_an_unrelated_rework(tmp_path, row):
+    state = review_state(tmp_path, order=["wall"], verdict={"mediaReview": {"clip": {"src": "x.webm", "count": 60}}})
+    with pytest.raises(Problem) as error:
+        assemble.validate_highpoly({"action": "revise", "formValues": {"frameNotes": [row]}}, state)
+    assert error.value.status == 422
+    valid = {"frameNotes": [{"frame": 0, "target": "wall", "note": "something"}]}
+    with pytest.raises(Problem, match="视频批注"):
+        assemble.validate_highpoly({"action": "revise", "formValues": valid}, {**state, "verdict": {}})
+    with pytest.raises(Problem, match="单独提交"):
+        assemble.validate_highpoly({"action": "revise", "formValues": {**valid, "restore": {}}}, state)
 
 
 def test_exhausted_rework_keeps_the_best_assembly_marks_failed_and_writes_doubts(tmp_path, store):

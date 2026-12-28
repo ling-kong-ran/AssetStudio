@@ -33,14 +33,31 @@ class Binding:
     run_id: str
     node_id: Callable[[], str]
     stop: threading.Event | None = None
-    log: Callable[[str], None] | None = None
+    log: Callable[..., None] | None = None
+    emit: Callable[[str, dict[str, Any]], None] | None = None
+
+
+@contextlib.contextmanager
+def span(activity: str) -> Iterator[None]:
+    """One measured operation. Intervals can nest or overlap across workers. Do not log prompts or file names."""
+    owner = _binding.get()
+    if not owner or not owner.emit:
+        yield
+        return
+    started, clock = time.time(), time.monotonic()
+    finished = False
+    try:
+        yield
+        finished = True
+    finally:
+        owner.emit("activity", {"activity": activity, "start": started, "seconds": time.monotonic() - clock, "ok": finished})
 
 
 @contextlib.contextmanager
 def bind(records: Any, run_id: str, node_id: Callable[[], str], *, stop: threading.Event | None = None,
-         log: Callable[[str], None] | None = None) -> Iterator[None]:
+         log: Callable[..., None] | None = None, emit: Callable[[str, dict[str, Any]], None] | None = None) -> Iterator[None]:
     """Everything called in here belongs to the run `run_id`. A new thread does not, unless it is started with `copy_context()`."""
-    token = _binding.set(Binding(records, run_id, node_id, stop, log))
+    token = _binding.set(Binding(records, run_id, node_id, stop, log, emit))
     try:
         yield
     finally:
@@ -54,7 +71,7 @@ def recorded(records: Any) -> Iterator[None]:
     if binding.records is not None:
         yield
         return
-    with bind(records, binding.run_id, binding.node_id, stop=binding.stop, log=binding.log):
+    with bind(records, binding.run_id, binding.node_id, stop=binding.stop, log=binding.log, emit=binding.emit):
         yield
 
 
@@ -67,7 +84,7 @@ def session(folder: Path, stop: threading.Event) -> Iterator[None]:
     """An agent program works in `folder` in here. Its tools run in our service and not in the program, so ending that does not end
     them: what they start belongs to the run this is called for, and `stop` ends it."""
     key, owner = str(Path(folder).resolve()), _binding.get() or Binding(None, "", lambda: "")
-    _sessions[key] = Binding(owner.records, owner.run_id, owner.node_id, stop, owner.log)
+    _sessions[key] = Binding(owner.records, owner.run_id, owner.node_id, stop, owner.log, owner.emit)
     try:
         yield
     finally:
@@ -131,11 +148,14 @@ def turn(lock: Any) -> Iterator[None]:
         lock.release()
 
 
-def log(text: str) -> None:
-    """A line in the log of the run this is called for. Nothing outside of a run."""
+def log(text: str, *, picture: Path | None = None) -> None:
+    """A line and optionally a finished picture from a tool of this run. Nothing outside of a run."""
     binding = _binding.get()
     if binding and binding.log:
-        binding.log(text)
+        if picture is not None:
+            binding.log(text, picture=picture)
+        else:
+            binding.log(text)
 
 
 def creation_time(pid: int) -> float | None:

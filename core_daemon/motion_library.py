@@ -1,4 +1,4 @@
-"""Motion presets, bundled and from the cloud catalogue (Quaternius CC0 52-bone clips), mocap importer, layered blending and
+"""Motion presets, bundled and from the cloud catalogue, mocap importer, layered blending and
 multi-clip packer. Presets are decrypted in memory by preset_store and never written to disk as presets."""
 from __future__ import annotations
 
@@ -52,6 +52,35 @@ def with_hands(source: motion_edit.GlbBytes, left: str | None, right: str | None
     return motion_edit.apply_hand_pose_to_glb(source, left, right, skeleton_standard=skeleton_standard)
 
 
+def _bundled_design(preset: dict[str, Any], source: bytes) -> dict[str, Any] | None:
+    """Only an explicit, self-contained design shipped with the preset can become its editable source.
+
+    The design stays in the catalogue, outside the GLB. Otherwise subsequent edits to its animation tracks
+    could leave an outdated design in the file and undo those edits when it is used again.
+    """
+    if not preset.get("bundled"):
+        return None
+    meta = preset_store.bundled("motion")[preset["assetId"]]["meta"]
+    if "motionDesign" not in meta:
+        return None
+    from .motion_design import rig, schema
+    from .motion_design.solve import solve
+
+    design = meta["motionDesign"]
+    wrong = schema.problems(design, {})
+    if wrong:
+        raise Problem(422, tr("动作方案不符合格式：{problem}", problem="；".join(map(str, wrong))), code="MOTION_DESIGN")
+    if preset["skeletonStandard"] != rig.STANDARD or preset["loop"] != design["loop"]:
+        raise Problem(422, tr("内置动作的骨架标准或循环设置与设计不一致"))
+    expected, actual = solve(design, {}).motion, rig.read_clip(source)
+    # Compare positions in metres and rotations modulo the sign of the quaternion. The GLB uses 32-bit floats.
+    if (actual.frames != expected.frames or not np.allclose(actual.hips, expected.hips, rtol=1e-6, atol=1e-5)
+            or any(not np.allclose(actual.ground[side], level, rtol=1e-6, atol=1e-5) for side, level in expected.ground.items())
+            or any(np.any(rig.angle(actual.turn(joint), expected.turn(joint)) > 0.01) for joint in rig.NAMES)):
+        raise Problem(422, tr("内置动作的轨迹或姿势与设计不一致"))
+    return design
+
+
 def generate_preset_motion(
     store: Store,
     preset_id: str,
@@ -68,12 +97,31 @@ def generate_preset_motion(
         eff_l = motion_edit.validate_hand_pose(left_hand_pose, "left_hand_pose")
     if right_hand_pose is not None:
         eff_r = motion_edit.validate_hand_pose(right_hand_pose, "right_hand_pose")
-    loop_frames = 6 if preset["loop"] else 0
     is_paid = preset_store.is_paid_tier(preset.get("tier"))
     origins = store.combined_origin_presets(target_model_id, extra=[preset["assetId"]] if is_paid else None)
     source = prepared_clip(preset_id)
+    design = _bundled_design(preset, source)
     src_std = preset.get("skeletonStandard")
     mot_cat = preset.get("motionCategory")
+    unmodified = not eff_l and not eff_r
+    op_doc = {
+        "kind": "cc0_preset" if design is None else "motion_preset",
+        "loop": preset["loop"],
+        "presetId": preset_id,
+        "sourceClip": preset["sourceClip"],
+        "license": preset["license"],
+        "leftHandPose": eff_l,
+        "rightHandPose": eff_r,
+    }
+    if target_model_id:
+        # Only the first animation is ours. Keep any loop marks from the target's other clips.
+        op_doc.update(kind="preset_retarget", clipLoops={}, alignRestPose=True, groundFeet=True, antiClip=bool(anti_clip))
+    # Reopening through make.build must reproduce this exact pose, including the target's collision pass.
+    # Hand replacements and a disabled collision pass are edits outside the saved design.
+    if design is not None and unmodified and (not target_model_id or anti_clip):
+        from .motion_design import make
+        op_doc.update(make.operation(design, {}, prompt="", title=preset["name"],
+                                     **({"modelId": target_model_id} if target_model_id else {})))
     if target_model_id:
         target_meta = store.asset(target_model_id)
         with store.open_asset_path(target_model_id) as target_path:
@@ -82,7 +130,7 @@ def generate_preset_motion(
                 target_path,
                 align_rest_pose=True,
                 ground_feet=True,
-                loop_blend_frames=loop_frames,
+                source_loop=preset["loop"],
                 left_hand_pose=eff_l,
                 right_hand_pose=eff_r,
                 anti_clip=anti_clip,
@@ -96,18 +144,7 @@ def generate_preset_motion(
             f"{stem}_{preset['name']}.glb",
             source="motion",
             parent_id=target_model_id,
-            operation={
-                "kind": "preset_retarget",
-                "loop": preset["loop"],
-                "presetId": preset_id,
-                "sourceClip": preset["sourceClip"],
-                "license": preset["license"],
-                "alignRestPose": True,
-                "groundFeet": True,
-                "leftHandPose": eff_l,
-                "rightHandPose": eff_r,
-                "antiClip": bool(anti_clip),
-            },
+            operation=op_doc,
             category="character_anim",
             tags=list(dict.fromkeys(preset["tags"] + ["已重定向"])),
             origin_presets=origins or None,
@@ -117,17 +154,7 @@ def generate_preset_motion(
         motion_doc.copy_rig_profile(store, target_model_id, archived["id"])
         return {"ok": True, "asset": archived, "presetId": preset_id}
 
-    unmodified = not eff_l and not eff_r
     posed = with_hands(source, eff_l, eff_r, src_std)
-    op_doc = {
-        "kind": "cc0_preset",
-        "loop": preset["loop"],
-        "presetId": preset_id,
-        "sourceClip": preset["sourceClip"],
-        "license": preset["license"],
-        "leftHandPose": eff_l,
-        "rightHandPose": eff_r,
-    }
     if is_paid and unmodified:
         archived = store.add_protected_preset_ref(
             preset["assetId"],
@@ -363,20 +390,9 @@ def blend_motion_layers(
     # clip_index selects the destination. The overlay asset supplies its first clip.
     base_anim = motion_edit._select_animation(base_doc.gltf, clip_index)
     ov_anim = motion_edit._select_animation(ov_doc.gltf, 0)
-    base_animated = {
-        ch["target"]["node"]
-        for ch in base_anim.get("channels", [])
-        if isinstance(ch.get("target"), dict) and "node" in ch["target"]
-    }
-    ov_animated = {
-        ch["target"]["node"]
-        for ch in ov_anim.get("channels", [])
-        if isinstance(ch.get("target"), dict) and "node" in ch["target"]
-    }
     base_map = motion_edit.resolve_rig_map(
         base_doc.gltf,
         candidate_nodes=list(range(len(base_doc.gltf.get("nodes", [])))),
-        preferred_nodes=base_animated,
         store=store,
         asset_id=base_asset_id,
         allow_empty=False,
@@ -384,7 +400,6 @@ def blend_motion_layers(
     overlay_map = motion_edit.resolve_rig_map(
         ov_doc.gltf,
         candidate_nodes=list(range(len(ov_doc.gltf.get("nodes", [])))),
-        preferred_nodes=ov_animated,
         store=store,
         asset_id=overlay_asset_id,
         allow_empty=False,
@@ -529,7 +544,8 @@ def pack_clips_into_glb(
                 source_asset_id = str(spec["assetId"])
                 origins.update(store.origin_presets(source_asset_id))
                 src_p = motion_edit.GlbBytes(store.read_asset_bytes(source_asset_id), source_asset_id)
-                clip_loops.update({clip_name: loop for loop in motion_doc.inherited_loop(store, source_asset_id).values()})
+                if (mark := motion_doc.asset_loop(store, source_asset_id)) is not None:
+                    clip_loops[clip_name] = mark
             else:
                 raise AssertionError("check_clips asks for one of the two")
             if role:
@@ -539,8 +555,8 @@ def pack_clips_into_glb(
                 rig_path,
                 align_rest_pose=True,
                 ground_feet=True,
-                # Only the end of a motion that repeats is led back to its start.
-                loop_blend_frames=6 if clip_loops.get(clip_name) else 0,
+                # Packing carries playback marks, without editing the final poses.
+                source_loop=clip_loops.get(clip_name),
                 left_hand_pose=left_hp,
                 right_hand_pose=right_hp,
                 anti_clip=True,
@@ -554,42 +570,9 @@ def pack_clips_into_glb(
                 retargeted_bytes, state, notes = character_set.fit_clip(retargeted_bytes, spec, store=store, rig_id=rig_asset_id)
                 states.append(state)
                 warnings += notes
-            r_doc = motion_edit._load_glb(retargeted_bytes)
-            if not r_doc.gltf.get("animations"):
-                raise Problem(
-                    422,
-                    tr("动作片段 {clip} 不包含有效动画通道", clip=clip_name),
-                    code="EMPTY_MOTION_CLIP",
-                    extra={"clipName": clip_name, "index": idx},
-                )
-            r_anim = r_doc.gltf["animations"][0]
-            new_samplers = []
-            new_channels = []
-            for ch in r_anim.get("channels", []):
-                samp = r_anim["samplers"][ch["sampler"]]
-                t_arr = motion_edit._read_accessor(r_doc, samp["input"]).reshape(-1).astype(np.float32)
-                raw_out = motion_edit._read_accessor(r_doc, samp["output"])
-                out_acc_meta = r_doc.gltf["accessors"][samp["output"]]
-                acc_type = out_acc_meta["type"]
-                in_acc = motion_edit._append_float32_accessor(out_doc, t_arr, "SCALAR")
-                out_acc = motion_edit._append_float32_accessor(out_doc, raw_out.astype(np.float32), acc_type)
-                s_idx = len(new_samplers)
-                new_samplers.append({"input": in_acc, "output": out_acc, "interpolation": samp.get("interpolation", "LINEAR")})
-                new_channels.append({"sampler": s_idx, "target": ch["target"]})
-            if not new_channels:
-                raise Problem(
-                    422,
-                    tr("动作片段 {clip} 不包含有效动画通道", clip=clip_name),
-                    code="EMPTY_MOTION_CLIP",
-                    extra={"clipName": clip_name, "index": idx},
-                )
-            out_doc.gltf["animations"].append({
-                "name": clip_name,
-                "samplers": new_samplers,
-                "channels": new_channels,
-            })
+            packed = motion_edit.append_clip(out_doc, motion_edit._load_glb(retargeted_bytes), clip_index=0, name=clip_name)
             if state:
-                character_set.mark(out_doc.gltf["animations"][-1], state)
+                character_set.mark(packed, state)
             packed_names.append(clip_name)
     character_set.check_speeds(states)
 

@@ -392,7 +392,7 @@ export default function McpPane({
               <SettingsRow label={t("本次会话调用")}>
                 <span className="num">{formatNumber(totalCalls)}</span>
               </SettingsRow>
-              <SettingsRow label={t("实时直播条")} help={t("有 Agent 调用 MCP 时，在窗口右上角显示它正在做什么。")}>
+              <SettingsRow label={t("实时直播条")} help={t("有 Agent 调用 MCP 时，底部状态栏会显示当前活动，点开可看详情。")}>
                 <label className="check-row">
                   <input type="checkbox" checked={liveBar} onChange={(e) => setMcpLiveBar(e.target.checked)} />
                   <span className="sw" aria-hidden="true" />

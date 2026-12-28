@@ -361,14 +361,87 @@ def _fillet_path(path, direction, length, radius, clearance, closed, high, level
     return positions, delta / lengths[:, None], lengths
 
 
-def sweep(args, size, opt, idx, high, level, *, close_loops=False):
-    """Mitred parallel-transport sweep. Reuses one closed profile and one UV seam."""
+def _mitres(path, direction, length, section, closed):
+    if closed:
+        return _loop_sections(path, direction, length, section)
+    rings = [path[0] + section]
+    for p, a, b in zip(path[1:-1], direction[:-1], direction[1:]):
+        mid = a + b
+        if mid @ a < 0.04:
+            raise ValueError("sweep doubles back")
+        mitre = section - np.outer(section @ mid / (mid @ a), a)
+        rings.append(p + mitre)
+        section = mitre - np.outer(mitre @ b, b)
+    rings.append(path[-1] + section)
+    return rings
+
+
+def _sweep_keys(opt, closed):
+    rows = opt["sections"]
+    if not isinstance(rows, list) or len(rows) < 2:
+        raise ValueError("sweep sections must cover both ends: [distance%,width%,depth%,roll] from 0 to 100")
+    if opt.get("interpolate", "linear") not in ("linear", "smooth"):
+        raise ValueError("interpolate must be linear or smooth")
+    keys = np.array([sm._vec(row, 4, "sweep section [distance%,width%,depth%,roll]") for row in rows])
+    if keys[0, 0] != 0 or keys[-1, 0] != 100 or (np.diff(keys[:, 0]) <= 0).any():
+        raise ValueError("sweep section distances must increase from 0 to 100 to cover the path")
+    if (keys[:, 1:3] <= 0).any():
+        raise ValueError("sweep section width and depth must be positive to enclose an area")
+    if closed:
+        turns = (keys[-1, 3] - keys[0, 3]) / 360
+        if not np.array_equal(keys[0, 1:3], keys[-1, 1:3]) or abs(turns - round(turns)) > 1.e-12:
+            raise ValueError("a welded loop needs equal first and last dimensions and rolls differing by whole turns")
+    return keys
+
+
+def _vary_sweep(path, direction, length, basis, polygon, closed, keys, smooth, high, level):
+    """Insert section keys and intermediate turns without moving a path corner.
+
+    Transport the two axes instead of a fixed perimeter. Projecting a new
+    section onto planes perpendicular to a span can cut through the previous
+    mitre. Carry the mitres' axial shear along that span as well.
+    """
+    from .loft_sections import sample
+    from .sweep import profiles
+
+    knots = np.r_[0., np.cumsum(length)]
+    knots = knots / knots[-1] * 100
+    # A corner and a key at the same fraction can differ by roundoff.
+    at = keys[:, 0]
+    right = np.searchsorted(knots, at).clip(1, len(knots) - 1)
+    near = np.where(at - knots[right - 1] < knots[right] - at, knots[right - 1], knots[right])
+    at[:] = np.where(np.abs(at - near) < 1.e-11, near, at)
+    if np.any(np.diff(at) <= 0) or np.any(np.diff(knots) <= 0):
+        raise ValueError("sweep sections coincide at this path's precision")
+    samples = sample(keys, smooth=smooth, high=high, simplify=level, sides=len(polygon), stations=knots)
+    stations, width, depth, roll = np.asarray(samples).T
+    span = np.searchsorted(knots, stations, side="right").clip(1, len(knots) - 1) - 1
+    t = ((stations - knots[span]) / np.diff(knots)[span])[:, None]
+    centres = path[span] * (1 - t) + path[span + 1] * t
+    axes = np.asarray(_mitres(path, direction, length, basis, closed)) - path[:, None]
+    frames = axes[span] * (1 - t[:, None]) + axes[span + 1] * t[:, None]
+    if closed:
+        # The residual roll distributed along a spatial loop rotates each
+        # frame. Interpolating two unit vectors shortens both equally.
+        tangents = direction[span, None]
+        axial = (frames * tangents).sum(2, keepdims=True) * tangents
+        flat = frames - axial
+        frames = axial + flat / np.linalg.norm(flat, axis=2, keepdims=True)
+    contours = profiles(polygon, width / 100, depth / 100, roll)
+    rings = centres[:, None] + contours @ frames
+    if closed:
+        rings[-1] = rings[0]
+    return centres, direction[span[:-1]], np.diff(stations) * (length.sum() / 100), rings, contours, stations
+
+
+def sweep(args, size, opt, finish, high, level, *, close_loops=False):
+    """Mitred parallel-transport sweep with a shared UV seam."""
     if len(args) != 3:
         raise ValueError("sweep requires a path, width and depth")
     path, direction, length = _path(args[0], size)
     w, d = [sm._number(x, 1e-6, sm.FAR, "sweep width/depth") * min(size) / 100 for x in args[1:]]
     if set(opt) - {"n", "outline", "cut", "cap", "smooth", "rotate", "detail", "mirror", "array", "radial",
-                   "up", "bendRadius"}:
+                   "up", "bendRadius", "sections", "interpolate", "bands", "facets"}:
         raise ValueError("use a simple sweep section, cap and placement options")
     if sum(k in opt for k in ("cut", "outline", "n")) > 1:
         raise ValueError("use a cut, polygon or circular sweep section")
@@ -388,26 +461,30 @@ def sweep(args, size, opt, idx, high, level, *, close_loops=False):
     if np.linalg.norm(up) < 1.0e-7:
         raise ValueError("sweep up cannot be zero")
     _, v, minus_u = _frame(direction[0], up)
-    section = polygon @ np.stack([-minus_u, v])
+    basis = np.stack([-minus_u, v])
     closed = close_loops and np.array_equal(path[0], path[-1])
+    keys = _sweep_keys(opt, closed) if "sections" in opt else None
     if "bendRadius" in opt:
         radius = sm._number(opt["bendRadius"], 1e-6, sm.FAR, "bendRadius") * min(size) / 100
-        # Use a conservative section radius independent of the number
-        # of polygon sides, so changing LOD can't make a bend invalid.
+        # A uniform section has a known bounding radius. With varying
+        # dimensions, check actual inner-wall clearance on each span below.
         clearance = max(w, d) / 2 if "n" in opt else math.hypot(w, d) / 2
+        if keys is not None:
+            clearance = 0.
         path, direction, length = _fillet_path(path, direction, length, radius, clearance, closed, high, level)
-    if closed:
-        rings = _loop_sections(path, direction, length, section)
+    bands = None
+    if keys is None:
+        rings = _mitres(path, direction, length, polygon @ basis, closed)
+        contours = None
     else:
-        rings = [path[0] + section]
-        for p, a, b in zip(path[1:-1], direction[:-1], direction[1:]):
-            mid = a + b
-            if mid @ a < 0.04:
-                raise ValueError("sweep doubles back")
-            mitre = section - np.outer(section @ mid / (mid @ a), a)
-            rings.append(p + mitre)
-            section = mitre - np.outer(mitre @ b, b)
-        rings.append(path[-1] + section)
+        path, direction, length, rings, contours, stations = _vary_sweep(
+            path, direction, length, basis, polygon, closed, keys, opt.get("interpolate") == "smooth", high, level
+        )
+        if "bands" in opt:
+            # Every source station is a ring, even after rounding or LOD sampling.
+            bands = np.searchsorted(keys[1:-1, 0], (stations[1:] + stations[:-1]) * .5)
+    facets = sm._facet_finishes(opt, polygon, finish)
+    names = []
     edges = np.roll(polygon, -1, 0) - polygon
     u = np.insert(np.cumsum(np.linalg.norm(edges, axis=1)), 0, 0.0)
     t0 = 0.0
@@ -416,6 +493,8 @@ def sweep(args, size, opt, idx, high, level, *, close_loops=False):
     for i, axis in enumerate(direction):
         if np.min((rings[i + 1] - rings[i]) @ axis) < 1.0e-7:
             raise ValueError("sweep mitre exceeds segment length")
+        slot = opt["bands"][bands[i]] if bands is not None else None
+        names.extend([slot] * n if slot is not None else facets)
         g = (rings[i] - path[i]) @ axis + t0
         h = (rings[i + 1] - path[i]) @ axis + t0
         for j in range(n):
@@ -425,21 +504,97 @@ def sweep(args, size, opt, idx, high, level, *, close_loops=False):
         t0 += length[i]
     if closed:
         points = np.vstack(rings[:-1])
-        return points, np.asarray(faces) % len(points), np.asarray(charts), n, len(faces)
+        return points, np.asarray(faces) % len(points), np.asarray(charts), n, tuple(names)
     points = np.vstack(rings)
-    bands = len(faces)
     for i, reverse in ((0, True), (len(rings) - 1, False)):
-        centre = polygon.mean(0)
+        contour = polygon if contours is None else contours[i]
         cap = sm._end_faces(n, i * n, len(points))
         if n != 4:
             points = np.vstack([points, rings[i].mean(0)])
-        uv = np.vstack([polygon, centre])
+        uv = np.vstack([contour, contour.mean(0)])
         for face in cap:
             if reverse:
                 face = [face[0], face[3], face[2], face[1]]
             faces.append(face)
+            names.append(opt.get("cap", finish))
             charts.append(uv[[j - i * n if j < n * len(rings) else n for j in face]])
-    return points, np.asarray(faces), np.asarray(charts), n, bands
+    return points, np.asarray(faces), np.asarray(charts), n, tuple(names)
+
+
+def _profile_splits(walls, others):
+    """Number of strips across a swept face after the assembly's final scale.
+
+    On a bilinear wall the normal before normalisation is m + x*u + y*v.
+    For a strip [x,x+h] the two triangles have these normals at (x+h,0)
+    and (x,1). Their dot product is quadratic in x. Check its minimum
+    before allocating more vertices, including its limit as h goes to zero.
+    """
+    a, b, c, d = walls.transpose(1, 0, 2)
+    right, up, twist = b - a, d - a, c - d - b + a
+    m, u, v = np.cross(right, up), np.cross(right, twist), np.cross(twist, up)
+    square = (u * u).sum(1)
+    middle = np.divide(-((2*m + v) * u).sum(1), 2*square, out=np.zeros_like(square), where=square > 0)
+
+    def regular(step):
+        x = np.clip(middle - step/2, 0, 1-step)
+        if step:
+            x = np.rint(x / step) * step
+        start = m + x[:, None] * u
+        return np.all(((start + step*u) * (start + v)).sum(1) > 0)
+
+    if regular(1) or not regular(0):
+        raise ValueError("folded or zero area quad")
+    divisions = 2
+    while not regular(1 / divisions):
+        divisions *= 2
+        sm.room(others + divisions * len(walls), "this sweep with its twisted walls")
+    return divisions
+
+
+def refine_sweep(shell, points, closed, others):
+    """Insert points on the profile edges without moving any control or seam."""
+    from dataclasses import replace
+
+    n = shell.sides
+    caps = 0 if closed else (2 if n == 4 else n)
+    walls = len(shell.faces) - caps
+    # Work in the authored order, then put mirrored copies back in their winding.
+    order = [0, 1, 2, 3] if shell.faces[0, 1] == 1 else [0, 3, 2, 1]
+    k = _profile_splits(points[shell.faces[:walls, order]], others)
+    width, count = n * k, walls // n + int(not closed)
+    sm.room(others + k * walls + (0 if closed else width), "this sweep with its twisted walls")
+
+    def split(edge):
+        return edge[:, None] + (np.roll(edge, -1, axis=0) - edge)[:, None] * (np.arange(k) / k)[:, None]
+
+    rings = points[:count*n].reshape(count, n, 3)
+    vertices = np.vstack([split(r).reshape(-1, 3) for r in rings])
+    first = np.arange(walls*k)
+    next_ = first + 1 - ((first + 1) % width == 0) * width
+    faces = np.column_stack([first, next_, next_ + width, first + width]) % len(vertices)
+    a, b, c, d = shell.charts[:walls, order].transpose(1, 0, 2)
+    t = np.linspace(0., 1., k + 1)[None, :, None]
+    start = a[:, None] + t * (b-a)[:, None]
+    end = d[:, None] + t * (c-d)[:, None]
+    charts = np.stack([start[:, :-1], start[:, 1:], end[:, 1:], end[:, :-1]], axis=2).reshape(-1, 4, 2)
+    names = [name for name in shell.finishes[:walls] for _ in range(k)]
+    if not closed:
+        for side, ring in enumerate((0, count - 1)):
+            base = walls + side * (caps // 2)
+            previous = slice(base, base + caps // 2)
+            ids = shell.faces[previous] - ring*n
+            uv = np.empty((n, 2))
+            uv[ids[ids < n]] = shell.charts[previous][ids < n]
+            contour = np.vstack([split(uv).reshape(-1, 2), uv.mean(0)])
+            cap = np.array(sm._end_faces(width, ring * width, len(vertices)))
+            if side == 0:
+                cap = cap[:, [0, 3, 2, 1]]
+            vertices = np.vstack([vertices, rings[ring].mean(0)])
+            faces = np.vstack([faces, cap])
+            names.extend([shell.finishes[base]] * len(cap))
+            charts = np.vstack([charts, contour[np.where(cap < count*width, cap - ring*width, width)]])
+    return replace(shell, points=vertices.astype(np.float32).astype(float), faces=faces[:, order],
+                   charts=charts[:, order], sides=width, finishes=tuple(names))
 
 
 def _spread_samples(rng, area, vertices, count, minimum):
@@ -736,23 +891,41 @@ def _safe_fracture(body, normal, offset, depth, weld):
 def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_version=2):
     """Subtract bounded primitive solids and optionally cut irregular fracture planes."""
     import manifold3d as m
+    from .workflow import procs
 
     cutters = opt.get("difference", [])
     if not isinstance(cutters, list) or ("difference" in opt and not cutters):
         raise ValueError("difference needs one or more intersecting cutter solids")
     inputs = [geometry]
-    for cutter in cutters:
-        if not isinstance(cutter, list) or len(cutter) < 8:
-            raise ValueError("difference cutters use ordinary solid rows in member coordinates")
+    origins = [""]
+    count = len(geometry[1])
+    # Before revision 15 a cutter was always built by the original revision 2 generator.
+    # Keep that tessellation for reproducible older masters; new cuts share the parent's capabilities.
+    cutter_version = construction_version if construction_version >= 15 else 2
+    for index, cutter in enumerate(cutters):
+        procs.check_stop()
+        if not isinstance(cutter, list) or len(cutter) < (2 if cutter_version >= 15 else 8):
+            raise ValueError(f"difference[{index}]: cutters use ordinary solid rows in member coordinates")
         params = cutter[-1] if isinstance(cutter[-1], dict) else {}
-        if set(params) & (CUTTING | {"scatter", "curve", "array", "mirror", "radial"}):
-            raise ValueError("a cutter cannot include cuts or copies")
-        (solid,) = sm._expand(cutter, size, 0, level, high)
-        inputs.append((solid.points, solid.faces, solid.finishes))
+        if set(params) & (CUTTING | {"scatter", "weldGroup"}):
+            raise ValueError(f"difference[{index}]: a cutter cannot include other cuts, surface scatter or weld groups")
+        if cutter_version < 15 and set(params) & {"curve", "array", "mirror", "radial"}:
+            raise ValueError(f"difference[{index}]: cutter copies require construction version 15 or later")
+        try:
+            for copy, solid in enumerate(sm._expand(cutter, size, 0, level, high, construction_version=cutter_version)):
+                procs.check_stop()
+                count += len(solid.faces)
+                if cutter_version >= 15:
+                    sm.room(count, "host and cutting meshes together")
+                inputs.append((solid.points, solid.faces, solid.finishes))
+                origins.append(f"difference[{index}] copy {copy}: ")
+        except (ValueError, TypeError, IndexError, OverflowError) as exc:
+            raise ValueError(f"difference[{index}]: {exc}") from exc
     solids = []
     sources = {}
     counter = m.Manifold.reserve_ids(len(inputs))
     for i, (points, faces, names) in enumerate(inputs):
+        procs.check_stop()
         tri = np.ascontiguousarray(faces[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3), dtype=np.uint64)
         oid = counter + i
         mesh = m.Mesh64(
@@ -764,13 +937,15 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
         )
         obj = m.Manifold(mesh)
         if obj.status() != m.Error.NoError or obj.volume() <= 0:
-            raise ValueError("cut requires a closed positive volume")
+            raise ValueError(origins[i] + "cut requires a closed positive volume")
         solids.append(obj)
         sources[oid] = names
     body = solids[0]
     if cutters:
         initial = body.volume()
+        procs.check_stop()
         body = m.Manifold.batch_boolean(solids, m.OpType.Subtract)
+        procs.check_stop()
         if body.volume() >= initial * (1.0 - 1.0e-9):
             raise ValueError("cutter misses the solid")
     if "fracture" in opt:
@@ -803,6 +978,74 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
     weld = max(max(size) * 1.0e-5, 1.0e-6) if construction_version >= 5 and cutters else None
     points, faces, names, charts = _quad_mesh(body, sources, opt.get("rim", finish), weld=weld)
     return points + centre, faces, names, charts
+
+
+def _weld_shells(entries, group):
+    """One explicit weld group. Match complete opposite quads only, in final glTF positions."""
+    from dataclasses import replace
+    from .solid_surfaces import _pairs, _smooth_fans
+
+    if len({s.smooth for _, s in entries}) != 1:
+        raise ValueError(f"weldGroup {group} requires the same smooth setting on all members")
+    raw = np.vstack([s.points[s.faces] for _, s in entries])
+    # Mirrored end sections can carry opposite signs on a mathematical zero after trig and frame transforms.
+    # Canonicalise only float64 arithmetic noise at zero, never snap a glTF-scale gap or quantise the mesh.
+    raw[np.abs(raw) <= np.finfo(float).eps * np.abs(raw).max()] = 0.
+    points, indices = np.unique(raw.reshape(-1, 3), axis=0, return_inverse=True)
+    faces = indices.reshape(-1, 4)
+    owners = np.repeat(np.arange(len(entries)), [len(s.faces) for _, s in entries])
+    _, ids, count = np.unique(np.sort(faces, axis=1), axis=0, return_inverse=True, return_counts=True)
+    if np.any(count > 2):
+        raise ValueError(f"weldGroup {group} has more than two coincident faces")
+    ids = ids.ravel()
+    remove = count[ids] == 2
+    if np.unique(owners[remove]).size != len(entries):
+        raise ValueError(f"weldGroup {group}: every shell needs an exact pair of opposite shared faces")
+    paired = np.flatnonzero(remove)[np.argsort(ids[remove])].reshape(-1, 2)
+    first, second = paired.T
+    ordered = np.take_along_axis(faces, (faces.argmin(1)[:, None] + np.arange(4)) % 4, axis=1)
+    if np.any(owners[first] == owners[second]) or not np.array_equal(ordered[first], ordered[second][:, [0, 3, 2, 1]]):
+        raise ValueError(f"weldGroup {group} needs opposite faces on distinct shells")
+    keep = ~remove
+    if np.unique(owners[keep]).size != len(entries):
+        raise ValueError(f"weldGroup {group} would consume a complete shell")
+    used, index = np.unique(faces[keep], return_inverse=True)
+    points, faces = points[used], index.reshape(-1, 4)
+    # A closed, orientable boundary needs two opposite half-edges per edge and one fan per vertex.
+    left, _ = _pairs(faces, len(points))
+    if len(left) * 2 != faces.size:
+        raise ValueError(f"weldGroup {group} would leave a boundary or non-manifold edge")
+    fans = _smooth_fans(faces, np.zeros((len(faces), 3)), len(points), crease=-1)
+    if len(np.unique(fans)) != len(points):
+        raise ValueError(f"weldGroup {group} would leave disjoint fans at a vertex")
+    finishes = tuple(name for _, shell in entries for name in shell.finishes)
+    charts = np.concatenate([s.charts for _, s in entries])[keep]
+    sources = tuple(sorted({s.source for _, s in entries}))
+    slot, target = entries[0]
+    return replace(target, faces=faces, points=points, finishes=tuple(finishes[i] for i in np.flatnonzero(keep)),
+                   charts=charts, bands=(), joined=sources, tile_index=slot, source=min(sources),
+                   detail=min(s.detail for _, s in entries), sides=min(s.sides for _, s in entries))
+
+
+def weld_groups(operations, shells):
+    """No spatial search between unbound operations. A missing member invalidates its explicit weld."""
+    from dataclasses import replace
+
+    linked = {i: row[-1]["weldGroup"] for i, row in enumerate(operations)
+              if isinstance(row[-1], dict) and "weldGroup" in row[-1]}
+    if not linked:
+        return shells
+    entries = {}
+    chosen = set()
+    for index, shell in enumerate(shells):
+        if shell.source in linked:
+            entries.setdefault(linked[shell.source], []).append((index, shell))
+            chosen.add(shell.source)
+    if chosen != set(linked):
+        raise ValueError(f"weldGroup refers to missing solids {sorted(linked.keys() - chosen)}")
+    joined = {rows[0][0]: _weld_shells(rows, group) for group, rows in entries.items()}
+    return [joined[index] if index in joined else replace(shell, tile_index=index)
+            for index, shell in enumerate(shells) if shell.source not in linked or index in joined]
 
 
 def _junctions(members, rods, shells):
@@ -926,7 +1169,9 @@ def sweep_junctions(ends, rods, shells, operations):
         if (
             row[0] != "sweep"
             or not isinstance(row[-1], dict)
+            or "weldGroup" in row[-1]
             or "bendRadius" in row[-1]
+            or "sections" in row[-1]
             or "n" not in row[-1]
             or row[3] != row[4]
             or len(set(shell.finishes)) != 1

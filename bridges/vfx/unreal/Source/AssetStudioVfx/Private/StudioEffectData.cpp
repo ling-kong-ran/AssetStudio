@@ -49,7 +49,25 @@ FString UStudioEffectData::Problem() const
 			if (Wrong.IsEmpty() && !Draw.IsGas() && !Draw.IsLight() && !Draw.IsShake())
 			{
 				Wrong = Unknown(TEXT("blend"), Draw.Look.Blend, { TEXT("add"), TEXT("mix"), TEXT("lit"), TEXT("refract") });
-				if (Wrong.IsEmpty()) Wrong = Unknown(TEXT("colorBy"), Draw.Look.ColorBy, { TEXT("life"), TEXT("value"), TEXT("along") });
+				if (Wrong.IsEmpty()) Wrong = Unknown(TEXT("colorBy"), Draw.Look.ColorBy, { TEXT("life"), TEXT("value"), TEXT("along"), TEXT("across"), TEXT("grazing") });
+				const FStudioEffectLook& Look = Draw.Look;
+				auto CheckMap = [&](const TCHAR* Field, const FString& Image, const TArray<float>& U, const TArray<float>& V)
+				{
+					if (!Wrong.IsEmpty() || (Image.IsEmpty() && U.IsEmpty() && V.IsEmpty())) return;
+					if (U.Num() != 4 || V.Num() != 4 || U[3] == 0.f || (V[3] != 0.f && V[3] != 1.f)
+						|| U.ContainsByPredicate([](float X) { return !FMath::IsFinite(X); })
+						|| V.ContainsByPredicate([](float X) { return !FMath::IsFinite(X); }))
+						Wrong = FString::Printf(TEXT("invalid %s UV transform"), Field);
+					else if (Image.IsEmpty() || !Pictures.ContainsByPredicate([&](const FStudioEffectPixels& P) { return P.Name == Image; }))
+						Wrong = FString::Printf(TEXT("missing %s texture %s"), Field, *Image);
+				};
+				CheckMap(TEXT("metalRough"), Look.MetalRough, Look.MetalRoughU, Look.MetalRoughV);
+				CheckMap(TEXT("detailNormal"), Look.DetailNormal, Look.DetailNormalU, Look.DetailNormalV);
+				CheckMap(TEXT("occlusion"), Look.Occlusion, Look.OcclusionU, Look.OcclusionV);
+				if (Wrong.IsEmpty() && !Look.Occlusion.IsEmpty() && (Look.OcclusionU[3] < 0.f || Look.OcclusionU[3] > 1.f))
+					Wrong = TEXT("occlusion strength must be between 0 and 1");
+				if (Wrong.IsEmpty() && !Look.MetalRough.IsEmpty() && Look.MetalRoughU[3] != 1.f)
+					Wrong = TEXT("metalRoughU[3] must be 1");
 				if (Wrong.IsEmpty() && Draw.IsStrip()) Wrong = Unknown(TEXT("facing"), Draw.Facing, { TEXT("flat"), TEXT("camera") });
 				if (Wrong.IsEmpty() && !Draw.IsStrip()) Wrong = Unknown(TEXT("facing"), Draw.Facing, { TEXT("none"), TEXT("camera"), TEXT("axis") });
 			}

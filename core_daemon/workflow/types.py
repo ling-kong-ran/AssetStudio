@@ -30,7 +30,7 @@ DecisionAction = Literal["approve", "revise", "replan", "fallback", "review", "r
 SourceChannel = Literal["in_app", "desktop_os", "webhook", "autopilot"]
 EventKind = Literal[
     "run_status", "node_start", "node_done", "node_error", "log", "tool", "interrupt", "interrupt_resolved",
-    "child", "policy", "rollback", "doubt", "spend",
+    "child", "policy", "rollback", "doubt", "spend", "activity",
 ]
 
 
@@ -168,7 +168,7 @@ class RunContext(Protocol):
 
     def check_cancelled(self) -> None: ...
     def log(self, text: str, **data: Any) -> None: ...
-    def tool(self, name: str, text: str = "", ok: bool | None = None) -> None: ...
+    def tool(self, name: str, text: str = "", ok: bool | None = None, *, seconds: float | None = None) -> None: ...
     def doubt(self, doubt: Doubt) -> None: ...
     def policy(self) -> WorkflowPolicy: ...
     def unattended(self) -> bool: ...
@@ -243,6 +243,8 @@ class NodeSpec:
     validate_decision: Callable[[ResumeDecision, State], None] | None = None
     # An evaluated node can expose its decision and evidence for each revision in the shared gallery.
     evaluation: Callable[[State], dict[str, Any] | None] | None = None
+    # A public, original-rate film of a revision. Does not invoke the gate or expose the working design.
+    screening: Callable[[State], dict[str, Any] | None] | None = None
 
     def leads(self) -> tuple[str, ...]:
         """Every step that can follow this one, END among them."""
@@ -339,6 +341,11 @@ class WorkflowDefinition:
     version: int = 1
     # The first version whose stored input `prepare` still takes: runs from before it cannot be started again.
     input_since: int = 1
+    # Applied only to the saved input of a supported older version, before merging any fresh input. Never rewrites
+    # checkpoints, new requests or the stored agent selection.
+    migrate_input: Callable[[dict[str, Any], int], dict[str, Any]] | None = None
+    # Only for earlier saved checkpoints whose state, edges and outstanding questions the current graph can read.
+    accepts_checkpoint: Callable[[int, Mapping[str, Any]], bool] | None = None
     # The key of the input's `context` that names what is marked: with it a run changes that, without it the run makes
     # something new. None where the work is always done in what is open. `assetId` names an entry of the library; anything
     # else is only known from the `resultId` of an earlier run.

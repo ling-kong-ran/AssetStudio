@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 
 import numpy as np
 
+from ..sweep import profiles
 from . import curves
 
 
@@ -110,6 +112,21 @@ def _revolve(s):
 
 
 TURN = 7.5  # degrees between two places of what turns
+CURVE_DIVISIONS = 16  # chord samples per interval for arc length
+
+
+def through(p, smooth, each):
+    """Subdivide the first axis, preserving each knot. All tracks on the other axes stay paired."""
+    p = np.asarray(p, float)
+    t = np.linspace(0, 1, each, endpoint=False).reshape((1, each) + (1,) * (p.ndim - 1))
+    b, c = p[:-1, None], p[1:, None]
+    if not smooth or len(p) == 2:
+        pieces = b + (c - b) * t
+    else:
+        q = np.concatenate((2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]))
+        a, d = q[:-3, None], q[3:, None]
+        pieces = .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (3 * (b - c) + d - a) * t ** 3)
+    return np.concatenate((pieces.reshape((-1, *p.shape[1:])), p[-1:]))
 
 
 def spline(points, smooth, n, also=()):
@@ -118,12 +135,8 @@ def spline(points, smooth, n, also=()):
     p = np.array(points, float)
     each = 1
     if smooth and len(p) > 2:
-        each = 16
-        q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
-        t = np.linspace(0, 1, each + 1)[:-1, None]
-        parts = [0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (3 * (b - c) + d - a) * t ** 3)
-                 for a, b, c, d in zip(q, q[1:], q[2:], q[3:])]
-        p = np.vstack([*parts, p[-1:]])
+        each = CURVE_DIVISIONS
+        p = through(p, True, each)
     dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     marks = np.unique(np.r_[dist[::each], np.asarray(also, float) * dist[-1]])
     marks = marks[np.r_[True, np.diff(marks) > 1e-6 * max(dist[-1], 1e-9)]]
@@ -149,13 +162,36 @@ def frames_along(p):
     return t, sides, np.cross(t, sides)
 
 
-def _tube(s):
-    p, v = spline(s["path"], True, 8 * len(s["path"]), curves.times(s["width"]))
+def _roll_steps(s):
+    keys = s["roll"]
+    if isinstance(keys, list):
+        for (a, start), (b, end) in zip(keys, keys[1:]):
+            yield a, b, max(1, math.ceil(abs(end - start) / TURN))
+
+
+def _sweep(s):
+    """A section in a parallel-transport frame. Length coordinates are independent of the surface's turn."""
+    marks = curves.times(s["width"])
+    if s["type"] == "sweep":
+        marks += curves.times(s["height"])
+        for a, b, count in _roll_steps(s):
+            marks.extend(np.linspace(a, b, count + 1))
+    p, v = spline(s["path"], True, 8 * len(s["path"]), marks)
     _, side, up = frames_along(p)
-    w = curves.curve(s["width"], v) / 2
-    u = np.linspace(0, 1, s["sides"] + 1)
-    a = 2 * np.pi * u
-    q = p[:, None] + w[:, None, None] * (np.cos(a)[None, :, None] * side[:, None] + np.sin(a)[None, :, None] * up[:, None])
+    if s["type"] == "tube":
+        u = np.linspace(0, 1, s["sides"] + 1)
+        x, y = np.cos(2 * np.pi * u), np.sin(2 * np.pi * u)
+        w = curves.curve(s["width"], v)[:, None] / 2
+        x, y = w * x, w * y
+    else:
+        profile = np.array(s["profile"], float)
+        if s["closed"]:
+            profile = np.vstack((profile, profile[:1]))
+        u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(profile, axis=0), axis=1))]
+        u /= u[-1]
+        section = profiles(profile, *(curves.curve(s[key], v) for key in ("width", "height", "roll")))
+        x, y = section[..., 0], section[..., 1]
+    q = p[:, None] + x[..., None] * side[:, None] + y[..., None] * up[:, None]
     q = q.reshape(-1, 3)
     faces = _grid_faces(len(v), len(u))
     return q, _smooth_normals(q, faces), np.stack([np.tile(u, len(v)), np.repeat(v, len(u))], 1), faces.ravel()
@@ -254,6 +290,9 @@ def corners(shape):
         return 60 * 4 ** min(shape["detail"], 60)
     if kind == "tube":
         return 8 * len(shape["path"]) * (shape["sides"] + 1)
+    if kind == "sweep":
+        marks = sum(len(curves.times(shape[k])) for k in ("width", "height")) + sum(n + 1 for _, _, n in _roll_steps(shape))
+        return (12 * len(shape["path"]) + 4 * marks) * (len(shape["profile"]) + int(shape["closed"]))
     if kind == "revolve":
         rings = max(24, (4 if shape["smooth"] else 1) * len(shape["profile"]), abs(shape["twist"]) / TURN)
         return int(rings * (shape["sides"] + 1) * (1 if shape["smooth"] else 6))
@@ -321,12 +360,18 @@ def _figure(cell=0.024):
     return p, n, _wrap(p), np.concatenate(faces).ravel()
 
 
+def registration(s, rest, points):
+    """Use the file pose as the common pivot and scale, even as the vertices move."""
+    if s.get("fileScale") is not None:
+        return points.astype(float) * s["fileScale"]
+    lo, hi = rest.min(0).astype(float), rest.max(0).astype(float)
+    return (points - (lo + hi) / 2) * (s["size"] / (hi - lo).max())
+
+
 def _asset(s, load):
-    """A model of the library, centred and scaled so that its longest side is `size`."""
     p, n, uv, idx = load(s["asset"])
-    lo, hi = p.min(0), p.max(0)
-    p = (p - (lo + hi) / 2) * s["size"] / max((hi - lo).max(), 1e-9)
-    return p, n, uv, idx
+    p = registration(s, p, p)
+    return p, n, _wrap(p) if s.get("projection") == "cylindrical" else uv, idx
 
 
 @functools.lru_cache(maxsize=128)
@@ -337,8 +382,8 @@ def _cached(raw, seed):
         return _chunk(s, curves.rng(seed, "chunk", raw))
     if kind == "revolve":
         return _revolve(s)
-    if kind == "tube":
-        return _tube(s)
+    if kind in ("tube", "sweep"):
+        return _sweep(s)
     return _plate(s)
 
 

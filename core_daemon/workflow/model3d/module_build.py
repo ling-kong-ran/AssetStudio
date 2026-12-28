@@ -12,12 +12,14 @@ from typing import Any, TypedDict
 import numpy as np
 from PIL import Image
 
-from ... import ai, component_assembly, solid_surfaces, stage_quality
+from ... import ai, component_assembly, finish_layers, solid_surfaces, stage_quality
+from ...i18n import tr
 from ...solid_surfaces import export_glb
 from ...store import Problem
-from .. import gates, inputs
-from . import assemble, module_lods, plan, surface
+from .. import gates, inputs, procs
+from . import assemble, inspection, module_lods, plan, sheet_camera, surface
 from .module_plan import compact
+from .state import ConceptSource, modelling_brief
 
 
 class ModuleState(TypedDict, total=False):
@@ -27,8 +29,12 @@ class ModuleState(TypedDict, total=False):
     assetType: str
     siblingBuilt: dict
     palettePatch: dict
+    repaint: dict[str, list]
     layout: dict
     conceptPath: str
+    conceptSource: ConceptSource
+    measurement: dict[str, Any]
+    prompt: str
     pictures: list
     overlayPath: str | None
     assemblyComparison: str
@@ -39,28 +45,31 @@ class ModuleState(TypedDict, total=False):
     drafts: dict
     best: dict
     corrections: dict
+    retainedViews: list[str]
     previews: dict
     history: list
 
 
-CONTEXT = """You build one structural module of the 3D asset in the concept image. The other modules are built by others at the
-same time, from the same image; what you add of a neighbour would be there twice. Each assigned member is a LOCAL prototype
+CONTEXT = """You build one structural module of the 3D asset in the concept image. Other modules are built independently
+from the same design. Geometry added on a neighbour's behalf appears twice. A dependency image is a verified output,
+shown as drawing, rendered mesh, and silhouette comparison. Only the members in required are assigned to you.
+Each assigned member is a LOCAL prototype
 centred on the origin. The program makes the copies, placements, pivots, motion, UVs, textures and levels of detail. The answer is
 data: there are no scripts and no file calls. The finished asset is compared with the concept.
 """
 
-OPERATIONS = """A solid is
+_SOLID = """A solid is
 ["kind","finish",cx,cy,cz,w,h,d,options?]. All 6 numbers are PERCENT of the member's full X,Y,Z size.
 The nominal box is -50 to +50 on every axis. +Y up, +Z front. yaw from the layout is applied later.
-A 100 wide slab uses the full member width. The complete set is scaled to the envelope once, so it may be larger or smaller.
-Finishes are the keys of the shared palette; the names in the examples below stand for them.
-This is the high-poly source. The game mesh is derived from it later: relief that the game mesh loses is baked into its normal map.
+The complete set is scaled to the envelope once. A finish is a key in the palette.
 Two coplanar surfaces in the same place flicker, because the graphics card cannot tell which of them is in front.
+"""
+_BUILD = """This is the high-poly source. The game mesh is derived from it later: relief that the game mesh loses is baked into its normal map.
 A member has to touch what its mountOn names; that contact is measured. clearanceBoxes maps neighbouring moving nodes to swept
 [worldMin,worldMax] metre bounds, including descendants: what stands in them outside a mounted bearing collides with the moving
 part, and that is measured too, along the whole range.
-
-kind box: bevel=0..49 percent of shortest edge; cut=0..49 percent of shorter cross-section axis, for clipped corners. At 50 the
+"""
+_KINDS = """kind box: bevel=0..49 percent of shortest edge; cut=0..49 percent of shorter cross-section axis, for clipped corners. At 50 the
 opposite edges would meet.
 cylinder: n=side count from 3, an odd one becomes the next even one, bevel optional. tube adds hole=0.1..99.9 percent inner diameter.
 loft: rings array from bottom to top. Each is [height,width,depth,du,dv] in % of THIS solid, -50 is its bottom and +50 its top.
@@ -77,8 +86,9 @@ options are one JSON object, omit defaults. axis="y" (u=X v=Z), "x" (u=Y v=Z), "
 rotate=[rx,ry,rz] local degrees about the solid centre before arraying. cap and rim are finish ids for
 end caps and bevel bands. smooth=true/false. mirror="x" adds a copy across member x=0. array=[count,dx,dy,dz]
 includes original, deltas in member %. Count is the FIRST number. radial=["y",count] repeats about member origin.
-detail=0..3 says how soon the game mesh and the distant levels lose this solid: 3 first, 0 last.
 The number of solids, copies, points, rings and steps is free. One part holds as many faces as there is memory for.
+"""
+_LAYOUT = """detail=0..3 says how soon the game mesh and the distant levels lose this solid: 3 first, 0 last.
 The layout copies are [x,y,z,w,h,d,yaw,mirrorX,imageBox] in WORLD metres. A yaw triple means
 [yaw,pitch,roll] about local Y,X,Z degrees, already applied by assembly: a lean that the copy has there is not built again.
 For the referenceCopy, imageAxes lists the three projected displacements [dx,dy] from the negative
@@ -94,37 +104,55 @@ pivotLocal is where the member turns, in member %.
 For your representative copy, bearingLocal gives [child pivot,axis line] on the host and hostBoundsLocal
 gives the [min,max] envelopes of your supports. Both are in YOUR local percentages. An envelope is a box around the support:
 its corners can be empty.
-More options. Angles are degrees.
+"""
+_OPTIONS = """More options. Angles are degrees.
 * Rectangular corners=[r0,r1,r2,r3] are independent rounded radii in % of the shorter section, starting at
   (-u,-v) around the perimeter, instead of cut. bevelEnds=[bottom,top] replaces bevel on straight bodies.
-* inset=[[82,82,4,"edge"],[68,68,-18,"lining"]] raises or sinks nested steps into the POSITIVE cap of a convex closed form.
-  Rows [width%,depth%,relative rise%,optional wall finish], and optionally two final offsets in % of top width/depth, e.g.
-  [54,62,-8,"lining",12,3]. Offsets and sizes refer to the original cap at every step. Only rise accumulates between steps.
-  Each step lies within the one before it. rotate turns the cap elsewhere. cap sets the floor finish.
-* bend=[25,-5] bends the axis towards +u,-v, up to 360 together, where the ends meet. twist=24 rotates the end.
-  taper=[44,68] scales the end to 44%,68%.
-* difference=[solid,...] subtracts unarrayed solids in SAME member coordinates before host rotation. Each has to reach into the
-  host. Cutter finish lines the opening.
-* fracture=[5,13,27] cuts 5 irregular planes, each up to 13% deep, seed 27.
-* A finish colours the surface itself. On lofts, bands=[null,"edge",null] overrides
-  the wall finish between consecutive rings (one entry per gap). On sectioned solids except rods and
-  sweeps, facets=[null,"lining",null,"edge"] selects walls facing local +u,+v,-u,-v, before deformation.
-  Eight entries also cover diagonal sectors. A null band uses facets, then the base finish.
+* inset raises or sinks nested steps on the positive cap of a convex closed form. Each row is [width%,depth%,rise%],
+  optionally followed by the wall finish alone or by the wall finish and two offsets [finish,offsetU%,offsetV%].
+  Offsets and sizes refer to the original cap. Rise is a percentage of the solid length, added to the previous step.
+  A step has to lie within its parent. rotate turns the cap. cap sets the floor finish.
+* bend=[angleU,angleV] bends the axis towards the signed u and v directions. At a combined magnitude of 360 degrees
+  the two ends meet. twist rotates the end about that axis. taper=[width%,depth%] scales the end.
+* difference=[solid,...] subtracts solids in the SAME member coordinates before host rotation. Each cutter can use the
+  normal shape options, including loft rolls, sweep sections, radial, array, mirror or curve copies. These copies
+  are subtracted together. No nested cuts, scatter or weld groups. The cutter's finish lines the opening. The host
+  and the cutters count together against the part face memory limit. Disconnected or sub-precision geometry can
+  leave folded or degenerate faces at the intersection.
+* fracture=[count,depth%,seed] cuts irregular planes. Depth is a percentage of the extent along each plane normal.
+* A finish colours the surface itself. bands gives one finish key or null per gap between consecutive
+  loft rings or sweep sections. On sectioned solids except rods, facets gives four finish keys or nulls
+  for walls facing local +u,+v,-u,-v, or eight entries including the intervening diagonal sectors.
+  For a sweep, u follows the width and v the depth of the initial contour. Sectors remain attached as
+  the profile bends, changes dimensions and turns. A null band uses facets, then the base finish.
 * ["sweep","finish",[[x,y,z],...],width,depth,options?] follows a path with true mitred corners. Width,
   depth in % of shortest MEMBER dimension. n makes it round, cut boxed, outline gives a convex section.
-  bendRadius in those units rounds the corners of the path. It has to be larger than the half-diagonal of the section, and
-  each span longer than the two bends at its ends take.
+  bendRadius in those units rounds corners of the path. Bends have to fit on their spans without folding the inside wall.
+  A uniform section needs clearance for its half-diagonal (larger radius for round sections).
   Optional up=[0,1,0] orients section depth on the first span.
-  To close a loop, repeat its first path point exactly as the final point. The seam is welded without caps.
+  Optional sections=[[distance%,width%,depth%,roll],...] changes the profile along the path. Distance is arc length after
+  rounding, strictly increasing from 0 to 100 to cover the whole path. Width and depth are positive percentages of this
+  sweep's width and depth, then roll turns that section around the tangent in degrees. Roll is absolute and can span turns.
+  interpolate="linear" (default) or "smooth" controls how these values change between sections.
+  To close a loop, repeat its first path point exactly as the final point. The seam is welded without caps, so first and
+  last section dimensions must match, and their rolls differ by whole turns or zero.
+* weldGroup is a non-negative integer local to this member. Only operations assigned the same number are welded.
+  Each shell, including each copy, needs a partner with matching complete quad faces wound in the opposite direction.
+  Shared faces disappear and edge vertices are welded. Quad UV charts and vertex positions are preserved apart
+  from arithmetic roundoff at zero (float64 epsilon times the maximum absolute coordinate in the group).
+  One welded shell uses one smooth setting. Gaps, different end tessellations and partial overlaps cannot be welded.
 * curve=[count,[x,y,z],[x,y,z],...] spaces copies along a path with local X tangent. The solid's own place is then relative to
   the path: near local 0 it lies on it.
-  scatter={"on":0,"count":10,"seed":4,"normal":[0,1,0],"tilt":20,"scale":25,"spacing":"auto"} samples
-  an earlier solid's real surface facing normal. Local +Y points out; a local offset moves the copies in or out.
+  scatter is an object with on (an earlier solid's index) and count. It samples that solid's surface by area, weighted
+  by alignment to normal (default [0,1,0], zero vector disables directional weighting). Local +Y points out.
+  A local offset moves the copies in or out. seed selects the random sequence.
   "auto" spreads the centres over the available faces.
   Numeric spacing is a hard minimum in % of the entire support's longest span, even for a small cap.
   tilt, spin, scale variation (%) and spacing are optional.
 """
 
+LOCAL_OPERATIONS = _SOLID + _KINDS + _OPTIONS
+OPERATIONS = _SOLID + _BUILD + _KINDS + _LAYOUT + _OPTIONS
 CREATE = 'Output {"members":{"member_id":[solid,solid,...]}} for each required new member.\n'
 BUILD = CONTEXT + CREATE + OPERATIONS
 
@@ -133,12 +161,14 @@ fix says what is to change. assembly_comparison.png, when supplied, has the conc
 right; circled images show what the person circled on the last assembly; previous_unit images show the member alone.
 Visible-copy statistics pool the first surfaces in the concept view. Their values include lighting and occlusion, so they are not
 the colours of a finish. A gap that shows a neighbour belongs to the neighbour when it is the neighbour that is out of place.
-A finishOnly member accepts edits to
-finish, rim, cap, bands and facets, AND may include a top-level "palettePatch" mapping finish keys to
+A finishOnly member accepts edits to finish, rim, cap, bands and facets. A top-level "palettePatch" maps finish keys to
 refined palette parameters (array or object with color, roughness, metallic, surface, clearcoat,
-transmission, ior, volume, edge, contact, emission, opacity, variation, alphaMode, alphaCutoff, doubleSided).
+transmission, ior, volume, edge, contact, micro, layers, seed, emission, opacity, variation, alphaMode, alphaCutoff, doubleSided).
+Changing a palette value affects all members using that key. Conflicting values for a shared key cannot be applied together.
+For a surface correction limited to palette parameters, omit the unmodified member's patch. At least one altered key
+must be used by that member. The physical checks and material comparison run on the actual GLB after the change.
 Its shape, placement, detail, and count are settled, and an answer that changes them is refused.
-Return {"patches":{"member_id":{"edit":{"1":{"cy":12,"bend":[9,0],"bevel":3}},"replace":{"0":solid},"remove":[2],"append":[solid]}},"palettePatch":{"finish_id":{"color":"aabbcc","roughness":0.35}}}.
+Return {"patches":{"member_id":{"edit":{"index":fields},"replace":{"index":solid},"remove":[index],"append":[solid]}},"palettePatch":{"finish_id":parameters}}.
 edit changes the named fields of a solid. Allowed fields are finish,cx,cy,cz,w,h,d (rod uses x1,y1,z1,x2,y2,z2,diameter,
 sweep uses path,width,depth) and individual option names. null removes an option. A solid of another kind is a replace.
 Keys in previous are the exact operation indices. For identical field edits on several operations, use a
@@ -189,10 +219,10 @@ def _edit_fields(old, updates):
     return _profile_options(row + ([settings] if settings else []))
 
 
-def _changes(old, patch):
+def _changes(old, patch, *, palette_edit=False):
     if (
         not isinstance(patch, dict)
-        or not patch
+        or (not patch and not palette_edit)
         or set(patch) - {"edit", "replace", "remove", "append"}
         or not isinstance(patch.get("edit", {}), dict)
         or not isinstance(patch.get("replace", {}), dict)
@@ -234,7 +264,7 @@ def _changes(old, patch):
                 row = [*row[:-1], {**row[-1], "scatter": {**scatter, "on": shifted}}]
         updated.append(row)
     updated.extend(patch.get("append", []))
-    if updated == old:
+    if updated == old and not palette_edit:
         raise ValueError("the repair has no changes")
     return updated
 
@@ -245,22 +275,15 @@ def _dimensions(row):
     return bounds.get("sizeYUp") or plan.representative(c)["sizeYUp"]
 
 
-def _prior(row):
-    path = (row.get("previous") or {}).get("constructionPath")
-    return json.loads(Path(path).read_text(encoding="utf-8"))["solids"] if path and Path(path).is_file() else None
-
-
-def _load(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
 def _sources(state, active):
     previous = {}
     for cid in active:
-        path = (state.get("drafts") or {}).get(cid, {}).get("constructionPath")
-        before = _load(path)["solids"] if path else _prior(state["members"][cid])
-        if before:
-            previous[cid] = before
+        draft = (state.get("drafts") or {}).get(cid)
+        prior = state["members"][cid].get("previous") or {}
+        if draft is not None:
+            previous[cid] = inspection.read_recipe(cid, draft)["solids"]
+        elif prior.get("constructionPath") or prior.get("backend") == "procedural":
+            previous[cid] = inspection.read_recipe(cid, prior, with_model=True)["solids"]
     return previous
 
 
@@ -317,28 +340,79 @@ def _local_frame(comp, camera):
     return result
 
 
+def _material_review(row):
+    report = (row.get("previous") or {}).get("viewReview") or {}
+    return bool(row.get("start") == "mat" and report.get("passed") is False and report.get("faults")
+                and all(item["fix"] == "mat" for item in report["faults"]))
+
+
 def _finish_only(row, previous):
     return bool(
         previous
         and row.get("start") == "mat"
-        and row.get("assemblyRevision")
+        and (row.get("assemblyRevision") or _material_review(row))
         and ((row.get("previous") or {}).get("checks") or {}).get("ok")
     )
 
 
+def _task_layout(state, active):
+    """All bodies remain available to the program's contact checks. The worker gets only its own interfaces."""
+    wanted = set(active)
+    for cid in active:
+        component = state["members"][cid]["component"]
+        for key in ("embedIn", "mountOn", "dependsOn"):
+            wanted.update(component.get(key) or [])
+        if component.get("joint"):
+            wanted.add(component["joint"]["parent"])
+            wanted.update(p["jointParent"] for p in component["placements"] if p.get("jointParent"))
+    return {cid: row for cid, row in state["layout"].items()
+            if cid in wanted or wanted.intersection(row.get("instanceIds") or [])}
+
+
+def _interface_peers(state, row):
+    """Only a returned shape with a previously checked, explicit dependency can lose its verified fit."""
+    from . import part_views
+
+    previous = row.get("previous") or {}
+    review = previous.get("viewReview") or {}
+    contacts = (previous.get("checks") or {}).get("dryRunContacts") or {}
+    if (row.get("start") != "shape" or review.get("passed") is not False
+            or not review.get("faults") or not any(f["fix"] == "shape" for f in review["faults"])
+            or row.get("request") != part_views.feedback(review["faults"]) or contacts.get("ok") is not True):
+        return {}
+    siblings = state.get("siblingBuilt") or {}
+    return {cid: siblings[cid] for cid in row["component"].get("dependsOn") or []
+            if cid in (row.get("dependencyViews") or {}) and cid in contacts.get("checkedSiblings", ())
+            and cid in siblings}
+
+
 def _instructions(state, active, previous):
+    from . import part_views
+
     required = {}
     for cid in active:
         row = state["members"][cid]
         comp = row["component"]
+        correction = (state.get("corrections") or {}).get(cid)
+        extra = sheet_camera.attach({}, row.get("sheet") or {}, cid)
         required[cid] = {
             "size": _dimensions(row),
             "details": comp["details"],
             "referenceCopy": plan.representative(comp)["id"],
             **({"fourViews": f"views_{cid}.png"} if (row.get("sheet") or {}).get("path") else {}),
+            **({"extraViews": extra, "extraCameras": {key: sheet_camera.EXTRA[key] for key in extra}} if extra else {}),
+            **({"drawingMethod": row["sheet"]["drawingMethod"]} if (row.get("sheet") or {}).get("drawingMethod") else {}),
+            **({"surfaceReference": source} if (source := sheet_camera.surface_reference(row.get("sheet") or {})) else {}),
+            **({"referenceRole": "original before editing; the requested changes take precedence"}
+               if (row.get("sheet") or {}).get("baseline") else {}),
+            **({"dependencies": {name: f"dependency_{name}.png" for name in row["dependencyViews"]}}
+               if row.get("dependencyViews") else {}),
+            **({"fitCheckedAgainst": list(peers)} if (peers := _interface_peers(state, row)) else {}),
+            **({"comparison": f"comparison_{cid}.png"} if row.get("comparison") else {}),
             **({"finishOnly": True} if _finish_only(row, previous.get(cid)) else {}),
             **_local_frame(comp, state["camera"]),
-            "fix": (state.get("corrections") or {}).get(cid) or row.get("request"),
+            "fix": correction or row.get("request"),
+            **({"originalRequest": row["request"]} if correction and row.get("request") else {}),
         }
     view = {
         k: state["camera"][k]
@@ -349,18 +423,25 @@ def _instructions(state, active, previous):
     indexed = {cid: dict(enumerate(rows)) for cid, rows in previous.items()}
     if previous:
         instruction = CONTEXT + OPERATIONS + REVISE
+        if any("fitCheckedAgainst" in row for row in required.values()):
+            instruction += (
+                "fitCheckedAgainst lists previously fitted dependencies whose geometry and placements are fixed "
+                "during this revision. The assembly test measures intersections and declared mounting gaps on the "
+                "actual meshes. A camera observation does not change the stated dimensions or joint locations.\n"
+            )
         if set(active) - previous.keys():
             instruction += "Include a members map only for required IDs absent from previous. " + CREATE
         else:
             instruction += "All members already exist. Return only patches for the required IDs.\n"
-    return instruction + compact(
+    instruction += part_views.opposite_guidance({cid: state["members"][cid].get("sheet") for cid in active})
+    return instruction + modelling_brief(state) + compact(
         {
             "module": state["moduleId"],
             "required": required,
             "camera": view,
             "style": state["design"]["style"],
             "palette": state["design"]["palette"],
-            "layout": state["layout"],
+            "layout": _task_layout(state, active),
             "previous": indexed,
         }
     )
@@ -383,7 +464,7 @@ def _invalid_rows(recipe, first, reason):
             isinstance(row, list)
             and row
             and isinstance(row[-1], dict)
-            and {"scatter", "fracture", "difference"}.intersection(row[-1])
+            and {"scatter", "fracture", "difference", "weldGroup"}.intersection(row[-1])
         ):
             continue
         try:
@@ -460,13 +541,14 @@ def _validate_answer(raw, state, active, previous):
         effective_palette = base_palette
 
     finish_only_ids = {cid for cid in active if _finish_only(state["members"][cid], previous.get(cid))}
-    # A finishOnly member may refine finishes strictly via palettePatch without re-editing solid keys.
-    omitted_finish_only = {cid for cid in finish_only_ids if cid not in made and cid not in patches and palette_changed_keys}
-    covered = set(made) | set(patches) | omitted_finish_only
+    palette_only = {cid for cid in active if palette_changed_keys and cid in previous
+                    and (cid in finish_only_ids or _material_review(state["members"][cid]))}
+    omitted = palette_only - made.keys() - patches.keys()
+    covered = set(made) | set(patches) | omitted
     if set(made) & set(patches) or covered != set(active) or set(patches) - set(previous):
         raise ValueError(f"supply exactly these members once: {list(active)}")
     for cid in active:
-        if cid in finish_only_ids and cid in patches:
+        if cid in finish_only_ids and cid in patches and not (cid in palette_only and patches[cid] == {}):
             patch = patches.get(cid)
             if (
                 not isinstance(patch, dict)
@@ -482,7 +564,7 @@ def _validate_answer(raw, state, active, previous):
         cid: (
             made[cid]
             if cid in made
-            else _changes(previous[cid], patches[cid])
+            else _changes(previous[cid], patches[cid], palette_edit=cid in palette_only)
             if cid in patches
             else list(previous[cid])
         )
@@ -510,8 +592,7 @@ def _validate_answer(raw, state, active, previous):
                 # masters as well. A finish key can affect rod welding.
                 from .geometry_cache import mesh_digest
 
-                old_path = row["previous"].get("constructionPath")
-                prior = _load(old_path) if old_path else {}
+                prior = inspection.read_recipe(cid, row["previous"]) if row["previous"].get("constructionPath") else {}
                 for field in ("size", "density", "tileSize", "constructionVersion", "resolutions"):
                     if field in prior:
                         recipe[field] = prior[field]
@@ -526,6 +607,9 @@ def _validate_answer(raw, state, active, previous):
                     raise ValueError("finishOnly must change an actual surface")
             else:
                 shells = module_lods.detail_shells(recipe)
+                if cid in palette_only and solids == previous[cid] and not any(
+                        palette_changed_keys.intersection(shell.finishes) for shell in shells):
+                    raise ValueError(f"{cid}: palettePatch must change a finish used on the member")
             # This validation can recur during a single-field repair. Serialize
             # only the final successful recipe in the shape node.
             for shell in shells:
@@ -561,7 +645,7 @@ def _validate_answer(raw, state, active, previous):
                 for info in issues:
                     fixed[cid][info["index"]] = changes[str(info["index"])]
             locked = {k: patches[k] for k in patches if k in finish_only_ids}
-            payload = {"members": {k: v for k, v in fixed.items() if k not in locked and k not in omitted_finish_only}, "patches": locked}
+            payload = {"members": {k: v for k, v in fixed.items() if k not in locked and k not in omitted}, "patches": locked}
             if raw_palette_patch is not None:
                 payload["palettePatch"] = raw_palette_patch
             return _validate_answer(
@@ -577,7 +661,11 @@ def _validate_answer(raw, state, active, previous):
             "Use the exact decimal indices shown. No whole members or unrelated changes. "
             + compact({"problems": failures, "finishes": list(effective_palette)})
         )
-        raise ai.Repair(str(failures), task, restore)
+        reasons = [f"{cid}: {problem['reason']}" for cid, issues in failures.items() for problem in issues]
+        raise ai.Repair("\n".join(reasons), task, restore)
+    for cid, recipe in output.items():
+        if cid in previous and recipe["solids"] != previous[cid]:
+            _check_revised_fit(state, cid, recipe)
     return output
 
 
@@ -588,6 +676,14 @@ def _sources_for_cli(state, active):
         path = (state["members"][cid].get("sheet") or {}).get("path")
         if path:
             files[f"views_{cid}.png"] = Path(path)
+        row = state["members"][cid]
+        sheet_camera.attach(files, row.get("sheet") or {}, cid)
+        for prerequisite, image in (row.get("dependencyViews") or {}).items():
+            files[f"dependency_{prerequisite}.png"] = Path(image)
+        if row.get("comparison"):
+            files[f"comparison_{cid}.png"] = Path(row["comparison"])
+        for name, view in (state["members"][cid].get("orbitPictures") or {}).items():
+            files[name] = Path(view)
     # A new worker has no history of the preceding assembly. Show the
     # actual failed revision and one sheet per unit, not every instance.
     comparison = state.get("assemblyComparison")
@@ -598,7 +694,10 @@ def _sources_for_cli(state, active):
     files.update({f"circled_{number}.png": Path(path) for number, path in enumerate(state.get("circled") or [], 1)})
     if not state.get("previews"):
         for cid in active:
-            prior = state["members"][cid].get("previous") or {}
+            row = state["members"][cid]
+            if row.get("comparison"):
+                continue
+            prior = row.get("previous") or {}
             sheet = (prior.get("renders") or {}).get("sheet")
             if sheet and Path(sheet).is_file() and Path(sheet) not in files.values():
                 files[f"previous_unit_{cid}.png"] = Path(sheet)
@@ -626,12 +725,14 @@ def _compile_stage(state, stage, recipes=None):
     drafts = dict(state.get("drafts") or {})
     for i, cid in enumerate(_active(state)):
         ctx.check_cancelled()
+        if cid in state.get("retainedViews", ()) and not state.get("corrections"):
+            continue
         draft = dict(drafts.get(cid) or {})
         if recipes:
             path = folder / f"design_{i}.json"
             path.write_text(compact(recipes[cid]), encoding="utf-8")
             draft = {"constructionPath": str(path), "constructionSha256": plan._file_sha(path)}
-        recipe = _load(draft["constructionPath"])
+        recipe = inspection.read_recipe(cid, draft)
         shells = module_lods.detail_shells(recipe)
         data = export_glb(
             shells,
@@ -644,11 +745,16 @@ def _compile_stage(state, stage, recipes=None):
         path.write_bytes(data)
         draft[stage + "Path"] = str(path)
         if stage == "maps":
+            digest = hashlib.sha256(data).hexdigest()
+            if "uvRepair" in draft and draft["uvRepair"]["candidateSha256"] != digest:
+                raise Problem(422, tr("无法核对部件 {id} 的材质和建模记录，请重新生成该部件", id=cid),
+                              code="WORKFLOW_BAD_SELECTION")
             draft.update(
                 glbPath=str(path),
-                sha256=hashlib.sha256(data).hexdigest(),
+                sha256=digest,
                 backend="procedural",
                 materials={"palette": recipe["palette"]},
+                finishIds=sorted({finish for shell in shells for finish in shell.finishes}),
                 attempts=_prior_attempts(state, cid) + state["round"],
                 triangles=sum(2 * len(s.faces) for s in shells),
             )
@@ -661,26 +767,64 @@ def module_shape(state):
     cannot be built the next try asks for others."""
     ctx = gates.context()
     active = _active(state)
-    previous = _sources(state, active)
-    files = _sources_for_cli(state, active)
-    if state.get("previews"):
-        files["previous_preview.png"] = Path(state["previews"]["sheet"])
-    given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
-    asked = ai.task_for(ctx, f"modules:{int(state.get('round') or 0)}")
-    recipes = ctx.kept(asked, lambda: ai.ask(
-        ctx,
-        _instructions(state, active, previous) + given,
-        lambda data: _validate_answer(data, state, active, previous),
-        files=files,
-        schema=_module_shape_schema(active, previous),
-        agent=True,
-    ).value)
+    if state.get("repaint"):
+        # A person took the exact finish values shown on the approval bar.
+        # Keep the source operations, frame, UVs and construction version.
+        recipes = {}
+        for cid in active:
+            recipe, used = inspection.finish_recipe(cid, state["members"][cid]["previous"])
+            changes = solid_surfaces.palette_changes(recipe["palette"], state["repaint"])
+            if not used.intersection(changes):
+                raise Problem(422, tr("部件 {id} 没有用到要修改的材质", id=cid), code="WORKFLOW_BAD_SELECTION")
+            palette, _ = solid_surfaces.apply_palette_patch(recipe["palette"], state["repaint"])
+            recipes[cid] = {**recipe, "palette": palette}
+        return {**_compile_stage(state, "shape", recipes), "round": 1}
+    resumed = {"retainedViews": []} if state.get("retainedViews") else {}
+    if gates.retrying() and not state.get("round") and not state.get("corrections"):
+        from . import material_recheck
+
+        original = state["members"]
+        state, retained = material_recheck.on_retry(ctx, state)
+        active = [cid for cid in active if cid not in retained]
+        # Retrying without new review evidence must produce the same checkpoint as a first run.
+        if retained:
+            resumed["retainedViews"] = retained
+        if state["members"] != original:
+            resumed["members"] = state["members"]
+        if not active:
+            return {**resumed, "drafts": state["drafts"], "round": 1}
+    from . import seam_repair
+
+    repaired, evidence = seam_repair.candidates(ctx, state, active)
+    active = [cid for cid in active if cid not in repaired]
+    recipes = {}
+    if active:
+        previous = _sources(state, active)
+        files = _sources_for_cli(state, active)
+        if state.get("previews") and set(active) == set(state["members"]):
+            files["previous_preview.png"] = Path(state["previews"]["sheet"])
+        given = inputs.add_to_question(ctx.store, state.get("pictures"), files)
+        task = f"modules:{int(state.get('round') or 0)}"
+        if repaired:
+            task += ":" + hashlib.sha256(compact(active).encode()).hexdigest()
+        asked = ai.task_for(ctx, task)
+        recipes = ctx.kept(asked, lambda: ai.ask(
+            ctx,
+            _instructions(state, active, previous) + given,
+            lambda data: _validate_answer(data, state, active, previous),
+            files=files,
+            schema=_module_shape_schema(active, previous),
+            agent=True,
+        ).value)
     try:
-        built = _compile_stage(state, "shape", recipes)
+        built = _compile_stage({**state, **resumed}, "shape", {**recipes, **repaired})
     except (ValueError, Problem):
-        ai.refuse(ctx, asked)
+        if active:
+            ai.refuse(ctx, asked)
         raise
-    update: dict[str, Any] = {**built, "round": int(state.get("round") or 0) + 1}
+    for cid, repair in evidence.items():
+        built["drafts"][cid]["uvRepair"] = repair
+    update: dict[str, Any] = {**built, **resumed, "round": int(state.get("round") or 0) + 1}
     base_palette = solid_surfaces.validate_palette(state["design"]["palette"])
     merged_palette = dict(base_palette)
     patch_delta: dict[str, Any] = dict(state.get("palettePatch") or {})
@@ -699,9 +843,17 @@ def module_maps(state):
     return _compile_stage(state, "maps")
 
 
-def _check_member(draft, row, platform, *, asset_type: str = "rigid_assembly"):
+# Revision 1 lacked tile applicability and optical checks. Revision 2 did not retain metric identifiers.
+CHECK_VERSION = 3
+
+
+def _check_source(part):
+    return {"version": CHECK_VERSION, "modelSha256": part["sha256"], "constructionSha256": part["constructionSha256"]}
+
+
+def _check_member(cid, draft, row, platform, *, asset_type: str = "rigid_assembly"):
     glb = Path(draft["glbPath"])
-    recipe = _load(draft["constructionPath"])
+    recipe = inspection.read_recipe(cid, draft)
     size = _dimensions(row)
     from ...motion_edit import _load_glb
     from .deliver_steps import _measure_glb_mesh_stats
@@ -710,11 +862,13 @@ def _check_member(draft, row, platform, *, asset_type: str = "rigid_assembly"):
     topology = stage_quality.check_topology(glb, high_poly=True, require_closed=asset_type != "cutout_foliage")
     uv = stage_quality.check_uvs(glb, platform="pc")
     problems = []
+    failed_metrics = []
     metrics = {}
     for tag, result in (("topology", topology), ("uv", uv)):
         for test in result["checks"]:
             if not test["passed"]:
                 problems.append(f"{tag}: {test['name']} {test['detail']}")
+                failed_metrics.append([tag, test["name"]])
         metrics[tag] = result["metrics"]
     if any(abs(a - b) > max(abs(b) * 1e-4, 1e-5) for a, b in zip(physical["size"], size)):
         problems.append("contract size mismatch")
@@ -730,6 +884,9 @@ def _check_member(draft, row, platform, *, asset_type: str = "rigid_assembly"):
         name = mat["name"]
         params = recipe["palette"][name]
         flags = solid_surfaces.palette_render_flags(params)
+        for extension, expected in finish_layers.optics(params).items():
+            if extension not in doc.gltf.get("extensionsUsed", ()) or mat.get("extensions", {}).get(extension) != expected:
+                problems.append(f"{name}: GLB {extension} differs from the surface design")
         expected_alpha = flags.get("alphaMode") or ("BLEND" if params[5] < 1 else None)
         if expected_alpha == "MASK":
             if mat.get("alphaMode") != "MASK":
@@ -740,13 +897,53 @@ def _check_member(draft, row, platform, *, asset_type: str = "rigid_assembly"):
             problems.append(f"missing doubleSided on {name}")
         if params[4] and not any(mat.get("emissiveFactor", [])):
             problems.append(f"missing emission on {name}")
+    # The independent tests reopen these two files. Do not attach their result to a changed input.
+    inspection.read_recipe(cid, draft, with_model=True)
     return {
+        "source": _check_source(draft),
+        "failedMetrics": failed_metrics,
         "ok": not problems,
         "issues": problems,
         "score": max(0, 10 - 3 * len(problems)),
         "metrics": metrics,
         "faults": [surface.fault("module", p, "shape") for p in problems],
     }
+
+
+def renew_checks(state, ctx):
+    """Revisit failed technical tests from a known earlier contract before the next whole-model review."""
+    from . import assembly_review
+
+    updates, contracts = {}, None
+    for cid, component in assemble._active(state).items():
+        part = (state.get("built") or {}).get(cid) or {}
+        checks = part.get("checks") or {}
+        if part.get("backend") != "procedural" or checks.get("ok") is not False:
+            continue
+        # Only the original complete module reports lacked a source tag. Unknown checks stay blocking.
+        if "source" in checks and (not part.get("sha256") or not part.get("constructionSha256")
+                                   or checks["source"] != {**_check_source(part), "version": 2}):
+            continue
+        if (not {"topology", "uv"} <= (checks.get("metrics") or {}).keys()
+                or not checks.get("faults") or any(f.get("id") not in {"module", "dry_run_contacts"} for f in checks["faults"])):
+            continue
+        contacts = checks.get("dryRunContacts")
+        if not contacts and any(f["id"] == "dry_run_contacts" for f in checks["faults"]):
+            continue
+        ctx.check_cancelled()
+        if contracts is None:
+            contracts = plan._part_contracts(state)
+        member = {"component": component, "contract": contracts.get(cid)}
+        report = _check_member(cid, part, member, state["platform"], asset_type=plan.asset_type_of(state))
+        if contacts is not None:
+            report = with_contacts(report, contacts["conflicts"], contacts["checkedSiblings"])
+        # Preserve the exact drawings and angle verdicts. The changed technical facts must go back to
+        # the assembly reviewer, even if a legacy acceptance was recorded against the same GLB.
+        old = {k: part[k] for k in ("checks", "review", "accepted") if k in part}
+        updates[cid] = {**part, "checks": report, "accepted": False,
+                        "review": {"pending": True, "mode": assembly_review.MODE},
+                        "checkHistory": [*(part.get("checkHistory") or []), old]}
+    return updates
 
 
 def _prototype_items(components, items):
@@ -789,6 +986,7 @@ def _prototype_items(components, items):
     return [item for item in items if item["id"] in keep]
 
 
+@procs.span("render")
 def _previews(state, drafts, out):
     components = {cid: r["component"] for cid, r in state["members"].items()}
     items, _, missing = assemble.assembly_items({"components": components, "built": drafts})
@@ -899,7 +1097,7 @@ def _repair_parting_lines(state, cid, draft, report):
     topology = report["metrics"]["topology"]
     if report["ok"] or not (topology.get("duplicateFaces") or topology.get("interiorFaces")):
         return None
-    change = _parting_lines(_load(draft["constructionPath"]))
+    change = _parting_lines(inspection.read_recipe(cid, draft))
     if not change:
         return None
     recipe, edits = change
@@ -907,7 +1105,7 @@ def _repair_parting_lines(state, cid, draft, report):
     try:
         made = _compile_stage(one, "shape", {cid: recipe})
         candidate = _compile_stage({**one, **made}, "maps")["drafts"][cid]
-        verified = _check_member(candidate, state["members"][cid], state["platform"])
+        verified = _check_member(cid, candidate, state["members"][cid], state["platform"])
     except (ArithmeticError, ValueError):
         return None
     if not verified["ok"] or candidate["triangles"] != draft["triangles"]:
@@ -966,6 +1164,51 @@ def _components_from_layout(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return comps
 
 
+def _check_revised_fit(state, cid, recipe):
+    """A correction that would be dropped for a new clash goes back to its author before baking."""
+    from . import part_views
+
+    row = state["members"][cid]
+    peers = _interface_peers(state, row)
+    if not peers:
+        return
+    part_views.previous_report(row)
+    for peer, part in peers.items():
+        if "sha256" in part:  # Earlier worker inputs only stored paths.
+            part_views.checked_mesh(peer, part)
+    scoped = {**state, "members": {cid: row}, "corrections": {}}
+
+    def probe(part):
+        evidence = {}
+        report = dry_run_module_contacts(scoped, {cid: part}, sibling_built=peers, evidence=evidence)
+        if (evidence.get("status") != "ready" or set(report["checkedSiblings"]) != set(peers)
+                or any(pair["state"] == "uncertain" for pair in evidence["pairs"])):
+            raise Problem(422, tr("部件 {id} 的装配检查未完成，请重试", id=cid), code="WORKFLOW_FIT_INCOMPLETE")
+        return report, evidence
+
+    procs.check_stop()
+    shells = module_lods.detail_shells(recipe)
+    with tempfile.TemporaryDirectory(prefix="as_revised_fit_") as tmp:
+        candidate = Path(tmp) / "candidate.glb"
+        candidate.write_bytes(export_glb(shells, recipe["palette"], stage="shape"))
+        report, evidence = probe({"glbPath": str(candidate)})
+    if report["ok"]:
+        return
+    prior, _ = probe(row["previous"])
+    if not prior["ok"]:
+        # A dependency may itself have been remade. Do not attribute a pre-existing issue to this revision.
+        return
+    raise ValueError(
+        f"{cid}: the previous geometry fits these fixed dependencies. This edit would be rejected by assembly. "
+        "Revise the patch against the previous operations. boundsM are the min/max XYZ of the placed meshes, "
+        "Y up, in metres. They are not solid occupancy. The conflict uses the actual triangles. "
+        "penetrationPct is the overlapping volume as a percentage of the smaller volume. "
+        "points are nearest surface witnesses and anchor is the centre of the intersection bounding box, "
+        "which can lie between disjoint contact regions. "
+        + compact({"conflicts": report["conflicts"], **evidence})
+    )
+
+
 def dry_run_module_contacts(
     state: dict[str, Any],
     drafts: dict[str, Any],
@@ -973,6 +1216,7 @@ def dry_run_module_contacts(
     sibling_built: dict[str, Any] | None = None,
     max_penetration_pct: float = 8.0,
     contact_tol_m: float | None = None,
+    evidence: dict | None = None,
 ) -> dict[str, Any]:
     """Incremental dry-run OBB + mesh clearance check of module drafts against peers and siblings.
 
@@ -1059,6 +1303,17 @@ def dry_run_module_contacts(
                 scene = load_scene(probe_glb, owners=scene_owners, geometry_only=True)[0]
                 with mesh_clearance.inspection():
                     clearance = mesh_clearance.measure(scene, scene_owners)
+            if evidence is not None:
+                bounds = {}
+                for (prim, _), name in zip(scene, scene_owners, strict=True):
+                    points = prim.points[prim.indices.ravel()]
+                    lo, hi = points.min(0), points.max(0)
+                    if name in bounds:
+                        lo, hi = np.minimum(lo, bounds[name][0]), np.maximum(hi, bounds[name][1])
+                    bounds[name] = (lo, hi)
+                evidence.update(status=clearance["status"], pairs=clearance.get("pairs", []),
+                                boundsM={key: np.asarray(value, float).round(8).tolist() for key, value in bounds.items()},
+                                maxPenetrationPct=max_penetration_pct, mountToleranceM=tol)
 
             pair_dist_by_comp: dict[tuple[str, str], float] = {}
             for row in clearance.get("pairs") or []:
@@ -1143,6 +1398,23 @@ def dry_run_module_contacts(
     }
 
 
+def with_contacts(report, conflicts, checked):
+    """Add the findings for this geometry to the checks of its current surface."""
+    checks = {**report, "dryRunContacts": {"ok": not conflicts, "conflicts": conflicts, "checkedSiblings": checked}}
+    if conflicts:
+        issues = list(checks.get("issues") or [])
+        faults = list(checks.get("faults") or [])
+        for c in conflicts:
+            msg = (
+                f"dry-run {c['kind']} with {c['peer']}"
+                + (f" ({c['penetrationPct']}%)" if "penetrationPct" in c else f" (gap={c['gapM']}m)" if "gapM" in c else "")
+            )
+            issues.append(msg)
+            faults.append(surface.fault("dry_run_contacts", msg, "shape"))
+        checks.update(issues=issues, faults=faults, ok=False, score=max(0, int(checks.get("score", 10)) - 3 * len(conflicts)))
+    return checks
+
+
 def module_check(state):
     from .plan import asset_type_of
 
@@ -1152,8 +1424,8 @@ def module_check(state):
     asset_type = asset_type_of(state)
     for cid in _active(state):
         ctx.check_cancelled()
-        report = _check_member(drafts[cid], state["members"][cid], state["platform"], asset_type=asset_type)
-        corrected = _repair_parting_lines(state, cid, drafts[cid], report) if not report["ok"] else None
+        report = _check_member(cid, drafts[cid], state["members"][cid], state["platform"], asset_type=asset_type)
+        corrected = _repair_parting_lines(state, cid, drafts[cid], report) if not report["ok"] and not state.get("repaint") else None
         drafts[cid] = corrected or {**drafts[cid], "checks": report}
     dry_run = dry_run_module_contacts(state, drafts) if (state.get("siblingBuilt") or len(drafts) > 1) else None
     if dry_run is not None:
@@ -1161,27 +1433,7 @@ def module_check(state):
         for conflict in dry_run["conflicts"]:
             by_member.setdefault(conflict["member"], []).append(conflict)
         for cid in _active(state):
-            checks = dict(drafts[cid].get("checks") or {})
-            member_conflicts = by_member.get(cid) or []
-            checks["dryRunContacts"] = {
-                "ok": not member_conflicts,
-                "conflicts": member_conflicts,
-                "checkedSiblings": dry_run["checkedSiblings"],
-            }
-            if member_conflicts:
-                issues = list(checks.get("issues") or [])
-                faults = list(checks.get("faults") or [])
-                for c in member_conflicts:
-                    msg = (
-                        f"dry-run {c['kind']} with {c['peer']}"
-                        + (f" ({c['penetrationPct']}%)" if "penetrationPct" in c else f" (gap={c['gapM']}m)" if "gapM" in c else "")
-                    )
-                    issues.append(msg)
-                    faults.append(surface.fault("dry_run_contacts", msg, "shape"))
-                checks["issues"] = issues
-                checks["faults"] = faults
-                checks["ok"] = False
-                checks["score"] = max(0, int(checks.get("score", 10)) - 3 * len(member_conflicts))
+            checks = with_contacts(drafts[cid]["checks"], by_member.get(cid, []), dry_run["checkedSiblings"])
             drafts[cid] = {**drafts[cid], "checks": checks}
     previews = _previews(state, drafts, directory)
     if dry_run is not None:

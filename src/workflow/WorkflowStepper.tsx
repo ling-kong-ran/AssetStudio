@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Check, CircleAlert, CircleDashed, Hand, LayoutGrid, Pause, Play, RotateCcw, SlidersHorizontal, Workflow, X } from "lucide-react";
 import { useT } from "../i18n";
 import { Popover } from "./Popover";
+import { RunClock } from "./RunClock";
+import { FilmHistory } from "./FilmHistory";
 import { clock, ModePicker, modeLabel } from "./ui";
 import GoBack, { hearsAnything } from "./GoBack";
 import { StageOutputs } from "./NodeOutputs";
@@ -55,8 +57,10 @@ export function stepInfos({ stages, nodes: all, run }: WorkflowFlow): StepInfo[]
  * The row under a stage's heading, the same in every workshop. While a run is followed it says how far each stage is;
  * otherwise it shows, quietly, the stages of the workflow the workshop would start (`name`) and where that would stop.
  */
-export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onToggleGraph, onOpenStage }: {
+export default function WorkflowStepper({ flow, approvals, onPlanGraph, wf, name, error, graphOpen, onToggleGraph, onOpenStage }: {
   flow: WorkflowFlow;
+  approvals: WorkflowFlow | null;
+  onPlanGraph: () => void;
   wf: WorkflowController;
   name?: string;
   /** What is set here could not be saved. */
@@ -66,15 +70,15 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
   onOpenStage: () => void;
 }) {
   const t = useT();
-  const { run, policy } = flow;
+  const { run } = flow;
   const infos = stepInfos(flow);
   const [pop, setPop] = useState<{ kind: "stage" | "gates"; id: string; anchor: DOMRect } | null>(null);
   const [outputs, setOutputs] = useState<StepInfo | null>(null);
-  const hands = policy.mode === "auto";
+  const hands = approvals?.policy.mode === "auto";
   const finished = run?.status === "completed" || run?.status === "failed" || run?.status === "cancelled";
   const running = run?.status === "running" || run?.status === "queued";
   const picked = infos.find((s) => s.stage.id === pop?.id);
-  const where = t("在哪些步骤停（{mode}）", { mode: modeLabel(policy.mode, t) });
+  const where = approvals && t("在哪些步骤停（{mode}）", {mode: modeLabel(approvals.policy.mode, t)});
 
   const toggle = (kind: "stage" | "gates", id: string, el: HTMLElement) =>
     setPop((cur) => (cur && cur.kind === kind && cur.id === id ? null : { kind, id, anchor: el.getBoundingClientRect() }));
@@ -122,16 +126,20 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
       {error && <span className="tag bad" role="alert" title={error}>{t("没有保存")}</span>}
       {wf.offline && <span className="wf-offline" role="status"><span className="spinner sm is-spinning" aria-hidden="true" />{t("正在重新连接…")}</span>}
       <UseChip wf={wf} />
-      <label className="check-row wf-hands" title={run ? t("AI 自己审核和返工，中途不停") : t("AI 自己审核和返工，中途不停。以后用它开始的都这样")}>
-        <span>{t("无人托管")}</span>
-        <input type="checkbox" aria-label={t("无人托管")} checked={hands} onChange={(e) => void flow.setMode(e.target.checked ? "auto" : "key")} />
-        <span className="sw" aria-hidden="true" />
-      </label>
-      <button type="button" className={"ibtn cmp wf-policy" + (pop?.kind === "gates" ? " is-on" : "")} aria-haspopup="dialog"
-        aria-label={where} title={where}
-        onClick={(e) => toggle("gates", "gates", e.currentTarget)}>
-        <SlidersHorizontal className="i" />
-      </button>
+      {run?.hasScreenings && <FilmHistory key={run.id} id={run.id} />}
+      {run && <RunClock id={run.id} parts={run.children} />}
+      {approvals && where && <>
+        <label className="check-row wf-hands" title={approvals.run ? t("AI 自己审核和返工，中途不停") : t("AI 自己审核和返工，中途不停。以后用它开始的都这样")}>
+          <span>{finished && <small>{t("下次运行")}</small>}{t("无人托管")}</span>
+          <input type="checkbox" aria-label={t("无人托管")} aria-description={finished ? t("下次运行") : undefined} checked={hands} onChange={(e) => void approvals.setMode(e.target.checked ? "auto" : "key")} />
+          <span className="sw" aria-hidden="true" />
+        </label>
+        <button type="button" className={"ibtn cmp wf-policy" + (pop?.kind === "gates" ? " is-on" : "")} aria-haspopup="dialog"
+          aria-label={where} title={where}
+          onClick={(e) => toggle("gates", "gates", e.currentTarget)}>
+          <SlidersHorizontal className="i" />
+        </button>
+      </>}
       <button type="button" className={"ibtn cmp" + (graphOpen ? " is-on" : "")} aria-pressed={graphOpen}
         aria-label={t("流程图")} title={t("流程图")} onClick={() => { setPop(null); onToggleGraph(); }}>
         <Workflow className="i" />
@@ -145,7 +153,7 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
         <Popover keep="[data-step], .wf-policy" anchor={pop.anchor} onClose={() => setPop(null)} wide={pop.kind === "gates"}
           label={pop.kind === "gates" ? t("在哪些步骤停") : (picked?.stage.label ?? "")}>
           {pop.kind === "gates"
-            ? <GatesBody flow={flow} onGraph={() => { setPop(null); if (!graphOpen) onToggleGraph(); }} />
+            ? approvals && <GatesBody flow={approvals} history={finished ? run : null} onGraph={() => { setPop(null); if (finished) onPlanGraph(); else if (!graphOpen) onToggleGraph(); }} />
             : picked?.state === "todo" ? <AheadBody info={picked} />
             : picked && <StageBody wf={wf} info={picked} disabled={running || wf.busy}
                 onOutputs={() => { setOutputs(picked); setPop(null); }}
@@ -205,7 +213,7 @@ function StageBody({ wf, info, onSent, onOutputs, disabled }: { wf: WorkflowCont
   );
 }
 
-function GatesBody({ flow, onGraph }: { flow: WorkflowFlow; onGraph: () => void }) {
+function GatesBody({ flow, history, onGraph }: { flow: WorkflowFlow; history: WorkflowFlow["run"]; onGraph: () => void }) {
   const t = useT();
   const { run, definition, policy } = flow;
   const ids = definition ? Array.from(new Set([...definition.keyStops, ...definition.everyStops])) : [];
@@ -227,7 +235,8 @@ function GatesBody({ flow, onGraph }: { flow: WorkflowFlow; onGraph: () => void 
         <div className="wf-gate"><span className="t">{t("需要你亲自操作（如登录）")}{hands && <small>{t("托管时换一种方式，不等你")}</small>}</span><span className="tag">{hands ? t("自动绕过") : t("会停")}</span></div>
         <div className="wf-gate">
           <span className="t">{t("花费到上限")}
-            <small className="num">Token {run ? `${run.spent.tokens ?? 0} / ${cap}` : cap}</small>
+            <small className="num">{history && t("下次运行") + " · "}Token {run ? `${run.spent.tokens ?? 0} / ${cap}` : cap}</small>
+            {history && <small className="num">{t("运行记录")} · Token {history.spent.tokens ?? 0} / {history.policy.spendCap.tokens ?? t("不限")}</small>}
           </span>
           <span className="tag">{t("始终会停")}</span>
         </div>

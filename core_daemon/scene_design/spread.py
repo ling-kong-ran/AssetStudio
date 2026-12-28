@@ -18,7 +18,8 @@ from ..i18n import tr
 from ..motion_edit import _read_accessor
 from ..store import Problem, Store
 from ..workflow import procs
-from ..workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
+from .. import glb_file
+from ..workflow.edits import read_glb_bytes, write_glb_bytes
 from . import bounds, grain, skins, solids
 from .glb import SHINES, Glb
 from .relief import Relief, waves
@@ -151,7 +152,7 @@ def _model(glb: Glb, store: Store, asset: str, out: Copies) -> solids.Thing:
     if model.bare:
         out.bare.add(title)
     parts, copied = [], {}
-    for primitive, position, normal, faces in _primitives(model):
+    for primitive, position, normal, faces in bounds.primitives(model):
         procs.check_stop()
         rows = {"position": position - foot, "normal": normal}
         for key in ("TEXCOORD_0", "TEXCOORD_1", "COLOR_0"):
@@ -160,25 +161,6 @@ def _model(glb: Glb, store: Store, asset: str, out: Copies) -> solids.Thing:
                 rows[KEPT[key]] = np.asarray(values, "f4")
         parts.append((_material(glb, model, primitive.get("material"), copied, title, out.lost), faces, rows))
     return solids.Thing(parts, low, high)
-
-
-def _primitives(model: bounds.Model):
-    """The triangles of a model as it stands in its file: its primitive, points, normals and faces."""
-    world, _ = model.pose(None, np.zeros(1))
-    moved = np.stack([world[0, node] @ inverse for node, inverse in model.movers])
-    placed = model.placed(None, np.zeros(1))[0]
-    for primitive, here, faces in model.parts:
-        position = placed[here]
-        mover = moved[model.joints[here][np.arange(len(position)), model.weights[here].argmax(1)]][:, :3, :3]
-        if (np.linalg.det(mover) < 0).mean() > 0.5:
-            faces = faces[:, ::-1]
-        if "NORMAL" in primitive["attributes"]:
-            normal = np.einsum("nji,nj->ni", np.linalg.pinv(mover), _read_accessor(model.doc, primitive["attributes"]["NORMAL"], "VEC3"))
-        else:
-            corners = position[faces]
-            normal = np.zeros_like(position)
-            np.add.at(normal, faces.reshape(-1), np.repeat(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), 3, 0))
-        yield primitive, position, normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12), faces
 
 
 def _material(glb: Glb, model: bounds.Model, index: int | None, copied: dict, title: str, lost: set[str]) -> int:
@@ -322,4 +304,4 @@ def with_copies(raw: bytes) -> bytes:
     used = [e for e in gltf["extensionsUsed"] if e != INSTANCES]
     made = {**gltf, "nodes": nodes, "scenes": [{"nodes": roots}]}
     made.pop("extensionsUsed")
-    return write_glb_bytes(_GlbDoc({**made, **({"extensionsUsed": used} if used else {})}, doc.bin_data, True, []))
+    return write_glb_bytes(glb_file.Document({**made, **({"extensionsUsed": used} if used else {})}, doc.bin_data, True, []))

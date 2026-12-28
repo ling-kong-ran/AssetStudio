@@ -89,6 +89,12 @@ def test_layer_near_another_part_covers_only_the_contact() -> None:
     ice = build_fixture_part("ice_glacier", color_overrides=["#6ec4eb", "#246da8", "#e8f6ff"])
     maps = studio_materials.generate_maps(bakes, {"MetalPlate": metal, "IceShard": ice})
     assert maps["uses_transmission"] and maps["uses_volume"] and maps["uses_emission"]
+    observed = maps["parts"]["MetalPlate"]
+    weights = observed["layerCoverage"][-1]
+    assert 0 < weights["activeTexels"] < observed["texels"] and 0 < weights["meanWeight"] < weights["maxWeight"] <= .85
+    assert observed["medianBaseColor"].startswith("#")
+    field, = [row for row in observed["proximity"] if (row["source"], row["target"]) == ("part", "IceShard")]
+    assert field["p10p50p90"][0] < field["p10p50p90"][2]
     x = np.where(bakes["part_id"] == 0, bakes["position_ws"][..., 0], np.nan)
     near, far = x > -0.15, x < -0.75
     assert maps["base_color_srgb"][near].mean() > maps["base_color_srgb"][far].mean() + 0.08

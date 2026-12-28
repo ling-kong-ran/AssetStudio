@@ -27,6 +27,35 @@ async function takeRuns(page: Page) {
   return started;
 }
 
+test("新建特效选用素材库模型，按明确编号提交并清空已用的选择", async ({ page }) => {
+  const started = await takeRuns(page);
+  await page.route("**/__studio/api/assets", route => route.fulfill({ json: { assets: [
+    { id: "a", name: "物件甲", category: "scene_prop" },
+    { id: "b", name: "物件乙", category: "weapon_prop" },
+    { id: "clip", name: "动作", category: "motion_clip" },
+  ] } }));
+  await openWorkshop(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const select = (n: number) => page.getByRole("combobox", { name: "模型 " + n, exact: true });
+  await composer(page).fill("保留模型");
+  await button("从素材库选模型").click();
+  await expect(button("交给 Agent")).toBeDisabled();
+  await expect(select(1).locator("option")).toHaveCount(3);
+  await select(1).selectOption("b");
+  await button("添加模型").click();
+  await select(2).selectOption("b");
+  await expect(page.getByText("同一模型只需选择一次")).toBeVisible();
+  await expect(button("交给 Agent")).toBeDisabled();
+  await select(2).selectOption("a");
+  await button("添加模型").click();
+  await button("移除 模型 3").click();
+  await button("交给 Agent").click();
+  await expect.poll(() => started.length).toBe(1);
+  expect(started[0]).toMatchObject({ workflow: "vfx.standard", input: { prompt: "保留模型", modelIds: ["b", "a"] } });
+  await expect(select(1)).toHaveCount(0);
+  await expect(composer(page)).toHaveValue("");
+});
+
 test("要一个特效，改图层的数值和曲线，向引擎和导演台发送同一份设计，回到工坊还能继续改", async ({ page }) => {
   test.setTimeout(400_000);
   const errors: string[] = [];
@@ -218,6 +247,52 @@ test("贴图照着附上的参考画；没画成时附件还在，重画时把�
   await expect.poll(() => asked.length).toBe(3);
   // No layer uses it yet, so nothing is said about what it lies on.
   expect(asked[2]).toEqual({ name: "texture_1", layers: [], prompt: "一圈磨损的纹样", attachments: [], soFar: `data:image/png;base64,${png(32).toString("base64")}` });
+});
+
+test("查看实际图案的通道和平铺，重排操作后保存并复查，读图失败不显示旧结果", async ({page}) => {
+  test.setTimeout(180_000);
+  await openWorkshop(page);
+  const graph = design("shield");
+  const row = graph.layers.find(l => l.id === "foot")!;
+  const ops = [
+    {write: "value", apply: {type: "blend", mask: {type: "valueNoise", grid:[7, 36], seed: 11}, mode: "multiply"}},
+    {write: "value", apply: {type: "remap", levels: [[0,1],[1,0]]}},
+    {write: "relief", apply: {type: "bend", path: [[.2,.1],[.8,.9],[.2,.9],[.8,.1]], width:.15, smooth:false}},
+    {write: "reveal", apply: {type: "straighten", path: [[.5,0],[.5,1]], width:.5, smooth:true, wrap:"clip"}},
+  ];
+  row.look = {...row.look as object, mask: {type: "stack", base: {type: "full"}, operations: ops}};
+  const source = {...fields("shield"), name:"纹理试验", graph};
+  const reply = page.waitForResponse("**/production/vfx/source", {timeout: SLOW});
+  await page.locator(".asset-library-heading input[type=file]").setInputFiles({
+    name: "source.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(source)),
+  });
+  expect((await reply).status()).toBe(200);
+  await expect(track(page, source.name)).toBeVisible({timeout: SLOW});
+  await page.locator(".vfx-layer-name").filter({hasText: row.name}).click();
+  const layer = page.locator(".vfx-layer-body").filter({has: page.getByRole("button",{name:"检查图案"})});
+  const open = layer.getByRole("button", {name:"检查图案"});
+  const modal = page.getByRole("dialog", {name: "图案检查 · " + row.name});
+  await open.click();
+  const image = modal.getByRole("img", { name: "单张与平铺对照" });
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1536);
+  await expect(modal.getByText("起伏与消蚀")).toBeVisible();
+  await expect(modal.getByText(/第 3 步 · 重叠 [1-9]/)).toBeVisible();
+  await expect(modal.getByText("第 4 步 · 重叠 0 / 131,072 像素")).toBeVisible();
+  await expect(modal.getByRole("img", {name: "第 3 步的路径范围"})).toBeVisible();
+  const url = await image.getAttribute("src");
+  await modal.getByRole("button", {name:"关闭"}).click();
+  await layer.getByRole("button", {name:"图案", exact:true}).click({timeout: SLOW});
+  await layer.getByRole("button", {name:"图案处理顺序", exact:true}).click();
+  await layer.getByRole("button", {name:"上移第 2 项"}).click();
+  await expect.poll(async () => (await placed(page)).layers.find((l: {id:string})=>l.id===row.id).look.mask.operations).toEqual([ops[1], ops[0], ops[2], ops[3]]);
+  await open.click();
+  await expect(image).toBeVisible();
+  expect(await image.getAttribute("src")).not.toBe(url);
+  await modal.getByRole("button", {name:"关闭"}).click();
+  await page.route("**/production/vfx/patterns", route => route.fulfill({status:422,json:{detail:"本次图案读取失败"}}));
+  await open.click();
+  await expect(modal.getByRole("alert")).toContainText("本次图案读取失败");
+  await expect(image).toHaveCount(0);
 });
 
 test("外部点：改名时条带跟着改，新点补全位置前不生效，还有条带用着的点不能删", async ({ page }) => {

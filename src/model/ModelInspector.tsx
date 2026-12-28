@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Bone, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
   Loader2, PackageCheck, Sparkles, Stethoscope, XCircle,
@@ -6,8 +6,9 @@ import {
 import { formatDate, formatNumber, formatRelativeTime, tc, tcName, useT } from "../i18n";
 import type { ModelInfo } from "../ModelViewer";
 import { budgetCategories, gameBudgets, inspectGlb, type BudgetCategory } from "../ModelDelivery";
-import { apiJson, saveMaster, type ModelMasters, type AssetRevision, type PublishTarget } from "../coreApi";
-import type { ProductionAsset } from "../useProduction";
+import { apiJson, saveMaster, saveModelLevel, type ModelLevels, type ModelMasters, type AssetRevision, type PublishTarget } from "../coreApi";
+import { messageOf, type ProductionAsset } from "../useProduction";
+import { Modal } from "../workflow/ui";
 import type { EngineVersions } from "./deliveredVersions";
 import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "./EngineDelivery";
 import type { JointTryoutState } from "../JointTryout";
@@ -26,6 +27,14 @@ export interface InspectReport {
 }
 
 type Sections = { collapsed: (id: string) => boolean; set: (id: string, collapsed: boolean) => void; toggle: (id: string) => void };
+type Sources = { id: string; revisions: AssetRevision[]; files: Extract<ModelMasters, { available: true }> | null; lods?: ModelLevels; error?: string };
+type SourceAction = "current" | "engineering" | "exchange" | "derive" | ModelLevels["levels"][number];
+
+function fileSize(bytes: number) {
+  if (bytes < 1024) return formatNumber(bytes) + " B";
+  return bytes < 1048576 ? formatNumber(bytes / 1024, { maximumFractionDigits: 1 }) + " KiB"
+    : formatNumber(bytes / 1048576, { maximumFractionDigits: 2 }) + " MiB";
+}
 
 /** Short triangle count for list rows: "18.6k". */
 function kTris(n: number) {
@@ -120,7 +129,7 @@ export default function ModelInspector({
   delivery: DeliveryState;
   inspect: { report: InspectReport | null; busy: boolean; run: () => void };
   versions: VersionsState;
-  onExport: () => void;
+  onExport: () => Promise<void>;
   onDeliver: () => void;
 }) {
   const t = useT();
@@ -131,30 +140,59 @@ export default function ModelInspector({
   const parts = info?.parts ?? [];
   const hidden = new Set(hiddenParts);
   const selectedSet = new Set(selectedParts);
-  const [sources, setSources] = useState<{ id: string; files: ModelMasters } | null>(null);
-  const [operation, setOperation] = useState<"engineering" | "exchange" | "derive" | null>(null);
+  const [sources, setSources] = useState<Sources | null>(null);
+  const [choosing, choose] = useState<Sources | null>(null);
+  const budgetField = useRef<HTMLInputElement>(null);
+  const [budgetFor, focusBudget] = useState("");
+  const [operation, setOperation] = useState<SourceAction | null>(null);
   const id = hasModel ? versions.selected : "";
-  const files = !versions.showingParent && sources?.id === id ? sources.files : null;
+  const { revisions } = versions;
+  const current = !versions.showingParent && sources?.id === id && sources.revisions === revisions ? sources : null;
+  const files = current?.files;
+  const lods = current?.lods;
+  const hasChoices = !!(files || lods || current?.error);
+  const loading = !!id && !versions.showingParent && !current;
   useEffect(() => {
+    if (!budgetFor) return;
+    if (budgetFor === id && !versions.showingParent) {
+      budgetField.current?.focus();
+      budgetField.current?.scrollIntoView({ block: "center" });
+    }
+    focusBudget("");
+  }, [budgetFor, id, versions.showingParent]);
+  useEffect(() => {
+    choose(null);
     if (!id) return;
     const controller = new AbortController();
     void apiJson<ModelMasters>("/assets/" + encodeURIComponent(id) + "/masters", { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setSources(data.available ? { id, files: data } : null);
+        if (controller.signal.aborted) return;
+        const selected = revisions.find((row) => row.asset === id);
+        if (data.lods && selected && selected.id !== data.lods.revision) {
+          throw new Error(t("交付版本已改变，请重新选择要导出的模型"));
+        }
+        setSources({ id, revisions, files: data.available ? data : null, lods: data.lods });
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setSources(null);
+          setSources({ id, revisions, files: null, error: messageOf(error) });
           delivery.onError?.(error);
         }
       });
     return () => controller.abort();
-  }, [id, versions.revisions.length]);
-  async function useSource(action: "engineering" | "exchange" | "derive") {
-    if (!id || !files || operation) return;
+  }, [id, revisions]);
+  async function useSource(action: SourceAction) {
+    if (operation || !bytes || versions.showingParent || loading) return;
+    if (typeof action === "string" && action !== "current" && !files) return;
+    choose(null);
     setOperation(action);
     try {
-      if (action === "derive") await delivery.onDerive?.(max);
+      if (typeof action === "object") {
+        if (!id || !lods?.levels.includes(action)) throw new Error(t("交付版本已改变，请重新选择要导出的模型"));
+        await saveModelLevel(id, lods.revision, action.level, delivery.fileName || id);
+      } else if (action === "current") await onExport();
+      else if (!id) throw new Error(t("交付版本已改变，请重新选择要导出的模型"));
+      else if (action === "derive") await delivery.onDerive?.(max);
       else await saveMaster(id, action, delivery.fileName || id);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) delivery.onError?.(error);
@@ -213,12 +251,65 @@ export default function ModelInspector({
     { id: "versions", icon: <History className="i" />, label: t("版本") },
   ];
 
+  const masterButtons = files && (
+    <>
+      {(["engineering", "exchange"] as const).map((key) => (
+        <button key={key} type="button" className="btn btn-secondary has-icon"
+          disabled={!!operation} onClick={() => void useSource(key)}>
+          {operation === key ? <Loader2 className="i sm spin" /> : <Download className="i sm" />}
+          {key === "engineering" ? t("工程 .blend") : t("交换 .glb")}
+          <span className="num">{fileSize(files[key === "engineering" ? "engineeringBytes" : "exchangeBytes"])}</span>
+        </button>
+      ))}
+      {files.maxTexturePx && <small>{t("无损原图最高 {size} px", { size: formatNumber(files.maxTexturePx) })}</small>}
+    </>
+  );
   const footer = (
     <div className="plate-foot">
-      <button type="button" className="btn btn-secondary has-icon" disabled={!bytes || versions.showingParent} onClick={onExport}
-        title={bytes ? t("下载 GLB · {size}", { size: formatNumber(bytes.byteLength / 1048576, { style: "unit", unit: "megabyte", minimumFractionDigits: 2, maximumFractionDigits: 2 }) }) : undefined}>
-        <Download className="i" />{t("导出")}
+      <button type="button" className="btn btn-secondary has-icon" disabled={!bytes || versions.showingParent || loading || !!operation}
+        onClick={() => current && hasChoices ? choose(current) : void useSource("current")}
+        title={hasChoices ? t("选择导出版本") : bytes && !loading ? t("下载 GLB · {size}", { size: fileSize(bytes.byteLength) }) : undefined}>
+        {loading || (operation && operation !== "derive") ? <Loader2 className="i spin" /> : <Download className="i" />}{t("导出")}
       </button>
+      {choosing && choosing === current && bytes && (
+        <Modal label={t("选择导出版本")} onClose={() => choose(null)}>
+          <div className="ms-export">
+            <div>
+              <strong>{delivery.fileName || id}</strong>
+              {lods ? <>
+                <small>{t("当前版本是 LOD0。各档均来自这次交付，隐藏的部件也会导出。")}</small>
+                {lods.levels.map((level) => (
+                  <button key={level.level} type="button" className="btn btn-secondary has-icon ms-export-lod" onClick={() => void useSource(level)}>
+                    <Download className="i sm" />LOD{level.level} .glb
+                    <span className="num">{t("{n} 面", { n: level.triangles })}<small>{fileSize(level.bytes)}</small></span>
+                  </button>
+                ))}
+              </> : <>
+                <small>{t("当前版本包含已保存的修改，隐藏的部件也会导出。")}</small>
+                <button type="button" className="btn btn-secondary has-icon" onClick={() => void useSource("current")}>
+                  <Download className="i sm" />{t("当前版本 .glb")}
+                  <span className="num">{fileSize(bytes.byteLength)}</span>
+                </button>
+              </>}
+            </div>
+            {files && <div>
+              <strong>{t("高模母版")}</strong>
+              <small>{t("母版不包含归档后的修改。")}</small>
+              {masterButtons}
+            </div>}
+            {current.error && <div role="alert">{current.error}</div>}
+            {files && delivery.onDerive && <div className="ms-export-game">
+              <strong>{t("从高模母版派生游戏资产")}</strong>
+              <small>{delivery.platform === "pc" ? "PC" : t("移动端")} · {t("三角面预算")} {formatNumber(max)}</small>
+              <button className="btn btn-secondary" type="button" onClick={() => {
+                choose(null);
+                sections.set("delivery", false);
+                focusBudget(id);
+              }}>{t("调整面数预算")}</button>
+            </div>}
+          </div>
+        </Modal>
+      )}
       <button type="button" className="btn btn-primary has-icon" disabled={deliverBlocked} onClick={onDeliver}
         title={delivery.engines.length ? t("导入 {engine}", { engine: delivery.engines.map((e) => ENGINE_LABELS[e]).join(" · ") }) : t("先在交付里选择引擎")}>
         <PackageCheck className="i" />{delivery.publishing ? t("交付中…") : t("交付")}
@@ -318,17 +409,7 @@ export default function ModelInspector({
             >
               {files && (
                 <Prop label={t("高模母版")} top>
-                  <div className="budget">
-                    {(["engineering", "exchange"] as const).map((key) => (
-                      <button key={key} type="button" className="btn btn-secondary has-icon"
-                        disabled={!!operation} onClick={() => void useSource(key)}>
-                        {operation === key ? <Loader2 className="i sm spin" /> : <Download className="i sm" />}
-                        {key === "engineering" ? t("工程 .blend") : t("交换 .glb")}
-                        <span className="num">{Math.ceil(files[key === "engineering" ? "engineeringBytes" : "exchangeBytes"] / 1048576)} MiB</span>
-                      </button>
-                    ))}
-                    {files.maxTexturePx && <small>{t("无损原图最高 {size} px", { size: formatNumber(files.maxTexturePx) })}</small>}
-                  </div>
+                  <div className="budget">{masterButtons}</div>
                 </Prop>
               )}
               <Prop label={t("分类")}>
@@ -356,6 +437,7 @@ export default function ModelInspector({
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
                     <label className="input fill" title={t("可直接输入自定义三角面预算，或点击右侧由 Agent 评估")}>
                       <input
+                        ref={budgetField}
                         type="number"
                         className="mono"
                         min={1}
@@ -420,7 +502,7 @@ export default function ModelInspector({
                         {delivery.platform === "pc" ? t("从母版生成 PC 版") : t("从母版生成移动版")}
                       </button>
                     )}
-                    {!files && glb && ratio > 1 && delivery.onDecimateToBudget && (
+                    {!loading && !files && glb && ratio > 1 && delivery.onDecimateToBudget && (
                       <button
                         type="button"
                         className="chip outline"
@@ -434,8 +516,8 @@ export default function ModelInspector({
                   </div>
                 </div>
               </Prop>
-              <Prop label="LOD">
-                <span className="val-text" title={t("交付流程按这个比例生成多级细节")}>
+              <Prop label={delivery.lodLevels ? t("成品 LOD") : t("参考 LOD")}>
+                <span className="val-text" title={delivery.lodLevels ? t("这版模型交付时各档相对主模型的目标面数比例。") : t("当前分类的参考比例，实际档数和面数以交付结果为准。")}>
                   {t("{n} 档", { n: lodLevels.length })} · <span className="num">{lodLevels.map((r) => formatNumber(r * 100)).join(" / ")}%</span>
                 </span>
               </Prop>

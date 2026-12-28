@@ -1,4 +1,4 @@
-"""Outside points of an effect that actors of a scene move: the contract and the pictures, which need Edge or Chrome and Node."""
+"""Outside points of an effect that actors of a scene move: the contract and the pictures, which need Playwright Chromium and Node."""
 
 import asyncio
 import json

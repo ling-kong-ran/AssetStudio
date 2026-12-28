@@ -21,35 +21,6 @@ def emit(payload: dict) -> None:
     print("ASTUDIO_RESULT " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")), flush=True)
 
 
-def _rename_armature_bones(arm_obj, rename_map: dict[str, str]) -> int:
-    if not rename_map:
-        return 0
-    bones = arm_obj.data.bones
-    existing_names = {b.name for b in bones}
-    pairs: list[tuple[str, str]] = []
-    for old_name, new_name in rename_map.items():
-        if old_name in existing_names and new_name and old_name != new_name:
-            pairs.append((old_name, new_name))
-    if not pairs:
-        return 0
-
-    # Two-pass rename to avoid name collisions when swapping/normalizing names.
-    temp_pairs: list[tuple[str, str]] = []
-    for idx, (old_name, new_name) in enumerate(pairs):
-        b = bones.get(old_name)
-        if b is not None:
-            tmp = f"__as_tmp_{idx}_{new_name}"
-            b.name = tmp
-            temp_pairs.append((tmp, new_name))
-
-    renamed = 0
-    for tmp, new_name in temp_pairs:
-        b = bones.get(tmp)
-        if b is not None:
-            b.name = new_name
-            renamed += 1
-    return renamed
-
 
 def _detect_frame_range() -> tuple[int, int]:
     starts: list[float] = []
@@ -67,7 +38,7 @@ def _detect_frame_range() -> tuple[int, int]:
     return int(sc.frame_start), max(int(sc.frame_start) + 1, int(sc.frame_end))
 
 
-def _convert_node_hierarchy_to_armature(rename_map: dict[str, str], fps: int):
+def _convert_node_hierarchy_to_armature(fps: int):
     """Build a genuine skeletal Armature from a skinless node-hierarchy motion GLB and bake animation."""
     scene = bpy.context.scene
     roots = [
@@ -75,7 +46,7 @@ def _convert_node_hierarchy_to_armature(rename_map: dict[str, str], fps: int):
         if o.parent is None and (o.children or o.animation_data is not None)
     ]
     if not roots:
-        return None, 0
+        return None
 
     # Collect hierarchy in DFS order
     hier_objs = []
@@ -89,7 +60,7 @@ def _convert_node_hierarchy_to_armature(rename_map: dict[str, str], fps: int):
         _walk(r)
 
     if not hier_objs:
-        return None, 0
+        return None
 
     f_start, f_end = _detect_frame_range()
     scene.frame_start = f_start
@@ -125,15 +96,11 @@ def _convert_node_hierarchy_to_armature(rename_map: dict[str, str], fps: int):
 
     obj_to_bone_name: dict[object, str] = {}
     used_names: set[str] = set()
-    renamed_count = 0
     for o in hier_objs:
-        base_name = rename_map.get(o.name, o.name)
-        if base_name != o.name:
-            renamed_count += 1
-        bname = base_name
+        bname = o.name
         suffix = 1
         while bname in used_names:
-            bname = f"{base_name}_{suffix}"
+            bname = f"{o.name}_{suffix}"
             suffix += 1
         used_names.add(bname)
         obj_to_bone_name[o] = bname
@@ -185,7 +152,7 @@ def _convert_node_hierarchy_to_armature(rename_map: dict[str, str], fps: int):
     for o in hier_objs:
         bpy.data.objects.remove(o, do_unlink=True)
 
-    return arm_obj, renamed_count
+    return arm_obj
 
 
 def main() -> None:
@@ -193,12 +160,14 @@ def main() -> None:
         raise RuntimeError("Missing -- config path argument")
     cfg_path = Path(sys.argv[sys.argv.index("--") + 1])
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    allowed = {"inputGlb", "outputFbx", "fps", "onlyAnimation"}
+    if set(cfg) - allowed:
+        raise ValueError(f"Unexpected FBX export fields {sorted(set(cfg) - allowed)}. Expected {sorted(allowed)}")
 
     input_glb = str(cfg["inputGlb"])
     output_fbx = str(cfg["outputFbx"])
     fps = max(1, min(240, int(cfg.get("fps", 30))))
     only_animation = bool(cfg.get("onlyAnimation", False))
-    rename_map = dict(cfg.get("boneRenameMap") or {})
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -208,16 +177,13 @@ def main() -> None:
     bpy.ops.import_scene.gltf(filepath=input_glb, disable_bone_shape=True)
 
     armatures = [o for o in scene.objects if o.type == "ARMATURE"]
-    renamed_count = 0
     if armatures:
-        for arm in armatures:
-            renamed_count += _rename_armature_bones(arm, rename_map)
         f_start, f_end = _detect_frame_range()
         scene.frame_start = f_start
         scene.frame_end = f_end
         obj_types = {"ARMATURE"} if only_animation else {"ARMATURE", "MESH"}
     else:
-        arm_obj, renamed_count = _convert_node_hierarchy_to_armature(rename_map, fps)
+        arm_obj = _convert_node_hierarchy_to_armature(fps)
         if arm_obj is not None:
             armatures = [arm_obj]
             obj_types = {"ARMATURE"}
@@ -257,7 +223,6 @@ def main() -> None:
             "outputFbx": str(out_path),
             "sizeBytes": out_path.stat().st_size,
             "armatureCount": len(armatures),
-            "renamedBones": renamed_count,
             "fps": fps,
             "onlyAnimation": only_animation,
         }

@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from ..i18n import tr
+from ..motion_doc import ground_at
 from ..motion_edit import raise_rig_map_required, resolve_rig_map
 from ..store import Problem
 from .bounds import Model, model
@@ -41,14 +42,16 @@ class Steps:
 
 
 class _Foot:
-    """What one foot does: `points` [look, point, 3], and the height `ground` that each point has when the model stands."""
+    """What one foot does: `points` [look, point, 3], its rest height `ground`, and its support offset at each look."""
 
-    def __init__(self, points: np.ndarray, ground: np.ndarray):
+    def __init__(self, points: np.ndarray, ground: float | np.ndarray, level: float | np.ndarray = 0.0):
         looks = np.arange(len(points))
         heights = points[..., 1] - ground
         self.lowest = heights.argmin(1)
-        self.height = heights[looks, self.lowest]
-        self.down = np.r_[0.0, self.height[:-1] - self.height[1:]] * RATE
+        sole = heights[looks, self.lowest]
+        self.height = sole - level
+        # Changing the intended support alone does not move the foot or cause an impact.
+        self.down = np.r_[0.0, sole[:-1] - sole[1:]] * RATE
         self.over = np.diff(points[..., [0, 2]], axis=0, prepend=points[:1, :, [0, 2]]) * RATE  # [look, point, 2]
 
     def on_ground(self, near: float) -> np.ndarray:
@@ -82,12 +85,22 @@ class _Foot:
                 if height[at] > near or not over[at]:
                     continue
                 if slide[at] <= CAUGHT * fastest:
-                    # A foot that hit the ground and slid on was heard when it hit.
-                    touch = hit if hit is not None and at - hit > after else at
+                    # A long slide was heard at impact. During a short roll, horizontal
+                    # motion may stop before or after contact, even across a loop seam.
+                    first = hit if hit is not None else at
+                    if hit is None and height[at - 1] <= height[at]:
+                        first = at - 1
+                    touch = first
+                    if at - first <= after:
+                        # Use the first bottom, or the sample already within half a frame
+                        # of the plane at the measured descent rate.
+                        stop = min(first + after, len(height) - 1)
+                        touch = next((i for i in range(first, stop) if height[i] <= near and
+                                      (height[i] <= height[i + 1] or height[i] < down[i] / (2 * RATE))), at)
                     if falls[touch] > 0:
                         yield int(touch), float(falls[touch])
                     aloft, hit = False, None
-                elif hit is None and height[at] >= -near and slide[at] <= falls[at]:
+                elif hit is None and height[at] >= -near and slide[at] <= falls[at] and falls[at - 1] > 0:
                     hit = at - 1
         if hit is not None:
             yield int(hit), float(falls[hit])
@@ -115,7 +128,7 @@ def _surface(body: Model, node: int, clip: int, seconds: np.ndarray) -> tuple[np
     # Those that lie lowest in one lean of the foot or another.
     turns = np.linspace(0, 2 * np.pi, POINTS // 2, endpoint=False)
     ways = np.concatenate([np.stack([np.cos(turns) * lean, np.full(len(turns), -1.0), np.sin(turns) * lean], 1) for lean in (0.3, 1.0)])
-    keep = np.unique((still @ ways.T).argmax(0))
+    keep = np.unique(np.r_[still[:, 1].argmin(), (still @ ways.T).argmax(0)])
     return body.placed(clip, seconds, which[keep]), float(still[:, 1].min())
 
 
@@ -128,9 +141,12 @@ def measured(body: Model, clip: int, loop: bool, feet: dict[str, int]) -> Steps:
     still = body.placed(None, np.zeros(1), body.few)[0] if len(body.points) else body.pose(None, np.zeros(1))[0][0, body.order, :3, 3]
     tall = float(np.ptp(still[:, 1]))
     near, away = NEAR * tall, AWAY * tall
-    surfaces = {slot: _surface(body, node, clip, np.minimum(np.arange(looks + 1) / RATE, length)) for slot, node in feet.items()}
+    times = np.minimum(np.arange(looks + 1) / RATE, length)
+    levels = dict(zip(FEET[0], ground_at(body.doc.gltf["animations"][clip], times).T))
+    surfaces = {slot: _surface(body, node, clip, times) for slot, node in feet.items()}
     ground = np.min([lowest for _, lowest in surfaces.values() if isinstance(lowest, float)], initial=np.inf)
-    tracks = {slot: _Foot(points, ground if isinstance(lowest, float) else lowest) for slot, (points, lowest) in surfaces.items()}
+    tracks = {slot: _Foot(points, ground if isinstance(lowest, float) else lowest, levels.get(slot, 0.0))
+              for slot, (points, lowest) in surfaces.items()}
     belt = _belt(np.concatenate([foot.on_ground(near) for foot in tracks.values()]))
     rounds: tuple[list[Step], list[Step]] = [], []
     for slot, foot in tracks.items():

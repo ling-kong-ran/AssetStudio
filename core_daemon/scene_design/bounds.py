@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from ..glb_file import triangles
+from ..glb_file import Document, triangles
 from ..i18n import tr
 from ..motion_edit import _load_glb, _node_local_trs, _read_accessor, _sample_channel
 from ..store import Problem
@@ -58,8 +58,8 @@ class Model:
     """A model file that can be posed. Every vertex hangs on movers: the bones of its skin, or the node it lies under. `parts` has every
     primitive with a surface, where its vertices lie among `points` and its triangles; `bare` says that others are only lines or points."""
 
-    def __init__(self, data: bytes):
-        self.doc = _load_glb(data)
+    def __init__(self, data: bytes | Document):
+        self.doc = data if isinstance(data, Document) else _load_glb(data)
         gltf = self.doc.gltf
         self.nodes = gltf.get("nodes") or []
         self.order, self.parent = self._walk(gltf)
@@ -93,7 +93,9 @@ class Model:
 
     def _surface(self, gltf):
         points, faces, joints, weights, self.morphs, movers, at = [], [], [], [], [], [], 0
+        self.extra_weights = False
         self.parts, self.bare = [], False
+        self.part_slices: dict[tuple[int, int], slice] = {}  # (node, mesh primitive) -> vertices in placed()
         for node in self.order:
             if "mesh" not in self.nodes[node]:
                 continue
@@ -107,25 +109,49 @@ class Model:
                            if "inverseBindMatrices" in skin else np.broadcast_to(np.eye(4), (len(skin["joints"]), 4, 4)))
                 movers += list(zip(skin["joints"], inverse))
             mesh = gltf["meshes"][self.nodes[node]["mesh"]]
-            for part in mesh["primitives"]:
+            for primitive_index, part in enumerate(mesh["primitives"]):
                 here = _read_accessor(self.doc, part["attributes"]["POSITION"], "VEC3")
                 order = _read_accessor(self.doc, part["indices"], "SCALAR").astype(int) if "indices" in part else np.arange(len(here))
                 face = triangles(order, part.get("mode", 4))
                 if not len(face):
                     self.bare = True
                     continue
-                held = [(part["attributes"][f"JOINTS_{i}"], part["attributes"][f"WEIGHTS_{i}"]) for i in range(4) if skin and f"JOINTS_{i}" in part["attributes"]]
+                attrs = part["attributes"]
+                held = []
+                if skin is not None:
+                    # glTF attributes come in consecutive pairs of VEC4 accessors, starting at zero.
+                    groups = sum(key.startswith("JOINTS_") for key in attrs)
+                    if (groups != sum(key.startswith("WEIGHTS_") for key in attrs)
+                            or any(f"JOINTS_{i}" not in attrs or f"WEIGHTS_{i}" not in attrs for i in range(groups))):
+                        raise ValueError(tr("节点 {node} 的 JOINTS 和 WEIGHTS 须从 0 起连续编号并逐组配对", node=node))
+                    held = [(attrs[f"JOINTS_{i}"], attrs[f"WEIGHTS_{i}"]) for i in range(groups)]
                 if held:
-                    joint = np.concatenate([_read_accessor(self.doc, j, "VEC4") for j, _ in held], 1).astype(int) + first
+                    joint = np.concatenate([_read_accessor(self.doc, j, "VEC4") for j, _ in held], 1).astype(int)
                     weight = np.concatenate([_read_accessor(self.doc, w, "VEC4") for _, w in held], 1)
-                    weight = weight / np.maximum(weight.sum(1, keepdims=True), 1e-9)
+                    if len(joint) != len(here) or len(weight) != len(here) or (joint < 0).any() or (joint >= len(skin["joints"])).any():
+                        raise ValueError(tr("节点 {node} 的蒙皮顶点数或关节编号无效", node=node))
+                    total = weight.sum(1, keepdims=True)
+                    if not np.isfinite(total).all() or (weight < 0).any() or (total <= 0).any():
+                        raise ValueError(tr("节点 {node} 的蒙皮权重须非负且每个顶点的总权重须为有限正数", node=node))
+                    self.extra_weights |= bool(np.any(weight[:, 4:]))
+                    joint += first
+                    weight = weight / total
                 else:
-                    joint, weight = np.full((len(here), 1), first), np.ones((len(here), 1))
-                targets = [_read_accessor(self.doc, t["POSITION"], "VEC3") for t in part.get("targets", []) if "POSITION" in t]
+                    # An unweighted primitive is attached to its own node, never to the first joint.
+                    rigid = first
+                    if skin is not None:
+                        rigid = len(movers)
+                        movers.append((node, np.eye(4)))
+                    joint, weight = np.full((len(here), 1), rigid), np.ones((len(here), 1))
+                # A target containing only normals still occupies a slot in the node's weights.
+                targets = [_read_accessor(self.doc, t["POSITION"], "VEC3") if "POSITION" in t else np.zeros_like(here)
+                           for t in part.get("targets", [])]
                 if targets:
                     still = self.nodes[node].get("weights") or mesh.get("weights") or [0.0] * len(targets)
                     self.morphs.append((node, at, np.stack(targets), np.asarray(still, float)))
-                self.parts.append((part, slice(at, at + len(here)), face))
+                region = slice(at, at + len(here))
+                self.parts.append((part, region, face))
+                self.part_slices[node, primitive_index] = region
                 faces.append(face + at)
                 points.append(here)
                 joints.append(joint)
@@ -167,19 +193,32 @@ class Model:
 
     def placed(self, clip, seconds, which=None):
         """The vertices [times, vertex, 3], all of them or only `which`."""
-        which = np.arange(len(self.points)) if which is None else which
         world, mixed = self.pose(clip, seconds)
-        points = np.broadcast_to(self.points[which], (len(seconds), len(which), 3))
+        return self.deformed(len(seconds), lambda node: world[:, node], mixed, which)
+
+    def deformed(self, count, world, mixed, which=None):
+        """The same vertices for a pose known already. world(node) returns [count, 4, 4], mixed holds morph weights by node."""
+        if not len(self.points) or (which is not None and not len(which)):
+            return np.zeros((count, 0, 3))
+        if which is None:
+            which = np.arange(len(self.points))
+            joints, movers = self.joints, self.movers
+        else:
+            selected = self.joints[which]
+            used, ids = np.unique(selected, return_inverse=True)
+            joints = ids.reshape(selected.shape)
+            movers = [self.movers[i] for i in used]
+        points = np.broadcast_to(self.points[which], (count, len(which), 3))
         for node, first, targets, still in self.morphs:
             amount = mixed.get(node, still[None])
             mine = np.flatnonzero((which >= first) & (which < first + targets.shape[1]))
             if len(mine) and np.any(amount):
                 points = points.copy()
-                points[:, mine] += np.einsum("tm,mnk->tnk", np.broadcast_to(amount, (len(seconds), len(targets))), targets[:, which[mine] - first])
-        moved = np.stack([world[:, node] @ inverse for node, inverse in self.movers], 1) if self.movers else world[:, :0]
-        out = np.zeros((len(seconds), len(which), 3))
-        for k in range(self.joints.shape[1] if len(self.points) else 0):
-            m = moved[:, self.joints[which, k]]
+                points[:, mine] += np.einsum("tm,mnk->tnk", np.broadcast_to(amount, (count, len(targets))), targets[:, which[mine] - first])
+        moved = np.stack([world(node) @ inverse for node, inverse in movers], 1)
+        out = np.zeros((count, len(which), 3))
+        for k in range(joints.shape[1]):
+            m = moved[:, joints[:, k]]
             out += (np.einsum("tnij,tnj->tni", m[..., :3, :3], points) + m[..., :3, 3]) * self.weights[which, k][None, :, None]
         return out
 
@@ -203,6 +242,39 @@ class Model:
         if not len(placed):
             raise ValueError("the model has no surface")
         return placed.min(0), placed.max(0)
+
+
+def primitives(model: Model, *, target: int | None = None):
+    """File pose, or a specified glTF target on every node with morphs. Static parts stay put."""
+    world, _ = model.pose(None, np.zeros(1))
+    moved = np.stack([world[0, node] @ inverse for node, inverse in model.movers])
+    mixed = {}
+    if target is not None:
+        if not model.morphs:
+            raise ValueError("模型中没有形态键")
+        for node, _, targets, _ in model.morphs:
+            if not 0 <= target < len(targets):
+                raise ValueError(f"节点 {node} 有 {len(targets)} 个形态键，不能读取第 {target + 1} 个")
+            amount = np.zeros((1, len(targets)))
+            amount[0, target] = 1
+            mixed[node] = amount
+    placed = model.deformed(1, lambda node: world[:, node], mixed)[0]
+    for primitive, here, faces in model.parts:
+        position = placed[here]
+        mover = moved[model.joints[here][np.arange(len(position)), model.weights[here].argmax(1)]][:, :3, :3]
+        if (np.linalg.det(mover) < 0).mean() > 0.5:
+            faces = faces[:, ::-1]
+        change = primitive["targets"][target] if target is not None and primitive.get("targets") else {}
+        if "NORMAL" in primitive["attributes"] and ("POSITION" not in change or "NORMAL" in change):
+            original = _read_accessor(model.doc, primitive["attributes"]["NORMAL"], "VEC3")
+            if "NORMAL" in change:
+                original = original + _read_accessor(model.doc, change["NORMAL"], "VEC3")
+            normal = np.einsum("nji,nj->ni", np.linalg.pinv(mover), original)
+        else:
+            corners = position[faces]
+            normal = np.zeros_like(position)
+            np.add.at(normal, faces.reshape(-1), np.repeat(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), 3, 0))
+        yield primitive, position, normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12), faces
 
 
 _models: OrderedDict[str, Model] = OrderedDict()

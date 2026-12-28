@@ -258,7 +258,9 @@ def test_the_place_of_a_reference_is_kept_as_the_answer_gives_it_and_what_is_wro
     # A word the format does not have is not left out in silence.
     model = Model(say(None), say(None))
     model.answers[0]["graph"]["textures"]["ramp"]["after"] = PLACE
-    assert ask(model, filmed)["calls"] == 2 and "prompt, reference" in model.questions[1].split("# Correction")[1]
+    assert ask(model, filmed)["calls"] == 2
+    correction = model.questions[1].split("# Correction")[1]
+    assert "prompt, rgba, reference" in correction and "after" in correction
 
 
 def test_without_a_reference_to_paint_after_the_model_is_told_and_held_to_it():
@@ -341,17 +343,21 @@ def test_no_model_no_design(monkeypatch):
             design.plan(None, words)
 
 
-def test_whoever_designs_is_told_to_look_at_the_pictures_and_not_with_what():
-    """A model behind a channel has no tool to look with, and each agent program calls its own differently."""
+def test_designers_may_inspect_their_own_renders_and_the_user_references():
+    """Do not prescribe a particular client-side viewer or exclude the output of the design tools."""
     drawn = io.BytesIO()
     Image.new("RGB", (64, 64), (255, 0, 0)).save(drawn, "PNG")
     asked = Model(answer(fixture("shield")))
     for pictures in ([], [designing.Picture("REFERENCE 1", drawn.getvalue())]):
         design.plan(None, "x", pictures=pictures, invoke=asked)
     without, shown = asked.questions
-    look = designing.look(["picture-1.png"])
-    assert look in shown and "belongs to this request" not in without and '"pictures":{"picture-1.png":"REFERENCE 1"}' in shown.replace('": ', '":')
-    assert "no tools, files or commands" in without and "no tools, files or commands" in shown
+    look = designing.look(["picture-1.png"], working=True)
+    assert look in shown and look not in without and '"pictures":{"picture-1.png":"REFERENCE 1"}' in shown.replace('": ', '":')
+    assert "only files you may open" not in shown and "one file you may open" not in shown
+    for brief in (without, shown):
+        assert "no tools, files or commands" not in brief
+        assert 'action="prototype"' in brief
+        assert "blender_build" in brief and "blender_texture" in brief and "textureId" in brief
     assert "view_file" not in shown and "Read tool" not in shown
 
 

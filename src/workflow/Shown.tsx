@@ -18,7 +18,7 @@ export async function saveRunFile(runId: string, src: string, name: string): Pro
 }
 
 /** The bytes of a file of a run. */
-function useRunFile(runId: string, src: string | null): { bytes: ArrayBuffer | null; error: string } {
+export function useRunFile(runId: string, src: string | null): { bytes: ArrayBuffer | null; error: string } {
   const [found, setFound] = useState<{ bytes: ArrayBuffer | null; error: string }>({ bytes: null, error: "" });
   useEffect(() => {
     let alive = true;

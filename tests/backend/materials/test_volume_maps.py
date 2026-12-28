@@ -8,7 +8,8 @@ import pytest
 from PIL import Image
 
 from core_daemon import finish_layers, solid_bake, solid_model, solid_surfaces, volume_maps
-from core_daemon.motion_edit import _GLBDocument, _dump_glb, _load_glb, _read_accessor
+from core_daemon import glb_file
+from core_daemon.motion_edit import _dump_glb, _load_glb, _read_accessor
 
 GLASS = ["4880cc", 0.2, 0, {"transmission": [0.58, 1.25], "volume": ["729cb4", 0.5, 0.2]}, 0, 0.4]
 
@@ -104,7 +105,7 @@ def test_separate_material_scales_and_shared_images_roundtrip(tmp_path):
             {"material": 0, "attributes": {"TEXCOORD_1": 2}}, {"material": 1, "attributes": {}}
         ]})
     pages["copy"] = pages["one"]
-    doc = _GLBDocument(gltf, bytearray(), False, [])
+    doc = glb_file.Document(gltf, bytearray(), False, [])
     volume_maps.bind(doc, pages, lambda: None)
     restored = _load_glb(_dump_glb(doc))
     g = restored.gltf
@@ -134,4 +135,4 @@ def test_skip_opaque_and_reject_wrong_atlas_or_missing_uv(tmp_path):
         "meshes": [{"primitives": [{"material": 0, "attributes": {}}]}],
     }
     with pytest.raises(ValueError, match="missing thickness"):
-        volume_maps.bind(_GLBDocument(gltf, bytearray(), False, []), pages, lambda: None)
+        volume_maps.bind(glb_file.Document(gltf, bytearray(), False, []), pages, lambda: None)

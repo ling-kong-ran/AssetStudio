@@ -17,7 +17,7 @@ from core_daemon import ai
 from core_daemon.const import const
 from core_daemon.motion_design import limit
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import media_review as media
+from core_daemon.workflow import gates, media_review as media
 from core_daemon.workflow.model3d import assemble
 from core_daemon.workflow.motion_steps import design_steps as motions
 from core_daemon.workflow.sfx_steps import steps as sounds
@@ -66,7 +66,8 @@ def reviewer(monkeypatch):
 
 
 @pytest.fixture
-def ctx(tmp_path):
+def ctx(tmp_path, monkeypatch):
+    monkeypatch.setattr(gates, "task_id", lambda: "review")
     with run_context(Store(tmp_path / "studio")) as context:
         yield context
 
@@ -245,12 +246,17 @@ def test_a_film_plays_slower_and_the_answer_is_in_seconds_of_the_work(ctx, tmp_p
     """A model that watches a film sees one frame of each second it plays."""
     with changed_limits(ctx.store.root, told__review_moments=moments):
         review = media.prepare(ctx, media.VIDEO)
-        path = review.movie(tmp_path / "work.mp4", [Image.new("RGB", (32, 32), (4 * n, 0, 0)) for n in range(45)], 45, 30)
+        screen = tmp_path / "work.webm"
+        path = review.movie(tmp_path / "work.mp4", (Image.new("RGB", (32, 32), (4 * n, 0, 0)) for n in range(45)), 45, 30, screen=screen)
         reviewer.response = {**ACCEPT, "end": 1.5}
         result = review.assess(path, count=45, rate=30, goal="g", scope="", references=None)
     video = cv2.VideoCapture(str(path))
     assert video.get(cv2.CAP_PROP_FRAME_COUNT) / video.get(cv2.CAP_PROP_FPS) == pytest.approx(1.5 * moments, rel=1e-3)
     video.release()
+    player = cv2.VideoCapture(str(screen))
+    assert player.get(cv2.CAP_PROP_FPS) == pytest.approx(30)
+    assert sum(player.grab() for _ in range(46)) == 45
+    player.release()
     (instruction, _), = reviewer.requests
     assert (result["rate"], result["count"], result["slower"], result["end"]) == (30, 45, moments, 1.5)
     assert ("times slower" in instruction) == (moments > 1)

@@ -45,10 +45,12 @@ export function loadPresetDesign(assetId: string) {
 }
 
 /** Live 3D viewport preview of any VFX preset (works without login; marks `previewOnly` when unentitled so export stays gated). */
-export function loadPresetPreview(assetId: string) {
+export function loadPresetPreview(assetId: string, signal?: AbortSignal) {
   const slug = assetId.startsWith(VFX_PRESET_PREFIX) ? assetId.slice(VFX_PRESET_PREFIX.length) : assetId;
-  return apiJson<{ preset: VfxPreset; graph: VfxGraph; previewOnly?: boolean }>(`${route}/${encodeURIComponent(slug)}/preview`);
+  return apiJson<{ preset: VfxPreset; graph: VfxGraph; previewOnly?: boolean }>(`${route}/${encodeURIComponent(slug)}/preview`, { signal });
 }
+
+export type LoadedPreset = Awaited<ReturnType<typeof loadPresetPreview>>;
 
 const hasText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 const isDesign = (value: unknown) => value !== null && typeof value === "object";

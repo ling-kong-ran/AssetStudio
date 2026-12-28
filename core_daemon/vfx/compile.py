@@ -17,9 +17,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..const import const
+from ..formats import keys_of
+from ..input_checks import InputError, validate_vec
 from ..i18n import current_locale, tr
-from . import curves, gas as simulation, geometry, images, particles
-from .schema import FPS, SpecError, body_of, length_of, longest, phase_of, start_of, validate
+from ..memory_cache import MemoryCache, digest, footprint
+from ..mesh_clearance import nearest_surface
+from . import albedo, curves, gas as simulation, geometry, images, meshes, particles
+from .schema import FPS, RESPONSE_CHANNELS, SpecError, body_of, length_of, longest, phase_of, start_of, validate
 
 LUT = 64  # moments of a life for which every player reads the curves of a look; it draws straight lines between them
 NOISE_CHANNEL = {"clouds": 0, "cells": 1, "streaks": 2, "veins": 3}
@@ -68,6 +73,28 @@ class _Blob:
         return self.seen[key]
 
 
+def _clock(layer, ages):
+    """The same key placement for the player's look table and for vertex positions baked into followers."""
+    look, sheet = layer["look"], layer["look"]["mask"]
+    even = np.linspace(0, 1, LUT)
+    plays = sheet["type"] == "image" and sheet["cycles"] and sheet["grid"] != [1, 1]
+    if ages is None or plays:
+        return even
+    over = [look["glow"], look["opacity"], layer.get("relief"), look.get("erode"), look.get("reveal")]
+    if look["colorBy"] == "life":
+        over.append(look["color"])
+    mesh = albedo.shape_of(layer)
+    if mesh is not None and mesh.get("pose") is not None:
+        over.append(mesh["pose"])
+    if (noise := look.get("noise")) and curves.times(noise["scale"]):
+        over.append(noise["scale"])
+    if mapping := look.get("mapping"):
+        over.extend(mapping[key] for key in ("tiles", "offset", "rotation"))
+    t = curves.places(LUT, *over)
+    ages[ages >= 0] = np.interp(ages[ages >= 0], t, even)
+    return t
+
+
 def upright(way):
     """Axes across, up and along a direction, as the players build them between two places."""
     side = np.cross([0.0, 1, 0], way)
@@ -80,9 +107,11 @@ class _Build:
 
     def __init__(self, graph, recolor, load, clear):
         self.graph, self.design = graph, graph["design"]
-        self.recolor, self.load, self.clear = recolor, load, clear
+        self.recolor, self.clear = recolor, clear
+        self.load = load if load is not None else lambda name: meshes.unpack(graph["meshes"][name], f"meshes.{name}")
         self.blob, self.images = _Blob(), {}
         self.geometries, self.gases, self.notes = [], [], []
+        self.bounds = []  # local bounding boxes in the same order as geometries
         self.contacts = []
         self.by_id = {layer["id"]: layer for layer in graph["layers"]}
         self.sims, self.paths, self.shapes = {}, {}, {}
@@ -160,7 +189,12 @@ class _Build:
             t = (np.arange(self.phase["frames"] + past) - start_of(layer, self.design)) / layer["length"]
             p = curves.track(layer["position"], t, 3)
             if layer.get("follow"):
-                p = p + self.path_of(self.by_id[layer["follow"]])
+                parent = self.by_id[layer["follow"]]
+                pin = layer.get("pin")
+                if pin:
+                    p += self.pinned(parent, pin.get("copy"), pin["vertex"], np.arange(len(p)))
+                else:
+                    p += self.path_of(parent)
             self.paths[ident] = p
         return self.paths[ident]
 
@@ -246,6 +280,40 @@ class _Build:
         p = self.at(layer, start_of(layer, self.design) + np.clip(age, 0, layer["length"])) + curves.rotate(q, offset)
         return p, curves.quat_mul(q, np.tile(turn, (len(t), 1))), self.scales(layer, t)
 
+    def pinned(self, layer, copy, vertex, frames):
+        """A vertex over time, or all vertices at one instant for a spatial query. In effect coordinates."""
+        shape, length = layer["shape"], layer["length"]
+        asset = shape["asset"]
+        offsets, turns, sizes, delays = self.copies(layer)
+        i = 0 if copy is None else copy  # without repeat there is exactly one instance
+        age = frames - start_of(layer, self.design) - delays[i]
+        if self.phase["loop"]:
+            age %= self.phase["frames"]
+        age = np.clip(age, 0, length)
+        centre, rotation, _ = self.pose(layer, age, offsets[i], turns[i])
+        scale = self.stretched(layer, age / length) * sizes[i]
+        rest = self.load(asset)[0]
+        pose = shape.get("pose")
+        if pose is None:
+            local = rest if vertex is None else rest[vertex]
+        else:
+            life = (age / length).astype("<f4")
+            at = _clock(layer, life)
+            samples, _ = curves.kept(pose, at, curves.curve)
+            poses = meshes.unpack_poses(self.graph["meshes"][asset], f"meshes.{asset}", self.blob.size)[:, 0]
+            keys = np.clip(np.interp(life, np.linspace(0, 1, LUT), samples.astype("<f4")), 0, len(poses))
+            lo = keys.astype(int)
+            hi = np.minimum(lo + 1, len(poses))
+            if vertex is None:
+                # One instant: never materialise a frame-by-vertex tensor.
+                a = rest if not lo[0] else poses[lo[0] - 1]
+                b = poses[hi[0] - 1]
+            else:
+                corners = np.vstack((rest[vertex], poses[:, vertex]))
+                a, b = corners[lo], corners[hi]
+            local = a + (b.astype(float) - a) * (keys - lo)[:, None]
+        return centre + curves.rotate(rotation, geometry.registration(shape, rest, local) * scale)
+
     def bodies(self, layer):
         """Rows of a layer that is drawn as whole copies."""
         if layer.get("source"):
@@ -271,45 +339,91 @@ class _Build:
         return rows, first
 
     # ---------------------------------------------------------------------------------------------- shared parts
-    def shape(self, spec, place=""):
+    def shape(self, spec, place="", *, subset=None):
         """The number of a shape in the header. `place` is where the design describes it."""
-        key = json.dumps(spec, sort_keys=True) if isinstance(spec, dict) else str(spec)
+        posed = isinstance(spec, dict) and spec.get("pose") is not None
+        # Pose curves belong to draws, not geometry. Different clocks can share all the vertices.
+        identity = {**spec, "pose": True} if posed else spec
+        key = json.dumps(identity, sort_keys=True) if isinstance(spec, dict) else str(spec)
+        if subset is not None:
+            key = key, subset[0]
         if key not in self.shapes:
             if isinstance(spec, dict):
                 particles.fits(place, (geometry.corners(spec), 9), self.blob.size)
-            if spec == "quad":
+            keep = slice(None)
+            if subset is not None:
+                mesh, keep = albedo.split(subset[1], subset[2])
+            elif spec == "quad":
                 mesh = geometry.quad()
             elif isinstance(spec, tuple):
                 mesh = geometry.sheet(spec[1])
             else:
                 mesh = geometry.build(spec, self.design["seed"], self.load)
             p, n, uv, idx = mesh
+            if isinstance(spec, dict) and spec["type"] == "asset":
+                particles.fits(place, (len(p) * 8 + len(idx),), self.blob.size)
+            lo, hi = p.min(axis=0), p.max(axis=0)
+            shape = dict(vertices=len(p), positions=self.blob.add(p), normals=self.blob.add(n),
+                         uvs=self.blob.add(uv), indices=self.blob.add(idx), count=len(idx))
+            if posed:
+                asset = spec["asset"]
+                poses = meshes.unpack_poses(self.graph["meshes"][asset], f"meshes.{asset}")
+                particles.fits(f"{place}.pose", (len(poses), len(p), 2, 4), self.blob.size)
+                # One pair of texels per vertex and target. Slot 0 comes from the original geometry.
+                values = np.zeros((len(poses), len(p), 2, 4), "<f4")
+                rest = self.load(asset)[0]
+                for i, (points, normals) in enumerate(poses):
+                    values[i, :, 0, :3] = geometry.registration(spec, rest, points[keep])
+                    values[i, :, 1, :3] = normals[keep]
+                if not np.isfinite(values).all():
+                    raise SpecError(f"{place}.pose", "形态键缩放后超出浮点范围")
+                all_points = values[:, :, 0, :3]
+                lo = np.minimum(lo, all_points.min(axis=(0, 1)))
+                hi = np.maximum(hi, all_points.max(axis=(0, 1)))
+                shape.update(poseBase=self.blob.add(values) // 4, poseCount=len(poses))
             self.shapes[key] = len(self.geometries)
-            self.geometries.append(dict(vertices=len(p), positions=self.blob.add(p), normals=self.blob.add(n),
-                                        uvs=self.blob.add(uv), indices=self.blob.add(idx), count=len(idx)))
+            self.bounds.append((lo, hi))
+            self.geometries.append(shape)
         return self.shapes[key]
 
-    def pattern(self, look, along=None):
+    def surfaces(self, layer, spec, place):
+        if not albedo.requested(layer):
+            yield self.shape(spec, place), None
+            return
+        whole = geometry.build(spec, self.design["seed"], self.load)
+        for i, surface in enumerate(self.graph["meshes"][spec["asset"]]["surfaces"]):
+            yield self.shape(spec, place, subset=(i, whole, surface)), surface
+
+    def pattern(self, look, along=None, surface=None):
         """The name of the picture of a pattern. `along`: on which side of a ribbon the upper border of a drawn one lies (images.mask_png)."""
-        png = images.mask_png(look["mask"], self.design["seed"], self.graph.get("textures") or {}, along=along)
+        if surface is not None:
+            png = images.albedo_png(surface)
+        else:
+            png = images.mask_png(look["mask"], self.design["seed"], self.graph.get("textures") or {}, along=along)
+        return self.picture(png)
+
+    def picture(self, png):
         name = "mask_" + hashlib.sha256(png).hexdigest()[:10]
         self.images[name] = png
         return name
 
-    def look(self, layer, seconds, along=None, ages=None):
+    def look(self, layer, seconds, along=None, ages=None, *, surface=None):
         """How a layer looks over its life. `ages` are those of its rows, in place: players read a look at LUT moments, and by moving
         them every key of its curves is one, however short a flash is. A player also takes the time from them where a flipbook plays, for a
         path that is drawn anew and for particles: there the moments are the same everywhere and a key goes to the nearest."""
         look, sheet = layer["look"], layer["look"]["mask"]
         relief, erode, reveal = layer.get("relief"), look.get("erode"), look.get("reveal")
         even = np.linspace(0, 1, LUT)
-        plays = sheet["type"] == "image" and sheet["cycles"] and sheet["grid"] != [1, 1]
-        over = [look["glow"], look["opacity"], relief, erode, reveal, *([look["color"]] if look["colorBy"] == "life" else [])]
-        t = even
-        if ages is not None and not plays:
-            t = curves.places(LUT, *over)
-            ages[ages >= 0] = np.interp(ages[ages >= 0], t, even)
-        lut, whole = np.zeros((2, LUT, 4), "f4"), []
+        mesh = albedo.shape_of(layer)
+        pose = mesh.get("pose") if mesh is not None else None
+        noise = look.get("noise")
+        moving_grain = bool(noise and curves.times(noise["scale"]))
+        mapping = look.get("mapping")
+        repeat = not mapping and surface is not None and surface.get("repeat")
+        t = _clock(layer, ages)
+        response = look.get("response")
+        extended = mapping or repeat or pose is not None or moving_grain or response
+        lut, whole = np.zeros((5 if response else 4 if extended else 2, LUT, 4), "f4"), []
 
         def put(row, channel, value, at, sample=curves.curve):
             lut[row, :, channel], told = curves.kept(value, at, sample)
@@ -322,15 +436,58 @@ class _Build:
         for row, channel, value in ((0, 3, relief), (1, 0, look["glow"]), (1, 1, look["opacity"]), (1, 2, erode), (1, 3, reveal)):
             if value is not None:
                 put(row, channel, value, t)
-        self.crowded(layer, all(whole))
+        if surface is not None:
+            lut[0, :, :3] *= surface["color"]
+            lut[1, :, 1] *= surface["alpha"]
+            look = {"roughness": surface["roughness"], "metallic": surface["metallic"], **look}
+        if repeat:
+            lut[2, :, :2] = 1
         sheet = sheet if sheet["type"] == "image" else dict(grid=[1, 1], cycles=0)
-        noise = look.get("noise")
-        out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=self.pattern(look, along),
+        if mapping:
+            for key, start in (("tiles", 0), ("offset", 2)):
+                put(2, slice(start, start + 2), mapping[key], t, lambda v, at: curves.track(v, at, 2))
+            put(3, 0, mapping["rotation"], t, lambda v, at: np.radians(curves.track(v, at, 1)[:, 0]))
+        # Fourth row: pattern rotation, the two detail frequencies, target number.
+        if extended:
+            put(3, slice(1, 3), noise["scale"] if noise else [1, 1], t, lambda v, at: curves.track(v, at, 2))
+        if pose is not None:
+            put(3, 3, pose, t)
+        if response:
+            # Indexed by a texture sample, unaffected by the distribution of time keys.
+            # A negative height keeps the original bump signal even on a coloured mask.
+            lut[4] = [-1, 1, 1, 1]
+            for i, key in enumerate(("height", "roughness", "metallic", "glow")):
+                if response.get(key) is not None:
+                    put(4, i, response[key], even)
+        self.crowded(layer, all(whole))
+        out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=self.pattern(look, along, surface),
                    # The checker asks for these where they show; elsewhere the shaders do not use them.
                    edge=look["edge"] if look.get("edge") is not None else 1, rim=look.get("rim") or 0,
                    roughness=look["roughness"] if look.get("roughness") is not None else 1,
                    metallic=look.get("metallic") or 0, clear=look.get("clear") or 0, bump=look.get("bump") or 0, noise=[0, 0, 0, 0], scale=[1, 1], flow=[0, 0], amount=0, warp=0,
-                   sheet=[*sheet["grid"], sheet["cycles"]])
+                   response=RESPONSE_CHANNELS.index(response["channel"]) + 1 if response else 0,
+                   sheet=[*sheet["grid"], sheet["cycles"]],
+                   rgba=surface is not None or (sheet.get("type") == "image" and self.graph["textures"][sheet["texture"]].get("rgba") is True),
+                   mapping={"repeat": 1, "clip": 2}[mapping["wrap"]] if mapping else (1 if repeat else 0))
+        if surface is not None and look["blend"] == "lit":
+            # Independent linear images retain their original sizes, wrapping and UV transforms.
+            # U.w is the strength (zero disables the map), V.w the repeat flag.
+            def channel(key, channels, strength):
+                source = surface[key]
+                matrix = albedo.finish_mapping(surface, key)
+                repeat_map = mapping["wrap"] == "repeat" if mapping else source["repeat"]
+                out[key] = self.picture(images.surface_png(source, channels))
+                out[key + "U"] = [*matrix[:3], strength]
+                out[key + "V"] = [*matrix[3:], int(repeat_map)]
+
+            if "metalRough" in surface:
+                keep = [c for c, field in (("G", "roughness"), ("B", "metallic")) if field not in layer["look"]]
+                if keep:
+                    channel("metalRough", keep, 1)
+            if "detailNormal" in surface and surface["detailNormal"]["scale"]:
+                channel("detailNormal", "RGB", surface["detailNormal"]["scale"])
+            if "occlusion" in surface and surface["occlusion"]["strength"]:
+                channel("occlusion", "R", surface["occlusion"]["strength"])
         if noise:
             self.images["noise"] = images.noise_png()
             flow = list(noise["flow"])
@@ -343,7 +500,9 @@ class _Build:
                                          seconds=f"{seconds:g}", used=[round(float(v), 3) for v in flow]))
             weights = [0, 0, 0, 0]
             weights[NOISE_CHANNEL[noise["type"]]] = 1
-            out.update(noise=weights, scale=noise["scale"], flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
+            # Zero cannot be a frequency in the design. In AVX2 a zero pair points to the varying frequency in LUT row 3.
+            out.update(noise=weights, scale=[0, 0] if moving_grain else noise["scale"],
+                       flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
         return out
 
     def crowded(self, layer, told):
@@ -360,7 +519,19 @@ class _Build:
     def draw(self, layer, kind, rows, first, **more):
         if kind in ("instances", "volume", "skin"):
             seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
-            if body_of(layer) is None:
+            if (kind == "instances" and len(seen) and body_of(layer) is None and
+                    (layer["kind"] == "mesh" or "poseCount" in self.geometries[more["geometry"]])):
+                # A mesh can be off-centre or extend far beyond a unit cube. Project the oriented
+                # bounding box for every pose, without multiplying every vertex by every pose.
+                lo, hi = self.bounds[more["geometry"]]
+                q, scales = seen[:, 4:8], seen[:, 8:11]
+                centre = seen[:, :3] + curves.rotate(q, scales * ((hi + lo) / 2))
+                half = np.abs(scales * ((hi - lo) / 2))
+                radii = sum(np.abs(curves.rotate(q, axis)) * half[:, i:i + 1] for i, axis in enumerate(np.eye(3)))
+                self.wide = max(self.wide, float(np.linalg.norm(np.abs(centre[:, [0, 2]]) + radii[:, [0, 2]], axis=1).max()))
+                self.high = max(self.high, float((centre[:, 1] + radii[:, 1]).max()))
+                self.low = max(self.low, float((radii[:, 1] - centre[:, 1]).max()))
+            elif body_of(layer) is None:
                 self.cover(seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
             active = np.any(rows[..., 3] >= 0, axis=1)
             edges = np.flatnonzero(np.diff(np.r_[False, active, False])).reshape(-1, 2)
@@ -382,7 +553,6 @@ class _Build:
         rows, first = particles.table(layer, sim, self.phase, gen, follow, held=self.blob.size)
         if follow is None:
             self.memory = max(self.memory, float(sim["life"].max()) / FPS)
-        look = self.look(layer, self.phase["frames"] / FPS)
         kind, more = layer["draw"]["type"], {}
         if name := body_of(layer):
             seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)].astype(float)
@@ -390,9 +560,11 @@ class _Build:
             self.cover(sim["sown"].places[who] + sim["heading"][who] * seen[:, 12:13] + seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
             more = dict(on=self.body(name)["number"], births=self.blob.add(particles.sowing(sim)) // 4, born=len(sim["births"]), offset=layer["area"]["offset"],
                         smear=layer["draw"]["smear"] if kind == "streak" else 0)
-        self.draw(layer, "instances", rows, first, look=look,
-                  geometry=self.shape(layer["draw"]["shape"], f"layers.{layer['id']}.draw.shape") if kind == "solid" else self.shape("quad"),
-                  facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid", **more)
+        spec = layer["draw"]["shape"] if kind == "solid" else "quad"
+        for index, surface in self.surfaces(layer, spec, f"layers.{layer['id']}.draw.shape"):
+            look = self.look(layer, self.phase["frames"] / FPS, surface=surface)
+            self.draw(layer, "instances", rows, first, look=look, geometry=index,
+                      facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid", **more)
         if layer.get("trail"):
             lines, first = particles.trails(layer, sim, self.phase, gen, follow, held=self.blob.size)
             self.trail(layer, lines, first, {**look, "mask": self.pattern(layer["look"], 0)}, "camera", False)
@@ -404,7 +576,12 @@ class _Build:
         held = self.held(layer, first, first + len(lines) - 1, ago)
         if held[0] < 0:
             seen = lines[(lines[..., 5] >= 0) & (lines[..., 5] <= 1)]
-            self.cover(seen[:, :3], seen[:, 3] / 2)
+            if lines.shape[-1] == 12:
+                half = seen[:, 8:11] * (seen[:, 3:4] / 2)
+                for side in (-1, 1):
+                    self.cover(seen[:, :3] + side * half, 0, 100)
+            else:
+                self.cover(seen[:, :3], seen[:, 3] / 2)
         self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type="strips", first=first,
                                frames=len(lines), count=1, rows=-1, length=layer["length"], attached=False, body=body,
                                lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1], points=lines.shape[2],
@@ -430,10 +607,15 @@ class _Build:
             births, owner = particles.births_of(layer, begin, gen, events)
             copy = np.zeros(len(births), int)
         # `births` count for the first copy until all that depends on the tracks of the layer is known, which every copy plays from its own start.
-        t = (births - begin) / layer["length"]
+        # Each event starts a fresh play of the emitter. Its transform is sampled at the local
+        # release time, even when the source contacts the plane in a later turn.
+        elapsed = births - begin
+        if owner is not None:
+            elapsed -= events["frame"][owner]
+        t = elapsed / layer["length"]
         turn = self.turns(layer, t) if len(births) else np.zeros((0, 4))
         scale = self.scales(layer, t) if len(births) else np.zeros(0)
-        origin = self.at(layer, births) if len(births) else np.zeros((0, 3))
+        origin = self.at(layer, births) if owner is None and len(births) else None
         beside, late = None, delay[copy]
         if layer.get("repeat"):
             beside, turn, scale, births = curves.rotate(turn, offsets[copy]), curves.quat_mul(turn, yaw[copy]), scale * sizes[copy], births + late
@@ -575,8 +757,11 @@ class _Build:
         if body_of(layer) is not None:
             return self.skin(layer)
         rows, first = self.bodies(layer)
-        self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS, ages=rows[..., 3]),
-                  geometry=self.shape(layer["shape"], f"layers.{layer['id']}.shape"), facing="none", curved=True)
+        for index, surface in self.surfaces(layer, layer["shape"], f"layers.{layer['id']}.shape"):
+            # Curve alignment edits the age column. Each surface starts at the original times.
+            instances = rows.copy() if surface is not None else rows
+            look = self.look(layer, self.phase["frames"] / FPS, ages=instances[..., 3], surface=surface)
+            self.draw(layer, "instances", instances, first, look=look, geometry=index, facing="none", curved=True)
 
     def wake(self, layer):
         standing = layer["facing"] == "flat" and not layer.get("heldBy")
@@ -612,8 +797,38 @@ class _Build:
         side = 1 if between or standing else 0
         self.trail(layer, lines, first, self.look(layer, total / FPS, side, lines[..., 5]), layer["facing"], True)
 
+    def edges(self, layer):
+        """A ruled surface. Keep stations paired in space and in time even where one edge closes."""
+        rows, first = self.bodies(layer)
+        path = layer["path"]
+        sections, smooth = path["sections"], path["smooth"]
+        each = 16 if smooth else 4
+        count = (len(sections) - 1) * each + 1
+        self.room(layer, "path.sections", *rows.shape[:2], count, 12)
+        lines = np.zeros((*rows.shape[:2], count, 12), "f4")
+        for i in range(rows.shape[1]):
+            pose = rows[:, i]
+            age, size = pose[:, 3], pose[:, None, 8:11]
+            a, b = (geometry.through([curves.track(section[edge], age, 3) for section in sections], smooth, each).transpose(1, 0, 2)
+                    for edge in ("sideA", "sideB"))
+            centres = (a + b) / 2
+            across = curves.rotate(pose[:, None, 4:8], (b - a) * size)
+            widths = np.linalg.norm(across, axis=-1)
+            row = lines[:, i]
+            row[..., :3] = pose[:, None, :3] + curves.rotate(pose[:, None, 4:8], centres * size)
+            row[..., 3] = widths
+            row[..., 4] = np.linspace(0, 1, count)
+            row[..., 5] = age[:, None]
+            row[..., 6] = pose[:, None, 11]
+            row[..., 8:11] = across / np.maximum(widths[..., None], 1e-12)
+            if layer.get("tile") is not None:
+                row[:, 1:, 11] = np.cumsum(np.linalg.norm(np.diff(centres * size, axis=1), axis=-1), axis=1)
+        self.trail(layer, lines, first, self.look(layer, self.phase["frames"] / FPS, 1, lines[..., 5]), "flat", True)
+
     def ribbon(self, layer):
         path = layer["path"]
+        if path["type"] == "edges":
+            return self.edges(layer)
         if path["type"] == "wake":
             return self.wake(layer)
         rows, first = self.bodies(layer)
@@ -818,15 +1033,110 @@ class _Build:
         return Compiled(header, b"".join(self.blob.parts), self.images, self.contacts)
 
 
+def _probe_instance(build, query, path):
+    name = query["layer"]
+    if not isinstance(name, str) or name not in build.by_id:
+        raise SpecError(f"{path}.layer", f"没有图层 {name}")
+    target, copy = build.by_id[name], query.get("copy")
+    if "copy" in query and type(copy) is not int:
+        raise SpecError(f"{path}.copy", "副本编号须为整数")
+    meshes.single_copy(target, copy, path)
+    return target, copy
+
+
+def _in_lifetime(build, layer, copy, frame):
+    age = frame - start_of(layer, build.design)
+    if copy is not None:
+        age -= copy * layer["repeat"]["stagger"]
+    if build.phase["loop"]:
+        age %= build.phase["frames"]
+    return 0 <= age <= layer["length"]
+
+
+def _probe_gaps(build, request, frame, positions, path):
+    keys_of(request, ("layer", "copy"), ("layer",), path)
+    layer, copy = _probe_instance(build, request, path)
+    if layer["phase"] != build.phase["id"]:
+        raise SpecError(f"{path}.layer", "两个图层须在同一阶段，帧号按阶段计")
+    verts = build.pinned(layer, copy, None, np.array([frame]))
+    faces = build.load(layer["shape"]["asset"])[3].reshape(-1, 3)
+    ids, _, distances = nearest_surface(positions, verts, indices=faces)
+    if (ids < 0).any():
+        raise SpecError(path, f"第 {frame} 帧没有可测量的非退化三角面")
+    return {**request, "inLifetime": _in_lifetime(build, layer, copy, frame)}, distances
+
+
+def mesh_probes(graph, queries):
+    """Probe an already validated draft. `near` reports every equally near vertex, never binds a layer itself."""
+    if not isinstance(queries, list):
+        raise SpecError("probes", "需要一个测量列表")
+    # Reuse the last decoded mesh when probing its positions and triangle indices.
+    @functools.lru_cache(maxsize=1)
+    def unpack(name):
+        return meshes.unpack(graph["meshes"][name], f"meshes.{name}")
+
+    build = _Build(graph, None, unpack, 0.0)
+    results = []
+    for i, query in enumerate(queries):
+        path = f"probes[{i}]"
+        keys_of(query, ("layer", "copy", "frame", "near", "vertex", "gapTo"), ("layer", "frame"), path)
+        target, copy = _probe_instance(build, query, path)
+        shape = target["shape"]
+        asset, frame = shape["asset"], query["frame"]
+        build.phase = phase_of(build.design, target["phase"])
+        count = build.phase["frames"]
+        if not build.phase["loop"]:
+            count = max(count, start_of(target, build.design) + target["length"] + 1 +
+                        (copy * target["repeat"]["stagger"] if copy is not None else 0))
+        if type(frame) is not int or not 0 <= frame < count:
+            raise SpecError(f"{path}.frame", f"阶段内的帧号应为 0 到 {count - 1} 的整数")
+        if ("near" in query) == ("vertex" in query):
+            raise SpecError(path, "只指定一个查询条件，near 是特效坐标，vertex 是顶点编号")
+        vertex = query.get("vertex")
+        if "near" in query:
+            try:
+                near = validate_vec(query["near"], 3, -np.inf, np.inf, f"{path}.near")
+            except InputError as exc:
+                raise SpecError(f"{path}.near", exc.user_message) from exc
+        else:
+            n = graph["meshes"][asset]["vertices"]
+            if type(vertex) is not int or not 0 <= vertex < n:
+                raise SpecError(f"{path}.vertex", f"网格 {asset} 的顶点编号范围为 0 到 {n - 1}")
+        xyz = build.pinned(target, copy, vertex, np.array([frame]))
+        if vertex is None:
+            distances = np.linalg.norm(xyz - near, axis=1)
+            match = np.flatnonzero(distances == distances.min())
+        else:
+            match = [0]
+        hits = [{"pin": {"asset": asset, "vertex": int(k) if vertex is None else vertex,
+                         **({"copy": copy} if copy is not None else {})},
+                 "position": xyz[k].tolist()} for k in match]
+        result = {"layer": target["id"], "phase": target["phase"], "frame": frame, "matches": hits}
+        if "gapTo" in query:
+            result["inLifetime"] = _in_lifetime(build, target, copy, frame)
+            result["gapTo"], gaps = _probe_gaps(build, query["gapTo"], frame, xyz[match], f"{path}.gapTo")
+            for hit, gap in zip(hits, gaps, strict=True):
+                hit["gap"] = float(gap)
+        results.append(result)
+    return results
+
+
 def compile_design(graph, *, color=None, load=None, clear=0.0) -> Compiled:
     """`color` is the main colour picked for this use of the effect, None keeps the design's own. `clear`: metres by which every surface
     is raised, the same for all of them, for a player that does not shift their depth itself."""
     raw = json.dumps(graph, sort_keys=True, separators=(",", ":"))
-    return _compile(raw, color, clear, current_locale()) if load is None else _build(raw, color, load, clear)
+    return _compile(raw, color, clear, current_locale(), const("size.effect_texture"), const("size.effect_data"), longest()) if load is None else _build(raw, color, load, clear)
 
 
-@functools.lru_cache(maxsize=48)
-def _compile(raw, color, clear, locale):  # its notes are in the language of `locale`
+# Reopening a recent preview should reuse the compiled result, not retain all its source
+# meshes. Large effects still compile normally and are returned directly to the caller.
+_compiled = MemoryCache(160 * 1024 * 1024)
+
+
+@_compiled.memoize(lambda raw, *settings: (digest(raw), settings),
+                   size=lambda made: footprint((made.header, made.data, made.contacts, tuple(made.images))),
+                   blocks=lambda made: made.images.values())
+def _compile(raw, color, clear, locale, texture_limit, memory_limit, phase_limit):
     return _build(raw, color, None, clear)
 
 

@@ -97,6 +97,10 @@ export function freezeCore() {
   } else {
     rmSync(path.join(root, ".cache", "published-presets"), { recursive: true, force: true });
   }
+  // Let this Python driver supply its own Chromium. Keep installers and unrelated user
+  // browser revisions out of the freezer's input.
+  const renderer = buildEnv({ PLAYWRIGHT_BROWSERS_PATH: path.join(cache, "renderer") });
+  run(python, ["-m", "playwright", "install", "chromium", "--no-shell"], renderer);
   run(python, [
     "-m",
     "PyInstaller",
@@ -106,8 +110,8 @@ export function freezeCore() {
     "--workpath",
     path.join(cache, "analysis"),
     "build/core.spec",
-  ]);
-  run(core, ["--self-test"]);
+  ], renderer);
+  run(core, ["--self-test"], buildEnv({ PLAYWRIGHT_BROWSERS_PATH: "0" }));
   writeFileSync(cloudMarker, JSON.stringify({ cloudUrl }));
 }
 

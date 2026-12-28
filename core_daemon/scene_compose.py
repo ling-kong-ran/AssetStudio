@@ -10,14 +10,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import ai, designing, input_checks, references, scenes, vfx_textures
+from . import ai, designing, input_checks, motion_doc, references, scenes, vfx_textures
 from .formats import HEX
 from .i18n import tr
 from .presets import library
 from .scene_design import bounds, engines, schema
 from .scene_design.engines import manifest
 from .sound_design import deal, library as sound_library
-from .store import Problem, Store, inspect_glb_meta
+from .store import Problem, Store, inspect_glb_document
 from .workflow import procs
 
 
@@ -90,6 +90,36 @@ def _room(store, actor) -> float:
     return math.hypot(*(max(abs(low[i] - actor["pivot"][i]), abs(high[i] - actor["pivot"][i])) for i in (0, 2))) * actor["scale"] + .15
 
 
+def _actor_motion(store: Store, aid: str) -> tuple[bool, list[bool | None]]:
+    """Read the GLB header and explicit marks without loading meshes or sampling tracks."""
+    with store.open_asset_path(aid) as source:
+        doc = inspect_glb_document(source)
+    clips = doc.get("animations", [])
+    if not isinstance(clips, list) or not all(isinstance(clip, dict) for clip in clips):
+        raise Problem(422, tr("GLB 素材描述无效"))
+    operation = store.operation(aid) if clips else None
+    return bool(doc.get("meshes")), [motion_doc.clip_loop(clip, operation) for clip in clips]
+
+
+def _initial_loop(loops: list[bool | None], clip: int) -> bool:
+    # The existing scene protocol repeats unmarked clips. A static model uses slot 0.
+    return not loops or loops[clip] is not False
+
+
+def initial_playback(store: Store, aid: str, clip: int) -> dict[str, bool]:
+    """The selected clip's playback mark and whether it can be shown without binding a character first."""
+    mesh, loops = _actor_motion(store, aid)
+    index = _number(clip, "clipIndex", 0, max(0, len(loops) - 1), integer=True)
+    return {"loop": _initial_loop(loops, index), "hasMesh": mesh}
+
+
+def require_actor_mesh(aid: str, name: str, has_mesh: bool) -> None:
+    """Direct insertion has no target body. A bare clip still works in the motion workshop."""
+    if not has_mesh:
+        raise Problem(422, tr("「{id}」缺少可见网格，请先将动作绑定到具体角色模型后再组装场景。", id=name),
+                      code="CHARACTER_BINDING_REQUIRED", extra={"assetId": aid})
+
+
 def _actors(store, rows):
     actors = []
     radii = {}
@@ -98,20 +128,19 @@ def _actors(store, rows):
         aid = _text(row.get("assetId"), "assetId")
         if aid not in cache:
             asset = store.asset(aid)
-            with store.open_asset_path(aid) as source:
-                meta = inspect_glb_meta(source)
-                if not meta["mesh_count"] and meta["animation_count"] != 1:
-                    raise Problem(422, tr("「{name}」无可见模型。纯动作素材需包含单个片段。", name=asset["name"]))
-            cache[aid] = asset, meta
-        asset, meta = cache[aid]
+            mesh, loops = _actor_motion(store, aid)
+            require_actor_mesh(aid, asset["name"], mesh)
+            cache[aid] = asset, loops
+        asset, loops = cache[aid]
+        clip = _number(row.get("clipIndex", 0), "clipIndex", 0, max(0, len(loops) - 1), integer=True)
         actors.append({
             **_spatial(row, asset["name"]), "assetId": aid,
             "pivot": row.get("pivot", [0, 0, 0]),
-            "clipIndex": _number(row.get("clipIndex", 0), "clipIndex", 0, max(0, meta["animation_count"] - 1), integer=True),
+            "clipIndex": clip,
             "speed": row.get("speed", 1),
-            "loop": row.get("loop", True),
+            "loop": row["loop"] if "loop" in row else _initial_loop(loops, clip),
         })
-        radii[row["id"]] = _room(store, actors[-1]) if meta["mesh_count"] else 1.0
+        radii[row["id"]] = _room(store, actors[-1])
 
     # Reserve explicit positions before spacing the rest, even if they came first in the request.
     fixed = sorted((a for a, row in zip(actors, rows) if "x" in row), key=lambda a: a["x"])
@@ -215,7 +244,7 @@ def _make(store, rows, opened, target, keep, seen):
             plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"),
                                    **_names(row), pictures=designing.references(seen[row["id"]]))
             del row["prompt"]
-            row.update(assetId=found["assetId"], vfx=design.without_pictures(plan["graph"]),
+            row.update(assetId=found["assetId"], vfx=design.without_pictures(plan["graph"], keep_meshes=True),
                        **{key: plan[key] for key in ("name", "category", "color") if not row.get(key)})
             _made(row)
             keep()

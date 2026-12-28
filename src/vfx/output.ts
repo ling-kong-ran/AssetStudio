@@ -4,10 +4,10 @@ import * as THREE from "three";
 // linear space with room above white, and cut off at the white of the screen.
 const vertexShader = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 export type Inspection = { channel: "final" | "rgb" | "alpha" | "depth"; ev: number };
-const neutral: Inspection = { channel: "final", ev: 0 };
+export const neutral: Inspection = { channel: "final", ev: 0 };
 let current = neutral;
 const listeners = new Set<() => void>();
-// Workshop display only. Thumbnails and background captures always use the neutral output.
+// Editor display only. Review players and prototype cameras own their inspection state.
 export const inspection = {
   listen(update: () => void) {
     listeners.add(update);
@@ -27,7 +27,8 @@ uniform int mode;
 uniform float gain;
 void main() {
   vec4 color = texture2D(source, vUv);
-  vec3 value = mode == 2 ? vec3(color.a) : mode == 3 ? vec3(sqrt(1. - texture2D(zBuffer, vUv).x)) : color.rgb * gain;
+  vec3 value = mode == 2 ? vec3(color.a) : mode == 3 ? vec3(sqrt(1. - texture2D(zBuffer, vUv).x)) :
+               mode == 4 ? max(color.rgb, vec3(color.a)) : color.rgb * gain;
   gl_FragColor = vec4(clamp(value, 0., 1.), 1.);
   #include <colorspace_fragment>
 }`;
@@ -52,12 +53,13 @@ export function createEffectOutput(renderer: THREE.WebGLRenderer) {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2()).max(new THREE.Vector2(1, 1));
       target.setSize(size.x, size.y);
     },
-    render(scene: THREE.Scene, camera: THREE.Camera, view = neutral) {
+    render(scene: THREE.Scene, camera: THREE.Camera, view: Inspection | { channel: "coverage"; ev: 0 } = neutral) {
       const into = renderer.getRenderTarget();
-      const mode = { final: 0, rgb: 1, alpha: 2, depth: 3 }[view.channel];
+      const mode = { final: 0, rgb: 1, alpha: 2, depth: 3, coverage: 4 }[view.channel];
       const background = scene.background, clear = renderer.getClearAlpha();
       const muted = new Set<THREE.Material>();
-      if (mode === 1 || mode === 2) {
+      const isolate = mode === 1 || mode === 2 || mode === 4;
+      if (isolate) {
         // Preserve opaque occlusion, remove the stage's own colour and alpha. Additive light
         // legitimately contributes RGB with zero alpha.
         scene.background = null;
@@ -76,7 +78,7 @@ export function createEffectOutput(renderer: THREE.WebGLRenderer) {
         renderer.render(scene, camera);
       } finally {
         renderer.setRenderTarget(into);
-        if (mode === 1 || mode === 2) {
+        if (isolate) {
           scene.background = background;
           renderer.setClearAlpha(clear);
         }

@@ -76,7 +76,7 @@ def test_canonical_edit_targets_selected_clip_only(tmp_path, target_joint, bone)
             edit.edit_motion(src, params, clip_index=idx, skeleton_standard=STANDARD)
 
 
-@pytest.mark.parametrize(("preserve", "distance"), [(True, 0.12), (False, 1.0)])
+@pytest.mark.parametrize(("preserve", "distance"), [(True, 0.12), (True, 1.0), (False, 0.12), (False, 1.0)])
 def test_trim_preserves_morph_weights_and_locomotion(tmp_path, preserve, distance):
     src = make_clip(tmp_path / "walk.glb", [[0, 0, 0], [0, .03, distance/2], [0, .06, distance]])
     first = duplicate_clip(src)
@@ -95,7 +95,11 @@ def test_trim_preserves_morph_weights_and_locomotion(tmp_path, preserve, distanc
         skeleton_standard=STANDARD))
     assert out.gltf["animations"][0] == first
     roots = track(out, "Hips", "translation", 1)
-    np.testing.assert_allclose(roots[:, 2], np.linspace(.1, .9, 25)*distance, atol=1e-6)
+    expected = np.linspace(.1, .9, 25) * distance
+    if not preserve:
+        u = np.arange(1, 7) / 6
+        expected[-6:] += u * u * (3 - 2*u) * (expected[0] - expected[-6:])
+    np.testing.assert_allclose(roots[:, 2], expected, atol=1e-6)
     assert roots[-1, 1] == pytest.approx(roots[0, 1])
     weights = track(out, "Hips", "weights", 1).reshape(-1, 2)
     np.testing.assert_allclose(weights[:, 0], np.linspace(.1, .9, 25), atol=1e-6)
@@ -111,6 +115,85 @@ def test_a_trimmed_loop_ends_in_the_pose_it_began_with(tmp_path):
         turns = track(out, bone, "rotation")
         assert len(turns) == 46 and np.ptp(turns, axis=0).max() > 0.1
         assert abs(turns[0] @ turns[-1]) > 0.999
+
+
+@pytest.mark.parametrize("frames", [0, 1, 10, 12])
+@pytest.mark.parametrize("bind", [False, True])
+def test_loop_duration_counts_stage_frames_on_sparse_tracks_and_preserves_travel(bind, frames):
+    source = engine_clip(times=[0, .4], hips=[[0, 0, 0], [-.7, .11, 1.4]],
+                         turns={"LeftUpperArm": [(0, 0, 0), (72, 0, 0)]})
+    if bind:
+        result = edit.retarget_motion(source, engine_character(), loop_blend_frames=frames,
+                                      ground_feet=False, anti_clip=False, **ON_ENGINE)
+    else:
+        result = edit.trim_and_loop_motion(source, loop_blend_frames=frames, skeleton_standard=STANDARD)
+    clip = edit._SampledClip(edit._load_glb(result), 0, 30, skeleton_standard=STANDARD)
+    turns = clip.track(clip.rig["left_upper_arm"], "rotation")
+    actual = np.degrees(2 * np.arctan2(turns[:, 0], turns[:, 3]))
+    expected = np.linspace(0, 72, 13)
+    if frames:
+        u = np.arange(1, frames + 1) / frames
+        expected[-frames:] *= 1 - u * u * (3 - 2*u)
+    np.testing.assert_allclose(actual, expected, atol=1e-4)
+    path = clip.world()[clip.rig["hips"]][:, :3, 3]
+    np.testing.assert_allclose(path[:, [0, 2]], np.linspace([0, 0], [-.7, 1.4], 13), atol=1e-6)
+    assert path[-1, 1] - path[0, 1] == pytest.approx(0 if frames else .11, abs=1e-6)
+    assert motion_doc.clip_loop(clip.anim, None) is (True if frames else None if bind else False)
+
+
+def test_a_cut_can_keep_two_samples_without_a_rig_and_does_not_hide_bad_ranges():
+    data = engine_clip(times=[0, .4], hips=[[0, 0, 0], [0, .2, .4]])
+    kept = edit.trim_and_loop_motion(data, start_frame=11, end_frame=12)
+    np.testing.assert_allclose(track(edit._load_glb(kept), "Hips", "translation")[:, 2], [.4 * 11 / 12, .4])
+    for start, end in ((5, 5), (1, 13), (12, None), (7, 3)):
+        with pytest.raises(Problem):
+            edit.trim_and_loop_motion(data, start_frame=start, end_frame=end)
+    with pytest.raises(Problem, match="12"):
+        edit.trim_and_loop_motion(data, loop_blend_frames=13, skeleton_standard=STANDARD)
+    with pytest.raises(Problem, match="12"):
+        edit.retarget_motion(data, engine_character(), loop_blend_frames=13, **ON_ENGINE)
+    with pytest.raises(Problem):
+        edit.trim_and_loop_motion(engine_clip(frames=1))
+
+
+def test_cut_reads_the_current_memory_limit_and_can_take_a_short_span_from_a_long_source(monkeypatch):
+    source = engine_clip(times=[0, 4], hips=[[0, 0, 0], [0, 0, 4]])
+    original = edit.const.const
+    limit = 1
+    monkeypatch.setattr(edit.const, "const", lambda key: limit if key == "size.motion" else original(key))
+    with pytest.raises(Problem, match="设置"):
+        edit.trim_and_loop_motion(source)
+    with pytest.raises(Problem, match="设置"):
+        edit.retarget_motion(source, engine_character(), loop_blend_frames=4, **ON_ENGINE)
+    kept = edit.trim_and_loop_motion(source, start_frame=75, end_frame=105)
+    z = track(edit._load_glb(kept), "Hips", "translation")[:, 2]
+    np.testing.assert_allclose(z, np.linspace(2.5, 3.5, 31), atol=1e-6)
+    limit = 4
+    assert len(track(edit._load_glb(edit.trim_and_loop_motion(source)), "Hips", "translation")) == 121
+
+
+def test_trim_on_a_moving_parent_uses_world_displacement_and_preserves_discrete_keys():
+    doc = edit._load_glb(engine_clip(times=[0, .4, 1], hips=[[0, 0, 0], [0, .4, 0], [0, 1, 0]]))
+    parent = len(doc.gltf["nodes"])
+    doc.gltf["scenes"][0]["nodes"] = [parent]
+    doc.gltf["nodes"].append({"name": "carrier", "children": [0], "scale": [1, 2, 1]})
+    anim = doc.gltf["animations"][0]
+    anim["channels"].append({"sampler": len(anim["samplers"]), "target": {"node": parent, "path": "rotation"}})
+    anim["samplers"].append({"input": anim["samplers"][0]["input"],
+                             "output": edit._append_float32_accessor(doc, [edit._euler_xyz_deg_to_quat(f, 0, 0)
+                                                                          for f in (0, 45, 90)], "VEC4"),
+                             "interpolation": "STEP"})
+    data = edit._dump_glb(doc)
+    baseline = edit.trim_and_loop_motion(data, start_frame=4, end_frame=30)
+    closed = edit.trim_and_loop_motion(data, start_frame=4, end_frame=30, loop_blend_frames=15, skeleton_standard=STANDARD)
+    def path(source):
+        clip = edit._SampledClip(edit._load_glb(source), 0, 30, skeleton_standard=STANDARD)
+        return clip.world()[clip.rig["hips"]][:, :3, 3]
+    before, after = path(baseline), path(closed)
+    assert before[7, 2] == pytest.approx(0) and before[8, 2] > 1
+    np.testing.assert_allclose(after[:, [0, 2]], before[:, [0, 2]], atol=1e-6)
+    assert after[-1, 1] == pytest.approx(after[0, 1], abs=1e-6)
+    assert sampler(edit._load_glb(closed), "carrier", "rotation")["interpolation"] == "STEP"
 
 
 def test_analysis_fk_center_of_mass_and_contacts(tmp_path):
@@ -135,7 +218,10 @@ def test_analysis_fk_center_of_mass_and_contacts(tmp_path):
         assert spans[0]["startFrame"] == 0 and spans[1]["endFrame"] == 30
         assert spans[0]["endFrame"] < 15 < spans[1]["startFrame"]
     long = make_clip(tmp_path / "long.glb", times=(0, 15))
-    assert edit.analyze_motion_clip(long, skeleton_standard=STANDARD)["frameCount"] == 360
+    whole = edit.analyze_motion_clip(long, skeleton_standard=STANDARD)
+    assert whole["frameCount"] == 15 * 30 + 1 and whole["keyframes"][-1] == 450
+    assert len(whole["trajectories"]["hips"]) == 451
+    assert {span["effector"] for span in whole["contacts"] if span["endFrame"] == 450} == {"left_foot", "right_foot"}
 
 
 def test_document_revisions_sparse_keys_and_ballistics(tmp_path, store):

@@ -6,7 +6,7 @@
 
 /* ---------- WorkflowStepper: 36px second row of the stage plate ---------- */
 .wf-stepper { height: var(--h-subhead); flex: none; display: flex; align-items: center; gap: var(--sp-4); padding: 0 var(--sp-3) var(--sp-2) var(--sp-3); min-width: 0; container: wf-stepper / inline-size; }
-.wf-steps { display: flex; align-items: center; min-width: 0; flex: 1; margin: 0; padding: 0; list-style: none; }
+.wf-steps { display: flex; align-items: center; min-width: 0; flex: 1; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
 /* However long the names are, the mark of every step keeps its place. */
 .wf-steps > li { display: flex; align-items: center; min-width: 26px; flex: 0 1 auto; position: relative; } .wf-steps > li + li { min-width: calc(26px + clamp(8px, 2.4cqw, 28px) + 2 * var(--sp-1)); }
 .wf-steps > li + li::before { content: ""; width: clamp(8px, 2.4cqw, 28px); height: 1px; margin: 0 var(--sp-1); background: var(--line-strong); flex: none; }
@@ -20,7 +20,7 @@
 .wf-said { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); min-width: 0; height: var(--h-row); overflow: hidden; line-height: var(--h-row); } .wf-say { flex: none; display: flex; align-items: center; height: var(--h-row); }
 .wf-step .num { font-size: var(--fs-xs); color: var(--text-3); }
 button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
-.wf-step:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.wf-step:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .wf-step .wf-mark { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 .wf-step .wf-mark .i { width: 14px; height: 14px; }
 .wf-step.is-done { color: var(--text-2); } .wf-step.is-done .wf-mark { color: var(--success); }
@@ -31,9 +31,25 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 .wf-step.is-open { background: var(--bg-hover); color: var(--text-1); }
 .wf-tally { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: wf-breathe 1.8s var(--ease) infinite; }
 .wf-policy { flex: none; } .wf-hands { flex: none; gap: var(--sp-3); font-size: var(--fs-sm); white-space: nowrap; color: var(--text-2); }
+.wf-hands small { color: var(--text-3); }
+@container wf-stepper (min-width: 720.01px) { .wf-hands small::after { content: " · "; } }
+@container wf-stepper (max-width: 720px) {
+  .wf-hands > span:has(> small) { text-align: end; line-height: 1.05; }
+  .wf-hands small { display: block; }
+}
 @container wf-stepper (max-width: 720px) { .wf-step:not(.is-run, .is-wait, .is-fail) .num { display: none; } }
 @container wf-stepper (max-width: 720px) { .wf-stepper:not(.is-plan) .wf-name { display: none; } }
 @container wf-stepper (max-width: 600px) { .wf-name { display: none; } }
+/* Several stages may all be active. Even together their labels must yield space to the controls. */
+@container wf-stepper (max-width: 620px) {
+  .wf-steps > li:has(> :is(.is-run, .is-wait, .is-fail)) { min-width: 26px; flex-shrink: 1; }
+  .wf-steps > li + li:has(> :is(.is-run, .is-wait, .is-fail)) { min-width: calc(26px + var(--sp-4)); }
+  .wf-steps > li + li::before { width: calc(var(--sp-4) - 2 * var(--sp-1)); }
+}
+@container wf-stepper (max-width: 440px) {
+  .wf-hands > span:not(.sw) { display: none; }
+  .wf-stepper:not(.is-plan) .wf-steps .wf-said { display: none; }
+}
 @container wf-stepper (max-width: 520px) { .wf-stepper:not(.is-plan) .wf-step:not(.is-run, .is-wait, .is-fail) .wf-lbl { display: none; } .wf-step { padding: 0 var(--sp-2); } }
 /* The credits of a paid run take a part of the row: the names of the steps nobody has to look at now give way earlier. */
 @container wf-stepper (max-width: 680px) { .wf-stepper:has(> .wf-use) .wf-step:not(.is-run, .is-wait, .is-fail) .wf-lbl { display: none; } .wf-stepper:has(> .wf-use) .wf-step { padding: 0 var(--sp-2); } }
@@ -42,8 +58,17 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 @container wf-stepper (max-width: 380px) { .is-plan .wf-lbl { display: none; } }
 
 /* time travel popover */
-.wf-pop { position: fixed; z-index: 60; width: 288px; padding: var(--sp-5); border-radius: var(--r-plate); background: var(--bg-overlay); box-shadow: var(--shadow-float), 0 0 0 1px var(--line-strong) inset; display: flex; flex-direction: column; gap: var(--sp-4); max-height: calc(100vh - 16px); overflow-y: auto; }
+.wf-pop { position: fixed; z-index: 60; width: min(288px, calc(100vw - 16px)); padding: var(--sp-5); border-radius: var(--r-plate); background: var(--bg-overlay); box-shadow: var(--shadow-float), 0 0 0 1px var(--line-strong) inset; display: flex; flex-direction: column; gap: var(--sp-4); max-height: calc(100vh - 16px); overflow-y: auto; }
 .wf-pop:focus { outline: none; }
+.wf-clock { display: inline-flex; gap: var(--sp-1); align-items: center; color: inherit; padding: 0; font: inherit; border: none; background: none; cursor: pointer; vertical-align: baseline; white-space: nowrap; }
+.wf-clock:hover { color: var(--text-1); text-decoration: underline; }
+.wf-clock .i { align-self: center; height: 1em; width: 1em; }
+.wf-pop:has(.wf-times) { width: min(340px, calc(100vw - 16px)); }
+.wf-times { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+.wf-times dt { color: var(--text-2); overflow-wrap: anywhere; }
+.wf-times dd { text-align: end; margin: 0; align-self: baseline; }
+.wf-times small { font-size: var(--fs-xs); }
+.wf-times + .wf-times { border-top: 1px solid var(--line); padding-top: var(--sp-3); }
 .wf-pop-head { display: flex; align-items: center; gap: var(--sp-3); font-weight: var(--fw-semibold); }
 .wf-pop p { margin: 0; font-size: var(--fs-sm); line-height: 18px; color: var(--text-2); }
 .wf-pop .wf-fine { font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
@@ -223,6 +248,58 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-progress { left: auto; width: min(236px, 48%); } /* beside what is on the stage, which stays in sight and can be turned */
 .wf-progress .wf-ov-title .spinner { flex: none; }
 .wf-progress .wf-ov-sub .num { color: var(--text-2); }
+.wf-progress.with-pictures { inset: var(--sp-4); width: auto; }
+.wf-progress.with-pictures .wf-ov-sub { overflow-wrap: anywhere; }
+.wf-toggle-pictures.btn { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-4) var(--sp-2); min-width: 0; height: auto; padding: var(--sp-1) var(--sp-2); white-space: normal; }
+.wf-toggle-pictures.btn > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wf-toggle-pictures img { width: min(38%, 62px); aspect-ratio: 4 / 3; object-fit: contain; background: var(--bg-sunken); border-radius: var(--r-control); }
+.wf-toggle-pictures.is-expanded { align-self: flex-start; }
+.wf-made-filter { flex: none; display: flex; min-width: 0; padding: 0 var(--sp-4) var(--sp-2); }
+.wf-made-filter > * { max-width: 100%; min-width: 0; }
+.wf-progress > .wf-made { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--sp-4) var(--sp-3); }
+.wf-made-view { container-type: size; --compare-height: 100cqh; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; background: var(--bg-sunken); border-radius: var(--r-control); overflow: hidden; }
+.wf-made-view img { width: 100%; height: 100%; object-fit: contain; }
+.wf-made-view .image-compare-work { width: 100%; height: 100%; grid-template-rows: minmax(0, 1fr) auto; }
+.wf-made-view .image-compare-area { container-type: size; display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.wf-made-caption { display: flex; align-items: center; gap: var(--sp-3); padding-block: var(--sp-2); font-size: var(--fs-sm); }
+.wf-made-caption .num { color: var(--text-3); white-space: nowrap; }
+.wf-made-caption .trunc { margin-right: auto; min-width: 0; }
+.wf-made-caption .btn, .wf-made-caption .ibtn { flex: none; }
+@container wf-room (max-width: 600px) {
+  .wf-made-caption { gap: var(--sp-1); flex-wrap: wrap; }
+  .wf-made-caption .has-icon span { display: none; }
+  .wf-made-caption .trunc { flex: 1 0 100%; order: -1; }
+  .wf-made-caption .has-icon { margin-left: auto; }
+}
+.wf-made-caption .btn[aria-pressed="true"] { color: var(--accent); }
+.wf-made-rail { display: flex; gap: var(--sp-2); overflow-x: auto; padding-block: var(--sp-1); flex: none; }
+.wf-made-rail button > .i { position: absolute; top: 3px; left: 3px; color: var(--on-accent); padding: 2px; background: var(--accent); border-radius: var(--r-control); }
+.wf-made-rail button { position: relative; background: var(--bg-sunken); border: 1px solid var(--line-strong); border-radius: var(--r-control); padding: 2px; cursor: pointer; flex: none; height: clamp(36px, 11cqh, 80px); aspect-ratio: 4/3; overflow: hidden; }
+.wf-made-rail button:hover { border-color: var(--text-2); }
+.wf-made-rail button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.wf-made-rail img { display: block; width: 100%; height: 100%; object-fit: contain; }
+@container wf-room (max-height: 300px) {
+  .wf-progress.with-pictures { inset: var(--sp-2); }
+  .wf-made { display: grid; grid-template-columns: 1fr auto; grid-template-rows: minmax(0, 1fr) auto; gap: 0 var(--sp-2); }
+  .wf-made-caption { grid-column: 1 / -1; padding-bottom: 0; }
+  .wf-made-rail { grid-column: 2; grid-row: 1; flex-direction: column; overflow: auto; }
+}
+.wf-task { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding: var(--sp-4); overflow-wrap: anywhere; }
+.wf-task-name, .wf-task-status, .wf-task-after { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.wf-task-name { justify-content: space-between; }
+.wf-task-name b { font-weight: var(--fw-medium); color: var(--text-1); }
+.wf-task-status { color: var(--text-2); }
+.wf-task-status .i { flex: none; }
+.wf-task.is-wait .wf-task-name b, .wf-task-after, .wf-task details { color: var(--text-3); }
+.wf-task.is-done .wf-task-status { color: var(--success); }
+.wf-task.is-fail .wf-task-status { color: var(--danger); }
+.wf-task.is-run .wf-task-status { color: var(--accent-ink); }
+.wf-task-after { flex-wrap: wrap; font-size: var(--fs-xs); }
+.wf-task-after code { background: var(--bg-raised); color: var(--text-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-control); }
+.wf-task summary { cursor: pointer; }
+.wf-task summary:hover { color: var(--text-1); }
+.wf-task details > div { padding-top: var(--sp-2); color: var(--text-2); white-space: pre-wrap; line-height: 1.55; }
+.wf-task-parent { margin: var(--sp-4) 0 var(--sp-2); overflow-wrap: anywhere; font-weight: var(--fw-medium); }
 .wf-pcards { margin: 0; padding: 0; list-style: none; }
 /* what can be done with one part: on its card, in the log, and in the list of the parts of a step */
 .wf-acts { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; flex: none; }
@@ -321,8 +398,50 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-bar-main { flex: 1 1 260px; min-width: 0; }
 .wf-bar-title { display: flex; align-items: center; gap: var(--sp-4); font-weight: var(--fw-semibold); line-height: var(--lh-body); }
 .wf-bar-title .i.bad { color: var(--danger); }
+.wf-questions { display: flex; min-width: 0; max-width: 100%; margin-top: var(--sp-2); }
+.wf-questions .select { width: min(100%, 22rem); height: 26px; min-width: 0; white-space: nowrap; color: var(--text-1); }
 .wf-bar-sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-2); margin-top: 1px; white-space: pre-line; } .wf-bar-sub .num { color: var(--text-1); }
 .wf-bar-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); }
+/* An original-rate film and the notes on its frames. Both versions use one time ruler. */
+.wf-film-review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 26%); gap: var(--sp-6); max-height: 80vh; overflow: auto; }
+.wf-film-review :is(main, aside) { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+.wf-films { display: grid; flex: 1; background: var(--bg-sunken); border-radius: var(--r-control); min-height: 200px; overflow: hidden; }
+.wf-films.both { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+.wf-film { position: relative; display: grid; place-items: center; background: var(--bg-sunken); overflow: hidden; }
+.wf-film video { width: 100%; height: 100%; max-height: 56vh; display: block; object-fit: contain; }
+.wf-film-version { position: absolute; z-index: 1; top: var(--sp-4); left: var(--sp-4); color: var(--stage-text); font-size: var(--fs-sm); padding: 3px 8px; background: var(--stage-chip); border-radius: var(--r-control); }
+.wf-film-ended { position: absolute; color: var(--text-2); }
+.wf-film-controls, .wf-film-keys { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.wf-film-keys { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 3px; }
+.wf-film-keys .btn { flex: none; font-size: var(--fs-xs); }
+.wf-films[hidden] { display: none; }
+.wf-film-references { display: flex; gap: var(--sp-3); align-items: center; overflow-x: auto; padding-block: 2px; }
+.wf-film-references button { display: flex; align-items: center; flex: none; gap: var(--sp-3); font-size: var(--fs-sm); padding: 3px 9px 3px 3px; border: 1px solid var(--line); border-radius: var(--r-control); }
+.wf-film-references img { width: 56px; height: 32px; object-fit: contain; background: var(--bg-sunken); border-radius: 3px; }
+.wf-film-references button[aria-pressed=true] { border-color: var(--accent); }
+.wf-film-review button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.wf-film-track { position: relative; margin: 0 6px; display: flex; }
+.wf-film-track input { margin: 0 -6px; width: calc(100% + 12px); accent-color: var(--accent); cursor: pointer; }
+.wf-film-track i { position: absolute; bottom: -3px; height: 5px; width: 2px; background: var(--accent); pointer-events: none; }
+.wf-film-review label { display: flex; align-items: center; gap: var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }
+.wf-film-target .select { width: 100%; min-width: 0; }
+.wf-film-history { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.wf-film-editions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); }
+.wf-film-history .select { min-width: 0; width: 100%; }
+.wf-film-remarks p { overflow-wrap: anywhere; white-space: pre-wrap; line-height: var(--lh-body); font-size: var(--fs-sm); margin: 0 0 var(--sp-4); }
+.wf-film-review textarea { width: 100%; padding: var(--sp-4); color: var(--text-1); background: var(--bg-sunken); border: 1px solid var(--line-strong); border-radius: var(--r-control); font: inherit; line-height: var(--lh-body); min-height: 5lh; resize: vertical; }
+.wf-film-review textarea:focus { outline: 1px solid var(--accent); }
+.wf-film-remarks { flex: 1 1 0; overflow: auto; min-height: 11vh; }
+.wf-film-remarks label { padding-top: var(--sp-4); }
+.wf-film-remarks > div { display: flex; align-items: center; gap: var(--sp-3); padding-block: var(--sp-2); }
+.wf-film-remarks > div > button:first-child { flex: 1; min-width: 0; border-radius: var(--r-control); text-align: left; padding: var(--sp-3); display: grid; gap: var(--sp-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.wf-film-remarks b { font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wf-film-remarks > div > button:hover { background: var(--bg-raised); }
+.wf-film-remarks > div > button[aria-pressed=true] { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); }
+@media (max-width: 800px) {
+  .wf-film-review { grid-template-columns: minmax(0, 1fr); }
+  .wf-film-remarks { flex: auto; max-height: 22vh; }
+}
 .wf-evidence { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
 /* All pictures in one row: they get narrower first, then the row scrolls. */
 .wf-shots { display: flex; gap: var(--sp-4); min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior: contain; }
@@ -330,6 +449,9 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-shots > button > span { position: absolute; inset: auto 0 0; padding: 10px 6px 3px; color: var(--stage-text); background: linear-gradient(transparent, var(--stage-chip)); font-size: var(--fs-xs); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wf-shots > button:hover img { filter: brightness(1.15); }
 .wf-shots img { flex: none; height: 68px; width: auto; min-width: 104px; max-width: 150px; object-fit: cover; border-radius: var(--r-control); display: block; background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line); }
+.wf-review-note { flex: 1 1 280px; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); overflow-wrap: anywhere; }
+.wf-review-note summary { cursor: pointer; color: var(--text-1); }
+.wf-review-note p { margin: var(--sp-2) 0; white-space: pre-wrap; }
 .wf-evidence ul { flex: 1 1 240px; margin: 0; padding-left: 1.2em; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); }
 .wf-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding: 0 var(--sp-5) var(--sp-2); }
 .wf-tray .tag { height: 24px; padding-right: 3px; color: var(--text-1); } .wf-tray .tag button { display: grid; place-items: center; width: 18px; height: 18px; color: var(--text-3); border-radius: var(--r-inner); } .wf-tray .tag button:hover { color: var(--text-1); background: var(--bg-pressed); }

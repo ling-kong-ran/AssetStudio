@@ -30,6 +30,7 @@ import { mmOf } from "../scene/lens";
 import { shotAt } from "../scene/shots";
 import { fNum, type StageView } from "./model";
 import { useDirectorContext } from "./useDirector";
+import { BoneChoice } from "./BoneBinding";
 
 /** Stage header (SPEC §3): the scene title and counts, the scene list, undo/redo and the one primary, 保存. */
 function StageHeader() {
@@ -263,12 +264,16 @@ function NearbyAttachToast() {
   const t = useT();
   const d = useDirectorContext();
   const n = d.nearbyAttach;
-  const loadedBones = n ? d.actorMeta[n.actorId]?.bones ?? [] : [];
-  const [selectedBone, setSelectedBone] = useState("");
+  const actor = n && d.studio.actors.find((a) => a.id === n.actorId);
+  const item = n && d.studio.items.find((it) => it.id === n.itemId);
+  const meta = actor && d.actorMeta[actor.id];
+  const [choice, setChoice] = useState<{ request: typeof n; meta: NonNullable<typeof meta>; bone: string }>();
   useEffect(() => {
-    setSelectedBone((prev) => (prev && loadedBones.includes(prev) ? prev : (loadedBones[0] ?? "")));
-  }, [n?.actorId, n?.itemId, loadedBones.join("|")]);
-  if (!n) return null;
+    if (n && (!actor || !item || item.socketBinding)) d.setNearbyAttach(null);
+  }, [n, actor, item, d.setNearbyAttach]);
+  if (!n || !actor || !item || item.socketBinding) return null;
+  const selectedBone = choice?.request === n && choice.meta === meta && meta?.assetId === actor.assetId &&
+    meta.bones.includes(choice.bone) ? choice.bone : "";
   return (
     <div className="toast info stage-toast" role="status">
       <Link2 className="i" aria-hidden />
@@ -281,16 +286,8 @@ function NearbyAttachToast() {
           })}
         </div>
         <div className="btn-row act">
-          <select
-            aria-label={t("绑定骨骼名称")}
-            value={selectedBone}
-            onChange={(e) => setSelectedBone(e.target.value)}
-          >
-            {!loadedBones.length && <option value="">{t("角色骨骼未加载")}</option>}
-            {loadedBones.map((b) => (
-              <option key={b} value={b}>{b}</option>
-            ))}
-          </select>
+          <BoneChoice actorId={actor.id} label={t("绑定骨骼名称")} value={selectedBone}
+            choose={(bone) => { if (meta) setChoice({ request: n, meta, bone }); }} />
           <button type="button" className="btn btn-secondary" disabled={!selectedBone} onClick={() => d.applyVfxBinding(n.itemId, n.actorId, selectedBone, "follow")}>
             {t("骨骼跟随")}
           </button>

@@ -176,25 +176,58 @@ def validate_boxes(boxes, views):
                 raise ValueError("使用生成图单格内相对坐标 [左,上,右,下]，取值 0..1")
 
 
+def fixed_quadrants(width, height):
+    """A drawing's assigned cells never move in response to pixels in a neighboring view."""
+    x, y = width // 2, height // 2
+    return {"iso": [0, 0, x, y], "top": [x, 0, width, y],
+            "front": [0, y, x, height], "side": [x, y, width, height]}
+
+
+def fixed_views(path):
+    with Image.open(path) as image:
+        quads = fixed_quadrants(*image.size)
+    return fidelity.load_reference_views(path, quadrants=quads)
+
+
 def selected_views(height, width, views, boxes=None):
     """Boolean mask of the pixels a targeted redraw may change, in a 2x2 sheet of VIEWS tiles."""
     if boxes is not None:
         validate_boxes(boxes, views)
     mask = np.zeros((height, width), dtype=bool)
-    h, w = height // 2, width // 2
-    for i, name in enumerate(VIEWS):
+    for name, (x, y, x1, y1) in zip(VIEWS, fixed_quadrants(width, height).values(), strict=True):
         if name in views:
-            y, x = (i // 2) * h, (i % 2) * w
+            h, w = y1 - y, x1 - x
             for left, top, right, bottom in (boxes or {}).get(name, [(0, 0, 1, 1)]):
                 mask[y + int(top * h) : y + math.ceil(bottom * h),
                      x + int(left * w) : x + math.ceil(right * w)] = True
     return mask
 
 
+def update_views(draft: Path, fresh: Image.Image, views, boxes=None) -> Image.Image:
+    """Use a redrawn region only in its original cell. Preserve all other pixels of the verified draft."""
+    with Image.open(draft) as d_im:
+        base = d_im.convert("RGBA" if "A" in d_im.getbands() or "transparency" in d_im.info else "RGB")
+    if fresh.size != base.size:
+        fresh = fresh.resize(base.size, Image.Resampling.LANCZOS)
+    target = np.asarray(base).copy()
+    mask = selected_views(*target.shape[:2], views, boxes)
+    target[mask] = np.asarray(fresh.convert(base.mode))[mask]
+    return Image.fromarray(target)
+
+
 def _sign_provenance(store, source_sha, sheet_sha, source_kind, model):
     secret = read_token(store.root).encode("utf-8")
     payload = f"{source_sha}:{sheet_sha}:{source_kind}:{model}".encode("utf-8")
     return hmac.new(secret, payload, hashlib.sha256).hexdigest()
+
+
+def oblique_camera():
+    """One camera for the sheet, its independent checker and the actual GLB comparison."""
+    from . import component_inspection
+
+    azimuth, elevation = component_inspection._ANGLES["iso"]
+    return (f"3/4 orthographic view from the front-right, {azimuth:g} degrees from front toward +X,"
+            f" {elevation:g} degrees above the horizon")
 
 
 def sheet_prompt(prompt, *, background, has_draft=False, isolate_only=False, top_front="left"):
@@ -217,7 +250,7 @@ def sheet_prompt(prompt, *, background, has_draft=False, isolate_only=False, top
         + (" and the previous draft of a component show" if has_draft else " shows")
         + " an assembly. Draw a 2x2 four-view sheet of ONLY this single component of it. "
         "The sheet is cut at its middle into 4 equal quadrants, with background around the component in each: "
-        "top-left = 3/4 isometric perspective view; "
+        f"top-left = {oblique_camera()}; "
         f"top-right = top-down orthographic view (front pointing {top_front}); "
         "bottom-left = front orthographic view; "
         "bottom-right = right-side orthographic view (front pointing left). "
@@ -247,15 +280,7 @@ def _redraw(store, src, out, prompt, *, task, usage, draft=None, redraw_views=No
     with Image.open(drawn.path) as im:
         fresh = im.convert("RGB")
     if draft is not None and redraw_views:
-        with Image.open(draft) as d_im:
-            base = d_im.convert("RGB")
-        if fresh.size != base.size:
-            fresh = fresh.resize(base.size, Image.Resampling.LANCZOS)
-        base_arr = np.asarray(base).copy()
-        fresh_arr = np.asarray(fresh)
-        mask = selected_views(*base_arr.shape[:2], redraw_views, redraw_boxes)
-        base_arr[mask] = fresh_arr[mask]
-        fresh = Image.fromarray(base_arr)
+        fresh = update_views(draft, fresh, redraw_views, redraw_boxes)
     fresh.save(out)
     for fields, spent in ((("calls", "totalCalls"), 1 if isolate is None else 2),
                           (("seconds", "totalSeconds"), time.monotonic() - started)):
@@ -578,11 +603,11 @@ def _failure_reason(check):
 
 
 def _sheet_check(path, source_views=None, radial_counts=None, size_y_up=None, landmarks=None, *, top_front="left"):
-    views = fidelity.load_reference_views(path)
+    views = fixed_views(path)
     counts = {k: int(m.sum()) for k, (_, m) in views.items()}
     if min(counts.values()) < 16:
         raise ValueError(tr("组件四视图有空格，请更换该件参考"))
-    check = fidelity.reference_ceiling({k: views[k][1] for k in fidelity.ORTHO_VIEWS}, top_front=top_front)
+    check = fidelity.reference_ceiling({k: views[k][1] for k in fidelity.ORTHO_VIEWS}, top_front=top_front, search=False)
     if not check.get("available"):
         raise ValueError(tr("组件四视图缺少完整的正交参考"))
     from .component_evidence import isolation
@@ -834,7 +859,6 @@ def _check_locked_views(draft, out, selected, boxes=None):
         if before.size != after.size:
             raise ValueError(tr("定向重绘后画幅发生变化"))
         a, b = np.asarray(before.convert("RGB")), np.asarray(after.convert("RGB"))
-    h, w = a.shape[0] // 2, a.shape[1] // 2
     issues = []
     if boxes:
         from .component_projection import repair_edges
@@ -842,13 +866,12 @@ def _check_locked_views(draft, out, selected, boxes=None):
         allowed = selected_views(*a.shape[:2], selected, boxes)
         if np.any((a != b).any(axis=2) & ~allowed):
             raise ValueError(tr("定向重绘改变了框外像素，请检查生成图"))
-    for i, name in enumerate(VIEWS):
-        y, x = i // 2 * h, i % 2 * w
-        changed = not np.array_equal(a[y : y + h, x : x + w], b[y : y + h, x : x + w])
+    for name, (x, y, x1, y1) in zip(VIEWS, fixed_quadrants(a.shape[1], a.shape[0]).values(), strict=True):
+        tile = np.s_[y:y1, x:x1]
+        changed = not np.array_equal(a[tile], b[tile])
         if changed != (name in selected):
             raise ValueError(tr("定向重绘结果与所选视角不符，请复核 {name}", name=name))
         if boxes and name in boxes:
-            tile = np.s_[y : y + h, x : x + w]
             issues.extend(repair_edges(name, a[tile], b[tile], allowed[tile]))
     return issues
 
@@ -1028,10 +1051,8 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, usage,
     item["warnings"].append(tr("整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节"))
 
 
-def _ingest_agent_sheet(item, spec, source_sha, views, out):
-    src_path = local_file(spec["sheet_path"], image=True)
-    with Image.open(src_path) as im:
-        im.convert("RGB").save(out)
+def check_independent_sheet(out, spec, source_sha, views):
+    """Check the actual file, preserving a rendered drawing's separate alpha mask."""
     digest = file_digest(out)
     if digest == source_sha:
         out.unlink(missing_ok=True)
@@ -1045,6 +1066,14 @@ def _ingest_agent_sheet(item, spec, source_sha, views, out):
     ):
         out.unlink(missing_ok=True)
         raise ValueError(tr("组件四视图与原始整图完全一致，请传入独立组件的四视图"))
+    return digest, check
+
+
+def _ingest_agent_sheet(item, spec, source_sha, views, out):
+    src_path = local_file(spec["sheet_path"], image=True)
+    with Image.open(src_path) as im:
+        im.convert("RGB").save(out)
+    digest, check = check_independent_sheet(out, spec, source_sha, views)
     description = spec["description"].strip()
     details = [d.strip() for d in spec["details"]]
     item.update(

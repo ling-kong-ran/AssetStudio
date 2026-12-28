@@ -52,7 +52,8 @@ def start(ctx: Any, command: commands.Command, folder: Path, seconds: float, *, 
 
     Everything it started ends with it: when the work is stopped, which raises what `ctx.check_cancelled` does, and when the app
     closes. `done`: set when the work is accepted, so that a program which then does not exit is ended."""
-    with work.ends_with_the_app(ctx):
+    from ..workflow import procs
+    with work.ends_with_the_app(ctx), procs.span("agent"):
         code, out, err, late = run_program.run(
             command.argv, cwd=folder, stdin_bytes=command.stdin, timeout=seconds, env=env, max_output_bytes=run_program.MAX_OUTPUT_BYTES,
             stop_on_result_event=command.ends_with_answer, done_event=done, cancel_event=ctx.cancel,
@@ -125,7 +126,7 @@ def run_session(
     name, exe = choose(store, program or ctx.program)
     label = programs.active_cli_label(store, name)
     asked = (models or {}).get(name)
-    model = asked or (programs.default_model(name) if scope is None else None)
+    model = asked or (programs.default_model(name) if scope in (None, "vfx_design") else None)
     by = Helper("program", name, label, model or "")
     if turn:
         live_turns.set_cli(turn, name, label)
@@ -220,7 +221,8 @@ class _Feed:
     def _tell(self, item: dict[str, Any]) -> None:
         if item.get("kind") == "tool":
             if self.tools:  # the tool for a website writes one line for every action already
-                self.ctx.tool(str(item.get("tool") or "tool"), str(item.get("text") or ""), item.get("ok"))
+                duration = {"seconds": item["seconds"]} if "seconds" in item else {}
+                self.ctx.tool(str(item.get("tool") or "tool"), str(item.get("text") or ""), item.get("ok"), **duration)
         elif text := str(item.get("text") or "").strip():
             self.ctx.log(text[:300])
 

@@ -16,9 +16,54 @@ from typing import Any, Sequence
 
 from PIL import Image, ImageDraw
 
-from . import blender
+from . import blender, motion_edit
 from .i18n import tr
 from .store import Problem, Store
+
+
+def blender_joints(doc, glb_path: Path, folder: Path, slots: dict[str, int]) -> dict:
+    """Pass the selected joints through Blender's importer. It can change both bone names and order."""
+    if not slots:
+        return {"glbPath": str(glb_path)}
+    tag = "as_joint_" + uuid.uuid4().hex
+    for slot, index in slots.items():
+        node = doc.gltf["nodes"][index]
+        extras = node.setdefault("extras", {})
+        if not isinstance(extras, dict):
+            raise Problem(422, tr("节点 {index} 的 extras 不是对象，无法为 Blender 标记骨骼来源", index=index))
+        extras[tag] = slot
+    path = folder / "joints.glb"
+    path.write_bytes(motion_edit._dump_glb(doc))
+    return {"glbPath": str(path), "boneTag": tag, "boneSlots": slots}
+
+
+# Shared by frame rendering, skin diagnostics and skin repair. The source file remains untouched.
+BLENDER_RIG = r"""
+armatures = [o for o in scene.objects if o.type == "ARMATURE"]
+tag = cfg.get("boneTag")
+by_slot = {}
+owners = set()
+if tag:
+    for owner in armatures:
+        for bone in owner.data.bones:
+            slot = bone.get(tag)
+            if slot is None:
+                continue
+            if slot in by_slot:
+                raise ValueError(f"Blender imported more than one bone for slot {slot}")
+            by_slot[slot] = bone.name
+            owners.add(owner)
+    missing = set(cfg["boneSlots"]) - by_slot.keys()
+    if missing:
+        raise ValueError(f"Blender could not identify the mapped joints {sorted(missing)}")
+else:
+    owners.update(armatures)
+if len(owners) > 1:
+    raise ValueError("The selected joints span multiple armatures. Choose joints on one character for its audit.")
+arm = owners.pop() if owners else None
+def on_character(obj):
+    return arm is not None and any(m.type == "ARMATURE" and m.object == arm for m in obj.modifiers)
+"""
 
 
 _BLENDER_AUDIT_SCRIPT = r"""
@@ -36,6 +81,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = int(cfg.get("fps", 30))
 bpy.ops.import_scene.gltf(filepath=cfg["glbPath"], disable_bone_shape=True)
+""" + BLENDER_RIG + r"""
 
 scene.render.engine = cfg["engine"]
 scene.render.resolution_x = int(cfg.get("frameWidth", 400))
@@ -60,14 +106,19 @@ else:
     scene.collection.objects.link(sun)
 
 start_f, end_f = 0, 60
-actions = list(bpy.data.actions)
-if actions:
-    fr = actions[0].frame_range
+action = arm.animation_data.action if arm and arm.animation_data else None
+if action:
+    fr = action.frame_range
     start_f = int(round(fr[0]))
     end_f = max(start_f + 1, int(round(fr[1])))
+elif bpy.data.actions:
+    start_f = round(min(a.frame_range[0] for a in bpy.data.actions))
+    end_f = round(max(a.frame_range[1] for a in bpy.data.actions))
 
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
-body_meshes = [o for o in meshes if any(m.type == "ARMATURE" for m in o.modifiers)] or meshes
+body_meshes = [o for o in meshes if on_character(o)] if arm else meshes
+if not body_meshes:
+    raise ValueError("The selected armature has no skinned mesh to review")
 
 num_sheet = max(4, min(16, int(cfg.get("numFrames", 12))))
 sheet_frames = [
@@ -136,11 +187,9 @@ for f in video_range:
 
 # Optional 4-frame evenly spaced hand close-up tiles using the explicit hand bone from rig map
 hand_frames = []
-hand_bone_name = cfg.get("handBoneName")
-if cfg.get("includeHandCloseup", True) and hand_bone_name:
-    arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
-    if arms and hand_bone_name in arms[0].pose.bones:
-        arm = arms[0]
+if cfg.get("includeHandCloseup", True):
+    hand_bone_name = by_slot.get("right_hand") or by_slot.get("left_hand")
+    if hand_bone_name:
         hand_pb = arm.pose.bones[hand_bone_name]
         cam_data.lens = 75
         span = max(1, end_f - start_f)
@@ -204,8 +253,6 @@ def no_mannequin(**about: Any) -> Problem:
 
 def lacks_body(meta: dict[str, Any], glb: Path | bytes) -> bool:
     """Whether an asset is bones alone, which can only be looked at on a mannequin."""
-    from . import motion_edit
-
     return str(meta.get("category") or "").lower() == "motion_clip" or not motion_edit._load_glb(glb).gltf.get("meshes")
 
 
@@ -221,7 +268,7 @@ def resolve_audit_glb_with_rig(
     Pure-skeleton clips require an explicit `mannequin` (`'female'` or `'male'`) and retarget
     without guessing hand poses; any retarget failure propagates as an error.
     """
-    from . import motion_edit, production
+    from . import production
 
     if store.is_protected(asset_id):
         glb_path = tmp_dir / f"audit_src_{asset_id[:20]}.glb"
@@ -267,8 +314,6 @@ def render_motion_audit(
     mannequin: str | None = None,
 ) -> dict[str, Any]:
     """Render close-up Front-3/4 + Side-Profile + optional hand-closeup sheets, MP4 video, and optional Rig Linter."""
-    from . import motion_edit
-
     blender.executable(store)  # before the retargeting, which takes long and would be for nothing
     audit_root = store.exports / "motion_audits" / f"{asset_id[:16]}-{uuid.uuid4().hex[:6]}"
     audit_root.mkdir(parents=True, exist_ok=True)
@@ -278,32 +323,17 @@ def render_motion_audit(
         glb_path, eff_asset_id, eff_standard = resolve_audit_glb_with_rig(
             store, asset_id, tmp, mannequin=mannequin
         )
-        hand_bone_name: str | None = None
-        if include_hand_closeup:
-            doc = motion_edit._load_glb(glb_path)
-            nodes = doc.gltf.get("nodes", [])
-            resolved = motion_edit.resolve_rig_map(
-                doc.gltf,
-                store=store,
-                asset_id=eff_asset_id,
-                skeleton_standard=eff_standard,
-                allow_empty=True,
-            )
-            h_idx = resolved.slot_map.get("right_hand")
-            if h_idx is None:
-                h_idx = resolved.slot_map.get("left_hand")
-            if h_idx is not None and 0 <= h_idx < len(nodes):
-                nm = nodes[h_idx].get("name")
-                hand_bone_name = str(nm) if isinstance(nm, str) and nm else None
+        doc = motion_edit._load_glb(glb_path)
+        resolved = motion_edit.resolve_rig_map(doc.gltf, store=store, asset_id=eff_asset_id,
+                                                skeleton_standard=eff_standard, allow_empty=True)
 
         frames_dir = tmp / "frames"
         cfg = {
-            "glbPath": str(glb_path),
+            **blender_joints(doc, glb_path, tmp, resolved.slot_map),
             "outDir": str(frames_dir),
             "numFrames": max(4, min(16, int(num_frames))),
             "makeMp4": bool(make_mp4),
             "includeHandCloseup": bool(include_hand_closeup),
-            "handBoneName": hand_bone_name,
             "fps": int(fps),
             "frameWidth": 400,
             "frameHeight": 400,
@@ -312,6 +342,8 @@ def render_motion_audit(
         draw = functools.partial(blender.run_source, _BLENDER_AUDIT_SCRIPT, cwd=tmp, what=tr("动作审片"), writes=[meta_path], reads=[glb_path],
                                  store=store)
         warnings: list[str] = []
+        if include_hand_closeup and not {"left_hand", "right_hand"}.intersection(resolved.slot_map):
+            warnings.append(tr("角色没有手部骨骼映射，本次审片不含手部近景"))
         # Workbench needs a working graphics driver, which remote and virtual machines lack; the processor draws the same.
         try:
             draw({**cfg, "engine": "BLENDER_WORKBENCH"})

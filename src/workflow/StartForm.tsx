@@ -104,7 +104,7 @@ export function useStartForm(choice: WorkflowChoice, box: {
         ...Object.fromEntries(all.filter((f) => f !== markField).map((f) => [f.id, handedIn(f, handed[f.id])])),
         ...(markField && box.marked ? { context: { assetId: box.marked } } : {}), expectedCredits: paid.price,
       },
-        promptField && text ? text.slice(0, 40) : paid.name);
+        promptField && text ? text : paid.name);
       if (promptField) box.sent(text);
       change((now) => ({ values: chosenOnly(now, all), said: {}, tried: false, open: false }));
     } catch (err) {

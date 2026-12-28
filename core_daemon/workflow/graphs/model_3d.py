@@ -14,8 +14,8 @@ from ... import ai
 from ...i18n import tr
 from ...store import Problem
 from .. import inputs, registry, stages, workshop_steps
-from ..model3d import assemble, blockout, build, deliver_steps, game_surface, module_build, plan, sheets, surface
-from ..model3d.state import Model3DState, PartState, SheetState
+from ..model3d import assemble, blockout, build, deliver_steps, edit_views, game_surface, module_build, part_views, plan, sheets, surface
+from ..model3d.state import CONCEPT_INPUTS, Model3DState, PartState, SheetState
 from ..types import ALWAYS, END, GraphSpec, NodeSpec, RunKind, StageSpec, State, WorkflowDefinition
 
 
@@ -26,11 +26,13 @@ STAGES = (
 KEY_STOPS = frozenset({"blueprint", "highpoly", "check"})
 EVERY_STOPS = frozenset({"budget", "blueprint", "blockout", "highpoly", "check"})
 NEW: tuple[RunKind, ...] = ("new",)
+CHANGE: tuple[RunKind, ...] = ("change",)
+MODELLING: tuple[RunKind, ...] = (*NEW, *CHANGE)
 DELIVER: tuple[RunKind, ...] = ("new", "deliver")
 # What a request for a new model, or one that delivers a finished one, may have.
 INPUT = frozenset({
     "prompt", "name", "imageBase64", "conceptPath", "sheetPath", "inputKind", "assetType", "sourceAssetId", "parts", "buildFrom", "deriveFromMaster",
-    "platform", "engines", "maxTriangles", "category", "budget", "forceFourViews", "cli", "cliModel", "projectPath", "attachments", "context",
+    "platform", "engines", "maxTriangles", "category", "budget", "cli", "cliModel", "projectPath", "attachments", "context", "masterOnly",
     "pictures", "referencesPath"})  # the last two: what an earlier run made of the attachments
 
 
@@ -40,6 +42,12 @@ class ModelRunState(workshop_steps.WorkshopState, Model3DState, total=False):
     snips: list[dict[str, str]]  # the places circled for the change
     referencePath: str | None
     jobId: str | None
+    editOriginal: dict[str, Any]
+    editPlan: dict[str, Any]
+    editRequest: str
+    editInspection: dict[str, Any]
+    editReports: dict[str, Any]
+    replanEdit: bool
 
 
 def _node(module: ModuleType, node_id: str, label: str, stage: str, *, by: str = "program", saves: str = "",
@@ -65,28 +73,41 @@ def _delivery(node_id: str, label: str, saves: str, redo: str, next: str | None,
 
 # ---------------------------------------------------------------- main graph
 
+_make, _check = workshop_steps.nodes("model_3d", CHANGE)
 MAIN_NODES = (
-    *workshop_steps.nodes("model_3d", ("change",)),
-    _node(plan, "intake", tr("入口分流"), "plan", next="split", routes=("wait_parts", "arc"), when=DELIVER,
+    _node(edit_views, "edit_plan", tr("逐件核对改前模型与修改目标"), "plan", by="ai", when=CHANGE, next="wait_sheets",
+          saves=tr("改前模型的四视图与本次修改目标"), redo=tr("重新核对修改目标"), writes=("editOriginal", "editPlan")),
+    dataclasses.replace(_make, next="edit_match"),
+    _node(edit_views, "edit_match", tr("匹配改后的实际网格"), "look", by="ai", when=CHANGE, next="wait_views",
+          saves=tr("实渲四视图与部件对应关系"), redo=tr("重新渲染并核对对应关系"),
+          reads=("made", "editPlan"), writes=("editInspection", "viewBatch")),
+    dataclasses.replace(_check, fn=edit_views.check, validate_decision=edit_views.validate_check,
+                        apply=edit_views.apply_check, route=edit_views.route_check, routes=("make", "edit_plan")),
+    _node(plan, "intake", tr("入口分流"), "plan", next="split", routes=("wait_parts", "wait_sheets", "arc"), when=DELIVER,
           saves=tr("输入类型、原图"), redo=tr("这一步")),
     _node(plan, "split", tr("拆件规划"), "plan", by="ai", next="blockout", routes=("split",),
           when=NEW,
           saves=tr("零件清单"), redo=tr("一次规划"),
-          writes=("components", "order", "targetLength"), skills=("assetstudio-part-sheets/workflow-nodes#split",)),
+          writes=("components", "order", "targetLength", "measurement"), skills=("assetstudio-part-sheets/workflow-nodes#split",)),
     _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split", "blockout"),
           when=NEW,
           saves=tr("粗模、对比图"), redo=tr("这一步"),
-          reads=("components", "order", "targetLength"), writes=("blockout",)),
+          reads=("components", "order", "targetLength", "measurement"), writes=("blockout", "camera")),
     _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract",
-          when=NEW,
+          when=MODELLING, routes=("make", "blockout", "wait_parts", "wait_sheets"),
           reads=("components", "order"), writes=("sheets",)),
     _node(plan, "contract", tr("组件契约"), "high", next="wait_parts", saves=tr("高模尺寸、接口和运动轴心"),
           when=NEW,
           redo=tr("这一步"),
-          reads=("components", "order"), writes=("manifestPath",)),
-    _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="join",
+          reads=("components", "order"), writes=("manifestPath", "planWorkers")),
+    _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="wait_views",
           when=NEW,
-          reads=("components", "order", "blockout", "sheets", "manifestPath"), writes=("built",)),
+          reads=("components", "order", "blockout", "sheets", "manifestPath", "planWorkers",
+                 "modulePlan", "finishLocks", "repaint", "buildFromByPart"),
+          writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan")),
+    _node(part_views, "wait_views", tr("等待逐件复核"), "high", hidden=True, next="join", routes=("wait_parts", "check"),
+          when=MODELLING, reads=("sheets", "built", "viewBatch", "earlyViews"),
+          writes=("workQueue", "viewRetries", "built", "editReports", "earlyViews")),
     _node(assemble, "join", tr("装配"), "final", next="iface", saves=tr("整机模型"), redo=tr("这一步"),
           when=NEW,
           reads=("components", "order", "built"), writes=("assembly",)),
@@ -99,9 +120,10 @@ MAIN_NODES = (
     _node(assemble, "highpoly", tr("整机复核"), "final", by="ai", next="arc", routes=("wait_parts", "join"),
           when=NEW,
           saves=tr("复核结论"), redo=tr("只重跑复核"),
-          reads=("assembly", "interfaces", "renders"), writes=("verdict",), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
-    _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget",
-          reads=("assembly",), writes=("master",)),
+          reads=("assembly", "interfaces", "renders", "modulePlan", "finishLocks"),
+          writes=("verdict", "repaint", "finishLocks"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
+    _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget", (END,),
+          reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict"), writes=("master", "masterReview")),
     _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
           when=DELIVER,
           saves=tr("面数预算"), redo=tr("一次评估"),
@@ -131,13 +153,13 @@ MAIN_NODES = (
 # ---------------------------------------------------------------- drawing child graph
 
 SHEET_NODES = (
-    _node(sheets, "draw", tr("画四视图"), "sheets", by="ai", next="sheetcheck", when=NEW, routes=(END,),
+    _node(sheets, "draw", tr("画四视图"), "sheets", by="ai", next="sheetcheck", when=MODELLING,
           saves=tr("每件的图和校验码"), redo=tr("正在画的那一张"),
           writes=("sheet",)),
-    _node(sheets, "sheetcheck", tr("图面检查"), "sheets", next="blueprint", when=NEW, routes=("draw",),
+    _node(sheets, "sheetcheck", tr("图面检查"), "sheets", next="blueprint", when=MODELLING, routes=("draw",),
           saves=tr("检查结果"), redo=tr("这一步"),
           reads=("sheet",)),
-    _node(sheets, "blueprint", tr("核对图纸"), "sheets", by="ai", routes=("draw",), when=NEW,
+    _node(sheets, "blueprint", tr("核对图纸"), "sheets", by="ai", routes=("draw",), when=MODELLING,
           saves=tr("核对结论"), redo=tr("正在核对的那一件"),
           reads=("sheet",), skills=("assetstudio-part-sheets/workflow-nodes#blueprint",)),
 )
@@ -234,6 +256,13 @@ def _take_pictures(store: Any, data: dict[str, Any]) -> None:
     data.update(pictures=pictures, referencesPath=shown)
 
 
+def _migrate_input(data: dict[str, Any], version: int) -> dict[str, Any]:
+    """Old runs can be started anew. The superseded switch no longer changes what the workflow does."""
+    if version < 4:
+        return {key: value for key, value in data.items() if key != "forceFourViews"}
+    return data
+
+
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
     if raw.get("context") not in (None, {}):
@@ -261,10 +290,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     # existing one (see plan.intake). A given value must be one of the known types.
     asset_type = plan.requested_asset_type(data.get("assetType"))
     kind = plan.kind_of(data)
-    if type(data.get("forceFourViews", False)) is not bool or (
-        data.get("forceFourViews") and (kind not in ("concept", "text") or data.get("sheetPath"))
-    ):
-        raise _fail(tr("任务参数无效"))
+    if type(data.get("masterOnly", False)) is not bool:
+        raise _fail(tr("只交付高模母版需要使用布尔值"))
+    if data.get("masterOnly"):
+        if kind == "model":
+            raise _fail(tr("只交付高模母版适用于新建模型和局部修改，不能用于已有模型的游戏交付"))
+        if (data.get("engines") not in (None, ["generic"]) or data.get("projectPath") or data.get("budget")
+                or data.get("maxTriangles") is not None or data.get("category") is not None):
+            raise _fail(tr("只交付高模母版时不生成低模或引擎包，请去掉交付预算和引擎目标"))
     if type(data.get("deriveFromMaster",False)) is not bool or (data.get("deriveFromMaster") and kind!="model"):
         raise _fail(tr("母版派生需要选择一个已有模型"))
     prompt = data.get("prompt") or ""
@@ -288,6 +321,10 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         store.check_asset_access(str(data["sourceAssetId"]))
     if kind == "edit" and not data.get("parts"):
         raise _fail(tr("局部修改需要选择要改的零件"))
+    if kind == "edit" and (not isinstance(data["parts"], list) or not all(isinstance(i, str) and i for i in data["parts"])):
+        raise _fail(tr("选中的零件无效"))
+    if data.get("buildFrom") is not None and (kind != "edit" or data["buildFrom"] not in plan.BUILD_FROM):
+        raise _fail(tr("局部修改的 buildFrom 只能是 shape、mat 或 maps"))
     if kind == "sheet" and not data.get("sheetPath"):
         raise _fail(tr("请给出四视图图片"))
     platform = data.get("platform") or "pc"
@@ -366,20 +403,28 @@ def digest(state: State) -> dict[str, Any]:
     master = state.get("master") or {}
     low = state.get("low") or {}
     triangles = low.get("triangles") or (state.get("assembly") or {}).get("triangles")
-    passed = bool(state.get("passed", True))
+    master_only = bool(state.get("masterOnly"))
+    if master_only:
+        review = state.get("masterReview") or {}
+        passed = bool(state.get("passed") is True and review.get("passed") is True and master.get("assetId")
+                      and master.get("sha256") and master["sha256"] == review.get("modelSha256"))
+        triangles = (state.get("assembly") or {}).get("triangles")
+    else:
+        passed = bool(state.get("passed", True))
     name = state.get("name") or tr("模型")
     summary = tr("{name}：{n} 面", name=name, n=triangles) if triangles else tr("{name}已完成", name=name)
     if not passed:
         summary += tr("（未达标）")
-    target = quality_target(state) if state.get("conceptPath") else None
+    target = quality_target(state) if state.get("conceptPath") and not master_only else None
     if target and target["visualScore"] is not None:
         summary += tr(" · 概念视角 {score}/100", score=target["visualScore"])
-    package = state.get("package") or {}
+    package = {} if master_only else state.get("package") or {}
     spec = package.get("deliverySpec")
     if not spec and package.get("assetId") and (state.get("budget") or {}).get("maxTriangles"):
         spec = deliver_steps.delivery_spec(state)
     made = package.get("assetId") or master.get("assetId")
     return {"assetId": made, "resultId": made,
+            **({"masterReview": {**review, "passed": passed}} if master_only else {}),
             **({"deliverySpec": spec} if spec else {}),
             "passed": passed, "summary": summary, "triangles": triangles,
             **({"qualityTarget": target} if target else {}),
@@ -395,6 +440,14 @@ def unmet_reasons(state: State) -> list[str]:
         reasons.append(tr("整机复核没有通过（{score} 分）", score=verdict.get("score", 0)))
     if verdict.get("missing"):
         reasons.append(tr("整机里缺少：{names}", names="、".join(str(m) for m in verdict["missing"])))
+    if state.get("masterOnly"):
+        review = state.get("masterReview") or {}
+        if not review.get("assemblyPassed"):
+            reasons.append((verdict.get("mediaReview") or {}).get("note") or tr("高模未完成整机复核"))
+        if not review.get("interfacesPassed"):
+            reasons.append(tr("高模未通过接口检查"))
+        if failed := [row["id"] for row in review.get("parts") or [] if row.get("passed") is False]:
+            reasons.append(tr("这些部件未通过复核：{names}", names="、".join(failed)))
     qa = state.get("qa") or {}
     if qa.get("passed") is False or qa.get("ok") is False:
         reasons.append(tr("交付体检没有通过"))
@@ -408,16 +461,20 @@ def unmet_reasons(state: State) -> list[str]:
 
 def _inactive_graphs(state: State) -> frozenset[str]:
     """Leave both choices pending until the split has actually selected one."""
+    if state.get("context"):
+        return frozenset(("build", "module", "sheet")) if state.get("editPlan") and not state.get("order") else frozenset(("build", "module"))
     kind = state.get("inputKind")
     if kind == "model":
-        return frozenset(("sheet", "build", "module"))
+        return frozenset(("sheet", "build", "module", "views"))
+    if kind == "edit" and state.get("editBaselines"):
+        return frozenset(("module",)) if not state.get("modulePlan") else frozenset()
     if state.get("assetType") == "organic_character":
         return frozenset(("module",)) if kind != "edit" else frozenset(("sheet", "module"))
     if kind == "edit":
         # An archived module can still fall back to a legacy part edit.
         return frozenset(("sheet", "module")) if not state.get("modulePlan") else frozenset(("sheet",))
-    if kind == "concept" and state.get("modulePlan"):
-        return frozenset(("build", "sheet")) if sheets.use_module_context(state) else frozenset(("build",))
+    if kind in CONCEPT_INPUTS and state.get("modulePlan"):
+        return frozenset(("build",))
     if state.get("order") and state.get("components"):
         return frozenset(("module",))
     return frozenset()
@@ -426,13 +483,15 @@ def _inactive_graphs(state: State) -> frozenset[str]:
 registry.register(WorkflowDefinition(
     id="model_3d.standard",
     domain="model_3d",
-    version=3,
+    version=4,
+    migrate_input=_migrate_input,
     target="assetId",
     delivers=lambda given: plan.kind_of(given) == "model",
     options={
+        "masterOnly": "Boolean. For a new model, stop after component and assembly review and high-poly GLB archival. "
+                      "No low-poly model or engine package. Check masterReview.passed before use.",
         "engines": "Delivery targets, any of generic, godot, unity, unreal (default generic). For a new model.",
         "platform": "pc or mobile (default pc). For a new model.",
-        "forceFourViews": "Boolean, default false. Generate a four-view sheet per part type even in hands-off mode. Requires an image provider. For a new model.",
     },
     needs=(("agentCli",), ("blender",)),
     inactive_graphs=_inactive_graphs,
@@ -440,7 +499,7 @@ registry.register(WorkflowDefinition(
     summary=tr("按文字或参考图从零做一个模型，或修改选中的模型和零件；也能把高模做成交付到引擎的游戏资产"),
     graphs={
         "main": GraphSpec(name="main", state=ModelRunState, entry="intake", nodes=MAIN_NODES,
-                          enter=lambda state: "make" if state.get("context") else None, enters=("make",)),
+                          enter=lambda state: "edit_plan" if state.get("context") else None, enters=("edit_plan",)),
         "sheet": GraphSpec(name="sheet", state=SheetState, entry="draw", nodes=SHEET_NODES, enter=sheets.enter_sheet,
                            enters=("sheetcheck",), output=sheets.sheet_output, parent_node="wait_sheets"),
         "build": GraphSpec(name="build", state=PartState, entry="choose", nodes=BUILD_NODES, enter=build.enter,
@@ -448,6 +507,11 @@ registry.register(WorkflowDefinition(
                            output=surface.part_output, parent_node="wait_parts"),
         "module": GraphSpec(name="module", state=module_build.ModuleState, entry="module_shape", nodes=MODULE_NODES,
                             output=module_build.module_output, parent_node="wait_parts"),
+        "views": GraphSpec(name="views", state=part_views.ViewState, entry="compare_views",
+                           nodes=(_node(part_views, "compare_views", tr("成模与四视图逐角核对"), "high", by="ai", when=MODELLING,
+                                        saves=tr("四视图对照与修改依据"), redo=tr("只复核当前部件"),
+                                        reads=("sheet", "part"), writes=("report",)),),
+                           output=part_views.output, parent_node="wait_views"),
     },
     stages=STAGES,
     key_stops=KEY_STOPS,

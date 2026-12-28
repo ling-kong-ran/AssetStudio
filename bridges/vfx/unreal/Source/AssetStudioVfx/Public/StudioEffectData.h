@@ -49,6 +49,8 @@ struct FStudioEffectGeometry
 {
 	GENERATED_BODY()
 	UPROPERTY() int32 Vertices = 0;
+	UPROPERTY() int32 PoseBase = 0;
+	UPROPERTY() int32 PoseCount = 0;
 	UPROPERTY() int32 Positions = 0;
 	UPROPERTY() int32 Normals = 0;
 	UPROPERTY() int32 Uvs = 0;
@@ -63,13 +65,25 @@ struct FStudioEffectLook
 	UPROPERTY() FString Blend;
 	UPROPERTY() FString ColorBy;
 	UPROPERTY() FString Mask;
+	UPROPERTY() FString MetalRough;
+	UPROPERTY() TArray<float> MetalRoughU;
+	UPROPERTY() TArray<float> MetalRoughV;
+	UPROPERTY() FString DetailNormal;
+	UPROPERTY() TArray<float> DetailNormalU;
+	UPROPERTY() TArray<float> DetailNormalV;
+	UPROPERTY() FString Occlusion;
+	UPROPERTY() TArray<float> OcclusionU;
+	UPROPERTY() TArray<float> OcclusionV;
 	UPROPERTY() int32 Lut = 0;
+	UPROPERTY() int32 Mapping = 0;
+	UPROPERTY() bool Rgba = false;
 	UPROPERTY() float Edge = 0;
 	UPROPERTY() float Rim = 0;
 	UPROPERTY() float Roughness = 0;
 	UPROPERTY() float Metallic = 0;
 	UPROPERTY() float Clear = 0;
 	UPROPERTY() float Bump = 0;
+	UPROPERTY() int32 Response = 0;
 	UPROPERTY() float Amount = 0;
 	UPROPERTY() float Warp = 0;
 	UPROPERTY() TArray<float> Noise;

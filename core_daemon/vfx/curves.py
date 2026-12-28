@@ -101,7 +101,10 @@ def track(value, t, size):
 
 
 def linear(color: str) -> np.ndarray:
-    c = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)]) / 255
+    return from_srgb(np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)]) / 255)
+
+
+def from_srgb(c: np.ndarray) -> np.ndarray:
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 

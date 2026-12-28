@@ -33,7 +33,7 @@ def _pictures(row: dict[str, Any]) -> dict[str, tuple[dict[str, Any], int | None
     return {slot: (use, part) for slot, (use, part) in found.items() if use}
 
 
-def _factors(row: dict[str, Any]) -> dict[str, Any]:
+def factors(row: dict[str, Any]) -> dict[str, Any]:
     surface, more = row.get("pbrMetallicRoughness", {}), row.get("extensions", {})
     color, strength = surface.get("baseColorFactor", (1, 1, 1, 1)), more.get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1)
     glow = [part * strength for part in row.get("emissiveFactor", (0, 0, 0))]
@@ -94,7 +94,7 @@ def of_glb(glb: Path, folder: Path, title: str) -> tuple[dict[str, Any], dict[st
             features = _features(row)
             sets[looks] = {"index": len(sets), "name": row["name"], "materials": [], "transparent": seen_through(row), "alphaMode": features["alphaMode"],
                            **({"alphaCutoff": features["alphaCutoff"]} if features["alphaMode"] == "MASK" else {}), "doubleSided": features["doubleSided"], "features": features,
-                           "files": names, "channels": {slot: part for slot, (_, part, _) in shown.items() if part is not None}, "scalars": _factors(row),
+                           "files": names, "channels": {slot: part for slot, (_, part, _) in shown.items() if part is not None}, "scalars": factors(row),
                            "lies": {slot: [*materials_apart.lies(use), texture.get("sampler")] for slot, (use, _, texture) in shown.items()},
                            "sourceSides": {slot: sides[path] for slot, path in names.items()}, "sourceResolution": max([4, *(sides[path] for path in names.values())])}
             said |= _has(row, sets[looks])

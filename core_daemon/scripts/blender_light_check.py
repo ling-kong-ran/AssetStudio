@@ -283,7 +283,7 @@ def _render_to_array(cam, res: int, samples: int, *, transparent: bool = False, 
     return arr
 
 
-def _render_part_id_map(objs, cam, res: int, *, domains: list[str] | None = None) -> np.ndarray:
+def _render_part_id_map(objs, cam, res: int, *, domains: dict[str, float] | None = None) -> np.ndarray:
     """Render crisp unlit integer part IDs (1..N; 0 = background) matching `cam`."""
     scene = bpy.context.scene
     saved_mats = []
@@ -293,6 +293,7 @@ def _render_part_id_map(objs, cam, res: int, *, domains: list[str] | None = None
     prev_exp = scene.view_settings.exposure
     prev_filter = scene.cycles.pixel_filter_type
     prev_fwidth = scene.cycles.filter_width
+    prev_dither = scene.render.dither_intensity
     try:
         w = bpy.data.worlds.new("_PartIDWorld")
         w.use_nodes = True
@@ -305,6 +306,7 @@ def _render_part_id_map(objs, cam, res: int, *, domains: list[str] | None = None
         scene.view_settings.exposure = 0.0
         scene.cycles.pixel_filter_type = "BOX"
         scene.cycles.filter_width = 0.01
+        scene.render.dither_intensity = 0.0
 
         def id_material(idx):
             m = bpy.data.materials.new(f"_ID_{idx}")
@@ -313,10 +315,13 @@ def _render_part_id_map(objs, cam, res: int, *, domains: list[str] | None = None
             nt.nodes.clear()
             out = nt.nodes.new("ShaderNodeOutputMaterial")
             em = nt.nodes.new("ShaderNodeEmission")
-            # Encode 1-based index into exact R, G bytes
+            # A raw 8-bit PNG has three bytes for a surface index. Zero means background.
+            if idx.bit_length() > 24:
+                raise ValueError("The RGB8 surface ID map cannot encode more than 16777215 non-background IDs.")
             r = (idx & 0xFF) / 255.0
             g = ((idx >> 8) & 0xFF) / 255.0
-            em.inputs["Color"].default_value = (r, g, 0.0, 1.0)
+            b = (idx >> 16) / 255.0
+            em.inputs["Color"].default_value = (r, g, b, 1.0)
             em.inputs["Strength"].default_value = 1.0
             nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
             temp_mats.append(m)
@@ -331,16 +336,20 @@ def _render_part_id_map(objs, cam, res: int, *, domains: list[str] | None = None
                 value = idx
                 if domains is not None:
                     name = ob.name
-                    if len(ob.material_slots) > 1 and slot.material:
-                        name += ":" + str(slot.material.get("studio_source_slot") or slot.material.name)
-                    domains.append(name)
+                    if len(ob.material_slots) > 1:
+                        if slot.material is None:
+                            raise ValueError(f"Empty material slot on {name!r}. Assign it before calibration.")
+                        name += ":" + studio_materials.source_slot(slot.material)
+                    if name in domains:
+                        raise ValueError(f"Ambiguous surface ID {name!r}. Check source slot IDs before calibration.")
+                    domains[name] = _emissive_strength([slot.material])
                     value = len(domains)
                 slot.link = "OBJECT"
                 slot.material = id_material(value)
 
         arr = _render_to_array(cam, res, samples=1, transparent=False, denoise=False)
         u8 = np.clip(np.rint(arr[:, :, :3] * 255.0), 0, 255).astype(np.int32)
-        ids = u8[:, :, 0] + (u8[:, :, 1] << 8)
+        ids = u8[:, :, 0] + (u8[:, :, 1] << 8) + (u8[:, :, 2] << 16)
         return ids
     finally:
         for slot, link, mat in saved_mats:
@@ -359,12 +368,17 @@ def _render_part_id_map(objs, cam, res: int, *, domains: list[str] | None = None
         scene.view_settings.exposure = prev_exp
         scene.cycles.pixel_filter_type = prev_filter
         scene.cycles.filter_width = prev_fwidth
+        scene.render.dither_intensity = prev_dither
 
 
 def _object_emissive_strength(ob) -> float:
     """Return max Principled BSDF Emission Strength across an object's materials (0.0 if non-emissive)."""
+    return _emissive_strength(ob.data.materials)
+
+
+def _emissive_strength(materials) -> float:
     best = 0.0
-    for mat in ob.data.materials:
+    for mat in materials:
         if not mat or not mat.use_nodes or not mat.node_tree:
             continue
         bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
@@ -661,7 +675,7 @@ def main() -> None:
         cam = _make_camera("concept_domains", center, tuple(concept_cam_dir), size, ortho=True)
         rgb = _render_to_array(cam, cal_res, samples=12, transparent=True, denoise=False,
                                out_png=out_dir / "lit.png")
-        domains: list[str] = []
+        domains: dict[str, float] = {}
         ids = _render_part_id_map(objs, cam, cal_res, domains=domains)
         frames = {"rgb": rgb, "ids": ids}
         if any(_object_emissive_strength(o) > 1e-4 for o in objs):
@@ -669,8 +683,7 @@ def main() -> None:
                 frames[channel] = _render_unlit_channel_map(objs, cam, cal_res, channel=channel)
         np.savez(out_dir / "domains.npz", **frames)
         (out_dir / "light_check.json").write_text(json.dumps({
-            "domains": domains, "untexturedParts": untextured,
-            "strength": {o.name: _object_emissive_strength(o) for o in objs},
+            "domains": list(domains), "untexturedParts": untextured, "strength": domains,
         }), encoding="utf-8")
         return
 

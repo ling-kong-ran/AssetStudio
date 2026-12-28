@@ -12,7 +12,7 @@ import pytest
 from ai_stand_ins import in_place_of_the_network, png
 from core_daemon import ai
 from core_daemon.ai import acp, channels, chat, programs
-from core_daemon.store import Problem, Store
+from core_daemon.store import Passing, Problem, Store
 
 
 @pytest.fixture
@@ -150,6 +150,18 @@ def test_acp_refuses_before_sending_media(tmp_path):
     with pytest.raises(Problem):
         task.exchange('{"id":8,"method":"session/request_permission"}')
     assert not task.done
+
+
+def test_only_an_explicitly_empty_catalogue_can_retry_the_handshake(tmp_path):
+    for catalogue, transient in (({}, False), ({"availableModels": []}, True),
+                                  ({"availableModels": [], "currentModelId": "another"}, False),
+                                  ({"availableModels": [{"modelId": "another"}]}, False)):
+        task = acp._Question(tmp_path, "wanted", "?", [("a", wav())])
+        task.exchange('{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"audio":true}}}}')
+        with pytest.raises(Problem) as failed:
+            task.exchange(json.dumps({"id": 2, "result": {"sessionId": "s", "models": catalogue}}))
+        assert isinstance(failed.value, Passing) is transient
+        assert task.expected == 2 and not task.done
 
 
 def test_acp_transport_with_a_different_program(ctx, tmp_path, monkeypatch):

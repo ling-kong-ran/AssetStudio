@@ -397,7 +397,9 @@ def test_a_design_of_ones_own_or_of_a_free_preset_goes_through_as_before(store, 
     graph = vfx_library.design("free_dome")["graph"] if origin else marked(OWN)
     run, asked = drive(runtime, hand_over(runtime, graph, origin, engines=["godot"]))
     assert run["status"] == "completed", run["error"]
-    assert "file" not in asked[0]["data"] and asked[0]["data"]["graph"]["layers"] == graph["layers"]
+    assert "graph" not in asked[0]["data"]
+    view = runtime.tree_dir(run["run_id"]) / asked[0]["data"]["file"]
+    assert json.loads(view.read_text(encoding="utf-8"))["graph"]["layers"] == graph["layers"]
     row, path = delivered(store, runtime, run["run_id"])
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert row["originPreset"] is None and "originPreset" not in saved and saved["graph"]["layers"] == graph["layers"]

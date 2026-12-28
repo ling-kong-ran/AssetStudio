@@ -1,0 +1,180 @@
+{
+  "slug": "prism_pulse",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "蓝白能量脉冲",
+      "description": "蓝白光带旋紧后斜射而出，撞开交错的弧刃，四散的晶片在翻转中熄灭。",
+      "tags": [
+        "蓄力",
+        "弹道",
+        "光刃",
+        "晶片",
+        "单次"
+      ]
+    },
+    "zh-TW": {
+      "name": "藍白能量脈衝",
+      "description": "藍白光帶旋緊後斜射而出，撞出交錯的弧刃，四散的晶片在翻轉中熄滅。",
+      "tags": [
+        "蓄力",
+        "彈道",
+        "光刃",
+        "晶片",
+        "單次"
+      ]
+    },
+    "en": {
+      "name": "Prism Pulse",
+      "description": "Blue and white ribbons coil into a rising bolt. Curved blades fan out on impact as tumbling crystal shards fade.",
+      "tags": [
+        "charge",
+        "projectile",
+        "light blades",
+        "crystals",
+        "one shot"
+      ]
+    },
+    "ja": {
+      "name": "蒼白のパルス",
+      "description": "青と白の光の帯が渦を巻いて収束し、斜め上へ走る。衝突とともに光の刃が広がり、飛び散った結晶が回転しながら消えていく。",
+      "tags": [
+        "チャージ",
+        "飛び道具",
+        "光の刃",
+        "結晶",
+        "単発"
+      ]
+    },
+    "ko": {
+      "name": "푸른 섬광",
+      "description": "청백색 빛줄기가 감겨들다 비스듬히 솟구친다. 충돌과 함께 휘어진 빛의 칼날이 펼쳐지고 수정 조각은 회전하며 사라진다.",
+      "tags": [
+        "충전",
+        "투사체",
+        "빛의 칼날",
+        "수정",
+        "단발"
+      ]
+    },
+    "de": {
+      "name": "Prismenimpuls",
+      "description": "Blauweiße Lichtbänder verdichten sich zu einem aufsteigenden Blitz. Beim Aufprall fächern sich gebogene Klingen auf und wirbelnde Kristallsplitter verglühen.",
+      "tags": [
+        "Aufladen",
+        "Geschoss",
+        "Lichtklingen",
+        "Kristalle",
+        "einmalig"
+      ]
+    },
+    "fr": {
+      "name": "Impulsion prismatique",
+      "description": "Des rubans bleus et blancs s’enroulent et fusent en diagonale. Au choc, des lames courbes se déploient et des éclats de cristal virevoltent avant de s’éteindre.",
+      "tags": [
+        "charge",
+        "projectile",
+        "lames de lumière",
+        "cristaux",
+        "effet unique"
+      ]
+    },
+    "es": {
+      "name": "Pulso prismático",
+      "description": "Cintas de luz azul y blanca se enroscan y salen disparadas en diagonal. Al impactar se abren hojas curvas y los cristales giran hasta apagarse.",
+      "tags": [
+        "carga",
+        "proyectil",
+        "hojas de luz",
+        "cristales",
+        "disparo único"
+      ]
+    },
+    "pt-BR": {
+      "name": "Pulso prismático",
+      "description": "Fitas de luz azul e branca se enrolam e disparam na diagonal. No impacto, lâminas curvas se abrem e os fragmentos de cristal giram até se apagar.",
+      "tags": [
+        "carga",
+        "projétil",
+        "lâminas de luz",
+        "cristais",
+        "disparo único"
+      ]
+    },
+    "ru": {
+      "name": "Призматический импульс",
+      "description": "Бело-голубые ленты скручиваются и устремляются вверх по диагонали. При ударе раскрывается веер изогнутых лезвий, а осколки кристалла кружатся и гаснут.",
+      "tags": [
+        "заряд",
+        "снаряд",
+        "световые клинки",
+        "кристаллы",
+        "однократно"
+      ]
+    },
+    "it": {
+      "name": "Impulso prismatico",
+      "description": "Nastri di luce blu e bianca si avvolgono e scattano in diagonale. All’impatto si aprono lame ricurve e le schegge di cristallo si spengono volteggiando.",
+      "tags": [
+        "carica",
+        "proiettile",
+        "lame di luce",
+        "cristalli",
+        "colpo singolo"
+      ]
+    },
+    "tr": {
+      "name": "Prizma Darbesi",
+      "description": "Mavi beyaz ışık şeritleri kıvrılıp çapraz yükselir. Çarpma anında kavisli bıçaklar açılır ve kristal parçaları dönerek söner.",
+      "tags": [
+        "yükleme",
+        "mermi",
+        "ışık bıçakları",
+        "kristaller",
+        "tek atım"
+      ]
+    },
+    "pl": {
+      "name": "Pryzmatyczny impuls",
+      "description": "Błękitne i białe wstęgi splatają się i wystrzeliwują ukośnie w górę. Przy uderzeniu rozwijają się łukowate ostrza, a wirujące odłamki kryształu gasną.",
+      "tags": [
+        "ładowanie",
+        "pocisk",
+        "świetlne ostrza",
+        "kryształy",
+        "jednorazowy"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "蓄力",
+      "弹道",
+      "光刃",
+      "晶片",
+      "单次"
+    ],
+    "color": "#4DA6FF",
+    "phases": [
+      {
+        "id": "main",
+        "frames": 60,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "afterglow",
+      "gather",
+      "impact",
+      "launch"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

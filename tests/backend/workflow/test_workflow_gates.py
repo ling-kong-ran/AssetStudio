@@ -230,6 +230,25 @@ def test_what_the_person_answered_before_the_failure_is_not_asked_again(rt, mini
     assert mini.settled(run_id) == "completed" and len(tried) == 3 and answers == [["first", "second"]] * 3
 
 
+def test_retry_error_is_local_to_one_attempt_and_updates_on_each_explicit_retry(rt, mini):
+    seen = []
+
+    def work(state):
+        seen.append((gates.retrying(), gates.retry_error()))
+        if len(seen) < 3:
+            raise Problem(502, f"channel {len(seen)}")
+        return {"log": ["ok"]}
+
+    mini.define(mini.step("work", fn=work, next="next"), mini.step("next", fn=work))
+    run = mini.start()
+    for _ in range(2):
+        assert mini.settled(run) == "failed"
+        rt.recover(run)
+    assert mini.settled(run) == "completed"
+    assert seen == [(False, ""), (True, "channel 1"), (True, "channel 2"), (False, "")]
+    assert gates.retry_error() == ""
+
+
 def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt, mini):
     ctx = mini.finished_context()
     calls: list[int] = []
@@ -386,7 +405,9 @@ def test_an_answered_question_is_not_replaced_by_what_became_possible_meanwhile(
     channel = [None]
 
     def ask(state):
-        return {"size": Image.open(plan._concept_for_text(gates.context(), {"prompt": "a chair"}, tmp_path)).size[0]}
+        path, _ = plan._concept_for_text(gates.context(), {"prompt": "a chair"}, tmp_path)
+        with Image.open(path) as picture:
+            return {"size": picture.size[0]}
 
     monkeypatch.setattr(channels, "get_active_image_config", lambda _store: channel[0])
     monkeypatch.setattr(plan.ai, "draw", lambda *a, **k: pytest.fail("nobody asked for a drawn one"))
@@ -495,11 +516,12 @@ def test_words_in_the_box_are_about_what_was_sent_back_and_otherwise_about_every
 
 
 @pytest.mark.parametrize("workflow, step, action, state", [
-    ("vfx.standard", "design", "revise", {}), ("vfx.standard", "confirm", "revise", {"preview": {"motionPath": "a.mp4"}}),
+    ("vfx.standard", "design", "revise", {}),
+    ("vfx.standard", "confirm", "revise", {"preview": {"motionPath": "a.mp4", "version": 1}, "best": {"preview": {"version": 1}}}),
     ("ui.standard", "layout", "replan", {}), ("ui.standard", "confirm", "replan", {}),
     ("motion.standard", "confirm", "revise", {"preview": {"filmPath": "a.mp4"}}),
 ])
-def test_words_on_one_item_are_an_answer_and_reach_whoever_works_again(workflow, step, action, state):
+def test_words_on_one_item_are_an_answer_and_reach_whoever_works_again(workflow, step, action, state, mini):
     registry.load_builtin()
     node = next(one for one in registry.get(workflow).graphs["main"].nodes if one.id == step)
     marked = {"action": action, "itemDecisions": {"glow": {"accept": False}}}
@@ -507,8 +529,9 @@ def test_words_on_one_item_are_an_answer_and_reach_whoever_works_again(workflow,
         node.validate_decision(marked, state)
     assert err.value.code == "WORKFLOW_NOTE_REQUIRED"
     said = {"action": action, "itemDecisions": {"glow": {"accept": False, "note": "darker"}, "rim": {"accept": True}}}
-    node.validate_decision(said, state)
-    update = node.apply(state, said)
+    with gates.use_context(mini.finished_context()):
+        node.validate_decision(said, state)
+        update = node.apply(state, said)
     assert update["change"] == "- glow: darker"
     assert [one["words"] for one in update.get("wishes", [])] == (["- glow: darker"] if workflow == "vfx.standard" else [])
 
@@ -680,6 +703,45 @@ def test_a_choice_that_ends_the_run_the_second_time_ends_it(rt, mini):
     broken[0] = False
     rt.recover(run_id)
     assert mini.settled(run_id) == "completed" and mini.ran == []
+
+
+def test_screenings_keep_original_media_on_the_active_branch_and_mark_the_restored_version(mini, rt):
+    from core_daemon.workflow import media_review
+
+    def render(state):
+        version = state.get("size", 0) + 1
+        folder = gates.context().run_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{version}.webm").write_bytes(b"content")
+        path = folder / f"{version}.png"
+        Image.new("RGB", (4, 4)).save(path)
+        return {"size": version, "note": str(folder)}
+
+    def screen(state):
+        if not state.get("size"):
+            return None
+        v = state["size"]
+        shown = {"mediaReview": {"decision": "revise" if v == 2 else "accept", "start": 0, "end": 1, "note": "seen",
+                                 "videoPath": state["note"] + "/private.mp4", "identity": "hidden channel info"}}
+        data = {"clip": {"version": v, "src": f"{v}.webm", "fps": 30, "count": 30},
+                "frameNotes": [{"frame": 5, "note": "change"}], "graph": {"do": "not publish"}}
+        return media_review.screening(shown, data, "view", items=[{"id": "sample", "label": "preview",
+            "imagePath": str(Path(state["note"]) / f"{v}.png"), "referencePath": str(Path(state["note"]) / "1.png")}])
+
+    mini.define(mini.step("render", fn=render, screening=screen, route=lambda state: "render" if state["size"] == 1 else "restore",
+                          routes=("render", "restore")), mini.step("restore", fn=lambda state: {"size": 1}))
+    ident = mini.start()
+    assert mini.settled(ident) == "completed"
+    original = rt.screenings(ident)
+    assert not original["warnings"] and original == rt.screenings(ident)
+    group, = original["groups"]
+    assert group["id"] == ident and group["node"] == "render" and group["current"] == 1
+    first, second = group["versions"]
+    for n, film in enumerate((first, second), 1):
+        assert film["assessment"] == {"decision": "revise" if n == 2 else "accept", "start": 0, "end": 1, "note": "seen"}
+        assert film["data"] == {"clip": {"version": n, "src": f"{n}.webm", "fps": 30, "count": 30},
+                                  "frameNotes": [{"frame": 5, "note": "change"}]}
+        assert film["items"] == [{"id": "sample", "label": "preview", "imageUrl": f"{n}.png", "referenceUrl": "1.png"}]
 
 
 def test_a_run_waiting_at_a_step_that_no_longer_exists_says_so(rt, mini):

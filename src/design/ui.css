@@ -494,7 +494,14 @@ button.rail-item { font: inherit; font-size: var(--fs-xs); }
 .tooltip .kbd { margin-left: var(--sp-2); }
 
 /* menus as live popovers */
-.menu.is-pop { position: fixed; z-index: 90; max-height: min(70vh, 520px); overflow-y: auto; }
+.menu.is-pop {
+  position: fixed; z-index: 90; width: max-content; box-sizing: border-box;
+  min-width: min(180px, 100vw - 12px); max-width: calc(100vw - 12px);
+  max-height: min(70vh, 520px, var(--menu-room, 100vh)); overflow-y: auto; overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.menu.is-pop .menu-item { height: auto; min-height: var(--h-row); white-space: normal; }
+.menu.is-pop .menu-item > span { min-width: 0; }
 button.menu-item { width: 100%; text-align: left; font: inherit; }
 .menu-item:hover { background: var(--bg-hover); }
 .menu-item:disabled, .menu-item.is-disabled { color: var(--text-disabled); background: none; }
@@ -600,10 +607,7 @@ button.ver:hover { background: var(--bg-hover); }
 .wa-composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; padding: 8px 0; }
 .wa-composer-row > .input.fill { flex: 1 1 140px; min-width: 0; }
 .wa-composer-row > .btn { flex: none; margin-left: auto; }
-/* a switch of what is started, in either box */
-.composer-views { min-width: 0; max-width: 26%; }
-.composer-views .check-row { max-width: 100%; cursor: pointer; }
-.composer-views .check-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .wa-composer-quick { position: relative; flex: none; }
 .wa-composer-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; min-width: 220px; }
 .tag-x { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -5px; border-radius: var(--r-inner); color: var(--text-3); }

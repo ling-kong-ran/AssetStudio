@@ -14,13 +14,16 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from ... import ai, blender, component_checks, deliver, material_process, provider_login
+from ... import ai, blender, component_checks, component_inspection, component_sheets, deliver, material_process, provider_login
 from ...i18n import tr
 from ...motion_edit import _load_glb
+from ...scripts import studio_bakes, studio_materials
 from ...stage_quality import check_uvs
 from ...store import Problem, file_digest
-from .. import gates, inputs
+from .. import gates, inputs, procs
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
+from . import sheet_camera
+from .state import modelling_brief
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +69,38 @@ def wishes(state: dict[str, Any]) -> str:
     return "\n".join(dict.fromkeys(text for text in (state.get("request"), state.get("feedback")) if text))
 
 
+def _reference_context(state):
+    """Describe only the optional images assigned here. An absent file must never be suggested to the agent."""
+    if crop := (state.get("component") or {}).get("cropPath"):
+        yield "concept_crop.png", Path(crop), "the component's region in the concept"
+    if state.get("conceptPath") and sheet_camera.projected(state.get("sheet") or {}):
+        yield "concept.png", Path(state["conceptPath"]), "the whole design, including finish and lighting context"
+
+
+def reference_guide(state: dict[str, Any]) -> str:
+    sheet = state.get("sheet") or {}
+    lines = []
+    if sheet.get("baseline"):
+        lines.append("sheet.png shows the original before editing. Requested changes take precedence over this baseline.")
+    elif sheet:
+        lines.append("sheet.png contains the assigned part's views.")
+    lines.extend(f"{name} is {role}." for name, _, role in _reference_context(state))
+    if evidence := sheet_camera.evidence(sheet):
+        lines.append(evidence)
+    return "\n".join(lines)
+
+
 def reference_files(state: dict[str, Any]) -> dict[str, Path]:
-    """What this part is to look like: its crop of the concept and its sheet, or the whole concept when it has neither."""
-    crop, sheet = (state.get("component") or {}).get("cropPath"), (state.get("sheet") or {}).get("path")
-    files = {name: Path(path) for name, path in (("concept_crop.png", crop), ("sheet.png", sheet)) if path and Path(path).is_file()}
-    if not files and state.get("conceptPath") and Path(state["conceptPath"]).is_file():
-        files["concept.png"] = Path(state["conceptPath"])
+    """An independent projection also needs the whole concept for finish and lighting context."""
+    from . import sheets
+
+    cid, sheet = component_id(state), state.get("sheet") or {}
+    sheets._verify_file(sheet, cid)
+    if sheet.get("componentId") != cid:
+        raise Problem(422, tr("部件 {id} 的四视图缺失或已改变，请重做四视图", id=cid), code="WORKFLOW_SHEET_CHANGED")
+    files = {"sheet.png": Path(sheet["path"])}
+    files.update({name: path for name, path, _ in _reference_context(state)})
+    sheet_camera.attach(files, sheet)
     return files
 
 
@@ -80,11 +109,11 @@ def _faulty(state: dict[str, Any]) -> dict[str, Any]:
     return state["refused"] if state.get("refused") else (state.get("previous") or {}) if state.get("request") else {}
 
 
-def faulty_pictures(state: dict[str, Any]) -> list[tuple[str, Path, str]]:
+def faulty_pictures(state: dict[str, Any], *, covered=()) -> list[tuple[str, Path, str]]:
     """The pictures in which the faults were seen that this step has to correct: name, file and what it shows."""
     found = []
     for name, path in (_faulty(state).get("renders") or {}).items():
-        if Path(path).is_file():
+        if name not in covered and Path(path).is_file():
             found.append((f"last_version_{name}.png", Path(path), f"the last version of this part, in which the faults were seen ({name})"))
     whole = state.get("assemblyComparison")
     if whole and Path(whole).is_file():
@@ -92,12 +121,14 @@ def faulty_pictures(state: dict[str, Any]) -> list[tuple[str, Path, str]]:
                       "as the review of the whole model saw it"))
     for number, path in enumerate(state.get("circled") or [], 1):
         found.append((f"circled_{number}.png", Path(path), "what the person circled on the whole model when they asked for this change"))
+    for name, path in (state.get("orbitPictures") or {}).items():
+        found.append((name, Path(path), "the view of the whole assembly annotated by the person for this part"))
     return found
 
 
-def add_faulty(state: dict[str, Any], files: dict[str, Path]) -> str:
+def add_faulty(state: dict[str, Any], files: dict[str, Path], *, covered=()) -> str:
     """Lays them beside the `files` of a question. Returns what the question has to say about them."""
-    found = faulty_pictures(state)
+    found = faulty_pictures(state, covered=covered)
     files.update({name: path for name, path, _ in found})
     return "".join(f"\n{name} shows {what}." for name, _, what in found)
 
@@ -206,15 +237,20 @@ def _or_stop(state: dict[str, Any], failed: dict[str, str | None]) -> dict[str, 
 
 
 def uv(state: dict[str, Any]) -> dict[str, Any]:
+    from . import source_uv
+
     ctx: Any = gates.context()
+    choice = state.get("sourceUVChoice")
     source = first_glb(state.get("shape"), _kept_shape(state))
-    if source is None:
+    if source is None and not choice:
         return {"unwrapped": {}}
     out = ctx.new_dir()
+    if choice:
+        source = source_uv.replay(ctx, state, out)
     target, report = out / "unwrapped.glb", out / "unwrap_report.json"
     retry = (state.get("checks") or {}).get("next") == "uv" or state.get("start") == "uv"
     options = {"atlasSize": _atlas_size(state), "creaseDeg": 35.0 if retry else 43.0}
-    if not retry:
+    if not retry and not choice:
         try:
             gltf = _load_glb(source).gltf
             primitives = [p for mesh in gltf.get("meshes", []) for p in mesh.get("primitives", [])]
@@ -238,8 +274,28 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
     failed = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
                           what=tr("UV 展开"), writes=[target, report], limit="wait.blender_unwrap")
     if failed:
+        if choice:
+            raise source_uv.failed(failed["error"])
         return {"unwrapped": _or_stop(state, failed)}
-    return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
+    from . import packed_uv
+
+    saved = json.loads(report.read_text(encoding="utf-8"))
+    try:
+        saved["packedUV"] = packed_uv.check(target, options["atlasSize"], generated=not options.get("repackOnly"))
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        reason = tr("UV 不合格：{detail}", detail=str(exc))
+        if choice:
+            raise source_uv.failed(reason) from exc
+        return {"unwrapped": _or_stop(state, {"error": reason, "code": "UV_INVALID"})}
+    if choice:
+        source_uv.verify(target, choice, state["materials"])
+        saved["sourceReplay"] = choice
+    saved["glbBytes"] = target.stat().st_size
+    report.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    if choice:
+        return {"unwrapped": {"glbPath": str(target), "sha256": file_digest(target), "report": saved},
+                "sourceUVChoice": {}}
+    return {"unwrapped": {"glbPath": str(target), "report": saved}}
 
 
 def route_uv(state: dict[str, Any]) -> str | None:
@@ -247,7 +303,7 @@ def route_uv(state: dict[str, Any]) -> str | None:
         return "partcheck"
     recipe = state.get("materials") or (state.get("previous") or {}).get("materials")
     retry = (state.get("checks") or {}).get("next") == "uv" or state.get("start") == "uv"
-    if retry and recipe:
+    if (retry or ((state.get("unwrapped") or {}).get("report") or {}).get("sourceReplay")) and recipe:
         return "maps"
     return None
 
@@ -261,7 +317,7 @@ def review_uv(state: dict[str, Any]) -> InterruptRequest:
 # ---------------------------------------------------------------- mat
 
 
-def _check_recipe(raw: dict[str, Any], parts: list[str]) -> dict[str, Any]:
+def _check_recipe(raw: dict[str, Any], parts: list[str], *, nodes=()) -> dict[str, Any]:
     plan = raw.get("materials") if isinstance(raw.get("materials"), dict) else raw
     if isinstance(plan, dict) and isinstance(plan.get("groups"), list):
         expanded = {}
@@ -290,28 +346,99 @@ def _check_recipe(raw: dict[str, Any], parts: list[str]) -> dict[str, Any]:
                     layer = {**{k: v for k, v in layer.items() if k != "params"}, **layer["params"]}
                 layers.append(layer)
             plan[name] = {**entry, "layers": layers}
-        missing_slots = [p for p in parts if ":" in p and p not in plan]
-        if missing_slots:
-            raise ValueError("Missing material slots: " + ", ".join(missing_slots))
-    return material_process.validate_authored_materials(plan, required_parts=parts)
+    validated = material_process.validate_authored_materials(plan, required_parts=parts)
+    unknown = set(validated) - set(parts)
+    if unknown:
+        raise ValueError(f"Unknown surfaces {sorted(unknown)}. Use only the explicit IDs in parts.json.")
+    studio_materials.collect_plan_proximity_requirements(validated, nodes=nodes)
+    return validated
 
 
-def _material_domains(source: Path) -> dict[str, Any]:
-    gltf = _load_glb(source).gltf
+def surface_key(name, slot_count, material, address):
+    label = (material.get("extras") or {}).get("studio_source_slot", material.get("name"))
+    if not isinstance(name, str) or not name.strip() or (
+            slot_count > 1 and (not isinstance(label, str) or not label.strip())):
+        raise _binding_error(address)
+    return (f"{name}:{label}" if slot_count > 1 else name), label
+
+
+def optical(material):
+    """An opaque geometry ID cannot verify the rendered optics of these materials."""
+    return (material.get("alphaMode", "OPAQUE") != "OPAQUE"
+            or "KHR_materials_transmission" in material.get("extensions", {}))
+
+
+def _object_frames(doc, domains: dict) -> dict[str, Any]:
+    """Measure the same whole-object frame as the bake, before any material has been specified."""
+    import numpy as np
+
+    from ...delivery_audit import _geometry, _instances
+
+    frames = {}
+    for i, node, world, _ in _instances(doc.gltf):
+        name = node.get("name")
+        if name in frames:
+            raise _binding_error(f"nodes[{i}] duplicates {name!r}")
+        # A slot can restrict the painted texels, but does not replace the object's local axes.
+        batches = []
+        for primitive in doc.gltf["meshes"][node["mesh"]]["primitives"]:
+            if primitive.get("mode", 4) not in (4, 5, 6):
+                raise _binding_error(f"nodes[{i}] contains a primitive without a triangle surface")
+            points, faces = _geometry(doc, primitive, world)
+            xyz = points[:, (0, 2, 1)].astype(np.float32)
+            xyz[:, 1] *= -1  # glTF to Blender world, including the node's parents
+            batches.append(xyz[faces])
+        if not batches:
+            raise _binding_error(f"nodes[{i}] has no mesh faces")
+        positions = batches[0] if len(batches) == 1 else np.concatenate(batches)
+        if not len(positions) or not np.isfinite(positions).all():
+            raise _binding_error(f"nodes[{i}] has no finite surface")
+        frame = studio_bakes.compute_part_principal_axes(positions, np.zeros(len(positions), np.int8), [name])[0]
+        frames[name] = {
+            "principalAxes": frame["axes"],
+            "localOriginM": (np.asarray(frame["centroid"]) + np.asarray(frame["local_min"]) @ frame["axes"]).tolist(),
+            "localSpanM": np.maximum(frame["local_span"], 1e-4).tolist(),
+            "worldMinM": frame["world_min"],
+            "worldMaxM": frame["world_max"],
+        }
+    owners = {row["node"] for row in domains.values()}
+    if frames.keys() != owners:
+        raise _binding_error(f"active scene objects {list(frames)} / material objects {sorted(owners)}")
+    return frames
+
+
+def _material_domains(source: Path, *, measure=False) -> dict[str, Any]:
+    return _domains_of(_load_glb(source), measure=measure)
+
+
+def _domains_of(doc, *, measure=False) -> dict[str, Any]:
+    gltf = doc.gltf
     mats = gltf.get("materials", [])
     domains = {}
+    seen = {}
     for i, node in enumerate(gltf.get("nodes", [])):
         if node.get("mesh") is None:
             continue
-        name = str(node.get("name") or f"node_{i}")
+        name = node.get("name")
         prims = gltf["meshes"][node["mesh"]].get("primitives", [])
         slots = {p.get("material") for p in prims}
         for index, prim in enumerate(prims):
             slot = prim.get("material")
-            label = mats[slot].get("name") if slot is not None else None
-            key = f"{name}:{label}" if len(slots) > 1 and label else name
-            domains.setdefault(key, {"node": name, "slot": label, "primitives": []})["primitives"].append(index)
-    return {"parts": sorted(domains), "domains": domains}
+            material = mats[slot] if slot is not None else {}
+            key, label = surface_key(name, len(slots), material, f"nodes[{i}].mesh → primitives[{index}].material")
+            if key in seen and seen[key] != (i, slot):
+                raise _binding_error(f"{key!r} → {seen[key]} / {(i, slot)}")
+            seen[key] = (i, slot)
+            domains.setdefault(key, {"node": name, "slot": label, "primitives": [],
+                                     "optical": optical(material)})["primitives"].append(index)
+    listing = {"parts": sorted(domains), "domains": domains}
+    if measure:
+        listing["objectFrames"] = _object_frames(doc, domains)
+    return listing
+
+
+def _binding_error(reason: str) -> Problem:
+    return Problem(422, tr("材质与模型表面无法一一对应。请核对对象和材质槽的标识，再重新烘焙并检查。{reason}", reason=reason))
 
 
 def _recipe_groups(parts, recipe):
@@ -324,17 +451,17 @@ def _recipe_groups(parts, recipe):
             continue
         entry = recipe[part]
         # A target name/tag can disappear even if this surface kept its name.
-        if changed and any(src in json.dumps(entry) for src in ('"near_part"', '"near_material"')):
+        if changed and any(studio_materials.proximity_targets(entry)):
             continue
         ident = json.dumps(entry, sort_keys=True, separators=(",", ":"))
         groups.setdefault(ident, {"indices": [], **entry})["indices"].append(index)
     return list(groups.values())
 
 
-def _revise_recipe(raw, parts, groups):
+def _revise_recipe(raw, parts, groups, *, nodes=()):
     """Apply only explicit edits to a matching, previously authored palette."""
     if not {"edits", "additions"}.intersection(raw):
-        return _check_recipe(raw, parts)
+        return _check_recipe(raw, parts, nodes=nodes)
     edits, additions = raw.get("edits", []), raw.get("additions", [])
     if (not groups or not isinstance(edits, list) or not isinstance(additions, list)
             or not (edits or additions) or set(raw) - {"edits", "additions"}):
@@ -362,36 +489,48 @@ def _revise_recipe(raw, parts, groups):
                 raise ValueError("Invalid source group for added surfaces")
             item = {**updated[g], "indices": item["indices"]}
         updated.append(item)
-    return _check_recipe({"groups": updated}, parts)
+    return _check_recipe({"groups": updated}, parts, nodes=nodes)
 
 
 def _mat_instruction(state: dict[str, Any], parts: list[str]) -> str:
     comp = state.get("component") or {}
     lines = [
         f"Author the PBR material recipe of the 3D part `{component_id(state)}` ({part_label(state)}).",
-        "Look at concept_crop.png and sheet.png (when present; concept.png is the whole concept, when there is no picture of the part alone) "
-        "and write, for EVERY part listed in parts.json, a stack "
+        reference_guide(state),
+        "Use the supplied references to write, for EVERY part listed in parts.json, a stack "
         "of layers taken from the vocabulary in vocabulary.json (layer types, mask sources, parameter ranges). "
         "Every required parameter of a layer must be given. No stack names, no wildcard '*'.",
-        'A mask has either "source" (a name from mask_sources) or "op" (a name from mask_ops), never "type": '
-        '{"source": "all"} covers the whole part; {"op": "or", "masks": [{"source": "ao", "low": 0.2, "high": 0.8}, '
-        '{"source": "curvature_concave", "low": 0.35, "high": 0.8}]} combines two.',
+        'A mask has either "source" from mask_sources or "op" from mask_ops. "all" covers the whole domain. '
+        '"or" uses the maximum of its inputs, "and" multiplies them. Subtraction can zero the mask.',
         'Group identical surfaces. Return {"groups":[{"indices":[0,2],"layers":[...],"tags":[]},...]}. '
         'Use every zero-based part index exactly once. No repeated layer stacks or wildcard. '
         'A node:material key refers only to that surface. Use flat layer fields, never nest under params. '
         'Provide all fields required by the chosen operations. '
-        'Choose actual values from the reference. Keep shading and cast shadows out of base colour.',
-        "near_part and near_material use normalized proximity (1 at contact, 0 far away), not metres. "
-        "Use exact part names or assigned tags. For full-surface effects cover the surface "
-        "with source all and mask only variations. A subtract mask can cancel the entire effect.",
+        'Base colour receives lighting and shadows in the renderer.',
+        "near_part uses exact surface or object IDs in parts.json. near_material uses the exact tag of the "
+        "declared surfaces. Case and punctuation are significant. For both masks the input to low/high is "
+        "smoothstep(0,1,1-d/R), d = approximate 3D distance to the selected surfaces in metres, "
+        "R = clamp(0.22 times the longest model dimension, 0.1, 1.8) metres. Proximity is 1 at contact, "
+        "0 at R or farther. Sampling uses a 48³ grid over padded model bounds. "
+        "normal_dir and all vectors in parts.json are in Blender world axes (glTF x,y,z becomes x,-z,y). "
+        "objectFrames is keyed by object ID. objectOfSurface maps a part index to its object when the IDs differ. "
+        "edge_band and height_gradient with space=part use axis i of that object's measured principalAxes. "
+        "The normalized coordinate is dot(point - localOriginM, principalAxes[i]) / localSpanM[i]. "
+        "These axes can have different directions and order on different objects, and can change after a shape edit. "
+        "height_gradient with space=world uses the scene's world bounds. Its defaults are space=world and axis=2.",
         f"Material words from the plan: {comp.get('material') or 'none'}.",
     ]
+    size = ((state.get("contract") or {}).get("bounds") or {}).get("sizeYUp")
+    if size:
+        lines.append(f"At the contracted dimensions R = {studio_bakes.proximity_span(max(size)):.6g} m.")
     if comp.get("details"):
         lines.append("Details to show: " + "; ".join(str(d) for d in comp["details"]))
     lines.append(
         "For optical transmission use a `transmission` layer with transmission > 0.1 "
         "and opacity > 0.05, otherwise it is exported as an opaque solid. Glow is an `emission` layer, not a colour."
     )
+    if brief := modelling_brief(state):
+        lines.append(brief)
     feedback = state.get("feedback")
     review = state.get("review") or {}
     if review.get("next") == "shape" and review.get("checklist"):
@@ -405,7 +544,7 @@ def _mat_instruction(state: dict[str, Any], parts: list[str]) -> str:
     return "\n".join(lines)
 
 
-def _reuse_surface(state, parts):
+def _reuse_surface(state, parts, *, nodes=()):
     """Reuse authored parameters only for a verified shape-only correction.
 
     Maps still bake from the new geometry and undergo independent review.
@@ -424,31 +563,86 @@ def _reuse_surface(state, parts):
     if not faults or {row["fix"] for row in faults} != {"shape"} or state.get("feedback") != _feedback(faults, ["shape"]):
         return None
     try:
-        return _check_recipe(recipe, parts)
+        return _check_recipe(recipe, parts, nodes=nodes)
     except ValueError:
         return None
 
 
+def _finish_source(state: dict[str, Any]) -> Path | None:
+    from . import part_views
+
+    for source in (state.get("unwrapped"), _kept_shape(state)):
+        if source and source.get("glbPath"):
+            if "sha256" in source:
+                return part_views.checked_mesh(component_id(state), source)
+            return first_glb(source)
+    return None
+
+
+def _paint_evidence(state: dict, files: dict) -> str:
+    from . import part_views, surface_map
+
+    note, covered = "", set()
+    refused = state.get("refused") or {}
+    source = _faulty(state)
+    if files.get("previous_lit.png") == Path((source.get("renders") or {}).get("lit") or ""):
+        covered.add("lit")
+    if prior := refused.get("inspection"):
+        report = prior["report"]
+        cid = component_id(state)
+        part_views.checked_mesh(cid, prior)
+        part_views.checked_report(cid, {"sheet": state["sheet"], "part": prior}, report)
+        if report["featureSha256"] != part_views.observation_key(state, prior, report):
+            raise part_views._missing(cid)
+        same = True
+    elif state.get("comparison"):
+        report = part_views.previous_report(state)
+        same = not refused
+    else:
+        return add_faulty(state, files, covered=covered)
+    files["comparison.png"] = Path(report["comparison"])
+    note = ("\ncomparison.png is the earlier version inspected for this request. Each row shows the "
+            "reference and the previous GLB in the viewer's studio in the labelled view. The other "
+            "columns are diagnostic passes, not the final appearance. The current geometry may have changed.")
+    if data := report.get("surfaceReadings"):
+        files["surface_readings.json"] = Path(data["path"])
+        note += "\nsurface_readings.json " + surface_map.READINGS
+    if same:
+        covered.update(f"{view}_{mode}" for view in report["views"] for mode in ("clay", "color"))
+    return note + add_faulty(state, files, covered=covered)
+
+
 def mat(state: dict[str, Any]) -> dict[str, Any]:
+    from . import source_uv
+
     ctx: Any = gates.context()
-    source = first_glb(state.get("unwrapped"), _kept_shape(state))
+    source = _finish_source(state)
     checks = {**(state.get("checks") or {}), "next": None}
     if source is None:
         return {"materials": None, "checks": checks}
-    listing = _material_domains(source)
+    doc = _load_glb(source)
+    listing = _domains_of(doc, measure=True)
+    uv_info, proof = (source_uv.proposal(ctx, state, doc, _atlas_size(state))
+                      if state.get("sourceUVReview") else ({}, None))
+    del doc
     parts = listing["parts"]
+    nodes = {i: listing["domains"][key]["node"] for i, key in enumerate(parts) if listing["domains"][key]["node"] != key}
     out = ctx.new_dir()
-    approved = _reuse_surface(state, parts)
+    approved = _reuse_surface(state, parts, nodes=nodes.values())
     if approved:
         ctx.log("Reusing reviewed surface parameters for the same domains. Re-baking geometry maps.")
         (out / "materials.json").write_text(json.dumps(approved, ensure_ascii=False, indent=2), encoding="utf-8")
         return {"materials": approved, "checks": checks, "textured": {}}
     parts_file = out / "parts.json"
-    # Full domain metadata stays in the program. The model needs each exact surface name only once.
-    parts_file.write_text(json.dumps({"parts": dict(enumerate(parts))}, ensure_ascii=False), encoding="utf-8")
+    parts_file.write_text(json.dumps({"parts": dict(enumerate(parts)), "objectOfSurface": nodes,
+                                      **({"uv": uv_info} if uv_info else {}),
+                                      "objectFrames": listing["objectFrames"]},
+                                     ensure_ascii=False), encoding="utf-8")
     files = {"parts.json": parts_file, "vocabulary.json": material_process.MATERIALS_JSON, **reference_files(state)}
     instruction = _mat_instruction(state, parts)
-    prior = state.get("best") or state.get("previous") or {}
+    if uv_info:
+        instruction += source_uv.INSTRUCTION
+    prior = (state.get("refused") or {}).get("finish") or state.get("best") or state.get("previous") or {}
     groups = _recipe_groups(parts, prior.get("materials")) if wishes(state) else []
     if groups:
         palette = out / "palette.json"
@@ -459,6 +653,19 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
         lit = (prior.get("renders") or {}).get("lit")
         if lit and Path(lit).is_file():
             files["previous_lit.png"] = Path(lit)
+        stats = (prior.get("checks") or {}).get("surfaceCoverage")
+        if stats:
+            report = out / "previous_masks.json"
+            report.write_text(json.dumps(stats, ensure_ascii=False), encoding="utf-8")
+            files["previous_masks.json"] = report
+            instruction += (
+                "\nprevious_masks.json measures the preceding bake, by exact surface ID. Each layerCoverage entry "
+                "is in authored order. activeTexels counts nonzero weights, meanWeight and maxWeight include "
+                "opacity and any pattern modulation. These are weights before subsequent layers, over the "
+                "complete UV domain including unseen faces. medianBaseColor is the resulting unlit sRGB median. "
+                "proximity gives the normalized input field's 10th, 50th and 90th percentiles before low/high. "
+                "bakedFrames, when present, are measured on that earlier bake. The current geometry is in parts.json."
+            )
         instruction += (
             '\nFor this revision prefer a short delta on palette.json instead of repeating groups. '
             'Return {"edits":[{"group":0,"layer":0,"set":{"roughness":0.4}}]} using zero-based indices. '
@@ -472,15 +679,22 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
                 'a matching group after edits. Omit edits if only adding surfaces. Check original '
                 'materials against the concept and feedback before retaining them.'
             )
-    instruction += add_faulty(state, files) + inputs.add_to_question(ctx.store, state.get("pictures"), files)
-    recipe = ai.ask(ctx, instruction, lambda raw: _revise_recipe(raw, parts, groups), files=files, agent=True).value
+    instruction += _paint_evidence(state, files) + inputs.add_to_question(ctx.store, state.get("pictures"), files)
+    def read(raw):
+        body, selection = source_uv.choose(raw, proof, parts)
+        return _revise_recipe(body, parts, groups, nodes=nodes.values()), selection
+
+    recipe, selection = ai.ask(ctx, instruction, read, files=files, agent=True).value
     (out / "materials.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"materials": recipe, "checks": checks, "textured": {}}
+    return {"materials": recipe, "checks": checks, "textured": {},
+            **({"sourceUVChoice": selection} if selection else {})}
 
 
 def review_mat(state: dict[str, Any]) -> InterruptRequest:
     recipe = state.get("materials") or {}
     text = tr("为 {n} 个部件写了材质：{names}", n=len(recipe), names="、".join(sorted(recipe)[:8]))
+    if state.get("sourceUVChoice"):
+        text += " " + tr("本次将按选定原稿重新展开 UV，再烘焙贴图。")
     return request(
         state, tr("材质配方"), text, [], approve_redo_abort(), kind="form_confirm", data={"materials": recipe}
     )
@@ -490,6 +704,7 @@ def apply_mat(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]
     if decision.get("action") != "revise":
         return {}
     return {
+        **({"sourceUVChoice": {}} if state.get("sourceUVChoice") else {}),
         "feedback": decision.get("note") or "",
         "refused": {"attempts": attempt_of(state), "renders": {}},  # nothing was drawn of it yet
         "attempt": attempt_of(state) + 1,
@@ -498,7 +713,9 @@ def apply_mat(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]
 
 
 def route_mat(state: dict[str, Any]) -> str | None:
-    return "mat" if (state.get("checks") or {}).get("next") == "mat" else None
+    if (state.get("checks") or {}).get("next") == "mat":
+        return "mat"
+    return "uv" if state.get("sourceUVChoice") else None
 
 
 # ---------------------------------------------------------------- maps
@@ -525,36 +742,44 @@ def _domain_metrics(frames, report: dict, recipe: dict, crop: Path) -> dict[str,
     from PIL import Image
 
     ids, rgb = frames["ids"], frames["rgb"]
+    domains = report["domains"]
+    if len(set(domains)) != len(domains) or set(domains) != set(recipe):
+        raise _binding_error(f"GLB {domains!r} / materials {list(recipe)!r}")
+    if (ids.ndim != 2 or rgb.shape != (*ids.shape, 4) or not np.issubdtype(ids.dtype, np.integer)
+            or np.any((ids < 0) | (ids > len(domains)))):
+        raise _binding_error("domains.npz → ids / rgb")
     y, x = np.nonzero(ids > 0)
     if not len(x):
-        return {"skipped": "no visible material domains", "coverage": 0.0}
+        return {"passed": False, "skipped": "no visible material domains", "coverage": 0.0,
+                "unmeasured": {key: "hidden or too small" for key in domains}}
     box = np.s_[y.min():y.max() + 1, x.min():x.max() + 1]
     with Image.open(crop) as im:
         ref = np.asarray(im.convert("RGBA").resize(ids[box].shape[::-1], Image.Resampling.LANCZOS))
-    visible = (rgb[box][:, :, 3] > 0.95) & (ref[:, :, 3] > 127)
+    max_alpha = 255 if rgb.dtype == np.uint8 else 1
+    visible = (rgb[box][:, :, 3] > 0.95 * max_alpha) & (ref[:, :, 3] > 127)
     parts, failed, skipped = {}, [], {}
     measured = 0
-    for i, key in enumerate(report["domains"], 1):
-        key = key if key in recipe else re.sub(r"_Set\d+$", "", key)
+    for i, key in enumerate(domains, 1):
+        if key in report.get("optical", ()):
+            skipped[key] = "optical surface needs a viewer inspection"
+            continue
         mask = (ids[box] == i) & visible
         pixels = int(mask.sum())
-        if pixels < 16 or key not in recipe:
-            skipped[key] = "hidden or too small" if pixels < 16 else "missing recipe binding"
+        if pixels < 16:
+            skipped[key] = "hidden or too small"
             continue
         entry = recipe[key]
         result = material_process.check_part_against_crop(
             key, rgb[box], ref, rendered_mask=mask, crop_mask=mask, authored_stack=entry,
             unlit_base_rgb=frames["base"][box] if "base" in frames else None,
             emission_rgb=frames["emission"][box] if "emission" in frames else None,
-            emissive_strength=report.get("strength", {}).get(key.split(":", 1)[0]),
+            emissive_strength=report.get("strength", {}).get(key),
             intended_difference=entry.get("intended_difference"),
         )
         parts[key] = {**result, "pixels": pixels}
         measured += pixels
         if not result["passed"]:
             failed.append(result)
-    for key in recipe.keys() - parts.keys() - skipped.keys():
-        skipped[key] = "domain not in rendered model"
     untextured = report.get("untexturedParts", [])
     return {"passed": bool(parts) and not failed and not untextured and not skipped,
             "parts": parts, "failedParts": failed, "untexturedParts": untextured,
@@ -564,17 +789,20 @@ def _domain_metrics(frames, report: dict, recipe: dict, crop: Path) -> dict[str,
 def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out: Path, store: Any = None) -> dict[str, Any]:
     """Use a common object/slot ID frame for multi-domain references, never independent best-angle crops."""
     crop = (state.get("component") or {}).get("cropPath")
-    parts = glb_summary(glb)["parts"]
     if not crop or not Path(crop).is_file():
         return {"skipped": "no concept crop"}
+    listing = _material_domains(glb)
+    parts = listing["parts"]
+    optics = {key for key, row in listing["domains"].items() if row["optical"]}
     camera = (state.get("contract") or {}).get("conceptCameraDir")
-    if list(recipe) != parts:  # several parts, or a part with a material for each of its surfaces
+    if len(parts) != 1 or set(recipe) != set(parts) or optics:  # a single opaque domain has its own crop protocol
         import numpy as np
         folder = out / "concept_check"
         folder.mkdir(parents=True, exist_ok=True)
         opts = {"mode": "concept_domains", "conceptCameraDir": camera or [0, -1, 0.5]}
         material_process.render_lights(glb, folder, opts, what=tr("单件检查"), store=store)
         report = json.loads((folder / "light_check.json").read_text(encoding="utf-8"))
+        report["optical"] = optics
         with np.load(folder / "domains.npz", allow_pickle=False) as archive:
             gate = _domain_metrics(dict(archive), report, recipe, Path(crop))
         # Matching a view vector and two rectangles does not register individual
@@ -587,7 +815,7 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
         return gate
     gate = material_process.run_part_concept_check(
         glb,
-        {parts[0]: recipe[parts[0]]},
+        recipe,
         {parts[0]: crop},
         out / "concept_check",
         concept_camera_dir=camera,
@@ -613,7 +841,7 @@ def _bake_budget(state: dict[str, Any]) -> dict[str, Any]:
 
 def maps(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
-    source = first_glb(state.get("unwrapped"), _kept_shape(state))
+    source = _finish_source(state)
     recipe = state.get("materials") or (state.get("previous") or {}).get("materials")
     if source is None or not recipe:
         return {"textured": {}}
@@ -624,6 +852,10 @@ def maps(state: dict[str, Any]) -> dict[str, Any]:
                           what=tr("生成贴图"), writes=[target, meta], limit="wait.blender_bake")
     if failed:
         return {"textured": _or_stop(state, failed)}
+    if proof := ((state.get("unwrapped") or {}).get("report") or {}).get("sourceReplay"):
+        from . import source_uv
+
+        source_uv.verify(target, proof, recipe)
     return {
         "textured": {
             "glbPath": str(target),
@@ -679,8 +911,8 @@ def _lost_translucency(glb: Path, recipe: dict[str, Any] | None) -> list[str]:
                 or material.get("alphaMode") in ("BLEND", "MASK")
             ):
                 slot = str(material.get("name", ""))
-                source = (material.get("extras") or {}).get("studio_source_slot") or re.sub(r"_Set\d+$", "", slot)
-                preserved.update((name, f"{name}:{slot}", f"{name}:{source}"))
+                source = (material.get("extras") or {}).get("studio_source_slot", slot)
+                preserved.update((name, f"{name}:{source}"))
     return sorted(wanted - preserved)
 
 
@@ -723,14 +955,19 @@ def _name_faults(parts: list[str]) -> list[dict[str, str]]:
 
 def _step_faults(ctx: Any, state: dict[str, Any], glb: Path, out: Path) -> tuple[list[dict[str, str]], dict[str, Any]]:
     contract = {**(state.get("contract") or {}), "id": component_id(state), "label": part_label(state)}
-    if not contract.get("sourceSheetPath") and (state.get("sheet") or {}).get("path"):
-        contract["sourceSheetPath"] = state["sheet"]["path"]
+    sheet = state.get("sheet") or {}
+    if sheet.get("baseline"):
+        # The old geometry is a baseline. Its deliberate changes are checked against the current request in wait_views.
+        contract.pop("sourceSheetPath", None)
+    elif sheet.get("path"):
+        contract["sourceSheetPath"] = sheet["path"]
     shared: dict[str, Any] = {
         "store": ctx.store,
         "contract": contract,
         "master_path": glb,
         "out_dir": out,
-        "config": {"requireMaterials": True},
+        "config": {"requireMaterials": True, "topOrientation": "x_horiz",
+                   "extraViews": sheet_camera.extra_angles(list(sheet.get("extraViews", {})))},
     }
     faults: list[dict[str, str]] = []
     steps: dict[str, Any] = {}
@@ -738,7 +975,11 @@ def _step_faults(ctx: Any, state: dict[str, Any], glb: Path, out: Path) -> tuple
                        (component_checks.uv_material_check, "mat")):
         name = check.__name__
         try:
-            result = check(shared)
+            if check is component_checks.shape_check:
+                with procs.span("render"):
+                    result = check(shared)
+            else:
+                result = check(shared)
         except Problem as exc:
             return [fault(name, tr("模型文件无法检查：{reason}", reason=str(exc)), "shape")], steps
         steps[name] = result
@@ -855,6 +1096,22 @@ def partcheck(state: dict[str, Any]) -> dict[str, Any]:
         "issues": [f["text"] for f in errors],
         "warnings": [f["text"] for f in faults if f["severity"] != "error"],
     }
+    coverage = []
+    meta = (state.get("textured") or {}).get("meta") or {}
+    measurements = meta.get("partMeasurements") or {}
+    for atlas in meta.get("textureSets") or []:
+        domains = {key: {name: row[name] for name in ("texels", "medianBaseColor", "layerCoverage", "proximity")}
+                   for key, row in (atlas.get("partMeta") or {}).items() if row.get("layerCoverage")}
+        if domains:
+            entry = {"atlas": atlas["index"], "proximityFalloffM": atlas["proximityFalloffM"], "surfaces": domains}
+            measured = {key: {"principalAxes": row["principalAxes"], "localSpanM": row["localSpanM"]}
+                        for key in atlas.get("parts") or []
+                        if (row := measurements.get(key)) and row.get("principalAxes") and row.get("localSpanM")}
+            if measured:
+                entry["bakedFrames"] = measured
+            coverage.append(entry)
+    if coverage:
+        checks["surfaceCoverage"] = coverage
     return {"checks": checks, "renders": renders}
 
 
@@ -916,10 +1173,15 @@ def candidate_part(state: dict[str, Any]) -> dict[str, Any] | None:
     glb = final_glb(state)
     if glb is None:
         return None
+    shape = state.get("shape") or _kept_shape(state) or {}
+    uv = _finish_source(state)
     return {
         "glbPath": str(glb),
         "sha256": file_digest(glb),
-        "scriptPath": (state.get("shape") or {}).get("scriptPath"),
+        **({"finishInput": {"glbPath": str(uv), "sha256": file_digest(uv)}} if uv else {}),
+        "scriptPath": shape.get("scriptPath"),
+        **({"scriptSha256": shape["scriptSha256"]} if "scriptSha256" in shape else {}),
+        **({"selectedBuild": shape["selectedBuild"]} if "selectedBuild" in shape else {}),
         "materials": state.get("materials") or (state.get("previous") or {}).get("materials"),
         "checks": state.get("checks") or {},
         "renders": state.get("renders") or {},
@@ -967,12 +1229,42 @@ def _wipe(goto: str) -> dict[str, Any]:
     return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "singlePath": None}
 
 
+def _reviewed_finish(state: dict[str, Any], seen: dict, update: dict) -> None:
+    """The inspected part can be an earlier version. Keep its geometry, UVs and recipe together."""
+    from . import build_session, part_views
+
+    cid = component_id(state)
+    part_views.checked_mesh(cid, seen)
+    if "selectedBuild" in seen or "scriptSha256" in seen:
+        build_session.script_digest(seen, cid=cid)
+    # Earlier checkpoints only stored the reviewed GLB. Like a finish-only edit, use its own UVs.
+    uv = seen.get("finishInput", {k: seen[k] for k in ("glbPath", "sha256")})
+    part_views.checked_mesh(cid, uv)
+    live = state.get("unwrapped") or {}
+    same = seen.get("attempts") == attempt_of(state) and live.get("glbPath") == uv["glbPath"]
+    update["unwrapped"] = {**(live if same else {}), **uv}
+    if not same:
+        update["shape"] = {k: seen[k] for k in ("glbPath", "sha256", "scriptPath", "scriptSha256", "selectedBuild")
+                           if k in seen}
+    update["refused"]["finish"] = {
+        "materials": seen.get("materials"), "renders": seen.get("renders"),
+        "checks": {"surfaceCoverage": (seen.get("checks") or {}).get("surfaceCoverage")},
+    }
+
+
 def prepare_rework(state: dict[str, Any], goto: str, feedback: str, marker_key: str) -> dict[str, Any]:
     """State update that sends the part back to `goto`; `marker_key` ("checks" or "review") carries the route."""
     seen = state.get("best") if marker_key == "review" else {"attempts": attempt_of(state), "renders": state.get("renders")}
     update: dict[str, Any] = {"attempt": attempt_of(state) + 1, "feedback": feedback, **_wipe(goto),
                               "refused": {key: (seen or {}).get(key) for key in ("attempts", "renders")}}
     update[marker_key] = {**(state.get(marker_key) or {}), "next": goto}
+    if marker_key == "review" and (seen or {}).get("declinedReview"):
+        update["refused"]["inspection"] = {
+            "glbPath": seen["glbPath"], "sha256": seen["sha256"], "renders": seen["renders"],
+            "checks": {"ok": seen["checks"]["ok"]}, "review": state["review"], "report": seen["declinedReview"],
+        }
+    if marker_key == "review" and goto == "mat":
+        _reviewed_finish(state, seen or {}, update)
     if goto == "choose":
         comp = state.get("component") or {}
         update["component"] = {**comp, "backendChoice": {**(comp.get("backendChoice") or {}), "switch": True}}
@@ -1067,15 +1359,24 @@ def _checklist(state: dict[str, Any]) -> list[dict[str, str]]:
         items.append({"id": "d1", "text": str(comp.get("description") or part_label(state)), "kind": "shape"})
     if comp.get("material"):
         items.append({"id": "m1", "text": f"surface looks like: {comp['material']}", "kind": "mat"})
-    check = ((state.get("best") or {}).get("checks") or state.get("checks") or {}).get("concept") or {}
-    if check.get("registration") == "extent_only" and check.get("failedParts"):
-        visible = check.get("parts") or {}
-        ranked = sorted(check["failedParts"], key=lambda row: -(visible.get(row.get("part")) or {}).get("pixels", 0))
-        names = ", ".join(str(row.get("part")) for row in ranked[:6])
-        items.append({"id": "surface_match", "kind": "mat", "text": (
-            f"Do the visible surfaces {names} match the reference in colour, finish and transparency? "
-            "Only the bounds of the crop are aligned, and it can hold shadows and neighbouring objects. "
-            "If no, identify the surface and required change in the note."
+    best = state.get("best") or {}
+    check = (best.get("checks") or state.get("checks") or {}).get("concept") or {}
+    measured = check.get("parts") or {}
+    concerns = dict(check.get("unmeasured") or {})
+    if check.get("registration") == "extent_only" or check.get("approximateView"):
+        for row in check.get("failedParts") or []:
+            concerns[row["part"]] = "difference in approximate registration"
+    # An older single-surface report can omit surfaces from the same calibrated image. Do not assume that
+    # a positive metric for one of them transfers to any other surface (or to a hidden face).
+    if check:
+        for key in (best.get("materials") or state.get("materials") or {}):
+            if key not in measured:
+                concerns.setdefault(key, "no calibrated sample")
+    for index, (key, reason) in enumerate(sorted(concerns.items()), 1):
+        items.append({"id": f"surface_{index}", "kind": "mat", "surface": key, "text": (
+            f"Surface {key!r} ({reason}): does its visible colour, finish and transparency match the design? "
+            "Only crop bounds are aligned. Neighbours, occlusions and shadows can affect the measurement. "
+            "Use visible evidence on this surface. If it cannot be distinguished, mark it uncertain."
         )})
     return items
 
@@ -1110,6 +1411,7 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
                 "kind": kind,
                 "present": row["present"],
                 "note": str(row.get("note") or ""),
+                **({"surface": item["surface"], "view": row.get("view")} if "surface" in item else {}),
             }
         )
     try:
@@ -1138,8 +1440,65 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
     }
 
 
+@procs.span("render")
+def _missing_views(ctx, cid, path, out, views):
+    """Old partcheck checkpoints predate the additional orthographic cameras."""
+    try:
+        scene, low, high = component_inspection.load_scene(path)[:3]
+        solid = component_inspection.opaque_geometry(scene)
+        renders = {}
+        for view in views:
+            ctx.check_cancelled()
+            passes = component_inspection._passes(scene, solid, low, high, view, top_orientation="x_horiz")
+            files = component_inspection._write_passes(out / path.name, view, passes)
+            renders.update({f"{view}_{kind}": str(file) for kind, file in files.items()})
+        return renders
+    except (ValueError, OSError, KeyError, IndexError, TypeError) as exc:
+        raise Problem(422, tr("部件 {id} 的四视图渲染失败。{why}", id=cid, why=str(exc)),
+                      code="WORKFLOW_VIEW_RENDER") from exc
+
+
+def _review_pictures(ctx, state, best, out):
+    from . import part_views
+
+    sheet = state.get("sheet") or {}
+    cid = component_id(state)
+    mesh = part_views.checked_mesh(cid, best)
+    refs = reference_files(state)
+    supplemental = sheet_camera.attach({}, sheet)
+    views = dict.fromkeys((*_VIEW_ORDER, *supplemental))
+    renders = dict(best.get("renders") or {})
+    missing = [key for key in views if any(f"{key}_{kind}" not in renders for kind in ("color", "clay"))]
+    if missing:
+        renders.update(_missing_views(ctx, cid, mesh, out, missing))
+        part_views.checked_mesh(cid, best)
+    files = {f"{name}.png": Path(path) for name, path in renders.items()}
+    for name, path in files.items():
+        if not path.is_file():
+            raise Problem(422, tr("部件 {id} 的四视图渲染失败。{why}", id=cid, why=name),
+                          code="WORKFLOW_VIEW_RENDER")
+    pairs = {}
+    for key in views:
+        row = {"camera": sheet_camera.camera_description(key),
+               "color": f"{key}_color.png", "clay": f"{key}_clay.png"}
+        if key in component_sheets.VIEWS:
+            row["reference"] = f"sheet.png panel {component_sheets.VIEWS.index(key) + 1} in reading order (2x2)"
+        elif key in supplemental:
+            row["reference"] = supplemental[key]
+        pairs[key] = row
+    text = "Orthographic model renders and their matching reference panels: " + json.dumps(pairs, ensure_ascii=False)
+    if "lit.png" in files:
+        text += "\nlit.png shows the model's finish, emission and transparency under lighting."
+    text += "\n" + reference_guide(state)
+    if state.get("request"):
+        text += "\nChanges requested for this version: " + json.dumps(state["request"], ensure_ascii=False)
+    return {**refs, **files}, renders, text
+
+
 def partreview(state: dict[str, Any]) -> dict[str, Any]:
-    best = state["best"]
+    from . import part_views
+
+    best = {k: v for k, v in state["best"].items() if k not in ("pairedReview", "declinedReview")}
     checklist = _checklist(state)
     ctx: Any = gates.context()
     out = ctx.new_dir()
@@ -1147,18 +1506,13 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
     listing.write_text(
         json.dumps({"items": [{"id": c["id"], "text": c["text"]} for c in checklist]}, indent=2), encoding="utf-8"
     )
-    files = {"checklist.json": listing}
-    for name, path in (best.get("renders") or {}).items():
-        if Path(path).is_file():
-            files[f"{name}.png"] = Path(path)
-    files.update(reference_files(state))
+    pictures, renders, catalogue = _review_pictures(ctx, state, best, out)
+    files = {"checklist.json": listing, **pictures}
     instruction = (
         f"Review the 3D part `{component_id(state)}` ({part_label(state)}) as someone who did not build it. "
-        "The pictures are renders of the model (clay and colour); concept_crop.png and sheet.png are the reference, or the whole "
-        "concept.png when there is no picture of the part alone. "
+        f"{catalogue}\n"
         "The reference can show neighbours, background and components that are built separately; they are not part of it. "
-        "lit.png, when supplied, shows finish, emission and transparency. The other colour images are diffuse previews "
-        "without reflections, so highlights and glow are missing from them. "
+        "Clay shows opaque geometry and depth edges. The colour pass is diffuse only, without reflections or glow. "
         "Go through checklist.json item by item and say for each whether it is "
         'present in the renders: "yes", "no" or "unsure" (hidden or too small to see), with a short note. Then give '
         f"a score from 0 to 10 for how close the part is to the reference; below {REVIEW_GATE:g} it is made again. issues are further "
@@ -1177,14 +1531,57 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
             "proportions. When the reference has others, that is an issue from placement, which goes to the review of the "
             "whole model. What is wrong inside the box is shape."
         )
+    instruction += modelling_brief(state)
+    candidate = {**best, "renders": renders}
+    if (state.get("pairReviews") and not state.get("previous") and not state.get("request")
+            and not state.get("assemblyRevision") and not state["sheet"].get("baseline")
+            and (best.get("checks") or {}).get("ok") is True):
+        def feature_checks(raw):
+            if not isinstance(raw.get("issues"), list):
+                raise ValueError("issues must be a list, empty when there are no other differences")
+            return _check_review(raw, checklist)
+
+        given = {**state, "part": candidate}
+        declined = state["best"].get("declinedReview")
+        if (declined and best.get("attempts") != attempt_of(state)
+                and (state.get("checks") or {}).get("ok") is False
+                and (best.get("review") or {}).get("accept") is False):
+            # A technically invalid later attempt could not replace this already rejected mesh.
+            # Reusing its exact refusal cannot promote it. The independent outer gate still runs.
+            part_views.checked_report(component_id(state), given, declined)
+            if declined.get("featureSha256") == part_views.observation_key(state, candidate, declined):
+                ctx.log(part_label(state), picture=Path(declined["comparison"]))
+                return {"review": best["review"], "best": state["best"]}
+        report = part_views.inspect(ctx, given, files, features=(instruction, feature_checks))
+        review = report.pop("featureReview")
+        review["sha256"] = best["sha256"]
+        review["comparison"] = report["comparison"]
+        review["views"] = report["views"]
+        if report["faults"]:
+            review["accept"] = False
+            review["corrections"].extend({"from": f["fix"], "what": f"{f['view']}: {f['what']}"}
+                                         for f in report["faults"])
+        report["featureSha256"] = part_views.observation_key(state, {**candidate, "review": review}, report)
+        if not review["accept"]:
+            candidate["declinedReview"] = report
+        elif not review["issues"] and all(r["present"] == "yes" for r in review["checklist"]):
+            candidate["pairedReview"] = report
+        return {"review": review, "best": candidate}
+    instruction += part_views.opposite_guidance({component_id(state): state["sheet"]})
     instruction += inputs.add_to_question(ctx.store, state.get("pictures"), files)
     review = ai.ask(ctx, instruction, lambda raw: _check_review(raw, checklist), files=files, review=True, agent=True).value
-    return {"review": review}
+    from . import sheets
+    sheets._verify_file(state["sheet"], component_id(state))
+    part_views.checked_mesh(component_id(state), best)
+    review["sha256"] = best["sha256"]
+    return {"review": review, "best": candidate}
 
 
 def review_partreview(state: dict[str, Any]) -> InterruptRequest:
     review = state.get("review") or {}
     lines = [f"{r['text']}：{r['present']}" for r in review.get("checklist") or []]
+    lines.extend(f"{key} · {row['status']} · {row['note']}" for key, row in (review.get("views") or {}).items())
+    board = {"comparison": review["comparison"]} if review.get("comparison") else {}
     summary = tr("评分 {score}", score=review.get("score")) + "\n" + "\n".join(lines)
     options = [
         {"action": "approve", "label": tr("接受"), "style": "primary"},
@@ -1195,7 +1592,7 @@ def review_partreview(state: dict[str, Any]) -> InterruptRequest:
         state,
         tr("独立复核"),
         summary,
-        images((state.get("best") or {}).get("renders")),
+        [*images(board), *images((state.get("best") or {}).get("renders"))],
         options,
         data={"review": review},
     )
@@ -1221,6 +1618,8 @@ def _review_faults(review: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def judge_partreview(state: dict[str, Any]) -> ResumeDecision:
+    from . import part_views
+
     review = state.get("review") or {}
     targets = _targets(_review_faults(review), state)
     # A parent-requested visual repair already has an outer comparison and
@@ -1228,8 +1627,8 @@ def judge_partreview(state: dict[str, Any]) -> ResumeDecision:
     # budget. Technical failures still go through judge_partcheck, and a
     # missing prototype being recovered for the first time gets normal review.
     prior = state.get("previous") or {}
-    parent_repair = state.get("assemblyRevision") and prior.get("glbPath")
-    if (review.get("accept") or not targets or parent_repair
+    assembly_repair = state.get("assemblyRevision") and prior.get("glbPath")
+    if (review.get("accept") or not targets or assembly_repair or part_views.returning_for_comparison(state)
             or attempt_of(state) - 1 >= _max_rework()):
         return {"action": "approve"}
     faults = _review_faults(review)
@@ -1295,7 +1694,8 @@ def part_output(state: dict[str, Any]) -> dict[str, Any]:
     """What the child run hands to its parent: the best version, and the builder if a person chose it on the way."""
     comp = state.get("component") or {}
     chosen = {"chosenBackend": comp["backend"]} if (comp.get("backendChoice") or {}).get("by") == "user" else {}
-    return {**{k: v for k, v in state["best"].items() if k != "others"}, **chosen}
+    return {**{k: v for k, v in state["best"].items()
+               if k not in ("others", "declinedReview", "finishInput")}, **chosen}
 
 
 def surface_nodes(stage: str) -> list[NodeSpec]:
@@ -1325,7 +1725,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             review=review_mat,
             apply=apply_mat,
             route=route_mat,
-            routes=("mat",),
+            routes=("mat", "uv"),
             next="maps",
             reads=("unwrapped",), writes=("materials",), guided=True, skills=("assetstudio-modeling/workflow-nodes#mat",),
         ),

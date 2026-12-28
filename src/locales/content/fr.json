@@ -202,5 +202,13 @@
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Quand un effet est contrôlé par rapport à des images fixes, chaque modification faite d'après la référence est retirée seule et rendue une fois ; elle n'est pas conservée si les contrôles sont mieux respectés sans elle. Si le temps manque, les modifications restantes ne sont plus vérifiées ; le journal l'indique",
   "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "À chaque fois, l'effet est redessiné, l'aperçu est rendu et le modèle compare les deux versions, ce qui prend des minutes et du quota. Avec une vidéo de référence, cela s'arrête plus tôt si deux versions de suite ne battent pas la meilleure jusque-là",
   "一段流体录像的画面": "Images d’un enregistrement de fluide",
-  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Pendant la lecture, toutes sont gardées en mémoire graphique, jusqu’à 1,7 Mo chacune, environ 200 Mo pour 120"
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Pendant la lecture, toutes sont gardées en mémoire graphique, jusqu’à 1,7 Mo chacune, environ 200 Mo pour 120",
+  "序列图要整张载入显存，边长翻倍时内存和显存消耗增至四倍。程序图案的分辨率为 512 像素，上界取显卡可读的贴图边长": "La planche entière est chargée en mémoire vidéo. Doubler la longueur du côté quadruple la mémoire vive et vidéo utilisée. Les motifs procéduraux font 512 pixels. La limite dépend de la taille de texture prise en charge par le GPU.",
+  "特效图案和序列图的边长": "Longueur du côté des motifs et planches d’effets",
+  "显卡用 32 位浮点数表示曝光倍率，可表示的最大整档倍率为 2 的 127 次方": "Le GPU stocke le multiplicateur d’exposition en virgule flottante sur 32 bits. Par crans entiers, le facteur maximal est 2¹²⁷.",
+  "显卡用 32 位浮点数表示曝光倍率，最小正规数为 2 的负 126 次方": "Le GPU stocke le multiplicateur d’exposition en virgule flottante sur 32 bits. La plus petite valeur positive normalisée est 2⁻¹²⁶.",
+  "特效试渲染的单帧像素数": "Pixels par image de test d’un effet",
+  "特效预览提高曝光": "Hausse de l’exposition dans l’aperçu d’effet",
+  "特效预览降低曝光": "Baisse de l’exposition dans l’aperçu d’effet",
+  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": "Le GPU stocke les échantillons de couleur et de profondeur ainsi que l’image de test. Doubler la largeur et la hauteur multiplie par quatre environ la mémoire vidéo utilisée."
 }

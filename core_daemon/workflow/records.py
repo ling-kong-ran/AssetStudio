@@ -136,6 +136,8 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_workflow_events_root_seq ON workflow_events(root_run_id, seq)",
     """CREATE INDEX IF NOT EXISTS idx_workflow_timings ON workflow_events(root_run_id, seq)
        WHERE kind IN ('node_start','node_done')""",
+    """CREATE INDEX IF NOT EXISTS idx_workflow_pictures ON workflow_events(root_run_id, seq)
+       WHERE kind='log' AND json_type(CASE WHEN json_valid(payload_json) THEN payload_json END, '$.picture')='text'""",
     """
     CREATE TABLE IF NOT EXISTS workflow_once(
       run_id TEXT NOT NULL,
@@ -213,6 +215,7 @@ _REQUIRED_SCHEMA_OBJECTS: frozenset[str] = frozenset({
     "idx_workflow_interrupts_run",
     "idx_workflow_events_root_seq",
     "idx_workflow_timings",
+    "idx_workflow_pictures",
     "idx_workflow_spend_root",
     "idx_workflow_doubts_root",
     "idx_workflow_doubts_run",
@@ -458,6 +461,27 @@ class Records:
             ).fetchall()
         return [_decode_run(row) for row in rows]
 
+    def latest_children(self, run_id: str) -> list[dict[str, Any]]:
+        """Select before reading the input and output blobs. Keep first appearance order.
+        A child still on the timeline wins over a later one dropped by a rollback.
+        """
+        with closing(self.connect()) as db:
+            rows = db.execute("""
+                WITH parts AS (
+                    SELECT run_id, graph, child_key, parent_interrupt_id,
+                           row_number() OVER (ORDER BY created_at, run_id) AS seq
+                    FROM workflow_runs WHERE parent_run_id=?
+                ), ranked AS (
+                    SELECT run_id, min(seq) OVER (PARTITION BY graph, child_key) AS appearance,
+                           row_number() OVER (PARTITION BY graph, child_key
+                               ORDER BY (coalesce(parent_interrupt_id, '') <> '') DESC, seq DESC) AS priority
+                    FROM parts
+                )
+                SELECT r.* FROM ranked JOIN workflow_runs r USING (run_id)
+                WHERE ranked.priority=1 ORDER BY ranked.appearance
+            """, (run_id,)).fetchall()
+        return [_decode_run(row) for row in rows]
+
     def child(self, parent_interrupt_id: str, key: str) -> dict[str, Any] | None:
         with closing(self.connect()) as db:
             row = db.execute(
@@ -475,7 +499,8 @@ class Records:
                 (interrupt_id, parent_run_id, graph, key, len(RETURNING), RETURNING))
         return self.child(interrupt_id, key)
 
-    def go_back(self, moves: Iterable[tuple[dict[str, Any], str, float | None, str | None]]) -> bool:
+    def go_back(self, moves: Iterable[tuple[dict[str, Any], str, float | None, str | None]],
+                *, replaced: Mapping[str, set[str]]) -> bool:
         """Give several runs the status they go back with, all of them or none, and in the same step forget what their old way
         left behind. A move: the run as it was read, its new status, the time of the point it goes back to (None: it stays
         where it is), and the wait there whose parts it keeps."""
@@ -484,9 +509,10 @@ class Records:
             for run, status, since, wait in moves:
                 run_id = run["run_id"]
                 changed = db.execute(
-                    "UPDATE workflow_runs SET status=?, error=NULL, output_json=NULL, final_asset_id=NULL, finished_at=NULL, "
+                    "UPDATE workflow_runs SET status=?, error=NULL, output_json=NULL, final_asset_id=NULL, "
+                    "finished_at=CASE WHEN ? THEN finished_at END, "
                     "current_node=CASE WHEN ? THEN current_node END, updated_at=? WHERE run_id=? AND status=?",
-                    (status, since is None, now, run_id, run["status"]))
+                    (status, status == "cancelled", since is None, now, run_id, run["status"]))
                 if changed.rowcount != 1:
                     db.rollback()
                     return False
@@ -495,6 +521,10 @@ class Records:
                     self._forget(db, run_id, since)
                 if wait:
                     db.execute("UPDATE workflow_runs SET parent_interrupt_id=? WHERE parent_interrupt_id=?", (RETURNING + wait, wait))
+                    # Leave invalidated consumers on the old timeline. The runtime drops them with the other
+                    # obsolete parts, even if it has to finish the rollback after a restart.
+                    db.executemany("UPDATE workflow_runs SET parent_interrupt_id=? WHERE parent_interrupt_id=? AND child_key=?",
+                                   ((wait, RETURNING + wait, key) for key in replaced.get(wait, ())))
         return True
 
     def stay(self, moves: Iterable[tuple[dict[str, Any], str, float | None, str | None]]) -> None:
@@ -730,6 +760,32 @@ class Records:
                 (root_run_id, int(after), int(limit)),
             ).fetchall()
         return [_decode_event(row) for row in rows]
+
+    def progress_pictures(self, root: str, cursor: int) -> list[dict[str, Any]]:
+        """Only the picture references up to the detail cursor. No replay of prompts, tools or other logs."""
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                "SELECT seq, run_id, json_extract(payload_json, '$.picture'), json_extract(payload_json, '$.text') "
+                "FROM workflow_events INDEXED BY idx_workflow_pictures "
+                "WHERE root_run_id=? AND seq<=? AND kind='log' "
+                "AND json_type(CASE WHEN json_valid(payload_json) THEN payload_json END, '$.picture')='text' ORDER BY seq",
+                (root, cursor),
+            )
+            return [{"seq": seq, "runId": owner, "src": src, "label": label} for seq, owner, src, label in rows]
+
+    def activity_events(self, root: str) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+        """An on-demand snapshot of the tree's clocks. Never read tool arguments, output, prompts or file paths."""
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            runs = db.execute("SELECT run_id, parent_run_id, created_at, finished_at FROM workflow_runs WHERE root_run_id=?", (root,)).fetchall()
+            events = db.execute(
+                "SELECT run_id, kind, ts, json_extract(payload_json, '$.status') AS status, "
+                "json_extract(payload_json, '$.activity') AS activity, json_extract(payload_json, '$.start') AS start, "
+                "json_extract(payload_json, '$.seconds') AS seconds, json_extract(payload_json, '$.ok') AS ok, "
+                "json_extract(payload_json, '$.name') AS name FROM workflow_events "
+                "WHERE root_run_id=? AND kind IN ('run_status','activity','tool') ORDER BY seq", (root,)
+            ).fetchall()
+        return runs, events
 
     def timing_events(self, root: str) -> tuple[int, list[dict[str, Any]]]:
         """Read only timing events up to the cursor. Other events stay in the paged feed."""

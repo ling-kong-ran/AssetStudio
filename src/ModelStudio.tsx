@@ -50,7 +50,7 @@ import ConceptDraftList from "./model/ConceptDraftCard";
 import { SnipLightbox } from "./model/ModelDialogs";
 import { useBoxDraft } from "./workflow/useBoxDraft";
 import { useWorkflowSurface } from "./workflow/useWorkflowSurface";
-import { chosenWorkflow, STANDARD_MODEL, workflowWithoutForm } from "./workflow/definitions";
+import { chosenWorkflow, workflowWithoutForm } from "./workflow/definitions";
 import { useMark } from "./workflow/Marks";
 import { runNotice } from "./WorkshopComposer";
 import "./model/model.css";
@@ -142,7 +142,6 @@ export default function ModelStudio({
   }, [shellSize.w]);
 
   const [quickCreating, setQuickCreating] = useState(false);
-  const [forceFourViews, setForceFourViews] = useState(false);
   const [agentCaps, setAgentCaps] = useState<{
     available: boolean;
     activeCli?: string | null;
@@ -686,11 +685,10 @@ export default function ModelStudio({
       prompt: txt,
       cli: agentCaps?.activeCli || undefined,
       imageBase64: image,
-      ...(workflow === STANDARD_MODEL && forceFourViews ? { forceFourViews: true } : {}),
       attachments: files,
       budget: null,
       platform: budgetPlatform,
-    }, txt.slice(0, 40) || quickRefImage?.name || files[0]?.name);
+    }, txt || quickRefImage?.name || files[0]?.name);
     if (started) modelAttachments.sent(txt, files, quickRefImage);
   }
 
@@ -714,28 +712,31 @@ export default function ModelStudio({
       imageBase64: quickRefImage?.dataUrl ?? null,
       attachments: files,
       jobId: activeMasterJob?.id ?? null,
-    }, txt.slice(0, 40) || t("按视口红圈标注修改模型"));
+    }, txt || t("按视口红圈标注修改模型"));
     if (started) {
       modelAttachments.sent(txt, files, quickRefImage);
       clearViewportPicks();
     }
   }
 
-  async function handlePreviewModelPreset(p: PresetEntry) {
+  function handlePreviewModelPreset(p: PresetEntry) {
     setShowPresets(false);
     prod.setSelected("");
-    setPreviewPreset(p);
+    setPreviewPreset({ ...p }); // A second click on the same preset also starts a new download.
     setInspectReport(null);
     setReceipt(null);
     setModelInfo(null);
     setBytes(null);
-    try {
-      const buf = await apiBytes("/production/models/presets/" + encodeURIComponent(p.id) + "/preview");
-      setBytes(buf);
-    } catch (err) {
-      prod.setError(presetErrorText(err));
-    }
   }
+
+  useEffect(() => {
+    if (prod.selected || !previewPreset) return;
+    const request = new AbortController();
+    void apiBytes("/production/models/presets/" + encodeURIComponent(previewPreset.id) + "/preview", { signal: request.signal })
+      .then((buf) => { if (!request.signal.aborted) setBytes(buf); })
+      .catch((err) => { if (!request.signal.aborted) setErrorRef.current(presetErrorText(err)); });
+    return () => request.abort();
+  }, [prod.selected, previewPreset]);
 
   function guardPreviewModelExport(): boolean {
     if (!previewPreset) return true;
@@ -1083,7 +1084,7 @@ export default function ModelStudio({
                   <button type="button" className="btn btn-secondary has-icon" onClick={()=>quickImport.current?.click()}><Upload className="i"/>{t("导入本地模型")}</button>
                   <input ref={quickImport} type="file" accept={MODEL_IMPORT_ACCEPT} hidden onChange={imp.handleUpload}/>
                 </div>
-                {prod.loaded && <ModelPresets onOpen={handleMasterSelectAsset} onPreview={(p) => void handlePreviewModelPreset(p)} onError={prod.setError}/>}
+                {prod.loaded && <ModelPresets onOpen={handleMasterSelectAsset} onPreview={handlePreviewModelPreset} onError={prod.setError}/>}
               </div>
             )}
             {agentCaps && !agentCaps.available && !quickRefImage && quickPrompt.trim() && (
@@ -1144,8 +1145,6 @@ export default function ModelStudio({
           onClearAttachments={modelAttachments.clear}
           busy={quickCreating}
           onSubmit={() => void handleQuickCapsuleSubmit()}
-          forceFourViews={forceFourViews}
-          onForceFourViews={setForceFourViews}
           mark={mark}
           item={prod.selected && itemName ? { id: prod.selected, label: itemName } : null}
           parts={bytes ? viewportSelectedParts.map((pid) => ({
@@ -1216,6 +1215,7 @@ export default function ModelStudio({
                   inputKind: "model",
                   sourceAssetId: prod.selected,
                   deriveFromMaster: true,
+                  cli: agentCaps?.activeCli || undefined,
                   name: selectedAssetName.replace(/\.glb$/i, ""),
                   prompt: "", imageBase64: null,
                   platform: gameSpec.platform,
@@ -1264,13 +1264,12 @@ export default function ModelStudio({
             showingParent,
             onCompare: () => setCompareParent((value) => !value),
           }}
-          onExport={() => {
+          onExport={async () => {
             if (!guardPreviewModelExport()) return;
             if (!prod.selected) return;
             // The saved copy carries the licence mark; the bytes in the viewport are the stored file as it is.
-            apiBytes("/assets/" + encodeURIComponent(prod.selected) + "/file?export=1")
-              .then((buf) => downloadGlb(buf, selectedAssetName))
-              .catch((err) => prod.setError(messageOf(err)));
+            const saved = await apiBytes("/assets/" + encodeURIComponent(prod.selected) + "/file?export=1");
+            downloadGlb(saved, selectedAssetName);
           }}
           onDeliver={() => {
             if (!guardPreviewModelExport()) return;

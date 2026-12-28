@@ -14,11 +14,16 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .i18n import tr
 from .store import Problem, Store
+
+if TYPE_CHECKING:
+    from .script_revisions import Sources
 
 _LOG = logging.getLogger(__name__)
 
@@ -29,6 +34,62 @@ WORKFLOW_OPEN_DIR = "workflow_open"  # files of workflow packages while a step u
 # Prefixes of the working directories the app used to create in the system temp directory.
 LEGACY_TEMP_PREFIXES = ("assetstudio_session_", "assetstudio_assistant_", "assetstudio_cli_plan_", "assetstudio_model_turn_")
 TURN_ID = re.compile(r"^turn_[0-9a-f]{8,24}$")
+_session_lock = threading.Lock()
+
+
+@dataclass
+class _ToolSession:
+    scope: str
+    owner: Any
+    folder: Path
+    originals: dict[str, Sources] = field(default_factory=dict)
+
+    def sources(self, action: str) -> Sources:
+        from .script_revisions import Sources
+
+        with _session_lock:
+            if action not in self.originals:
+                self.originals[action] = Sources(self.folder)
+            return self.originals[action]
+
+
+_tool_sessions: dict[tuple[Path, Path], _ToolSession] = {}
+
+
+@contextmanager
+def bind_tool_session(store: Store, folder: Path, scope: str, owner: Any):
+    """MCP requests run on other threads. One active question owns its folder until it exits."""
+    key = store.root.resolve(), folder.resolve()
+    with _session_lock:
+        if key in _tool_sessions:
+            raise RuntimeError("A design session already owns this folder")
+        _tool_sessions[key] = live = _ToolSession(scope, owner, key[1])
+    try:
+        yield live
+    finally:
+        with _session_lock:
+            del _tool_sessions[key]
+
+
+def _live_tool(store: Store, info: dict[str, Any] | None, scope: str) -> _ToolSession | None:
+    """Only the exact workshop, library and app session may access a running question's tools."""
+    if not info or info.get("scope") != scope or info.get("appRun") is not True or not info.get("workDir"):
+        return None
+    key = store.root.resolve(), Path(info["workDir"]).resolve()
+    with _session_lock:
+        live = _tool_sessions.get(key)
+        return live if live is not None and live.scope == scope else None
+
+
+def tool_session(store: Store, info: dict[str, Any] | None, scope: str):
+    live = _live_tool(store, info, scope)
+    return live.owner if live is not None else None
+
+
+def tool_sources(store: Store, info: dict[str, Any] | None, scope: str, action: str) -> Sources | None:
+    """A fresh registry per action and question, even when a later question reuses the same folder."""
+    live = _live_tool(store, info, scope)
+    return live.sources(action) if live is not None else None
 
 
 def turns_root(store: Store) -> Path:
@@ -106,23 +167,34 @@ def _publish_file(path: Path, content: bytes) -> None:
         temp.unlink(missing_ok=True)
 
 
-def restore_workflow_build(store: Store, folder: Path, asset_id: str | None = None) -> bool:
-    """Recover the exact successful pair even after an interrupted write or a later failed edit."""
+def workflow_build_receipt(folder: Path, asset_id: str | None = None) -> tuple[str, str] | None:
+    """A recorded model id and its script digest. Reading a receipt never replaces the selected files."""
     with _BUILD_LOCK:
         versions = folder / ".builds"
         if not (versions / "latest.json").is_file():
-            return False
+            return None
         if asset_id is not None and not re.fullmatch(r"glb-[0-9a-f]{64}", asset_id):
-            return False
+            return None
         manifest = _build_file(versions, asset_id, ".json") if asset_id else versions / "latest.json"
         if not manifest.is_file():
-            return False
+            return None
         version = json.loads(manifest.read_text(encoding="utf-8"))
         ident, digest = version["assetId"], version["scriptSha256"]
         if not re.fullmatch(r"glb-[0-9a-f]{64}", ident) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("Invalid workflow build receipt")
         if asset_id and asset_id != ident:
             raise ValueError("Mismatched workflow build receipt")
+        return ident, digest
+
+
+def restore_workflow_build(store: Store, folder: Path, asset_id: str | None = None) -> bool:
+    """Recover the exact successful pair even after an interrupted write or a later failed edit."""
+    with _BUILD_LOCK:
+        versions = folder / ".builds"
+        receipt = workflow_build_receipt(folder, asset_id)
+        if receipt is None:
+            return False
+        ident, digest = receipt
         script = _build_file(versions, digest, ".py").read_bytes()
         if not script or hashlib.sha256(script).hexdigest() != digest:
             raise ValueError("Workflow script checksum mismatch")
@@ -132,6 +204,39 @@ def restore_workflow_build(store: Store, folder: Path, asset_id: str | None = No
         _publish_file(folder / "build.py", script)
         _publish_file(folder / "output.glb", model)
         return True
+
+
+def publish_workflow_build(store: Store, own: Path, asset_id: str, script: bytes) -> str:
+    """Commit the chosen pair. Only a workflow or its authenticated tool supplies the destination."""
+    if not script or not re.fullmatch(r"glb-[0-9a-f]{64}", asset_id):
+        raise ValueError("A workflow build needs a model and its source.")
+    with _BUILD_LOCK:
+        versions = own / ".builds"
+        versions.mkdir(exist_ok=True)
+        digest = hashlib.sha256(script).hexdigest()
+        receipt = json.dumps({"assetId": asset_id, "scriptSha256": digest}).encode()
+        _publish_file(_build_file(versions, digest, ".py"), script)
+        _publish_file(_build_file(versions, asset_id, ".json"), receipt)
+        _publish_file(versions / "latest.json", receipt)
+        if not restore_workflow_build(store, own):
+            raise ValueError("Missing workflow build receipt")
+    return str(own / "output.glb")
+
+
+_SELECTION_REQUIRED = ".selection-required"
+
+
+def reserve_workflow_build(folder: Path) -> None:
+    """This folder will only accept a chosen build. A late tool call can outlive the session registry."""
+    with _BUILD_LOCK:
+        _publish_file(folder / _SELECTION_REQUIRED, b"1")
+
+
+def require_direct_handoff(folder: Path) -> None:
+    """Unreserved jobs, including legacy jobs, still accept direct tool output."""
+    if (folder / _SELECTION_REQUIRED).exists():
+        raise Problem(409, "This workflow folder only accepts a build selected by its active part session.",
+                      code="BUILD_SELECTION_REQUIRED")
 
 
 def hand_to_workflow(store: Store, asset_id: str, *, script: bytes | None = None) -> str | None:
@@ -146,19 +251,15 @@ def hand_to_workflow(store: Store, asset_id: str, *, script: bytes | None = None
     target = own / "output.glb"
     if script:
         with _BUILD_LOCK:
-            versions = own / ".builds"
-            versions.mkdir(exist_ok=True)
-            digest = hashlib.sha256(script).hexdigest()
-            receipt = json.dumps({"assetId": asset_id, "scriptSha256": digest}).encode()
-            _publish_file(_build_file(versions, digest, ".py"), script)
-            _publish_file(_build_file(versions, asset_id, ".json"), receipt)
-            _publish_file(versions / "latest.json", receipt)
-            restore_workflow_build(store, own)
-        return str(target)
+            require_direct_handoff(own)
+            return publish_workflow_build(store, own, asset_id, script)
+    require_direct_handoff(own)
     temp = own / f".output-{uuid.uuid4().hex}.glb"
     try:
         shutil.copyfile(store.asset_path(asset_id), temp)
-        os.replace(temp, target)
+        with _BUILD_LOCK:
+            require_direct_handoff(own)
+            os.replace(temp, target)
     finally:
         temp.unlink(missing_ok=True)
     return str(target)
@@ -196,6 +297,30 @@ def tool_dirs(store: Store) -> list[Path]:
 def read_dirs(store: Store) -> list[Path]:
     """Folders a run may read besides its job directory: where the app's tools write what they show the agent."""
     return [store.exports.resolve()]
+
+
+def preview_folder(store: Store) -> Path | None:
+    """Where a tool of this session can expose its own output without sharing another session's files."""
+    from .mcp_compact import MCP_CLIENT_INFO
+
+    info = MCP_CLIENT_INFO.get() or {}
+    if not info.get("appRun") or not info.get("workDir"):
+        return None
+    folder = Path(info["workDir"]).resolve()
+    roots = [*work_roots(store), (store.root / WORKFLOW_OPEN_DIR).resolve()]
+    if not folder.is_dir() or not any(folder != root and folder.is_relative_to(root) for root in roots):
+        raise Problem(422, tr("工具无法将预览图交给当前工作目录"), code="PATH_OUTSIDE_JOB_DIR")
+    return folder
+
+
+def show_picture(store: Store, picture: Path) -> Path:
+    """A tool has archived this picture. Put only that file within reach of the requesting program."""
+    folder = preview_folder(store)
+    if folder is None or picture.resolve().is_relative_to(folder):
+        return picture
+    target = folder / (uuid.uuid4().hex + picture.suffix)
+    _publish_file(target, picture.read_bytes())
+    return target
 
 
 _CLI_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})

@@ -30,8 +30,8 @@ Frame: world metres, `X` right, `Y` rear, `Z` up, front faces `-Y`, ground at `Z
 | `patch(grid, thickness, material, edge=None)` | Solidify a 2D grid of 3D points along surface normals |
 | `ball(center, radius, material, n=16)` | UV sphere at `center` |
 | `mesh(vertices, faces, material)` | Append raw vertices and polygon index tuples |
-| `bore(center, axis, radius, length, n=24)` | Queue exact cylindrical boolean cutout on this `Part` |
-| `slot(center, axis, along, length, width, depth, segments=6)` | Queue exact capsule-shaped boolean cutout |
+| `bore(center, axis, radius, length, n=24, *, material=None)` | Cylindrical cutout. `material` from `mat()` is applied to the new walls. A part with one material can omit it. Multiple source materials require an explicit choice. |
+| `slot(center, axis, along, length, width, depth, segments=6, *, material=None)` | Capsule-shaped cutout. The new walls use the same material selection rules as `bore`. |
 | `copy(name, matrix)` | Clone `Part` and its pivot through a 3x3/4x4 `Matrix` |
 | `mirror(name, axis=0)` | Mirror `Part` and pivot across X=0 (`axis=0`), Y=0 (`1`), or Z=0 (`2`) |
 | `array(count, axis=Z, center=(0, 0, 0))` | Radially repeat current geometry `count` times (1..512) |

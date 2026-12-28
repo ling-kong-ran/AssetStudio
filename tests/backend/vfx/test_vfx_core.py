@@ -11,7 +11,7 @@ from PIL import Image
 from places import ROOT, TESTS
 
 from core_daemon.i18n import use_locale
-from core_daemon.vfx import images, schema
+from core_daemon.vfx import geometry, images, schema
 from core_daemon.vfx.compile import compile_design
 from core_daemon.vfx.schema import SpecError
 
@@ -94,6 +94,19 @@ def test_what_only_shows_in_some_looks_has_to_be_said_there(name, ident, key):
     g = graph("shield")
     assert not {"roughness", "metallic", "edge"} & {k for k, v in layer(g, "dome")["look"].items() if v is not None}
     schema.validate(g)
+
+
+def test_repeated_event_and_texture_fields_share_one_complete_description():
+    from core_daemon.formats import options_in_words, words
+
+    text = schema.contract()
+    assert text.count("source?: SOURCE") == sum("source" in row for row in schema.KINDS.values())
+    assert text.count(words(schema.SOURCE, 0)) == 1
+    assert text.count("apply: OPERATION") == 2
+    assert text.count(options_in_words(schema._APPLY["options"], 1)) == 1
+    assert text.count(options_in_words(schema._SAMPLES, 1)) == 1
+    assert "base: STAMP" in text and "mask: STAMP" in text
+    assert set(schema._STAMP["options"]) == (schema.MASKS.keys() - {"image", "albedo", "stack"}) | {"pixels"}
 
 
 def test_names_and_wording_do_not_change_the_picture():
@@ -256,6 +269,45 @@ def test_a_flat_wake_keeps_its_width_along_the_layer():
     assert np.allclose(a[0, 0, -1, 8:11], [1, 0, 0], atol=1e-5) and np.allclose(a[length, 0, -1, 8:11], [0, 0, -1], atol=1e-5)
 
 
+def test_both_edges_move_independently_in_layer_space_and_tile_tracks_the_changing_length():
+    g = graph("melee_slash")
+    surface = wake("hit", 20, [1, 2, 3], "flat")
+    del surface["width"]
+    g["layers"] = [surface]
+    surface.update(path={"type": "edges", "smooth": True, "sections": [
+        {"sideA": [0, 0, 0], "sideB": [0, 0, 0]},
+        {"sideA": [[0, [1, 0, 0]], [1, [3, 0, 0]]], "sideB": [[0, [1, 2, 0]], [1, [3, 0, 2], "in"]]},
+        {"sideA": [4, 0, 0], "sideB": [4, 0, 0]},
+    ]}, scale=2, tile=0.4)
+    d, a = lines(compile_design(g), "way")
+    assert d["texels"] == 3 and d["tile"] == 0.4 and np.isfinite(a).all()
+    middle = a[10, 0, d["points"] // 2]
+    assert np.allclose(middle[:3] - middle[8:11] * middle[3] / 2, [5, 2, 3])
+    assert np.allclose(middle[:3] + middle[8:11] * middle[3] / 2, [4, 5, 4])
+    assert np.allclose(a[..., 7], 0) and np.allclose(a[:, :, [0, -1], 3], 0)
+    assert np.allclose(np.diff(a[..., 11], axis=2), np.linalg.norm(np.diff(a[..., :3], axis=2), axis=-1), atol=2e-6)
+    surface["name"] = "not a path at 0.34 or 2s"
+    assert np.array_equal(lines(compile_design(g), "way")[1], a)
+    for extra in ({"width": 1}, {"facing": "camera"}, {"path": {**surface["path"], "sections": surface["path"]["sections"][:1]}}):
+        with pytest.raises(SpecError):
+            compile_design({**g, "layers": [{**surface, **extra}]})
+
+
+def test_sweep_transports_an_open_or_closed_profile_and_keeps_its_turns_and_pinch():
+    spec = dict(type="sweep", path=[[0, 0, 0], [0, 0, 2]], profile=[[-1, 0], [0, 1], [1, 0]],
+                closed=False, width=2, height=[[0, 1], [.25, .25], [1, 1]], roll=[[0, 0], [1, 360]])
+    p, n, uv, idx = geometry.build(spec, 1)
+    assert np.isfinite(n).all() and idx.max() < len(p)
+    assert np.allclose(p[:3], [[-2, 0, 0], [0, 1, 0], [2, 0, 0]])
+    assert np.allclose(p[np.isclose(uv[:, 1], .25)], [[0, -2, .5], [-.25, 0, .5], [0, 2, .5]], atol=1e-6)
+    spec["closed"] = True
+    p, n, uv, idx = geometry.build(spec, 17)
+    assert np.allclose(p[::4], p[3::4]) and np.allclose(n[::4], n[3::4])
+    assert np.all(uv[::4, 0] == 0) and np.all(uv[3::4, 0] == 1)
+    with pytest.raises(SpecError, match="profile"):
+        schema.check_shape({**spec, "profile": spec["profile"][:2]}, "shape")
+
+
 def test_a_wake_in_a_loop_closes():
     g = graph("lasting_aura")
     length = g["design"]["phases"][0]["frames"]
@@ -352,6 +404,42 @@ def test_first_contact_controls_only_explicit_responses(normal, point, rotation,
     g["layers"].pop()
     with pytest.raises(SpecError, match="source.layer"):
         compile_design(g)
+
+
+@pytest.mark.parametrize("loop", [False, True])
+@pytest.mark.parametrize("attached", [False, True])
+def test_releases_count_from_each_moving_source_event_including_delay_and_marker(loop, attached):
+    g = drop([0, 1, 0], [0, 0, 0], [180, 0, 0])
+    parent, = g["layers"]
+    phase = g["design"]["phases"][1]
+    phase.update(frames=24, loop=loop, repeats=2 if loop else 1)
+    g["design"]["markers"] = {"offset": dict(phase=phase["id"], frame=4)}
+    parent.update(start=2, length=16, attached=attached, life=0.5,
+                  position=[[0, [0, 1, 0]], [1, [8, 1, 0]]],
+                  repeat=dict(count=2, layout="line", extent=2, stagger=5, vary=0, outward=False))
+    if attached:
+        parent["collide"]["plane"]["position"][1] = -1  # plane is relative to the emitter
+    # Two contacts at frames 12 and 17. Delay by 4 - 1 and release halfway through 10.
+    child = {**parent, "id": "next", "name": "unrelated", "start": -1, "marker": "offset",
+             "length": 10, "release": [0.5, 0.5], "life": 0.1, "attached": False,
+             "position": [[0, [0, 0, 0]], [1, [0, 2, 0]]], "scale": [[0, 1], [1, 3]],
+             "rotation": [[0, [0, 0, 0]], [1, [0, 0, -180]]], "grow": 1,
+             "source": {"layer": "grit", "on": "land"}}
+    del child["repeat"], child["collide"]
+    g["layers"] = [child, {**parent, "visible": False}]
+    c = compile_design(g)
+    d, all_rows = rows(c, "next")
+    for f, x in ((20, -1), (25, 1)):
+        here = (f % 24 if loop else f) - d["first"]
+        born = all_rows[here]
+        i, = np.flatnonzero(np.isclose(born[:, 3], 0, atol=1e-6))
+        x += 5 if attached else 0
+        assert born[i, :3] == pytest.approx([x, 1, 0], abs=1e-6)
+        assert born[i, 8] == pytest.approx(0.2)
+        assert all_rows[here + 1, i, :3] == pytest.approx([x + 0.1, 1, 0], abs=1e-6)
+    g["layers"].reverse()
+    layer(g, "grit")["name"] = "renamed"
+    assert np.array_equal(all_rows, rows(compile_design(g), "next")[1])
 
 
 def test_no_contact_causes_no_response_and_no_silent_ground_replacement():

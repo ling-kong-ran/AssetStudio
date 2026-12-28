@@ -4,6 +4,7 @@ import { recordGas, type GasJob } from "../vfxSim/recording";
 export { noCard } from "../vfxSim/recording";
 import { bytes, fill, freshCanvas, gas, type Things } from "./pageFiles";
 import { createEffectStage, NEUTRAL, type StageOptions } from "./stage";
+import type { Inspection } from "./output";
 
 // The page the daemon opens to take pictures of effects and to simulate gas.
 async function encoded(canvas: HTMLCanvasElement): Promise<string> {
@@ -32,13 +33,19 @@ export async function open(input: { stage: StageOptions } & Things) {
       only: string | null;
       without: string | null;
       counting: boolean;
+      coverage: boolean;
+      inspection: Inspection;
       ruled: boolean;
     }) {
       stage.look(shot.eye, shot.target);
       stage.light(shot.counting ? null : (shot.daylight ?? NEUTRAL));
       stage.rule(shot.ruled);
       stage.setSize(shot.width, shot.height);
+      const gl = stage.renderer.getContext();
+      if (gl.drawingBufferWidth !== shot.width || gl.drawingBufferHeight !== shot.height)
+        throw new Error(`Requested ${shot.width} × ${shot.height}, got ${gl.drawingBufferWidth} × ${gl.drawingBufferHeight}`);
       stage.render(shot.frame, shot);
+      if (gl.isContextLost()) throw new Error("WebGL context lost during capture");
       return encoded(canvas);
     },
     async profile({ frames, size }: { frames: number[]; size: [number, number] }) {

@@ -364,10 +364,11 @@ def _preserved(state, source, candidate, candidate_camera=None):
     No auto registration, reframing, or cropping are allowed for this guard.
     """
     from . import contour_fit as cf
+    from . import outline_review
     from . import reference_fit as rf
 
     cam = state.get("camera") or {}
-    path = Path(state.get("conceptPath") or "")
+    path = outline_review.measured_reference(state)
     if not (path.is_file() and cam.get("target") and cam.get("image") and not cam.get("ambiguous")):
         return True, {}
     ref = rf.Reference.load(path, 448)

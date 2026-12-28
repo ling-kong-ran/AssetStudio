@@ -145,29 +145,15 @@ def _collect_clip_loop_metadata(source: Path, operation: dict | None = None) -> 
     """Collect explicit per-clip loop metadata from GLB extras and the asset's operation record."""
     doc = _read_glb_json(source)
     anims = doc.get("animations") if isinstance(doc.get("animations"), list) else []
-    clip_names: list[str] = []
     clips: dict[str, dict[str, bool]] = {}
 
     for idx, anim in enumerate(anims):
         if not isinstance(anim, dict):
             continue
         name = str(anim.get("name") or f"animation_{idx}")
-        clip_names.append(name)
-        extras = anim.get("extras") if isinstance(anim.get("extras"), dict) else {}
-        if isinstance(extras.get("loop"), bool):
-            clips[name] = {"loop": extras["loop"]}
-
-    if operation is not None:
-        raw_clip_loops = operation.get("clipLoops")
-        if isinstance(raw_clip_loops, dict):
-            for k, v in raw_clip_loops.items():
-                if isinstance(v, bool):
-                    clips[str(k)] = {"loop": v}
-        else:
-            explicit_loop = motion_doc.recorded_loop(operation)
-            if explicit_loop is not None:
-                for cname in clip_names:
-                    clips.setdefault(cname, {"loop": explicit_loop})
+        loop = motion_doc.clip_loop(anim, operation)
+        if loop is not None:
+            clips[name] = {"loop": loop}
     return clips
 
 

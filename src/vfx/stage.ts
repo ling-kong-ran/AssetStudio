@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { createContent, throwCamera } from "../scene/picture/content";
 import type { GasSource } from "./gas";
-import { createEffectOutput } from "./output";
+import { createEffectOutput, type Inspection } from "./output";
 import { readSceneLight, type EffectView } from "./player";
 
 export type StageOptions = {
@@ -116,7 +116,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       eye.set(...from);
       target.set(...at);
     },
-    render(frame: number, layers: Pick<EffectView, "only" | "without" | "counting"> = {}) {
+    render(frame: number, layers: Pick<EffectView, "only" | "without" | "counting"> & { coverage?: boolean; inspection?: Inspection } = {}) {
       const thrown = content.show(frame, eye, layers);
       camera.up.set(0, 1, 0);
       camera.position.copy(eye);
@@ -124,9 +124,10 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       throwCamera(camera, thrown);
       scene.updateMatrixWorld();
       readSceneLight(scene, around);
-      output.render(scene, camera);
+      output.render(scene, camera, layers.coverage ? { channel: "coverage", ev: 0 } : layers.inspection);
     },
     dispose() {
+      output.dispose();
       content.dispose();
       sky.light.dispose();
       tiles.dispose();

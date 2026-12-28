@@ -8,13 +8,13 @@ from typing import Any
 
 import numpy as np
 
-from .. import const, motion_edit, motion_library
+from .. import const, motion_doc, motion_edit, motion_library
 from ..motion_doc import MotionDocumentModel, PoseKeyOverride
 from ..i18n import tr
 from ..store import Problem
 from . import clips as library
 from . import measure
-from .rig import FPS, STANDARD, angle, mix, read_clip, write_clip
+from .rig import FPS, STANDARD, angle, library_indices, mix, read_clip, write_clip
 from .schema import longest
 
 SLOTS = tuple(motion_edit.SKELETON_STANDARD_MAPS[STANDARD])
@@ -115,16 +115,23 @@ def merged(base: bytes, changed: bytes, mark: Mark, *, loop: bool, keyed: Motion
     after = motion_edit._SampledClip(motion_edit._load_glb(changed), 0, FPS, allow_empty=True)
     if abs(before.duration - after.duration) > 1.5 / FPS:
         raise ValueError(f"the changed motion is {after.duration:.3f} s long, the marked one {before.duration:.3f} s")
-    index = {node.get("name"): i for i, node in enumerate(after.nodes)}
+    if motion_edit.rig_structure(before.doc.gltf) == motion_edit.rig_structure(after.doc.gltf):
+        index = {i: i for i in range(len(before.nodes))}
+    elif rig.get("skeleton_standard") == STANDARD:
+        # Shipped and authored library clips can order the same standard's joints differently.
+        incoming = library_indices(after.nodes)
+        index = {i: incoming[joint] for joint, i in library_indices(before.nodes).items()}
+    else:
+        raise ValueError(tr("局部修改前后角色骨架不一致，请在当前版本上重新选择关节"))
     after.times = np.minimum(before.times, after.duration)
     whole, beside = _weights(before.times, mark["span"], loop), _beside_keys(before, keyed, loop)
     if mark["joints"]:
         nodes = [before.rig[slot] for slot in _slots(mark["joints"]) if slot in before.rig]
     else:
-        names = {after.nodes[node].get("name") for node, _ in after.channels}
-        nodes = [i for i, node in enumerate(before.nodes) if node.get("name") in names or any(key[0] == i for key in before.channels)]
+        animated = {node for node, _ in after.channels}
+        nodes = sorted({node for node, _ in before.channels} | {node for node, other in index.items() if other in animated})
     for node in nodes:
-        there = index.get(before.nodes[node].get("name"))
+        there = index.get(node)
         if there is None:
             raise ValueError(f"the changed motion has no joint {before.nodes[node].get('name')!r}")
         for path in ("translation", "rotation", "scale"):
@@ -133,29 +140,30 @@ def merged(base: bytes, changed: bytes, mark: Mark, *, loop: bool, keyed: Motion
                 continue
             weight = whole * beside.get((node, path), 1.0)
             before.set_track(node, path, mix(old, new, weight) if path == "rotation" else old + (new - old) * weight[:, None])
+    ground = motion_doc.ground_at(before.anim, before.times)
+    incoming = motion_doc.ground_at(after.anim, after.times)
+    for i, side in enumerate(("left", "right")):
+        if before.rig.get(side + "_foot") in nodes:
+            ground[:, i] += whole * (incoming[:, i] - ground[:, i])
+    motion_doc.write_ground(before.anim, before.times, ground)
     return before.bake()
 
 
-def _same_rig(one: bytes, other: bytes) -> bool:
-    """Whether two files hold the same skeleton in the same rest pose, so that a turn means the same in both."""
-    rows = []
-    for data in (one, other):
-        gltf = motion_edit._load_glb(data).gltf
-        joints = motion_edit._collect_skin_joints(gltf)
-        _, moved, turned, _, _ = motion_edit._build_hierarchy(gltf["nodes"])
-        rows.append(([gltf["nodes"][i].get("name") for i in joints], np.array([moved[i] for i in joints]), np.array([turned[i] for i in joints])))
-    (names, moved, turned), (names_2, moved_2, turned_2) = rows
-    return names == names_2 and bool(names) and np.allclose(moved, moved_2, atol=1e-3) and np.allclose(np.abs(np.sum(turned * turned_2, axis=1)), 1, atol=1e-4)
+def _same_body(store: Any, motion: str, model: str) -> bool:
+    """A shared skeleton never identifies the target surface; only explicit provenance does."""
+    if motion == model:
+        return True
+    origin, edited = store.operation(motion), store.operation(model)
+    return ((isinstance(origin, dict) and origin.get("modelId") == model)
+            or (isinstance(edited, dict) and edited.get("baseAssetId") == motion))
 
 
 def _base(store: Any, ident: str, model_id: str | None) -> tuple[bytes, dict[str, Any]]:
     """The marked motion on the skeleton of the result, and how its joints are called there."""
-    data = store.read_asset_bytes(ident, purpose="internal")
     if model_id is None:
-        if store.asset(ident).get("skeletonStandard") != STANDARD:
-            data = write_clip(library.opened(store, {"assetId": ident})["motion"], "motion")
-        return data, {"skeleton_standard": STANDARD}
-    if model_id == ident or _same_rig(data, store.read_asset_bytes(model_id, purpose="internal")):
+        return library.on_skeleton(store, ident), {"skeleton_standard": STANDARD}
+    data = store.read_asset_bytes(ident, purpose="internal")
+    if _same_body(store, ident, model_id):
         return data, {"store": store, "asset_id": ident}
     with store.open_asset_path(model_id) as path:
         return (motion_edit.retarget_motion(data, path, store=store, source_asset_id=ident, target_asset_id=model_id),

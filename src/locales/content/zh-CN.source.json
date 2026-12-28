@@ -469,6 +469,11 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
+  "序列图要整张载入显存，边长翻倍时内存和显存消耗增至四倍。程序图案的分辨率为 512 像素，上界取显卡可读的贴图边长": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -540,6 +545,16 @@
     ]
   },
   "显卡和游戏引擎打不开更大的贴图": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "显卡用 32 位浮点数表示曝光倍率，可表示的最大整档倍率为 2 的 127 次方": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "显卡用 32 位浮点数表示曝光倍率，最小正规数为 2 的负 126 次方": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -754,12 +769,32 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "特效图案和序列图的边长": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
   },
   "特效的一个阶段": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "特效试渲染的单帧像素数": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "特效预览提高曝光": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "特效预览降低曝光": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -942,6 +977,11 @@
   "角色": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "贴图的边长": {

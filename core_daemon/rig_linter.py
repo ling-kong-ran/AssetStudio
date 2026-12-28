@@ -15,7 +15,7 @@ from typing import Any
 
 from . import blender, motion_doc, motion_edit, motion_tools
 from .i18n import tr
-from .store import Store
+from .store import Problem, Store
 
 
 _ARM_BLEED_SLOTS: tuple[str, ...] = (
@@ -50,26 +50,21 @@ def _resolve_rig_sets(
     store: Store,
     asset_id: str | None,
     glb_path: Path,
+    folder: Path,
     *,
     skeleton_standard: str | None = None,
 ) -> dict[str, Any]:
-    """Resolve bone-name sets from the asset's explicit rig map (raises RIG_MAP_REQUIRED if skinned/animated without one)."""
+    """Identify mapped file nodes before Blender imports them, including repeated or absent names."""
     doc = motion_edit._load_glb(glb_path)
-    nodes = doc.gltf.get("nodes", [])
     skins = doc.gltf.get("skins") or []
     anims = doc.gltf.get("animations") or []
     if not skins and not anims:
         return {
+            "glbPath": str(glb_path),
             "hasSkeleton": False,
             "isHumanoid": False,
             "skeletonKind": "none",
             "rigType": "none",
-            "rightUpperArmBone": None,
-            "hipsBone": None,
-            "armBones": [],
-            "lowerBones": [],
-            "fallbackLowerBone": None,
-            "spineBones": [],
         }
 
     resolved = motion_edit.resolve_rig_map(
@@ -81,34 +76,34 @@ def _resolve_rig_sets(
     )
     slot_map = resolved.slot_map
 
-    def _bname(slot: str) -> str | None:
-        idx = slot_map.get(slot)
-        if idx is None or not (0 <= idx < len(nodes)):
-            return None
-        nm = nodes[idx].get("name")
-        return str(nm) if isinstance(nm, str) and nm else None
-
     is_humanoid = resolved.rig_type == "humanoid" or (
         "left_upper_arm" in slot_map and "left_upper_leg" in slot_map
     )
     skeleton_kind = resolved.skeleton_standard or ("vrm" if resolved.vrm_detected else resolved.rig_type)
-    arm_bones = [bn for s in _ARM_BLEED_SLOTS if (bn := _bname(s))]
-    lower_bones = [bn for s in _LOWER_BLEED_SLOTS if (bn := _bname(s))]
-    fallback_lower = _bname("hips") or _bname("left_upper_leg") or _bname("right_upper_leg")
-    spine_bones = [bn for s in _SPINE_AUDIT_SLOTS if (bn := _bname(s))]
-
     return {
+        **motion_tools.blender_joints(doc, glb_path, folder, slot_map),
         "hasSkeleton": True,
         "isHumanoid": is_humanoid,
         "skeletonKind": skeleton_kind,
         "rigType": resolved.rig_type,
-        "rightUpperArmBone": _bname("right_upper_arm"),
-        "hipsBone": _bname("hips"),
-        "armBones": arm_bones,
-        "lowerBones": lower_bones,
-        "fallbackLowerBone": fallback_lower,
-        "spineBones": spine_bones,
+        "armSlots": _ARM_BLEED_SLOTS,
+        "lowerSlots": _LOWER_BLEED_SLOTS,
+        "spineSlots": _SPINE_AUDIT_SLOTS,
     }
+
+
+_BONE_GROUPS = motion_tools.BLENDER_RIG + r"""
+def mapped(group):
+    return {by_slot[slot] for slot in cfg.get(group, ()) if slot in by_slot}
+arm_bone_set = mapped("armSlots")
+lower_bone_set = mapped("lowerSlots")
+spine_name_set = mapped("spineSlots")
+hips_name = by_slot.get("hips")
+hips_z_limit = None
+if hips_name:
+    hb = arm.data.bones[hips_name]
+    hips_z_limit = float((arm.matrix_world @ hb.head_local).z)
+"""
 
 
 _BLENDER_DIAGNOSE_SCRIPT = r"""
@@ -118,24 +113,23 @@ import bpy
 from mathutils import Vector
 
 cfg = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
-rig_sets = cfg.get("rigSets") or {}
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = int(cfg.get("fps", 30))
 bpy.ops.import_scene.gltf(filepath=cfg["glbPath"], disable_bone_shape=True)
 
-armatures = [o for o in scene.objects if o.type == "ARMATURE"]
+""" + _BONE_GROUPS + r"""
 meshes = [o for o in scene.objects if o.type == "MESH"]
-skinned_meshes = [o for o in meshes if any(m.type == "ARMATURE" for m in o.modifiers)]
-unskinned_meshes = [o for o in meshes if o not in skinned_meshes]
+skinned_meshes = [o for o in meshes if on_character(o)]
+unskinned_meshes = [o for o in meshes if not any(m.type == "ARMATURE" for m in o.modifiers)]
 # Report unskinned root meshes structurally when the asset has a skinned character; never filter by name.
 helper_meshes = [
     o.name for o in unskinned_meshes
     if o.parent is None and skinned_meshes
 ]
 # What hangs on the trunk itself lies against it.
-trunk = {*(rig_sets.get("spineBones") or []), rig_sets.get("hipsBone")}
-attached_weapons = [o for o in unskinned_meshes if o.parent is not None and o.parent_type == "BONE" and o.parent_bone not in trunk]
+trunk = {*spine_name_set, hips_name}
+attached_weapons = [o for o in unskinned_meshes if arm and o.parent == arm and o.parent_type == "BONE" and o.parent_bone not in trunk]
 
 issues = []
 
@@ -147,9 +141,9 @@ if helper_meshes:
         "autoFixable": False,
     })
 
-bone_names = [b.name for b in armatures[0].data.bones] if armatures else []
-is_humanoid_rig = bool(armatures and rig_sets.get("isHumanoid"))
-if not armatures:
+bone_names = [b.name for b in arm.data.bones] if arm else []
+is_humanoid_rig = bool(arm and cfg.get("isHumanoid"))
+if not arm:
     skeleton_kind = "none"
     issues.append({
         "severity": "error",
@@ -158,20 +152,23 @@ if not armatures:
         "autoFixable": False,
     })
 else:
-    skeleton_kind = f"{rig_sets.get('skeletonKind') or 'unknown'} ({len(bone_names)} 骨)"
+    skeleton_kind = f"{cfg.get('skeletonKind') or 'unknown'} ({len(bone_names)} 骨)"
 
 # The body's height and where it stands, as it was modelled: a motion may begin lying down or in the air.
 start_f, end_f = 0, 0
-if bpy.data.actions:
-    fr = bpy.data.actions[0].frame_range
+action = arm.animation_data.action if arm and arm.animation_data else None
+if action:
+    fr = action.frame_range
     start_f = int(round(fr[0]))
     end_f = max(start_f, int(round(fr[1])))
-for arm in armatures:
+if arm:
     arm.data.pose_position = "REST"
 scene.frame_set(start_f)
 deps = bpy.context.evaluated_depsgraph_get()
 
-body_targets = skinned_meshes or meshes
+body_targets = skinned_meshes if arm else meshes
+if arm and not skinned_meshes:
+    raise ValueError("The selected armature has no skinned mesh to measure")
 zs = []
 xs = []
 for obj in body_targets:
@@ -184,7 +181,7 @@ for obj in body_targets:
         xs.append(wp.x)
     ev.to_mesh_clear()
 
-for arm in armatures:
+if arm:
     arm.data.pose_position = "POSE"
 
 min_z = min(zs) if zs else 0.0
@@ -201,9 +198,8 @@ if abs(min_z) > 0.05 * char_h:
 
 # 1) Detect A-Pose vs T-Pose from the rig map's right_upper_arm bone
 rest_pose_type = "unknown"
-right_ua_name = rig_sets.get("rightUpperArmBone")
-if armatures and right_ua_name:
-    arm = armatures[0]
+right_ua_name = by_slot.get("right_upper_arm")
+if arm and right_ua_name:
     ua = arm.data.bones.get(right_ua_name)
     if ua is not None:
         vec = (ua.tail_local - ua.head_local).normalized()
@@ -213,16 +209,7 @@ if armatures and right_ua_name:
 # 2) Detect cross-region skinning weight bleed using rig-map bone sets
 bleed_verts = 0
 bleed_bones = set()
-arm_bone_set = set(rig_sets.get("armBones") or [])
-lower_bone_set = set(rig_sets.get("lowerBones") or [])
-hips_z_limit = None
-hips_name = rig_sets.get("hipsBone")
-if armatures and hips_name:
-    hb = armatures[0].data.bones.get(hips_name)
-    if hb is not None:
-        hips_z_limit = float((armatures[0].matrix_world @ hb.head_local).z)
-
-if armatures and arm_bone_set and lower_bone_set:
+if arm and arm_bone_set and lower_bone_set:
     for obj in skinned_meshes:
         if not obj.vertex_groups:
             continue
@@ -256,9 +243,7 @@ if bleed_verts > 0:
 # 3) Every frame: does a held object go through the trunk
 weapon_clip_frames = []
 sample_frames = []
-spine_name_set = set(rig_sets.get("spineBones") or [])
-if armatures and end_f > start_f:
-    arm = armatures[0]
+if arm and end_f > start_f:
     sample_frames = list(range(start_f, end_f + 1))
     spine_bones = [pb for pb in arm.pose.bones if pb.name in spine_name_set]
     for f in sample_frames:
@@ -314,7 +299,7 @@ report = {
     "ok": True,
     "pass": not any(i["severity"] == "error" for i in issues),
     "skeletonKind": skeleton_kind,
-    "rigType": rig_sets.get("rigType") or "unknown",
+    "rigType": cfg.get("rigType") or "unknown",
     "isHumanoid": is_humanoid_rig,
     "boneCount": len(bone_names),
     "restPose": rest_pose_type,
@@ -340,13 +325,12 @@ from pathlib import Path
 import bpy
 
 cfg = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
-rig_sets = cfg.get("rigSets") or {}
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = int(cfg.get("fps", 30))
 bpy.ops.import_scene.gltf(filepath=cfg["glbPath"], disable_bone_shape=True)
 
-armatures = [o for o in scene.objects if o.type == "ARMATURE"]
+""" + _BONE_GROUPS + r"""
 meshes = [o for o in list(scene.objects) if o.type == "MESH"]
 skinned_meshes = [o for o in meshes if any(m.type == "ARMATURE" for m in o.modifiers)]
 
@@ -360,7 +344,7 @@ if explicit_remove:
             bpy.data.objects.remove(o, do_unlink=True)
 
 deps = bpy.context.evaluated_depsgraph_get()
-body = [o for o in scene.objects if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
+body = [o for o in scene.objects if o.type == "MESH" and on_character(o)]
 zs = []
 for obj in body:
     ev = obj.evaluated_get(deps)
@@ -374,15 +358,7 @@ char_h = max(0.05, (max(zs) - min_z) if zs else 1.8)
 
 # Clean cross-region arm/hand weight bleed using rig-map bone sets
 cleaned_verts = 0
-arm_bone_set = set(rig_sets.get("armBones") or [])
-lower_bone_set = set(rig_sets.get("lowerBones") or [])
-fallback_lower_name = rig_sets.get("fallbackLowerBone")
-hips_z_limit = None
-hips_name = rig_sets.get("hipsBone")
-if armatures and hips_name:
-    hb = armatures[0].data.bones.get(hips_name)
-    if hb is not None:
-        hips_z_limit = float((armatures[0].matrix_world @ hb.head_local).z)
+fallback_lower_name = hips_name
 
 if cfg.get("cleanSkinWeights", True) and arm_bone_set and lower_bone_set:
     for obj in body:
@@ -420,6 +396,7 @@ bpy.ops.export_scene.gltf(
     filepath=cfg["outPath"],
     export_format="GLB",
     export_materials="EXPORT",
+    export_extras=True,
     export_skins=True,
     export_animations=True,
     export_force_sampling=True,
@@ -495,10 +472,10 @@ def diagnose_asset(
         glb_path, eff_asset_id, eff_standard = motion_tools.resolve_audit_glb_with_rig(
             store, asset_id, tmp_dir, mannequin=mannequin
         )
-        rig_sets = _resolve_rig_sets(store, eff_asset_id, glb_path, skeleton_standard=eff_standard)
+        rig_sets = _resolve_rig_sets(store, eff_asset_id, glb_path, tmp_dir, skeleton_standard=eff_standard)
         data = blender.result(blender.run_source(
             _BLENDER_DIAGNOSE_SCRIPT,
-            {"glbPath": str(glb_path), "fps": int(fps), "rigSets": rig_sets},
+            {**rig_sets, "fps": int(fps)},
             cwd=tmp_dir,
             what=tr("骨架蒙皮体检"),
             reads=[glb_path],
@@ -517,6 +494,29 @@ def diagnose_asset(
         return data
 
 
+def _repaired_slots(path: Path, settings: dict) -> dict[str, int]:
+    """A Blender export can reorder joints. Read their file-specific correspondence before archiving."""
+    tag = settings.get("boneTag")
+    if not tag:
+        return {}
+    doc = motion_edit._load_glb(path)
+    slots = {}
+    for index, node in enumerate(doc.gltf["nodes"]):
+        extras = node.get("extras")
+        if isinstance(extras, dict) and tag in extras:
+            slot = extras.pop(tag)
+            if slot in slots:
+                raise Problem(422, tr("Blender 导出后有多个节点对应 {slot}，无法恢复骨骼映射", slot=slot))
+            slots[slot] = index
+            if not extras:
+                del node["extras"]
+    missing = set(settings["boneSlots"]) - slots.keys()
+    if missing:
+        raise Problem(422, tr("Blender 导出后缺少下列关节的来源标记：{slots}", slots=", ".join(sorted(missing))))
+    path.write_bytes(motion_edit._dump_glb(doc))
+    return slots
+
+
 def repair_asset(
     store: Store,
     asset_id: str,
@@ -529,16 +529,15 @@ def repair_asset(
     src_meta = store.asset(asset_id)
     with (store.open_asset_path(asset_id) as glb_path,
           tempfile.TemporaryDirectory(prefix="assetstudio_repair_", ignore_cleanup_errors=True) as tmp):
-        rig_sets = _resolve_rig_sets(store, asset_id, glb_path)
+        rig_sets = _resolve_rig_sets(store, asset_id, glb_path, Path(tmp))
         out_path = Path(tmp) / "repaired.glb"
         stats = blender.result(blender.run_source(
             _BLENDER_REPAIR_SCRIPT,
             {
-                "glbPath": str(glb_path),
+                **rig_sets,
                 "outPath": str(out_path),
                 "removeMeshNames": list(remove_mesh_names or []),
                 "cleanSkinWeights": bool(clean_skin_weights),
-                "rigSets": rig_sets,
             },
             cwd=Path(tmp),
             what=tr("骨架蒙皮修复"),
@@ -546,6 +545,25 @@ def repair_asset(
             reads=[glb_path],
             store=store,
         ))
+        slots = _repaired_slots(out_path, rig_sets)
+        profile = motion_doc.load_rig_profile(store, asset_id)
+        selected = {}
+        if slots:
+            # Names that remain unique keep their existing behaviour. Preserve explicit choices and
+            # any mapping information (such as VRM) the exporter did not write into the new file.
+            gltf = motion_edit._load_glb(out_path).gltf
+            standard = (profile or {}).get("skeletonStandard") or src_meta.get("skeletonStandard")
+            automatic = motion_edit.resolve_rig_map(gltf, skeleton_standard=standard, allow_empty=True, inspection_issues={})
+            refs = motion_edit._RigNodes(gltf, motion_edit._collect_skin_joints(gltf), None)
+            previous = (profile or {}).get("slotMap", {})
+            for slot, index in slots.items():
+                if slot not in previous and automatic.slot_map.get(slot) == index:
+                    continue
+                label = gltf["nodes"][index].get("name")
+                if not isinstance(previous.get(slot), dict) and label and refs.named.get(label) == [index]:
+                    selected[slot] = label
+                else:
+                    selected[slot] = index
         stem = Path(src_meta["name"]).stem
         out_name = name or f"{stem}_repaired.glb"
         archived = store.import_path(
@@ -558,5 +576,11 @@ def repair_asset(
             tags=list(set((src_meta.get("tags") or []) + ["已清洗蒙皮"])),
             skeleton_standard=src_meta.get("skeletonStandard"),
         )
-        motion_doc.copy_rig_profile(store, asset_id, archived["id"])
+        if slots and (profile or selected):
+            profile = profile or {"version": 2}
+            profile["slotMap"] = {slot: {"assetId": archived["id"], "node": value} if isinstance(value, int) else value
+                                  for slot, value in selected.items()}
+            motion_doc.save_bone_map(store, archived["id"], profile)
+        else:
+            motion_doc.copy_rig_profile(store, asset_id, archived["id"])
         return {"ok": True, "asset": archived, **stats}

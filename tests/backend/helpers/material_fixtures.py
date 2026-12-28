@@ -149,7 +149,7 @@ def build_synthetic_bakes(size: int, shape: str, *, part_names: list[str] | None
         "thickness": np.full((size, size), 0.7, np.float32),
         "tangent_normal": np.broadcast_to(np.float32([0.5, 0.5, 1.0]), (size, size, 3)).copy(),
         "part_id": np.zeros((size, size), np.int32),
-        "part_names": part_names or names,
+        "part_names": list(part_names or names),
         "material_proximity": {},
     }
     build(bakes, uu, vv, **options)
@@ -166,11 +166,20 @@ def build_synthetic_bakes(size: int, shape: str, *, part_names: list[str] | None
     if len(names) > 1:
         for index, name in enumerate(bakes["part_names"]):
             points = bakes["position_ws"][bakes["part_id"] == index]
-            bakes["material_proximity"][f"part:{name.lower()}"] = compute_material_proximity(
+            bakes["material_proximity"][("part", name)] = compute_material_proximity(
                 bakes["position_ws"], covered, points, low, high, falloff=0.5
             )
-        bakes["material_proximity"]["ice"] = bakes["material_proximity"][f"part:{bakes['part_names'][1].lower()}"]
+        bakes["material_proximity"][("tag", "ice")] = bakes["material_proximity"][("part", bakes["part_names"][1])]
     return bakes
+
+
+def with_tagged_point(bakes, tag, point):
+    """A separate tagged source can affect the material while living outside this object's atlas."""
+    target = np.array([point], dtype=np.float32)
+    low = np.minimum(target[0], bakes["bbox_min"])
+    high = np.maximum(target[0], bakes["bbox_max"])
+    field = compute_material_proximity(bakes["position_ws"], bakes["covered"], target, low, high, falloff=.5)
+    return {**bakes, "material_proximity": {**bakes["material_proximity"], ("tag", tag): field}}
 
 
 def seam_bakes(size: int, x: float) -> tuple[dict[str, Any], tuple, tuple]:

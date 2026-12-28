@@ -283,7 +283,7 @@ namespace
 					InstanceSigns[Corner] = 1;
 					InstanceUvs.Set(Corner, 0, Uvs[i]);
 					InstanceUvs.Set(Corner, 1, FVector2f(Copy % 1024, Copy / 1024));
-					InstanceUvs.Set(Corner, 2, FVector2f(Strip.IsValidIndex(i) ? Strip[i] : 0, 0));
+					InstanceUvs.Set(Corner, 2, FVector2f(Strip.IsValidIndex(i) ? Strip[i] : i, 0));
 					Corners.Add(Corner);
 				}
 				for (int32 i = 0; i + 2 < Indices.Num(); i += 3)
@@ -316,6 +316,7 @@ namespace
 			{
 				const FStudioEffectGeometry& Geometry = Data->Header.Geometries[Draw.Geometry];
 				for (int32 i = 0; i < Geometry.Vertices; ++i) Shape = FMath::Max(Shape, ThreeAt(Geometry.Positions + i * 3).Length());
+				for (int32 i = 0; i < Geometry.Vertices * Geometry.PoseCount; ++i) Shape = FMath::Max(Shape, ThreeAt(Geometry.PoseBase * 4 + i * 8).Length());
 				if (Draw.Relief)
 					for (int32 i = 0; i < 64; ++i) Lift = FMath::Max(Lift, FMath::Abs(Floats[(Draw.Look.Lut + i) * 4 + 3]));
 			}

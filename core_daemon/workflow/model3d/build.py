@@ -29,7 +29,8 @@ from ...publish import bridge_scripts
 from ...store import Problem, file_digest
 from .. import gates, inputs, pictures, website_steps
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
-from . import build_session, sheets
+from . import build_choices, build_session, sheets
+from .state import modelling_brief
 from .surface import (  # noqa: F401  (re-exported)
     BACKENDS,
     _max_rework,
@@ -53,6 +54,7 @@ from .surface import (  # noqa: F401  (re-exported)
     partcheck,
     partreview,
     reference_files,
+    reference_guide,
     request,
     review_maps,
     review_mat,
@@ -77,26 +79,6 @@ SHAPE_ONLY = ("Only the shape counts: the whole part, as the picture shows it, i
 
 
 # ---------------------------------------------------------------- facts and choose
-
-
-def _past_scores(ctx: Any) -> dict[str, Any]:
-    """Mean review score by backend over the finished part builds of this project."""
-    records = getattr(ctx, "records", None)
-    if records is None:
-        return {}
-    totals: dict[str, list[float]] = {}
-    for run in records.runs(project=ctx.project_id, domain=ctx.domain, limit=300, parents_only=False):
-        out = (run.get("output") or {}).get("output") or {}
-        if (
-            run.get("graph") != "build"
-            or run.get("status") != "completed"
-            or not out.get("backend")
-        ):
-            continue
-        score = (out.get("review") or {}).get("score", (out.get("checks") or {}).get("score"))
-        if score is not None:
-            totals.setdefault(out["backend"], []).append(float(score))
-    return {b: {"parts": len(v), "meanScore": round(sum(v) / len(v), 2)} for b, v in totals.items()}
 
 
 def _attempt_scores(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -144,7 +126,6 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
         "providers": providers,
         "available": ["blender", *(site for site in providers if site not in out)],
         "out": out,
-        "pastScoresByBackend": _past_scores(ctx),
         "thisPart": _attempt_scores(state),
     }
 
@@ -295,9 +276,26 @@ def _sessions(ctx: Any, cid: str, attempt: int) -> tuple[Path, list[Path]]:
         known.append(folder())
     earlier = [p for p in known if p.is_dir()]
     if (earlier and not ctx.marked(_gave_nothing(earlier[-1]))
-            and any((earlier[-1] / f).is_file() for f in ("done.json", ".builds/latest.json"))):
+            and (build_choices.recorded(earlier[-1])
+                 or any((earlier[-1] / f).is_file() for f in ("done.json", ".builds/latest.json")))):
         return earlier[-1], earlier[:-1]
     return folder(), earlier
+
+
+def _shape_source(state: dict[str, Any]) -> tuple[dict, dict | None]:
+    """An inner retry may already have replaced the part that the parent sent back."""
+    for key in ("shape", "best", "previous"):
+        part = state.get(key) or {}
+        if not part.get("glbPath"):
+            continue
+        reviews = [part[k] for k in ("viewReview", "declinedReview", "pairedReview") if k in part]
+        if (len(reviews) > 1 or (reviews and not isinstance(reviews[0], dict))
+                or (key == "previous" and state.get("comparison")
+                    and (not reviews or reviews[0].get("comparison") != state["comparison"]))):
+            raise Problem(422, tr("部件 {id} 缺少完整的四视图对照结果，请重新检查", id=component_id(state)),
+                          code="WORKFLOW_VIEWS_INCOMPLETE")
+        return part, reviews[0] if reviews else None
+    return {}, None
 
 
 def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
@@ -308,7 +306,7 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
     lines = [
         f"Build the 3D part `{component_id(state)}` ({part_label(state)}) as GREY geometry, with "
         "Blender through the AssetStudio MCP (scope model_3d).",
-        "The images are the reference. Where only the whole concept is there, the part is a piece of it.",
+        reference_guide(state),
         f"- Size in glTF Y-up metres: {bounds.get('sizeYUp')}. The origin (0,0,0) is the pivot: the centre of the "
         f"bounding box sits at {offset}. Up is +Y, the front is +Z, the part rests where the contract says.",
         "- This is the high-poly master. The game mesh is derived from it in a later step, which bakes the relief that it loses into its "
@@ -319,6 +317,17 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
     ]
     from . import plan
 
+    if brief := modelling_brief(state):
+        lines.append(brief)
+    if state.get("dependencyViews"):
+        lines.append("- Completed dependencies (reference only): " + ", ".join(
+            f"{cid} = dependency_{cid}.png" for cid in state["dependencyViews"]))
+    earlier, report = _shape_source(state)
+    if report is not None and baseline:
+        studio = report.get("studio")
+        grid = "transmission grid, " if studio and studio.get("transmissionGrid") else ""
+        passes = f"viewer PBR, {grid}base colour, opaque geometry" if studio else "GLB"
+        lines.append(f"- comparison.png compares previous.glb with its sheet. Columns: sheet, {passes}, outline differences.")
     guidance = plan.shape_guidance(state.get("assetType"))
     if guidance:
         lines.append(guidance)
@@ -335,9 +344,8 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
     if comp.get("inferred"):
         lines.append(f"- The concept does not show {comp['inferred']}; what they look like is yours to decide.")
     if baseline:
-        lines.append(
-            "- previous.glb (and previous_build.py) is the earlier version of this part. What the request does not mention is to stay as it is there."
-        )
+        script = " previous_build.py is its source." if earlier.get("scriptPath") else ""
+        lines.append(f"- previous.glb is the earlier version of this part.{script} What the request does not mention is to stay as it is there.")
     if required := wishes(state):
         lines.append(f"REQUIRED FIXES:\n{required}")
     return "\n".join(lines)
@@ -351,21 +359,30 @@ def _shape_inputs(state: dict[str, Any], folder: Path) -> tuple[dict[str, Path],
         encoding="utf-8",
     )
     files = {"contract.json": own / "contract.json", **reference_files(state)}
-    # The shape of this run is only still there when the person sent back that very one.
-    earlier = next((part for part in (state.get("shape"), state.get("best"), state.get("previous")) if (part or {}).get("glbPath")), {})
-    baseline = bool(earlier.get("glbPath") and Path(earlier["glbPath"]).is_file())
-    if baseline:
-        files["previous.glb"] = Path(earlier["glbPath"])
-        if earlier.get("scriptPath") and Path(earlier["scriptPath"]).is_file():
+    files.update({f"dependency_{cid}.png": Path(path) for cid, path in (state.get("dependencyViews") or {}).items()})
+    earlier, report = _shape_source(state)
+    if earlier:
+        from . import part_views
+
+        cid = component_id(state)
+        path = Path(earlier["glbPath"])
+        if "sha256" in earlier or not path.is_file():
+            path = part_views.checked_mesh(cid, earlier)
+        if report is not None:
+            part_views.checked_report(cid, {"sheet": state["sheet"], "part": earlier}, report)
+            files["comparison.png"] = Path(report["comparison"])
+        files["previous.glb"] = path
+        if earlier.get("scriptPath"):
             files["previous_build.py"] = Path(earlier["scriptPath"])
-    return files, baseline
+    return files, bool(earlier)
 
 
 def _direct_script(state: dict[str, Any]) -> str | None:
     """Only use unambiguous, explicitly classified primitives on the first pass."""
     comp, contract = state.get("component") or {}, state.get("contract") or {}
     kind = comp.get("primitive")
-    if (not (state.get("sheet") or {}).get("direct") or wishes(state) or state.get("previous")
+    if ((state.get("sheet") or {}).get("verified") is not True or state.get("dependencyViews")
+            or wishes(state) or state.get("previous")
             or attempt_of(state) != 1 or comp.get("joint") or comp.get("embedIn") or comp.get("inferred")
             or kind not in {"box", "sphere", "cylinder"}):
         return None
@@ -398,6 +415,8 @@ def _direct_script(state: dict[str, Any]) -> str | None:
 
 def _built(folder: Path) -> bool:
     """Whether a build of a session that never came to its end is there."""
+    if build_choices.recorded(folder):
+        return not build_choices.pending(folder)
     return (folder / ".builds/latest.json").is_file()
 
 
@@ -406,21 +425,34 @@ def _broke_off(exc: Exception) -> bool:
     return isinstance(exc, Problem) and exc.status != 422 and exc.code not in {"AGENT_NO_MODEL", "AGENT_NO_SCRIPT", "INVALID_BUILD_RECEIPT"}
 
 
+def direct_shape(ctx, script, glb, meta):
+    """Keep existing UVs. The UV step supplies any missing layout, before texture baking."""
+    options = {"preserve_parts": True, "preserve_world_coords": True, "render_4view": False,
+               "bake_ao": False, "bake_pbr": False, "defer_uv": True}
+    blender.run(bridge_scripts() / "blender_mcp_runner.py", [script, glb, meta, json.dumps(options)],
+                cwd=glb.parent, what=tr("Blender AI 建模"), writes=[glb], store=ctx.store)
+
+
 def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | None) -> dict[str, Any]:
     done = folder / "done.json"
+    review = build_session.GeometryReview(ctx, component_id(state), state["sheet"])
     if done.is_file():
-        return json.loads(done.read_text(encoding="utf-8"))
+        saved = json.loads(done.read_text(encoding="utf-8"))
+        if build_choices.recorded(folder) or "selectedBuild" in saved:
+            choice = build_session.last_build(ctx.store, folder, review)
+            if not choice.get("selectedBuild") or any(choice[k] != saved.get(k) for k in choice):
+                raise Problem(409, "The saved geometry differs from the selected trial.", code="INVALID_BUILD_RECEIPT")
+        if saved.get("scriptPath"):
+            saved["scriptSha256"] = build_session.script_digest(saved, cid=component_id(state))
+        return saved
     files, baseline = _shape_inputs(state, folder)
-    direct = _direct_script(state) if resume is None and not baseline else None
+    direct = _direct_script(state) if resume is None and not baseline and not build_choices.recorded(folder) else None
     if _built(folder):
-        result = build_session.last_build(ctx.store, folder)
+        result = build_session.last_build(ctx.store, folder, review)
     elif direct:
         script, glb = folder / "build.py", folder / "output.glb"
         script.write_text(direct, encoding="utf-8")
-        options = {"preserve_parts": True, "preserve_world_coords": True, "render_4view": False,
-                   "bake_ao": False, "bake_pbr": False}
-        blender.run(bridge_scripts() / "blender_mcp_runner.py", [script, glb, folder / "meta.json", json.dumps(options)],
-                    cwd=folder, what=tr("Blender AI 建模"), writes=[glb], store=ctx.store)
+        direct_shape(ctx, script, glb, folder / "meta.json")
         result = {"glbPath": str(glb), "scriptPath": str(script), "dir": str(folder)}
     else:
         try:
@@ -429,14 +461,21 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
             if files.get("previous.glb") == Path((state.get("best") or {}).get("glbPath") or "") and refused not in (None, kept):
                 seen += f"\nprevious.glb is attempt {kept}, which was better than the last version, attempt {refused}."
             seen += inputs.add_to_question(ctx.store, state.get("pictures"), files)
-            result = build_session.build(ctx, _shape_instruction(state, baseline) + seen, folder, title=part_label(state), files=files, earlier=resume)
+            source = _shape_source(state)[0]
+            cid = component_id(state)
+            with_source = source.get("scriptPath") or "scriptSha256" in source or "selectedBuild" in source
+            previous = build_session.script_digest(source, cid=cid) if with_source else None
+            geometry_review = build_session.GeometryReview(ctx, cid, state["sheet"], previous, source.get("sha256"))
+            result = build_session.build(ctx, _shape_instruction(state, baseline) + seen, folder, title=part_label(state),
+                                         files=files, earlier=resume, geometry_review=geometry_review)
         except Problem as exc:
             if not _broke_off(exc) or not _built(folder):
                 raise
-            ctx.log(tr("{part}：会话中断了（{reason}），用已经建好的最后一版", part=part_label(state), reason=str(exc)))
-            result = build_session.last_build(ctx.store, folder)
+            build_session.interrupted(ctx, part_label(state), exc)
+            result = build_session.last_build(ctx.store, folder, review)
     summary = glb_summary(Path(result["glbPath"]))
-    shape = {**result, **summary}
+    shape = {**result, **summary, "sha256": file_digest(Path(result["glbPath"])),
+             "scriptSha256": build_session.script_digest(result, cid=component_id(state))}
     done.write_text(json.dumps(shape), encoding="utf-8")
     return shape
 
@@ -450,7 +489,9 @@ def shape(state: dict[str, Any]) -> dict[str, Any]:
         result = _run_session(ctx, state, folder, resume)
     except (Problem, ValueError, KeyError) as exc:
         logger.warning("shape of %s failed: %s", cid, exc)
-        if _broke_off(exc) or getattr(exc, "code", None) == "AGENT_NO_SCRIPT":
+        if _broke_off(exc) or getattr(exc, "code", None) in {
+            "AGENT_NO_SCRIPT", "WORKFLOW_SHEET_CHANGED", "WORKFLOW_VIEWS_INCOMPLETE", "WORKFLOW_MODEL_CHANGED",
+        }:
             raise  # nothing is known about the part: running the step again begins a session that goes on from this one
         ctx.mark(_gave_nothing(folder))
         if getattr(exc, "code", None) == "INVALID_BUILD_RECEIPT":
@@ -557,6 +598,7 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
     if not refs:
         raise Problem(422, tr("缺少独立的零件参考图"), code="WORKFLOW_PART_IMAGE_REQUIRED")
     text = f"{part_label(state)} - {comp.get('description') or ''}. Details: {'; '.join(comp.get('details') or [])}."
+    text += modelling_brief(state)
     if len(refs) > 1:
         text += " The second reference is an enlarged crop of this part."
     if change:

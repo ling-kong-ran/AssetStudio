@@ -37,7 +37,7 @@ inside=mat("Inside","cab467",.2,.35)
 part=Part("Right",(2,0,0))
 profile=[(-1,.5),(1,.5)]
 part.shell((2,0,0),Z,profile,.075,base,n=32,inside=inside)
-part.slot((2,-.46,0),-Y,Z,1.,.2,.3)
+part.slot((2,-.46,0),-Y,Z,1.,.2,.3,material=inside)
 part.mirror("Left")
 plain=Part("Plain",(4,0,0))
 plain.shell((4,0,0),Z,profile,.075,base,n=32,inside=inside)
@@ -53,7 +53,10 @@ axis_u,_,axis_w=frame((.22,.31,.92))
 center=axis_w*3.42
 oblique=Part("Oblique",center)
 oblique.shell(center,axis_w,[(-.72,.44),(.72,.52)],.045,base,n=32,inside=inside)
-oblique.slot(center+axis_u*.465,axis_u,axis_w,.78,.18,.245,segments=6)
+oblique.slot(center+axis_u*.465,axis_u,axis_w,.78,.18,.245,segments=6,material=base)
+drill=Part("Drilled",(0,0,3))
+drill.box((0,0,3),(1.,1.,.4),base)
+drill.bore((0,0,3), Z, .12, .8, material=inside)
 joint=Part("Joint",(6,2,0))
 joint.box((6,2,0),(2.,.4,.8),base)
 coat=mat("Coat","678abc",.28,.31)
@@ -80,6 +83,11 @@ assert abs(zmax(objs[-1])-zmax(objs[-3])) < 1e-6
 volumes={}
 for obj in objs:
     assert all(m is not None for m in obj.data.materials)
+    assert len({m.as_pointer() for m in obj.data.materials}) == len(obj.data.materials)
+    if obj.name == "Drilled":
+        for f in obj.data.polygons:
+            on_wall = abs(f.center.z) < .19 and abs(f.center.x) < .2 and abs(f.center.y) < .2
+            assert obj.data.materials[f.material_index] == (inside if on_wall else base)
     bm=bmesh.new()
     bm.from_mesh(obj.data)
     assert len(bm.faces)>0 and all(e.is_manifold for e in bm.edges), obj.name
@@ -97,6 +105,15 @@ assert .89 < volumes["Left"]/volumes["Plain"] < .99
 assert .14<volumes["Plate"]<.19
 assert 2.8<volumes["Multi"]<3
 assert abs(objs[0].location.x-2)<1e-6
+ambiguous=Part("Mixed")
+ambiguous.shell((0,0,0), Z, profile, .075, base, inside=inside)
+ambiguous.bore((0,0,0), X, .1, 2.)
+try:
+    ambiguous._emit(1,1,43)
+except ValueError as exc:
+    assert "material=" in str(exc)
+else:
+    raise AssertionError("a multi-material wall needs an explicit finish")
 """,
         encoding="utf8",
     )

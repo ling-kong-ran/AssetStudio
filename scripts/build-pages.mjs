@@ -2,6 +2,7 @@
 //   vfx    pictures of effects and their gas, for core_daemon/vfx/stage.py and gas.py
 //   scene  pictures of scenes, for core_daemon/vfx/stage.py
 //   ui     pictures and measurements of interfaces, for core_daemon/ui_design/look.py
+//   model  the workshop's studio lighting for per-component material review
 // node scripts/build-pages.mjs [page...]    all of them without a name
 import {build} from "esbuild";
 import path from "node:path";
@@ -12,6 +13,7 @@ const PAGES = {
   vfx: {entry:"src/vfx/review.ts", globalName:"StudioReview", file:"review.js"},
   scene: {entry:"src/scene/picture/page.tsx", globalName:"ScenePage", file:"scene.js"},
   ui: {entry:"src/uivector/page.tsx", globalName:"InterfacePage", file:"page.js"},
+  model: {entry:"src/model/inspectPage.ts", globalName:"ModelPage", file:"inspect.js"},
 };
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(PAGES)) {
   const page = PAGES[name];

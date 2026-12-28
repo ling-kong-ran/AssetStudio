@@ -4,14 +4,47 @@ import { ChevronDown, X } from "lucide-react";
 import { useT } from "../i18n";
 import { loadWorkflowFile } from "./api";
 import type { PolicyMode } from "./types";
+import { PopoverHost } from "./Popover";
 import "./workflow.css";
 
 export const clock = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const secondsPart = String(s % 60).padStart(2, "0");
+  const minutes = Math.floor(s / 60);
+  return minutes < 60 ? `${minutes}:${secondsPart}`
+    : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${secondsPart}`;
 };
 
-const blobs = new Map<string, Promise<string>>();
+/** Only live views own object URLs. A gallery can go through thousands of full-size
+ * frames, so even evicting a promise from a global cache would leave its URL alive. */
+type PictureJob = { readers: number; data: Promise<string>; request: AbortController };
+const pictures = new Map<string, PictureJob>();
+
+function acquire(path: string) {
+  let job = pictures.get(path);
+  if (!job) {
+    const request = new AbortController();
+    const data = loadWorkflowFile(path.replace(/^\/__studio\/api/, ""), request.signal)
+      .then(buf => URL.createObjectURL(new Blob([buf])));
+    job = { readers: 0, data, request };
+    pictures.set(path, job);
+  }
+  job.readers++;
+  return job;
+}
+
+function release(path: string, job: PictureJob) {
+  job.readers--;
+  // Moving from the thumbnail to a full view, including React's strict effect replay,
+  // can release and claim a picture in the same turn.
+  queueMicrotask(() => {
+    if (job.readers || pictures.get(path) !== job) return;
+    pictures.delete(path);
+    job.request.abort();
+    void job.data.then(url => URL.revokeObjectURL(url), () => { /* Already reported by the viewer. */ });
+  });
+}
+
 /** An image or a sound the daemon serves behind the app's authorised request; data and blob URLs pass through. */
 export function useDaemonImageState(path: string | undefined | null): { url: string | null; failed: boolean } {
   const [state, setState] = useState<{ path: string | null; url: string | null; failed: boolean }>(() => ({
@@ -24,17 +57,11 @@ export function useDaemonImageState(path: string | undefined | null): { url: str
     if (/^(data|blob):/.test(path)) { setState({ path, url: path, failed: false }); return; }
     let alive = true;
     setState({ path, url: null, failed: false });
-    let job = blobs.get(path);
-    if (!job) {
-      job = loadWorkflowFile(path.replace(/^\/__studio\/api/, "")).then((buf) => URL.createObjectURL(new Blob([buf])));
-      blobs.set(path, job);
-      job.catch(() => blobs.delete(path));
-      if (blobs.size > 80) blobs.delete(blobs.keys().next().value as string);
-    }
-    job
+    const job = acquire(path);
+    job.data
       .then((u) => { if (alive) setState({ path, url: u, failed: false }); })
       .catch(() => { if (alive) setState({ path, url: null, failed: true }); });
-    return () => { alive = false; };
+    return () => { alive = false; release(path, job); };
   }, [path]);
   if (!path || state.path !== path) return { url: null, failed: false };
   return { url: state.url, failed: state.failed };
@@ -55,23 +82,28 @@ export function runFileUrl(runId: string, ref: string | undefined | null): strin
 }
 
 /** Whether an element has come into view, for pictures of long lists that are loaded only then. */
-export function useSeen<T extends Element>(): [RefObject<T | null>, boolean] {
+export function useSeen<T extends Element>(whileVisible = false): [RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
-    if (seen || !ref.current) return;
-    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) setSeen(true); });
+    if (!ref.current) return;
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries[entries.length - 1].isIntersecting;
+      if (visible || whileVisible) setSeen(visible);
+      if (visible && !whileVisible) observer.disconnect();
+    });
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [seen]);
+  }, [whileVisible]);
   return [ref, seen];
 }
 
 export function DaemonImage({ src, alt, className }: { src?: string | null; alt: string; className?: string }) {
   const t = useT();
   const { url, failed } = useDaemonImageState(src);
-  if (failed) return <span role="alert" className={className}>{t("图像读取失败")}</span>;
-  return url ? <img src={url} alt={alt} className={className} /> : null;
+  const [broken, setBroken] = useState<string>();
+  if (failed || (url && broken === url)) return <span role="alert" className={className}>{t("图像读取失败")}</span>;
+  return url ? <img src={url} alt={alt} className={className} onError={() => setBroken(url)} /> : null;
 }
 
 export function modeLabel(mode: PolicyMode, t: (s: string) => string): string {
@@ -106,15 +138,16 @@ export function ModePicker({ value, onChange, label, width, extra, disabled }: {
 
 /** What lies over the whole page: Escape or a click beside it closes it. */
 export function Layer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
   }, [onClose]);
   return createPortal(
-    <div className="dr"><div className="modal-layer" style={{ zIndex: 85 }}>
+    <div className="dr"><div ref={setHost} className="modal-layer" style={{ zIndex: 85 }}>
       <div className="scrim" onClick={onClose} aria-hidden="true" />
-      {children}
+      <PopoverHost.Provider value={host}>{children}</PopoverHost.Provider>
     </div></div>,
     document.body,
   );

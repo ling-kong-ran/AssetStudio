@@ -11,10 +11,10 @@ from typing import Any
 
 from ... import agent_files, blender, character_set, input_checks, motion_tools, production
 from ...i18n import tr
-from ...motion_design import limit
+from ...motion_design import limit, make
 from ...store import Problem, ProductionError
 from .. import inputs, media_review, registry, stages, workshop_steps
-from ..motion_steps import design_steps, steps
+from ..motion_steps import design_steps, screen, section_steps, steps
 from ..motion_steps.state import MotionState
 from ..types import GraphSpec, NodeSpec, State, WorkflowDefinition
 
@@ -31,17 +31,20 @@ NODES = (
              routes=("make",), when=("change",),
              saves=tr("当前动作和视频里的动作"), redo=tr("重新读取"), writes=("sources", "facts")),
     NodeSpec(id="design", label=tr("设计动作"), stage="design", by="ai", fn=design_steps.design, next="preview", route=design_steps.route,
-             routes=("confirm", "make"), when=DESIGNING, saves=tr("分部位、分时刻的动作方案"), redo=tr("重新设计"), guided=True,
-             skills=(design_steps.planning.GUIDE,), writes=("design", "motion", "plan")),
+             routes=("confirm", "make", "wait_sections"), when=DESIGNING, saves=tr("全身动作方案与各段的衔接"), redo=tr("重新设计"), guided=True,
+             skills=(design_steps.planning.GUIDE,), writes=("design", "motion", "plan", "sections")),
+    NodeSpec(id="wait_sections", label=tr("等待各段动作"), stage="design", hidden=True, fn=section_steps.wait, next="preview", when=(),
+             route=design_steps.route, routes=("wait_sections",), reads=("sections", "plan"), writes=("sections", "design")),
     *workshop_steps.nodes("motion"),
     NodeSpec(id="preview", label=tr("求解与检查"), stage="look", fn=design_steps.preview, next="confirm", route=design_steps.route, routes=("design",),
-             when=DESIGNING, saves=tr("动态预览、关键时刻和检查结果"), redo=tr("重新求解"), reads=("design",), writes=("preview",)),
+             when=DESIGNING, saves=tr("动作视频、关键时刻和检查结果"), redo=tr("重新求解"), reads=("design", "sections"), writes=("preview",),
+             screening=screen.screening),
     NodeSpec(id="confirm", label=tr("动作确认"), stage="look", fn=design_steps.confirm, next="deliver", review=design_steps.review_confirm,
              judge=design_steps.judge_confirm, apply=design_steps.apply_confirm, route=design_steps.route, routes=("design",),
              validate_decision=design_steps.validate_confirm, when=DESIGNING,
              saves=tr("确认的版本"), redo=tr("按意见修改方案并重新预览"), reads=("design", "preview", "motion", "plan"), writes=("passed",)),
     NodeSpec(id="deliver", label=tr("入库"), stage="deliver", fn=design_steps.deliver, when=DESIGNING, saves=tr("动作资产，指定了角色时已套在角色身上"),
-             redo=tr("重新入库"), reads=("design", "motion", "plan"), writes=("delivered",)),
+             redo=tr("重新入库"), reads=("design", "motion", "plan", "preview", "sections"), writes=("delivered",)),
     NodeSpec(id="retarget", label=tr("动作重定向"), stage="make", fn=steps.retarget, next="audit", review=steps.review_retarget, when=DELIVERING,
              saves=tr("套在角色身上的动作"), redo=tr("按新的参数重新套一次"), writes=("rigged",)),
     NodeSpec(id="audit", label=tr("12 帧多角度姿态审计"), stage="look", fn=steps.audit, next="pack", review=steps.review_audit, judge=steps.judge_audit,
@@ -74,8 +77,9 @@ def _context(store: Any, raw: Any) -> dict[str, Any]:
             store.check_asset_access(str(context[key]))
     if second is not None and (isinstance(second, bool) or not isinstance(second, (int, float))):
         raise _fail(tr("{field} 必须是数字", field="currentTime"))
-    if ident and not model and store.asset(ident).get("category") == "character_anim":
-        model = ident  # a character stays the character it is
+    model = make.target(store, ident, model)
+    if "targetModelId" in context:
+        make.check_target(store, model)
     return {"context": context, "assetId": ident, "modelId": model, "second": second,
             "mark": limit.marked(store, ident, context.get("joints"), context.get("span")) if ident else None}
 
@@ -178,8 +182,11 @@ def _handover(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     model, mannequin, retarget = asked.get("modelId"), asked.get("mannequin"), asked.get("retarget")
     if mannequin is not None and mannequin not in ("female", "male"):
         raise _fail(tr("无效的人偶参数 {gender}，仅支持 female 或 male", gender=str(mannequin)))
-    if retarget is not None and (not isinstance(retarget, dict) or set(retarget) - set(steps.RETARGET_KEYS)):
-        raise _fail(tr("重定向参数无效"))
+    if retarget is not None:
+        options = steps.checked_retarget(retarget)
+        if options and not model:
+            raise _fail(tr("填写重定向参数时请用 modelId 指定目标角色"))
+        asked = {**asked, "retarget": options}
     model = _asset(store, model, tr("目标角色资产")) if model else None
     record = store.asset(ident)
     given = {**asked, "clips": _clips(store, asked.get("clips")), "export": _export(store, asked.get("export"))}
@@ -222,13 +229,26 @@ def _first(state: State) -> str | None:
     return "open_sources" if state.get("assetId") or state.get("videos") else None
 
 
+def _migrate_input(data, version):
+    # v2 and v3 use the same public input. Child plans and media belong to the new run only.
+    return dict(data)
+
+
+SECTION = NodeSpec(id="design_section", label=tr("设计这一段的全身动作"), stage="design", by="ai", fn=section_steps.perform,
+                   when=DESIGNING, saves=tr("这段动作的关键帧"), redo=tr("重新设计这一段"), guided=True,
+                   skills=(design_steps.planning.GUIDE,), reads=("sectionJob", "sectionPictures"), writes=("sectionResult",))
+
+
 registry.register(WorkflowDefinition(
     id="motion.standard", domain="motion", target="assetId", delivers=lambda given: given.get("deliver") is not None,
     label=tr("制作动作"), summary=tr("按文字、图片或视频设计动作，或在选中的动作上修改；也能把做好的动作套到角色上检查、入库并导出"),
-    version=2, input_since=2,  # it only checked and exported a finished motion before, on another input
+    version=3, input_since=2, migrate_input=_migrate_input, accepts_checkpoint=lambda version, given: version == 2 and bool(given.get("deliver")),
     options={"context": '{"targetModelId": asset id of the character with bones that the motion is put on; without it the motion is made without one}. '
                         'With a target also {"joints": [names], "span": {"from": seconds, "to": seconds}}: only these joints and this time change'},
-    graphs={"main": GraphSpec(name="main", state=MotionState, entry="design", nodes=NODES, enters=("open_sources", "retarget"), enter=_first)},
+    graphs={"main": GraphSpec(name="main", state=MotionState, entry="design", nodes=NODES, enters=("open_sources", "retarget"), enter=_first),
+            "section": GraphSpec(name="section", state=MotionState, entry="design_section", nodes=(SECTION,),
+                                 parent_node="wait_sections", output=section_steps.output)},
+    inactive_graphs=lambda state: frozenset() if state.get("sections") else frozenset({"section"}),
     stages=(stages.DESIGN, stages.MAKE, stages.LOOK, stages.DELIVER),
     key_stops=frozenset({"confirm", "check", "audit"}), every_stops=frozenset({"confirm", "check", "retarget", "audit", "pack"}),
     needs=(("agentCli", "dialogueModel"),), prepare=prepare, digest=digest))

@@ -88,3 +88,39 @@ def test_legacy_material_merge_is_default(tmp_path: Path, runner: str) -> None:
     meta, gltf = _run(tmp_path, runner, MODEL, bake_ao=False, bake_pbr=False)
     assert meta["preserveParts"] is False
     assert [n["name"] for n in gltf["nodes"] if "mesh" in n] == ["Part_Shared"]
+
+
+@pytest.mark.parametrize("defer", [False, True])
+def test_geometry_for_unwrap_keeps_connected_faces_and_separate_coincident_shells(tmp_path, defer):
+    code = """
+import bpy
+points = [(x, y, 0) for y in range(2) for x in range(3)]
+faces = [(0,1,4,3), (1,2,5,4)]
+mesh = bpy.data.meshes.new("Surfaces")
+mesh.from_pydata(points*2, [], faces + [tuple(i+6 for i in face) for face in faces])
+obj = bpy.data.objects.new("Sheets", mesh)
+bpy.context.scene.collection.objects.link(obj)
+bpy.ops.mesh.primitive_plane_add(size=1, location=(0,0,1))
+mapped = bpy.context.object
+mapped.name = 'Mapped'
+mapped.data.uv_layers.new(name='Second', do_init=True)
+"""
+    kwargs = {"defer_uv": True} if defer else {}
+    _, doc = _run(tmp_path, RUNNERS[0], code, preserve_parts=True, bake_ao=False, bake_pbr=False, **kwargs)
+    attrs = {node["name"]: doc["meshes"][node["mesh"]]["primitives"][0]["attributes"]
+             for node in doc["nodes"] if "mesh" in node}
+    assert {"TEXCOORD_0", "TEXCOORD_1"} <= attrs["Mapped"].keys()
+    sheets = attrs["Sheets"]
+    vertices = doc["accessors"][sheets["POSITION"]]["count"]
+    if not defer:
+        assert "TEXCOORD_0" in sheets and vertices == 16
+        return
+    assert "TEXCOORD_0" not in sheets and "TANGENT" not in sheets and vertices == 12
+    glb, report = tmp_path / "unwrap.glb", tmp_path / "unwrap.json"
+    blender.run(ROOT / "core_daemon/scripts/blender_unwrap.py",
+                [tmp_path / "asset.glb", glb, report, json.dumps({"atlasSize": 128})],
+                cwd=tmp_path, what="unwrap", timeout=150)
+    assert json.loads(report.read_bytes())["unwrap"]["flatIslands"] == 3
+    from core_daemon.workflow.model3d import packed_uv
+
+    assert packed_uv.check(glb, 128, generated=True)["faces"] == 10

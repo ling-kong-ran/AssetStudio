@@ -42,7 +42,7 @@ def scene(monkeypatch):
         middle = False
         reads = staticmethod(lambda frame, only: 1)
 
-    def shot(frame, width, height, *, eye=None, target=None, daylight=0.0, only=None, without=None, counting=False, ruled=False):
+    def shot(frame, width, height, *, eye=None, target=None, daylight=0.0, only=None, without=None, counting=False, ruled=False, coverage=False):
         if counting:
             return png(Scene.reads(frame, only), width, height)
         calls.append(frame)
@@ -74,6 +74,45 @@ def reference(tmp_path, picture, *seconds, film=None):
 
 
 FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1}
+
+
+def test_requested_stills_retain_the_complete_recorded_framing_and_show_independent_detail(tmp_path, scene):
+    scene.middle = True
+    _, _, seen = look(tmp_path, at=[12, 3, 12, 10000])
+    assert [row["frame"] for row in seen["details"]] == [3, 12]
+    for row in seen["details"]:
+        assert row["size"] == [1920, 1080] and row["bounds"] == [480, 270, 1440, 810]
+        with Image.open(row["path"]) as full:
+            assert full.size == (1920, 1080) and full.getpixel((0, 0))[0] == 10
+        views = [(eye, target, size) for frame, eye, target, size in scene.views if frame == row["frame"]]
+        camera, = [(eye, target) for eye, target, size in views if size == (1920, 1080)]
+        assert (*camera, review.WIDE) in views
+    page, = review.detail_sheets(seen["details"])
+    with Image.open(io.BytesIO(page)) as sheet:
+        assert sheet.width > review.WIDE[0] and sheet.getpixel((sheet.width // 4, sheet.height // 2))[0] == 200
+
+
+def test_detail_uses_the_actual_lit_scene_when_coverage_is_empty_and_never_invents_a_closeup(monkeypatch):
+    class Stage:
+        front = {}
+        lit = False
+
+        def film(self, frame, size, **options):
+            assert options["coverage"] and size == review.WIDE
+            return None
+
+        def changed(self, frame, picture, size, **options):
+            delta = np.zeros(size[::-1])
+            if self.lit and not options.get("coverage"):
+                delta[40:50, 50:80] = 200
+            return delta
+
+    monkeypatch.setattr(review, "const", lambda key: 640 * 360)
+    opened = Stage()
+    assert review.detail_frame(opened, 7, "original", None) is None
+    opened.lit = True
+    row = review.detail_frame(opened, 7, "original", lambda name, picture: picture)
+    assert row == {"frame": 7, "path": "original", "bounds": [50, 40, 80, 50], "size": [640, 360]}
 
 
 def test_every_moment_of_a_reference_stands_above_the_same_moment_of_the_effect(tmp_path, scene):
@@ -220,6 +259,38 @@ def test_without_a_reference_video_there_is_nothing_to_compare(tmp_path, scene):
     assert all(Path(row["path"]).is_file() for row in seen["moments"])
 
 
+def test_the_last_beats_and_their_neighbours_are_not_lost_to_the_first_ones():
+    header = {"total": 166, "phases": [{"id": "a", "frames": 50, "repeats": 2, "draws": []},
+                                       {"id": "b", "frames": 66, "repeats": 1, "draws": []}],
+              "markers": {"turn": {"phase": "b", "frame": 55}}}
+    beats = [dict(phase="b", frame=i * 4, shows="an observation") for i in reversed(range(14))]
+    frames = review.key_frames(header, beats, at=[0, 9, 9, 200])
+    assert frames == sorted(set(frames))
+    assert {0, 8, 9, 10, 99, 100, 101, 154, 155, 156, 165, *range(100, 153, 4)} <= set(frames)
+    assert frames[-1] == 165
+    assert frames == review.key_frames(header, list(reversed(beats)), at=[9])
+
+
+def test_a_short_draw_between_other_samples_gets_seen(tmp_path, scene):
+    graph = json.loads((FIXTURES / "area_burst.json").read_text(encoding="utf-8"))["graph"]
+    one = next(layer for layer in graph["layers"] if layer["kind"] == "surface")
+    one.update(start=137, marker=None, length=1)
+    graph["design"]["phases"][0]["frames"] = 300
+    graph["layers"] = [one]
+    scene.shows = staticmethod(lambda frame, *_: 0.25 if frame == 137 else 0)
+    seen = review.capture(compile_design(graph), tmp_path, layers=[one])
+    assert 137 in seen["keyFrames"] and seen["peakFrame"] == 137 and not seen["blocked"]
+
+
+def test_drawn_times_are_photographed_even_after_the_effect_has_ended(tmp_path, scene):
+    _, _, seen = look(tmp_path, at=[7, 8, 999])
+    moments = {round(row["seconds"] * review.FPS): np.asarray(Image.open(row["path"])) for row in seen["moments"]}
+    assert {6, 7, 8, 9, 999} <= moments.keys()
+    assert moments[7].max() == 200 and moments[999].max() == 10
+    assert 999 not in seen["keyFrames"] and seen["keyFrames"][-1] == seen["totalFrames"] - 1
+    assert 999 not in scene.calls
+
+
 def test_a_layer_is_unseen_only_when_neither_night_nor_day_shows_it(tmp_path, scene):
     layers = json.loads((FIXTURES / "area_burst.json").read_text(encoding="utf-8"))["graph"]["layers"]
     drawn = [x["id"] for x in layers if x["kind"] not in ("shake",) and (x.get("look") or {}).get("blend") != "refract"]
@@ -228,10 +299,12 @@ def test_a_layer_is_unseen_only_when_neither_night_nor_day_shows_it(tmp_path, sc
                                0.0 if only == gone or (only == dark and not daylight) else 0.5)
     _, _, seen = look(tmp_path, "area_burst")
     assert [i["layerId"] for i in seen["issues"] if i["code"] == "LAYER_UNSEEN"] == [gone]
+    assert next(row for row in seen["contributions"] if row["layer"] == dark)["status"] == "noChange"
+    assert any(i["layerId"] == dark and i["code"] == "LAYER_NO_CHANGE" for i in seen["issues"])
 
 
 def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
-    compiled, _, _ = look(tmp_path, "travelling_shot")
+    compiled, _, taken = look(tmp_path, "travelling_shot")
     header = compiled.header
     flight = next(p for p in header["phases"] if any(p["travel"]))
     begin = review.starts(header)
@@ -247,7 +320,11 @@ def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
     assert middle and all(0 < np.linalg.norm(seen[f]) < np.linalg.norm(way) for f in middle)
     # The stage without the effect is seen from the same places, or everything would count as a change. Pictures from
     # the side and from above are only looked at.
-    ahead = np.subtract(eye, target)
+    ahead = np.subtract(taken["camera"]["eye"], target)
+    assert np.linalg.norm(ahead) >= np.linalg.norm(np.subtract(eye, target))
+    assert np.cross(ahead, np.subtract(eye, target)) == pytest.approx([0, 0, 0])
+    assert taken["camera"]["target"] == pytest.approx(target)
+    assert all("id" not in p for p in taken["camera"]["phases"])
 
     def places(empty):
         return {tuple(np.round(target, 6)) for frame, eye, target, size in scene.views
@@ -258,6 +335,30 @@ def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
     scene.views.clear()
     look(tmp_path, "shield")
     assert len({target for _, _, target, _ in scene.views if target[0] or target[2]}) == 0, "one that stays is filmed from one place"
+
+
+def test_retake_keeps_the_same_world_route_and_empty_frames_after_the_end(tmp_path, scene):
+    shot, _, _ = look(tmp_path, "shield")
+    total = shot.header["total"]
+    camera = dict(eye=[1, 2, 5], target=[0, 1, 0], phases=[
+        dict(frames=total, repeats=2, travel=[review.FPS, 0, 0])])
+    scene.views.clear()
+    frames = review.retakes(shot, camera, [0, total, total * 2], lambda: None)
+    assert list(frames) == [0, total, total * 2]
+    assert frames[0] != frames[total] == frames[total * 2]
+    assert [(f, at[0]) for f, _, at, _ in scene.views] == [(0, -2 * total), (-1, -total), (-1, 0)]
+
+
+def test_shared_view_contains_both_routes_even_when_their_endpoints_coincide():
+    fixed = dict(eye=[0, 0, 3], target=[0, 0, 0], phases=[])
+    other = dict(eye=[0, 0, 4], target=[0, 0, 0], phases=[
+        dict(frames=5, repeats=2, travel=[3, 0, 0]),
+        dict(frames=15, repeats=1, travel=[-2, 0, 0])])
+    paired = review.common_camera(fixed, [other])
+    assert paired["target"] == fixed["target"] and paired["phases"] == []
+    assert paired["eye"] == pytest.approx([0, 0, 4 + 1 / np.sin(np.deg2rad(stage.FOV / 2))])
+    assert review.common_camera(paired, [other, fixed]) == paired
+    assert review.common_camera(other, [other]) == other
 
 
 def spot(across, up, half, level, extent):

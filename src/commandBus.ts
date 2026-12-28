@@ -490,8 +490,9 @@ export function editDesign(item:SceneItem,command:EditCommand):{graph:VfxGraph;b
       delete textures[name];
     } else {
       if(!isObject(texture)||typeof texture.url!=="string") fail("INVALID",t("贴图需要内嵌的 PNG 图片。"));
-      const {url,prompt,textureId}=texture;
-      textures[name]={url,...(prompt===undefined?{}:{prompt}),...(textureId===undefined?{}:{textureId})};
+      const {url,prompt,textureId,rgba}=texture;
+      if(rgba!==undefined&&typeof rgba!=="boolean") fail("INVALID",t("rgba 需要布尔值"));
+      textures[name]={url,...(prompt===undefined?{}:{prompt}),...(textureId===undefined?{}:{textureId}),...(rgba===undefined?{}:{rgba})};
     }
     const {textures:_old,...rest}=graph;
     return {graph:Object.keys(textures).length?{...rest,textures}:rest,before};
@@ -557,6 +558,8 @@ function replay(state:BusState,ids:string[]) {
 interface ViewState extends Omit<Required<Scene>,"version"|"name"> {
   /** Show sceneTitle({name: sceneName, defaultName: sceneDefaultName}), not sceneName. */
   sceneName:string; sceneDefaultName:DefaultSceneName|null; selectedId:string|null; currentRevision:string; revisions:RevisionInfo[];
+  /** Stable through edits and saves. Opening another scene or creating one changes it. */
+  documentId:string;
   storageError:string|null; canUndo:boolean; canRedo:boolean; editingId:string|null;
   /** The scene of the library this one was opened from or saved as, null before that. */
   stored:{id:string;revision:number}|null;
@@ -630,8 +633,8 @@ export class WorkspaceBus {
       else scene={...scene,actors:scene.actors.map(a=>a.id===this.preview!.id?(this.preview as {kind:"actor";actor:SceneActor}).actor:a)};
     }
     const node=this.state.nodes.get(this.state.head)!;
-    const {version:_version,name:sceneName,defaultName,...parts}=scene, stored=this.state.stored[documentOf(this.state,node.id)];
-    this.view={...parts,sceneName,sceneDefaultName:defaultName??null,currentRevision:node.id,
+    const {version:_version,name:sceneName,defaultName,...parts}=scene, documentId=documentOf(this.state,node.id), stored=this.state.stored[documentId];
+    this.view={...parts,sceneName,sceneDefaultName:defaultName??null,currentRevision:node.id,documentId,
       stored:stored?{id:stored.id,revision:stored.revision}:null,unsaved:stored?stored.head!==node.id:node.type!=="root"&&node.type!=="scene.new",
       revisions:[...this.state.nodes.values()].map(info),storageError:this.error,canUndo:node.parentId!==null,
       canRedo:this.children().length>0,editingId:this.preview?.id??null,skippedRows:this.skipped};

@@ -10,7 +10,8 @@ from typing import Any
 import numpy as np
 
 from ...motion_edit import _CHANNEL_TYPES, _load_glb, _read_accessor
-from ...workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
+from ... import glb_file
+from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from ..glb import Glb
 
 STANDING = ("standing",)  # instead of (speed, loop): the first pose of a clip, for the time before it begins
@@ -102,7 +103,7 @@ def library(raw: bytes, clips: dict[str, tuple[int, tuple]]) -> bytes:
 
     out.doc["animations"] = [clip(index, name, way) for name, (index, way) in clips.items()]
     out.doc["buffers"] = [{"byteLength": len(out.data)}]
-    return write_glb_bytes(_GlbDoc(out.doc, bytes(out.data), True, []))
+    return write_glb_bytes(glb_file.Document(out.doc, bytes(out.data), True, []))
 
 
 def _sampler(source, out: Glb, numbers, sampler: dict[str, Any], path: str, way: tuple, known: dict[Any, int]) -> dict[str, Any]:

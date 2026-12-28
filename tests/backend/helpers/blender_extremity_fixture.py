@@ -99,4 +99,57 @@ def run():
     mesh.free()
 
 
-run()
+def local_refit():
+    """An intact closed field. Keep every face, UV loop and material assignment."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    source = bpy.data.meshes.new("source")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=10, radius=1)
+    bm.to_mesh(source)
+    bm.free()
+    high = bpy.data.objects.new("source", source)
+    low = bpy.data.objects.new("field", source.copy())
+    field = low.data
+    for obj in (high, low):
+        bpy.context.collection.objects.link(obj)
+        obj.matrix_world = (Matrix.Translation((1.8, -.5, .2)) @ Matrix.Rotation(.67, 4, 'Z')
+                            @ Matrix.Diagonal((.7, .8, .6, 1)))
+    for v in field.vertices:
+        v.co *= 1.012
+    uv = field.uv_layers.new()
+    for i, loop in enumerate(uv.data):
+        loop.uv = ((i*3 % 11)/11, (i*5 % 13)/13)
+    for name in ("opaque", "coated"):
+        field.materials.append(bpy.data.materials.new(name))
+    for p in field.polygons:
+        p.material_index = p.index % 2
+    # Two opposite field corners collapse into the same position, despite all their edges being nonzero.
+    corners = next(p.vertices[:] for p in field.polygons if len(p.vertices) == 4)
+    a, b = (field.vertices[i] for i in corners[::2])
+    a.co = b.co = (a.co + b.co) / 2
+    field.update()
+    def ids():
+        return ([(p.vertices[:], p.material_index) for p in field.polygons],
+                [tuple(loop.uv) for loop in field.uv_layers.active.data])
+    def local_points():
+        return [v.co[:] for v in field.vertices]
+    def fail(bm, *args, **kwargs):
+        for v in bm.verts:
+            v.co = (0., 0., 0.)
+    before, coords = ids(), local_points()
+    with patch.object(repair, "_fit_samples", fail):
+        rejected = repair.repair_eroded_extremities(low, high, target_budget=len(field.polygons))
+    assert coords == local_points() and ids() == before
+    result = repair.repair_eroded_extremities(low, high, target_budget=len(field.polygons))
+    assert ids() == before
+    with repair._owned(repair._world_mesh(low)) as final:
+        print('ASTUDIO_RESULT ' + json.dumps(dict(
+            rejected=rejected, result=result, degenerate=sum(f.calc_area() == 0 for f in final.faces),
+            nonmanifold=sum(not e.is_manifold for e in final.edges),
+            crossings=len(repair._triangle_crossings(final)))))
+
+
+if sys.argv[-1] == "local":
+    local_refit()
+else:
+    run()

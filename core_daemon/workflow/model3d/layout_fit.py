@@ -77,6 +77,10 @@ def _observations(camera, places, px):
     return rows, (np.average(residual, weights=area), np.median(delta), np.median(scale))
 
 
+_GAP_AREA = .015     # opening area as a fraction of foreground area
+_GAP_OCCUPIED = .65  # projection coverage of the opening
+
+
 class Observation:
     """Reusable foreground and holes, at the same framing for every proposal."""
 
@@ -86,8 +90,22 @@ class Observation:
         self.w, self.h = self.size
         self.mask = cv2.resize(mask.astype(np.uint8), tuple(self.size), interpolation=cv2.INTER_NEAREST).astype(bool)
         self.voids = _region(self.mask)
+        _, self.labels, self.regions, _ = cv2.connectedComponentsWithStats(self.voids.astype(np.uint8))
+        self._indices = self.labels[self.voids] - 1
+        self._areas = self.regions[1:, cv2.CC_STAT_AREA]
+        self._cutoff = _GAP_AREA * self.mask.sum()
+        self._large = self._areas > self._cutoff
         self.target = _boundary(self.mask)
         self.tree = cKDTree(self.target)
+
+    def coverage(self, surface):
+        """Do not let one visible opening hide the disappearance of another."""
+        if not len(self._indices):
+            return {"voidCovered": 0., "worstOpening": 0.}
+        inside = surface[self.voids]
+        covered = np.bincount(self._indices[inside], minlength=len(self._areas))
+        worst = (covered[self._large] / self._areas[self._large]).max(initial=0.)
+        return {"voidCovered": float(inside.mean()), "worstOpening": float(worst)}
 
     def measure(self, camera, places, px=None):
         if px is None:
@@ -100,12 +118,12 @@ class Observation:
         inside = cKDTree(edge).query(self.target)[0]
         rows, (residual, shift, scale) = _observations(camera, places, px)
         iou = (sil & self.mask).sum() / (sil | self.mask).sum()
-        gap = (sil & self.voids).sum() / max(1, self.voids.sum())
+        gaps = self.coverage(sil)
         distance = (out.mean() + inside.mean()) / (2 * max(self.size))
         clipped = np.maximum(-px, px - 1.).max(initial=0.)
-        loss = 1. - iou + 1.8 * distance + .46 * residual + .10 * gap + 2.0 * clipped
+        loss = 1. - iou + 1.8 * distance + .46 * residual + .10 * gaps["voidCovered"] + 2.0 * clipped
         values = dict(loss=loss, iou=iou, boundary=distance, landmarks=residual, medianShift=shift,
-                      medianLogScale=scale, voidCovered=gap, clipping=clipped)
+                      medianLogScale=scale, **gaps, clipping=clipped)
         return {k: round(float(v), 6) for k, v in values.items()}, rows, edge
 
 
@@ -115,6 +133,7 @@ def better(after, before):
             and after["boundary"] <= before["boundary"] + .0003
             and after["landmarks"] <= before["landmarks"] + .0001
             and after["voidCovered"] <= before["voidCovered"]
+            and after["worstOpening"] <= before["worstOpening"]
             and after["clipping"] <= before["clipping"] + .0001)
 
 
@@ -497,8 +516,7 @@ def _refresh(mask, places, camera, original):
     best = measure(camera)
     other = []
     for view in original.get("candidates") or []:
-        if (bo._angle_gap(view["azimuthDeg"], camera["azimuthDeg"]) <= bo.THRESHOLDS["AZIMUTH_DISTINCT_DEG"]
-                and abs(view["elevationDeg"] - camera["elevationDeg"]) <= 8.):
+        if not bo.distinct_direction(view, camera):
             continue
         alt = measure(view)
         if alt["score"] > best["score"] + bo.THRESHOLDS["AMBIGUOUS_GAP"]:
@@ -509,6 +527,28 @@ def _refresh(mask, places, camera, original):
 
 
 _OUTLINE_FAILURE = "The whole foreground silhouette failed the minimum overlap."
+_VOID_FAILURE = "The layout fills a large negative space between visible members."
+
+
+def gap_blocked(obs, metrics):
+    return len(obs._indices) > obs._cutoff and max(metrics["voidCovered"], metrics["worstOpening"]) > _GAP_OCCUPIED
+
+
+def openings(obs, *, polygons=None, surface=None):
+    """An enclosing box is evidence about a single connected opening, never about a collection of separate gaps."""
+    result = []
+    for i, region in enumerate(obs.regions[1:], 1):
+        x, y, w, h, area = map(int, region)
+        low = np.array([x, y]) / obs.size
+        high = np.array([x + w - 1, y + h - 1]) / obs.size
+        entry = {"bounds": [*low.tolist(), *high.tolist()], "pixels": area}
+        if polygons is not None:
+            entry["enclosed"] = any(np.all(low >= xy.min(0)) and np.all(high <= xy.max(0)) for xy in polygons)
+        if surface is not None:
+            window = np.s_[y:y+h, x:x+w]
+            entry["covered"] = float(np.count_nonzero(surface[window] & (obs.labels[window] == i)) / area)
+        result.append(entry)
+    return result
 
 
 def _blockers(parts, length, camera, metrics, obs):
@@ -519,13 +559,12 @@ def _blockers(parts, length, camera, metrics, obs):
         obs.mask[[0, -1]].any() or obs.mask[:, [0, -1]].any()
     ):
         issues.append("Extremities extend beyond the full reference frame.")
-    if obs.voids.sum() > .015 * obs.mask.sum() and metrics["voidCovered"] > .65:
+    if gap_blocked(obs, metrics):
         # A solid envelope cannot describe an internal cutout. Require a
         # layout change only for spaces between multiple independent parts.
-        holes = _boundary(obs.voids) / obs.size
         polygons = bo.project_boxes(camera, bo.placements_of({"components": parts}))
-        if not any(np.all(holes >= xy.min(0)) and np.all(holes <= xy.max(0)) for xy in polygons):
-            issues.append("The layout fills a large negative space between visible members.")
+        if any(not row["enclosed"] for row in openings(obs, polygons=polygons)):
+            issues.append(_VOID_FAILURE)
     return issues
 
 

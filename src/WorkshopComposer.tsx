@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import { Loader2, Paperclip, Send, X } from "lucide-react";
+import { Box, Loader2, Paperclip, Send, X } from "lucide-react";
 import { AttachmentChip } from "./AttachmentChip";
 import { extractFilesFromTransfer, hasDraggedFiles, toAttachmentPayloads } from "./agentAttachments";
 import { useT } from "./i18n";
-import { CheckRow } from "./shell/Plate";
-import { STANDARD_VFX, chosenWorkflow, useWorkflowChoice } from "./workflow/definitions";
+import { FieldControl } from "./workflow/AskedFields";
+import { wrongWith } from "./workflow/fields";
+import { chosenWorkflow, useWorkflowChoice } from "./workflow/definitions";
 import Marks, { type Mark, type MarkedThing, type MarkItem } from "./workflow/Marks";
 import QuickMenu, { type QuickGroup } from "./workflow/QuickMenu";
 import { startStudioRun } from "./workflow/start";
@@ -75,7 +76,6 @@ export function WorkshopComposer({
   const t = useT();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
-  const [assembly, setAssembly] = useState(false);
   const [drag, setDrag] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -92,10 +92,13 @@ export function WorkshopComposer({
   const form = answers ? null : paid;
   const takeFiles = (picked: File[]) => { if (form) form.files.take(picked); else void files.addFiles(picked); };
   const makesNew = !answers && !mark.on;
-  const inParts = workflow.chosen === STANDARD_VFX && makesNew;
   const shownPlaceholder = answers ? t("写下这个结果要怎么改…") : makesNew && placeholderNew ? placeholderNew : placeholder;
   const filesStay = answers && files.attachments.length > 0;
-  const canSubmit = !disabled && !waits && !starting && !files.uploading && (answers
+  const models = { id: "modelIds", type: "model-asset", label: t("模型"), many: true };
+  const canChooseModels = workshop === "vfx" && makesNew;
+  const modelError = !files.models.length ? "" : !canChooseModels ? t("选中的模型只能用于新建特效，请移除模型或切换到新建")
+    : wrongWith(models, files.models) || (new Set(files.models).size < files.models.length ? t("同一模型只需选择一次") : "");
+  const canSubmit = !modelError && !disabled && !waits && !starting && !files.uploading && (answers
     ? answering.ready(prompt) && !answering.busy && !filesStay
     : Boolean(prompt.trim()) || files.attachments.length > 0);
 
@@ -109,10 +112,10 @@ export function WorkshopComposer({
     await startStudioRun(chosen, {
       prompt: text,
       attachments,
-      ...(chosen === STANDARD_VFX && !mark.on && assembly ? { assembly: "plan" } : {}),
+      ...(files.models.length ? { modelIds: files.models } : {}),
       ...(Object.keys(about).length > 0 ? { context: about } : {}),
-    }, (text || attachments[0].name).slice(0, 40));
-    files.sent(text, attachments);
+    }, text || attachments[0].name);
+    files.sent(text, attachments, null, files.models);
   };
 
   const submit = async () => {
@@ -171,6 +174,17 @@ export function WorkshopComposer({
           <button type="button" className="ibtn" aria-label={t("关闭提示")} onClick={() => setStartError("")}><X className="i sm" /></button>
         </div>
       )}
+      {!form && files.models.length > 0 && (
+        <div className="vfx-models">
+          <div className="vfx-models-heading">
+            <Box className="i sm" aria-hidden="true" />
+            <span className="fill">{t("直接使用所选模型，无需重新建模")}</span>
+            <button type="button" className="btn btn-quiet" disabled={starting} onClick={() => files.setModels([])}>{t("清空")}</button>
+          </div>
+          <FieldControl field={models} value={files.models} onChange={files.setModels} disabled={disabled || starting} />
+          {modelError && <span className="wf-field-said" role="status">{modelError}</span>}
+        </div>
+      )}
       {!form && hasAttachments && (
         <div className="wa-attach-tray">
           {files.attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={() => files.remove(att.id)} />)}
@@ -220,6 +234,12 @@ export function WorkshopComposer({
           >
             {files.uploading ? <Loader2 className="i spin" /> : <Paperclip className="i" />}
           </button>
+          {canChooseModels && !files.models.length && (
+            <button type="button" className="ibtn" title={t("从素材库选模型")} aria-label={t("从素材库选模型")}
+              disabled={disabled || starting} onClick={() => files.setModels([null])}>
+              <Box className="i" />
+            </button>
+          )}
           <QuickMenu groups={menuGroups} title={menuTitle} disabled={disabled || starting} onPick={(text) => { onPrompt(text); inputRef.current?.focus(); }} />
 
           <label className="input fill">
@@ -240,11 +260,6 @@ export function WorkshopComposer({
             />
           </label>
 
-          {inParts && (
-            <div className="composer-views" title={t("分组件设计（会增加模型调用）")}>
-              <CheckRow checked={assembly} onChange={setAssembly} disabled={disabled || starting}>{t("分组件设计（会增加模型调用）")}</CheckRow>
-            </div>
-          )}
           {!answers && <WorkflowPicker choice={workflow} disabled={disabled || starting} />}
           <button type="submit" className="btn btn-primary has-icon" disabled={!canSubmit}>
             {starting ? <Loader2 className="i spin" aria-hidden="true"/> : <Send className="i" />}

@@ -4,6 +4,7 @@ model that designs, the reading of videos and the drawing of the body are fakes.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import time
 
@@ -109,7 +110,7 @@ def test_each_kind_of_run_shows_its_own_steps_of_the_one_graph():
     assert shown == {"new": ["design", "preview", "confirm", "deliver"], "change": ["open_sources", "design", "preview", "confirm", "deliver"],
                      "deliver": ["retarget", "audit", "pack", "export"]}
     # What only an answer leads to is announced to nobody.
-    assert {spec.id for spec in main.nodes if not spec.when} == {"make", "check", "fix"}
+    assert {spec.id for spec in main.nodes if not spec.when} == {"make", "check", "fix", "wait_sections"}
 
 
 def test_bad_input_is_refused_before_anything_starts(store, model):
@@ -151,6 +152,8 @@ def test_a_person_sees_it_move_and_can_send_it_back(runtime, store, model):
     # What a person asked for is not looked at again when nothing is measured as wrong.
     assert len(model.questions) == 4 and model.task(2)["change"] == "lean further" and model.task(2)["currentDesign"] == leaning()
     assert model.task(3)["change"] == "- moments: less" and model.task(3)["currentDesign"] == leaning(20)
+    assert "lean further" in model.task(3)["request"] and "moments: less" not in model.task(3)["request"]
+    assert "moments: less" in make.of_asset(store, delivered(store, run)["id"])["goal"]
 
 
 @pytest.mark.parametrize("rounds", [1, 3])
@@ -187,11 +190,114 @@ def test_a_character_gets_the_motion_itself(runtime, store, model):
     record = delivered(store, run)
     assert record["category"] == "character_anim" and record["skeletonStandard"] == "assetstudio_mannequin"
     assert make.of_asset(store, record["id"])["modelId"] == body["id"] and record["name"].startswith("hero_")
+    shown = state_of(runtime, run)["preview"]
+    assert shown["surface"] and all("CURRENT TARGET" in label for label in marks(model.task(1)))
+    assert shown["reviewed"] == hashlib.sha256(store.read_asset_bytes(record["id"])).hexdigest()
+    assert shown["clip"]["count"] == 25 and shown["clip"]["fps"] == FPS
+    assert (store.root / "workflow_runs" / run["run_id"] / shown["clip"]["src"]).read_bytes().startswith(bytes.fromhex("1a45dfa3"))
     # A change stays on the character and goes on from the design.
     model.answers = [leaning(3)]
     run, _ = drive(runtime, "motion.standard", {"prompt": "less", "context": {"assetId": record["id"]}})
     again = delivered(store, run)
     assert again["category"] == "character_anim" and make.of_asset(store, again["id"])["design"] == leaning(3)
+    state = state_of(runtime, run)
+    assert state["preview"]["reviewed"] == hashlib.sha256(store.read_asset_bytes(again["id"])).hexdigest()
+    assert state["given"]["surface"] and state["given"]["clip"] == state["previousClip"]
+    assert state["preview"]["clip"]["version"] == state["previousClip"]["version"] + 1
+
+
+def test_a_frame_note_alone_sends_the_exact_frame_back_and_keeps_the_previous_clock(runtime, store, model):
+    model.answers = [leaning(), planning.KEEP, leaning(12)]
+    notes = [{"frame": 17, "note": "look back here"}]
+    decisions = iter([{"action": "revise", "formValues": {"frameNotes": notes}}, {"action": "approve"}])
+    run, asked = drive(runtime, "motion.standard", {"prompt": "lean"}, lambda _: next(decisions), mode="key")
+    assert make.of_asset(store, delivered(store, run)["id"])["design"] == leaning(12)
+    first, second = [question["data"] for question in asked]
+    assert first["clip"]["count"] == second["clip"]["count"] == 25
+    assert second["clip"]["version"] == 2 and second["previousClip"] == first["clip"] and second["frameNotes"] == notes
+    assert model.task(2)["change"] == "Frame 17 at 0.567 s: look back here"
+    assert any("video frame 17 at 0.567 s" in label for label in marks(model.task(2)))
+    assert not list((store.root / "workflow_runs" / run["run_id"]).rglob("*.glb"))
+
+
+@pytest.mark.parametrize("case", ["full", "unmet", "caution", "crossing", "video_only", "revise"])
+def test_a_single_target_review_needs_the_movie_stills_and_constraints(store, monkeypatch, case):
+    from types import SimpleNamespace
+    from _workflow_model3d_helpers import run_context
+
+    model = store.import_bytes(MANNEQUIN.read_bytes(), "body.glb", source="local", skeleton_standard="assetstudio_mannequin")
+    types = {"video/mp4"} if case == "video_only" else {"video/mp4", "image/png"}
+    monkeypatch.setattr(ai, "media_types", lambda *_args, **_kwargs: types)
+    monkeypatch.setattr(ai, "media_identity", lambda *_args, **_kwargs: "channel")
+    requests = []
+
+    def ask(_ctx, instruction, check, **options):
+        requests.append((instruction, options["files"]))
+        answer = {"decision": "accept", "observation": "moved", "start": 0., "end": 0.4, "correction": ""}
+        if case == "revise":
+            answer.update(decision="revise", correction="adjust contact")
+        return SimpleNamespace(value=check(answer), by=ai.Helper("channel", "id", "label", "model"))
+
+    monkeypatch.setattr(ai, "ask", ask)
+    if case == "caution":
+        solve = make.checked
+
+        def measured(*args):
+            solved, issues = solve(*args)
+            return solved, [*issues, steps.measure.Finding("rightHand", 0.2, 0.4, "review the arc", False)]
+
+        monkeypatch.setattr(make, "checked", measured)
+    clear = {"seconds": 0.6, "loop": False, "beats": [{"t": 0, "name": "hold", "shows": "raised hands"}],
+             "leftHand": [{"t": 0, "in": "world", "at": [0.47, 1.1, 0.35]}],
+             "rightHand": [{"t": 0, "in": "world", "at": [-0.47, 1.1, 0.35]}]}
+    state = {"prompt": "move", "modelId": model["id"], "motion": {"name": "A"}, "plan": {"goal": "move and stop"},
+             "design": {"unmet": REACHING, "crossing": leaning()}.get(case, clear), "looked": False}
+    with run_context(store) as ctx:
+        state.update(steps.preview(state))
+        (question, files), = requests
+        assert "move and stop" in question and '"currentDesign"' in question and '"solverProblems"' in question
+        assert "preview.mp4" in files and state["preview"]["surface"]
+        if case == "video_only":
+            assert len(files) == 1
+        else:
+            stills = designing.shown(steps._moments(state["preview"]))
+            assert "CURRENT TARGET" in question and stills.files and files.items() >= stills.files.items()
+        if case == "full":
+            assert not state["goto"]
+            retry = steps.apply_confirm(state, {"action": "review"})
+            assert retry["goto"] == "design" and retry["automaticReview"]
+        else:
+            assert state["goto"] == "design" and state["automaticReview"]
+            if case == "unmet":
+                assert '"unmet":true' in question
+                state["rounds"] = ctx.policy()["maxRework"]
+                assert steps.review_confirm(state)["personOnly"]
+            if case == "caution":
+                assert "review the arc" in question and '"unmet":false' in question
+                assert any("video frame 9 " in picture.label for picture in steps._pictures(state))
+            if case == "crossing":
+                assert state["preview"]["crossings"]
+            if case == "revise":
+                assert any("adjust contact" in issue["what"] for issue in state["preview"]["issues"])
+
+
+def test_unreviewed_motion_or_replaced_movie_is_not_accepted(store, tmp_path):
+    from types import SimpleNamespace
+    from core_daemon.workflow.motion_steps import screen
+
+    design = leaning()
+    solved, _ = make.checked(design, {}, store)
+    shown = make.build(store, design, {}, solved=solved, name="move")
+    with pytest.raises(Problem, match="审片"):
+        make.save(store, design, {}, solved=solved, name="renamed", category="combat", reviewed=shown.sha256)
+    assert not store.list_assets()
+    screen_file = tmp_path / "movement.webm"
+    screen_file.write_bytes(b"changed")
+    preview = {"clip": {"src": screen_file.name, "count": 25, "fps": FPS}, "screenSha256": hashlib.sha256(b"approved").hexdigest()}
+    with pytest.raises(Problem, match="审片"):
+        screen.verify(SimpleNamespace(run_dir=tmp_path), preview)
+    with pytest.raises(Problem, match="frame"):
+        screen.notes({"action": "revise", "formValues": {"frameNotes": [{"frame": 25, "note": "late"}]}}, {"preview": preview})
 
 
 # ------------------------------------------------------------------------------------------------------- a change
@@ -206,6 +312,10 @@ def test_a_designed_motion_is_changed_in_its_design(runtime, store, model):
     assert task["change"] == "lean much further" and "0.2" in task["about"]
     kept = make.of_asset(store, record["id"])
     assert kept["design"] == leaning(30) and kept["title"] == "A title" and kept["prompt"] == "stand and lean"
+    assert "lean much further" in model.task(1)["request"] == kept["goal"]
+    model.answers, model.questions = [leaning(20)], []
+    drive(runtime, "motion.standard", {"prompt": "back a little", "context": {"assetId": record["id"]}})
+    assert model.task(0)["request"] == kept["goal"] and model.task(0)["change"] == "back a little"
 
 
 def test_a_recorded_motion_is_the_clip_its_change_starts_from(runtime, store, model):
@@ -304,7 +414,8 @@ def test_what_went_further_than_the_mark_is_looked_at_as_a_whole_and_ends_with_t
     turned, _ = moved(store, before, delivered(store, run)["id"])
     assert {"Head", "Spine2"} <= turned and len(said(run)) == 1 and "The person marked" not in model.questions[1]
     # What a person asks for next is held to the mark again, and then nothing beside it has changed.
-    model.answers, answers = [further, planning.KEEP, less], iter([{"action": "revise", "note": "less"}, {"action": "approve"}])
+    # A person's note can be the same text as the internal review instruction. The action still re-applies the mark.
+    model.answers, answers = [further, planning.KEEP, less], iter([{"action": "revise", "note": steps.LOOK}, {"action": "approve"}])
     run, asked = drive(runtime, "motion.standard", given, lambda _: next(answers), mode="key")
     turned, _ = moved(store, before, delivered(store, run)["id"])
     assert turned and turned <= {"Neck", "Head"} and not said(run)

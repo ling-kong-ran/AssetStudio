@@ -813,13 +813,16 @@ def _overlay(rm: np.ndarray, om: np.ndarray) -> np.ndarray:
     return img
 
 
-def _compose_sheet(rows: list[tuple[str, np.ndarray, np.ndarray, np.ndarray, str]], out_path: Path, tile: int = 384) -> None:
-    sheet = Image.new("RGB", (tile * 3, tile * len(rows) + 4), (18, 20, 26))
+def _compose_sheet(rows: list[tuple], out_path: Path, tile: int = 384) -> None:
+    columns = len(rows[0]) - 2 if rows else 0
+    if columns <= 0 or any(len(row) != columns + 2 for row in rows):
+        raise ValueError("Each comparison row must have a label, one image per column and a caption.")
+    sheet = Image.new("RGB", (tile * columns, tile * len(rows) + 4), (18, 20, 26))
     draw = ImageDraw.Draw(sheet)
-    for i, (label, a, b, c, caption) in enumerate(rows):
-        for j, arr in enumerate((a, b, c)):
+    for i, (label, *pictures, caption) in enumerate(rows):
+        for j, arr in enumerate(pictures):
             sheet.paste(Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).resize((tile, tile), Image.LANCZOS), (j * tile, i * tile))
-        draw.rectangle((0, i * tile, tile * 3, i * tile + 18), fill=(18, 20, 26))
+        draw.rectangle((0, i * tile, tile * columns, i * tile + 18), fill=(18, 20, 26))
         draw.text((6, i * tile + 3), f"{label}: {caption}", fill=(255, 220, 120))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path, compress_level=1)

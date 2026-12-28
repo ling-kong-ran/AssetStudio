@@ -41,18 +41,25 @@ def leg_length(side: str) -> float:
     return _bone(names["LowerLeg"])[0] + _bone(names["Foot"])[0]
 
 
-def _bend(root, target, upper, lower, toward, give):
-    """Two bones from `root` to `target`, bent `toward` a direction: the middle joint, the end, and the metres that are
-    missing. The last bit of the way is slowed down (`give`), or a limb that gets straight would snap."""
+def bend_offset(way, toward, near, upper, lower):
+    """From shoulder/hip to elbow/knee, given a reachable distance, unit direction and bend plane."""
+    along = (upper ** 2 + near ** 2 - lower ** 2) / (2 * near)
+    out = np.sqrt(np.maximum(upper ** 2 - along ** 2, 0))
+    return way * along + across(toward, way) * out
+
+
+def _bend(root, target, upper, lower, toward, give, rest):
+    """The middle and end of two bones from `root` to `target`, bent `toward` a direction. The last bit
+    of the way is slowed down (`give`), or a limb that gets straight would snap."""
     way = target - root
     far = np.linalg.norm(way, axis=1, keepdims=True)
-    way, whole = unit(way), upper + lower
+    # At a fully folded target the line has no direction. Keep the rest axis in the parent's frame so
+    # the bones retain their lengths and the distance to this unreachable point can still be measured.
+    way, whole = unit(np.where(far > 1e-9, way, rest)), upper + lower
     soft, hard = whole * give, whole * 0.9995
     near = np.where(far > soft, soft + (hard - soft) * (1 - np.exp(-np.maximum(far - soft, 0) / (hard - soft))),
                     np.maximum(far, abs(upper - lower) + 0.02))
-    along = (upper ** 2 + near ** 2 - lower ** 2) / (2 * near)
-    out = np.sqrt(np.maximum(upper ** 2 - along ** 2, 0))
-    return root + way * along + across(toward, way) * out, root + way * near, np.maximum(far - hard, 0)[:, 0]
+    return root + bend_offset(way, toward, near, upper, lower), root + way * near
 
 
 # ---------------------------------------------------------------- arms
@@ -74,17 +81,35 @@ def _elbow(side, chest, way, swivel):
     return rot(about(way, s * swivel), rot(chest, rot(between(ahead, rot(inv(chest), way)), down)))
 
 
-def _hand(fore, easy, thumb, fingers):
+def _steady(direction, alignment):
+    """As two axes become parallel, a projected direction loses leverage. Share that fraction
+    of the free rotation with adjacent frames, retaining the original endpoints."""
+    out = direction.copy()
+    out[1:-1] += alignment[1:-1] ** 2 * (direction[:-2] + direction[2:]) / 2
+    # Opposing neighbours can cancel the centre exactly. Its own axis is still defined.
+    return np.where(np.linalg.norm(out, axis=1, keepdims=True) > 1e-9, out, direction)
+
+
+def _hand(fore, easy, thumb, fingers, palm_offset):
     """Directions of fingers and thumb, and the degrees the hand stays off the wanted ones because no wrist bends that far.
     Without a wanted direction of the fingers they follow the forearm as well as the thumb lets them."""
     up = unit(thumb(easy))
     along = np.abs(dot(fore, up))
-    # A thumb that points along the forearm leaves no nearest direction for the fingers: there they turn with the thumb.
-    level = across(fore, up) + curves.rise((along - 0.6) / 0.35) * (rot(between(easy, up), fore) - across(fore, up))
-    ahead = across(fingers(unit(level)), up)
+    # When the thumb points along the forearm, projecting the forearm alone can flip the fingers on
+    # each iteration as the wrist passes the thumb axis. Gradually project the longer elbow-to-grip
+    # line instead. Only if that too is parallel is its direction in the palm plane undefined.
+    guide = fore + curves.rise(along) * palm_offset
+    level = np.where(np.linalg.norm(np.cross(guide, up), axis=1, keepdims=True) > 1e-9,
+                     across(guide, up), rot(between(easy, up), fore))
+    # Only the free direction is smoothed. Explicit finger keys still supply their own values.
+    ahead = across(fingers(across(_steady(level, along), up)), up)
     bent = between_degrees(ahead, fore)
     off = np.where(bent > WRIST, bent - WRIST - 15 * (1 - np.exp(-np.maximum(bent - WRIST, 0) / 15)), 0)
-    back = about(unit(np.cross(ahead, fore)), off)
+    axis = np.cross(ahead, fore)
+    # If the fingers point straight back along the forearm, use the hand's own normal.
+    # A zero rotation axis would leave that impossible pose in place despite reporting a limit.
+    axis = np.where(np.linalg.norm(axis, axis=1, keepdims=True) > 1e-9, axis, np.cross(ahead, up))
+    back = about(unit(axis), off)
     return rot(back, ahead), rot(back, up), off
 
 
@@ -97,23 +122,37 @@ def arm(side, chest, chest_at, grip, swivel, thumb, fingers):
     lower, rest_lower = _bone(names["Hand"])
     base = chest_at + rot(chest, STEP[names["Shoulder"]])
     wrist, shoulder = grip, base + rot(chest, STEP[names["UpperArm"]])
-    for _ in range(5):  # the hand turns with the forearm and the wrist moves with the hand; this settles below 1 mm
+    for iteration in range(8):
         way = wrist - shoulder
         collar = _collar(side, chest, unit(way), np.linalg.norm(way, axis=1) / (upper + lower))
         shoulder = base + rot(collar, STEP[names["UpperArm"]])
         out = _elbow(side, chest, unit(wrist - shoulder), swivel)
-        elbow, end, short = _bend(shoulder, wrist, upper, lower, out, 0.96)
+        elbow, end = _bend(shoulder, wrist, upper, lower, out, 0.96, rot(collar, rest_upper))
         above, fore = unit(elbow - shoulder), unit(end - elbow)
         easy = across(-out, fore)
-        ahead, up, off = _hand(fore, easy, thumb, fingers)
-        wrist = grip - ahead * PALM[0] + np.cross(up, ahead) * (s * PALM[1])
-    # The forearm turns with the hand, but not all of the way: the skin at the wrist takes the rest.
-    level = across(up, fore)
-    twist = np.degrees(np.arctan2(dot(np.cross(easy, level), fore)[:, 0], dot(easy, level)[:, 0]))
+        ahead, up, off = _hand(fore, easy, thumb, fingers, (grip - end) / lower)
+        wanted = grip - ahead * PALM[0] + np.cross(up, ahead) * (s * PALM[1])
+        # After the hand and collar have both moved, damp the coupled iteration. In a folded arm
+        # a small change at the wrist can otherwise send the next estimate to the opposite side.
+        wrist = wanted if iteration < 2 else (wrist + wanted) / 2
+    # The palm offset is identical at the solved and requested wrists. Their distance includes
+    # incomplete convergence and both ends of the reachable interval, even at full flexion.
+    short = np.linalg.norm(end - wanted, axis=1)
+    # Leave part of the twist at the wrist. Scaling the signed angle itself
+    # would make the forearm snap back whenever the hand passed ±180°.
+    # A sine remainder keeps the same 60% response to small turns and is
+    # continuous over any number of turns, including across a loop seam.
+    # Undo wrist flexion before reading the twist. A thumb along the forearm by itself
+    # carries no roll information, but the hand's two axes do.
+    level = rot(between(ahead, fore), up)
+    sine = dot(np.cross(easy, level), fore)[:, 0]
+    twist = np.arctan2(sine, dot(easy, level)[:, 0])
+    roll = np.degrees(twist - .4 * sine)
+    rolled = _steady(rot(about(fore, roll), easy), dot(fore, up))
     return {
         names["Shoulder"]: collar,
         names["UpperArm"]: mul(frame(above, across(out, above)), inv(frame(rest_upper, -Z))),
-        names["LowerArm"]: mul(frame(fore, rot(about(fore, 0.6 * twist), easy)), inv(frame(rest_lower, Z))),
+        names["LowerArm"]: mul(frame(fore, rolled), inv(frame(rest_lower, Z))),
         names["Hand"]: mul(frame(ahead, up), inv(frame(X * s, Z))),
     }, short, off
 
@@ -141,7 +180,8 @@ def leg(side, hips, hips_at, ankle, foot, toe, knee, kept=None):
         thigh, shin, weight = kept
         stretched = np.linalg.norm(rot(thigh, STEP[names["LowerLeg"]]) + rot(shin, STEP[names["Foot"]]), axis=1) / (upper + lower)
         give = np.clip(np.where(weight > 0.999, stretched, 0), give, 0.9994)[:, None]
-    middle, end, short = _bend(root, ankle, upper, lower, knee, give)
+    middle, end = _bend(root, ankle, upper, lower, knee, give, rot(hips, rest_upper))
+    short = np.linalg.norm(end - ankle, axis=1)
     thigh, shin = unit(middle - root), unit(end - middle)
     front = across(knee, unit(end - root))
     turns = [mul(frame(way, across(front, way)), inv(frame(rest, Z))) for way, rest in ((thigh, rest_upper), (shin, rest_lower))]

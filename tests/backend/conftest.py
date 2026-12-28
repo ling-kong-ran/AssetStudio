@@ -51,7 +51,7 @@ except ImportError:
 
 @pytest.fixture(scope="session")
 def page_browser():
-    """Skips where the pages of the app cannot be drawn: no Edge or Chrome, or no Node to build them."""
+    """Skips where the pages of the app cannot be drawn: no standalone Chromium, or no Node to build them."""
     from core_daemon import headless, installed_browser
     from core_daemon.store import Problem
 

@@ -10,10 +10,11 @@ from PIL import Image, ImageDraw
 
 from ..workflow import procs
 from .limbs import FINGERS
-from .rig import FPS, Motion, X, Y, Z, rot, unit
+from .rig import FPS, Motion, X, Y, Z, frame_index, rot, unit
 
 BODY, LEFT, RIGHT, ROD = (0.80, 0.78, 0.74), (0.36, 0.60, 0.95), (0.98, 0.60, 0.25), (0.35, 0.85, 0.45)
-VIEWS = {"front": (-X, Y, Z), "side": (Z, Y, -X), "angle": (unit(-X * 0.8 + Z * 0.6), Y, unit(Z * 0.8 + X * 0.6))}  # right, up and towards the viewer
+# As on the 3D stage, camera right × up points towards the viewer. Reversing right mirrors every gesture.
+VIEWS = {"front": (X, Y, Z), "side": (Z, Y, -X), "angle": (unit(X * 0.8 - Z * 0.6), Y, unit(Z * 0.8 + X * 0.6))}
 LIGHT = unit(np.array([-0.4, 0.75, 0.55]))  # right, up, towards the viewer
 BACK, GRID, AXIS = (30, 33, 40), (52, 57, 68), (110, 118, 135)
 
@@ -57,6 +58,20 @@ def balls(motion: Motion, frame: int, rods=()) -> tuple[np.ndarray, np.ndarray, 
     return np.concatenate(centres), np.concatenate(radii), np.concatenate(colours)
 
 
+def grid(wide, high, left, bottom, scale, fine=1):
+    """A fixed world grid behind either a skeleton or the actual deformed surface."""
+    canvas = Image.new("RGB", (wide, high), BACK)
+    draw = ImageDraw.Draw(canvas)
+    # When successive lines are closer than one pixel, only the origin is readable.
+    for step in range(int(np.floor(left * 2)), int(np.ceil((left + wide / scale) * 2)) + 1) if scale >= 2 else (0,):
+        x = (step / 2 - left) * scale
+        draw.line([(x, 0), (x, high)], fill=AXIS if step == 0 else GRID, width=fine)
+    for step in range(int(np.floor(bottom * 2)), int(np.ceil((bottom + high / scale) * 2)) + 1) if scale >= 2 else (0,):
+        y = high - (step / 2 - bottom) * scale
+        draw.line([(0, y), (wide, y)], fill=AXIS if step == 0 else GRID, width=fine * (2 if step == 0 else 1))
+    return canvas
+
+
 def picture(motion: Motion, frame: int, view: str, *, size=(340, 340), box, rods=(), fine=2) -> Image.Image:
     """`box`: (left, bottom, width, height) in metres along the view's right and up axis."""
     procs.check_stop()
@@ -64,15 +79,7 @@ def picture(motion: Motion, frame: int, view: str, *, size=(340, 340), box, rods
     wide, high = size[0] * fine, size[1] * fine
     left, bottom, across, _ = box
     scale = wide / across
-    canvas = Image.new("RGB", (wide, high), BACK)
-    draw = ImageDraw.Draw(canvas)
-    for step in range(int(np.floor(left * 2)), int(np.ceil((left + across) * 2)) + 1):
-        x = (step / 2 - left) * scale
-        draw.line([(x, 0), (x, high)], fill=AXIS if step == 0 else GRID, width=fine)
-    for step in range(int(np.floor(bottom * 2)), int(np.ceil((bottom + high / scale) * 2)) + 1):
-        y = high - (step / 2 - bottom) * scale
-        draw.line([(0, y), (wide, y)], fill=AXIS if step == 0 else GRID, width=fine * (2 if step == 0 else 1))
-    colour = np.asarray(canvas, float) / 255
+    colour = np.asarray(grid(wide, high, left, bottom, scale, fine), float) / 255
     depth = np.full((high, wide), -np.inf)
     centres, radii, colours = balls(motion, frame, rods)
     xs, ys, zs = (centres @ right - left) * scale, high - (centres @ up - bottom) * scale, centres @ near * scale
@@ -111,7 +118,7 @@ def _boxes(motion: Motion, frames, view: str, rods, shape):
 
 def moments(motion: Motion, seconds: list[float], *, rods=None, size=(340, 340)) -> list[Image.Image]:
     """For every moment one picture: from the front on the left, from its right side on the right."""
-    frames = [min(motion.frames - 1, max(0, round(at * FPS))) for at in seconds]
+    frames = [min(motion.frames - 1, max(0, frame_index(at))) for at in seconds]
     boxes = [_boxes(motion, frames, view, rods, size[0] / size[1]) for view in ("front", "side")]
     out = []
     for i, frame in enumerate(frames):
@@ -129,14 +136,38 @@ def sequence(motion: Motion, frames, *, rods=None, size=(440, 440)):
         yield picture(motion, frame, "angle", size=size, box=box, rods=rods[frame] if rods else (), fine=1)
 
 
+def thumbnail_stride(count, most=90):
+    """Bound the decoded memory for the small animated thumbnail, independently of full video playback."""
+    return max(2, -(-count // most))
+
+
 def film(motion: Motion, *, rods=None, size=(440, 440), most=90) -> bytes:
     """The motion as a moving picture from in front of its left, in real time. A long one shows fewer pictures a second."""
-    step = max(2, -(-motion.frames // most))
+    step = thumbnail_stride(motion.frames, most)
     frames = list(range(0, motion.frames, step))
     shots = list(sequence(motion, frames, rods=rods, size=size))
+    return thumbnail(shots, step)
+
+
+def thumbnail(shots, step):
+    """Only for the compact animated thumbnail. Both reviewers get the full frame stream."""
     data = io.BytesIO()
     shots[0].save(data, "WEBP", save_all=True, append_images=shots[1:], duration=round(1000 * step / FPS), loop=0, quality=80, method=2)
     return data.getvalue()
+
+
+def guide_points(lines, frame, origin, hands, scale=1.0):
+    """Each endpoint in the space of the displayed body. Hand centres already include any in-place shift."""
+    out = []
+    for line in lines:
+        points = np.array([line["from"], line["to"]], float) * scale
+        if line["in"] == "world":
+            points += origin[frame]
+        else:
+            middle, axes = hands[line["in"]]
+            points = middle[frame] + points @ axes[frame]
+        out.append((points[0], points[1]))
+    return out
 
 
 def lines(design: dict, solved) -> list[list[tuple[np.ndarray, np.ndarray]]] | None:
@@ -144,12 +175,6 @@ def lines(design: dict, solved) -> list[list[tuple[np.ndarray, np.ndarray]]] | N
     if not design.get("lines"):
         return None
 
-    def ends(line, frame):
-        points = np.array([line["from"], line["to"]], float)
-        if line["in"] != "world":
-            middle, axes = solved.hands[line["in"].removesuffix("Hand")]
-            points = middle[frame] + points @ axes[frame]
-        points = points - solved.shift[frame]
-        return points[0], points[1]
-
-    return [[ends(line, frame) for line in design["lines"]] for frame in range(solved.motion.frames)]
+    hands = {side + "Hand": (middle - solved.shift, axes) for side, (middle, axes) in solved.hands.items()}
+    origin = -solved.shift
+    return [guide_points(design["lines"], frame, origin, hands) for frame in range(solved.motion.frames)]

@@ -45,7 +45,9 @@ def test_every_name_of_the_format_has_a_label_and_no_label_is_left_over():
         assert found, f"no label for {'.'.join(path)}"
         used.add(found)
     assert labels == used
-    assert table("OPTIONS") == seen["options"]
+    patterns = {f"{field}.{name}" for field in ("mask", "base") for name in table("PATTERNS")}
+    assert patterns.isdisjoint(table("OPTIONS"))
+    assert table("OPTIONS") | patterns == seen["options"]
     assert table("UNITS") == seen["units"]
     assert table("KINDS") == set(schema.KINDS)
     assert table("EASES") == set(schema.EASES)

@@ -449,17 +449,17 @@ test("音效：正写着新要求时有结果来等确认，写着的话不当�
   await expect(state(page)).toHaveText("答复");
 });
 
-test("特效：分组件设计只在用自带的工作流新建时能选，也只在那时发出去", async ({ page }) => {
+test("特效：新建和标记修改都保留用户要求，界面不预选分工", async ({ page }) => {
   const { fake, say } = await openOn(page, shopOf("vfx"));
   const parts = page.getByRole("checkbox", { name: "分组件设计（会增加模型调用）" });
-  await expect(parts).not.toBeChecked();
+  await expect(parts).toHaveCount(0);
   await say("一团火");
   await expect.poll(() => fake.started.length).toBe(1);
   expect(fake.started[0].input).not.toHaveProperty("assembly");
-  await page.getByText("分组件设计（会增加模型调用）", { exact: true }).click();
   await say("一场雷雨");
   await expect.poll(() => fake.started.length).toBe(2);
-  expect(fake.started[1].input).toMatchObject({ prompt: "一场雷雨", assembly: "plan" });
+  expect(fake.started[1].input).toMatchObject({ prompt: "一场雷雨" });
+  expect(fake.started[1].input).not.toHaveProperty("assembly");
   await back(page).click();
   await expect(parts).toHaveCount(0);
   await say("再亮些");

@@ -23,7 +23,8 @@ from .. import mesh_clearance, stage_quality
 from ..i18n import tr
 from ..store import Problem
 from . import edits
-from .edits import _GlbDoc, read_glb, write_glb
+from .. import glb_file
+from .edits import read_glb, write_glb
 
 
 _VALID_SCULPT_MODES = ("inflate", "deflate", "smooth", "thicken", "thin")
@@ -67,12 +68,12 @@ SILHOUETTE_RENDER_SIZE = 128
 
 
 # ---------------------------------------------------------------------------
-# GLB accessor reading & writing (reusing edits._GlbDoc / buffer helpers)
+# GLB accessor reading & writing (reusing glb_file.Document / buffer helpers)
 # ---------------------------------------------------------------------------
 
 
 def _read_accessor_raw(
-    doc: _GlbDoc,
+    doc: glb_file.Document,
     acc_idx: int,
     expected_type: str | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
@@ -133,7 +134,7 @@ def _read_accessor_raw(
     return arr, acc
 
 
-def _read_accessor(doc: _GlbDoc, acc_idx: int, expected_type: str | None = None) -> np.ndarray:
+def _read_accessor(doc: glb_file.Document, acc_idx: int, expected_type: str | None = None) -> np.ndarray:
     raw, acc = _read_accessor_raw(doc, acc_idx, expected_type=expected_type)
     _, _, norm_div, is_signed = _COMPONENT_INFO[acc["componentType"]]
     out = raw.astype(np.float64)
@@ -192,7 +193,7 @@ def _accessor_and_bv_refs(gltf: dict[str, Any]) -> tuple[dict[int, int], dict[in
     return acc_refs, bv_refs
 
 
-def _append_buffer_view(doc: _GlbDoc, payload: bytes, *, target: int | None = None) -> int:
+def _append_buffer_view(doc: glb_file.Document, payload: bytes, *, target: int | None = None) -> int:
     buffers = doc.gltf.setdefault("buffers", [])
     views = doc.gltf.setdefault("bufferViews", [])
     if not buffers:
@@ -255,7 +256,7 @@ def _unit_rows(vectors: np.ndarray) -> np.ndarray:
     return np.where(norms > 1e-12, vectors / np.maximum(norms, 1e-12), 0.0)
 
 
-def _read_mesh_primitives(doc: _GlbDoc, mesh_idx: int, world_mat: np.ndarray) -> list[_PrimData]:
+def _read_mesh_primitives(doc: glb_file.Document, mesh_idx: int, world_mat: np.ndarray) -> list[_PrimData]:
     mesh = (doc.gltf.get("meshes") or [])[mesh_idx]
     lin = world_mat[:3, :3]
     trans = world_mat[:3, 3]
@@ -321,7 +322,7 @@ def _read_mesh_primitives(doc: _GlbDoc, mesh_idx: int, world_mat: np.ndarray) ->
     return out
 
 
-def _commit_primitives(doc: _GlbDoc, prims: list[_PrimData]) -> None:
+def _commit_primitives(doc: glb_file.Document, prims: list[_PrimData]) -> None:
     acc_refs, bv_refs = _accessor_and_bv_refs(doc.gltf)
     accessors = doc.gltf.setdefault("accessors", [])
     views = doc.gltf.setdefault("bufferViews", [])
@@ -621,7 +622,7 @@ def _welded_adjacency(n_w: int, faces_weld: np.ndarray) -> list[list[int]]:
 
 
 def _apply_sculpt_op(
-    doc: _GlbDoc,
+    doc: glb_file.Document,
     mesh_idx: int,
     world_mat: np.ndarray,
     op: dict[str, Any],
@@ -1007,7 +1008,7 @@ def _find_bevel_patches(
     return bevel_faces, len(bevel_patches)
 
 
-def _analyze_part_edges(doc: _GlbDoc, node_idx: int) -> _EdgeAnalysis:
+def _analyze_part_edges(doc: glb_file.Document, node_idx: int) -> _EdgeAnalysis:
     gltf = doc.gltf
     node = gltf["nodes"][node_idx]
     part_name = edits._node_name(gltf, node) or f"Node_{node_idx}"
@@ -1252,7 +1253,7 @@ def _ensure_local_normals(prims: list[_PrimData]) -> None:
         pd.normal_dirty = True
 
 
-def _apply_edge_sharp(doc: _GlbDoc, analysis: _EdgeAnalysis, lp: _SoftLoop) -> None:
+def _apply_edge_sharp(doc: glb_file.Document, analysis: _EdgeAnalysis, lp: _SoftLoop) -> None:
     prims = analysis.prims
     welded = analysis.welded
     _ensure_local_normals(prims)
@@ -1372,7 +1373,7 @@ def _apply_edge_sharp(doc: _GlbDoc, analysis: _EdgeAnalysis, lp: _SoftLoop) -> N
     _commit_primitives(doc, prims)
 
 
-def _apply_edge_round(doc: _GlbDoc, analysis: _EdgeAnalysis, lp: _SoftLoop) -> None:
+def _apply_edge_round(doc: glb_file.Document, analysis: _EdgeAnalysis, lp: _SoftLoop) -> None:
     prims = analysis.prims
     welded = analysis.welded
     _ensure_local_normals(prims)
@@ -1446,7 +1447,7 @@ def _walk_ccw_fan_around_vertex(
 
 
 def _apply_edge_bevel(
-    doc: _GlbDoc,
+    doc: glb_file.Document,
     analysis: _EdgeAnalysis,
     lp: _SoftLoop,
     *,
@@ -1771,7 +1772,7 @@ def _apply_edge_bevel(
 # ---------------------------------------------------------------------------
 
 
-def _extract_part_world_geometry(doc: _GlbDoc, node_idx: int) -> tuple[np.ndarray, np.ndarray, float]:
+def _extract_part_world_geometry(doc: glb_file.Document, node_idx: int) -> tuple[np.ndarray, np.ndarray, float]:
     mesh_idx = int(doc.gltf["nodes"][node_idx]["mesh"])
     world_mat = _node_world_matrix(doc.gltf, node_idx)
     prims = _read_mesh_primitives(doc, mesh_idx, world_mat)

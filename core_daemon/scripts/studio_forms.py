@@ -415,8 +415,8 @@ class Part:
             mats.append(side)
         return self.mesh(vertices,faces,mats)
 
-    def slot(self, center, axis, along, length, width, depth, segments=6):
-        """Capsule-shaped negative volume, centred in the wall. Axis is the cut direction."""
+    def slot(self, center, axis, along, length, width, depth, segments=6, *, material=None):
+        """Capsule-shaped negative volume. New walls inherit only an unambiguous source material."""
         if not length>width>0 or depth<=0 or not 2<=segments<=48:
             raise ValueError("Expected length > width > 0, positive depth, 2..48 segments")
         w=unit(axis)
@@ -431,7 +431,7 @@ class Part:
         vertices=[p+w*z for z in (-depth*.5,depth*.5) for p in points]
         faces=[(j,(j+1)%n,n+(j+1)%n,n+j) for j in range(n)]
         faces.extend([tuple(reversed(range(n))),tuple(range(n,2*n))])
-        self.cutters.append((vertices,faces))
+        self.cutters.append((vertices, faces, material))
         return self
 
 
@@ -498,8 +498,8 @@ class Part:
         indices = self.faces if m.determinant() > 0 else [row[::-1] for row in self.faces]
         out.mesh([m @ p for p in self.verts], indices, self.mats)
         out.traced = self.traced
-        out.cutters = [([m @ p for p in verts], faces if m.determinant()>0 else [row[::-1] for row in faces])
-                       for verts, faces in self.cutters]
+        out.cutters = [([m @ p for p in verts], faces if m.determinant()>0 else [row[::-1] for row in faces], material)
+                       for verts, faces, material in self.cutters]
         # Track copy provenance for shared-island UV/paint deduplication (Item 3)
         if self._copy_source is not None and self._copy_matrix is not None:
             prev_m = Matrix(self._copy_matrix)
@@ -541,7 +541,7 @@ class Part:
             if count > 1:
                 for fi in range(start_f, len(self._face_array_slice)):
                     self._face_array_slice[fi] = i
-            self.cutters.extend(([c + R @ (p-c) for p in vs],fs) for vs,fs in cutters)
+            self.cutters.extend(([c + R @ (p-c) for p in vs], fs, material) for vs, fs, material in cutters)
         if count > 1 and base_face_count > 0:
             self._array_groups.append({
                 "count": int(count),
@@ -551,46 +551,58 @@ class Part:
             })
         return self
 
-    def bore(self, center, axis, radius, length, n=24):
+    def bore(self, center, axis, radius, length, n=24, *, material=None):
         off = unit(axis) * (length / 2)
         v = ring(Vector(center) - off, axis, radius, n) + ring(Vector(center) + off, axis, radius, n)
         f = [(i, (i+1) % n, n+(i+1) % n, n+i) for i in range(n)]
-        self.cutters.append((v, f + [list(reversed(range(n))), list(range(n, 2*n))]))
+        self.cutters.append((v, f + [list(reversed(range(n))), list(range(n, 2*n))], material))
         return self
 
     def _emit(self, scale, uv_scale, crease):
         if not self.faces:
             raise ValueError("Empty part " + self.name)
+        # Slot identity is the Blender datablock. Display names are not material assignments.
+        if any(not isinstance(m, bpy.types.Material) for m in self.mats):
+            raise ValueError(f"{self.name}: each surface needs a material from mat()")
+        original = {m.as_pointer(): m for m in self.mats}
+        for index, (_, _, material) in enumerate(self.cutters):
+            if material is None and len(original) != 1:
+                raise ValueError(f"{self.name} cut {index + 1}: multiple source materials. "
+                                 "Specify material= in slot() or bore() for the new walls.")
+            if material is not None and not isinstance(material, bpy.types.Material):
+                raise ValueError(f"{self.name} cut {index + 1}: material must be a material from mat()")
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata([(v-self.pivot)*scale for v in self.verts], [], self.faces)
         mesh.update()
         slots = {}
         for face, mat in zip(mesh.polygons, self.mats):
-            if mat.name not in slots:
-                slots[mat.name] = len(slots)
+            identity = mat.as_pointer()
+            if identity not in slots:
+                slots[identity] = len(slots)
                 mesh.materials.append(mat)
-            face.material_index = slots[mat.name]
+            face.material_index = slots[identity]
         ob = bpy.data.objects.new(self.name, mesh)
         bpy.context.collection.objects.link(ob)
         ob.location = self.pivot * scale
-        for vs, fs in self.cutters:
+        for vs, fs, material in self.cutters:
+            if material is None:
+                material, = original.values()
             tool = bpy.data.meshes.new("Cut")
             tool.from_pydata([v * scale for v in vs], [], fs)
+            tool.materials.append(material)
             tool.update()
             cutter = bpy.data.objects.new("Cut", tool)
             bpy.context.collection.objects.link(cutter)
             mod = ob.modifiers.new("Recess", "BOOLEAN")
             mod.object, mod.operation, mod.solver = cutter, "DIFFERENCE", "EXACT"
+            mod.material_mode = "TRANSFER"
             bpy.context.view_layer.objects.active = ob
             bpy.ops.object.modifier_apply(modifier=mod.name)
             bpy.data.objects.remove(cutter, do_unlink=True)
+            bpy.data.meshes.remove(tool)
             mesh = ob.data
-        # Exact boolean cuts can introduce a blank material slot. Use the
-        # parent surface finish for the new wall instead of exporting white.
-        if self.cutters:
-            for index, material in enumerate(mesh.materials):
-                if material is None:
-                    mesh.materials[index] = self.mats[0]
+            if any(m is None for m in mesh.materials):
+                raise ValueError(f"{self.name}: boolean cut did not transfer every wall material")
         bm = bmesh.new()
         bm.from_mesh(mesh)
         if not bm.faces:

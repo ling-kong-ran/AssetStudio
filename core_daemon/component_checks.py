@@ -30,19 +30,26 @@ def shape_check(ctx: dict[str, Any]) -> dict[str, Any]:
     sheet_dst = out_dir / "sheet.png"
     masks: dict[str, Any] = {}
     sheet_warning: str | None = None
+    orientation = (ctx.get("config") or {}).get("topOrientation")
     if sheet_src and Path(str(sheet_src)).is_file():
         if Path(str(sheet_src)).resolve() != sheet_dst.resolve():
             shutil.copy2(Path(str(sheet_src)), sheet_dst)
         try:
-            masks, _ = reference_inputs(sheet_dst, None)
+            if orientation is None:
+                masks, _ = reference_inputs(sheet_dst, None)
+            else:
+                from .component_sheets import fixed_views
+                masks = fixed_views(sheet_dst)
+                masks["right"] = masks.pop("side")
+                masks.pop("iso")
         except Exception as exc:
             masks = {}
             sheet_warning = f"reference_inputs failed for {sheet_dst.name}: {exc}"
 
-    audit = audit_delivery(master_path, masks=masks or None, top_orientation="y_horiz", any_heading=True)
+    audit = audit_delivery(master_path, masks=masks or None, top_orientation=orientation or "y_horiz", any_heading=orientation is None)
     ctx["audit"] = audit
 
-    # Render 6-view color + clay inspection next to master.glb
+    # Keep the six inspection cameras and every supplemental camera declared on the component sheet.
     inspect_item = {
         "id": contract["id"],
         "label": contract.get("label") or contract["id"],
@@ -54,7 +61,8 @@ def shape_check(ctx: dict[str, Any]) -> dict[str, Any]:
             }
         } if contract.get("radialCounts") else {},
     }
-    inspection = inspect_component(out_dir, master_path, inspect_item)
+    inspection = inspect_component(out_dir, master_path, inspect_item, top_orientation=orientation or "y_horiz",
+                                   extra_views=(ctx.get("config") or {}).get("extraViews", ()))
     ctx["inspection"] = inspection
 
     issues: list[str] = []

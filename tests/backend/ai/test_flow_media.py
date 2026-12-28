@@ -472,7 +472,7 @@ def test_signing_in_opens_the_channels_and_a_failed_sign_in_does_not(store, monk
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
-def test_edge_is_used_where_there_is_no_chrome(platform, tmp_path, monkeypatch):
+def test_flow_does_not_open_edge_when_chrome_is_missing(platform, tmp_path, monkeypatch):
     def install(name, command):
         path = tmp_path / f"Applications/{name}.app/Contents/MacOS/{name}" if platform == "darwin" else tmp_path / command
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -484,12 +484,23 @@ def test_edge_is_used_where_there_is_no_chrome(platform, tmp_path, monkeypatch):
     monkeypatch.setattr(installed_browser, "Path", lambda p="": tmp_path / str(p).lstrip("/") if str(p) == "/Applications" else Path(p))
     installed_browser.Path.home = lambda: tmp_path / "home"
     monkeypatch.setenv("PATH", str(tmp_path))
+    standalone = tmp_path / "standalone"
+    def independent(driver=None, *, render):
+        assert not render
+        if not standalone.is_file():
+            raise installed_browser.BrowserMissing
+        return standalone
+
+    monkeypatch.setattr(installed_browser, "chromium", independent)
     with pytest.raises(installed_browser.BrowserMissing):
         installed_browser.find()
     with pytest.raises(browser.FlowError, match="browser_missing"):
         browser._browser()
-    edge = install("Microsoft Edge", "microsoft-edge")
-    assert installed_browser.find() == ("msedge", edge)
+    install("Microsoft Edge", "microsoft-edge")
+    with pytest.raises(installed_browser.BrowserMissing):
+        installed_browser.find()
+    standalone.touch()
+    assert installed_browser.find() == ("chromium", standalone)
     chrome = install("Google Chrome", "google-chrome")
     assert installed_browser.find() == ("chrome", chrome)
 
@@ -498,7 +509,7 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
     seen = []
     root = tmp_path / "Flow Profile"
     monkeypatch.setattr(browser, "profile_root", lambda: root)
-    monkeypatch.setattr(installed_browser, "find", lambda: ("msedge", Path("msedge.exe")))
+    monkeypatch.setattr(installed_browser, "find", lambda driver: ("chromium", Path("chrome.exe")))
     class Process:
         pid = os.getpid()
         def poll(self):
@@ -507,10 +518,10 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
             return 0
     def launch(args, **options):
         destination = urlsplit(args[-1])
-        assert args[0] == "msedge.exe" and destination.scheme == "https"
+        assert args[0] == "chrome.exe" and destination.scheme == "https"
         assert destination.netloc == "accounts.google.com" and destination.path == "/ServiceLogin"
         assert parse_qs(destination.query) == {"continue": [browser.FLOW_HOME]}
-        assert "--user-data-dir=" + str(root / "msedge") in args
+        assert "--user-data-dir=" + str(root / "chromium") in args
         assert not any(any(flag in a for flag in ("automation", "remote-debugging", "headless")) for a in args)
         assert not options.get("shell")
         seen.append("native")
@@ -518,7 +529,7 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
     @contextlib.contextmanager
     def reopen():
         assert seen == ["native", "login_window", "closed", "reopening"]
-        assert not browser._native_open(root) and (root / "msedge").is_dir()
+        assert not browser._native_open(root) and (root / "chromium").is_dir()
         yield object()
     monkeypatch.setattr(browser.subprocess, "Popen", launch)
     monkeypatch.setattr(browser, "session", reopen)

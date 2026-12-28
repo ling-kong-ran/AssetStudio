@@ -15,7 +15,7 @@ export type VfxField = { optional?: boolean; help?: string } & (
   | ({ type: "points"; size: number; least: number; most: number | null } & Span)
   | { type: "choice"; options: string[] }
   | { type: "group"; fields: VfxFields }
-  | { type: "rows"; fields: VfxFields; most: number | null }
+  | { type: "rows"; fields: VfxFields; most: number | null; least?: number }
   | { type: "variant"; options: Record<string, VfxFields> }
   | { type: "text"; most: number | null }
   | { type: "held"; most: number }

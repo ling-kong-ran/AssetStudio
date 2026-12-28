@@ -10,6 +10,7 @@ import {
   Layers3,
   Lock,
   MousePointer2,
+  Play,
   Plus,
   Search,
   Send,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { presetAsAsset, presetThumbUrl, type VfxPreset } from "./vfxPresets";
 import { useVfxPresets } from "./useVfxPresets";
+import { LibraryPreview, type LibrarySelection, type OpenLibraryItem } from "./vfx/LibraryPreview";
 import {
   openPlansDialog,
   presetBlockLabel,
@@ -58,6 +60,7 @@ export default function AssetLibrary({
   onAdd,
   customAssets = [],
   onOpenEffect,
+  onPlaceLibrary,
   onOpenFinished,
   headerAction,
 }: {
@@ -67,6 +70,7 @@ export default function AssetLibrary({
   currentFrame?: number;
   customAssets?: Asset[];
   onOpenEffect: (effect: EffectSource) => void;
+  onPlaceLibrary: OpenLibraryItem;
   onOpenFinished: (effect: FinishedEffect) => void;
   headerAction?: ReactNode;
 }) {
@@ -118,6 +122,7 @@ export default function AssetLibrary({
   const { presets, store, skipped, reload } = useVfxPresets();
   const byAsset = useMemo(() => new Map(presets.map((p) => [p.assetId, p])), [presets]);
   const [presetNotice, setPresetNotice] = useState("");
+  const [preview, setPreview] = useState<LibrarySelection>();
   const allAssets = useMemo(
     () => [
       ...customAssets,
@@ -340,6 +345,7 @@ export default function AssetLibrary({
             const isLocked = info.locked || info.expired || info.onlineRequired || preset?.state === "login";
             const label = preset ? presetName(preset) : tc(asset.name);
             const description = preset ? presetDescription(preset) : tc(asset.description);
+            const inspect = () => setPreview({ asset, label, description, presetId: preset?.assetId });
             const badgeClass = info.onlineRequired
               ? "as-vfx-price-badge is-online"
               : info.expired
@@ -397,6 +403,7 @@ export default function AssetLibrary({
                       : [];
                     openContextMenu(e, [
                       { type: "header", label: displayName },
+                      { label: t("三维预览"), icon: <Play size={13}/>, onClick: inspect },
                       {
                         label: t("添加到当前特效预览"),
                         icon: <Sparkles size={13} />,
@@ -457,6 +464,8 @@ export default function AssetLibrary({
                     <span className="asset-tile-meta">
                       <i style={{ backgroundColor: asset.color }} />
                       <span>{localizeVfxCategory(asset.category)}</span>
+                      {!preset && <em className="asset-tile-tag">{t("项目")}</em>}
+                      {preset?.tier === "free" && !isLocked && <em className="asset-tile-tag">{t("免费")}</em>}
                       {showProjectName && customOwnerMap.get(asset.id) && (
                         <span className="proj-row-badge" title={projectNameById(customOwnerMap.get(asset.id))}>
                           {projectNameById(customOwnerMap.get(asset.id))}
@@ -469,6 +478,10 @@ export default function AssetLibrary({
                       ))}
                     </span>
                   </span>
+                </button>
+                <button type="button" className="fx-library-inspect" onClick={inspect}
+                  aria-label={t("三维预览 {name}", { name: label })}>
+                  <Play size={12}/>{t("三维预览")}
                 </button>
                 {info.onlineRequired && (
                   <button
@@ -553,6 +566,7 @@ export default function AssetLibrary({
           </div>
         )}
       </div>
+      {preview && <LibraryPreview choice={preview} close={() => setPreview(undefined)} open={onPlaceLibrary}/>}
       <footer className="asset-library-footer">
         <span className="asset-library-grip">
           <Grip size={13} aria-hidden="true" />

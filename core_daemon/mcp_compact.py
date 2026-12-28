@@ -1284,6 +1284,41 @@ def _require_str(value: str | None, field_name: str) -> str:
     return cleaned
 
 
+def dialogue_tools(ctx, scope: str, folder: Path):
+    """Call the same scoped actions in process from a synchronous channel question.
+
+    Keep tool filtering, argument validation and asset creation on the normal MCP path. The
+    application generates this identity, never the caller. Do not attach a new global store.
+    """
+    from .ai import Tool
+
+    if scope not in mcp_scopes.ACTIONS or not mcp_scopes.allowed_tools(scope):
+        raise ValueError(f"Expected a workshop scope with explicit actions, got {scope}")
+    server = create_compact_mcp(ctx.store, serves=False)
+    info = dict(scope=scope, appRun=True, source="local", isRemote=False, workDir=str(folder.resolve()))
+
+    def run(coro):
+        token = MCP_CLIENT_INFO.set(info)
+        try:
+            return asyncio.run(coro)
+        finally:
+            MCP_CLIENT_INFO.reset(token)
+
+    def call(name, args):
+        action = args.get("action", "")
+        try:
+            reply = run(server.call_tool(name, args))
+            blocks = reply[0] if isinstance(reply, tuple) else reply
+            result = json.loads(blocks[0].text)
+        except (ToolError, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        ctx.tool(name, str(action), bool(result.get("ok")))
+        return result
+
+    return [Tool(tool.name, tool.description, tool.inputSchema, lambda args, name=tool.name: call(name, args))
+            for tool in run(server.list_tools())]
+
+
 def create_compact_mcp(
     store: Store,
     *,
@@ -1294,7 +1329,7 @@ def create_compact_mcp(
 ) -> FastMCP:
     """Create the compact MCP server (Streamable HTTP + stdio). `serves`: False when only its list of tools is wanted, so that the rest
     of the process goes on with the library it has."""
-    from . import const
+    from . import agent_files, const
     from .presets import store as preset_store
     from .vfx import gas
 
@@ -1358,7 +1393,7 @@ def create_compact_mcp(
     async def _at_work(fn, turn_id: str, folder: str | None) -> Any:
         """What one call does. It belongs to the session that asks for it and ends within a moment when that is stopped."""
         try:
-            with turn_work.use(turn_id), procs.tool(folder):
+            with turn_work.use(turn_id), procs.tool(folder), procs.span("tool"):
                 res, stop = fn(), procs.stop_event()
                 if not asyncio.iscoroutine(res):
                     return res
@@ -1401,6 +1436,9 @@ def create_compact_mcp(
         allowed = mcp_scopes.allowed_tools(req_scope)
         if _shape_worker() and (tool_name, action) != ("model_3d", "blender_build"):
             return _err(tool_name, action, "TOOL_OUT_OF_SCOPE", "This step only builds the assigned part.")
+        actions = mcp_scopes.ACTIONS.get(req_scope, {}).get(tool_name)
+        if actions is not None and action not in actions:
+            return _err(tool_name, action, "TOOL_OUT_OF_SCOPE", f"{tool_name} allows only {', '.join(actions)} in {req_scope}.")
         if allowed is not None and tool_name not in allowed:
             denied = _err(
                 tool_name,
@@ -2357,7 +2395,40 @@ def create_compact_mcp(
 
                 script_code = p.get("script")
                 script_path = p.get("script_path")
+                info = MCP_CLIENT_INFO.get()
+                scope = (info or {}).get("scope")
+                sources = None
+                owner = None
                 if action == "blender_build":
+                    if scope in ("model_3d", "vfx_design"):
+                        sources = agent_files.tool_sources(store, info, scope, action)
+                    owner = agent_files.tool_session(store, info, scope) if scope == "model_3d" else None
+                    if owner is None and (destination := workflow_work_dir(store)) is not None:
+                        agent_files.require_direct_handoff(destination)
+                    if "select_build" in p:
+                        if set(p) != {"select_build"} or owner is None or sources is None:
+                            raise Problem(422, "Use params.select_build alone in the active part construction session.")
+                        choice = await asyncio.to_thread(owner.choices.choose, store, owner, sources, p["select_build"])
+                        board = choice["geometryComparison"]
+                        from .i18n import tr
+                        procs.log(tr("已选定本次会话第 {version} 版外形，模型和建模脚本已一同保存。",
+                                     version=board["version"]), picture=sources.folder / board["file"])
+                        return _ok("model_3d", action, choice, next_hint="Selection saved. Return its assetId.")
+                    if owner is not None and owner.choices.closed():
+                        raise Problem(409, "The selected modelling build is already sealed.")
+                    if "script_patch" in p:
+                        if "script" in p or "script_path" in p:
+                            raise Problem(422, "Provide only one of params.script, params.script_path and params.script_patch.")
+                        if sources is None:
+                            raise Problem(422, "params.script_patch requires this active design session's blender_build receipt.")
+                        try:
+                            script_code = sources.apply(p["script_patch"])
+                        except ValueError as exc:
+                            raise Problem(422, f"params.script_patch: {exc}") from exc
+                    if sources is not None and script_code is None and script_path:
+                        # Validate and execute the same snapshot, even if the named file changes meanwhile.
+                        src = _validate_script_file(store, script_path, "params.script_path")
+                        script_code, script_path = src.read_bytes().decode("utf-8-sig"), None
                     _require_blender_script(store, script_code, script_path)
                 preserve_parts = _as_bool(p.get("preserve_parts"))
                 # A workflow step builds grey geometry and bakes in later steps; baking here only runs into the time
@@ -2382,12 +2453,17 @@ def create_compact_mcp(
                 out_tags = list(p.get("tags") or ["blender", "mcp"])
                 parent_id = str(p.get("parent_id") or asset_id or "") or None
 
+                def _active_build():
+                    if sources is not None and agent_files.tool_sources(store, info, scope, action) is not sources:
+                        raise Problem(409, "The design session that issued this build is no longer active.")
+
                 def _do_blender_build(controls=None) -> dict[str, Any]:
+                    _active_build()
                     tmp_dir = _make_stage_tempdir(store, "mcp_bbuild_")
                     try:
                         if script_code:
                             src_script = tmp_dir / "user_build.py"
-                            src_script.write_text(str(script_code), encoding="utf-8")
+                            src_script.write_bytes(str(script_code).encode("utf-8"))
                             if controls is not None:
                                 from .single_asset import FORMS
                                 from .material_process import MATERIALS_JSON
@@ -2404,13 +2480,14 @@ def create_compact_mcp(
                         # Snapshot before execution. An inline build has no persistent file,
                         # and the agent can edit its script after this tool call.
                         workflow_folder = workflow_work_dir(store)
-                        source_bytes = src_script.read_bytes() if workflow_folder else None
+                        source_bytes = src_script.read_bytes() if workflow_folder or sources is not None else None
                         out_glb = tmp_dir / "output.glb"
                         out_meta = tmp_dir / "meta.json"
                         tiles_dir = tmp_dir / "tiles"
                         opts = {
                             "bake_ao": bake_ao,
                             "bake_pbr": bake_pbr,
+                            "defer_uv": owner is not None and not bake_ao and not bake_pbr,
                             "ao_resolution": ao_res,
                             "ao_samples": ao_samples,
                             "ao_strength": ao_strength,
@@ -2432,6 +2509,7 @@ def create_compact_mcp(
                             writes=[out_glb, out_meta],
                         )
                         meta = json.loads(out_meta.read_text(encoding="utf-8"))
+                        _active_build()
                         if controls is not None:
                             from .single_asset import compact_textures
                             compact_textures(out_glb)
@@ -2444,7 +2522,19 @@ def create_compact_mcp(
                                        **({"workflowIntermediate": True} if workflow_folder else {})},
                             name=out_name,
                         )
-                        saved_to = hand_to_workflow(store, rec["id"], script=source_bytes)
+                        comparison = None
+                        if sources is not None and scope == "model_3d":
+                            from .workflow.model3d import build_session
+
+                            comparison = build_session.compare_build(store, info, rec["id"])
+                        _active_build()
+                        receipt = sources.record(source_bytes.decode("utf-8")) if sources is not None else None
+                        _active_build()
+                        if comparison is not None:
+                            build_choice = owner.choices.offer(owner, sources, rec["id"], receipt, comparison)
+                            saved_to = None
+                        else:
+                            saved_to = hand_to_workflow(store, rec["id"], script=source_bytes)
                         updated = rec if workflow_folder and not rec.get("workflowIntermediate") else (
                             store.update_asset_meta(rec["id"], name=out_name, category=out_category, tags=out_tags))
                         audit_sheet_path = None
@@ -2453,7 +2543,7 @@ def create_compact_mcp(
                         tiles_map = meta.get("tiles") or {}
                         ref_4view = p.get("ref_4view_path")
                         ref_views = p.get("ref_views")
-                        cap_dir = store.root / "captures"
+                        cap_dir = agent_files.preview_folder(store) or store.root / "captures"
                         cap_dir.mkdir(parents=True, exist_ok=True)
                         ts_tag = int(time.time())
                         for k in ("iso", "top", "front", "side"):
@@ -2494,6 +2584,8 @@ def create_compact_mcp(
                         return {
                             "asset": _summarize_asset(updated, detail),
                             **({"savedTo": saved_to} if saved_to else {}),
+                            **({"geometryComparison": comparison, "buildChoice": build_choice} if comparison is not None else {}),
+                            **({"scriptSource": receipt} if receipt is not None else {}),
                             "meshCount": meta.get("meshCount"),
                             "triangles": meta.get("triangles"),
                             "aoBaked": meta.get("aoBaked"),
@@ -2592,12 +2684,29 @@ def create_compact_mcp(
                     else:
                         hint = compared["verdict"] + " asset_deliver refuses this revision until it is ready. Read check.turnaround.sheetPath, correct the boxes in check.turnaround.hints (largest first), check.blockers and check.warnings, then call asset_preview again. If two drawings place the same part differently, replace the drawings with asset_views instead of chasing both." + also + (" There is no independent review yet: it runs once the outlines agree, so work from the per-view differences until then." if not critic else "") + " " + _budget(result)
                     return _say(hint)
+                from .i18n import tr
+                procs.log(tr("正在用 Blender 制作网格"))
                 res = await asyncio.to_thread(_do_blender_build)
+                sheet = Path(res["auditSheetPath"]) if res.get("auditSheetPath") else None
+                if "geometryComparison" in res:
+                    compared = res["geometryComparison"]
+                    sheet = agent_files.preview_folder(store) / compared["file"]
+                    progress = tr("本次会话第 {version} 版外形已交给设计模型核对或修改。三角面数 {n}，对照视角数 {views}。",
+                                  version=compared["version"], n=res["triangles"], views=len(compared["rows"]))
+                else:
+                    progress = tr("Blender 已生成网格，包含 {n} 个三角面", n=res["triangles"])
+                procs.log(progress, picture=sheet)
+                if sheet and (MCP_CLIENT_INFO.get() or {}).get("scope") == "vfx_design":
+                    from .vfx import prototype
+                    prototype.show_tool_picture(store, MCP_CLIENT_INFO.get(), sheet)
                 return _ok(
                     "model_3d",
                     action,
                     res,
-                    next_hint=f"Built & imported '{out_name}' ({res.get('triangles')} tris, AO={res.get('aoBaked')}, PBR={res.get('pbrBaked')}). Inspect perViewRenderPaths & visualScore.perViewComparePaths for uncompressed QA.",
+                    next_hint=(f"Read {res['geometryComparison']['file']} here and check each drawing. To commit a trial, "
+                               "call blender_build with only params.select_build equal to that trial's data.buildChoice."
+                               if "geometryComparison" in res else
+                               f"Built & imported '{out_name}' ({res.get('triangles')} tris, AO={res.get('aoBaked')}, PBR={res.get('pbrBaked')}). Inspect perViewRenderPaths & visualScore.perViewComparePaths for uncompressed QA."),
                 )
             if action in ("reference_check", "fidelity_score"):
                 from . import fidelity as _fid
@@ -5346,7 +5455,7 @@ def create_compact_mcp(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Make, import, retarget, change and export skeletal animation of humanoids, and give a humanoid a skeleton. Not for rigid hinges and wheels (model_3d joints) or a character with several clips (character_assembly).
-        Actions: list_presets (recorded motions; category locomotion, combat or interact), generate_preset, contract (the format of a motion design and the clips it may start from), check (params.design: what is measured to be wrong, and pictures; saves nothing), design (saves params.design; name and params.category required; params.clips says where clips not in the list come from). Both with the asset_id of the motion that is changed: poses a person set on it by hand stay. import_mocap, extract_video, text_to_motion (a motion service the person has connected, params.provider local_neural or cloud_api, makes one from prompt; params.rootMotionMode world or in_place; every other motion from words is a design), propose_rig (joints of a standing model; params.front is the axis its face points to), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc (its pose keys, foot contacts and design), commit_doc (params.doc), analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
+        Actions: list_presets (locomotion, combat, interact), generate_preset, contract (design, scripts and clips), check (measurements and pictures, no save), design (save with name and params.category). Both take params.design or params.script (checked Blender Python setting design), params.clips for sources, asset_id to retain hand keys and target_model_id for a character. check returns its two-view film. Send check's sha256 as params.reviewed with the same name to require the same result. import_mocap, extract_video, text_to_motion (connected service, params.provider local_neural or cloud_api; params.rootMotionMode world or in_place), propose_rig (standing joints; params.front is facing axis), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc (keys, contacts and design), commit_doc (params.doc), analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
         Skill: assetstudio-motion."""
         async def _run():
             p = dict(params or {})
@@ -5376,42 +5485,31 @@ def create_compact_mcp(
                 )
                 return _ok("motion", action, res)
             if action == "contract":
-                from .motion_design import clips as motion_clips, schema as motion_schema
+                from .motion_design import clips as motion_clips, program, schema as motion_schema
                 _check_params(p)
-                return _ok("motion", action, {"format": motion_schema.contract(), "aboutClips": motion_clips.HELP,
+                return _ok("motion", action, {"format": motion_schema.contract(), "script": program.help_for("design"), "aboutClips": motion_clips.HELP,
                                               "clips": await asyncio.to_thread(motion_clips.catalogue)})
             if action in ("check", "design"):
-                from . import motion_doc
-                from .motion_design import make as motion_make
+                from .motion_design import tool as motion_tool
                 from .input_checks import sanitize_name
-                _check_params(p, "design", "clips", *(["category"] if action == "design" else []))
-                sources = p.get("clips") or {}
+                _check_params(p, "design", "script", "clips", *(["category", "reviewed"] if action == "design" else []))
+                if ("design" in p) == ("script" in p):
+                    raise Problem(422, "Provide exactly one of params.design and params.script.", code="MOTION_DESIGN")
+                if "script" in p and not isinstance(p["script"], str):
+                    raise Problem(422, "params.script must be Blender Python text.", code="MOTION_DESIGN")
+                sources = p.get("clips", {})
                 if not isinstance(sources, dict) or any(
                         not isinstance(row, dict) or list(row) not in (["presetId"], ["assetId"]) or not isinstance(next(iter(row.values())), str)
                         for row in sources.values()):
                     raise Problem(422, 'params.clips maps an id of design.clips to {"assetId": ...} or {"presetId": ...}', code="MOTION_DESIGN")
                 if action == "design" and p.get("category") not in MOTION_CATEGORIES:
                     raise Problem(422, f"params.category must be one of {', '.join(MOTION_CATEGORIES)}", code="MOTION_DESIGN")
-                title = sanitize_name(_require_str(name, "name"), "Motion") if action == "design" else ""
+                title = sanitize_name(_require_str(name, "name"), "Motion") if action == "design" or name is not None else "motion"
+                return _ok("motion", action, await asyncio.to_thread(
+                    motion_tool.from_design, store, p.get("design"), sources, name=title, parent=asset_id, target=target_model_id, prompt=prompt or "",
+                    script=p.get("script"),
+                    category=p.get("category"), reviewed=_require_str(p["reviewed"], "params.reviewed") if "reviewed" in p else None))
 
-                def _design():
-                    solved, found = motion_make.checked(p.get("design"), sources, store)
-                    said: dict[str, Any] = {"problems": [one.out() for one in found]}
-                    bare, keyed = solved, motion_doc.kept(store, asset_id) if asset_id else None
-                    if keyed is not None:
-                        solved, left = motion_make.with_keys(store, keyed, solved, loop=p["design"]["loop"])
-                        said["poseKeysLeftOut"] = [{"bone": key.bone, "frame": key.frame} for key in left]
-                    if action == "design":
-                        record = motion_make.save(
-                            store, p["design"], sources, solved=bare, name=title, category=p["category"], prompt=prompt or "",
-                            model_id=target_model_id, parent_id=asset_id, source="mcp", keyed=keyed)
-                        return {"asset": record, **said}
-                    folder = Path(store.exports) / "motion_designs" / uuid.uuid4().hex[:12]
-                    folder.mkdir(parents=True)
-                    shown = motion_make.pictures(p["design"], solved, folder, "motion")
-                    return {**said, "sheetPath": shown["sheetPath"], "filmPath": shown["filmPath"], "seconds": shown["seconds"]}
-
-                return _ok("motion", action, await asyncio.to_thread(_design))
             if action == "import_mocap":
                 from . import motion_library
                 src = Path(_require_str(file_path, "file_path")).expanduser().resolve()
@@ -5439,54 +5537,16 @@ def create_compact_mcp(
                     motion_t2m.add_text_motion, store, asked, provider=_require_str(p.get("provider"), "params.provider"), source="mcp",
                     name=sanitize_name(name, "Motion") if name else None))
             if action == "retarget":
-                from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
+                from .production import MotionRetargetRequest, retarget_motion_asset
                 mid = _require_str(asset_id, "asset_id")
                 tgt = _require_str(target_model_id, "target_model_id")
-                _check_params(p, "leftHandPose", "rightHandPose", "alignRestPose", "groundFeet", "loopBlendFrames", "boneMap",
-                              "rigProfile", "antiClip")
-
-                def _do_retarget():
-                    motion_path = store.asset_path(mid)
-                    model_path = store.asset_path(tgt)
-                    target_meta = store.asset(tgt)
-                    motion_meta = store.asset(mid)
-                    raw_lp = p.get("leftHandPose")
-                    raw_rp = p.get("rightHandPose")
-                    l_pose = motion_edit.validate_hand_pose(raw_lp, "leftHandPose") if raw_lp is not None else None
-                    r_pose = motion_edit.validate_hand_pose(raw_rp, "rightHandPose") if raw_rp is not None else None
-                    tmp_dir = _make_stage_tempdir(store, "mcp_retarget_")
-                    try:
-                        glb_bytes = motion_edit.retarget_motion(
-                            motion_path,
-                            model_path,
-                            align_rest_pose=bool(p.get("alignRestPose", True)),
-                            ground_feet=bool(p.get("groundFeet", True)),
-                            loop_blend_frames=max(0, int(p.get("loopBlendFrames", 0))),
-                            bone_map=p.get("boneMap"),
-                            rig_profile=p.get("rigProfile"),
-                            left_hand_pose=l_pose,
-                            right_hand_pose=r_pose,
-                            anti_clip=bool(p.get("antiClip", True)),
-                            store=store,
-                            source_asset_id=mid,
-                            target_asset_id=tgt,
-                        )
-                        out_path = _write_glb_result(glb_bytes, tmp_dir / "retargeted.glb", "动作重定向")
-                        rec = _import_asset(
-                            store, out_path, source="mcp", parent_id=tgt,
-                            category=motion_asset_category(out_path), operation={"kind": "retarget", "modelId": tgt, "motionId": mid, "leftHandPose": l_pose, "rightHandPose": r_pose,
-                                                                                      **motion_doc.inherited_loop(store, mid)},
-                            name=name or f"{target_meta['name'].removesuffix('.glb')}_retargeted",
-                            skeleton_standard=target_meta.get("skeletonStandard"),
-                            motion_category=motion_meta.get("motionCategory"),
-                        )
-                        motion_doc.copy_rig_profile(store, tgt, rec["id"])
-                        return {"asset": rec}
-                    finally:
-                        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-                return _ok("motion", action, await asyncio.to_thread(_do_retarget))
+                _check_params(p, *(key for key in MotionRetargetRequest.model_fields if key != "modelId"))
+                try:
+                    target = MotionRetargetRequest(modelId=tgt, **p)
+                except ValueError as exc:
+                    raise Problem(422, str(exc)) from exc
+                made = await asyncio.to_thread(retarget_motion_asset, store, mid, target, source="mcp", name=name)
+                return _ok("motion", action, {"asset": made})
             if action == "apply_hand_pose":
                 from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
@@ -5586,43 +5646,15 @@ def create_compact_mcp(
 
                 return _ok("motion", action, await asyncio.to_thread(_mir))
             if action == "trim_loop":
-                from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
+                from .production import MotionTrimRequest, trim_motion_asset
                 aid = _require_str(asset_id, "asset_id")
-                _check_params(p, "startFrame", "endFrame", "loopBlendFrames")
-
-                def _trim():
-                    src_meta = store.asset(aid)
-                    tmp_dir = _make_stage_tempdir(store, "mcp_trim_")
-                    try:
-                        sf = max(0, int(p.get("startFrame", 0)))
-                        ef_raw = p.get("endFrame")
-                        ef = None if ef_raw is None else max(1, int(ef_raw))
-                        lbf = max(0, int(p.get("loopBlendFrames", 8)))
-                        out_path = _write_glb_result(
-                            motion_edit.trim_and_loop_motion(
-                                store.asset_path(aid),
-                                start_frame=sf,
-                                end_frame=ef,
-                                loop_blend_frames=lbf,
-                                store=store,
-                                asset_id=aid,
-                            ),
-                            tmp_dir / "trimmed.glb", "动作裁切",
-                        )
-                        rec = _import_asset(
-                            store, out_path, source="mcp", parent_id=aid,
-                            category=motion_asset_category(out_path), operation={"kind": "motion_trim", "startFrame": sf, "endFrame": ef, "loopBlendFrames": lbf},
-                            name=name or f"{src_meta['name'].removesuffix('.glb')}_loop",
-                            skeleton_standard=src_meta.get("skeletonStandard"),
-                            motion_category=src_meta.get("motionCategory"),
-                        )
-                        motion_doc.copy_rig_profile(store, aid, rec["id"])
-                        return {"asset": rec}
-                    finally:
-                        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-                return _ok("motion", action, await asyncio.to_thread(_trim))
+                _check_params(p, *(key for key in MotionTrimRequest.model_fields if key != "replaceSource"))
+                try:
+                    cut = MotionTrimRequest(**p)
+                except ValueError as exc:
+                    raise Problem(422, str(exc)) from exc
+                made = await asyncio.to_thread(trim_motion_asset, store, aid, cut, source="mcp", name=name)
+                return _ok("motion", action, {"asset": made})
             if action == "blend_layers":
                 from . import motion_library
                 base_id = _require_str(asset_id, "asset_id")
@@ -5636,64 +5668,22 @@ def create_compact_mcp(
                 )
                 return _ok("motion", action, res)
             if action == "sequence":
-                from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
+                from .production import MotionSequenceRequest, sequence_motion
                 _check_params(p, "loopBlendFrames")
-                seq_specs = list(items or [])
-                if not seq_specs:
+                if not items:
                     raise Problem(422, "Provide items=[{assetId, clipIndex?, speed?, blendFrames?}, ...]")
-                for spec_i, spec in enumerate(seq_specs):
+                for i, spec in enumerate(items):
                     if not isinstance(spec, dict):
-                        raise Problem(422, f"items[{spec_i}] must be an object")
-                    _check_params(spec, "assetId", "clipIndex", "speed", "blendFrames", field=f"items[{spec_i}]")
-
-                def _seq():
-                    seq_tuples = []
-                    rig_specs = []
-                    first_cid = ""
-                    for spec in seq_specs:
-                        cid = _require_str(str(spec.get("assetId") or ""), "items[].assetId")
-                        if not first_cid:
-                            first_cid = cid
-                        seq_tuples.append((
-                            store.asset_path(cid),
-                            int(spec.get("clipIndex", 0)),
-                            float(spec.get("speed", 1.0)),
-                            int(spec.get("blendFrames", 8)),
-                        ))
-                        rig_specs.append({"store": store, "asset_id": cid})
-                    clip_name = name or "Sequenced_Motion"
-                    glb_bytes = motion_edit.sequence_motions(
-                        seq_tuples,
-                        loop_blend_frames=int(p.get("loopBlendFrames", 0)),
-                        name=clip_name,
-                        rig_specs=rig_specs,
-                    )
-                    tmp_dir = _make_stage_tempdir(store, "mcp_seq_")
-                    try:
-                        out_path = _write_glb_result(glb_bytes, tmp_dir / "sequenced.glb", "动作序列拼接")
-                        rec = _import_asset(
-                            store, out_path, source="mcp", parent_id=None,
-                            category=motion_asset_category(out_path), operation={
-                                "kind": "motion_sequence",
-                                "clipCount": len(seq_tuples),
-                                "mode": glb_bytes.mode,
-                                "fingersDropped": glb_bytes.fingers_dropped,
-                            },
-                            name=f"{clip_name}.glb",
-                            skeleton_standard=glb_bytes.skeleton_standard,
-                        )
-                        if glb_bytes.mode == "lossless" and first_cid:
-                            motion_doc.copy_rig_profile(store, first_cid, rec["id"])
-                        return {
-                            "asset": rec,
-                            "mode": glb_bytes.mode,
-                            "fingersDropped": glb_bytes.fingers_dropped,
-                        }
-                    finally:
-                        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-                return _ok("motion", action, await asyncio.to_thread(_seq))
+                        raise Problem(422, f"items[{i}] must be an object")
+                    _check_params(spec, "assetId", "clipIndex", "speed", "blendFrames", field=f"items[{i}]")
+                    _require_str(spec.get("assetId"), f"items[{i}].assetId")
+                try:
+                    body = MotionSequenceRequest(name=name, clips=items, **p)
+                except ValueError as exc:
+                    raise Problem(422, str(exc)) from exc
+                rec = await asyncio.to_thread(sequence_motion, store, body, source="mcp")
+                return _ok("motion", action, {"asset": rec, "mode": rec["mode"], "fingersDropped": rec["fingersDropped"],
+                                               "warnings": rec["warnings"]})
             if action == "pack_clips":
                 from . import motion_library
                 rig_id = _require_str(target_model_id or asset_id, "target_model_id")
@@ -5820,12 +5810,15 @@ def create_compact_mcp(
                             f"Unknown skeletonStandard {cleaned_std!r}; allowed: {', '.join(sorted(motion_edit.KNOWN_SKELETON_STANDARDS))}",
                             code="INVALID_SKELETON_STANDARD",
                         )
-                    store.update_asset_meta(mid, skeleton_standard=cleaned_std)
-                if maps:
-                    motion_doc.save_bone_map(store, mid, dict(p[maps[0]]))
-                info = await asyncio.to_thread(
-                    motion_edit.inspect_target_rig, store.asset_path(mid), store=store, asset_id=mid
-                )
+                existing = motion_doc.profile_to_replace(store, mid) or {"version": 2}
+                if maps == ["rigProfile"]:
+                    profile = {"version": 2, **p["rigProfile"]}
+                elif maps == ["boneMap"]:
+                    profile = {**existing, "slotMap": p["boneMap"]}
+                else:
+                    profile = existing
+                info = await asyncio.to_thread(motion_edit.save_target_rig, store, mid, profile,
+                                               standard=cleaned_std if skel_std_in is not None else None)
                 return _ok("motion", action, {"modelId": mid, **info})
             if action == "diagnose_rig":
                 from . import rig_linter
@@ -5928,12 +5921,14 @@ def create_compact_mcp(
             "list_presets",
             "contract",
             "check",
+            "prototype",
             "plan",
             "add_to_scene",
             "update_item",
             "unlock_preset",
             "generate_texture",
             "set_texture",
+            "blender_texture",
         ] = "list_presets",
         preset_id: str | None = None,
         item_id: str | None = None,
@@ -5945,10 +5940,14 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Design, check, place, change, texture and unlock real-time game effects in the VFX workshop or Scene Director.
-        Do not use to place actors/audio/cameras (use scene) or manage review notes (use frame_notes).
-        Actions: list_presets (finished effects with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}]; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (spends credits, takes a subscription), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook, params.on, params.pictures as for plan, current is the texture it replaces), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
-        Skill: assetstudio-vfx."""
+        """Real-time effects in the VFX workshop or Scene Director. Skill: assetstudio-vfx.
+        list_presets by category or params.search shows price and access. unlock_preset spends credits or uses a subscription.
+        contract lists fields, ranges and units. check validates params.graph and reports compiler notes.
+        plan uses prompt and/or params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for images}], optional category and params.color. Include params.graph and params.revision to edit. Returns a spec and missing textures.
+        add_to_scene places params.spec {name, category, color, graph} or preset_id in target with x, y, z, rotation, scale, intensity, startFrame in params. update_item takes params.patch of item fields or vfx (whole design).
+        Texture actions take prompt and return a graph.textures entry (also applied with item_id and texture). params.rgba keeps colour and alpha instead of a brightness mask. generate_texture draws from params.on, grid [columns, rows] and pictures as in plan (current is the old texture). set_texture takes params.image_path or image_base64. blender_texture renders params.script or script_path (active camera), frames (Blender frame per grid cell, reading order).
+        prototype checks and renders drafts within a design session. In that session, prototype and blender_texture
+        also accept params.script_patch against a scriptSource from the same action instead of script or script_path."""
         from .production import stage_attachment
         from .vfx import api as effects
         from .vfx import design as designing
@@ -5963,6 +5962,32 @@ def create_compact_mcp(
             p = dict(params or {})
             _confine_run_paths(store, p)
             wait_seconds = float(p.pop("waitSeconds", 8.0))
+            sources = None
+            if action in ("prototype", "blender_texture"):
+                from .vfx import prototype
+                if len(p.keys() & {"script", "script_path", "script_patch"}) > 1:
+                    raise Problem(422, "Use only one of params.script, params.script_path and params.script_patch.")
+                sources = agent_files.tool_sources(store, MCP_CLIENT_INFO.get(), prototype.Workshop.scope, action)
+                if "script_path" in p:
+                    path = _validate_script_file(store, p.pop("script_path"), "params.script_path")
+                    p["script"] = path.read_bytes().decode("utf-8-sig")
+                elif "script_patch" in p:
+                    if sources is None:
+                        raise Problem(409, "params.script_patch requires an active effect design session.", code="VFX_SESSION")
+                    p["script"] = await asyncio.to_thread(sources.apply, p.pop("script_patch"))
+
+            async def script_receipt(data):
+                # The JS player, project files and final answer receive only the checked design or texture.
+                if sources is not None and "script" in p:
+                    if agent_files.tool_sources(store, MCP_CLIENT_INFO.get(), prototype.Workshop.scope, action) is not sources:
+                        raise Problem(409, "The effect design session has ended.", code="VFX_SESSION")
+                    data["scriptSource"] = await asyncio.to_thread(sources.record, p["script"])
+                    data["scriptPatchGuide"] = sources.instructions()
+                return data
+
+            if action == "prototype":
+                result = await asyncio.to_thread(prototype.call, store, MCP_CLIENT_INFO.get(), p)
+                return _ok("vfx", action, await script_receipt(result))
             if action == "list_presets":
                 # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, or what
                 # is missing: plan the subscription, credits the unlock, login), state (ready, download, locked, offline, or
@@ -5982,7 +6007,7 @@ def create_compact_mcp(
                 return _ok("vfx", action, {"contract": contract()})
             if action == "check":
                 _check_params(p, "graph")
-                graph = await asyncio.to_thread(vfx_textures.with_pictures, store, p.get("graph"))
+                graph = await asyncio.to_thread(effects.with_assets, store, p.get("graph"))
                 found = await asyncio.to_thread(lambda: effects.report(*effects.described(graph)))
                 missing = designing.missing_textures(graph) if found["ok"] else {}
                 return _ok("vfx", action, {**found, "texturesToDraw": missing})
@@ -5997,7 +6022,7 @@ def create_compact_mcp(
                                  "image": vfx_textures.data_url(path.read_bytes())})
                 previous, unseen = p.get("graph"), []
                 if previous is not None:
-                    previous = effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, previous))
+                    previous = effects.checked(await asyncio.to_thread(effects.with_assets, store, previous))
                     now, unseen = await asyncio.to_thread(effects.looks_now, previous, rows)
                     rows += now
                 out = await asyncio.to_thread(
@@ -6017,7 +6042,7 @@ def create_compact_mcp(
                     if not isinstance(spec, dict):
                         raise Problem(422, "params.spec: an object with name, category, color and graph")
                     _check_params(spec, *SOURCE)
-                    item = source({**spec, "graph": await asyncio.to_thread(vfx_textures.with_pictures, store, spec.get("graph"))})
+                    item = source({**spec, "graph": await asyncio.to_thread(effects.with_assets, store, spec.get("graph"))})
                     creation = await _change({"type": "vfx.create", **item}, wait_seconds)
                     pid = ((creation.get("result") or {}).get("data") or {}).get("assetId")
                     if not pid:
@@ -6047,7 +6072,7 @@ def create_compact_mcp(
                 if not isinstance(patch, dict) or not patch:
                     raise Problem(422, "params.patch: an object with the fields to change")
                 if "vfx" in patch:
-                    patch = {**patch, "vfx": effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, patch["vfx"]))}
+                    patch = {**patch, "vfx": effects.checked(await asyncio.to_thread(effects.with_assets, store, patch["vfx"]))}
                 return _command_envelope("vfx", action, await _change(
                     {"type": "item.update", "id": _require_str(item_id, "item_id"), "patch": patch}, wait_seconds))
             if action == "unlock_preset":
@@ -6055,24 +6080,43 @@ def create_compact_mcp(
                 asset_id = f"{vfx_library.FAMILY}.{_require_str(preset_id, 'preset_id')}"
                 await asyncio.to_thread(library.get, asset_id)
                 return _ok("vfx", action, await asyncio.to_thread(library.unlock, asset_id, int(expected) if expected is not None else None))
-            if action in ("generate_texture", "set_texture"):
+            if action in ("generate_texture", "set_texture", "blender_texture"):
+                if MCP_CLIENT_INFO.get().get("scope") == "vfx_design" and item_id is not None:
+                    raise Problem(422, "During design a texture is returned for graph.textures, without item_id.", code="TOOL_OUT_OF_SCOPE")
                 if (item_id is None) != (texture is None):
                     raise Problem(422, "item_id and texture (its name in the design) belong together")
                 shows = _require_str(prompt, "prompt")
-                if action == "generate_texture":
+                rgba = p.pop("rgba", False)
+                if type(rgba) is not bool:
+                    raise Problem(422, "params.rgba must be a boolean.")
+                if action == "blender_texture":
+                    _check_params(p, "script", "grid", "frames")
+                    tex = await asyncio.to_thread(vfx_textures.blender_texture, store, prompt=shows, script=p.get("script"),
+                                                  grid=p.get("grid"), frames=p.get("frames"), rgba=rgba)
+                elif action == "generate_texture":
                     _check_params(p, "grid", "on", "pictures")
                     given = _given_pictures(p.get("pictures"))
                     so_far = [path for row, path in given if row["shows"] == "current"]
                     if len(so_far) > 1 or any(row["shows"] == "current" and row.get("video_path") is not None for row, _ in given):
                         raise Problem(422, "params.pictures: one image at most shows the current texture, the one that is to be replaced")
                     tex = await asyncio.to_thread(lambda: vfx_textures.generate_vfx_texture(
-                        store, prompt=shows, **{key: p[key] for key in ("grid", "on") if key in p}, so_far=so_far[0].read_bytes() if so_far else None,
+                        store, prompt=shows, rgba=rgba, **{key: p[key] for key in ("grid", "on") if key in p}, so_far=so_far[0].read_bytes() if so_far else None,
                         attachments=[stage_attachment(store, path) for row, path in given if row["shows"] == "reference"]))
                 else:
                     _check_params(p, "image_path", "image_base64")
                     tex = await asyncio.to_thread(vfx_textures.import_vfx_texture, store, prompt=shows,
-                                                  image_path=p.get("image_path"), image_base64=p.get("image_base64"))
-                shown = {"texture": _summarize_texture(tex), "entry": {k: tex[k] for k in ("textureId", "prompt")}}
+                                                  image_path=p.get("image_path"), image_base64=p.get("image_base64"), rgba=rgba)
+                if tex.get("path"):
+                    visible_path = await asyncio.to_thread(agent_files.show_picture, store, Path(tex["path"]))
+                    tex = {**tex, "path": str(visible_path)}
+                    from .i18n import tr
+                    from .vfx import prototype
+                    procs.log(tr("贴图已生成"), picture=visible_path)
+                    prototype.show_tool_picture(store, MCP_CLIENT_INFO.get(), visible_path)
+                shown = {"texture": _summarize_texture(tex), "entry": {k: v for k, v in vfx_textures.entry(tex).items() if k != "url"}}
+                if action == "blender_texture":
+                    shown["grid"] = p["grid"]
+                    await script_receipt(shown)
                 if item_id is None:
                     return _ok("vfx", action, shown)
                 job = await _change({"type": "vfx.texture", "id": item_id, "name": texture, "texture": vfx_textures.entry(tex)}, wait_seconds)
@@ -6216,9 +6260,11 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Compose, direct, preview and export 3D scenes of models, effects, sounds and camera shots.
-        Use for saved scenes (compose/export) or the one open in the app (staging, timeline, sockets, capture). Not for making models, motions, effects or sounds (use their tools first).
-        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked; an item can have a prompt and pictures: [paths] instead of an id), list_saved, get_saved (with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, with params.revision from get_saved), load (into app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings), bind_vfx_bodies (params.bodyBindings), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all), check_shots (the camera and its faults, of a saved scene or params.scene), ai_frame_edit (instruction, params.pictures: captures [{frame, image_path}]), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export (params.target: engine; params.format: project, or package for one; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without, if the user agreed).
+        """Compose, direct, preview and export saved or open 3D scenes. Make models, motions, effects and sounds with their own tools.
+        compose (new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, optional export. Items accept prompt and pictures [paths] instead of id), list_saved, get_saved (includes revision), format (fields, units, limits, params.parts e.g. ["shots"], params.set for a ready set), save (whole params.scene, updates need scene_id and params.revision from get_saved), load (into app), delete.
+        add_actor (params.pivot places that model point at x,y,z), add_audio. For add_actor and compose, loop=true repeats, false holds the last pose, omitted uses clip metadata or true if unmarked.
+        deal_sounds (places rows' sounds and reports missing ones, scene_id saves, params.scene only returns), bind_vfx_socket (bone), bind_vfx_points (params.pointBindings), bind_vfx_bodies (params.bodyBindings), seek_timeline, capture_viewport (PNG), set_shots (all params.shots), check_shots (camera faults for saved scene or params.scene), ai_frame_edit (instruction, params.pictures [{frame, image_path}]), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]).
+        export (params.target engine, params.format project or package. For SCENE_INCOMPLETE omit listed kinds via params.leaveOut only with user consent).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6268,12 +6314,22 @@ def create_compact_mcp(
                 return _ok("scene", action, {"format": scene_schema.contract(*parts), "blank": scene_schema.blank(),
                                              **({"sets": shipped_sets.catalogue()} if not parts or "set" in parts else {})})
             if action == "add_actor":
+                from . import scene_compose
+
                 aid = _require_str(asset_id, "asset_id")
                 _check_params(p, "role", "x", "y", "z", "rotation", "scale", "pivot", "startFrame", "speed", "loop", "clipIndex", "waitSeconds")
                 role = str(p.get("role") or "").strip()
                 if role not in ("character", "prop", "environment"):
                     raise Problem(422, "params.role is required and must be one of: character, prop, environment")
                 rec = store.asset(aid)
+                clip_index = p.get("clipIndex", 0)
+                if type(clip_index) is not int or clip_index < 0:
+                    raise Problem(422, "params.clipIndex must be a non-negative integer")
+                if "loop" in p and type(p["loop"]) is not bool:
+                    raise Problem(422, "params.loop must be a boolean")
+                playback = await asyncio.to_thread(scene_compose.initial_playback, store, aid, clip_index)
+                scene_compose.require_actor_mesh(aid, rec["name"], playback["hasMesh"])
+                loop = p.get("loop", playback["loop"])
                 cmd = {
                     "type": "actor.add",
                     "actor": {
@@ -6284,8 +6340,8 @@ def create_compact_mcp(
                         "rotation": float(p.get("rotation", 0.0)), "scale": float(p.get("scale", 1.0)),
                         "pivot": p.get("pivot", [0, 0, 0]),
                         "startFrame": int(p.get("startFrame", frame or 0)),
-                        "speed": float(p.get("speed", 1.0)), "loop": bool(p.get("loop", True)),
-                        "clipIndex": int(p.get("clipIndex", 0)), "visible": True,
+                        "speed": float(p.get("speed", 1.0)), "loop": loop,
+                        "clipIndex": clip_index, "visible": True,
                     },
                 }
                 return _command_envelope("scene", action, await _run_command(cmd, wait_seconds=wait_seconds))
@@ -6877,11 +6933,55 @@ def create_compact_mcp(
                 return []
             part = next(tool for tool in tools if tool.name == "model_3d").model_copy(deep=True)
             part.inputSchema["properties"]["action"]["enum"] = ["blender_build"]
-            part.description = "Build the assigned Blender part. Pass inline Python in params.script."
+            part.description = ("Build the assigned Blender part. Pass inline Python in params.script. "
+                                "With a data.scriptSource receipt, params.script_patch can replace params.script.")
+            if agent_files.tool_session(store, info, "model_3d") is not None:
+                part.description += (" A trial returns data.buildChoice. Finish by passing only params.select_build "
+                                     "with the chosen buildChoice from this question.")
             return [part]
         if allowed is None:
             return tools
-        return [tool for tool in tools if tool.name in allowed]
+        visible = []
+        for tool in tools:
+            if tool.name not in allowed:
+                continue
+            actions = mcp_scopes.ACTIONS.get(info.get("scope"), {}).get(tool.name)
+            if actions:
+                tool = tool.model_copy(deep=True)
+                prop = tool.inputSchema["properties"]["action"]
+                prop["enum"] = list(actions)
+                if prop.get("default") not in actions:
+                    prop.pop("default", None)
+                    required = tool.inputSchema.setdefault("required", [])
+                    if "action" not in required:
+                        required.append("action")
+                if tool.name == "model_3d":
+                    tool.description = ("blender_build runs params.script (Blender Python). params.preserve_world_coords=true "
+                                        "retains scene coordinates in the file. shape.asset references the returned asset id. "
+                                        "The file supplies triangles, normals and UVs. An albedo mask also reads its material base colours.")
+                    if info.get("scope") == "vfx_design":
+                        originals = agent_files.tool_sources(store, info, "vfx_design", "blender_build")
+                        if originals is not None:
+                            tool.description += (" With a data.scriptSource receipt from blender_build, params.script_patch can "
+                                                 "replace params.script. " + originals.instructions())
+                elif tool.name == "vfx":
+                    tool.description = ("prototype builds params.graph or runs params.script or params.script_path to compute graph and render params.frames. "
+                                        "params.view accepts one or more {eye,target} cameras with optional daylight, ruled, size [width,height], channel (final/rgb/alpha/depth) and ev (final or rgb only). params.sheet=true returns labelled contact sheets for the requested frames and cameras. "
+                                        "While designing a component, params.withComponents may list distinct upstream component ids for joint preview frames only. It never adds them to the draft. assemblyExtent and assemblyNotes describe that joint preview. extent and notes describe the draft alone. "
+                                        "params.patterns is a list of {layer,cell?} for baked texture channels, tiling and edge differences. A flipbook requires cell from 0 in row order. paths shows per-operation coverage of bend and straighten, with overlapping path positions marked in orange. "
+                                        "params.probes measures asset mesh vertices in effect space by layer, phase-local frame and near:[x,y,z] or vertex. With repeat provide copy. Matches include pin for a follower. Optional gapTo:{layer,copy?} measures each matched vertex's distance in metres to that asset mesh surface in the same phase. "
+                                        "Inside the script, asset(obj) or asset([obj, ...]) returns an id for shape.asset. Multiple calls freeze separate meshes in one Blender session. Its frames=[...] captures morph targets for shape.pose. "
+                                        "check validates params.graph. set_texture archives params.image_path or params.image_base64. "
+                                        "blender_texture takes params.script or script_path, grid [columns, rows], frames [Blender frame per cell in reading order]. On both texture actions params.rgba keeps colour and alpha instead of a brightness mask. "
+                                        "For both texture actions prompt describes it. Use the returned entry in graph.textures. "
+                                        "A prototype call with only params.readSource={sha256,line?,count?} reads one-based lines of its source. "
+                                        "currentBuild names the previous selected prototype when available. With a script or script_patch, "
+                                        "params.fromBuild=currentBuild.sha256 restores that script's input instead of starting from the current design. "
+                                        "In this session prototype and blender_texture also accept params.script_patch against a scriptSource from the same action. Each script result describes the patch fields in scriptPatchGuide.")
+                elif tool.name == "assets":
+                    tool.description = "list finds models of the library. get inspects one by asset_id."
+            visible.append(tool)
+        return visible
 
     server.list_tools = _scoped_list_tools  # type: ignore[method-assign]
 

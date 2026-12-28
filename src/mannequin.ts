@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { fileNodeName } from "./gltfNames";
+import { mappedNodes } from "./gltfNames";
 
 export type MannequinMode = "none" | "female" | "male";
 
@@ -50,13 +50,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * Attach a sculptural studio-clay Male or Female humanoid mannequin onto the skeleton
- * hierarchy of a loaded glTF motion asset using an explicit canonical-slot -> bone-name map.
+ * hierarchy of a loaded glTF motion asset using an explicit canonical-slot -> file node index map.
  * Returns a no-op cleanup when no rig map is provided or fewer than 4 slots resolve.
  */
 export function attachMannequin(
   root: THREE.Object3D,
   mode: "female" | "male",
-  boneMap?: Record<string, string> | null,
+  boneMap?: Record<string, number> | null,
 ): () => void {
   if (!boneMap || Object.keys(boneMap).length === 0) {
     return () => {};
@@ -73,21 +73,10 @@ export function attachMannequin(
 
   root.updateWorldMatrix(true, true);
 
-  const byExactName = new Map<string, THREE.Object3D>();
-  root.traverse((obj) => {
-    const name = fileNodeName(obj);
-    if (!name || obj.userData?.__asMannequin) return;
-    const existing = byExactName.get(name);
-    if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) {
-      byExactName.set(name, obj);
-    }
-  });
-
+  const mapped = mappedNodes(root, boneMap);
   const bySlot = new Map<JointSlot, THREE.Object3D>();
   for (const slot of JOINT_SLOTS) {
-    const boneName = boneMap[slot];
-    if (!boneName) continue;
-    const node = byExactName.get(boneName);
+    const node = mapped.get(slot);
     if (node) bySlot.set(slot, node);
   }
 

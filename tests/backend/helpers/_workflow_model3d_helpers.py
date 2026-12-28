@@ -25,6 +25,110 @@ class FakeStore:
         self.root = root
 
 
+def apertured_mesh(folder, hollow=True):
+    from joint_fixtures import box, write_glb
+
+    base = box((-.5, -.4, -.06), (.5, .4, .06))
+    cutout = box((-.42, -.28, -.1), (.21, .25, .1))
+    name = "open" if hollow else "solid"
+    return write_glb(folder / (name + ".glb"), {name: (base - cutout if hollow else base, (0, 0, 0))})
+
+
+def measured_drawings(folder, cid, mesh, *, extra=("back",), other_mesh=None):
+    """Independent camera files from real geometry. An explicit second mesh simulates inconsistent references."""
+    from core_daemon.store import file_digest
+    from core_daemon.workflow.model3d import part_views
+
+    ctx = FakeCtx(FakeStore(folder))
+    frames = part_views._pictures(ctx, cid, mesh, angles=(*part_views.VIEWS, *extra))
+    if other_mesh is not None:
+        frames.update(part_views._pictures(ctx, cid, other_mesh, angles=extra))
+    path = folder / f"{cid}_views.png"
+    part_views.write_sheet(frames, path)
+    supplementary = {}
+    for view in extra:
+        image = folder / f"{cid}_{view}.png"
+        part_views.panel(frames[view]).save(image)
+        supplementary[view] = {"path": str(image), "sha256": file_digest(image)}
+    return {"componentId": cid, "path": str(path), "sha256": file_digest(path), "extraViews": supplementary}
+
+
+def mock_materials(monkeypatch):
+    """Leave CPU geometry and registered cameras real in protocol tests. Viewer pixels have a dedicated browser test."""
+    import numpy as np
+    from core_daemon.store import file_digest
+    from core_daemon.workflow.model3d import material_views
+
+    def capture(ctx, path, mesh, digest, projections, size, *, locator=None, detail=False):
+        assert file_digest(path) == digest
+        assert all(p["span"] > 0 and len(p["eye"]) == 3 for p in projections.values())
+        if locator is not None:
+            blank = np.zeros((size, size), np.uint32)
+            for index, rows in enumerate(np.array_split(blank, len(locator.rows)), 1):
+                rows[:] = index
+            for view in projections:
+                locator.mark("detail_" + view if detail else view, blank)
+        draw = np.full((size, size, 3), 175, np.uint8)
+        return {key: (draw, np.ones((size, size), bool), None) for key in projections}, [{"opacity": 1}]
+
+    monkeypatch.setattr(material_views, "capture", capture)
+
+
+def aperture_state(folder, monkeypatch, ctx):
+    import numpy as np
+    from PIL import Image
+    from core_daemon.workflow.model3d import blockout as bo, part_views, reference_fit
+
+    size = (352, 288)
+    camera = {"azimuthDeg": 13., "elevationDeg": 11., "target": [0., 0., 0.], "distance": 4., "ambiguous": False,
+              "fovDeg": 21., "image": {"aspect": [160, 131], "scale": .68, "offset": [.51, .48]}}
+    p = {"id": "placement", "centerYUp": [0., 0., 0.], "sizeYUp": [1., .8, .12]}
+    path = apertured_mesh(folder)
+    labels, _ = reference_fit.Triangles.load(path).trace(np.zeros(3), reference_fit.camera_values(camera), size)
+    mask = labels >= 0
+    image = folder / "concept.png"
+    rgba = np.full((*mask.shape, 4), 170, np.uint8)
+    rgba[:, :, 3] = mask * 255
+    Image.fromarray(rgba).save(image)
+    drawing = folder / "source.png"
+    part_views.write_sheet(part_views._pictures(ctx, "component", path), drawing)
+    # Keep the known perspective of the original photograph, independent of the proxy and the drawings.
+    target = bo._Target(mask, [])
+    proxy = bo._silhouette(bo.project_boxes(camera, [p]) * [target.w, target.h], target)
+    camera["iou"] = float((proxy & target.mask).sum() / (proxy | target.mask).sum())
+    assert camera["iou"] < bo.THRESHOLDS["IOU_PASS"]
+    monkeypatch.setattr(bo, "estimate_camera", lambda *_: dict(camera))
+    component = {"id": "shape", "label": "Frame", "placements": [p], "embedIn": [], "inferred": []}
+    return {"conceptPath": str(image), "order": ["shape"], "components": {"shape": component},
+            "inputKind": "concept", "targetLength": 1.}, drawing
+
+
+def camera_checks():
+    return {k: {"status": "yes", "note": f"{k} projection agrees with the local axes"}
+            for k in ("iso", "top", "front", "right")}
+
+
+def sheet_observations(comp):
+    from core_daemon.workflow.model3d import sheets
+
+    cameras = camera_checks()
+    return {"accept": True, "issues": [], "unsure": [], "cameras": cameras, "copies": dict.fromkeys(cameras, 1),
+            "direction": {"status": "yes", "note": "corresponding front faces"},
+            "isolated": {"status": "yes", "note": "no other parts"},
+            "details": [{"detail": d, "status": "yes", "note": "visible"} for d in sheets._details(comp)]}
+
+
+def reviewed_sheet(root: Path, comp: dict, source: str = "") -> dict:
+    from core_daemon.store import file_digest
+    from core_daemon.workflow.model3d import sheets
+
+    path = root / f"{comp['id']}_views.png"
+    path.write_bytes(fake_sheet_png(sheets.size_of(comp)))
+    return {"path": str(path), "sha256": file_digest(path), "componentId": comp["id"], "approved": True,
+            "verified": True, "check": {"ok": True}, "verdict": sheet_observations(comp),
+            "binding": sheets.binding(comp, source)}
+
+
 class FakeCtx:
     """What `gates.context()` gives a node, with the effects kept for the test to look at. `receipts` gives it the real
     record of what was already done."""
@@ -213,6 +317,7 @@ def fortress_parts() -> dict[str, Any]:
             "id": pid, "label": pid.replace("_", " "), "assembly": extra.pop("assembly", "main"),
             "description": f"A {pid.replace('_', ' ')}.", "details": [f"{pid} detail"], "material": "steel",
             "formType": "hard_surface",
+            "drawingMethod": "picture",
             "embedIn": extra.pop("embedIn", []), "thin": extra.pop("thin", False), "inferred": extra.pop("inferred", []),
             "cropBox": [0.1, 0.1, 0.4, 0.4], "placements": places,
         })
@@ -232,6 +337,26 @@ def fortress_parts() -> dict[str, Any]:
     part("ice_skirt", 1, [16, 1, 16], 0, embedIn=["wall"])
     part("ice_spikes", 12, [0.6, 2, 0.6], 8, embedIn=["ice_skirt"])
     return {"title": "Ice fortress", "visibleKinds": 14, "targetLength": 20.0, "notes": "ice fortress", "parts": parts}
+
+
+def select_trial(store, folder, mesh, script, *, choose=True):
+    """The test CLI hands off a real build, its source and measured comparison through the active question."""
+    from core_daemon import agent_files, mcp_compact
+    from core_daemon.workflow.model3d import build_session
+
+    info = {"appRun": True, "workDir": str(folder), "scope": "model_3d"}
+    token = mcp_compact.MCP_CLIENT_INFO.set(info)
+    try:
+        owner = agent_files.tool_session(store, info, "model_3d")
+        sources = agent_files.tool_sources(store, info, "model_3d", "blender_build")
+        asset = store.import_path(mesh, operation={"workflowIntermediate": True})["id"]
+        comparison = build_session.compare_build(store, info, asset)
+        key = owner.choices.offer(owner, sources, asset, sources.record(script), comparison)
+        if choose:
+            owner.choices.choose(store, owner, sources, key)
+        return key
+    finally:
+        mcp_compact.MCP_CLIENT_INFO.reset(token)
 
 
 def fake_sheet_png(size: list[float], *, wrong_top: bool = False, n: int = 512) -> bytes:

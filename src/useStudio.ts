@@ -1,5 +1,5 @@
 import { warmDrafts } from "./draftTextures";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   WorkspaceBus,
   DRAFT_KEY,
@@ -20,8 +20,9 @@ import {
 import { apiJson, errorCode, errorPayload, post } from "./coreApi";
 import { presetErrorText } from "./presets";
 import { loadSceneFormat } from "./scene/format";
+import { initialPlayback } from "./motion/playback";
 import { convertScene, importCompositions } from "./scene/oldScenes";
-import { loadPresetDesign, loadPresetPreview, presetFields, withPresetDesigns } from "./vfxPresets";
+import { loadPresetDesign, loadPresetPreview, presetFields, withPresetDesigns, type LoadedPreset } from "./vfxPresets";
 import { t } from "./i18n";
 import {
   getEffectiveProjectId,
@@ -70,6 +71,11 @@ export function useStudio(options?: UseStudioOptions) {
       });
     }
   }, [draftKey]);
+  const active = useRef<WorkspaceBus | null>(null);
+  useLayoutEffect(() => {
+    active.current = bus;
+    return () => { active.current = null; };
+  }, [bus]);
   const state = useSyncExternalStore(
     bus.subscribe,
     bus.getSnapshot,
@@ -179,6 +185,25 @@ export function useStudio(options?: UseStudioOptions) {
       const settled = bus.commitEdit();
       return settled.ok ? bus.dispatchCommand(command) : settled;
     }
+    function placePreset({ preset, graph, previewOnly }: LoadedPreset, x: number, z: number, anchor?: SceneItem["anchor"], y = 0) {
+      const result = execute({
+        type: "item.add",
+        assetId: preset.assetId,
+        x,
+        y,
+        z,
+        anchor,
+        vfx: graph,
+        preset: presetFields(preset),
+        originPreset: previewOnly || preset.tier === "paid" ? preset.assetId : undefined,
+        previewOnly: Boolean(previewOnly),
+      });
+      return result.ok &&
+        isObject(result.data) &&
+        typeof result.data.id === "string"
+        ? result.data.id
+        : null;
+    }
     return {
       select: (id: string | null) => execute({ type: "item.select", id }),
       add: (
@@ -204,37 +229,34 @@ export function useStudio(options?: UseStudioOptions) {
       },
       /** Places a cloud VFX preset: its design is fetched through the preset store (throws with its codes, see
        * presetErrorText) and the placed effect carries it as the user's own scene data. */
-      addPreset: async (assetId: string, x = 0, z = 0, anchor?: SceneItem["anchor"], y = 0) => {
-        const { preset, graph, previewOnly } = await loadPresetPreview(assetId);
-        const result = execute({
-          type: "item.add",
-          assetId: preset.assetId,
-          x,
-          y,
-          z,
-          anchor,
-          vfx: graph,
-          preset: presetFields(preset),
-          originPreset: previewOnly || preset.tier === "paid" ? preset.assetId : undefined,
-          previewOnly: Boolean(previewOnly),
-        });
-        return result.ok &&
-          isObject(result.data) &&
-          typeof result.data.id === "string"
-          ? result.data.id
-          : null;
-      },
+      placePreset,
+      addPreset: async (assetId: string, x = 0, z = 0, anchor?: SceneItem["anchor"], y = 0) =>
+        placePreset(await loadPresetPreview(assetId), x, z, anchor, y),
       update: (id: string, patch: ItemPatch) =>
         execute({ type: "item.update", id, patch }),
       remove: (id: string) => execute({ type: "item.remove", id }),
       duplicate: (id: string) => execute({ type: "item.duplicate", id }),
-      addActor: (actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name">) => {
-        const result = execute({ type: "actor.add", actor });
-        return result.ok &&
-          isObject(result.data) &&
-          typeof result.data.id === "string"
-          ? result.data.id
-          : null;
+      addActor: async (actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name">, onError?: (message: string) => void) => {
+        try {
+          // Existing scene rows and copies already have an explicit setting.
+          if (actor.loop === undefined) {
+            const project = getEffectiveProjectId(), { documentId } = bus.getSnapshot();
+            const { loop, hasMesh } = await initialPlayback(actor.assetId, actor.clipIndex);
+            if (active.current !== bus || project !== getEffectiveProjectId() || bus.getSnapshot().documentId !== documentId) {
+              throw new Error(t("场景或项目已切换，未添加角色。素材仍在库中，请在目标场景重新添加。"));
+            }
+            if (!hasMesh) throw new Error(t("该动作资产不含角色网格，请先在动作工坊重定向绑定角色"));
+            actor = { ...actor, loop };
+          }
+          const result = execute({ type: "actor.add", actor });
+          if (!result.ok || !isObject(result.data) || typeof result.data.id !== "string") {
+            throw new Error(result.error ?? t("场景载入失败。"));
+          }
+          return result.data.id;
+        } catch (err) {
+          (onError ?? setLibraryError)(why(err));
+          return null;
+        }
       },
       updateActor: (id: string, patch: ActorPatch) =>
         execute({ type: "actor.update", id, patch }),

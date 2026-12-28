@@ -5,7 +5,7 @@ import hashlib
 import json
 import shutil
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Generic, Iterator, Mapping, Protocol, Sequence, TypeVar
@@ -14,6 +14,7 @@ from .. import agent_files
 from ..const import const
 from ..i18n import tr
 from ..store import Problem
+from ..workflow import procs
 from . import agent as sessions
 from . import acp, channels, chat, net, programs, reading, work
 from .commands import UNTRUSTED_CONTENT_NOTICE
@@ -187,18 +188,35 @@ def produce(
     return Answer(value, asked.by, refused)
 
 
-def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float | None = None, room: int = chat.ROOM) -> dict[str, Any]:
+def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float | None = None, room: int = chat.ROOM,
+             workshop=None) -> dict[str, Any]:
     """The JSON object that whoever answers gives, unchecked and without sending anything back. One that cannot be read is `Unreadable`,
     with the text in it; no word at all is the error of whoever was asked.
 
     For a caller with a correction loop of its own, which has to see every answer (`designing.ask`). Everybody else takes `ask`.
-    `room`: tokens for the answer, where a provider wants to be told.
+    `room`: tokens for the answer, where a provider wants to be told. A workshop can bind temporary working
+    data to the directory of this question. Resolve its result before saving the answer or clearing the directory.
     """
     work.require_models()
     channel = channel_for(ctx, False) if ctx.store is not None else None
-    asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds, room=room) if channel else Program(ctx, files, seconds)
+    if workshop is not None and channel:
+        from ..mcp_compact import dialogue_tools
+        folder = ctx.new_dir()
+        try:
+            with workshop.open(folder, ctx.check_cancelled, dialogue=True):
+                tools = dialogue_tools(ctx, workshop.scope, folder)
+                reply = chat.converse(ctx, UNTRUSTED_CONTENT_NOTICE, [chat.Message("user", instruction)], tools,
+                                      channel=channel, files=chat.contents(files.items()), room=room, images=workshop.images)
+                return workshop.select(reading.read(reply.text, None))
+        finally:
+            if ctx.run_id is None:
+                agent_files.remove_work_dir(folder)
+    asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds, room=room) if channel else Program(
+        ctx, files, seconds, scope=workshop.scope if workshop is not None else None)
     try:
-        return reading.read(*asked.say(asked.framed(instruction), None, alone=False))
+        with workshop.open(asked.folder, ctx.check_cancelled) if workshop is not None else nullcontext():
+            raw = reading.read(*asked.say(asked.framed(instruction), None, alone=False))
+            return workshop.select(raw) if workshop is not None else raw
     finally:
         asked.close()
 
@@ -236,7 +254,8 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
         else:
             text = question
         try:
-            said = asked.say(text, None if slip else schema, alone=slip is not None)
+            with procs.span("retry") if attempt else nullcontext():
+                said = asked.say(text, None if slip else schema, alone=slip is not None)
         except net.TimeUp:
             if ctx.run_id or refused is None:
                 raise
@@ -275,12 +294,13 @@ class _Time:
     """How long the next answer may take: in a run always the same, elsewhere what the ones before it have left. Without `seconds` it is
     the time of `wait.answer`."""
 
-    def __init__(self, ctx: Any, seconds: float | None):
+    def __init__(self, ctx: Any, seconds: float | None, *, limit: str = "wait.answer"):
         self._given, self._shared, self._ends = seconds, not ctx.run_id, 0.0
+        self._limit = limit
 
     @contextmanager
     def left(self) -> Iterator[float]:
-        with net.limited("wait.answer", self._given) as seconds:
+        with net.limited(self._limit, self._given) as seconds:
             left = seconds
             if self._ends:
                 left = self._ends - time.monotonic()
@@ -345,8 +365,12 @@ class MediaQuestion:
     def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
         if schema is not None:
             text += "\n\nReply with one JSON object that fits this JSON Schema:\n" + _compact(schema)
+        def send(seconds):
+            with procs.span("agent"):
+                return acp.question(self._ctx, self.by, self._exe, text, () if alone else self._files, seconds)
+
         with self._time.left() as seconds:
-            words, model = acp.question(self._ctx, self.by, self._exe, text, () if alone else self._files, seconds)
+            words, model = net.patiently(self._ctx, self.by.label, seconds, send)
         self.by = Helper("program", self.by.id, self.by.label, model)
         return words
 
@@ -361,15 +385,18 @@ class Program:
     the question from a file, and it may hold paid content."""
 
     def __init__(self, ctx: Any, files: Mapping[str, Path | bytes], seconds: float | None = None, *, program: str | None = None,
-                 tools: bool = False, models: Mapping[str, str] | None = None):
-        self._ctx, self._time = ctx, _Time(ctx, seconds)
+                 tools: bool = False, models: Mapping[str, str] | None = None, scope: str | None = None):
+        # A workshop session builds assets and renders prototypes as it goes. Its elapsed
+        # time includes the external programs, as in any other agent job.
+        self._ctx, self._time = ctx, _Time(ctx, seconds, limit="wait.agent" if scope is not None else "wait.answer")
         self._program = program or ctx.program
-        self._tools, self._models, self._names = tools, models if models is not None else (getattr(ctx, "models", None) or None), list(files)
+        self._scope = "model_3d" if tools else scope
+        self._tools, self._models, self._names = self._scope is not None, models if models is not None else (getattr(ctx, "models", None) or None), list(files)
         self.by = Helper("program", self._program or "", "")  # who it is, the first session tells
         if not tools:  # with them a file can be anything the step works with
             for name, data in chat.contents(files.items()):
                 chat.media_type(name, data)
-        self.folder = ctx.new_dir() if tools else agent_files.make_scratch_dir(ctx.store, "question_")
+        self.folder = ctx.new_dir() if self._tools else agent_files.make_scratch_dir(ctx.store, "question_")
         for name, one in files.items():
             target = self.folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -380,10 +407,23 @@ class Program:
 
     def framed(self, instruction: str, before: str = "") -> str:
         folder = self.folder.resolve()
+        # Use the caller's manifest, never a directory listing. A sibling task, a prior attempt or
+        # a file the program creates during this question is not an input to this session.
         if self._tools:
-            return _joined(before, instruction, f"The current folder is {folder}. Reply with one JSON object only. "
-                                                "All references are provided. Do not probe file access or write result.json. "
-                                                "For a generated image return the real saved path from the image tool.")
+            inputs = _joined(before, f"The working folder is {folder}.",
+                             "Complete list of supplied input paths relative to this folder (JSON): "
+                             + json.dumps(self._names, ensure_ascii=False))
+        if self._scope == "vfx_design":
+            return _joined(inputs, instruction, "The final answer is read from result.json in the working folder if you write it there, "
+                           "otherwise from the text of your reply. Tool calls and images alone do not deliver an answer. "
+                           "In this session prototype also accepts params.script_path instead of params.script, "
+                           "the full path of a UTF-8 script in this folder.",
+                           "Antigravity runs here without shell commands. The Blender tools provide bpy, mathutils and NumPy. "
+                           "The pictures returned by the tools are readable files in this folder."
+                           if self._program == "antigravity" else "")
+        if self._tools:
+            return _joined(inputs, instruction, "Reply with one JSON object only. Do not write result.json. "
+                           "For a generated image return the real saved path from the image tool.")
         # In front of the instruction, whose end may be an earlier answer that is quoted.
         files = f"These files belong to the request. They are in the current folder {folder}, or attached: {', '.join(self._names)}"
         return _joined(before, files if self._names else "", instruction)
@@ -395,9 +435,15 @@ class Program:
             folder.mkdir(exist_ok=True)
         with self._time.left() as seconds:
             said = sessions.run_session(
-                self._ctx, text, folder, scope="model_3d" if self._tools else None, seconds=seconds, question=True, program=self._program,
-                models=self._models, schema=schema, patient=True, native_skills=self._tools and not alone and not self._ctx.run_id)
+                self._ctx, text, folder, scope=self._scope, seconds=seconds, question=True, program=self._program,
+                models=self._models, schema=schema, patient=True, native_skills=self._scope == "model_3d" and not alone and not self._ctx.run_id)
         self.by = said.by
+        if not said.text and self._scope == "vfx_design":
+            message = tr("本地 {label} 结束了会话，未交回设计或写入 result.json", label=said.by.label)
+            if said.complaint:
+                # Report the diagnostic separately from any suggested changes to the host configuration.
+                message += "\n" + said.complaint.splitlines()[-1].split(". ", 1)[0]
+            raise reading.Unreadable("the program ended without a JSON reply or a result.json file", message)
         if not said.text and not self._tools:  # like a channel that says nothing; with tools the task is asked for again
             raise sessions.silent(tr("本地 {label} 没有答复", label=said.by.label), said)
         return chat.Words(said.text)

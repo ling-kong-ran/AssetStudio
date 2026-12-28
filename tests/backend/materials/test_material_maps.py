@@ -12,10 +12,15 @@ import studio_materials
 def test_proximity_only_bakes_referenced_tags_in_nested_masks():
     plan = {"a:coat": {"tags": ["Paint", "unused"], "layers": []},
             "b": {"tags": ["unused"], "layers": [{"mask": {"op": "or", "masks": [
-                {"source": "near_material", "tag": "paint"},
-                {"op": "not", "mask": {"source": "near_part", "parts": ["trim"]}}
+                {"source": "near_material", "tag": "Paint"},
+                {"op": "invert", "mask": {"source": "near_part", "parts": ["trim"]}}
             ]}}]}}
-    assert studio_materials.collect_plan_proximity_requirements(plan) == ({"a": {"paint"}}, {"trim"})
+    assert studio_materials.collect_plan_proximity_requirements(plan, nodes=["trim"]) == ({"a:coat": {"Paint"}}, {"trim"})
+    with pytest.raises(ValueError, match="Unknown near_part"):
+        studio_materials.collect_plan_proximity_requirements(plan, nodes=["trim.001", "Trim"])
+    plan["a:coat"]["tags"] = ["paint"]
+    with pytest.raises(ValueError, match="Unknown near_material"):
+        studio_materials.collect_plan_proximity_requirements(plan, nodes=["trim"])
 
 
 def test_robust_lit_color_removes_painted_shadows_and_specular():
@@ -53,6 +58,35 @@ def test_validate_authored_materials_accepts_explicit_and_rejects_invalid():
     # Texturing stops too when a part of the model has no material.
     with pytest.raises(studio_materials.MissingAuthoredMaterialsError, match="IceShard"):
         studio_materials.generate_maps(build_synthetic_bakes(48, "ice_and_metal"), {"MetalPlate": panel})
+
+
+def test_two_slots_require_distinct_sources_and_bind_exact_maps_by_id():
+    bakes = build_synthetic_bakes(48, "cube")
+    bakes["slot_id"] = np.where(np.indices(bakes["covered"].shape)[1] < 24, 7, 2)
+    panel, strip = build_fixture_part("wood_plank"), build_fixture_part("emissive_strip")
+    plan = {"TestPart:plate": panel, "TestPart:Plate": strip}
+    for missing in (None, {}, {7: "plate"}, {7: "plate", 2: " "}):
+        with pytest.raises(ValueError, match="Missing source slot"):
+            studio_materials.generate_maps(bakes, {"TestPart": panel}, part_key_by_slot=missing)
+    with pytest.raises(ValueError, match="Ambiguous surface ID"):
+        studio_materials.generate_maps(bakes, plan, part_key_by_slot={2: "plate", 7: "plate"})
+    maps = studio_materials.generate_maps(bakes, plan, part_key_by_slot={7: "plate", 2: "Plate"})
+    assert set(maps["parts"]) == set(plan)
+    assert all(info["texels"] == 24 * 48 for info in maps["parts"].values())
+    assert maps["parts"]["TestPart:Plate"]["usesEmission"]
+    assert not maps["parts"]["TestPart:plate"]["usesEmission"]
+    assert maps["emission_srgb"][:, :24].max() == 0 < maps["emission_srgb"][:, 24:].max()
+
+
+@pytest.mark.parametrize("issue", ["part_names", "part_axes", "covered", "slot_id"])
+def test_unbound_bake_data_cannot_be_replaced_with_an_invented_surface_or_coordinate_frame(issue):
+    bakes = build_synthetic_bakes(48, "cube")
+    if issue in {"part_names", "part_axes"}:
+        bakes[issue].clear()
+    else:
+        bakes[issue] = np.full_like(bakes[issue], -1 if issue == "slot_id" else False)
+    with pytest.raises(ValueError, match="part ID|coordinate frame|surface samples|source slot"):
+        studio_materials.generate_maps(bakes, {"TestPart": build_fixture_part("wood_plank")})
 
 
 def test_opaque_maps_keep_the_authored_colour_and_unit_normals():

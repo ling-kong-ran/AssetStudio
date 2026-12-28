@@ -9,6 +9,33 @@ export interface Review {
   picked: string | null;
 }
 export interface ItemState { ok: boolean; note: string; backend?: string }
+export interface FrameNote { frame: number; note: string; target?: string }
+
+/** Only the text tied to a movie is kept on disk. A changed or missing target must never
+ * turn a note on one object into a request to change the entire picture. */
+export function readFrameDraft(key: string, request: InterruptRequest): { notes: FrameNote[]; skipped: number } {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return { notes: [], skipped: 0 };
+  const rows: unknown = JSON.parse(raw);
+  if (!Array.isArray(rows)) return { notes: [], skipped: 1 };
+  const { count } = request.data!.clip as { count: number };
+  const targets = request.data!.frameTargets as { id: string }[] | undefined;
+  const notes = rows.filter((row): row is FrameNote =>
+    row && Number.isInteger(row.frame) && row.frame >= 0 && row.frame < count && typeof row.note === "string"
+    && Object.keys(row).every(k => k === "frame" || k === "note" || k === "target")
+    && ("target" in row ? typeof row.target === "string" && targets?.some(t => t.id === row.target)
+      : !targets || request.data!.frameTargetOptional === true));
+  return { notes, skipped: rows.length - notes.length };
+}
+
+export function writeFrameDraft(key: string, rows: FrameNote[]) {
+  if (rows.length) localStorage.setItem(key, JSON.stringify(rows));
+  else localStorage.removeItem(key);
+}
+
+export function frameNotesOf(request: InterruptRequest, review: Review): FrameNote[] {
+  return request.data?.clip && Array.isArray(review.values.frameNotes) ? review.values.frameNotes as FrameNote[] : [];
+}
 /** What a question of a workflow package asks for (core_daemon/workflow/kinds/person.py): to agree, to pick one entry, or to
  *  accept or send back single ones. Beside it `data` has `whole`, values to look at together. */
 export type Ask = "confirm" | "pick" | "accept";

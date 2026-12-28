@@ -13,6 +13,62 @@ from core_daemon.stage_quality import check_uvs
 from stage_quality_helpers import failed_checks, make_box_mesh, make_checker_png, write_glb_parts
 
 
+@pytest.fixture
+def uv_graph():
+    class Vertex:
+        def __init__(self, index):
+            self.index = index
+            self.link_edges = []
+
+    class Edge:
+        def __init__(self, index, a, b, length=1):
+            self.index = index
+            self.verts = (a, b)
+            self.length = length
+            for vertex in self.verts:
+                vertex.link_edges.append(self)
+
+        def other_vert(self, vertex):
+            return self.verts[1] if vertex is self.verts[0] else self.verts[0]
+
+    return Vertex, Edge
+
+
+def test_multiple_uv_boundaries_use_one_weighted_traversal_and_keep_prior_cuts(uv_graph):
+    from core_daemon.scripts.studio_uv import _boundary_paths
+
+    Vertex, Edge = uv_graph
+    vertices = [Vertex(i) for i in range(201)]
+    chain = {Edge(i, vertices[i], vertices[i + 1], 1) for i in range(len(vertices) - 1)}
+    long = Edge(201, vertices[0], vertices[-1], 400)
+    blocked = Edge(202, vertices[0], vertices[-1], 0.1)
+    permitted = chain | {long}
+    calls = []
+
+    def weight(edge):
+        calls.append(edge)
+        return edge.length
+
+    groups = [[v] for v in vertices[::4]]
+    assert _boundary_paths(groups, permitted, weight) == chain
+    assert blocked not in calls and len(calls) <= 2 * len(permitted)
+    assert _boundary_paths(groups[::-1], permitted, weight) == chain
+    assert _boundary_paths([groups[0], groups[-1]], permitted | {blocked}, weight) == {blocked}
+    assert _boundary_paths([groups[0], groups[-1]], permitted, weight) == chain
+    with pytest.raises(ValueError, match="disconnected"):
+        _boundary_paths(groups, chain - {next(iter(chain))}, weight)
+
+
+def test_shared_uv_paths_trace_each_branch_to_its_own_boundary(uv_graph):
+    from core_daemon.scripts.studio_uv import _boundary_paths
+
+    Vertex, Edge = uv_graph
+    points = [Vertex(i) for i in range(7)]
+    edges = {Edge(i, points[a], points[b]) for i, (a, b) in enumerate([(0, 1), (1, 2), (2, 3), (2, 4), (2, 5), (5, 6)])}
+    groups = [[points[i]] for i in (0, 3, 4, 6)]
+    assert _boundary_paths(groups, edges, lambda _: 1) == edges
+
+
 def _clean_box_uv(side_m: float = 0.6, pad: float = 0.025) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """6-face cube packed neatly in a 3x2 grid with uniform density, ~48% coverage, generous padding, 0 flat seams."""
     pts, faces, norms, uvs = make_box_mesh((side_m, side_m, side_m), (0.0, side_m * 0.5, 0.0))

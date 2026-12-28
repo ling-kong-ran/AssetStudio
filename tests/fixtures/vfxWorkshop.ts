@@ -199,6 +199,15 @@ export async function serveRuns(page: Page) {
   });
   return {
     started,
+    showScreenings() {
+      seq += 1;
+      Object.assign(runs[0], { hasScreenings: true, lastSeq: seq });
+    },
+    ask(...questions: Record<string, unknown>[]) {
+      seq += 1;
+      const interrupts = questions.map((row, i) => ({ runId: runs[0].id, createdAt: i, ...row }));
+      Object.assign(runs[0], { status: "waiting_human", pending: interrupts.length, interrupts, lastSeq: seq });
+    },
     /** The newest run ends: with what it made, or with why it failed. */
     finish(end: { digest: Record<string, unknown> } | { error: string }) {
       seq += 1;

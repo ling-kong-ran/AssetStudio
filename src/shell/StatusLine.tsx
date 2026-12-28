@@ -15,11 +15,13 @@ export function StatusLine({
   state,
   text,
   fallback,
+  activity,
   onSlots,
 }: {
   state: "ok" | "checking" | "down";
   text: string;
   fallback?: ReactNode;
+  activity?: ReactNode;
   onSlots: (slots: StatusSlots) => void;
 }) {
   const selection = useRef<HTMLSpanElement>(null);
@@ -39,6 +41,7 @@ export function StatusLine({
       </span>
       <span ref={selection} className="item shell-slot" />
       <span className="spacer" />
+      {activity}
       <span ref={counts} className="item shell-slot shell-slot-counts" />
       {fallback && <span className="item shell-slot-fallback">{fallback}</span>}
     </footer>

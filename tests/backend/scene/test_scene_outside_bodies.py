@@ -1,4 +1,4 @@
-"""Outside models of an effect that actors of a scene are: the contract, and the picture, which needs Edge or Chrome and Node."""
+"""Outside models of an effect that actors of a scene are: the contract, and the picture, which needs Playwright Chromium and Node."""
 
 import asyncio
 import io

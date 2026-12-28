@@ -511,7 +511,7 @@ def _validate_param_value(name: str, val: Any, spec: dict[str, Any], ctx: str) -
     if kind == "str":
         if not isinstance(val, str) or not val.strip():
             raise ValueError(f"{ctx}.{name}: expected non-empty string")
-        return val.strip()
+        return val
     if kind == "path":
         if not isinstance(val, str) or not val.strip():
             raise ValueError(f"{ctx}.{name}: expected non-empty image path")
@@ -520,7 +520,7 @@ def _validate_param_value(name: str, val: Any, spec: dict[str, Any], ctx: str) -
         items = [val] if isinstance(val, str) else val
         if not isinstance(items, list) or not items or not all(isinstance(s, str) and s.strip() for s in items):
             raise ValueError(f"{ctx}.{name}: expected non-empty list of strings")
-        return [s.strip() for s in items]
+        return list(items)
     if kind == "direction":
         return validate_direction_spec(val, ctx)
     raise ValueError(f"{ctx}.{name}: unknown parameter kind {kind!r}")
@@ -535,8 +535,8 @@ def validate_mask_spec(mask_spec: Any, *, context: str = "mask") -> dict[str, An
     mask_sources = vocab.get("mask_sources", {})
 
     if "op" in mask_spec:
-        op = str(mask_spec["op"]).strip().lower()
-        if op not in mask_ops:
+        op = mask_spec["op"]
+        if not isinstance(op, str) or op not in mask_ops:
             raise ValueError(f"{context}: unknown mask op {op!r}; allowed: {sorted(mask_ops)}")
         out: dict[str, Any] = {"op": op}
         for req in mask_ops[op]["required"]:
@@ -570,8 +570,8 @@ def validate_mask_spec(mask_spec: Any, *, context: str = "mask") -> dict[str, An
 
     if "source" not in mask_spec:
         raise ValueError(f"{context}: mask must specify 'source' or 'op'")
-    src = str(mask_spec["source"]).strip().lower()
-    if src not in mask_sources:
+    src = mask_spec["source"]
+    if not isinstance(src, str) or src not in mask_sources:
         raise ValueError(f"{context}: unknown mask source {src!r}; allowed: {sorted(mask_sources)}")
 
     sdef = mask_sources[src]
@@ -688,7 +688,7 @@ def validate_authored_part(part_name: str, entry: Any) -> dict[str, Any]:
     if "tags" in entry and entry["tags"] is not None:
         if not isinstance(entry["tags"], list) or not all(isinstance(t, str) and t.strip() for t in entry["tags"]):
             raise ValueError(f"Part '{part_name}': 'tags' must be a list of non-empty strings")
-        tags = sorted({t.strip().lower() for t in entry["tags"]})
+        tags = sorted(set(entry["tags"]))
     out: dict[str, Any] = {
         "layers": cleaned_layers,
         "tags": tags,
@@ -736,8 +736,7 @@ def validate_authored_plan(
     if required_parts is not None:
         missing = []
         for req in required_parts:
-            base = req.split(":", 1)[0]
-            if req not in cleaned and base not in cleaned:
+            if req not in cleaned:
                 missing.append(req)
         if missing:
             raise MissingAuthoredMaterialsError(missing)
@@ -765,30 +764,40 @@ def _collect_proximity(mask: dict[str, Any], out: set[str], tags: set[str]) -> N
             if isinstance(mask.get(k), dict):
                 _collect_proximity(mask[k], out, tags)
         return
-    if str(mask.get("source", "")).lower() == "near_material":
-        tags.add(str(mask["tag"]).lower())
-    if str(mask.get("source", "")).lower() == "near_part":
+    if mask.get("source") == "near_material":
+        tags.add(mask["tag"])
+    if mask.get("source") == "near_part":
         pts = mask.get("parts") or []
         if isinstance(pts, str):
             pts = [pts]
-        for p in pts:
-            out.add(str(p).strip())
+        out.update(pts)
+
+
+def proximity_targets(entry: dict[str, Any]) -> tuple[set[str], set[str]]:
+    parts, tags = set(), set()
+    for layer in entry.get("layers") or []:
+        _collect_proximity(layer.get("mask") or {}, parts, tags)
+    return parts, tags
 
 
 def collect_plan_proximity_requirements(
-    plan: dict[str, dict[str, Any]],
+    plan: dict[str, dict[str, Any]], *, nodes=(),
 ) -> tuple[dict[str, set[str]], set[str]]:
     """Scan an authored plan to discover which part tags and `near_part` targets Stage 2 must compute."""
     part_tags: dict[str, set[str]] = {}
     near_parts: set[str] = set()
     requested_tags: set[str] = set()
     for pname, entry in plan.items():
-        base = pname.split(":", 1)[0]
-        tags = {str(tag).lower() for tag in entry.get("tags") or []}
-        if tags:
-            part_tags.setdefault(base, set()).update(tags)
-        for lyr in entry.get("layers") or []:
-            _collect_proximity(lyr.get("mask") or {}, near_parts, requested_tags)
+        part_tags[pname] = set(entry.get("tags") or [])
+        parts, tags = proximity_targets(entry)
+        near_parts.update(parts)
+        requested_tags.update(tags)
+    available = set(plan).union(nodes)
+    if unknown := near_parts - available:
+        raise ValueError(f"Unknown near_part IDs {sorted(unknown)}. Available IDs: {sorted(available)}.")
+    available_tags = set().union(*part_tags.values())
+    if unknown := requested_tags - available_tags:
+        raise ValueError(f"Unknown near_material tags {sorted(unknown)}. Declared tags: {sorted(available_tags)}.")
     return {name: used for name, tags in part_tags.items() if (used := tags & requested_tags)}, near_parts
 
 
@@ -1045,7 +1054,7 @@ def evaluate_mask(
     bbox_min: np.ndarray,
     bbox_max: np.ndarray,
     longest: float,
-    proximity: dict[str, np.ndarray],
+    proximity: dict[tuple[str, str], np.ndarray],
 ) -> np.ndarray:
     """Evaluate a declarative mask tree over N covered samples of a part. Returns float32 in [0, 1]."""
     n = len(pos_ws)
@@ -1060,8 +1069,8 @@ def evaluate_mask(
 
     op = mask_spec.get("op")
     if op:
-        op_l = str(op).lower()
-        if op_l in ("and", "multiply"):
+        op_l = op
+        if op_l == "and":
             acc = np.ones(n, dtype=np.float32)
             for sub in mask_spec.get("masks", []):
                 acc *= evaluate_mask(sub, **kw)
@@ -1086,7 +1095,7 @@ def evaluate_mask(
             return _smoothstep(float(mask_spec["low"]), float(mask_spec["high"]), m)
         raise ValueError(f"Unknown mask op {op!r}")
 
-    src = str(mask_spec["source"]).lower()
+    src = mask_spec["source"]
     low = float(mask_spec.get("low", 0.0))
     high = float(mask_spec.get("high", 1.0))
     invert = bool(mask_spec.get("invert", False))
@@ -1109,13 +1118,18 @@ def evaluate_mask(
         d = d / max(float(np.linalg.norm(d)), 1e-6)
         raw = _smoothstep(low, high, nor_ws @ d)
     elif src == "height_gradient":
-        if str(mask_spec.get("space", "world")).lower() == "part":
-            ax = int(mask_spec.get("axis", 2)) % 3
+        ax = mask_spec.get("axis", 2)
+        if type(ax) is not int or ax not in (0, 1, 2):
+            raise ValueError("height_gradient.axis must be 0, 1 or 2")
+        space = mask_spec.get("space", "world")
+        if space == "part":
             h = local_norm[:, ax]
+        elif space == "world":
+            start = np.float32(bbox_min[ax])
+            span = np.float32(max(float(bbox_max[ax] - start), 1e-4))
+            h = np.clip((pos_ws[:, ax] - start) / span, 0.0, 1.0)
         else:
-            z0 = float(bbox_min[2])
-            zspan = max(float(bbox_max[2] - bbox_min[2]), 1e-4)
-            h = np.clip((pos_ws[:, 2] - np.float32(z0)) / np.float32(zspan), 0.0, 1.0)
+            raise ValueError("height_gradient.space must be world or part")
         raw = _smoothstep(low, high, h)
     elif src == "noise_3d":
         sc = np.float32(mask_spec["scale"])
@@ -1148,7 +1162,9 @@ def evaluate_mask(
                 matched = True
         raw = np.ones(n, dtype=np.float32) if matched else np.zeros(n, dtype=np.float32)
     elif src == "edge_band":
-        ax = int(mask_spec["axis"]) % 3
+        ax = mask_spec["axis"]
+        if type(ax) is not int or ax not in (0, 1, 2):
+            raise ValueError("edge_band.axis must be 0, 1 or 2")
         feather = max(float(mask_spec["feather"]), 1e-4)
         c = local_norm[:, ax]
         if "from_edge" in mask_spec:
@@ -1164,17 +1180,15 @@ def evaluate_mask(
             pts = [pts]
         acc = np.zeros(n, dtype=np.float32)
         for p in pts:
-            pf = proximity.get(f"part:{str(p).strip().lower()}")
-            if pf is not None:
-                acc = np.maximum(acc, pf)
+            if ("part", p) not in proximity:
+                raise ValueError(f"Missing near_part distance field for {p!r}. Check the target ID and rebake.")
+            acc = np.maximum(acc, proximity[("part", p)])
         raw = _smoothstep(low, high, acc)
     elif src == "near_material":
-        tag = str(mask_spec["tag"]).lower()
-        pfield = proximity.get(tag)
-        if pfield is None:
-            raw = np.zeros(n, dtype=np.float32)
-        else:
-            raw = _smoothstep(low, high, pfield)
+        tag = mask_spec["tag"]
+        if ("tag", tag) not in proximity:
+            raise ValueError(f"Missing near_material distance field for {tag!r}. Check the assigned tags and rebake.")
+        raw = _smoothstep(low, high, proximity[("tag", tag)])
     else:
         raise ValueError(f"Unknown mask source {src!r}")
 
@@ -2233,26 +2247,41 @@ def generate_maps(
     longest = float(bakes.get("longest", 1.0))
     bbox_min = np.asarray(bakes["bbox_min"], dtype=np.float32)
     bbox_max = np.asarray(bakes["bbox_max"], dtype=np.float32)
-    part_names: list[str] = list(bakes.get("part_names") or [])
-    part_axes: dict[int, dict[str, Any]] = bakes.get("part_axes") or {}
+    part_names: list[str] = list(bakes["part_names"])
+    part_axes: dict[int, dict[str, Any]] = bakes["part_axes"]
     part_id_map = bakes["part_id"]
-    slot_id_map = bakes.get("slot_id", part_id_map)
-    proximity_maps: dict[str, np.ndarray] = bakes.get("material_proximity") or {}
+    slot_id_map = bakes["slot_id"]
+    proximity_maps: dict[tuple[str, str], np.ndarray] = bakes.get("material_proximity") or {}
 
-    unique_pids = [int(x) for x in np.unique(part_id_map[covered]) if int(x) >= 0]
-    required_keys: list[str] = []
-    for pid in unique_pids:
-        pname = part_names[pid] if 0 <= pid < len(part_names) else f"Part_{pid}"
+    # Bind the same explicit surface to validation, all map channels and the coverage report.
+    # Two material slots cannot share a whole-part recipe by losing their slot names.
+    domains: dict[int, dict[int, tuple[str | None, str]]] = {}
+    required_keys: dict[str, None] = {}
+    for raw_id in np.unique(part_id_map[covered]):
+        pid = int(raw_id)
+        if pid < 0 or pid >= len(part_names) or not isinstance(part_names[pid], str) or not part_names[pid].strip():
+            raise ValueError(f"Missing part ID for covered texels at index {pid}. Re-bake the geometry.")
+        pname = part_names[pid]
+        if not part_axes.get(pid):
+            raise ValueError(f"Missing baked coordinate frame for {pname!r}. Re-bake the geometry.")
         pmask_all = covered & (part_id_map == pid)
-        slots_in_part = [int(x) for x in np.unique(slot_id_map[pmask_all]) if int(x) >= 0] or [0]
-        if len(slots_in_part) > 1 and part_key_by_slot:
-            for sid in slots_in_part:
-                sk = part_key_by_slot.get(sid)
-                required_keys.append(f"{pname}:{sk}" if sk else pname)
-        else:
-            required_keys.append(pname)
+        slots = np.unique(slot_id_map[pmask_all])
+        domains[pid] = {}
+        for raw_slot in slots:
+            sid = int(raw_slot)
+            key = (part_key_by_slot or {}).get(sid)
+            if sid < 0 or ((len(slots) > 1 or part_key_by_slot is not None)
+                           and (not isinstance(key, str) or not key.strip())):
+                raise ValueError(f"Missing source slot {sid} on {pname!r}. Check the baked material assignments.")
+            domain = f"{pname}:{key}" if len(slots) > 1 else pname
+            if domain in required_keys:
+                raise ValueError(f"Ambiguous surface ID {domain!r}. Check the object and material slot IDs.")
+            required_keys[domain] = None
+            domains[pid][sid] = key, domain
 
-    validated_plan = validate_authored_plan(material_plan, required_parts=required_keys)
+    if not required_keys:
+        raise ValueError("No surface samples in the material atlas. Check the UV coverage.")
+    validated_plan = validate_authored_plan(material_plan, required_parts=list(required_keys))
 
     base_lin = np.zeros((h, w, 3), dtype=np.float32)
     rough_map = np.full((h, w), 0.5, dtype=np.float32)
@@ -2274,43 +2303,19 @@ def generate_maps(
     atten_colors: list[np.ndarray] = []
     atten_dists: list[float] = []
     per_part_meta: dict[str, dict[str, Any]] = {}
-    per_slot_meta: dict[str, dict[str, Any]] = {}
 
     eps = np.float32(np.clip(0.0014 * longest, 0.0003, 0.0045))
     height_scale = np.float32(np.clip(0.0085 * longest, 0.0016, 0.022))
 
-    for pid in unique_pids:
-        pname = part_names[pid] if 0 <= pid < len(part_names) else f"Part_{pid}"
+    for pid, assignments in domains.items():
+        pname = part_names[pid]
         pmask_all = covered & (part_id_map == pid)
-        if not pmask_all.any():
-            continue
-
-        slots_in_part = [int(x) for x in np.unique(slot_id_map[pmask_all]) if int(x) >= 0] or [0]
-        multi_slot = len(slots_in_part) > 1
-        for sid in slots_in_part:
+        for sid, (slot_key, plan_key) in assignments.items():
             # Resolve the domain once. All PBR channels read/write the same sparse pixels.
             mask = np.nonzero(pmask_all & (slot_id_map == sid))
-            if not mask[0].size:
-                continue
-
-            slot_key = (part_key_by_slot or {}).get(sid)
-            if slot_key and f"{pname}:{slot_key}" in validated_plan:
-                plan_key = f"{pname}:{slot_key}"
-            elif pname in validated_plan:
-                plan_key = pname
-            else:
-                raise MissingAuthoredMaterialsError([f"{pname}:{slot_key}" if slot_key else pname])
-
             entry = validated_plan[plan_key]
             layers = entry["layers"]
-            axis_info = part_axes.get(pid) or {
-                "name": pname,
-                "centroid": [0.0, 0.0, 0.0],
-                "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-                "local_min": [-0.5, -0.5, -0.5],
-                "local_max": [0.5, 0.5, 0.5],
-                "local_span": [1.0, 1.0, 1.0],
-            }
+            axis_info = part_axes[pid]
 
             pos = bakes["position_ws"][mask]
             nor = bakes["normal_ws"][mask]
@@ -2319,7 +2324,9 @@ def generate_maps(
             ao_v = bakes["ao"][mask]
             curv_v = bakes["curvature"][mask]
             thk_v = bakes["thickness"][mask]
-            prox_v = {k: arr[mask] for k, arr in proximity_maps.items()}
+            targets, tags = proximity_targets(entry)
+            used_fields = {("part", key) for key in targets} | {("tag", key) for key in tags}
+            prox_v = {k: arr[mask] for k, arr in proximity_maps.items() if k in used_fields}
 
             centroid = np.asarray(axis_info["centroid"], dtype=np.float32)
             basis = np.asarray(axis_info["axes"], dtype=np.float32)
@@ -2555,8 +2562,8 @@ def generate_maps(
 
             # Collect authored colours summary for light check
             authored_colors = [lyr["color"] for lyr in layers if "color" in lyr]
+            med_srgb = linear_to_srgb(np.median(base_lin[mask], axis=0))
             if not authored_colors and layers and layers[0]["type"] == "painted_surface":
-                med_srgb = np.median(linear_to_srgb(base_lin[mask]), axis=0)
                 authored_colors = [srgb_to_hex(med_srgb)]
 
             meta_rec = {
@@ -2564,7 +2571,14 @@ def generate_maps(
                 "slot": slot_key,
                 "layerTypes": [lyr["type"] for lyr in layers],
                 "layerCount": len(layers),
-                "authoredColors": authored_colors[:3],
+                "authoredColors": authored_colors,
+                "medianBaseColor": srgb_to_hex(med_srgb),
+                "layerCoverage": [{"activeTexels": int(np.count_nonzero(m > 1e-5)),
+                                   "meanWeight": round(float(m.mean()), 6),
+                                   "maxWeight": round(float(m.max()), 6)} for m in layer_masks],
+                "proximity": [{"source": kind, "target": key,
+                               "p10p50p90": np.percentile(values, [10, 50, 90]).round(6).tolist()}
+                              for (kind, key), values in sorted(prox_v.items())],
                 "tags": entry.get("tags") or [],
                 "usesEmission": part_uses_emis,
                 "usesTransmission": part_uses_trans,
@@ -2575,12 +2589,7 @@ def generate_maps(
                 "paintedSurfaces": painted_diagnostics,
                 "texels": int(mask[0].size),
             }
-            if multi_slot and slot_key:
-                per_part_meta[f"{pname}:{slot_key}"] = meta_rec
-            else:
-                per_part_meta[pname] = meta_rec
-            if slot_key:
-                per_slot_meta[slot_key] = meta_rec
+            per_part_meta[plan_key] = meta_rec
 
     baked_norm = bakes["tangent_normal"].astype(np.float32)
     final_norm = blend_normals_rnm(baked_norm, proc_norm)
@@ -2637,7 +2646,6 @@ def generate_maps(
         "attenuation_color_linear": [float(x) for x in np.mean(atten_colors, axis=0)] if atten_colors else None,
         "attenuation_distance": float(np.mean(atten_dists)) if atten_dists else 0.5,
         "parts": per_part_meta,
-        "slots": per_slot_meta,
         "coverage_check": {
             "coveredTexels": int(covered.sum()),
             "writtenTexels": int(written.sum()),
@@ -2776,7 +2784,15 @@ def _ensure_gltf_material_output_group():
     return grp
 
 
-def wire_generated_maps_in_blender(objects, maps: dict[str, Any], *, name_suffix: str = "") -> dict[str, Any]:
+def source_slot(material) -> str:
+    """The original slot ID survives Blender material copies and GLB export as an explicit extra."""
+    slot = material.get("studio_source_slot", material.name)
+    if not isinstance(slot, str) or not slot.strip():
+        raise ValueError(f"Missing studio_source_slot on material {material.name!r}. Check the source and bake again.")
+    return slot
+
+
+def wire_generated_maps_in_blender(objects, maps: dict[str, Any], *, name_suffix: str = "", shared_copies=()) -> dict[str, Any]:
     """Attach generated Stage 4 maps to Blender Principled BSDF & glTF Material Output on `objects`."""
     if bpy is None:
         raise RuntimeError("wire_generated_maps_in_blender requires Blender (`bpy`)")
@@ -2806,8 +2822,8 @@ def wire_generated_maps_in_blender(objects, maps: dict[str, Any], *, name_suffix
         thick_img = _pack_blender_image(f"Material_Thickness{name_suffix}", quantize_u8_dithered(k3), srgb=False)
 
     gltf_grp = _ensure_gltf_material_output_group()
-    slots_meta = maps.get("slots") or {}
     parts_meta = maps.get("parts") or {}
+    copy_sources = {ob.name: ob["studio_copy_source"] for ob in shared_copies}
 
     # One source material can be shared by several nodes whose authored domains
     # differ. Split only
@@ -2819,9 +2835,12 @@ def wire_generated_maps_in_blender(objects, maps: dict[str, Any], *, name_suffix
         for index, mat in enumerate(ob.data.materials):
             if mat is None:
                 continue
-            slot = re.sub(r"_Set\d+$", "", mat.name)
-            mmeta = (parts_meta.get(f"{ob.name}:{slot}") or parts_meta.get(ob.name)
-                     or slots_meta.get(mat.name) or {})
+            slot = source_slot(mat)
+            owner = copy_sources.get(ob.name, ob.name)
+            domain = f"{owner}:{slot}" if len(ob.data.materials) > 1 else owner
+            if domain not in parts_meta:
+                raise ValueError(f"Missing baked surface {domain!r} on {ob.name!r}. Verify slot IDs and UV coverage.")
+            mmeta = parts_meta[domain]
             signature = tuple(str(mmeta.get(k)) for k in (
                 "usesTransmission", "usesEmission", "usesVolume", "ior", "attenuationColorLinear", "attenuationDistance"
             ))
@@ -2936,17 +2955,27 @@ def wire_generated_maps_in_blender(objects, maps: dict[str, Any], *, name_suffix
     }
 
 
-def _required_part_keys_from_blender(objects) -> list[str]:
-    """Return every part (or `Part:Material` when multi-material) that requires an authored material."""
-    keys: list[str] = []
+def surface_domains(objects):
+    """An exact object/slot reference for every authored material ID, independent of display suffixes."""
+    domains = {}
+    names = {ob.name for ob in objects}
     for ob in objects:
         used_slots = [(mi, m) for mi, m in enumerate(ob.data.materials) if m is not None]
         if len(used_slots) <= 1:
-            keys.append(ob.name)
+            if ob.name in domains:
+                raise ValueError(f"Ambiguous object ID {ob.name!r}. Check the material assignment.")
+            domains[ob.name] = (ob, None)
         else:
-            for _, mat in used_slots:
-                keys.append(f"{ob.name}:{mat.name}")
-    return keys
+            for index, mat in used_slots:
+                key = f"{ob.name}:{source_slot(mat)}"
+                if key in domains or key in names:
+                    raise ValueError(f"Ambiguous surface ID {key!r}. Check the object and material slot IDs.")
+                domains[key] = (ob, index)
+    return domains
+
+
+def _required_part_keys_from_blender(objects) -> list[str]:
+    return list(surface_domains(objects))
 
 
 def measure_scene_parts(
@@ -3046,22 +3075,23 @@ def apply_material_process(
 
     required_keys = _required_part_keys_from_blender(mesh_objs)
     plan = validate_authored_plan(materials, required_parts=required_keys)
-    part_tags, near_part_targets = collect_plan_proximity_requirements(plan)
+    part_tags, near_part_targets = collect_plan_proximity_requirements(plan, nodes=[ob.name for ob in mesh_objs])
 
     n_sets = int(ready["textureSetCount"])
     if n_sets > 1:
         for tset in ready["textureSets"]:
             si = int(tset["index"])
-            seen_set_mats: dict[str, Any] = {}
+            seen_set_mats: dict[int, Any] = {}
             for ob in tset["allObjects"]:
                 for mi in range(len(ob.data.materials)):
                     orig = ob.data.materials[mi]
                     if orig is None:
                         continue
-                    key = f"{orig.name}_Set{si}"
+                    key = orig.as_pointer()
                     if key not in seen_set_mats:
                         cp = orig.copy()
-                        cp.name = key
+                        cp["studio_source_slot"] = source_slot(orig)
+                        cp.name = f"{orig.name}_Set{si}"
                         seen_set_mats[key] = cp
                     ob.data.materials[mi] = seen_set_mats[key]
     for ob in mesh_objs:
@@ -3111,22 +3141,13 @@ def apply_material_process(
                 "sourceView": cm.get("sourceView"),
             }
 
-        slot_key_map = {}
-        for s_idx, mat in enumerate(bakes.get("materials") or []):
-            base_mname = re.sub(r"_Set\d+$", "", mat.name)
-            slot_key_map[s_idx] = base_mname
-
+        slot_key_map = {i: source_slot(mat) for i, mat in enumerate(bakes["materials"])}
         maps = generate_maps(bakes, plan, part_key_by_slot=slot_key_map)
-
-        for s_idx, mat in enumerate(bakes.get("materials") or []):
-            base_mname = slot_key_map[s_idx]
-            if base_mname in maps["slots"] and mat.name not in maps["slots"]:
-                maps["slots"][mat.name] = maps["slots"][base_mname]
-
-        wired = wire_generated_maps_in_blender(set_objs, maps, name_suffix=sfx)
+        wired = wire_generated_maps_in_blender(set_objs, maps, name_suffix=sfx, shared_copies=shared_copies)
         set_reports.append({
             "index": si,
             "atlasSize": atlas_size,
+            "proximityFalloffM": bakes["proximity_falloff"],
             "texelsPerMetre": tset["texelsPerMetre"],
             "parts": tset["partNames"],
             "bakeValidation": bakes["validation"],

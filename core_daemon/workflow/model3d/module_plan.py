@@ -9,11 +9,15 @@ from pathlib import Path
 from ...ai import Repair
 from ...solid_surfaces import validate_palette
 from ..types import ChildSpec
+from .state import DRAWING_CHOICE
 
 
 REQUEST = """You are the lead 3D modeller. You plan how the whole asset in concept.png is built, in world space.
-The plan has modules, and every module has members. A module is one job: ONE worker builds all of it, with the whole image to
-look at. {capacity} workers work at the same time, without seeing what the others make. A member is a piece that is placed,
+Choose one job or divide the work according to the request. Each module is a job with its own context, responsible for
+its members. Unrelated modules have no shared conversation. Up to {capacity} workers can work at once. Use "dependsOn"
+on a member to name the member IDs whose verified geometry is an input to it. Such members are scheduled after their
+prerequisites and receive their approved views. The dependency graph must be acyclic. Assembly relationships and task
+prerequisites are separate: a mount alone does not delay a job. A member is a piece that is placed,
 repeated or moved as a whole; its details are built with it, as part of it. What is in no member and in no details is not built.
 The whole plan has at most {most} members, whatever the number of copies, because each is built, checked and textured on its
 own. When you find more, neighbours that do not move against each other are joined into one: its details name all that was
@@ -25,6 +29,9 @@ paths, seeded surface variation, and repeats of these inside a member. "formType
 Y up in metres, centred on x=z=0, ground y=0, +Z front.
 width, height and depth of a placement are those of the member itself, before yaw, pitch and roll, which turn it in local Y,X,Z
 order in degrees; zero is upright. The workers build inside these boxes, and the finished member is scaled into its box.
+The box spans the complete exterior including all protrusions. Dimensions of individual features belong in form and details.
+Describe which local dimensions belong to the full envelope and which to a feature. Relief is measured from its own base
+surface; its outermost point and every other surface must fit within the same exterior dimensions.
 Contact is looked for at every mountOn, and collisions along the range of every joint, in world space.
 A member that moves has a joint relative to a parent member. The origin of a hinge or spin is on the bearing of the first copy
 in WORLD metres. When copies of one moving member sit on different supports, add "parents":["base_a","base_b",...] inside its
@@ -42,9 +49,9 @@ with, one phrase for each feature with its place, shape and depth.
   "groups": {"module_id":"label"},
   "layout": {
     "member_id":{"group":"module_id","label":"label","form":"form and contact description",
-      "formType":"hard_surface or organic","details":["feature","feature"],"finish":"finish_id finish_id",
+      "formType":"hard_surface or organic","drawingMethod":"picture or projection","details":["feature","feature"],"finish":"finish_id finish_id",
       "poses":[[x,y,z,width,height,depth,yaw,pitch,roll,left,top,right,bottom]],
-      "mountOn":["member_id"],"embedIn":["member_id"],"thin":false,"inferred":["unseen side"],
+      "mountOn":["member_id"],"embedIn":["member_id"],"dependsOn":["member_id"],"thin":false,"inferred":["unseen side"],
       "joint":{"parent":"member_id","type":"hinge","axis":"X","origin":[x,y,z],"range":[min,max]}}
   }}
 Each pose is a flat numeric row. ONLY its final four numbers can be left out. Absent options are left out.
@@ -132,7 +139,7 @@ def lead_request(capacity, most, prior=None, outline=None, organic=False):
             "tips and notches show where copies stand and how they lean. It is a projection and says nothing about depth. "
             + compact(outline)
         )
-    return prompt
+    return prompt + "\nEach member needs drawingMethod. " + DRAWING_CHOICE + "\n"
 
 
 CHECK = """This is the plan of the model of concept.png. The model gets what is in the plan and nothing else. Find what the
@@ -154,7 +161,7 @@ def grouped(raw):
     if "modules" in raw or "parts" in raw:
         raise ValueError("use only one layout, without a second inventory")
     modules = {}
-    options = {"mountOn", "embedIn", "inferred", "joint", "thin", "cropBox", "formType", "backend"}
+    options = {"mountOn", "embedIn", "inferred", "joint", "thin", "cropBox", "formType", "backend", "dependsOn", "drawingMethod"}
     for pid, record in records.items():
         if not isinstance(record, dict) or not isinstance(record.get("group"), str):
             raise ValueError(f"{pid}: supply an object with a group ID")  # noqa: TRY004 - `ai.ask` sends a ValueError back
@@ -225,7 +232,8 @@ def member(row, group_id, palette):
         "details": details,
         "material": " ".join(keys),
         "placements": [_placement(v) for v in placements],
-        **{k: opt[k] for k in ("embedIn", "mountOn", "thin", "inferred", "joint", "cropBox", "formType", "backend") if k in opt},
+        **{k: opt[k] for k in ("embedIn", "mountOn", "thin", "inferred", "joint", "cropBox", "formType", "backend",
+                              "dependsOn", "drawingMethod") if k in opt},
     }
 
 
@@ -324,9 +332,9 @@ def repair_rows(raw, verify, error):
         'Repair the listed planning rows only. Return {"replacements":{"member_id":member_array,...}}. '
         "Keep IDs, geometry, details, options and placements intact except where the reported issue "
         "requires a correction. A member is [id,label,form,[details],space-separated finish IDs,"
-        '[[x,y,z,w,h,d,yawDeg,imageBox?],...],{"formType":"hard_surface" or "organic",...options}]. Y up, metres, ground Y=0. '
+        '[[x,y,z,w,h,d,yawDeg,imageBox?],...],{"formType":"hard_surface" or "organic","drawingMethod":method,...options}]. Y up, metres, ground Y=0. '
         "Use member IDs for mounts, embeds and joint parents. Do not repeat the full plan. "
-        + compact({"targetLength": length, "finishIds": list(palette), "inventory": list(index), "repair": failed})
+        + DRAWING_CHOICE + "\n" + compact({"targetLength": length, "finishIds": list(palette), "inventory": list(index), "repair": failed})
     )
     return Repair(str(error), prompt, restore)
 
@@ -369,7 +377,7 @@ def compact(structure) -> str:
     return text
 
 
-def inventory_coverage(parts, image):
+def inventory_coverage(parts, image, *, measurement=None):
     """Triage only the extra inventory pass. All geometry and review gates still run."""
     import cv2
     import numpy as np
@@ -386,7 +394,7 @@ def inventory_coverage(parts, image):
         or sum(len(c["details"]) for c in parts) < 3 * len(parts)
     ):
         return None
-    mask, _ = concept_mask(image)
+    mask, _ = concept_mask(image, measurement=measurement)
     if mask is None:
         return None
     h, w = mask.shape
@@ -452,72 +460,9 @@ def spatial_context(state):
     }
 
 
-def _cost(row):
-    """Estimate authoring effort, independent of the number of expanded meshes."""
-    import math
-
-    c = row["component"]
-    copies = c["placements"]
-    # A large repeated silhouette requires a more expressive prototype.
-    # Array expansion itself is free, so bound the influence of instance count.
-    areas = [max(0.0, p[2] - p[0]) * max(0.0, p[3] - p[1]) for copy in copies if (p := copy.get("imageBox"))]
-    silhouette = math.sqrt(max(areas, default=0.0))
-    estimate = 4 + len(c.get("details") or []) + 2 * bool(c.get("joint"))
-    return estimate + min(8.0, math.log2(len(copies) + 1) * 2.25) + 9 * silhouette
-
-
-def _balanced(groups, spec):
-    """Keep logical modules intact where possible. Never separate a connected joint chain."""
-    slots = spec["capacity"]  # agents that build side by side
-    batches = [(key, spec["titles"][key], rows) for key, rows in groups.items()]
-
-    def cost(batch):
-        return sum(map(_cost, batch[2].values()))
-
-    def rank(batch):
-        return (-cost(batch), batch[0])
-
-    # Group an oversized module only by independently mounted subassemblies.
-    # No operation-level tasks, including for arrays with hundreds of copies.
-    average = sum(map(cost, batches)) / max(1, min(slots, len(batches)))
-    for batch in sorted(batches, key=rank):
-        if len(batches) >= slots or len(batch[2]) < 4 or cost(batch) < average * 1.45:
-            continue
-        key, title, rows = batch
-        units = [{cid} for cid in rows]
-        for cid, row in rows.items():
-            parent = (row["component"].get("joint") or {}).get("parent")
-            if parent not in rows:
-                continue
-            connected = [u for u in units if cid in u or parent in u]
-            units = [u for u in units if u not in connected] + [set.union(*connected)]
-        if len(units) < 2:
-            continue
-        chunks = [set(), set()]
-        costs = [0.0, 0.0]
-
-        def unit_cost(unit, rows=rows):
-            return sum(_cost(rows[cid]) for cid in rows if cid in unit)
-
-        for unit in sorted(units, key=unit_cost, reverse=True):
-            k = int(costs[1] < costs[0])
-            chunks[k].update(unit)
-            costs[k] += unit_cost(unit)
-        if min(costs) < average * 0.38:
-            continue
-        batches.remove(batch)
-        for i, chunk in enumerate(chunks):
-            sub = {cid: row for cid, row in rows.items() if cid in chunk}
-            batches.append((f"{key}.{i + 1}", f"{title} {i + 1}", sub))
-    # If more modules were requested than workers, combine small
-    # independent groups only when doing so improves the critical path.
-    while len(batches) > max(4, slots):
-        ordered = sorted(batches, key=rank)
-        a, b = ordered[-2:]
-        if cost(a) + cost(b) > cost(ordered[0]) * 1.12 or len(a[2]) + len(b[2]) > 5:
-            break
-        batches = ordered[:-2] + [(a[0] + "." + b[0], a[1] + " / " + b[1], {**a[2], **b[2]})]
-    return sorted(batches, key=rank)
+def _assignments(groups, spec):
+    """The lead chose the task boundaries. The execution pool limits concurrency without rewriting them."""
+    return [(key, spec["titles"][key], rows) for key, rows in groups.items()]
 
 
 def _mount_frame(c, layout, sweeps):
@@ -618,7 +563,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
 
     def siblings_for(group_keys):
         return {
-            cid: {"glbPath": part["glbPath"]}
+            cid: {"glbPath": part["glbPath"], **({"sha256": part["sha256"]} if part.get("sha256") else {})}
             for cid, part in built.items()
             if cid not in group_keys
             and cid in context
@@ -641,8 +586,11 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                     for cid, row in context.items()
                 },
                 "design": spec,
+                **({"repaint": state["repaint"]} if state.get("rebuild") and state.get("repaint") else {}),
                 "assetType": asset_type,
                 "conceptPath": state["conceptPath"],
+                **{k: state[k] for k in ("conceptSource", "measurement") if state.get(k)},
+                **({"prompt": state["prompt"]} if state.get("prompt") and state.get("inputKind") != "edit" else {}),
                 "pictures": state.get("pictures") or [],
                 "camera": state.get("camera") or {},
                 "platform": state.get("platform") or "pc",
@@ -660,7 +608,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                 **({"circled": state["circled"]} if state.get("rebuild") and state.get("circled") else {}),
             },
         }
-        for gid, title, group in _balanced(groups, spec)
+        for gid, title, group in _assignments(groups, spec)
     ]
 
 
@@ -675,8 +623,10 @@ def member_results(jobs, results):
         raw_out = result.get("output") or {}
         output = raw_out.get("parts") or {}
         palette_patch = raw_out.get("palettePatch")
-        for idx, cid in enumerate(expected[key]):
+        for cid in expected[key]:
             entry = {**result, "key": cid, "output": output.get(cid) or {}}
-            if idx == 0 and isinstance(palette_patch, dict) and palette_patch:
+            # Any member may be rejected independently at assembly. Only
+            # the members actually kept can contribute their shared changes.
+            if isinstance(palette_patch, dict) and palette_patch:
                 entry["palettePatch"] = palette_patch
             yield entry

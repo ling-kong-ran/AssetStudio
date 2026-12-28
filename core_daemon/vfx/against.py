@@ -40,6 +40,12 @@ ALONE = 0.3  # light of the stage on which a layer is shown alone: dark ones and
 
 
 HELP = {  # what the numbers mean, by the name they have in the task
+    "frameNotes": "frameNotes gives the person's words about the indicated frames of CURRENT. F0 is its first frame. An explicit target names the layer ID selected for that note.",
+    "timeline": "timeline gives absolute frame numbers (F0 starts at 0 seconds) and seconds in CURRENT. draws lists active layer IDs, including camera motion. Being active does not establish visibility.",
+    "contributions": ("contributions measures the share of pixels that change with each layer alone versus an empty stage and in the composite versus "
+                      "the same frame without the layer. A null alone means refraction is tested against a grid. Null daylight uses preview lighting. "
+                      "visible means a change in the composite, noChange means visible alone only, unseen means neither, unverified means no samples. "
+                      "These observations only cover the listed samples."),
     "differences": (
         "`differences` were counted on all pictures of both, the largest first: `what` CURRENT is, compared with the reference, from the first to the last of its `seconds`, "
         "in the part of the picture `across` and `up`. `darkest` and `brightest` are the ends of the brightness in that part. CURRENT stands on an empty stage that is lit about "

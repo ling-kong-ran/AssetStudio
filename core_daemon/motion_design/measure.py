@@ -11,7 +11,7 @@ import numpy as np
 
 from ..i18n import tr
 from .limbs import SIDES, names_of
-from .rig import FPS, PARENT, PLACE, STEP, Motion, X, Y, Z, angle, between_degrees, dot, inv, mul, rot, unit
+from .rig import FPS, PARENT, PLACE, STEP, Motion, X, Y, Z, about, angle, between_degrees, dot, inv, mul, rot, unit
 
 SHORT = 0.03  # metres a limb may miss its place
 OFF = 20.0  # degrees a hand may miss its direction
@@ -31,13 +31,15 @@ class Finding:
     end: float
     what: str
     fails: bool = True
+    joins: tuple[float, ...] = ()
 
     def __str__(self):
         when = f"{self.begin:.2f} s" if self.end - self.begin < 1.5 / FPS else f"{self.begin:.2f}–{self.end:.2f} s"
         return f"{self.part} {when}: {self.what}"
 
     def out(self):
-        return {"layerId": self.part, "part": self.part, "from": round(float(self.begin), 2), "to": round(float(self.end), 2), "what": str(self), "fails": self.fails}
+        return {"layerId": self.part, "part": self.part, "from": round(float(self.begin), 2), "to": round(float(self.end), 2),
+                "what": str(self), "fails": self.fails, **({"joins": list(self.joins)} if self.joins else {})}
 
 
 def _runs(wrong, least=1):
@@ -167,14 +169,16 @@ def _balance(motion, at, low, ground):
 
 
 def body(motion: Motion, ground: dict[str, np.ndarray] | None = None) -> list[Finding]:
-    """What a recorded body does not do, for any motion on the skeleton. `ground`: per foot how high the ground under it is, 0 when left
-    out. Nothing but the feet says where it is, so hands, knees and hips are held against the lowest of it."""
+    """What a recorded body does not do, for any motion on the skeleton. Ground follows the two support tracks;
+    an ordinary clip without them stands on the rest floor. Check other body parts against the lower surface at that time."""
     out: list[Finding] = []
-    at, ground = motion.places(), ground or {side: np.zeros(motion.frames) for side in SIDES}
-    lowest = min(float(level.min()) for level in ground.values())
+    at = motion.places()
+    if ground is None:
+        ground = motion.ground or {side: np.zeros(motion.frames) for side in SIDES}
+    lowest = np.minimum(ground["left"], ground["right"])
     for part, (values, limit, said) in _joints(motion).items():
         _report(out, part.split()[0], values, limit, lambda worst, said=said, limit=limit: tr(
-            "{what} {n}°，素材库里真人录制的动作都在 {limit}° 以内", what=said, n=round(worst), limit=limit))
+            "{what} {n}°，本骨架的参考活动范围是 {limit}° 以内", what=said, n=round(worst), limit=limit))
     if motion.frames > 1:
         for name, parts in (("chest", ("Hips", "Spine2")), ("head", ("Head",)),
                             *((f"{side}{end}", tuple(names_of(side)[p] for p in rows)) for side in SIDES for end, rows in (
@@ -190,6 +194,7 @@ def body(motion: Motion, ground: dict[str, np.ndarray] | None = None) -> list[Fi
     for side in SIDES:
         names = names_of(side)
         _report(out, f"{side}Foot", -low[side], UNDER, lambda worst: tr("脚低于地面 {n} 厘米", n=round(worst * 100)))
+        _report(out, f"{side}Foot", lowest - at[names["UpperLeg"]][:, 1], UNDER, lambda worst: tr("大腿根部低于地面 {n} 厘米", n=round(worst * 100)))
         _report(out, f"{side}Foot", lowest + 0.03 - at[names["LowerLeg"]][:, 1], UNDER, lambda worst: tr("膝盖低于地面 {n} 厘米", n=round(worst * 100)))
         _report(out, f"{side}Hand", lowest + 0.02 - at[names["Hand"]][:, 1], UNDER, lambda worst: tr("手低于地面 {n} 厘米", n=round(worst * 100)))
     _report(out, "hips", lowest + 0.02 - at["Hips"][:, 1], UNDER, lambda worst: tr("胯低于地面 {n} 厘米", n=round(worst * 100)))
@@ -206,12 +211,88 @@ def _down(stands, times, seconds, loop):
     return np.any([(times >= a - lap - 1e-6) & (times <= b - lap + 1e-6) for a, b in stands for lap in laps], axis=0) if stands else times < 0
 
 
-def _seam(motion):
+def _heading(design):
+    path = design.get("path")
+    return path[-1]["face"] - path[0]["face"] if path else 0
+
+
+def _seam(motion, heading=0):
     """The largest turn of a joint against its neighbour between the last frame and the first."""
     ends = [0, -1]
-    apart = [angle(*(mul(inv(motion.turn(PARENT[name])), motion.turn(name))[ends])) for name in motion.turns if name != "Hips" and "_" not in name]
+    apart = [angle(*(mul(inv(motion.turn(PARENT[name])), motion.turn(name))[ends])) for name in motion.turns
+             if PARENT[name] is not None and name != "Hips"]
     up = rot(motion.turn("Hips"), Y)[ends]
-    return max(*map(float, apart), float(between_degrees(up[0], up[1])))
+    return max([*map(float, apart), float(between_degrees(rot(about(Y, heading), up[0]), up[1]))])
+
+
+def continuity(design, jobs, times, joints, *, shift):
+    """One-sided world velocities at cuts, blends, flight edges and section joins. An impact may be intentional.
+
+    For loops, compare after the authored change of heading and net horizontal travel. Subtracting
+    scalar speeds would miss a reversal; comparing raw positions would flag every travelling loop.
+    """
+    out = []
+    joins = {part[edge] for part in [*jobs, *(design.get("jumps") or [])] for edge in ("from", "to")}
+    for row in (design.get("clips") or [])[1:]:
+        joins.update((row["at"], row["at"] + row.get("blend", 0)))
+    joins = sorted(t for t in joins if 0 < t < design["seconds"])
+    if not joins and not design["loop"]:
+        return out
+    if len(times) < 3 or np.any(np.diff(times) <= 0):
+        return [Finding("clips", 0, times[-1], tr("衔接处没有足够的连续帧测量速度"), False)]
+    names = list(joints)
+    # The in-place preview removes world travel. Restore it before differentiating, as in the support checks.
+    positions = np.stack([joints[name] for name in names], axis=1) + shift[:, None, :]
+    velocity = np.diff(positions, axis=0) / np.diff(times)[:, None, None]
+
+    def report(i, incoming, outgoing, text, edges):
+        jump = np.linalg.norm(outgoing - incoming, axis=1)
+        at = int(jump.argmax())
+        largest = tr(
+            "{place}相邻帧速度向量的最大变化为 {change} 米/秒，前后速率为 {before} 和 {after} 米/秒",
+            place=text, change=f"{jump[at]:.3f}", before=f"{np.linalg.norm(incoming[at]):.3f}",
+            after=f"{np.linalg.norm(outgoing[at]):.3f}")
+        root = names.index("hips")
+        hips = tr("第 {frame} 帧胯部世界速度（X, Y, Z）由 {before} 变为 {after} 米/秒，向量变化量为 {delta} 米/秒",
+                  frame=str(i % len(times)), before=np.round(incoming[root], 3).tolist(), after=np.round(outgoing[root], 3).tolist(),
+                  delta=f"{jump[root]:.3f}")
+        out.append(Finding(names[at], times[i], times[i], f"{largest} · {hips}", False, tuple(edges)))
+
+    # A half-frame landing can distribute an impulse over two samples. Keep both, including
+    # the event's true time so both adjacent section sessions see the same measurements.
+    samples = {}
+    for t in joins:
+        right = int(np.searchsorted(times, t))
+        frames = [n for n in (right - 1, right) if 0 <= n < len(times)]
+        exact = [n for n in frames if abs(times[n] - t) <= 1e-9]  # seconds, round-off in clip start + blend
+        for frame in exact or frames:
+            samples.setdefault(frame, []).append(t)
+    for frame, edges in samples.items():
+        if 0 < frame < len(times) - 1:
+            report(frame, velocity[frame - 1], velocity[frame], tr("衔接处"), edges)
+        else:
+            out.append(Finding("clips", times[frame], times[frame], tr("衔接处离首末帧太近，无法同时测量前后速度"), False, tuple(edges)))
+    if design["loop"]:
+        turn = about(Y, _heading(design))
+        hips = positions[:, names.index("hips")]
+        end = hips[-1] - hips[0]
+        end[1] = 0
+        initial = rot(turn, positions[0] - hips[0]) + hips[0] + end
+        gap = np.linalg.norm(positions[-1] - initial, axis=1)
+        index = int(gap.argmax())
+        out.append(Finding(names[index], times[-1], times[-1], tr(
+            "沿用水平位移和指定的转向后，循环首尾的最大关节位置差为 {mm} 毫米", mm=f"{gap[index] * 1000:.2f}"), False))
+        report(-1, velocity[-1], rot(turn, velocity[0]), tr("循环衔接处"), (0, design["seconds"]))
+    return out
+
+
+def joint_tracks(motion):
+    """The same explicit slots as the character's mapped joints."""
+    from ..motion_edit import SKELETON_STANDARD_MAPS
+    from .rig import STANDARD
+
+    at = motion.places()
+    return {slot: at[name] for slot, name in SKELETON_STANDARD_MAPS[STANDARD].items() if name in at}
 
 
 def findings(design: dict, solved) -> list[Finding]:
@@ -220,7 +301,7 @@ def findings(design: dict, solved) -> list[Finding]:
     seconds, loop = float(design["seconds"]), design["loop"]
     for part, short in solved.short.items():
         if design.get(part):
-            _report(out, part, short, SHORT, lambda worst: tr("够不到指定的位置，还差 {n} 厘米：手臂和腿不会变长", n=round(worst * 100)), fails=True)
+            _report(out, part, short, SHORT, lambda worst: tr("实际位置与指定位置相差 {n} 厘米", n=round(worst * 100)), fails=True)
     for side, off in solved.off.items():
         _report(out, f"{side}Hand", off, OFF, lambda worst: tr("手腕弯不到 thumb 和 fingers 指定的方向，还差 {n}°：手对前臂最多弯 65°，前臂的方向由手的位置和 elbow 决定", n=round(worst)), fails=True)
     for side, slide in solved.slide.items():
@@ -230,6 +311,6 @@ def findings(design: dict, solved) -> list[Finding]:
         up = ~np.any([_down(stands, solved.times, seconds, loop) for stands in solved.planted.values()], axis=0)
         _report(out, "hips", up.astype(float), 0.5, lambda _: tr("两只脚都离开了地面，没有写 jumps：胯的高度只按 hips 的关键点走，不按重力起落"), least=3)
     out += body(solved.motion, solved.ground)
-    if loop and (seam := _seam(solved.motion)) > 12:
+    if loop and (seam := _seam(solved.motion, _heading(design))) > 12:
         out.append(Finding("clips", seconds, seconds, tr("循环的结尾和开头差 {n}°，接回去时会跳一下", n=round(seam))))
     return out

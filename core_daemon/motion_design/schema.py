@@ -44,12 +44,12 @@ FORMAT = dict(
         clip=ref("clip", "id from the list of clips", ""),
         at=number(0, longest, "when it begins here; 0 for the first one", "s"),
         **{"from": number(0, longest, "first second taken from the clip", "s"), "to": number(0, longest, "last second taken from it; a clip that loops may run on past its end", "s")},
-        speed=number(0.01, None, "how fast it plays, 1 when left out. At 0 it would never reach `to`", "times", optional=True),
-        blend=number(0, None, "how long the change from the clip before takes", "s", optional=True),
+        speed=number(0, None, "how fast it plays, 1 when left out. Must be positive to reach `to`", "times", optional=True),
+        blend=number(0, None, "how long the change from the previous clip takes. Poses, height and horizontal velocity blend. A cut takes the new pose at `at`", "s", optional=True),
         mirror=flag("swaps left and right", optional=True),
         travel=flag("its steps carry the body over the ground, in the direction it faces at that moment. While clips change over, the steps of each count as much as "
                     "its pose. Leave it out and a walk steps on the spot", optional=True),
-    ), None, "recorded motion the design starts from. Every part without keys of its own does what the clip does", optional=True),
+    ), None, "saved motion the design starts from. Every part without keys of its own does what the clip does", optional=True),
     path=rows(dict(t=T, at=vector(None, None, 2, "place on the ground [x, z]", "m"), face=number(None, None, "direction the body faces, degrees to the left; 360 more is a whole turn more", "deg"),
                    ease=EASE), None,
               "the way of the body over the ground, on top of what steps of a clip do. Left out it stays at [0, 0] facing 0. In a loop the first key is "
@@ -71,7 +71,7 @@ FORMAT = dict(
         t=T, **{"in": _where("space of `at`, `thumb` and `fingers`. free leaves the arm to the clip, or lets it hang")},
         at=vector(None, None, 3, "the middle of the closed hand, 0.09 m from the wrist; needed unless free", "m", optional=True),
         thumb=vector(None, None, 3, "where the thumb points: the direction of anything held in the fist. Its length does not count. Left out it is what the arm does by itself", optional=True),
-        fingers=vector(None, None, 3, "where the straight fingers point, square to the thumb: of another direction the part square to it counts. Left out they follow the forearm", optional=True),
+        fingers=vector(None, None, 3, "where the straight fingers point. Only the part perpendicular to thumb counts. With both axes at adjacent keys, they turn together. Left out they follow the forearm", optional=True),
         elbow=number(None, None, "degrees the elbow is lifted outward from where it hangs by itself", "deg", optional=True),
         curl=ref("curl", "0..1 or [thumb, index, middle, ring, little]", "0 straight, 1 closed. Left out the fingers are relaxed or as in the clip", optional=True),
         ease=EASE), None, "an arm each, from the shoulder down", optional=True) for hand, side in zip(HANDS, SIDES)},
@@ -207,6 +207,8 @@ def _start(item):
 def _started(rows_, clips, seconds):
     for i, row in enumerate(rows_):
         path = f"clips[{i}]"
+        if row.get("speed") == 0:
+            fail(f"{path}.speed", "速度须大于 0 才能从 from 到达 to")
         if i == 0 and row["at"] != 0:
             fail(f"{path}.at", "第一个片段从 0 秒开始")
         if i and row["at"] <= rows_[i - 1]["at"] or row["at"] >= seconds:

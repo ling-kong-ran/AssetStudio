@@ -11,20 +11,22 @@ import io
 import json
 import math
 import time
+from bisect import bisect_left
 from contextlib import contextmanager
 
 import numpy as np
 from PIL import Image
 
+from ..const import const
 from ..i18n import tr
 from . import against, gas, measure, stage
-from ..designing import Picture, sheet
+from ..designing import ON_SHEET, Picture, sheet
 from .schema import FPS
 
 WIDE = (640, 360)
 SMALL = (320, 180)
 TINY = (160, 90)
-KEYS = 12
+OVERVIEW = 12  # evenly spread samples in addition to requested moments and short intervals
 TIME_FOR_MOTION = 90  # seconds; a computer without a graphics card gets fewer pictures of the movement
 SIDES = 0.08  # of the sides of its box: gas on more than that shows them as straight cuts
 SEEN = 6  # of 255: a smaller difference to the empty stage is not visible
@@ -48,25 +50,32 @@ def starts(header) -> dict[str, int]:
 
 def travelled(header, frame) -> tuple[float, float, float]:
     """Where the player has the effect at a preview frame, see travelAt in src/vfx/effect.ts."""
-    begin, at = starts(header), np.zeros(3)
+    begin, at = 0, np.zeros(3)
     for phase in header["phases"]:
         lasts = phase["frames"] * phase["repeats"]
-        at -= np.multiply(phase["travel"], min(lasts, max(0, begin[phase["id"]] + lasts - frame)) / FPS)
+        begin += lasts
+        at -= np.multiply(phase["travel"], min(lasts, max(0, begin - frame)) / FPS)
     return tuple(float(x) for x in at)
 
 
-def key_frames(header, beats=()) -> list[int]:
-    """Moments that tell the story: named ones first, then the middle of the longest gaps."""
+def key_frames(header, beats=(), *, at=()) -> list[int]:
+    """Absolute frames of the preview. Include a frame on either side of each stated time, and look
+    inside every draw interval of the first turn that these and the evenly spaced pictures miss."""
     begin, last = starts(header), header["total"] - 1
-    chosen = {0, last}
-    chosen |= {begin[m["phase"]] + m["frame"] for m in [*header["markers"].values(), *beats]}
-    chosen = set(sorted(min(last, f) for f in chosen)[:KEYS])
-    while len(chosen) < min(KEYS, header["total"]):
-        order = sorted(chosen)
-        a, b = max(zip(order, order[1:]), key=lambda pair: pair[1] - pair[0])
-        if b - a < 2:
-            break
-        chosen.add((a + b) // 2)
+    named = {*begin.values(), *at, *(begin[m["phase"]] + m["frame"] for m in [*header["markers"].values(), *beats])}
+    chosen = {f + step for f in named for step in (-1, 0, 1) if 0 <= f + step <= last}
+    chosen.update(against.evenly(header["total"], OVERVIEW))
+    order = sorted(chosen)
+    for phase in header["phases"]:
+        for draw in phase["draws"]:
+            for a, b in draw.get("intervals", [(draw["first"], draw["first"] + draw["frames"] - 1)]):
+                first, end = begin[phase["id"]] + a, min(last, begin[phase["id"]] + b)
+                if first > end:
+                    continue
+                if end - first <= 1:
+                    chosen.update((first, end))
+                elif order[bisect_left(order, first + 1)] >= end:
+                    chosen.add((first + end) // 2)
     return sorted(chosen)
 
 
@@ -165,21 +174,96 @@ class _Standing:
         return self.shot(-1 if empty else frame, *size, eye=eye, target=target, **options)
 
     def nothing(self, frame, size, **options):
-        key = travelled(self.header, frame), size, *(options[name] for name in sorted(options))
-        if key not in self._stages:
-            self._stages[key] = _pixels(self.film(frame, size, empty=True, **options))
-        return self._stages[key]
+        at = travelled(self.header, frame)
+        key = size, tuple(sorted(options.items()))
+        if key not in self._stages or self._stages[key][0] != at:
+            # Cache the current position per camera. A travelling shot must not retain a full empty
+            # image for every frame it has passed through.
+            self._stages[key] = at, _pixels(self.film(frame, size, empty=True, **options))
+        return self._stages[key][1]
 
     def changed(self, frame, picture, size, **options):
         return np.abs(_pixels(picture) - self.nothing(frame, size, **options)).max(-1)
 
-    def fit(self, keys) -> None:
+    def fit(self, keys, matching=()) -> None:
         """Looks how far the effect reaches in the pictures of these frames; the camera goes as near as that allows."""
         (eye, target), extent = stage.framing(self.header["extent"]), self.header["extent"]
-        away = dict(eye=eye, target=target)
-        extent = room(np.max([self.changed(f, self.film(f, TINY, **away), TINY, **away) for f in keys], 0), extent)
-        eye, target = stage.framing(extent)
-        self.front = dict(eye=eye, target=target)
+        away = dict(eye=eye, target=target, coverage=True)
+        change = np.zeros(TINY[::-1], np.int16)
+        for frame in keys:
+            np.maximum(change, self.changed(frame, self.film(frame, TINY, **away), TINY, **away), out=change)
+        # A light, a shadow or a bend in the background may be the whole effect. Include
+        # their contribution in that case. Otherwise a pool of light on the stage reaching
+        # the bottom of the frame would keep pushing the subject away from the viewer.
+        isolated = bool((change > SEEN).any())
+        if not isolated:
+            away.pop("coverage")
+            change.fill(0)
+            for frame in keys:
+                np.maximum(change, self.changed(frame, self.film(frame, TINY, **away), TINY, **away), out=change)
+        self.extent = room(change, extent)
+        eye, target = stage.framing(self.extent)
+        # Brightness-weighted bounds can miss a thin end, a fold near the lens or a whole
+        # section below the ground. Check the result at the actual projection. Stop at the
+        # sphere enclosing the compiled bounds, even for a screen-wide change of lighting.
+        far = math.hypot(extent[0], max(abs(self.header.get("low", 0) - target[1]), abs(extent[1] - target[1])))
+        far /= math.sin(math.radians(stage.FOV / 2))
+        distance = math.dist(eye, target)
+        direction = np.subtract(eye, target) / distance
+        while distance < far:
+            options = dict(eye=eye, target=target, coverage=isolated)
+            for frame in keys:
+                delta = self.changed(frame, self.film(frame, TINY, **options), TINY, **options)
+                if np.any(delta[[0, -1], :] > SEEN) or np.any(delta[:, [0, -1]] > SEEN):
+                    break
+            else:
+                break
+            distance = min(far, distance * 1.2)
+            eye = tuple((target + distance * direction).tolist())
+        travelling = any(any(p["travel"]) for p in self.header["phases"])
+        phases = [{k: p[k] for k in ("frames", "repeats", "travel")} for p in self.header["phases"]] if travelling else []
+        self.fitted = dict(eye=list(eye), target=list(target), phases=phases)
+        self.camera = common_camera(self.fitted, matching)
+        self.front = {key: tuple(self.camera[key]) for key in ("eye", "target")}
+
+
+def common_camera(current, matching):
+    """Use the current camera path. Back away just enough to contain the other viewing cones.
+    Travel is piecewise linear, so the largest displacement occurs at a phase boundary."""
+    def knots(camera):
+        yield 0
+        at = 0
+        for phase in camera["phases"]:
+            at += phase["frames"] * phase["repeats"]
+            yield at
+
+    def aim(camera, frame):
+        return np.add(camera["target"], travelled(camera, frame))
+
+    base = distance = math.dist(current["eye"], current["target"])
+    for other in matching:
+        shift = max(math.dist(aim(current, f), aim(other, f)) for f in {*knots(current), *knots(other)})
+        distance = max(distance, math.dist(other["eye"], other["target"]) + shift / math.sin(math.radians(stage.FOV / 2)))
+    if distance == base:
+        return current
+    eye = current["target"] + np.subtract(current["eye"], current["target"]) * (distance / base)
+    return {**current, "eye": eye.tolist()}
+
+
+def retakes(compiled, camera, frames, check_cancelled, record=None):
+    """Same world camera for an earlier version. Beyond its end show the empty stage, never its last pose."""
+    total = compiled.header["total"]
+    front = {key: tuple(camera[key]) for key in ("eye", "target")}
+    with _on_stage(compiled, check_cancelled) as standing:
+        standing.header = camera
+        def one(frame):
+            check_cancelled()
+            return standing.film(frame, WIDE, **front, empty=frame >= total)
+
+        kept = {f: one(f) for f in sorted(frames)}
+        if record is not None:
+            record((against.opened(kept[f] if f in kept else one(f)) for f in range(total)), total, FPS)
+        return kept
 
 
 @contextmanager
@@ -190,23 +274,84 @@ def _on_stage(compiled, check_cancelled):
         yield _Standing(shot, compiled.header)
 
 
+def samples(compiled, keys, check_cancelled, *, view=None):
+    """One player for the whole sequence, in frame order and then camera order. Camera coordinates are absolute."""
+    with _on_stage(compiled, check_cancelled) as standing:
+        if view is None:
+            standing.fit(keys)
+        cameras = view if isinstance(view, list) else [view]
+        for frame in keys:
+            for camera in cameras:
+                check_cancelled()
+                if camera is None:
+                    yield frame, standing.film(frame, WIDE, **standing.front)
+                else:
+                    options = dict(camera)
+                    size = options.pop("size", WIDE)
+                    yield frame, standing.shot(frame, *size, **options)
+
+
 def moments(compiled, check_cancelled=lambda: None) -> list[tuple[float, bytes]]:
     """How a design looks now, for a model that is about to change it: (second, picture) of its key frames, seen as `capture` sees them."""
     keys = key_frames(compiled.header)
-    with _on_stage(compiled, check_cancelled) as standing:
-        standing.fit(keys)
-        return [(round(frame / FPS, 2), standing.film(frame, WIDE, **standing.front)) for frame in keys]
+    return [(round(f / FPS, 2), image) for f, image in samples(compiled, keys, check_cancelled)]
 
 
-def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None,
+def detail_size():
+    """Use the same 1080p frame as the GPU estimate, within the configured preview budget.
+    If another draw cannot add any resolution, keep the recorded full-size image."""
+    limit = min(GAME, const("size.effect_preview_pixels"))
+    factor = math.isqrt(limit // math.prod(WIDE))
+    return tuple(side * max(1, factor) for side in WIDE)
+
+
+def detail_frame(standing, frame, recorded, save):
+    """One complete still at the same instant and projection, plus the pixel rectangle for inspection.
+    Object coverage excludes the ground. An effect made only of light or refraction can instead be
+    visible in the difference from an empty scene. No change means there is no close-up to show."""
+    camera = standing.front
+    coverage = standing.film(frame, WIDE, coverage=True, **camera)
+    delta = standing.changed(frame, coverage, WIDE, coverage=True, **camera)
+    bounds = Image.fromarray(delta > SEEN).getbbox()
+    if bounds is None:
+        bounds = Image.fromarray(standing.changed(frame, recorded, WIDE, **camera) > SEEN).getbbox()
+    if bounds is None:
+        return None
+    size = detail_size()
+    factor = size[0] // WIDE[0]
+    picture = standing.film(frame, size, **camera) if factor > 1 else recorded
+    return {"frame": frame, "path": save(f"detail-{frame:04}.png", picture),
+            "bounds": [n * factor for n in bounds], "size": list(size)}
+
+
+def detail_sheets(rows):
+    """Label each independent crop. Coordinates are part of the evidence, never a judgement of scale."""
+    for start in range(0, len(rows), ON_SHEET):
+        pictures = []
+        for row in rows[start:start + ON_SHEET]:
+            frame = row["frame"]
+            x, y, right, bottom = row["bounds"]
+            w, h = row["size"]
+            with Image.open(row["path"]) as original:
+                image = original.crop((x, y, right, bottom))
+            pictures.append(Picture(f"F{frame} {frame / FPS:.3f} s | ({x},{y}) {right-x}x{bottom-y} / {w}x{h}",
+                                    against.encoded(image)))
+        yield sheet(pictures, columns=min(2, len(pictures)))
+
+
+def capture(compiled, folder, *, layers, beats=(), at=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None, matching=(),
             log=lambda text: None, record=None, checks=(), stills=None) -> dict:
-    """`layers` are the visible layers of the design, `films` the reference videos (against.Film), `view` how they were filmed (design.VIEW)
+    """`layers` are the visible layers of the design, `at` absolute preview frames requested even if past the end,
+    `films` the reference videos (against.Film), `view` how they were filmed (design.VIEW)
     if that is known, `closer` the stretches of them that whoever designs wants to see closely. `private(name, data)` keeps in place of a
     plain file what shows single layers, and returns where.
     Writes the pictures into `folder` and returns their paths, the frames they show and the checks."""
     header = compiled.header
     total = header["total"]
-    issues, keys = [], key_frames(header, beats)
+    details, marked = [], set(at)
+    requested = {*marked, *(row["frame"] for row in checks if row["type"] == "match")}
+    issues, keys = [], key_frames(header, beats, at=requested)
+    gallery = sorted({*keys, *requested})
     samples, volumes = [], []
 
     def save(name, data):
@@ -214,9 +359,9 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
         return str(folder / name)
 
     with _on_stage(compiled, check_cancelled) as standing:
-        shown, change = {}, {}
+        shown, strength, visible, blown = {}, {}, {}, {}
         shot, film, changed = standing.shot, standing.film, standing.changed
-        standing.fit(keys)
+        standing.fit(keys, matching)
         front, eye = standing.front, standing.front["eye"]
         views = {
             "SIDE": {**front, "eye": (eye[2], eye[1], 0.0)},
@@ -226,12 +371,17 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
 
         def look(frame):
             shown[frame] = film(frame, WIDE, **front)
-            change[frame] = changed(frame, shown[frame], WIDE, **front)
+            delta = changed(frame, shown[frame], WIDE, **front)
+            strength[frame] = int(delta.sum())
+            visible[frame] = float((delta > SEEN).mean())
+            blown[frame] = float((_pixels(shown[frame]).min(-1) >= 250).mean())
 
         begun = time.monotonic()
         for frame in keys:
             look(frame)
         pace = (time.monotonic() - begun) / len(keys)
+        for frame in requested.difference(keys):
+            shown[frame] = film(frame, WIDE, empty=True, **front)
 
         def shoot(frame, size, camera, **options):
             """After the effect has ended there is nothing left of it to compare: the empty stage."""
@@ -254,7 +404,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
         if record is not None:
             # Reuse the shots already rendered for the gallery. Keep only one extra full-size frame at a time.
             record((against.opened(shown[f] if f in shown else film(f, WIDE, **front)) for f in range(total)), total, FPS)
-        peak = max(moving, key=lambda f: int(change[f].sum()))
+        peak = max(moving, key=strength.__getitem__)
         poses = sorted({peak, *(min(keys, key=lambda f, w=wanted: abs(f - w)) for wanted in (total * 0.25, total * 0.75))})
         angles = [Picture(f"{name} F{frame:03}", film(frame, WIDE, **view)) for name, view in views.items() for frame in poses]
         hero = film(peak, (1280, 720), **front)
@@ -274,7 +424,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
             if layer["kind"] == "shake":
                 continue
             bends = any((d.get("look") or {}).get("blend") == "refract" for _, d in draws)
-            seen, contributions = False, []
+            contributions = []
             for f in _layer_frames(header, draws):
                 check_cancelled()
                 # Screen at low resolution, then measure at preview resolution with identical camera and seed.
@@ -288,13 +438,23 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
                     coverage = float((np.abs(full - less).max(-1) > SEEN).mean())
                     alone = None if bends else float((changed(f, film(f, WIDE, **by, only=ident), WIDE, **by) > SEEN).mean())
                     contributions.append(dict(frame=f, daylight=light, alone=alone, composite=coverage))
-                    if (coverage if bends else alone):
-                        seen = True
+                    if coverage:
                         break
-            samples.append(dict(layer=ident, samples=contributions, status="visible" if seen else "unseen" if contributions else "unverified"))
-            if not seen:
+            if any(row["composite"] for row in contributions):
+                status = "visible"
+            elif any(row["alone"] for row in contributions):
+                status = "noChange"
+                issues.append({"code": "LAYER_NO_CHANGE", "layerId": ident, "what": tr(
+                    "图层「{name}」单独可见，合成后在采样时刻移除它没有可见变化", name=layer["name"])})
+            elif contributions:
+                status = "unseen"
                 issues.append({"code": "LAYER_UNSEEN", "layerId": ident,
                                "what": tr("图层「{name}」在采样的时刻看不见", name=layer["name"])})
+            else:
+                status = "unverified"
+                issues.append({"code": "LAYER_UNVERIFIED", "layerId": ident,
+                               "what": tr("图层「{name}」没有可检查的绘制时刻", name=layer["name"])})
+            samples.append(dict(layer=ident, samples=contributions, status=status))
         for layer in layers:
             if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
                 name, entry = gas.remember(layer["size"], layer["field"])
@@ -308,11 +468,14 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
                         name=layer["name"], share=round(100 * share))})
             elif layer["kind"] == "volume":
                 volumes.append(dict(layer=layer["id"], method=layer["field"]["type"]))
+        # Keep the original recording, timing, exposure and framing for comparisons between versions.
+        for frame in sorted(marked.intersection(keys)):
+            check_cancelled()
+            if row := detail_frame(standing, frame, shown[frame], save):
+                details.append(row)
     if count < min(total, 60):
         log(tr("这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧", seconds=round(pace, 1), n=len(moving)))
 
-    visible = {f: float((change[f] > SEEN).mean()) for f in moving}
-    blown = {f: float((_pixels(shown[f]).min(-1) >= 250).mean()) for f in moving}
     blocked = max(visible.values()) == 0
     if blocked:
         issues.append({"code": "NOTHING_SEEN", "layerId": "", "what": tr("整段预览里什么都看不见")})
@@ -329,13 +492,16 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
     motion = io.BytesIO()
     frames[0].save(motion, "WEBP", save_all=True, append_images=frames[1:], duration=[round(1000 * g / FPS) for g in gaps],
                    loop=0, quality=88, method=2)
+    pages = [save(f"moments-{i + 1}.png", sheet([Picture(f"{f / FPS:.2f} s  F{f}", shown[f]) for f in gallery[start:start + ON_SHEET]]))
+             for i, start in enumerate(range(0, len(gallery), ON_SHEET))]
     return {
         "checks": checked, "contributions": samples, "volumes": volumes,
         "contactsPath": (private or save)("contacts.json", json.dumps(compiled.contacts).encode()) if compiled.contacts else None,
-        "moments": [{"seconds": round(f / FPS, 2), "path": save(f"moment-{f:04}.png", shown[f])} for f in keys],
+        "extent": list(standing.extent), "camera": standing.camera, "fitted": standing.fitted, "details": details,
+        "moments": [{"seconds": round(f / FPS, 2), "path": save(f"moment-{f:04}.png", shown[f])} for f in gallery],
         **_compared(held, save, private or save),
         "heroPath": save("stage.png", hero), "motionPath": save("sequence.webp", motion.getvalue()),
-        "sheetPath": save("moments.png", sheet([Picture(f"{f / FPS:.2f} s  F{f}", shown[f]) for f in keys])),
+        "sheetPath": pages[0], "moreSheets": pages[1:],
         "anglesPath": save("angles.png", sheet(angles)),
         "keyFrames": keys, "peakFrame": peak, "totalFrames": total, "blocked": blocked, "issues": issues,
         "notes": list(header["notes"]), "cost": {**cost(header), "milliseconds": round(spent[dearest], 2)},

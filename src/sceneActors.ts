@@ -7,9 +7,12 @@ import { createActorBody, stand, WHOLE, type ActorBody } from "./scene/picture/a
 import { disposeTree } from "./scene/picture/set";
 
 export interface ActorMeta {
+  assetId: string;
   bones: string[];
   clips: string[];
   demoMannequin?: boolean;
+  unavailable?: ActorUnavailable;
+  retry?: () => void;
 }
 
 export interface ActorUnavailable {
@@ -129,7 +132,7 @@ function buildUnavailablePlaceholder(): { group: THREE.Group; hitMesh: THREE.Mes
 export function createActorRuntime(
   actorId: string,
   assetId: string,
-  onReady: (meta: ActorMeta) => void,
+  onMeta: (meta: ActorMeta) => void,
   onInvalidate: () => void,
 ): ActorRuntime {
   const root = new THREE.Group();
@@ -180,6 +183,7 @@ export function createActorRuntime(
   function markUnavailable(err: unknown) {
     const info = unavailableFromError(err);
     runtime.unavailable = info;
+    onMeta({ assetId, bones: [], clips: [], unavailable: info, retry: info.action === "retry" ? runtime.retry : undefined });
     if (!runtime.body && !placeholder) {
       placeholder = buildUnavailablePlaceholder();
       root.add(placeholder.group);
@@ -191,6 +195,8 @@ export function createActorRuntime(
     const seq = ++loadSeq;
     runtime.unavailable = null;
     clearPlaceholder();
+    // Invalidate the previous list before a replacement or a retry can be picked from it.
+    onMeta({ assetId, bones: [], clips: [] });
     void fetchAssetGlb(assetId)
       .then(({ bytes, demoMannequin }) => {
         if (runtime.disposed || seq !== loadSeq) return;
@@ -205,7 +211,8 @@ export function createActorRuntime(
             clearPlaceholder();
             runtime.unavailable = null;
             const body = (runtime.body = createActorBody(root, gltf));
-            onReady({
+            onMeta({
+              assetId,
               demoMannequin,
               bones: [WHOLE, ...body.bones],
               clips: body.clips.map((c, idx) => c.name || t("动作 {index}", { index: String(idx + 1) })),

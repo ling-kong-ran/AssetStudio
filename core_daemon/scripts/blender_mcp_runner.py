@@ -35,6 +35,7 @@ OPTS = json.loads(argv[3]) if len(argv) > 3 else {}
 
 BAKE_AO = bool(OPTS.get("bake_ao", True))
 BAKE_PBR = bool(OPTS.get("bake_pbr", True))
+DEFER_UV = bool(OPTS.get("defer_uv", False)) and not (BAKE_AO or BAKE_PBR)
 AO_RES = max(512, min(4096, int(OPTS.get("ao_resolution", 1536))))
 AO_SAMPLES = max(8, min(64, int(OPTS.get("ao_samples", 24))))
 AO_STRENGTH = max(0.0, min(0.85, float(OPTS.get("ao_strength", 0.0))))
@@ -158,11 +159,12 @@ for mname, objs in groups.items():
     joined.name = f"Part_{mname}"
     mesh_objs.append(joined)
 
-# Ensure smooth shading & primary UVMap on every welded part
+# A blank Blender UV layer maps each polygon separately. Exporting that layer splits
+# shared vertices before the modelling workflow can unwrap the connected surface.
 for obj in mesh_objs:
     me = obj.data
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
-    if not me.uv_layers:
+    if not me.uv_layers and not DEFER_UV:
         me.uv_layers.new(name="UVMap")
     me.update()
 

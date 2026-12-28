@@ -17,7 +17,7 @@ void vertex() {
 		read_strip(id, MODEL_MATRIX, INV_VIEW_MATRIX, flat_lens, vec3(UV2.x, UV.y, UV.x), point, normal, state, pictures);
 		at_uv = vec2(UV.x, pictures);
 	} else {
-		read_instance(id, MODEL_MATRIX, VIEW_MATRIX, INV_VIEW_MATRIX, flat_lens, VERTEX, NORMAL, UV, point, normal, state, softness);
+		read_instance(id, VERTEX_ID, MODEL_MATRIX, VIEW_MATRIX, INV_VIEW_MATRIX, flat_lens, VERTEX, NORMAL, UV, point, normal, state, softness);
 		at_uv = UV;
 	}
 	shown = state;
@@ -28,7 +28,8 @@ void vertex() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }
 void fragment() {
-	vec3 p = pattern(at_uv, shown.x, shown.y, shown.w);
+	vec3 pigment;
+	vec3 p = sample_surface(at_uv, shown.x, shown.y, shown.w, pigment);
 	vec4 state = lut(lut_base, 1, shown.x);
 	float alpha = p.x * p.y * state.y * shown.z;
 	if (soft > 0.0) {
@@ -39,6 +40,6 @@ void fragment() {
 	}
 	float away = 1.0 - abs(dot(normalize(NORMAL), VIEW));
 	float power = (state.x + rim * away * away * away) * intensity;
-	ALBEDO = paint(p.x * p.y, shown.x, shown.y) * power * alpha;
+	ALBEDO = pigment * paint(p.x * p.y, shown.x, shown.y, at_uv.x, away) * power * alpha;
 	ALPHA = covers ? alpha : 0.0;
 }

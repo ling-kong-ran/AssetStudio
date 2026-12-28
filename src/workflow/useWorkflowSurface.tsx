@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useT } from "../i18n";
+import { Select } from "../shell/Plate";
+import { projectDraftKey } from "../projects";
 import { kindOf, useWorkflowChoice } from "./definitions";
 import DeliveryCard from "./DeliveryCard";
 import DoubtList from "./DoubtList";
@@ -10,7 +12,7 @@ import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
 import { onWorkflowChartRequest } from "./open";
 import RecoverBar from "./RecoverBar";
-import { aboutOf, reviewOf, verdictsOf, type About, type Review } from "./review";
+import { aboutOf, frameNotesOf, readFrameDraft, reviewOf, verdictsOf, writeFrameDraft, type About, type FrameNote, type Review } from "./review";
 import StageApprovalBar, { GateBar } from "./StageApprovalBar";
 import WorkflowGraph from "./WorkflowGraph";
 import WorkflowProgress from "./WorkflowProgress";
@@ -94,7 +96,9 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const { run } = wf;
   const { offered, chosen } = useWorkflowChoice(o.domain);
   const next = offered.find((w) => w.id === chosen) ?? null;
-  const plan = usePlan(wf.idle ? next : null, kindOf(next?.paid, o.marked));
+  // A finished run keeps its history visible. Approval switches now belong to the next run.
+  const finished = !!run && !isActiveStatus(run.status);
+  const plan = usePlan(wf.idle || finished ? next : null, kindOf(next?.paid, o.marked));
   const [viewing, setViewing] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<string | null>(null);
   const [diagram, setDiagram] = useState<string | null>(() => {
@@ -123,10 +127,14 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
 
   // What a run asks that cannot go on here cannot be answered either.
   const pending = run && !run.unfit ? [...run.interrupts].sort((a, b) => a.createdAt - b.createdAt) : [];
-  const oldest: InterruptRequest | undefined = pending[0];
+  const turnKey = projectDraftKey("asset-studio.answering." + o.domain);
+  // Remember the selection while running jobs add more questions, also when this tab reloads.
+  const [turn, setTurn] = useState<{ asked: string; aside: boolean }>(() => {
+    try { return JSON.parse(sessionStorage.getItem(turnKey) ?? "null") ?? { asked: "", aside: false }; } catch { return { asked: "", aside: false }; }
+  });
+  const selected: InterruptRequest | undefined = pending.find(r => r.interruptId === turn.asked) ?? pending[0];
   // Once the result was exported nothing is sent back any more.
-  const first = useMemo(() => (oldest && wf.exported ? { ...oldest, options: oldest.options.filter((one) => one.action !== "revise" && one.action !== "replan") } : oldest), [oldest, wf.exported]);
-  const more = Math.max(0, pending.length - 1);
+  const first = useMemo(() => (selected && wf.exported ? { ...selected, options: selected.options.filter((one) => one.action !== "revise" && one.action !== "replan") } : selected), [selected, wf.exported]);
 
   // The model that is ready for review, or the finished one, goes into the viewer once.
   useEffect(() => {
@@ -153,16 +161,11 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   }, [run]);
 
   const answer = first && said(first);
-  const turnKey = "asset-studio.answering." + o.domain;
-  // Which question the box has met, and whether the box was turned away from it. Kept for this tab, as the words are.
-  const [turn, setTurn] = useState<{ asked: string; aside: boolean }>(() => {
-    try { return JSON.parse(sessionStorage.getItem(turnKey) ?? "null") ?? { asked: "", aside: false }; } catch { return { asked: "", aside: false }; }
-  });
   // What the last answer said, until the run has gone on with it: the same question comes back when the answer cannot be used.
   // `words` stood in the box for it, whether they went along or not.
   const answered = useRef<{ request: InterruptRequest; decision: Omit<ResumeDecision, "interruptId">; words: string } | null>(null);
   // A question that comes while something else is being written does not take these words: sending would answer it with them.
-  if (first && answer && turn.asked !== first.interruptId) {
+  if (first && turn.asked !== first.interruptId) {
     const words = o.note.trim();
     setTurn({ asked: first.interruptId, aside: !!words && words !== answered.current?.words });
   }
@@ -177,15 +180,38 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     && answered.current.request.runId === first.runId && answered.current.request.nodeId === first.nodeId ? answered.current.decision : null;
   // What is set on a question stays while it is out of sight, and is there again when the person comes back to it.
   const [reviews, setReviews] = useState<Record<string, Review>>({});
-  const review = first && (reviews[first.interruptId] ?? reviewOf(first, again));
-  const change = (next: (now: Review) => Review) => setReviews((all) => ({ ...all, [first!.interruptId]: next(all[first!.interruptId] ?? review!) }));
+  const clip = first?.data?.clip as { version: number; src: string } | undefined;
+  const reviewKey = first && projectDraftKey(JSON.stringify([o.domain, first.runId, first.interruptId, clip?.version, clip?.src]));
+  const draftKey = clip && reviewKey ? "asset-studio.film." + reviewKey : null;
+  const [storageError, setStorageError] = useState("");
+  const initial = useMemo(() => {
+    if (!draftKey || !first) return null;
+    try { return readFrameDraft(draftKey, first); }
+    catch { return { notes: [], skipped: 1 }; }
+  }, [draftKey]);
+  useEffect(() => {
+    if (initial?.skipped) setStorageError(t("有 {n} 条本地审片批注无法恢复，请核对这一版的帧号和修改对象。", { n: initial.skipped }));
+  }, [initial]);
+  const review = first && (reviews[reviewKey!] ?? reviewOf(first,
+    again ?? (initial?.notes.length ? { action: "revise", formValues: { frameNotes: initial.notes } } : null)));
+  const notes = first && review ? frameNotesOf(first, review) : [];
+  const change = (next: (now: Review) => Review) => setReviews((all) => ({ ...all, [reviewKey!]: next(all[reviewKey!] ?? review!) }));
+  const saveNotes = (rows: FrameNote[]) => {
+    if (!draftKey) return;
+    try { writeFrameDraft(draftKey, rows); setStorageError(""); }
+    catch { setStorageError(rows.length ? t("未能在本机保存审片批注，离开页面前请先提交。") : t("本机旧批注未能清除，重新打开时请核对。")); }
+  };
+  const issue = [wf.error, storageError].filter(Boolean).join(" ");
   const send = async (decision: Omit<ResumeDecision, "interruptId">): Promise<boolean> => {
     if (!first || sending.current) return false;
     sending.current = true;
     change((now) => now); // as it is shown: what an earlier answer had set is not known after the next line
     answered.current = { request: first, decision, words: note };
     try {
-      if (!(await wf.resume({ ...decision, interruptId: first.interruptId }))) return false;
+      const timed = decision.action === "revise" && notes.length ? { formValues: { ...decision.formValues, frameNotes: notes } } : {};
+      answered.current.decision = { ...decision, ...timed };
+      if (!(await wf.resume({ ...decision, ...timed, interruptId: first.interruptId }))) return false;
+      saveNotes([]);
       if (decision.note) optsRef.current.onAnswered(decision.note);
       if (decision.selectedParts?.length || decision.viewportSnips?.length) optsRef.current.onClearPicks();
       return true;
@@ -198,7 +224,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const takesPicks = first?.kind === "viewport_review" && first.assetId !== null;
   const parts = takesPicks ? o.parts : [], snips = takesPicks ? o.snips : [];
   // A circled place says what is meant; a picked part does not.
-  const ready = (text: string) => !!text.trim() || (snips.length > 0 && !answer?.requiresNote);
+  const ready = (text: string) => notes.length > 0 ? notes.every(row => !!row.note.trim()) : !!text.trim() || (snips.length > 0 && !answer?.requiresNote);
 
   // Records of a run are built into its model again; a run that started from a finished model edits the one of the library.
   const touchRun = run?.touchUp ? run.id : undefined;
@@ -212,6 +238,21 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   // While the run makes things and asks nothing, what it is making is shown over the stage (until put away).
   const making = !!run && !run.unfit && (run.status === "running" || run.status === "queued" || run.status === "waiting_children");
   const progressKey = run ? `progress:${run.id}` : "";
+  const more = first && pending.length > 1 && <span className="wf-questions">
+    <Select label={t("切换待审事项")} value={first.interruptId} disabled={wf.busy}
+      options={pending.map((question, index) => {
+        const child = run?.children.find(row => row.id === question.runId);
+        const effect = question.data?.effect as { name?: string } | undefined;
+        const label = [effect?.name || child?.componentId || child?.currentLabel, question.title].filter(Boolean).join(" · ");
+        return {value: question.interruptId, label: `${index + 1}/${pending.length} · ${label}`};
+      })}
+      onChange={asked => {
+        if (asked === first.interruptId || sending.current) return;
+        if (parts.length || snips.length) o.onClearPicks();
+        setCollapsed(null);
+        setTurn({asked, aside: false});
+      }} />
+  </span>;
 
   const live = runFlow(wf);
   if (graph) {
@@ -227,13 +268,17 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     if (first) {
       topState = "gate";
       if (first.kind === "viewport_review") {
-        bar = <StageApprovalBar request={first} more={more} parts={parts} snips={snips} note={note} ready={ready(note)} busy={wf.busy} onSend={onSend} onClear={o.onClearPicks}
+        bar = <StageApprovalBar key={first.interruptId} request={first} more={more} parts={parts} snips={snips} note={note} ready={ready(note)} busy={wf.busy} onSend={onSend} onClear={o.onClearPicks}
+          error={issue} frameNotes={notes} onFrameNotes={(frameNotes) => {
+            saveNotes(frameNotes);
+            change(now => ({ ...now, values: { ...now.values, frameNotes } }));
+          }}
           onTouchUp={o.onTouchUp && touchRun && first.assetId ? () => o.onTouchUp!({ runId: touchRun, assetId: first.assetId! }) : undefined} />;
       } else if (first.kind === "manual_action") {
         bar = <ManualActionBar request={first} more={more} busy={wf.busy} onSend={onSend} />;
       } else if (collapsed === first.interruptId && !graph) {
         bar = (
-          <GateBar title={first.title} sub={t("流程停在这里，没有时间限制。")}>
+          <GateBar title={first.title} sub={<>{t("流程停在这里，没有时间限制。")}{more}</>}>
             <button type="button" className="btn btn-primary" onClick={() => setCollapsed(null)}>{t("打开确认")}</button>
           </GateBar>
         );
@@ -263,10 +308,10 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
 
   const going = run && (isActiveStatus(run.status) || run.status === "failed");
   // What was asked for and refused. A question over the stage shows it itself.
-  const refused = wf.error && !(showsOverlay && !graph && collapsed !== first.interruptId) ? (
+  const refused = issue && !(showsOverlay && !graph && collapsed !== first.interruptId) ? (
     <div className="banner error" role="alert">
-      <div className="fill"><div className="b">{wf.error}</div></div>
-      <button type="button" className="ibtn" aria-label={t("关闭提示")} title={t("关闭提示")} onClick={wf.clearError}><X className="i sm" /></button>
+      <div className="fill"><div className="b">{issue}</div></div>
+      <button type="button" className="ibtn" aria-label={t("关闭提示")} title={t("关闭提示")} onClick={() => { wf.clearError(); setStorageError(""); }}><X className="i sm" /></button>
     </div>
   ) : null;
   const top = refused || (run && (going || bar || extra.length > 0)) ? (
@@ -280,9 +325,16 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
 
   const flow = live ?? (wf.idle ? plan.flow : null);
   return {
-    wf,
-    stepper: flow ? <WorkflowStepper key={flow.run ? "run" : next?.id} flow={flow} wf={wf} name={!flow.run && offered.length > 1 ? next?.label : undefined} error={flow.run ? undefined : plan.error}
-      graphOpen={graph} onToggleGraph={() => setGraph(!graph)} onOpenStage={() => { setGraph(false); setCollapsed(null); }} /> : null,
+    wf: first ? { ...wf, selectedQuestion: first.interruptId } : wf,
+    stepper: flow ? <WorkflowStepper key={flow.run?.id ?? next?.id} flow={flow} wf={wf}
+      approvals={finished ? plan.flow : flow} onPlanGraph={() => setGraph(true, next?.id ?? null)}
+      name={!flow.run && offered.length > 1 ? next?.label : undefined} error={flow.run && !finished ? undefined : plan.error}
+      graphOpen={graph} onToggleGraph={() => setGraph(!graph)} onOpenStage={() => { setGraph(false); setCollapsed(null); }} /> : wf.loading && !run ? (
+      <div className="wf-stepper dim" role="status">
+        <span className="spinner sm is-spinning" aria-hidden="true" />
+        {wf.offline ? t("正在重新连接…") : t("读取中…")}
+      </div>
+    ) : null,
     overlay,
     top,
     topState,

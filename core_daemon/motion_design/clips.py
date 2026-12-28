@@ -1,4 +1,4 @@
-"""The recorded motions a design may start from: those that ship with the app, and the ones a request brings along."""
+"""The motions a design may start from: those that ship with the app, and the ones a request brings along."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from .. import motion_edit, motion_library
+from .. import motion_doc, motion_edit, motion_library
 from ..presets import store as preset_store
 from .rig import FPS, PLACE, STANDARD, Motion, read_clip, write_clip
 from .solve import _pace, _steps
@@ -31,19 +31,26 @@ def skeleton() -> bytes:
     return write_clip(Motion({}, np.tile(PLACE["Hips"], (2, 1))), "rest")
 
 
+def on_skeleton(store: Any, ident: str) -> bytes:
+    """A choice saved on the source has priority even when its declared standard is the library's."""
+    data = store.read_asset_bytes(ident, purpose="internal")
+    if store.asset(ident).get("skeletonStandard") == STANDARD:
+        gltf = motion_edit._load_glb(data).gltf
+        saved = motion_doc.load_rig_profile(store, ident)
+        if not (saved and (saved["slotMap"] or saved["directPairs"] or saved["rootBone"])) and not motion_edit._extract_vrm_humanoid_map(gltf):
+            return data
+    return motion_edit.retarget_motion(data, skeleton(), store=store, source_asset_id=ident, target_skeleton_standard=STANDARD,
+                                       ground_feet=False, anti_clip=False)
+
+
 def opened(store: Any, source: Source) -> dict[str, Any]:
     """{"motion", "loop"} of a clip. One on another skeleton is brought onto the library's, by the bone map of its asset."""
-    from .. import motion_doc
-
     if "presetId" in source:
         slug = source["presetId"]
         return {"motion": _shipped(slug), "loop": bool(preset_store.bundled("motion")[f"motion.{slug}"]["meta"]["loop"])}
     ident = source["assetId"]
-    data = store.read_asset_bytes(ident, purpose="internal")
-    if store.asset(ident).get("skeletonStandard") != STANDARD:
-        data = motion_edit.retarget_motion(data, skeleton(), store=store, source_asset_id=ident, target_skeleton_standard=STANDARD,
-                                           ground_feet=False, anti_clip=False)
-    return {"motion": read_clip(data), "loop": motion_doc.recorded_loop(store.operation(ident)) is True}
+    data = on_skeleton(store, ident)
+    return {"motion": read_clip(data), "loop": motion_doc.asset_loop(store, ident) is True}
 
 
 def _spans(steps) -> list[list[float]]:
@@ -59,7 +66,8 @@ def facts(motion: Motion, loop: bool, shows: str) -> dict[str, Any]:
     way = np.arange(motion.frames)[:, None] / FPS * np.array([pace[0], 0, pace[1]])
     gone = motion.hips[-1] - motion.hips[0]
     out = {"seconds": round((motion.frames - 1) / FPS, 2), "loop": loop, "shows": shows,
-           "footDown": {side: _spans(_steps(place + way)) for side, place in (("left", toes["LeftToeBase"]), ("right", toes["RightToeBase"]))}}
+           "footDown": {side: _spans(_steps(place + way, level=motion.ground.get(side, 0)))
+                        for side, place in (("left", toes["LeftToeBase"]), ("right", toes["RightToeBase"]))}}
     if pace.any():
         out["travels"] = [round(float(v), 2) for v in pace]
     if np.linalg.norm(gone) > 0.1:
@@ -77,9 +85,9 @@ def catalogue() -> dict[str, dict[str, Any]]:
     return out
 
 
-HELP = ("clips: recorded motion of a real person on this body, with how it is measured. travels: metres per second [left, forward] its steps "
+HELP = ("clips: saved motions on this body, with their measurements. travels: metres per second [left, forward] its steps "
         "cover when `travel` is set. footDown: seconds in which each foot stands. hipsEnd: how far the hips are from where they began [left, up, forward]. "
-        "Every part without keys of its own does what the clip does, with the small movements of the recording. A part with keys leaves the clip while it has them; for hips, "
+        "Every part without keys of its own does what the clip does. A part with keys leaves the clip while it has them; for hips, "
         "chest and head the keys are added to it.")
 
 

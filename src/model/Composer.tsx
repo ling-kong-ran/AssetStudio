@@ -24,8 +24,7 @@ import {
 import { formatTurnElapsed, type AgentLiveTurn } from "../agentTurn";
 import { useT } from "../i18n";
 import { AttachmentChip } from "../AttachmentChip";
-import { CheckRow } from "../shell/Plate";
-import { STANDARD_MODEL, useWorkflowChoice } from "../workflow/definitions";
+import { useWorkflowChoice } from "../workflow/definitions";
 import Marks, { type Mark, type MarkedPicture, type MarkedThing, type MarkItem } from "../workflow/Marks";
 import QuickMenu from "../workflow/QuickMenu";
 import type { Answering } from "../workflow/useWorkflowSurface";
@@ -49,8 +48,6 @@ export interface ComposerProps {
   busy: boolean;
   onSubmit: () => void;
   /** Four views of every kind of part, for a new model of the app's own workflow. */
-  forceFourViews: boolean;
-  onForceFourViews: (checked: boolean) => void;
   mark: Mark;
   /** The model on the stage, marked or not. */
   item: MarkItem | null;
@@ -345,13 +342,6 @@ export default function Composer(p: ComposerProps) {
           />
           <span className="kbd" aria-hidden="true">↵</span>
         </label>
-        {!answers && !p.mark.on && workflow.chosen === STANDARD_MODEL && (
-          <div className="composer-views" title={t("每种零件都生成四视图，即使无人托管也不跳过。需要生图渠道，会增加耗时和生图用量。")}>
-            <CheckRow checked={p.forceFourViews} onChange={p.onForceFourViews} disabled={p.busy}>
-              {t("强制生成四视图")}
-            </CheckRow>
-          </div>
-        )}
         {!answers && <WorkflowPicker choice={workflow} disabled={p.busy} />}
         <button type="submit" className="btn btn-primary has-icon" title={change && !enough ? t("写下要改什么，或圈出要改的地方") : undefined} disabled={!canSubmit}>
           {p.busy ? <Loader2 className="i spin" aria-hidden="true" /> : <Send className="i" />}

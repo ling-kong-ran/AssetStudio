@@ -3,6 +3,7 @@ uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform int facing;
 uniform bool relief;
+uniform ivec3 poses;
 uniform bool curved;
 uniform bool strips;
 uniform bool trail;
@@ -19,6 +20,8 @@ uniform float chord;
 uniform float metres;
 uniform float tile;
 uniform int lut_base;
+uniform int mapping;
+uniform bool original_color;
 uniform int color_by;
 uniform vec4 noise_channel;
 uniform vec2 noise_scale;
@@ -29,13 +32,38 @@ uniform float noise_warp;
 uniform float edge;
 uniform float rim;
 uniform float bump;
+uniform int response_channel;
 varying vec4 shown; // age, place along the shape, presence, seed
 varying vec2 at_uv;
 varying vec3 world_point;
 varying vec3 world_normal;
 varying float soft;
 
-void read_instance(int id, mat4 model, mat4 view, mat4 camera, bool flat_lens, vec3 corner, vec3 corner_normal, vec2 uv,
+vec2 mapped(vec2 uv, vec4 tr, float angle) {
+	vec2 d = uv - 0.5;
+	float c = cos(angle), s = sin(angle);
+	return vec2(c * d.x + s * d.y, c * d.y - s * d.x) * tr.xy + 0.5 - tr.zw;
+}
+vec2 frame_corner(float i, vec2 grid) {
+	return vec2(mod(i, grid.x), mod(floor(i / grid.x), grid.y)) / grid;
+}
+float height_channel(vec4 pixel) { return original_color ? pixel.a : pixel.b; }
+float height_at(vec2 uv, float life) {
+	if (mapping > 0) uv = mapped(uv, lut(lut_base, 2, life), lut(lut_base, 3, life).x);
+	if (mapping == 2 && any(greaterThan(abs(uv - 0.5), vec2(0.5)))) {
+		return 0.0;
+	}
+	vec2 cell = vec2(uv.x, 1.0 - uv.y), grid = sheet.xy;
+	if (mapping == 1) cell = fract(cell);
+	if (grid.x * grid.y < 1.5) return height_channel(textureLod(mask, cell, 0.0));
+	float at = life * sheet.z * grid.x * grid.y, i = floor(at);
+	vec2 inset = 1.0 / vec2(textureSize(mask, 0));
+	cell = clamp(cell / grid, inset, max(inset, 1.0 / grid - inset));
+	return height_channel(mix(textureLod(mask, frame_corner(i, grid) + cell, 0.0),
+		textureLod(mask, frame_corner(i + 1.0, grid) + cell, 0.0), at - i));
+}
+
+void read_instance(int id, int vertex_index, mat4 model, mat4 view, mat4 camera, bool flat_lens, vec3 corner, vec3 corner_normal, vec2 uv,
 		out vec3 point, out vec3 normal, out vec4 state, out float softness) {
 	int a = row_at(frame_a, id);
 	int b = row_at(frame_b, id);
@@ -51,8 +79,16 @@ void read_instance(int id, mat4 model, mat4 view, mat4 camera, bool flat_lens, v
 	softness = 0.0;
 	float size = 1.0;
 	if (facing == 0) {
+		if (poses.z > 0) {
+			float key = clamp(lut(lut_base, 3, life).w, 0.0, float(poses.z));
+			int lo = int(key), hi = min(lo + 1, poses.z);
+			int i = poses.x + 2 * (max(0, lo - 1) * poses.y + vertex_index);
+			int j = poses.x + 2 * ((hi - 1) * poses.y + vertex_index);
+			corner = mix(lo == 0 ? corner : texel(i).xyz, texel(j).xyz, fract(key));
+			corner_normal = mix(lo == 0 ? corner_normal : texel(i + 1).xyz, texel(j + 1).xyz, fract(key));
+		}
 		if (relief) {
-			corner.y += textureLod(mask, vec2(uv.x, 1.0 - uv.y), 0.0).b * lut(lut_base, 0, life).a;
+			corner.y += height_at(uv, life) * lut(lut_base, 0, life).a;
 		}
 		point = centre + turn(q, corner * scale);
 		normal = turn(q, corner_normal / max(scale, vec3(0.00001)));
@@ -158,14 +194,17 @@ void read_strip(int id, mat4 model, mat4 camera, bool flat_lens, vec3 station,
 	// Lines with a third texel carry their own width direction in it.
 	bool standing = line_texels > 2;
 	normal = turn(q, normal_axis);
+	float travelled = share * metres * scale.x;
 	if (standing) {
-		normal = mix(texel(line_at(set_a, strip, here) + 2).xyz, texel(line_at(set_b, strip, here) + 2).xyz, f);
+		vec4 section = mix(texel(line_at(set_a, strip, here) + 2), texel(line_at(set_b, strip, here) + 2), f);
+		normal = section.xyz;
+		travelled = section.w;
 	}
 	vec3 skip = normal;
 	vec3 gap = vec3(0.0);
 	bool swept = trail && held.y >= 0;
 	// How many pictures of the pattern lie before this point.
-	pictures = tile > 0.0 ? share * metres * scale.x / tile : share;
+	pictures = tile > 0.0 ? travelled / tile : share;
 	if (held.x < 0) {
 		// A point of a trail belongs to the place where the effect was that long ago.
 		place(model, ago, at, normal, size);
@@ -228,16 +267,25 @@ void read_strip(int id, mat4 model, mat4 camera, bool flat_lens, vec3 station,
 	}
 }
 
-vec4 picture(vec2 uv, float life) {
+vec4 picture(vec2 uv, float life, int mode) {
 	// Slopes are taken before the ribbon is cut into pictures, or the step from one to the next would count as one.
-	vec2 cell = vec2(clamp(uv.x, 0.0, 1.0), 1.0 - (tile > 0.0 ? uv.y : clamp(uv.y, 0.0, 1.0)));
+	if (mode > 0) {
+		uv = mapped(uv, lut(lut_base, 2, life), lut(lut_base, 3, life).x);
+	} else {
+		uv.x = clamp(uv.x, 0.0, 1.0);
+		if (tile <= 0.0) uv.y = clamp(uv.y, 0.0, 1.0);
+	}
+	float visible_part = mode == 2 && any(greaterThan(abs(uv - 0.5), vec2(0.5))) ? 0.0 : 1.0;
+	vec2 cell = vec2(uv.x, 1.0 - uv.y);
 	vec2 dx = dFdx(cell);
 	vec2 dy = dFdy(cell);
-	if (tile > 0.0) {
+	if (mode == 1) {
+		cell = fract(cell);
+	} else if (mode == 0 && tile > 0.0) {
 		cell.y = fract(cell.y);
 	}
 	if (sheet.x * sheet.y < 1.5) {
-		return tile > 0.0 ? textureGrad(mask, cell, dx, dy) : texture(mask, cell);
+		return visible_part * textureGrad(mask, cell, dx, dy);
 	}
 	float at = life * sheet.z * sheet.x * sheet.y;
 	float i = floor(at);
@@ -247,21 +295,26 @@ vec4 picture(vec2 uv, float life) {
 	// Stay one pixel inside the frame, and never let a step between frames count as a slope.
 	vec2 inset = max(max(abs(dx), abs(dy)), 1.0 / vec2(textureSize(mask, 0)));
 	cell = clamp(cell, inset, max(inset, 1.0 / sheet.xy - inset));
-	vec2 a = vec2(mod(i, sheet.x), mod(floor(i / sheet.x), sheet.y)) / sheet.xy;
-	vec2 b = vec2(mod(i + 1.0, sheet.x), mod(floor((i + 1.0) / sheet.x), sheet.y)) / sheet.xy;
-	return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
+	vec2 a = frame_corner(i, sheet.xy), b = frame_corner(i + 1.0, sheet.xy);
+	return visible_part * mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
 }
 // The pattern, the coverage after wearing away and uncovering, and the bare outline.
-vec3 pattern(vec2 uv, float life, float along, float seed) {
+vec3 sample_warped(vec2 uv, float life, float along, float seed, out vec3 pigment, out vec2 warped) {
 	float n = 1.0;
 	vec2 bend = vec2(0.0);
 	if (noise_amount + noise_warp > 0.0) {
-		vec2 at = uv * noise_scale - noise_flow * seconds + seed * vec2(3.7, 5.3);
+		vec2 grain = noise_scale.x == 0.0 ? lut(lut_base, 3, life).yz : noise_scale;
+		vec2 at = uv * grain - noise_flow * seconds + seed * vec2(3.7, 5.3);
 		n = dot(texture(noise, at), noise_channel);
 		bend = (vec2(texture(noise, at * 0.5 + 0.37, 1.5).r, texture(noise, at.yx * 0.5 + 0.71, 1.5).r) - 0.5)
-			* noise_warp * min(vec2(1.0), 1.2 / noise_scale);
+			* noise_warp * min(vec2(1.0), 1.2 / grain);
 	}
-	vec4 m = picture(uv + bend, life);
+	warped = uv + bend;
+	vec4 m = picture(warped, life, mapping);
+	pigment = original_color ? m.rgb / max(m.a, 1e-6) : vec3(1.0);
+	if (original_color) {
+		m = vec4(m.a, min(1.0, length(clamp(uv + bend, vec2(0.0), vec2(1.0)) * 2.0 - 1.0)), m.a, 0.0);
+	} else if (mapping > 0 && tile <= 0.0) m.g = picture(uv + bend, life, 0).g;
 	// Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
 	float drawn = max(m.r, m.a / 16.0);
 	vec4 state = lut(lut_base, 1, life);
@@ -272,12 +325,33 @@ vec3 pattern(vec2 uv, float life, float along, float seed) {
 	float cover = smoothstep(worn - edge, worn, order + 0.0001) * (1.0 - smoothstep(open - edge, open, tile > 0.0 ? along : m.g));
 	return vec3(value, cover, drawn);
 }
-// The normal of a surface whose brightest places stand out by `bump`. `at` is the place of the pixel, `value` its pattern.
+vec3 sample_surface(vec2 uv, float life, float along, float seed, out vec3 pigment) {
+	vec2 unused;
+	return sample_warped(uv, life, along, seed, pigment, unused);
+}
+vec3 pattern(vec2 uv, float life, float along, float seed) {
+	vec3 unused;
+	return sample_surface(uv, life, along, seed, unused);
+}
+vec4 material_response(float value, vec3 pigment) {
+	int channel = response_channel;
+	if (channel == 0) return vec4(value, 1.0, 1.0, 1.0);
+	float x = channel == 1 ? value : channel == 2 ? dot(pigment, vec3(0.2126, 0.7152, 0.0722))
+		: channel == 3 ? pigment.r : channel == 4 ? pigment.g : pigment.b;
+	vec4 r = lut(lut_base, 4, x);
+	if (r.x < 0.0) r.x = value;
+	return r;
+}
+float sample_height(vec2 uv, float life, float along, float seed) {
+	vec3 pigment;
+	vec3 p = sample_surface(uv, life, along, seed, pigment);
+	return material_response(p.x, pigment).x;
+}
 vec3 bumped(vec3 n, vec3 at, float value, vec2 uv, float life, float along, float seed) {
 	if (bump == 0.0) {
 		return n;
 	}
-	vec2 high = bump * (vec2(pattern(uv + dFdx(uv), life, along, seed).x, pattern(uv + dFdy(uv), life, along, seed).x) - value);
+	vec2 high = bump * (vec2(sample_height(uv + dFdx(uv), life, along, seed), sample_height(uv + dFdy(uv), life, along, seed)) - value);
 	vec3 right = dFdx(at);
 	vec3 up = dFdy(at);
 	vec3 a = cross(up, n);
@@ -285,6 +359,6 @@ vec3 bumped(vec3 n, vec3 at, float value, vec2 uv, float life, float along, floa
 	float size = dot(right, a);
 	return normalize(abs(size) * n - sign(size) * (high.x * a + high.y * b));
 }
-vec3 paint(float value, float life, float along) {
-	return lut(lut_base, 0, color_by == 0 ? life : (color_by == 1 ? value : along)).rgb * tint;
+vec3 paint(float value, float life, float along, float across, float grazing) {
+	return lut(lut_base, 0, color_by == 0 ? life : (color_by == 1 ? value : (color_by == 2 ? along : (color_by == 3 ? across : clamp(grazing, 0.0, 1.0))))).rgb * tint;
 }

@@ -920,7 +920,7 @@ void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index, bool bFar)
 		: UStudioEffectData::Place(Draw.Facing, { TEXT("none"), TEXT("camera"), TEXT("axis") });
 	M->SetVectorParameterValue(P::Rows, FLinearColor(FMath::Max(0, Draw.Rows), Draw.Count, UStudioEffectData::TexelsOf(Draw.Type), Facing));
 	M->SetVectorParameterValue(P::Steady, FLinearColor(Phase.Fade, Draw.Length, On(Draw.Body && Phase.Loop && Draw.Length == Phase.Frames), On(Draw.Body)));
-	const float ColorBy = bGas ? 0 : UStudioEffectData::Place(Draw.Look.ColorBy, { TEXT("life"), TEXT("value"), TEXT("along") });
+	const float ColorBy = bGas ? 0 : UStudioEffectData::Place(Draw.Look.ColorBy, { TEXT("life"), TEXT("value"), TEXT("along"), TEXT("across"), TEXT("grazing") });
 	M->SetVectorParameterValue(P::Looks, FLinearColor(On(Draw.Attached), HistoryStep(), Draw.Look.Lut, ColorBy));
 	if (bGas)
 	{
@@ -936,19 +936,42 @@ void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index, bool bFar)
 	{
 		const FStudioEffectLook& Look = Draw.Look;
 		M->SetTextureParameterValue(P::Mask, Effect->PictureTexture(Look.Mask));
+		if (Look.Blend == TEXT("lit"))
+		{
+			auto SetMap = [&](FName TextureKey, FName RowU, FName RowV, const FString& Image, const TArray<float>& U, const TArray<float>& V)
+			{
+				// A material can be reused by a draw without this map. Clear its enable/gain and both rows.
+				const bool bMap = !Image.IsEmpty();
+				M->SetVectorParameterValue(RowU, bMap ? Four(U) : FLinearColor::Transparent);
+				M->SetVectorParameterValue(RowV, bMap ? Four(V) : FLinearColor::Transparent);
+				if (bMap) M->SetTextureParameterValue(TextureKey, Effect->PictureTexture(Image));
+			};
+			SetMap(P::MetalRough, P::MetalRoughU, P::MetalRoughV, Look.MetalRough, Look.MetalRoughU, Look.MetalRoughV);
+			SetMap(P::DetailNormal, P::DetailNormalU, P::DetailNormalV, Look.DetailNormal, Look.DetailNormalU, Look.DetailNormalV);
+			SetMap(P::Occlusion, P::OcclusionU, P::OcclusionV, Look.Occlusion, Look.OcclusionU, Look.OcclusionV);
+		}
 		if (UTexture2D* Noise = Effect->PictureTexture(TEXT("noise"))) M->SetTextureParameterValue(P::Noise, Noise);
 		M->SetVectorParameterValue(P::Kinds, FLinearColor(On(Draw.Relief), On(Draw.Curved), On(bStrip), On(bStrip && Draw.Rows < 0)));
-		M->SetVectorParameterValue(P::Lines, FLinearColor(Draw.Lines, Draw.Sets, Draw.Strips, Draw.Points));
+		if (bStrip)
+		{
+			M->SetVectorParameterValue(P::Lines, FLinearColor(Draw.Lines, Draw.Sets, Draw.Strips, Draw.Points));
+		}
+		else
+		{
+			// Instances use this vertex table parameter for their morph samples.
+			const FStudioEffectGeometry& Shape = Effect->Header.Geometries[Draw.Geometry];
+			M->SetVectorParameterValue(P::Lines, FLinearColor(Shape.PoseBase, Shape.Vertices, Shape.PoseCount, 0));
+		}
 		M->SetVectorParameterValue(P::More, FLinearColor(Draw.Texels, Draw.Hold, Look.Roughness, Look.Metallic));
 		M->SetVectorParameterValue(P::Axis, Four(Draw.Normal));
 		const auto StepOf = [&](int32 Which) { return Outside.IsValidIndex(Which) ? Outside[Which].Step : 1.f; };
 		M->SetVectorParameterValue(P::Held, bStrip ? FLinearColor(Draw.Held[0], Draw.Held[1], StepOf(Draw.Held[0]), StepOf(Draw.Held[1])) : FLinearColor(-1, -1, 1, 1));
-		M->SetVectorParameterValue(P::Rope, FLinearColor(Draw.Chord, Draw.Metres, Draw.Tile, 0));
+		M->SetVectorParameterValue(P::Rope, FLinearColor(Draw.Chord, Draw.Metres, Draw.Tile, Draw.Look.Mapping));
 		M->SetVectorParameterValue(P::Channel, Four(Look.Noise));
 		M->SetVectorParameterValue(P::ScaleFlow, FLinearColor(Look.Scale[0], Look.Scale[1], Look.Flow[0], Look.Flow[1]));
-		M->SetVectorParameterValue(P::Sheet, FLinearColor(Look.Sheet[0], Look.Sheet[1], Look.Sheet[2], On(Look.Blend == TEXT("mix"))));
+		M->SetVectorParameterValue(P::Sheet, FLinearColor(Look.Sheet[0], Look.Sheet[1], Look.Sheet[2], Look.Blend == TEXT("lit") ? float(Look.Response) : On(Look.Blend == TEXT("mix"))));
 		M->SetVectorParameterValue(P::Wear, FLinearColor(Look.Amount, Look.Warp, Look.Edge, Look.Rim));
-		M->SetVectorParameterValue(P::Clear, FLinearColor(Look.Clear, Look.Bump, On(bFar), 0));
+		M->SetVectorParameterValue(P::Clear, FLinearColor(Look.Clear, Look.Bump, On(bFar), On(Look.Rgba)));
 	}
 
 	UStudioEffectLayer* Layer = NewObject<UStudioEffectLayer>(this, NAME_None, RF_Transient);

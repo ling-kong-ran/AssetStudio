@@ -309,3 +309,53 @@ test("没有骨骼映射的动作说明缺什么，补上以后关节就在", as
   await paused(page);
   expect(Object.keys(await still(page))).toContain("left_hand");
 });
+
+test("重名关节选定文件节点后预览保留同一骨盆，另一版同名角色需重新选择", async ({ page }) => {
+  let hips = -1, duplicate = -1;
+  async function upload() {
+    const file = anotherFile(readFileSync("bridges/mannequins/female_mannequin.glb"), (doc) => {
+      hips = doc.nodes.findIndex(node => node.name === "Hips");
+      duplicate = doc.nodes.length;
+      doc.nodes.push({ name: "Hips" });
+      doc.scenes[doc.scene].nodes.unshift(duplicate);
+      doc.skins.unshift({ joints: [duplicate] });
+      for (const node of doc.nodes) if (node.skin !== undefined) node.skin++;
+    });
+    const response = await page.request.post("/__studio/api/assets?category=rigged_char&name=role.glb",
+      { headers: { ...headers, "Content-Type": "model/gltf-binary" }, data: file });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()).id as string;
+  }
+  const first = await upload(), second = await upload();
+  await jobAsset(page, "/production/motion/preset", { presetId: "arc_bound", targetModelId: null });
+  await openMotion(page);
+  await page.getByRole("tab", { name: "角色映射" }).click();
+  const target = page.getByLabel("选择目标角色模型");
+  const standard = page.getByLabel("骨架标准", { exact: true });
+  const choice = page.getByLabel("骨盆 (Hips)", { exact: true });
+  const rig = async (id: string) => (await page.request.get("/__studio/api/production/motion/rig-map/" + id, { headers })).json();
+  await target.selectOption(first);
+  await standard.selectOption("assetstudio_mannequin");
+  await expect(page.locator(".mo-rig-list [role=alert]")).toContainText("hips");
+  expect((await rig(first)).skeletonStandard).toBeNull();
+  await expect(choice).toHaveValue("");
+  expect(await choice.locator("option").allTextContents()).toEqual(expect.arrayContaining([`Hips (#${hips})`, `Hips (#${duplicate})`]));
+  await choice.selectOption(String(hips));
+  await page.getByRole("button", { name: "保存映射并刷新预览" }).click();
+  await expect.poll(async () => (await rig(first)).effectiveNodes.hips).toBe(hips);
+  await posable(page);
+  await expect.poll(() => page.evaluate(() => {
+    const { figure } = window as unknown as { figure: any };
+    const node = figure.bones.get("hips");
+    return [figure.options.boneMap?.hips, node?.userData.name, node?.children.some((child: any) => child.isBone)];
+  })).toEqual([hips, "Hips", true]);
+  await target.selectOption(second);
+  await expect(standard).toHaveValue("");
+  await standard.selectOption("assetstudio_mannequin");
+  await expect(page.locator(".mo-rig-list [role=alert]")).toContainText("hips");
+  await expect(choice).toHaveValue("");
+  await target.selectOption(first);
+  await expect(choice).toHaveValue(String(hips));
+  expect((await rig(first)).savedMap).toEqual({ hips: { assetId: first, node: hips } });
+  expect((await rig(second)).savedMap).toEqual({});
+});

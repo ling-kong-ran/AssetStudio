@@ -93,6 +93,7 @@ SHOWN = dict(
     green=[*BEHIND, body(clear=1, roughness=0.05, color=[[0, "#20ff20"]])],
     bent=[BAR[0.42], body(clear=1, roughness=0.05)], bent_by_liquid=[BAR[0.82], fluid(0.5, roughness=0.05)],
     even=[body(**RELIEF)], high=[body(**RELIEF, bump=0.05)], deep=[body(**RELIEF, bump=-0.05)],
+    mapped=[body(mapping=dict(tiles=[1, 1], offset=[[0.5, [0, 0]], [31 / 60, [2, 0]]], rotation=90, wrap="clip"))],
     round=[ribbon([0, 0, 0], width=0.8, facing="camera", path=dict(type="points", points=[[0, -1, 0], [0, 0, 0], [0, 1, 0]], smooth=True))],
     risen=[ribbon(RISING, width=0.8, **WAKE)], swept=[ribbon([0, 0, 0], heldBy=["near", "far"], **WAKE)],
     smoke=[*BEHIND, fluid()], torn=[fluid(detail=0.8)], liquid=[*BEHIND, fluid(0.5, roughness=0.05)], dull=[*BEHIND, fluid(0.5, roughness=0.9)])
@@ -127,6 +128,11 @@ MIDDLE = slice(105, 135), slice(105, 135)
 
 def red(picture, at):
     return (picture[at][..., 0] - picture[at][..., 2]).mean()
+
+
+def test_a_mapped_pattern_leaves_its_rectangle_in_the_game(drawn):
+    assert np.abs(drawn("mapped") - drawn("alone")).mean() < 1
+    assert np.abs(drawn("mapped", 31) - drawn("nothing", 31)).mean() < 1
 
 
 def test_what_is_behind_a_clear_body_comes_through_in_its_colour(drawn):

@@ -10,9 +10,13 @@ from pathlib import Path
 
 import pytest
 from _workflow_model3d_helpers import run_context
+from fastapi.testclient import TestClient
+from glb_fixture import assert_glb_matches_except_licence, sample_glb
 from PIL import Image
+from worn_model import worn_glb
 
 from core_daemon import blender, delivery_audit, finish_layers, model_masters, solid_surfaces, stage_quality
+from core_daemon.api import create_app
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.model3d import (
@@ -227,6 +231,52 @@ def test_invalid_ambiguous_or_overwritten_asset_cannot_be_silently_used(tmp_path
     assert exc.value.code == "MASTER_INTEGRITY"
     with pytest.raises(Problem):
         master_source.source_root(store, "../escape")
+
+
+def test_edited_revision_keeps_its_exact_master_and_both_exports_reopen(tmp_path, monkeypatch):
+    store, state = _build(tmp_path, monkeypatch)
+    master = state["master"]
+    source = Path(master["recipePath"])
+    alternative = source.read_bytes() + b" "
+    later = sha256(alternative).hexdigest()
+    master_source._publish(source.with_name(later + ".json"), alternative)
+    delivered = worn_glb()
+    changed = worn_glb(tint=(0.41, 0.6, 0.75))
+    operation = {"kind": "deliver_package", "masterId": master["assetId"], "masterVersion": master["recipeSha256"]}
+    version = store.import_bytes(delivered, "one.glb", parent_id=master["assetId"], operation=operation)
+    edited = store.import_bytes(changed, "two.glb", parent_id=version["id"], operation={"kind": "edit"})
+    store.import_bytes(delivered, "three.glb", parent_id=master["assetId"], operation={**operation, "masterVersion": later})
+    store = Store(store.root)
+    assert model_masters.lookup(store, version["id"])["version"] == later
+    assert model_masters.lookup(store, edited["id"])["version"] == master["recipeSha256"]
+    base = "/assets/" + edited["id"]
+    with TestClient(create_app(store, "test"), client=("127.0.0.1", 5000), headers={"Authorization": "Bearer test"}) as client:
+        for route, raw in (("/file?export=1", changed), ("/masters/exchange", Path(master["exchangePath"]).read_bytes())):
+            exported = client.get(base + route)
+            assert exported.status_code == 200, exported.text
+            assert_glb_matches_except_licence(exported.content, raw, "commercial", "perpetual")
+            reopened = client.post("/assets?name=again.glb", content=exported.content, headers={"Content-Type": "model/gltf-binary"})
+            assert reopened.status_code == 200, reopened.text
+            assert client.get("/assets/" + reopened.json()["id"] + "/file").content == exported.content
+        source.unlink()
+        assert client.get(base + "/masters").status_code == 409
+        assert client.get(base + "/masters/exchange").status_code == 409
+        assert client.get(base + "/file").content == changed
+
+
+def test_master_is_not_taken_from_a_replaced_descendant_or_unrelated_delivery(tmp_path, monkeypatch):
+    store, state = _build(tmp_path, monkeypatch)
+    master = state["master"]["assetId"]
+    original = store.import_bytes(sample_glb(), "original.glb")
+    store.import_bytes(store.asset_path(master).read_bytes(), "copy.glb", parent_id=original["id"], operation={"kind": "highpoly_master"})
+    store.set_aside(master)
+    assert any(r["asset"] == master and r["replaced"] for r in store.history(original["id"]))
+    assert not model_masters.describe(store, original["id"])["available"]
+    mislinked = store.import_bytes(worn_glb(), "branch.glb", parent_id=master,
+                                  operation={"kind": "deliver_package", "masterId": original["id"]})
+    with pytest.raises(Problem) as exc:
+        model_masters.lookup(store, mislinked["id"])
+    assert exc.value.code == "MASTER_INTEGRITY"
 
 
 @pytest.mark.blender

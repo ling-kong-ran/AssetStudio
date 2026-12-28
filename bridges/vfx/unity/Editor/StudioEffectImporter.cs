@@ -68,7 +68,16 @@ namespace AssetStudio
                 {
                     draw.track = Track(draw, floats);
                     if (draw.type == "light" || draw.type == "shake") continue;
-                    if (draw.type != "volume") draw.mask = pictures[draw.look.mask];
+                    if (draw.type != "volume")
+                    {
+                        draw.mask = pictures[draw.look.mask];
+                        if (!string.IsNullOrEmpty(draw.look.metalRough))
+                            draw.metalRough = pictures[draw.look.metalRough];
+                        if (!string.IsNullOrEmpty(draw.look.detailNormal))
+                            draw.detailNormal = pictures[draw.look.detailNormal];
+                        if (!string.IsNullOrEmpty(draw.look.occlusion))
+                            draw.occlusion = pictures[draw.look.occlusion];
+                    }
                     string key = draw.type == "strips" ? "strips " + draw.strips + " " + draw.points : draw.type == "volume" ? "box" : "shape " + draw.geometry;
                     key += " " + draw.count;
                     if (!meshes.TryGetValue(key, out draw.mesh)) meshes[key] = draw.mesh = Shape(key, draw, floats);
@@ -275,7 +284,8 @@ namespace AssetStudio
                 Array.Copy(at, 0, allAt, c * n, n);
                 Array.Copy(normals, 0, allNormals, c * n, n);
                 Array.Copy(uvs, 0, allUvs, c * n, n);
-                for (int i = 0; i < n; i++) which[c * n + i] = new Vector2(c, strip.Count > 0 ? strip[i] : 0);
+                // Preserve the vertex's index in the pose tables if Unity reorders the mesh.
+                for (int i = 0; i < n; i++) which[c * n + i] = new Vector2(c, strip.Count > 0 ? strip[i] : i);
                 // A front goes clockwise in Unity, and the picture is the same as in the effect's space: every triangle turns round.
                 for (int i = 0; i < indices.Length; i++) all[c * indices.Length + i] = indices[i - i % 3 + (3 - i % 3) % 3] + c * n;
             }
@@ -306,6 +316,7 @@ namespace AssetStudio
             {
                 var g = data.header.geometries[draw.geometry];
                 for (int i = 0; i < g.vertices; i++) shape = Mathf.Max(shape, three(g.positions + i * 3).magnitude);
+                for (int i = 0; i < g.vertices * g.poseCount; i++) shape = Mathf.Max(shape, three(g.poseBase * 4 + i * 8).magnitude);
                 if (draw.relief)
                     for (int i = 0; i < 64; i++) lift = Mathf.Max(lift, Mathf.Abs(floats[(draw.look.lut + i) * 4 + 3]));
             }

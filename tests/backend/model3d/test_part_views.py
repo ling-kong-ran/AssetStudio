@@ -1,0 +1,292 @@
+"""Four-view reviews only belong to the local GLB, its reference and the comparison board actually shown."""
+
+from pathlib import Path
+
+import pytest
+
+from _workflow_model3d_helpers import (FakeStore, answered, apertured_mesh, measured_drawings, mock_materials,
+                                      reviewed_sheet, run_context, sheet_observations)
+from core_daemon import quality_render
+from core_daemon.motion_edit import _load_glb, _save_glb
+from core_daemon.store import Problem, Store, file_digest
+from core_daemon.workflow import gates
+from core_daemon.workflow.model3d import edit_views, part_views, sheets, surface
+from joint_fixtures import chest
+
+
+def observations():
+    return {key: {"status": "match", "note": f"the {key} silhouette matches"} for key in part_views.VIEWS}
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_palette_resolves_only_the_matching_pending_correction_after_review(tmp_path, monkeypatch, recorded):
+    mock_materials(monkeypatch)
+    cid = "plate"
+    comp = {"id": cid, "placements": [{"sizeYUp": [1., .8, .12]}], "details": []}
+    sheet = reviewed_sheet(tmp_path, comp)
+    mesh = apertured_mesh(tmp_path)
+    original = {"glbPath": str(mesh), "sha256": file_digest(mesh)}
+    doc = _load_glb(mesh)
+    doc.gltf["materials"] = [{"pbrMetallicRoughness": {"baseColorFactor": [.3, .5, .8, 1.]}}]
+    doc.gltf["meshes"][0]["primitives"][0]["material"] = 0
+    changed = _save_glb(doc, tmp_path / "surface.glb")
+    candidate = {"glbPath": str(changed), "sha256": file_digest(changed), "checks": {"ok": True}}
+    state = {"order": [cid], "components": {cid: comp}, "sheets": {cid: sheet}, "built": {cid: original},
+             "viewRequests": {cid: "Keep the opening."}, "viewRetries": {cid: 1}}
+    answers = [dict(observations(), right={"status": "change", "fix": "mat", "note": "correct the roughness"}),
+               observations()]
+
+    def review(ctx, prompt, check, **kwargs):
+        return answered(check({"views": answers.pop(0)}))
+
+    monkeypatch.setattr(part_views.ai, "ask", review)
+    with run_context(FakeStore(tmp_path)) as ctx:
+        prior = part_views.inspect(ctx, part_views._assignment(state, cid))
+        original["viewReview"] = {**prior, "binding": sheet["binding"]}
+        job = part_views._correction(state, cid, prior, prior["faults"])
+        if not recorded:
+            job.pop("fromComparison")
+        for change in ({"repaint": {}}, {"stage": "shape"}, {"request": "A separate human revision."},
+                       {"fromComparison": "an earlier rejection"}):
+            untouched = {cid: {**job, **change}}
+            part_views.offer_recheck(state, untouched, {cid: candidate}, {cid})
+            assert untouched[cid] == {**job, **change}
+        queue = {cid: job}
+        part_views.offer_recheck(state, queue, {cid: candidate}, {cid})
+        assert queue[cid]["synchronized"]["modelSha256"] == candidate["sha256"]
+        work = {**state, "viewBatch": [cid], "built": {cid: candidate}, "workQueue": queue}
+        with pytest.raises(Problem):
+            part_views._assignment({**work, "built": {cid: original}}, cid)
+
+        def receive(jobs):
+            given = jobs[0]["input"]
+            assert given["request"] == "Keep the opening.\nright (mat): correct the roughness"
+            return [{"key": cid, "status": "completed", "output": part_views.inspect(ctx, given)}]
+
+        monkeypatch.setattr(gates, "wait_children", receive)
+        update = part_views.wait_views(work)
+        assert not update["workQueue"] and not update["viewRetries"] and not answers
+        assert update["built"][cid]["viewReview"]["modelSha256"] == candidate["sha256"]
+        assert part_views.route_wait_views({**work, **update}) is None
+
+
+def test_only_declared_consumers_recheck_interfaces_after_another_shape_rejection():
+    needs = {"source": [], "consumer": ["source"], "independent": []}
+    state = {"order": list(needs), "components": {k: {"dependsOn": v} for k, v in needs.items()},
+             "viewRequests": {"consumer": "Keep the opening."}}
+    queue = {key: {"stage": "mat", "synchronized": {"changedInput": False}} for key in needs}
+    queue["source"] = {"stage": "shape", "request": "retained"}
+    part_views._fulfill(state, queue, {"consumer", "independent"})
+    assert set(queue) == {"source", "consumer"} and queue["source"]["request"] == "retained"
+    assert queue["consumer"]["stage"] == "shape" and queue["consumer"]["request"].startswith("Keep the opening.")
+
+
+@pytest.mark.parametrize("change", ["comparison", "board", "sheet", "glb", "binding", "angle"])
+def test_outer_angle_repair_keeps_rejection_and_technical_checks_without_a_nested_budget(tmp_path, monkeypatch, change):
+    monkeypatch.setattr(surface, "_max_rework", lambda: 2)
+    comp = {"id": "plate", "placements": [{"sizeYUp": [1, 1, 1]}], "details": []}
+    sheet = reviewed_sheet(tmp_path, comp)
+    glb = apertured_mesh(tmp_path)
+    board = tmp_path / "comparison.png"
+    board.write_bytes(Path(sheet["path"]).read_bytes())
+    views = {**observations(), "top": {"status": "change", "fix": "shape", "note": "missing opening"}}
+    report = {**part_views.verdict({"views": views}), "modelSha256": file_digest(glb),
+              "sheetSha256": sheet["sha256"], "componentId": comp["id"], "binding": sheet["binding"],
+              "comparison": str(board), "comparisonSha256": file_digest(board)}
+    previous = {"glbPath": str(glb), "sha256": file_digest(glb), "viewReview": report}
+    review = {"score": 4, "accept": False, "corrections": [{"from": "mat", "what": "wrong finish"}]}
+    state = {"component": comp, "sheet": sheet, "previous": previous, "review": review, "comparison": str(board),
+             "assemblyRevision": 0, "request": part_views.feedback(report["faults"])}
+    assert surface.judge_partreview(state)["action"] == "approve"  # return to wait_views with the actual refusal
+    assert not review["accept"] and not previous["viewReview"]["passed"]
+    assert surface.judge_partreview({**state, "request": None})["action"] == "revise"
+    assert surface.judge_partreview({**state, "comparison": None})["action"] == "revise"
+    state["checks"] = {"ok": False, "faults": [surface.fault("uv", "folded", "uv")]}
+    assert surface.judge_partcheck(state)["action"] == "revise"
+    if change == "comparison":
+        state["comparison"] = str(tmp_path / "different.png")
+    elif change == "binding":
+        report["binding"] = "another part"
+    elif change == "angle":
+        del report["views"]["right"]
+    else:
+        {"board": board, "glb": glb, "sheet": Path(sheet["path"])}[change].write_bytes(b"changed")
+    with pytest.raises(Problem):
+        surface.judge_partreview(state)
+
+
+def test_existing_opposite_drawings_are_remeasured_before_the_real_mesh_is_judged(tmp_path, monkeypatch):
+    mock_materials(monkeypatch)
+    model = apertured_mesh(tmp_path)
+    sheet = measured_drawings(tmp_path, "plate", model, other_mesh=apertured_mesh(tmp_path, False))
+    sheet["oppositeViews"] = {"front/back": {"enclosedIoU": 1.0}}  # stale reading
+    state = {"component": {"id": "plate"}, "sheet": sheet, "part": {"glbPath": str(model), "sha256": file_digest(model)}}
+
+    def ask(ctx, instruction, check, **kwargs):
+        assert '"plate": {"front/back"' in instruction
+        assert '"enclosedIoU": 0.0' in instruction and "between the references" in instruction
+        assert "Perspective" in instruction and "self-occlusion" in instruction
+        return answered(check({"views": {**observations(), "back": {"status": "change", "note": "reviewed", "fix": "shape"}}}))
+
+    monkeypatch.setattr(part_views.ai, "ask", ask)
+    with run_context(FakeStore(tmp_path)) as ctx:
+        report = part_views.inspect(ctx, state)
+    assert not report["passed"] and report["faults"][0]["view"] == "back"
+    with pytest.raises(Problem):
+        part_views.opposite_guidance({"other": sheet})
+    Path(sheet["extraViews"]["back"]["path"]).write_bytes(b"changed")
+    with pytest.raises(Problem):
+        part_views.opposite_guidance({"plate": sheet})
+
+
+@pytest.mark.parametrize("angle,span", [((76, -22), None), ((0, 90), 4.), ((-161, 58), None)])
+def test_supplemental_camera_keeps_the_exact_geometry_registration(tmp_path, monkeypatch, angle, span):
+    mesh = apertured_mesh(tmp_path)
+    camera = {}
+    quality_render.orbit_frame(quality_render.load_scene(mesh)[0], *angle, size=192, world_span=span, projection=camera)
+    monkeypatch.setattr(quality_render, "render", lambda *a, **kw: pytest.fail("Only the viewer renders a new photo"))
+    geometry = quality_render.load_scene(mesh, geometry_only=True)[0]
+    assert quality_render.orbit_projection(geometry, *angle, size=192, world_span=span) == camera
+
+
+@pytest.mark.parametrize("fault", ["missing", "unknown", "unclear", "empty", "fix", "contradiction"])
+def test_no_incomplete_report_can_become_a_pass(fault):
+    views = observations()
+    if fault == "missing":
+        del views["top"]
+    elif fault == "unknown":
+        views["rear"] = views.pop("right")
+    elif fault == "unclear":
+        views["front"]["status"] = "unclear"
+    elif fault == "empty":
+        views["iso"]["note"] = " "
+    elif fault == "fix":
+        views["top"]["status"] = "change"
+    else:
+        views["right"]["fix"] = "mat"
+    with pytest.raises(ValueError):
+        part_views.verdict({"views": views})
+
+
+def test_report_checks_both_mesh_and_drawing_while_the_reviewer_looks(tmp_path, monkeypatch):
+    mock_materials(monkeypatch)
+    model = apertured_mesh(tmp_path)
+    cid = "panel"
+    comp = {"id": cid}
+    drawing = tmp_path / "source.png"
+    with run_context(FakeStore(tmp_path)) as ctx:
+        part_views.write_sheet(part_views._pictures(ctx, cid, model), drawing)
+        original = {"path": str(drawing), "sha256": file_digest(drawing), "binding": sheets.binding(comp, ""),
+                    "componentId": cid, "approved": True, "verified": True, "check": {"ok": True},
+                    "verdict": sheet_observations(comp)}
+        part = {"glbPath": str(model), "sha256": file_digest(model)}
+        state = {"order": [cid], "components": {cid: comp}, "built": {cid: part}, "sheets": {cid: original}}
+        assignment = part_views._assignment(state, cid)
+
+        def review(_ctx, text, check, *, files, **kwargs):
+            assert "orthographic" in text and kwargs["review"]
+            if target:
+                (files["comparison.png"] if target == "board" else target).write_bytes(b"changed")
+            return answered(check({"views": observations()}))
+
+        monkeypatch.setattr(part_views.ai, "ask", review)
+        target = None
+        report = part_views.inspect(ctx, assignment)
+        assert report["passed"] and min(report["overlap"].values()) > .97
+        part["viewReview"] = {**report, "binding": original["binding"]}
+        assert part_views.require_complete(state, placed=True) == part_views.require_complete(state)
+        incomplete = {**report, "views": {k: v for k, v in report["views"].items() if k != "front"}}
+        for corrupt in [incomplete, {**report, "modelSha256": "changed"}, {**report, "sheetSha256": "changed"},
+                        {**report, "componentId": "other"}, {**report, "comparisonSha256": "changed"}]:
+            with pytest.raises(Problem):
+                part_views.checked_report(cid, assignment, corrupt)
+        for target in [model, drawing, "board"]:
+            data = target.read_bytes() if isinstance(target, Path) else None
+            with pytest.raises(Problem):
+                part_views.inspect(ctx, assignment)
+            if data:
+                target.write_bytes(data)
+        Path(report["comparison"]).write_bytes(b"changed")
+        with pytest.raises(Problem):
+            part_views.require_complete(state)
+
+
+def test_edit_repeated_mesh_reordered_output_and_incomplete_recovery(tmp_path, monkeypatch):
+    mock_materials(monkeypatch)
+    store = Store(tmp_path / "store")
+    doc = _load_glb(chest(tmp_path / "plain.glb"))
+    doc.gltf["nodes"].append({"mesh": 0, "translation": [1., .1, .1], "scale": [1.2, .8, 1.]})
+    doc.gltf["scenes"][0]["nodes"].append(2)
+    original = store.import_path(_save_glb(doc, tmp_path / "before.glb"), source="test")["id"]
+    doc.gltf["meshes"].reverse()
+    for node in doc.gltf["nodes"]:
+        node["mesh"] = 1 - node["mesh"]
+    edited = store.import_path(_save_glb(doc, tmp_path / "after.glb"), source="test")["id"]
+    assert original != edited
+    prompts = []
+
+    def reply(ctx, question, check, *, files, **kwargs):
+        prompts.append(question)
+        if "original.png" in files:
+            assert set(files) == {"original.png", "original_0.png", "original_1.png"}
+            raw = {"goals": {k: {"source": f"original_{i}", "draw": False, "description": k, "details": []}
+                             for i, k in enumerate(("aa", "bb"))}, "remove": []}
+        elif "candidate.png" in files:
+            raw = {"pairs": {"aa": "candidate_1", "bb": "candidate_0"}, "missing": [], "extra": []}
+        else:
+            assert set(files) == {"comparison.png"}
+            raw = {"views": observations()}
+        return answered(check(raw))
+
+    monkeypatch.setattr(edit_views.ai, "ask", reply)
+    with run_context(store) as ctx:
+        state = {"context": {"assetId": original}, "prompt": "exchange mesh indices"}
+        state.update(edit_views.edit_plan(state))
+        assert len(state["editOriginal"]["parts"]["original_0"]["instances"]) == 2
+        state.update(edit_views.edit_match({**state, "made": {"ids": [edited]}}))
+        assert state["viewBatch"] == ["aa", "bb"]
+        state["editReports"] = {}
+        for cid in state["viewBatch"]:
+            given = edit_views.assignment(state, cid)
+            assert given["part"]["renderSha256"] == given["sheet"]["sha256"]
+            assert given["part"]["sha256"] != given["sheet"]["baseline"]
+            state["editReports"][cid] = part_views.inspect(ctx, given)
+        assert set(edit_views._verified_reports(state)) == {"aa", "bb"}
+        assert len(prompts) == 4
+        same = state["editInspection"]
+        with pytest.raises(Problem):
+            edit_views._verified_reports({**state, "editInspection": {**same, "pairs": {"aa": "candidate_1"}},
+                                           "editReports": {"aa": state["editReports"]["aa"]}})
+        with pytest.raises(Problem):
+            edit_views._verified_reports({**state, "made": {"id": edited, "ids": [edited, original]}})
+        same["parts"]["candidate_1"]["sha256"] = state["editOriginal"]["sha256"]
+        with pytest.raises(Problem):
+            edit_views._verified_reports(state)
+
+
+def test_reassigning_an_edit_goal_cannot_reuse_an_unrelated_sheet_or_a_bad_worker_copy(tmp_path, monkeypatch):
+    store = Store(tmp_path / "store")
+    original = store.import_path(chest(tmp_path / "input.glb"), source="test")["id"]
+    desired = {"draw": True, "description": "updated surface", "details": [], "sizeYUp": [2., 1., 1.], "drawingMethod": "picture"}
+    raw = {"goals": {"piece": {**desired, "source": "original_0"}}, "remove": ["original_1"]}
+    monkeypatch.setattr(edit_views.ai, "ask", lambda ctx, prompt, check, **kw: answered(check(raw)))
+    with run_context(store):
+        state = {"context": {"assetId": original}, "prompt": "edit a part"}
+        state.update(edit_views.edit_plan(state))
+        comp = state["components"]["piece"]
+        state["sheets"] = {"piece": reviewed_sheet(tmp_path, comp, state["conceptSource"]["sha256"])}
+        assert not edit_views.edit_plan(state)["sheets"]
+        assert edit_views.target(state, "piece")["approved"]
+        with monkeypatch.context() as broken:
+            broken.setattr(edit_views.shutil, "copyfile", lambda source, dest: dest.write_bytes(b"wrong"))
+            with pytest.raises(Problem):
+                edit_views.for_worker(store, state, tmp_path)
+        raw.update(goals={"piece": {**desired, "source": "original_1"}}, remove=["original_0"])
+        update = edit_views.edit_plan(state)
+        assert update["sheets"] == {"piece": None}
+        assert sheets.pending_sheets({**state, "components": update["components"]}) == ["piece"]
+        with pytest.raises(Problem):
+            edit_views.target({**state, "editPlan": update["editPlan"]}, "piece")
+        raw.update(goals={"piece": {**desired, "source": None, "draw": False}}, remove=["original_0", "original_1"])
+        with pytest.raises(ValueError, match="Newly added parts"):
+            edit_views.design(raw, state["editOriginal"]["parts"])

@@ -1,4 +1,4 @@
-"""What a body seems to be made of: relief, how much of what is behind it comes through, lit ribbons. The pictures need Edge or Chrome and Node."""
+"""What a body seems to be made of: relief, how much of what is behind it comes through, lit ribbons. The pictures need Playwright Chromium and Node."""
 
 import base64
 import io
@@ -79,6 +79,27 @@ def test_what_is_behind_a_clear_body_comes_through_in_its_colour(page_browser):
     assert np.abs(solid - glass)[outside].max() < 12, "the picture beside it stays"
 
 
+@pytest.mark.parametrize("blend", ["lit", "mix", "add"])
+def test_a_view_gradient_follows_the_camera_on_either_side_of_the_same_surface(page_browser, blend):
+    look = dict(LIT if blend == "lit" else FLAT, blend=blend, glow=1, colorBy="grazing",
+                color=[[0, "#ff0000"], [0.5, "#00ff00"], [1, "#0000ff"]])
+    layer = sheet("plane", **look)
+    graph = design(layer)
+    assert not schema.problems(graph)
+    compiled = compile_design(graph)
+    assert drawing(layer)["look"]["colorBy"] == "grazing"
+    with stage.stage(effects=[stage.Effect(compiled.pack())], target=(0, 1.2, 0), daylight=-1) as shot:
+        def centre(degrees):
+            a = np.deg2rad(degrees)
+            view = (4 * np.sin(a), 1.2, 4 * np.cos(a))
+            return np.asarray(Image.open(io.BytesIO(shot(10, *SIZE, eye=view))).convert("RGB"), float)[148:152, 148:152].mean((0, 1))
+        first, side, nearly, back = [centre(a) for a in (0, 60, 84, 120)]
+        assert first[0] > 180 and first[1] < 40
+        assert side[1] > 180 and side[0] < 50 and side[2] < 50
+        assert nearly[2] > nearly[1] + 30
+        np.testing.assert_allclose(back, side, atol=4)
+
+
 def test_a_relief_changes_the_light_on_a_body_and_not_its_outline(page_browser):
     even, high, deep = (drawn(body("one", **RELIEF, bump=bump)) for bump in (0, 0.05, -0.05))
     inside = slice(110, 190), slice(110, 190)
@@ -151,6 +172,146 @@ def quarters():
     data = io.BytesIO()
     Image.fromarray(picture).save(data, "PNG")
     return {"quarters": {"url": "data:image/png;base64," + base64.b64encode(data.getvalue()).decode()}}
+
+
+def test_detail_frequencies_share_the_layer_clock_without_needing_mask_motion(page_browser):
+    noise = dict(type="clouds", scale=[[0, [2, 6]], [.5, [8, 3]], [1, [2, 6]]], amount=1, warp=.5, flow=[0, 0])
+    layer = sheet(**FLAT, noise=noise)
+    moving = compile_design(design(layer))
+    draw = moving.header["phases"][0]["draws"][0]
+    assert draw["look"]["scale"] == [0, 0] and draw["look"]["mapping"] == 0
+    with stage.stage(effects=[stage.Effect(moving.pack())], eye=(0, 1.2, 4), target=(0, 1.2, 0), daylight=0) as shot:
+        def render(frame):
+            return np.asarray(Image.open(io.BytesIO(shot(frame, *SIZE))).convert("RGB"), float)
+
+        first, mid = render(0), render(15)
+        assert np.abs(first - mid).mean() > 2
+        for scale, expected in [([2, 6], first), ([8, 3], mid)]:
+            noise["scale"] = scale
+            static = compile_design(design(layer))
+            assert static.header["phases"][0]["draws"][0]["look"]["scale"] == scale
+            shot.change(stage.Effect(static.pack()))
+            assert np.abs(render(15) - expected).mean() < .1
+
+
+@pytest.mark.parametrize("changes, field", [
+    (dict(response=dict(channel="red", glow=1)), "response.channel"),
+    (dict(response=dict(channel="value")), "response"),
+    (dict(response=dict(channel="value", height=0)), "bump"),
+    (dict(response=dict(channel="value", metallic=1), blend="mix"), "response"),
+    (dict(response=dict(channel="value", metallic=2)), "response.metallic"),
+])
+def test_response_requires_a_lit_surface_and_the_selected_inputs(changes, field):
+    assert any("look." + field in str(p) for p in schema.problems(design(body("b", **changes))))
+
+
+def test_response_is_a_function_of_sample_value_even_with_uneven_time_keys():
+    response = dict(channel="value", metallic=[[0, 0], [1, 1]], roughness=.4, glow=[[0, 1], [1, 0]])
+    layer = body("b", response=response, glow=[[0, 0], [.0001, 1], [.0002, 0]])
+    made = compile_design(design(layer))
+    look = made.header["phases"][0]["draws"][0]["look"]
+    assert look["response"] == 1 and drawing(body("b"))["look"]["response"] == 0
+    lut = np.frombuffer(made.data, "<f4", 4 * 64 * 5, look["lut"] * 16).reshape(5, 64, 4)
+    assert lut[4, :, 0] == pytest.approx(-np.ones(64))
+    assert lut[4, :, 1] == pytest.approx(np.full(64, .4))
+    assert lut[4, :, 2] == pytest.approx(np.linspace(0, 1, 64))
+    assert lut[4, :, 3] == pytest.approx(np.linspace(1, 0, 64))
+
+
+def test_an_opaque_pigment_can_relieve_the_surface_and_emit_without_changing_coverage(page_browser):
+    columns = (np.sin(np.arange(128) * np.pi / 8) * 95 + 150).astype("u1")
+    image = np.full((128, 128, 4), 255, "u1")
+    image[:, :, 0] = columns
+    image[:, :, 2] = 96
+    file = io.BytesIO()
+    Image.fromarray(image).save(file, "PNG")
+    entry = dict(rgba=True, url="data:image/png;base64," + base64.b64encode(file.getvalue()).decode())
+    ink = dict(type="image", texture="one", grid=[1, 1], cycles=0)
+    identity = [[0, 0], [1, 1]]
+
+    def effect(**change):
+        look = {**LIT, "mask": ink, "bump": .05, "glow": .4, "metallic": .8, **change}
+        return stage.Effect(compile_design({**design(sheet(**look)), "textures": {"one": entry}}).pack())
+
+    with stage.stage(effects=[effect()], eye=(0, 1.2, 4), target=(0, 1.2, 0), daylight=.65) as shot:
+        def pixels():
+            return np.asarray(Image.open(io.BytesIO(shot(10, *SIZE))).convert("RGB"), float)
+
+        flat = pixels()
+        for channel, settings, visible in [
+            ("blue", dict(height=identity), False), ("red", dict(height=identity), True),
+            ("luminance", dict(height=identity), True), ("red", dict(glow=identity), True),
+            ("red", dict(metallic=identity, roughness=identity), True), ("green", dict(glow=identity), False),
+        ]:
+            shot.change(effect(response=dict(channel=channel, **settings)))
+            delta = np.abs(pixels() - flat)
+            assert delta[:20].max() <= 1
+            assert (float(delta[100:200, 100:200].mean()) > .5) == visible, (channel, settings)
+
+
+def test_mapping_runs_on_the_mask_clock_and_keeps_every_declared_key():
+    motion = dict(tiles=[[0, [1, 2]], [0.37, [-1, 3], "smooth"], [1, [1, 2]]],
+                  offset=[[0, [0, 0]], [0.37, [2, 4]], [1, [0, 0]]], rotation=[[0, 0], [0.37, 180], [1, 720]], wrap="repeat")
+    layer = sheet(**FLAT, mapping=motion)
+    made = compile_design(design(layer))
+    look = made.header["phases"][0]["draws"][0]["look"]
+    unmodified = drawing(sheet(**FLAT))["look"]
+    assert look["mapping"] == 1 and unmodified["mapping"] == 0
+    assert not unmodified["rgba"]
+    lut = np.frombuffer(made.data, "<f4", 4 * 64 * 4, look["lut"] * 16).reshape(4, 64, 4)
+    key = np.argmin(lut[2, :, 0])
+    assert lut[2, key] == pytest.approx([-1, 3, 2, 4])
+    assert lut[3, key] == pytest.approx([np.pi, 1, 1, 0])
+    assert lut[3, -1, 0] == pytest.approx(np.pi * 4)
+    motion["wrap"] = "slide"
+    assert any("mapping.wrap" in str(issue) for issue in schema.problems(design(layer)))
+
+
+@pytest.mark.parametrize("blend", ["mix", "lit", "add"])
+def test_colour_texture_keeps_hues_and_transparency_on_the_player(page_browser, blend):
+    image = Image.new("RGBA", (128, 128))
+    for i, pixel in enumerate([(255, 0, 0, 255), (0, 0, 255, 255), (0, 255, 0, 0), (0, 0, 0, 255)]):
+        image.paste(pixel, (i * 32, 0, (i + 1) * 32, 128))
+    file = io.BytesIO()
+    image.save(file, "PNG")
+    entry = dict(rgba=True, url="data:image/png;base64," + base64.b64encode(file.getvalue()).decode())
+    ink = dict(type="image", texture="one", grid=[1, 1], cycles=0)
+    look = {**(LIT if blend == "lit" else FLAT), "blend": blend, "mask": ink, "glow": 1, "color": [[0, "#ffffff"]]}
+    graph = {**design(sheet(**look)), "textures": {"one": entry}}
+    made = compile_design(graph)
+    assert made.header["phases"][0]["draws"][0]["look"]["rgba"] is True
+    with stage.stage(effects=[stage.Effect(made.pack())], eye=(0, 1.2, 4), target=(0, 1.2, 0), daylight=0.5) as shot:
+        blank, actual = (np.asarray(Image.open(io.BytesIO(shot(f, *SIZE))).convert("RGB"), float) for f in (-1, 0))
+    red = np.argmax(actual[150, :, 0] - actual[150, :, 2])
+    blue = np.argmax(actual[150, :, 2] - actual[150, :, 0])
+    assert red < blue < 150
+    assert actual[150, red, 0] - actual[150, red, 2] > 40
+    assert actual[150, blue, 2] - actual[150, blue, 0] > 40
+    assert np.abs(actual[150, 168] - blank[150, 168]).max() < 3
+    if blend == "mix":
+        assert actual[150, 212].mean() < blank[150, 212].mean() - 10
+
+
+@pytest.mark.parametrize("wrap", ["repeat", "clip"])
+def test_pattern_moves_on_an_unmoving_surface_without_dragging_the_reveal(page_browser, wrap):
+    motion = dict(tiles=[1, 1], offset=[[0, [0, 0]], [0.5, [0.5, 0]], [1, [1, 0]]], rotation=0, wrap=wrap)
+    visible = {**FLAT, "blend": "add", "mask": dict(type="image", texture="quarters", grid=[1, 1], cycles=0)}
+    layer = sheet(**visible, mapping=motion)
+    graph = {**design(layer), "textures": quarters()}
+    assert not schema.problems(graph)
+    with stage.stage(effects=[stage.Effect(compile_design(graph).pack())], eye=(0, 1.2, 4), target=(0, 1.2, 0), daylight=0) as shot:
+        blank, early, late = (np.asarray(Image.open(io.BytesIO(shot(f, *SIZE))).convert("L"), float) for f in (-1, 0, 15))
+    early, late = early - blank, late - blank
+    left, right = [(slice(90, 110), slice(x - 10, x + 10)) for x in (100, 200)]
+    assert abs(late[right].mean() - early[left].mean()) < 3
+    assert early[left].mean() - early[right].mean() > 15
+    assert late[left].mean() == pytest.approx(early[right].mean() if wrap == "repeat" else 0, abs=3)
+    if wrap == "repeat":
+        # A full mask has a radial reveal. The visible region stays centred while the UV moves.
+        layer["look"].update(mask=dict(type="full"), reveal=0.35, edge=0.02)
+        with stage.stage(effects=[stage.Effect(compile_design(graph).pack())], eye=(0, 1.2, 4), target=(0, 1.2, 0), daylight=0) as shot:
+            a, b = (np.asarray(Image.open(io.BytesIO(shot(f, *SIZE))).convert("L"), float) for f in (0, 15))
+        assert (a - blank).max() > 30 and np.abs(a - b).mean() < 0.5
 
 
 HELD = dict(a=dict(phase="on", start=0, length=20, position=[[0, [-0.9, 0.8, 0]], [1, [0.9, 0.8, 0]]]), b=dict(phase="on", start=0, length=20, position=[[0, [-0.9, 1.6, 0]], [1, [0.9, 1.6, 0]]]))

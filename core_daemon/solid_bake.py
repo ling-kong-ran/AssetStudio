@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .mesh_clearance import nearest_surface
 from .solid_surfaces import _normals, _unit
 
 CORNERS = np.array([0, 1, 2, 0, 2, 3])
@@ -301,62 +302,6 @@ def rasterize(uv, resolution):
     return np.concatenate(coords), np.concatenate(ids), np.concatenate(weights)
 
 
-def _nearest_surface(points, normals, triangles, limit):
-    """Closest point on the matching, front-facing high surface for grazing rays.
-
-    Project onto the triangle planes and all three closed edges. This is an
-    exact surface sample, never a vertex colour or extrapolation into padding.
-    Use bounded batches so large sweeps cannot allocate an N by M scene matrix.
-    """
-    n = len(points)
-    ids = np.full(n, -1, np.int32)
-    bary = np.zeros((n, 3), np.float32)
-    best = np.full(n, limit**2, np.float32)
-    for first in range(0, len(triangles), 512):
-        tri = triangles[first : first + 512]
-        a, b, c = tri.transpose(1, 0, 2)
-        edges = np.roll(tri, -1, axis=1) - tri
-        axes = np.cross(b - a, c - a)
-        area2 = np.maximum((axes * axes).sum(1), 1e-30)
-        perpendicular = _unit(axes)
-        # Rows of a dual basis turn a position relative to a into (v,w).
-        dv = np.cross(c - a, axes) / area2[:, None]
-        dw = np.cross(axes, b - a) / area2[:, None]
-        steps = max(1, 65536 // len(tri))
-        for start in range(0, n, steps):
-            sl = slice(start, start + steps)
-            p = points[sl, None, :]
-            d = p - a
-
-            def dot(x, y):
-                return np.einsum("ijk,jk->ij", x, y)
-
-            facing = dot(np.broadcast_to(normals[sl, None, :], d.shape), perpendicular) > 0.05
-            v, w = dot(d, dv), dot(d, dw)
-            inside = (v >= 0) & (w >= 0) & (v + w <= 1)
-            dist = np.where(inside, dot(d, perpendicular) ** 2, np.inf)
-            for k in range(3):
-                e = edges[:, k]
-                offset = p - tri[:, k]
-                t = np.clip(dot(offset, e) / np.maximum((e * e).sum(1), 1e-30), 0, 1)
-                q = offset - e * t[..., None]
-                d2 = np.einsum("ijk,ijk->ij", q, q)
-                better = d2 < dist
-                dist[better] = d2[better]
-                v[better] = t[better] if k == 0 else 1 - t[better] if k == 1 else 0
-                w[better] = t[better] if k == 1 else 1 - t[better] if k == 2 else 0
-            dist[~facing] = np.inf
-            column = np.argmin(dist, axis=1)
-            row = np.flatnonzero(dist[np.arange(len(p)), column] < best[sl])
-            column = column[row]
-            s = start + row
-            ids[s] = column + first
-            best[s] = dist[row, column]
-            x, y = v[row, column], w[row, column]
-            bary[s] = np.column_stack([1 - x - y, x, y])
-    return ids, bary, np.sqrt(best)
-
-
 def _project(points, normals, local_ids, weights, low_tri, high_tri, scene=None):
     """Cast both ways against the matching solid so adjacent parts cannot bleed."""
     if low_tri.shape == high_tri.shape and np.array_equal(low_tri, high_tri):
@@ -396,7 +341,7 @@ def _project(points, normals, local_ids, weights, low_tri, high_tri, scene=None)
     rescued = 0
     distance = 0.0
     if len(closest):
-        found, coords, delta = _nearest_surface(points[closest], normals[closest], high_tri, span * 0.12)
+        found, coords, delta = nearest_surface(points[closest], high_tri, front=(normals[closest], 0.05), limit=span * 0.12)
         ok = found >= 0
         ix = closest[ok]
         idx[ix] = found[ok]

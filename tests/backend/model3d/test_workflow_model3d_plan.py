@@ -12,13 +12,13 @@ from PIL import Image
 
 import image_channel
 from _workflow_model3d_helpers import (FakeStore, allow_kinds, answer, assert_shown, fortress_parts, given_pictures, install_cli,
-                                      run_context)
+                                      reviewed_sheet, run_context, sheet_observations)
 from core_daemon import ai, const
 from core_daemon.ai import agent_pictures, channels, programs
-from core_daemon.store import Problem, Store
+from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import model_3d
-from core_daemon.workflow.model3d import assemble, blockout, plan, sheets
+from core_daemon.workflow.model3d import assemble, blockout, build, plan, sheets, surface
 from core_daemon.workflow.model3d.state import merge
 from core_daemon.workflow.records import Records
 
@@ -139,7 +139,7 @@ def test_a_part_that_gets_more_details_gets_the_boxes_for_them_and_is_drawn_agai
     allow_kinds(monkeypatch, 2)
     raw = {**_joined(2), "visibleKinds": 2}
     for part in raw["parts"]:
-        part.update(primitive="box", cropSufficient=True)
+        part.update(primitive="box")
     tower = raw["parts"][1]["placements"]
     tower[1]["rotationYDeg"] = 90
     raw["parts"][1]["joint"] = {"parent": "wall", "type": "spin", "axis": "Y"}  # no origin: it turns around the middle of its box
@@ -161,8 +161,8 @@ def test_a_part_that_gets_more_details_gets_the_boxes_for_them_and_is_drawn_agai
     assert [place["sizeYUp"] for place in grown["placements"]] == [[2, 6, 2]] * 4
     assert [place["mirrorX"] for place in grown["placements"]] == [place["mirrorX"] for place in tower]
     assert grown["joint"]["origin"] == [7, 2.5, 0] and grown["placements"][1]["rotationYDeg"] == 90
-    assert grown["cropBox"] == box["imageBox"] and not grown["cropSufficient"] and not grown.get("primitive")
-    assert wall["primitive"] == "box" and wall["cropSufficient"] and wall["cropBox"] == [0.1, 0.1, 0.4, 0.4]
+    assert grown["cropBox"] == box["imageBox"] and not grown.get("primitive")
+    assert wall["primitive"] == "box" and wall["cropBox"] == [0.1, 0.1, 0.4, 0.4]
 
 
 def test_a_copy_that_can_be_seen_keeps_a_box_in_the_image():
@@ -350,6 +350,7 @@ def test_replan_removes_obsolete_components_and_their_artifacts(store, concept, 
 
 def test_placement_evidence_drives_crop_size_contract_and_calibration():
     raw = {"id": "rod", "description": "straight rod", "details": ["flat ends"], "primitive": "cylinder", "formType": "hard_surface",
+           "drawingMethod": "projection",
            "placements": [{"centerYUp": [1, 0, 0], "sizeYUp": [3, 1, 2], "imageBox": [0.1, 0.1, 0.2, 0.2]},
                           {"centerYUp": [0, 0, 0], "sizeYUp": [1, 2, 1], "imageBox": [0.35, 0.2, 0.6, 0.7]}]}
     comp = plan.normalise_part(raw)
@@ -376,6 +377,8 @@ def test_placement_evidence_drives_crop_size_contract_and_calibration():
     pytest.param(lambda d: d["parts"][0].update(cropBox=[0.5, 0.1, 0.2, 0.9]), "cropBox", id="crop-inside-out"),
     pytest.param(lambda d: d["parts"].pop(), "counted 14", id="miscounted"),
     pytest.param(lambda d: d["parts"][2].pop("formType"), "formType of 'twin_gun' must be one of organic, hard_surface", id="no-form"),
+    pytest.param(lambda d: d["parts"][2].pop("drawingMethod"), "drawingMethod must be one of", id="missing-drawing-method"),
+    pytest.param(lambda d: d["parts"][2].update(drawingMethod="Projection"), "drawingMethod must be one of", id="invalid-drawing-method"),
     pytest.param(lambda d: d["parts"][2].update(formType="Organic"), "formType of 'twin_gun'", id="another-spelling"),
     pytest.param(lambda d: d["parts"][2].update(backend="zbrush"), "backend of 'twin_gun' must be null or one of blender, tripo, meshy", id="no-such-builder"),
 ])
@@ -425,11 +428,17 @@ def test_replanning_replaces_only_changed_drawings(store, concept, monkeypatch):
         old = plan.split({"conceptPath": concept, **RIGID})
         old["conceptPath"] = concept
         old["assetType"] = "rigid_assembly"
-        old["sheets"] = {cid: {"path": f"{cid}.png", "approved": True} for cid in old["order"]}
+        sha = plan._file_sha(Path(concept))
+        old["sheets"] = {cid: {"path": concept, "sha256": sha, "approved": True, "verified": True, "componentId": cid,
+                               "binding": sheets.binding(old["components"][cid], sha), "verdict": sheet_observations(old["components"][cid]),
+                               "check": {"ok": True}} for cid in old["order"]}
         old["components"]["wall"]["placements"][0]["sizeYUp"][0] *= 2
         old["components"]["wall"]["cropPath"] = "expired.png"
         old["components"]["antenna"]["placements"][0]["centerYUp"][0] += 1
+        old["components"]["antenna"]["dependsOn"] = ["wall"]
         update = plan.split(old)
+    assert update["components"]["antenna"]["dependsOn"] == []
+    assert "antenna" in update["built"] and "antenna" not in update["sheets"]
     kept = merge(old["sheets"], update["sheets"])
     assert sheets.pending_sheets({**old, "sheets": kept}) == ["wall"]
     assert "wall" not in kept and update["components"]["wall"]["cropPath"] is None
@@ -557,7 +566,7 @@ def test_queue_prioritizes_complex_prototypes_without_changing_assembly_order():
     order = ["one", "two", "three", "four"]
     state = {"order": order, **RIGID, "components": {cid: {"id": cid, "details": ["d"] * count}
              for cid, count in zip(order, [1, 2, 2, 3])}, "sheets": {"four": {"direct": True}}}
-    assert [job["key"] for job in plan.part_children(state)] == ["two", "three", "one", "four"]
+    assert [job["key"] for job in plan.part_children(state)] == ["four", "two", "three", "one"]
     assert state["order"] == ["one", "two", "three", "four"]
     assert [job["key"] for job in plan.part_children({**state, "rebuild": ["one", "two"], "buildFrom": "shape"})] == ["one", "two"]
 
@@ -586,10 +595,26 @@ def test_a_part_the_review_of_the_whole_sends_back_gets_its_comparison(store):
     assert not any("assemblyComparison" in spec["input"] for spec in plan.part_children(state))
 
 
+def test_part_brief_is_separate_from_the_local_fix_and_never_replaces_it():
+    prompt, fix = "Only the inside has lines.", "Extend the bevel."
+    state = _split_state(inputKind="text", prompt=prompt, rebuild=["wall"], buildFrom="shape",
+                         reviewRound=1, buildFeedback={"wall": fix})
+    (job,) = plan.part_children(state)
+    assert job["graph"] == "build"
+    data = job["input"]
+    assert surface.wishes(data) == fix
+    for text in (build._shape_instruction(data, False), surface._mat_instruction(data, ["domain"])):
+        assert prompt in text and fix in text
+    # An edit belongs to the parts selected by the user only. Its text travels via buildFeedback.
+    (edit,) = plan.part_children({**state, "inputKind": "edit"})
+    assert "prompt" not in edit["input"] and edit["input"]["request"] == fix
+
+
 def test_intake_saves_the_concept_and_routes_by_kind(store, tmp_path, concept):
     with run_context(store):
         update = plan.intake({"conceptPath": concept, "prompt": "fort", **RIGID})
     assert update["inputKind"] == "concept" and Path(update["conceptPath"]).name == "concept.png"
+    assert update["conceptSource"] == {"origin": "supplied", "sha256": file_digest(Path(update["conceptPath"]))}
     assert Path(update["conceptPath"]).parent != Path(concept).parent
     assert plan.route_intake({"inputKind": "concept"}) is None
     assert plan.route_intake({"inputKind": "sheet"}) is None
@@ -666,9 +691,30 @@ def test_a_person_is_asked_for_a_concept_file_until_there_is_one(catalog, concep
 
     monkeypatch.setattr(gates, "ask_person", ask)
     with run_context(catalog, mode="every", receipts=True):
-        assert Image.open(plan.intake(TEXT)["conceptPath"]).size == (300, 200)
+        update = plan.intake(TEXT)
+        assert Image.open(update["conceptPath"]).size == (300, 200)
+        assert update["inputKind"] == "text" and update["conceptSource"]["origin"] == "supplied"
     assert asked[0]["data"]["fields"] == [{"id": "conceptPath", "label": "概念图文件", "type": "text", "value": ""}]
     assert len(asked) == 4 and "gone.png" in asked[2]["summary"] and "PNG" in asked[3]["summary"]
+
+
+@pytest.mark.parametrize("changed", ["missing", "replaced", "origin"])
+def test_a_checkpoint_cannot_substitute_a_different_concept(store, concept, monkeypatch, changed):
+    cli = install_cli(monkeypatch, [])
+    with run_context(store):
+        state = plan.intake({"conceptPath": concept, **RIGID})
+        path = Path(state["conceptPath"])
+        if changed == "missing":
+            path.unlink()
+        elif changed == "replaced":
+            Image.new("RGB", (20, 30)).save(path)
+        else:
+            state["conceptSource"]["origin"] = "unknown"
+        for node in (plan.split, blockout.blockout, sheets.wait_sheets):
+            with pytest.raises(Problem, match="概念图或来源记录") as refused:
+                node(state)
+            assert refused.value.status == 422
+    assert not cli.calls
 
 
 @pytest.mark.parametrize("mode", ["every", "auto"])
@@ -710,6 +756,7 @@ def test_a_sheet_without_a_concept_takes_its_3_4_view_as_the_concept(store, tmp_
     concept = Image.open(update["conceptPath"]).convert("RGB")
     assert concept.size[0] < 400 and concept.getpixel((concept.width // 2, concept.height // 2)) == (200, 30, 30)
     assert Path(update["sheetPath"]).name == "sheet_input.png" and update["inputKind"] == "sheet"
+    assert update["conceptSource"]["origin"] == "sheet"
 
 
 # ---------------------------------------------------------------- the person's note and the AI's notes
@@ -737,12 +784,17 @@ def children_returning(monkeypatch, results):
 
 
 GOOD = {"glbPath": "good.glb", "sha256": "a", "checks": {"ok": True}}
+WALL = {"id": "wall", "placements": [{"id": "wall1", "sizeYUp": [2., 1., 1.]}]}
+
+
+def wall_drawing(store):
+    return {"wall": reviewed_sheet(store.root, WALL)}
 
 
 def test_a_failed_rebuild_keeps_the_good_part_and_says_so(store, monkeypatch):
     children_returning(monkeypatch, [{"key": "wall", "status": "failed", "error": "boom"}])
-    state = {**RIGID, "built": {"wall": GOOD}, "components": {"wall": {"id": "wall"}},
-             "order": ["wall"], "rebuild": ["wall"], "buildFrom": "shape"}
+    state = {**RIGID, "built": {"wall": GOOD}, "components": {"wall": WALL},
+             "order": ["wall"], "rebuild": ["wall"], "buildFrom": "shape", "sheets": wall_drawing(store)}
     with run_context(store) as ctx:
         update = plan.wait_parts(state)
     assert update["built"] == {} and ctx.doubts[0]["what"] == "这个零件重做失败，保留了上一版：boom"
@@ -765,8 +817,8 @@ def test_a_worse_rework_is_no_improvement_and_its_faults_stay_visible(store, mon
     children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": {
         "glbPath": "worse.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}}])
     with run_context(store) as ctx:
-        update = plan.wait_parts({**RIGID, "built": {"wall": GOOD},
-                                  "components": {"wall": {"id": "wall"}}, "order": ["wall"]})
+        update = plan.wait_parts({**RIGID, "built": {"wall": GOOD}, "sheets": wall_drawing(store),
+                                  "components": {"wall": WALL}, "order": ["wall"]})
     assert update["built"] == {} and "the UVs overlap" in ctx.doubts[0]["what"]
 
 
@@ -775,8 +827,8 @@ def test_the_change_a_person_asked_for_is_never_replaced_by_the_old_part(store, 
     made = {"glbPath": "changed.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}
     children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
     monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: pytest.fail("a first build is not measured against an old one"))
-    edit = {**RIGID, "inputKind": "edit", "built": {"wall": GOOD}, "rebuild": ["wall"],
-            "components": {"wall": {"id": "wall"}}, "order": ["wall"], "buildFrom": "shape"}
+    edit = {**RIGID, "inputKind": "edit", "built": {"wall": GOOD}, "rebuild": ["wall"], "sheets": wall_drawing(store),
+            "components": {"wall": WALL}, "order": ["wall"], "buildFrom": "shape"}
     with run_context(store) as ctx:
         assert plan.wait_parts(edit)["built"] == {"wall": made} and not ctx.doubts
         monkeypatch.undo()
@@ -789,8 +841,8 @@ def test_the_change_a_person_asked_for_is_never_replaced_by_the_old_part(store, 
 def test_a_change_asked_for_at_the_review_of_the_model_is_never_replaced_either(store, monkeypatch, kind, asked_by):
     made = {"glbPath": "thick.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}
     monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: {"ok": True, "conflicts": []})
-    state = {**RIGID, "inputKind": kind, "built": {"wall": GOOD}, "order": ["wall"], "reviewRound": 1,
-             "components": {"wall": {"id": "wall"}}, "verdict": {"score": 8, "accept": True, "issues": [], "missing": []}}
+    state = {**RIGID, "inputKind": kind, "built": {"wall": GOOD}, "order": ["wall"], "reviewRound": 1, "sheets": wall_drawing(store),
+             "components": {"wall": WALL}, "verdict": {"score": 8, "accept": True, "issues": [], "missing": []}}
     state.update(assemble.apply_highpoly(state, {
         "action": "revise", "selectedParts": ["wall"], "note": "make it twice as thick", "sourceChannel": asked_by}))
     by_person = asked_by == "in_app"
@@ -812,8 +864,8 @@ def test_a_version_a_person_accepted_is_used_whatever_the_checks_say(store, monk
     made = {"glbPath": "taken.glb", "attempts": 2, "accepted": True, "checks": {"ok": conflict, "issues": ["thin"]}}
     children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
     with run_context(store):
-        update = plan.wait_parts({**RIGID, "built": {"wall": GOOD}, "rebuild": ["wall"], "reviewRound": 1,
-                                  "components": {"wall": {"id": "wall"}}, "order": ["wall"], "buildFrom": "shape"})
+        update = plan.wait_parts({**RIGID, "built": {"wall": GOOD}, "rebuild": ["wall"], "reviewRound": 1, "sheets": wall_drawing(store),
+                                  "components": {"wall": WALL}, "order": ["wall"], "buildFrom": "shape"})
     assert update["built"] == {"wall": made}
 
 
@@ -886,12 +938,17 @@ def edit(store, records=None, **given):
         return plan.intake({"inputKind": "edit", **RIGID, "sourceAssetId": "a1", **given})
 
 
+def edit_decision(cid, start="mat", *, draw=False):
+    return answer({"buildFrom": start, "targets": [{"id": cid, "draw": draw, "description": "revised exterior",
+                                                  **({"drawingMethod": "picture"} if draw else {})}]})
+
+
 def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_path, model_glb, monkeypatch):
     store = EditStore(tmp_path, model_glb)
-    cli = install_cli(monkeypatch, [answer({"buildFrom": "mat"})])
     names = sorted(plan.split_model_nodes(model_glb, tmp_path / "parts")["components"])
     assert len(names) >= 2
     chosen = names[0]
+    cli = install_cli(monkeypatch, [edit_decision(chosen)])
     update = edit(store, parts=[chosen], prompt="make it red")
     assert sorted(update["components"]) == names and update["order"] == names
     assert update["rebuild"] == [chosen] and update["buildFeedback"] == {chosen: "make it red"} and update["name"] == "chest"
@@ -909,8 +966,8 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
 
 def test_an_edit_shows_what_the_person_gave_and_keeps_the_concept_the_boxes_belong_to(tmp_path, model_glb, monkeypatch, concept):
     store, given = EditStore(tmp_path, model_glb), given_pictures(tmp_path)
-    cli = install_cli(monkeypatch, [answer({"buildFrom": "mat"})])
     chosen = sorted(plan.split_model_nodes(model_glb, tmp_path / "p")["components"])[0]
+    cli = install_cli(monkeypatch, [edit_decision(chosen)])
     update = edit(store, parts=[chosen], prompt="make it like this", pictures=given)
     assert_shown(cli.calls[0], given)
     for side in ("front", "behind"):
@@ -924,20 +981,28 @@ def test_an_edit_shows_what_the_person_gave_and_keeps_the_concept_the_boxes_belo
     Image.new("RGB", (50, 50)).save(own)
     loaded = {**plan.split_model_nodes(model_glb, tmp_path / "q"), "conceptPath": str(own)}
     monkeypatch.setattr(plan, "_run_state", lambda ctx, asset_id: dict(loaded))
-    cli.replies.append(answer({"buildFrom": "mat"}))
+    cli.replies.append(edit_decision(chosen))
     update = edit(store, parts=[chosen], prompt="like this", conceptPath=concept, pictures=given)
     assert update["conceptPath"] == str(own) and update["pictures"][1:] == given
+    assert update["conceptSource"] == {"origin": "archived", "sha256": file_digest(own)}
+    assert "belongs to the earlier model" in cli.calls[1]["instruction"]
     assert (cli.calls[1]["dir"] / "concept.png").read_bytes() == own.read_bytes()
     assert_shown(cli.calls[1], update["pictures"])
     assert Image.open(update["pictures"][0]["path"]).size == (300, 200)
 
 
-def test_edit_with_a_given_build_start_asks_nobody(tmp_path, model_glb, monkeypatch):
+def test_edit_with_a_given_build_start_keeps_it_and_draws_the_required_target(tmp_path, model_glb, monkeypatch):
     store = EditStore(tmp_path, model_glb)
-    cli = install_cli(monkeypatch, [])
     chosen = sorted(plan.split_model_nodes(model_glb, tmp_path / "p")["components"])[0]
+    cli = install_cli(monkeypatch, [edit_decision(chosen, "mat"), edit_decision(chosen, "shape", draw=True)])
     update = edit(store, parts=[chosen], buildFrom="shape", prompt="widen rim")
-    assert update["buildFrom"] == "shape" and update["buildFeedback"][chosen] == "widen rim" and cli.calls == []
+    assert update["buildFrom"] == "shape" and update["buildFeedback"][chosen] == "widen rim"
+    assert "person fixed buildFrom=shape" in cli.calls[1]["instruction"]
+    assert plan.route_intake(update) == "wait_sheets"
+    job, = sheets.sheet_children(update)
+    assert job["key"] == chosen and job["input"]["before"]["baseline"] == update["built"][chosen]["sha256"]
+    assert sheets.enter_sheet(job["input"]) == "draw" and sheets.route_wait_sheets(update) == "wait_parts"
+    assert update["conceptSource"]["origin"] == "before"
     # Missing prompt is refused rather than substituting placeholder prose.
     with pytest.raises(Problem):
         edit(store, parts=[chosen], buildFrom="shape")
@@ -962,14 +1027,18 @@ def test_edit_takes_the_final_state_of_the_run_that_made_the_asset(tmp_path, mod
         records.update_run(f"r{n}", final_asset_id="a1" if n == 1 else f"other{n}")
     monkeypatch.setattr(plan.checkpointer, "open_saver", lambda store: types.SimpleNamespace(get_tuple=saved_state))
     store, repaint = EditStore(tmp_path, model_glb), {"buildFrom": "mat", "prompt": "dark bronze"}
+    install_cli(monkeypatch, [edit_decision("gate")])
     # Matching by display label instead of exact component ID is rejected.
     with pytest.raises(Problem):
         edit(store, records, parts=["Gate"], **repaint)
     update = edit(store, records, parts=["gate"], **repaint)
     assert update["order"] == ["gate"] and update["rebuild"] == ["gate"] and update["manifestPath"] == str(manifest)
-    assert update["sheets"] == saved["sheets"] and update["budget"] == {"maxTriangles": 9000}
+    assert update["sheets"]["gate"]["baseline"] == plan._file_sha(glb)
+    assert update["sheets"]["gate"]["path"] != saved["sheets"]["gate"]["path"]
+    assert update["budget"] == {"maxTriangles": 9000}
     glb.unlink()
-    assert edit(store, records, parts=[], **repaint)["order"] != ["gate"]
+    with pytest.raises(Problem, match="没有这些零件"):
+        edit(store, records, parts=["gate"], **repaint)
 
 
 # ---------------------------------------------------------------- the review cards as the UI reads them
@@ -993,6 +1062,7 @@ def test_split_card_carries_size_qty_warnings_and_the_concept(store, tmp_path):
 
 def _bad_extra(pid):
     return {"id": pid, "label": pid, "description": "a small fin", "details": ["fin"], "inferred": "back", "formType": "organic",
+            "drawingMethod": "picture",
             "placements": [{"centerYUp": [0, 1, 0], "sizeYUp": [0.2, 0.2, 0.2]}]}
 
 

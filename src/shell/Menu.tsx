@@ -41,21 +41,41 @@ export function MenuButton({
   onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
 
   useLayoutEffect(() => {
-    if (!open || !trigger.current) return;
-    const r = trigger.current.getBoundingClientRect();
-    setPos(align === "end" ? { top: r.bottom + 6, right: Math.max(6, window.innerWidth - r.right) } : { top: r.bottom + 6, left: r.left });
+    const button = trigger.current, list = menu.current;
+    if (!open || !button || !list) return;
+    // A label, translated status or newly arrived run can change the menu after it opens.
+    // Measure the popup itself, including its padding, before choosing an edge.
+    const place = () => {
+      const gap = 6, { clientWidth: width, clientHeight: height } = document.documentElement;
+      const r = button.getBoundingClientRect();
+      const below = height - r.bottom - gap * 2, above = r.top - gap * 2;
+      const up = above > below && list.scrollHeight > below;
+      list.style.setProperty("--menu-room", Math.max(0, up ? above : below) + "px");
+      const box = list.getBoundingClientRect();
+      const wanted = align === "end" ? r.right - box.width : r.left;
+      list.style.left = Math.max(gap, Math.min(wanted, width - box.width - gap)) + "px";
+      list.style.top = Math.max(gap, up ? r.top - gap - box.height : r.bottom + gap) + "px";
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(list);
+    observer.observe(button);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, [open, align]);
 
   useEffect(() => {
     if (!open) return;
     const first = menu.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
-    first?.focus();
+    first?.focus({ preventScroll: true });
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (!menu.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false);
@@ -67,24 +87,32 @@ export function MenuButton({
         trigger.current?.focus();
       }
     };
-    const close = () => setOpen(false);
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("resize", close);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("resize", close);
     };
   }, [open]);
 
   const move = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input,textarea,select"))) return;
     const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    if (!items.length) return;
+    e.preventDefault();
+    e.stopPropagation();
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
-    next?.focus();
+    const down = e.key === "ArrowDown";
+    const index = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+      : at < 0 ? (down ? 0 : items.length - 1)
+      : (at + (down ? 1 : -1) + items.length) % items.length;
+    const next = items[index];
+    next.focus({ preventScroll: true });
+    if (menu.current && (e.key === "Home" || e.key === "End")) {
+      menu.current.scrollTop = e.key === "Home" ? 0 : menu.current.scrollHeight;
+    }
+    next.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
   return (
@@ -105,8 +133,8 @@ export function MenuButton({
       >
         {children}
       </button>
-      {open && pos && (
-        <div ref={menu} id={id} className="menu is-pop" role="menu" aria-label={label} style={pos} onKeyDown={move}>
+      {open && (
+        <div ref={menu} id={id} className="menu is-pop" role="menu" aria-label={label} onKeyDown={move}>
           {entries.map((entry, i) => {
             if (entry.type === "separator") return <div key={i} className="menu-sep" role="separator" />;
             if (entry.type === "label") return <div key={i} className="menu-label">{entry.label}</div>;

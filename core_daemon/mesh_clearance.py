@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from hashlib import sha256
 from itertools import combinations
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -28,6 +29,76 @@ def inspection():
         yield state
     finally:
         _inspection.reset(token)
+
+
+def nearest_surface(points, triangles, *, indices=None, front=None, limit=np.inf):
+    """Closest nondegenerate triangle, barycentric coordinates and distance for each point.
+
+    With indices (three per face), triangles contains just the vertex positions.
+    With front=(normals, cosine), keep faces with dot product above the given cosine.
+    A query with no match inside the limit has index -1.
+
+    Project onto the triangle planes and all three closed edges. This is an
+    exact surface sample, never a vertex colour or extrapolation into padding.
+    Use bounded batches so large sweeps cannot allocate an N by M scene matrix.
+    """
+    dtype = np.result_type(points.dtype, triangles.dtype, np.float32)
+    n = len(points)
+    ids = np.full(n, -1, np.int32)
+    bary = np.zeros((n, 3), dtype)
+    best = np.full(n, limit**2, dtype)
+    for first in range(0, len(triangles if indices is None else indices), 512):
+        batch = slice(first, first + 512)
+        tri = triangles[batch] if indices is None else triangles[indices[batch]]
+        tri = tri.astype(dtype, copy=False)
+        a, b, c = tri.transpose(1, 0, 2)
+        edges = np.roll(tri, -1, axis=1) - tri
+        axes = np.cross(b - a, c - a)
+        area2 = (axes * axes).sum(1)
+        valid = area2 > 0
+        area2 = np.where(valid, area2, 1)
+        perpendicular = axes / np.sqrt(area2)[:, None]
+        # Rows of a dual basis turn a position relative to a into (v,w).
+        dv = np.cross(c - a, axes) / area2[:, None]
+        dw = np.cross(axes, b - a) / area2[:, None]
+        steps = max(1, 65536 // len(tri))
+        for start in range(0, n, steps):
+            sl = slice(start, start + steps)
+            p = points[sl, None, :]
+            d = p - a
+
+            def dot(x, y):
+                return np.einsum("ijk,jk->ij", x, y)
+
+            if front is not None:
+                normals, cosine = front
+                facing = dot(np.broadcast_to(normals[sl, None, :], d.shape), perpendicular) > cosine
+            v, w = dot(d, dv), dot(d, dw)
+            inside = (v >= 0) & (w >= 0) & (v + w <= 1)
+            dist = np.where(inside, dot(d, perpendicular) ** 2, np.inf)
+            for k in range(3):
+                e = edges[:, k]
+                offset = p - tri[:, k]
+                length2 = (e * e).sum(1)
+                t = np.clip(dot(offset, e) / np.where(valid, length2, 1), 0, 1)
+                q = offset - e * t[..., None]
+                d2 = np.einsum("ijk,ijk->ij", q, q)
+                better = d2 < dist
+                dist[better] = d2[better]
+                v[better] = t[better] if k == 0 else 1 - t[better] if k == 1 else 0
+                w[better] = t[better] if k == 1 else 1 - t[better] if k == 2 else 0
+            dist[:, ~valid] = np.inf
+            if front is not None:
+                dist[~facing] = np.inf
+            column = np.argmin(dist, axis=1)
+            row = np.flatnonzero(dist[np.arange(len(p)), column] < best[sl])
+            column = column[row]
+            s = start + row
+            ids[s] = column + first
+            best[s] = dist[row, column]
+            x, y = v[row, column], w[row, column]
+            bary[s] = np.column_stack([1 - x - y, x, y])
+    return ids, bary, np.sqrt(best)
 
 
 def _geometry_key(points,faces):
@@ -111,6 +182,39 @@ def _weld(points):
     ids=np.empty(len(points),np.intp)
     ids[order]=np.cumsum(keep)-1
     return vertices[keep],ids
+
+
+class SurfaceEdges:
+    """Edge distances on a rest surface. Only exactly coincident vertices of the same instance are welded."""
+
+    def __init__(self, points, faces, instances):
+        from scipy.sparse import csr_matrix
+        from scipy.sparse.csgraph import connected_components
+
+        vertices, self.vertices = _weld(np.column_stack((instances, points)))
+        triangles = self.vertices[faces]
+        start = triangles.ravel()
+        end = triangles[:, [1, 2, 0]].ravel()
+        self.edges = csr_matrix((np.ones(len(start), dtype=bool), (start, end)), shape=(len(vertices),) * 2)
+        _, self.components = connected_components(self.edges, directed=False)
+
+    def between(self, a, b):
+        """Count connected pairs, then measure the shortest edge path between the two sets of faces.
+
+        One search from all vertices on the first side keeps memory linear, including for a large contact patch.
+        """
+        from scipy.sparse.csgraph import dijkstra
+
+        left, right = self.vertices[a], self.vertices[b]
+        connected = self.components[left[:, 0]] == self.components[right[:, 0]]
+        count = int(connected.sum())
+        if not count:
+            return 0, None
+        start, end = np.unique(left[connected]), np.unique(right[connected])
+        if np.intersect1d(start, end, assume_unique=True).size:
+            return count, 0
+        steps = dijkstra(self.edges, directed=False, indices=start, unweighted=True, min_only=True)
+        return count, int(steps[end].min())
 
 
 def _solid(points, faces):
@@ -241,6 +345,46 @@ def _edge_cuts(a, b):
 
 CONTACTS = 200_000  # held at once, 140 MiB; where there are more, the surface is taken piece by piece
 PIECE = 12_000  # triangles; a surface tested against itself touches about 13 at each
+
+
+def surface_crossings(points, parts, tol, *, hits=None):
+    """Crossing triangle pairs between disjoint face groups on the same deformed vertex array.
+
+    Use the existing strict plane test after pruning both groups to their common bounds.
+    Touching at a point or running along a shared edge is not a crossing. Counts measure
+    mesh topology, not physical penetration depth. An optional hits dictionary receives
+    the two sets of triangle indices and crossing positions for localisation.
+    """
+    groups, found = {}, {}
+    for key, faces in parts.items():
+        if len(faces):
+            triangles = points[faces]
+            low, high = triangles.min(1), triangles.max(1)
+            groups[key] = (faces, low, high, low.min(0), high.max(0))
+
+    def clipped(group, low, high):
+        faces, lower, upper, _, _ = group
+        return faces[((lower <= high) & (upper >= low)).all(1)]
+
+    def surface(faces):
+        indices, local = np.unique(faces.reshape(-1), return_inverse=True)
+        xyz, ids = points[indices], local.reshape(-1, 3)
+        return SimpleNamespace(xyz=xyz, faces=ids, bvh=_bvh(xyz, ids))
+
+    for a, b in combinations(groups, 2):
+        procs.check_stop()
+        first, second = groups[a], groups[b]
+        low, high = np.maximum(first[3], second[3]), np.minimum(first[4], second[4])
+        if np.any(high < low):
+            continue
+        one, two = clipped(first, low, high), clipped(second, low, high)
+        if len(one) and len(two):
+            hit, other, at = crossings(surface(one), surface(two), np.eye(3, 4), tol)
+            if len(hit):
+                found[a, b] = len(hit)
+                if hits is not None:
+                    hits[a, b] = one[hit], two[other], at
+    return found
 
 
 def crossings(a, b, moved, tol):

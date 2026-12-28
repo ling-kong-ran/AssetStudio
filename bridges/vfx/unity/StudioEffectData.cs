@@ -15,13 +15,17 @@ namespace AssetStudio
         [Serializable] public sealed class Point { public string name; public float memory; public int rows, frames; public float[] way; }
         [Serializable] public sealed class Picture { public string name; public int at, length; [NonSerialized] public Texture2D made; }
         [Serializable] public sealed class Recording { public string name; public int at, length, frames; public int[] size; }
-        [Serializable] public sealed class Geometry { public int vertices, positions, normals, uvs, indices, count; }
+        [Serializable] public sealed class Geometry { public int vertices, positions, normals, uvs, indices, count, poseBase, poseCount; }
         [Serializable]
         public sealed class Look
         {
-            public string blend, colorBy, mask;
+            public string blend, colorBy, mask, metalRough, detailNormal, occlusion;
+            public float[] metalRoughU, metalRoughV, detailNormalU, detailNormalV, occlusionU, occlusionV;
             public int lut;
+            public int mapping;
+            public bool rgba;
             public float edge, rim, roughness, metallic, clear, bump, amount, warp;
+            public int response;
             public float[] noise, scale, flow, sheet;
         }
         [Serializable]
@@ -40,7 +44,7 @@ namespace AssetStudio
             /// <summary>The rows that are read here and not on the graphics card: lamps, shaking, and the time of a gas recording.</summary>
             public float[] track;
             public Mesh mesh;
-            public Texture2D mask;
+            public Texture2D mask, metalRough, detailNormal, occlusion;
         }
         [Serializable]
         public sealed class Phase
@@ -161,9 +165,29 @@ namespace AssetStudio
             }
             var look = draw.look;
             m.SetTexture("av_mask", draw.mask);
+            if (!string.IsNullOrEmpty(look.metalRough))
+            {
+                m.SetTexture("av_metal_rough", draw.metalRough);
+                m.SetVector("av_metal_rough_u", Four(look.metalRoughU));
+                m.SetVector("av_metal_rough_v", Four(look.metalRoughV));
+            }
+            if (!string.IsNullOrEmpty(look.detailNormal))
+            {
+                m.SetTexture("av_detail_normal", draw.detailNormal);
+                m.SetVector("av_detail_normal_u", Four(look.detailNormalU));
+                m.SetVector("av_detail_normal_v", Four(look.detailNormalV));
+            }
+            if (!string.IsNullOrEmpty(look.occlusion))
+            {
+                m.SetTexture("av_occlusion", draw.occlusion);
+                m.SetVector("av_occlusion_u", Four(look.occlusionU));
+                m.SetVector("av_occlusion_v", Four(look.occlusionV));
+            }
             if (noise) m.SetTexture("av_noise", noise);
             m.SetFloat("av_lut_base", look.lut);
-            m.SetFloat("av_color_by", Place(look.colorBy, "life", "value", "along"));
+            m.SetFloat("av_mapping", look.mapping);
+            m.SetFloat("av_rgba", On(look.rgba));
+            m.SetFloat("av_color_by", Place(look.colorBy, "life", "value", "along", "across", "grazing"));
             m.SetVector("av_noise_channel", Four(look.noise));
             m.SetVector("av_noise_scale", Four(look.scale));
             m.SetVector("av_noise_flow", Four(look.flow));
@@ -176,6 +200,7 @@ namespace AssetStudio
             m.SetFloat("av_metallic", look.metallic);
             m.SetFloat("av_clear", look.clear);
             m.SetFloat("av_bump", look.bump);
+            m.SetFloat("av_response", look.response);
             m.SetFloat("av_covers", On(blend == 1));
             bool strip = draw.type == "strips";
             m.SetFloat("av_strips", On(strip));
@@ -183,6 +208,8 @@ namespace AssetStudio
             m.SetFloat("av_relief", On(draw.relief));
             if (!strip)
             {
+                var shape = header.geometries[draw.geometry];
+                m.SetVector("av_poses", new Vector4(shape.poseBase, shape.vertices, shape.poseCount, 0));
                 m.SetFloat("av_facing", Place(draw.facing, "none", "camera", "axis"));
                 return m;
             }

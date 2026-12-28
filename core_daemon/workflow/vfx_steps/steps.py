@@ -22,26 +22,24 @@ from typing import Any
 
 from PIL import Image
 
-from ... import ai, designing, installed_browser, scenes, vfx_textures
+from ... import ai, designing, installed_browser, scenes, shared_files, storage, vfx_textures
 from ...const import const
 from ...formats import SpecError
 from ...i18n import tr
 from ...references import archive_once, clean_image
-from ...store import Problem
-from ...vfx import against, api, concept as drafts, cutout, design as planning, film, gas, item as effects, judge, measure, parts, review, schema, sift
+from ...store import Problem, file_digest
+from ...vfx import against, api, concept as drafts, cutout, design as planning, film, gas, item as effects, judge, measure, meshes, parts, prototype, review, schema, sift
 from ...vfx.compile import compile_design
-from .. import gates, inputs, media_review, open_work, pictures, workshop_steps
+from .. import dependencies, gates, inputs, media_review, open_work, pictures, workshop_steps
 from ..types import InterruptRequest, ResumeDecision
 
 
-COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures in this order: which parts there are, their outline, size and place, "
-           "and when they come, move and go; then what they seem to be made of; then where it is brightest and where dark; then colour; and last the light on what stands "
-           "around. Put right what differs most in the first of these that is not right yet, by the layers that cause it, and leave every other layer as it is, down to its "
-           "numbers: a value that you cannot give a reason for in the pictures stays. The request wins where it differs from the reference.")
+COMPARE = ("Compare CURRENT with the reference at the times shown. Revise the design for the person's request. "
+           "The request takes precedence where it differs from the reference. Preserve locked choices.")
 LIKE = "Make it look as the pictures marked REFERENCE show."  # the change when somebody only adds pictures or a video to a marked effect
 ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
 PATIENCE = 2  # rounds one after another whose version did not win, after which there are no more: the first one may have gone too far, the second one knows that
-VERSION = ("effect", "graph", "sealed", "textures", "own", "plan", "preview")  # what one version of a design is in the state
+VERSION = ("effect", "graph", "meshFiles", "sealed", "textures", "own", "plan", "preview", "members", "components", "localIds")  # what one version of a design is in the state
 
 
 def _side_by_side(tasks) -> list[Any]:
@@ -97,26 +95,152 @@ def _design(state: dict[str, Any]) -> dict[str, Any] | None:
     account's leave: without it the run stops here."""
     if state.get("sealed"):
         return effects.from_file(json.loads(Path(state["sealed"]).read_text(encoding="utf-8")))["graph"]
-    return state.get("graph")
+    graph = state.get("graph")
+    if files := state.get("meshFiles"):
+        return {**graph, "meshes": {key: _read_mesh(key, ref) for key, ref in files.items()}}
+    return graph
+
+
+def _build_owner(state):
+    return state["componentContract"]["id"] if state.get("componentContract") else None
+
+
+def _save_build(ctx, state, selected):
+    """The validated choice only. Neither tool history nor a script field in the published design."""
+    if selected is None:
+        return {}
+    raw = json.dumps({"owner": _build_owner(state), **selected}, ensure_ascii=False, allow_nan=False,
+                     separators=(",", ":")).encode()
+    sha = hashlib.sha256(raw).hexdigest()
+    folder = ctx.run_dir / "prototypes"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (sha + ".json")
+    if not path.exists():
+        storage.need_room(folder, len(raw))
+        archive_once(path, raw)
+    if path.read_bytes() != raw:
+        raise _build_error()
+    return {"buildId": sha}
+
+
+def _build_error():
+    return Problem(409, tr("选中草稿的制作记录缺失或已改变，请重做生成它的步骤"), code="VFX_BUILD_CHANGED")
+
+
+def _load_build(ctx, state):
+    """A component can reopen only its own explicitly selected version, including after a restart."""
+    plan = state.get("plan") or {}
+    if "buildId" not in plan:
+        return None
+    sha = plan["buildId"]
+    if not isinstance(sha, str) or re.fullmatch("[0-9a-f]{64}", sha) is None:
+        raise _build_error()
+    path = ctx.run_dir / "prototypes" / (sha + ".json")
+    try:
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != sha:
+            raise _build_error()
+        record = json.loads(raw)
+        if record["owner"] != _build_owner(state):
+            raise _build_error()
+        return {"script": record["script"], "input": record["input"]}
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise _build_error() from exc
+
+
+def _mesh_error(key):
+    return Problem(409, tr("网格 {id} 的存档缺失或已改变，请重做生成它的步骤", id=key), code="VFX_MESH_CHANGED")
+
+
+def _read_mesh(key, ref):
+    try:
+        raw = Path(ref["file"]).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
+            raise _mesh_error(key)
+        return json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise _mesh_error(key) from exc
+
+
+def _with_mesh_files(ctx, graph):
+    """Share immutable mesh payloads across the tree. Only the workflow, never a supplied design, can name these files."""
+    if not graph.get("meshes"):
+        return {"graph": graph, "meshFiles": {}}
+    folder = ctx.run_dir / "meshes"
+    folder.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for key, mesh in graph["meshes"].items():
+        raw = json.dumps(mesh, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode()
+        checksum = hashlib.sha256(raw).hexdigest()
+        path = folder / (checksum + ".json")
+        if not path.exists():
+            storage.need_room(folder, len(raw))
+            archive_once(path, raw)
+        try:
+            if path.read_bytes() != raw:
+                raise _mesh_error(key)
+        except OSError as exc:
+            raise _mesh_error(key) from exc
+        files[key] = {"file": str(path), "sha256": checksum}
+    return {"graph": {k: v for k, v in graph.items() if k != "meshes"}, "meshFiles": files}
+
+
+def _compact_checkpoint(ctx, state):
+    """Extract inline meshes from older, unsealed checkpoints as the run advances.
+    Only the workflow's version records own mesh payloads. Do not descend into user data.
+    """
+    def payload(version):
+        if version.get("sealed") or (version.get("effect") or {}).get("originPreset") is not None:
+            return {}
+        graph = version.get("graph")
+        return _with_mesh_files(ctx, graph) if graph and graph.get("meshes") else {}
+
+    def update(version):
+        if version.get("sealed") or (version.get("effect") or {}).get("originPreset") is not None:
+            return {}
+        changed = payload(version)
+        parts = version.get("components") or {}
+        replaced = {k: {**part, **data} for k, part in parts.items() if (data := payload(part))}
+        if replaced:
+            changed["components"] = {**parts, **replaced}
+        return changed
+
+    changes = update(state)
+    for key in ("best", "screened", "before"):
+        if state.get(key) and (data := update(state[key])):
+            changes[key] = {**state[key], **data}
+    return changes
 
 
 def _hold(ctx, effect: dict[str, Any], graph: dict[str, Any], made: dict[str, Any]) -> dict[str, Any]:
-    """How the state keeps a design: as it is, or for a paid effect sealed in a file of the run, together with the pictures
-    drawn for it (`made`), so that the file can be opened by itself."""
+    """Keep a paid design together with its pictures in a sealed file. Never unpack paid meshes onto disk."""
     if effect.get("originPreset") is None:
-        return {"graph": graph}
+        return _with_mesh_files(ctx, graph)
     path = ctx.new_dir() / "design.json"
     path.write_text(_text({**effect, "graph": _with_drawn(graph, made)}), encoding="utf-8")
     return {"sealed": str(path)}
 
 
 def _shown(state: dict[str, Any]) -> dict[str, Any]:
-    """The effect a review asks about: its design, or for a paid one the file in the folder of the run that the stage opens
-    (POST /production/vfx/source)."""
-    if not state.get("sealed"):
-        return {"effect": state["effect"], "graph": state["graph"]}
-    path = Path(state["sealed"])  # <run>/<node>/<component>/<n>/design.json
-    return {"effect": state["effect"], "file": path.relative_to(path.parents[3]).as_posix()}
+    """Pass an immutable source file, not the embedded meshes, with every poll and event."""
+    ctx = gates.context()
+    if state.get("sealed"):
+        file = Path(state["sealed"]).relative_to(ctx.run_dir).as_posix()
+    else:
+        # Even an unpainted design can be shown at the plan gate. Preserve its texture declarations.
+        body = _text({**state["effect"], "graph": _with_drawn(_design(state), state.get("textures") or {})})
+        data = body.encode("utf-8")
+
+        def save():
+            path = ctx.new_dir() / "design.json"
+            storage.need_room(path.parent, len(data))
+            shared_files.write_text(path, body)
+            return path.relative_to(ctx.run_dir).as_posix()
+
+        checksum = hashlib.sha256(data).hexdigest()
+        file = ctx.kept("shown:" + checksum, save)
+        return {"effect": state["effect"], "file": file, "fileSha256": checksum}
+    return {"effect": state["effect"], "file": file}
 
 
 def pack(store, graph: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -124,7 +248,8 @@ def pack(store, graph: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     graph, textures = copy.deepcopy(graph), {}
     for name, entry in (graph.get("textures") or {}).items():
         if "url" in entry:
-            made = vfx_textures.import_vfx_texture(store, image_base64=entry.pop("url"), prompt=entry["prompt"])
+            made = vfx_textures.import_vfx_texture(store, image_base64=entry.pop("url"), prompt=entry["prompt"],
+                                                   rgba=entry.get("rgba", False))
             entry["textureId"] = made["textureId"]
             textures[name] = {key: made[key] for key in ("path", "textureId", "source", "prompt")}
     return graph, textures
@@ -244,14 +369,93 @@ def _films(state: dict[str, Any]) -> list[against.Film]:
     return list(films.values())
 
 
+def _selected_pictures(path, wanted, label, series):
+    frames = film.picked(path, wanted)
+    if absent := wanted.difference(frames):
+        raise Problem(422, tr("无法读取审片所需的视频帧 {frames}", frames=sorted(absent)), code="REVIEW_VIDEO")
+    suffix = " (frameNotes)" if series == "annotated" else ""
+    return [designing.Picture(f"{label} F{f} at {f / schema.FPS:g} s{suffix}", against.encoded(frames[f]), series)
+            for f in sorted(wanted)]
+
+
+def _review_frames(seen):
+    """Show the time around the recorded problem, including adjacent frames at either end.
+    One contact sheet is enough for a short interval. For longer ones keep the review's sampling rate.
+    """
+    import math
+
+    assessment = media_review.assessment(seen)
+    if assessment.get("decision") != "revise" or not seen.get("screenPath"):
+        return set()
+    last = seen["totalFrames"] - 1
+    start = max(0, math.floor(assessment["start"] * schema.FPS) - 1)
+    end = min(last, math.ceil(assessment["end"] * schema.FPS) + 1)
+    count = min(end - start + 1, max(designing.ON_SHEET, math.ceil((end - start) * const("told.review_moments") / schema.FPS)))
+    if count <= 1:
+        return {start}
+    return {start + round((end - start) * i / (count - 1)) for i in range(count)}
+
+
+def _model_views(state):
+    """Give the designer the actual appearance of each assigned mesh, never a library path or another task's record."""
+    from ... import quality_render
+
+    for source, model in (state.get("libraryModels") or {}).items():
+        ctx = gates.context()
+        key, expected = model["assetId"], model["sha256"]
+
+        def inspect():
+            ctx.check_cancelled()
+            file = ctx.store.asset_path(key)
+            if file_digest(file) != expected:
+                raise Problem(409, tr("已选模型与原任务的记录不符，请重新选择"), code="VFX_MESH_CHANGED")
+            folder = ctx.new_dir()
+            views = quality_render.assembly_views(file, folder / "views")
+            rows = [designing.Picture(label, (folder / row["color"]).read_bytes()) for label, row in views.items()]
+            if not rows:
+                raise Problem(422, tr("模型 {name} 无法用于特效：{reason}", name=key, reason=tr("没有可供检查的画面")), code="VFX_COMPONENT")
+            content = designing.sheet(rows, columns=len(rows))
+            path = folder / "model.png"
+            path.write_bytes(content)
+            ctx.log(tr("已读取素材库模型 {name} 的实渲视图", name=key), picture=path)
+            return {"file": str(path), "sha256": hashlib.sha256(content).hexdigest()}
+
+        ref = ctx.kept(f"vfx-model-views:{expected}", inspect)
+        try:
+            picture = Path(ref["file"]).read_bytes()
+        except OSError as exc:
+            raise _mesh_error(key) from exc
+        if hashlib.sha256(picture).hexdigest() != ref["sha256"]:
+            raise _mesh_error(key)
+        yield source, picture
+
+
 def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
     """What the model looks at first: the references and, once there is one, the current state. Next to a reference video that has
     sheets of its own (`_sheets`)."""
     seen = state.get("preview") or {}
     out = [picture for picture in designing.references(state.get("pictures") or []) if not (seen and picture.series)]
+    out.extend(designing.Picture(f"MODEL {source}: selected mesh before placement", png) for source, png in _model_views(state))
+    for source, path in (state.get("dependencyViews") or {}).items():
+        role = "CURRENT" if source == state["componentContract"]["id"] else "PREREQUISITE"
+        out.append(designing.Picture(f"{role} {source}: rendered timeline", Path(path).read_bytes()))
+    if view := state.get("assemblyView"):
+        out.append(designing.Picture("PREVIOUS ASSEMBLY: rendered timeline before the requested change", Path(view["timeline"]).read_bytes()))
+        if wanted := set(view.get("frames", [])):
+            out.extend(_selected_pictures(view["screen"], wanted, "PREVIOUS ASSEMBLY", "assembly"))
+        for page in review.detail_sheets(view.get("details", [])):
+            out.append(designing.Picture("PREVIOUS ASSEMBLY: detail crops from the selected frames (x,y, width x height / frame size)", page))
+    own = seen if "totalFrames" in seen else state.get("stood") or seen
+    for page in review.detail_sheets(own.get("details", [])):
+        out.append(designing.Picture("CURRENT: detail crops (x,y, width x height / frame size), same camera as timeline", page))
     if not seen.get("pairs"):
-        rows = (seen or state.get("stood") or {}).get("moments") or []
+        rows = own.get("moments") or []
         out += [designing.Picture(f"CURRENT at {row['seconds']:g} s", Path(row["path"]).read_bytes(), "current") for row in rows]
+    annotated = {row["frame"] for row in state.get("frameNotes") or []}
+    if annotated:
+        out.extend(_selected_pictures(seen["screenPath"], annotated, "CURRENT", "annotated"))
+    if segment := _review_frames(own) - annotated:
+        out.extend(_selected_pictures(own["screenPath"], segment, "REVIEW", "review"))
     return out
 
 
@@ -323,6 +527,14 @@ def _measured(state: dict[str, Any]) -> dict[str, Any]:
     else:
         out = {"measured": seen["pairs"], "differences": seen["differences"], "motion": seen["motion"],
                "layers": json.loads(_kept(state, seen["layersPath"])) if seen["layersPath"] else []}
+    if assessment := media_review.assessment(seen if "mediaReview" in seen else state.get("stood") or {}):
+        out["assessment"] = assessment
+    if state.get("frameNotes"):
+        out["frameNotes"] = state["frameNotes"]
+    if seen.get("timeline"):
+        out["timeline"] = seen["timeline"]
+    if seen.get("contributions"):
+        out["contributions"] = seen["contributions"]
     # A version that has more of what the person has asked for than the one it lost against is not to be turned back for that.
     if (lost := _lost(state)) and (not _worse(state) or _too_far(state)):
         out["lost"] = [{**{key: row[key] for key in ("change", "why", "better")}, "stands": row["version"] == seen.get("version")} for row in lost]
@@ -351,10 +563,16 @@ def _requirements(state):
     requirements = {}
     if state.get("engines"):
         requirements["gameEngines"] = list(state["engines"])
-    if given := _given(state):
+    if not state.get("componentContract") and (given := _given(state)):
         requirements["stills"] = list(given)
     if state.get("componentContract"):
         requirements["componentContract"] = state["componentContract"]
+    elif not state.get("placed") and not state.get("graph") and not state.get("sealed") and not state.get("assembly"):
+        requirements["componentSources"] = reference_sources(state)
+    if state.get("libraryModels"):
+        requirements["libraryModels"] = state["libraryModels"]
+    if models := (state.get("plan") or {}).get("commissionedModels"):
+        requirements["commissionedModels"] = models
     if made_of := _made_of(state):
         requirements["components"] = made_of
     if checks := state.get("referenceChecks") or (state.get("plan") or {}).get("referenceChecks"):
@@ -403,6 +621,7 @@ def concept(state: dict[str, Any]) -> dict[str, Any]:
             made = drafts.draw(ctx, one, task=task, first=None if one is first else first, so_far=one.get("path"), change=redraw.get(one["id"], ""))
         pictures.warn(ctx, ai.task_for(ctx, task), made.warning)
         one["path"] = str(clean_image(ctx.store, made.path))
+        ctx.log(tr("效果图 · 第 {seconds} 秒", seconds=f"{one['seconds']:g}"), picture=Path(one["path"]))
 
     todo = [one for one in rows if "path" not in one or one["id"] in redraw]
     if first in todo:  # the others follow it
@@ -458,11 +677,12 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
             and gates.context().unattended()):
         # Use the version that won as a working basis. Do not replace the current
         # checkpoint or approve an earlier draft without a person's decision.
-        state = {**state, **state["best"]}
+        state = {**state, **state["best"], "meshFiles": state["best"].get("meshFiles", {})}
     current = _design(state)
     if current and not asked_for:  # joined from its components: it is looked at here, and changes begin from it
         return {"goto": ""}
-    by_itself = bool(state.get("history") and state["history"][-1]["decision"] == "review")
+    by_itself = bool((state.get("stood") or {}).get("retained")
+                     or state.get("history") and state["history"][-1]["decision"] == "review")
     change, request = _held(state, asked_for, by_itself), state.get("request") or state["prompt"]
     references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
@@ -482,11 +702,16 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}", reason=str(undrawable)))
 
     origin = (state.get("effect") or {}).get("originPreset")  # what is made from a paid effect stays one
+    workshop = None if origin is not None else prototype.Workshop(
+        ctx.store, current, render_with=_render_with(state), earlier=_load_build(ctx, state) if current else None)
     result = api.planned(ctx.store, prompt=request, category=state.get("category") or (state.get("assembly") or {}).get("category"), color=state.get("color"),
                          revision=change, previous=current, own=state.get("own"), origin=origin, pictures=references,
-                         tools=not state.get("preview") and not state.get("componentContract"),
-                         found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
+                         tools=not state.get("preview") and not state.get("componentContract") and not state.get("libraryModels"),
+                         workshop=workshop,
+                         found=[issue["what"] for issue in (state.get("preview") or state.get("stood") or {}).get("issues") or []] if current else [],
                          sheets=_sheets(state), counted={**_measured(state), **_requirements(state)}, view=view, filmed=filmed, film=_seconds(state), shown=_references(state), on_call=asked)
+    if "assembly" in result:
+        return {"assembly": result["assembly"], "goto": "split"}
     if "tools" in result:
         # The answer is free text and may name a layer: of a paid effect the person's own words are kept instead.
         said = tr("这件事不是设计特效，交给 Agent 用工坊的工具来做：{why}", why=result["tools"] if origin is None else state["prompt"])
@@ -496,7 +721,8 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
             if name in names and names[name].get("textureId") == made["textureId"]}
-    textures = {**kept, **drawn}
+    # A re-read of the same bytes has no knowledge of which tool or cutout made them.
+    textures = {**drawn, **kept}
     replaced = {name: made["path"] for name, made in (state.get("textures") or {}).items() if name in names and name not in textures}
     for name in planning.undrawn(graph):  # a paid design gives no picture away, not even to whoever paints it anew
         if origin is not None and name not in replaced and "url" in ((current.get("textures") or {}).get(name) or {}):
@@ -512,18 +738,22 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     return {
         **_hold(ctx, effect, graph, textures), "textures": textures, "replaced": replaced, "own": result["own"], "effect": effect,
         "members": {**(state.get("members") or {}), **(result["components"] or {})},
+        # A direct edit of the composition can change shared data and links. Its old isolated graphs no longer describe it.
+        "components": {},
         # A round that nobody but the references asked for is held to the checks part by part before it counts.
-        "before": {key: state[key] for key in ("effect", "graph", "sealed", "textures", "own", "plan") if state.get(key) is not None} if asked_for == COMPARE else None,
-        "plan": {**{key: result[key] for key in ("planner", "model", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
+        "before": {key: state[key] for key in ("effect", "graph", "meshFiles", "sealed", "textures", "own", "plan") if state.get(key) is not None} if asked_for == COMPARE else None,
+        "plan": {**_save_build(ctx, state, workshop.selected if workshop else None),
+                 **{key: result[key] for key in ("planner", "model", "beats", "skill", "calls", "closer")}, "view": view or result["view"],
                  "notices": list(dict.fromkeys([*beside, *((state.get("stood") or {}).get("unseen") or []), *result["notices"]])), "beside": list(dict.fromkeys([*beside, *result["beside"]])),
                  "referenceChecks": _requirements(state).get("referenceChecks") or result["referenceChecks"],
+                 "commissionedModels": (state.get("plan") or {}).get("commissionedModels", {}),
                  "goal": media_review.goal(state, asked_for, by_itself)},
         "stood": {}, "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
     }
 
 
 def review_design(state: dict[str, Any]) -> InterruptRequest | None:
-    if state.get("goto") == "make":
+    if state.get("goto") in ("make", "split"):
         return None
     graph, plan = _design(state), state["plan"]
     phases = graph["design"]["phases"]
@@ -592,8 +822,9 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
                 cutout.cut(where, shown).save(place)
             # Of the references the one place that shows the pattern, all of them when the design names none.
             drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, on, task=task, place=place, so_far=so_far.get(name) and Path(so_far[name]),
-                                      references=state.get("pictures") or [] if place is None else [])
+                                      references=state.get("pictures") or [] if place is None else [], rgba=entries[name].get("rgba", False))
         pictures.warn(ctx, ai.task_for(ctx, task), drawn.get("warning"), componentId=name)
+        ctx.log(tr("贴图 · {name}", name=name), picture=Path(drawn["path"]))
         return {**drawn, **({} if place is None else {"cutout": str(place)})}
 
     gas_runs = {}
@@ -685,6 +916,10 @@ def _sifted(ctx, state: dict[str, Any]) -> dict[str, Any]:
     marked = state["before"].get("own")
     own = None if marked is None else designing.grown(old, graph, marked, "id")  # a new layer may be gone again and one that was removed be back
     plan = {**state["plan"], "beats": beats}
+    if found.left:
+        # The selected script produced the entire proposal. It no longer represents the
+        # accepted mixture of revisions, even when the layer ids happen to be the same.
+        plan.pop("buildId", None)
     if marked is not None and not planning.strayed(old, graph, marked):  # nothing is left of what this round changed beside the mark
         earlier = state["before"]["plan"].get("beside") or []
         plan.update(beside=earlier, notices=[one for one in plan["notices"] if one in earlier or one not in plan["beside"]])
@@ -748,27 +983,88 @@ def _marked(graph: dict[str, Any], own: list[str] | None) -> str:
             "the others are as they were before the request and stay so.")
 
 
+def _captured(ctx, check, compiled, capture):
+    """Recover the same recording after a review failure. A fresh execution has its own task id."""
+    # Task inputs (view, references, timing and scope) are fixed in the checkpoint.
+    # Player data can change when resuming with an updated compiler. Hash the blocks in place.
+    key = _digest(compiled.header, hashlib.sha256(compiled.data).hexdigest(),
+                  {name: hashlib.sha256(image).hexdigest() for name, image in compiled.images.items()},
+                  schema.FPS, check.slower, bool(check.skipped), review.detail_size())
+    fresh = False
+
+    def film():
+        nonlocal fresh
+        folder = ctx.new_dir()
+        path, screen = folder / "sequence.mp4", folder / "review.webm"
+
+        def record(frames, count, fps):
+            check.movie(path, frames, count, fps, screen=screen)
+
+        evidence = capture(folder, record)
+        evidence["screenPath"] = str(screen)
+        files = {f.name: file_digest(f) for f in folder.iterdir() if f.is_file()}
+        fresh = True
+        return {"evidence": evidence, "files": files}
+
+    saved = ctx.kept(f"capture:{gates.task_id()}:{key}", film)
+    if not fresh:
+        folder = Path(saved["evidence"]["screenPath"]).parent
+        for name, digest in saved["files"].items():
+            ctx.check_cancelled()
+            path = folder / name
+            if not path.is_file() or file_digest(path) != digest:
+                ctx.log(tr("上次渲染的文件缺失或已改变，正在重新渲染"))
+                return film()["evidence"]
+        ctx.log(tr("已核对上次渲染的文件，继续复核"))
+    return saved["evidence"]
+
+
 def preview(state: dict[str, Any]) -> dict[str, Any]:
     ctx, taken_back, changed = gates.context(), None, {}
     if state.get("before") and _matches(state):
         found = ctx.kept(f"sift:{gates.task_id()}", lambda: _sifted(ctx, state))
         taken_back, changed = found.get("taken_back"), {**found["design"], "before": None}
         state = {**state, **changed}
+    if saved := _compact_checkpoint(ctx, state):
+        changed.update(saved)
+        state = {**state, **saved}
     graph = planning.nameless(whole(state)) if state.get("sealed") else whole(state)
-    folder = ctx.new_dir()
     check = media_review.prepare(ctx, media_review.VIDEO, given=state["plan"]["planner"] == "given")
-    path = folder / "sequence.mp4"
-
-    def record(frames, count, fps):
-        check.movie(path, frames, count, fps)
-
     checks = _matches(state)
     compiled = compile_design(graph, color=state["effect"]["color"])
-    evidence = review.capture(compiled, folder, layers=_visible(graph),
-                              **({"checks": checks, "stills": _references(state).stills} if checks else {}),
-                              beats=state["plan"]["beats"], films=_films(state), view=state["plan"]["view"], closer=state["plan"]["closer"],
-                              private=lambda name, data: _private(ctx, state, folder, name, data), check_cancelled=ctx.check_cancelled, log=ctx.log,
-                              **({} if check.skipped else {"record": record}))
+    at = {round(row["at"] * schema.FPS) for row in state.get("pictures") or [] if "at" in row}
+    at.update(row["frame"] for row in state.get("frameNotes") or [])
+    previous = (state.get("preview") or {}).get("mediaReview") or {}
+    if previous.get("decision") == "revise":
+        at.update(round(previous[key] * schema.FPS) for key in ("start", "end"))
+    earlier = _earlier(state)
+    matching = [one["preview"]["fitted"] for one in earlier.values() if one["preview"].get("fitted")]
+    def capture(folder, record):
+        return review.capture(
+            compiled, folder, layers=_visible(graph), at=sorted(at),
+            **({"matching": matching} if matching else {}),
+            **({"checks": checks, "stills": _references(state).stills} if checks else {}),
+            beats=state["plan"]["beats"], films=_films(state), view=state["plan"]["view"], closer=state["plan"]["closer"],
+            private=lambda name, data: _private(ctx, state, folder, name, data),
+            check_cancelled=ctx.check_cancelled, log=ctx.log, record=record,
+        )
+
+    evidence = _captured(ctx, check, compiled, capture)
+    folder = Path(evidence["screenPath"]).parent
+    path = folder / "sequence.mp4"
+    evidence["frameNotes"] = state.get("frameNotes") or []
+    evidence["concepts"] = []
+    current = {round(row["seconds"] * schema.FPS): row["path"] for row in evidence["moments"]}
+    # Use the whole uncropped still in the comparison UI. A user can align the pair without changing the film.
+    current.update((row["frame"], row["path"]) for row in evidence.get("details", []))
+    for row in state.get("pictures") or []:
+        if "at" not in row:
+            continue
+        frame = round(row["at"] * schema.FPS)
+        evidence["concepts"].append({"frame": frame, "at": row["at"], "path": current[frame], "reference": row["path"]})
+    evidence["timeline"] = [{"frame": f, "seconds": round(f / schema.FPS, 5),
+                             "draws": against.there(compiled.header, f, shakes=True) if f < compiled.header["total"] else []}
+                            for f in sorted(at.union(evidence["keyFrames"]))]
     _reference_evidence(state, evidence, folder)
     if state.get("profile"):
         evidence["profile"] = review.profile(compiled, evidence["keyFrames"], state["profile"], ctx.check_cancelled)
@@ -787,18 +1083,42 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
             "contributions": evidence.get("contributions", []), "volumes": evidence.get("volumes", []),
             "profile": evidence.get("profile"), "contacts": compiled.contacts}, ensure_ascii=False, indent=2), encoding="utf-8")
         evidence["measurements"] = {"type": "file", "path": str(details)}
+    sheets = [evidence["sheetPath"], *evidence.get("moreSheets", [])]
+    scope = ("This is the independently rendered component. Judge its assigned goal. The references show the composition "
+             "and other tasks are absent here. " if state.get("componentContract") else "This is the complete effect in its preview scene. ")
+    views = {"angles.png": Path(evidence["anglesPath"]), **{f"timeline-{i}.png": Path(p) for i, p in enumerate(sheets, 1)}}
+    if state.get("libraryModels"):
+        views.update((f"{source}.png", png) for source, png in _model_views(state))
+        scope += "The model sheets show supplied meshes in file coordinates before placement in this effect. "
+    if evidence.get("details"):
+        views.update((f"details-{i}.png", page) for i, page in enumerate(review.detail_sheets(evidence["details"]), 1))
+        scope += ("Detail sheets are independent crops from the same camera at the labelled frames. "
+                  "Labels give top-left x,y and width x height in pixels, then full frame size. "
+                  "The crop scale can change between frames. Reference pictures may have different framing. ")
     result = check.assess(path, count=evidence["totalFrames"], rate=schema.FPS, goal=state["plan"].get("goal", state["prompt"]),
-                          references=state.get("pictures"), scope="This is the complete effect in its preview scene. Judge the effect, not the stage."
+                          views=views,
+                          references=state.get("pictures"), scope=scope + "Judge the effect, not the stage. "
+                          "Timeline sheets show times of the work. Angles shows other viewpoints and daylight at the marked frames."
                           + _marked(graph, state.get("own")))
     evidence["mediaReview"] = result
     evidence["notes"].append(result["note"])
     if result["decision"] == "revise":
         evidence["issues"].append({"code": "MEDIA_REVIEW", "layerId": "", "what": result["note"]})
+    aligned, versions = _paired(ctx, state, earlier, evidence, compiled, check, folder)
+    if clip := state.get("previousClip"):
+        if clip["version"] in aligned:
+            changed["previousClip"] = _clip(aligned[clip["version"]])
+        elif clip["version"] not in earlier:
+            changed["previousClip"] = None
+            evidence["notes"].append(tr("上版没有保存可重拍的设计，无法同机位对照"))
+    if aligned:
+        evidence["aligned"] = {str(version): seen["screenPath"] for version, seen in aligned.items()}
     ctx.log(tr("预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}", frames=evidence["totalFrames"],
                calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"], spent=review.spending(evidence["cost"]["milliseconds"])))
     # <runs>/<run>/<node>/<component>/<n>: the gallery finds the pictures from the folder of the run.
     evidence["folder"] = folder.relative_to(folder.parents[2]).as_posix()
-    return {**changed, "preview": evidence, **_judged(ctx, state, evidence, taken_back), "passed": False, "approved": "", "delivered": {}, "goto": ""}
+    return {**changed, "preview": evidence, "frameNotes": [], "screened": None, **_judged(ctx, state, evidence, taken_back, versions),
+            "passed": False, "approved": "", "delivered": {}, "goto": ""}
 
 
 def _goal(state: dict[str, Any]) -> str:
@@ -822,7 +1142,57 @@ def _aim(state: dict[str, Any]) -> list[designing.Picture]:
             for one in designing.references(state.get("pictures") or [])]
 
 
-def _judged(ctx, state: dict[str, Any], evidence: dict[str, Any], taken_back: str | None) -> dict[str, Any]:
+def _earlier(state):
+    """The last version actually shown and the one the judge retained may differ."""
+    return {one["preview"]["version"]: one for one in (state.get("best"), state.get("screened")) if one}
+
+
+def _paired(ctx, state, earlier, evidence, compiled, check, folder):
+    """The same world camera and seconds for both viewers. A shorter clip ends instead of freezing.
+    Against measured video, use the original matched shots at the reference times."""
+    best = state.get("best")
+    if not best:
+        return {}, None
+    old, camera = best["preview"], evidence["camera"]
+    exact = bool(evidence["filmed"] and state["plan"]["view"] and best["plan"]["view"] == state["plan"]["view"])
+    def paths(seen):
+        return {round(row["seconds"] * schema.FPS): Path(row["path"]) for row in seen["moments"]}
+
+    before, after = paths(old), paths(evidence)
+    frames = set() if exact else before.keys() | after.keys()
+    aligned, retaken = {}, {}
+    for number, one in earlier.items():
+        previous = one["preview"]
+        same = previous.get("camera") == camera
+        need = (frames - before.keys() if same else frames) if number == old["version"] else set()
+        if same and not need:
+            continue
+        archive = folder / f"compare-{number}.webm"
+
+        def record(images, count, fps):
+            check.movie(None, images, count, fps, screen=archive)
+
+        design = planning.nameless(whole(one)) if one.get("sealed") else whole(one)
+        other = compile_design(design, color=one["effect"]["color"])
+        pictures = review.retakes(other, camera, need, ctx.check_cancelled, record=None if same else record)
+        if not same:
+            aligned[number] = {**previous, "screenPath": str(archive)}
+        if number == old["version"]:
+            retaken = pictures
+
+    if exact:
+        return aligned, [_filmed(state, side) for side in (old, evidence)]
+    missing = frames - after.keys()
+    extra = review.retakes(compiled, camera, missing, ctx.check_cancelled) if missing else {}
+
+    def shots(files, made):
+        return [designing.Picture(f"at {round(f / schema.FPS, 2):g} s", made[f] if f in made else files[f].read_bytes(), "film")
+                for f in sorted(frames)]
+
+    return aligned, [shots(before, retaken), shots(after, extra)]
+
+
+def _judged(ctx, state: dict[str, Any], evidence: dict[str, Any], taken_back: str | None, versions) -> dict[str, Any]:
     """Every version of the run and what came out when it was held against the best one before it, the best one with all that belongs to it,
     and the changes that lost against that. Only whole pictures of the effect are shown to the judge, also of a paid one."""
     looks, best = state.get("looks") or [], state.get("best")
@@ -833,7 +1203,7 @@ def _judged(ctx, state: dict[str, Any], evidence: dict[str, Any], taken_back: st
     earlier = best["preview"]["version"]
     ctx.log(tr("正在请模型比较第 {number} 版和第 {earlier} 版", number=str(number), earlier=str(earlier)))
     found = gates.kept_charge(ctx, f"judged:{gates.task_id()}", lambda: judge.nearer(
-        ctx, [_filmed(state, one) for one in (best["preview"], evidence)], reference=_aim(state), request=_goal(state),
+        ctx, versions, reference=_aim(state), request=_goal(state),
         turned=int(_digest(ctx.run_id, number), 16) % 2 == 1))
     won = {None: None, 0: earlier, 1: number}[found["nearer"]]
     row = {"version": number, "against": earlier, "nearer": won, "why": found["why"], "worse": found["worse"]}
@@ -899,6 +1269,43 @@ def confirm(state: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _clip(seen: dict[str, Any]) -> dict[str, Any] | None:
+    """Only the whole film, relative to the run. Earlier checkpoints have just the animated thumbnail."""
+    if not seen.get("screenPath"):
+        return None
+    path = Path(seen["screenPath"])
+    return {"src": path.relative_to(path.parents[3]).as_posix(), "count": seen["totalFrames"], "fps": schema.FPS, "version": seen["version"]}
+
+
+def _note_layers(state):
+    """Expose only the editable layer ids on this particular version. A sealed design keeps its names."""
+    return {row["id"]: row["name"] for row in (state.get("graph") or {}).get("layers", []) if not row.get("locked")}
+
+
+def _concept_items(shown):
+    return [{"id": f"concept-{i}", "label": tr("效果图对照 · {n} 秒", n=f"{row['at']:g}"), "imagePath": row["path"],
+             **({"referencePath": row["reference"]} if "reference" in row else {}),
+             "status": "pending", "meta": {"frame": row["frame"]}} for i, row in enumerate(shown.get("concepts", []))]
+
+
+def _film_data(state):
+    shown = state["preview"]
+    return {"clip": _clip(shown), "previousClip": state.get("previousClip"), "frameNotes": shown.get("frameNotes", []),
+            "assessment": media_review.assessment(shown),
+            "frameTargets": [{"id": key, "label": label} for key, label in _note_layers(state).items()],
+            "frameTargetOptional": True, "frames": shown["keyFrames"]}
+
+
+def screening(state):
+    shown = state.get("preview")
+    if not shown or not _clip(shown):
+        return None
+    row = next((item for item in state.get("looks") or [] if item["version"] == shown["version"]), {})
+    subject = tr("特效组件") if state.get("componentContract") else tr("完整特效")
+    return media_review.screening(shown, _film_data(state), subject, items=_concept_items(shown),
+                                  comparison=_verdict(state, row) if "against" in row else "")
+
+
 def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     shown = state["preview"]
     blocked, issues = shown["blocked"], shown["issues"]
@@ -906,6 +1313,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
              ("compare", tr("与参考对照"), shown["comparePath"]), ("differences", tr("差别最大的时刻"), shown["differencePath"]),
              ("alone", tr("单个图层"), None if state.get("sealed") else shown["alonePath"]),
              ("stage", tr("最强的一刻"), shown["heroPath"]), ("moments", tr("关键时刻"), shown["sheetPath"]),
+             *((f"moments-{i}", tr("关键时刻 · {i}", i=i), path) for i, path in enumerate(shown.get("moreSheets", []), 2)),
              ("angles", tr("侧面、俯视与亮背景"), shown["anglesPath"]))
     summary = tr("技术检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))
     summary += " · " + review.spending(shown["cost"]["milliseconds"])
@@ -923,26 +1331,35 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     return {
         "kind": "viewport_review", "title": tr("效果确认"), "summary": summary, "assetId": None,
         "items": [*[{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],
+                  *_concept_items(shown),
                   *[{"id": f"check-{i}", "label": _check_label(row), "imagePath": row["path"], "status": "pending"}
                     for i, row in enumerate(shown.get("checks", [])) if not row["path"].endswith(".json")]],
         "options": [*options, {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
                     {"action": "retain", "label": tr("保留草稿，结束本次制作"), "style": "secondary"}, _stop()],
         "data": {"issues": [{**issue, "from": "preview"} for issue in issues], "previewPath": shown["sheetPath"],
+                 **_film_data(state),
                  "referenceStatus": shown.get("referenceStatus", "unverified"),
                  "checks": [{k: v for k, v in row.items() if k != "path"} for row in shown.get("checks", [])],
                  "contributions": shown.get("contributions", []), "volumes": shown.get("volumes", []),
-                 "frames": shown["keyFrames"], "profile": shown.get("profile"), "cost": shown["cost"],
+                 "camera": shown.get("camera"), "profile": shown.get("profile"), "cost": shown["cost"],
                  "notes": [*(state["plan"].get("beside") or []), *shown["notes"]], **_shown(state)},
     }
 
 
+def _frame_notes(decision: ResumeDecision, state: dict[str, Any]) -> list[dict[str, Any]]:
+    seen = state["preview"]
+    return media_review.frame_notes(decision, seen["totalFrames"] if seen.get("screenPath") else None,
+                                    _note_layers(state), optional_target=True)
+
+
 def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
     action = decision.get("action")
+    notes = _frame_notes(decision, state)
     if action == "approve" and _still_failed(state["preview"]):
         raise Problem(422, " · ".join(_check_label(row) for row in state["preview"]["checks"] if row["status"] != "passed"), code="VFX_CHECK")
     if action == "approve" and state["preview"]["blocked"]:
         raise Problem(422, tr("预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿"), code="WORKFLOW_BAD_INPUT")
-    if action == "revise" and not gates.in_words(decision):
+    if action == "revise" and not notes and not gates.in_words(decision):
         raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     if (action == "review" and not state["preview"]["pairs"] and not _still_failed(state["preview"])
             and media_review.decision(state["preview"]) != "revise"):
@@ -970,18 +1387,34 @@ def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
 def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     action = decision.get("action")
     if action in ("revise", "review"):
+        saved = _compact_checkpoint(gates.context(), state)
+        if saved:
+            state = {**state, **saved}
         # Going on from here, a better version without the person's last words is none to return to.
         here = {key: state[key] for key in VERSION if state.get(key) is not None} if _worse(state) and not _too_far(state) else None
-        said = {"wishes": _wished(state, gates.in_words(decision))} if action == "revise" else {"best": here, "lost": None} if here else {}
         change = gates.in_words(decision)
+        notes = _frame_notes(decision, state)
+        targeted = bool(notes and not change and all("target" in note for note in notes))
+        if notes:
+            timed = [f"F{row['frame']} ({row['frame'] / schema.FPS:g} s)"
+                     + (f" · layerId={row['target']}" if "target" in row else "") + f" · {row['note']}" for row in notes]
+            change = "\n".join(filter(None, [change, *timed]))
+        said = {"wishes": _wished(state, change)} if action == "revise" else {"best": here, "lost": None} if here else {}
         if action == "review":
             change = COMPARE if state["preview"]["pairs"] or _still_failed(state["preview"]) else state["preview"]["mediaReview"]["note"]
-        return {**said, "change": change, "goto": "design", "rounds": _rounds(state, "confirm"),
-                "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": action}]}
+        last = None if state["best"]["preview"]["version"] == state["preview"]["version"] else {
+            key: state[key] for key in VERSION if state.get(key) is not None}
+        where = "split" if state.get("components") else "design"
+        return {**saved, **said, "change": change, "goto": where, "targeted": targeted, "rounds": _rounds(state, "confirm"), "screened": last,
+                "previousMotionPath": state["preview"]["motionPath"], "previousClip": _clip(state["preview"]), "frameNotes": notes,
+                "history": [{"node": "confirm", "decision": action}]}
     if action == "fallback":
         best = state["best"]
+        if aligned := state["preview"].get("aligned", {}).get(str(best["preview"]["version"])):
+            best = {**best, "preview": {**best["preview"], "camera": state["preview"]["camera"], "screenPath": aligned}}
         gates.context().log(tr("回到第 {number} 版", number=str(best["preview"]["version"])))
-        return {**best, "previousMotionPath": state["preview"]["motionPath"], "change": "", "redraw": {}, "goto": "confirm",
+        return {**best, "meshFiles": best.get("meshFiles", {}), "previousMotionPath": state["preview"]["motionPath"], "previousClip": _clip(state["preview"]),
+                "change": "", "redraw": {}, "goto": "confirm",
                 "wishes": [one for one in state.get("wishes") or [] if one["after"] < best["preview"]["version"]],
                 "history": [{"node": "confirm", "decision": action}]}
     if action == "approve":
@@ -1052,81 +1485,420 @@ def route(state: dict[str, Any]) -> str | None:
     return state.get("goto") or None
 
 
+def _source_key(i, row):
+    return f"image{i}" if row["seconds"] is None else f"video{row['video']}"
+
+
+def reference_sources(state):
+    """Explicit ids for the files the designer sees. Video moments travel together with their source video."""
+    sources = {key: {"model": model["assetId"]} for key, model in (state.get("libraryModels") or {}).items()}
+    for i, row in enumerate(state.get("pictures") or [], 1):
+        key = _source_key(i, row)
+        sources[key] = ({"picture": i, **({"at": row["at"]} if "at" in row else {})}
+                        if row["seconds"] is None else {"video": row["video"]})
+    return sources
+
+
 def assembly_problems(contract, state):
-    try:
-        schema.assembly(contract, stills=_given(state), films=bool(_films(state)),
-                        checks=state.get("referenceChecks"), category=state.get("category"), color=state.get("color"))
-    except SpecError as exc:
-        return [exc]
-    if _films(state):
-        return [*planning._view(contract["view"], _seconds(state)), *planning._closer(contract["closer"], _seconds(state))]
-    return []
+    return planning.assembly_problems(contract, stills=_given(state), film=_seconds(state),
+                                      checks=state.get("referenceChecks"), category=state.get("category"),
+                                      color=state.get("color"), sources=reference_sources(state))
+
+
+def _needs(contract):
+    return {part["id"]: part["after"] for part in contract["components"]}
+
+
+def _repair_order(state):
+    """A layer note has an owner. The model allocates any change whose scope is not explicit."""
+    contract = state["assembly"]
+    notes = state.get("frameNotes") or []
+    if state.get("targeted") and notes:
+        changes = {}
+        for row in notes:
+            owner = state["members"][row["target"]]
+            changes.setdefault(owner, []).append(f"F{row['frame']} · {state['localIds'][row['target']]} · {row['note']}")
+        return {k: {"change": "\n".join(v)} for k, v in changes.items()}
+
+    preview = state["preview"]
+    supplied = _pictures(state)
+    supplied.append(designing.Picture("CURRENT ASSEMBLY: rendered timeline", Path(preview["sheetPath"]).read_bytes()))
+    seen = designing.shown(supplied)
+    count = preview["totalFrames"]
+    job = {"request": state["prompt"], "change": state["change"], "pictures": seen.labels,
+           "assessment": media_review.assessment(preview), "goal": _goal(state),
+           "frameCount": count, "fps": schema.FPS,
+           "design": contract["design"], "tasks": contract["components"], "members": state["members"],
+           "layers": {row["id"]: row["name"] for row in state["graph"]["layers"]},
+           "frameNotes": notes, "checks": _requirements(state).get("stillResults", [])}
+    instruction = "\n".join(["Assign this revision. Return only a JSON object. "
+                             "For work within the stated component boundaries return {\"changes\": {component id: its own revision request}}. "
+                             "Each selected task gets only its own revision, in its own session. Its dependents then receive the changed results. "
+                             "The assessment describes the previous assembly. It is not an instruction from the person. "
+                             "Optional frames maps selected ids to lists of frame numbers from this assembly to show to those tasks. "
+                             "For a change to the common design or cross-component links return {\"whole\":true}. "
+                             "Locks apply to both. Refer to local layer ids, given by localIds.",
+                             designing.look(seen.labels), *designing.task({**job, "localIds": state["localIds"]})])
+    allowed = {p["id"] for p in contract["components"] if not p["locked"]}
+
+    def check(raw):
+        if isinstance(raw, dict) and set(raw) == {"whole"} and raw["whole"] is True:
+            return None, []
+        changes = raw.get("changes") if isinstance(raw, dict) and set(raw) <= {"changes", "frames"} else None
+        if (not isinstance(changes, dict) or not changes or not changes.keys() <= allowed
+                or not all(isinstance(v, str) and v.strip() for v in changes.values())):
+            return None, [SpecError("changes", f"需要用组件编号列出修改要求，可用 {sorted(allowed)}")]
+        frames = raw.get("frames", {})
+        if not isinstance(frames, dict) or not frames.keys() <= changes.keys():
+            return None, [SpecError("frames", "仅可列出 changes 中的任务编号")]
+        for key, selected in frames.items():
+            if not isinstance(selected, list) or not all(type(f) is int and 0 <= f < count for f in selected):
+                return None, [SpecError(f"frames.{key}", f"需要列出合成视频帧号，范围为 0 到 {count - 1}")]
+        return {key: {"change": words, "frames": sorted(set(frames.get(key, [])))} for key, words in changes.items()}, []
+
+    return designing.ask(gates.context().store, instruction, check, files=seen.files)[0]
 
 
 def split(state):
     ctx, contract = gates.context(), state["assembly"]
-    if contract == "plan":
-        seen = designing.shown(_pictures(state))
-        guidance, _ = designing.chapter(planning.GUIDE, ctx.store)
-        job = {"request": state["prompt"], "pictures": seen.labels, "category": state["category"], "color": state["color"],
-               **_requirements(state)}
-        text = "\n".join(["Plan independently reusable components. Return a single assembly JSON object. No tools.",
-                          designing.look(seen.labels), guidance, schema.contract(), schema.ASSEMBLY,
-                          "Keep supplied referenceChecks fixed and omit from response if provided. Otherwise cover all stills: "
-                          + schema.words(schema.STILL_CHECKS, 1),
-                          "For video supply view {part:[left,top,right,bottom] fractions, down, width, aim, quiet: seconds or null} "
-                          "and closer [[start, end] in seconds, ...]. Categories: " + str(schema.CATEGORIES), *designing.task(job)])
-        contract, _ = designing.ask(ctx.store, text, lambda raw: (raw, assembly_problems(raw, state)), files=seen.files)
-    return {"assembly": contract, "components": {}, "goto": ""}
+    done, repairs = {}, {}
+    if state.get("components") and state.get("change"):
+        changes = _repair_order(state)
+        if changes is None:
+            ctx.log(tr("修改涉及共用设计，按合成后的方案调整"))
+            return {"goto": "design"}
+        needs = _needs(contract)
+        lost = dependencies.affected(needs, changes)
+        done = dict(state["components"])
+        for part in contract["components"]:
+            key = part["id"]
+            if key not in lost:
+                continue
+            if part["locked"]:
+                raise Problem(422, tr("依赖已修改，组件 {name} 已锁定，无法一起更新", name=key), code="VFX_COMPONENT")
+            changed = [k for k in needs[key] if k in lost]
+            words = [changes[key]["change"]] if key in changes else []
+            if changed:
+                words.append(f"These prerequisites have changed. Reconcile your part with their supplied results: {changed}")
+            repairs[key] = {**changes.get(key, {}), "previous": done.pop(key), "change": "\n".join(words)}
+        ctx.log(tr("保留 {kept} 个组件，更新 {changed} 个组件", kept=len(done), changed=len(repairs)))
+    else:
+        ctx.log(tr("已安排 {count} 个独立任务", count=len(contract["components"])))
+    return {"components": done, "repairs": repairs, "goto": ""}
+
+
+def _render_source(ctx, component):
+    """The prerequisite is not editable input. Keep its bytes in the run, outside the design session."""
+    graph = _with_drawn(_design(component), component["textures"])
+    content = json.dumps(graph, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    data = content.encode()
+    checksum = hashlib.sha256(data).hexdigest()
+
+    def save():
+        path = ctx.new_dir() / "prerequisite.json"
+        storage.need_room(path.parent, len(data))
+        shared_files.write_text(path, content)
+        return str(path)
+
+    return {"file": ctx.kept(f"prerequisite:{checksum}", save), "sha256": checksum}
+
+
+def _render_with(state):
+    if not (render := state.get("renderParts")):
+        return None
+    own = state["componentContract"]
+    sources = render["sources"]
+
+    def combine(graph, selected):
+        if not set(selected) <= sources.keys():
+            raise SpecError("withComponents", f"只能选择本任务已通过的前置特效组件，可用 {list(sources)}")
+        if graph["design"] != own["design"]:
+            raise SpecError("design", "组合试渲染需要与 componentContract.design 使用同一设计")
+        done = {own["id"]: {"graph": graph, "textures": {}, "passed": True, "plan": {"beats": [], "notices": []}}}
+        for key in selected:
+            ref = sources[key]
+            try:
+                raw = Path(ref["file"]).read_bytes()
+            except OSError as exc:
+                raise SpecError("withComponents", f"读不到前置组件 {key}：{exc}") from exc
+            if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
+                raise SpecError("withComponents", f"前置组件 {key} 的文件已改变，请从组件装配步骤重新开始")
+            done[key] = {"graph": json.loads(raw), "textures": {}, "passed": True, "plan": {"beats": [], "notices": []}}
+        subset = [part for part in render["order"] if part["id"] in done]
+        if len(subset) != len(done):
+            raise SpecError("withComponents", "缺少前置组件的装配顺序，请从组件装配步骤重新开始")
+        assembled, *_ = _assemble({"components": subset, "design": own["design"]}, done)
+        return compile_design(assembled, color=own["design"]["color"])
+
+    return combine
+
+
+def stage_bytes(state, file, together, *, expected=None):
+    """One compiled stream for the review stage. The index always names the editable, local layers."""
+    try:
+        raw = Path(file).read_bytes()
+        if expected is not None and hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError("sha256")
+        effect = effects.source(effects.from_file(json.loads(raw)))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise Problem(422, tr("特效文件已损坏或被改动，无法打开"), code="VFX_FORMAT") from exc
+    graph = effect["graph"]
+    upstream = list(state["renderParts"]["sources"]) if state.get("renderParts") else []
+    fields = ("id", "name", "kind", "phase", "start", "length", "marker", "visible", "locked")
+    index = {"name": effect["name"], "upstream": upstream, "together": together,
+             "graph": {"design": graph["design"],
+                       "layers": [{key: row[key] for key in fields if key in row} for row in graph["layers"]]}}
+    try:
+        if together:
+            if not upstream or effect.get("originPreset") is not None:
+                raise Problem(422, tr("当前任务没有可供试渲染的前置特效组件"), code="VFX_COMPONENT")
+            compiled = _render_with(state)(graph, upstream)
+        else:
+            compiled = compile_design(graph, color=effect["color"])
+        return replace(compiled, header={**compiled.header, "review": index}).pack()
+    except SpecError as exc:
+        raise api.refusal(exc) from exc
+
+
+def _component_job(state, part, done):
+    contract = state["assembly"]
+    models = {key: done[key]["model"] for key in part["after"] if "model" in done[key]}
+    upstream = {key: planning.without_pictures(done[key]["graph"]) for key in part["after"] if key not in models}
+    views = {key: done[key]["timeline"] for key in upstream}
+    sources = set(part["references"])
+    selected = [row for i, row in enumerate(state.get("pictures") or [], 1) if _source_key(i, row) in sources]
+    job = {"componentContract": {**part, "request": state["prompt"], "design": contract["design"], "upstream": upstream},
+           "category": contract["category"], "color": contract["design"]["color"], "name": part["id"],
+           "prompt": part["goal"], "pictures": selected, "dependencyViews": views, "engines": state.get("engines", [])}
+    if models:
+        job["componentContract"]["models"] = models
+    if supplied := {k: v for k, v in (state.get("libraryModels") or {}).items() if k in sources}:
+        job["libraryModels"] = supplied
+    if repair := (state.get("repairs") or {}).get(part["id"]):
+        previous = repair["previous"]
+        if seen := state.get("preview"):
+            job["assemblyView"] = {"timeline": seen["sheetPath"]}
+            selected = set(repair.get("frames", []))
+            if selected:
+                job["assemblyView"].update(screen=seen["screenPath"], frames=sorted(selected))
+                details = [row for row in seen.get("details", []) if row["frame"] in selected]
+                if details:
+                    job["assemblyView"]["details"] = details
+        if "model" in previous:
+            job["componentContract"].update(previousModel=previous["model"], change=repair["change"])
+            return job
+        job.update({key: previous[key] for key in ("effect", "graph", "textures")}, change=repair["change"],
+                   meshFiles=previous.get("meshFiles", {}),
+                   plan={key: previous["plan"][key] for key in ("view", "goal", "buildId") if key in previous["plan"]})
+        job["dependencyViews"] = {**views, part["id"]: previous["timeline"]}
+        if repair.get("retained"):
+            # This is material for the first revision only. It is neither an approved prerequisite
+            # nor a candidate in the new child's comparison history.
+            job["stood"] = {**previous.get("retainedView", {}), "retained": True}
+        notes = [{**row, "target": state["localIds"][row["target"]]} for row in state.get("frameNotes") or []
+                 if state["members"].get(row.get("target")) == part["id"]]
+        if notes:
+            if not seen or not previous.get("screenPath"):
+                raise Problem(422, tr("缺少批注对应的组件实渲视频，请重新渲染"), code="REVIEW_VIDEO")
+            job.update(frameNotes=notes, preview={"screenPath": previous["screenPath"]})
+            job["assemblyView"].update(screen=seen["screenPath"], frames=sorted(selected | {row["frame"] for row in notes}))
+    return job
+
+
+def _child_spec(state, part, done):
+    key = part["id"]
+    spec = {"key": key, "title": part["goal"], "required": True}
+    job = _component_job(state, part, done)
+    if "workflow" not in part:
+        if upstream := job["componentContract"]["upstream"]:
+            ctx = gates.context()
+            sources = {k: _render_source(ctx, done[k]) for k in upstream}
+            order = [{field: entry[field] for field in ("id", "locked", "layers") if field in entry}
+                     for entry in state["assembly"]["components"] if entry["id"] in sources or entry["id"] == key]
+            job["renderParts"] = {"order": order, "sources": sources}
+        return {**spec, "graph": "component", "input": job}
+    ctx = gates.context()
+    # A reference to the effect is not itself a concept of a 3D object. Only an explicit choice assigns it that role.
+    contract = job["componentContract"]
+    selected = [(_source_key(i, p), p) for i, p in enumerate(state.get("pictures") or [], 1)
+                if _source_key(i, p) in part["references"]]
+    named = [p for ident, p in selected if ident != part.get("concept")]
+    extra = []
+    for source, path in job["dependencyViews"].items():
+        named.append({"path": str(clean_image(ctx.store, Path(path))), "seconds": None})
+        extra.append({"picture": len(named), "renderedTimeline": source})
+    if view := job.get("assemblyView"):
+        named.append({"path": str(clean_image(ctx.store, Path(view["timeline"]))), "seconds": None})
+        extra.append({"picture": len(named), "previousAssembly": True})
+        if wanted := set(view.get("frames", [])):
+            folder = ctx.new_dir()
+            pics = _selected_pictures(view["screen"], wanted, "PREVIOUS ASSEMBLY", "assembly")
+            for frame, picture in zip(sorted(wanted), pics, strict=True):
+                path = folder / f"assembly-{frame}.png"
+                path.write_bytes(picture.png)
+                named.append({"path": str(clean_image(ctx.store, path)), "seconds": None})
+                extra.append({"picture": len(named), "previousAssemblyFrame": frame, "fps": schema.FPS})
+            for index, page in enumerate(review.detail_sheets(view.get("details", []))):
+                path = folder / f"assembly-details-{index}.png"
+                path.write_bytes(page)
+                named.append({"path": str(clean_image(ctx.store, path)), "seconds": None})
+                extra.append({"picture": len(named), "previousAssemblyCrops": "F = frame, x,y, width x height / frame size",
+                              "fps": schema.FPS})
+    goal = ("Build only the assigned model for a real-time effect. Its file coordinates are in metres, +Y up, +Z forward. "
+            "The request describes the composition. Your work is defined by goal. The effect workflow will animate it.\n" +
+            json.dumps({**contract, "additionalReferences": extra}, ensure_ascii=False))
+    given = {"prompt": goal, "name": key, "pictures": named, "masterOnly": True, "cli": ctx.program}
+    if "concept" in part:
+        given["conceptPath"] = next(p["path"] for ident, p in selected if ident == part["concept"])
+    return gates.other_workflow(ctx, {**spec, "asks": "never"}, part["workflow"], given)
+
+
+def _model_result(row):
+    ctx = gates.context()
+    child = ctx.records.run(row["runId"])
+    if not child or child["parent_run_id"] != ctx.run_id or child["workflow_id"] != schema.MODEL_WORKFLOW or child["child_key"] != row["key"]:
+        raise Problem(422, tr("模型任务与指定的组件不一致"), code="VFX_COMPONENT")
+    digest = (child.get("output") or {}).get("digest") or {}
+    checked = digest.get("masterReview") or {}
+    if (child["status"] != "completed" or digest.get("passed") is not True or checked.get("passed") is not True
+            or not digest.get("assetId") or not checked.get("modelSha256")):
+        raise Problem(422, tr("模型组件 {name} 未通过四视图和整机复核，不能用于特效", name=row["key"]), code="VFX_COMPONENT")
+    try:
+        model = meshes.dimensions(ctx.store, digest["assetId"], checked["modelSha256"])
+    except (ValueError, IndexError, KeyError, TypeError) as exc:
+        raise Problem(422, tr("模型 {name} 无法用于特效：{reason}", name=row["key"], reason=str(exc)), code="VFX_COMPONENT") from exc
+    ctx.log(tr("已接收复核通过的模型 {name}，共 {n} 个三角面", name=row["key"], n=model["triangles"]))
+    return {"passed": True, "model": model, "reviewedSha256": checked["modelSha256"]}
 
 
 def wait_components(state):
     contract, done = state["assembly"], dict(state["components"])
-    waiting = [part for part in contract["components"] if part["id"] not in done]
-    specs = []
-    for part in waiting:
-        if not set(part["after"]) <= done.keys():
-            continue
-        upstream = {name: planning.without_pictures(done[name]["graph"]) for name in part["after"]}
-        job = {"componentContract": {**part, "design": contract["design"], "upstream": upstream},
-               "category": contract["category"], "color": contract["design"]["color"], "name": part["id"],
-               "prompt": part["goal"], "pictures": state["pictures"]}
-        specs.append({"graph": "component", "key": part["id"], "title": part["id"], "input": job, "required": True})
-    for row in gates.wait_children(specs):
-        result = row["output"]
-        if not result.get("passed"):
-            raise Problem(422, tr("必要的任务没有完成（{names}），重试时保留已完成的部分", names=row["key"]), code="VFX_COMPONENT")
+    parts = {part["id"]: part for part in contract["components"]}
+    repairs = dict(state.get("repairs") or {})
+    needs = _needs(contract)
+    if not dependencies.ready(needs, done):
+        raise Problem(422, tr("缺少可执行的组件任务，请检查依赖"), code="VFX_COMPONENT")
+
+    def receive(row):
+        try:
+            result = _model_result(row) if "workflow" in parts[row["key"]] else row["output"]
+            if result.get("passed") is not True:
+                raise Problem(422, tr("必要的任务没有完成（{names}），重试时保留已完成的部分", names=row["key"]), code="VFX_COMPONENT")
+        except Problem as exc:
+            # A retained draft is a completed workflow, but does not supply a usable result.
+            # Explicit recovery reruns only these tasks, in a fresh wait, with successful
+            # siblings intact. A second refusal will surface again, never loop by itself.
+            if not gates.retrying() or exc.code != "VFX_COMPONENT":
+                raise
+            key = row["key"]
+            ctx = gates.context()
+            if "workflow" not in parts[key]:
+                own = row["output"]
+                if own.get("passed") is not False or not all(k in own for k in ("effect", "graph", "plan", "textures", "timeline")):
+                    raise
+                repairs[key] = {"change": "Revise your unapproved draft against your assigned goal and references.",
+                                **repairs.get(key, {}), "previous": own, "retained": True}
+                ctx.log(tr("从组件 {name} 的未通过稿继续修改，保留其他已通过的结果", name=key))
+            else:
+                ctx.log(tr("重新制作未通过复核的组件 {name}，保留其他已通过的结果", name=key))
+            return False
         done[row["key"]] = result
-    return {"components": done, "goto": "wait_components" if len(done) < len(contract["components"]) else ""}
+        return True
+
+    gates.wait_plan(needs, done, lambda key: _child_spec(state, parts[key], done), receive)
+    return {"components": done, "repairs": repairs, "goto": "wait_components" if len(done) < len(parts) else ""}
+
+
+def _scoped(part, result, reserved):
+    """Layer and texture ids in one independently authored document have local scope. Translate only defined edges."""
+    graph = planning.settled(_design(result))
+    key = part["id"]
+
+    def scoped(local):
+        # Include the id length, so underscores in either id cannot make two different pairs equal.
+        name = f"c{len(key)}_{key}_{local}"
+        while name in reserved:
+            name = f"x{name}"
+        return name
+
+    layer_ids = {row["id"]: row["id"] if "layers" in part else scoped(row["id"]) for row in graph["layers"]}
+    textures = {name: scoped(name) for name in graph.get("textures", {})}
+    graph["textures"] = {textures[k]: v for k, v in graph.get("textures", {}).items()}
+    for row in graph["layers"]:
+        row["id"] = layer_ids[row["id"]]
+        for link in ("follow", "carriedBy"):
+            if link in row:
+                row[link] = layer_ids[row[link]]
+        source = row.get("source")
+        if source and "layer" in source:
+            source["layer"] = layer_ids[source["layer"]]
+        mask = (row.get("look") or {}).get("mask")
+        for operand in schema.texture_inputs(mask):
+            operand["texture"] = textures[operand["texture"]]
+        if part["locked"]:
+            row["locked"] = True
+    return graph, {textures[k]: v for k, v in result["textures"].items()}, layer_ids
+
+
+def _assemble(contract, components):
+    """Identical names, order, transforms and material links for session renders and final assembly."""
+    layers, textures, snapshots, made, beats, notices = [], {}, {}, {}, [], []
+    members, local = {}, {}
+    fixed = {layer for part in contract["components"] for layer in part.get("layers", [])}
+    for part in contract["components"]:
+        result = components[part["id"]]
+        if "workflow" in part:
+            if not result.get("passed") or not result.get("model") or not result.get("reviewedSha256"):
+                raise Problem(422, tr("模型组件 {name} 未通过四视图和整机复核，不能用于特效", name=part["id"]), code="VFX_COMPONENT")
+            continue
+        graph = result["graph"]
+        if (not result.get("passed") or graph["design"] != contract["design"]
+                or "layers" in part and [row["id"] for row in graph["layers"]] != part["layers"]):
+            raise Problem(422, tr("特效方案不符合格式：{problem}", problem=part["id"]), code="VFX_COMPONENT")
+        graph, images, names = _scoped(part, result, fixed)
+        if members.keys() & names.values() or textures.keys() & graph["textures"].keys():
+            raise Problem(422, tr("特效方案不符合格式：{problem}", problem=part["id"]), code="VFX_COMPONENT")
+        layers.extend(graph["layers"])
+        members.update({final: part["id"] for final in names.values()})
+        local.update({final: original for original, final in names.items()})
+        textures.update(graph["textures"])
+        try:
+            snapshots = meshes.merged(snapshots, graph.get("meshes", {}))
+        except schema.SpecError as exc:
+            raise Problem(422, tr("特效方案不符合格式：{problem}", problem=str(exc)), code="VFX_COMPONENT") from exc
+        made.update(images)
+        beats.extend(result["plan"]["beats"])
+        notices.extend(result["plan"]["notices"])
+    graph = dict(version=schema.VERSION, design=contract["design"], layers=layers, textures=textures)
+    if snapshots:
+        graph["meshes"] = snapshots
+    return graph, made, members, local, beats, notices
 
 
 def join(state):
     contract = state["assembly"]
-    layers, textures, made, beats, notices = [], {}, {}, [], []
-    for part in contract["components"]:
-        result = state["components"][part["id"]]
-        graph = result["graph"]
-        if graph["design"] != contract["design"] or [l["id"] for l in graph["layers"]] != part["layers"]:
-            raise Problem(422, tr("特效方案不符合格式：{problem}", problem=part["id"]), code="VFX_COMPONENT")
-        if clashes := textures.keys() & (graph.get("textures") or {}).keys():
-            raise Problem(422, tr("特效方案不符合格式：{problem}", problem=f"textures {sorted(clashes)}"), code="VFX_COMPONENT")
-        layers.extend({**layer, "locked": True} if part["locked"] else layer for layer in graph["layers"])
-        textures.update(graph.get("textures") or {})
-        made.update(result["textures"])
-        beats.extend(result["plan"]["beats"])
-        notices.extend(result["plan"]["notices"])
-    graph = dict(version=schema.VERSION, design=contract["design"], layers=layers, textures=textures)
+    graph, made, members, local, beats, notices = _assemble(contract, state["components"])
     compiled = compile_design(schema.validate(_with_drawn(graph, made)))
     checks = state.get("referenceChecks") or contract.get("referenceChecks")
     if checks:
         schema.still_checks(checks, _given(state), graph, compiled.header)
+    change = state.get("change") or ""
+    automatic = bool(state.get("history") and state["history"][-1]["decision"] == "review")
     return {"effect": dict(name=state.get("name") or contract["title"], description=state["prompt"], color=contract["design"]["color"],
                            category=contract["category"]),
-            "graph": graph, "textures": made, "members": {ident: part["id"] for part in contract["components"] for ident in part["layers"]},
+            **_with_mesh_files(gates.context(), graph), "textures": made, "members": members, "localIds": local, "repairs": {}, "change": "",
             "plan": dict(planner="assembly", referenceChecks=checks, beats=beats, notices=notices,
+                         commissionedModels={key: c["model"] for key, c in state["components"].items() if "model" in c},
+                         goal=media_review.goal(state, change, automatic),
                          view=contract.get("view"), closer=contract.get("closer", [])), "goto": ""}
 
 
 def component_output(state):
-    return {**{key: state[key] for key in ("graph", "textures", "effect", "plan", "passed")},
-            "previewPath": state["preview"]["heroPath"]}
+    seen = state["preview"]
+    out = {**{key: state[key] for key in ("graph", "textures", "effect", "plan", "passed")}, "meshFiles": state.get("meshFiles", {}),
+           "previewPath": seen["heroPath"], "timeline": seen["sheetPath"], "screenPath": seen["screenPath"]}
+    if not state["passed"]:
+        out["retainedView"] = {key: seen[key] for key in ("totalFrames", "screenPath", "moments", "details") if key in seen}
+        out["retainedView"]["mediaReview"] = media_review.assessment(seen)
+        out["retainedView"]["issues"] = [{"what": issue["what"]} for issue in seen.get("issues") or []]
+    return out

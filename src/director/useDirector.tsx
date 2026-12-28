@@ -244,6 +244,14 @@ export function useDirector(input: DirectorInput) {
   const [actorMeta, setActorMeta] = useState<Record<string, ActorMeta>>({});
   const [expandedVfx, setExpandedVfx] = useState<Record<string, boolean>>({});
   const [nearbyAttach, setNearbyAttach] = useState<NearbyAttachSuggestion | null>(null);
+  useEffect(() => {
+    // Discard retry callbacks and bones of a deleted or replaced asset, even when its row id survives.
+    setActorMeta((previous) => {
+      const live = new Map(studio.actors.map((actor) => [actor.id, actor.assetId]));
+      const entries = Object.entries(previous).filter(([id, meta]) => live.get(id) === meta.assetId);
+      return entries.length === Object.keys(previous).length ? previous : Object.fromEntries(entries);
+    });
+  }, [studio.actors]);
 
   /* ---------- asset library ---------- */
   const [models, setModels] = useState<ProductionAsset[]>([]);
@@ -616,11 +624,11 @@ export function useDirector(input: DirectorInput) {
 
   /* ---------- add assets to the stage ---------- */
   const addModelToStage = useCallback(
-    (model: ProductionAsset, x?: number, z?: number) => {
+    async (model: ProductionAsset, x?: number, z?: number) => {
       const idx = studio.actors.length;
       const defaultX = idx === 0 ? 0 : Number((((idx % 3) - 1) * 1.8).toFixed(2));
       const defaultZ = idx === 0 ? 0 : Number((Math.floor(idx / 3) * -1.4).toFixed(2));
-      const createdId = studio.addActor({
+      const createdId = await studio.addActor({
         assetId: model.id,
         name: model.name,
         x: x ?? defaultX,
@@ -632,14 +640,13 @@ export function useDirector(input: DirectorInput) {
         clipIndex: 0,
         startFrame: 0,
         speed: 1,
-        loop: true,
-      });
+      }, onError);
       if (createdId) {
         selectActor(createdId);
         onNotice?.(t("已放置 3D 模型「{name}」到关卡舞台", { name: model.name }));
       }
     },
-    [studio, selectActor, groundAt, onNotice, t],
+    [studio, selectActor, groundAt, onNotice, onError, t],
   );
 
   const addVfxToStage = useCallback(
@@ -757,32 +764,36 @@ export function useDirector(input: DirectorInput) {
   );
 
   /* ---------- effects held by a bone ---------- */
+  const putBinding = useCallback((id: string, patch: ItemPatch) => told(studio.update(id, patch)), [studio, told]);
   const applyVfxBinding = useCallback(
     (itemId: string, actorId: string | null, boneName: string, mode: HoldMode) => {
       if (!actorId) {
-        studio.update(itemId, { socketBinding: null });
+        if (!putBinding(itemId, { socketBinding: null })) return false;
         onNotice?.(t("已解除骨骼挂载，切换为场景独立放置"));
-        return;
+        return true;
       }
       const actor = studio.actors.find((a) => a.id === actorId);
-      const loadedBones = actorMeta[actorId]?.bones ?? [];
-      if (!boneName || !loadedBones.includes(boneName)) {
+      const meta = actorMeta[actorId];
+      if (!actor || !meta || meta.assetId !== actor.assetId || !boneName || !meta.bones.includes(boneName)) {
         onError?.(
           t("角色「{actor}」不存在骨骼「{bone}」，请从该角色已加载骨骼中选择", {
             actor: actor?.name ?? actorId,
             bone: boneName || t("未选择"),
           }),
         );
-        return;
+        return false;
       }
-      studio.update(itemId, { socketBinding: { actorId, boneName, mode }, x: 0, y: 0, z: 0 });
+      const wasBound = studio.items.find((item) => item.id === itemId)?.socketBinding;
+      // An existing offset is already in the bone's coordinates. Changing mode or target preserves it.
+      if (!putBinding(itemId, { socketBinding: { actorId, boneName, mode }, ...(wasBound ? {} : { x: 0, y: 0, z: 0 }) })) return false;
       setNearbyAttach(null);
       const modeLabel = HOLD_MODES.find((m) => m.id === mode)!.title;
       onNotice?.(
         t("已挂载至「{name}」· {bone}（{mode}）", { name: actor?.name ?? t("角色"), bone: boneName, mode: modeLabel }),
       );
+      return true;
     },
-    [studio, actorMeta, onError, onNotice, t],
+    [studio, actorMeta, putBinding, onError, onNotice, t],
   );
 
   /* ---------- drag and drop (stage & timeline) ---------- */
@@ -809,7 +820,7 @@ export function useDirector(input: DirectorInput) {
     [onError],
   );
   const handleViewportDropAsset = useCallback(
-    (rawId: string, x: number, z: number, anchor?: "preview") => {
+    async (rawId: string, x: number, z: number, anchor?: "preview") => {
       setStageDragActive(false);
       const cross = getActiveStudioDrag();
       clearActiveStudioDrag();
@@ -817,11 +828,11 @@ export function useDirector(input: DirectorInput) {
         const modelId = rawId.slice("__sd_model__:".length);
         const found = models.find((m) => m.id === modelId);
         if (found) {
-          addModelToStage(found, x, z);
+          await addModelToStage(found, x, z);
         } else {
           const fallbackName =
             cross && (cross.kind === "model" || cross.kind === "motion") ? cross.name : t("3D 模型");
-          const id = studio.addActor({ assetId: modelId, name: fallbackName, x, y: groundAt(x, z), z });
+          const id = await studio.addActor({ assetId: modelId, name: fallbackName, x, y: groundAt(x, z), z }, onError);
           if (id) {
             selectActor(id);
             onNotice?.(t("已将「{name}」精准放置到舞台 ({x}, {z})", { name: fallbackName, x: formatFixed(x, 1), z: formatFixed(z, 1) }));
@@ -1239,11 +1250,6 @@ export function useDirector(input: DirectorInput) {
   const clipStart = (kind: DraggingTimelineClip["kind"], id: string, start: number) =>
     draggingClip?.kind === kind && draggingClip.id === id ? draggingClip.previewStartFrame : start;
 
-  const selectedItemBoneOptions = useMemo(() => {
-    const actorId = selectedItem?.socketBinding?.actorId;
-    return actorId ? actorMeta[actorId]?.bones ?? [] : [];
-  }, [selectedItem, actorMeta]);
-
   const selectedItemHold: HoldMode = selectedItem?.socketBinding?.mode ?? "follow";
 
   /** Writes the scene back to where it came from. One that is in no library yet is asked for its name. */
@@ -1286,8 +1292,8 @@ export function useDirector(input: DirectorInput) {
         {
           label: t("复制角色副本"),
           icon: <Copy size={13} />,
-          onClick: () => {
-            const newId = studio.addActor({
+          onClick: async () => {
+            const newId = await studio.addActor({
               assetId: actor.assetId,
               name: t("{name} 副本", { name: actor.name }),
               role: actor.role,
@@ -1304,7 +1310,7 @@ export function useDirector(input: DirectorInput) {
               pivot: actor.pivot,
               events: actor.events,
               sounds: actor.sounds,
-            });
+            }, onError);
             if (newId) selectActor(newId);
           },
         },
@@ -1336,7 +1342,7 @@ export function useDirector(input: DirectorInput) {
         },
       ]);
     },
-    [selectActor, revealInspector, frame, studio, remove, onNotice, showSound, openFrameEditAt, selectedActorId, t],
+    [selectActor, revealInspector, frame, studio, remove, onNotice, onError, showSound, openFrameEditAt, selectedActorId, t],
   );
 
   const openVfxContextMenu = useCallback(
@@ -1710,7 +1716,7 @@ export function useDirector(input: DirectorInput) {
     soloLayer, setSoloLayer, actorMeta, handleActorMeta, expandedVfx, setExpandedVfx,
     nearbyAttach, setNearbyAttach,
     selectedItem, selectedActor, selectedAudio, selectVfx, selectActor, selectAudio, selectNothing,
-    selectedItemBoneOptions, selectedItemHold, unboundItems,
+    selectedItemHold, unboundItems,
     // library
     models, modelsLoading, sfxLibrary, sfxLoading, soundGone, searchQuery, setSearchQuery,
     // sounds
@@ -1719,7 +1725,7 @@ export function useDirector(input: DirectorInput) {
     vfxCatFilter, setVfxCatFilter, allVfxAssets, collapsedModels, filteredModels, filteredVfx, filteredSfx,
     animatedModelsCount, refreshModels, refreshSfxLibrary,
     // actions
-    addModelToStage, addVfxToStage, addSfxToTimeline, applyVfxBinding, startAssetDrag,
+    addModelToStage, addVfxToStage, addSfxToTimeline, applyVfxBinding, putBinding, startAssetDrag,
     handleViewportDropAsset, handleStageDragOver, handleStageDragLeave, handleStageFallbackDrop,
     handleAudioLaneDragOver, handleAudioLaneDrop, handleOpenDragOver, handleOpenDragLeave, handleOpenDrop,
     executeAiFrameEdit, openFrameEditAt,

@@ -50,12 +50,21 @@ export interface VfxTexture {
   url: string;
   prompt?: string;
   textureId?: string;
+  rgba?: boolean;
 }
 export interface VfxGraph {
   version: 2;
   design: VfxDesign;
   layers: VfxLayer[];
   textures?: Record<string, VfxTexture>;
+  meshes?: Record<string, {
+    vertices: number; indices: number; uv: boolean; data: string;
+    poses?: { count: number; data: string };
+    surfaces?: {color: number[]; alpha: number; metallic: number; roughness: number; spans: number[][]; url?: string; matrix?: number[]; repeat?: boolean; cutout?: [number, number];
+      metalRough?: {url: string; repeat: boolean; matrix: number[]};
+      detailNormal?: {url: string; repeat: boolean; matrix: number[]; scale: number};
+      occlusion?: {url: string; repeat: boolean; matrix: number[]; strength: number}}[];
+  }>;
 }
 
 const isRow = (value: unknown): value is Record<string, unknown> =>
@@ -176,11 +185,20 @@ export function freeId(taken: readonly string[], base: string): string {
 
 /** Layers by the name of the texture their pattern comes from. */
 export function textureUsers(graph: VfxGraph, name: string): VfxLayer[] {
-  return graph.layers.filter((l) => fieldAt(l, "look.mask.type") === "image" && fieldAt(l, "look.mask.texture") === name);
+  return graph.layers.filter((layer) => {
+    const mask = fieldAt(layer, "look.mask");
+    const kind = fieldAt(mask, "type");
+    if (kind === "image" && fieldAt(mask, "texture") === name) return true;
+    if (kind !== "stack" && kind !== "image") return false;
+    const uses = (operand: unknown) => fieldAt(operand, "type") === "pixels" && fieldAt(operand, "texture") === name;
+    const ops = fieldAt(mask, "operations");
+    return uses(fieldAt(mask, "base")) || (Array.isArray(ops) && ops.some(row => uses(fieldAt(row, "apply.mask"))));
+  });
 }
 
 /** The design as text for an AI that edits it: everything but the bytes of its pictures. */
 export function withoutPictures(graph: VfxGraph) {
-  const { textures, ...rest } = graph;
-  return { ...rest, textures: Object.fromEntries(Object.entries(textures ?? {}).map(([name, { prompt }]) => [name, { prompt }])) };
+  const { textures, meshes, ...rest } = graph;
+  return { ...rest, textures: Object.fromEntries(Object.entries(textures ?? {}).map(([name, { url: _url, ...info }]) => [name, info])),
+    ...(meshes && { meshes: Object.fromEntries(Object.entries(meshes).map(([key, { vertices, indices, uv }]) => [key, { vertices, indices, uv }])) }) };
 }

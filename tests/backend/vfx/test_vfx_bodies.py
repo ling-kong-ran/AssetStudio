@@ -1,5 +1,5 @@
 """Layers on the surface of a model that the game gives: what is accepted, what the tables say about that model, and that the pictures follow it.
-The pictures at the end need Edge or Chrome and Node."""
+The pictures at the end need Playwright Chromium and Node."""
 
 import copy
 import io

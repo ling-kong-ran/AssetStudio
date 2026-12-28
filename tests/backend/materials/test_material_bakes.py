@@ -12,6 +12,55 @@ from material_fixtures import SCRIPTS_DIR, build_synthetic_bakes
 import studio_bakes
 
 
+def _raster(uv_pixels, ids, edges=None):
+    uv_pixels = np.asarray(uv_pixels, dtype=np.float32)
+    ids = np.asarray(ids, dtype=np.int32)
+    points = np.zeros((*uv_pixels.shape[:2], 3), dtype=np.float32)
+    points[:, :, :2] = uv_pixels
+    points[:, :, 2] = ids[:, None]
+    normals = np.broadcast_to(np.float32([0, 0, 1]), points.shape)
+    tangents = np.broadcast_to(np.float32([1, 0, 0]), points.shape)
+    bitangents = np.broadcast_to(np.float32([0, -1, 0]), points.shape)
+    curvatures = np.full(points.shape[:2], 0.25, dtype=np.float32)
+    return studio_bakes.rasterize_geometry(
+        uv_pixels / 8, points, normals, tangents, bitangents, curvatures, curvatures, ids, ids + 10, 8,
+        all_edge_curv=edges, edge_band_m=1.0,
+    )
+
+
+@pytest.mark.parametrize("block", [3, 256])
+def test_raster_padding_cannot_replace_an_interior_surface(monkeypatch, block):
+    monkeypatch.setattr(studio_bakes, "_PIXEL_BATCH", block)
+    left = [[0, 0], [4.1, 0], [0, 4.1]]
+    right = [[0, 4.2], [4.2, 0], [4.2, 4.2]]
+    a = _raster([left, right], [1, 2])
+    b = _raster([right, left], [2, 1])
+    assert a["overlap_count"][1, 2] == 1 and a["part_id"][1, 2] == 1 and a["slot_id"][1, 2] == 11
+    assert a["position_ws"][1, 2] == pytest.approx([2.5, 1.5, 1])
+    assert a["bitangent_ws"][1, 2] == pytest.approx([0, -1, 0])
+    for key in a:
+        np.testing.assert_allclose(a[key], b[key])
+    # Genuine intersections still contribute to the overlap measurement.
+    duplicate = _raster([left, left, right], [1, 3, 2])
+    assert duplicate["overlap_count"][1, 2] == 2 and duplicate["part_id"][1, 2] == 3
+
+
+def test_raster_metric_edge_and_empty_rectangles(monkeypatch):
+    monkeypatch.setattr(studio_bakes, "_PIXEL_BATCH", 5)
+    tri = [[0, 0], [4, 0], [0, 4]]
+    empty = [[-20, -20], [-17, -20], [-20, -17]]
+    straight = [[0, 0], [4, 4], [8, 8]]
+    result = _raster([empty, tri, straight, empty], [2, 1, 3, 4],
+                     np.float32([[0, 1, 0]] * 4))
+    assert set(np.unique(result["part_id"])) == {-1, 1}
+    for key in ("hard_edge", "curvature"):
+        assert result[key][0, 0] == pytest.approx(0.5)
+        assert result[key][0, 1] == pytest.approx(0.25)
+    assert result["part_id"][7, 7] == -1
+    with pytest.raises(ValueError, match="finite"):
+        _raster([[[0, 0], [np.nan, 0], [0, 1]]], [1])
+
+
 def test_uv_channels_share_nearest_texel_without_cross_island_bleeding():
     covered = np.zeros((133, 13), dtype=bool)
     covered[127, 3] = covered[129, 7] = covered[130, 12] = True
@@ -171,8 +220,8 @@ blocks = [add(name, ops.primitive_cube_add, size=1.0, location=(x, 0.0, 0.5)) fo
 maps = bake(blocks, unwrap=True, part_material_tags={"Metal": {"metal"}, "Ice": {"ice"}})
 x, z = maps["position_ws"][..., 0], maps["position_ws"][..., 2]
 top = maps["covered"] & (maps["part_id"] == 0) & (z > 0.95)
-metrics["contactProximity"] = float(maps["material_proximity"]["ice"][top & (x > -0.15)].mean())
-metrics["farProximity"] = float(maps["material_proximity"]["ice"][top & (x < -0.75)].mean())
+metrics["contactProximity"] = float(maps["material_proximity"][("tag", "ice")][top & (x > -0.15)].mean())
+metrics["farProximity"] = float(maps["material_proximity"][("tag", "ice")][top & (x < -0.75)].mean())
 metrics["blocksValid"] = maps["validation"]["passed"]
 
 # Texel density of every triangle, with the ones facing down and to the front on their own.

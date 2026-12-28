@@ -139,6 +139,8 @@ export interface WorkflowRunSummary {
   /** This app has the workflow in the run's version: the run can go on here. */
   fits: boolean;
   title: string;
+  /** The full request for display in the local task list, when a saved title ends partway through it. */
+  requestText?: string;
   status: RunStatus;
   currentNode: string | null;
   currentLabel: string | null;
@@ -157,6 +159,17 @@ export interface WorkflowRunSummary {
   pending: number;
   /** null until the run is done; false = below the acceptance bar ("未达标"). */
   passed: boolean | null;
+}
+
+/** A parent announces each wait independently. A later item need not have started a run yet. */
+export interface WorkPlan {
+  parentId: string;
+  items: Array<{
+    key: string;
+    after: string[];
+    state: "accepted" | "rejected" | "dispatched" | "waiting";
+    runId: string | null;
+  }>;
 }
 
 export interface WorkflowChild {
@@ -180,7 +193,32 @@ export interface WorkflowChild {
   hint?: { src: string; box: number[] | null } | null;
 }
 
+export interface ProgressPicture {
+  seq: number;
+  runId: string;
+  src: string;
+  label: string;
+}
+
+export interface ReviewClip { src: string; count: number; fps: number; version: number }
+
+export interface Screening {
+  subject: string;
+  assessment: { decision?: string; start?: number; end?: number; note?: string; correction?: string };
+  comparison: string;
+  items: InterruptItem[];
+  data: { clip: ReviewClip; previousClip: ReviewClip | null; frames: number[]; frameNotes: import("./review").FrameNote[];
+    frameTargets?: {id: string; label: string}[] };
+}
+
+export interface RunScreenings {
+  groups: Array<{ id: string; node: string; title: string; component: string | null; current: number | null; versions: Screening[] }>;
+  warnings: string[];
+}
+
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  hasScreenings?: boolean;
+  progressPictures?: ProgressPicture[];
   /** Why this run cannot go on in this app, null when it can. */
   unfit: string | null;
   /** It was stopped, and a step of it or of a part has not ended yet. */
@@ -199,6 +237,7 @@ export interface WorkflowRunDetail extends WorkflowRunSummary {
   stages: WorkflowStage[];
   nodes: WorkflowNode[];
   children: WorkflowChild[];
+  workPlans?: WorkPlan[];
   /** Shared workflow worker pool, independent of the legacy component builder. */
   workerCapacity?: number;
   interrupts: InterruptRequest[];
@@ -218,9 +257,20 @@ export interface WorkflowEvent {
   nodeId: string | null;
   kind:
     | "run_status" | "node_start" | "node_done" | "node_error" | "log" | "tool" | "interrupt" | "interrupt_resolved"
-    | "child" | "policy" | "rollback" | "doubt" | "spend";
+    | "child" | "policy" | "rollback" | "doubt" | "spend" | "activity";
   payload: Record<string, unknown>;
   ts: number;
+}
+
+export type TimedOperation = "agent" | "channel" | "tool" | "renderQueue" | "render" | "blender" | "retry" | "backoff";
+export interface RunTiming {
+  elapsed: number;
+  peakWorkers: number;
+  peakSessions: number;
+  seconds: Record<"running" | "queued" | "waiting_human" | "other" | "parallel" | "parallelSessions", number>;
+  sessionsAlone: number | null;
+  activities: Partial<Record<TimedOperation, { seconds: number; count: number; failed: number }>>;
+  unmatched: number;
 }
 
 export interface WorkflowDefinition {

@@ -94,10 +94,28 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
   let data = dataDir || process.env.ASSET_STUDIO_DATA_DIR || (!resources ? path.join(root, '.cache', 'studio_core') : null);
   if (!data) throw Error(t('未指定资产库位置，请先选择资产库文件夹。'));
   let child, starting, closed = false;
-  async function start() {
-    if (closed) throw Error(t('资产服务已关闭'));
+  // A dev reload can overtake an earlier boot. Only callers still waiting to send
+  // their request may join the newer start. A library switch or stop ends the session.
+  let session = {}, revision = 0;
+  function ensureStarted() {
+    if (starting) return starting;
+    const owner = session, turn = revision;
+    const current = () => !closed && owner === session && turn === revision;
+    const boot = start(current).then(result => {
+      if (!current()) throw Error(t('资产服务已关闭'));
+      return result;
+    }).catch(error => {
+      if (starting === boot) starting = undefined;
+      if (!closed && session === owner && revision !== turn) return ensureStarted();
+      throw error;
+    });
+    starting = boot;
+    return boot;
+  }
+  async function start(current) {
+    if (!current()) throw Error(t('资产服务已关闭'));
     if (beforeStart) await beforeStart();
-    if (closed) throw Error(t('资产服务已关闭'));
+    if (!current()) throw Error(t('资产服务已关闭'));
     const desiredPort = Number(process.env.ASSET_STUDIO_CORE_PORT || 4178) || 4178;
     // Reuse an already-running healthy core_daemon for the same data dir if present!
     try {
@@ -112,8 +130,9 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
         return { base: existingBase, token: existingToken };
       }
     } catch {}
+    if (!current()) throw Error(t('资产服务已关闭'));
     const port = await preferredPort(desiredPort);
-    if (closed) throw Error(t('资产服务已关闭'));
+    if (!current()) throw Error(t('资产服务已关闭'));
     const exe = resources ? path.join(resources,'core',CORE_EXE) : path.join(root,'.venv',process.platform === 'win32'?'Scripts/python.exe':'bin/python');
     if (!fs.existsSync(exe)) throw Error(t('缺少资产服务运行环境。请安装完整桌面版。'));
     const args = resources ? [] : ['-m','core_daemon'];
@@ -129,7 +148,7 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
     proc.on('exit',() => {if(child===proc){child=undefined;starting=undefined;}});
     const base='http://127.0.0.1:'+port;
     try {
-      const ended = () => closed || proc.exitCode!==null || proc.signalCode!==null, last = Date.now()+patience*1000;
+      const ended = () => !current() || proc.exitCode!==null || proc.signalCode!==null, last = Date.now()+patience*1000;
       while(!ended() && Date.now()<last){
         try {
           const token = process.env.ASSET_STUDIO_TOKEN || fs.readFileSync(path.join(data,'token'),'utf8').trim();
@@ -138,11 +157,12 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
         } catch {}
         await new Promise(resolve=>setTimeout(resolve,150));
       }
-      if(closed) throw Error(t('资产服务已关闭'));
+      if(!current()) throw Error(t('资产服务已关闭'));
       throw startFailure(stripVTControlCharacters(Buffer.concat(output).toString()),logDir,ended()?0:patience);
     } catch(e){proc.kill();throw e;}
   }
   async function stop() {
+    session = {};
     const old = child;
     child = undefined;
     starting = undefined;
@@ -165,8 +185,10 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
   }
   return {
     get data() { return data; },
-    setDataDir(nextDir) { data = nextDir; },
-    async ensureStarted() { return starting ??= start().catch(e => { starting = undefined; throw e; }); },
+    setDataDir(nextDir) {
+      if (data !== nextDir) { session = {}; data = nextDir; }
+    },
+    ensureStarted,
     stop,
     // `body`: bytes, text, or {stream, size} for one that is too large to hold.
     request:async function(route,method='GET',body,contentType='application/json',signal,opsToken,locale,project){
@@ -175,7 +197,7 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
     const validProject=typeof project==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(project);
     if(validLocale) setLocale(locale);
     if(!validRoute(route,method)) throw Error(t('不支持的资产请求'));
-    const serving=starting??=start().catch(e=>{starting=undefined;throw e;});
+    const serving=ensureStarted();
     const {base,token}=await serving;
     const headers={authorization:'Bearer '+token,'content-type':contentType};
     if(opsToken) headers['x-ops-token']=String(opsToken);
@@ -191,6 +213,6 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
       if(!child && starting===serving) starting=undefined;
       throw Error(t('资产服务中断了，没有收到这次请求的结果。请检查后重试。'),{cause:e});
     });
-  },restart(){const old=child;child=undefined;starting=undefined;if(old){try{old.kill();}catch{}}},close(){closed=true;child?.kill();}};
+  },restart(){revision++;const old=child;child=undefined;starting=undefined;if(old){try{old.kill();}catch{}}},close(){closed=true;child?.kill();}};
 }
 module.exports={createGateway,validRoute,loadInitialSecrets,relaySecrets,CORE_EXE};

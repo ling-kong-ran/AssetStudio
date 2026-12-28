@@ -1,9 +1,13 @@
-import { useState, type ReactNode } from "react";
-import { Check, RotateCcw } from "lucide-react";
+import { useContext, useState, type ReactNode } from "react";
+import { Check, Clapperboard, RotateCcw } from "lucide-react";
+import VideoReview from "./VideoReview";
+import { ReviewClockContext } from "./reviewClock";
+import ImageCompare from "../shell/ImageCompare";
+import type { FrameNote } from "./review";
 import FinishChanges, { type FinishChange } from "../model/FinishChanges";
 import ModelInspection from "../model/ModelInspection";
 import { useT } from "../i18n";
-import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
+import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision, Screening } from "./types";
 import { DaemonImage, LargePicture, Modal, runFileUrl } from "./ui";
 
 export function GateBar({ title, sub, children, mark, tone }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; mark?: ReactNode; tone?: "bad" }) {
@@ -19,11 +23,10 @@ export function GateBar({ title, sub, children, mark, tone }: { title: ReactNode
 }
 
 /** What stands under the title of a question: why the last answer did not settle it, what is asked, how much else waits. */
-export function QuestionText({ request, more, text }: { request: InterruptRequest; more: number; text?: string }) {
-  const t = useT();
+export function QuestionText({ request, more, text }: { request: InterruptRequest; more: ReactNode; text?: string }) {
   return <>
     {request.problem && <span className="wf-problem" role="alert">{request.problem}</span>}
-    {text ?? request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}
+    {text ?? request.summary}{more}
   </>;
 }
 
@@ -41,9 +44,12 @@ export function optionClass(o: InterruptOption, primary: boolean): string {
  * Review of what the viewport shows (viewport_review). What the workshop's box says about it, and for a model the parts
  * picked and places circled, make the revise option the main action. Pictures of the checks can be opened from here.
  */
-export default function StageApprovalBar({ request, more, parts, snips, note, ready, busy, onSend, onClear, onTouchUp }: {
+export default function StageApprovalBar({ request, more, parts, snips, note, ready, busy, onSend, onClear, onTouchUp, error, frameNotes, onFrameNotes }: {
   request: InterruptRequest;
-  more: number;
+  error: string;
+  frameNotes: FrameNote[];
+  onFrameNotes: (notes: FrameNote[]) => void;
+  more: ReactNode;
   parts: string[];
   snips: string[];
   /** What the workshop's box says about the result, and whether that and the picks are enough for a revision. */
@@ -61,9 +67,17 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const approve = request.options.find((o) => o.action === "approve");
   const others = request.options.filter((o) => o !== revise && o !== approve);
   const [zoom, setZoom] = useState<InterruptItem | null>(null);
+  const [watch, setWatch] = useState<{frame: number; item?: string} | null>(null);
+  const live = useContext(ReviewClockContext);
+  const clock = live?.interruptId === request.interruptId ? live : null;
+  const timed = frameNotes.length > 0;
+  const film = !!request.data?.clip;
+  const change = () => onSend({ action: "revise", ...(note ? { note } : {}), ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}) });
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
-  const said = [...issues, ...notesOf(request)];
+  const verdict = request.data?.assessment as Screening["assessment"] | undefined;
+  const assessment = film && verdict?.note ? verdict : undefined;
+  const said = [...new Set([...issues, ...notesOf(request)])].filter(text => text !== assessment?.note);
   const finishes = Array.isArray(request.data?.finishes) ? (request.data.finishes as FinishChange[]) : [];
   const text = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
@@ -71,49 +85,74 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const bar = (
     <GateBar title={changes ? revise.label : request.title}
       sub={<QuestionText request={request} more={more} text={text} />}>
+      {film && <button type="button" className="btn btn-secondary has-icon" onClick={() => setWatch({frame: clock?.pauseAt() ?? 0})}>
+        <Clapperboard className="i" />{timed ? t("审片 · {n} 条批注", { n: frameNotes.length }) : t("审片与修改")}
+      </button>}
       {request.domain === "model_3d" && request.data && Array.isArray(request.data.versions) &&
         <ModelInspection target={request.data} runId={request.runId}
-          onRestore={!busy && !changes ? (version, componentId) => onSend({ action: "revise", formValues: { restore: { version, componentId } } }) : undefined} />}
+          onRestore={!busy && !changes && !timed ? (version, componentId) => onSend({ action: "revise", formValues: { restore: { version, componentId } } }) : undefined} />}
       {others.map((o) => (
-        <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || (o.action === "review" && !!note)}
+        <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || timed || (o.action === "review" && !!note)}
           onClick={() => onSend({ action: o.action })}>{o.label}</button>
       ))}
-      {onTouchUp && !changes && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onTouchUp}>{t("手工微调")}</button>}
+      {onTouchUp && !changes && <button type="button" className="btn btn-secondary" disabled={busy || timed} onClick={onTouchUp}>{t("手工微调")}</button>}
       {changes && <button type="button" className="btn btn-quiet" onClick={onClear}>{t("取消返工")}</button>}
       {revise && (
-        <button type="button" className={"btn has-icon " + (changes || note ? "btn-primary" : "btn-secondary")} disabled={busy || !ready}
+        <button type="button" className={"btn has-icon " + (changes || note || timed ? "btn-primary" : "btn-secondary")} disabled={busy || !ready}
           title={ready ? undefined : t("在下方输入框写下要怎么改")}
-          onClick={() => onSend({ action: "revise", ...(note ? { note } : {}), ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}) })}>
+          onClick={change}>
           <RotateCcw className="i" />{revise.label}
         </button>
       )}
       {!changes && approve && (
-        <button type="button" className={"btn has-icon " + (note ? "btn-secondary" : "btn-primary")} disabled={busy} onClick={() => onSend({ action: "approve" })}>
+        <button type="button" className={"btn has-icon " + (note || timed ? "btn-secondary" : "btn-primary")} disabled={busy || timed} onClick={() => onSend({ action: "approve" })}>
           <Check className="i" />{approve.label}
         </button>
       )}
     </GateBar>
   );
-  if (!pictures.length && !said.length && !finishes.length) return bar;
+  if (!pictures.length && !said.length && !finishes.length && !film) return bar;
   return (
     <>
       {bar}
+      {watch !== null && film && <VideoReview request={request}
+        start={watch} focus={clock?.focused?.()} onClose={frame => { clock?.follow(frame); setWatch(null); }}
+        editor={{ notes: frameNotes, setNotes: onFrameNotes, error, busy, onRevise: change, canRevise: !!revise && ready, note }} />}
       <div className="wf-evidence">
         {pictures.length > 0 && <div className="wf-shots">{pictures.map((it) => (
-          <button key={it.id} type="button" title={it.label} onClick={() => setZoom(it)} aria-label={t("放大 {name}", { name: it.label })}>
-            <DaemonImage src={runFileUrl(request.runId, it.imageUrl!)} alt="" />
+          <button key={it.id} type="button" title={it.label} onClick={() => {
+            if (typeof it.meta?.frame === "number" && film && it.referenceUrl) {
+              clock?.pauseAt(it.meta.frame);
+              setWatch({frame: it.meta.frame, item: it.id});
+            } else setZoom(it);
+          }} aria-label={t("放大 {name}", { name: it.label })}>
+            <DaemonImage src={runFileUrl(request.runId, it.referenceUrl || it.imageUrl!)} alt="" />
             <span>{it.label}</span>
           </button>
         ))}</div>}
+        {assessment && <div className="wf-review-note">
+          {assessment.start != null && assessment.end != null && <button type="button" className="btn btn-quiet"
+            onClick={() => {
+              const frame = Math.round(assessment.start! * (request.data!.clip as Screening["data"]["clip"]).fps);
+              clock?.pauseAt(frame);
+              setWatch({frame});
+            }}>{t("跳到复核片段")} · {assessment.start}–{assessment.end} s</button>}
+          {assessment.correction ? <details key={request.interruptId}>
+            <summary>{t("建议修改：{change}", { change: assessment.correction })}</summary>
+            <p>{assessment.note}</p>
+          </details> : <p>{assessment.note}</p>}
+        </div>}
         {said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
-        {finishes.length > 0 && <FinishChanges finishes={finishes} disabled={busy} onTake={(palettePatch, painted) => onSend({
-          action: "revise", formValues: { palettePatch }, selectedParts: [...new Set([...parts, ...painted])],
-          ...(note ? { note } : {}), ...(snips.length ? { viewportSnips: snips } : {}),
+        {finishes.length > 0 && <FinishChanges key={request.interruptId} finishes={finishes}
+          disabled={busy || timed || !!note || !!parts.length || !!snips.length} onTake={(palettePatch, painted) => onSend({
+          action: "revise", formValues: { palettePatch }, selectedParts: [...new Set(painted)],
         })} />}
       </div>
       {zoom && (
         <Modal label={zoom.label} onClose={() => setZoom(null)} wide>
-          <div className="lb-grid one"><LargePicture src={runFileUrl(request.runId, zoom.imageUrl!)} label={zoom.label} /></div>
+          <div className="lb-grid one">{zoom.referenceUrl
+            ? <ImageCompare alignable left={runFileUrl(request.runId, zoom.referenceUrl)!} right={runFileUrl(request.runId, zoom.imageUrl)!} a={t("参考图")} b={zoom.label} />
+            : <LargePicture src={runFileUrl(request.runId, zoom.imageUrl!)} label={zoom.label} />}</div>
         </Modal>
       )}
     </>

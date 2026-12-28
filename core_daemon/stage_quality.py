@@ -1244,10 +1244,13 @@ def check_uvs(
         f"[{td_lo:.0f}, {td_hi:.0f}] px/m (target {target_td:.0f})",
         f"p50={p50:.0f} px/m vs budget {target_td:.0f} px/m ({platform})",
     )
-    # A seamless repeat has no neighbouring atlas islands or gutter. Only
-    # mark padding inapplicable if *every* texture set was independently verified.
-    if all_ang and uniq_sets and all(sid in tile_sets for sid in uniq_sets):
+    # A repeat has neither neighbouring atlas islands nor a unit square dedicated to this mesh.
+    # Keep the sampled coverage as a fact, and exempt only independently verified all-repeat UV0.
+    if all_ang and mapped_faces == total_faces and uniq_sets and all(sid in tile_sets for sid in uniq_sets):
         add_check("island_padding", True, None, "atlas only", "verified repeating maps; no atlas boundaries")
+        checks[-1]["applicable"] = False
+        add_check("packing_efficiency", True, None, "atlas only",
+                  "verified repeating maps; the UV0 tile is shared and has no dedicated atlas area")
         checks[-1]["applicable"] = False
         min_pad_px = None
     else:
@@ -1258,13 +1261,13 @@ def check_uvs(
             f">={req_pad_seen:.0f}px (close border<={max_close_bdy_pct}%)",
             f"min_gap={min_pad_px:.1f}px, close_border={worst_close_pct:.1f}% (req {req_pad_seen:.0f}px)",
         )
-    add_check(
-        "packing_efficiency",
-        packing_eff >= min_packing,
-        round(packing_eff * 100.0, 2),
-        f">= {min_packing * 100.0:.0f}%",
-        f"UV coverage={packing_eff * 100.0:.1f}%",
-    )
+        add_check(
+            "packing_efficiency",
+            packing_eff >= min_packing,
+            round(packing_eff * 100.0, 2),
+            f">= {min_packing * 100.0:.0f}%",
+            f"UV coverage={packing_eff * 100.0:.1f}%",
+        )
     add_check(
         "seam_placement",
         flat_seam_pct <= max_flat_seam_pct,

@@ -52,7 +52,7 @@ from . import fbx_artifact
 from .plan import asset_type_of
 from .. import gates
 from . import delivery_checks, lod_checkpoint, master_source
-from ..types import Doubt, InterruptRequest, ResumeDecision
+from ..types import END, Doubt, InterruptRequest, ResumeDecision
 from .state import Model3DState
 
 logger = logging.getLogger(__name__)
@@ -1149,12 +1149,20 @@ def arc(state: Model3DState) -> dict[str, Any]:
 
     src_path, parent_candidate, version = _resolve_arc_source(state, store, out_dir)
     sha = file_digest(src_path)
+    update = {}
+    if state.get("masterOnly"):
+        from . import assemble
+        review = assemble.reviewed_master(state, sha)
+        update = {"masterReview": review, "passed": review["passed"]}
     master_copy = out_dir / "master_v1.glb"
     if src_path.resolve() != master_copy.resolve():
         shutil.copyfile(src_path, master_copy)
+    if file_digest(master_copy) != sha:
+        raise master_source._failure()
 
     base_name = str(state.get("name") or "model").strip().removesuffix(".glb") or "model"
     asset_name = f"{base_name}_v1.glb"
+    standalone = bool(state.get("masterOnly") and update["passed"] and ctx.run_id == ctx.root_run_id)
 
     # Only pass parent_id when a distinct parent revision actually exists in store.
     parent_id: str | None = None
@@ -1174,6 +1182,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
             parent_id=parent_id,
             operation={
                 "kind": "highpoly_master",
+                **({"masterOnly": True} if standalone else {}),
                 "version": 1,
                 "assetType": asset_type,
                 "runId": ctx.run_id,
@@ -1190,7 +1199,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
             "version": 1,
         }
 
-    once_key = f"arc:{sha}"
+    once_key = f"arc:{sha}" + (":master" if standalone else "")
     try:
         archived = ctx.once(once_key, _do_import)
     except gates.Unsure:
@@ -1198,7 +1207,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
         expected_id = f"glb-{sha}"
         try:
             existing = store.asset(expected_id)
-            archived = {
+            archived = _do_import() if standalone and existing.get("workflowIntermediate") else {
                 "assetId": existing["id"],
                 "sha256": existing["sha256"],
                 "version": 1,
@@ -1223,17 +1232,24 @@ def arc(state: Model3DState) -> dict[str, Any]:
     master_source.check_master(master)
     ctx.log(f"arc: archived v1 master {master['assetId']} ({sha[:12]})")
     return {
+        **update,
         "master": master,
         "history": [{"node": "arc", "assetId": master["assetId"], "sha256": sha, "version": 1}],
     }
 
 
+def route_arc(state: Model3DState) -> str | None:
+    return END if state.get("masterOnly") else None
+
+
 def review_arc(state: Model3DState) -> InterruptRequest:
     m = state.get("master") or {}
+    summary = (tr("高模已存入资产库（ID：{asset_id}），本次不生成游戏交付包。", asset_id=m.get("assetId") or "-")
+               if state.get("masterOnly") else tr("高模已存入资产库（ID：{asset_id}），确认后继续交付流程。", asset_id=m.get("assetId") or "-"))
     return {
         "kind": "form_confirm",
         "title": tr("已归档高模母版 v1"),
-        "summary": tr("高模已存入资产库（ID：{asset_id}），确认后继续交付流程。", asset_id=m.get("assetId") or "-"),
+        "summary": summary,
         "items": [],
         "assetId": m.get("assetId"),
         "options": [
@@ -2832,6 +2848,16 @@ def pack(state: Model3DState) -> dict[str, Any]:
 
     spec = delivery_spec(state)
 
+    # Only a completed inspection of these three files permits an
+    # independent LOD export. Partial runs retain the original package UI.
+    level_files = None
+    if (state.get("passed") is True and qa_record.get("passed") is True
+            and qa_record.get("lodSha256") == staged_hashes
+            and (qa_record.get("checks") or {}).get("lod", {}).get("status") == "passed"
+            and not ctx.store.is_protected(f"glb-{lod0_sha}")
+            and not (master_id and ctx.store.is_protected(master_id))):
+        level_files = lod_checkpoint.archive(ctx, staged_lods, staged_hashes, levels)
+
     def _import_delivered() -> dict[str, Any]:
         rec = ctx.store.import_path(
             staged_lods[0],
@@ -2842,6 +2868,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
                 "deliverySpec": spec,
                 "masterId":master_id,
                 "masterVersion":(state.get("master") or {}).get("recipeSha256"),
+                **({"lodFiles": level_files} if level_files else {}),
                 **({"workflowIntermediate": True} if state.get("passed") is False else {}),
                 "version": 2,
                 "runId": ctx.run_id,
@@ -2855,6 +2882,8 @@ def pack(state: Model3DState) -> dict[str, Any]:
         return {"assetId": rec["id"], "sha256": rec["sha256"]}
 
     pack_once_key = f"pack:{lod0_sha}:{'_'.join(engines)}"
+    if level_files:
+        pack_once_key += ":" + ":".join(staged_hashes[1:])
     if state.get("passed") is False:
         # A later accepted run may produce the same LOD0 after fixes to
         # colliders, texture sidecars or checks. It must still promote it.
@@ -2865,7 +2894,9 @@ def pack(state: Model3DState) -> dict[str, Any]:
         expected_id = f"glb-{lod0_sha}"
         try:
             existing = ctx.store.asset(expected_id)
-            if existing.get("workflowIntermediate") and state.get("passed") is not False:
+            if (existing.get("workflowIntermediate") and state.get("passed") is not False) or (
+                level_files and ctx.store.operation(expected_id).get("lodFiles") != level_files
+            ):
                 delivered = _import_delivered()
             else:
                 delivered = {"assetId": existing["id"], "sha256": existing["sha256"]}

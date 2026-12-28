@@ -290,62 +290,97 @@ def _boundary_loops_in_component(comp_faces: list) -> tuple[list[list], set, set
     return loops, int_edges, bdy_edges
 
 
-def _shortest_edge_path(start_verts: set, target_verts: set, int_edges: set, rot3, obj_center: np.ndarray) -> list:
-    """Weighted Dijkstra shortest path of interior edges connecting start_verts to target_verts.
+def _seam_cost(edge, rot3, obj_center):
+    """Existing length and orientation weights, evaluated only for reachable interior edges."""
+    v0, v1 = edge.verts
+    mid = rot3 @ (0.5 * (v0.co + v1.co))
+    normal = Vector((0.0, 0.0, 0.0))
+    for face in edge.link_faces:
+        normal += face.normal
+    world = (rot3 @ normal).normalized() if normal.length > 1e-9 else Vector((0.0, 1.0, 0.0))
+    weight = 1.0 + 1.5 * max(0.0, -world.y) - 0.35 * max(0.0, world.y) - 0.25 * max(0.0, -world.z)
+    if mid.y < obj_center[1]:
+        weight *= 1.3
+    return max(float(edge.calc_length()), 1e-6) * max(0.25, weight)
 
-    Strongly prefers hidden edges (back +Y or underside -Z) so longitudinal tube seams stay out of the front view.
+
+def _boundary_paths(groups, interior, edge_cost):
+    """Join boundary components on the actual mesh, without crossing prior cuts.
+
+    A single multi-source Dijkstra traverses the chart. Crossings of nearest-boundary
+    regions supply the shortest connections needed for a minimum spanning tree.
     """
     import heapq
 
-    adj: dict = {}
-    for e in int_edges:
-        v0, v1 = e.verts[0], e.verts[1]
-        # Edge cost: length * visibility penalty (front -Y has higher cost, back +Y / bottom -Z cheaper)
-        mid = rot3 @ (0.5 * (v0.co + v1.co))
-        n_avg = Vector((0.0, 0.0, 0.0))
-        for lf in e.link_faces:
-            n_avg += lf.normal
-        wn = (rot3 @ n_avg).normalized() if n_avg.length > 1e-9 else Vector((0.0, 1.0, 0.0))
-        # Penalty: front-facing (wn.y < 0) is penalized 3x; back-facing (wn.y > 0) or downward (wn.z < 0) preferred
-        vis_pen = 1.0 + 1.5 * max(0.0, -float(wn.y)) - 0.35 * max(0.0, float(wn.y)) - 0.25 * max(0.0, -float(wn.z))
-        # Slight preference for staying on the back side relative to object center
-        if float(mid.y) < float(obj_center[1]):
-            vis_pen *= 1.3
-        cost = max(float(e.calc_length()), 1e-6) * max(0.25, vis_pen)
-        adj.setdefault(v0.index, []).append((v1.index, cost, e))
-        adj.setdefault(v1.index, []).append((v0.index, cost, e))
+    if len(groups) < 2:
+        return set()
+    # For a single connection, stop as soon as the nearest target is settled.
+    target = set(groups[1]) if len(groups) == 2 else None
+    seeds = groups[:1] if target is not None else groups
+    region = {vertex: i for i, group in enumerate(seeds) for vertex in group}
+    queue = [(0.0, v.index, v) for v in region]
+    heapq.heapify(queue)
+    distance = dict.fromkeys(region, 0.0)
+    previous, bridges = {}, {}
+    settled, path = set(), set()
 
-    dist: dict[int, float] = {}
-    prev: dict[int, tuple[int, object]] = {}
-    pq: list[tuple[float, int]] = []
-    target_ids = {v.index for v in target_verts}
-    for v in start_verts:
-        dist[v.index] = 0.0
-        heapq.heappush(pq, (0.0, v.index))
+    def trace(v):
+        while v in previous:
+            v, edge = previous[v]
+            if edge in path:
+                break
+            path.add(edge)
 
-    hit = None
-    while pq:
-        d, u = heapq.heappop(pq)
-        if d > dist.get(u, float("inf")):
+    while queue:
+        d, _, v = heapq.heappop(queue)
+        if d > distance[v]:
             continue
-        if u in target_ids:
-            hit = u
-            break
-        for nb, w, e in adj.get(u, ()):
-            nd = d + w
-            if nd < dist.get(nb, float("inf")):
-                dist[nb] = nd
-                prev[nb] = (u, e)
-                heapq.heappush(pq, (nd, nb))
-    if hit is None:
-        return []
-    path_edges = []
-    cur = hit
-    while cur in prev:
-        p_u, e = prev[cur]
-        path_edges.append(e)
-        cur = p_u
-    return path_edges
+        if target is not None and v in target:
+            trace(v)
+            return path
+        settled.add(v)
+        for edge in v.link_edges:
+            if edge not in interior:
+                continue
+            next_v = edge.other_vert(v)
+            if next_v in settled:
+                if region[v] == region[next_v]:
+                    continue
+                pair = tuple(sorted((region[v], region[next_v])))
+                candidate = (d + edge_cost(edge) + distance[next_v], edge.index)
+                if pair not in bridges or candidate < bridges[pair][0]:
+                    bridges[pair] = (candidate, edge)
+                continue
+            if distance.get(next_v, math.inf) <= d:
+                continue
+            via = d + edge_cost(edge)
+            if via < distance.get(next_v, math.inf):
+                distance[next_v] = via
+                previous[next_v] = (v, edge)
+                region[next_v] = region[v]
+                heapq.heappush(queue, (via, next_v.index, next_v))
+
+    parents = list(range(len(groups)))
+
+    def find(index):
+        while index != parents[index]:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    remaining = len(groups) - 1
+    for (i, j), (_, edge) in sorted(bridges.items(), key=lambda item: item[1][0]):
+        i, j = find(i), find(j)
+        if i == j:
+            continue
+        parents[j] = i
+        path.add(edge)
+        for vertex in edge.verts:
+            trace(vertex)
+        remaining -= 1
+        if not remaining:
+            return path
+    raise ValueError("UV chart boundaries are disconnected across the remaining interior edges.")
 
 
 def _cut_non_disk_islands(bm, rot3, obj_center: np.ndarray, *, max_passes: int = 4) -> None:
@@ -405,14 +440,9 @@ def _cut_non_disk_islands(bm, rot3, obj_center: np.ndarray, *, max_passes: int =
                                 e.seam = True
                                 made_cut = True
             elif len(loops) >= 2:
-                # Cylinder / tube / ring (2+ boundary loops): connect loop 0 to every other loop with shortest hidden seam!
-                base_verts = set(loops[0])
-                for other_loop in loops[1:]:
-                    path = _shortest_edge_path(base_verts, set(other_loop), int_edges, rot3, obj_center)
-                    for e in path:
-                        e.seam = True
-                        made_cut = True
-                    base_verts.update(other_loop)
+                for edge in _boundary_paths(loops, int_edges, lambda e: _seam_cost(e, rot3, obj_center)):
+                    edge.seam = True
+                    made_cut = True
             elif chi < 1:
                 # Higher genus with 1 boundary loop: split along the plane orthogonal to maximum normal variance
                 fset = set(comp)
@@ -494,7 +524,7 @@ def _close_internal_seam_darts(bm, rot3, obj_center: np.ndarray, *, max_passes: 
                 tip_verts = {v for v in dart_deg if v not in ext_bdy_verts}
             if not tip_verts or not ext_bdy_verts:
                 continue
-            path = _shortest_edge_path(tip_verts, ext_bdy_verts, int_edges, rot3, obj_center)
+            path = _boundary_paths([tip_verts, ext_bdy_verts], int_edges, lambda e: _seam_cost(e, rot3, obj_center))
             if path:
                 for e in path:
                     e.seam = True

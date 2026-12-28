@@ -17,37 +17,94 @@
 float av_roughness, av_metallic, av_clear;
 
 struct Solid {
+    float roughness, metallic, occlusion;
     float3 albedo, glow, normal, to_eye, at; // directions and place in Unity's world
 };
 #ifdef AV_CLEAR
 // What comes through a clear body from the scene behind it.
-float3 through(Lens l, Carried i, float3 normal, float3 to_eye, float3 stain) {
+float3 through(Lens l, Carried i, float3 normal, float3 to_eye, float3 stain, float roughness) {
     float facing = abs(dot(normal, to_eye));
     // The way through a body is longest in its middle.
     float3 kept = pow(max(stain, 0.001), AV_ON(av_curved) ? 0.4 + 1.6 * facing : 1.0);
-    float3 seen = behind(clip_of(i.spot), i.clip_at.xy, float2(dot(l.right, normal), dot(l.up, normal)), facing, av_roughness, dot(l.back, l.eye - i.spot));
-    return seen * kept * (1.0 - (0.04 + 0.96 * pow(saturate(1.0 - facing), 5.0)) * (1.0 - av_roughness));
+    float3 seen = behind(clip_of(i.spot), i.clip_at.xy, float2(dot(l.right, normal), dot(l.up, normal)), facing, roughness, dot(l.back, l.eye - i.spot));
+    return seen * kept * (1.0 - (0.04 + 0.96 * pow(saturate(1.0 - facing), 5.0)) * (1.0 - roughness));
 }
 #endif
+Texture2D av_metal_rough;
+float4 av_metal_rough_u, av_metal_rough_v;
+Texture2D av_detail_normal;
+float4 av_detail_normal_u, av_detail_normal_v;
+Texture2D av_occlusion;
+float4 av_occlusion_u, av_occlusion_v;
+float2 material_uv(float2 warped, float life, float4 row_u, float4 row_v) {
+    float3 base = float3(warped.x, 1.0 - warped.y, 1.0);
+    float2 cell = float2(dot(base, row_u.xyz), dot(base, row_v.xyz));
+    if (av_mapping > 0.0) {
+        cell.y = 1.0 - cell.y;
+        cell = av_mapped(cell, lut(AV_INT(av_lut_base), 2, life), lut(AV_INT(av_lut_base), 3, life).x);
+        cell.y = 1.0 - cell.y;
+    }
+    return cell;
+}
+float2 wrapped_cell(float2 cell, float4 row_v) {
+    return row_v.w > 0.0 ? frac(cell) : saturate(cell);
+}
+float2 material_factors(float2 warped, float life) {
+    if (av_metal_rough_u.w == 0.0) return 1.0;
+    float2 cell = material_uv(warped, life, av_metal_rough_u, av_metal_rough_v);
+    return av_metal_rough.SampleGrad(sampler_av_mask, wrapped_cell(cell, av_metal_rough_v), ddx(cell), ddy(cell)).gb;
+}
+float surface_occlusion(float2 warped, float life) {
+    if (av_occlusion_u.w == 0.0) return 1.0;
+    float2 cell = material_uv(warped, life, av_occlusion_u, av_occlusion_v);
+    return lerp(1.0, av_occlusion.SampleGrad(sampler_av_mask, wrapped_cell(cell, av_occlusion_v), ddx(cell), ddy(cell)).r, av_occlusion_u.w);
+}
+float3 surface_normal(float3 n, float3 at, float2 warped, float life) {
+    float gain = av_detail_normal_u.w;
+    if (gain == 0.0) return n;
+    float2 cell = material_uv(warped, life, av_detail_normal_u, av_detail_normal_v);
+    float2 dx = ddx(cell), dy = ddy(cell);
+    float3 px = ddx(at), py = ddy(at);
+    float3 delta = av_detail_normal.SampleGrad(sampler_av_mask, wrapped_cell(cell, av_detail_normal_v), dx, dy).rgb * 2.0 - 1.0;
+    // Derive the tangent and handedness from the deformed surface, before wrapping at seams.
+    // glTF's +Y tangent points towards decreasing V. Project onto the bumped normal plane.
+    float3 t = px * dy.y - py * dx.y, b = px * dy.x - py * dx.x;
+    t -= n * dot(n, t);
+    float3 other = cross(n, t);
+    float area = sign(dx.x * dy.y - dx.y * dy.x), sense = sign(dot(other, b));
+    float sq = dot(t, t);
+    if (sq <= 0.0 || area == 0.0 || sense == 0.0) return n;
+    float3 result = n * delta.z + (t * delta.x + other * (sense * delta.y)) * (area * gain * rsqrt(sq));
+    return dot(result, result) > 0.0 ? normalize(result) : n;
+}
 // Drops the pixels that are not there and tells how the others look.
 Solid solid(Carried i, bool front) {
     Lens l = lens_now();
-    float3 p = pattern(i.uv_soft.xy, i.shown.x, i.shown.y, i.shown.w);
+    float3 pigment;
+    float2 warped;
+    float3 p = sample_warped(i.uv_soft.xy, i.shown.x, i.shown.y, i.shown.w, pigment, warped);
+    float2 factors = material_factors(warped, i.shown.x);
     float4 state = lut(AV_INT(av_lut_base), 1, i.shown.x);
-    float there = smoothstep(0.25, 0.5, p.z) * p.y * state.y * i.shown.z;
-    if (there < 0.004 + 0.992 * frac(52.9829 * frac(dot(i.clip_at.xy, float2(0.06711056, 0.00583715))))) {
-        discard;
-    }
+    float there = (AV_ON(av_rgba) ? p.z : smoothstep(0.25, 0.5, p.z)) * p.y * state.y * i.shown.z;
     float3 to_eye = to_viewer(l, i.spot);
     float3 normal = normalize(i.normal);
     // Bodies know their inside from their outside; what is laid out anew every frame shows the side that is seen.
     bool body = !AV_ON(av_strips) && AV_INT(av_facing) == 0;
     normal *= (body ? front : dot(normal, to_eye) >= 0.0) ? 1.0 : -1.0;
-    normal = bumped(normal, i, p.x);
+    float4 finish = material_response(p.x, pigment);
+    finish.yz *= factors;
+    normal = surface_normal(bumped(normal, i, finish.x), i.spot, warped, i.shown.x);
+    float ao = surface_occlusion(warped, i.shown.x);
+    if (there < 0.004 + 0.992 * frac(52.9829 * frac(dot(i.clip_at.xy, float2(0.06711056, 0.00583715))))) {
+        discard;
+    }
     float away = 1.0 - abs(dot(normal, to_eye));
     Solid o;
-    o.albedo = paint(p.x * p.y, i.shown.x, i.shown.y);
-    o.glow = o.albedo * (state.x + av_rim * away * away * away) * av_intensity;
+    o.roughness = av_roughness * finish.y;
+    o.metallic = av_metallic * finish.z;
+    o.occlusion = ao;
+    o.albedo = pigment * paint(p.x * p.y, i.shown.x, i.shown.y, i.uv_soft.x, away);
+    o.glow = o.albedo * (state.x * finish.w + av_rim * away * away * away) * av_intensity;
 #if defined(AV_CLEAR) && defined(AV_SHADOW)
     // Light comes through a clear body, so only some of its shadow is there.
     uint2 fine = (uint2)i.clip_at.xy & 1;
@@ -60,7 +117,7 @@ Solid solid(Carried i, bool front) {
     if (!AV_ON(av_has_picture)) {
         discard;
     }
-    o.glow += av_clear * through(l, i, normal, to_eye, o.albedo);
+    o.glow += av_clear * through(l, i, normal, to_eye, o.albedo, o.roughness);
     o.albedo *= 1.0 - av_clear;
 #endif
 #ifdef UNITY_COLORSPACE_GAMMA
@@ -126,10 +183,10 @@ float4 frag(Carried i, bool front : SV_IsFrontFace) : SV_Target {
     at.shadowMask = half4(1.0, 1.0, 1.0, 1.0);
     SurfaceData made = (SurfaceData)0;
     made.albedo = s.albedo;
-    made.metallic = av_metallic;
-    made.smoothness = 1.0 - av_roughness;
+    made.metallic = s.metallic;
+    made.smoothness = 1.0 - s.roughness;
     made.normalTS = half3(0.0, 0.0, 1.0);
-    made.occlusion = 1.0;
+    made.occlusion = s.occlusion;
     made.emission = s.glow;
     made.alpha = 1.0;
     return float4(UniversalFragmentPBR(at, made).rgb, 1.0);
@@ -210,9 +267,9 @@ float4 frag(Shaded d, bool front : SV_IsFrontFace) : SV_Target {
     SurfaceOutputStandard made = (SurfaceOutputStandard)0;
     made.Albedo = s.albedo;
     made.Normal = s.normal;
-    made.Metallic = av_metallic;
-    made.Smoothness = 1.0 - av_roughness;
-    made.Occlusion = 1.0;
+    made.Metallic = s.metallic;
+    made.Smoothness = 1.0 - s.roughness;
+    made.Occlusion = s.occlusion;
     made.Alpha = 1.0;
     UNITY_LIGHT_ATTENUATION(reaches, d, s.at)
     UnityGI gi;

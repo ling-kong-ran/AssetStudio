@@ -8,7 +8,7 @@ import re
 from typing import Any, Mapping
 
 from ...i18n import tr
-from .. import gates, registry
+from .. import gates
 from ..package import made, types as t, values as v
 from ..types import ChildSpec
 from .base import Fixed, Group, Needs, Refers, Said, Setting, Step, StepKind, Worked, Written
@@ -161,10 +161,7 @@ def _child(step: Step, key: str, part: Part, words: dict[str, Any]) -> ChildSpec
     spec: ChildSpec = {"key": _child_key(step.id, key), "title": title, "required": step.settings["failed"] == "stop", "asks": step.settings["asks"]}
     if part["graph"]:
         return {**spec, "graph": part["graph"], "input": {"input": given}}
-    workflow = registry.get(part["workflow"])
-    prepare = workflow.prepare
-    ready = step.ctx.kept(f"{gates.task_id()}:{key}", lambda: prepare(step.ctx.store, given)) if prepare else given
-    return {**spec, "workflow": workflow.id, "graph": workflow.main, "input": ready}
+    return gates.other_workflow(step.ctx, spec, part["workflow"], given)
 
 
 def _entries(step: str, result: Any) -> dict[str, str]:

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Annotated, Any, Callable, Iterator
 
 from fastapi import APIRouter, Body, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from .. import ai, projects, provider_login
 from ..i18n import tr
@@ -394,7 +394,16 @@ def create_router(store) -> APIRouter:
     def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = Query(50, ge=1, le=200)):
         project = projects.resolve_read_project(store)
         runs = records.runs(project=project, domain=domain, workflow=workflow, limit=limit, open_first=True)
-        return {"runs": [runtime.summary(run) for run in runs]}
+        summaries = []
+        for run in runs:
+            entry = runtime.summary(run)
+            # Older composers shortened the title but kept the request. Only the local list
+            # needs the rest of that text. Never expose arbitrary form inputs or change a saved title.
+            prompt = (run.get("input") or {}).get("prompt") if not entry["paid"] else None
+            if isinstance(prompt, str) and entry["title"] and prompt != entry["title"] and prompt.startswith(entry["title"]):
+                entry["requestText"] = prompt
+            summaries.append(entry)
+        return {"runs": summaries}
 
     @router.post("/runs")
     def start_run(body: JsonBody):
@@ -457,6 +466,35 @@ def create_router(store) -> APIRouter:
         runtime.rollback(run_id, node_id=body.nodeId, checkpoint_id=body.checkpointId,
                          said=body.said.model_dump() if body.said else None)
         return detail(run_id)
+
+    @router.get("/runs/{run_id}/timing")
+    def run_timing(run_id: str):
+        return runtime.timing(run_id)
+
+    @router.get("/runs/{run_id}/screenings")
+    def run_screenings(run_id: str):
+        return runtime.screenings(run_id)
+
+    @router.get("/runs/{run_id}/vfx/{interrupt_id}")
+    def review_effect(run_id: str, interrupt_id: str, together: bool = False):
+        """Resolve only the effect shown by this pending request. The client supplies no file or layer names."""
+        from .vfx_steps import steps
+
+        run = runtime._need(run_id)
+        record = records.interrupt(interrupt_id)
+        if (run["workflow_id"] != "vfx.standard" or not record or record["run_id"] != run_id
+                or record["status"] != "pending" or record["payload"]["kind"] != "viewport_review"):
+            raise Problem(404, tr("找不到这个文件"), code="WORKFLOW_FILE_NOT_FOUND")
+        data = record["payload"]["data"]
+        if not isinstance(data.get("file"), str) or not data.get("effect"):
+            raise Problem(404, tr("找不到这个文件"), code="WORKFLOW_FILE_NOT_FOUND")
+        path = resolve_run_file(svc, run, data["file"])
+        state = run["input"] if run["graph"] == "component" else {}
+        if together and state.get("renderParts"):
+            for ref in state["renderParts"]["sources"].values():
+                resolve_run_file(svc, run, ref["file"])
+        result = steps.stage_bytes(state, path, together, expected=data.get("fileSha256"))
+        return Response(result, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
     @router.get("/runs/{run_id}/outputs")
     def run_outputs(run_id: str, nodes: str = ""):

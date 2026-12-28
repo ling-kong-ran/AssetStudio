@@ -18,7 +18,7 @@ void vertex() {
 		read_strip(id, MODEL_MATRIX, INV_VIEW_MATRIX, flat_lens, vec3(UV2.x, UV.y, UV.x), point, normal, state, pictures);
 		at_uv = vec2(UV.x, pictures);
 	} else {
-		read_instance(id, MODEL_MATRIX, VIEW_MATRIX, INV_VIEW_MATRIX, flat_lens, VERTEX, NORMAL, UV, point, normal, state, softness);
+		read_instance(id, VERTEX_ID, MODEL_MATRIX, VIEW_MATRIX, INV_VIEW_MATRIX, flat_lens, VERTEX, NORMAL, UV, point, normal, state, softness);
 		at_uv = UV;
 	}
 	shown = state;

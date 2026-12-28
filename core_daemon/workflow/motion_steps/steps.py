@@ -40,14 +40,6 @@ REPAIRABLE = frozenset({"SKIRT_ARM_WEIGHT_BLEED"})
 CLEAN_FIXABLE = frozenset({"FOOT_SKATING", "GROUND_PENETRATION", "ANGULAR_VELOCITY_SPIKE"})
 # What a retarget answers, and the option that has to be on for it.
 RETARGET_FIXABLE = {"WEAPON_TORSO_CLIP": "antiClip", "FOOT_SKATING": "groundFeet", "GROUND_PENETRATION": "groundFeet"}
-RETARGET_KEYS = (
-    "alignRestPose", "groundFeet", "loopBlendFrames", "boneMap", "rigProfile",
-    "socketConstraints", "leftHandPose", "rightHandPose", "antiClip",
-)
-RETARGET_DEFAULTS: dict[str, Any] = {
-    "alignRestPose": True, "groundFeet": True, "loopBlendFrames": 0, "boneMap": None, "leftHandPose": None,
-    "rightHandPose": None, "antiClip": True,
-}
 
 
 def _ctx() -> Any:
@@ -79,9 +71,17 @@ def _asset(record: dict[str, Any], how: str) -> dict[str, Any]:
 # ---------------------------------------------------------------- retarget
 
 
+def checked_retarget(options: Any) -> dict[str, Any]:
+    """Validate both the original request and changes given during review."""
+    try:
+        return production.MotionRetargetOptions.model_validate(options).model_dump(exclude_unset=True)
+    except ValidationError as exc:
+        raise Problem(422, tr("重定向参数无效：{problem}", problem=str(exc)), code="WORKFLOW_BAD_INPUT") from exc
+
+
 def retarget_options(state: dict[str, Any]) -> dict[str, Any]:
     """The request body of /production/motion/retarget: the input's options with the rework overrides on top."""
-    return {**RETARGET_DEFAULTS, **(state["deliver"].get("retarget") or {}), **(state.get("retargetOverrides") or {})}
+    return {**production.MotionRetargetOptions().model_dump(), **(state["deliver"].get("retarget") or {}), **(state.get("retargetOverrides") or {})}
 
 
 def retarget(state: dict[str, Any]) -> dict[str, Any]:
@@ -96,36 +96,8 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
     ctx.check_cancelled()
 
     def make() -> dict[str, Any]:
-        model_meta = store.asset(model_id)
-        motion_meta = store.asset(motion["assetId"])
-        with store.open_asset_path(motion["assetId"]) as motion_path, store.open_asset_path(model_id) as model_path:
-            motion_sha, model_sha = file_digest(motion_path), file_digest(model_path)
-            try:
-                data = production.retarget_motion_bytes(
-                    store, motion["assetId"], model_id, motion_path, model_path, options)
-            except Problem:
-                raise
-            except Exception as exc:
-                raise ProductionError(tr("动作重定向失败，请确认目标模型包含兼容骨骼"), str(exc)) from exc
-        model_stem = Path(str(model_meta.get("name") or "model")).stem
-        motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
-        record = _saved(
-            store, data, parent_id=model_id, name=input_checks.sanitize_name(
-                f"{model_stem}_{motion_stem}", "retargeted_motion"),
-            operation={
-                "kind": "motion_retarget", "parentId": model_id, "motionId": motion["assetId"], "modelId": model_id,
-                "motionSha256": motion_sha, "modelSha256": model_sha, "alignRestPose": options["alignRestPose"],
-                "groundFeet": options["groundFeet"], "loopBlendFrames": max(0, int(options["loopBlendFrames"])),
-                **motion_doc.inherited_loop(store, motion["assetId"], int(options["loopBlendFrames"])),
-            },
-            origin_presets=store.combined_origin_presets(motion["assetId"], model_id) or None,
-            skeleton_standard=model_meta.get("skeletonStandard"),
-            motion_category=motion_meta.get("motionCategory"),
-        )
-        motion_doc.copy_rig_profile(store, model_id, record["id"])
-        store.update_asset_meta(record["id"], category="character_anim", tags=["IK动作"])
-        record["category"] = "character_anim"
-        return record
+        body = production.MotionRetargetRequest(modelId=model_id, **options)
+        return production.retarget_motion_asset(store, motion["assetId"], body)
 
     record = ctx.kept(f"retarget:{attempt}:{_inputs(motion['assetId'], model_id, options)}", make)
     return {"rigged": {**_asset(record, "retarget"), "retargeted": True, "params": options}, "attempt": attempt + 1}
@@ -272,10 +244,8 @@ def _clean_fix(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise Problem(422, tr("返工方案必须是对象"), code="WORKFLOW_BAD_INPUT")
     fix: dict[str, Any] = {}
-    if raw.get("retarget"):
-        if not isinstance(raw["retarget"], dict) or set(raw["retarget"]) - set(RETARGET_KEYS):
-            raise Problem(422, tr("重定向参数无效"), code="WORKFLOW_BAD_INPUT")
-        fix["retarget"] = dict(raw["retarget"])
+    if "retarget" in raw and (options := checked_retarget(raw["retarget"])):
+        fix["retarget"] = options
     if raw.get("repair"):
         fix["repair"] = True
     if raw.get("clean"):

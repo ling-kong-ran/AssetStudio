@@ -15,7 +15,8 @@ import math
 import re
 from typing import Any
 
-from ..const import const
+from ..const import const, shown
+from ..workflow import dependencies
 from ..formats import (EASES, SpecError, check, check_fields, choice, curve, fail, fields_in_words, flag, gradient, group,
                        integer, keys_of, noting, number, options_in_words, points, real, ref, rows, span, text, track, variant,
                        vector, words)
@@ -34,7 +35,7 @@ def longest():
 
 # ------------------------------------------------------------------------------------------------ what a surface shows
 # A pattern is a picture of 512 pixels across (images.py): what would be finer than two of them is not taken.
-MASKS = {
+_PATTERNS = {
     "disc": dict(
         inner=number(0, 1, "radius fraction that is fully solid"),
         softness=number(0, 1, (
@@ -79,15 +80,96 @@ MASKS = {
         softness=number(0, 1, "falloff to both long edges"),
         ends=number(0, 1, "falloff to both ends"),
     ),
+    "axes": dict(
+        u=curve(0, 1, "brightness over U, across a ribbon, from sideA to sideB on edges"),
+        v=curve(0, 1, "brightness over V, along a ribbon. Multiplied by u at each pixel. The reveal runs along V"),
+    ),
     "full": dict(),
+    "valueNoise": dict(
+        grid=vector(1, None, 2, "periodic lattice counts along U and V. Spacing below two pixels aliases", whole=True),
+        seed=integer(0, None, "random stream for this lattice alone. Without a seed it follows design.seed", optional=True),
+    ),
+}
+_BAKE_UV = dict(
+    tiles=vector(None, None, 2, "repeats on U and V about the centre. Negative mirrors"),
+    rotation=number(None, None, "turn about the centre from U towards V", "deg"),
+    offset=vector(None, None, 2, "shift of the picture in repeats along U and V"),
+    wrap=choice(("repeat", "clip"), "repeat outside the tile or set those samples to zero"),
+)
+_SAMPLES = dict(
+    pixels=dict(
+        texture=ref("texture", "name of a texture of this design",
+                    "a still picture, baked to the 512 by 512 pattern grid. Same orientation as image on this layer"),
+        channel=choice(("value", "red", "green", "blue", "alpha"),
+                       "value: brightness of the stored RGB times alpha. Other choices: a single stored channel, 0..1, "
+                       "before lighting and tint, independent of the rgba flag. As base, the result supplies coverage and height. Reveal runs radially"),
+    ))
+_STAMP = variant({**_PATTERNS, **_SAMPLES}, called="STAMP", help="")
+_OPERAND = dict(
+    mask=_STAMP,
+    mapping=group(_BAKE_UV, "UV transform of this operand only", optional=True),
+    levels=curve(0, 1, "map the operand value 0..1 through this curve before use", optional=True),
+)
+
+
+def _along_path(use):
+    return dict(
+        path=points(2, 2, None, None, None, use + " Points [U,V] in the individual cell, V upwards. "
+                    "Consecutive points must differ to define a tangent. On the straight strip V runs from 0 to 1 "
+                    "by length along the path, U increases to the right looking from start to end."),
+        smooth=flag("true interpolates the points with a Catmull-Rom curve, false joins them by straight segments"),
+        width=curve(0, None, "full width normal to the path, in cell heights, by share of length. "
+                    "Must be positive to map a distance across the strip to U"),
+    )
+
+
+_APPLY = variant({
+    "blend": dict(
+        **_OPERAND,
+        mode=choice(("replace", "add", "subtract", "multiply", "screen", "min", "max", "difference"),
+                    "combine the current channel A with operand value B. screen is 1-(1-A)(1-B), difference is abs(A-B). Clamped to 0..1"),
+        opacity=number(0, 1, "interpolate from the input to the blended value. Omit for the blended value", optional=True),
+    ),
+    "displace": dict(
+        **_OPERAND,
+        distance=vector(None, None, 2, "image displacement along U and V in repeats, multiplied by operand value minus 0.5"),
+        wrap=_BAKE_UV["wrap"],
+    ),
+    "transform": _BAKE_UV,
+    "straighten": dict(**_along_path("Read along this path and lay the samples out as a straight strip over the tile."),
+                       wrap=_BAKE_UV["wrap"]),
+    "bend": _along_path("Lay a straight strip onto this path. Outside it writes zero. Ends are flat, joints round. "
+                         "Overlaps use the closest covering segment, the earliest along the path on a tie."),
+    "remap": dict(levels=curve(0, 1, "map the current channel 0..1 through this curve")),
+}, "operation on selected channels of the result so far", called="OPERATION")
+_BYPASS = flag("true omits this operation without removing its fields", optional=True)
+MASKS = {
+    **_PATTERNS,
+    "stack": dict(
+        base=_STAMP,
+        operations=rows(dict(
+            write=choice(("value", "reveal", "relief", "all"), (
+                "value: coverage and colorBy value. reveal: uncover order except where the path or body supplies it. "
+                "relief: surface displacement and erosion order. all: apply to each channel")),
+            apply=_APPLY,
+            bypass=_BYPASS,
+        ), None, "in list order, baked into the same texture before look.mapping, moving noise and lighting"),
+    ),
+    "albedo": dict(),
     "image": dict(
         texture=ref("texture", "name of a texture of this design", (
-            "a texture of this design, painted by an image model; brightness times alpha is the pattern. The other types are bare geometry. Whoever "
+            "a texture of this design, painted by an image model, baked or imported. Its rgba setting determines what the channels mean. Whoever "
             "paints it is told what kind of layer "
             "it is for and how it lies on that: a sprite and a surface show the square as it is, a streak flies towards its upper border, a ribbon, a "
             "solid and a body are covered from border to border")),
-        grid=vector(1, 512, 2, "columns and rows of a flipbook, [1, 1] is a single picture. All of them share one picture of at most 1024 pixels across", whole=True),
+        grid=vector(1, None, 2, "columns and rows of a flipbook, [1, 1] is a single picture. Sampling within one cell takes at least two pixels on each axis", whole=True),
         cycles=number(0, None, "how often the flipbook plays over the life"),
+        operations=rows(dict(
+            write=choice(("red", "green", "blue", "alpha", "rgb", "all"),
+                         "straight stored channel(s). rgb changes colour, all also includes opacity"),
+            apply=_APPLY, bypass=_BYPASS,
+        ), None, "in order within each frame after laying the picture on the layer, before brightness or linear colour conversion. "
+                 "The image keeps its sampling resolution. Each operand has the 512 by 512 pattern grid", optional=True),
     ),
 }
 # The place of a reference that a texture is painted after. Which references there are is known to vfx/cutout.py.
@@ -99,22 +181,35 @@ REFERENCE = dict(
     flat=flag("true: what is seen there lies on the ground and is straightened to how it looks from above, which only a video with a `view` allows"),
 )
 TEXTURE = dict(
-    prompt=text(None, "what the picture shows, white on black, and how it lies in the square: how much of it is filled, what reaches the borders and what stays clear of them. Nobody else decides that"),
+    textureId=text(None, "id returned by a texture tool, for a picture already made. Mutually exclusive with reference", optional=True),
+    prompt=text(None, "what the picture shows and how it lies in the square"),
+    rgba=flag("true keeps the picture's sRGB colours and multiplies them by look.color in linear space. Alpha alone drives coverage, relief and erosion. Otherwise the picture is a brightness mask: brightness times alpha drives those quantities and look.color supplies all colour", optional=True),
     reference=group(REFERENCE, "the place of a reference that shows this pattern: it is cut out, and the pattern is painted after it",
                     optional=True),
 )
-MASK = variant(MASKS, called="MASK", help="outline and structure, a square picture whose centre is the layer's centre")
+MASK = variant(MASKS, called="MASK", help="outline and structure. albedo uses the assigned glTF baseColorFactor, baseColorTexture (TEXCOORD_0) and alpha mode per material on asset meshes or solid particles without a trail. Multiplied by look.color, uses look.mapping instead of file wrapping if provided. lit also reads metallicRoughnessTexture, normalTexture (tangent frame from the deformed surface and mapped UV, after bump) and occlusionTexture (indirect light) with their own transforms on TEXCOORD_0. Vertex colour and other texture channels do not transfer")
 NOISES = ("clouds", "cells", "streaks", "veins")
+RESPONSE_CHANNELS = ("value", "luminance", "red", "green", "blue")
 LOOK = dict(
-    blend=choice(("add", "mix", "lit", "refract"), "add emits light, mix covers what is behind it and shows its colours in its own `glow` alone, whatever light there is, lit is a surface with a side towards the light and one away from it, refract bends the picture behind it, and a `glow` of 1 moves it by up to a tenth of a metre"),
+    blend=choice(("add", "mix", "lit", "refract"), "add adds light and mix covers previously drawn colour. Both use their own glow, in layer order without writing depth. Even opaque mix does not hide later layers. lit responds to scene light and with clear omitted or zero it writes surface depth, hiding geometry farther from the camera. refract bends the picture behind it by up to a tenth of a metre at glow 1"),
     color=gradient("colours from 0 to 1"),
-    colorBy=choice(("life", "value", "along"), "what runs through the colours: age, brightness of the pattern, or distance along the shape"),
+    colorBy=choice(("life", "value", "along", "across", "grazing"), (
+        "gradient coordinate: life is age, value is pattern brightness, along is distance along the shape, "
+        "across is original U (across a ribbon, around a sweep, rest X on a model), "
+        "grazing is 1 - abs(dot(normal, view)), 0 face-on and 1 edge-on. Lit uses the shaded normal. "
+        "refract displaces the scene without tinting it")),
     glow=curve(0, 60, "brightness of its own, 1 is a white sheet of paper; without it add and refract are nothing and mix is black, lit is seen by the light of the scene as well; more burns out towards white but does not spread, a halo needs a layer of its own. Beyond 60 the steps show in which a picture keeps the faint parts of a pattern"),
     opacity=curve(0, 1, "opacity"),
     mask=MASK,
+    mapping=group(dict(
+        tiles=track(None, None, 2, "repetitions of the main pattern along U and V over life, about the centre. Negative reverses an axis"),
+        offset=track(None, None, 2, "displacement of the main pattern over life in repeats. Positive follows U and V, across and along a ribbon"),
+        rotation=track(None, None, 1, "turn of the pattern about its centre over life, positive from U towards V", "deg"),
+        wrap=choice(("repeat", "clip"), "repeat on both axes or hide outside the transformed picture"),
+    ), "move the mask and its height independently of geometry, noise and reveal. Each flipbook frame has its own UV rectangle", optional=True),
     noise=group(dict(
         type=choice(NOISES, "pattern"),
-        scale=vector(0.001, None, 2, "repeats across and along"),
+        scale=track(0.001, None, 2, "noise repetitions across and along, fixed or varying over life. Positive values keep the warp wavelength finite"),
         flow=vector(None, None, 2, "scroll speed across and along", "repeats/s"),
         amount=number(0, 1, "how strongly it modulates the mask"),
         warp=number(0, None, "how far it bends the mask: 1 moves places of it by up to half its size"),
@@ -123,15 +218,22 @@ LOOK = dict(
     reveal=curve(0, 1, "share uncovered, from the centre outward or from the first end", optional=True),
     edge=number(0.005, None, "softness of the eroded and uncovered border, required with either: the share of `erode` or `reveal` in which a place goes from whole to gone. The order in which places go is kept in 256 steps, which would show below 0.005", optional=True),
     rim=number(0, 60, "extra glow where a surface turns away from the camera, counted and ended like `glow`", optional=True),
-    roughness=number(0, 1, "required with lit, unused otherwise: 0 mirrors sharply, 1 is dull", optional=True),
-    metallic=number(0, 1, "required with lit, unused otherwise", optional=True),
+    roughness=number(0, 1, "required with lit unless mask is albedo. Omit with albedo to use the file factor times the green channel of metallicRoughnessTexture if present. A number replaces both. 0 mirrors sharply, 1 is dull", optional=True),
+    metallic=number(0, 1, "required with lit unless mask is albedo. Omit with albedo to use the file factor times the blue channel of metallicRoughnessTexture if present. A number replaces both", optional=True),
     clear=number(0, 1, "with lit: share of the light from behind that comes through the body, 0 none, 1 all of it. It is bent by the shape of the body and takes on `color` on its way", optional=True),
-    bump=number(None, None, "with lit: how far the brightest of the pattern seems to stand out of the surface, negative lies deep. Highlights and what comes through follow its slopes, the outline stays", "m", optional=True),
+    bump=number(None, None, "with lit: apparent height at pattern value 1 (opacity on RGBA), or at response.height 1. Negative inverts the relief. Changes light and refraction, not the outline", "m", optional=True),
+    response=group(dict(
+        channel=choice(RESPONSE_CHANNELS, "value reads pattern strength including noise. Luminance and RGB read the linear colour texture before tint and require an RGBA image or albedo mask"),
+        height=curve(0, 1, "local height multiplied by bump, which must be nonzero. Does not change geometry or opacity", optional=True),
+        roughness=curve(0, 1, "local multiplier of roughness", optional=True),
+        metallic=curve(0, 1, "local multiplier of metallic", optional=True),
+        glow=curve(0, 1, "local multiplier of glow, independent of rim", optional=True),
+    ), "lit surface. Supply one or more curves indexed by the sampled channel (0 to 1) rather than age", optional=True),
 )
 
 # ------------------------------------------------------------------------------------------------ shapes
 # As many points, sides and facets as wanted: what they take in memory is asked where they are built (compile.py, `shape`).
-GEOMETRY = {
+STATIC_GEOMETRY = {
     "chunk": dict(
         detail=integer(0, None, "facet subdivision: 20 facets at 0, four times as many with each step"),
         rough=number(0, 1, "irregularity of the outline"),
@@ -150,20 +252,41 @@ GEOMETRY = {
         width=curve(0, None, "diameter along the path", "m"),
         sides=integer(3, None, "segments around"),
     ),
+    "sweep": dict(
+        path=points(3, 2, None, None, None, "centre line in local space, a curve through these distinct successive points", "m"),
+        profile=points(2, 2, None, None, None, "cross-section in the plane perpendicular to the path. Each [x,y] is multiplied by width and height respectively"),
+        closed=flag("connect last profile point to first. At least three distinct points enclose a section. The two ends of the path are open"),
+        width=curve(0, None, "metres per unit of profile x along the path from 0 to 1", "m"),
+        height=curve(0, None, "metres per unit of profile y along the path from 0 to 1", "m"),
+        roll=curve(None, None, "turn of the section about the tangent along the path, positive from x towards y. The frame follows the bend", "deg"),
+    ),
     "plate": dict(
         outline=points(2, 3, None, None, None, "x, y corner points of the flat outline in order, of any shape whose sides do not cross: only then it has an inside", "m"),
         thickness=number(0.001, None, "thickness at the middle", "m"),
         bevel=number(0, 1, "0 flat plate, 1 sharp all the way from the middle"),
     ),
     "asset": dict(
-        asset=text(None, "id of a model in the library"),
-        size=number(0.001, None, "longest side", "m"),
+        asset=text(None, "exact id of a library model or a mesh embedded in this design. The file pose is used for registration. Its material base colours transfer with mask type albedo. Specify exactly one of size and fileScale"),
+        size=number(0, None, "centre the model and fit its longest side to this positive length", "m", optional=True),
+        fileScale=number(0, None, "positive multiplier on file coordinates in metres, keeping the file origin and relative offsets", optional=True),
+        projection=choice(("cylindrical",), "replace the model's UVs by angle around Y and height. Required if any part has no TEXCOORD_0", optional=True),
     ),
 }
+GEOMETRY = {**STATIC_GEOMETRY, "asset": dict(
+    STATIC_GEOMETRY["asset"],
+    pose=curve(0, None, "shape over layer or particle life. 0 is the file pose. 1, 2, ... are the glTF morph targets in file order; fractions interpolate positions and normals. Same target index on all parts with morph targets (equal count required), other parts stay fixed. UVs, origin and scale are those of the file pose. Only mesh layers and solid particles, not design.bodies", optional=True),
+)}
 SHAPE = variant(GEOMETRY, called="SHAPE", help="solid shape")
 BODY_NAME = "name of design.bodies"
 OFF_SURFACE = number(None, None, "distance from the surface of the model, along its normals; negative lies inside", "m")
 PATHS = {
+    "edges": dict(
+        sections=rows(dict(
+            sideA=track(None, None, 3, "position on the first edge in layer space over the layer's life", "m"),
+            sideB=track(None, None, 3, "position on the second edge in layer space over the layer's life", "m"),
+        ), None, "successive lines across the surface. At least two to span an area. The picture runs along the sections, its upper border on sideB", least=2),
+        smooth=flag("true joins successive positions along each edge by a Catmull-Rom curve, false by straight segments. The tracks control motion in time"),
+    ),
     "points": dict(
         points=points(3, 2, None, None, None, "points the ribbon passes through", "m"),
         smooth=flag("curved between the points"),
@@ -227,7 +350,8 @@ SOURCE = group(dict(
     layer=ref("layer", LAYER_ID, "particle layer in this phase"),
     on=choice(("land", "death"), "first plane contact or end of each source particle"),
 ), "one emission per event, in a loop again with every turn; position relative to event. No follow, repeat or attached. "
-   "For whole bodies start is delay from event, no marker. Particle release times count from event.", optional=True)
+   "The delay from each event is start, plus the marker frame if set (particles only). "
+   "Particle release and position, rotation and scale tracks restart after this delay.", optional=True)
 KINDS = {
     "particles": dict(
         count=integer(1, None, "particles released in total, by each copy of `repeat`, or per source event when `source` is set"),
@@ -290,13 +414,13 @@ KINDS = {
         look=group(LOOK, "appearance"),
     ),
     "ribbon": dict(
-        path=variant(PATHS, "centre line; wake is the way this layer has just come, by its own tracks and by the game moving the effect, and ends where the layer is now"),
+        path=variant(PATHS, "centre line or two independently animated edges. edges supplies the width and direction itself: facing flat, no width or heldBy. wake ends where the layer is now and follows its motion and the game moving it"),
         heldBy=ref("held", "list of 1..2 names of design.points", most=2, optional=True, help=(
             "design.points that hold the ribbon. A wake held by one point is the way that point has come, held by two it is the surface "
-            "the line between them has swept. Any other path needs two: its first and last point are carried to them and the rest keeps "
+            "the line between them has swept. edges cannot be held. Holding another path needs two: its first and last point are carried to them and the rest keeps "
             "its shape between them. `position` is then an offset from the points; for a path other than wake its x lies across the line, "
             "y up and z along it, `rotation` may only roll it around the line, and ring or scatter copies stand around the line")),
-        width=curve(0, None, "width along the ribbon, from the start of its path at 0 to its end at 1; of a wake 0 is the oldest place and 1 where it is now. Required except for a wake held by two points, whose width is their distance", "m", optional=True),
+        width=curve(0, None, "width along the ribbon, from the start of its path at 0 to its end at 1. Required except for edges and a wake held by two points, whose width is the distance between the sides. For a wake 0 is the oldest place and 1 where it is now", "m", optional=True),
         tile=number(0.001, None, "length of ribbon one picture covers before it repeats; without it one picture is stretched over the whole ribbon. Not for a wake without heldBy: a player knows how far one of the design.points has come, and not how far the effect has", "m", optional=True),
         facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path, or for a wake stands along the layer's own X axis; flat for a wake held by one point lies level, and one held by two is always flat"),
         look=group(LOOK, "appearance. The pattern runs along the ribbon, and so does `colorBy` along, from the same start. A texture lies on it unrolled: its left border "
@@ -373,6 +497,13 @@ COMMON = dict(
     rotation=track(None, None, 3, "pitch, yaw, roll", "deg", optional=True),
     scale=track(0, None, 1, "uniform scale", optional=True),
     follow=ref("layer", LAYER_ID, "moves along with this layer, on top of its own position", optional=True),
+    pin=group(dict(
+        asset=text(None, "exact asset id of the mesh layer named by follow"),
+        vertex=integer(0, None, "vertex index in the full embedded mesh, from zero, before material splitting"),
+        copy=integer(0, None, "copy index from zero, required only if the followed layer has repeat", optional=True),
+    ), "follow this vertex including the layer's translation, rotation, scale, stretch and shape.pose. position is added in effect axes. "
+       "The first and last pose extend before and after the mesh's lifetime. Event-driven instances have no persistent copy index. "
+       "vfx prototype probes report vertex indices and positions", optional=True),
     repeat=group(dict(
         count=integer(2, None, "copies"),
         layout=choice(("ring", "line", "scatter"), "arrangement"),
@@ -404,7 +535,7 @@ POINT = dict(
 )
 # A model outside the effect, whose surface layers lie on or leave. The game gives and moves it; the preview uses what is written here.
 BODY = dict(
-    shape=variant(GEOMETRY, "what stands there in the preview. In the game it is any model", called="SHAPE", more={"figure": dict(
+    shape=variant(STATIC_GEOMETRY, "what stands there in the preview. In the game it is any model", called="SHAPE", more={"figure": dict(
         height=number(0.001, None, "of an upright person, with the feet on the place of the body", "m"))}),
     **{key: POINT[key] for key in ("phase", "start", "length", "position")},
     turn={**POINT["turn"], "help": "it stands at the end of an arm that turns about `position`, and turns with the arm; an `arm` of [0, 0, 0] turns it on its place"},
@@ -417,6 +548,29 @@ DESIGN = dict(
 
 
 # ------------------------------------------------------------------------------------------------ validation
+def texture_inputs(mask):
+    """Explicit references, including disabled operations: turning them back on must still use the same source."""
+    if not isinstance(mask, dict):
+        return
+    if mask.get("type") == "image":
+        yield mask
+    if mask.get("type") == "stack":
+        base = mask.get("base")
+        if isinstance(base, dict) and base.get("type") == "pixels":
+            yield base
+    if mask.get("type") in ("image", "stack"):
+        for row in mask.get("operations") or ():
+            apply = row.get("apply")
+            if isinstance(apply, dict) and apply.get("type") in ("blend", "displace"):
+                source = apply.get("mask")
+                if isinstance(source, dict) and source.get("type") == "pixels":
+                    yield source
+
+
+def texture_names(layer):
+    return {source["texture"] for source in texture_inputs((layer.get("look") or {}).get("mask"))}
+
+
 def _layer_ref(value, spec, path, ctx):
     if value not in ctx["layers"]:
         fail(path, f"没有图层 {value}")
@@ -461,7 +615,7 @@ def problems(graph: Any) -> list[SpecError]:
 def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
     """Return the graph when it follows the contract, else raise SpecError with the place that does not.
     With `found` every field is looked at and its problems are added there."""
-    keys_of(graph, ("version", "design", "layers", "textures"), ("version", "design", "layers"), "graph")
+    keys_of(graph, ("version", "design", "layers", "textures", "meshes"), ("version", "design", "layers"), "graph")
     if graph["version"] != VERSION:
         fail("version", f"只支持版本 {VERSION}")
     design = graph["design"]
@@ -500,6 +654,8 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             _layer(layer, layers, fields, path, ctx, design)
     if len(found or ()) == before:
         _cycles(layers)
+        from . import meshes
+        meshes.check(graph)
     return graph
 
 
@@ -523,13 +679,41 @@ def _layer(layer, layers, fields, path, ctx, design):
             with noting(found):
                 check_shape(shape, f"{path}.{key}")
     look = layer.get("look") or {}
-    needed = [(k, "受光的图层（lit）") for k in ("roughness", "metallic") if look.get("blend") == "lit"]
+    mask = look.get("mask") or {}
+    for index, row in enumerate(mask.get("operations") or ()):
+        op = row["apply"]
+        if op["type"] in ("bend", "straighten"):
+            where = f"{path}.look.mask.operations[{index}].apply"
+            for j, (a, b) in enumerate(zip(op["path"], op["path"][1:]), 1):
+                if a == b:
+                    with noting(found):
+                        fail(f"{where}.path[{j}]", "相邻路径点重合，无法确定横向取样方向")
+            width = op["width"]
+            if width == 0 or isinstance(width, list) and any(k[1] == 0 for k in width):
+                with noting(found):
+                    fail(where + ".width", "宽度必须大于零才能将横向距离换算为 U 坐标")
+    if mask.get("type") == "image" and max(mask["grid"]) * 2 > const("size.effect_texture"):
+        fail(f"{path}.look.mask.grid", grid_limit())
+    if mask.get("type") == "albedo":
+        from . import albedo
+        source = albedo.shape_of(layer)
+        if not source or source["type"] != "asset" or layer.get("trail"):
+            fail(f"{path}.look.mask", "模型底色需要使用素材库网格的形体，或不带拖尾的实体粒子")
+    needed = [(k, "受光的图层（lit）") for k in ("roughness", "metallic") if look.get("blend") == "lit" and mask.get("type") != "albedo"]
     needed += [("edge", "用了 erode 或 reveal 的图层")] if look.get("erode") is not None or look.get("reveal") is not None else []
     if look.get("blend") != "lit":
-        for key in ("clear", "bump"):
+        for key in ("clear", "bump", "response"):
             if look.get(key):
                 with noting(found):
                     fail(f"{path}.look.{key}", "只有受光的图层（lit）有这一项")
+    elif (response := look.get("response")):
+        if not any(response.get(key) is not None for key in ("height", "roughness", "metallic", "glow")):
+            fail(f"{path}.look.response", "需要写明取样通道控制的曲线（height、roughness、metallic 或 glow）")
+        if response.get("height") is not None and not look.get("bump"):
+            fail(f"{path}.look.bump", "使用 response.height 时需要非零的凹凸高度")
+        rgba = mask["type"] == "image" and ctx["textures"][mask["texture"]].get("rgba")
+        if response["channel"] != "value" and not (rgba or mask["type"] == "albedo"):
+            fail(f"{path}.look.response.channel", "只有 RGBA 彩色贴图或模型底色（albedo）有颜色通道，其他图案可用 value")
     for key, who in needed:
         if look.get(key) is None:
             with noting(found):
@@ -551,6 +735,10 @@ def _layer(layer, layers, fields, path, ctx, design):
         _ribbon(layer, path)
 
 
+def grid_limit():
+    return f"每格至少要 2 像素，行和列最多各 {const('size.effect_texture') // 2} 格。可在「设置 → 运行限制」修改「{shown('size.effect_texture')}」"
+
+
 def _on_body(layer, layers, path):
     """Where a model of the game is, only the game knows: nothing can be worked out before that needs it."""
     if body_of(layer) is not None:
@@ -564,6 +752,21 @@ def _on_body(layer, layers, path):
 
 def check_shape(shape, path):
     """What the numbers of a shape need besides their bounds."""
+    if shape["type"] == "asset":
+        units = [key for key in ("size", "fileScale") if shape.get(key) is not None]
+        if len(units) != 1:
+            fail(path, "size（居中并指定最长边）与 fileScale（保留源文件原点并缩放）需要且只能填一项")
+        if shape[units[0]] <= 0:
+            fail(f"{path}.{units[0]}", "缩放后至少要有一条边大于 0，否则网格退化成一个点")
+    if shape["type"] == "sweep":
+        for field in ("path", "profile"):
+            line = shape[field]
+            if any(a == b for a, b in zip(line, line[1:])):
+                fail(f"{path}.{field}", "相邻点重合，无法计算这一段的方向")
+        if shape["closed"]:
+            section = shape["profile"]
+            if len(set(map(tuple, section))) < 3 or section[0] == section[-1]:
+                fail(f"{path}.profile", "闭合截面需要至少三个不同的点，末点自动接回起点，不要重复起点")
     if shape["type"] == "revolve":
         for i, (radius, _) in enumerate(shape["profile"]):
             if radius < 0:
@@ -607,6 +810,14 @@ def _simulated(layer, path):
 
 def _ribbon(layer, path):
     held, wake = layer.get("heldBy"), layer["path"]["type"] == "wake"
+    if layer["path"]["type"] == "edges":
+        if layer.get("width") is not None:
+            fail(f"{path}.width", "两条边的位置已经决定宽度，不能再写 width")
+        if layer["facing"] != "flat":
+            fail(f"{path}.facing", "两条边的位置已经决定朝向，facing 只能是 flat")
+        if held:
+            fail(f"{path}.heldBy", "两条边的轨迹已经决定各点的位置，不能再绑定外部点")
+        return
     between = wake and held is not None and len(held) == 2
     if between and layer.get("width") is not None:
         fail(f"{path}.width", "两个外部点扫过的面以两点的距离为宽度，不能再写 width")
@@ -723,6 +934,7 @@ def contract() -> str:
     kinds = "\n".join(
         f'kind "{name}"\n' + "\n".join(
             f"  look: LOOK  // {spec['help']}" if key == "look"
+            else f"  {key}{'?' if spec.get('optional') else ''}: SOURCE" if spec is SOURCE
             else f"  {key}{'?' if spec.get('optional') else ''}: {words(spec, 1)}" for key, spec in fields.items())
         for name, fields in KINDS.items())
     return f"""Values
@@ -734,9 +946,10 @@ vector2, vector3: a list of that many numbers. points2, points3: a list of such 
 gradient: [time, "#RRGGBB"] pairs.
 A field marked ? may be left out or null. Every other field is needed. Unknown fields are refused.
 All lengths are metres, +Y is up, the ground is y = 0, the effect sits at the origin. {FPS} frames are one second.
+One flipbook shares a texture of at most {const("size.effect_texture")} pixels per side in the player. Each cell needs two pixels along each axis for sampling.
 
 Design
-{{"version": {VERSION}, "design": DESIGN, "layers": [LAYER, ... drawn in this order], "textures": {{name: TEXTURE, only when a mask of type image uses them}}}}
+{{"version": {VERSION}, "design": DESIGN, "layers": [LAYER, ... drawn in this order], "textures": {{name: TEXTURE, used by image masks or pixels operands}}}}
 DESIGN
 {fields_in_words(DESIGN, 1)}
   phases: list of 1 or more, one after another {{
@@ -758,12 +971,18 @@ LAYER
 {fields_in_words(COMMON, 1)}
 {kinds}
 
+SOURCE {words(SOURCE, 0)}
+
 LOOK
 {fields_in_words(LOOK, 1)}
 TEXTURE
 {fields_in_words(TEXTURE, 1)}
 MASK, object with type
 {options_in_words(MASKS, 1)}
+STAMP, a MASK other than stack, image or albedo, or one of these objects with type
+{options_in_words(_SAMPLES, 1)}
+OPERATION, object with type
+{options_in_words(_APPLY["options"], 1)}
 SHAPE, object with type
 {options_in_words(GEOMETRY, 1)}"""
 
@@ -890,17 +1109,35 @@ def shared_design(design, found=None):
     return names
 
 
-ASSEMBLY = ("Use 'plan' to request component design, or provide an explicit object: "
-            "{title, category, design: DESIGN, components: [{id, goal, layers: [layer ids in drawing order], after: [upstream component ids], "
-            "locked: boolean}], outputs: [{id, components: [component ids]}], referenceChecks if still pictures, view and closer if videos}. "
-            "All ids unique lower-case identifiers. Each component is independently renderable, has unique texture names and receives "
-            "the shared design verbatim (same origin, metres, +Y up, phases, seed, markers, points, bodies and 30fps time base). "
-            "after: whoever designs a component sees the finished ones named here and no others; its goal is their whole request beside the pictures, "
-            "so what has to meet in place or time stands there. Components draw in list order even when execution differs. "
-            "Outputs are independently reusable files in addition to the checked full composition. Use [] for only the composition.")
+MODEL_WORKFLOW = "model_3d.standard"
+ASSEMBLY = ("{title, category, design: DESIGN, components: [{id, goal, references: [ids from componentSources], "
+            "after: [direct prerequisite component ids], locked: boolean, optional layers: [fixed layer ids in drawing order], "
+            f"optional workflow: \"{MODEL_WORKFLOW}\", optional concept: selected still id for that workflow" + "}], "
+            "outputs: [{id, components: [component ids]}], referenceChecks for supplied stills if not fixed, "
+            "view and closer for supplied videos}")
+TASKS = ("All ids unique lower-case identifiers. "
+            "Each task gets the request, shared DESIGN verbatim (metres, +Y up, 30fps), its own goal, "
+            "only the selected references and the results named by after. [] means none. "
+            "after is a data dependency. The task waits for those actual results and receives their designs and previews "
+            "or approved model assets. Changing a prerequisite invalidates its dependants. "
+            "Playback order, shared timing, points and markers are defined in DESIGN and do not require such a wait. "
+            "Tasks with available inputs "
+            "run independently and each is rendered and reviewed alone, then the composition is rendered and reviewed. "
+            "An effect task has the same tools as the whole effect, including direct Blender construction and existing assets. "
+            f"Setting workflow to {MODEL_WORKFLOW} instead produces an independent library model, no layers. "
+            "The selected concept is the projection used to measure the model's silhouette and camera. "
+            "Other selected pictures are visual references only. Without concept the 3D workshop creates one. "
+            "It prepares four views for each distinct component, builds, "
+            "renders and checks the parts and the assembled model, then archives the high-poly master. "
+            "It does not create a separate low-poly or engine package. This work takes additional sessions. "
+            "Name that task in after of the effect tasks that use its actual geometry. "
+            "Each effect task owns its layers, textures and their links. "
+            "With layers omitted the task decides the layer list. When a reference check names a layer, declare the owning "
+            "task's layers. Components draw in declaration order. locked locks the component's layers in the composition. "
+            "outputs are additional separately playable files, [] delivers the full composition alone.")
 
 
-def assembly(value, *, stills, films, checks, category, color):
+def assembly(value, *, stills, films, checks, category, color, sources):
     keys = ["title", "category", "design", "components", "outputs"]
     if stills and not checks:
         keys.append("referenceChecks")
@@ -923,31 +1160,54 @@ def assembly(value, *, stills, films, checks, category, color):
             fail(where, "需要不重复的小写英文标识列表")
         return items
 
-    layers, waits = [], {}
+    layers, waits, models = [], {}, set()
+    existing = {key for key, source in sources.items() if "model" in source}
+    used_models = set()
     for i, part in enumerate(value["components"]):
         path = f"assembly.components[{i}]"
-        keys = ("id", "goal", "layers", "after", "locked")
-        keys_of(part, keys, keys, path)
+        required = ("id", "goal", "after", "locked", "references")
+        model = isinstance(part, dict) and "workflow" in part
+        keys_of(part, (*required, "workflow", "concept") if model else (*required, "layers"), required, path)
         check(part["goal"], text(None, ""), path + ".goal", dict(null=False))
         check(part["locked"], flag(""), path + ".locked", dict(null=False))
-        layers.extend(ids(part["layers"], path + ".layers"))
-        ids([*waits, part["id"]], path + ".id")
-        waits[part["id"]] = set(ids(part["after"], path + ".after", True))
-    ids(layers, "assembly.components.layers")
-    done = set()
-    while waiting := set(waits) - done:
-        ready = {name for name in waiting if waits[name] <= done}
-        if not ready:
-            fail("assembly.components.after", f"缺少来源或循环依赖 {sorted(waiting)}")
-        done |= ready
+        if "layers" in part:
+            layers.extend(ids(part["layers"], path + ".layers"))
+        ids([part["id"]], path + ".id")
+        if part["id"] in waits:
+            fail(path + ".id", f"重复的组件编号 {part['id']}")
+        if absent := set(ids(part["references"], path + ".references", True)).difference(sources):
+            fail(path + ".references", f"找不到 {sorted(absent)}，可用 {sorted(sources)}")
+        supplied = existing.intersection(part["references"])
+        if model and supplied:
+            fail(path + ".references", f"已选网格 {sorted(supplied)} 需要交给使用它的特效组件")
+        used_models.update(supplied)
+        if model:
+            if part["workflow"] != MODEL_WORKFLOW:
+                fail(path + ".workflow", f"可用 {MODEL_WORKFLOW}")
+            models.add(part["id"])
+            if "concept" in part:
+                concept = part["concept"]
+                if concept not in part["references"] or "picture" not in sources[concept]:
+                    fail(path + ".concept", "需要 references 中的一张静态图的编号")
+        waits[part["id"]] = ids(part["after"], path + ".after", True)
+    if unused_models := existing - used_models:
+        fail("assembly.components", f"已选网格 {sorted(unused_models)} 需要在使用它们的特效组件的 references 中列出")
+    ids(layers, "assembly.components.layers", True)
+    try:
+        dependencies.validate(waits)
+    except ValueError as exc:
+        fail("assembly.components.after", str(exc))
+    consumers = {source for key, needs in waits.items() if key not in models for source in needs}
+    if unused := models - consumers:
+        fail("assembly.components.after", f"模型任务 {sorted(unused)} 需要在使用其网格的特效任务的 after 中列出")
     names = []
     for i, output in enumerate(value["outputs"]):
         path = f"assembly.outputs[{i}]"
         keys_of(output, ("id", "components"), ("id", "components"), path)
         names.append(output["id"])
         ids(names, path + ".id")
-        if unknown := set(ids(output["components"], path + ".components")) - done:
-            fail(path + ".components", f"没有组件 {sorted(unknown)}")
+        if unknown := set(ids(output["components"], path + ".components")) - (waits.keys() - models):
+            fail(path + ".components", f"没有特效组件 {sorted(unknown)}")
     if stills:
         rows_ = checks or value["referenceChecks"]
         still_checks(rows_, stills)

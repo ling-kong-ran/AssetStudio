@@ -6,6 +6,7 @@ import json
 import os
 import struct
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,29 @@ JSON_CHUNK, BIN_CHUNK = b"JSON", b"BIN\0"
 MAX_BYTES = const("format.glb") - 4
 
 Chunk = tuple[bytes, "bytes | bytearray | memoryview"]
+
+
+@dataclass
+class Document:
+    gltf: dict[str, Any]
+    bin_data: bytes | bytearray
+    has_bin: bool
+    extra_chunks: list[Chunk]
+
+    def append(self, payload: bytes) -> int:
+        """Add to the binary chunk, on 4 bytes, and return where it starts."""
+        if not isinstance(self.bin_data, bytearray):
+            self.bin_data = bytearray(self.bin_data)
+        padding = -len(self.bin_data) % 4
+        offset = len(self.bin_data) + padding
+        added = b"".join((bytes(padding), payload, bytes(-len(payload) % 4)))
+        try:
+            self.bin_data += added
+        except BufferError:  # an array still looks at the old data, and goes on doing so
+            self.bin_data = self.bin_data + added
+        self.has_bin = True
+        self.gltf["buffers"][0]["byteLength"] = len(self.bin_data)
+        return offset
 
 
 class TooLarge(ValueError):

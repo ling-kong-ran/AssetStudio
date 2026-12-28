@@ -12,6 +12,13 @@ test("MCP 直播条关掉后不再自己弹出，可在 MCP 中心重新打开",
   await page.goto("/");
   const bar = page.getByRole("status", { name: "MCP 实时交互直播" });
   await expect(bar).toBeVisible();
+  await page.setViewportSize({ width: 723, height: 820 });
+  await expect(page.getByRole("contentinfo").getByRole("status", { name: "MCP 实时交互直播" })).toBeVisible();
+  expect(await bar.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThan(780);
+  await bar.getByRole("button", { name: "查看 MCP 直播详情" }).click();
+  await expect(page.getByRole("dialog", { name: "MCP 实时交互直播" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "MCP 实时交互直播" })).toBeHidden();
   await bar.getByRole("button", { name: "关闭 MCP 直播条" }).click();
   await expect(bar).toBeHidden();
   const closedAt = seq;

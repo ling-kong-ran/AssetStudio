@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Plus, Spline, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Plus, Spline, Trash2, X } from "lucide-react";
 import { useT } from "./i18n";
 import CurvePlot, { type CurveKey } from "./shell/CurvePlot";
 import NumField from "./shell/NumField";
@@ -7,6 +7,7 @@ import { CheckRow, Prop, Select } from "./shell/Plate";
 import type { VfxGraph } from "./vfx";
 import type { VfxField, VfxFields, VfxFormat } from "./vfxFormat";
 import { easeLabel, fieldLabel, optionLabel, unitLabel } from "./vfxLabels";
+import { FieldControl } from "./workflow/AskedFields";
 
 /**
  * Forms for any part of an effect, built from the definitions the compiler checks with (src/vfxFormat.ts). A field that
@@ -284,6 +285,12 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
     case "gradient":
       return row(<Gradient label={label} value={value} onChange={onChange} />, undefined, true);
     case "text":
+      if (name === "asset") {
+        const mesh = typeof value === "string" ? graph.meshes?.[value] : undefined;
+        return row(<FieldControl field={{id: path, label, type: "model-asset"}}
+          value={value} disabled={disabled} onChange={onChange} />,
+          mesh && <small title={String(value)}>{t("已内嵌 · {n} 个三角面", {n: mesh.indices / 3})}</small>, true);
+      }
       return row(<TextInput label={label} value={typeof value === "string" ? value : ""} most={spec.most} onChange={onChange} wrong={bad} />);
     case "phase":
       return list(graph.design.phases.map((p) => ({ value: p.id, label: p.id })));
@@ -318,12 +325,25 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
       );
     case "rows": {
       const items = Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+      const move = (i: number, to: number) => {
+        const next = [...items];
+        next.splice(to, 0, ...next.splice(i, 1));
+        onChange(next);
+      };
       return (
         <Block title={label} wrong={bad} extra={remove}>
           {items.map((item, i) => (
             <Block key={i} title={`#${i + 1}`} open={items.length === 1} wrong={[...wrong].some((p) => p.startsWith(`${path}[${i}]`))} extra={
-              <button type="button" className="ibtn cmp" disabled={disabled || items.length < 2} aria-label={t("删除这一项")} title={t("删除这一项")}
-                onClick={() => onChange(items.filter((_, j) => j !== i))}><X className="i" /></button>}>
+              <>
+                {items.length > 1 && <>
+                  <button type="button" className="ibtn cmp" aria-label={t("上移第 {n} 项", {n: String(i + 1)})}
+                    disabled={disabled || i === 0} onClick={() => move(i, i - 1)}><ArrowUp className="i sm" /></button>
+                  <button type="button" className="ibtn cmp" aria-label={t("下移第 {n} 项", {n: String(i + 1)})}
+                    disabled={disabled || i === items.length - 1} onClick={() => move(i, i + 1)}><ArrowDown className="i sm" /></button>
+                </>}
+                <button type="button" className="ibtn cmp" disabled={disabled || items.length <= (spec.least ?? 1)} aria-label={t("删除这一项")} title={t("删除这一项")}
+                  onClick={() => onChange(items.filter((_, j) => j !== i))}><X className="i" /></button>
+              </>}>
               <Fields fields={spec.fields} value={item} owner={`${owner}.${name}`} path={`${path}[${i}]`}
                 onChange={(next) => onChange(items.map((x, j) => (j === i ? next : x)))} />
             </Block>

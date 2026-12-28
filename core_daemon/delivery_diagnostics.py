@@ -489,23 +489,10 @@ def _raster_wide(face,lower,upper,corner,edges,w,first,last,accidental,shared,gr
 
 def _raster_packed(faces,sizes,lower,width,c,edges,w,first,last,accidental,shared,groups,flat,flat_mask):
     """A run of small faces, packed into shared arrays of bounded size."""
+    from .scripts.studio_bakes import pixel_batches
+
     ax,ay,bx,by,det=edges
-    base=faces.start
-    sizes=sizes[faces]
-    end=sizes.cumsum()
-    total=int(end[-1]) if len(end) else 0
-    for start in range(0,total,196608):
-        stop=min(start+196608,total)
-        offset=np.arange(start,stop)
-        lo,hi=np.searchsorted(end,[start,stop-1],side="right")
-        counts=sizes[lo:hi+1].copy()
-        counts[0]-=start-(end[lo]-sizes[lo])
-        counts[-1]-=end[hi]-stop
-        tri=np.repeat(np.arange(lo,hi+1),counts)
-        local=offset-(end[tri]-sizes[tri])
-        tri+=base
-        gx=lower[tri,0]+local%width[tri]
-        gy=lower[tri,1]+local//width[tri]
+    for tri,gx,gy in pixel_batches(faces,sizes,lower,width):
         u=gx+.5-c[tri,0]
         v=gy+.5-c[tri,1]
         p=(ax[tri]*u+ay[tri]*v)/det[tri]

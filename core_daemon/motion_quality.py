@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import struct
+from collections import Counter
 from typing import Any
 
 import numpy as np
@@ -243,6 +244,7 @@ def _compute_foot_and_root_metrics(
     *,
     standing: float,
     size: float,
+    ground: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """`feet`: the joints of every foot, each with its places and its height when the foot is flat on the ground.
     `standing`: the height of the root at rest. `size`: how big the body is, 1 for a person."""
@@ -266,7 +268,7 @@ def _compute_foot_and_root_metrics(
         stillest = np.min([np.where(on, np.linalg.norm(step - belt, axis=1), np.inf) for step, on in zip(steps, low)], axis=0)
         on_ground = np.isfinite(stillest)
         if roots is not None:
-            on_ground &= roots[1:, 1] > 0.5 * standing
+            on_ground &= roots[1:, 1] > 0.5 * standing + (ground[1:] if ground is not None else 0.)
         slide = np.where(on_ground, stillest, 0.0)
     bad = np.zeros(len(slide), bool)
     edges = np.flatnonzero(np.diff(np.r_[0, (slide > SLIDE * size).astype(int), 0]))
@@ -345,9 +347,9 @@ def evaluate_glb_kinematics(
     skeleton_standard: str | None = None,
 ) -> dict[str, Any]:
     """Compute physical kinematics metrics directly on any rigged or skeleton GLB."""
-    from . import motion_edit
+    from . import glb_file, motion_edit
 
-    doc = glb_or_path if isinstance(glb_or_path, motion_edit._GLBDocument) else motion_edit._load_glb(glb_or_path)
+    doc = glb_or_path if isinstance(glb_or_path, glb_file.Document) else motion_edit._load_glb(glb_or_path)
     anims = doc.gltf.get("animations") or []
     if not anims:
         none = np.zeros(0)
@@ -367,31 +369,35 @@ def evaluate_glb_kinematics(
     )
     world = clip.world()
 
+    levels = clip.floor_offsets()
     feet: dict[str, list[tuple[np.ndarray, float]]] = {}
     for foot, parts in (("left_foot", ("left_foot", "left_toes")), ("right_foot", ("right_foot", "right_toes")),
                         *((paw, (paw,)) for paw in ("left_front_paw", "right_front_paw", "left_hind_paw", "right_hind_paw"))):
         joints = [(world[clip.rig[part]][:, :3, 3], float(clip.rest_world[clip.rig[part]][1, 3])) for part in parts if part in clip.rig]
         if joints:
+            if foot in levels:
+                offset = levels[foot][:, None] * np.array([0., 1., 0.])
+                joints = [(place - offset, rest) for place, rest in joints]
             feet[foot] = joints
 
     root_idx = clip.rig.get("hips")
     if root_idx is None and clip.resolved_rig.root_bone:
-        nodes = doc.gltf.get("nodes", [])
-        for i, n in enumerate(nodes):
-            if n.get("name") == clip.resolved_rig.root_bone:
-                root_idx = i
-                break
+        root_idx = motion_edit._find_joint_node(doc.gltf, clip.resolved_rig.root_bone, rig_map=clip.rig, asset_id=asset_id)
     roots = world[root_idx][:, :3, 3] if root_idx is not None and root_idx in world else None
 
     quats: dict[str, np.ndarray] = {}
     nodes = doc.gltf.get("nodes", [])
+    names = Counter(node.get("name") for node in nodes)
     for node_idx, path in clip.channels:
         if path == "rotation":
             name = str(nodes[node_idx].get("name") or f"Node_{node_idx}")
+            if names[name] > 1:
+                name = f"{name} (#{node_idx})"
             quats[name] = clip.track(node_idx, "rotation")
 
     # The ground lies where the lowest joint of the feet is at rest.
     ground = min((rest for joints in feet.values() for _, rest in joints), default=0.0)
     standing = float(clip.rest_world[root_idx][1, 3]) - ground if roots is not None else 0.0
-    return {**_compute_foot_and_root_metrics(clip.times, roots, feet, standing=standing, size=clip.size),
+    floor = ground + np.minimum(levels["left_foot"], levels["right_foot"])
+    return {**_compute_foot_and_root_metrics(clip.times, roots, feet, standing=standing, size=clip.size, ground=floor),
             **_compute_angular_velocity_stats(clip.times, quats), "frameCount": int(len(clip.times))}

@@ -8,8 +8,9 @@ SamplerState sampler_av_mask;
 Texture2D av_noise;
 SamplerState sampler_av_noise;
 float av_facing, av_relief, av_curved, av_strips, av_trail, av_line_base, av_line_sets, av_line_strips, av_line_points, av_line_texels;
-float av_hold, av_lut_base, av_color_by, av_noise_amount, av_noise_warp, av_edge, av_rim, av_bump;
-float av_chord, av_metres, av_tile;
+float4 av_poses;
+float av_hold, av_lut_base, av_color_by, av_noise_amount, av_noise_warp, av_edge, av_rim, av_bump, av_response;
+float av_chord, av_metres, av_tile, av_mapping, av_rgba;
 float4 av_held, av_held_step; // numbers of the outside places that hold a ribbon, -1 for none
 float4 av_normal_axis, av_noise_channel, av_noise_scale, av_noise_flow, av_sheet;
 
@@ -17,7 +18,7 @@ struct Corner {
     float3 at : POSITION;
     float3 normal : NORMAL;
     float2 uv : TEXCOORD0; // of a strip: side, point along it
-    float2 which : TEXCOORD1; // copy, strip
+    float2 which : TEXCOORD1; // copy, strip or vertex within the original shape
 };
 struct Made {
     float3 spot, normal; // in the effect's space
@@ -25,6 +26,31 @@ struct Made {
     float2 uv;
     float softness;
 };
+
+float2 av_mapped(float2 uv, float4 tr, float angle) {
+    float2 d = uv - 0.5;
+    float c = cos(angle), s = sin(angle);
+    return float2(c * d.x + s * d.y, c * d.y - s * d.x) * tr.xy + 0.5 - tr.zw;
+}
+float2 av_frame_corner(float i, float2 grid) {
+    return float2(fmod(i, grid.x), fmod(floor(i / grid.x), grid.y)) / grid;
+}
+float av_height_channel(float4 pixel) { return AV_ON(av_rgba) ? pixel.a : pixel.b; }
+float av_height_at(float2 uv, float life) {
+    int mode = AV_INT(av_mapping);
+    if (mode > 0) uv = av_mapped(uv, lut(AV_INT(av_lut_base), 2, life), lut(AV_INT(av_lut_base), 3, life).x);
+    if (mode == 2 && any(abs(uv - 0.5) > 0.5)) return 0.0;
+    float2 cell = float2(uv.x, 1.0 - uv.y), grid = av_sheet.xy;
+    if (mode == 1) cell = frac(cell);
+    if (grid.x * grid.y < 1.5) return av_height_channel(av_mask.SampleLevel(sampler_av_mask, cell, 0.0));
+    float at = life * av_sheet.z * grid.x * grid.y, i = floor(at);
+    float wide, high;
+    av_mask.GetDimensions(wide, high);
+    float2 inset = 1.0 / float2(wide, high);
+    cell = clamp(cell / grid, inset, max(inset, 1.0 / grid - inset));
+    return av_height_channel(lerp(av_mask.SampleLevel(sampler_av_mask, av_frame_corner(i, grid) + cell, 0.0),
+                av_mask.SampleLevel(sampler_av_mask, av_frame_corner(i + 1.0, grid) + cell, 0.0), at - i));
+}
 
 void read_instance(int id, Lens l, Corner v, inout Made o) {
     int a = row_at(av_frame_a, id);
@@ -41,8 +67,17 @@ void read_instance(int id, Lens l, Corner v, inout Made o) {
     float size = 1.0;
     if (AV_INT(av_facing) == 0) {
         float3 corner = v.at;
+        if (av_poses.z > 0.0) {
+            float key = clamp(lut(AV_INT(av_lut_base), 3, life).w, 0.0, av_poses.z);
+            int lowKey = (int)key, highKey = min(lowKey + 1, (int)av_poses.z);
+            int pointIndex = (int)v.which.y;
+            int first = (int)av_poses.x + 2 * (max(0, lowKey - 1) * (int)av_poses.y + pointIndex);
+            int second = (int)av_poses.x + 2 * ((highKey - 1) * (int)av_poses.y + pointIndex);
+            corner = lerp(lowKey == 0 ? corner : texel(first).xyz, texel(second).xyz, frac(key));
+            v.normal = lerp(lowKey == 0 ? v.normal : texel(first + 1).xyz, texel(second + 1).xyz, frac(key));
+        }
         if (AV_ON(av_relief)) {
-            corner.y += av_mask.SampleLevel(sampler_av_mask, float2(v.uv.x, 1.0 - v.uv.y), 0.0).b * lut(AV_INT(av_lut_base), 0, life).a;
+            corner.y += av_height_at(v.uv, life) * lut(AV_INT(av_lut_base), 0, life).a;
         }
         o.spot = centre + turn(q, corner * scale);
         o.normal = turn(q, v.normal / max(scale, 0.00001));
@@ -155,16 +190,19 @@ void read_strip(int id, Lens l, Corner v, inout Made o) {
     a1 = centre + turn(q, a1 * scale);
     // Lines with a third texel carry their own width direction in it.
     bool standing = AV_INT(av_line_texels) > 2;
+    float travelled = along * av_metres * scale.x;
     float3 normal = turn(q, av_normal_axis.xyz);
     if (standing) {
-        normal = lerp(texel(line_at(set_a, strip, here) + 2).xyz, texel(line_at(set_b, strip, here) + 2).xyz, f);
+        float4 section = lerp(texel(line_at(set_a, strip, here) + 2), texel(line_at(set_b, strip, here) + 2), f);
+        normal = section.xyz;
+        travelled = section.w;
     }
     float3 skip0 = normal;
     float3 skip1 = normal;
     float3 gap = 0.0;
     bool swept = trail && av_held.y > -0.5;
     // How many pictures of the pattern lie before this point.
-    float pictures = av_tile > 0.0 ? along * av_metres * scale.x / av_tile : along;
+    float pictures = av_tile > 0.0 ? travelled / av_tile : along;
     if (av_held.x < -0.5) {
         // A point of a trail belongs to the place where the effect was that long ago.
         place(ago, at, normal, size);
@@ -251,19 +289,27 @@ Made make(Corner v) {
     return o;
 }
 
-float4 picture(float2 uv, float life) {
-    bool repeats = av_tile > 0.0;
+float4 picture(float2 uv, float life, int mode) {
+    if (mode > 0) {
+        uv = av_mapped(uv, lut(AV_INT(av_lut_base), 2, life), lut(AV_INT(av_lut_base), 3, life).x);
+    } else {
+        uv.x = saturate(uv.x);
+        if (av_tile <= 0.0) uv.y = saturate(uv.y);
+    }
+    float visible_part = mode == 2 && any(abs(uv - 0.5) > 0.5) ? 0.0 : 1.0;
     // Slopes are taken before the ribbon is cut into pictures, or the step from one to the next would count as one.
-    float2 cell = float2(saturate(uv.x), 1.0 - (repeats ? uv.y : saturate(uv.y)));
+    float2 cell = float2(uv.x, 1.0 - uv.y);
     float2 dx = ddx(cell);
     float2 dy = ddy(cell);
-    if (repeats) {
+    if (mode == 1) {
+        cell = frac(cell);
+    } else if (mode == 0 && av_tile > 0.0) {
         cell.y = frac(cell.y);
     }
     float2 sheet = av_sheet.xy;
     float4 seen = 0.0;
     if (sheet.x * sheet.y < 1.5) {
-        seen = repeats ? av_mask.SampleGrad(sampler_av_mask, cell, dx, dy) : av_mask.Sample(sampler_av_mask, cell);
+        seen = av_mask.SampleGrad(sampler_av_mask, cell, dx, dy);
     } else {
         float at = life * av_sheet.z * sheet.x * sheet.y;
         float i = floor(at);
@@ -275,23 +321,28 @@ float4 picture(float2 uv, float life) {
         // Stay one pixel inside the frame, and never let a step between frames count as a slope.
         float2 inset = max(max(abs(dx), abs(dy)), 1.0 / float2(wide, high));
         cell = clamp(cell, inset, max(inset, 1.0 / sheet - inset));
-        float2 a = float2(fmod(i, sheet.x), fmod(floor(i / sheet.x), sheet.y)) / sheet;
-        float2 b = float2(fmod(i + 1.0, sheet.x), fmod(floor((i + 1.0) / sheet.x), sheet.y)) / sheet;
+        float2 a = av_frame_corner(i, sheet), b = av_frame_corner(i + 1.0, sheet);
         seen = lerp(av_mask.SampleGrad(sampler_av_mask, a + cell, dx, dy), av_mask.SampleGrad(sampler_av_mask, b + cell, dx, dy), at - i);
     }
-    return seen;
+    return visible_part * seen;
 }
 // The pattern, the coverage after wearing away and uncovering, and the bare outline.
-float3 pattern(float2 uv, float life, float along, float seed) {
+float3 sample_warped(float2 uv, float life, float along, float seed, out float3 pigment, out float2 warped) {
     float n = 1.0;
     float2 bend = 0.0;
     if (av_noise_amount + av_noise_warp > 0.0) {
-        float2 at = uv * av_noise_scale.xy - av_noise_flow.xy * av_seconds + seed * float2(3.7, 5.3);
+        float2 grain = av_noise_scale.x == 0.0 ? lut(AV_INT(av_lut_base), 3, life).yz : av_noise_scale.xy;
+        float2 at = uv * grain - av_noise_flow.xy * av_seconds + seed * float2(3.7, 5.3);
         n = dot(av_noise.Sample(sampler_av_noise, at), av_noise_channel);
         bend = (float2(av_noise.SampleBias(sampler_av_noise, at * 0.5 + 0.37, 1.5).r, av_noise.SampleBias(sampler_av_noise, at.yx * 0.5 + 0.71, 1.5).r) - 0.5)
-            * av_noise_warp * min(1.0, 1.2 / av_noise_scale.xy);
+            * av_noise_warp * min(1.0, 1.2 / grain);
     }
-    float4 m = picture(uv + bend, life);
+    warped = uv + bend;
+    float4 m = picture(warped, life, AV_INT(av_mapping));
+    pigment = AV_ON(av_rgba) ? m.rgb / max(m.a, 1e-6) : 1.0;
+    if (AV_ON(av_rgba)) {
+        m = float4(m.a, saturate(length(saturate(uv + bend) * 2.0 - 1.0)), m.a, 0.0);
+    } else if (av_mapping > 0.0 && av_tile <= 0.0) m.g = picture(uv + bend, life, 0).g;
     // Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
     float drawn = max(m.r, m.a / 16.0);
     float4 state = lut(AV_INT(av_lut_base), 1, life);
@@ -302,9 +353,17 @@ float3 pattern(float2 uv, float life, float along, float seed) {
     float cover = smoothstep(worn - av_edge, worn, order + 0.0001) * (1.0 - smoothstep(open - av_edge, open, av_tile > 0.0 ? along : m.g));
     return float3(value, cover, drawn);
 }
-float3 paint(float value, float life, float along) {
+float3 sample_surface(float2 uv, float life, float along, float seed, out float3 pigment) {
+    float2 unused;
+    return sample_warped(uv, life, along, seed, pigment, unused);
+}
+float3 pattern(float2 uv, float life, float along, float seed) {
+    float3 unused;
+    return sample_surface(uv, life, along, seed, unused);
+}
+float3 paint(float value, float life, float along, float across, float grazing) {
     int by = AV_INT(av_color_by);
-    return lut(AV_INT(av_lut_base), 0, by == 0 ? life : (by == 1 ? value : along)).rgb * av_tint.rgb;
+    return lut(AV_INT(av_lut_base), 0, by == 0 ? life : (by == 1 ? value : (by == 2 ? along : (by == 3 ? across : saturate(grazing))))).rgb * av_tint.rgb;
 }
 
 // What every pixel of these layers gets to know.
@@ -332,12 +391,25 @@ Carried carry(Corner v) {
 float3 to_viewer(Lens l, float3 spot) {
     return l.ortho ? l.back : normalize(l.eye - spot);
 }
-// The normal of a surface whose brightest places stand out by `av_bump`. `value` is the pattern of the pixel.
+float4 material_response(float value, float3 pigment) {
+    int channel = AV_INT(av_response);
+    if (channel == 0) return float4(value, 1.0, 1.0, 1.0);
+    float x = channel == 1 ? value : channel == 2 ? dot(pigment, float3(0.2126, 0.7152, 0.0722))
+        : channel == 3 ? pigment.r : channel == 4 ? pigment.g : pigment.b;
+    float4 r = lut(AV_INT(av_lut_base), 4, x);
+    if (r.x < 0.0) r.x = value;
+    return r;
+}
+float sample_height(float2 uv, float life, float along, float seed) {
+    float3 pigment;
+    float3 p = sample_surface(uv, life, along, seed, pigment);
+    return material_response(p.x, pigment).x;
+}
 float3 bumped(float3 normal, Carried i, float value) {
     float3 bent = normal;
     [branch] if (av_bump != 0.0) {
         float2 uv = i.uv_soft.xy;
-        float2 high = av_bump * (float2(pattern(uv + ddx(uv), i.shown.x, i.shown.y, i.shown.w).x, pattern(uv + ddy(uv), i.shown.x, i.shown.y, i.shown.w).x) - value);
+        float2 high = av_bump * (float2(sample_height(uv + ddx(uv), i.shown.x, i.shown.y, i.shown.w), sample_height(uv + ddy(uv), i.shown.x, i.shown.y, i.shown.w)) - value);
         float3 right = ddx(i.spot);
         float3 up = ddy(i.spot);
         float3 a = cross(up, normal);

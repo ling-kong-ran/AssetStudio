@@ -13,7 +13,7 @@ from glb_fixture import GlbBuilder
 from scene_fixtures import CORNERS, FIGURE, SIDES, actor, box, effect, exported, scene, shown
 from sound_designs import PLATE
 
-from core_daemon import motion_library, scene_director, scenes
+from core_daemon import motion_doc, motion_library, scene_director, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import paid_export
@@ -67,7 +67,7 @@ def figure(tmp_path_factory):
     return store, moved, list(MOTIONS)
 
 
-@pytest.mark.parametrize("slug,feet", [("walk_cycle", 2), ("run_cycle", 2), ("jump_start", 1), ("casual_idle_breath", 0), ("lay_to_idle", 2)])
+@pytest.mark.parametrize("slug,feet", [("walk_cycle", 2), ("run_cycle", 2), ("jump_start", 1), ("casual_idle_breath", 0), ("lay_to_idle", 0)])
 def test_the_steps_of_real_motions_are_where_a_sole_reaches_the_ground(figure, slug, feet):
     store, moved, order = figure
     clip = order.index(slug)
@@ -88,19 +88,51 @@ def test_the_steps_of_real_motions_are_where_a_sole_reaches_the_ground(figure, s
         assert abs(other - one - found.seconds / 2) < .12 * found.seconds
 
 
+def test_lowering_toes_while_the_heels_stay_down_does_not_make_two_impacts(figure):
+    """A joint-only grounding correction used to lift both heels over 10 cm, then drop them again."""
+    store, moved, order = figure
+    body = bounds.model(store, moved)
+    clip = order.index("lay_to_idle")
+    times = np.arange(0, body.clips[clip]["length"], 1 / 120)
+    soles = [body.below(body.names[foot]) for foot in ("LeftFoot", "RightFoot")]
+    rest = min(body.placed(None, np.zeros(1), sole)[..., 1].min() for sole in soles)
+    for sole in soles:
+        height = body.placed(clip, times, sole)[..., 1].min(1) - rest
+        assert np.abs(height).max() < .02
+        assert (-np.diff(height) * 120).max() < .3
+
+
+@pytest.mark.parametrize("tail,first,again", [([.03, 0, .001, .002], [21], [21]), ([.025, .010, .006, .002], [], [1])])
+def test_a_short_roll_over_the_seam_belongs_to_the_round_where_the_sole_first_bottoms_out(tail, first, again):
+    # The two moves have the same horizontal travel. Only one lands before the seam.
+    points = np.zeros((24, 1, 3))
+    points[0, 0, 1] = tail[-1]
+    points[-7:, 0, 1] = [.07, .11, .065, *tail]
+    points[-7:, 0, 2] = np.arange(1, 8) * 1.4 / steps.RATE
+    foot = steps._Foot(points, 0.)
+    foot.rounds(3)
+    heard = [divmod(at, len(points) - 1) for at, _ in foot.touches(.04, .06, np.zeros(2))]
+    assert [at for lap, at in heard if lap == 0] == first
+    assert [at for lap, at in heard if lap == 1] == again
+
+
 SWING = [(0, 0, 0), (.4, 0, 0), (.5, .10, .2), (.65, .02, .55), (.72, .02, .7), (.85, .15, .95), (1, 0, 1.2), (2, 0, 1.2)]  # seconds, up, forward
 
 
-def strider(way=0.0, feet=("a", "b")) -> bytes:
+def strider(way=0.0, feet=("a", "b"), *, levels=(0., 0.), both=False, supports=None) -> bytes:
     """A box 1.8 m high on two blocks. One stands, the other takes a step: low over the ground in the middle of its way, down after one
     second at 1 m/s. `way`: metres per second the ground goes by under it."""
     glb = GlbBuilder()
     faces = [t for a, b, c, d in SIDES for t in ([a, b, c], [a, c, d])]
     parts = [glb.primitive({"pos": CORNERS * size + low, "faces": faces}) for size, low in (((.4, 1.6, .3), (-.2, .2, -.15)), ((.1, .1, .3), (-.05, 0, -.15)))]
-    clock = glb.accessor(np.array([key[0] for key in SWING], float))
-    tracks = np.array([[-.15, up, forward - way * t] for t, up, forward in SWING]), np.array([[.15, 0, .3 - way * t] for t, *_ in SWING])
+    times = np.array([key[0] for key in SWING], float)
+    clock = glb.accessor(times)
+    tracks = np.array([[-.15, levels[0] + up, forward - way * t] for t, up, forward in SWING]), np.array([[.15, levels[1], .3 - way * t] for t in times])
+    if both:
+        tracks[1][:, 1:] = tracks[0][:, 1:] + [levels[1] - levels[0], 0]
     clip = {"name": "stride", "samplers": [{"input": clock, "output": glb.accessor(track)} for track in tracks],
             "channels": [{"sampler": i, "target": {"node": i + 1, "path": "translation"}} for i in (0, 1)]}
+    motion_doc.write_ground(clip, times, np.tile(levels, (len(times), 1)) if supports is None else supports)
     nodes = [{"name": "trunk", "mesh": 0, "children": [1, 2]}, *({"name": name, "mesh": 1, "translation": [x, 0, 0]} for name, x in zip(feet, (-.15, .15)))]
     return glb.pack(nodes, parts, animations=[clip])
 
@@ -142,6 +174,27 @@ def test_a_foot_that_only_passes_close_to_the_ground_makes_no_step(web, store, w
         step, = found.first
         assert step.foot == "left_foot" and step.seconds == pytest.approx(1, abs=.035) and step.speed == pytest.approx(1, abs=.15)
         assert found.seconds == 2 and [s.seconds for s in found.again] == ([step.seconds] if loop else [])
+
+
+@pytest.mark.parametrize("levels", [(.35, -.18), (-.24, .29)])
+def test_a_single_landing_can_meet_two_different_supports(web, store, three, levels):
+    ident = mapped(web, store, strider(levels=levels, both=True), left_foot="a", right_foot="b")
+    found = steps.steps(store, ident, 0, False)
+    assert {step.foot for step in found.first} == {"left_foot", "right_foot"}
+    assert [step.seconds for step in found.first] == pytest.approx([1, 1], abs=.035)
+    assert [step.speed for step in found.first] == pytest.approx([1, 1], abs=.15)
+    assert not found.again and not found.missing
+    performer = actor("w", ident, startFrame=7, speed=2, loop=False, sounds=[rule("steps", three, STEPS)])
+    made = ask(web, scene([performer], fps=24, frames=80))
+    assert frames(made, "w") == [19, 19] and not made["notes"]
+    assert {row["slot"] for row in made["timeline"]} == {"left_foot", "right_foot"}
+
+
+def test_changing_the_planned_support_does_not_make_a_stationary_foot_hit_the_ground(web, store):
+    supports = np.array([[0, min(t - 1, 0)] for t, *_ in SWING])
+    ident = mapped(web, store, strider(supports=supports), left_foot="a", right_foot="b")
+    step, = steps.steps(store, ident, 0, False).first
+    assert step.foot == "left_foot" and step.seconds == pytest.approx(1, abs=.035)
 
 
 # ------------------------------------------------------------------------------------------------------------------ deal

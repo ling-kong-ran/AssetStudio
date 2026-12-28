@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../useProduction";
-import { workflowApi } from "./api";
+import { savePlanChange, workflowApi } from "./api";
 import { AGAIN_MS, useDefinition, type WorkflowOffer } from "./definitions";
 import type { WorkflowController } from "./useWorkflow";
 import type { PolicyMode, RunKind, WorkflowDefaults, WorkflowDefinition, WorkflowNode, WorkflowPolicy, WorkflowRunDetail, WorkflowStage } from "./types";
@@ -66,28 +66,28 @@ export function usePlan(offer: WorkflowOffer | null, kind: RunKind): { flow: Wor
   const [defaults, setDefaults] = useState<WorkflowDefaults | null>(null);
   const [error, setError] = useState("");
   const latest = useRef(defaults);
-  const saving = useRef(Promise.resolve());
   useEffect(() => {
     if (!id) return;
-    let alive = true;
+    let alive = true, updated = false;
     const take = (d: WorkflowDefaults) => { latest.current = d; setDefaults(d); };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () => void workflowApi.defaults().then((d) => { if (alive) { take(d); setError(""); } })
-      .catch((err) => { if (alive) { setError(messageOf(err)); timer = setTimeout(read, AGAIN_MS); } });
+    const read = () => void workflowApi.defaults().then((d) => { if (alive && !updated) { take(d); setError(""); } })
+      .catch((err) => { if (alive && !updated) { setError(messageOf(err)); timer = setTimeout(read, AGAIN_MS); } });
     read();
-    const follow = (e: Event) => take((e as CustomEvent<WorkflowDefaults>).detail);
+    const follow = (e: Event) => {
+      updated = true;
+      take((e as CustomEvent<WorkflowDefaults>).detail);
+    };
     window.addEventListener(DEFAULTS_EVENT, follow);
     return () => { alive = false; clearTimeout(timer); window.removeEventListener(DEFAULTS_EVENT, follow); };
   }, [id]);
 
   // One after the other, each from what the one before left: two quick clicks both count.
-  const save = useCallback((change: (now: WorkflowDefaults) => Partial<WorkflowDefaults>) => {
-    saving.current = saving.current.then(async () => {
-      try { await saveDefaults(change(latest.current!)); setError(""); }
-      catch (err) { setError(messageOf(err)); }
-    });
-    return saving.current;
-  }, []);
+  const save = useCallback((workflow: string, change: (now: WorkflowDefaults) => Partial<WorkflowDefaults>) =>
+    savePlanChange(workflow, async () => {
+      latest.current = await saveDefaults(change(latest.current!));
+      setError("");
+    }).catch(err => setError(messageOf(err))), []);
 
   const flow = useMemo((): WorkflowFlow | null => {
     if (!definition || !defaults) return null;
@@ -99,8 +99,8 @@ export function usePlan(offer: WorkflowOffer | null, kind: RunKind): { flow: Wor
     const nodes = planNodes(definition, policy).filter((n) => n.when.includes(kind));
     return {
       run: null, definition, stages: definition.stages.filter((s) => nodes.some((n) => n.stage === s.id)), nodes, policy,
-      setMode: (mode) => save(() => ({ workflows: { [own]: mode } })),
-      setNodeStop: (nodeId, stop) => save((now) => ({
+      setMode: (mode) => save(own, () => ({ workflows: { [own]: mode } })),
+      setNodeStop: (nodeId, stop) => save(own, (now) => ({
         workflows: { [own]: "custom" },
         stops: { [own]: { ...Object.fromEntries(planNodes(definition, policyOf(now)).map((n) => [n.id, n.stops])), [nodeId]: stop } },
       })),

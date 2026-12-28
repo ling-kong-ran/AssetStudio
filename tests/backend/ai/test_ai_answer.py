@@ -197,6 +197,19 @@ def test_a_channel_reads_the_name_of_every_picture_before_it(store, provider, tm
     assert said == ["concept.png", "image/png", "render.jpg", "image/jpeg"]
 
 
+def test_program_with_tools_only_sees_its_own_declared_paths_including_subfolders(store, program):
+    sessions = program('{"n": 4}', '{"n": 2}')
+    files = {"a, b.png": png(), "views/学 1.png": png(), "report.json": b"{}"}
+    answer.ask(Outside(store), "Compare these inputs.", number, agent=True, files=files, background="Task context.")
+    answer.ask(Outside(store), "Different task.", number, agent=True)
+    first, other = (item["text"] for item in sessions)
+    paths = json.dumps(list(files), ensure_ascii=False)
+    assert first.index("Task context.") < first.index(paths) < first.index("Compare these inputs.")
+    assert all(name not in other for name in files)
+    assert "[]" in other
+    assert sessions[0]["folder"] != sessions[1]["folder"]
+
+
 def test_a_program_finds_the_files_in_a_folder_of_its_own(store, program):
     sessions = program('{"n": 1}', '{"n": 1}')
     answer.ask(Outside(store), "compare", number, files={"concept.png": png(), "views/top.png": png()}, background="Know this.")

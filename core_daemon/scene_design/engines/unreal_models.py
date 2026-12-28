@@ -12,7 +12,8 @@ import numpy as np
 from ...engine_place import plain_name
 from ...motion_edit import _dump_glb, _load_glb, _read_accessor, _sample_channel
 from ...workflow import shape
-from ...workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
+from ... import glb_file
+from ...workflow.edits import read_glb_bytes, write_glb_bytes
 from .. import bounds
 from ..glb import SHINES
 from ..spread import INSTANCES
@@ -74,7 +75,7 @@ def model(raw: bytes, moves: bool, clips: list[dict[str, Any]], light: float) ->
     return Model(_straight(write_glb_bytes(doc), rate), clear or any("targets" in part or "COLOR_0" in part["attributes"] for part in parts), rate, names, stretch, mirrored, leans)
 
 
-def _jumps(doc: _GlbDoc) -> bool:
+def _jumps(doc: glb_file.Document) -> bool:
     """Whether a node changes its place, turn or size from one moment to the next."""
     for clip in doc.gltf.get("animations", []):
         for channel in clip["channels"]:
@@ -113,7 +114,7 @@ def _names(clips: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def _stretch(doc: _GlbDoc, clip: dict[str, Any], by: float) -> None:
+def _stretch(doc: glb_file.Document, clip: dict[str, Any], by: float) -> None:
     clocks: dict[int, int] = {}
     for sampler in clip["samplers"]:
         if sampler.get("interpolation") == "CUBICSPLINE":  # its tangents are changes in a second
@@ -147,13 +148,13 @@ def _straight(raw: bytes, rate: int) -> bytes:
     return _dump_glb(doc) if changed else raw
 
 
-def _added(doc: _GlbDoc, rows: np.ndarray, **about: Any) -> int:
+def _added(doc: glb_file.Document, rows: np.ndarray, **about: Any) -> int:
     view = shape._append_buffer_view(doc, np.ascontiguousarray(rows.astype("<f4")).tobytes())
     doc.gltf["accessors"].append({"bufferView": view, "componentType": 5126, "count": len(rows), **about})
     return len(doc.gltf["accessors"]) - 1
 
 
-def _shine(doc: _GlbDoc, which: set[int], by: float) -> None:
+def _shine(doc: glb_file.Document, which: set[int], by: float) -> None:
     """Materials that shine by themselves, `by` times as bright."""
     for index in which:
         material = doc.gltf["materials"][index]

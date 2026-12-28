@@ -1,4 +1,5 @@
 import sys
+import os
 import importlib.util
 import subprocess
 from pathlib import Path
@@ -28,6 +29,7 @@ datas = [
     (str(root / ".cache" / "vfx-render" / "review.js"), "public/vfx"),
     (str(root / ".cache" / "scene-render" / "scene.js"), "public/scene"),
     (str(root / ".cache" / "ui-render" / "page.js"), "public/ui"),
+    (str(root / ".cache" / "model-render" / "inspect.js"), "public/model"),
     # Icons and default fonts of interfaces.
     (str(root / "core_daemon" / "ui_design" / "data"), "core_daemon/ui_design/data"),
     *bundled_datas,
@@ -56,6 +58,14 @@ script_modules = [name for top in sorted(FREE | GUARDED | ALSO["python"]) if imp
 datas += collect_data_files("mediapipe", includes=["modules/**", "tasks/**"], excludes=["**/testdata/**", "**/*test*"])
 datas += collect_data_files("_soundfile_data", includes=["COPYING"])
 datas += collect_data_files("playwright")
+# Only the matching Chromium distribution, without Playwright's .links (absolute paths
+# from the build machine), other browser versions or data from a user's profile.
+from playwright.sync_api import sync_playwright
+browser_cache = Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"]).resolve()
+with sync_playwright() as driver:
+    chrome = Path(driver.chromium.executable_path).resolve(strict=True)
+revision = chrome.relative_to(browser_cache).parts[0]
+datas.append((str(browser_cache / revision), "playwright/driver/package/.local-browsers/" + revision))
 for package in ("mcp", "uvicorn", "fastapi", "pydantic", "mediapipe", "soundfile", "playwright",
                 "langgraph", "langgraph-checkpoint", "langgraph-checkpoint-sqlite", "langchain-core", "langsmith"):
     datas += copy_metadata(package)

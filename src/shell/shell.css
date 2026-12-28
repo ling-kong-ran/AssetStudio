@@ -36,6 +36,12 @@
 .shell-bar .syscluster .shell-cell-agent { min-width: 0; }
 .shell-bar .syscluster .shell-cell-agent-text { overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
 .shell-bar .syscluster .menu.is-pop + .cell { box-shadow: -1px 0 0 var(--line-strong); }
+.shell-bar .shell-cell-workflow + .menu.is-pop { width: 29rem; max-height: min(75vh, var(--menu-room, 100vh)); }
+.shell-bar .shell-cell-workflow + .menu .menu-item:has(> .meta) {
+  flex-direction: column; align-items: stretch; gap: var(--sp-1);
+  padding-block: var(--sp-3); line-height: 1.45; overflow-wrap: anywhere;
+}
+.shell-bar .shell-cell-workflow + .menu .menu-item > .meta { margin-left: 0; color: var(--text-2); }
 
 /* the director entry while something is dragged towards it */
 .shell-bar .wsnav > button.is-drop-ready { color: var(--text-1); box-shadow: 0 0 0 1px var(--accent) inset; border-radius: var(--r-control); margin: 6px 0; }
@@ -101,6 +107,13 @@
   z-index: 5;
 }
 .shell-status > .statusline { height: 100%; }
+.shell-status .statusline:has(.mcp-live-broadcast) > .item { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shell-status .statusline:has(.mcp-live-broadcast) > .item:first-child > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.shell-status .statusline:has(.mcp-live-broadcast) > .item:first-child { flex-shrink: 0; max-width: 36%; }
+@media (max-width: 640px) {
+  .shell-status .statusline:has(.mcp-live-broadcast) { gap: var(--sp-3); }
+  .shell-status .statusline:has(.mcp-live-broadcast) .shell-slot-fallback { display: none; }
+}
 .shell-status .shell-status-error { color: var(--danger); }
 .shell-status .shell-slot:empty { display: none; }
 .shell-status .shell-slot-counts:not(:empty) + .shell-slot-fallback { display: none; }

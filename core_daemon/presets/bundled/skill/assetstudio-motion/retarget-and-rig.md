@@ -11,11 +11,9 @@ For a model without a skeleton that stands upright, best with the arms out in a 
 
 ## Bone maps
 
-`motion(action="get_rig_map", target_model_id="<character>")` shows which bone plays which part. A skeleton with a known standard needs nothing. For any other, look at the hierarchy and save what you can tell for certain:
-```json
-motion(action="update_rig_map", target_model_id="<character>", params={"boneMap": {"hips": "pelvis", "right_hand": "hand_r"}})
-```
-Keys are the parts the answer names, values the names of the bones in the file. Do not guess a bone from its name alone: check its place in the hierarchy. `spatialProposal` is a suggestion from positions and wants the same check.
+`motion(action="get_rig_map", target_model_id="<character>")` returns the file's `hierarchy`, the saved choices in `savedMap`, and the result after applying VRM data or the selected skeleton standard in `effectiveMap`. Each `mappingIssues` entry identifies a slot that needs a new choice. `spatialProposal` reports a possible correspondence from positions and has no effect until explicitly saved.
+
+`motion(action="update_rig_map", target_model_id="<character>", params={"boneMap": ...})` replaces the saved slot assignments. For each slot use the selected hierarchy row's `reference`. This is the exact joint name when unique. For a repeated or absent name it is an object with `assetId` and the zero-based glTF `node` index. Each index belongs to that exact file. Read a new asset's hierarchy before selecting any of its nodes. The same values work in `rigProfile.slotMap`. `effectiveNodes` reports the resulting indices for this file.
 
 `motion(action="diagnose_rig", asset_id="<character>")` lists faults of the skeleton; `motion(action="repair_rig", asset_id="<character>")` corrects the ones that can be corrected without a decision.
 
@@ -28,5 +26,6 @@ motion(action="retarget", asset_id="<clip>", target_model_id="<character>", para
 - `alignRestPose` accounts for characters that stand differently at rest (T against A pose). Without it their arms are off by that difference.
 - `groundFeet` puts the feet back on the floor for a character of other proportions. Turn it off for a motion in the air.
 - `antiClip` keeps the arms out of a wider body. Turn it off when the hands have to touch it.
-- `loopBlendFrames` closes a loop that does not close on this character.
+- Retargeting uses the first clip. To select a different clip, extract it with `sequence` first.
+- `loopBlendFrames` defaults to 0, retaining the original ending and playback mark. A positive count blends the last frames at 30 fps into the first pose, preserves horizontal travel and marks the result for looping. The first frame supplies that pose and cannot count toward the transition.
 - `leftHandPose` and `rightHandPose` set the fingers; `assetstudio-motion/edit-and-export` lists the names. Without them the fingers of the clip stay.

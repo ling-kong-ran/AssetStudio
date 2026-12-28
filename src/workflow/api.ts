@@ -6,6 +6,8 @@ import type {
   PaidWorkflows,
   NodeOutput,
   ResumeDecision,
+  RunScreenings,
+  RunTiming,
   RunUse,
   SaidBack,
   WorkflowDefaults,
@@ -16,6 +18,17 @@ import type {
   WorkflowRunDetail,
   WorkflowRunSummary,
 } from "./types";
+
+// A start may follow a click before its defaults request has completed. Wait for the same
+// workflow's outstanding saves, including saves queued by another view of its plan.
+const saving = new Map<string, Promise<void>>();
+export function savePlanChange(workflow: string, update: () => Promise<void>) {
+  const pending = (saving.get(workflow) ?? Promise.resolve()).then(update, update).finally(() => {
+    if (saving.get(workflow) === pending) saving.delete(workflow);
+  });
+  saving.set(workflow, pending);
+  return pending;
+}
 
 // Run ids contain ":" (child runs are "<parent>:<graph>:<key>"), so every id goes through this.
 const seg = encodeURIComponent;
@@ -66,12 +79,16 @@ export const workflowApi = {
   /** Runs of every workshop in the open project, newest first. */
   allRuns: (limit = 40) =>
     apiJson<{ runs: WorkflowRunSummary[] }>("/workflow/runs?limit=" + limit).then((r) => r.runs),
+  timing: (id: string) => apiJson<RunTiming>("/workflow/runs/" + seg(id) + "/timing"),
+  screenings: (id: string) => apiJson<RunScreenings>("/workflow/runs/" + seg(id) + "/screenings"),
   run: (id: string) => apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id)).then((r) => r.run),
   /** What the given steps produced, over the run and its parts. */
   outputs: (id: string, nodes: string[]) =>
     apiJson<{ outputs: Record<string, NodeOutput> }>("/workflow/runs/" + seg(id) + "/outputs?nodes=" + nodes.map(encodeURIComponent).join(",")).then((r) => r.outputs),
-  start: (workflow: string, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) =>
-    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ workflow, input, ...extra })).then((r) => r.run),
+  start: async (workflow: string, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) => {
+    while (saving.has(workflow)) await saving.get(workflow);
+    return (await apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ workflow, input, ...extra }))).run;
+  },
   /** A new run of what a run was started with. Of a paid workflow it is a new use, for the price the person agreed to. */
   again: (id: string, expectedCredits?: number) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/again", post(expectedCredits === undefined ? {} : { input: { expectedCredits } })).then((r) => r.run),
@@ -103,8 +120,8 @@ export const workflowApi = {
 };
 
 /** The daemon hands out image paths relative to its API; the authorised request loads them. */
-export function loadWorkflowFile(path: string): Promise<ArrayBuffer> {
-  return apiBytes(path);
+export function loadWorkflowFile(path: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  return apiBytes(path, {signal});
 }
 
 /** Forgets the sign-in at a website on this computer, and lets the workflows find out. Only the desktop app has one to forget. */

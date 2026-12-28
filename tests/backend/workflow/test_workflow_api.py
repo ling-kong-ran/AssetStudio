@@ -159,6 +159,17 @@ def test_presence_and_desktop_queue(env):
 
 # ----------------------------------------------------------------- runs
 
+def test_local_list_has_the_rest_of_a_request_without_replacing_an_explicit_title(env):
+    words = "依次试做" + "量" * 90 + "末尾"
+    part = start_run(env, title=words[:27], input={"prompt": words})
+    named = start_run(env, title="单独取名", input={"prompt": words})
+    rows = {r["id"]: r for r in env.client.get("/workflow/runs", headers=H).json()["runs"]}
+    assert rows[part["id"]]["title"] == words[:27]
+    assert rows[part["id"]]["requestText"] == words
+    assert "requestText" not in rows[named["id"]]
+    assert rows[named["id"]]["title"] == "单独取名"
+
+
 def test_run_lifecycle_over_http(env):
     run = start_run(env, title="my run", policy={"mode": "every"})
     run_id = run["id"]

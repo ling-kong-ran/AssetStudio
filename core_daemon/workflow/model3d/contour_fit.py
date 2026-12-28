@@ -707,6 +707,14 @@ def _fit_bounds(components, camera, lower, upper, length):
     """Apply the same change of coordinates to geometry, pivots and every camera hypothesis."""
     centre = _world_origin(lower, upper)
     ratio = float(length) / max(1.0e-8, float(max(upper - lower)))
+    return transformed(components, camera, centre, ratio), ratio
+
+
+def transformed(components, camera, centre, ratio):
+    """Replay a recorded assembly frame on the exact original placements, joints and camera."""
+    centre = np.asarray(centre, dtype=float)
+    if centre.shape != (3,) or not np.isfinite(centre).all():
+        raise ValueError("invalid assembly origin")
     if not 0.55 <= ratio <= 1.8:
         raise ValueError("unreliable assembly extent")
 
@@ -737,7 +745,7 @@ def _fit_bounds(components, camera, lower, upper, length):
     updated = pose_after_fit(camera)
     if camera.get("candidates"):
         updated["candidates"] = [pose_after_fit(c) for c in camera["candidates"]]
-    return updated, ratio
+    return updated
 
 
 def _resolve_camera(geo, components, cam, ref, lines, check):
@@ -805,9 +813,9 @@ def propose(state, report, ctx, *, translations=None):
     from PIL import Image
 
     from ... import assembly_interfaces, component_assembly
-    from . import assemble, camera_lines, plan
+    from . import assemble, camera_lines, outline_review, plan
 
-    path = Path(state.get("conceptPath") or "")
+    path = outline_review.measured_reference(state)
     cam = state.get("camera") or {}
     if (
         not path.is_file()

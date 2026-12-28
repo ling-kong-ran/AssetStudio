@@ -7,15 +7,13 @@ hip height with optional foot-contact grounding and bounded anti-drift locking.
 """
 from __future__ import annotations
 
-import json
 import math
 import os
-import struct
 from typing import Any
 
 import numpy as np
 from .i18n import tr
-from . import motion_quality
+from . import glb_file, motion_doc, motion_quality
 from .motion_quality import InsufficientPoseError as InsufficientPoseError
 
 JOINT_ORDER: tuple[str, ...] = (
@@ -238,7 +236,7 @@ def _interp_quats(times: np.ndarray, raw: list[np.ndarray | None]) -> list[np.nd
 
 
 def _build_glb(name: str, times: np.ndarray, roots: np.ndarray, quats: dict[str, np.ndarray],
-               *, quality: dict | None = None) -> bytes:
+               *, quality: dict | None = None, loop: bool | None = None, ground: np.ndarray | None = None) -> bytes:
     """Build a pure-skeleton GLB 2.0 motion clip (no placeholder geometry; previews retarget onto mannequin/characters)."""
     buf = bytearray()
     views: list[dict[str, Any]] = []
@@ -325,12 +323,10 @@ def _build_glb(name: str, times: np.ndarray, roots: np.ndarray, quats: dict[str,
     }
     if quality is not None:
         gltf["asset"]["extras"] = {"sourceQuality": quality}
-    jbytes = json.dumps(gltf, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-    jpad = (-len(jbytes)) & 3
-    if jpad:
-        jbytes += b" " * jpad
-    total = 12 + 8 + len(jbytes) + 8 + len(buf)
-    return struct.pack("<III", 0x46546C67, 2, total) + struct.pack("<II", len(jbytes), 0x4E4F534A) + jbytes + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf)
+    motion_doc.write_loop(gltf["animations"][0], loop)
+    if ground is not None:
+        motion_doc.write_ground(gltf["animations"][0], times, ground)
+    return glb_file.dump(gltf, buf)
 
 
 def _solve_frame(pts: np.ndarray, vis: np.ndarray) -> dict[str, np.ndarray | None]:

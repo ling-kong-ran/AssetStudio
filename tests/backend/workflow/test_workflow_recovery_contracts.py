@@ -12,13 +12,13 @@ import workflow_fixture as fx
 from scene_fixtures import actor, scene, shown
 from other_programs import installed
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
-from _workflow_model3d_helpers import run_context
+from _workflow_model3d_helpers import answered, apertured_mesh, run_context
 from core_daemon import scene_director
 from core_daemon.ai import api, channels
 from core_daemon.ai.flow import config
-from core_daemon.store import Problem, Store
+from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow import applied_edits
-from core_daemon.workflow.model3d import plan
+from core_daemon.workflow.model3d import part_views, plan
 from core_daemon.workflow.motion_steps import steps as motion_steps
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx
@@ -222,23 +222,33 @@ def test_the_rerun_starts_where_the_model_differs_from_the_records(tmp_path, sub
 @pytest.mark.parametrize("kept", [True, False])
 def test_a_derived_run_starts_with_the_touch_up_of_its_source(ctx, tmp_path, monkeypatch, kept):
     """Parts come back as they were built, so the applied records come along; disabled and unapplied ones do not."""
-    glb = tmp_path / "part.glb"
-    glb.write_bytes(b"x")
+    glb = apertured_mesh(tmp_path)
     records = ctx.records
     off = {**MOVE, "id": "off", "enabled": False}
     later = {**MOVE, "id": "later"}
     records.put_edits("r1", [MOVE, off, later] if kept else [MOVE, off])
-    saved = {"components": {"gate": {"id": "gate", "label": "Gate"}}, "order": ["gate"],
+    component = {"id": "gate", "label": "Gate", "placements": [{"id": "a", "sizeYUp": [1., .8, .12]}]}
+    saved = {"components": {"gate": component}, "order": ["gate"],
              "built": {"gate": {"glbPath": str(glb)}},
              "assembly": assembly(tmp_path, [MOVE], []) if kept else {}}
     monkeypatch.setattr(records, "runs", lambda **k: [{"run_id": "r1", "final_asset_id": "a1"}])
     monkeypatch.setattr(plan.checkpointer, "open_saver", lambda store: types.SimpleNamespace(
         get_tuple=lambda config: types.SimpleNamespace(checkpoint={"channel_values": saved})))
     monkeypatch.setattr(ctx.store, "asset", lambda ident: {"id": ident})
+    def choose(_ctx, question, check, *, files, **kwargs):
+        assert "buildFrom=mat" in question and files["gate_before.png"].is_file()
+        return answered(check({"buildFrom": "mat", "targets": [
+            {"id": "gate", "draw": False, "description": "Keep the outline and adjust the finish."}]}))
+
+    monkeypatch.setattr(plan.ai, "ask", choose)
     asked = {"sourceAssetId": "a1", "parts": ["gate"], "prompt": "touch up gate", "buildFrom": "mat"}
-    assert "touchUps" not in plan.load_source(ctx, asked, tmp_path)
+    loaded = plan.load_source(ctx, asked, tmp_path)
+    assert "touchUps" not in loaded
+    sheet = part_views.checked_sheet({**loaded, "inputKind": "edit"}, "gate")
+    assert sheet["baseline"] == file_digest(glb)
     assert [op["id"] for op in records.edits(ctx.root_run_id)] == ["m"]
     # What the person does with them afterwards is kept when the step runs again.
     records.put_edits(ctx.root_run_id, [])
-    plan.load_source(ctx, asked, tmp_path)
+    resumed = plan.load_source(ctx, asked, tmp_path)
+    assert resumed["sheets"]["gate"]["sha256"] == sheet["sha256"]
     assert records.edits(ctx.root_run_id) == []

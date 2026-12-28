@@ -38,6 +38,33 @@ def test_compile_returns_the_tables_and_follows_the_picked_colour(client):
     assert client.post("/production/vfx/compile", json={"graph": g, "color": "red"}).status_code == 422
 
 
+def test_editor_can_freeze_an_asset_while_a_portability_check_never_fetches_it(client, monkeypatch):
+    import numpy as np
+    from glb_fixture import sample_glb
+    from core_daemon.vfx import meshes
+
+    requested = []
+    original = fixture("shield")
+    g = copy.deepcopy(original)
+    key = "separate"
+    g["layers"][0]["shape"] = {"type": "asset", "asset": key, "fileScale": 2, "projection": "cylindrical"}
+    monkeypatch.setattr(Store, "asset", lambda self, key: {})
+    monkeypatch.setattr(Store, "read_asset_bytes", lambda self, key, *, purpose: requested.append(key) or sample_glb())
+    url = "/production/vfx/check"
+    assert not client.post(url, json={"graph": g}).json()["ok"] and not requested
+    saved = client.post(url, json={"graph": g, "attachMeshes": True}).json()
+    assert saved["ok"] and requested == [key] and saved["removedMeshes"] == []
+    g["meshes"] = saved["addedMeshes"]
+    assert set(g["meshes"]) == {key}
+    assert client.post(url, json={"graph": g, "attachMeshes": True}).json()["addedMeshes"] == {}
+    assert client.post("/production/vfx/compile", json={"graph": g}).content[:4] == b"AVX2"
+    assert requested == [key]
+    original["meshes"] = g["meshes"]
+    assert client.post(url, json={"graph": original, "attachMeshes": True}).json()["removedMeshes"] == [key]
+    assert client.post(url, json={"graph": original, "resolveAsset": True}).status_code == 422
+    assert np.allclose(meshes.unpack(g["meshes"][key], key)[0].mean(0), [0, 1 / 3, 0])
+
+
 def test_what_is_wrong_is_named_with_its_place(client):
     g = fixture("shield")
     g["layers"][0]["kind"] = "sparkle"

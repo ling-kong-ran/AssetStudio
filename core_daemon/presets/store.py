@@ -164,7 +164,8 @@ def attach(store: Store) -> None:
 
 
 def invalidate_catalog() -> None:
-    """Drop the in-memory freshness timers and paid grants so the next read checks the cloud."""
+    """Re-read bundled metadata and check the cloud on the next catalogue request."""
+    _shipped.cache_clear()
     with _lock:
         _fetched.clear()
         _public_fetched.clear()
@@ -565,13 +566,20 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
 def bundled(family: str) -> dict[str, dict[str, Any]]:
     """The presets of `family` that ship with the app, by asset id. Each lies in <family>/<slug>/: meta.json, thumb.png
     if it has a picture, and what it is made of (`files`), which is one payload.* or, for a skill, its chapters."""
-    return dict(_shipped(BUNDLED, family))
+    # Cache by membership. Directory mtimes can miss successive changes in the same clock tick.
+    # Refreshing the catalogue also reloads edits to files inside existing assets.
+    try:
+        members = tuple(sorted(entry.name for entry in (BUNDLED / family).iterdir() if entry.is_dir()))
+    except FileNotFoundError:
+        return {}
+    return dict(_shipped(BUNDLED, family, members))
 
 
 @lru_cache(maxsize=32)
-def _shipped(root: Path, family: str) -> dict[str, dict[str, Any]]:
+def _shipped(root: Path, family: str, members: tuple[str, ...]) -> dict[str, dict[str, Any]]:
     folder, out = root / family, {}
-    for place in sorted(folder.iterdir()) if folder.is_dir() else ():
+    for slug in members:
+        place = folder / slug
         doc = json.loads((place / "meta.json").read_text(encoding="utf-8"))
         if (doc["family"], doc["slug"], doc["tier"]) != (family, place.name, "free"):
             raise ValueError(f"{place}: what ships with the app is free and lies in <family>/<slug>")

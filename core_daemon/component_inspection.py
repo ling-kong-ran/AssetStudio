@@ -13,9 +13,9 @@ from .i18n import current_locale, tr
 from .quality_render import load_scene, orbit_frame, render
 from .store import Problem
 
-def _views():
+def _views(*, all_axes=False):
     """View ids to display titles, in the current language (resolved when used, not at import)."""
-    return {
+    names = {
         "iso": tr("斜视"),
         "top": tr("俯视"),
         "front": tr("正视"),
@@ -23,34 +23,45 @@ def _views():
         "reverse": tr("背面"),
         "underside": tr("底部"),
     }
+    if all_axes:
+        names.update(back=tr("后视"), left=tr("左视"), bottom=tr("仰视"))
+    return names
 
 
 _ANGLES = {"iso": (46, 28), "reverse": (-134, 20), "underside": (114, -32)}
 _SIZE = 704
 
 
-def _camera(scene, low, high, view, *, check_overlap=False):
+def _camera(scene, low, high, view, *, top_orientation, size, check_overlap=False, world_span=None, projection=None,
+            owner_ids=None):
     if view in _ANGLES:
-        return orbit_frame(scene, *_ANGLES[view], size=_SIZE, check_overlap=check_overlap)
-    return render(scene, low, high, view, "y_horiz", (False, False), size=_SIZE, check_overlap=check_overlap)
+        return orbit_frame(scene, *_ANGLES[view], size=size, check_overlap=check_overlap, world_span=world_span,
+                           projection=projection, owner_ids=owner_ids)
+    return render(scene, low, high, view, top_orientation, (False, False), size=size, check_overlap=check_overlap,
+                  world_span=world_span, projection=projection, owner_ids=owner_ids)
 
 
-def _passes(scene, solid, low, high, view, overlaps=None):
-    color = _camera(scene, low, high, view, check_overlap=overlaps is not None)
+def _passes(scene, solid, low, high, view, overlaps=None, *, top_orientation="y_horiz", size=None, world_span=None,
+            projection=None, unlit=False, owner_ids=None):
+    size = size if size is not None else _SIZE
+    color = _camera(scene, low, high, view, top_orientation=top_orientation, size=size, check_overlap=overlaps is not None,
+                    world_span=world_span, projection=projection, owner_ids=owner_ids)
     if overlaps is not None and (hit := color.depth_conflict()):
-        overlaps[view] = {**hit, "message": tr("{view}有异色表面深度重合，可能闪烁，请核对共面区域。", view=_views()[view])}
+        overlaps[view] = {**hit, "message": tr("{view}有异色表面深度重合，可能闪烁，请核对共面区域。", view=_views(all_axes=True)[view])}
     # A transparent decal can create the illusion of an aperture, including
     # in a normal pass that respects alpha. Show the actual opaque geometry.
-    shape = _camera(solid, low, high, view) if solid else color
+    shape = _camera(solid, low, high, view, top_orientation=top_orientation, size=size, world_span=world_span) if solid else color
     if not shape.rgba[:, :, 3].any() or not color.rgba[:, :, 3].any():
         raise ValueError(tr("视角缺少可见表面"))
     # A neutral fill keeps untextured geometry legible without fabricating
     # environment reflections or specular highlights from a guessed material.
     clay = shape.clay()
-    diffuse = clay if shape is color else color.clay()
-    lit = color.rgba.copy()
-    gain = 0.52 + diffuse[:, :, :1].astype(np.float32) / 440
-    lit[:, :, :3] = np.rint(np.clip(lit[:, :, :3] * gain, 0, 255)).astype(np.uint8)
+    rgb = color.rgba
+    if not unlit:
+        diffuse = clay if shape is color else color.clay()
+        rgb = rgb.copy()
+        gain = 0.52 + diffuse[:, :, :1].astype(np.float32) / 440
+        rgb[:, :, :3] = np.rint(np.clip(rgb[:, :, :3] * gain, 0, 255)).astype(np.uint8)
     # Front-facing parallel surfaces look identical under directional light.
     # Mark depth steps only inside the mesh, never from paint or texture edges.
     for axis in (0, 1):
@@ -59,7 +70,7 @@ def _passes(scene, solid, low, high, view, overlaps=None):
         inside = p[..., 3] > 0
         step = (np.abs(np.diff(z, n=2, axis=0)) > 1.5) & inside[:-2] & inside[1:-1] & inside[2:]
         p[1:-1, :, :3][step] //= 2
-    return {"color": lit, "clay": clay}
+    return {"color": rgb, "clay": clay, **({"owners": color.owners} if owner_ids is not None else {})}
 
 
 _STYLE = """
@@ -108,9 +119,11 @@ def _panel(title, name, style=""):
 def _page(item, renders, counts, overlaps):
     details = "".join(f"<li>{escape(text)}</li>" for text in item.get("details", []))
     checklist = f"<strong>{escape(tr('逐项核对'))}</strong><ul>{details}</ul>" if details else ""
-    links = "".join(f'<a href="#{v}">{title}</a>' for v, title in _views().items())
+    labels = _views(all_axes=True)
+    links = "".join(f'<a href="#{v}">{labels[v]}</a>' for v in renders)
     sections = []
-    for i, (view, title) in enumerate(_views().items()):
+    for i, view in enumerate(renders):
+        title = labels[view]
         panels = ""
         if i < 4:
             # Display one quadrant of the generated component reference in CSS.
@@ -140,20 +153,40 @@ def _page(item, renders, counts, overlaps):
 <main>{"".join(sections)}</main><script>{_ZOOM}</script></html>"""
 
 
-def inspect_component(folder, path, item):
+def opaque_geometry(scene):
+    """A separate pass is only needed when the base-color pass can hide triangles."""
+    if any(prim.alpha_mode != "OPAQUE" for prim, _ in scene):
+        return [(replace(prim, alpha_mode="OPAQUE", colors=None, image=None), n) for prim, n in scene]
+    return None
+
+
+def _write_passes(path, view, images):
+    files = {}
+    for mode, pixels in images.items():
+        dest = path.with_name(f"{view}-{mode}.png")
+        Image.fromarray(pixels).save(dest, compress_level=3)
+        files[mode] = dest
+    return files
+
+
+def inspect_component(folder, path, item, *, top_orientation="y_horiz", extra_views=()):
     """Write portable evidence next to the GLB. Missing views cannot count as reviewed."""
     renders, warnings = {}, []
     counts, overlaps = {}, {}
+    views = _views()
+    labels = _views(all_axes=True)
+    for view in extra_views:
+        if view not in labels:
+            raise ValueError(f"Unknown camera {view}; allowed: {', '.join(labels)}")
+        views[view] = labels[view]
     targets = item.get("check", {}).get("radialCounts", {})
     page = path.with_name("inspection.html")
     try:
         scene, low, high = load_scene(path)[:3]
-        solid = None
-        if any(prim.alpha_mode != "OPAQUE" for prim, _ in scene):
-            solid = [(replace(prim, alpha_mode="OPAQUE", colors=None, image=None), n) for prim, n in scene]
-        for view, title in _views().items():
+        solid = opaque_geometry(scene)
+        for view, title in views.items():
             try:
-                images = _passes(scene, solid, low, high, view, overlaps)
+                images = _passes(scene, solid, low, high, view, overlaps, top_orientation=top_orientation)
             except ValueError as exc:
                 warnings.append(tr("{title}缺少完整检查图。{reason}", title=title, reason=exc))
                 continue
@@ -170,16 +203,11 @@ def inspect_component(folder, path, item):
                 else:
                     status, message = "uncertain", tr("无法可靠计数，请放大检查结构")
                 counts[view] = {"expected": expected, "status": status, "message": message, **(result or {})}
-            files = {}
-            for mode, pixels in images.items():
-                dest = path.with_name(f"{view}-{mode}.png")
-                Image.fromarray(pixels).save(dest, compress_level=3)
-                files[mode] = dest
-            renders[view] = files
+            renders[view] = _write_passes(path, view, images)
         if not warnings:
             page.write_text(_page(item, renders, counts, overlaps), encoding="utf-8")
     except (*_INPUT_ERRORS, Problem, np.linalg.LinAlgError) as exc:
-        missing = "、".join(title for view, title in _views().items() if view not in renders)
+        missing = "、".join(title for view, title in views.items() if view not in renders)
         warnings.append(
             tr("组件细节对照不可用。{reason} 缺少{missing}。", reason=exc, missing=missing)
             if missing

@@ -202,5 +202,13 @@
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Wird ein Effekt gegen Einzelbilder geprüft, wird jede nach der Referenz gemachte Änderung einzeln zurückgenommen und gerendert. Sie bleibt nicht, wenn die Prüfungen ohne sie besser erfüllt sind. Reicht die Zeit nicht, werden die übrigen Änderungen nicht mehr geprüft; das Laufprotokoll nennt das",
   "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Jedes Mal wird der Effekt neu entworfen, die Vorschau gerendert und das Modell vergleicht beide Versionen; das kostet Minuten und Kontingent. Beim Vergleich mit einem Referenzvideo endet es früher, wenn zwei Versionen nacheinander die bis dahin beste nicht übertreffen",
   "一段流体录像的画面": "Bilder einer Fluidaufzeichnung",
-  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Bei der Wiedergabe liegen alle im Grafikspeicher, bis zu 1,7 MB pro Bild, bei 120 etwa 200 MB"
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Bei der Wiedergabe liegen alle im Grafikspeicher, bis zu 1,7 MB pro Bild, bei 120 etwa 200 MB",
+  "序列图要整张载入显存，边长翻倍时内存和显存消耗增至四倍。程序图案的分辨率为 512 像素，上界取显卡可读的贴图边长": "Die gesamte Bildfolge liegt im Grafikspeicher. Doppelte Seitenlänge vervierfacht RAM- und Grafikspeicherbedarf. Prozedurale Muster nutzen 512 Pixel. Die maximale Texturgröße der GPU bestimmt die Obergrenze.",
+  "特效图案和序列图的边长": "Seitenlänge von Effektmustern und Bildfolgen",
+  "显卡用 32 位浮点数表示曝光倍率，可表示的最大整档倍率为 2 的 127 次方": "Die GPU speichert den Belichtungsfaktor als 32-Bit-Gleitkommazahl. Der höchste Faktor in ganzen Blendenstufen beträgt 2¹²⁷.",
+  "显卡用 32 位浮点数表示曝光倍率，最小正规数为 2 的负 126 次方": "Die GPU speichert den Belichtungsfaktor als 32-Bit-Gleitkommazahl. Der kleinste positive normalisierte Wert ist 2⁻¹²⁶.",
+  "特效试渲染的单帧像素数": "Pixel pro Testbild eines Effekts",
+  "特效预览提高曝光": "Belichtungserhöhung in der Effektvorschau",
+  "特效预览降低曝光": "Belichtungsabsenkung in der Effektvorschau",
+  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": "Beim Testrendern speichert die GPU mehrfach abgetastete Farb- und Tiefenwerte sowie das Ausgabebild. Doppelte Breite und Höhe benötigen rund viermal so viel Grafikspeicher."
 }

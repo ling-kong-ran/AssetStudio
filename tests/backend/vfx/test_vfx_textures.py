@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import vfx_textures
+from core_daemon.const import const
 from core_daemon.ai import channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -102,6 +103,25 @@ def test_corrupt_and_oversized_pictures_are_refused():
         with pytest.raises(Problem) as error:
             vfx_textures.process_texture_bytes(invalid)
         assert error.value.status == 422
+
+
+def test_colour_is_a_choice_of_the_texture_entry_not_its_name_or_contents(client):
+    sample = Image.new("RGBA", (12, 13), (42, 161, 95, 162))
+    body = {"imageBase64": base64.b64encode(encode(sample)).decode(), "prompt": "black and white only"}
+    outputs = []
+    for rgba in [True, False]:
+        made = client.post("/vfx/textures/import", json={**body, "rgba": rgba}).json()
+        entry = vfx_textures.entry(made)
+        assert entry.get("rgba", False) is rgba
+        assert Image.open(BytesIO(base64.b64decode(entry["url"].split(",")[1]))).getpixel((0, 0)) == sample.getpixel((0, 0))
+        outputs.append(entry)
+    assert outputs[0]["textureId"] == outputs[1]["textureId"]
+    graph = textured()["graph"]
+    graph["textures"]["ramp"] = {**outputs[1], "rgba": "true"}
+    assert any(p.path == "textures.ramp.rgba" for p in schema.problems(graph))
+    assert client.post("/vfx/textures/import", json={**body, "rgba": 1}).status_code == 422
+    assert client.post("/vfx/textures/generate", json={"prompt": "abc", "rgba": "false"}).status_code == 422
+    assert "Alpha" in vfx_textures.texture_prompt("unchanged", [2, 2], ["solid"], rgba=True)
 
 
 def test_import_answers_an_entry_a_design_takes_as_it_is(client):
@@ -255,10 +275,10 @@ def test_a_failed_provider_is_an_error_and_never_a_stand_in(tmp_path, monkeypatc
 
 
 def test_a_picture_smaller_than_asked_for_is_only_mentioned_when_the_pattern_is_smaller_too(tmp_path, monkeypatch):
-    store, sides = Store(tmp_path), [64, vfx_textures.PATTERN_SIDE]
+    store, sides = Store(tmp_path), [64, const("size.effect_texture")]
     artist(monkeypatch, lambda prompt, task: encode(Image.new("RGB", (sides.pop(0),) * 2, "white")), warning="it came out smaller")
     made = [vfx_textures.generate_vfx_texture(store, prompt=prompt) for prompt in ("a leaf", "a leaf")]
-    assert [(one["width"], one.get("warning")) for one in made] == [(64, "it came out smaller"), (vfx_textures.PATTERN_SIDE, None)]
+    assert [(one["width"], one.get("warning")) for one in made] == [(64, "it came out smaller"), (const("size.effect_texture"), None)]
 
 
 def test_agents_name_pictures_and_the_server_fills_them_in(tmp_path):

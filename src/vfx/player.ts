@@ -38,7 +38,7 @@ import { createBirths, surfaceOf, type Body, type Sown, type Surface } from "./s
 
 const HISTORY = 128;
 const BLEND = { add: 0, mix: 1, lit: 2, refract: 3 } as const;
-const COLOR_BY = { life: 0, value: 1, along: 2 } as const;
+const COLOR_BY = { life: 0, value: 1, along: 2, across: 3, grazing: 4 } as const;
 const FIELD = { recorded: 0, ellipsoid: 1, column: 2, slab: 3, torus: 4 } as const;
 const ROW = { instances: 3, skin: 3, strips: 3, volume: 7, light: 2, shake: 2 } as const;
 
@@ -191,22 +191,27 @@ function litMaterial(look: Look, uniforms: Uniforms, lies: Lies) {
       .replace("void main() {", `${litFragmentHead}${clear ? clearHead : ""}\nvoid main() {`)
       .replace(
         "#include <color_fragment>",
-        `vec3 worn = pattern(HERE);
+        `vec3 pigment;
+  vec2 warped;
+  vec3 worn = sampleSurface(HERE, pigment, warped);
+  vec4 finish = materialResponse(worn.x, pigment);
+  finish.yz *= materialFactors(warped);
+  float mappedAO = surfaceOcclusion(warped);
   vec4 state = lut(lutBase, 1, vLife);
-  float solid = smoothstep(.25, .5, worn.z) * worn.y * state.y * vShow;
-  if (solid < .004) discard;
-  diffuseColor.a = solid;
-  diffuseColor.rgb = paint(worn.x * worn.y);`,
+  float solid = surfaceOpacity(worn.z) * worn.y * state.y * vShow;
+  diffuseColor.a = solid;`,
       )
-      .replace(
-        "#include <normal_fragment_maps>",
-        "normal = bumped(normal, -vViewPosition, worn.x);",
-      )
+      .replace("#include <roughnessmap_fragment>", "$&\nroughnessFactor *= finish.y;")
+      .replace("#include <metalnessmap_fragment>", "$&\nmetalnessFactor *= finish.z;")
+      .replace("#include <normal_fragment_maps>", "normal = surfaceNormal(bumped(normal, -vViewPosition, finish.x), -vViewPosition, warped);\nif (solid < .004) discard;")
+      .replace("#include <aomap_fragment>", "$&\nreflectedLight.indirectDiffuse *= mappedAO; reflectedLight.indirectSpecular *= mappedAO;")
       .replace(
         "#include <emissivemap_fragment>",
-        `float away = 1. - abs(dot(normal, normalize(vViewPosition)));
-  totalEmissiveRadiance += diffuseColor.rgb * (state.x + rim * away * away * away) * intensity;${clear ? `
-  totalEmissiveRadiance += clear * through(normal, normalize(vViewPosition), diffuseColor.rgb, roughnessFactor, vViewPosition.z);
+        `vec3 toEye = isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition);
+  float away = 1. - abs(dot(normal, toEye));
+  diffuseColor.rgb = pigment * paint(worn.x * worn.y, away);
+  totalEmissiveRadiance += diffuseColor.rgb * (state.x * finish.w + rim * away * away * away) * intensity;${clear ? `
+  totalEmissiveRadiance += clear * through(normal, toEye, diffuseColor.rgb, roughnessFactor, vViewPosition.z);
   diffuseColor.rgb *= 1. - clear;` : ""}`,
       );
   };
@@ -221,7 +226,7 @@ function litMaterial(look: Look, uniforms: Uniforms, lies: Lies) {
 uniform float clear;
 void main() {
   vec3 worn = pattern(HERE);
-  if (smoothstep(.25, .5, worn.z) * worn.y * lut(lutBase, 1, vLife).y * vShow < .5) discard;
+  if (surfaceOpacity(worn.z) * worn.y * lut(lutBase, 1, vLife).y * vShow < .5) discard;
   // Light comes through a clear body, so only some of its shadow is there.
   ivec2 cell = ivec2(gl_FragCoord.xy) & 3, fine = cell & 1, wide = cell >> 1;
   float order = float(4 * ((fine.x ^ fine.y) * 2 + fine.y) + (wide.x ^ wide.y) * 2 + wide.y);
@@ -435,8 +440,19 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       const mask = pictures[look.mask];
       return {
         mask: { value: mask },
+        metalRough: { value: look.metalRough ? pictures[look.metalRough] : mask },
+        metalRoughU: { value: look.metalRoughU ?? [0, 0, 0, 0] },
+        metalRoughV: { value: look.metalRoughV ?? [0, 0, 0, 0] },
+        detailNormal: { value: look.detailNormal ? pictures[look.detailNormal] : mask },
+        detailNormalU: { value: look.detailNormalU ?? [0, 0, 0, 0] },
+        detailNormalV: { value: look.detailNormalV ?? [0, 0, 0, 0] },
+        occlusion: { value: look.occlusion ? pictures[look.occlusion] : mask },
+        occlusionU: { value: look.occlusionU ?? [0, 0, 0, 0] },
+        occlusionV: { value: look.occlusionV ?? [0, 0, 0, 0] },
+        originalColor: { value: look.rgba === true },
         noise: { value: pictures.noise ?? mask },
         lutBase: { value: look.lut },
+        mapping: { value: look.mapping ?? 0 },
         colorBy: { value: COLOR_BY[look.colorBy] },
         noiseChannel: { value: look.noise },
         noiseScale: { value: look.scale },
@@ -447,6 +463,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         edge: { value: look.edge },
         rim: { value: look.rim },
         bump: { value: look.bump },
+        responseChannel: { value: look.response ?? 0 },
         clear: { value: look.clear },
         blend: { value: BLEND[look.blend] },
       };
@@ -546,6 +563,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             curved: { value: false },
           });
         } else {
+          const shape = header.geometries[draw.geometry];
           geometry = instanced(shapes[draw.geometry], draw.count);
           if (draw.births !== undefined) {
             births = createBirths(floats.subarray(draw.births * 4, draw.births * 4 + draw.born! * 8), draw.born!, DATA_WIDTH);
@@ -553,6 +571,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           }
           Object.assign(u, {
             facing: { value: draw.facing === "none" ? 0 : draw.facing === "camera" ? 1 : 2 },
+            poses: { value: [shape.poseBase ?? 0, shape.vertices, shape.poseCount ?? 0] },
             relief: { value: !!draw.relief },
             sown: { value: !!births },
             births: { value: births?.texture ?? null },

@@ -22,7 +22,7 @@ import contextlib
 import contextvars
 import sys
 import time
-from typing import Any, Callable, Iterable, Iterator, Mapping, get_type_hints
+from typing import Any, Callable, Iterable, Iterator, Literal, Mapping, get_type_hints
 
 import numpy as np
 from langgraph.errors import GraphBubbleUp
@@ -33,7 +33,7 @@ from langgraph.types import RetryPolicy, interrupt
 from ..const import const
 from ..i18n import tr
 from ..store import Passing, Problem
-from . import policy as policy_rules
+from . import dependencies, policy as policy_rules
 from .types import (
     Cancelled, ChildResult, ChildSpec, GraphSpec, InterruptRequest, NodeSpec, ResumeDecision, RunContext, State,
     WorkflowDefinition,
@@ -42,6 +42,7 @@ from .types import (
 PAUSES = (5.0, 20.0)  # before the second try of a step whose failure passes, and before every one after that
 
 _context: contextvars.ContextVar[RunContext | None] = contextvars.ContextVar("workflow_run_context", default=None)
+_in_step = contextvars.ContextVar("workflow_in_step", default=False)
 
 
 class Aborted(Cancelled):
@@ -88,6 +89,25 @@ def context() -> RunContext:
 def task_id() -> str:
     """The current execution of a step: the same when it resumes or recovers, another one when it is run again."""
     return get_runtime().execution_info.task_id
+
+
+def retry_key(task: str) -> str:
+    return f"retry:{task}"
+
+
+def retrying() -> bool:
+    """A person explicitly retried this failed task. Neither a sibling, a later pass, nor a policy change counts."""
+    return _in_step.get() and context().marked(retry_key(task_id()))
+
+
+def retry_error() -> str:
+    """The last visible failure of this exact task on explicit retry. Older retry markers carry no message."""
+    if _in_step.get():
+        ctx = context()
+        found = ctx.records.once_get(ctx.run_id, retry_key(task_id()))
+        if found and isinstance(found["value"], str):
+            return found["value"]
+    return ""
 
 
 def _numbers(value: Any) -> Any:
@@ -150,10 +170,89 @@ def answering() -> bool:
     return context().marked(f"inner:{task_id()}")
 
 
-def wait_children(specs: list[ChildSpec]) -> list[ChildResult]:
+def other_workflow(ctx: RunContext, spec: ChildSpec, name: str, given: dict[str, Any]) -> ChildSpec:
+    """Cross a workshop boundary through the destination's own input checks. Replays use the same archived inputs."""
+    from . import registry
+
+    workflow = registry.get(name)
+    prepare = workflow.prepare
+    ready = ctx.kept(f"{task_id()}:{spec['key']}", lambda: prepare(ctx.store, given)) if prepare else given
+    return {**spec, "workflow": workflow.id, "graph": workflow.main, "input": ready}
+
+
+def wait_children(specs: list[ChildSpec], *, progress: dict[str, Any] | None = None) -> list[ChildResult]:
     """Stop the run until the child runs are finished. Use as the only statement with effects in a hidden node."""
     context().mark(f"inner:{task_id()}")
-    return interrupt({"wait": "children", "children": [dict(spec) for spec in specs]})
+    request = {"wait": "children", "children": [dict(spec) for spec in specs]}
+    if progress is not None:
+        request["progress"] = progress
+    return interrupt(request)
+
+
+def wait_plan(needs: dependencies.Needs, done: Mapping[str, Any],
+              make: Callable[[str], ChildSpec], receive: Callable[[ChildResult], bool | Literal["reject"]], *,
+              whole: bool = False) -> None:
+    """Start a dependent as soon as its own inputs arrive. Only a validated result updates the caller's done map.
+
+    Unless whole is set, a plain wait remains a single checkpoint when nobody can start early. All interrupts of this step
+    share one child identity. Replaying them reconstructs the same set of pending jobs and never restarts a sibling.
+    Return "reject" for a finished check that failed: the caller keeps the evidence, never the result in done.
+    Its dependants stay blocked, independent chains continue. False pauses the entire plan after active siblings
+    finish, for example when a shared input needs replacement. A Problem also propagates to the caller.
+    """
+    active: dict[str, ChildSpec] = {}
+    rejected: set[str] = set()
+    batch = {key: [k for k in sources if k not in done] for key, sources in needs.items() if key not in done}
+    group, refused, problem = None, False, None
+    while True:
+        if not refused:
+            for key in dependencies.ready(needs, done):
+                if key not in active and key not in rejected:
+                    spec = make(key)
+                    if spec["key"] != key or not spec.get("required"):
+                        raise ValueError("wait_plan requires one required child per declared task")
+                    active[key] = spec
+        if not active:
+            break
+        unlock = [] if refused else dependencies.releases(needs, done, active)
+        if (unlock or whole) and group is None:
+            group = task_id()
+        # The execution batch may be a single link in a longer chain. Keep the full schedule for
+        # progress reporting on its parent. Each child still gets only its own specification.
+        progress = {"needs": {key: list(sources) for key, sources in needs.items()},
+                    "accepted": list(done), "rejected": sorted(rejected)}
+        if group is None:
+            results = wait_children(list(active.values()), progress=progress)
+        else:
+            context().mark(f"inner:{group}")
+            results = interrupt({"wait": "children", "group": group, "plan": batch, "unlock": unlock, "progress": progress,
+                                 "children": list(active.values())})
+        returned = {item["key"] for item in results}
+        if (not returned or len(returned) != len(results) or not returned.issubset(active)
+                or (returned != active.keys() and not any(returned.issuperset(keys) for keys in unlock))):
+            raise Problem(422, tr("交回的结果与本轮分工不符，请核对任务编号和依赖"), code="WORKFLOW_DEPENDENCIES")
+        for item in results:
+            key = item["key"]
+            del active[key]
+            try:
+                accepted = receive(item)
+                if accepted == "reject":
+                    if key in done:
+                        raise ValueError(f"rejected result marked as accepted for {key}")
+                    # ready() and releases() already require all prerequisites to have succeeded.
+                    rejected.add(key)
+                elif not accepted:
+                    refused = True
+                elif key not in done:
+                    raise ValueError(f"missing accepted result for {key}")
+            except Problem as exc:
+                refused = True
+                if problem is None:
+                    problem = exc
+        if group is None:
+            break
+    if problem is not None:
+        raise problem
 
 
 def refuse_unused(decision: ResumeDecision, *fields: str) -> None:
@@ -252,6 +351,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
         ctx: Any = context()
         ctx.check_cancelled()
         started = time.time()
+        token = _in_step.set(True)
         try:
             ctx.enter_node(spec.id)
             if spec.by in ("ai", "paid"):
@@ -271,6 +371,8 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
             else:
                 ctx.emit("node_error", {"message": str(exc), "type": type(exc).__name__}, spec.id)
             raise
+        finally:
+            _in_step.reset(token)
         ctx.emit("node_done", {"seconds": round(time.time() - started, 3)}, spec.id)
         return update
 
@@ -283,6 +385,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         ctx: Any = context()
         ctx.check_cancelled()
         ctx.node_id = spec.id
+        token = _in_step.set(True)
         try:
             return decide(ctx, state)
         except GraphBubbleUp:
@@ -290,6 +393,8 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         except Exception as exc:
             ctx.emit("node_error", {"message": str(exc), "type": type(exc).__name__, "gate": True}, spec.id)
             raise
+        finally:
+            _in_step.reset(token)
 
     def decide(ctx: Any, state: State) -> Any:
         key, asked = _asked(ctx, "gate")

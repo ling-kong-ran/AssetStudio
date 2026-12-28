@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from core_daemon import collider_decomp
 from core_daemon.collider_decomp import build_model_colliders
 from core_daemon.engine_lods import build_engine_lods
 from core_daemon.stage_quality import check_collision
@@ -21,6 +22,28 @@ def _corners(box: tuple, scale: float = 1.0) -> np.ndarray:
     points = np.unique(make_box_mesh(*box)[0].astype(np.float64), axis=0)
     centre = points.mean(axis=0)
     return centre + (points - centre) * scale
+
+
+def test_merges_reuse_unchanged_hulls_without_losing_equal_cost_pair_order(monkeypatch):
+    # Every pair is a candidate at this size. Each update adds one new
+    # cluster and only its own pair costs need computing from scratch.
+    positions = [0, 25, 10, 13, 28, 3, 55, 52, 90]
+    parts = [{"id": i, "hull_pts": _corners(((1, 1, 1), (x, 0, 0))), "hull_vol": 1.0}
+             for i, x in enumerate(positions)]
+    real = collider_decomp.ConvexHull
+    calls = 0
+
+    def calculate(points):
+        nonlocal calls
+        calls += 1
+        return real(points)
+
+    monkeypatch.setattr(collider_decomp, "ConvexHull", calculate)
+    groups = collider_decomp._cluster_components_split(parts, max_clusters=5)
+    assert [[p["id"] for p in group] for group in groups] == [[0, 5], [1, 4], [2, 3], [6, 7], [8]]
+    n = len(parts)
+    # One recomputation per selected pair can recover its hull from a cached scalar.
+    assert calls <= n * (n - 1) // 2 + sum(range(4, n - 1)) + (n - 5)
 
 
 def _convex(*pieces: np.ndarray) -> list[dict]:

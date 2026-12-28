@@ -1,0 +1,1522 @@
+{
+  "slug": "arc_bound",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "弧线助跑 · 腾跃转身",
+      "description": "沿弧线跑五步，蹬地腾空转身，右脚落地后左脚跟上，屈膝站稳收手。保留可编辑的动作设计。",
+      "tags": [
+        "原创",
+        "可编辑",
+        "助跑",
+        "转身",
+        "跳跃",
+        "落地"
+      ]
+    },
+    "zh-TW": {
+      "name": "弧線助跑 · 騰躍轉身",
+      "description": "沿弧線跑五步，蹬地騰空轉身，右腳落地後左腳跟上，屈膝站穩收手。保留可編輯的動作設計。",
+      "tags": [
+        "原創",
+        "可編輯",
+        "助跑",
+        "轉身",
+        "跳躍",
+        "落地"
+      ]
+    },
+    "en": {
+      "name": "Arc Run · Turning Leap",
+      "description": "Five running steps along a curve, a turn in the air, then a right-foot landing. The left foot follows as the knees bend and the hands settle. Includes the editable motion design.",
+      "tags": [
+        "Original",
+        "Editable",
+        "Run",
+        "Turn",
+        "Leap",
+        "Landing"
+      ]
+    },
+    "de": {
+      "name": "Kurvenlauf · Drehsprung",
+      "description": "Fünf Schritte in einer Kurve, eine Drehung im Sprung und eine Landung auf dem rechten Fuß. Der linke Fuß folgt, die Knie federn ab und die Hände sinken. Der Bewegungsentwurf bleibt bearbeitbar.",
+      "tags": [
+        "Original",
+        "Bearbeitbar",
+        "Anlauf",
+        "Drehung",
+        "Sprung",
+        "Landung"
+      ]
+    },
+    "es": {
+      "name": "Carrera en curva · Salto con giro",
+      "description": "Cinco pasos en curva, un giro en el aire y aterrizaje con el pie derecho. El izquierdo se apoya después, las rodillas se flexionan y las manos bajan. Incluye el diseño de movimiento editable.",
+      "tags": [
+        "Original",
+        "Editable",
+        "Carrera",
+        "Giro",
+        "Salto",
+        "Aterrizaje"
+      ]
+    },
+    "fr": {
+      "name": "Course en courbe · Saut en rotation",
+      "description": "Cinq foulées en courbe, un tour en l’air et une réception sur le pied droit. Le pied gauche suit, les genoux fléchissent et les mains redescendent. Le mouvement reste modifiable.",
+      "tags": [
+        "Original",
+        "Modifiable",
+        "Course",
+        "Rotation",
+        "Saut",
+        "Réception"
+      ]
+    },
+    "it": {
+      "name": "Corsa in curva · Salto con rotazione",
+      "description": "Cinque passi in curva, una rotazione in aria e un atterraggio sul piede destro. Il sinistro segue, le ginocchia si piegano e le mani si abbassano. Include il progetto modificabile del movimento.",
+      "tags": [
+        "Originale",
+        "Modificabile",
+        "Rincorsa",
+        "Rotazione",
+        "Salto",
+        "Atterraggio"
+      ]
+    },
+    "ja": {
+      "name": "弧を描く助走と回転ジャンプ",
+      "description": "弧を描いて5歩走り、踏み切って空中で向きを変え、右足から着地。続いて左足をつき、膝を曲げて両手を下ろします。動作の設計は編集可能です。",
+      "tags": [
+        "オリジナル",
+        "編集可能",
+        "助走",
+        "回転",
+        "ジャンプ",
+        "着地"
+      ]
+    },
+    "ko": {
+      "name": "곡선 달리기와 회전 점프",
+      "description": "곡선을 따라 다섯 걸음 달린 뒤 뛰어올라 몸을 돌리고 오른발부터 착지합니다. 왼발을 디디며 무릎을 굽히고 양손을 내립니다. 동작 설계를 편집할 수 있습니다.",
+      "tags": [
+        "창작",
+        "편집가능",
+        "달리기",
+        "회전",
+        "점프",
+        "착지"
+      ]
+    },
+    "pl": {
+      "name": "Bieg po łuku · Skok z obrotem",
+      "description": "Pięć kroków po łuku, obrót w powietrzu i lądowanie na prawej stopie. Lewa stopa dołącza, kolana się uginają, a dłonie opadają. Projekt ruchu można edytować.",
+      "tags": [
+        "Oryginalny",
+        "Edytowalny",
+        "Rozbieg",
+        "Obrót",
+        "Skok",
+        "Lądowanie"
+      ]
+    },
+    "pt-BR": {
+      "name": "Corrida em curva · Salto com giro",
+      "description": "Cinco passadas em curva, um giro no ar e aterrissagem com o pé direito. Em seguida, o pé esquerdo toca o chão, os joelhos se dobram e as mãos descem. Inclui o projeto de movimento editável.",
+      "tags": [
+        "Original",
+        "Editável",
+        "Corrida",
+        "Giro",
+        "Salto",
+        "Aterrissagem"
+      ]
+    },
+    "ru": {
+      "name": "Разбег по дуге · Прыжок с поворотом",
+      "description": "Пять шагов по дуге, поворот в воздухе и приземление на правую ногу. Левая нога опускается следом, колени сгибаются, руки опускаются. Схему движения можно редактировать.",
+      "tags": [
+        "Оригинал",
+        "Редактируемый",
+        "Разбег",
+        "Поворот",
+        "Прыжок",
+        "Приземление"
+      ]
+    },
+    "tr": {
+      "name": "Yay çizerek koşu · Dönerek sıçrama",
+      "description": "Yay çizerek beş adım koştuktan sonra havada dönüp sağ ayağın üzerine inme. Ardından sol ayak yere basar, dizler bükülür ve eller iner. Hareket tasarımı düzenlenebilir.",
+      "tags": [
+        "Özgün",
+        "Düzenlenebilir",
+        "Koşu",
+        "Dönüş",
+        "Sıçrama",
+        "İniş"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "原创",
+      "可编辑",
+      "助跑",
+      "转身",
+      "跳跃",
+      "落地"
+    ],
+    "duration": 3.767,
+    "loop": false,
+    "sourcePack": "AssetStudio Motion Workshop",
+    "sourceClip": "Arc Bound",
+    "license": "Apache-2.0",
+    "defaultHandPoses": [],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion",
+    "motionDesign": {
+      "seconds": 3.7666667,
+      "loop": false,
+      "beats": [
+        {
+          "t": 0.0,
+          "name": "转入弧线",
+          "shows": "左脚接地，身体已在前进"
+        },
+        {
+          "t": 0.7666667,
+          "name": "弯道中段",
+          "shows": "躯干向弯道内侧倾斜，手臂交替摆动"
+        },
+        {
+          "t": 1.4333333,
+          "name": "压低",
+          "shows": "左腿承重准备起跳"
+        },
+        {
+          "t": 1.5666667,
+          "name": "蹬离地面",
+          "shows": "左脚掌发力"
+        },
+        {
+          "t": 1.8333333,
+          "name": "腾空转身",
+          "shows": "双手展开，向左转身"
+        },
+        {
+          "t": 2.1333333,
+          "name": "单脚落地",
+          "shows": "先以右脚承重"
+        },
+        {
+          "t": 2.3666667,
+          "name": "收住重心",
+          "shows": "左脚跟上，屈膝缓冲"
+        },
+        {
+          "t": 3.1,
+          "name": "回正",
+          "shows": "重心上移，手臂回收"
+        },
+        {
+          "t": 3.7666667,
+          "name": "收势",
+          "shows": "双脚站稳，视线向前"
+        }
+      ],
+      "path": [
+        {
+          "t": 0.0,
+          "at": [
+            0.0,
+            0.0
+          ],
+          "face": -27.0,
+          "ease": "linear"
+        },
+        {
+          "t": 0.1666667,
+          "at": [
+            -0.158027,
+            0.35815
+          ],
+          "face": -20.617021
+        },
+        {
+          "t": 0.3333333,
+          "at": [
+            -0.275257,
+            0.731649
+          ],
+          "face": -14.234043
+        },
+        {
+          "t": 0.5,
+          "at": [
+            -0.350237,
+            1.115865
+          ],
+          "face": -7.851064
+        },
+        {
+          "t": 0.6666667,
+          "at": [
+            -0.382038,
+            1.506036
+          ],
+          "face": -1.468085
+        },
+        {
+          "t": 0.8333333,
+          "at": [
+            -0.370265,
+            1.897323
+          ],
+          "face": 4.914894
+        },
+        {
+          "t": 1.0,
+          "at": [
+            -0.315064,
+            2.284875
+          ],
+          "face": 11.297872
+        },
+        {
+          "t": 1.1666667,
+          "at": [
+            -0.217119,
+            2.663889
+          ],
+          "face": 17.680851
+        },
+        {
+          "t": 1.3333333,
+          "at": [
+            -0.077646,
+            3.029664
+          ],
+          "face": 24.06383
+        },
+        {
+          "t": 1.4666667,
+          "at": [
+            0.062689,
+            3.309698
+          ],
+          "face": 29.170213
+        },
+        {
+          "t": 1.5666667,
+          "at": [
+            0.183999,
+            3.510915
+          ],
+          "face": 33.0,
+          "ease": "linear"
+        },
+        {
+          "t": 2.1333333,
+          "at": [
+            0.909277,
+            4.627744
+          ],
+          "face": 118.0,
+          "ease": "linear"
+        },
+        {
+          "t": 2.2333333,
+          "at": [
+            1.019814,
+            4.797956
+          ],
+          "face": 118.0
+        },
+        {
+          "t": 2.3666667,
+          "at": [
+            1.112898,
+            4.941293
+          ],
+          "face": 118.0
+        },
+        {
+          "t": 2.5,
+          "at": [
+            1.143926,
+            4.989071
+          ],
+          "face": 118.0
+        },
+        {
+          "t": 3.7666667,
+          "at": [
+            1.143926,
+            4.989071
+          ],
+          "face": 118.0
+        }
+      ],
+      "jumps": [
+        {
+          "from": 0.2333333,
+          "to": 0.3333333
+        },
+        {
+          "from": 0.5666667,
+          "to": 0.6666667
+        },
+        {
+          "from": 0.9,
+          "to": 1.0
+        },
+        {
+          "from": 1.2333333,
+          "to": 1.3333333
+        },
+        {
+          "from": 1.5666667,
+          "to": 2.1333333
+        }
+      ],
+      "hips": [
+        {
+          "t": 0.0,
+          "move": [
+            0.002,
+            -0.061,
+            0
+          ],
+          "turn": [
+            9,
+            7,
+            3
+          ]
+        },
+        {
+          "t": 0.1,
+          "move": [
+            0.019,
+            -0.11,
+            0.002
+          ],
+          "turn": [
+            11,
+            2,
+            6
+          ]
+        },
+        {
+          "t": 0.2333333,
+          "move": [
+            0.0,
+            -0.024,
+            0
+          ],
+          "turn": [
+            8,
+            -5,
+            5
+          ]
+        },
+        {
+          "t": 0.3333333,
+          "move": [
+            -0.002,
+            -0.061,
+            0
+          ],
+          "turn": [
+            9,
+            -7,
+            3
+          ]
+        },
+        {
+          "t": 0.4333333,
+          "move": [
+            -0.019,
+            -0.11,
+            0.002
+          ],
+          "turn": [
+            11,
+            -2,
+            6
+          ]
+        },
+        {
+          "t": 0.5666667,
+          "move": [
+            0.0,
+            -0.024,
+            0
+          ],
+          "turn": [
+            8,
+            5,
+            5
+          ]
+        },
+        {
+          "t": 0.6666667,
+          "move": [
+            0.002,
+            -0.061,
+            0
+          ],
+          "turn": [
+            9,
+            7,
+            3
+          ]
+        },
+        {
+          "t": 0.7666667,
+          "move": [
+            0.019,
+            -0.11,
+            0.002
+          ],
+          "turn": [
+            11,
+            2,
+            6
+          ]
+        },
+        {
+          "t": 0.9,
+          "move": [
+            0.0,
+            -0.024,
+            0
+          ],
+          "turn": [
+            8,
+            -5,
+            5
+          ]
+        },
+        {
+          "t": 1.0,
+          "move": [
+            -0.002,
+            -0.061,
+            0
+          ],
+          "turn": [
+            9,
+            -7,
+            3
+          ]
+        },
+        {
+          "t": 1.1,
+          "move": [
+            -0.019,
+            -0.11,
+            0.002
+          ],
+          "turn": [
+            11,
+            -2,
+            6
+          ]
+        },
+        {
+          "t": 1.2333333,
+          "move": [
+            0.0,
+            -0.024,
+            0
+          ],
+          "turn": [
+            8,
+            5,
+            5
+          ]
+        },
+        {
+          "t": 1.3333333,
+          "move": [
+            0.002,
+            -0.061,
+            0
+          ],
+          "turn": [
+            9,
+            7,
+            3
+          ]
+        },
+        {
+          "t": 1.4333333,
+          "move": [
+            0.019,
+            -0.194,
+            -0.02
+          ],
+          "turn": [
+            19,
+            2,
+            6
+          ]
+        },
+        {
+          "t": 1.5666667,
+          "move": [
+            0.0,
+            0.012,
+            0
+          ],
+          "turn": [
+            8,
+            -5,
+            5
+          ]
+        },
+        {
+          "t": 1.8333333,
+          "move": [
+            -0.01,
+            0,
+            0.0
+          ],
+          "turn": [
+            1,
+            6,
+            1
+          ]
+        },
+        {
+          "t": 2.1333333,
+          "move": [
+            -0.01,
+            -0.048,
+            0
+          ],
+          "turn": [
+            4,
+            -6,
+            -5
+          ]
+        },
+        {
+          "t": 2.3333333,
+          "move": [
+            -0.025,
+            -0.294,
+            -0.05
+          ],
+          "turn": [
+            24,
+            -12,
+            -3
+          ]
+        },
+        {
+          "t": 2.5333333,
+          "move": [
+            -0.035,
+            -0.245,
+            -0.04
+          ],
+          "turn": [
+            20,
+            -14,
+            0
+          ]
+        },
+        {
+          "t": 3.0333333,
+          "move": [
+            -0.045,
+            -0.054,
+            -0.02
+          ],
+          "turn": [
+            7,
+            -6,
+            1
+          ]
+        },
+        {
+          "t": 3.3333333,
+          "move": [
+            -0.049,
+            -0.063,
+            -0.02
+          ],
+          "turn": [
+            7,
+            -5,
+            0
+          ]
+        },
+        {
+          "t": 3.7666667,
+          "move": [
+            -0.049,
+            -0.058,
+            -0.02
+          ],
+          "turn": [
+            6,
+            -4,
+            0
+          ]
+        }
+      ],
+      "chest": [
+        {
+          "t": 0.0,
+          "turn": [
+            16,
+            -11,
+            10
+          ]
+        },
+        {
+          "t": 0.3333333,
+          "turn": [
+            16,
+            11,
+            10
+          ]
+        },
+        {
+          "t": 0.6666667,
+          "turn": [
+            16,
+            -11,
+            10
+          ]
+        },
+        {
+          "t": 1.0,
+          "turn": [
+            16,
+            11,
+            10
+          ]
+        },
+        {
+          "t": 1.3333333,
+          "turn": [
+            22,
+            -11,
+            10
+          ]
+        },
+        {
+          "t": 1.4333333,
+          "turn": [
+            32,
+            -21,
+            9
+          ]
+        },
+        {
+          "t": 1.6333333,
+          "turn": [
+            8,
+            17,
+            1
+          ]
+        },
+        {
+          "t": 1.8666667,
+          "turn": [
+            8,
+            24,
+            -9
+          ]
+        },
+        {
+          "t": 2.1333333,
+          "turn": [
+            11,
+            12,
+            -3
+          ]
+        },
+        {
+          "t": 2.3333333,
+          "turn": [
+            31,
+            19,
+            1
+          ]
+        },
+        {
+          "t": 2.6,
+          "turn": [
+            25,
+            8,
+            0
+          ]
+        },
+        {
+          "t": 3.0333333,
+          "turn": [
+            7,
+            -4,
+            1
+          ]
+        },
+        {
+          "t": 3.3666667,
+          "turn": [
+            10,
+            -2,
+            0
+          ]
+        },
+        {
+          "t": 3.7666667,
+          "turn": [
+            8,
+            -3,
+            0
+          ]
+        }
+      ],
+      "head": [
+        {
+          "t": 0.0,
+          "turn": [
+            5,
+            8,
+            4
+          ]
+        },
+        {
+          "t": 0.3333333,
+          "turn": [
+            5,
+            8,
+            4
+          ]
+        },
+        {
+          "t": 0.6666667,
+          "turn": [
+            5,
+            8,
+            4
+          ]
+        },
+        {
+          "t": 1.0,
+          "turn": [
+            5,
+            8,
+            4
+          ]
+        },
+        {
+          "t": 1.3333333,
+          "turn": [
+            5,
+            8,
+            4
+          ]
+        },
+        {
+          "t": 1.4333333,
+          "turn": [
+            8,
+            24,
+            4
+          ]
+        },
+        {
+          "t": 1.6333333,
+          "turn": [
+            2,
+            44,
+            0
+          ]
+        },
+        {
+          "t": 1.8666667,
+          "turn": [
+            -4,
+            27,
+            -2
+          ]
+        },
+        {
+          "t": 2.1333333,
+          "turn": [
+            3,
+            -2,
+            -1
+          ]
+        },
+        {
+          "t": 2.3333333,
+          "turn": [
+            4,
+            -8,
+            1
+          ]
+        },
+        {
+          "t": 2.6,
+          "turn": [
+            2,
+            3,
+            1
+          ]
+        },
+        {
+          "t": 3.0333333,
+          "turn": [
+            2,
+            -3,
+            0
+          ]
+        },
+        {
+          "t": 3.3666667,
+          "turn": [
+            4,
+            -4,
+            0
+          ]
+        },
+        {
+          "t": 3.7666667,
+          "turn": [
+            3,
+            -2,
+            0
+          ]
+        }
+      ],
+      "leftFoot": [
+        {
+          "type": "stand",
+          "from": 0.0,
+          "to": 0.2333333,
+          "at": [
+            0.01109,
+            0.0,
+            0.236244
+          ],
+          "yaw": -19.170212765957444,
+          "roll": [
+            3,
+            47
+          ],
+          "knee": 3
+        },
+        {
+          "type": "air",
+          "t": 0.4333333,
+          "at": [
+            -0.128287,
+            0.21,
+            0.773707
+          ],
+          "pitch": 43,
+          "yaw": -4.4042553191489375,
+          "knee": 3
+        },
+        {
+          "type": "stand",
+          "from": 0.6666667,
+          "to": 0.9,
+          "at": [
+            -0.270207,
+            0.0,
+            1.714429
+          ],
+          "yaw": 6.361702127659569,
+          "roll": [
+            3,
+            47
+          ],
+          "knee": 3
+        },
+        {
+          "type": "air",
+          "t": 1.1,
+          "at": [
+            -0.164318,
+            0.21,
+            2.25948
+          ],
+          "pitch": 43,
+          "yaw": 21.127659574468083,
+          "knee": 3
+        },
+        {
+          "type": "stand",
+          "from": 1.3333333,
+          "to": 1.5666667,
+          "at": [
+            0.113085,
+            0.0,
+            3.169506
+          ],
+          "yaw": 31.89361702127659,
+          "roll": [
+            3,
+            58
+          ],
+          "knee": 3
+        },
+        {
+          "type": "air",
+          "t": 1.6333333,
+          "at": [
+            0.216121,
+            0.21,
+            3.382905
+          ],
+          "pitch": 54,
+          "yaw": 43.0,
+          "knee": 6
+        },
+        {
+          "type": "air",
+          "t": 1.8333333,
+          "at": [
+            0.327174,
+            0.725,
+            3.75422
+          ],
+          "pitch": 63,
+          "yaw": 71.0,
+          "knee": 9
+        },
+        {
+          "type": "air",
+          "t": 2.1333333,
+          "at": [
+            0.711173,
+            0.208,
+            4.523552
+          ],
+          "pitch": 26,
+          "yaw": 121.0,
+          "knee": 5
+        },
+        {
+          "type": "stand",
+          "from": 2.3333333,
+          "to": 3.7666667,
+          "at": [
+            0.998687,
+            0.0,
+            4.85224
+          ],
+          "yaw": 133.0,
+          "roll": [
+            4,
+            0
+          ],
+          "knee": 4
+        }
+      ],
+      "rightFoot": [
+        {
+          "type": "air",
+          "t": 0.0,
+          "at": [
+            0.045675,
+            0.17,
+            -0.420046
+          ],
+          "pitch": 43,
+          "yaw": -32.0,
+          "knee": 4
+        },
+        {
+          "type": "stand",
+          "from": 0.3333333,
+          "to": 0.5666667,
+          "at": [
+            -0.430588,
+            0.0,
+            0.919511
+          ],
+          "yaw": -14.404255319148938,
+          "roll": [
+            3,
+            47
+          ],
+          "knee": 3
+        },
+        {
+          "type": "air",
+          "t": 0.7666667,
+          "at": [
+            -0.549135,
+            0.21,
+            1.527765
+          ],
+          "pitch": 43,
+          "yaw": -3.6382978723404302,
+          "knee": 3
+        },
+        {
+          "type": "stand",
+          "from": 1.0,
+          "to": 1.2333333,
+          "at": [
+            -0.374255,
+            0.0,
+            2.521342
+          ],
+          "yaw": 11.127659574468083,
+          "roll": [
+            3,
+            47
+          ],
+          "knee": 3
+        },
+        {
+          "type": "air",
+          "t": 1.4333333,
+          "at": [
+            -0.21906,
+            0.21,
+            3.121292
+          ],
+          "pitch": 43,
+          "yaw": 21.89361702127659,
+          "knee": 3
+        },
+        {
+          "type": "air",
+          "t": 1.5333333,
+          "at": [
+            0.07959,
+            0.26,
+            3.647963
+          ],
+          "pitch": 24,
+          "yaw": 32.0,
+          "knee": 7
+        },
+        {
+          "type": "air",
+          "t": 1.8333333,
+          "at": [
+            0.64066,
+            0.81,
+            4.322715
+          ],
+          "pitch": 26,
+          "yaw": 74.0,
+          "knee": 7
+        },
+        {
+          "type": "air",
+          "t": 2.0333333,
+          "at": [
+            0.900113,
+            0.332,
+            4.700852
+          ],
+          "pitch": 14,
+          "yaw": 114.0,
+          "knee": 6
+        },
+        {
+          "type": "air",
+          "t": 2.1,
+          "at": [
+            1.01,
+            0.09,
+            4.92
+          ],
+          "pitch": 11,
+          "yaw": 108.0,
+          "knee": 5
+        },
+        {
+          "type": "stand",
+          "from": 2.1333333,
+          "to": 3.7666667,
+          "at": [
+            1.041259,
+            0.0,
+            4.967558
+          ],
+          "yaw": 106.0,
+          "roll": [
+            2,
+            0
+          ],
+          "knee": 5
+        }
+      ],
+      "leftHand": [
+        {
+          "t": 0.0,
+          "in": "chest",
+          "at": [
+            0.342,
+            -0.49,
+            -0.137
+          ],
+          "curl": 0.68,
+          "elbow": 4
+        },
+        {
+          "t": 0.3333333,
+          "in": "chest",
+          "at": [
+            0.205,
+            -0.139,
+            0.44
+          ],
+          "curl": 0.67,
+          "elbow": 6
+        },
+        {
+          "t": 0.6666667,
+          "in": "chest",
+          "at": [
+            0.342,
+            -0.49,
+            -0.137
+          ],
+          "curl": 0.68,
+          "elbow": 4
+        },
+        {
+          "t": 1.0,
+          "in": "chest",
+          "at": [
+            0.205,
+            -0.139,
+            0.44
+          ],
+          "curl": 0.67,
+          "elbow": 6
+        },
+        {
+          "t": 1.3333333,
+          "in": "chest",
+          "at": [
+            0.37,
+            -0.5,
+            -0.19
+          ],
+          "curl": 0.6,
+          "elbow": 4
+        },
+        {
+          "t": 1.4666667,
+          "in": "chest",
+          "at": [
+            0.41,
+            -0.489,
+            -0.156
+          ],
+          "curl": 0.54,
+          "elbow": 10
+        },
+        {
+          "t": 1.5666667,
+          "in": "chest",
+          "at": [
+            0.451,
+            -0.246,
+            0.315
+          ],
+          "curl": 0.48,
+          "elbow": 19
+        },
+        {
+          "t": 1.6666667,
+          "in": "chest",
+          "at": [
+            0.431,
+            0.147,
+            0.332
+          ],
+          "curl": 0.36,
+          "elbow": 28
+        },
+        {
+          "t": 1.8666667,
+          "in": "chest",
+          "at": [
+            0.58,
+            0.14,
+            0.214
+          ],
+          "curl": [
+            0.28,
+            0.04,
+            0.1,
+            0.18,
+            0.28
+          ],
+          "elbow": 25
+        },
+        {
+          "t": 2.1,
+          "in": "chest",
+          "at": [
+            0.464,
+            0.04,
+            0.396
+          ],
+          "curl": 0.17,
+          "elbow": 24
+        },
+        {
+          "t": 2.3333333,
+          "in": "chest",
+          "at": [
+            0.29,
+            -0.24,
+            0.393
+          ],
+          "curl": 0.33,
+          "elbow": 21
+        },
+        {
+          "t": 2.6333333,
+          "in": "chest",
+          "at": [
+            0.153,
+            -0.133,
+            0.38
+          ],
+          "curl": 0.58,
+          "elbow": 9
+        },
+        {
+          "t": 3.0333333,
+          "in": "chest",
+          "at": [
+            0.281,
+            -0.5,
+            0.17
+          ],
+          "curl": 0.43,
+          "elbow": 6
+        },
+        {
+          "t": 3.4,
+          "in": "chest",
+          "at": [
+            0.287,
+            -0.55,
+            0.072
+          ],
+          "curl": 0.29,
+          "elbow": 3
+        },
+        {
+          "t": 3.7666667,
+          "in": "chest",
+          "at": [
+            0.284,
+            -0.548,
+            0.081
+          ],
+          "curl": 0.27,
+          "elbow": 3
+        }
+      ],
+      "rightHand": [
+        {
+          "t": 0.0,
+          "in": "chest",
+          "at": [
+            -0.193,
+            -0.139,
+            0.44
+          ],
+          "curl": 0.67,
+          "elbow": 6
+        },
+        {
+          "t": 0.3333333,
+          "in": "chest",
+          "at": [
+            -0.322,
+            -0.49,
+            -0.137
+          ],
+          "curl": 0.68,
+          "elbow": 4
+        },
+        {
+          "t": 0.6666667,
+          "in": "chest",
+          "at": [
+            -0.193,
+            -0.139,
+            0.44
+          ],
+          "curl": 0.67,
+          "elbow": 6
+        },
+        {
+          "t": 1.0,
+          "in": "chest",
+          "at": [
+            -0.322,
+            -0.49,
+            -0.137
+          ],
+          "curl": 0.68,
+          "elbow": 4
+        },
+        {
+          "t": 1.3333333,
+          "in": "chest",
+          "at": [
+            -0.185,
+            -0.14,
+            0.44
+          ],
+          "curl": 0.6,
+          "elbow": 4
+        },
+        {
+          "t": 1.4666667,
+          "in": "chest",
+          "at": [
+            -0.335,
+            -0.465,
+            0.12
+          ],
+          "curl": 0.54,
+          "elbow": 10
+        },
+        {
+          "t": 1.5666667,
+          "in": "chest",
+          "at": [
+            -0.377,
+            -0.487,
+            0.035
+          ],
+          "curl": 0.48,
+          "elbow": 19
+        },
+        {
+          "t": 1.6666667,
+          "in": "chest",
+          "at": [
+            -0.405,
+            -0.354,
+            -0.081
+          ],
+          "curl": 0.36,
+          "elbow": 28
+        },
+        {
+          "t": 1.8666667,
+          "in": "chest",
+          "at": [
+            -0.622,
+            -0.105,
+            -0.044
+          ],
+          "curl": [
+            0.2,
+            0.03,
+            0.11,
+            0.13,
+            0.24
+          ],
+          "elbow": 25
+        },
+        {
+          "t": 2.1,
+          "in": "chest",
+          "at": [
+            -0.639,
+            -0.21,
+            0.09
+          ],
+          "curl": 0.17,
+          "elbow": 24
+        },
+        {
+          "t": 2.3333333,
+          "in": "chest",
+          "at": [
+            -0.525,
+            -0.312,
+            0.17
+          ],
+          "curl": 0.33,
+          "elbow": 21
+        },
+        {
+          "t": 2.6333333,
+          "in": "chest",
+          "at": [
+            -0.23,
+            -0.333,
+            0.302
+          ],
+          "curl": 0.58,
+          "elbow": 9
+        },
+        {
+          "t": 3.0333333,
+          "in": "chest",
+          "at": [
+            -0.27,
+            -0.5,
+            0.125
+          ],
+          "curl": 0.43,
+          "elbow": 6
+        },
+        {
+          "t": 3.4,
+          "in": "chest",
+          "at": [
+            -0.256,
+            -0.54,
+            0.06
+          ],
+          "curl": 0.29,
+          "elbow": 3
+        },
+        {
+          "t": 3.7666667,
+          "in": "chest",
+          "at": [
+            -0.26,
+            -0.542,
+            0.07
+          ],
+          "curl": 0.27,
+          "elbow": 3
+        }
+      ]
+    }
+  },
+  "provenance": {
+    "source": "Original motion design authored for AssetStudio. No recorded or third-party motion clip is used.",
+    "license": "Apache-2.0",
+    "sourcePack": "AssetStudio Motion Workshop",
+    "sourceClip": "Arc Bound",
+    "skeleton": {
+      "source": "Quaternius Universal Animation Library",
+      "author": "Quaternius",
+      "license": "CC0-1.0",
+      "url": "https://quaternius.com/packs/universalanimationlibrary.html"
+    }
+  }
+}

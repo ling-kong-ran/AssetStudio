@@ -33,7 +33,7 @@ namespace
 	const TCHAR* const Eye = TEXT("float3 eye = Local - (GetTranslatedWorldPosition(Parameters) - ResolvedView.TranslatedWorldCameraOrigin);\n");
 
 	const TCHAR* const SurfaceVertex = TEXT(R"(
-av_shape(Kinds, Lines, More, Axis, Held, Rope);
+av_shape(Kinds, Lines, More, Axis, Held, Rope, Clear, Sheet);
 FAvCorner corner;
 corner.at = Local;
 corner.normal = Up;
@@ -48,7 +48,7 @@ return av_to_world(made.spot) - Local;
 )");
 
 	const TCHAR* const SurfaceSeen = TEXT(R"(
-av_shape(Kinds, 0.0, 0.0, 0.0, 0.0, Rope);
+av_shape(Kinds, 0.0, 0.0, 0.0, 0.0, Rope, Clear, Sheet);
 av_look(Channel, ScaleFlow, Sheet, Wear, Clear);
 FAvSeen seen = av_see(Data, History, Mask, MaskSampler, Noise, NoiseSampler, Shown, UvSoft, Facing, from_eye, SceneZ, PixelZ);
 )");
@@ -56,18 +56,26 @@ FAvSeen seen = av_see(Data, History, Mask, MaskSampler, Noise, NoiseSampler, Sho
 	// Layers that shine or cover: premultiplied, so that both kinds blend in one state.
 	const TCHAR* const Glow = TEXT(R"(
 Cover = Sheet.w > 0.5 ? seen.alpha : 0.0;
-return av_paint(Data, History, seen.pattern.x * seen.pattern.y, Shown.x, Shown.y) * av_power(seen) * seen.alpha * Shows;
+return seen.pigment * av_paint(Data, History, seen.pattern.x * seen.pattern.y, Shown.x, Shown.y, UvSoft.x, seen.away) * av_power(seen) * seen.alpha * Shows;
 )");
 
 	// What is shaded by the lights of the level.
 	const TCHAR* const Body = TEXT(R"(
-float there = smoothstep(0.25, 0.5, seen.pattern.z) * seen.pattern.y * seen.state.y * Shown.z;
+float there = (AV_ON(av_rgba) ? seen.pattern.z : smoothstep(0.25, 0.5, seen.pattern.z)) * seen.pattern.y * seen.state.y * Shown.z;
 // Bodies know their inside from their outside; what is laid out anew every frame shows the side that is seen.
 bool body = !AV_ON(av_strips) && AV_INT(av_facing) == 0;
 bool front = body ? Parameters.TwoSidedSign > 0.0 && Clear.z < 0.5 : dot(seen.normal, seen.to_eye) >= 0.0;
-av_bumped(Data, History, Mask, MaskSampler, Noise, NoiseSampler, seen, front, Shown, UvSoft.xy, from_eye);
+float4 finish = av_material_response(Data, History, seen.pattern.x, seen.pigment);
+finish.yz *= av_material_factors(Data, History, MetalRough, MetalRoughSampler, MetalRoughU, MetalRoughV, seen.warped, Shown.x);
+av_bumped(Data, History, Mask, MaskSampler, Noise, NoiseSampler, seen, front, Shown, UvSoft.xy, from_eye, finish.x);
+seen.normal = av_surface_normal(Data, History, DetailNormal, DetailNormalSampler, DetailNormalU, DetailNormalV, seen.warped, Shown.x, seen.normal, av_from_world(from_eye));
+seen.away = 1.0 - abs(dot(seen.normal, seen.to_eye));
+Indirect = av_surface_occlusion(Data, History, Occlusion, OcclusionSampler, OcclusionU, OcclusionV, seen.warped, Shown.x);
+seen.state.x *= finish.w;
+Rough = More.z * finish.y;
+Metal = More.w * finish.z;
 Outward = av_axes_to_world(seen.normal);
-float3 colour = av_paint(Data, History, seen.pattern.x * seen.pattern.y, Shown.x, Shown.y);
+float3 colour = seen.pigment * av_paint(Data, History, seen.pattern.x * seen.pattern.y, Shown.x, Shown.y, UvSoft.x, seen.away);
 Shine = colour * av_power(seen) * Shows;
 )");
 	const TCHAR* const Lit = TEXT(R"(
@@ -77,7 +85,7 @@ return colour;
 	const TCHAR* const Clear = TEXT(R"(
 Cover = GetShadowReplaceState() ? av_shades(there, Parameters.SvPosition.xy) : there;
 Met = float4(seen.normal, PixelZ * 0.01);
-Share = float4(av_through(seen, colour, More.z), More.z);
+Share = float4(av_through(seen, colour, Rough), Rough);
 return colour * (1.0 - av_clear);
 )");
 
@@ -250,7 +258,7 @@ return seen.rgb;
 	{
 		UMaterialExpressionCustom* Made = B.Code(TEXT("Vertex"), SurfaceFile, FString(Eye) + SurfaceVertex, CMOT_Float3,
 			{ { TEXT("Shown"), CMOT_Float4 }, { TEXT("UvSoft"), CMOT_Float3 }, { TEXT("Facing"), CMOT_Float3 } }, -600);
-		for (const FName& Name : { P::Kinds, P::Lines, P::More, P::Axis, P::Held, P::Rope }) B.Vector(Made, Name);
+		for (const FName& Name : { P::Kinds, P::Lines, P::More, P::Axis, P::Held, P::Rope, P::Clear, P::Sheet }) B.Vector(Made, Name);
 		for (const FName& Name : { P::Data, P::History, P::Mask }) B.Flat(Made, Name);
 		B.Feed(Made, TEXT("Local"), B.Node<UMaterialExpressionPreSkinnedPosition>(-1200, -100));
 		B.Feed(Made, TEXT("Up"), B.Node<UMaterialExpressionVertexNormalWS>(-1200, -150));
@@ -302,14 +310,6 @@ return seen.rgb;
 		return All;
 	}
 
-	void Finish(FBuilder& B)
-	{
-		UMaterialExpressionCustom* Made = B.Code(TEXT("Finish"), SurfaceFile, TEXT("Metal = More.w;\nreturn More.z;\n"), CMOT_Float1, { { TEXT("Metal"), CMOT_Float1 } }, 0);
-		B.Vector(Made, P::More);
-		B.Material->GetEditorOnlyData()->Roughness.Connect(0, Made);
-		B.Material->GetEditorOnlyData()->Metallic.Connect(1, Made);
-	}
-
 	void BuildGlow(UMaterial* M)
 	{
 		FBuilder B(M);
@@ -322,6 +322,20 @@ return seen.rgb;
 		M->GetEditorOnlyData()->Opacity.Connect(1, Made);
 	}
 
+	void SurfaceMaps(FBuilder& B, UMaterialExpressionCustom* Made)
+	{
+		B.Vector(Made, P::More);
+		B.Flat(Made, P::MetalRough);
+		B.Vector(Made, P::MetalRoughU);
+		B.Vector(Made, P::MetalRoughV);
+		B.Flat(Made, P::DetailNormal);
+		B.Vector(Made, P::DetailNormalU);
+		B.Vector(Made, P::DetailNormalV);
+		B.Flat(Made, P::Occlusion);
+		B.Vector(Made, P::OcclusionU);
+		B.Vector(Made, P::OcclusionV);
+	}
+
 	void BuildLit(UMaterial* M)
 	{
 		FBuilder B(M);
@@ -331,13 +345,17 @@ return seen.rgb;
 		M->OpacityMaskClipValue = 0;
 		M->bTangentSpaceNormal = false;
 		UMaterialExpressionCustom* Made = Pixels(B, TEXT("Lit"), *(FString(Body) + Lit), CMOT_Float3,
-			{ { TEXT("Shine"), CMOT_Float3 }, { TEXT("Cover"), CMOT_Float1 }, { TEXT("Outward"), CMOT_Float3 } }, false);
+			{ { TEXT("Shine"), CMOT_Float3 }, { TEXT("Cover"), CMOT_Float1 }, { TEXT("Outward"), CMOT_Float3 },
+			  { TEXT("Rough"), CMOT_Float1 }, { TEXT("Metal"), CMOT_Float1 }, { TEXT("Indirect"), CMOT_Float1 } }, false);
+		SurfaceMaps(B, Made);
 		UMaterialEditorOnlyData* Data = M->GetEditorOnlyData();
 		Data->BaseColor.Connect(0, Made);
 		Data->EmissiveColor.Connect(1, Made);
 		Data->OpacityMask.Connect(2, Made);
 		Data->Normal.Connect(3, Made);
-		Finish(B);
+		Data->Roughness.Connect(4, Made);
+		Data->Metallic.Connect(5, Made);
+		Data->AmbientOcclusion.Connect(6, Made);
 	}
 
 	// A body that lets the scene behind it through. Only one side is drawn: a layer has a component for each.
@@ -353,14 +371,17 @@ return seen.rgb;
 		M->bCastDynamicShadowAsMasked = true;
 		M->OpacityMaskClipValue = 0.5f;
 		UMaterialExpressionCustom* Made = Pixels(B, TEXT("Clear"), *(FString(Body) + Clear), CMOT_Float3,
-			{ { TEXT("Shine"), CMOT_Float3 }, { TEXT("Cover"), CMOT_Float1 }, { TEXT("Outward"), CMOT_Float3 }, { TEXT("Met"), CMOT_Float4 }, { TEXT("Share"), CMOT_Float4 } }, false);
-		B.Vector(Made, P::More);
+			{ { TEXT("Shine"), CMOT_Float3 }, { TEXT("Cover"), CMOT_Float1 }, { TEXT("Outward"), CMOT_Float3 }, { TEXT("Met"), CMOT_Float4 }, { TEXT("Share"), CMOT_Float4 },
+			  { TEXT("Rough"), CMOT_Float1 }, { TEXT("Metal"), CMOT_Float1 }, { TEXT("Indirect"), CMOT_Float1 } }, false);
+		SurfaceMaps(B, Made);
 		UMaterialEditorOnlyData* Data = M->GetEditorOnlyData();
 		Data->BaseColor.Connect(0, Made);
 		Data->EmissiveColor.Connect(0, Through(B, SurfaceFile, Made, 1, 4, 5));
 		Data->Opacity.Connect(2, Made);
 		Data->Normal.Connect(3, Made);
-		Finish(B);
+		Data->Roughness.Connect(6, Made);
+		Data->Metallic.Connect(7, Made);
+		Data->AmbientOcclusion.Connect(8, Made);
 	}
 
 	void BuildBend(UMaterial* M)

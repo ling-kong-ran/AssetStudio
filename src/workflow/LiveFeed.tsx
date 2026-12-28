@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
 import PartActions, { PartMark, partState, StopButton, usePartSays } from "./PartActions";
 import { clock } from "./ui";
+import { RunClock } from "./RunClock";
 import type { WorkflowController } from "./useWorkflow";
 import type { WorkflowEvent, WorkflowNode, WorkflowRunDetail } from "./types";
 
@@ -58,7 +59,7 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
         {running && <span className="spinner sm is-spinning" aria-hidden="true" />}
         <span className="wf-node">{label || t("运行记录")}</span>
         {node?.progress && node.progress.total > 0 && <span className="num dim">{node.progress.done}/{node.progress.total}</span>}
-        <span className="num dim" data-clock>{clock(elapsed)}</span>
+        <RunClock id={run.id} parts={run.children} elapsed={elapsed} />
         <span className="trunc wf-last" role="status" aria-live="polite">{open ? "" : last}</span>
         {onShowProgress && <button type="button" className="ibtn" aria-label={t("看生成进度")} title={t("看生成进度")} onClick={onShowProgress}><LayoutGrid className="i" /></button>}
         <StopButton wf={wf} />

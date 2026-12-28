@@ -357,6 +357,75 @@ def test_advanced_solids_remain_closed_and_uv_safe_across_lods(ops):
         previous = shells
 
 
+@pytest.mark.parametrize(("option", "points"), [
+    ({"array": [3, -25, 0, 0]}, [(25, 0), (0, 0), (-25, 0)]),
+    ({"radial": ["z", 4]}, [(25, 0), (0, 25), (-25, 0), (0, -25)]),
+    ({"mirror": "x"}, [(25, 0), (-25, 0)]),
+])
+def test_identical_cutter_positions_are_replayable_without_repeating_geometry(option, points):
+    def cut(x, y):
+        return ["box", "inner", x, y, 0, 8, 10, 130]
+
+    def build(cutters, version=15):
+        return construct([["box", "outer", 0, 0, 0, 100, 100, 100, {"difference": cutters}]],
+                         [1, 1, 1], construction_version=version)
+
+    copied = [[*cut(25, 0), option]]
+    with pytest.raises(ValueError, match="copies require"):
+        build(copied, 14)
+    grouped, = build(copied)
+    plain, = build([cut(x, y) for x, y in points])
+    assert set(grouped.finishes) == {"inner", "outer"}
+    _, volume = _check_shell(grouped)
+    assert volume == pytest.approx(1 - len(points) * .08 * .1)
+    assert volume == pytest.approx(_check_shell(plain)[1])
+    assert mesh_digest([grouped]) == mesh_digest(build(copied))
+    old = build([cut(25, 0)], 14)
+    assert mesh_digest(old) == mesh_digest(build([cut(25, 0)], 13))
+
+
+def test_cut_surface_failures_identify_measured_location_and_export_precision():
+    square = np.array([[1., 0, 0], [2., 0, 0], [2., 1, 0], [1., 1, 0]])
+    thin = square * [1., 1.e-12, 1.]
+    with pytest.raises(ValueError, match=r"undersized feature.*1 invalid quads.*face 1 near \[1.5, 5e-13, 0\].*area 5e-13"):
+        solid_model._validate(np.stack((square, thin)))
+    with pytest.raises(solid_model._Folded, match=r"folded.*2 invalid quads.*1 folded/zero, 1 below"):
+        solid_model._validate(np.stack((square[[0, 2, 1, 3]], thin)))
+
+
+def test_difference_checks_cancellation_and_memory_before_boolean(monkeypatch):
+    from core_daemon.workflow import procs
+    import threading
+
+    row = ["box", "a", 0, 0, 0, 100, 100, 100,
+           {"difference": [["box", "b", x, 0, 0, 9, 10, 150, {"array": [2, 20, 0, 0]}] for x in (-30, 10)]}]
+    stop = threading.Event()
+    stop.set()
+    with procs.bind(None, "", lambda: "", stop=stop), pytest.raises(procs.Cancelled):
+        construct([row], [1, 1, 1], construction_version=15)
+    original = solid_model.const
+    monkeypatch.setattr(solid_model, "const", lambda key: 20 if key == "model3d.faces" else original(key))
+    with pytest.raises(ValueError, match=r"difference\[1\].*host and cutting meshes.*20"):
+        construct([row], [1, 1, 1], construction_version=15)
+
+
+def test_nested_cutters_use_the_parent_section_capabilities_and_report_their_location():
+    block = ["box", "body", 0, 0, 0, 100, 100, 100]
+    turns = {"axis": "z", "outline": [[-40, -45], [45, -45], [40, 40], [-42, 35]],
+             "rings": [[-50, 100, 100, 0, 0, -17], [0, 80, 98, 8, 0, 0], [50, 90, 85, -4, 2, 11]]}
+    cutter = ["loft", "rim", 8, -9, 0, 42, 34, 170, turns]
+    ops = [block + [{"difference": [cutter]}]]
+    with pytest.raises(ValueError, match=r"difference\[0\]: ring"):
+        construct(ops, [1, 1, 1], construction_version=14)
+    for high in (True, False):
+        mesh, = construct(ops, [1, 1, 1], high_poly=high, construction_version=15)
+        assert set(mesh.finishes) == {"body", "rim"}
+        assert 0.75 < _check_shell(mesh)[1] < 1
+    invalid = [*cutter[:-1], {**turns, "rings": [[0, 50], [0, 90]]}]
+    with pytest.raises(ValueError, match=r"solids\[0\]: difference\[1\]: ring heights"):
+        construct([block + [{"difference": [cutter, invalid]}]], [1, 1, 1], construction_version=15)
+
+
 def test_real_cut_and_hollow_body_preserve_material_and_volume():
     block = ["box", "body", 0, 0, 0, 100, 100, 100]
     punch = ["box", "rim", 10, 0, 0, 40, 135, 60]

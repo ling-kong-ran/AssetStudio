@@ -75,10 +75,11 @@ def test_ambiguous_input_with_incompatible_axes_and_cancel(tmp_path):
         mc.refine(geo, camera, ref, cancel)
 
 
-def test_camera_after_verified_mesh_keeps_prior_edits_and_history(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["concept", "text"])
+def test_camera_after_verified_mesh_keeps_prior_edits_and_history(tmp_path, monkeypatch, source):
     path, _, ref, camera = _model(tmp_path)
     ctx = SimpleNamespace(unattended=lambda: True, check_cancelled=lambda: None)
-    state = dict(modulePlan={"id": "m"}, inputKind="concept", conceptPath="dummy.png",
+    state = dict(modulePlan={"id": "m"}, inputKind=source, conceptPath="dummy.png",
                  blockout={"layout": {"selected": "solver"}}, assembly={"procedural": True, "glbPath": "old"})
     camera["image"]["offset"] = [.44, .47]
     delta = dict(interfaces={"ok": True, "clearanceStatus": "ready", "alignment": {"verified": True}},

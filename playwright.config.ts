@@ -1,23 +1,6 @@
-import { defineConfig, chromium } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { defineConfig } from "@playwright/test";
 import { join } from "node:path";
-
-function findBrowser() {
-  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE)
-    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
-  if (existsSync(chromium.executablePath())) return chromium.executablePath();
-  const programFolders = [
-    process.env["ProgramFiles(x86)"],
-    process.env.ProgramFiles,
-    process.env.LOCALAPPDATA,
-  ];
-  const edge = programFolders
-    .filter((folder): folder is string => Boolean(folder))
-    .map((folder) =>
-      join(folder, "Microsoft", "Edge", "Application", "msedge.exe"),
-    );
-  return edge.find((browser) => existsSync(browser));
-}
+import { testChromium } from "./tests/chromium.mjs";
 
 // A dev server already listening on the port is reused, whatever checkout it serves: when several checkouts
 // run browser tests on one machine, give each its own PLAYWRIGHT_PORT.
@@ -39,7 +22,7 @@ export default defineConfig({
     locale: "zh-CN",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
-    launchOptions: { executablePath: findBrowser() },
+    launchOptions: { executablePath: testChromium() },
   },
   webServer: {
     command: `npm run dev -- --port ${port} --strictPort`,

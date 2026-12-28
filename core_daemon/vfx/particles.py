@@ -223,8 +223,8 @@ def births_of(layer, begin, gen, events):
         return begin + (a + (b - a) * u) * length, None
     m = len(events["frame"])
     owner = np.repeat(np.arange(m), n)
-    late = gen.uniform(a, b, m * n) * length if b > a else np.zeros(m * n)
-    return events["frame"][owner] + late, owner
+    late = gen.uniform(a, b, m * n) * length if b > a else np.full(m * n, a * length)
+    return events["frame"][owner] + begin + late, owner
 
 
 def alive_at(frame, births, life, end=None):

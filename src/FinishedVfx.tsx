@@ -12,6 +12,8 @@ import type { EffectSource } from "./types";
 export type FinishedEffect = {
   id: string; runId: string; itemId?: string | null; projectId: string; name: string; brief: string;
   referenceStatus?: "passed" | "manual" | "failed" | "unverified";
+  hasReferenceChecks?: boolean;
+  mediaDecision?: "accept" | "revise" | "skipped" | "unavailable" | null;
   category: string; file: string; preview: string; updatedAt: number;
 };
 export const FINISHED_VFX_EVENT = "studio-finished-vfx";
@@ -103,7 +105,13 @@ export function FinishedTile({effect,eager,onOpen}:{effect:FinishedEffect;eager:
   const label=t("打开特效 {name}",{name:effect.name});
   const status = effect.referenceStatus === "passed" ? t("通过") : effect.referenceStatus === "failed" ? t("未通过")
     : effect.referenceStatus === "manual" ? t("待确认") : t("未验证");
-  const checked = t("参考图") + " · " + status;
+  const review = effect.mediaDecision === "accept" ? t("实片复核通过")
+    : effect.mediaDecision === "revise" ? t("实片复核建议修改")
+    : effect.mediaDecision === "unavailable" ? t("未能复核实片")
+    : effect.mediaDecision === "skipped" ? t("未进行实片复核") : "";
+  const stills = effect.hasReferenceChecks || (effect.referenceStatus && effect.referenceStatus !== "unverified")
+    ? t("参考图") + " · " + status : "";
+  const checked = [review, stills].filter(Boolean).join(" · ") || t("已入库");
   return (
     <div className="as-vfx-tile-wrap">
       <button type="button" className="asset-tile finished-vfx-tile" ref={ref} aria-label={label}

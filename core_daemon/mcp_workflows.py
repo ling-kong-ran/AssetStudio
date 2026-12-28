@@ -47,7 +47,8 @@ WORKSHOPS: dict[str, dict[str, Any]] = {
     },
     "vfx": {
         "name": "Visual effects", "image": False, "attachments": ("image", "video"),
-        "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
+        "prompt": "What to make. May be left out when an attached picture or video shows it. A video is split into its telling moments. "
+                  "Use modelIds for existing library meshes that must appear in a new design.",
     },
     "motion": {
         "name": "Motion", "image": False, "attachments": ("image", "video"),
@@ -400,7 +401,7 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     digest = (record.get("output") or {}).get("digest") or {}
     # What the run's agent said, what the checks still object to, and what a later request can name as its target: `results` has
     # each of several.
-    out.update({key: digest[key] for key in ("reply", "reasons", "notices", "resultId") if digest.get(key)})
+    out.update({key: digest[key] for key in ("reply", "reasons", "notices", "resultId", "masterReview") if digest.get(key)})
     if len(digest.get("results") or []) > 1:
         out["results"] = digest["results"]
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])

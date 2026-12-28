@@ -22,7 +22,8 @@ TOOLS = {
         "- Put motions on the character `targetModelId` when it is given and the request asks for one."
     ),
     "vfx": (
-        "You are working in AssetStudio's effects workshop with the MCP tools vfx, assets, studio_media and studio_info.\n"
+        "You are working in AssetStudio's effects workshop with the MCP tools vfx, model_3d, assets, studio_media and studio_info.\n"
+        "- model_3d(action='blender_build', params={'script': ...}) makes a mesh for shape.asset. vfx(action='blender_texture') bakes a picture or flipbook with Blender. Texture actions use brightness times alpha as a mask or, with params.rgba=true, keep colour with alpha coverage.\n"
         "- A new effect: vfx(action='plan', prompt=...), then vfx(action='add_to_scene', target='vfx', params={'spec': spec}) with the returned spec. Textures it lists under texturesToDraw are drawn first with generate_texture and entered in graph.textures by their textureId.\n"
         "- A change to `itemId`: pass its current graph and revision to plan as params.graph and params.revision, then the graph of the returned spec to vfx(action='update_item', target='vfx', item_id=..., params={'patch': {'vfx': graph}}). Locked layers stay as they are; with `layerId` only that layer may change.\n"
         "- References the user attached go into params.pictures of plan with shows='reference': a picture as image_path, a video as video_path, which the server splits into its telling moments. "
@@ -96,6 +97,10 @@ def _on_a_model(store: Any, state: Mapping[str, Any], context: Mapping[str, Any]
         lines.append(f"- Related job ID: {job}")
     if parts := state.get("parts"):
         lines.append(f"- Parts the user marked: {', '.join(parts)}. Only these may change.")
+    if state.get("editPlan"):
+        from .model3d import edit_views
+
+        lines.extend(edit_views.for_worker(store, state, folder))
     snips = []
     for number, snip in enumerate(state.get("snips") or (), start=1):
         shutil.copyfile(snip["image"], there := folder / f"snip_{number}.png")

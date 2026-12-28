@@ -1,4 +1,4 @@
-"""The lamp of an effect throws the shadows of the effect's own bodies. Needs Edge or Chrome and Node."""
+"""The lamp of an effect throws the shadows of the effect's own bodies. Needs Playwright Chromium and Node."""
 
 import io
 

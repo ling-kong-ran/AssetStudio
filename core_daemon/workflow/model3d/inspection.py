@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from ...i18n import tr
 from ...inspection_rays import Inspector, Projection
 from ...motion_edit import _load_glb
 from ...store import Problem, file_digest
+from .. import procs
 from . import outline_review, reference_fit
 
 
@@ -87,14 +89,26 @@ def _shot(scene, camera, channels, side):
     return frame, channels.pbr.reshape(side, side, 5)
 
 
+def neutral(frame, grey=None):
+    """Show shape within a uniformly coloured material using the same light as the clay view."""
+    if grey is None:
+        grey = frame.clay()
+    colour = np.uint8(frame.rgba[..., :3] * (grey[..., :1] / 255) ** (1 / 2.2))
+    return np.dstack([colour, frame.rgba[..., 3]])
+
+
 def _save_channels(shot, folder, key, ctx):
     frame, pbr = shot
     rgba = frame.rgba
     grey = frame.clay()
     emission = np.uint8((pbr[..., 2:].clip(0, 1) ** (1 / 2.2)) * 255)
-    neutral = np.uint8((rgba[..., :3] / 255 * (grey[..., :3] / 255) ** (1 / 2.2)) * 255)
-    images = {"clay": grey, "base": rgba, "neutral": np.dstack([neutral, rgba[..., 3]]),
+    normal = np.uint8(np.rint((frame.normal.clip(-1, 1) + 1) * 127.5))
+    images = {"clay": grey, "base": rgba, "neutral": neutral(frame, grey),
+              "normal": np.dstack([normal, rgba[..., 3]]),
               "emission": np.dstack([emission, rgba[..., 3]])}
+    for index, name in enumerate(("roughness", "metallic")):
+        value = np.uint8(np.rint(pbr[..., index].clip(0, 1) * 255))
+        images[name] = np.dstack([value, rgba[..., 3]])  # grayscale plus coverage
     paths = {}
     for channel, pixels in images.items():
         path = folder / f"{key}-{channel}.png"
@@ -136,6 +150,7 @@ def _geometry(state, scene, folder, ctx):
     return evidence
 
 
+@procs.span("render")
 def snapshot(ctx, path, folder, key, owners, cameras, *, state=None, scene=None, references=None):
     digest = file_digest(path)
     data = {"sha256": digest, **inventory(path, owners), "views": {}}
@@ -145,12 +160,14 @@ def snapshot(ctx, path, folder, key, owners, cameras, *, state=None, scene=None,
     if state:
         data["outline"] = _geometry(state, scene, folder, ctx)
     channels = lod_visual._Channels(path, scene, 1024)
-    if not cameras:
+    lenses = dict(cameras)
+    if not lenses:
         from .assemble import ANGLES
-        for name in ("threeQuarter", "front", "right"):
-            cam = scene.orbit(*ANGLES[name])
-            cameras[name] = {"basis": cam.basis.tolist(), "centre": cam.centre.tolist(), "span": cam.span}
-    for name, camera in cameras.items():
+        for name, orientation in ANGLES.items():
+            cam = scene.orbit(*orientation)
+            lenses[name] = {"basis": cam.basis.tolist(), "centre": cam.centre.tolist(), "span": cam.span}
+    pending = {}
+    for name, camera in lenses.items():
         ctx.check_cancelled()
         shot = _shot(scene, camera, channels, 320)
         view = {"images": _save_channels(shot, folder, f"{key}-{name}", ctx)}
@@ -158,19 +175,28 @@ def snapshot(ctx, path, folder, key, owners, cameras, *, state=None, scene=None,
         if references is None:
             continue
         first, previous = references.get(name, (None, None))
-        if first:
-            for title, base in (("master", first), ("previous", previous)):
-                a, b = base[0].rgba[..., 3] > 0, shot[0].rgba[..., 3] > 0
-                target = folder / f"{key}-{name}-{title}.png"
-                delta = outline_review.differences(a, b, target)
-                if (a & b).any():
-                    delta.update(lod_visual._measure(base, shot))
-                    delta["emissionShift"] = round(float(np.abs(base[1][..., 2:] - shot[1][..., 2:]).mean()), 6)
-                view[title] = delta
-                view["images"][title] = target.relative_to(ctx.run_dir).as_posix()
-        references[name] = (first or shot, shot)
+        for title, base in (("master", first), ("previous", previous)):
+            if base is None:
+                continue
+            a, b = base[0].rgba[..., 3] > 0, shot[0].rgba[..., 3] > 0
+            target = folder / f"{key}-{name}-{title}.png"
+            delta = outline_review.differences(a, b, target)
+            shared = a & b
+            if shared.any():
+                delta.update(lod_visual._measure(base, shot))
+                shift = np.abs(base[1][shared] - shot[1][shared])
+                delta.update(roughnessShift=round(float(shift[:, 0].mean()), 6),
+                             metallicShift=round(float(shift[:, 1].mean()), 6),
+                             emissionShift=round(float(shift[:, 2:].mean()), 6))
+            view[title] = delta
+            view["images"][title] = target.relative_to(ctx.run_dir).as_posix()
+        pending[name] = (shot if key == "master" else first, shot)
     if digest != file_digest(path):
         raise ValueError("GLB SHA-256")
+    # A partially read stage cannot supply a camera or any comparison frames.
+    cameras.update(lenses)
+    if references is not None:
+        references.update(pending)
     return data
 
 
@@ -212,15 +238,55 @@ def public_versions(state):
             for record in state.get("inspectionVersions") or []]
 
 
+def read_recipe(cid, part, *, with_model=False):
+    """Check the bytes we will consume, also when only a shape checkpoint exists."""
+    try:
+        if with_model or "glbPath" in part:
+            if file_digest(Path(part["glbPath"])) != part["sha256"]:
+                raise ValueError("model SHA-256")
+        content = Path(part["constructionPath"]).read_bytes()
+        if hashlib.sha256(content).hexdigest() != part["constructionSha256"]:
+            raise ValueError("construction SHA-256")
+        recipe = json.loads(content)
+        if not isinstance(recipe, dict) or not isinstance(recipe.get("solids"), list) or not recipe["solids"]:
+            raise ValueError("empty construction")
+        return recipe
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise Problem(422, tr("无法核对部件 {id} 的材质和建模记录，请重新生成该部件", id=cid),
+                      code="WORKFLOW_BAD_SELECTION") from exc
+
+
+def finish_recipe(cid, part):
+    """Read a verified build record and the finish IDs on its actual faces."""
+    from . import module_lods
+
+    recipe = read_recipe(cid, part, with_model=True)
+    try:
+        used = {finish for shell in module_lods.detail_shells(recipe) for finish in shell.finishes}
+        if recipe.get("purpose") != "highpoly" or not used or not isinstance(recipe.get("palette"), dict) or not used.issubset(recipe["palette"]):
+            raise ValueError("material bindings")
+    except (KeyError, IndexError, TypeError, ValueError, OSError) as exc:
+        raise Problem(422, tr("无法核对部件 {id} 的材质和建模记录，请重新生成该部件", id=cid),
+                      code="WORKFLOW_BAD_SELECTION") from exc
+    return recipe, used
+
+
+def bound_finishes(state):
+    """The plan describes intent. A later edit can assign a cap, face or entire shell to another finish."""
+    from .assemble import _active
+
+    built = state.get("built") or {}
+    return {cid: finish_recipe(cid, part)[1] for cid in _active(state)
+            if (part := built.get(cid)) and (part.get("backend") == "procedural" or part.get("constructionPath"))}
+
+
 def proposed_finishes(state):
     """The shared finishes the review would change, for a person to take: `entry` is what the answer sends back for one
     (formValues.palettePatch), `changes` what differs in it, `parts` what would be painted again."""
     patch = (state.get("verdict") or {}).get("palettePatch")
     if not patch:
         return []
-    from .assemble import _active
-
-    painted = {cid: str(part.get("material") or "").split() for cid, part in _active(state).items()}
+    painted = bound_finishes(state)
     rows = [{"id": finish, "entry": patch[finish], "changes": changes,
              "parts": [{"id": cid, "label": state["components"][cid].get("label") or cid} for cid, used in painted.items() if finish in used]}
             for finish, changes in solid_surfaces.palette_changes(state["modulePlan"]["palette"], patch).items()]
@@ -237,23 +303,18 @@ def restore(state, form):
     if not source or key not in state["order"]:
         raise Problem(422, tr("任务参数无效"))
     part = source["part"]
-    for field, checksum in (("glbPath", "sha256"), ("constructionPath", "constructionSha256")):
-        if field == "glbPath" or part.get(field):
-            path = Path(part[field])
-            if not path.is_file() or file_digest(path) != part.get(checksum):
-                raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
     if source["component"] != state["components"][key]:
         raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
-    if part.get("constructionPath"):
-        recipe = json.loads(Path(part["constructionPath"]).read_text(encoding="utf-8"))
-        from . import module_lods
+    if part.get("constructionPath") or part.get("backend") == "procedural":
+        recipe, used = finish_recipe(key, part)
         palette = state["modulePlan"]["palette"]
-        used = {finish for shell in module_lods.detail_shells(recipe) for finish in shell.finishes}
         if any(palette.get(f) != recipe["palette"][f] for f in used):
             raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
+    elif not Path(part["glbPath"]).is_file() or file_digest(Path(part["glbPath"])) != part.get("sha256"):
+        raise Problem(422, tr("无法恢复部件 {id}，文件或依赖已变化", id=key))
     round_no = int(state.get("reviewRound") or 0) + 1
     return {"built": {key: {**part, "review": {}, "accepted": True}}, "reviewRound": round_no,
-            "personRound": round_no, "bestAssembly": {}, "rebuild": [], "buildFeedback": {},
+            "personRound": round_no, "bestAssembly": {}, "rebuild": [], "buildFeedback": {}, "orbitReview": {}, "repaint": {},
             "assembly": {}, "verdict": {}, "interfaces": {}, "renders": {},
             "low": {}, "lowUV": {}, "baked": {}, "lods": {}, "qa": {}, "engine": {}, "package": {},
             "history": [{"node": "highpoly", "decision": "reposition", "restored": key, "version": number}]}
@@ -278,7 +339,5 @@ def delivery(ctx, state, folder, levels):
             ctx.check_cancelled()
             results[name] = _unavailable(ctx, "lod", exc)
             # Never compare to another stage in place of a missing master or predecessor.
-            if name == "master":
-                break
-            references = None
+            references = {view: (first, None) for view, (first, _) in references.items()}
     return {"cameras": cameras, "stages": results}

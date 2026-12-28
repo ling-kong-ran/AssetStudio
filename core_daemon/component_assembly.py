@@ -117,7 +117,8 @@ def _share_surface_library(doc, result, writer, resources):
     tiles = TileSets(doc)
     if (src.get("asset", {}).get("generator") != "AssetStudio Solids"
             or not src.get("materials") or src.get("extensionsRequired")
-            or set(src.get("extensionsUsed", [])) - {"KHR_materials_emissive_strength"}
+            or set(src.get("extensionsUsed", [])) - {"KHR_materials_emissive_strength", "KHR_materials_transmission",
+                                                     "KHR_materials_ior", "KHR_materials_clearcoat", "KHR_materials_volume"}
             or any(t.get("extensions") for t in src.get("textures", []))
             or not all(tiles._inspect(i) for i in range(len(src["materials"])))):
         return None

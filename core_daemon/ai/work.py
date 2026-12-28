@@ -118,7 +118,7 @@ class Outside:
         if self._say is not None:
             self._say({"kind": "log", "text": text, **data})
 
-    def tool(self, name: str, text: str = "", ok: bool | None = None) -> None:
+    def tool(self, name: str, text: str = "", ok: bool | None = None, *, seconds: float | None = None) -> None:
         if self._say is not None:
             self._say({"kind": "tool", "tool": name, "text": text, "ok": ok})
 
@@ -220,7 +220,7 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
         if found := chosen(store):
             return by_channel(found)
         asked = instead()
-        return replace(asked, model=programs.default_model(asked.id) or "")
+        return replace(asked, model=(getattr(ctx, "models", None) or {}).get(asked.id) or programs.default_model(asked.id) or "")
 
     def reviewer() -> Helper:
         return program(reviewing_program(ctx))
@@ -270,7 +270,7 @@ def drawing_program(ctx: Any) -> Helper:
     from . import programs
 
     found = programs.resolve_cli(ctx.store, ctx.program)[0]
-    return Helper("program", found, programs.active_cli_label(ctx.store, found))
+    return Helper("program", found, programs.active_cli_label(ctx.store, found), (getattr(ctx, "models", None) or {}).get(found, ""))
 
 
 def by_channel(config: Mapping[str, Any]) -> Helper:

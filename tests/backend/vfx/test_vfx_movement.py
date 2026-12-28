@@ -72,6 +72,27 @@ def test_the_movement_of_the_camera_is_not_that_of_the_effect():
     assert rows and all(row["moves"][0] > 0.1 and -0.2 < row["across"][0] < row["across"][1] < 0.2 for row in rows)
 
 
+def test_local_texture_motion_is_not_a_pan_when_it_is_the_only_trackable_part():
+    def local(t):
+        p = np.full((HIGH, WIDE, 3), 30, np.uint8)
+        x = round(t * WIDE * 0.4)
+        p[27:108, 65:175] = SPECKLES[:81, x:x + 110]
+        return p
+
+    track = run(24, ground=local)
+    assert movement.camera(track) == []
+    assert any(r["moves"][0] == pytest.approx(-0.4, abs=0.07) for r in movement.moves(track, most=4))
+
+
+def test_pan_distance_survives_repeated_frames_and_the_unseen_border_is_not_an_effect():
+    frames = [SPECKLES[:HIGH, x:x + WIDE] for x in range(0, 90, 6)]
+    twice = movement.follow((i / 30, frames[i // 2]) for i in range(2 * len(frames)))
+    pan, = movement.camera(twice)
+    assert pan["goes"][0] == pytest.approx(-84 / WIDE, abs=0.02)
+    assert twice.covers.max() < 0.03
+    assert movement.moves(twice, most=4) == []
+
+
 def test_a_camera_that_shakes_goes_a_long_way_and_comes_back():
     where = lambda t: round(30 + 12 * np.sin(20 * t)) if 0.3 < t < 1 else 30
     (one,) = movement.camera(run(45, ground=lambda t: SPECKLES[:HIGH, where(t) :][:, :WIDE]))

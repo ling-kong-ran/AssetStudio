@@ -8,7 +8,8 @@ from typing import Any
 import numpy as np
 
 from ..workflow import shape
-from ..workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
+from .. import glb_file
+from ..workflow.edits import read_glb_bytes, write_glb_bytes
 
 COMPONENT = {"i1": 5120, "u1": 5121, "i2": 5122, "u2": 5123, "u4": 5125, "f4": 5126}
 KIND = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4"}
@@ -74,7 +75,7 @@ class Glb:
             self.doc["extensionsUsed"].append(extension)
 
     def bytes(self) -> bytes:
-        return write_glb_bytes(_GlbDoc({**self.doc, "buffers": [{"byteLength": len(self.data) + -len(self.data) % 4}]}, bytes(self.data), True, []))
+        return write_glb_bytes(glb_file.Document({**self.doc, "buffers": [{"byteLength": len(self.data) + -len(self.data) % 4}]}, bytes(self.data), True, []))
 
 
 def with_normals(raw: bytes) -> bytes:

@@ -7,19 +7,68 @@ import shutil
 import tempfile
 from collections import defaultdict
 from dataclasses import replace
+from itertools import product
+from math import gcd
 from pathlib import Path
 
 import numpy as np
 
 from ... import component_assembly
-from ...solid_model import CONSTRUCTION_VERSION
+from ...solid_model import CONSTRUCTION_VERSION, SMOOTH_SIDES
 from ...solid_surfaces import export_glb
-from . import assemble, plan
+from . import assemble, lod_sweeps, plan
 from .geometry_cache import geometry
 
 
 def _count(shells):
     return sum(len(s.faces) // 3 if s.facets else 2 * len(s.faces) for s in shells)
+
+
+def _same_finishes(original, variant):
+    """Preserve a finish on each copy even if it exists elsewhere in the prototype."""
+    return len(original) == len(variant) and all(
+        a.joined == b.joined and set(a.finishes) == set(b.finishes) for a, b in zip(original, variant)
+    )
+
+
+# Axes and diagonals alone miss changes between them. Sample the intermediate
+# directions too, keeping one unit vector for each pair of opposite rays.
+_DIRECTIONS = np.array([v for v in product(range(-2, 3), repeat=3) if v > (0, 0, 0) and gcd(*v) == 1], float).T
+_DIRECTIONS /= np.linalg.norm(_DIRECTIONS, axis=0)
+
+
+def _points_in_frame(shell, source, size):
+    if shell.frame == source.frame:
+        return shell.points
+    lo, hi = np.asarray(shell.frame)
+    a, b = np.asarray(source.frame)
+    return shell.points * (hi - lo) / (b - a) + ((hi + lo) - (a + b)) * 0.5 * np.asarray(size) / (b - a)
+
+
+def _envelope(group, reference, size):
+    """Extremes of the actual vertices, expressed in the unsimplified part's frame."""
+    low = np.full(_DIRECTIONS.shape[1], np.inf)
+    high = -low
+    for shell in group:
+        points = _points_in_frame(shell, reference, size)
+        # Keep the temporary projection matrix small even for large fields.
+        for start in range(0, len(points), 4096):
+            along = points[start : start + 4096] @ _DIRECTIONS
+            low = np.minimum(low, along.min(0))
+            high = np.maximum(high, along.max(0))
+    return np.array([low, high])
+
+
+def _outline_cost(original, size):
+    """Compare the displaced outer strip against one triangle's share of projected area."""
+    envelope = _envelope(original, original[0], size)
+    span = (envelope[1] - envelope[0]).max()
+    density = _count(original) / len(original) / span
+
+    def cost(variant):
+        return density * np.max(np.abs(envelope - _envelope(variant, original[0], size)))
+
+    return cost
 
 
 def _groups(recipe, level):
@@ -92,16 +141,17 @@ def fit_budget(recipe):
         size = np.sort(np.ptp(shells[0].points, axis=0))
         importance = (1.0, 0.7, 0.45, 0.25)[shells[0].detail] * size[-2] * size[-1]
         count = _count(shells)
+        outline = _outline_cost(shells, recipe["size"])
         for level, bank in enumerate(variants, 1):
             group = bank.get(k)
             if not group or len(group) != len(shells) or _count(group) >= count:
                 continue
             # Protect every finish and the outer profile of visible rings.
-            if set(group[0].finishes) != set(shells[0].finishes):
+            if not _same_finishes(shells, group):
                 continue
             if shells[0].smooth and group[0].sides < (8 if shells[0].detail <= 1 else 6):
                 continue
-            cost = level * level * importance * len(group) / (count - _count(group))
+            cost = (level * level + outline(group)) * importance * len(group) / (count - _count(group))
             candidates.append((cost, level, k))
     steps = {}
     for _, level, k in sorted(candidates):
@@ -144,17 +194,61 @@ def _in_frame(shell, source, size):
     """Undo independent fit-to-box of a simplified variant before combining levels."""
     if shell.frame == source.frame:
         return replace(shell, tile_index=source.tile_index)
-    lo, hi = np.asarray(shell.frame)
-    a, b = np.asarray(source.frame)
-    size = np.asarray(size)
-    xyz = shell.points * (hi - lo) / (b - a) + ((hi + lo) - (a + b)) * 0.5 * size / (b - a)
+    xyz = _points_in_frame(shell, source, size)
     from ...solid_model import _rescale_charts
 
     charts = _rescale_charts(xyz[shell.faces], shell.charts)
     return replace(shell, points=xyz, frame=source.frame, charts=charts, tile_index=source.tile_index)
 
 
-def _variants(recipe, levels=None, *, distant=False):
+def _intermediate_rings(recipe, groups, protected, check):
+    """Bridge the gap between the authored circular rim and a broad faceted one.
+
+    Keep the bevel and smooth shading as the circumference is halved. Rebuild
+    the prototype in its original context for coincident surface offsets.
+    The base recipe and recorded resolutions remain unchanged.
+    """
+    from ... import solid_ops
+
+    solids = recipe["solids"]
+    steps = {}
+    for key, choices in groups.items():
+        op = solids[key]
+        first = choices[0][0]
+        if key in protected or first.joined or not first.bands or first.sides <= SMOOTH_SIDES:
+            continue
+        # Only a regular lathed wall has one circle per station. In
+        # particular, never reinterpret a polygon's vertices as samples.
+        options = op[-1] if isinstance(op[-1], dict) else {}
+        if op[0] not in ("tube", "cylinder", "loft") or solid_ops.EXTRA.intersection(options):
+            continue
+        steps[key] = first.sides
+    while steps:
+        check()
+        ops = list(solids)
+        for key, sides in steps.items():
+            op = solids[key]
+            if not isinstance(op[-1], dict):
+                op = [*op, {}]
+            # The cap fan consumes two edges per quad.
+            n = max(SMOOTH_SIDES, (sides // 4) * 2)
+            ops[key] = [*op[:-1], {**op[-1], "n": n, "smooth": groups[key][0][0].smooth}]
+        reduced = _groups({**recipe, "solids": ops}, 0)
+        following = {}
+        for key, sides in steps.items():
+            group, choices = reduced.get(key, []), groups[key]
+            if not _same_finishes(choices[0], group) or group[0].sides >= sides:
+                continue
+            extra = [_in_frame(s, t, recipe["size"]) for s, t in zip(group, choices[0], strict=True)]
+            if _count(extra) < _count(choices[0]):
+                by_count = {_count(v): v for v in [*choices, extra]}
+                groups[key] = [by_count[k] for k in sorted(by_count, reverse=True)]
+            if group[0].sides > SMOOTH_SIDES:
+                following[key] = group[0].sides
+        steps = following
+
+
+def _variants(recipe, levels=None, *, distant=False, protected=(), check=lambda: None):
     """Keep all copies of one operation together, at each possible resolution."""
     groups = defaultdict(list)
     skip = set(recipe.get("bakeOnly") or [])
@@ -168,6 +262,7 @@ def _variants(recipe, levels=None, *, distant=False):
             if _count(compact) < _count(group):
                 groups[key].append(compact)
     for level in range(5):
+        check()
         level_groups = _groups(recipe, level)
         for key, group in level_groups.items():
             if key in skip or (recipe.get("resolutions") or {}).get(str(key), 0) > level:
@@ -181,6 +276,17 @@ def _variants(recipe, levels=None, *, distant=False):
                 if levels is not None:
                     levels[key, len(groups[key])] = level
                 groups[key].append(group)
+    if distant:
+        _intermediate_rings(recipe, groups, protected, check)
+        for key, choices in groups.items():
+            if key in protected or recipe["solids"][key][0] != "sweep":
+                continue
+            while True:
+                check()
+                thinner = [lod_sweeps.simplify(s) for s in choices[-1]]
+                if _count(thinner) >= _count(choices[-1]):
+                    break
+                choices.append(thinner)
     return groups
 
 
@@ -196,7 +302,7 @@ def _features(shells, palette):
     return requirements
 
 
-def _operations(groups, visibility=None):
+def _operations(groups, size, visibility=None):
     """Simplify decorative and small solids first. Preserve mounts and the silhouette."""
     candidates = []
     bounds = {k: np.vstack([s.points for s in choices[0]]) for k, choices in groups.items()}
@@ -216,9 +322,10 @@ def _operations(groups, visibility=None):
         if visibility is not None:
             observed = visibility.get(k, 0.0) / len(choices[0])
             priority = 0.09 * priority + observed * (1.0, 0.9, 0.85, 0.8)[s.detail]
+        outline = _outline_cost(choices[0], size) if len(choices) > 1 else None
         for i, choice in enumerate(choices[1:], 1):
             saving = _count(choices[i - 1]) - _count(choice)
-            cost = priority * i * len(choice) / saving
+            cost = priority * (i + outline(choice)) * len(choice) / saving
             if choice[0].facets and not choices[i - 1][0].facets and choice[0].points is s.points:
                 cost = 0.0
             elif visibility is not None and not s.smooth and s.sides >= 6 and choice[0].sides < s.sides:
@@ -314,17 +421,31 @@ def _selections(
     groups = {}
     for cid, recipe in recipes.items():
         check()
-        groups[cid] = _variants(recipe, levels[cid], distant=not plans and recipe.get("purpose") == "game")
+        groups[cid] = _variants(
+            recipe, levels[cid], distant=not plans and recipe.get("purpose") == "game",
+            protected=(protected or {}).get(cid, ()), check=check,
+        )
     options = []
     for cid, bank in groups.items():
         starting = sum(_count(choices[0]) for choices in bank.values())
         weight = np.clip((shares or {}).get(cid, starting) / max(1, starting), 0.4, 2.0)
-        options.extend((cost * weight, cid, k, i) for cost, k, i in _operations(bank, (visibility or {}).get(cid)))
+        options.extend((cost * weight, cid, k, i) for cost, k, i in _operations(bank, recipes[cid]["size"], (visibility or {}).get(cid)))
     if plans:
-        # In the game master, first spend the available triangles on at
-        # least one closed representation of every design operation. Moving
-        # a shell entirely into a bake loses its silhouette and possibly its
-        # finish. Only distant LODs may trade it against bevel resolution.
+        # In the game master reduce tessellation before changing any
+        # copy's surface slots or how its normals interpolate. Only then
+        # move entire shells into the bake, where their outline is lost.
+        def loss(row):
+            _, cid, k, i = row
+            choices = groups[cid][k]
+            if i == len(choices):
+                return 2
+            a, b = choices[0], choices[i]
+            return int(not _same_finishes(a, b) or any(s.smooth != t.smooth for s, t in zip(a, b)))
+
+        options.sort(key=lambda row: (loss(row), *row))
+    elif any(recipe.get("purpose") == "game" for recipe in recipes.values()):
+        # Even a small part can be visible between neighbours. Exhaust
+        # lower sampling levels before omitting a whole source operation.
         options.sort(key=lambda row: (row[3] == len(groups[row[1]][row[2]]), *row))
     else:
         options.sort()

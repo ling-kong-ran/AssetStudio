@@ -81,7 +81,7 @@ def _turn(front: str) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
-def _read(doc: motion_edit._GLBDocument, index: int) -> np.ndarray:
+def _read(doc: glb_file.Document, index: int) -> np.ndarray:
     """The values of an accessor, also when only some differ from zero and are stored (sparse), as in most morph targets."""
     accessor = doc.gltf["accessors"][index]
     sparse = accessor.get("sparse")
@@ -108,7 +108,7 @@ def _is_collider(gltf: dict, node: dict) -> bool:
     return any((owner.get("extras") or {}).get("assetstudio_collider") is True for owner in owners)
 
 
-def _static_model(source: Path | bytes) -> tuple[motion_edit._GLBDocument, list[int], list[np.ndarray]]:
+def _static_model(source: Path | bytes) -> tuple[glb_file.Document, list[int], list[np.ndarray]]:
     """The document, its nodes with a visible mesh, and the world matrix of every node. Refuses what moves already."""
     doc = motion_edit._load_glb(source)
     gltf = doc.gltf
@@ -140,12 +140,12 @@ def _in_scene(gltf: dict) -> set[int]:
     return seen
 
 
-def _triangles(doc: motion_edit._GLBDocument, prim: dict, count: int) -> np.ndarray:
+def _triangles(doc: glb_file.Document, prim: dict, count: int) -> np.ndarray:
     index = _read(doc, prim["indices"]).astype(np.int64) if "indices" in prim else np.arange(count)
     return glb_file.triangles(index, prim.get("mode", 4))
 
 
-def _surface(doc: motion_edit._GLBDocument, chosen: list[int], worlds: list[np.ndarray], turn: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _surface(doc: glb_file.Document, chosen: list[int], worlds: list[np.ndarray], turn: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """All visible triangles of the scene, turned to face +Z, in the order of the nodes and their primitives."""
     vertices, faces, total = [], [], 0
     for i in chosen:
@@ -313,7 +313,7 @@ def _checked_joints(joints: Any, skeleton: list[tuple[str, str | None]], turn: n
     return out
 
 
-def _append(doc: motion_edit._GLBDocument, data: np.ndarray, kind: str) -> int:
+def _append(doc: glb_file.Document, data: np.ndarray, kind: str) -> int:
     """A vertex attribute: joints as bytes, everything else as floats."""
     if data.dtype != np.uint8:
         accessor = motion_edit._append_float32_accessor(doc, data, kind)
@@ -331,7 +331,7 @@ def _append(doc: motion_edit._GLBDocument, data: np.ndarray, kind: str) -> int:
     return accessor
 
 
-def _baked(doc: motion_edit._GLBDocument, prim: dict, matrix: np.ndarray) -> dict:
+def _baked(doc: glb_file.Document, prim: dict, matrix: np.ndarray) -> dict:
     """The primitive with its node's transform applied: engines disagree on what a transformed skinned mesh means."""
     # Weights without a skin are left over from an export; the second set of four would join the new ones.
     out = {**prim, "attributes": {k: v for k, v in prim["attributes"].items() if not k.startswith(("JOINTS_", "WEIGHTS_"))}}
@@ -370,7 +370,7 @@ def _baked(doc: motion_edit._GLBDocument, prim: dict, matrix: np.ndarray) -> dic
     return out
 
 
-def _append_indices(doc: motion_edit._GLBDocument, faces: np.ndarray) -> int:
+def _append_indices(doc: glb_file.Document, faces: np.ndarray) -> int:
     doc.bin_data.extend(b"\x00" * (-len(doc.bin_data) % 4))
     offset, raw = len(doc.bin_data), faces.astype("<u4").tobytes()
     doc.bin_data.extend(raw)
@@ -398,7 +398,7 @@ def _numbers(value: Any) -> set[int]:
     return {value} if isinstance(value, int) else set()
 
 
-def _drop_unused_data(doc: motion_edit._GLBDocument, before: set[int]) -> None:
+def _drop_unused_data(doc: glb_file.Document, before: set[int]) -> None:
     """Take the geometry that was replaced out of the file. Its entries stay, empty, so no index changes."""
     gltf = doc.gltf
     accessors, views = gltf["accessors"], gltf["bufferViews"]

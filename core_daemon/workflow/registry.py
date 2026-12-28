@@ -119,7 +119,11 @@ def need_fit(run: dict[str, Any]) -> None:
         from .package import paid
 
         paid.need_fit(run["package"])
-    if of_run(run).version != run["workflow_version"]:
+    definition, version = of_run(run), run["workflow_version"]
+    if version == definition.version:
+        return
+    if (version > definition.version or definition.accepts_checkpoint is None
+            or not definition.accepts_checkpoint(version, run.get("input") or {})):
         raise store.Problem(409, tr("这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次"), code="WORKFLOW_VERSION_CHANGED")
 
 

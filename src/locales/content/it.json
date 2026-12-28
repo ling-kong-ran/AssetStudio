@@ -202,5 +202,13 @@
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Quando un effetto è controllato con immagini fisse, ogni modifica fatta secondo il riferimento viene tolta da sola e renderizzata una volta; non resta se senza di essa i controlli sono rispettati meglio. Se il tempo non basta, le modifiche rimanenti non vengono più verificate; il registro lo indica",
   "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Ogni volta l'effetto viene riprogettato, l'anteprima renderizzata e il modello confronta le due versioni: servono minuti e quota. Nel confronto con un video di riferimento ci si ferma prima se due versioni di fila non superano la migliore fino a quel momento",
   "一段流体录像的画面": "Immagini di una registrazione di fluido",
-  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Durante la riproduzione sono tutte nella memoria grafica, fino a 1,7 MB ciascuna, circa 200 MB per 120"
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Durante la riproduzione sono tutte nella memoria grafica, fino a 1,7 MB ciascuna, circa 200 MB per 120",
+  "序列图要整张载入显存，边长翻倍时内存和显存消耗增至四倍。程序图案的分辨率为 512 像素，上界取显卡可读的贴图边长": "L’intera sequenza va caricata nella memoria video. Raddoppiare il lato quadruplica l’uso di RAM e memoria video. I motivi procedurali usano 512 pixel. Il limite è il lato massimo della texture leggibile dalla GPU.",
+  "特效图案和序列图的边长": "Lato delle texture e delle sequenze degli effetti",
+  "显卡用 32 位浮点数表示曝光倍率，可表示的最大整档倍率为 2 的 127 次方": "La GPU memorizza il fattore di esposizione in virgola mobile a 32 bit. Il massimo fattore in stop interi è 2¹²⁷.",
+  "显卡用 32 位浮点数表示曝光倍率，最小正规数为 2 的负 126 次方": "La GPU memorizza il fattore di esposizione in virgola mobile a 32 bit. Il minimo valore positivo normalizzato è 2⁻¹²⁶.",
+  "特效试渲染的单帧像素数": "Pixel per fotogramma di prova dell’effetto",
+  "特效预览提高曝光": "Aumento dell’esposizione in anteprima dell’effetto",
+  "特效预览降低曝光": "Riduzione dell’esposizione in anteprima dell’effetto",
+  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": "La GPU conserva i campioni multipli di colore e profondità e l’immagine di prova. Raddoppiare larghezza e altezza richiede circa quattro volte la memoria video."
 }

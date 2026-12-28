@@ -36,7 +36,7 @@ from .input_checks import (
 )
 from .publish import bridge_scripts
 from .storage import need_room
-from .store import Problem, ProductionError, inspect_glb_meta
+from .store import Problem, ProductionError, inspect_glb_document, inspect_glb_meta
 from .request_body import RequestBody, while_connected
 from .workflow.types import Cancelled
 
@@ -114,11 +114,10 @@ class MotionEditRequest(RequestBody):
     speed: Optional[float] = None
 
 
-class MotionRetargetRequest(RequestBody):
-    modelId: str
+class MotionRetargetOptions(RequestBody):
     alignRestPose: bool = True
     groundFeet: bool = True
-    loopBlendFrames: int = 0
+    loopBlendFrames: int = Field(default=0, ge=0, strict=True)
     boneMap: Optional[dict[str, Any]] = None
     rigProfile: Optional[dict[str, Any]] = None
     socketConstraints: Optional[list[dict[str, Any]]] = None
@@ -127,8 +126,12 @@ class MotionRetargetRequest(RequestBody):
     antiClip: bool = True
 
 
+class MotionRetargetRequest(MotionRetargetOptions):
+    modelId: str
+
+
 class MotionBoneMapRequest(RequestBody):
-    boneMap: dict[str, str] = Field(default_factory=dict)
+    boneMap: dict[str, str | motion_doc.JointNode] = Field(default_factory=dict)
     skeletonStandard: Optional[str] = None
     rigType: Optional[Literal["humanoid", "quadruped", "winged", "multi_limb", "custom"]] = None
     rootBone: Optional[str] = None
@@ -168,11 +171,11 @@ class AutoRigBindRequest(RequestBody):
 
 
 class MotionTrimRequest(RequestBody):
-    clipIndex: int = Field(default=0, ge=0)
-    preserveRootMotion: bool = False
-    startFrame: int = 0
-    endFrame: Optional[int] = None
-    loopBlendFrames: int = 0
+    clipIndex: int = Field(default=0, ge=0, strict=True)
+    preserveRootMotion: bool = Field(default=True, strict=True)
+    startFrame: int = Field(default=0, ge=0, strict=True)
+    endFrame: Optional[int] = Field(default=None, ge=0, strict=True)
+    loopBlendFrames: int = Field(default=0, ge=0, strict=True)
     replaceSource: bool = False
 
 
@@ -188,15 +191,15 @@ class MotionStylizeRequest(RequestBody):
 
 class MotionSequenceClipItem(RequestBody):
     assetId: str
-    clipIndex: int = Field(default=0, ge=0)
-    speed: float = 1.0
-    blendFrames: int = Field(default=8, ge=0)
+    clipIndex: int = Field(default=0, ge=0, strict=True)
+    speed: float = Field(default=1.0, gt=0, allow_inf_nan=False, strict=True)
+    blendFrames: int = Field(default=8, ge=0, strict=True)
 
 
 class MotionSequenceRequest(RequestBody):
     name: Optional[str] = None
-    clips: list[MotionSequenceClipItem] = Field(default_factory=list)
-    loopBlendFrames: int = Field(default=0, ge=0)
+    clips: list[MotionSequenceClipItem] = Field(min_length=1)
+    loopBlendFrames: int = Field(default=0, ge=0, strict=True)
 
 
 class MotionExportRequest(RequestBody):
@@ -375,7 +378,7 @@ def _import_asset(
 
 
 # The motion workshop's empty stage walks this clip: bundled and login-free, a demo, not a listed preset.
-DEMO_WALK = {"name": "自然行走循环", "tags": ["CC0动捕", "52骨骼", "基础移动", "行走", "走路", "步态", "循环", "30FPS"]}
+DEMO_WALK = {"name": "自然行走循环", "tags": ["CC0动捕", "52骨骼", "基础移动", "行走", "走路", "步态", "循环", "30FPS"], "loop": True}
 
 
 def find_mannequin_glb(gender: str) -> Path:
@@ -937,6 +940,33 @@ async def create_motion_video_job(
     return _submit_or_http(manager, "motion_video", _run)
 
 
+@router.get("/production/motion/playback/{motionId}")
+async def motion_playback_endpoint(motionId: str, request: Request, clipIndex: int = Query(0, ge=0)) -> dict:
+    """Initial scene setting only. Existing actor rows keep the person's choice."""
+    from . import scene_compose
+
+    store = _get_store(request)
+    _check_existing_asset(store, motionId, tr("动作资产"))
+    return await run_in_threadpool(scene_compose.initial_playback, store, motionId, clipIndex)
+
+
+@router.get("/production/motion/clips/{motionId}")
+async def motion_clips_endpoint(motionId: str, request: Request) -> dict:
+    from . import motion_edit
+
+    store = _get_store(request)
+    _check_existing_asset(store, motionId, tr("动作资产"))
+
+    def _clips() -> dict:
+        with _open_existing_asset(store, motionId, tr("动作资产")) as path:
+            return motion_edit.clip_directory(path)
+
+    try:
+        return await run_in_threadpool(_clips)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.get("/production/motion/analyze/{motionId}")
 async def analyze_motion_endpoint(motionId: str, request: Request, clipIndex: int = Query(0, ge=0)) -> dict:
     from . import motion_edit
@@ -1034,12 +1064,12 @@ async def read_mannequin_rig_map(gender: Literal["female", "male"]) -> dict[str,
     info = await run_in_threadpool(
         motion_edit.inspect_target_rig, find_mannequin_glb(gender), skeleton_standard="assetstudio_mannequin"
     )
-    return {"mannequin": gender, "effectiveMap": info["effectiveMap"]}
+    return {"mannequin": gender, "effectiveMap": info["effectiveMap"], "effectiveNodes": info["effectiveNodes"]}
 
 
 @router.get("/production/motion/rig-map/{modelId}")
-async def read_motion_rig_map(modelId: str, request: Request) -> dict[str, Any]:
-    """Inspect target rigged model skeleton and return explicit saved/VRM/standard rig mapping plus spatial proposal."""
+async def read_motion_rig_map(modelId: str, request: Request, skeletonStandard: str | None = None) -> dict[str, Any]:
+    """Inspect a saved rig. Optionally try a standard, including the empty selection, without writing it."""
     from core_daemon import motion_edit
 
     store = _get_store(request)
@@ -1048,7 +1078,7 @@ async def read_motion_rig_map(modelId: str, request: Request) -> dict[str, Any]:
 
     def _inspect() -> dict[str, Any]:
         with _open_existing_asset(store, model_id, tr("目标模型资产")) as model_path:
-            info = motion_edit.inspect_target_rig(model_path, store=store, asset_id=model_id)
+            info = motion_edit.inspect_target_rig(model_path, store=store, asset_id=model_id, skeleton_standard=skeletonStandard)
         return {"modelId": model_id, **info}
 
     try:
@@ -1082,7 +1112,6 @@ async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request:
                     extra={"skeletonStandard": cleaned_std, "allowed": sorted(motion_edit.KNOWN_SKELETON_STANDARDS)},
                 )
             skel_std = cleaned_std
-            store.update_asset_meta(model_id, skeleton_standard=cleaned_std)
 
         existing_profile = motion_doc.profile_to_replace(store, model_id)
         has_v2_fields = any(
@@ -1102,7 +1131,8 @@ async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request:
                     if body.rootBone is not None
                     else (existing_profile.get("rootBone") if existing_profile else None)
                 ),
-                "slotMap": dict(body.boneMap),
+                "slotMap": (body.model_dump()["boneMap"] if "boneMap" in body.model_fields_set
+                            else (existing_profile or {}).get("slotMap", {})),
                 "directPairs": (
                     dict(body.directPairs)
                     if body.directPairs is not None
@@ -1114,12 +1144,9 @@ async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request:
                     else (list(existing_profile.get("chains") or []) if existing_profile else [])
                 ),
             }
-            motion_doc.save_bone_map(store, model_id, payload)
         else:
-            motion_doc.save_bone_map(store, model_id, body.boneMap)
-
-        with _open_existing_asset(store, model_id, tr("目标模型资产")) as model_path:
-            info = motion_edit.inspect_target_rig(model_path, store=store, asset_id=model_id)
+            payload = body.model_dump()["boneMap"]
+        info = motion_edit.save_target_rig(store, model_id, payload, standard=skel_std)
         return {"modelId": model_id, **info}
 
     try:
@@ -1193,6 +1220,7 @@ async def preview_motion_on_mannequin(
                 if target_model_id else None
             )
             is_demo = motionId == "sample-walk-cycle"
+            source_loop = DEMO_WALK["loop"] if is_demo else motion_doc.asset_loop(store, motionId)
             motion_path: Path | bytes = (
                 find_demo_walk_glb()
                 if is_demo
@@ -1204,7 +1232,7 @@ async def preview_motion_on_mannequin(
             )
             rm_sig = f"_{rootMotionMode}" if rootMotionMode is not None else ""
             own_map = {} if is_demo else {"profile": motion_doc.load_rig_profile(store, motionId) or {}, "std": motion_meta.get("skeletonStandard") or ""}
-            own_sig = hashlib.sha256(json.dumps(own_map, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
+            own_sig = hashlib.sha256(json.dumps([own_map, source_loop], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
             pose_sig = (f"{eff_left_pose or 'none'}_{eff_right_pose or 'none'}_{'ac1' if antiClip else 'ac0'}{rm_sig}_{own_sig}"
                         f"{'_keys' if kept and bytes_id == motionId else ''}")
 
@@ -1230,13 +1258,13 @@ async def preview_motion_on_mannequin(
                     ).encode("utf-8")
                 ).hexdigest()[:8]
                 target_path: Path | bytes = target_model_path
-                cache_file = cache_dir / f"v6_{m_hash}_model_{b_hash}_{map_sig}_{pose_sig}.glb"
+                cache_file = cache_dir / f"v9_{m_hash}_model_{b_hash}_{map_sig}_{pose_sig}.glb"
             else:
                 assert mannequin is not None
                 target_path = find_mannequin_glb(mannequin)
                 target_std = "assetstudio_mannequin"
                 b_hash = _sha256_file(target_path)[:8]
-                cache_file = cache_dir / f"v6_{m_hash}_{mannequin}_{b_hash}_{pose_sig}.glb"
+                cache_file = cache_dir / f"v9_{m_hash}_{mannequin}_{b_hash}_{pose_sig}.glb"
             if disk_cache and cache_file.is_file() and cache_file.stat().st_size > 1024:
                 return cache_file.read_bytes()
 
@@ -1263,6 +1291,7 @@ async def preview_motion_on_mannequin(
                     align_rest_pose=True,
                     ground_feet=True,
                     loop_blend_frames=0,
+                    source_loop=source_loop,
                     rig_profile=saved_profile,
                     left_hand_pose=eff_left_pose,
                     right_hand_pose=eff_right_pose,
@@ -1314,7 +1343,7 @@ def retarget_motion_bytes(store: Any, motion_id: str, model_id: str, motion_path
         model_path,
         align_rest_pose=bool(options.get("alignRestPose")),
         ground_feet=bool(options.get("groundFeet")),
-        loop_blend_frames=max(0, int(options.get("loopBlendFrames") or 0)),
+        loop_blend_frames=options.get("loopBlendFrames", 0),
         bone_map=raw_bm or None,
         left_hand_pose=left,
         right_hand_pose=right,
@@ -1339,63 +1368,44 @@ async def create_motion_retarget_job(
     _check_existing_asset(store, motion_id, tr("动作资产"))
     _check_existing_asset(store, model_id, tr("目标模型资产"))
 
-    def _run() -> dict[str, Any]:
+    return _submit_or_http(manager, "motion_retarget", lambda: retarget_motion_asset(store, motion_id, body))
+
+
+def retarget_motion_asset(store: Any, motion_id: str, body: MotionRetargetRequest, *,
+                          source: str = "motion", name: str | None = None) -> dict:
+    """Retarget, import and record the same clip settings from the editor, workflow and motion tool."""
+    model_id = body.modelId
+    model_meta, motion_meta = store.asset(model_id), store.asset(motion_id)
+    with store.open_asset_path(motion_id) as motion_path, store.open_asset_path(model_id) as model_path:
+        motion_sha256 = _sha256_file(motion_path)
+        model_sha256 = _sha256_file(model_path)
         try:
-            pass
+            glb_bytes = retarget_motion_bytes(store, motion_id, model_id, motion_path, model_path, body.model_dump())
+        except Problem:
+            raise
         except Exception as exc:
-            raise ProductionError(tr("动作重定向模块不可用"), str(exc)) from exc
-
-        tmp_dir = _make_stage_tempdir(store, "prod_motion_retarget_")
-        try:
-            model_meta = store.asset(model_id)
-            motion_meta = store.asset(motion_id)
-            with _open_existing_asset(store, motion_id, tr("动作资产")) as motion_path, \
-                    _open_existing_asset(store, model_id, tr("目标模型资产")) as model_path:
-                motion_sha256 = _sha256_file(motion_path)
-                model_sha256 = _sha256_file(model_path)
-                try:
-                    glb_bytes = retarget_motion_bytes(
-                        store, motion_id, model_id, motion_path, model_path, body.model_dump()
-                    )
-                except Problem:
-                    raise
-                except Exception as exc:
-                    raise ProductionError(tr("动作重定向失败，请确认目标模型包含兼容骨骼"), str(exc)) from exc
-            output_glb_path = _write_glb_result(glb_bytes, tmp_dir / "retargeted_motion.glb", tr("动作重定向"))
-            model_stem = Path(str(model_meta.get("name") or "model")).stem
-            motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
-            out_name = sanitize_name(f"{model_stem}_{motion_stem}", "retargeted_motion")
-            operation = {
-                "kind": "motion_retarget",
-                "parentId": model_id,
-                "motionId": motion_id,
-                "modelId": model_id,
-                "motionSha256": motion_sha256,
-                "modelSha256": model_sha256,
-                "alignRestPose": body.alignRestPose,
-                "groundFeet": body.groundFeet,
-                "loopBlendFrames": max(0, body.loopBlendFrames),
-                **motion_doc.inherited_loop(store, motion_id, body.loopBlendFrames),
-            }
-            rec = _import_asset(
-                store,
-                output_glb_path,
-                source="motion",
-                parent_id=model_id,
-                category=motion_asset_category(output_glb_path), operation=operation,
-                name=out_name,
-                origin_presets=store.combined_origin_presets(motion_id, model_id) or None,
-                skeleton_standard=model_meta.get("skeletonStandard"),
-                motion_category=motion_meta.get("motionCategory"),
-            )
-            motion_doc.copy_rig_profile(store, model_id, rec["id"])
-            store.update_asset_meta(rec["id"], category="character_anim", tags=["IK动作"])
-            rec["category"] = "character_anim"
-            return rec
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    return _submit_or_http(manager, "motion_retarget", _run)
+            raise ProductionError(tr("动作重定向失败，请确认目标模型包含兼容骨骼"), str(exc)) from exc
+    model_stem = Path(model_meta["name"]).stem
+    motion_stem = Path(motion_meta["name"]).stem
+    with tempfile.TemporaryDirectory(prefix="prod_motion_retarget_", dir=store.stage) as folder:
+        out = _write_glb_result(glb_bytes, Path(folder) / "retargeted_motion.glb", tr("动作重定向"))
+        operation = {
+            "kind": "motion_retarget", "parentId": model_id, "motionId": motion_id, "modelId": model_id,
+            "motionSha256": motion_sha256, "modelSha256": model_sha256,
+            "alignRestPose": body.alignRestPose, "groundFeet": body.groundFeet,
+            "leftHandPose": body.leftHandPose, "rightHandPose": body.rightHandPose, "antiClip": body.antiClip,
+            "loopBlendFrames": body.loopBlendFrames, **motion_doc.output_loops(out),
+        }
+        rec = _import_asset(
+            store, out, source=source, parent_id=model_id, category=motion_asset_category(out), operation=operation,
+            name=sanitize_name(name or f"{model_stem}_{motion_stem}", "retargeted_motion"),
+            origin_presets=store.combined_origin_presets(motion_id, model_id) or None,
+            skeleton_standard=model_meta.get("skeletonStandard"), motion_category=motion_meta.get("motionCategory"),
+        )
+    motion_doc.copy_rig_profile(store, model_id, rec["id"], bone_map=body.boneMap, rig_profile=body.rigProfile)
+    if rec["category"] == "character_anim":
+        store.update_asset_meta(rec["id"], tags=["IK动作"])
+    return rec
 
 
 @router.post("/production/motion/mirror/{id}")
@@ -1445,57 +1455,44 @@ async def create_motion_trim_job(id: str, body: MotionTrimRequest, request: Requ
     asset_id = _validate_asset_id(id, tr("动作资产"))
     _check_existing_asset(store, asset_id, tr("动作资产"))
 
-    def _run() -> dict[str, Any]:
-        from core_daemon import motion_edit
-        tmp_dir = _make_stage_tempdir(store, "prod_motion_trim_")
-        try:
-            with _open_existing_asset(store, asset_id, tr("动作资产")) as source_path:
-                try:
-                    glb_bytes = motion_edit.trim_and_loop_motion(
-                        source_path,
-                        start_frame=max(0, int(body.startFrame)),
-                        end_frame=None if body.endFrame is None else max(1, int(body.endFrame)),
-                        clip_index=body.clipIndex,
-                        preserve_root_motion=body.preserveRootMotion,
-                        loop_blend_frames=max(0, int(body.loopBlendFrames)),
-                        store=store,
-                        asset_id=asset_id,
-                    )
-                except Problem:
-                    raise
-                except Exception as exc:
-                    raise ProductionError(tr("动作裁切与循环混合失败"), str(exc)) from exc
-            out_glb = _write_glb_result(glb_bytes, tmp_dir / "trimmed_motion.glb", tr("动作裁切"))
-            source_meta = store.asset(asset_id)
-            base_stem = _clean_motion_base_stem(source_meta.get("name"), "trimmed_motion")
-            out_name = f"{base_stem}.glb" if body.replaceSource else f"{base_stem}_trim.glb"
-            rec = store.import_path(
-                out_glb,
-                source="motion",
-                parent_id=asset_id,
-                category=source_meta.get("category"),
-                tags=source_meta.get("tags") or None,
-                operation={
-                    "kind": "motion_trim",
-                    "clipIndex": body.clipIndex,
-                    "preserveRootMotion": body.preserveRootMotion,
-                    "parentId": asset_id,
-                    "startFrame": body.startFrame,
-                    "endFrame": body.endFrame,
-                    "loopBlendFrames": body.loopBlendFrames,
-                    "replaceSource": bool(body.replaceSource),
-                },
-                name=out_name,
-                skeleton_standard=source_meta.get("skeletonStandard"),
-                motion_category=source_meta.get("motionCategory"),
-            )
-            motion_doc.copy_rig_profile(store, asset_id, rec["id"])
-            _replace_source_if_requested(store, asset_id, rec, bool(body.replaceSource))
-            return rec
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+    return _submit_or_http(manager, "motion_trim", lambda: trim_motion_asset(store, asset_id, body))
 
-    return _submit_or_http(manager, "motion_trim", _run)
+
+def _chosen_clip(path: Path, body: MotionTrimRequest | MotionSequenceClipItem) -> int:
+    if "clipIndex" not in body.model_fields_set:
+        if (count := len(inspect_glb_document(path).get("animations", []))) > 1:
+            raise Problem(422, tr("文件里有 {count} 个动作片段，请用 clipIndex 选择其中一段。序号从 0 开始", count=count))
+    return body.clipIndex
+
+
+def trim_motion_asset(store: Any, asset_id: str, body: MotionTrimRequest, *,
+                      source: str = "motion", name: str | None = None) -> dict:
+    from . import motion_edit
+
+    with store.open_asset_path(asset_id) as path:
+        try:
+            data = motion_edit.trim_and_loop_motion(
+                path, start_frame=body.startFrame, end_frame=body.endFrame, clip_index=_chosen_clip(path, body),
+                preserve_root_motion=body.preserveRootMotion, loop_blend_frames=body.loopBlendFrames,
+                store=store, asset_id=asset_id,
+            )
+        except Problem:
+            raise
+        except Exception as exc:
+            raise ProductionError(tr("动作裁切与循环混合失败"), str(exc)) from exc
+    meta = store.asset(asset_id)
+    stem = _clean_motion_base_stem(meta.get("name"), "trimmed_motion")
+    with tempfile.TemporaryDirectory(prefix="prod_motion_trim_", dir=store.stage) as folder:
+        out = _write_glb_result(data, Path(folder) / "trimmed_motion.glb", tr("动作裁切"))
+        rec = store.import_path(
+            out, source=source, parent_id=asset_id, category=meta.get("category"), tags=meta.get("tags") or None,
+            operation={"kind": "motion_trim", "parentId": asset_id, **body.model_dump(), **motion_doc.output_loops(out)},
+            name=name or (f"{stem}.glb" if body.replaceSource else f"{stem}_trim.glb"),
+            skeleton_standard=meta.get("skeletonStandard"), motion_category=meta.get("motionCategory"),
+        )
+    motion_doc.copy_rig_profile(store, asset_id, rec["id"])
+    _replace_source_if_requested(store, asset_id, rec, body.replaceSource)
+    return rec
 
 
 @router.get("/notes")
@@ -1772,7 +1769,7 @@ async def delete_scene_endpoint(scene_id: str, request: Request) -> dict[str, An
 @lru_cache(maxsize=24)
 def _preset_on_mannequin(
     raw: bytes, preset_id: str, mannequin_path: Path, hands: tuple[Optional[str], Optional[str]], left: Optional[str], right: Optional[str],
-    anti_clip: bool, skeleton_standard: Optional[str],
+    anti_clip: bool, skeleton_standard: Optional[str], loop: bool,
 ) -> bytes:
     """Kept in memory only, for going back and forth between presets. The caller has fetched `raw` first, so a preset
     the account may no longer preview is refused before this is reached. `hands` are the preset's own hand poses, which are set
@@ -1785,6 +1782,7 @@ def _preset_on_mannequin(
         align_rest_pose=True,
         ground_feet=True,
         loop_blend_frames=0,
+        source_loop=loop,
         left_hand_pose=left,
         right_hand_pose=right,
         anti_clip=anti_clip,
@@ -1815,7 +1813,7 @@ async def preview_motion_preset_endpoint(
         if meta is None:
             raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=preset_id), code="PRESET_NOT_FOUND")
         return _preset_on_mannequin(raw, preset_id, mannequin_path, motion_library.default_hands(meta), explicit_l, explicit_r, bool(antiClip),
-                                    meta.get("skeletonStandard"))
+                                    meta.get("skeletonStandard"), meta["loop"])
 
     glb_bytes = await run_in_threadpool(_build)
     return Response(content=glb_bytes, media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
@@ -2061,81 +2059,43 @@ async def stylize_motion_endpoint(
     return _submit_or_http(manager, "motion_stylize", _run)
 
 
+def sequence_motion(store: Any, body: MotionSequenceRequest, *, source: str) -> dict[str, Any]:
+    """The workshop and the motion tool both preserve the clips, their timing and their source licences."""
+    from . import motion_edit
+
+    clip_name = sanitize_name(body.name or "Sequenced_Motion", "Sequenced_Motion")
+    with ExitStack() as stack:
+        items = []
+        for item in body.clips:
+            path = stack.enter_context(store.open_asset_path(item.assetId))
+            items.append((path, _chosen_clip(path, item), item.speed, item.blendFrames))
+        specs = [{"store": store, "asset_id": item.assetId} for item in body.clips]
+        made = motion_edit.sequence_motions(items, loop_blend_frames=body.loopBlendFrames, name=clip_name, rig_specs=specs)
+    origins = store.combined_origin_presets(*(item.assetId for item in body.clips))
+    details = {"mode": made.mode, "fingersDropped": made.fingers_dropped}
+    warnings = [tr("这些片段的骨架不同，已转到 17 关节骨架，手指等额外轨道不会带入")] if made.fingers_dropped else []
+    tmp_dir = _make_stage_tempdir(store, "prod_motion_seq_")
+    try:
+        path = _write_glb_result(made, tmp_dir / "sequenced.glb", tr("多段动作串联"))
+        record = store.import_path(
+            path, source=source, parent_id=None, category=motion_asset_category(path), tags=["多段串联", "30FPS"],
+            operation={"kind": "motion_sequence", **details, "clips": [item.model_dump() for item in body.clips],
+                       "clipCount": len(body.clips), "loopBlendFrames": body.loopBlendFrames,
+                       "loop": bool(body.loopBlendFrames)},
+            name=f"{clip_name}.glb", origin_presets=origins or None, skeleton_standard=made.skeleton_standard)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    if made.mode == "lossless":
+        motion_doc.copy_rig_profile(store, body.clips[0].assetId, record["id"])
+    return {**record, **details, "warnings": warnings}
+
+
 @router.post("/production/motion/sequence")
 async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request) -> dict[str, str]:
     store = _get_store(request)
-    manager = _get_manager(request)
-    if not body.clips:
-        raise HTTPException(status_code=400, detail=tr("串联片段列表不能为空"))
-
-    validated_clips: list[tuple[str, int, float, int]] = []
     for idx, item in enumerate(body.clips):
-        aid = _validate_asset_id(item.assetId, tr("第 {index} 个动作资产", index=idx + 1))
-        _check_existing_asset(store, aid, tr("第 {index} 个动作资产", index=idx + 1))
-        try:
-            spd = validate_finite_float(item.speed, 0.25, 3.0, "speed")
-            bf = validate_finite_int(item.blendFrames, 0, 90, "blendFrames")
-        except InputError as exc:
-            raise HTTPException(status_code=400, detail=exc.user_message) from exc
-        validated_clips.append((aid, int(item.clipIndex), spd, bf))
-
-    try:
-        loop_bf = validate_finite_int(body.loopBlendFrames, 0, 90, "loopBlendFrames")
-    except InputError as exc:
-        raise HTTPException(status_code=400, detail=exc.user_message) from exc
-
-    clip_name = sanitize_name(body.name or "Sequenced_Motion", "Sequenced_Motion")
-
-    def _run() -> dict[str, Any]:
-        from core_daemon import motion_edit
-        tmp_dir = _make_stage_tempdir(store, "prod_motion_seq_")
-        try:
-            with ExitStack() as stack:
-                seq_items: list[tuple[Path, int, float, int]] = []
-                rig_specs: list[dict[str, Any]] = []
-                for aid, cidx, spd, bf in validated_clips:
-                    seq_items.append((stack.enter_context(_open_existing_asset(store, aid, tr("动作资产"))), cidx, spd, bf))
-                    rig_specs.append({"store": store, "asset_id": aid})
-                try:
-                    glb_bytes = motion_edit.sequence_motions(
-                        seq_items,
-                        loop_blend_frames=loop_bf,
-                        name=clip_name,
-                        rig_specs=rig_specs,
-                    )
-                except Problem:
-                    raise
-                except Exception as exc:
-                    raise ProductionError(tr("多段动作无缝串联失败"), str(exc)) from exc
-            out_glb = _write_glb_result(glb_bytes, tmp_dir / "sequenced.glb", tr("多段动作串联"))
-            origins = store.combined_origin_presets(*(a for a, _, _, _ in validated_clips))
-            rec = store.import_path(
-                out_glb,
-                source="motion",
-                parent_id=validated_clips[0][0],
-                category="motion_clip",
-                tags=["多段串联", "30FPS"],
-                operation={
-                    "kind": "motion_sequence",
-                    "mode": glb_bytes.mode,
-                    "fingersDropped": glb_bytes.fingers_dropped,
-                    "clips": [
-                        {"assetId": a, "clipIndex": ci, "speed": sp, "blendFrames": bf}
-                        for a, ci, sp, bf in validated_clips
-                    ],
-                    "loopBlendFrames": loop_bf,
-                },
-                name=f"{clip_name}.glb",
-                origin_presets=origins or None,
-                skeleton_standard=glb_bytes.skeleton_standard,
-            )
-            if glb_bytes.mode == "lossless":
-                motion_doc.copy_rig_profile(store, validated_clips[0][0], rec["id"])
-            return {**rec, "mode": glb_bytes.mode, "fingersDropped": glb_bytes.fingers_dropped}
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    return _submit_or_http(manager, "motion_sequence", _run)
+        _check_existing_asset(store, item.assetId, tr("第 {index} 个动作资产", index=idx + 1))
+    return _submit_or_http(_get_manager(request), "motion_sequence", lambda: sequence_motion(store, body, source="motion"))
 
 
 @router.post("/production/motion/export")

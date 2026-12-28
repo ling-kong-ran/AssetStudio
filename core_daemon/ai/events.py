@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -80,9 +81,11 @@ def parse_stream_line(raw_line: str) -> list[dict[str, Any]]:
                 is_done = state in _ENDED
                 ok_val = None if not is_done else state not in _FAILED
                 dur = su.get("duration_seconds")
-                dur_str = f" · {float(dur):.1f}s" if is_done and isinstance(dur, (int, float)) else ""
+                measured = is_done and type(dur) in (int, float) and 0 <= dur <= sys.float_info.max
+                dur_str = f" · {float(dur):.1f}s" if measured else ""
                 label = f"{tname}" + (f" ({arg_hint})" if arg_hint else "") + (dur_str if is_done else " …")
-                out.append({"kind": "tool", "tool": f"cli:{tname}", "ok": ok_val, "text": label})
+                out.append({"kind": "tool", "tool": f"cli:{tname}", "ok": ok_val, "text": label,
+                            **({"seconds": dur} if measured else {})})
             elif stype == "error" or state in ("ERROR", "FAILED"):
                 err_txt = su.get("error") or su.get("message")
                 if isinstance(err_txt, str) and err_txt.strip():

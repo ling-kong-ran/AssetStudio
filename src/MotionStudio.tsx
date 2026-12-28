@@ -18,7 +18,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import DopeSheet, { type ContactIntervalItem } from "./DopeSheet";
+import DopeSheet, { type ContactIntervalItem, type TrimEdit } from "./DopeSheet";
 import ModelViewer, { type ModelInfo } from "./ModelViewer";
 import MotionExportModal from "./MotionExportModal";
 import { runNotice, WorkshopComposer } from "./WorkshopComposer";
@@ -55,6 +55,7 @@ import {
   frameLabel,
   motionTitle,
   type AiEngineStatus,
+  type BoneReference,
   type MotionCategoryFilter,
   type MotionPreset,
   type RigMapInfo,
@@ -66,6 +67,8 @@ import { ImportPane, VideoPane, type MotionDrawerId } from "./motion/MotionDrawe
 import MotionStage, { DisplayMenu, type CameraView } from "./motion/MotionStage";
 import MotionInspector, { type InspectorTab } from "./motion/MotionInspector";
 import { TYPED_IN } from "./motion/controls";
+import type { Piece } from "./motion/sequence";
+import { checkDestination, initialPlayback, placement, sceneDestination } from "./motion/playback";
 import CharacterSetPanel, { useCharacterSet } from "./motion/CharacterSet";
 import { momentOf, sameBody, type MotionAt, type PoseKey, type Quat, type StageBody } from "./motion/poseKeys";
 import { anglesOf, clipId, poseAt, turnedBy, usePoseKeys, type StageClip } from "./motion/usePoseKeys";
@@ -78,6 +81,7 @@ type MotionDraft = {
   sequenceName: string;
   sequenceItems: SequenceEntry[];
   sequenceLoop: boolean;
+  sequenceLoopFrames: number;
 };
 
 function readMotionDraft(): Partial<MotionDraft> {
@@ -98,15 +102,17 @@ const STAGE_MIN_W = 480;
 const monoNum = (text: string) => <span className="num">{text}</span>;
 
 export default function MotionStudio({
+  sceneDocument,
   onSendToScene: _onSendToScene,
   onDeliver,
   openPresetsReq,
 }: {
+  sceneDocument: string;
   /** Show a finished character where models are delivered to the engines. */
   onDeliver?: (assetId: string) => void;
   onSendToScene?: (assetId: string, name: string) => void;
   openPresetsReq?: { seq: number; presetId?: string } | null;
-} = {}) {
+}) {
   const t = useT();
   const prod = useProduction("motion", (id) => mark.set(id));
   const [draft] = useState(readMotionDraft);
@@ -141,22 +147,26 @@ export default function MotionStudio({
   const [previewReloadSeq, setPreviewReloadSeq] = useState(0);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [retargetModelId, setRetargetModelId] = useState("");
+  const [sceneIntent, setSceneIntent] = useState<{ source: string; open: boolean; target: ReturnType<typeof sceneDestination> } | null>(null);
+  const sceneNow = useRef(sceneDocument);
+  useLayoutEffect(() => { sceneNow.current = sceneDocument; }, [sceneDocument]);
+  const sendAttempt = useRef(0);
   const [alignRestPose, setAlignRestPose] = useState(true);
   const [groundFeet, setGroundFeet] = useState(true);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [showGroundGrid, setShowGroundGrid] = useState(true);
   const [rigMapInfo, setRigMapInfo] = useState<RigMapInfo | null>(null);
-  const [stageRigMap, setStageRigMap] = useState<Record<string, string> | null>(null);
-  const [draftBoneMap, setDraftBoneMap] = useState<Record<string, string>>({});
+  const [stageRig, setStageRig] = useState<{ body: StageBody; nodes: Record<string, number> } | null>(null);
+  const [shownBody, setShownBody] = useState<StageBody | null>(null);
+  const [draftBoneMap, setDraftBoneMap] = useState<Record<string, BoneReference>>({});
+  const rigSelection = useRef(0);
   const [draftSkeletonStandard, setDraftSkeletonStandard] = useState<string>("");
   const [rigMapExpanded, setRigMapExpanded] = useState(false);
   const [rigMapBusy, setRigMapBusy] = useState(false);
 
   // Timeline, Gizmo & Physics
   const [liveTime, setLiveTime] = useState(0);
-  const [trimStart, setTrimStart] = useState(0);
-  const [trimEnd, setTrimEnd] = useState(36);
-  const loopBlendFrames = 6;
+  const [trimRange, setTrimRange] = useState<[number, number] | null>(null);
   const [gizmoEnabled, setGizmoEnabled] = useState(true);
   const [transformMode, setTransformMode] = useState<GizmoTransformMode>("translate");
   const [lockLeftFoot, setLockLeftFoot] = useState(true);
@@ -179,11 +189,16 @@ export default function MotionStudio({
     [previewPreset, prod.selected],
   );
   const stageAsset = previewPreset ? "" : prod.selected;
+  useEffect(() => {
+    setSceneIntent((value) => value?.source === stageAsset ? value : null);
+    return () => { sendAttempt.current++; };
+  }, [stageAsset]);
   const mark = useMark(projectDraftKey("asset-studio.mark.motion"), stageAsset);
   const body = useMemo<StageBody>(
     () => (previewModelId && !previewPreset ? { modelId: previewModelId } : { mannequin }),
     [previewModelId, previewPreset, mannequin],
   );
+  const stageRigMap = stageRig?.body === body && shownBody === body ? stageRig.nodes : null;
   const poseKeys = usePoseKeys(previewReloadSeq, prod.setError, (job) => prod.resume(job, t("应用视口姿态修改")));
   /** The keys are not part of the picture: the viewer lays them on. */
   const [keysOn, setKeysOn] = useState(false);
@@ -215,14 +230,15 @@ export default function MotionStudio({
   const [sequenceItems, setSequenceItems] = useState<SequenceEntry[]>(draft.sequenceItems ?? []);
   const [sequenceName, setSequenceName] = useState(draft.sequenceName ?? t("连续组合动作"));
   const [sequenceLoop, setSequenceLoop] = useState(draft.sequenceLoop ?? false);
+  const [sequenceLoopFrames, setSequenceLoopFrames] = useState(draft.sequenceLoopFrames ?? 8);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(projectDraftKey(DRAFT_KEY), JSON.stringify({ sequenceName, sequenceItems, sequenceLoop }));
+      sessionStorage.setItem(projectDraftKey(DRAFT_KEY), JSON.stringify({ sequenceName, sequenceItems, sequenceLoop, sequenceLoopFrames }));
     } catch {
       // Editing remains available when browser storage is disabled.
     }
-  }, [sequenceName, sequenceItems, sequenceLoop]);
+  }, [sequenceName, sequenceItems, sequenceLoop, sequenceLoopFrames]);
 
   const showFinishedRun = async (run: WorkflowRunDetail) => {
     const kept = poseKeys.dirty && !!run.assetId && run.assetId !== stageAsset;
@@ -331,6 +347,7 @@ export default function MotionStudio({
       }
     }
     saved.current = false;
+    setTrimRange(null);
     setStyleSpeed(1.0);
     setStyleAmplitude(1.0);
     setStyleArmSpace(0.0);
@@ -356,7 +373,6 @@ export default function MotionStudio({
       trajectories?: { hips?: Array<[number, number, number]> };
       contacts?: ContactIntervalItem[];
       keyframes?: number[];
-      frameCount?: number;
       needsRigMap: boolean;
     }>(
       "/production/motion/analyze/" +
@@ -369,10 +385,6 @@ export default function MotionStudio({
         setSourceNeedsRigMap(info.needsRigMap);
         setContacts(Array.isArray(info.contacts) ? info.contacts : []);
         setSourceKeyframes(Array.isArray(info.keyframes) ? info.keyframes : []);
-        if (info.frameCount && info.frameCount > 1) {
-          setTrimStart(0);
-          setTrimEnd(info.frameCount - 1);
-        }
         // Detect actual hip XZ travel in the source clip so the 根运动 toggle reflects reality on load.
         const hips = info.trajectories?.hips;
         if (Array.isArray(hips) && hips.length >= 2) {
@@ -458,6 +470,7 @@ export default function MotionStudio({
         setKeysOn(layered);
         setBodyNeedsRigMap(false);
         setBytes(buf);
+        setShownBody(body);
       } catch (err) {
         if (!alive) return;
         // A picture of another motion or body must not stay under the name of this one.
@@ -500,21 +513,22 @@ export default function MotionStudio({
   // The pose handles sit on the character on the stage, which need not be the one chosen for retargeting.
   useEffect(() => {
     let alive = true;
-    setStageRigMap(null);
-    apiJson<{ effectiveMap: Record<string, string> }>(body.modelId
+    setStageRig(null);
+    apiJson<{ effectiveNodes: Record<string, number> }>(body.modelId
       ? "/production/motion/rig-map/" + encodeURIComponent(body.modelId)
       : "/production/motion/mannequins/" + body.mannequin + "/rig-map")
-      .then((info) => { if (alive) setStageRigMap(info.effectiveMap); })
+      .then((info) => { if (alive) setStageRig({ body, nodes: info.effectiveNodes }); })
       .catch((err) => { if (alive) prod.setError(messageOf(err)); });
     return () => { alive = false; };
-  }, [body, rigMapInfo]);
+  }, [body, previewReloadSeq]);
 
   useEffect(() => {
     let alive = true;
+    rigSelection.current++;
+    setRigMapInfo(null);
+    setDraftBoneMap({});
+    setDraftSkeletonStandard("");
     if (!activeRigTargetId) {
-      setRigMapInfo(null);
-      setDraftBoneMap({});
-      setDraftSkeletonStandard("");
       return;
     }
     apiJson<NonNullable<typeof rigMapInfo>>(
@@ -523,7 +537,8 @@ export default function MotionStudio({
       .then((info) => {
         if (!alive) return;
         setRigMapInfo(info);
-        setDraftBoneMap(info.savedMap && Object.keys(info.savedMap).length ? info.savedMap : info.effectiveMap || {});
+        if (Object.keys(info.mappingIssues).length) setRigMapExpanded(true);
+        setDraftBoneMap(info.savedMap);
         setDraftSkeletonStandard(info.skeletonStandard || "");
       })
       .catch((err) => {
@@ -536,6 +551,7 @@ export default function MotionStudio({
       });
     return () => {
       alive = false;
+      rigSelection.current++;
     };
   }, [activeRigTargetId]);
 
@@ -605,6 +621,7 @@ export default function MotionStudio({
 
   const duration = modelInfo?.clipDurations?.[clipIndex] ?? 2;
   const totalFrames = Math.max(1, Math.round(duration * 30));
+  const [trimStart, trimEnd] = trimRange ?? [0, totalFrames];
   const displayTime = scrubTime !== undefined ? scrubTime : liveTime;
   /** The person picks a motion of the library as what the next request changes. */
   const pickMotion = (id: string) => {
@@ -712,6 +729,13 @@ export default function MotionStudio({
   useEffect(() => {
     if (!prod.ended) return;
     const { id, assetId } = prod.ended, clip = poseKeys.settle(id, assetId !== null);
+    if (assetId && prod.ended.after !== undefined) {
+      setSceneIntent(null);
+      try {
+        const send = placement(prod.ended.after, sceneNow.current);
+        dispatchSendAssetToScene({ kind: "motion", id: assetId, name: send.name }, send.open);
+      } catch (error) { prod.setError(messageOf(error)); }
+    }
     if (!clip || !assetId || clip !== clipId(stageClip)) return;
     // Keys that change nothing give the same motion again, whose document is another one now.
     if (clip === clipId({ assetId })) setPreviewReloadSeq((n) => n + 1);
@@ -755,19 +779,12 @@ export default function MotionStudio({
     );
   }
 
-  function handleTrimLoop(replaceSource = true) {
-    if (!stageAsset || hasUnsaved()) return;
+  function handleTrimLoop(edit: TrimEdit) {
+    if (!stageAsset || hasUnsaved() || hasStyleChanges) return;
     void prod.start(
-      t("裁切时间区间并无缝循环"),
+      edit.loopBlendFrames ? t("裁切时间区间并无缝循环") : t("裁切"),
       "/production/motion/trim/" + encodeURIComponent(stageAsset),
-      jsonPost({
-        startFrame: Math.max(0, Math.round(trimStart)),
-        endFrame: Math.max(1, Math.round(trimEnd)),
-        loopBlendFrames: Math.max(0, Math.round(loopBlendFrames)),
-        preserveRootMotion: styleRootMode === "root_motion",
-        replaceSource,
-        clipIndex,
-      }),
+      jsonPost({ ...edit, clipIndex }),
     );
   }
 
@@ -795,9 +812,30 @@ export default function MotionStudio({
     );
   }
 
+  async function inspectStandard(standard: string) {
+    const targetId = activeRigTargetId;
+    if (!targetId || rigMapBusy || targetId !== rigMapInfo?.modelId) return;
+    const selection = rigSelection.current;
+    setRigMapBusy(true);
+    try {
+      const info = await apiJson<RigMapInfo>(
+        "/production/motion/rig-map/" + encodeURIComponent(targetId) + "?skeletonStandard=" + encodeURIComponent(standard),
+      );
+      if (selection !== rigSelection.current) return;
+      setRigMapInfo(info);
+      setDraftSkeletonStandard(standard);
+      if (Object.keys(info.mappingIssues).length) setRigMapExpanded(true);
+    } catch (err) {
+      prod.setError(messageOf(err));
+    } finally {
+      setRigMapBusy(false);
+    }
+  }
+
   async function handleSaveRigMap() {
     const targetId = activeRigTargetId;
-    if (!targetId || rigMapBusy) return;
+    if (!targetId || rigMapBusy || targetId !== rigMapInfo?.modelId) return;
+    const selection = rigSelection.current;
     setRigMapBusy(true);
     prod.setError("");
     try {
@@ -808,8 +846,9 @@ export default function MotionStudio({
           skeletonStandard: draftSkeletonStandard,
         }),
       );
+      if (selection !== rigSelection.current) return;
       setRigMapInfo(info);
-      setDraftBoneMap(info.savedMap && Object.keys(info.savedMap).length ? info.savedMap : info.effectiveMap || {});
+      setDraftBoneMap(info.savedMap);
       setDraftSkeletonStandard(info.skeletonStandard || "");
       if (targetId !== prod.selected && previewModelId !== targetId) setPreviewModelId(targetId);
       setPreviewReloadSeq((s) => s + 1);
@@ -833,21 +872,34 @@ export default function MotionStudio({
     prod.setNotice(t("已填入空间建议草稿，请核对后点击「保存映射」生效"));
   }
 
-  function handleRetarget() {
+  async function handleRetarget() {
     if (!stageAsset || !retargetModelId || hasUnsaved()) return;
-    void prod.start(
+    const target = riggedModels.find((asset) => asset.id === retargetModelId);
+    if (!target) {
+      prod.setError(t("请选择目标角色模型"));
+      return;
+    }
+    const send = sceneIntent?.source === stageAsset ? sceneIntent : null;
+    if (send) {
+      try { checkDestination(send.target, sceneDocument); }
+      catch (error) { setSceneIntent(null); prod.setError(messageOf(error)); return; }
+    }
+    await prod.start(
       t("保存绑定角色成品至 3D 模型库"),
       "/production/motion/retarget/" + encodeURIComponent(stageAsset),
       jsonPost({
         modelId: retargetModelId,
         alignRestPose,
         groundFeet,
-        loopBlendFrames: Math.max(0, Math.round(loopBlendFrames)),
-        boneMap: Object.keys(draftBoneMap).length ? draftBoneMap : undefined,
+        // Binding saves the preview, including the end of a one-shot. A loop is a separate edit.
+        loopBlendFrames: 0,
+        boneMap: rigMapInfo?.modelId === retargetModelId && activeRigTargetId === retargetModelId
+          && Object.keys(draftBoneMap).length ? draftBoneMap : undefined,
         leftHandPose: leftHandPose || null,
         rightHandPose: rightHandPose || null,
         antiClip,
       }),
+      send ? { kind: "addActor", ...send.target, name: motionTitle(target.name), open: send.open } : undefined,
     );
   }
 
@@ -895,20 +947,15 @@ export default function MotionStudio({
     });
   }
 
-  function handleRunSequence() {
-    if (sequenceItems.length < 2) return;
+  function handleRunSequence(clips: Piece[]) {
+    if (!clips.length) return;
     void prod.start(
-      t("多段动作无缝拼接"),
+      clips.length === 1 ? t("提取动作片段") : t("多段动作无缝拼接"),
       "/production/motion/sequence",
       jsonPost({
         name: sequenceName.trim() || t("连续组合动作"),
-        clips: sequenceItems.map((it) => ({
-          assetId: it.assetId,
-          clipIndex: 0,
-          speed: it.speed,
-          blendFrames: it.blendFrames,
-        })),
-        loopBlendFrames: sequenceLoop ? 8 : 0,
+        clips,
+        loopBlendFrames: sequenceLoop ? sequenceLoopFrames : 0,
       }),
     );
   }
@@ -1012,6 +1059,33 @@ export default function MotionStudio({
     import: t("导入"),
   };
 
+  async function sendMotion(asset: ProductionAsset, open: boolean) {
+    if (hasUnsaved()) return;
+    const attempt = ++sendAttempt.current, target = sceneDestination(sceneDocument);
+    prod.setError("");
+    try {
+      const { hasMesh } = await initialPlayback(asset.id);
+      if (attempt !== sendAttempt.current) return;
+      checkDestination(target, sceneNow.current);
+      if (hasMesh) {
+        setSceneIntent(null);
+        dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: motionTitle(asset.name) }, open);
+        return;
+      }
+      // A skeleton-only clip has no surface to display or export in the director. Ask for
+      // an actual target and send the result of this specific binding job, never the source.
+      pickMotion(asset.id);
+      setSceneIntent({ source: asset.id, open, target });
+      setRightTab("bind");
+      if (inspStrip) {
+        setDrawer(null);
+        setInspForced(true);
+      }
+    } catch (error) {
+      if (attempt === sendAttempt.current) prod.setError(messageOf(error));
+    }
+  }
+
   const libraryRowProps = (asset: ProductionAsset) => ({
     draggable: true,
     onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
@@ -1033,12 +1107,12 @@ export default function MotionStudio({
         {
           label: t("发送到场景合成（并切换）"),
           icon: <Film size={13} />,
-          onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title }, true),
+          onClick: () => sendMotion(asset, true),
         },
         {
           label: t("加入场景合成（留在本页）"),
           icon: <Layers size={13} />,
-          onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title }, false),
+          onClick: () => sendMotion(asset, false),
         },
         { label: t("加入动作拼接队列"), icon: <Link2 size={13} />, onClick: () => addToSequence(asset) },
         { label: t("加入角色动作集"), icon: <Users size={13} />, onClick: () => addToCharacterSet(asset) },
@@ -1061,7 +1135,7 @@ export default function MotionStudio({
     if (!it) return;
     openContextMenu(e, [
       { type: "header", label: t("拼接序列 #{index} · {name}", { index: String(idx + 1), name: motionTitle(it.name) }) },
-      { label: t("在 3D 舞台预览此段动作"), icon: <Eye size={13} />, onClick: () => pickMotion(it.assetId) },
+      { label: t("打开源动作"), icon: <Eye size={13} />, onClick: () => pickMotion(it.assetId) },
       { label: t("上移一位"), icon: <ArrowUp size={13} />, disabled: idx === 0, onClick: () => moveSequenceItem(idx, -1) },
       { label: t("下移一位"), icon: <ArrowDown size={13} />, disabled: idx === sequenceItems.length - 1, onClick: () => moveSequenceItem(idx, 1) },
       {
@@ -1251,11 +1325,7 @@ export default function MotionStudio({
             onSelectBone={chooseJoint}
             onPoseCommit={handlePoseCommit}
             motionAt={motionAt}
-            onInfo={(info) => {
-              setModelInfo(info);
-              const frames = Math.max(10, Math.round((info.clipDurations?.[clipIndex] ?? 2) * 30));
-              setTrimEnd(frames);
-            }}
+            onInfo={setModelInfo}
             onError={prod.setError}
             stageOverlays={bytes ? {
               readout: (
@@ -1431,6 +1501,7 @@ export default function MotionStudio({
           onSelectRevision={pickMotion}
           bind={{
             targetId: retargetModelId,
+            scene: sceneIntent?.source === stageAsset ? { open: sceneIntent.open, cancel: () => setSceneIntent(null) } : null,
             onTarget: (nextId) => {
               setRetargetModelId(nextId);
               if (nextId) setPreviewModelId(nextId);
@@ -1441,11 +1512,11 @@ export default function MotionStudio({
             groundFeet,
             setGroundFeet,
             onRetarget: handleRetarget,
-            rigMap: activeRigTargetId ? rigMapInfo : null,
+            rigMap: activeRigTargetId === rigMapInfo?.modelId ? rigMapInfo : null,
             rigMapIsClip: Boolean(activeRigTargetId) && activeRigTargetId === prod.selected,
             draftMap: draftBoneMap,
             draftStandard: draftSkeletonStandard,
-            setDraftStandard: setDraftSkeletonStandard,
+            setDraftStandard: (value) => void inspectStandard(value),
             setDraftBone: (slot, bone) => setDraftBoneMap((prev) => ({ ...prev, [slot]: bone })),
             expanded: rigMapExpanded,
             setExpanded: setRigMapExpanded,
@@ -1459,6 +1530,8 @@ export default function MotionStudio({
             setName: setSequenceName,
             loop: sequenceLoop,
             setLoop: setSequenceLoop,
+            loopFrames: sequenceLoopFrames,
+            setLoopFrames: setSequenceLoopFrames,
             motions: motionAssets,
             onAdd: addToSequence,
             onMove: moveSequenceItem,
@@ -1490,11 +1563,13 @@ export default function MotionStudio({
             onScrub={scrubTo}
             trimStart={trimStart}
             trimEnd={trimEnd}
-            onTrimRangeChange={(s, e) => {
-              setTrimStart(s);
-              setTrimEnd(e);
-            }}
-            onApplyTrim={() => handleTrimLoop(true)}
+            onTrimRangeChange={(s, e) => setTrimRange([s, e])}
+            onApplyTrim={handleTrimLoop}
+            trimBlocked={!stageAsset ? t("先加入动作库，再裁切")
+              : hasStyleChanges ? t("正在预览调校，应用或复位后才能裁切")
+              : poseKeys.dirty ? t("先应用或放弃未保存的姿态修改，再做这一步")
+              : !bytes || previewLoading || !modelInfo ? t("正在载入预览…")
+              : duration <= 0 ? t("裁切需要至少两帧") : null}
             gizmoEnabled={gizmoEnabled}
             onToggleGizmo={() => setGizmoEnabled((v) => !v)}
             transformMode={joint ? PoseRigController.modeFor(joint, transformMode, joints) : transformMode}

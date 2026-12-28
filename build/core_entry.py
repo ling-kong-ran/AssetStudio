@@ -132,6 +132,10 @@ def check_studio_runtime():
     if not Path(driver_node).is_file() or not Path(driver_cli).is_file():
         raise RuntimeError(f"Missing packaged Playwright driver: {driver_node} / {driver_cli}")
     if getattr(sys, "frozen", False):
+        with sync_playwright() as driver:
+            renderer = Path(driver.chromium.executable_path).resolve()
+            if not renderer.is_file() or not renderer.is_relative_to(Path(sys._MEIPASS).resolve()):
+                raise RuntimeError(f"Missing packaged Chromium: {renderer}")
         for page in headless.PAGES:
             bundle = headless.script(page)
             if not bundle.is_file() or bundle.stat().st_size == 0:

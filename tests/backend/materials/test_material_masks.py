@@ -79,10 +79,31 @@ def test_part_masks_match_exact_names_and_proximity_fades() -> None:
     assert near[metal & (x < -0.75)].mean() < 0.05
     named = _mask(bakes, {"source": "near_part", "parts": ["IceShard"], "low": 0.15, "high": 0.85})
     assert np.allclose(named[metal], near[metal], atol=1e-5)
+    with pytest.raises(ValueError, match="near_part"):
+        _mask(bakes, {"source": "near_part", "parts": ["iceshard"], "low": 0.15, "high": 0.85})
+    with pytest.raises(ValueError, match="near_material"):
+        _mask(bakes, {"source": "near_material", "tag": "Ice", "low": 0.15, "high": 0.85})
 
 
 UP = {"source": "normal_up", "low": 0.4, "high": 0.8}
 CONVEX = {"source": "curvature_convex", "low": 0.2, "high": 0.8}
+
+
+def test_gradient_axes_distinguish_world_and_measured_part_coordinates() -> None:
+    bakes = build_synthetic_bakes(64, "cube")
+    spec = {"source": "height_gradient", "low": 0., "high": 1.}
+    # +Y in world coordinates and the local depth direction (-Y) are opposite.
+    world_y = _mask(bakes, {**spec, "space": "world", "axis": 1})
+    local_depth = _mask(bakes, {**spec, "space": "part", "axis": 2})
+    np.testing.assert_allclose(world_y, 1 - local_depth, atol=1e-5)
+    world_x = _mask(bakes, {**spec, "space": "world", "axis": 0})
+    assert world_x[10, 2] < .01 and world_x[10, 61] > .99
+    world_z = _mask(bakes, {**spec, "space": "world", "axis": 2})
+    np.testing.assert_allclose(world_z, _mask(bakes, spec))
+    np.testing.assert_allclose(world_z, _mask(bakes, {**spec, "space": "part", "axis": 1}))
+    for bad in ({"axis": 3}, {"space": "unknown"}, {"axis": False}):
+        with pytest.raises(ValueError, match="height_gradient"):
+            _mask(bakes, {**spec, **bad})
 
 
 @pytest.mark.parametrize(

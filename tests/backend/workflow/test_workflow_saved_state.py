@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -111,7 +112,7 @@ def test_a_run_with_an_old_step_that_cannot_be_read_shows_the_later_ones_and_say
     cut = whole["history"][2]["checkpointId"]
     with rt.saver.cursor() as db:
         db.execute("UPDATE checkpoints SET type = 'of-a-later-version' WHERE thread_id = ? AND checkpoint_id = ?", (run_id, cut))
-    rt._flows.clear()  # as after a start of the app
+    # An in-place rewrite has the same checkpoint id and length of history. The warm cache must notice it.
     shown = rt.detail(run_id)
     assert shown["status"] == "completed" and shown["digest"] == whole["digest"]
     assert shown["history"] == whole["history"][3:]
@@ -119,3 +120,118 @@ def test_a_run_with_an_old_step_that_cannot_be_read_shows_the_later_ones_and_say
     with pytest.raises(Problem) as refused:
         rt.rollback(run_id, node_id="plan")
     assert refused.value.code == "WORKFLOW_STATE_UNREADABLE" and rt.records.run(run_id)["status"] == "completed"
+
+
+def test_progress_reuses_only_position_data_and_reloads_the_selected_outputs(rt, monkeypatch):
+    from core_daemon.workflow import positions
+
+    run_id = rt.start(fx.WORKFLOW, {}, policy={"mode": "auto"})["run_id"]
+    finish(rt, run_id)
+    original = rt.detail(run_id)
+    assert original["history"] and original["children"]
+    old_id = original["history"][-1]["checkpointId"]
+    rt._flows.clear()
+    observed = []
+    read = positions.snapshot
+
+    def reopening(graph, cfg, ident):
+        observed.append(ident)
+        return read(graph, cfg, ident)
+
+    monkeypatch.setattr(positions, "snapshot", reopening)
+    resumed = rt.detail(run_id)
+    assert resumed["history"] == original["history"] and not observed
+    assert all(not hasattr(point, "values") for _, flow in rt._flows.values() for point in flow[0])
+    outputs = rt.node_outputs(run_id, ["assemble"])
+    assert outputs["assemble"]["items"] and observed
+    with rt.saver.cursor() as db:
+        db.execute("UPDATE checkpoints SET checkpoint=checkpoint WHERE thread_id=? AND checkpoint_id=?", (run_id, old_id))
+    observed.clear()
+    assert rt.detail(run_id)["history"] == original["history"]
+    assert observed == [old_id]
+
+    rt.rollback(run_id, node_id="assemble")
+    finish(rt, run_id)
+    latest = rt.detail(run_id)
+    assert latest["history"][-1]["checkpointId"] != old_id
+    assert [n["nodeId"] for n in latest["history"]] == [n["nodeId"] for n in original["history"]]
+    rt.delete(run_id)
+    with rt.saver.cursor() as db:
+        for table in ("workflow_positions", "workflow_position_versions"):
+            assert not db.execute(f"SELECT * FROM {table} WHERE thread_id=?", (run_id,)).fetchall()
+
+
+def test_bad_navigation_data_is_rebuilt_from_the_saved_step(rt):
+    run_id = rt.start(fx.WORKFLOW, {}, policy={"mode": "auto"})["run_id"]
+    finish(rt, run_id)
+    whole = rt.detail(run_id)
+    cut = whole["history"][2]["checkpointId"]
+    with rt.saver.cursor() as db:
+        db.execute("UPDATE workflow_positions SET waits='{}',following='[' WHERE thread_id=? AND checkpoint_id=?", (run_id, cut))
+    rt._flows.clear()
+    shown = rt.detail(run_id)
+    assert whole["history"] == shown["history"] and not shown["doubts"]
+    with rt.saver.cursor() as db:
+        following = db.execute("SELECT following FROM workflow_positions WHERE thread_id=? AND checkpoint_id=?",
+                               (run_id, cut)).fetchone()[0]
+    assert json.loads(following) == [whole["history"][2]["nodeId"]]
+
+
+def test_missing_ancestor_keeps_readable_steps_but_refuses_rollback(rt):
+    run_id = rt.start(fx.WORKFLOW, {}, policy={"mode": "auto"})["run_id"]
+    finish(rt, run_id)
+    whole = rt.detail(run_id)
+    lost = whole["history"][1]["checkpointId"]
+    with rt.saver.cursor() as db:
+        db.execute("DELETE FROM checkpoints WHERE thread_id=? AND checkpoint_id=?", (run_id, lost))
+    shown = rt.detail(run_id)
+    assert shown["history"] == whole["history"][2:]
+    assert [lost in row["what"] for row in shown["doubts"]] == [True]
+    with pytest.raises(Problem) as refused:
+        rt.rollback(run_id, node_id="assemble")
+    assert refused.value.code == "WORKFLOW_STATE_UNREADABLE"
+
+
+def test_navigation_invalidated_during_read_cannot_be_saved_for_the_new_revision(rt, monkeypatch):
+    from core_daemon.workflow import positions
+
+    run_id = rt.start(fx.WORKFLOW, {}, policy={"mode": "auto"})["run_id"]
+    finish(rt, run_id)
+    whole = rt.detail(run_id)
+    cut = whole["history"][1]["checkpointId"]
+    with rt.saver.cursor() as db:
+        db.execute("UPDATE checkpoints SET type=type WHERE thread_id=? AND checkpoint_id=?", (run_id, cut))
+    real = positions.snapshot
+
+    def overwrite(graph, cfg, ident):
+        point = real(graph, cfg, ident)
+        if ident == cut:
+            with rt.saver.cursor() as db:
+                db.execute("UPDATE checkpoints SET type='bad-version' WHERE thread_id=? AND checkpoint_id=?", (run_id, cut))
+        return point
+
+    monkeypatch.setattr(positions, "snapshot", overwrite)
+    rt.detail(run_id)
+    shown = rt.detail(run_id)
+    assert shown["history"] == whole["history"][2:] and shown["doubts"]
+    with rt.saver.cursor() as db:
+        assert not db.execute("SELECT * FROM workflow_positions WHERE thread_id=? AND checkpoint_id=?", (run_id, cut)).fetchall()
+
+
+def test_latest_children_selects_live_branches_before_loading_their_outputs(rt):
+    run_id = rt.start(fx.WORKFLOW, {}, policy={"mode": "auto"})["run_id"]
+    finish(rt, run_id)
+    first = rt.records.latest_children(run_id)
+    assert len(first) == 2
+    rt.rollback(run_id, node_id="plan")
+    finish(rt, run_id)
+    rows = rt.records.children(run_id)
+    assert len(rows) == 4
+    current = rt.records.latest_children(run_id)
+    assert [row["child_key"] for row in current] == [row["child_key"] for row in first]
+    assert all(row["parent_interrupt_id"] for row in current)
+    assert {row["run_id"] for row in current}.isdisjoint({row["run_id"] for row in first})
+    with closing(rt.records.connect()) as db, db:
+        db.execute("UPDATE workflow_runs SET parent_interrupt_id=NULL WHERE run_id=?", (current[0]["run_id"],))
+        db.execute("UPDATE workflow_runs SET parent_interrupt_id='restored' WHERE run_id=?", (first[0]["run_id"],))
+    assert [row["run_id"] for row in rt.records.latest_children(run_id)] == [first[0]["run_id"], current[1]["run_id"]]

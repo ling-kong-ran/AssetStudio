@@ -21,7 +21,7 @@ class UnlockBody(RequestBody):
 
 @router.get("/production/presets")
 def presets(family: str, refresh: bool = False, bundledOnly: bool = False) -> dict[str, Any]:
-    """The assets of one kind and the state of the store. `refresh` asks the cloud again. `bundledOnly` lists what ships
+    """The assets of one kind and the state of the store. `refresh` reloads local metadata and asks the cloud again. `bundledOnly` lists what ships
     with the app, at once: the full list may wait for the cloud."""
     if refresh:
         store.invalidate_catalog()

@@ -134,16 +134,19 @@ def _colors(prim, tri, weights):
     return np.rint(np.clip(rgba, 0, 1)*255).astype(np.uint8)
 
 
-def _pixels(screen, triangles):
-    """Vectorize triangle spans, keeping temporary buffers bounded for dense GLBs."""
+def _pixels(screen, triangles, *, width=_SIZE, height=_SIZE):
+    """Rasterize [0, width) x [0, height), yielding row-major indices, triangles and barycentric weights."""
+    extent = np.array([width, height])
     for first in range(0, len(triangles), 65536):
         tri = triangles[first:first+65536]
         pts = screen[tri]
         a, b, c = pts.transpose(1, 0, 2)
         ab, ac = b-a, c-a
         det = ab[:, 0]*ac[:, 1]-ab[:, 1]*ac[:, 0]
-        lo = np.maximum(0, np.ceil(pts.min(axis=1))).astype(np.int32)
-        hi = np.minimum(_SIZE-1, np.floor(pts.max(axis=1))).astype(np.int32)
+        # Clip before converting large off-camera coordinates to integers. An
+        # entirely outside triangle has a zero span, not a pixel on the border.
+        lo = np.clip(np.ceil(pts.min(axis=1)), 0, extent).astype(np.int32)
+        hi = np.clip(np.floor(pts.max(axis=1)), -1, extent - 1).astype(np.int32)
         w, h = (hi-lo+1).T
         counts = np.where((w > 0) & (h > 0) & (np.abs(det) > 1e-10), w*h, 0)
         ends = np.cumsum(counts)
@@ -162,5 +165,5 @@ def _pixels(screen, triangles):
             v = (dy*ab[ids, 0]-dx*ab[ids, 1])/det[ids]
             hit = (u >= -1e-8) & (v >= -1e-8) & (u+v <= 1+1e-8)
             if hit.any():
-                yield (y[hit]*_SIZE+x[hit], tri[ids[hit]],
+                yield (y[hit]*width+x[hit], tri[ids[hit]],
                        np.column_stack((1-u[hit]-v[hit], u[hit], v[hit])))

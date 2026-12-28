@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping
@@ -27,11 +28,13 @@ ON_SHEET = 8  # pictures of a series on one sheet: three beside each other, each
 LABEL = 22  # line above every picture
 
 
-def look(names) -> str:
+def look(names, *, working=False) -> str:
     """Which files the model looks at, for a request whose task says what each one shows."""
     names = list(names)
     if not names:
         return ""
+    if working:
+        return f"Pictures for this request: {', '.join(names)}. The task describes each. You can inspect your own work and the files returned by the tools in this session."
     if len(names) == 1:
         return f"Look at the picture {names[0]} that belongs to this request first. It is the one file you may open. The task says what it shows."
     return f"Look at the pictures that belong to this request first: {', '.join(names)}. They are the only files you may open. The task says what each of them shows."
@@ -172,24 +175,35 @@ def _readable(send: Callable[[str], Any]) -> Callable[[str], Any]:
 
 
 def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, files: Mapping[str, bytes] = {},
-        origin: str | None = None, invoke=None, on_call=None) -> tuple[Any, int]:
+        origin: str | None = None, invoke=None, on_call=None, workshop=None) -> tuple[Any, int]:
     """The checked answer and how many requests it took. `files` are the pictures the model looks at, by the names
     `text` has for them. `check` returns what the answer became and all that is wrong with
     it. `on_call` hears about every request to the model before it is sent. A step of a run keeps every answer: when it goes
     on after a stop it asks only for what is missing, and when it is tried again after a refused design it asks anew.
     `origin`: the paid preset whose design is in `text`. The answer is made from it, so the run keeps it sealed."""
     from . import scenes
-    from .workflow import gates
+    from .workflow import gates, procs
 
     ctx = gates.current()
     send = invoke or (lambda question: ask_once(
-        here(store), question, files=files, room=TOKENS))
+        here(store), question, files=files, room=TOKENS, **({"workshop": workshop} if workshop else {})))
     send = _readable(send)
     asked = task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
 
     def answered(attempt: int) -> Any:
         if ctx is None:
             return send(question)
+        if origin is None and workshop is not None:
+            # A tool selection is local metadata, separate from the model's JSON. Keep both
+            # atomically so a crash, a correction or replay cannot pick a different build.
+            def make():
+                workshop.selected = None
+                answer = send(question)
+                return {"answer": answer, "selected": workshop.selected}
+
+            stored = ctx.kept(f"{asked}:{attempt}:work", make)
+            workshop.selected = stored["selected"]
+            return stored["answer"]
         if origin is None:
             return ctx.kept(f"{asked}:{attempt}", lambda: send(question))
         return scenes.open_design(ctx.kept(f"{asked}:{attempt}", lambda: scenes.seal_design(send(question), origin, _ANSWER)), origin, _ANSWER)
@@ -198,7 +212,8 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, files: Ma
     for attempt in range(1 + corrections):
         if on_call:
             on_call(attempt)
-        raw = answered(attempt)
+        with procs.span("retry") if attempt else nullcontext():
+            raw = answered(attempt)
         broken = isinstance(raw, dict) and set(raw) == {"unreadable", "why", "shown"}
         result, wrong = (None, [SpecError("answer", f"不是一个完整的 JSON 对象：{raw['why']}")]) if broken else check(raw)
         if not wrong:

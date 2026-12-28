@@ -76,6 +76,7 @@ class World:
         self.closer, self.asks, self.layers = [], [], [{"seconds": 0.5, "mark": 1, "layers": {}, "unseen": []}]
         self.stood = []  # the marked effects that were looked at before their change
         self.named = []  # what the preview calls the layers in the texts of its checks
+        self.requested = []
         # How far every version looks from what is wanted to whoever compares two of them, who sees no difference between equal ones; what they
         # were asked; and whether the number of a version is its seed.
         self.far, self.compared, self.numbered = [30], [], False
@@ -121,14 +122,18 @@ class World:
         self.drawn.append((prompt, task, self.images.chosen["id"]))
         return png(100 + len(self.drawn))
 
-    def capture(self, compiled, folder, *, layers, beats, films, view, closer, private, check_cancelled, log):
+    def capture(self, compiled, folder, *, layers, beats, at, films, view, closer, private, check_cancelled, log, record=None, matching=()):
         self.captures.append(compiled)
+        self.requested.append(at)
+        if record:
+            record((Image.new("RGB", (32, 32), (number * 5,) * 3) for number in range(30)), 30, 30)
         self.named.append([layer["name"] for layer in layers])
         self.views.append(view)
         self.closer.append(closer)
         paths = {key: folder / name for key, name in (("heroPath", "stage.png"), ("motionPath", "sequence.webp"),
                                                       ("sheetPath", "moments.png"), ("anglesPath", "angles.png"))}
-        moments = [{"seconds": s, "path": str(folder / f"moment-{i}.png")} for i, s in enumerate((0.0, 0.17))]
+        moments = [{"seconds": s, "path": str(folder / f"moment-{i}.png")}
+                   for i, s in enumerate(sorted({0.0, 0.17, *(round(f / schema.FPS, 2) for f in at)}))]
         pairs = [{"seconds": s, "reference": {"mean": 0.5}, "current": {"mean": 0.25}} for one in films for s, _ in one.moments]
         beside = {key: str(folder / name) if pairs else None for key, name in (
             ("comparePath", "compare.png"), ("differencePath", "differences.png"), ("closePath", "close.png"))}
@@ -140,7 +145,8 @@ class World:
             Path(row["path"]).write_bytes(png(SHADE * len(self.captures)))
         for path in [*paths.values(), *([folder / n for n in ("compare.png", "differences.png", "close.png")] if pairs else [])]:
             path.write_bytes(png(len(self.captures)))
-        return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs, "filmed": filmed,
+        camera = {"eye": [0, 1.2, 4], "target": [0, 1, 0], "phases": []}
+        return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs, "filmed": filmed, "camera": camera, "fitted": camera,
                 **beside, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
                 "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"milliseconds": 2.4, "drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
 
@@ -307,6 +313,7 @@ def test_unattended_run_delivers_the_effect_and_its_packages(runtime, store, wor
     digest = run["output"]["digest"]
     assert digest["passed"] and not asked and digest["native"] == ["godot"]
     (row,) = library.finished(store, runtime.records, None)["items"]
+    assert row["mediaDecision"] == digest["mediaDecision"] == "skipped" and not row["hasReferenceChecks"]
     folder = store.root / "workflow_runs" / row["runId"]
     item = json.loads((folder / row["file"]).read_text(encoding="utf-8"))
     assert item["graph"] == world.graph and item["name"] == TITLE and (folder / row["preview"] / "stage.png").is_file()
@@ -531,6 +538,58 @@ def test_with_words_alone_the_versions_are_held_against_the_drawing_and_all_that
     assert [option["label"] for option in asked[3]["options"] if option["action"] == "fallback"] == ["回到第 2 版"]
 
 
+def test_notes_on_the_film_take_the_actual_frames_to_the_designer_and_back_to_the_next_review(runtime, world):
+    notes = [{"frame": 23, "note": "keep the two shapes apart"}, {"frame": 0, "note": "no delay, not at 0.5 s"}]
+    answers = iter([{"action": "approve"}, {"action": "revise", "formValues": {"frameNotes": notes}}, {"action": "approve"}])
+    run, asked = drive(runtime, start(runtime, "key"), lambda request: next(answers))
+    assert run["status"] == "completed", run["error"]
+    first, second = [question["data"] for question in asked[1:]]
+    assert first["clip"]["count"] == first["clip"]["fps"] == 30 and first["previousClip"] is None
+    assert second["previousClip"] == first["clip"] and second["clip"]["src"] != first["clip"]["src"]
+    assert not Path(first["clip"]["src"]).is_absolute() and second["frameNotes"] == notes
+    change = json.loads(world.questions[-1].splitlines()[-1])
+    assert change["frameNotes"] == notes and "F23" in change["change"] and "no delay" in change["change"]
+    assert any(isinstance(labels, list) and labels == ["CURRENT F0 at 0 s (frameNotes)", "CURRENT F23 at 0.766667 s (frameNotes)"]
+               for labels in change["pictures"].values())
+    assert world.requested[-1] == [0, 3, 23]
+
+
+@pytest.mark.parametrize("notes", [[{"frame": f, "note": "change"}] for f in [-1, 30, True, 0.25, "2"]] +
+                         [[{"frame": 8, "note": " "}], [{"note": "?"}], [{"frame": 4, "note": "x", "time": 1}], "x"])
+def test_invalid_frame_notes_do_not_turn_into_an_unmarked_revision(notes):
+    from core_daemon.workflow.vfx_steps.steps import validate_confirm
+    state = {"preview": {"screenPath": "review.webm", "totalFrames": 30}}
+    with pytest.raises(Problem, match=".+"):
+        validate_confirm({"action": "revise", "note": "a separate request", "formValues": {"frameNotes": notes}}, state)
+
+
+@pytest.mark.parametrize("damage", ["unchanged", "removed", "altered"])
+def test_review_recovery_reuses_only_the_same_intact_render(runtime, store, world, monkeypatch, damage):
+    media_review = vfx.steps.media_review
+    assess = media_review.Review.assess
+    screens = []
+
+    def interrupt(self, path, **options):
+        screens.append(path.with_name("review.webm"))
+        if len(screens) == 1:
+            raise Problem(502, "interrupted assessment")
+        return assess(self, path, **options)
+
+    monkeypatch.setattr(media_review.Review, "assess", interrupt)
+    run_id = start(runtime, attachments=still(store))
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "failed" and len(world.captures) == 1
+    if damage == "removed":
+        screens[0].unlink()
+    elif damage == "altered":
+        screens[0].write_bytes(b"x" * screens[0].stat().st_size)
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed", run["error"]
+    assert len(screens) == 2 and (screens[1] == screens[0]) == (damage == "unchanged")
+    assert len(world.captures) == (1 if damage == "unchanged" else 2)
+
+
 def test_a_comparison_that_gets_no_answer_stops_the_run_and_only_that_question_is_asked_again(runtime, store, world, monkeypatch):
     ask, broken = world.compare, []
 
@@ -546,9 +605,8 @@ def test_a_comparison_that_gets_no_answer_stops_the_run_and_only_that_question_i
     run_id = start(runtime, attachments=clip(store))
     run, _ = drive(runtime, run_id)
     assert run["status"] == "failed" and "nobody answers" in run["error"] and len(state_of(runtime, run_id)["looks"]) == 1
-    # The second look films the design anew; only what had no answer is asked, for the pictures are the same.
-    film_ = review.capture
-    monkeypatch.setattr(review, "capture", lambda *given, **options: world.captures.pop() and film_(*given, **options))
+    assert len(world.captures) == 2
+    monkeypatch.setattr(review, "capture", lambda *a, **kw: pytest.fail("the same version was rendered twice"))
     runtime.recover(run_id)
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and len(world.compared) == 2 and len(state_of(runtime, run_id)["looks"]) == 2, run["error"]
@@ -891,12 +949,18 @@ def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store,
     assert run["status"] == "completed" and len(world.captures) == rounds + 1
 
 
+def shown_graph(runtime, request):
+    data = request["data"]
+    assert "graph" not in data
+    return json.loads((runtime.tree_dir(request["runId"]) / data["file"]).read_text(encoding="utf-8"))["graph"]
+
+
 def test_a_person_can_go_back_to_the_version_that_won_when_the_last_one_lost(runtime, store, world):
     world.far, world.numbered = [40, 45], True
     seen, answers = [], iter([{"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
 
     def decide(request):
-        seen.append((request["summary"], {option["action"]: option["label"] for option in request["options"]}, request["data"]["graph"]["design"]["seed"]))
+        seen.append((request["summary"], {option["action"]: option["label"] for option in request["options"]}, shown_graph(runtime, request)["design"]["seed"]))
         return next(answers)
 
     run_id = start(runtime, "key", attachments=clip(store))
@@ -1343,7 +1407,10 @@ def test_a_texture_of_a_marked_effect_is_painted_after_the_place_of_the_referenc
 
 
 def test_what_only_a_new_effect_takes_is_refused_for_a_marked_one(store, world):
-    for name, value in {"referenceChecks": [match()], "assembly": "plan", "profile": {"counts": [{"instances": 1}]}, "category": CATEGORY}.items():
+    contract = dict(title="Test", category=CATEGORY, design=fixture("shield")["design"], outputs=[],
+                    components=[dict(id="x", references=["image1"], goal="task", after=[], locked=False)],
+                    referenceChecks=[{"type": "style", "picture": 1}])
+    for name, value in {"referenceChecks": [match()], "assembly": contract, "profile": {"counts": [{"instances": 1}]}, "category": CATEGORY}.items():
         vfx.prepare(store, {"prompt": "x", "attachments": still(store), name: value})
         with pytest.raises(Problem, match=name) as err:
             vfx.prepare(store, {"prompt": "x", "attachments": still(store), "context": {"itemId": "a"}, name: value})
@@ -1716,7 +1783,7 @@ def test_refusal_to_check_does_not_count_as_success(runtime, store, world, monke
 def test_a_component_stops_where_a_whole_effect_does_and_is_changed_by_itself(runtime, world, monkeypatch, mode, stops):
     shield, ids, asked = fixture("shield"), ["left", "right"], []
     contract = dict(title="Combined", category=CATEGORY, design=shield["design"], outputs=[],
-                    components=[dict(id=x, layers=[x], goal=x, after=[], locked=False) for x in ids])
+                    components=[dict(id=x, references=[], layers=[x], goal=x, after=[], locked=False) for x in ids])
 
     def model(ctx, instruction, **options):
         job = json.loads(instruction.rpartition("\n")[2])
@@ -1726,7 +1793,7 @@ def test_a_component_stops_where_a_whole_effect_does_and_is_changed_by_itself(ru
                     graph={"layers": [layer]} if job.get("currentDesign") else dict(version=schema.VERSION, design=shield["design"], layers=[layer]))
 
     def decide(request):
-        sent_back = request["nodeId"] == "component_confirm" and [(row["id"], row["name"]) for row in request["data"]["graph"]["layers"]] == [("left", "first")]
+        sent_back = request["nodeId"] == "component_confirm" and [(row["id"], row["name"]) for row in shown_graph(runtime, request)["layers"]] == [("left", "first")]
         return {"action": "revise", "note": "wider"} if sent_back else {"action": "approve"}
 
     monkeypatch.setattr(designing, "ask_once", model)
@@ -1740,12 +1807,84 @@ def test_a_component_stops_where_a_whole_effect_does_and_is_changed_by_itself(ru
     assert now == {"left": "wider" if again else "first", "right": "first"}
 
 
+def test_active_stage_compiles_only_its_own_file_and_declared_inputs(store, world, monkeypatch):
+    from urllib.parse import quote
+
+    from fastapi.testclient import TestClient
+
+    from core_daemon.api import create_app
+    from core_daemon.vfx.compile import packed_header
+    from core_daemon.workflow import api
+
+    original = fixture("shield")
+    base = original["design"]
+    contract = dict(title="Combined", category=CATEGORY, design=base,
+                    components=[dict(id=x, references=[], goal=x, after=["blue"] if x == "white" else [], locked=False)
+                                for x in ("green", "blue", "white")], outputs=[])
+
+    def model(ctx, instruction, **options):
+        job = json.loads(instruction.rpartition("\n")[2])
+        if "componentContract" not in job:
+            return {"assembly": contract}
+        ident = job["componentContract"]["id"]
+        graph = dict(version=schema.VERSION, design=base, layers=[{**original["layers"][0], "id": "local", "name": ident}])
+        return dict(title=ident, category=CATEGORY, graph=graph,
+                    beats=[dict(phase=base["phases"][0]["id"], frame=f, shows="x") for f in (0, 1)])
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    checked = []
+    with TestClient(create_app(store, "t"), headers={"Authorization": "Bearer t"}) as client:
+        runtime = api.services(store).runtime
+        run_id = start(runtime, "key")
+
+        def decide(request):
+            if request["nodeId"] != "component_confirm":
+                return {"action": "approve"}
+            task = request["runId"]
+            path = f"/workflow/runs/{quote(task)}/vfx/{request['interruptId']}"
+            got = client.get(path)
+            assert got.status_code == 200, got.content[:200]
+            header = packed_header(got.content)
+            own = header["review"]
+            assert not own["together"] and [x["id"] for x in own["graph"]["layers"]] == ["local"]
+            assert {row["layer"] for phase in header["phases"] for row in phase["draws"]} == {"local"}
+            assert client.get(f"/workflow/runs/{run_id}/vfx/{request['interruptId']}").status_code == 404
+            pair = client.get(path, params={"together": True})
+            name = own["graph"]["layers"][0]["name"]
+            if name != "white":
+                assert not own["upstream"] and pair.status_code == 422
+            else:
+                assert own["upstream"] == ["blue"] and pair.status_code == 200, pair.content[:200]
+                joined = packed_header(pair.content)
+                assert joined["review"] == {**own, "together": True}
+                assert len({row["layer"] for phase in joined["phases"] for row in phase["draws"]}) == 2
+                original_file = runtime.tree_dir(task) / request["data"]["file"]
+                body = original_file.read_bytes()
+                original_file.write_bytes(body + b" ")
+                assert client.get(path).status_code == 422
+                original_file.write_bytes(body)
+                ref = runtime.records.run(task)["input"]["renderParts"]["sources"]["blue"]
+                resource = Path(ref["file"])
+                body = resource.read_bytes()
+                resource.write_bytes(body + b" ")
+                assert client.get(path, params={"together": True}).status_code == 422
+                assert client.get(path).content == got.content
+                resource.write_bytes(body)
+            checked.append(path)
+            return {"action": "approve"}
+
+        run, _ = drive(runtime, run_id, decide)
+        assert run["status"] == "completed", run["error"]
+        assert len(checked) == 3
+        assert all(client.get(path).status_code == 404 for path in checked)
+
+
 def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime, store, world, monkeypatch):
     original = fixture("shield")
     base = original["design"]
     ids = ["alpha", "beta", "gamma"]
     contract = dict(title="Combined", category=CATEGORY, design=base,
-                    components=[dict(id=x, layers=[x], goal=x, after=["beta"] if x == "alpha" else [], locked=x == "beta") for x in ids],
+                    components=[dict(id=x, references=[], layers=[x], goal=x, after=["beta"] if x == "alpha" else [], locked=x == "beta") for x in ids],
                     outputs=[dict(id="pair", components=["alpha", "gamma"])])
     with pytest.raises(Problem, match="after"):
         vfx.prepare(store, dict(prompt="x", assembly={**contract, "components": [{**contract["components"][0], "after": ["alpha"]}]}))
@@ -1753,7 +1892,8 @@ def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime,
     def model(ctx, instruction, **options):
         job = json.loads(instruction.rpartition("\n")[2])
         if "componentContract" not in job:
-            return contract
+            assert job["componentSources"] == {"image1": {"picture": 1, "at": 0.1}}
+            return {"assembly": contract}
         part = job["componentContract"]
         ident = part["id"]
         if ident == "alpha":
@@ -1765,7 +1905,7 @@ def test_component_runs_join_in_declared_order_with_actual_dependencies(runtime,
                     beats=[dict(phase=base["phases"][0]["id"], frame=f, shows="x") for f in (0, 1)])
 
     monkeypatch.setattr(designing, "ask_once", model)
-    run, _ = drive(runtime, start(runtime, assembly="plan"))
+    run, _ = drive(runtime, start(runtime))
     assert run["status"] == "completed", run["error"]
     state = state_of(runtime, run["run_id"])
     assert [x["id"] for x in state["graph"]["layers"]] == ids and state["graph"]["layers"][1]["locked"]
@@ -1787,13 +1927,15 @@ def test_what_was_made_of_components_can_get_and_lose_layers_afterwards(runtime,
         return dict(title="Combined", category=CATEGORY, beats=beats, components=components, graph=graph)
 
     contract = dict(title="Combined", category=CATEGORY, design=base, outputs=[dict(id="own", components=["alpha"])],
-                    components=[dict(id=x, layers=[x], goal=x, after=[], locked=False) for x in ("alpha", "beta")])
+                    components=[dict(id=x, references=[], layers=[x], goal=x, after=[], locked=False) for x in ("alpha", "beta")])
     new, turned = {"layers": [layer("delta")]}, {"seed": base["seed"] + 1}
     answers = [changed({}, **new), changed({"delta": "beta"}, **new, remove={"layers": ["alpha"]}),
                changed({"delta": "alpha"}, **new, design=turned, remove={"layers": ["beta"]}, order={"layers": ["delta", "alpha"]})]
     told = []
 
     def model(ctx, instruction, **options):
+        if "localIds" in json.loads(instruction.rpartition("\n")[2]):
+            return {"whole": True}
         if '"change":' in instruction:
             told.append(instruction)
             return answers[len(told) - 1]
@@ -1814,6 +1956,381 @@ def test_what_was_made_of_components_can_get_and_lose_layers_afterwards(runtime,
     own = Path(store.root) / "workflow_runs" / run["run_id"] / run["output"]["digest"]["outputs"][0]["file"]
     kept = json.loads(own.read_text(encoding="utf-8"))["graph"]
     assert [row["id"] for row in kept["layers"]] == ["delta", "alpha"] and kept["design"]["seed"] == turned["seed"]
+
+
+def test_auto_tasks_are_isolated_and_only_the_changed_task_and_its_dependents_are_rebuilt(runtime, world, monkeypatch):
+    graph = textured()
+    base, phase = graph["design"], graph["design"]["phases"][0]["id"]
+    one = next(row for row in graph["layers"] if (row.get("look") or {}).get("mask", {}).get("type") == "image")
+    world.moments = [{"seconds": 0.1, "prompt": "first"}, {"seconds": 0.3, "prompt": "second"}]
+    jobs = [dict(id="b", references=[], after=["a"], goal="only-b", locked=False),
+            dict(id="a", references=["image2"], after=[], goal="only-a", locked=False),
+            dict(id="c", references=["image1"], after=[], goal="only-c", locked=False)]
+    prompts, tasks = [], {}
+    overlap = threading.Barrier(2)
+    runtime._given = 2
+    prompt = "independent test request, without reading a file"
+
+    def model(ctx, instruction, **options):
+        job = json.loads(instruction.rpartition("\n")[2])
+        if "componentContract" not in job:
+            assert job["request"] == prompt and set(job["componentSources"]) == {"image1", "image2"}
+            return {"assembly": {"title": "joined", "category": CATEGORY, "design": base, "components": jobs, "outputs": []}}
+        task = job["componentContract"]
+        key = task["id"]
+        revised = "change" in job
+        tasks.setdefault(key, []).append(ctx.run_id)
+        prompts.append((key, revised, job, options["files"]))
+        assert job["request"] == "only-" + key and task["request"] == prompt
+        assert "componentSources" not in job and "projectBrief" not in job
+        assert set(task["upstream"]) == set(task["after"])
+        if key in ("a", "c") and not revised:
+            assert len(options["files"]) == 1
+            overlap.wait(timeout=10)
+        if key == "b":
+            assert len(tasks["a"]) == len(tasks["b"])
+            assert task["upstream"]["a"]["layers"][0]["name"] == ("new a" if revised else "a")
+            assert any("PREREQUISITE a" in label for label in job["pictures"].values())
+        main = {**one, "id": "shared", "name": "new " + key if revised else key}
+        tail = {**one, "id": "tail", "name": "child-" + key, "follow": "shared"}
+        result = dict(version=schema.VERSION, design=base, layers=[main, tail], textures={"sign": {"prompt": key}})
+        return dict(title=key, category=CATEGORY, graph={"layers": [main]} if revised else result,
+                    beats=[dict(phase=phase, frame=0, shows="visible")])
+
+    def decide(request):
+        if request["nodeId"] == "confirm" and len(tasks["a"]) == 1:
+            target = next(row["id"] for row in request["data"]["frameTargets"] if row["label"] == "a")
+            return {"action": "revise", "formValues": {"frameNotes": [{"frame": 3, "note": "stronger", "target": target}]}}
+        return {"action": "approve"}
+
+    monkeypatch.setattr(designing, "ask_once", model)
+    run, seen = drive(runtime, start(runtime, "key", prompt=prompt), decide, timeout=60)
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
+    assert {k: len(v) for k, v in tasks.items()} == {"a": 2, "b": 2, "c": 1}
+    assert len({name for rows in tasks.values() for name in rows}) == 5
+    assert sum(item["nodeId"] == "component_confirm" for item in seen) == 5
+    for key, revised, job, files in prompts:
+        assert ("PREVIOUS ASSEMBLY: rendered timeline" in json.dumps(job)) == revised
+        assert ("PREVIOUS ASSEMBLY F3" in json.dumps(job)) == (key == "a" and revised)
+        if key == "a" and revised:
+            assert "stronger" in job["change"] and "shared" in job["change"]
+        if key == "c":
+            assert all(word not in json.dumps(job) for word in ["only-a", "only-b", "stronger"])
+        if not revised and key in ("a", "c"):
+            assert Image.open(io.BytesIO(next(iter(files.values())))).getpixel((0, 0))[0] == (152 if key == "a" else 151)
+    state = state_of(runtime, run["run_id"])
+    assert [layer["name"] for layer in state["graph"]["layers"]] == ["new b", "child-b", "new a", "child-a", "c", "child-c"]
+    ids = state["members"]
+    distinct = set()
+    for layer in state["graph"]["layers"]:
+        if "follow" in layer:
+            assert ids[layer["follow"]] == ids[layer["id"]]
+        distinct.add(layer["look"]["mask"]["texture"])
+    assert len(distinct) == 3 and distinct == state["textures"].keys()
+    assert len(world.captures) == 7
+
+
+def test_legacy_planning_flag_is_only_migrated_on_restart(store):
+    with pytest.raises(Problem, match="assembly"):
+        vfx.prepare(store, {"prompt": "unchanged request", "assembly": "plan"})
+    definition = registry.get("vfx.standard")
+    assert definition.migrate_input({"prompt": "p", "assembly": "plan"}, 6) == {"prompt": "p"}
+    assert definition.accepts_checkpoint(6, {"prompt": "v6"})
+    assert not definition.accepts_checkpoint(6, {"assembly": "plan"})
+    assert not definition.accepts_checkpoint(6, {"componentContract": {}})
+    assert not definition.accepts_checkpoint(5, {"prompt": "v5"})
+    inputs = {"pictures": [{"seconds": None}, {"video": 2, "seconds": 0.1}, {"video": 2, "seconds": 0.2}],
+              "assembly": {"components": [{"id": "part"}]}}
+    assert definition.migrate_input(inputs, 6)["assembly"]["components"][0]["references"] == ["image1", "video2"]
+
+
+def _supplied_glbs(store):
+    from glb_fixture import sample_glb
+
+    data = sample_glb()
+    return [store.import_bytes(raw, name) for raw, name in
+            [(data, "also.glb"), (data.replace(b"Signal", b"Strand"), "another.glb")]]
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_selected_models_render_in_place_and_only_reach_their_assignees(runtime, world, store, monkeypatch, split):
+    """Use real asset files, projection sheets, snapshots, split scheduling and final delivery."""
+    from core_daemon.workflow.vfx_steps import steps
+
+    assets = _supplied_glbs(store)
+    ids = [row["id"] for row in assets]
+    original, seen = fixture("shield"), []
+    base = original["design"]
+    runtime._given = 2
+
+    def respond(ctx, instruction, **options):
+        job = json.loads(instruction.rpartition("\n")[2])
+        part = job.get("componentContract")
+        assigned = part["references"] if part else ["model1", "model2"]
+        assert set(job["libraryModels"]) == set(assigned)
+        assert len(options["files"]) == len(assigned)
+        assert all(Image.open(io.BytesIO(p)).width > 0 for p in options["files"].values())
+        if split and not part:
+            jobs = [dict(id=key, references=[ref], after=[], goal=key, locked=False)
+                    for key, ref in (("left", "model2"), ("right", "model1"))]
+            return {"assembly": dict(title="combined", category=CATEGORY, design=base, components=jobs, outputs=[])}
+        if part:
+            assert ids[0 if part["id"] == "left" else 1] not in instruction
+        layers = []
+        for ref in assigned:
+            info = job["libraryModels"][ref]
+            assert info["assetId"] == ids[0 if ref == "model1" else 1]
+            assert info["triangles"] == 1 and "path" not in info
+            layer = copy.deepcopy(next(x for x in original["layers"] if x["kind"] == "mesh"))
+            layer.update(id=ref, shape=dict(type="asset", asset=info["assetId"], fileScale=1, projection="cylindrical"))
+            layers.append(layer)
+            seen.append(ref)
+        return dict(title="source", category=CATEGORY, graph=dict(version=schema.VERSION, design=base, layers=layers),
+                    beats=[dict(phase=base["phases"][0]["id"], frame=0, shows="test")])
+
+    monkeypatch.setattr(designing, "ask_once", respond)
+    run, _ = drive(runtime, start(runtime, prompt="do not read a filename", modelIds=ids), timeout=50)
+    assert run["status"] == "completed", run["error"]
+    assert not world.sketched and sorted(seen) == ["model1", "model2"]
+    state = state_of(runtime, run["run_id"])
+    final = steps._design(state)
+    assert set(final["meshes"]) == set(ids)
+    assert [row["shape"]["asset"] for row in final["layers"]] == (ids[::-1] if split else ids)
+    assert json.loads(Path(state["delivered"]["path"]).read_text("utf-8"))["graph"]["meshes"] == final["meshes"]
+
+
+def test_model_selection_is_explicit_and_pinned_across_restarts_and_edits(store):
+    from core_daemon.workflow.vfx_steps import steps
+    from core_daemon.vfx import meshes
+
+    a, b = _supplied_glbs(store)
+    key = a["id"]
+    for bad in [None, [], "bad", [None], [""], [key, key]]:
+        with pytest.raises(Problem, match="modelIds"):
+            vfx.prepare(store, dict(prompt="same", modelIds=bad))
+    with pytest.raises(Problem, match="modelIds"):
+        vfx.prepare(store, dict(prompt="same", modelIds=[key], graph=fixture()))
+    with pytest.raises(Problem, match="modelIds"):
+        vfx.prepare(store, dict(prompt="same", modelIds=[key], context={"itemId": "marked"}))
+    prepared = vfx.prepare(store, dict(prompt="unrelated", modelIds=[key]))
+    selected = prepared["libraryModels"]
+    assert selected["model1"]["sha256"] == a["sha256"]
+    assert vfx.prepare(store, prepared)["libraryModels"] == selected
+    with pytest.raises(Problem, match="重新选择"):
+        vfx.prepare(store, {**prepared, "modelIds": [b["id"]]})
+    contract = dict(title="combined", category=CATEGORY, design=fixture("shield")["design"], outputs=[],
+                    components=[dict(id="one", references=[], after=[], goal="x", locked=False)])
+    assert "model1" in str(steps.assembly_problems(contract, prepared)[0])
+    contract["components"][0]["references"] = ["model1"]
+    assert not steps.assembly_problems(contract, prepared)
+    graph = dict(layers=[dict(kind="mesh", shape=dict(type="asset", asset=key))])
+    held = meshes.attached(store, graph, pinned={key: a["sha256"]})
+    store.asset_path(key).write_bytes(store.asset_path(b["id"]).read_bytes())
+    with pytest.raises(Problem):
+        vfx.prepare(store, prepared)
+    with pytest.raises(schema.SpecError, match="模型"):
+        meshes.attached(store, graph, pinned={key: a["sha256"]})
+    assert meshes.attached(store, held, pinned={key: a["sha256"]}) == held
+
+
+@pytest.mark.parametrize("case", ["accepted", "not_reviewed", "changed"])
+def test_an_effect_commissions_only_an_explicitly_bound_reviewed_model(runtime, world, store, monkeypatch, case):
+    """Exercise real cross-workflow scheduling, input preparation and GLB loading. The modelling steps have fixed replies."""
+    from dataclasses import replace
+    from glb_fixture import sample_glb
+    from core_daemon.workflow.types import GraphSpec, NodeSpec
+    from core_daemon.workflow.graphs.model_3d import ModelRunState
+
+    asset = store.import_bytes(sample_glb(), "renamed.glb")
+    master = {"passed": case != "not_reviewed", "modelSha256": asset["sha256"] if case != "changed" else "0" * 64}
+    original = fixture("shield")
+    base = original["design"]
+    pair = threading.Barrier(2, timeout=15)
+    used = []
+    runtime._given = 2
+    world.moments = [{"seconds": 0.1, "prompt": "one"}, {"seconds": 0.3, "prompt": "two"}]
+
+    def build(state):
+        assert state["masterOnly"] is True and state["inputKind"] == "concept"
+        assert "other-action" not in state["prompt"] and "model-action" in state["prompt"]
+        assert Image.open(state["conceptPath"]).getpixel((0, 0))[0] == 152 and state["pictures"] == []
+        used.append("model")
+        if used.count("model") == 1:
+            pair.wait()
+        return {"master": {"assetId": asset["id"]}}
+
+    graph = GraphSpec("main", ModelRunState, "build_test", (NodeSpec("build_test", "build", "plan", fn=build),))
+    model = registry.get("model_3d.standard")
+    dummy = replace(model, graphs={"main": graph}, digest=lambda state: {
+        "assetId": state["master"]["assetId"], "passed": True, "masterReview": master})
+    monkeypatch.setitem(registry._definitions, model.id, dummy)
+
+    def respond(ctx, instruction, **options):
+        job = json.loads(instruction.rpartition("\n")[2])
+        if "componentContract" not in job:
+            jobs = [dict(id="geometry", workflow="model_3d.standard", references=["image2"], concept="image2",
+                         after=[], goal="model-action", locked=False),
+                    dict(id="other", references=["image1"], after=[], goal="other-action", locked=False),
+                    dict(id="uses", references=[], after=["geometry"], goal="uses-action", locked=True)]
+            return {"assembly": dict(title="combined", category=CATEGORY, design=base, components=jobs, outputs=[])}
+        task = job["componentContract"]
+        used.append(task["id"])
+        layer = copy.deepcopy(next(x for x in original["layers"] if x["kind"] == "mesh"))
+        if task["id"] == "other":
+            assert "models" not in task and "model-action" not in instruction
+            pair.wait()
+        else:
+            assert task["upstream"] == {} and list(task["models"]) == ["geometry"]
+            info = task["models"]["geometry"]
+            assert info["vertices"] == 3 and info["triangles"] == 1 and info["assetId"] == asset["id"]
+            assert not info["uv"] and len(info["min"]) == len(info["max"]) == 3
+            layer["shape"] = dict(type="asset", asset=info["assetId"], fileScale=1, projection="cylindrical")
+        return dict(title=task["id"], category=CATEGORY, graph=dict(version=schema.VERSION, design=base, layers=[layer]),
+                    beats=[dict(phase=base["phases"][0]["id"], frame=0, shows="test")])
+
+    monkeypatch.setattr(designing, "ask_once", respond)
+    run, _ = drive(runtime, start(runtime, prompt="don’t bind things by a name"), timeout=45)
+    if case == "accepted":
+        assert run["status"] == "completed", run["error"]
+        from core_daemon.workflow.vfx_steps import steps
+
+        checkpoint = state_of(runtime, run["run_id"])
+        assert "meshes" not in checkpoint["graph"] and list(checkpoint["meshFiles"]) == [asset["id"]]
+        final = steps._design(checkpoint)
+        delivered = json.loads(Path(checkpoint["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]
+        assert delivered["meshes"] == final["meshes"]
+        assert len(final["layers"]) == 2 and list(final["meshes"]) == [asset["id"]]
+        assert final["layers"][1]["shape"]["asset"] == asset["id"] and final["layers"][1]["locked"]
+        assert used[-1] == "uses"
+    else:
+        assert run["status"] == "failed" and sorted(used) == ["model", "other"], run["error"]
+        assert ("复核" in run["error"]) and "uses" not in used
+        master.update(passed=True, modelSha256=asset["sha256"])
+        runtime.recover(run["run_id"])
+        resumed, _ = drive(runtime, run["run_id"], timeout=45)
+        assert resumed["status"] == "completed", resumed["error"]
+        assert used.count("model") == 2 and used.count("other") == 1 and used[-1] == "uses"
+        assert state_of(runtime, run["run_id"])["plan"]["commissionedModels"]["geometry"]["assetId"] == asset["id"]
+
+
+def test_retry_revises_only_the_unapproved_component_without_passing_it_or_restarting_the_sibling(tmp_path, monkeypatch):
+    from core_daemon.workflow.vfx_steps import steps
+
+    part, sibling = [dict(id=k, goal=k, after=[], references=[], locked=False) for k in ("a", "b")]
+    sheet = tmp_path / "current.png"
+    Image.new("RGB", (4, 4)).save(sheet)
+    goal = dict(view={}, goal="own goal", buildId="a" * 64, calls=["private"])
+    report = dict(decision="revise", note="own observation", correction="correction", start=0.0, end=0.1)
+    seen = dict(heroPath="hero", sheetPath=str(sheet), screenPath="own", mediaReview={**report, "private": "private"},
+                issues=[{"what": "own issue", "log": "private"}], totalFrames=3)
+    draft = steps.component_output(dict(effect={}, graph={"layers": []}, plan=goal, preview=seen, textures={}, passed=False))
+    accepted = dict(b=dict(passed=True, graph={"private": "other component"}))
+    state = dict(prompt="together", assembly=dict(components=[part, sibling], category=CATEGORY, design={"color": "test"}),
+                 components=accepted)
+    logs, result = [], dict(key="a", output=draft)
+
+    def wait(needs, done, make, receive):
+        assert done == accepted and make("a")["input"]["name"] == "a"
+        assert receive(result) is False
+
+    monkeypatch.setattr(steps.gates, "context", lambda: SimpleNamespace(log=logs.append))
+    monkeypatch.setattr(steps.gates, "wait_plan", wait)
+    monkeypatch.setattr(steps.gates, "retrying", lambda: False)
+    with pytest.raises(Problem):
+        steps.wait_components(state)
+    assert not logs
+    monkeypatch.setattr(steps.gates, "retrying", lambda: True)
+    renewed = steps.wait_components(state)
+    assert renewed["components"] == accepted and renewed["goto"] == "wait_components"
+    assert logs and set(renewed["repairs"]) == {"a"}
+    job = steps._component_job({**state, **renewed}, part, accepted)
+    assert job["stood"]["retained"] and job["stood"]["issues"] == [{"what": "own issue"}]
+    assert job["change"] and job["plan"]["buildId"] == goal["buildId"] and job["plan"]["goal"] == goal["goal"]
+    assert "private" not in json.dumps(job) and "assemblyView" not in job and "history" not in job
+    assert steps._measured(job)["assessment"] == report
+    monkeypatch.setattr(steps.film, "picked", lambda path, frames: {f: Image.new("RGB", (2, 2)) for f in frames if path == "own"})
+    assert len(steps._pictures(job)) == 4
+    renewed["repairs"]["a"]["change"] = "keep the request"
+    assert steps.wait_components({**state, **renewed})["repairs"]["a"]["change"] == "keep the request"
+    for missing in ("passed", "timeline", "plan"):
+        result["output"] = {k: v for k, v in draft.items() if k != missing}
+        with pytest.raises(Problem):
+            steps.wait_components(state)
+
+
+def test_assembly_revision_sends_the_assessment_to_the_director_and_only_selected_frames_to_the_model(store, tmp_path, monkeypatch):
+    from core_daemon.workflow.vfx_steps import steps
+
+    parts = [dict(id="g", workflow="model_3d.standard", goal="shape", after=[], references=[], locked=False),
+             dict(id="e", goal="time", after=[], references=[], locked=False),
+             dict(id="untouched", goal="locked", after=[], references=[], locked=True)]
+    sheet = tmp_path / "sheet.png"
+    Image.new("RGB", (8, 8)).save(sheet)
+    report = {"decision": "revise", "start": 0.1, "end": 0.2, "note": "only the assembly", "correction": "inspect transition"}
+    current = dict(totalFrames=10, mediaReview={**report, "path": "private"}, screenPath="rendered", sheetPath=str(sheet),
+                   pairs=[{}], differences=[], motion=[], layersPath=None)
+    state = dict(prompt="together", change=steps.COMPARE, preview=current, graph={"layers": []},
+                 assembly=dict(components=parts, outputs=[], category=CATEGORY, design={"color": "test"}),
+                 plan={"goal": "approved change"}, members={}, localIds={})
+    monkeypatch.setattr(steps.gates, "context", lambda: SimpleNamespace(store=store, program="test", new_dir=lambda: tmp_path))
+    monkeypatch.setattr(steps.gates, "other_workflow", lambda ctx, spec, workflow, given: given)
+
+    def pick(path, frames):
+        assert path == "rendered"
+        return {f: Image.new("RGB", (8, 8), (f, 0, 0)) for f in frames}
+
+    def ask(current_store, instruction, check, *, files):
+        job = json.loads(instruction.rpartition("\n")[2])
+        assert job["assessment"] == report and job["goal"] == "approved change"
+        assert set(files) == set(job["pictures"]) and "CURRENT ASSEMBLY" in instruction
+        assert "REVIEW F2 " in instruction and "REVIEW F7 " in instruction and "(frameNotes)" not in instruction
+        for wrong in ({"untouched": "locked"}, {"unknown": "absent"}):
+            assert check({"changes": wrong})[1]
+        for wrong in ({"e": [0]}, {"g": [10]}, {"g": [-1]}, {"g": [True]}, {"g": ["1"]}):
+            assert check({"changes": {"g": "change"}, "frames": wrong})[1]
+        result, errors = check({"changes": {"g": "target shape", "e": "target time"}, "frames": {"g": [7, 3, 3]}})
+        assert not errors
+        return result, []
+
+    monkeypatch.setattr(steps.film, "picked", pick)
+    monkeypatch.setattr(steps.designing, "ask", ask)
+    assert steps._measured(state)["assessment"] == report
+    changes = steps._repair_order(state)
+    state["repairs"] = {"g": {**changes["g"], "previous": {"model": {"id": "approved"}}},
+                        "e": {**changes["e"], "previous": dict(effect={}, graph={}, textures={}, plan={}, timeline=str(sheet))}}
+    model = steps._child_spec(state, parts[0], {})
+    assert "target shape" in model["prompt"] and "target time" not in model["prompt"] and "only the assembly" not in model["prompt"]
+    extra = json.loads(model["prompt"].rpartition("\n")[2])["additionalReferences"]
+    assert extra == [{"picture": 1, "previousAssembly": True},
+                     {"picture": 2, "previousAssemblyFrame": 3, "fps": schema.FPS},
+                     {"picture": 3, "previousAssemblyFrame": 7, "fps": schema.FPS}]
+    assert [Image.open(item["path"]).getpixel((0, 0))[0] for item in model["pictures"]] == [0, 3, 7]
+    effect = steps._child_spec(state, parts[1], {})["input"]
+    assert effect["change"] == "target time" and "target shape" not in json.dumps(effect)
+    assert effect["assemblyView"] == {"timeline": str(sheet)}
+    assert steps._review_frames({"mediaReview": {"decision": "accept"}}) == set()
+    assert steps._review_frames({**current, "mediaReview": {**report, "start": 0, "end": 1 / schema.FPS}}) == {0, 1, 2}
+    monkeypatch.setattr(steps.film, "picked", lambda path, frames: {})
+    with pytest.raises(Problem, match="3, 7"):
+        steps._child_spec(state, parts[0], {})
+
+
+def test_model_tasks_cannot_get_a_layer_list_an_unassigned_concept_or_a_standalone_effect_output():
+    model = dict(id="name", workflow=schema.MODEL_WORKFLOW, goal="a", after=[], locked=False, references=["image"])
+    consumer = dict(id="other", goal="b", after=["name"], locked=False, references=[])
+    def check(task, effects, outputs=()):
+        schema.assembly(dict(design=fixture("shield")["design"], category=CATEGORY, title="x", components=[task, *effects],
+                             outputs=list(outputs)), category=None, color=None, films=False, stills=[], checks=None,
+                        sources={"image": {"picture": 1}, "video": {"video": 2}})
+    check(model, [consumer])
+    for patch in [{"workflow": "other"}, {"concept": "another"}, {"concept": "video", "references": ["video"]},
+                  {"layers": ["x"]}, {"concept": ["image"]}]:
+        with pytest.raises(schema.SpecError):
+            check({**model, **patch}, [consumer])
+    with pytest.raises(schema.SpecError, match="after"):
+        check(model, [{**consumer, "after": []}])
+    with pytest.raises(schema.SpecError, match="outputs"):
+        check(model, [consumer], [dict(id="extra", components=["name"])])
 
 
 def test_a_component_that_is_delivered_alone_has_to_work_alone():
@@ -1875,6 +2392,8 @@ def test_words_alone_are_drawn_first_and_a_person_looks_before_anything_is_desig
     assert drawn["it is strongest"] == [] and drawn["it begins"] == drawn["it ends"] == [first]
     run, rest = drive(runtime, ident)
     assert run["status"] == "completed" and [one["title"] for one in rest] == ["效果图", "效果确认"], run["error"]
+    assert world.requested == [[3, 12, 24]]
+    assert [item["meta"]["frame"] for item in rest[-1]["items"] if item.get("meta")] == [3, 12, 24]
     # The design sees each of them with its second. It has not to hold itself against them by numbers.
     (question,), (files,) = world.questions, world.files
     labels = [label for label in json.loads(question.rpartition("\n")[2])["pictures"].values()]

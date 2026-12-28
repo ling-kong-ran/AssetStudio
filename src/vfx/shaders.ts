@@ -13,6 +13,18 @@ vec4 lut(int base, int row, float x) {
   int i = int(f);
   return mix(texel(base + row * 64 + i), texel(base + row * 64 + min(i + 1, 63)), f - float(i));
 }
+uniform int mapping;
+uniform bool originalColor;
+uniform vec3 sheet;
+float heightChannel(vec4 pixel) { return originalColor ? pixel.a : pixel.b; }
+// Inverse turn and translation: a positive offset moves the drawing towards increasing UV.
+vec2 mapDirection(vec2 d, vec2 tiles, float a) {
+  float c = cos(a), s = sin(a);
+  return vec2(c * d.x + s * d.y, c * d.y - s * d.x) * tiles;
+}
+vec2 mapped(vec2 uv, vec4 tr, float a) { return mapDirection(uv - .5, tr.xy, a) + .5 - tr.zw; }
+float insidePicture(vec2 uv, int mode) { return mode == 2 && any(greaterThan(abs(uv - .5), vec2(.5))) ? 0. : 1.; }
+vec2 frameCorner(float i, vec2 grid) { return vec2(mod(i, grid.x), mod(floor(i / grid.x), grid.y)) / grid; }
 vec3 turn(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
 
@@ -60,6 +72,7 @@ void place(float seconds, inout vec3 p, inout vec3 n, inout float size) {
 
 const instance = /* glsl */ `
 uniform int facing, lutBase;
+uniform ivec3 poses; // first texel, vertices per target, number of targets
 uniform bool relief;
 // Particles that start on a body: where in the scene each one did, and in which direction, two texels one after the other. The rows hold how
 // they moved on from there.
@@ -68,6 +81,18 @@ uniform highp sampler2D births;
 uniform float smear;
 vec3 birth(int i) { int wide = textureSize(births, 0).x; return texelFetch(births, ivec2(i % wide, i / wide), 0).xyz; }
 uniform sampler2D mask;
+float heightAt(vec2 uv, float life) {
+  if (mapping > 0) uv = mapped(uv, lut(lutBase, 2, life), lut(lutBase, 3, life).x);
+  if (insidePicture(uv, mapping) == 0.) return 0.;
+  vec2 cell = vec2(uv.x, 1. - uv.y), grid = sheet.xy;
+  if (mapping == 1) cell = fract(cell);
+  if (grid.x * grid.y < 1.5) return heightChannel(textureLod(mask, cell, 0.));
+  float at = life * sheet.z * grid.x * grid.y, i = floor(at);
+  vec2 inset = 1. / vec2(textureSize(mask, 0));
+  cell = clamp(cell / grid, inset, max(inset, 1. / grid - inset));
+  return heightChannel(mix(textureLod(mask, frameCorner(i, grid) + cell, 0.),
+                           textureLod(mask, frameCorner(i + 1., grid) + cell, 0.), at - i));
+}
 varying vec2 vUv;
 varying float vLife, vAlong, vShow;
 varying float vSeed;
@@ -99,7 +124,15 @@ void readInstance(vec3 corner, vec3 cornerNormal, vec2 cornerUv) {
     size = 1.;
   }
   if (facing == 0) {
-    if (relief) corner.y += texture2D(mask, vec2(cornerUv.x, 1. - cornerUv.y)).b * lut(lutBase, 0, vLife).a;
+    if (poses.z > 0) {
+      float key = clamp(lut(lutBase, 3, vLife).w, 0., float(poses.z));
+      int lo = int(key), hi = min(lo + 1, poses.z);
+      int i = poses.x + 2 * (max(0, lo - 1) * poses.y + gl_VertexID);
+      int j = poses.x + 2 * ((hi - 1) * poses.y + gl_VertexID);
+      corner = mix(lo == 0 ? corner : texel(i).xyz, texel(j).xyz, fract(key));
+      cornerNormal = mix(lo == 0 ? cornerNormal : texel(i + 1).xyz, texel(j + 1).xyz, fract(key));
+    }
+    if (relief) corner.y += heightAt(cornerUv, vLife) * lut(lutBase, 0, vLife).a;
     instancePoint = centre + turn(q, corner * scale);
     instanceNormal = turn(q, cornerNormal / max(scale, vec3(1e-5)));
     place(vLife * sa.w, instancePoint, instanceNormal, size);
@@ -246,12 +279,13 @@ void readStrip() {
   vec3 at = centre + turn(q, p.xyz * scale), a0 = centre + turn(q, p0.xyz * scale), a1 = centre + turn(q, p1.xyz * scale);
   // Lines with a third texel carry their own width direction in it.
   bool standing = lineTexels > 2;
-  vec3 n = standing ? mix(texel(lineAt(setA, here) + 2).xyz, texel(lineAt(setB, here) + 2).xyz, f) : turn(q, normalAxis);
+  vec4 section = standing ? mix(texel(lineAt(setA, here) + 2), texel(lineAt(setB, here) + 2), f) : vec4(turn(q, normalAxis), 0.);
+  vec3 n = section.xyz;
   vec3 skip = n, gap = vec3(0.);
   float one = 1.;
   bool swept = trail && held.y >= 0;
   // How many pictures of the pattern lie before this point.
-  float pictures = tile > 0. ? vAlong * metres * scale.x / tile : vAlong;
+  float pictures = tile > 0. ? (standing ? section.w : vAlong * metres * scale.x) / tile : vAlong;
   if (held.x < 0) {
     // A point of a trail belongs to the place where the effect was that long ago.
     place(ago, at, n, size);
@@ -307,11 +341,13 @@ void readStrip() {
 // What a surface shows: the pattern, the coverage after wearing away and uncovering, and the bare outline.
 const surface = /* glsl */ `
 uniform sampler2D mask, noise;
+uniform sampler2D metalRough, detailNormal, occlusion;
+uniform vec4 metalRoughU, metalRoughV, detailNormalU, detailNormalV, occlusionU, occlusionV;
 uniform int lutBase, colorBy;
 uniform vec4 noiseChannel;
 uniform vec2 noiseScale, noiseFlow;
-uniform vec3 sheet;
 uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity, tile, bump;
+uniform int responseChannel;
 varying vec2 vUv;
 varying float vLife, vAlong, vShow, vSeed;
 #ifdef ON_BODY
@@ -324,17 +360,33 @@ vec2 slopeX, slopeY;
 #define SPOT vec2
 #define HERE vUv
 #endif
-vec4 picture(vec2 uv) {
+vec4 picture(vec2 uv, int mode) {
   // Slopes are taken before the ribbon is cut into pictures, or the step from one to the next would count as one.
-  vec2 cell = vec2(clamp(uv.x, 0., 1.), 1. - (tile > 0. ? uv.y : clamp(uv.y, 0., 1.)));
 #ifdef ON_BODY
-  vec2 dx = slopeX * vec2(1., -1.), dy = slopeY * vec2(1., -1.);
-  if (sheet.x * sheet.y < 1.5) return textureGrad(mask, cell, dx, dy);
+  vec2 dx = slopeX, dy = slopeY;
+#endif
+  if (mode > 0) {
+    vec4 tr = lut(lutBase, 2, vLife);
+    float a = lut(lutBase, 3, vLife).x;
+    uv = mapped(uv, tr, a);
+#ifdef ON_BODY
+    dx = mapDirection(dx, tr.xy, a);
+    dy = mapDirection(dy, tr.xy, a);
+#endif
+  } else {
+    uv.x = clamp(uv.x, 0., 1.);
+    if (tile <= 0.) uv.y = clamp(uv.y, 0., 1.);
+  }
+  float show = insidePicture(uv, mode);
+  vec2 cell = vec2(uv.x, 1. - uv.y);
+#ifdef ON_BODY
+  dx.y = -dx.y; dy.y = -dy.y;
 #else
   vec2 dx = dFdx(cell), dy = dFdy(cell);
-  if (tile > 0.) cell.y = fract(cell.y);
-  if (sheet.x * sheet.y < 1.5) return tile > 0. ? textureGrad(mask, cell, dx, dy) : texture2D(mask, cell);
 #endif
+  if (mode == 1) cell = fract(cell);
+  else if (mode == 0 && tile > 0.) cell.y = fract(cell.y);
+  if (sheet.x * sheet.y < 1.5) return show * textureGrad(mask, cell, dx, dy);
   float at = vLife * sheet.z * sheet.x * sheet.y, i = floor(at);
   cell /= sheet.xy;
   dx /= sheet.xy;
@@ -342,18 +394,18 @@ vec4 picture(vec2 uv) {
   // Stay one pixel inside the frame, and never let a step between frames count as a slope.
   vec2 inset = max(max(abs(dx), abs(dy)), 1. / vec2(textureSize(mask, 0)));
   cell = clamp(cell, inset, max(inset, 1. / sheet.xy - inset));
-  vec2 a = vec2(mod(i, sheet.x), mod(floor(i / sheet.x), sheet.y)) / sheet.xy;
-  vec2 b = vec2(mod(i + 1., sheet.x), mod(floor((i + 1.) / sheet.x), sheet.y)) / sheet.xy;
-  return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
+  vec2 a = frameCorner(i, sheet.xy), b = frameCorner(i + 1., sheet.xy);
+  return show * mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
 }
 // What the picture and the noise have at a place: what is drawn, the noise, and in which order it wears away and is uncovered.
-vec4 seenAt(vec2 uv) {
+vec4 seenAt(vec2 uv, float weight, inout vec3 pigment, out vec2 warped) {
   float n = 1.;
   vec2 bend = vec2(0.);
   if (noiseAmount + noiseWarp > 0.) {
-    vec2 at = uv * noiseScale - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
+    vec2 grain = noiseScale.x == 0. ? lut(lutBase, 3, vLife).yz : noiseScale;
+    vec2 at = uv * grain - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
 #ifdef ON_BODY
-    vec2 dx = slopeX * noiseScale, dy = slopeY * noiseScale;
+    vec2 dx = slopeX * grain, dy = slopeY * grain;
     n = dot(textureGrad(noise, at, dx, dy), noiseChannel);
     bend = vec2(textureGrad(noise, at * .5 + .37, dx * 1.41, dy * 1.41).r, textureGrad(noise, at.yx * .5 + .71, dx.yx * 1.41, dy.yx * 1.41).r);
 #else
@@ -361,13 +413,67 @@ vec4 seenAt(vec2 uv) {
     bend = vec2(texture2D(noise, at * .5 + .37, 1.5).r, texture2D(noise, at.yx * .5 + .71, 1.5).r);
 #endif
     // No farther than the grain of the noise, or the picture would fold over itself.
-    bend = (bend - .5) * noiseWarp * min(vec2(1.), 1.2 / noiseScale);
+    bend = (bend - .5) * noiseWarp * min(vec2(1.), 1.2 / grain);
   }
-  vec4 m = picture(uv + bend);
+  warped = uv + bend;
+  vec4 m = picture(warped, mapping);
+  if (originalColor) {
+    pigment += weight * m.rgb;
+    vec2 at = clamp(uv + bend, 0., 1.);
+    float distanceFromCentre = min(1., length(at * 2. - 1.));
+    return vec4(m.a, n, m.a, distanceFromCentre);
+  }
+#ifndef ON_BODY
+  // Reveal is measured on the original shape, even when the main picture slides underneath it.
+  if (mapping > 0 && tile <= 0.) m.g = picture(uv + bend, 0).g;
+#endif
   // Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
   return vec4(max(m.r, m.a / 16.), n, m.b, m.g);
 }
-vec3 pattern(SPOT spot) {
+vec2 materialUV(vec2 warped, vec4 rowU, vec4 rowV) {
+  // Transform in glTF coordinates, then apply the layer's animated mapping in effect coordinates.
+  vec3 base = vec3(warped.x, 1. - warped.y, 1.);
+  vec2 cell = vec2(dot(base, rowU.xyz), dot(base, rowV.xyz));
+  if (mapping > 0) {
+    cell.y = 1. - cell.y;
+    cell = mapped(cell, lut(lutBase, 2, vLife), lut(lutBase, 3, vLife).x);
+    cell.y = 1. - cell.y;
+  }
+  return cell;
+}
+vec2 wrappedCell(vec2 cell, vec4 rowV) {
+  return rowV.w > 0. ? fract(cell) : clamp(cell, 0., 1.);
+}
+vec2 materialFactors(vec2 warped) {
+  if (metalRoughU.w == 0.) return vec2(1.);
+  vec2 cell = materialUV(warped, metalRoughU, metalRoughV);
+  return textureGrad(metalRough, wrappedCell(cell, metalRoughV), dFdx(cell), dFdy(cell)).gb;
+}
+float surfaceOcclusion(vec2 warped) {
+  if (occlusionU.w == 0.) return 1.;
+  vec2 cell = materialUV(warped, occlusionU, occlusionV);
+  return mix(1., textureGrad(occlusion, wrappedCell(cell, occlusionV), dFdx(cell), dFdy(cell)).r, occlusionU.w);
+}
+vec3 surfaceNormal(vec3 n, vec3 at, vec2 warped) {
+  float gain = detailNormalU.w;
+  if (gain == 0.) return n;
+  vec2 cell = materialUV(warped, detailNormalU, detailNormalV);
+  vec2 dx = dFdx(cell), dy = dFdy(cell);
+  vec3 px = dFdx(at), py = dFdy(at);
+  vec3 delta = textureGrad(detailNormal, wrappedCell(cell, detailNormalV), dx, dy).rgb * 2. - 1.;
+  // Derive the tangent and handedness from the deformed surface, before wrapping at seams.
+  // glTF's +Y tangent points towards decreasing V. Project onto the bumped normal plane.
+  vec3 t = px * dy.y - py * dx.y, b = px * dy.x - py * dx.x;
+  t -= n * dot(n, t);
+  vec3 other = cross(n, t);
+  float area = sign(dx.x * dy.y - dx.y * dy.x), sense = sign(dot(other, b));
+  float sq = dot(t, t);
+  if (sq <= 0. || area == 0. || sense == 0.) return n;
+  vec3 result = n * delta.z + (t * delta.x + other * (sense * delta.y)) * (area * gain * inversesqrt(sq));
+  return dot(result, result) > 0. ? normalize(result) : n;
+}
+vec3 sampleSurface(SPOT spot, out vec3 pigment, out vec2 warped) {
+  pigment = vec3(0.);
 #ifdef ON_BODY
   // Laid on from three sides, each where the surface faces it, and going around the body the same way on all of them.
   vec3 n = normalize(vRestNormal), share = n * n, side = sign(n), dx = dFdx(vRest), dy = dFdy(vRest);
@@ -378,23 +484,24 @@ vec3 pattern(SPOT spot) {
   if (share.x > 0.) {
     vec2 way = vec2(-side.x, 1.);
     slopeX = dx.zy * way; slopeY = dy.zy * way;
-    seen += share.x * seenAt((spot.zy - .5) * way + .5);
+    seen += share.x * seenAt((spot.zy - .5) * way + .5, share.x, pigment, warped);
   }
   if (share.y > 0.) {
     vec2 way = vec2(1., -side.y);
     slopeX = dx.xz * way; slopeY = dy.xz * way;
-    seen += share.y * seenAt((spot.xz - .5) * way + .5);
+    seen += share.y * seenAt((spot.xz - .5) * way + .5, share.y, pigment, warped);
   }
   if (share.z > 0.) {
     vec2 way = vec2(side.z, 1.);
     slopeX = dx.xy * way; slopeY = dy.xy * way;
-    seen += share.z * seenAt((spot.xy - .5) * way + .5);
+    seen += share.z * seenAt((spot.xy - .5) * way + .5, share.z, pigment, warped);
   }
   // Two patterns laid over each other lose contrast, and less of them would wear away or stay.
   seen.y = clamp(.5 + (seen.y - .5) / length(share), 0., 1.);
 #else
-  vec4 seen = seenAt(spot);
+  vec4 seen = seenAt(spot, 1., pigment, warped);
 #endif
+  pigment = originalColor ? pigment / max(seen.x, 1e-6) : vec3(1.);
   float drawn = seen.x, grain = seen.y;
   vec4 state = lut(lutBase, 1, vLife);
   float value = drawn * mix(1., grain, noiseAmount);
@@ -408,16 +515,41 @@ vec3 pattern(SPOT spot) {
   float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, reached));
   return vec3(value, cover, drawn);
 }
-// The normal of a surface whose brightest places stand out by \`bump\`. \`at\` is the place of the pixel, \`value\` its pattern.
+vec3 sampleSurface(SPOT spot, out vec3 pigment) {
+  vec2 unused;
+  return sampleSurface(spot, pigment, unused);
+}
+vec3 pattern(SPOT spot) {
+  vec3 unused;
+  return sampleSurface(spot, unused);
+}
+float surfaceOpacity(float value) {
+  return originalColor ? value : smoothstep(.25, .5, value);
+}
+// R is relative height, GBA are local roughness, metalness and emission multipliers.
+vec4 materialResponse(float value, vec3 pigment) {
+  if (responseChannel == 0) return vec4(value, 1., 1., 1.);
+  float x = responseChannel == 1 ? value : responseChannel == 2 ? dot(pigment, vec3(.2126, .7152, .0722))
+    : responseChannel == 3 ? pigment.r : responseChannel == 4 ? pigment.g : pigment.b;
+  vec4 r = lut(lutBase, 4, x);
+  if (r.x < 0.) r.x = value;
+  return r;
+}
+float sampleHeight(SPOT spot) {
+  vec3 pigment;
+  vec3 p = sampleSurface(spot, pigment);
+  return materialResponse(p.x, pigment).x;
+}
 vec3 bumped(vec3 n, vec3 at, float value) {
   if (bump == 0.) return n;
-  vec2 high = bump * (vec2(pattern(HERE + dFdx(HERE)).x, pattern(HERE + dFdy(HERE)).x) - value);
+  vec2 high = bump * (vec2(sampleHeight(HERE + dFdx(HERE)), sampleHeight(HERE + dFdy(HERE))) - value);
   vec3 right = dFdx(at), up = dFdy(at), a = cross(up, n), b = cross(n, right);
   float size = dot(right, a);
   return normalize(abs(size) * n - sign(size) * (high.x * a + high.y * b));
 }
-vec3 paint(float value) {
-  return lut(lutBase, 0, colorBy == 0 ? vLife : colorBy == 1 ? value : vAlong).rgb;
+vec3 paint(float value, float grazing) {
+  float at = colorBy == 0 ? vLife : colorBy == 1 ? value : colorBy == 2 ? vAlong : colorBy == 3 ? vUv.x : clamp(grazing, 0., 1.);
+  return lut(lutBase, 0, at).rgb;
 }
 `;
 
@@ -473,8 +605,12 @@ uniform bool curved;
 varying vec3 vWorld, vNormal;
 varying float vReach;
 void main() {
-  if (counting) { gl_FragColor = counted(5.); return; }
-  vec3 p = pattern(HERE);
+  if (counting) {
+    float extra = mapping == 0 ? 0. : 4. + (tile > 0. ? 0. : sheet.x * sheet.y < 1.5 ? 1. : 2.);
+    gl_FragColor = counted(5. + extra); return;
+  }
+  vec3 pigment;
+  vec3 p = sampleSurface(HERE, pigment);
   vec4 state = lut(lutBase, 1, vLife);
   float alpha = p.x * p.y * state.y * vShow;
   vec2 slope = vec2(dFdx(p.x), dFdy(p.x));
@@ -504,7 +640,7 @@ void main() {
     gl_FragColor = vec4(texture2D(scenePicture, clamp(at, 0., 1.)).rgb * cover, cover);
     return;
   }
-  gl_FragColor = vec4(paint(p.x * p.y) * power * alpha, blend == 0 ? 0. : alpha);
+  gl_FragColor = vec4(pigment * paint(p.x * p.y, away) * power * alpha, blend == 0 ? 0. : alpha);
 }`;
 
 // Bodies lit by the scene use three's standard material; these pieces are put into it.

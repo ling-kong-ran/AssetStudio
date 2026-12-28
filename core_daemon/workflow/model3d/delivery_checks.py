@@ -5,17 +5,16 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
 from copy import deepcopy
 
 from ... import blender, stage_quality
+from ...memory_cache import MemoryCache
 from ...store import Problem, file_digest
 
-_reports = OrderedDict()
-_lock = threading.Lock()
+_reports = MemoryCache(16 * 1024 * 1024)
 
 
 def refused(exc):
@@ -100,19 +99,15 @@ def measured(ctx, kind, files, settings, compute):
         )
 
     key = fingerprint()
-    with _lock:
-        if key in _reports:
-            _reports.move_to_end(key)
-            return deepcopy(_reports[key])
+    previous = _reports.get(key)
+    if previous is not None:
+        return deepcopy(previous)
     report = compute()
     ctx.check_cancelled()
     if key != fingerprint():
         raise RuntimeError("model or settings changed during inspection")
     if report.get("passed"):
-        with _lock:
-            _reports[key] = deepcopy(report)
-            while len(_reports) > 18:
-                _reports.popitem(last=False)
+        _reports.put(key, deepcopy(report))
     return report
 
 

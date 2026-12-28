@@ -150,6 +150,53 @@ test("a service that does not start is told by its last words without colours, a
   await assert.rejects(slow.ensureStarted(), { message: `The asset service failed to start.\nIt neither answered nor ended for 1 seconds. This happens when the computer is very busy; try again in a while.\nThe whole log: ${log}` });
 });
 
+test("dev reloads coalesce pending starts without replaying a write or switching libraries", async () => {
+  const http = await import("node:http");
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "as-reload-"));
+  fs.writeFileSync(path.join(data, "token"), "t");
+  require("../desktop/i18n.cjs").init({ userDataDir: data, systemLanguages: ["en-US"] });
+  const { createGateway } = require("../desktop/service.cjs");
+  let probes = 0, writes = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/assets") probes++;
+    if (req.method === "POST") writes++;
+    req.resume();
+    res.end("{}");
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const before = process.env.ASSET_STUDIO_CORE_PORT;
+  process.env.ASSET_STUDIO_CORE_PORT = String(server.address().port);
+  const waiting = [];
+  const gateway = createGateway({ root: data, dataDir: data, beforeStart: () => new Promise(resolve => waiting.push(resolve)) });
+  try {
+    const first = gateway.request("/production/sfx/library", "POST", "{}");
+    gateway.restart();
+    const second = gateway.ensureStarted();
+    gateway.restart();
+    const third = gateway.ensureStarted();
+    assert.equal(waiting.length, 3);
+    waiting[1]();
+    waiting[0]();
+    waiting[2]();
+    assert.deepEqual(await second, await third);
+    const result = await first;
+    assert.equal(result.status, 200);
+    assert.equal(probes, 1);
+    assert.equal(writes, 1);
+    gateway.restart();
+    const stale = gateway.ensureStarted();
+    await gateway.stop();
+    waiting[3]();
+    await assert.rejects(stale, { message: "The asset service has stopped" });
+    assert.equal(probes, 1);
+  } finally {
+    gateway.close();
+    if (before === undefined) delete process.env.ASSET_STUDIO_CORE_PORT; else process.env.ASSET_STUDIO_CORE_PORT = before;
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test("a daemon that goes away under a request is told in words, and the next request finds the one that took its place", async () => {
   const http = await import("node:http");
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "as-gateway-"));

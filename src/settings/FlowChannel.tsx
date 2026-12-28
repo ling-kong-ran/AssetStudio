@@ -56,7 +56,7 @@ export default function FlowChannel({ revision }: { revision?: number }) {
   const label = ready ? t("已连接") : code === "login_required" ? t("请在专用浏览器中登录")
     : code === "login_window" ? t("等待登录窗口关闭")
     : code === "profile_busy" ? t("专用浏览器正在使用中")
-    : code === "browser_missing" ? t("未找到 Edge 或 Chrome")
+    : code === "browser_missing" ? t("未找到 Chromium 或 Chrome")
     : code === "reopening" ? t("正在验证重启后的登录状态")
     : pending ? t("连接中…") : code === "unchecked" || !code ? t("未检测")
     : t("连接未完成") + " · " + code;

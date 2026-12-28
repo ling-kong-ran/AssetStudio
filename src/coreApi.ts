@@ -235,18 +235,30 @@ export const wasStopped = (error: unknown): boolean => errorCode(error) === "TUR
 export async function apiJson<T=Record<string,unknown>>(route:string,options?:RequestInit):Promise<T>{return (await core(route,options)).json();}
 export async function apiBytes(route:string,options?:RequestInit){return (await core(route,options)).arrayBuffer();}
 
-export interface ModelMasters {
-  available: boolean;
+export type ModelLevels = { revision: string; levels: Array<{ level: number; triangles: number; bytes: number }> };
+export type ModelMasters = { lods?: ModelLevels } & ({ available: false } | {
+  available: true;
   masterId: string;
   engineeringBytes: number;
   exchangeBytes: number;
   maxTexturePx: number | null;
+});
+
+function modelBaseName(name: string) {
+  return name.replace(/[\\/:*?"<>|]/g, "_").replace(/\.(blend|glb|fbx)$/i, "") || "model";
 }
 
-export async function saveMaster(asset: string, tier: "engineering" | "exchange", name: string) {
+export function saveMaster(asset: string, tier: "engineering" | "exchange", name: string) {
   const suffix = tier === "engineering" ? ".blend" : ".glb";
-  const filename = (name.replace(/[\\/:*?"<>|]/g, "_").replace(/\.(blend|glb|fbx)$/i, "") || "model") + "_master" + suffix;
-  const route = "/assets/" + encodeURIComponent(asset) + "/masters/" + tier;
+  return saveModelFile("/assets/" + encodeURIComponent(asset) + "/masters/" + tier, modelBaseName(name) + "_master" + suffix);
+}
+
+export function saveModelLevel(asset: string, revision: string, level: number, name: string) {
+  const route = "/assets/" + encodeURIComponent(asset) + "/lods/" + level + "?revision=" + encodeURIComponent(revision);
+  return saveModelFile(route, modelBaseName(name) + "_LOD" + level + ".glb");
+}
+
+async function saveModelFile(route: string, filename: string) {
   const picker = (window as Window & {
     showSaveFilePicker?: (options: { suggestedName: string }) => Promise<{ createWritable(): Promise<WritableStream<Uint8Array>> }>;
   }).showSaveFilePicker;
@@ -257,7 +269,7 @@ export async function saveMaster(asset: string, tier: "engineering" | "exchange"
       await response.body.pipeTo(await destination.createWritable());
       return;
     }
-    throw new Error(t("高模母版文件为空"));
+    throw new Error(t("模型文件为空"));
   }
   // In browsers without the File System Access API a Blob can be backed
   // by disk. Avoid an extra full-size ArrayBuffer copy of each project.

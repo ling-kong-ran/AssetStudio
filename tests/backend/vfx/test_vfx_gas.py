@@ -277,7 +277,7 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
     monkeypatch.setattr(gas, "_card", [])
     name, _ = gas.remember([2, 3, 2], FLAME)
     first, missing, card, kept = (gas.obstacle([name]) for _ in range(4))
-    assert first.code == missing.code == "VFX_GAS" and "closed" in str(first) and "log" not in str(first) and "Chrome" in str(missing)
+    assert first.code == missing.code == "VFX_GAS" and "closed" in str(first) and "log" not in str(first) and "Chromium" in str(missing)
     assert card.code == kept.code == "VFX_GAS_NO_CARD" and "software only" in str(card) and str(card) == str(kept)
     answers[:] = ["", AssertionError("asked again")]
     with gas._running:  # another run is simulating

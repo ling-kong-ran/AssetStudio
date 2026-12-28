@@ -14,8 +14,8 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from . import surface_program
-from .motion_edit import _dump_glb, _GLBDocument
+from . import finish_layers, glb_file, surface_program
+from .motion_edit import _dump_glb
 from .multiview_glb import _GLB
 from .solid_model import Shell
 
@@ -345,7 +345,7 @@ def _finish(writer, key, params, side, td, layer=None):
     return index
 
 
-def stitch_metric(shell, *, develop_curves=False):
+def stitch_metric(shell, *, develop_curves=False, develop_radial=False):
     """Develop broad surface patches across shallow edge loops.
 
     Interpolated bevel bands next to a cap use the same frame as the cap.
@@ -396,13 +396,15 @@ def stitch_metric(shell, *, develop_curves=False):
     projected = np.einsum("nkj,nij->nki", q, axes[region])
     result = np.where(involved[region, None, None], projected, shell.charts)
     if split_facets:
-        from .strip_uv import develop_extrusion
+        from .strip_uv import develop_extrusion, radial_chart
 
         failed = np.flatnonzero((bent & ~involved)[region])
         if len(failed):
             ids = failed[np.argsort(region[failed], kind="stable")]
             for group in np.split(ids, np.flatnonzero(np.diff(region[ids])) + 1):
                 developed = develop_extrusion(q[group], normal[group])
+                if developed is None and develop_radial:
+                    developed = radial_chart(q[group], normal[group])
                 if developed is not None:
                     result[group] = developed
     return result
@@ -686,6 +688,9 @@ def export_glb(
                 mat_obj["doubleSided"] = True
         else:
             mat = writer.material(key, color=[165, 169, 174], metallic=0.0, roughness=0.8)
+        # Individual material views and reusable modules must already have the same optical properties as assembly.
+        if stage in ("mat", "maps") and (optics := finish_layers.optics(palette[key])):
+            writer.materials[mat].setdefault("extensions", {}).update(optics)
         corners = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
         if compact:
             face_corners = atlas.pop().reshape(-1, 3)
@@ -727,4 +732,4 @@ def export_glb(
     if extensions:
         doc["extensionsUsed"] = extensions
     doc["buffers"][0]["byteLength"] = len(writer.data)
-    return _dump_glb(_GLBDocument(doc, writer.data, True, []))
+    return _dump_glb(glb_file.Document(doc, writer.data, True, []))

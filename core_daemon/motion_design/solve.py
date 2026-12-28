@@ -9,7 +9,7 @@ import numpy as np
 
 from . import curves
 from .limbs import ANKLE, BALL, FINGERS, SIDES, arm, curled, heel_up, knee_way, leg, leg_length, names_of, on_ground, standing
-from .rig import FPS, ID, PLACE, STEP, X, Y, Z, Motion, about, inv, mix, mul, rot, turned, unit
+from .rig import FPS, ID, PLACE, STEP, X, Y, Z, Motion, about, between, dot, frame, frame_index, inv, mix, mul, rot, turned, unit
 
 GRAVITY = 9.81
 # Where a point given in a body part's own space counts from, in the rest pose.
@@ -29,23 +29,29 @@ class Solved:
     shift: np.ndarray
     # Per foot: (from, to) seconds it is planted. A foot that is missing has no keys in the design.
     planted: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
-    # Per frame: metres a limb is too short for its target, and degrees a hand stays off its direction.
+    # Per frame: metres a limb misses its target by, and degrees a hand stays off its direction.
     short: dict[str, np.ndarray] = field(default_factory=dict)
     off: dict[str, np.ndarray] = field(default_factory=dict)
     # Per foot without keys: metres per second it slides over the ground while it stands, 0 in the air.
     slide: dict[str, np.ndarray] = field(default_factory=dict)
-    # Per foot: the height of the ground under it as its stands have it, 0 where nothing is planned.
-    ground: dict[str, np.ndarray] = field(default_factory=dict)
     # Per hand: the middle of the closed hand and (frames, 3, 3) with its palm, thumb and finger directions in rows.
     hands: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
+
+    @property
+    def ground(self):
+        return self.motion.ground
 
 
 def closed_hand(motion: Motion, side: str) -> tuple[np.ndarray, np.ndarray]:
     """The middle of the closed hand per frame, and its palm, thumb and finger directions in rows."""
     hand = names_of(side)["Hand"]
-    turn = motion.turn(hand)
+    return hand_frame(side, motion.places((hand,))[hand], motion.turn(hand))
+
+
+def hand_frame(side, wrist, turn, scale=1.0):
+    """Locate the design's grip space from a wrist position and world turn relative to the aligned rest pose."""
     axes = np.stack([rot(turn, -Y), rot(turn, Z), rot(turn, X * SIDES[side])], axis=1)
-    return motion.places((hand,))[hand] + np.einsum("j,fji->fi", np.array([0.03, 0, 0.085]), axes), axes
+    return wrist + np.einsum("j,fji->fi", np.array([0.03, 0, 0.085]) * scale, axes), axes
 
 
 # ---------------------------------------------------------------- keys in moving spaces
@@ -77,7 +83,7 @@ class _Clock:
 
     @property
     def times(self):
-        return np.arange(round(self.seconds * FPS) + 1) / FPS
+        return np.arange(frame_index(self.seconds) + 1) / FPS
 
     def rounds(self, count):
         """(key, round) in the order of time: a loop also needs the keys of the rounds before and after."""
@@ -107,16 +113,18 @@ def _in_time(keys, clock):
     return [row for i, row in enumerate(rows) if i == 0 or row[2] - rows[i - 1][2] > 1e-6]
 
 
-def _follow(keys, clock, value):
+def _follow(keys, clock, value, at=None):
     """The curve through `value(key)` of all keys."""
     rows = _in_time(keys, clock)
-    return curves.through([at for *_, at in rows], [value(key) for key, *_ in rows], [key.get("ease", "smooth") for key, *_ in rows], clock.times)
+    return curves.through([time for *_, time in rows], [value(key) for key, *_ in rows], [key.get("ease", "smooth") for key, *_ in rows],
+                          clock.times if at is None else at)
 
 
 def _passed(times, points, eases, i, axes):
     """(incoming, outgoing) speed in key i along `axes`, the directions of its own space in rows. Seen from there, a design
     that is turned as a whole gives the same motion, turned."""
-    window = [j for j in (i - 1, i, i + 1) if 0 <= j < len(times)]
+    # A hit's incoming velocity uses the preceding key's outgoing tangent.
+    window = [j for j in (i - 2, i - 1, i, i + 1) if 0 <= j < len(times)]
     into, out = curves.slopes(times[window], points[window] @ axes.T, [eases[j] for j in window])
     return into[window.index(i)], out[window.index(i)]
 
@@ -181,7 +189,7 @@ def _reach(keys, clock, spaces, given, *, swing=None):
         if r or isinstance(of[k], np.ndarray):
             continue
         # How fast the key is passed, as seen from its own space at that moment; in the world from where the body faces.
-        at, still = min(last, round(keys[k]["t"] * FPS)), of[k][1] == "world"
+        at, still = min(last, frame_index(keys[k]["t"])), of[k][1] == "world"
         axes = spaces["path" if still else of[k][1]].axes[at]
         speeds[k] = [own @ axes if still else own for own in _passed(times, np.array([way[at] for way in values]), eases, i, axes)]
 
@@ -204,6 +212,86 @@ def _reach(keys, clock, spaces, given, *, swing=None):
     return result
 
 
+def _arc(a, b, middle, side):
+    """A turn in degrees in the starting hand's frame. Follow the same arc while its
+    moving coordinate systems pass a half turn, a whole turn or one another."""
+    q = mul(inv(a), b)
+    # The axis is a line until we give the angle its sign. Orient successive lines
+    # consistently, interpolating the axis only where a whole turn leaves it undefined.
+    valid = np.flatnonzero(np.linalg.norm(q[:, :3], axis=1) > 1e-9)
+    if not len(valid):
+        return np.zeros_like(q[:, :3])
+    axis = unit(q[valid, :3])
+    axis[1:] *= np.cumprod(np.where(dot(axis[:-1], axis[1:]) < 0, -1, 1), axis=0)
+    if len(valid) < len(q):
+        axis = unit(np.stack([np.interp(np.arange(len(q)), valid, part) for part in axis.T], axis=1))
+
+    # Choose the shorter turn at the midpoint. If both arcs are equal, the sign
+    # convention in these local axes makes a reflected pair of hands turn in mirror.
+    w = q[middle, 3]
+    if abs(w) < 1e-9:
+        axial = q[middle, :3] * [SIDES[side], SIDES[side], 1]
+        w = axial[np.flatnonzero(np.abs(axial) > 1e-9)[0]]
+    if w < 0:
+        q = -q
+    theta = 2 * np.arctan2(dot(axis, q[:, :3])[:, 0], q[:, 3])
+    angle = np.unwrap(theta)
+    return axis * np.degrees(angle - angle[middle] + theta[middle])[:, None]
+
+
+def _palm(keys, clock, spaces, side):
+    """A complete pair of axes describes one rotation. Interpolating them independently could
+    leave no thumb or two parallel axes between perfectly valid keys."""
+    if not any("thumb" in key and "fingers" in key for key in keys):
+        return None, {}
+    rows, times = clock.rounds(len(keys)), clock.times
+    at = np.array([keys[k]["t"] + r * clock.seconds for k, r in rows])
+    eases = [keys[k].get("ease", "smooth") for k, _ in rows]
+
+    def turn(key, r):
+        if not ("thumb" in key and "fingers" in key):
+            return None
+        space = key["in"]
+        if space == "world":
+            q = frame(clock.way(key["thumb"], r), clock.way(key["fingers"], r))
+            return np.broadcast_to(q, (len(times), 4))
+        return frame(spaces[space].way(key["thumb"]), spaces[space].way(key["fingers"]))
+
+    turns = [turn(keys[k], r) for k, r in rows]
+    arcs = [None if a is None or b is None else _arc(a, b, np.argmin(abs(times - (at[i] + at[i + 1]) / 2)), side)
+            for i, (a, b) in enumerate(zip(turns, turns[1:]))]
+
+    # Angular tangents in the hand's own frame. Evaluate each once at its key, including
+    # across the seam of a loop. There is no prescribed rate on an interval with a free axis.
+    speeds = {}
+    for i, (k, r) in enumerate(rows):
+        if r or turns[i] is None:
+            continue
+        sample = np.argmin(abs(times - at[i]))
+        lo, hi = max(0, i - 2), min(len(rows), i + 2)
+        steps = [np.zeros(3)] + [np.zeros(3) if arc is None else arc[sample] for arc in arcs[lo:hi - 1]]
+        speeds[k] = [v[i - lo] for v in curves.slopes(at[lo:hi], np.cumsum(steps, axis=0), eases[lo:hi])]
+
+    def advance(delta, weight):
+        return about(unit(delta), np.linalg.norm(delta, axis=-1) * weight[:, 0])
+
+    value, own = np.tile(ID, (len(times), 1)), np.zeros(len(times), bool)
+    for i, here in ((0, times <= at[0]), (-1, times >= at[-1])):
+        if turns[i] is not None:
+            own[here], value[here] = True, turns[i][here]
+    for i, arc in enumerate(arcs):
+        here = (times >= at[i]) & (times <= at[i + 1])
+        if arc is not None and here.any():
+            step = at[i + 1] - at[i]
+            _, da, b, db = curves.weights((times[here] - at[i]) / step, step)
+            # A cubic with the angular speeds at both ends. Combining the three rotations
+            # agrees with the ordinary Hermite curve whenever their axes coincide.
+            leave, arrive = speeds[rows[i][0]][1], speeds[rows[i + 1][0]][0]
+            change = mul(mul(advance(leave, da), advance(arc[here], b)), advance(arrive, db))
+            own[here], value[here] = True, mul(turns[i][here], change)
+    return own, {"thumb": rot(value, X), "fingers": rot(value, Y)}
+
+
 def _shown(times, clock):
     """1 while a part follows its own keys, 0 where it is left to the clip. `times`: (seconds, 0 or 1) in order."""
     rows = [{"t": t, "own": [own]} for i, (t, own) in enumerate(times) if i == 0 or t > times[i - 1][0]]
@@ -220,8 +308,40 @@ def _times(item):
     return (item["t"], item["t"]) if item["type"] == "air" else (item["from"], item["to"])
 
 
+def _swing_height(way, times, places, at, ankle, hip, seconds, roots):
+    """Adjust only the vertical tangent between a support and an explicit higher ankle key.
+
+    A hip that keeps moving while the foot starts from rest can extend the leg
+    past both keyed poses, then snap the knee back. Find the smallest lift that
+    avoids that extra extension. The same construction backwards handles arrival.
+    """
+    for edge, other in ((0, 1), (-1, -2)):
+        if "ground" not in way[edge] or "ground" in way[other]:
+            continue
+        start, end = times[edge], times[other]
+        rise = places[other][1] - places[edge][1]
+        if rise <= 0 or start == end:
+            continue
+        u = (at - start) / (end - start)
+        here = (at > min(start, end) + 1e-6) & (at < max(start, end) - 1e-6)
+        if not here.any():
+            continue
+        # Keep the horizontal path. The remaining reach on the vertical axis
+        # bounds the ankle both below and above the hip.
+        joints = np.stack([np.interp([start, end], seconds, axis) for axis in roots.T], axis=1)
+        reach2 = np.sum((joints - [places[edge], places[other]]) ** 2, axis=1).max()
+        x, y, z = (hip[here] - ankle[here]).T
+        vertical = np.sqrt(np.maximum(reach2 - x * x - z * z, 0.0))
+        # Hermite's start tangent contributes w times the speed times the duration.
+        # The secant bounds that speed, preserving monotonic height between keys.
+        w = u[here] * (1 - u[here]) ** 2
+        needed = np.max((y - vertical) / w)
+        safe = np.min((y + vertical) / w)
+        ankle[here, 1] += w * max(0., min(rise, needed, safe))
+
+
 def _foot(side, items, clock, root, rise, deep):
-    """Ankle, turn of foot and toes, how many degrees the knee points outward, and the height of the ground, from stands and
+    """Ankle, turn of foot and toes, direction of the knee, and the height of the ground, from stands and
     free places. `root`: where the leg begins; `rise`: how far a jump has carried the body; `deep`: the lowest ground of all."""
     t, n = clock.times, len(clock.times)
     length = leg_length(side)
@@ -248,13 +368,13 @@ def _foot(side, items, clock, root, rise, deep):
         def lifted(when, start=start, stop=stop, item=item, toes=toes, heel=heel):
             down = (when - start) / max(min(0.2, (stop - start) / 3), 1e-3)
             off = np.clip((when - stop) / max(min(0.25, (stop - start) / 2), 1e-3) + 1, 0, 1)
-            return item.get("heel", 0.0) - toes * (1 - curves.rise(down)) + heel * off ** 2
+            return item.get("heel", 0.0) - toes * (1 - curves.rise(down)) + heel * curves.rise(off)
 
         edges = []
         for moment in (start, stop):
             # Seen from the round in which the hips are known.
             lap = np.floor(moment / clock.seconds) if clock.loop else 0
-            index = min(n - 1, max(0, round((moment - lap * clock.seconds) * FPS)))
+            index = min(n - 1, max(0, frame_index(moment - lap * clock.seconds)))
             edges.append(planted(at, face, lifted(np.array([moment])), clock.ground(root[index:index + 1], int(lap))))
         stops.append({"times": (start, stop), "at": at[1], "ankles": [ankles[0] for ankles, _ in edges], "yaw": face, "ground": at[1],
                       "pitch": [float(p[0]) for _, p in edges]})
@@ -267,6 +387,7 @@ def _foot(side, items, clock, root, rise, deep):
             yaw[here], bent[here], ground[here], known[here] = face, np.maximum(pitch[here], 0), at[1], True
             done |= here
 
+    planted_frames = done.copy()
     levels = [row["ground"] for row in stops if "ground" in row] or [0.0]
     # In the air: from where one stand ends, through the free places, to where the next one begins.
     k = 0
@@ -279,13 +400,23 @@ def _foot(side, items, clock, root, rise, deep):
         here = (t > times[0] - 1e-6) & (t < times[-1] + 1e-6) & ~done
         if here.any():
             places, smooth = [row["ankles"][i == 0] for i, row in enumerate(way)], ["smooth"] * len(way)
-            moved = _led(times, places, [row["yaw"] for row in way], smooth, t[here])
-            if len(way) == 2:
+            automatic = len(way) == 2 and all("ground" in row for row in way)
+            at, hip = t[here], root[here]
+            count = len(at)
+            if not automatic and clock.loop and (times[0] < 0 or times[-1] > t[-1]):
+                # Fit both sides of a loop seam to the same complete swing.
+                extra = ((seconds < 0) | (seconds > t[-1])) & (seconds > times[0]) & (seconds < times[-1])
+                at = np.concatenate([at, seconds[extra]])
+                hip = np.concatenate([hip, roots[extra]])
+            moved = _led(times, places, [row["yaw"] for row in way], smooth, at)
+            if automatic:
                 # Nothing is said about the way: over the ground by a share of its length, and up with a jump.
                 u = (t[here] - times[0]) / (times[1] - times[0])
                 far = np.linalg.norm((places[1] - places[0])[[0, 2]])
                 moved[:, 1] += 16 * (u * (1 - u)) ** 2 * np.clip(0.03 + 0.12 * far, 0.04, 0.2) + rise[here] * 0.85
-            ankle[here] = moved
+            else:
+                _swing_height(way, times, places, at, moved, hip, seconds, roots)
+            ankle[here] = moved[:count]
             yaw[here], pitch[here] = curves.through(times, [(row["yaw"], row["pitch"][i == 0]) for i, row in enumerate(way)], smooth, t[here]).T
             beside = [row["ground"] for row in way if "ground" in row]
             ground[here] = min(beside, default=0.0)
@@ -298,38 +429,63 @@ def _foot(side, items, clock, root, rise, deep):
     # In the air the toes straighten, but not into the ground.
     ball = ankle[:, 1] + rot(turned(np.stack([pitch, yaw, 0 * yaw], -1)), BALL - Y * ANKLE)[:, 1]
     free = np.degrees(np.arcsin(np.clip((ball - ground - BALL[1]) / 0.08, 0, 1)))
-    bent = np.maximum(clock.within(curves.soften(clock.around(bent, lambda part, _: part), 1.5)), pitch - free)
+    bent = np.maximum(bent, pitch - free)
+    # Roll about the ball during support. In the air release the bend from its actual peak, not its blurred average.
+    eased = clock.within(curves.soften(clock.around(bent, lambda part, _: part), 1.5, envelope=True))
+    bent = np.where(planted_frames, bent, eased)
     turn = turned(np.stack([pitch, yaw, 0 * yaw], -1))
     out = _follow([{"t": _times(item)[0], "knee": [item.get("knee", 0.0)]} for item in items], clock, lambda key: key["knee"])[:, 0]
+    # The pole is specified relative to the toes. Carry it from a leg pointing down to the actual hip-ankle axis.
+    # Averaging foot and hip directions cancels them exactly halfway through a turn and flips the knee by 180°.
+    pole = rot(about(Y, yaw + SIDES[side] * out), Z)
+    knee = rot(between(-Y, ankle - root), pole)
     # A way that does not lead from stand to stand, or that goes lower than both, says nothing about what is under it.
-    return ankle, turn, mul(turn, turned(np.stack([-bent, 0 * yaw, 0 * yaw], -1))), out, np.where(known, ground, deep)
+    return ankle, turn, mul(turn, turned(np.stack([-bent, 0 * yaw, 0 * yaw], -1))), knee, np.where(known, ground, deep)
 
 
 # ---------------------------------------------------------------- the clips a design starts from
-def _mirrored(motion):
-    def other(name):
-        if name.endswith(("_l", "_r")):
-            return name[:-1] + ("r" if name[-1] == "l" else "l")
-        return name.replace("Left", "Right") if "Left" in name else name.replace("Right", "Left")
+def _side_joints(side):
+    """The paired slots on the design skeleton in matching order, including the terminal joints."""
+    return [*names_of(side).values(), f"ball_leaf_{side[0]}",
+            *(f"{finger}_{joint}_{side[0]}" for finger in FINGERS for joint in ("01", "02", "03", "04_leaf"))]
 
-    return Motion({other(name): turn * np.array([1.0, -1, -1, 1]) for name, turn in motion.turns.items()}, motion.hips * np.array([-1.0, 1, 1]))
+
+OPPOSITE = {one: other for a, b in zip(_side_joints("left"), _side_joints("right"), strict=True) for one, other in ((a, b), (b, a))}
+
+
+def _mirrored(motion):
+    other = {"left": "right", "right": "left"}
+    return Motion({OPPOSITE.get(name, name): turn * np.array([1.0, -1, -1, 1]) for name, turn in motion.turns.items()},
+                  motion.hips * np.array([-1.0, 1, 1]), {other[side]: level for side, level in motion.ground.items()})
 
 
 def _sampled(motion, frames, loops):
-    """A motion at fractional frames. One that loops begins again after its end."""
+    """At a loop boundary the next cycle continues from the endpoint of the previous ground path."""
     last = motion.frames - 1
-    at = np.mod(frames, last) if loops else np.clip(frames, 0, last)
+    if not last:
+        return Motion({name: turn.repeat(len(frames), axis=0) for name, turn in motion.turns.items()},
+                      motion.hips.repeat(len(frames), axis=0), {side: level.repeat(len(frames)) for side, level in motion.ground.items()})
+    if loops:
+        laps, at = np.divmod(frames, last)
+    else:
+        at = np.clip(frames, 0, last)
     low = np.minimum(at.astype(int), last - 1)
     part = at - low
-    return Motion({name: mix(turn[low], turn[low + 1], part) for name, turn in motion.turns.items()},
-                  motion.hips[low] * (1 - part)[:, None] + motion.hips[low + 1] * part[:, None])
+    hips = motion.hips[low] * (1 - part)[:, None] + motion.hips[low + 1] * part[:, None]
+    if loops:
+        hips += laps[:, None] * (motion.hips[-1] - motion.hips[0]) * [1, 0, 1]
+    levels = {side: level[low] * (1 - part) + level[low + 1] * part for side, level in motion.ground.items()}
+    return Motion({name: mix(turn[low], turn[low + 1], part) for name, turn in motion.turns.items()}, hips, levels)
 
 
 def _pace(motion):
     """How fast a clip that steps on the spot would go: against the way of its planted feet, (x, z) in m/s."""
     speeds = []
-    for joint in motion.places(("LeftToeBase", "RightToeBase")).values():
-        low = joint[:, 1] < joint[:, 1].min() + 0.03
+    toes = motion.places(("LeftToeBase", "RightToeBase"))
+    for side in SIDES:
+        joint = toes[names_of(side)["ToeBase"]]
+        height = joint[:, 1] - motion.ground.get(side, 0)
+        low = height < height.min() + 0.03
         speeds.extend((np.diff(joint[:, [0, 2]], axis=0) * FPS)[low[1:] & low[:-1]])
     return -np.median(np.array(speeds), axis=0) if speeds else np.zeros(2)
 
@@ -337,23 +493,49 @@ def _pace(motion):
 def _started_from(rows, clips, clock):
     """What the clips do, in the space of the path; how far their steps would carry the body over the ground, forward being z;
     and how far they do. While one clip goes over into the next, the steps of both count as much as their poses do."""
-    t, out = clock.times, None
+    # Insert clip and fade boundaries between output frames too. A cut inside
+    # one frame preserves the part of the step on each side of that instant.
+    frames, out = clock.times, None
+    cuts = [edge for row in rows for edge in (row["at"], row["at"] + row.get("blend", 0.0))
+            if frames[0] < edge < frames[-1]]
+    t = np.unique(np.r_[frames, cuts]) if cuts else frames
     walked, carried = np.zeros((2, len(t) - 1, 3))
     for row in rows:
         source, loops = clips[row["clip"]]["motion"], clips[row["clip"]]["loop"]
         source = _mirrored(source) if row.get("mirror") else source
         speed = row.get("speed", 1.0)
-        since = np.clip(t - row["at"], 0, (row["to"] - row["from"]) / speed)
-        part = _sampled(source, (row["from"] + since * speed) * FPS, loops)
-        way = np.diff(since)[:, None] * _flat(_pace(source) * speed)
+        with np.errstate(over="ignore"):  # a faster-than-one-frame clip immediately reaches its last sample
+            elapsed = np.clip((t - row["at"]) * speed, 0, row["to"] - row["from"])
+        part = _sampled(source, (row["from"] + elapsed) * FPS, loops)
+        way = np.diff(elapsed)[:, None] * _flat(_pace(source))
         if out is None:
             out, walked, carried = part, way, way * bool(row.get("travel"))
             continue
-        share, between = (curves.rise((at - row["at"]) / max(row.get("blend", 0.0), 1e-6))[:, None] for at in (t, (t[1:] + t[:-1]) / 2))
-        out = Motion({name: mix(out.turns[name], turn, share) for name, turn in part.turns.items()}, out.hips * (1 - share) + part.hips * share)
+        blend = row.get("blend", 0.0)
+        if blend:
+            with np.errstate(over="ignore"):
+                share = curves.rise((t - row["at"]) / blend)[:, None]
+                mid = curves.rise(((t[1:] + t[:-1]) / 2 - row["at"]) / blend)[:, None]
+            # Exact mean of the cubic fade over a linear step.
+            between = (share[:-1] + 4 * mid + share[1:]) / 6
+        else:
+            share = (t >= row["at"]).astype(float)[:, None]
+            between = share[:-1]
+        # Source clips do not share a horizontal origin. Join their velocities without pulling a moving body back
+        # towards the new clip's first position. Height, like the pose, is absolute.
+        hips = out.hips * (1 - share) + part.hips * share
+        step = np.diff(out.hips, axis=0) * (1 - between) + np.diff(part.hips, axis=0) * between
+        hips[:, [0, 2]] = (out.hips[0] + _added(step))[:, [0, 2]]
+        levels = {side: out.ground.get(side, 0) * (1 - share[:, 0]) + part.ground.get(side, 0) * share[:, 0] for side in SIDES}
+        out = Motion({name: mix(out.turn(name), part.turn(name), share) for name in out.turns.keys() | part.turns.keys()}, hips, levels)
         walked = walked * (1 - between) + way * between
         carried = carried * (1 - between) + way * between * bool(row.get("travel"))
-    return out, _added(walked), _added(carried)
+    if len(t) == len(frames):
+        return out, _added(walked), _added(carried)
+    keep = np.searchsorted(t, frames)
+    out = Motion({name: turn[keep] for name, turn in out.turns.items()}, out.hips[keep],
+                 {side: level[keep] for side, level in out.ground.items()})
+    return out, _added(walked)[keep], _added(carried)[keep]
 
 
 def _added(steps):
@@ -361,16 +543,23 @@ def _added(steps):
     return np.concatenate([np.zeros((1, 3)), np.cumsum(steps, axis=0)])
 
 
-def _steps(ball):
+def _steps(ball, airborne=None, *, level=0):
     """(first, last) frame of every stretch in which the ball of a foot stands still on the ground of its clip."""
+    if len(ball) < 3:  # No interval with a central velocity sample.
+        return []
     speed = np.linalg.norm(np.gradient(ball[:, [0, 2]], axis=0), axis=1) * FPS
-    down = (ball[:, 1] < ball[:, 1].min() + 0.03) & (speed < 0.4)
+    height = ball[:, 1] - level
+    down = (height < height.min() + 0.03) & (speed < 0.4)
+    if airborne is not None:
+        down &= ~airborne
     edges = np.flatnonzero(np.diff(np.r_[0, down.astype(int), 0]))
     return [(a, b - 1) for a, b in zip(edges[::2], edges[1::2]) if b - a > 2]
 
 
 def _slide(ball, place, yaw, stands):
     """How fast the ball of a foot moves over the ground during its stands, while the body moves over it as well."""
+    if not stands:
+        return np.zeros(len(ball))
     speed, out = np.r_[0, np.linalg.norm(np.diff(ball[:, [0, 2]], axis=0), axis=1)] * FPS, np.zeros(len(ball))
     speed *= (np.linalg.norm(np.gradient(place, axis=0), axis=1) * FPS > 0.05) | (np.abs(np.gradient(yaw)) * FPS > 20)
     for a, b in stands:
@@ -378,10 +567,10 @@ def _slide(ball, place, yaw, stands):
     return out
 
 
-def _held(clock, ankle, foot, yaw, steps):
+def _held(clock, ankle, foot, yaw, steps, toe):
     """A clip's own steps on a path that bends or that the clip was not made for: a foot that stands stays where it is in
     the middle of its step, and on the way to the next one the difference fades from the one to the other."""
-    toe, count = STEP["LeftToeBase"], len(ankle) - 1
+    count = len(ankle) - 1
     ball = ankle + rot(foot, toe)
     balls, yaws = clock.around(ball, clock.ground), clock.around(yaw, lambda part, r: part + r * clock.turn)
     stands = []
@@ -412,33 +601,49 @@ def _held(clock, ankle, foot, yaw, steps):
 
 
 # ---------------------------------------------------------------- the trunk
-def _heights(keys, jumps, clock):
-    """The height of the hips, and how far a jump has carried them. Between `from` and `to` of a jump they fly; the keys
-    before and after lead into the flight and catch it."""
-    keys, t = keys or [{"t": 0.0, "move": [0, 0, 0]}], clock.times
-    plain = _follow(keys, clock, lambda key: key["move"][1:2])[:, 0]
-    if not jumps:
-        return plain, 0 * t
-    rows, rise = {}, 0 * t
-    for k, r in clock.rounds(len(keys)):
-        if not any(jump["from"] < keys[k]["t"] < jump["to"] for jump in jumps):
-            rows[keys[k]["t"] + r * clock.seconds] = keys[k]["move"][1], keys[k].get("ease", "smooth"), None
-    for jump in jumps:
-        long = jump["to"] - jump["from"]
-        low, high = np.interp([jump["from"], jump["to"]], t, plain)
-        up = (high - low) / long + GRAVITY * long / 2
+def _heights(keys, jumps, clock, base):
+    """A flight constrains the actual hip height, including a clip's own up and down. The body carries its unkeyed feet
+    with the change from the clip; feet with their own steps see the arc above the straight line between both contacts."""
+    t = clock.times
+    keys = [key for key in keys if not any(jump["from"] < key["t"] < jump["to"] for jump in jumps)]
+    edges = np.array([[jump["from"], jump["to"]] for jump in jumps])
+    levels = (_follow(keys, clock, lambda key: key["move"][1:2], edges.ravel()).reshape(-1, 2)
+              if keys else np.zeros_like(edges))
+    rows = {at: (key["move"][1], key.get("ease", "smooth")) for key, _, at in _in_time(keys, clock)}
+    arrivals, departures = {}, {}
+    for (a, b), (low, high) in zip(edges, levels):
+        before, first, last, after = np.interp([a - 1 / FPS, a, b, b + 1 / FPS], t, base)
+        speed = (high + last - low - first) / (b - a)
         for _, r in clock.rounds(1):
-            rows[jump["from"] + r * clock.seconds] = low, "smooth", up
-            rows[jump["to"] + r * clock.seconds] = high, "smooth", up - GRAVITY * long
-        u = np.clip((t - jump["from"]) / long, 0, 1)
-        rise += GRAVITY * long ** 2 / 2 * u * (1 - u)
+            start, end = a + r * clock.seconds, b + r * clock.seconds
+            rows.setdefault(start, (low, "smooth"))
+            rows.setdefault(end, (high, "smooth"))
+            arrivals[start] = speed + GRAVITY * (b - a) / 2 - (first - before) * FPS
+            departures[end] = speed - GRAVITY * (b - a) / 2 - (after - last) * FPS
     times = sorted(rows)
     values = np.array([[rows[at][0]] for at in times])
     into, out = curves.slopes(times, values, [rows[at][1] for at in times])
+    # Match the flight velocity on the ground only as far as the neighbouring heights allow. Unbounded tangents could
+    # pull the hips through the ground even between identical keys. The monotone Hermite bound is 3 times the secant.
+    slopes = np.diff(values[:, 0]) / np.diff(times)
     for i, at in enumerate(times):
-        if rows[at][2] is not None:
-            into[i] = out[i] = rows[at][2]
-    return curves.through(times, values, None, t, into=into, out=out)[:, 0], rise
+        if rows[at][1] != "smooth":
+            continue
+        if at in arrivals and i > 0:
+            slope = slopes[i - 1]
+            into[i] = np.clip(arrivals[at], min(0, 3 * slope), max(0, 3 * slope))
+        if at in departures and i < len(slopes):
+            slope = slopes[i]
+            out[i] = np.clip(departures[at], min(0, 3 * slope), max(0, 3 * slope))
+    move = curves.through(times, values, None, t, into=into, out=out)[:, 0]
+    rise, carry = np.zeros((2, len(t)))
+    for (a, b), level in zip(edges, levels):
+        here = (t > a) & (t < b)
+        first, last = np.interp([a, b], t, base)
+        rise[here] = GRAVITY * (t[here] - a) * (b - t[here]) / 2
+        carry[here] = np.interp(t[here], [a, b], [first, last]) + rise[here] - base[here]
+        move[here] = np.interp(t[here], [a, b], level) + carry[here]
+    return move, rise, carry
 
 
 def _spread(names, wanted, turns, shares):
@@ -490,7 +695,10 @@ def solve(design: dict, clips: dict[str, dict] | None = None) -> Solved:
     # Trunk and head. A part with keys has its own direction, whatever the part below it does; one without goes along.
     hips, turns = design.get("hips"), {}
     move = _follow(hips, clock, lambda key: key["move"]) if hips else np.zeros((n, 3))
-    move[:, 1], rise = _heights(hips, design.get("jumps") or [], clock)
+    rise, carry = np.zeros((2, n))
+    if design.get("jumps"):
+        move[:, 1], rise, carry = _heights(hips or [], design["jumps"], clock, base.hips[:, 1])
+    airborne = rise > 0
 
     def leaning(name):
         keys = design.get(name)
@@ -515,25 +723,25 @@ def solve(design: dict, clips: dict[str, dict] | None = None) -> Solved:
     # Legs. Without keys the feet stay where the clip or the standing body has them, however the hips move.
     feet = base.places(("LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase"))
     deep = min([0.0, *(item["at"][1] for side in SIDES for item in design.get(f"{side}Foot") or [] if item["type"] == "stand")])
-    for side, s in SIDES.items():
+    for side in SIDES:
         names, plan = names_of(side), design.get(f"{side}Foot") or []
         items = [item for item in plan if item["type"] != "free"]
         foot, toe = mul(face, base.turn(names["Foot"])), mul(face, base.turn(names["ToeBase"]))
         ankle = place + rot(face, feet[names["Foot"]])
+        level = base.ground.get(side, np.zeros(n))
         if clip:
-            ankle, held = _held(clock, ankle, foot, yaw, _steps(feet[names["ToeBase"]] + carried))
+            stands = _steps(feet[names["ToeBase"]] + carried, airborne, level=level)
+            ankle, held = _held(clock, ankle, foot, yaw, stands, STEP[names["ToeBase"]])
             foot, toe = held, mul(mul(held, inv(foot)), toe)
-        ahead = unit(rot(face, knee_way(base, side)) if clip else rot(face, Z) + rot(turns["Hips"], Z))
-        kept, solved.ground[side] = np.ones(n), np.zeros(n)
+        ankle[:, 1] += carry
+        root = hips_at + rot(turns["Hips"], STEP[names["UpperLeg"]])
+        ahead = rot(face, knee_way(base, side)) if clip else rot(between(-Y, ankle - root), rot(face, Z))
+        kept, solved.ground[side] = np.ones(n), level
         if items:
-            root = hips_at + rot(turns["Hips"], STEP[names["UpperLeg"]])
-            own_ankle, own_foot, own_toe, out, ground = _foot(side, items, clock, root, rise, deep)
-            outward = rot(turned(np.stack([0 * t, s * out, 0 * t], -1)), Z)
-            level = rot(own_foot, Z) * np.array([1.0, 0, 1.0])
-            knee = unit(rot(turned(np.stack([0 * t, np.degrees(np.arctan2(level[:, 0], level[:, 2])), 0 * t], -1)), outward) + rot(turns["Hips"], outward))
+            own_ankle, own_foot, own_toe, knee, ground = _foot(side, items, clock, root, rise, deep)
             w = _shown([(moment, float(item["type"] != "free")) for item in plan for moment in _times(item)], clock)
             ankle, foot, toe = ankle + (own_ankle - ankle) * w[:, None], mix(foot, own_foot, w), mix(toe, own_toe, w)
-            ahead, kept, solved.ground[side] = ahead * (1 - w)[:, None] + knee * w[:, None], 1 - w, ground * w
+            ahead, kept, solved.ground[side] = ahead * (1 - w)[:, None] + knee * w[:, None], 1 - w, level * (1 - w) + ground * w
             solved.planted[side] = [(item["from"], item["to"]) for item in items if item["type"] == "stand"]
         limb, solved.short[f"{side}Foot"] = leg(
             side, turns["Hips"], hips_at, ankle, foot, toe, ahead,
@@ -542,7 +750,7 @@ def solve(design: dict, clips: dict[str, dict] | None = None) -> Solved:
         if not items:
             # Where the leg really puts the foot: one that is too short for its step drags it along.
             ball = Motion(turns, hips_at).places((names["ToeBase"],))[names["ToeBase"]]
-            solved.slide[side] = _slide(ball, place, yaw, _steps(feet[names["ToeBase"]] + stepped) if clip else [(0, n - 1)])
+            solved.slide[side] = _slide(ball, place, yaw, _steps(feet[names["ToeBase"]] + stepped, airborne, level=level))
 
     # The look and the arms, each after those in whose space its keys lie.
     chest_at = Motion(turns, hips_at).places(("Spine2",))["Spine2"]
@@ -563,13 +771,22 @@ def solve(design: dict, clips: dict[str, dict] | None = None) -> Solved:
         held = {name: mul(inv(base.turn(hand)), base.turn(name)) for name in joints}
         turns.update({names[part]: along(names[part], "Spine2") for part in ("Shoulder", "UpperArm", "LowerArm", "Hand")})
         if keys:
+            fixed, palm = _palm(keys, clock, around, side)
+
             def toward(name, keys=keys):
                 """The keys' own direction where they give one, the natural one of the arm where they do not."""
                 if not any(name in key for key in keys):
                     return lambda natural: natural
-                return lambda natural: _reach(
-                    keys, clock, around, lambda k: ("way", keys[k]["in"], unit(keys[k][name])) if name in keys[k] else natural,
-                    swing=(np.zeros((n, 3)), rot(turns["Spine2"], Z)))
+                if fixed is not None and fixed.all():
+                    return lambda natural: palm[name]
+
+                def guided(natural):
+                    free = _reach(
+                        keys, clock, around, lambda k: ("way", keys[k]["in"], unit(keys[k][name])) if name in keys[k] else natural,
+                        swing=(np.zeros((n, 3)), rot(turns["Spine2"], Z)))
+                    return free if fixed is None else np.where(fixed[:, None], palm[name], free)
+
+                return guided
 
             shoulder = chest_at + rot(turns["Spine2"], STEP[names["Shoulder"]] + STEP[names["UpperArm"]])
             front = rot(turns["Spine2"], unit(np.array([0.3 * SIDES[side], -0.4, 1.0])))

@@ -7,7 +7,7 @@ from typing import Any, Callable, Sequence
 import numpy as np
 import pytest
 
-from core_daemon import motion_edit
+from core_daemon import glb_file, motion_edit
 
 
 def sampler(doc, bone: str, path: str, clip: int = 0) -> dict[str, Any]:
@@ -55,10 +55,10 @@ def skeleton(joints: Sequence[tuple[str, int | None, Sequence[float]]], *, frame
     for number, (_, parent, _) in enumerate(joints):
         if parent is not None:
             nodes[parent].setdefault("children", []).append(number)
-    doc = motion_edit._GLBDocument(
+    doc = glb_file.Document(
         gltf={"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes,
               "buffers": [{"byteLength": 0}], "bufferViews": [], "accessors": []},
-        bin_data=bytearray(), has_bin_chunk=True, extra_chunks=[])
+        bin_data=bytearray(), has_bin=True, extra_chunks=[])
     if not frames:
         doc.gltf["skins"] = [{"joints": list(range(len(nodes)))}]
         return motion_edit._dump_glb(doc)

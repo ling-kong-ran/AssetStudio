@@ -185,6 +185,7 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
                 "id": name,
                 "description": "fixture",
                 "formType": "hard_surface",
+                "drawingMethod": "picture",
                 "details": ["body"],
                 "placements": [_place(f"{name}_{i}", xyz, size) for i, xyz in enumerate(coords, 1)],
                 **options,
@@ -502,14 +503,15 @@ def test_auto_review_budget_is_per_member_including_previous_module_repairs(tmp_
         assert not assemble.apply_highpoly(state, {"action": "approve"})["passed"]
 
 
-def test_balance_independent_units_preserves_joint_chain_and_prioritises_heavy_worker():
+def test_preserves_declared_task_boundaries_regardless_of_worker_count():
     parts = _layout()
     for key in ("one", "two", "three", "four", "five"):
         parts[key] = {**parts["post"], "id": key, "details": [f"trim{n}" for n in range(6)]}
     rows = {cid: {"component": c} for cid, c in parts.items()}
     groups = {"module": rows, **{k: {k: {"component": parts["post"]}} for k in ("x", "y", "z")}}
-    jobs = module_plan._balanced(groups, {"titles": {k: k for k in groups}, "capacity": 6})
-    assert len(jobs) == 5
+    jobs = module_plan._assignments(groups, {"titles": {k: k for k in groups}, "capacity": 6})
+    assert jobs == module_plan._assignments(groups, {"titles": {k: k for k in groups}, "capacity": 1})
+    assert [key for key, _, _ in jobs] == list(groups)
     assert set.union(*(set(row) for _, _, row in jobs)) == set(rows) | {"x", "y", "z"}
     assert any({"tip", "bearing", "base"} <= set(row) for _, _, row in jobs)
     assert sum(len(row) for _, _, row in jobs) == len(rows) + 3

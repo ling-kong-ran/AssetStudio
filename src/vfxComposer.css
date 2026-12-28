@@ -1,3 +1,7 @@
+.vfx-models { min-width: 0; display: grid; gap: var(--sp-2); padding-block: var(--sp-2); }
+.vfx-models-heading { display: flex; gap: var(--sp-2); align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
+.vfx-models > .ff-stack { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; max-height: 18vh; overflow-y: auto; overscroll-behavior: contain; }
+.vfx-models .wf-clearable { flex: 1 1 200px; }
 .vfx-upload {
   display: inline-block;
   color: inherit;
@@ -50,6 +54,16 @@
 .vfx-layer .row .ibtn[aria-pressed="false"]:not(:last-child) { opacity: 0; }
 .vfx-layer .row:hover .ibtn, .vfx-layer .row:focus-within .ibtn { opacity: 1; }
 .vfx-layer-body { padding: var(--sp-3) var(--sp-3) var(--sp-5) var(--sp-5); margin-left: var(--sp-3); box-shadow: 1px 0 0 var(--line) inset; }
+.vfx-pattern-review { overflow: auto; max-height: 78vh; color: var(--text-2); font-size: var(--fs-sm); line-height: var(--lh-body); }
+.vfx-pattern-review figure { margin: var(--sp-3) auto; width: min(100%, 86vh); }
+.vfx-pattern-review figcaption { text-align: center; color: var(--text-3); }
+.vfx-pattern-cols { display: flex; margin-block: var(--sp-3); font-variant-numeric: tabular-nums; }
+.vfx-pattern-cols > * { flex: 1; min-width: 0; text-align: center; overflow-wrap: anywhere; padding: 0 var(--sp-2); }
+.vfx-pattern-cols b { color: var(--text-1); font-weight: var(--fw-semibold); }
+.vfx-pattern-paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--sp-3); }
+.vfx-pattern-paths b { display: block; margin-bottom: var(--sp-2); overflow-wrap: anywhere; }
+.vfx-pattern-paths img { max-height: 45vh; object-fit: contain; }
+.vfx-pattern-review img { width: 100%; height: auto; display: block; background: repeating-conic-gradient(var(--bg-raised) 0% 25%, var(--bg-sunken) 25% 50%) 0 / 16px 16px; }
 .vfx-layer-acts, .vfx-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .vfx-sub { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--text-3); }
 

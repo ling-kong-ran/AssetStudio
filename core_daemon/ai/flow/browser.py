@@ -92,9 +92,9 @@ def flow_page(url: str) -> bool:
         return False
 
 
-def _browser() -> tuple[str, Path]:
+def _browser(driver=None) -> tuple[str, Path]:
     try:
-        return installed_browser.find()
+        return installed_browser.find(driver)
     except installed_browser.BrowserMissing as exc:
         raise FlowError("browser_missing") from exc
 
@@ -240,14 +240,14 @@ def session(*, root: Path | None = None):
     with exclusive(root), sync_playwright() as pw:
         if _native_open(root):
             raise FlowError("profile_busy", retry=True)
-        channel, _ = _browser()
+        channel, exe = _browser(pw)
         # Keep this one directory separate from WebView and personal browser profiles.
         profile = root / channel
         profile.mkdir(mode=0o700, exist_ok=True)
         try:
             context = pw.chromium.launch_persistent_context(
                 user_data_dir=profile,
-                channel=channel,
+                executable_path=str(exe),
                 headless=True,
                 accept_downloads=True,
                 viewport={"width": 1440, "height": 940},

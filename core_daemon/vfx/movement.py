@@ -72,21 +72,32 @@ def _flow(dis, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return there, good * np.where(before < 2, 1.0, np.clip(1 - after / np.maximum(before, 2), 0, 1))
 
 
-def _alike(speed: np.ndarray, trust: np.ndarray) -> np.ndarray:
-    """The one movement that most of a picture has, 0 when there is none."""
-    chosen = speed[trust > 0.3]
-    if len(chosen) < 0.02 * trust.size:
+def _alike(speed: np.ndarray, trust: np.ndarray, cell, population) -> np.ndarray:
+    """Camera motion needs agreement across the image. An island of texture on a plain ground can
+    supply most of the trackable pixels without saying anything about the rest of the picture."""
+    reliable = trust > 0.3
+    chosen = speed[reliable]
+    if len(chosen) < FOLLOWED * trust.size:
         return np.zeros(2)
     middle = np.median(chosen, 0)
     near = np.hypot(*(chosen - middle).T) < 0.03 + 0.25 * np.hypot(*middle)
-    return middle if near.mean() >= WHOLE else np.zeros(2)
+    support = np.bincount(cell[reliable.ravel()][near], minlength=len(population))
+    spread = (support >= FOLLOWED * population).mean()
+    return middle if near.mean() >= WHOLE and spread >= WHOLE else np.zeros(2)
 
 
-def _ground(pictures: list[np.ndarray]) -> np.ndarray:
+def _ground(pictures: list[np.ndarray], valid=None) -> np.ndarray:
     """The place without the effect, as far as the film shows it: what its calmer half has in common."""
-    some = np.stack([pictures[round(i * (len(pictures) - 1) / (SAMPLES - 1))] for i in range(SAMPLES)] if len(pictures) > SAMPLES else pictures)
-    calm = np.argsort([picture.reshape(-1, 3).std(0).sum() for picture in some.astype(float)], kind="stable")
-    return np.median(some[calm[: (len(some) + 1) // 2]], 0)
+    indices = np.rint(np.linspace(0, len(pictures) - 1, min(len(pictures), SAMPLES))).astype(int)
+    some = np.stack([pictures[i] for i in indices]).astype(float)
+    if valid is not None:
+        # A pan uncovers places that were outside another frame. Repeating the border there
+        # would manufacture both a background and a change that the film never showed.
+        mask = np.stack([valid[i] for i in indices])
+        some = np.ma.array(some, mask=np.broadcast_to(~mask[..., None], some.shape))
+    calm = np.argsort(some.reshape(len(some), -1, 3).std(1).sum(1), kind="stable")
+    quiet = some[calm[: (len(some) + 1) // 2]]
+    return np.median(quiet, 0) if valid is None else np.ma.median(quiet, 0).filled(np.nan)
 
 
 def follow(film: Iterable[tuple[float, np.ndarray]], place: np.ndarray | None = None) -> Track:
@@ -94,7 +105,7 @@ def follow(film: Iterable[tuple[float, np.ndarray]], place: np.ndarray | None = 
     import cv2
 
     dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
-    seconds, small, camera, speed, seen = [], [], [], [], []
+    seconds, small, camera, speed, seen, span = [], [], [], [], [], []
     before, since, grid = None, 0.0, None
     for at, picture in film:
         picture = _resized(picture, WIDE)
@@ -103,17 +114,19 @@ def follow(film: Iterable[tuple[float, np.ndarray]], place: np.ndarray | None = 
             grid = compare.grid((grey.shape[1], grey.shape[0]))
             rows, columns = (np.minimum(np.arange(n) * cells // n, cells - 1) for n, cells in zip(grey.shape, grid))
             cell = (rows[:, None] * grid[1] + columns[None]).ravel()
+            population = np.bincount(cell, minlength=grid[0] * grid[1])
         velocity, count, whole = np.zeros((*grid, 2)), np.zeros(grid), np.zeros(2)
         again = before is not None and cv2.absdiff(grey, before).mean() < SAME
         if before is not None and not again:
             there, trust = _flow(dis, before, grey)
             pace = there * (1, -1) / WIDE / max(at - since, 1e-3)
-            whole = _alike(pace, trust)
+            whole = _alike(pace, trust, cell, population)
             weight = trust.ravel()
             total = np.bincount(cell, weight, grid[0] * grid[1])
             for axis in (0, 1):
                 velocity[..., axis] = (np.bincount(cell, weight * pace[..., axis].ravel(), len(total)) / np.maximum(total, 1e-6)).reshape(grid)
-            count = total.reshape(grid) / np.bincount(cell).reshape(grid)
+            count = (total / np.maximum(population, 1)).reshape(grid)
+        span.append((at - since) / (at - seconds[-1]) if seconds and at > seconds[-1] else 1.0)
         if not again:
             before, since = grey, at
         elif seconds and at - since > SHOWN_AGAIN / 30:
@@ -123,8 +136,12 @@ def follow(film: Iterable[tuple[float, np.ndarray]], place: np.ndarray | None = 
         camera.append(whole)
         speed.append(velocity)
         seen.append(count)
-    camera, speed, seen = _steady(np.array(camera)), np.array(speed), np.array(seen)
-    return _track(np.array(seconds), small, camera, np.where((seen > 0)[..., None], speed - camera[:, None, None], 0), seen,
+    # Local speeds cover the time since the last distinct picture. Camera displacement is integrated
+    # over consecutive timestamps, so it must include the elapsed time of any repeated pictures.
+    camera, speed, seen = np.array(camera), np.array(speed), np.array(seen)
+    steps = _steady(camera * np.asarray(span)[:, None])
+    local = speed - np.where(steps != 0, camera, 0)[:, None, None]
+    return _track(np.array(seconds), small, steps, np.where((seen > 0)[..., None], local, 0), seen,
                   None if place is None else _resized(place, LEAST))
 
 
@@ -141,11 +158,18 @@ def _track(seconds, small, camera, speed, seen, place=None) -> Track:
     steps = np.diff(seconds, prepend=seconds[0])[:, None] * camera
     gone = np.cumsum(steps, 0) * LEAST * (1, -1)
     high, wide = small[0].shape[:2]
-    still = small if not camera.any() else [
-        cv2.warpAffine(picture, np.float32([[1, 0, -x], [0, 1, -y]]), (wide, high), borderMode=cv2.BORDER_REPLICATE) for picture, (x, y) in zip(small, gone)]
-    ground = _ground(still) if place is None or camera.any() else place.astype(float)  # a camera that moves shows more than one place
+    still, valid = small, None
+    if camera.any():
+        still, valid = [], []
+        for picture, (x, y) in zip(small, gone):
+            still.append(cv2.warpAffine(picture, np.float32([[1, 0, -x], [0, 1, -y]]), (wide, high)))
+            xx, yy = np.arange(wide) + x, np.arange(high) + y
+            valid.append(((yy >= 0) & (yy <= high - 1))[:, None] & (xx >= 0) & (xx <= wide - 1))
+    ground = _ground(still, valid) if place is None or valid is not None else place.astype(float)
     across, up = (np.arange(wide) + 0.5) / wide - 0.5, (high / 2 - np.arange(high) - 0.5) / wide
     differs = [np.abs(picture - ground).max(-1) for picture in still]
+    if valid is not None:
+        differs = [np.where(inside & np.isfinite(away), away, 0.0) for inside, away in zip(valid, differs)]
     stands = min(STANDS[1], max(STANDS[0], CLEAR * float(np.percentile(differs, 99.9))))
     rows = []
     for picture, away in zip(still, differs):

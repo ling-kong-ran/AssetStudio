@@ -251,7 +251,7 @@ def apply(state, verdict):
         issues = [x for x in verdict["issues"] if x["componentId"] == cid]
         if not checks.get("ok"):
             for detail in checks.get("issues") or ["failed mesh inspection"]:
-                verdict["issues"].append({"componentId": cid, "from": "shape", "what": str(detail)[:300]})
+                verdict["issues"].append({"componentId": cid, "from": "shape", "what": str(detail), "source": "moduleCheck"})
         if not reviews.get(cid) and review.get("sha256") != part.get("sha256"):
             raise ValueError(f"no matching visual evidence for {cid}")
         clean = bool(review.get("accept") and checks.get("ok") and not issues and cid not in verdict["missing"])

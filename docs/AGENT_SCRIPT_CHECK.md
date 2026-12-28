@@ -13,6 +13,8 @@
 | `model_3d(asset_preview)`（单图建模） | `params.script`、`params.script_path`，或上一版保存的脚本 | `single_asset._preview` |
 | `model_3d(blender_build)` | `params.script`、`params.script_path` | `mcp_compact._require_blender_script` |
 | `model_3d(blender_session)` 的 `exec` | `params.script`、`params.script_path` | `mcp_compact._require_blender_script` |
+| `vfx(prototype)`、`vfx(blender_texture)` | `params.script`、`params.script_path`、`params.script_patch` 三选一。增量修改只能引用同一会话内同一工具操作已成功的原稿，按原文行号展开为完整脚本 | `blender.compose`、`vfx_textures.blender_texture` 分别在执行前对全文调用 `check_blender_script` |
+| 动作设计、分段设计、`motion(check)` 和 `motion(design)` | 回答中的 `script` 或工具的 `params.script`，输入只含此前的设计数据或本段关键帧 | `motion_design.program.compute` 调用 `blender.compose`，结果再按普通动作格式和约束校验 |
 | `blender_session` 的 `init`、`auto_pipeline`、`auto_refine_loop`、`param_space`，以及 `reference_to_3d` | 同上，写入会话目录里的 `patch.py` 后交给会话运行器 | 写入前检查 |
 
 守护进程自己不执行 Agent 的 Python：`core_daemon` 里没有 `exec`、`eval`、`runpy` 之类的调用。其余启动 Blender 的地方运行的都是应用自带的脚本。Agent 传来的 `parameters` 只是以数据形式注入脚本的全局变量 `PARAMS`。

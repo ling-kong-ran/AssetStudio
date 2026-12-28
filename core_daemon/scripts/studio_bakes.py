@@ -263,6 +263,91 @@ def compute_triangle_tangent_frames(
     return t_unit.astype(np.float32), b_unit.astype(np.float32)
 
 
+# Keep intermediates proportional to a block of pixels, independent of triangle count and atlas size.
+_PIXEL_BATCH = 196608
+
+
+def pixel_batches(faces: slice, sizes: np.ndarray, lower: np.ndarray, width: np.ndarray):
+    """Stream (face, x, y) for the inclusive rectangles of a contiguous range of faces."""
+    sizes = sizes[faces]
+    end = np.cumsum(sizes, dtype=np.int64)
+    total = int(end[-1]) if len(end) else 0
+    for start in range(0, total, _PIXEL_BATCH):
+        stop = min(start + _PIXEL_BATCH, total)
+        lo, hi = np.searchsorted(end, [start, stop - 1], side="right")
+        counts = sizes[lo:hi + 1].copy()
+        counts[0] -= start - (end[lo] - sizes[lo])
+        counts[-1] -= end[hi] - stop
+        tri = np.repeat(np.arange(lo, hi + 1), counts)
+        local = np.arange(start, stop) - (end[tri] - sizes[tri])
+        tri += faces.start
+        yield tri, lower[tri, 0] + local % width[tri], lower[tri, 1] + local // width[tri]
+
+
+def _pixel_weights(px, faces, x, y):
+    a, b, c = px[faces].transpose(1, 0, 2)
+    ax, ay = (a - c).T
+    bx, by = (b - c).T
+    d = by * ax - bx * ay
+    gx = x.astype(np.float32) + np.float32(0.5) - c[:, 0]
+    gy = y.astype(np.float32) + np.float32(0.5) - c[:, 1]
+    inv = np.divide(1.0, d, out=np.zeros_like(d), where=np.abs(d) >= 1e-10)
+    p = (by * gx - bx * gy) * inv
+    q = (ax * gy - ay * gx) * inv
+    return np.column_stack((p, q, np.float32(1.0) - p - q)), np.abs(d)
+
+
+def _clamp_weights(weights):
+    clipped = np.clip(weights, 0.0, 1.0)
+    return clipped / np.maximum(clipped.sum(axis=1, keepdims=True), 1e-8)
+
+
+def _uv_owners(px: np.ndarray, size: int):
+    """A point on a triangle always wins over an extrapolated border pixel, even across batches."""
+    lower = np.clip(np.floor(px.min(axis=1)), 0, size).astype(np.int64)
+    upper = np.clip(np.ceil(px.max(axis=1)), -1, size - 1).astype(np.int64)
+    width, height = (upper - lower + 1).T
+    count = width * height
+    a, b, c = px.transpose(1, 0, 2)
+    area = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) - (b[:, 0] - c[:, 0]) * (a[:, 1] - c[:, 1])
+    count[np.abs(area) < 1e-10] = 0
+    hits = np.zeros(size * size, np.int32)
+    owner = np.full(size * size, -1, np.int32)
+    distance = np.full(size * size, np.inf, np.float32)
+    for face, x, y in pixel_batches(slice(0, len(count)), count, lower, width):
+        weights, area = _pixel_weights(px, face, x, y)
+        least = weights.min(axis=1)
+        slack = np.float32(-0.55) / np.maximum(1.0, np.sqrt(area))
+        use = (area >= 1e-10) & (least >= slack)
+        ids = (y * size + x)[use]
+        face = face[use]
+        outside = least[use] < 0.0
+        np.add.at(hits, ids[~outside], 1)
+        # Use the actual clamped sample to resolve competing border extensions.
+        score = np.full(len(face), -1.0, np.float32)
+        if outside.any():
+            w = _clamp_weights(weights[use][outside])
+            actual = np.einsum("ni,nij->nj", w, px[face[outside]])
+            target = np.column_stack((x[use][outside], y[use][outside])).astype(np.float32) + 0.5
+            score[outside] = np.sum((actual - target) ** 2, axis=1)
+        np.minimum.at(distance, ids, score)
+        # Batches traverse triangles in source order. Preserve the last source on exact ties.
+        best = score == distance[ids]
+        np.maximum.at(owner, ids[best], face[best])
+    return owner.reshape(size, size), hits.reshape(size, size)
+
+
+def _sample_fields(px: np.ndarray, owner: np.ndarray):
+    """Re-evaluate barycentrics only for accepted samples. No full-size weight arrays are needed."""
+    for start in range(0, owner.size, _PIXEL_BATCH):
+        indices = np.flatnonzero(owner.ravel()[start:start + _PIXEL_BATCH] >= 0) + start
+        if len(indices):
+            y, x = np.divmod(indices, owner.shape[1])
+            face = owner[y, x]
+            weights, _ = _pixel_weights(px, face, x, y)
+            yield y, x, face, _clamp_weights(weights)
+
+
 def rasterize_geometry(
     all_uv: np.ndarray,
     all_pos: np.ndarray,
@@ -286,119 +371,60 @@ def rasterize_geometry(
     low-poly flat-sided boxes.
     """
     sz = int(size)
+    px = np.asarray(all_uv, dtype=np.float32).reshape(-1, 3, 2) * np.float32(sz)
+    if not np.all(np.isfinite(px)):
+        raise ValueError("UV coordinates must be finite")
+    part_map, overlap_count = _uv_owners(px, sz)
     pos_map = np.zeros((sz, sz, 3), np.float32)
-    nor_map = np.zeros((sz, sz, 3), np.float32)
-    tan_map = np.zeros((sz, sz, 3), np.float32)
-    bit_map = np.zeros((sz, sz, 3), np.float32)
+    nor_map = np.zeros_like(pos_map)
+    tan_map = np.zeros_like(pos_map)
+    bit_map = np.zeros_like(pos_map)
     curv_map = np.zeros((sz, sz), np.float32)
-    hard_map = np.zeros((sz, sz), np.float32)
-    part_map = np.full((sz, sz), -1, np.int32)
+    hard_map = np.zeros_like(curv_map)
     slot_map = np.full((sz, sz), -1, np.int32)
-    overlap_count = np.zeros((sz, sz), np.int32)
-
     inv_band = np.float32(1.0 / max(float(edge_band_m), 1e-4))
-    px = np.asarray(all_uv, dtype=np.float32) * np.float32(sz)
-    n_tris = len(px)
-    for t in range(n_tris):
-        a, b, c = px[t]
-        x0 = int(max(0, math.floor(min(a[0], b[0], c[0]))))
-        x1 = int(min(sz - 1, math.ceil(max(a[0], b[0], c[0]))))
-        y0 = int(max(0, math.floor(min(a[1], b[1], c[1]))))
-        y1 = int(min(sz - 1, math.ceil(max(a[1], b[1], c[1]))))
-        if x1 < x0 or y1 < y0:
-            continue
-        d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-        if abs(d) < 1e-10:
-            continue
-        xs = np.arange(x0, x1 + 1, dtype=np.float32) + 0.5
-        ys = np.arange(y0, y1 + 1, dtype=np.float32) + 0.5
-        gx, gy = np.meshgrid(xs, ys)
-        inv_d = np.float32(1.0 / d)
-        w0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) * inv_d
-        w1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) * inv_d
-        w2 = np.float32(1.0) - w0 - w1
 
-        # Strict interior test for overlap counting; tiny subpixel slack for coverage
-        strict_in = (w0 >= 0.0) & (w1 >= 0.0) & (w2 >= 0.0)
-        if strict_in.any():
-            sy, sx = np.nonzero(strict_in)
-            overlap_count[y0 + sy, x0 + sx] += 1
+    # Reuse the owner buffer for part IDs once a tile has been sampled.
+    for iy, ix, face, weights in _sample_fields(px, part_map):
+        pt = all_pos[face]
+        pos_map[iy, ix] = np.einsum("ni,nij->nj", weights, pt)
+        n = np.einsum("ni,nij->nj", weights, all_nor[face])
+        n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-8)
+        nor_map[iy, ix] = n
+        tangent = np.einsum("ni,nij->nj", weights, all_tan[face])
+        tangent -= n * np.sum(n * tangent, axis=-1, keepdims=True)
+        length = np.linalg.norm(tangent, axis=-1, keepdims=True)
+        tangent = np.where(length < 1e-6, _fallback_tangent(n), tangent / np.maximum(length, 1e-8))
+        tan_map[iy, ix] = tangent
+        bitangent = np.cross(n, tangent)
+        original = np.einsum("ni,nij->nj", weights, all_bitan[face])
+        sign = np.where(np.sum(bitangent * original, axis=-1, keepdims=True) < 0.0, -1.0, 1.0)
+        bit_map[iy, ix] = bitangent * sign / np.maximum(np.linalg.norm(bitangent, axis=-1, keepdims=True), 1e-8)
 
-        slack = np.float32(-0.55 / max(1.0, math.sqrt(abs(d))))
-        inside = (w0 >= slack) & (w1 >= slack) & (w2 >= slack)
-        if not inside.any():
-            continue
-        yy, xx = np.nonzero(inside)
-        rw0 = np.clip(w0[inside], 0.0, 1.0)
-        rw1 = np.clip(w1[inside], 0.0, 1.0)
-        rw2 = np.clip(w2[inside], 0.0, 1.0)
-        wsum = np.maximum(rw0 + rw1 + rw2, 1e-8)
-        rw0 /= wsum
-        rw1 /= wsum
-        rw2 /= wsum
-
-        iy = y0 + yy
-        ix = x0 + xx
-        pt = all_pos[t]
-        nt = all_nor[t]
-        tt = all_tan[t]
-        bt = all_bitan[t]
-        ct = all_curv[t]
-        ht = all_hard[t]
-
-        pos_map[iy, ix] = rw0[:, None] * pt[0] + rw1[:, None] * pt[1] + rw2[:, None] * pt[2]
-        nor_map[iy, ix] = rw0[:, None] * nt[0] + rw1[:, None] * nt[1] + rw2[:, None] * nt[2]
-        tan_map[iy, ix] = rw0[:, None] * tt[0] + rw1[:, None] * tt[1] + rw2[:, None] * tt[2]
-        bit_map[iy, ix] = rw0[:, None] * bt[0] + rw1[:, None] * bt[1] + rw2[:, None] * bt[2]
-
-        # Metric distance to creased triangle edges so flat box interiors stay at 0.0
-        # while sharp edges carry a crisp metric curvature band.
+        curvature = np.einsum("ni,ni->n", weights, all_curv[face])
+        hard = np.einsum("ni,ni->n", weights, all_hard[face])
         if all_edge_curv is not None:
-            ec = all_edge_curv[t]
-            e_bc = pt[2] - pt[1]
-            e_ca = pt[0] - pt[2]
-            e_ab = pt[1] - pt[0]
-            area2 = float(np.linalg.norm(np.cross(e_ab, -e_ca)))
-            # Altitudes from each vertex to its opposite edge
-            alt0 = area2 / max(float(np.linalg.norm(e_bc)), 1e-8)
-            alt1 = area2 / max(float(np.linalg.norm(e_ca)), 1e-8)
-            alt2 = area2 / max(float(np.linalg.norm(e_ab)), 1e-8)
-            c_acc = rw0 * ct[0] + rw1 * ct[1] + rw2 * ct[2]
-            h_acc = np.zeros_like(rw0)
-            for k, (rk, altk, eck) in enumerate(((rw0, alt0, ec[0]), (rw1, alt1, ec[1]), (rw2, alt2, ec[2]))):
-                if abs(float(eck)) > 1e-4:
-                    dist_m = rk * np.float32(altk)
-                    band = np.clip(np.float32(1.0) - dist_m * inv_band, 0.0, 1.0)
-                    band = band * band * (np.float32(3.0) - np.float32(2.0) * band)
-                    val = np.float32(eck) * band
-                    c_acc = np.where(np.abs(val) > np.abs(c_acc), val, c_acc)
-                    h_acc = np.maximum(h_acc, np.clip(abs(float(eck)) * 1.5, 0.0, 1.0) * band)
-            curv_map[iy, ix] = c_acc
-            hard_map[iy, ix] = np.maximum(hard_map[iy, ix], np.maximum(h_acc, rw0 * ht[0] + rw1 * ht[1] + rw2 * ht[2]))
-        else:
-            curv_map[iy, ix] = rw0 * ct[0] + rw1 * ct[1] + rw2 * ct[2]
-            hard_map[iy, ix] = np.maximum(hard_map[iy, ix], rw0 * ht[0] + rw1 * ht[1] + rw2 * ht[2])
-        part_map[iy, ix] = all_part[t]
-        slot_map[iy, ix] = all_slot[t]
-
+            # Distance from this point to each triangle edge is its barycentric
+            # weight times the corresponding altitude, in metres.
+            a, b, c = pt.transpose(1, 0, 2)
+            area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+            sharp = all_edge_curv[face]
+            for k, side in enumerate((c - b, a - c, b - a)):
+                edge = sharp[:, k]
+                if not (np.abs(edge) > 1e-4).any():
+                    continue
+                height = area / np.maximum(np.linalg.norm(side, axis=1), 1e-8)
+                band = np.clip(1.0 - weights[:, k] * height * inv_band, 0.0, 1.0)
+                band = band * band * (3.0 - 2.0 * band)
+                value = np.where(np.abs(edge) > 1e-4, edge * band, 0.0)
+                curvature = np.where(np.abs(value) > np.abs(curvature), value, curvature)
+                sharpness = np.where(np.abs(edge) > 1e-4, np.minimum(np.abs(edge) * 1.5, 1.0), 0.0)
+                hard = np.maximum(hard, sharpness * band)
+        curv_map[iy, ix] = curvature
+        hard_map[iy, ix] = hard
+        part_map[iy, ix] = all_part[face]
+        slot_map[iy, ix] = all_slot[face]
     covered = part_map >= 0
-    if covered.any():
-        n = nor_map[covered]
-        n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-8)
-        nor_map[covered] = n
-
-        t_vec = tan_map[covered]
-        t_vec = t_vec - n * np.sum(n * t_vec, axis=-1, keepdims=True)
-        t_len = np.linalg.norm(t_vec, axis=-1, keepdims=True)
-        t_vec = np.where(t_len < 1e-6, _fallback_tangent(n), t_vec / np.maximum(t_len, 1e-8))
-        tan_map[covered] = t_vec
-
-        b_raw = bit_map[covered]
-        b_orth = np.cross(n, t_vec)
-        sign = np.where(np.sum(b_orth * b_raw, axis=-1, keepdims=True) < 0.0, -1.0, 1.0)
-        b_orth = b_orth * sign
-        b_orth = b_orth / np.maximum(np.linalg.norm(b_orth, axis=-1, keepdims=True), 1e-8)
-        bit_map[covered] = b_orth
 
     return {
         "covered": covered,
@@ -571,6 +597,31 @@ def _edt_1d_squared(f: np.ndarray) -> np.ndarray:
         # (N_out, N_in, chunk) -> min over N_in
         out[:, s:e] = np.min(f[None, :, s:e] + d2[:, :, None], axis=1)
     return out
+
+
+def proximity_span(longest: float) -> float:
+    """Metres from the target surface at which the normalized proximity field reaches zero."""
+    return float(np.clip(0.22 * longest, 0.10, 1.8))
+
+
+def proximity_sources(objects, part_tags, near_parts):
+    """Use exact IDs. A tag declared for one material slot applies only to that slot's faces."""
+    import studio_materials
+
+    meshes = [ob for ob in objects if ob.type == "MESH"]
+    domains = studio_materials.surface_domains(meshes)
+    domains.update({ob.name: (ob, None) for ob in meshes})
+    sources = {}
+    for part in sorted(near_parts or ()):
+        if part not in domains:
+            raise ValueError(f"Unknown near_part ID {part!r}. Available IDs: {sorted(domains)}.")
+        sources[("part", part)] = [domains[part]]
+    for key, tags in (part_tags or {}).items():
+        if key not in domains:
+            raise ValueError(f"Unknown tagged surface {key!r}. Available IDs: {sorted(domains)}.")
+        for tag in sorted(tags):
+            sources.setdefault(("tag", tag), []).append(domains[key])
+    return sources
 
 
 def compute_material_proximity(
@@ -1751,7 +1802,7 @@ def bake_geometry_maps(
 
     # Material-group and named-part proximity fields
     pad = uv_padding(covered, pad_px)
-    def _sample_object_surface_cloud(ob) -> np.ndarray:
+    def _sample_object_surface_cloud(ob, slot) -> np.ndarray:
         me = ob.data
         co = np.empty(len(me.vertices) * 3, np.float32)
         me.vertices.foreach_get("co", co)
@@ -1760,7 +1811,16 @@ def bake_geometry_maps(
         me.calc_loop_triangles()
         tris = np.empty(len(me.loop_triangles) * 3, np.int32)
         me.loop_triangles.foreach_get("vertices", tris)
-        p3 = wco[tris].reshape(-1, 3, 3)
+        faces = tris.reshape(-1, 3)
+        if slot is not None:
+            poly = np.empty(len(faces), np.int32)
+            me.loop_triangles.foreach_get("polygon_index", poly)
+            assigned = np.empty(len(me.polygons), np.int32)
+            me.polygons.foreach_get("material_index", assigned)
+            faces = faces[assigned[poly] == slot]
+        if not len(faces):
+            raise ValueError(f"Surface {ob.name!r} slot {slot} has no triangles for proximity sampling.")
+        p3 = wco[faces]
         bary = []
         steps = 5
         for i in range(steps + 1):
@@ -1770,41 +1830,23 @@ def bake_geometry_maps(
                 bary.append((u_b, v_b, 1.0 - u_b - v_b))
         bary_arr = np.asarray(bary, dtype=np.float32)
         sampled = np.einsum("tcj,kc->tkj", p3, bary_arr).reshape(-1, 3)
-        return np.vstack([wco, sampled])
+        return sampled  # The barycentric samples include the three vertices of each selected face.
 
-    proximity_maps: dict[str, np.ndarray] = {}
-    falloff = float(proximity_falloff) if proximity_falloff is not None else float(np.clip(0.22 * eff_longest, 0.10, 1.8))
-    if part_material_tags:
-        tags_needed: set[str] = set()
-        for tset in part_material_tags.values():
-            tags_needed.update(tset)
-        for tag in sorted(tags_needed):
-            target_pts = [
-                _sample_object_surface_cloud(ob)
-                for ob in bound_objs
-                if ob.type == "MESH" and tag in (part_material_tags.get(ob.name) or ())
-            ]
-            if target_pts:
-                cloud = np.vstack(target_pts)
+    proximity_maps: dict[tuple[str, str], np.ndarray] = {}
+    falloff = float(proximity_falloff) if proximity_falloff is not None else proximity_span(eff_longest)
+    if part_material_tags or near_part_targets:
+        targets = proximity_sources(bound_objs, part_material_tags, near_part_targets)
+        fields = {}
+        for key, selection in targets.items():
+            identity = frozenset((ob.as_pointer(), slot) for ob, slot in selection)
+            if identity not in fields:
+                cloud = np.concatenate([_sample_object_surface_cloud(ob, slot) for ob, slot in selection])
                 prox = compute_material_proximity(
                     rast["position_ws"], covered, cloud, bbox_min, bbox_max, falloff=falloff, grid_res=48
                 )
-                proximity_maps[tag] = pad(prox)
-
-    if near_part_targets:
-        for target_name in sorted({str(t).strip() for t in near_part_targets if str(t).strip()}):
-            tlow = target_name.lower()
-            target_pts = [
-                _sample_object_surface_cloud(ob)
-                for ob in bound_objs
-                if ob.type == "MESH" and (ob.name.lower() == tlow or ob.name.lower().startswith(f"{tlow}."))
-            ]
-            if target_pts:
-                cloud = np.vstack(target_pts)
-                prox = compute_material_proximity(
-                    rast["position_ws"], covered, cloud, bbox_min, bbox_max, falloff=falloff, grid_res=48
-                )
-                proximity_maps[f"part:{tlow}"] = pad(prox)
+                fields[identity] = pad(prox)
+                del cloud, prox
+            proximity_maps[key] = fields[identity]
 
     # Dilate all fields across UV island borders
     pos_dil = pad(rast["position_ws"])
@@ -1841,11 +1883,16 @@ def bake_geometry_maps(
         "materials": materials,
         "part_axes": part_axes,
         "material_proximity": proximity_maps,
+        "proximity_falloff": falloff,
         "bbox_min": bbox_min,
         "bbox_max": bbox_max,
         "longest": eff_longest,
     }
     check = validate_bakes(bakes)
+    # The established coverage includes extended border samples used for filtering.
+    # Keep the exact pixel-centre count alongside it for diagnosing fragmented UVs.
+    check["interiorTexels"] = int(np.count_nonzero(rast["overlap_count"]))
+    check["interiorRatio"] = round(check["interiorTexels"] / covered.size, 4)
     bakes["validation"] = check
     if not check["passed"]:
         raise RuntimeError(f"Stage 2 bake validation failed: {'; '.join(check['errors'])}")

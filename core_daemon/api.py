@@ -836,6 +836,11 @@ def create_app(
         from . import model_masters
         return model_masters.download(store,ident,tier)
 
+    @app.get("/assets/{ident}/lods/{level}", dependencies=auth)
+    def model_level(ident: str, level: int, revision: str):
+        from . import model_masters
+        return model_masters.download_level(store, ident, level, revision)
+
     @app.get("/assets/{ident}/file", dependencies=auth)
     def fetch(ident: str, export: bool = False):
         asset = store.asset(ident)

@@ -14,6 +14,8 @@ Shader "AssetStudio/Effect/Glow" {
         [HideInInspector] av_mask ("", 2D) = "black" {}
         [HideInInspector] av_noise ("", 2D) = "black" {}
         [HideInInspector] av_lut_base ("", Float) = 0
+        [HideInInspector] av_mapping ("", Float) = 0
+        [HideInInspector] av_rgba ("", Float) = 0
         [HideInInspector] av_color_by ("", Float) = 0
         [HideInInspector] av_noise_channel ("", Vector) = (0, 0, 0, 0)
         [HideInInspector] av_noise_scale ("", Vector) = (0, 0, 0, 0)
@@ -27,10 +29,12 @@ Shader "AssetStudio/Effect/Glow" {
         [HideInInspector] av_metallic ("", Float) = 0
         [HideInInspector] av_clear ("", Float) = 0
         [HideInInspector] av_bump ("", Float) = 0
+        [HideInInspector] av_response ("", Float) = 0
         [HideInInspector] av_covers ("", Float) = 0
         [HideInInspector] av_strips ("", Float) = 0
         [HideInInspector] av_curved ("", Float) = 0
         [HideInInspector] av_relief ("", Float) = 0
+        [HideInInspector] av_poses ("", Vector) = (0,0,0,0)
         [HideInInspector] av_facing ("", Float) = 0
         [HideInInspector] av_trail ("", Float) = 0
         [HideInInspector] av_line_base ("", Float) = 0

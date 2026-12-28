@@ -34,14 +34,21 @@ def signed_out(tmp_path: Path, monkeypatch) -> Store:
     return store
 
 
-def test_every_bundled_motion_is_free_public_domain_and_complete() -> None:
+def test_every_bundled_motion_is_free_has_its_source_licence_and_is_complete() -> None:
     entries = preset_store.bundled("motion")
     assert len(entries) >= 12
     for asset_id, entry in entries.items():
         folder = preset_store.BUNDLED / "motion" / entry["slug"]
         doc = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
         assert folder.name == entry["slug"] and asset_id == f"motion.{entry['slug']}"
-        assert doc["tier"] == "free" and doc["provenance"]["license"] == "CC0-1.0" == doc["meta"]["license"]
+        source, meta = doc["provenance"], doc["meta"]
+        assert doc["tier"] == "free" and source["license"] == meta["license"]
+        assert source["sourcePack"] == meta["sourcePack"] and source["sourceClip"] == meta["sourceClip"]
+        if "motionDesign" in meta:
+            assert source["license"] == "Apache-2.0" and source["source"]
+            assert source["skeleton"]["license"] == "CC0-1.0" and source["skeleton"]["author"] == "Quaternius"
+        else:
+            assert source["license"] == "CC0-1.0" and source["author"] == "Quaternius"
         assert set(doc["i18n"]) >= LOCALES and all(doc["i18n"][k]["name"] for k in LOCALES)
         assert doc["meta"]["motionCategory"] in ("locomotion", "combat", "interact") and doc["meta"]["skeletonStandard"]
         assert (folder / "payload.glb").read_bytes()[:4] == b"glTF" and (folder / "thumb.png").read_bytes()[:4] == b"\x89PNG"
@@ -246,7 +253,8 @@ def test_an_effect_brings_the_gas_it_shows_and_no_other(slug, tmp_path, monkeypa
     monkeypatch.setattr(gas, "_library", [SimpleNamespace(root=tmp_path)])
     monkeypatch.setattr(gas, "simulate", simulate)
     folder = preset_store.BUNDLED / vfx_library.FAMILY / slug
-    design = json.loads((folder / "payload.json").read_text(encoding="utf-8"))
+    payload, = folder.glob("payload.*")
+    design = vfx_library.parse_payload(payload.read_bytes())
     names = compile_design(design).header["gases"]
     fluids = {layer["id"]: gas.name_of(gas.job(layer["size"], layer["field"])) for layer in design["layers"]
               if layer["kind"] == "volume" and layer["field"]["type"] == "simulated"}
@@ -292,6 +300,27 @@ def test_every_family_is_answered_for_in_the_same_way(shipped, signed_out, famil
     with pytest.raises(Problem) as refused:
         preset_store.unlock(asset_id)
     assert refused.value.code == "NOTHING_TO_UNLOCK"
+
+
+@pytest.mark.parametrize("family", ["motion", "vfx"])
+def test_bundled_changes_while_running(shipped, family, tmp_path):
+    first, second = f"{family}.one", f"{family}.two"
+    assert not preset_store.bundled(family)
+    shipped(first)
+    assert list(preset_store.bundled(family)) == [first]
+    shipped(second)
+    assert set(preset_store.bundled(family)) == {first, second}
+    place = preset_store.BUNDLED / family / "one"
+    (place / "thumb.png").unlink()
+    meta = place / "meta.json"
+    doc = json.loads(meta.read_text(encoding="utf-8"))
+    doc["meta"]["version"] = 2
+    meta.write_text(json.dumps(doc), encoding="utf-8")
+    preset_store.invalidate_catalog()
+    updated = preset_store.bundled(family)[first]
+    assert updated["thumbUrl"] is None and updated["meta"]["version"] == 2
+    place.rename(tmp_path / "removed")
+    assert list(preset_store.bundled(family)) == [second]
 
 
 @pytest.mark.parametrize("change", [{"tier": "paid"}, {"slug": "another"}, {"family": "motion"}])

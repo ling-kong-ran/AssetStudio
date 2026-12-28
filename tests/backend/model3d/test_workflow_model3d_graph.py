@@ -13,14 +13,14 @@ import pytest
 from PIL import Image
 
 import image_channel
-from _workflow_model3d_helpers import answered, fake_sheet_png
+from _workflow_model3d_helpers import answered, aperture_state, fake_sheet_png, mock_materials, run_context, sheet_observations
 from core_daemon.ai import agent, channels, programs
 from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
 from core_daemon.workflow.api import _definition_shape
-from core_daemon.workflow.model3d import plan
+from core_daemon.workflow.model3d import assemble, deliver_steps, engineering, part_views, plan, sheets, surface
 from core_daemon.workflow.runtime import WorkflowRuntime
 from joint_fixtures import chest
 from places import TESTS
@@ -55,11 +55,12 @@ def concept(tmp_path):
 def test_the_steps_shown_to_a_person_follow_hidden_fanout_and_join():
     nodes = {n["id"]: n for n in _definition_shape(DEFN)["nodes"]}
     assert {name: nodes[name]["nextNodes"] for name in ("split", "blockout", "blueprint", "arc", "budget", "partreview", "module_review")} == {
-        "split": ["blockout"], "blockout": ["draw"], "blueprint": ["contract"], "arc": ["budget"], "budget": ["repair"],
-        "partreview": ["join"], "module_review": ["join"]}
+        "split": ["blockout"], "blockout": ["draw"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
+        "arc": ["budget"], "budget": ["repair"],
+        "partreview": ["compare_views"], "module_review": ["compare_views"]}
     assert set(nodes["contract"]["nextNodes"]) == {"shape", "uv", "module_shape"} and "arc" in nodes["intake"]["nextNodes"]
     assert {name: nodes[name]["returnsTo"] for name in ("blueprint", "blockout", "module_review")} == {
-        "blueprint": ["draw"], "blockout": ["split"], "module_review": ["module_shape"]}
+        "blueprint": ["blockout", "draw"], "blockout": ["split"], "module_review": ["module_shape"]}
     assert "module_shape" in nodes["highpoly"]["returnsTo"] and "wait_parts" not in nodes["highpoly"]["returnsTo"]
     assert "retopo" in nodes["qa"]["returnsTo"]
     assert [s.id for graph in DEFN.graphs.values() for s in graph.nodes if s.by == "paid"] == ["website"]
@@ -186,6 +187,15 @@ def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, mo
         DEFN.prepare(store, {**given, "cli": "codex", "cliModel": "--invalid"})
 
 
+@pytest.mark.parametrize("bad", [
+    {"masterOnly": 1}, {"masterOnly": True, "engines": ["unity"]}, {"masterOnly": True, "projectPath": "local"},
+    {"masterOnly": True, "budget": {"maxTriangles": 42}}, {"masterOnly": True, "inputKind": "model"},
+])
+def test_master_only_rejects_a_conflicting_delivery(store, bad):
+    with pytest.raises(Problem, match="只交付高模母版"):
+        DEFN.prepare(store, {"prompt": "study", **bad})
+
+
 def test_digest():
     done = DEFN.digest({"name": "fort", "master": {"assetId": "m1"}, "low": {"triangles": 8000}})
     assert done == {"assetId": "m1", "passed": True, "summary": "fort：8000 面", "triangles": 8000, "notices": [],
@@ -197,6 +207,9 @@ def test_digest():
                        "qa": {"passed": False}, "blockout": {"passed": False}})
     assert why["reasons"] == ["整机复核没有通过（4 分）", "整机里缺少：gate", "交付体检没有通过", "粗模和概念图对不上"]
     assert DEFN.digest({"master": {"assetId": "m1"}, "low": {"triangles": 8000}})["summary"] == "模型：8000 面"
+    state = {"masterOnly": True, "master": {"assetId": "a", "sha256": "abc"}, "passed": True}
+    assert not DEFN.digest(state)["masterReview"]["passed"]
+    assert not DEFN.digest({**state, "masterReview": {"passed": True, "modelSha256": "xyz"}})["passed"]
 
 
 # ---------------------------------------------------------------- a whole run
@@ -218,28 +231,47 @@ def _approve_request(title):
 def _fake_definition(concept_path: str, **real):
     """The real definition without the work: every step but the two that wait only returns what the next ones read.
     `real` gives a node by its id: another function for it, or None to leave the node as it is."""
+    mesh = chest(Path(concept_path).with_name("prototype.glb"))
+    mesh_sha = plan._file_sha(mesh)
+    card = Path(concept_path).with_name("four.png")
+    card.write_bytes(fake_sheet_png([1., 1., 1.]))
+    card_sha = plan._file_sha(card)
+
+    def draw(s):
+        source = plan._file_sha(Path(s["conceptPath"]))
+        return {"sheet": {"path": str(card), "sha256": card_sha, "componentId": s["component"]["id"],
+                          "binding": sheets.binding(s["component"], source), "attempts": 1}, "round": 1}
+
+    def verify(s):
+        views = {key: {"status": "match", "note": "verified"} for key in part_views.VIEWS}
+        return {"report": {**part_views.verdict({"views": views}), "componentId": s["component"]["id"],
+                "sheetSha256": s["sheet"]["sha256"], "modelSha256": s["part"]["sha256"],
+                "comparison": str(card), "comparisonSha256": card_sha}}
+
     outputs = {
         "intake": lambda s: {"inputKind": "concept", "conceptPath": concept_path, "planRound": 0},
         "budget": lambda s: {"budget": {"maxTriangles": 9000}},
         "split": lambda s: {
-            "components": {c: {"id": c, "label": c.title(), "placements": []} for c in ("gate", "wall")},
+            "assetType": s.get("assetType") or RIGID["assetType"],
+            "components": {c: planned(c, "hard_surface") for c in ("gate", "wall")},
             "order": ["gate", "wall"], "targetLength": 4.0, "planRound": 1},
-        "draw": lambda s: {"sheet": {"path": "sheet.png", "attempts": 1}, "round": 1},
+        "draw": draw,
+        "compare_views": verify,
         "sheetcheck": lambda s: {"sheet": {**s["sheet"], "check": {"ok": True, "reasons": []}}},
-        "blueprint": lambda s: {"sheet": {**s["sheet"], "verdict": {"accept": True, "issues": [], "unsure": []}}},
+        "blueprint": lambda s: {"sheet": {**s["sheet"], "verdict": sheet_observations(s["component"])}},
         "choose": lambda s: {"backend": "blender"},
         "shape": lambda s: {"shape": {"glbPath": "part.glb"}, "attempt": 1},
-        "partreview": lambda s: {"review": {"accept": True}, "best": {"glbPath": "part.glb"}},
+        "partreview": lambda s: {"review": {"accept": True}, "best": {"glbPath": str(mesh), "sha256": mesh_sha}},
         "blockout": lambda s: {"blockout": {"passed": True}},
         "join": lambda s: {"assembly": {"assetId": "asm", "triangles": 9000}},
         "highpoly": lambda s: {"verdict": {"accept": True, "score": 8}},
         "arc": lambda s: {"master": {"assetId": "m1"}},
         "pack": lambda s: {"passed": True},
     }
-    own_gates = {"intake", "budget", "split", "contract", "draw", "sheetcheck", "blueprint"}
+    own_gates = {"intake", "budget", "split", "contract", "draw", "sheetcheck", "blueprint", "compare_views"}
 
     def fake(spec):
-        if spec.id in ("wait_sheets", "wait_parts") or real.get(spec.id, spec.id) is None:
+        if spec.id in ("wait_sheets", "wait_parts", "wait_views") or real.get(spec.id, spec.id) is None:
             return spec
         if spec.id in real:
             return dataclasses.replace(spec, fn=real[spec.id], review=None, judge=None, apply=None, route=None)
@@ -291,27 +323,447 @@ def test_a_whole_run_stops_only_where_its_mode_says(runtime, concept, mode, stop
     assert final["status"] == "completed", final.get("error")
     assert sorted(answered) == stops
     assert sorted((c["graph"], c["child_key"], c["status"]) for c in children) == [
-        (graph, key, "completed") for graph in ("build", "sheet") for key in ("gate", "wall")]
+        (graph, key, "completed") for graph in ("build", "sheet", "views") for key in ("gate", "wall")]
     digest = final["output"]["digest"]
     assert (digest["assetId"], digest["passed"], digest["triangles"]) == ("m1", True, 9000) and final["final_asset_id"] == "m1"
 
 
-@pytest.mark.parametrize("modular,force", [(True, False), (False, False), (True, True)])
-def test_live_progress_only_counts_chosen_branch(runtime, offline, concept, modular, force):
+@pytest.mark.parametrize("mode, automatic", [("auto", 1), ("key", 1), ("auto", 0)])
+@pytest.mark.parametrize("stream", [False, True, "reviewAll"])
+def test_four_real_views_before_a_dependent_part_may_start(runtime, concept, mode, automatic, stream, tmp_path, monkeypatch):
+    """One bad angle, one local repair. No other branch sees the rejected model or its critique."""
+    mock_materials(monkeypatch)
+    model = chest(tmp_path / "ok.glb")
+    rejected = chest(tmp_path / "wrong.glb", extra=True)
+    names = ("frame", "cap", "link")
+    calls, asked, boards = [], [], {}
+
+    def split(_state):
+        components = {cid: planned(cid, "hard_surface", dependsOn=["frame"] if cid == "link" else []) for cid in names}
+        return {"components": components, "order": list(names), "targetLength": 4., "planRound": 1}
+
+    def built(s):
+        cid = s["component"]["id"]
+        if cid == "link":
+            assert asked.count("frame") == 2
+            assert s["dependencyViews"] == {"frame": boards["frame"]}
+        else:
+            assert not s.get("dependencyViews")
+        retry = cid in calls
+        if retry:
+            assert cid == "frame" and s["comparison"] == boards["frame"]
+            assert "right (shape): move outward" in s["request"]
+        else:
+            assert not s.get("comparison") and not s.get("request")
+        calls.append(cid)
+        mesh = rejected if cid == "frame" and not retry else model
+        return {"best": {"glbPath": str(mesh), "sha256": plan._file_sha(mesh), "accepted": True}}
+
+    def review(_ctx, question, check, *, files, review, agent):
+        assert set(files) == {"comparison.png"} and review and agent
+        cid, = [cid for cid in names if f'"id": "{cid}"' in question]
+        with Image.open(files["comparison.png"]) as board:
+            assert board.width == part_views.SIDE * 5 and board.height >= part_views.SIDE * 4
+        good = {key: {"status": "match", "note": "visible"} for key in part_views.VIEWS}
+        if cid == "frame" and cid not in asked:
+            good["right"] = {"status": "change", "fix": "shape", "note": "move outward"}
+        if cid == "frame" and cid in boards:
+            assert Path(boards[cid]).read_bytes() != files["comparison.png"].read_bytes()
+        boards[cid] = str(files["comparison.png"])
+        asked.append(cid)
+        return answered(check({"views": good}))
+
+    monkeypatch.setattr(part_views.ai, "ask", review)
+    contract = {"contract": lambda s: {"planWorkers": stream}} if stream else {}
+    registry.register(_fake_definition(concept, split=split, partreview=built, compare_views=None, **contract))
+    run_id = runtime.start(ID, {"conceptPath": concept, "prompt": "study", **RIGID},
+                           policy={"mode": mode, "maxRework": automatic})["run_id"]
+
+    def ended():
+        for item in runtime.records.pending_interrupts(run_id):
+            runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+        return runtime.records.run(run_id)["status"] in ("completed", "failed", "cancelled")
+
+    wait_for(ended, 60)
+    if not automatic:
+        assert runtime.records.run(run_id)["status"] == "failed"
+        assert sorted(calls) == sorted(asked) == ["cap", "frame"]
+        runtime.recover(run_id)
+        wait_for(ended, 60)
+    final = runtime.records.run(run_id)
+    assert final["status"] == "completed", (final.get("error"), calls, asked)
+    assert sorted(calls) == sorted(asked) == ["cap", "frame", "frame", "link"]
+    assert calls[-1] == asked[-1] == "link"
+    assert sorted(c["child_key"] for c in runtime.records.children(run_id) if c["graph"] == "sheet") == sorted(names)
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+@pytest.mark.parametrize("contract", [True, "reviewAll"])
+def test_available_models_can_be_reviewed_and_consumed_while_an_unrelated_build_waits(runtime, concept, tmp_path, grouped, contract):
+    mesh = chest(tmp_path / "body.glb")
+    needs = {"waiting": [], "cap": ["frame"], "frame": [], "link": ["cap", "frame"]}
+    built = []
+
+    def split(_state):
+        components = {cid: planned(cid, "hard_surface", dependsOn=sources) for cid, sources in needs.items()}
+        result = {"components": components, "order": list(needs), "targetLength": 4., "planRound": 1}
+        if grouped:
+            for cid, comp in components.items():
+                comp.update(assembly="pending" if cid == "waiting" else "links", material="surface")
+            result["modulePlan"] = {"titles": {"pending": "Pending", "links": "Links"},
+                                    "palette": {"surface": ["d2dffa", .4, .1]}}
+        return result
+
+    def build(s):
+        cid = s["component"]["id"]
+        assert set(s.get("dependencyViews", {})) == set(needs[cid])
+        if cid == "waiting":
+            gates.ask_person({**_approve_request("waiting")(s), "personOnly": True})
+        built.append(cid)
+        return {"best": {"glbPath": str(mesh), "sha256": plan._file_sha(mesh), "accepted": True}}
+
+    def group_build(state):
+        assert set(state.get("siblingBuilt", {})) == {k for cid in state["members"] for k in needs[cid]}
+        return {"best": {cid: build(row)["best"] for cid, row in state["members"].items()}}
+
+    registry.register(_fake_definition(concept, split=split, contract=lambda s: {"planWorkers": contract},
+                                       partreview=build, module_review=group_build))
+    rid = runtime.start(ID, {"conceptPath": concept, **RIGID}, policy={"mode": "auto"})["run_id"]
+    item = _question(runtime, rid)
+    wait_for(lambda: "link" in built or runtime.records.run(rid)["status"] == "failed", 60)
+    assert built == ["frame", "cap", "link"], runtime.records.run(rid)["error"]
+    if contract == "reviewAll":
+        wait_for(lambda: any(r["graph"] == "views" and r["input"]["component"]["id"] == "link"
+                             and r["status"] == "completed" for r in runtime.records.children(rid)), 60)
+    paused = _parts(runtime, rid, "module")["pending"] if grouped else _parts(runtime, rid, "build")["waiting"]
+    assert paused["status"] == "waiting_human"
+    _answer(runtime, item, "approve")
+    _until(runtime, rid, "completed")
+    reviewed = [r["input"]["component"]["id"] for r in runtime.records.children(rid) if r["graph"] == "views"]
+    assert sorted(built) == sorted(reviewed) == sorted(needs)
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_independent_views_finish_while_a_sibling_waits_and_a_rejected_branch_stays_closed(runtime, concept, tmp_path, linked):
+    mesh = chest(tmp_path / "object.glb")
+    needs = {"waiting": [], "declined": [], "ready": []}
+    if linked:
+        needs.update(closed=["declined"], released=["ready"])
+    built, reviewed = [], []
+
+    def split(_state):
+        parts = {k: planned(k, "hard_surface", dependsOn=sources) for k, sources in needs.items()}
+        return {"components": parts, "order": list(parts), "targetLength": 4., "planRound": 1}
+
+    def build(state):
+        cid = state["component"]["id"]
+        if cid == "waiting":
+            gates.ask_person({**_approve_request("waiting")(state), "personOnly": True})
+        if cid == "closed":
+            assert reviewed.count("declined") == 2
+        assert set(state.get("dependencyViews", {})) == set(needs[cid])
+        built.append(cid)
+        return {"best": {"glbPath": str(mesh), "sha256": plan._file_sha(mesh), "accepted": True}}
+
+    def check(state):
+        cid = state["component"]["id"]
+        angles = {key: {"status": "match", "note": "visible"} for key in part_views.VIEWS}
+        if cid == "declined" and cid not in reviewed:
+            angles["front"] = {"status": "change", "fix": "shape", "note": "protrusion is missing"}
+        reviewed.append(cid)
+        source = state["sheet"]
+        return {"report": {**part_views.verdict({"views": angles}), "componentId": cid,
+                "sheetSha256": source["sha256"], "modelSha256": state["part"]["sha256"],
+                "comparison": source["path"], "comparisonSha256": source["sha256"]}}
+
+    registry.register(_fake_definition(concept, split=split, contract=lambda s: {"planWorkers": "reviewAll"},
+                                       partreview=build, compare_views=check))
+    rid = runtime.start(ID, {"conceptPath": concept, **RIGID}, policy={"mode": "auto", "maxRework": 1})["run_id"]
+    item = _question(runtime, rid)
+    expected = set(needs) - {"waiting", "closed"}
+    wait_for(lambda: expected <= set(reviewed) or runtime.records.run(rid)["status"] == "failed", 60)
+    assert set(built) == set(reviewed) == expected, runtime.records.run(rid)["error"]
+    assert reviewed.count("declined") == 1
+    _answer(runtime, item, "approve")
+    _until(runtime, rid, "completed")
+    assert sorted(built) == sorted(reviewed) == sorted([*needs, "declined"])
+
+
+def test_task_graph_keeps_module_responsibilities_and_invalidates_only_consumers():
+    from core_daemon.workflow.model3d import part_tasks
+
+    needs = {"b": ["a"], "c": [], "d": ["a", "c"], "a": [], "e": ["d"], "f": ["a"]}
+    state = {"inputKind": "concept", "modulePlan": {"titles": {"kit": "kit"}}, **RIGID,
+             "order": list(needs), "components": {cid: planned(cid, "hard_surface", assembly="kit", dependsOn=parents)
+                                                  for cid, parents in needs.items()}}
+    assert not part_tasks.applicable(state)
+    assert part_tasks.applicable({**state, "planWorkers": True})
+    assert not part_tasks.applicable({**state, "planWorkers": True, "rebuild": ["a"]})
+    singles = {**state, "order": ["a", "c"]}
+    assert not part_tasks.applicable({**singles, "planWorkers": True})
+    assert part_tasks.applicable({**singles, "planWorkers": "reviewAll"})
+    assert not part_tasks.applicable({**singles, "planWorkers": "reviewAll", "inputKind": "edit"})
+    workers, checks, schedule = part_tasks._tasks(state, needs)
+    assert sorted(sorted(m) for m in workers.values()) == [["a", "c"], ["b", "f"], ["d"], ["e"]]
+    for key, members in workers.items():
+        for cid in members:
+            assert {checks[job] for job in schedule[key]} == set(needs[cid])
+    built = {cid: {"sha256": cid, "viewReview": {"passed": True}} for cid in needs}
+    before = {cid: cid for cid in needs}
+    built["a"] = {"sha256": "corrected"}
+    queue, early = part_tasks.remaining(state, built, before)
+    assert set(queue) == {"b", "d", "e", "f"} and early == ["c"] and set(built) == {"a", "c"}
+
+
+@pytest.mark.parametrize("plan_workers", [False, "reviewAll"])
+def test_resumed_camera_result_without_feature_evidence_checks_only_that_component(runtime, concept, tmp_path, plan_workers):
+    from core_daemon.workflow.model3d import master_features
+
+    mesh = chest(tmp_path / "same-master.glb")
+    digest = plan._file_sha(mesh)
+    built, seen = [], []
+
+    def make(state):
+        cid = state["component"]["id"]
+        built.append(cid)
+        observed = [{**i, "present": "yes", "note": "seen"} for i in surface._checklist(state)]
+        review = {"accept": True, "checklist": observed}
+        if cid == "wall":
+            review["sha256"] = digest
+        return {"best": {"glbPath": str(mesh), "sha256": digest, "review": review, "checks": {"ok": True}}}
+
+    def check(state):
+        cid, sheet = state["component"]["id"], state["sheet"]
+        assert state["part"]["sha256"] == digest
+        views = {k: {"status": "match", "note": "visible"} for k in part_views.VIEWS}
+        report = {**part_views.verdict({"views": views}), "componentId": cid, "modelSha256": digest,
+                  "comparison": sheet["path"], "comparisonSha256": sheet["sha256"], "sheetSha256": sheet["sha256"]}
+        if cid in seen:
+            assert cid == "gate" and seen.count(cid) == 1
+            items = state["requiredFeatures"]
+            answers = {item["id"]: {"view": "iso", "status": "match", "note": "seen"} for item in items}
+            report["studio"] = {"cameras": views}
+            report = master_features.finish(gates.context(), state, report, {}, "", items, answers, tmp_path)
+        seen.append(cid)
+        return {"report": report}
+
+    registry.register(_fake_definition(concept, partreview=make, compare_views=check,
+                                      contract=lambda _: {"planWorkers": plan_workers}))
+    rid = runtime.start(ID, {"conceptPath": concept, "masterOnly": True, **RIGID},
+                        policy={"mode": "auto"})["run_id"]
+    _until(runtime, rid, "completed")
+    assert sorted(built) == ["gate", "wall"] and sorted(seen) == ["gate", "gate", "wall"]
+
+
+def _reviewed_definition(concept, tmp_path, monkeypatch, decision):
+    """Exercise real GLB rendering, review validation and archival. No agent, encoder or Blender process."""
+    model = chest(tmp_path / "visible.glb")
+    sha = plan._file_sha(model)
+    seen = []
+
+    def built(state):
+        observed = [{**i, "present": "yes", "note": "verified on the model"} for i in surface._checklist(state)]
+        review = {"accept": True, "sha256": sha, "checklist": observed}
+        return {"best": {"glbPath": str(model), "sha256": sha, "review": review, "checks": {"ok": True}}}
+
+    def join(_):
+        return {"assembly": {"glbPath": str(model), "triangles": 24, "owners": {"Body": "wall", "Lid": "gate"}}}
+
+    def judge(ctx, instruction, check, *, files, **options):
+        assert all(f"{k}.png" in files and files[f"{k}.png"].is_file() for k in assemble.ANGLES)
+        seen.append("whole")
+        return answered(check({"parts": {"wall": {"seen": 1}, "gate": {"seen": 1}}, "score": 9, "issues": [], "missing": []}))
+
+    monkeypatch.setattr(assemble.ai, "ask", judge)
+    monkeypatch.setattr(assemble, "_turntable", lambda *a: {"decision": decision, "note": decision})
+    monkeypatch.setattr(engineering, "imported", lambda *_: {})
+    registry.register(_fake_definition(concept, join=join, partreview=built, iface=lambda _: {"interfaces": {"ok": True}},
+                                       render=None, highpoly=None, arc=None,
+                                       budget=lambda _: pytest.fail("No low-poly work was requested")))
+    return model, sha, seen
+
+
+@pytest.mark.parametrize("decision", ["accept", "skipped"])
+def test_master_only_stops_after_archiving_the_actual_reviewed_glb(runtime, store, concept, tmp_path, monkeypatch, decision):
+    model, sha, seen = _reviewed_definition(concept, tmp_path, monkeypatch, decision)
+    run_id = runtime.start(ID, {"conceptPath": concept, "prompt": "study", "masterOnly": True, **RIGID},
+                           policy={"mode": "auto"})["run_id"]
+    wait_for(lambda: runtime.records.run(run_id)["status"] in ("completed", "failed", "waiting_human"), 60)
+    final = runtime.records.run(run_id)
+    assert final["status"] == "completed", final.get("error")
+    result = final["output"]["digest"]
+    assert seen == ["whole"] and result["assetId"] == final["final_asset_id"] == "glb-" + sha
+    review = result["masterReview"]
+    assert review["modelSha256"] == sha
+    assert review["passed"] is result["passed"] is (decision == "accept")
+    assert review["interfacesPassed"] and review["assemblyPassed"] is (decision == "accept")
+    assert [row["id"] for row in review["parts"]] == ["gate", "wall"]
+    assert all(row["passed"] and row["angles"] == list(part_views.VIEWS) for row in review["parts"])
+    assert "qualityTarget" not in result and "deliverySpec" not in result
+    assert bool(store.list_assets()) is (decision == "accept")
+    with store.open_asset_path(result["assetId"]) as path:
+        assert Path(path).read_bytes() == model.read_bytes()
+
+
+@pytest.mark.parametrize("decision", ["accept", "skipped"])
+def test_a_model_requested_by_an_effect_stays_private_and_requires_the_same_reviewed_file(
+        runtime, store, concept, tmp_path, monkeypatch, decision):
+    """Exercise the actual VFX fan-out, model prepare, review, archive and handover inside a small test workflow."""
+    from core_daemon.references import clean_image
+    from core_daemon.workflow.types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
+    from core_daemon.workflow.vfx_steps.state import VfxState
+    from core_daemon.workflow.vfx_steps.steps import wait_components
+
+    model, sha, seen = _reviewed_definition(concept, tmp_path, monkeypatch, decision)
+    other = tmp_path / "reference.png"
+    Image.new("RGB", (100, 100), (80, 10, 100)).save(other)
+    pictures = [{"path": str(clean_image(store, p)), "seconds": None, "at": t}
+                for t, p in enumerate([Path(concept), other])]
+    component = {"id": "prop", "goal": "study", "workflow": ID, "after": [], "concept": "image1",
+                 "references": ["image1", "image2"]}
+    data = {"prompt": "scene", "pictures": pictures, "components": {},
+            "assembly": {"category": "effect", "design": {"color": "#FFFFFF"}, "components": [component]}}
+    own = "model.test_owner"
+    registry.register(WorkflowDefinition(
+        id=own, domain="model_test_owner", label="VFX", stages=(StageSpec("s", "Make"),),
+        graphs={"main": GraphSpec("main", VfxState, "make", [NodeSpec("make", "Make", "s", fn=wait_components)])},
+        digest=lambda state: state["components"]["prop"]))
+    try:
+        rid = runtime.start(own, data, policy={"mode": "auto"})["run_id"]
+        wait_for(lambda: runtime.records.run(rid)["status"] in ("completed", "failed", "waiting_human"), 60)
+        final = runtime.records.run(rid)
+        children = runtime.records.children(rid)
+        assert len(children) == 1, final.get("error")
+        child = children[0]
+        assert child["status"] == "completed", child.get("error")
+        assert child["workflow_id"] == ID and child["input"]["masterOnly"] is True
+        assert child["input"]["conceptPath"] == pictures[0]["path"]
+        assert [row["path"] for row in child["input"]["pictures"]] == [pictures[1]["path"]]
+        assert seen == ["whole"] and not store.list_assets()
+        if decision != "accept":
+            assert final["status"] == "failed" and "未通过四视图和整机复核" in str(final["error"])
+            return
+        assert final["status"] == "completed", final.get("error")
+        received = final["output"]["digest"]
+        assert received["reviewedSha256"] == sha and received["model"]["triangles"] == 24
+        assert received["model"]["assetId"] == child["final_asset_id"] == "glb-" + sha
+        with store.open_asset_path(received["model"]["assetId"]) as path:
+            assert Path(path).read_bytes() == model.read_bytes()
+    finally:
+        registry.unregister(own)
+
+
+def test_changed_master_or_review_files_are_not_published(store, tmp_path):
+    model = chest(tmp_path / "accepted.glb")
+    image = tmp_path / "front.png"
+    image.write_bytes(fake_sheet_png([1., 1., 1.]))
+    state = {"order": ["sole"], "masterOnly": True, "assetType": "rigid_assembly", "passed": True,
+             "built": {"sole": {"sha256": plan._file_sha(model)}}, "interfaces": {"ok": True},
+             "assembly": {"glbPath": str(model)}, "renders": {name: str(image) for name in assemble.ANGLES}}
+    bound = assemble._review_inputs(state)
+    state["assembly"]["reviewInputs"] = bound
+    state["verdict"] = {"accept": True, "reviewInputs": bound}
+    with run_context(store):
+        for change in ({"renders": {}}, {"interfaces": {"ok": False}}, {"verdict": {"accept": True}}):
+            with pytest.raises(Problem, match="复核图已改变或不完整"):
+                deliver_steps.arc({**state, **change})
+        image.write_bytes(b"replaced")
+        with pytest.raises(Problem, match="复核图已改变或不完整"):
+            deliver_steps.arc(state)
+        image.write_bytes(fake_sheet_png([1., 1., 1.]))
+        chest(model, extra=True)
+        with pytest.raises(Problem, match="复核图已改变或不完整"):
+            deliver_steps.arc(state)
+    assert not store.list_assets()
+
+
+def test_retry_of_failed_blueprint_redraws_once_with_its_findings_and_rechecks_old_sibling(runtime, concept):
+    definition = _fake_definition(concept)
+    graph = definition.graphs["sheet"]
+    draws, checks = [], []
+    draw = next(n.fn for n in graph.nodes if n.id == "draw")
+
+    def record(state):
+        cid = state["component"]["id"]
+        before = state.get("sheet") or {}
+        draws.append((cid, before.get("feedback"), gates.retrying()))
+        return {**draw(state), "round": 1 + state.get("round", 0)}
+
+    def inspect(state):
+        cid = state["component"]["id"]
+        checks.append((cid, gates.retrying()))
+        reject = cid == "gate" and state["round"] <= 2
+        return {"sheet": {**state["sheet"], "verdict": {
+            **sheet_observations(state["component"]), "accept": not reject, "issues": ["missing geometry"] if reject else []}}}
+
+    def output(state):
+        result = sheets.sheet_output(state)
+        if state["component"]["id"] == "wall" and sum(k == "wall" for k, _ in checks) == 1:
+            result["sheet"] = {**result["sheet"], "verdict": {"accept": True}}
+        return result
+
+    jobs = {"draw": record, "blueprint": inspect}
+    revised = dataclasses.replace(graph, nodes=tuple(dataclasses.replace(n, fn=jobs[n.id]) if n.id in jobs else n
+                                                    for n in graph.nodes), output=output)
+    registry.register(dataclasses.replace(definition, graphs={**definition.graphs, "sheet": revised}))
+    rid = runtime.start(ID, {"conceptPath": concept, **RIGID}, policy={"mode": "auto", "maxRework": 0})["run_id"]
+    _until(runtime, rid, "failed")
+    gate = next(c for c in runtime.records.children(rid) if c["child_key"] == "gate")
+    assert "missing geometry" in gate["error"]
+    assert sorted(draws) == [("gate", None, False), ("wall", None, False)]
+    runtime.recover(rid)
+    _until(runtime, rid, "failed")
+    assert draws[-1] == ("gate", "missing geometry", False) and len(draws) == 3
+    runtime.recover(gate["run_id"])
+    wait_for(lambda: runtime.records.run(rid)["status"] in ("completed", "failed"), 60)
+    final = runtime.records.run(rid)
+    assert final["status"] == "completed", final.get("error")
+    assert draws[-1] == ("gate", "missing geometry", False) and len(draws) == 4
+    assert sorted(checks) == [("gate", False)] * 3 + [("wall", False)] * 2
+
+
+def test_drawings_resolve_a_box_projection_without_waiting_for_it_to_pass(runtime, store, tmp_path, monkeypatch):
+    with run_context(store) as ctx:
+        layout, drawing = aperture_state(tmp_path, monkeypatch, ctx)
+    seen = []
+
+    def draw(given):
+        seen.append("drawing")
+        sheet = {"componentId": "shape", "path": str(drawing), "sha256": plan._file_sha(drawing),
+                 "binding": sheets.binding(given["component"], sheets._source(given)), "attempts": 1}
+        return {"sheet": sheet, "round": 1}
+
+    def contract(state):
+        seen.append("contract")
+        assert state["blockout"]["passed"] and state["blockout"]["hull"]["iou"] > .96
+        return {}
+
+    registry.register(_fake_definition(layout["conceptPath"], split=lambda s: layout, blockout=None, draw=draw,
+                                       contract=contract, sheetcheck=None))
+    run_id = runtime.start(ID, {"conceptPath": layout["conceptPath"], **RIGID}, policy={"mode": "auto"})["run_id"]
+    wait_for(lambda: runtime.records.run(run_id)["status"] in ("completed", "failed", "waiting_user"), 60)
+    final = runtime.records.run(run_id)
+    assert final["status"] == "completed", (final.get("error"), seen)
+    assert seen == ["drawing", "contract"]
+    assert [item["graph"] for item in runtime.records.children(run_id)].count("sheet") == 1
+
+
+@pytest.mark.parametrize("modular", [False, True])
+def test_live_progress_only_counts_chosen_branch(runtime, offline, concept, modular):
     split = next(n for n in offline.graphs["main"].nodes if n.id == "split")
     chosen = {"modulePlan": {"titles": {"frame": "frame"}}} if modular else {}
     registry.register(_with_main(offline, split=dataclasses.replace(
         split, fn=lambda state: {**split.fn(state), **chosen}, review=_approve_request("Inspect route"))))
-    run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "forceFourViews": force},
+    run_id = runtime.start(ID, {"conceptPath": concept, **RIGID},
                            policy={"mode": "custom", "stops": {"split": True}})["run_id"]
     _until(runtime, run_id, "waiting_human")
     nodes = runtime.detail(run_id)["nodes"]
     status = {n["id"]: n["status"] for n in nodes}
     assert status["module_shape"] == ("pending" if modular else "skipped")
     assert status["shape"] == ("skipped" if modular else "pending")
-    assert status["draw"] == ("skipped" if modular and not force else "pending")
+    assert status["draw"] == status["compare_views"] == "pending"
     if modular:
-        assert len([n for n in nodes if n["stage"] == "high" and n["status"] != "skipped"]) == 5
+        assert len([n for n in nodes if n["stage"] == "high" and n["status"] != "skipped"]) == 6
 
 
 def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime, offline, concept, monkeypatch):
@@ -367,7 +819,7 @@ def test_a_person_sees_what_was_taken_over_and_every_part_gets_it(runtime, store
     moments = len(taken["pictures"]) - 1
     assert any(f"1 张参考图、{moments} 个视频画面" in str(row) for row in runtime.records.events(run_id))
     children = runtime.records.children(run_id)
-    assert {child["graph"] for child in children} == {"sheet", "build"}
+    assert {child["graph"] for child in children} == {"sheet", "build", "views"}
     assert all(child["input"]["pictures"] == taken["pictures"] for child in children)
 
 
@@ -401,8 +853,18 @@ def test_a_drawing_that_fails_stops_the_run_and_the_retry_draws_that_one_only(fl
     assert sheets_["gate"]["status"] == "completed" and not _parts(runtime, rid, "build")
     assert sorted(drawn) == ["Gate", "Wall"]
     refuse.clear()
+    retries = []
+
+    def choose(_ctx, prompt, check, **kwargs):
+        assert "no previous sheet" in prompt and "previousFailure" in prompt and "quota used up" in prompt
+        assert "Wall" in prompt and "Gate" not in prompt
+        retries.append(prompt)
+        return answered(check({"drawingMethod": "picture"}))
+
+    monkeypatch.setattr(sheets.ai, "ask", choose)
     runtime.recover(rid)
     _until(runtime, rid, "completed")
+    assert len(retries) == 1
     assert sorted(drawn) == ["Gate", "Wall", "Wall"]
 
 
@@ -439,6 +901,21 @@ def test_nobody_to_draw_stops_the_run_before_the_first_sheet(flow, monkeypatch):
     stopped = runtime.records.run(rid)
     assert "2 个零件" in stopped["error"] and "AI 渠道" in stopped["error"]
     assert runtime.records.children(rid) == [] and runtime.records.doubts(rid) == []
+    choices = []
+
+    def project(_ctx, prompt, check, **kwargs):
+        if "Choose the drawing method" in prompt:
+            assert "No image generator is available" in prompt
+            choices.append(prompt)
+            return answered(check({"drawingMethod": "projection"}))
+        return answered(check({"solids": [["box", "body", 0, 0, 0, 100, 100, 100, {"bevel": 5}]],
+                               "palette": {"body": ["a57b40", .5, .8]}}))
+
+    monkeypatch.setattr(sheets.ai, "ask", project)
+    monkeypatch.setattr(sheets.ai, "draw", lambda *a, **k: pytest.fail("no generator is available"))
+    runtime.recover(rid)
+    _until(runtime, rid, "completed")
+    assert len(choices) == 2
 
 
 def test_a_part_that_is_not_built_stops_the_run_and_the_retry_builds_only_that_one(flow):
@@ -518,7 +995,8 @@ def test_a_question_that_was_answered_with_stop_is_asked_again_by_the_retry(flow
 
 
 def planned(pid: str, form: str, **more) -> dict:
-    return {"id": pid, "label": pid.title(), "description": f"the {pid}", "details": ["one visible feature"], "formType": form,
+    return {"id": pid, "label": pid.title(), "description": f"the {pid}", "details": ["one visible feature"],
+            "formType": form, "drawingMethod": "picture",
             "placements": [{"id": f"{pid}_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}], **more}
 
 
@@ -556,7 +1034,7 @@ class Crew:
         self.parts = parts
         real = dict.fromkeys(("split", "choose", "ready", "picture", "website"))
         registry.register(_fake_definition(self.concept, **real, partreview=lambda s: {
-            "review": {"accept": True}, "best": {"glbPath": "part.glb", "backend": s["backend"]}}))
+            "review": {"accept": True}, "best": {"glbPath": str(self.glb), "sha256": plan._file_sha(self.glb), "backend": s["backend"]}}))
         self.sites.script = [lambda visit: visit.make(self.glb)]
         return self.runtime.start(ID, {"conceptPath": self.concept, **RIGID},
                                   policy={"mode": mode, "stops": dict.fromkeys(stops, True)})["run_id"]
@@ -671,6 +1149,7 @@ def test_a_drawing_that_was_cut_off_is_drawn_when_the_run_goes_on(flow, monkeypa
     _until(runtime, rid, "failed")
     assert sorted(drawn) == ["Gate", "Wall"]
     assert "no answer" in _parts(runtime, rid, "sheet")["wall"]["error"]
+    monkeypatch.setattr(sheets.ai, "ask", lambda _ctx, prompt, check, **kwargs: answered(check({"drawingMethod": "picture"})))
     runtime.recover(rid)
     _until(runtime, rid, "completed")
     assert sorted(drawn) == ["Gate", "Wall", "Wall"]

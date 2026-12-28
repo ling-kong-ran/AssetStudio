@@ -79,6 +79,8 @@ def nearer(ctx: Any, versions: Sequence[Sequence[Picture]], *, reference: Sequen
     {"nearer": 0 or 1, the place in `versions`, or None when it is undecided: the two answers differ or say that there is no difference,
     "why", "worse": what the one that lost does better, or None, "compared": {name in ORDER: {"nearer" as above, "seen"}}, "answers"}.
     A question that gets no answer is an error."""
+    if len(versions) != 2 or not versions[0] or [(p.series, p.label) for p in versions[0]] != [(p.series, p.label) for p in versions[1]]:
+        raise SpecError("versions", "请提供两版在同一组时刻的画面")
     orders = [(1, 0), (0, 1)] if turned else [(0, 1), (1, 0)]
     with ThreadPoolExecutor(2, thread_name_prefix="vfx-judge") as pool:
         running = [pool.submit(procs.carried(_asked), ctx, request, reference, versions, order) for order in orders]

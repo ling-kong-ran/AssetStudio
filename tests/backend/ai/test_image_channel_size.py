@@ -23,7 +23,7 @@ from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.pictures import warn
 
-from _workflow_model3d_helpers import fake_sheet_png
+from _workflow_model3d_helpers import answered, fake_sheet_png
 from image_channel import drawn, one, step
 from test_workflow_model3d_graph import _parts, _until, concept, flow, offline, runtime  # noqa: F401  (fixtures, from concept on)
 
@@ -137,7 +137,7 @@ def test_a_size_the_provider_refuses_is_asked_for_once_and_the_retry_uses_the_ne
         assert made.size == (1024, 1024)
 
 
-def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size(flow, store, provider):
+def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size(flow, store, provider, monkeypatch):
     provider.refuses = ("2048x2048",)
     provider.makes = lambda side, _: base64.b64encode(fake_sheet_png([1, 1, 1], n=side)).decode()  # four views, one in each quarter
     channel(store)
@@ -150,6 +150,12 @@ def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size
         assert all(text in part["error"] for text in ("2048 × 2048", "AI 模型与密钥", "size is not supported by this model"))
     assert provider.sizes == ["2048x2048"] * 2, "one request for each of the two sheets"
     channels.configure_ai_provider(store, "own", image_size="1024x1024")
+    # Recovery asks the designer which drawing method to use. Keep the image channel for this test.
+    def choose_again(ctx, question, check, **options):
+        assert "drawingMethod" in question and "2048" in question
+        return answered(check({"drawingMethod": "picture"}))
+
+    monkeypatch.setattr(ai, "ask", choose_again)
     runtime.recover(rid)
     _until(runtime, rid, "completed")
     assert provider.sizes == ["2048x2048"] * 2 + ["1024x1024"] * 2

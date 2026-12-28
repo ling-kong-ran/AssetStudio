@@ -162,3 +162,4 @@ def test_antigravity_step_updates_are_read() -> None:
         "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "write_file", "duration_seconds": 1.2, "tool_info": {"name": "write_file", "parameters": {"Path": "/tmp/build.py"}}},
     }))
     assert su_tool and su_tool[0]["kind"] == "tool" and su_tool[0]["ok"] is True and "build.py" in su_tool[0]["text"]
+    assert su_tool[0]["seconds"] == 1.2

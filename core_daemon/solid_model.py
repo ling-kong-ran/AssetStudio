@@ -16,7 +16,7 @@ import numpy as np
 
 from .const import const
 
-CONSTRUCTION_VERSION = 12
+CONSTRUCTION_VERSION = 17
 KINDS = ("box", "cylinder", "tube", "loft", "rod", "prism", "sweep")
 OPTIONS = {
     "axis",
@@ -24,6 +24,7 @@ OPTIONS = {
     "cut",
     "n",
     "rings",
+    "sections",
     "interpolate",
     "endOutline",
     "outline",
@@ -50,6 +51,7 @@ OPTIONS = {
     "scatter",
     "bendRadius",
     "up",
+    "weldGroup",
 }
 
 
@@ -311,9 +313,12 @@ def _convex_cap(ring, start, centre):
     return start + fans[strength.argmax()], False
 
 
+SMOOTH_SIDES = 12  # Last regular sample count before switching to broad facets.
+
+
 def _side_count(n, simplify):
     if simplify:
-        n = min(n, (max(12, 4 * int(n * 0.8 / 4)), 8, 6, 4)[simplify - 1])
+        n = min(n, (max(SMOOTH_SIDES, 4 * int(n * 0.8 / 4)), 8, 6, 4)[simplify - 1])
     return n + n % 2
 
 
@@ -463,10 +468,15 @@ def _wall_finishes(opt, rings, source_heights, i, name):
         slot = opt["bands"][int(np.searchsorted(source_heights[1:-1], mid))]
         if slot:
             return [slot] * len(rings[i])
-    if "facets" not in opt:
-        return [name] * len(rings[i])
-    sectors = opt["facets"]
     section = rings[i][:, :2] + rings[i + 1][:, :2]
+    return _facet_finishes(opt, section, name)
+
+
+def _facet_finishes(opt, section, name):
+    """Select sectors by the outward normal of the undeformed contour."""
+    if "facets" not in opt:
+        return [name] * len(section)
+    sectors = opt["facets"]
     dx, dy = (np.roll(section, -1, 0) - section).T
     angles = np.arctan2(-dx, dy)
     indices = np.floor(angles * (len(sectors) / (2 * math.pi)) + 0.50000001).astype(int)
@@ -598,13 +608,22 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
     unknown = set(opt) - OPTIONS
     if unknown:
         raise ValueError(f"unknown parameters: {sorted(unknown)}")
+    if "weldGroup" in opt:
+        if construction_version < 14 or type(opt["weldGroup"]) is not int or opt["weldGroup"] < 0:
+            raise ValueError("weldGroup requires a non-negative integer and construction version 14 or later")
+        # Applies across complete operations, including explicitly requested copies, after all fit transforms.
+        opt = {k: v for k, v in opt.items() if k != "weldGroup"}
     if {"bendRadius", "up"}.intersection(opt) and (kind != "sweep" or construction_version < 12):
         raise ValueError("bendRadius and up require a sweep with construction version 12 or later")
+    if "sections" in opt and (kind != "sweep" or construction_version < 13):
+        raise ValueError("sections require a sweep with construction version 13 or later")
+    if kind == "sweep" and "interpolate" in opt and "sections" not in opt:
+        raise ValueError("sweep interpolation requires sections")
     if construction_version < 12 and isinstance(opt.get("inset"), list) and any(
         isinstance(step, list) and len(step) == 6 for step in opt["inset"]
     ):
         raise ValueError("offset insets require construction version 12 or later")
-    if {"interpolate", "endOutline"}.intersection(opt) and (
+    if ("endOutline" in opt or ("interpolate" in opt and kind != "sweep")) and (
         construction_version < 10 or kind != "loft" or "rings" not in opt
     ):
         raise ValueError("section interpolation requires a loft with rings and construction version 10 or later")
@@ -612,10 +631,14 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
     for key in ("bands", "facets"):
         if key not in opt:
             continue
-        if kind in ("sweep", "rod") or not isinstance(opt[key], list):
+        if kind == "sweep" and construction_version < 13:
+            raise ValueError(f"sweep {key} requires construction version 13 or later")
+        if kind == "rod" or not isinstance(opt[key], list):
             raise ValueError(f"{key} needs a list of finishes on a sectioned solid")
-        if key == "bands" and (not isinstance(opt.get("rings"), list) or len(opt[key]) != len(opt["rings"]) - 1):
-            raise ValueError("bands needs one finish or null per gap between source rings")
+        if key == "bands":
+            source = "sections" if kind == "sweep" else "rings"
+            if not isinstance(opt.get(source), list) or len(opt[key]) != len(opt[source]) - 1:
+                raise ValueError(f"bands needs one finish or null per gap between source {source}")
         if key == "facets" and len(opt[key]) not in (4, 8):
             raise ValueError("facets needs four or eight finish keys or nulls around the section")
         slots.extend(x for x in opt[key] if x is not None)
@@ -627,10 +650,9 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
     detail = _int(opt.get("detail", 0), 0, 3, "detail")
     walls = ()
     if kind == "sweep":
-        points, faces, charts, sides, bands = solid_ops.sweep(
-            args, size, opt, idx, high_poly, simplify, close_loops=construction_version >= 8
+        points, faces, charts, sides, names = solid_ops.sweep(
+            args, size, opt, finish, high_poly, simplify, close_loops=construction_version >= 8
         )
-        names = (finish,) * bands + (opt.get("cap", finish),) * (len(faces) - bands)
         basis = np.eye(3)
         centre = (points.min(0) + points.max(0)) * 0.5
         points -= centre
@@ -674,7 +696,7 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
         walls = ()
         points -= centre
         basis = np.eye(3)
-    smooth = opt.get("smooth", (curved and sides >= 12) or "bendRadius" in opt
+    smooth = opt.get("smooth", (curved and sides >= SMOOTH_SIDES) or "bendRadius" in opt
                      or (high_poly and bool(bevelled or "corners" in opt)))
     if type(smooth) is not bool:
         raise ValueError("smooth must be a boolean")
@@ -704,13 +726,46 @@ def _rescale_charts(q, charts):
     return charts * np.stack([np.linalg.norm(du, axis=1), np.linalg.norm(dv, axis=1)], axis=1)[:, None]
 
 
+class _Folded(ValueError):
+    """A quad's diagonal does not give two consistently oriented triangles."""
+
+
+def face_normals(q):
+    """Area normals on the same diagonal used by the GLB exporter."""
+    diagonal = q[..., 2, :] - q[..., 0, :]
+    return np.cross(q[..., 1, :] - q[..., 0, :], diagonal), np.cross(diagonal, q[..., 3, :] - q[..., 0, :])
+
+
+_MIN_DOUBLE_AREA = 2.1e-12
+
+
+def enough_area(a, b):
+    return (np.linalg.norm(a, axis=-1) >= _MIN_DOUBLE_AREA) & (np.linalg.norm(b, axis=-1) >= _MIN_DOUBLE_AREA)
+
+
 def _validate(q):
-    a = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
-    b = np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 0])
-    if not np.isfinite(q).all() or np.any(np.einsum("ij,ij->i", a, b) <= 0):
-        raise ValueError("folded or zero area quad")
-    if min(np.linalg.norm(a, axis=1).min(), np.linalg.norm(b, axis=1).min()) < 2.1e-12:
-        raise ValueError("undersized feature")
+    if not np.isfinite(q).all():
+        raise _Folded("non-finite quad coordinates")
+    a, b = face_normals(q)
+    folded = np.einsum("ij,ij->i", a, b) <= 0
+    small = ~enough_area(a, b)
+    if not (folded.any() or small.any()):
+        return
+    # Report a real location on the evaluated shell. The failing face may only
+    # exist after an intersection, fitting to the part, and GLB quantization.
+    failed = np.flatnonzero(folded | small)
+    areas = np.minimum(np.linalg.norm(a[failed], axis=1), np.linalg.norm(b[failed], axis=1)) / 2
+    i = int(np.argmin(areas))
+    face = q[failed[i]]
+    xyz = ", ".join(f"{v:.8g}" for v in face.mean(axis=0))
+    edge = np.linalg.norm(face - np.roll(face, 1, axis=0), axis=1).min()
+    reason = (f"{len(failed)} invalid quads ({folded.sum()} folded/zero, {small.sum()} below area threshold); "
+              f"face {failed[i]} near [{xyz}] m has shortest edge {edge:.5g} m and smaller triangle "
+              f"area {areas[i]:.5g} m^2. Each triangle needs at least {_MIN_DOUBLE_AREA / 2:g} m^2 "
+              "and both must face the same side for export")
+    if folded.any():
+        raise _Folded(f"folded or zero area quad: {reason}")
+    raise ValueError(f"undersized feature: {reason}")
 
 
 def _swept_chain(path, rods, radius, *, closed=False):
@@ -952,8 +1007,25 @@ def construct(
         p = ((s.points - (low + high) / 2) * scale + centre).astype(np.float32).astype(float)
         q = p[s.faces]
         try:
-            _validate(q)
+            try:
+                _validate(q)
+            except _Folded:
+                op = operations[s.source]
+                if (construction_version < 13 or op[0] != "sweep" or not isinstance(op[-1], dict)
+                        or "sections" not in op[-1] or not np.isfinite(q).all()):
+                    raise
+                from .solid_ops import refine_sweep
+
+                # Fitting a whole prototype may make a single wall very
+                # wide compared with its twist per metre. Subdivide across
+                # that wall only if its continuous surface is still regular.
+                faces -= len(s.faces)
+                s = refine_sweep(s, p, np.array_equal(op[2][0], op[2][-1]), faces)
+                faces += len(s.faces)
+                p, q = s.points, s.points[s.faces]
+                _validate(q)
             charts = _rescale_charts(q, s.charts)
+            proposals = [] if construction_version >= 17 else None
             if construction_version >= 8 and not s.bands and (s.joined or operations[s.source][0] == "sweep"):
                 from .strip_uv import develop_mitres
 
@@ -961,18 +1033,31 @@ def construct(
             elif construction_version >= 2 and s.bands:
                 from .strip_uv import develop
 
-                charts = develop(p, s.faces, charts, s.sides, s.bands)
+                charts = develop(p, s.faces, charts, s.sides, s.bands, proposals=proposals)
             elif construction_version >= 3 and len(s.faces) % 3 == 0:
                 from .solid_surfaces import stitch_metric
 
                 # Include the measured charts in the cached geometry and in
                 # the archive digest. Versions 1 and 2 keep their original UVs.
-                charts = stitch_metric(replace(s, points=p, charts=charts), develop_curves=True)
+                charts = stitch_metric(replace(s, points=p, charts=charts), develop_curves=True,
+                                       develop_radial=construction_version >= 16)
             if construction_version >= 7:
                 from .solid_surfaces import stitch_patches
 
                 charts = stitch_patches(replace(s, points=p, charts=charts), metric_only=construction_version >= 10)
+            if construction_version >= 16 and not s.bands:
+                from .strip_uv import join_sections
+
+                charts = join_sections(p, s.faces, charts, s.sides)
+            if proposals:
+                from .strip_uv import apply_strips
+
+                charts = apply_strips(p, s.faces, charts, proposals)
         except ValueError as exc:
             raise ValueError(f"solids[{s.source}]: {exc}") from exc
         out.append(replace(s, points=p, charts=charts, frame=frame))
+    if construction_version >= 14:
+        from .solid_ops import weld_groups
+
+        out = weld_groups(operations, out)
     return out

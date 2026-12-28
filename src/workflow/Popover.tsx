@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /** The open panels, the innermost last: one can be opened from within another. */
 const opened: HTMLElement[] = [];
+
+/** Opening a panel from a modal keeps that panel in the modal's own stacking context. */
+export const PopoverHost = createContext<HTMLElement | null>(null);
 
 /**
  * A small panel at the control that opened it: below it, or above where there is no room below. It has the focus while it
@@ -11,6 +14,7 @@ const opened: HTMLElement[] = [];
  * closes the innermost.
  */
 export function Popover({ anchor, onClose, children, label, wide, keep }: { anchor: DOMRect; onClose: () => void; children: ReactNode; label: string; wide?: boolean; keep: string }) {
+  const host = useContext(PopoverHost);
   const ref = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 6 });
@@ -54,5 +58,6 @@ export function Popover({ anchor, onClose, children, label, wide, keep }: { anch
     document.addEventListener("mousedown", down);
     return () => { window.removeEventListener("keydown", key, true); document.removeEventListener("mousedown", down); };
   }, [onClose, keep]);
-  return createPortal(<div className="dr"><div ref={ref} className="wf-pop" role="dialog" tabIndex={-1} aria-label={label} style={pos} onMouseDownCapture={() => { inside.current = true; }}>{children}</div></div>, document.body);
+  const panel = <div ref={ref} className="wf-pop" role="dialog" tabIndex={-1} aria-label={label} style={pos} onMouseDownCapture={() => { inside.current = true; }}>{children}</div>;
+  return host ? createPortal(panel, host) : createPortal(<div className="dr">{panel}</div>, document.body);
 }

@@ -1,18 +1,19 @@
 """Pages of this app in a browser without a window: the scripts they run, and a browser that stays warm between calls.
 
-No service listens on a port, and a page has no network: every file it asks for is answered from memory.
+No service listens on a port, and a page has no network: every file it asks for is served by the daemon.
 """
 
 from __future__ import annotations
 
 import os
 import queue
+import re
 import shutil
 import sys
 import threading
 import time
 from concurrent.futures import Future, wait
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from contextvars import copy_context
 from pathlib import Path
 from typing import Any, Callable
@@ -36,6 +37,7 @@ PAGES = {
     "vfx": ("review.js", ("src/coreApi.ts", "src/gltfNames.ts", "src/scene/lens.ts", "src/scene/picture/*.*", "src/vfx/*.ts", "src/vfxSim/**/*.*")),
     "scene": ("scene.js", ("src/coreApi.ts", "src/gltfNames.ts", "src/scene/lens.ts", "src/scene/picture/*.*", "src/uivector/*.ts", "src/uivector/*.tsx", "src/vfx/*.ts")),
     "ui": ("page.js", ("src/uivector/*.ts", "src/uivector/*.tsx")),
+    "model": ("inspect.js", ("src/model/inspectPage.ts", "src/model/lighting.ts", "src/stageTokens.ts", "src/i18n.ts")),
 }
 
 
@@ -48,7 +50,7 @@ def script(page: str) -> Path:
             raise Problem(500, tr("缺少画面渲染组件"), code="RENDER_MISSING")
         return path
     target = ROOT / f".cache/{page}-render" / name
-    newest = max(place.stat().st_mtime_ns for place in [BUILDER, *(place for pattern in sources for place in ROOT.glob(pattern))])
+    newest = max(place.stat().st_mtime_ns for place in [BUILDER, ROOT / "src/headlessBytes.ts", *(place for pattern in sources for place in ROOT.glob(pattern))])
     if not target.is_file() or newest > target.stat().st_mtime_ns:
         node = shutil.which("node")
         if not node:
@@ -61,10 +63,41 @@ def script(page: str) -> Path:
     return target
 
 
-def which() -> dict[str, Any]:
-    """A browser named by the user, else the Edge or Chrome of this computer."""
-    own = os.environ.get("ASSET_STUDIO_BROWSER")
-    return {"executable_path": own} if own else {"channel": installed_browser.find()[0]}
+def which(driver=None) -> dict[str, Any]:
+    """Always pin the executable. No default channel or system browser fallback."""
+    return {"executable_path": str(installed_browser.chromium(driver))}
+
+
+def serve_bytes(route, source: Path | bytes, content_type: str):
+    """Only serve a source already chosen by the caller. A range, not the whole GLB, crosses each Playwright pipe."""
+    requested = route.request.headers.get("range")
+    try:
+        if not requested:
+            if isinstance(source, Path):
+                return route.fulfill(path=source, content_type=content_type)
+            return route.fulfill(body=source, content_type=content_type)
+        size = source.stat().st_size if isinstance(source, Path) else len(source)
+        match = re.fullmatch(r"bytes=(\d+)-(\d+)", requested, re.ASCII)
+        if not match:
+            return route.fulfill(status=416, headers={"Content-Range": f"bytes */{size}"}, body="")
+        start, end = (int(n) for n in match.groups())
+        if not size and not start:
+            return route.fulfill(body=b"", content_type=content_type)
+        stop = min(end + 1, size)
+        if start >= stop:
+            return route.fulfill(status=416, headers={"Content-Range": f"bytes */{size}"}, body="")
+        if isinstance(source, Path):
+            with source.open("rb") as stream:
+                stream.seek(start)
+                body = stream.read(stop - start)
+        else:
+            body = source[start:stop]
+        if len(body) != stop - start:
+            return route.fulfill(status=409, body="The source changed while being read")
+    except OSError as exc:
+        return route.fulfill(status=500, body=exc.strerror or type(exc).__name__)
+    return route.fulfill(status=206, headers={"Content-Range": f"bytes {start}-{stop - 1}/{size}"},
+                         content_type=content_type, body=body)
 
 
 def ask(page, code: str, argument):
@@ -158,7 +191,7 @@ class _Worker(threading.Thread):
         self._go_on()
         # Drawing in software needs no display, and one that is named but gone (a closed X session) breaks it.
         calm = dict(args=SOFTWARE, env={k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")})
-        self.browser = self.driver.chromium.launch(**which(), timeout=40000, **self.owner.launching, **(calm if self.owner.software else {}))
+        self.browser = self.driver.chromium.launch(**which(self.driver), timeout=40000, **self.owner.launching, **(calm if self.owner.software else {}))
         self.process = _started(_pid(self.browser))
         self._go_on()
 
@@ -286,6 +319,60 @@ class Browser:
         if ending is not None or worker.died:
             raise Crashed(tr("浏览器意外退出")) from failed
         raise failed
+
+
+@contextmanager
+def viewport(browser: Browser, page_name: str, answer, start: str, opening, check_cancelled, *, code: str, missing: str):
+    """Hold one turn across all shots. The page and its resources stay on their owning browser thread."""
+    try:
+        from playwright.sync_api import Error as BrowserError
+    except ImportError as exc:
+        raise Problem(503, missing, code=code + "_MISSING") from exc
+
+    acquired = False
+    try:
+        with procs.span("renderQueue"):
+            while not acquired:
+                check_cancelled()
+                acquired = browser.turn.acquire(timeout=0.5)
+        check_cancelled()
+        built = script(page_name)
+
+        def connect():
+            page = browser.page(answer, built)
+            try:
+                ask(page, f"async i=>{{window.view=await {start}(i)}}", opening)
+            except BrowserError as exc:
+                if "WebGL" not in str(exc) or browser.software:
+                    raise
+                browser.software = True
+                browser.close()
+                return connect()
+            return page
+
+        def close():
+            with suppress(Exception):
+                page.evaluate("()=>window.view.dispose()")
+            page.context.close()
+
+        with procs.span("render"):
+            page = browser.call(connect)
+
+            def run(operation):
+                check_cancelled()
+                return browser.call(lambda: operation(page), page=page)
+
+            try:
+                yield run
+            finally:
+                with suppress(Exception):
+                    browser.call(close, page=page)
+    except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
+        reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        raise problem(exc, 503, tr("画面没有渲染出来：{reason}", reason=reason), code) from exc
+    finally:
+        if acquired:
+            browser.turn.release()
 
 
 def _started(pid: int) -> tuple[int, float]:

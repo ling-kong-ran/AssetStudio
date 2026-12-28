@@ -1,18 +1,19 @@
 """Clips put one after another, restyled, resampled and written out for an engine, as functions and over HTTP."""
 from __future__ import annotations
 
+import copy
 
 import numpy as np
 import pytest
 from engine_clips import STANDARD, engine_clip
 from fastapi.testclient import TestClient
-from motion_fixtures import asset_of, stamps, track
+from motion_fixtures import asset_of, job_of, stamps, track
 from places import ROOT
 
 from core_daemon import motion_edit, motion_export, motion_library
 from core_daemon.api import create_app
 from core_daemon.editors import discover_editor
-from core_daemon.store import Store, inspect_glb
+from core_daemon.store import Problem, Store, inspect_glb
 
 TOKEN = "motion-export-token-0123456789abcdef"
 UAL = {"skeleton_standard": "quaternius_ual"}
@@ -55,6 +56,127 @@ def test_two_clips_become_one_that_loops_and_keeps_every_bone(tmp_path, store, w
     assert abs(arm[0] @ arm[-1]) > 0.995
 
 
+@pytest.mark.parametrize(("overlap", "speed"), [(0, 1), (1, 1), (9, 1), (20, 1), (31, 1), (5, 2), (22, 0.5)])
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_a_join_blends_speed_without_counting_the_shared_distance_twice(overlap, speed, sign):
+    a = engine_clip("x", times=[0, 1], hips=[[0, 0, 5], [sign, 0, 4]])
+    b = engine_clip("renamed", times=[0, 1], hips=[[0, 0, -2], [sign, 0, -3]])
+    made = motion_edit.sequence_motions([(a, 0, 1, 0), (b, 0, speed, overlap)], rig_specs=[{"skeleton_standard": STANDARD}] * 2)
+    values = track(motion_edit._load_glb(made), "Hips", "translation")
+    assert len(values) == 31 + round(30 / speed) + 1 - overlap
+    velocities = np.diff(values, axis=0) * 30
+    np.testing.assert_allclose(velocities[:, 0], -sign * velocities[:, 2], atol=3e-5)
+    assert np.min(-velocities[:, 2]) >= min(1, speed) - 3e-5 and np.max(-velocities[:, 2]) <= max(1, speed) + 3e-5
+    assert np.ptp(values[:, 1]) < 1e-6
+    if speed != 1:
+        assert np.all((1 - speed) * np.diff(velocities[:, 2]) >= -3e-5)
+
+
+def test_speed_and_sparse_finger_tracks_do_not_change_skeleton(store, walk):
+    rich = motion_edit._load_glb(store.asset_path(walk))
+    # A track absent in the first clip and animated in the second.
+    sparse = copy.deepcopy(rich)
+    finger = next(i for i, node in enumerate(sparse.gltf["nodes"]) if node["name"] == "index_01_l")
+    sparse.gltf["animations"][0]["channels"] = [channel for channel in sparse.gltf["animations"][0]["channels"]
+                                                 if channel["target"]["node"] != finger]
+    for sources, missing in [([sparse, rich], 0), ([rich, sparse], -1)]:
+        made = motion_edit.sequence_motions([(motion_edit._dump_glb(source), 0, 2, 5) for source in sources], rig_specs=[UAL] * 2)
+        assert made.mode == "lossless" and not made.fingers_dropped
+        doc = motion_edit._load_glb(made)
+        assert len(doc.gltf["animations"][0]["channels"]) == len(rich.gltf["animations"][0]["channels"])
+        turns = track(doc, "index_01_l", "rotation")
+        assert len(turns) == 21 + 21 - 5
+        rest = motion_edit._node_local_trs(sparse.gltf["nodes"][finger])[1]
+        assert abs(turns[missing] @ rest) == pytest.approx(1, abs=1e-6)
+        present = -1 if missing == 0 else 0
+        assert abs(turns[present] @ track(rich, "index_01_l", "rotation")[present]) == pytest.approx(1, abs=1e-6)
+
+
+def test_a_rig_parent_rotates_the_path_but_not_the_height_axis():
+    doc = motion_edit._load_glb(engine_clip(times=[0, 1], hips=[[0, 0, 0], [0, 1, 0]]))
+    parent = {"name": "R", "children": [0], "rotation": [2**-0.5, 0, 0, 2**-0.5], "scale": [1, 2, 1]}
+    doc.gltf["scenes"][0]["nodes"] = [len(doc.gltf["nodes"])]
+    doc.gltf["nodes"].append(parent)
+    data = motion_edit._dump_glb(doc)
+    made = motion_edit.sequence_motions([(data, 0, 1, 12)] * 2, loop_blend_frames=19, rig_specs=[{"skeleton_standard": STANDARD}] * 2)
+    places = motion_edit.analyze_motion_clip(made, skeleton_standard=STANDARD)["trajectories"]["hips"]
+    np.testing.assert_allclose(np.diff(places, axis=0)[:, 2] * 30, 2, atol=2e-5)
+    assert np.ptp(np.array(places)[:, 1]) < 1e-6
+
+
+def test_only_the_selected_motion_is_present_and_unanimated_morphs_use_the_mesh_rest_weights():
+    doc = motion_edit._load_glb(engine_clip(times=[0, 1]))
+    anim = copy.deepcopy(doc.gltf["animations"][0])
+    doc.gltf["animations"].append(anim)
+    points = motion_edit._append_float32_accessor(doc, np.eye(3), "VEC3")
+    delta = motion_edit._append_float32_accessor(doc, np.zeros((3, 3)), "VEC3")
+    doc.gltf["meshes"] = [{"weights": [0.25, 0.75], "primitives": [
+        {"attributes": {"POSITION": points}, "targets": [{"POSITION": delta}, {"POSITION": delta}]}]}]
+    doc.gltf["nodes"][0]["mesh"] = 0
+    anim["channels"].append({"sampler": len(anim["samplers"]), "target": {"node": 0, "path": "weights"}})
+    anim["samplers"].append({"input": anim["samplers"][0]["input"],
+                             "output": motion_edit._append_float32_accessor(doc, [0, 1, 1, 0], "SCALAR")})
+    data = motion_edit._dump_glb(doc)
+    for indices in [(1, 0), (0, 1)]:
+        made = motion_edit.sequence_motions([(data, i, 2, 4) for i in indices], name="new", rig_specs=[{"skeleton_standard": STANDARD}] * 2)
+        result = motion_edit._load_glb(made)
+        assert [a["name"] for a in result.gltf["animations"]] == ["new"]
+        morphs = track(result, "Hips", "weights").reshape(-1, 2)
+        np.testing.assert_allclose(morphs.sum(axis=1), 1, atol=1e-6)
+        np.testing.assert_allclose(morphs[0], [0, 1] if indices[0] else [0.25, 0.75])
+        np.testing.assert_allclose(morphs[-1], [1, 0] if indices[1] else [0.25, 0.75])
+
+
+def test_directory_reads_all_clips_without_solving_the_rig_or_changing_bad_indices(store, client, monkeypatch):
+    doc = motion_edit._load_glb(engine_clip("renamed", times=[0, 1]))
+    anim = doc.gltf["animations"][0]
+    other = copy.deepcopy(anim)
+    for sampler in other["samplers"]:
+        sampler["input"] = motion_edit._append_float32_accessor(doc, [0, 2], "SCALAR")
+    doc.gltf["animations"] = [anim, {"name": "broken", "channels": []}, other]
+    source = store.import_bytes(motion_edit._dump_glb(doc), "a.glb", source="local", skeleton_standard=STANDARD)
+    route = "/production/motion/clips/" + source["id"]
+    with monkeypatch.context() as patch:
+        patch.setattr(motion_edit, "_SampledClip", lambda *args, **kwargs: pytest.fail("unnecessary sampling"))
+        result = client.get(route)
+    assert result.status_code == 200
+    data = result.json()
+    assert data["fps"] == 30 and len(data["clips"]) == 3
+    a, b, c = data["clips"]
+    assert a == {"name": "renamed", "duration": 1}
+    assert b["name"] == "broken" and b["error"] and "duration" not in b
+    assert c == {"name": "renamed", "duration": 2}
+    made = asset_of(client, client.post("/production/motion/sequence", json={"clips": [
+        {"assetId": source["id"], "clipIndex": 2, "speed": 0.5},
+        {"assetId": source["id"], "clipIndex": 0, "speed": 2, "blendFrames": 12}]}))
+    assert len(track(motion_edit._load_glb(store.asset_path(made["id"])), "Hips", "rotation")) == 121 + 16 - 12
+
+
+def test_a_long_overlap_is_honoured_but_impossible_overlaps_and_allocations_are_reported(store, client, walk, punch):
+    clips = [{"assetId": walk, "speed": 0.2, "blendFrames": 0}, {"assetId": punch, "speed": 0.2, "blendFrames": 97}]
+    route = "/production/motion/sequence"
+    made = asset_of(client, client.post(route, json={"clips": clips, "loopBlendFrames": 100}))
+    assert made["mode"] == "lossless" and not made["fingersDropped"] and made["warnings"] == []
+    assert len(track(motion_edit._load_glb(store.asset_path(made["id"])), "Hips", "rotation")) == 201 + 131 - 97
+    clips[1]["blendFrames"] = 132
+    job = job_of(client, client.post(route, json={"clips": clips}))
+    assert job["status"] == "failed" and "131" in job["error"] and "132" in job["error"]
+    clips[1]["speed"] = 0.000001
+    job = job_of(client, client.post(route, json={"clips": clips}))
+    assert job["status"] == "failed" and "设置" in job["error"]
+    for bad in (0, -1, True, None):
+        clips[1]["speed"] = bad
+        assert client.post(route, json={"clips": clips}).status_code == 422
+    assert {row["id"] for row in store.list_assets()} == {walk, punch, made["id"]}
+
+
+def test_a_conversion_to_the_proxy_is_visible_over_http(store, client, walk):
+    other = store.import_bytes(engine_clip(), "varied.glb", source="local", skeleton_standard=STANDARD)
+    clips = [{"assetId": walk, "speed": 1.25}, {"assetId": other["id"], "speed": 1.5}]
+    made = asset_of(client, client.post("/production/motion/sequence", json={"clips": clips}))
+    assert made["mode"] == "proxy" and made["fingersDropped"] and "17" in made["warnings"][0]
+
+
 def test_a_clip_is_restyled_and_resampled(tmp_path, store, walk):
     source = store.asset_path(walk)
 
@@ -94,6 +216,39 @@ def test_a_clip_is_restyled_and_resampled(tmp_path, store, walk):
     faster = tmp_path / "60fps.glb"
     faster.write_bytes(motion_edit.resample_motion_fps(source, target_fps=60.0))
     assert np.allclose(np.diff(seconds(faster)), 1 / 60, atol=1e-4) and seconds(faster)[-1] == pytest.approx(seconds(source)[-1])
+
+
+@pytest.mark.parametrize("pitch", [89.78, 90, 90.03, -89.98, -90, -90.2])
+def test_bvh_round_trip_keeps_both_other_axes_near_vertical_pitch(pitch):
+    def rotation(z, x, y):
+        axes = np.eye(3)
+        spin = np.deg2rad([x, y, z]) / 2
+        turns = [np.r_[axis * np.sin(a), np.cos(a)] for axis, a in zip(axes, spin)]
+        return motion_edit._quat_mul(turns[2], motion_edit._quat_mul(turns[0], turns[1]))
+
+    source = rotation(126, pitch, -67)
+    again = rotation(*motion_export._quat_to_euler_zxy_deg(source))
+    np.testing.assert_allclose(motion_edit._quat_to_mat3(again), motion_edit._quat_to_mat3(source), atol=1e-9)
+
+
+@pytest.mark.parametrize("body", ["female", "model"])
+def test_preview_rebuilds_cached_body_with_current_grounding(store, client, walk, body):
+    if body == "model":
+        model = store.import_path(ROOT / "bridges" / "mannequins" / "male_mannequin.glb",
+                                  skeleton_standard="assetstudio_mannequin")["id"]
+        query = {"modelId": model}
+    else:
+        query = {"mannequin": body}
+    url = f"/production/motion/preview/{walk}"
+    preview = client.get(url, params=query)
+    assert preview.status_code == 200 and preview.content.startswith(b"glTF")
+    cache = store.root / "production" / "mannequin_cache"
+    current, = cache.glob("*.glb")
+    previous = current.with_name("v7_" + current.name.split("_", 1)[1])
+    current.unlink()
+    previous.write_bytes(b"old cache" * 200)
+    assert client.get(url, params=query).content == preview.content
+    assert current.read_bytes() == preview.content
 
 
 def test_a_bvh_has_the_bones_of_the_engine_its_frame_rate_and_the_way_walked(tmp_path, store, walk):

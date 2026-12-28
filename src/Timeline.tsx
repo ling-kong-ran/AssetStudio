@@ -76,6 +76,62 @@ interface Props {
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, Math.round(value)));
+type Playback = Pick<Props, "frame" | "length" | "loop" | "playing" | "seek" | "togglePlay" | "toggleLoop"> & { end: number };
+
+export function PlaybackControls({ frame, length, loop, playing, seek, togglePlay, toggleLoop, end }: Playback) {
+  const t = useT();
+  return (
+    <div className="transport">
+      <button
+        title={t("跳到开头")}
+        aria-label={t("跳到开头")}
+        onClick={() => seek(0)}
+      >
+        <ChevronFirst />
+      </button>
+      <button
+        title={t("上一帧")}
+        aria-label={t("上一帧")}
+        onClick={() => seek(frame - 1)}
+      >
+        <StepBack />
+      </button>
+      <button
+        className="transport-play"
+        title={playing ? t("暂停场景") : t("播放场景")}
+        aria-label={playing ? t("暂停场景") : t("播放场景")}
+        disabled={!length}
+        onClick={togglePlay}
+      >
+        {playing ? <Pause /> : <Play />}
+      </button>
+      <button
+        title={t("下一帧")}
+        aria-label={t("下一帧")}
+        onClick={() => seek(Math.min(end, frame + 1))}
+      >
+        <StepForward />
+      </button>
+      <button
+        title={t("跳到结尾")}
+        aria-label={t("跳到结尾")}
+        onClick={() => seek(end)}
+      >
+        <ChevronLast />
+      </button>
+      <button
+        title={t("循环播放")}
+        aria-label={t("循环播放")}
+        aria-pressed={loop}
+        className={loop ? "active" : ""}
+        onClick={toggleLoop}
+      >
+        <Repeat2 />
+      </button>
+    </div>
+  );
+}
+
 const F3 = (frame: number) => String(frame).padStart(3, "0");
 
 /** Follows the pointer from a press to its release; `move` gets the way in frames. */
@@ -262,54 +318,7 @@ export default function Timeline({
             <b className="time-note-count">{notes.length}</b>
           )}
         </button>
-        <div className="transport">
-          <button
-            title={t("跳到开头")}
-            aria-label={t("跳到开头")}
-            onClick={() => seek(0)}
-          >
-            <ChevronFirst />
-          </button>
-          <button
-            title={t("上一帧")}
-            aria-label={t("上一帧")}
-            onClick={() => seek(frame - 1)}
-          >
-            <StepBack />
-          </button>
-          <button
-            className="transport-play"
-            title={playing ? t("暂停场景") : t("播放场景")}
-            aria-label={playing ? t("暂停场景") : t("播放场景")}
-            disabled={!length}
-            onClick={togglePlay}
-          >
-            {playing ? <Pause /> : <Play />}
-          </button>
-          <button
-            title={t("下一帧")}
-            aria-label={t("下一帧")}
-            onClick={() => seek(Math.min(end, frame + 1))}
-          >
-            <StepForward />
-          </button>
-          <button
-            title={t("跳到结尾")}
-            aria-label={t("跳到结尾")}
-            onClick={() => seek(end)}
-          >
-            <ChevronLast />
-          </button>
-          <button
-            title={t("循环播放")}
-            aria-label={t("循环播放")}
-            aria-pressed={loop}
-            className={loop ? "active" : ""}
-            onClick={toggleLoop}
-          >
-            <Repeat2 />
-          </button>
-        </div>
+        <PlaybackControls {...{ frame, length, loop, playing, seek, togglePlay, toggleLoop, end }} />
         <output aria-label={t("当前时间码")} className="timecode" title={info}>
           {timecode(frame)} <small>/ {t("{s} s · {n} 帧", { s: (length / FPS).toFixed(2), n: String(length) })}</small>
         </output>

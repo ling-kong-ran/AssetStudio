@@ -115,6 +115,16 @@
 .ms-root .insp .chk .v { min-width: 0; overflow-wrap: anywhere; }
 .ms-root .insp.is-strip .rail-item { width: 36px; min-height: 36px; padding: 0; }
 .ms-root .insp.is-strip .rail-item > .tooltip { left: auto; right: calc(100% + 10px); }
+.ms-export { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(258px, 100%), 1fr)); gap: var(--sp-4); max-height: 72vh; overflow: auto; }
+.ms-export > div { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding: var(--sp-5); border-radius: var(--r-plate); background: var(--bg-sunken); overflow-wrap: anywhere; }
+.ms-export small { font-size: var(--fs-sm); color: var(--text-2); }
+.ms-export .btn { justify-content: flex-start; }
+.ms-export .num { margin-left: auto; }
+.ms-export .ms-export-lod { height: auto; padding-block: var(--sp-2); }
+.ms-export-lod .num { display: grid; justify-items: end; line-height: 1.35; }
+.ms-export [role="alert"] { color: var(--danger); }
+.ms-export > .ms-export-game { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.ms-export-game .btn { margin-left: auto; }
 .sub-disc { margin: var(--sp-2) 0; }
 .sub-disc-head { display: flex; align-items: center; gap: var(--sp-3); height: var(--h-row); width: 100%; font-size: var(--fs-sm); color: var(--text-2); border-radius: var(--r-control); }
 .sub-disc-head:hover { color: var(--text-1); }

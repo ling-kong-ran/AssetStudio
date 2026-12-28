@@ -1,5 +1,5 @@
 """Ribbons held by places outside the effect: what is accepted, and that the tables put them where the places are.
-The pictures at the end need Edge or Chrome and Node."""
+The pictures at the end need Playwright Chromium and Node."""
 
 import copy
 import io

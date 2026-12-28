@@ -45,63 +45,40 @@ _MIRROR_X = np.diag([-1.0, 1.0, 1.0, 1.0])
 # ---------------------------------------------------------------------------
 
 
-@dataclass
-class _GlbDoc:
-    gltf: dict[str, Any]
-    bin_data: bytes | bytearray
-    has_bin: bool
-    extra_chunks: list[tuple[bytes, bytes]]
-
-    def append(self, payload: bytes) -> int:
-        """Add to the binary chunk, on 4 bytes, and return where it starts."""
-        if not isinstance(self.bin_data, bytearray):
-            self.bin_data = bytearray(self.bin_data)
-        padding = -len(self.bin_data) % 4
-        offset = len(self.bin_data) + padding
-        added = b"".join((bytes(padding), payload, bytes(-len(payload) % 4)))
-        try:
-            self.bin_data += added
-        except BufferError:  # an array still looks at the old data, and goes on doing so
-            self.bin_data = self.bin_data + added
-        self.has_bin = True
-        self.gltf["buffers"][0]["byteLength"] = len(self.bin_data)
-        return offset
-
-
 def _pad4(data: bytes | bytearray, pad_byte: bytes) -> bytes:
     return bytes(data) + pad_byte * (-len(data) % 4)
 
 
-def _read(source: Path | bytes) -> _GlbDoc:
+def _read(source: Path | bytes) -> glb_file.Document:
     try:
         gltf, data, extra = glb_file.read(source)
     except ValueError as exc:
         raise Problem(422, tr("需要有效的 glTF 2.0 二进制 GLB"), code="INVALID_GLB") from exc
     if not isinstance(gltf.get("asset"), dict) or gltf["asset"].get("version") != "2.0":
         raise Problem(422, tr("缺少 glTF 2.0 资产头"), code="INVALID_GLB")
-    return _GlbDoc(gltf=gltf, bin_data=data or bytearray(), has_bin=data is not None, extra_chunks=extra)
+    return glb_file.Document(gltf=gltf, bin_data=data or bytearray(), has_bin=data is not None, extra_chunks=extra)
 
 
-def read_glb_bytes(raw: bytes) -> _GlbDoc:
+def read_glb_bytes(raw: bytes) -> glb_file.Document:
     return _read(raw)
 
 
-def read_glb(path: Path) -> _GlbDoc:
+def read_glb(path: Path) -> glb_file.Document:
     try:
         return _read(Path(path))
     except OSError as exc:
         raise Problem(422, tr("无法读取模型文件：{path}", path=str(path)), code="INVALID_GLB") from exc
 
 
-def _contents(doc: _GlbDoc):
+def _contents(doc: glb_file.Document):
     return doc.gltf, doc.bin_data if doc.has_bin or doc.bin_data else None, doc.extra_chunks
 
 
-def write_glb_bytes(doc: _GlbDoc) -> bytes:
+def write_glb_bytes(doc: glb_file.Document) -> bytes:
     return glb_file.dump(*_contents(doc))
 
 
-def write_glb(doc: _GlbDoc, path: Path) -> Path:
+def write_glb(doc: glb_file.Document, path: Path) -> Path:
     try:
         return glb_file.write(path, *_contents(doc))
     except glb_file.TooLarge as exc:
@@ -120,7 +97,7 @@ def _decode_data_uri_bytes(uri: str) -> bytes:
         raise Problem(422, tr("内嵌资源的 base64 数据无效"), code="INVALID_GLB") from exc
 
 
-def _buffer_bytes(doc: _GlbDoc, buffer_index: int) -> bytes:
+def _buffer_bytes(doc: glb_file.Document, buffer_index: int) -> bytes:
     buffers = doc.gltf.get("buffers") or []
     if not isinstance(buffer_index, int) or not 0 <= buffer_index < len(buffers):
         raise Problem(422, tr("GLB 缓冲区索引越界"), code="INVALID_GLB")
@@ -193,7 +170,7 @@ def _rebuild_buffer(
     return new_buf
 
 
-def _apply_buffer_replacements(doc: _GlbDoc, replacements: dict[int, bytes]) -> None:
+def _apply_buffer_replacements(doc: glb_file.Document, replacements: dict[int, bytes]) -> None:
     if not replacements:
         return
     buffer_views = doc.gltf.get("bufferViews") or []
@@ -215,7 +192,7 @@ def _apply_buffer_replacements(doc: _GlbDoc, replacements: dict[int, bytes]) -> 
         buf_def["byteLength"] = len(rebuilt)
 
 
-def _read_image_bytes(doc: _GlbDoc, img_idx: int) -> bytes:
+def _read_image_bytes(doc: glb_file.Document, img_idx: int) -> bytes:
     images = doc.gltf.get("images") or []
     if not 0 <= img_idx < len(images):
         raise Problem(422, tr("GLB 贴图索引越界"), code="INVALID_GLB")
@@ -1007,7 +984,7 @@ def _linear_to_srgb_u8(val: float) -> int:
     return int(round(max(0.0, min(1.0, s)) * 255.0))
 
 
-def _ensure_material_base_image(doc: _GlbDoc, mat_idx: int, fallback_size: tuple[int, int] = (512, 512)) -> int:
+def _ensure_material_base_image(doc: glb_file.Document, mat_idx: int, fallback_size: tuple[int, int] = (512, 512)) -> int:
     gltf = doc.gltf
     mat = gltf["materials"][mat_idx]
     pbr = mat.setdefault("pbrMetallicRoughness", {})

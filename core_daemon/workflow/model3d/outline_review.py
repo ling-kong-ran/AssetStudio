@@ -13,19 +13,52 @@ from ...i18n import tr
 from ...store import Problem, file_digest
 
 
-def foreground(image):
+def has_alpha_mask(image):
+    return (("A" in image.getbands() or "transparency" in image.info)
+            and image.convert("RGBA").getchannel("A").getextrema()[0] < 250)
+
+
+def foreground(image, *, measurement=None):
     from .blockout import ANALYSE_SIDE
     from ... import blueprint_vision
 
     k = min(1, ANALYSE_SIDE / max(image.size))
     size = tuple(max(2, round(d * k)) for d in image.size)
-    if "A" in image.getbands() or "transparency" in image.info:
+    if has_alpha_mask(image):
+        if measurement is not None:
+            raise ValueError("The foreground mask takes precedence over measurement.")
         alpha = image.convert("RGBA").getchannel("A")
         # Test before resampling. A blank alpha plane must never reveal hidden RGB.
-        if alpha.getextrema()[0] < 250:
-            return np.asarray(alpha.resize(size, Image.Resampling.BOX)) >= 128, "alpha"
+        return np.asarray(alpha.resize(size, Image.Resampling.BOX)) >= 128, "alpha"
     small = image.convert("RGB").resize(size)
-    return blueprint_vision._foreground_mask(small, is_ref=True).astype(bool), "segmentation"
+    mask = blueprint_vision._foreground_mask(small, is_ref=True).astype(bool)
+    if measurement is not None:
+        from .plan import _image_box
+
+        if measurement.get("source") != "concept":
+            raise ValueError('measurement.source must be "concept".')
+        box = _image_box(measurement.get("region"), "measurement.region")
+        x0, y0, x1, y1 = np.rint(np.array(box) * [*size, *size]).astype(int)
+        mask[:y0] = mask[y1:] = False
+        mask[:, :x0] = mask[:, x1:] = False
+    return mask, "segmentation"
+
+
+def measured_reference(state):
+    """Keep the planner's frame throughout assembly. Never replace it with a different illustration on resume."""
+    concept = Path(state.get("conceptPath") or "")
+    measurement = state.get("measurement")
+    if measurement is None:
+        return concept
+    try:
+        info = state["blockout"]["foreground"]
+        path = Path(info["measurementPath"])
+        if (measurement != info["measurement"] or file_digest(concept) != measurement["conceptSha256"]
+                or file_digest(path) != info["measurementSha256"] or file_digest(Path(info["path"])) != info["sha256"]):
+            raise ValueError("measurement")
+    except (KeyError, OSError, ValueError, TypeError) as exc:
+        raise Problem(422, tr("粗模的镜头、摆放或前景已变化，请重新测量"), code="WORKFLOW_LAYOUT_MISMATCH") from exc
+    return path
 
 
 def save_mask(state, mask, kind, image, folder):
@@ -38,7 +71,17 @@ def save_mask(state, mask, kind, image, folder):
     Image.fromarray(rgb).save(review)
     source = state.get("foregroundEdit") or {}
     digest = file_digest(Path(state["conceptPath"]))
-    return {"source": source.get("source", kind), "original": source.get("original", state["conceptPath"]),
+    scope = {}
+    if (spec := state.get("measurement")) is not None:
+        if source or spec.get("conceptSha256") != digest or kind != "segmentation":
+            raise Problem(422, tr("粗模的镜头、摆放或前景已变化，请重新测量"), code="WORKFLOW_LAYOUT_MISMATCH")
+        with Image.open(path) as data:
+            rgba = image.convert("RGBA")
+            rgba.putalpha(data.resize(rgba.size, Image.Resampling.NEAREST))
+            selected = folder / "measured.png"
+            rgba.save(selected)
+        scope = {"measurement": spec, "measurementPath": str(selected), "measurementSha256": file_digest(selected)}
+    return {**scope, "source": source.get("source", kind), "original": source.get("original", state["conceptPath"]),
             "version": source.get("version", 0), "path": str(path), "preview": str(review),
             "sha256": file_digest(path), "conceptSha256": digest, "originalSha256": source.get("originalSha256", digest),
             "size": list(composite.size), "originalSize": list(image.size),
@@ -135,6 +178,9 @@ def _points(points):
 
 
 def _paint(state, strokes, folder):
+    from .state import concept_context
+
+    concept_context(state)
     info = state["blockout"]["foreground"]
     original = Path(info["original"])
     path = Path(info["path"])
@@ -164,9 +210,15 @@ def _paint(state, strokes, folder):
     rgba.putalpha(edited.resize(rgba.size, Image.Resampling.NEAREST))
     concept = folder / "masked.png"
     rgba.save(concept)
-    return {"conceptPath": str(concept),
-            "foregroundEdit": {"source": info["source"], "original": str(original),
-                               "originalSha256": info["originalSha256"], "version": info["version"] + 1, "strokes": strokes}}
+    edited_sha = file_digest(concept)
+    update = {"conceptPath": str(concept), "measurement": None,
+              "foregroundEdit": {"source": info["source"], "original": str(original),
+                                 "originalSha256": info["originalSha256"], "version": info["version"] + 1, "strokes": strokes}}
+    if source := state.get("conceptSource"):
+        update["conceptSource"] = {**source, "maskedFrom": info["originalSha256"], "sha256": edited_sha}
+    if design := state.get("modulePlan"):
+        update["modulePlan"] = {**design, "conceptSha256": edited_sha}
+    return update
 
 
 def _correct(state, form, ctx):
@@ -179,7 +231,6 @@ def _correct(state, form, ctx):
     if not isinstance(strokes, list) or not (strokes or form.get("placement")):
         raise ValueError("strokes / placement")
     parts = {cid: state["components"][cid] for cid in state["order"]}
-    touched = set()
     if "placement" in form:
         patch = form["placement"]
         fields = {"id", "centerYUp", "sizeYUp", "rotationXDeg", "rotationYDeg", "rotationZDeg", "jointParent"}
@@ -210,33 +261,19 @@ def _correct(state, form, ctx):
         parts[cid] = updated
         plan.check_parts(list(parts.values()), state["targetLength"])
         constraints.validate_parents(parts)
-        touched.add(cid)
     elif "joint" in form:
         raise ValueError("placement.id")
-    update = {}
-    if strokes:
-        update = _paint(state, strokes, ctx.new_dir())
-        touched.update(parts)  # The concept is an input to every sheet.
-    else:
-        # Follow declared interface references only.
-        owners = {p["id"]: k for k, c in parts.items() for p in c["placements"]}
-        while True:
-            previous = len(touched)
-            for key, c in parts.items():
-                refs = [*(c.get("mountOn") or []), *(c.get("embedIn") or []), (c.get("joint") or {}).get("parent")]
-                refs.extend(p.get("jointParent") for p in c["placements"])
-                if touched.intersection(refs) or touched.intersection(owners.get(r) for r in refs):
-                    touched.add(key)
-            if len(touched) == previous:
-                break
-    drop = dict.fromkeys(sorted(touched))
+    update = _paint(state, strokes, ctx.new_dir()) if strokes else {}
+    drawings, drop = plan.invalidated(state, parts, state.get("modulePlan"), new_concept=bool(strokes))
     # Keep only valid siblings. An interrupted first build may not have produced all of them yet.
     retained = state.get("built") or {}
     pending = [k for k in state["order"] if k in drop or not retained.get(k)]
-    update.update(components={k: {**parts[k], "cropPath": None} for k in drop}, built=drop, sheets=drop,
+    update.update(components={k: {**parts[k], "cropPath": None} if k in drawings else parts[k] for k in drop},
+                  built=drop, sheets=drawings,
                   rebuild=pending if retained else [], buildFrom="shape", buildFromByPart={}, buildFeedback={},
                   inspectionVersions=[], assembly={}, interfaces={}, renders={}, verdict={},
-                  manifestPath=None, redraw=list(drop), layoutPrior=None, bestAssembly={},
+                  manifestPath=None, redraw=list(drawings), layoutPrior=None, bestAssembly={},
+                  workQueue={}, viewBatch=[], viewRetries={},
                   history=[{"node": "blockout", "decision": "correct", "invalidated": list(drop)}])
     return update
 

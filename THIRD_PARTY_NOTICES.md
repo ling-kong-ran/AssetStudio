@@ -614,6 +614,7 @@ Other packages these pull in, with their licenses as declared in their metadata 
 
 ## Universal Animation Library (Quaternius)
 
-- **Use:** the sample walk `bridges/mannequins/demo_walk_cycle.glb` (clip `Walk_Loop` of the Standard pack) and the built-in
-  motions in `core_daemon/presets/bundled/motion/` (each `meta.json` names its pack and clip).
-- **License:** CC0 1.0 Universal, as recorded in the file.
+- **Use:** the sample walk `bridges/mannequins/demo_walk_cycle.glb` (clip `Walk_Loop` of the Standard pack), the clips
+  credited to Quaternius in `core_daemon/presets/bundled/motion/*/meta.json`, and the design skeleton credited there.
+- **License:** CC0 1.0 Universal for those clips and skeleton. Original choreography authored in AssetStudio and
+  identified as such in the preset metadata is licensed under Apache-2.0.

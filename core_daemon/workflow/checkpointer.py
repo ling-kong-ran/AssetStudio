@@ -13,6 +13,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from ..i18n import tr
 from ..store import Problem
+from . import positions
 
 _lock = threading.Lock()
 _savers: dict[Path, tuple[SqliteSaver, sqlite3.Connection]] = {}
@@ -22,11 +23,14 @@ _savers: dict[Path, tuple[SqliteSaver, sqlite3.Connection]] = {}
 OWN = frozenset(("langgraph.types", name) for name in ("Command", "Interrupt", "Overwrite", "Send"))
 
 
-def _plain(data: bytes) -> None:
+def _plain(data: bytes):
     """Refuses saved values with an object of any other class in them."""
     others: set[str] = set()
+    extensions = False
 
     def look(code: int, inner: bytes) -> None:  # what is raised in here loses its words
+        nonlocal extensions
+        extensions = True
         if code == EXT_NUMPY_ARRAY:
             others.add("numpy.ndarray")
             return
@@ -34,9 +38,11 @@ def _plain(data: bytes) -> None:
         if (module, name) not in OWN:
             others.add(f"{module}.{name}")
 
-    ormsgpack.unpackb(data, ext_hook=look, option=ormsgpack.OPT_NON_STR_KEYS)
+    plain = ormsgpack.unpackb(data, ext_hook=look, option=ormsgpack.OPT_NON_STR_KEYS)
     if others:
         raise TypeError(f"the state of a run is plain data, not {', '.join(sorted(others))}")
+    # The validator already decoded this value. Only LangGraph's own extensions need revival.
+    return extensions, None if extensions else plain
 
 
 class WorkflowSerializer(JsonPlusSerializer):
@@ -71,7 +77,9 @@ class WorkflowSerializer(JsonPlusSerializer):
                     raise ValueError("Invalid or oversized workflow checkpoint")
                 kind = "msgpack"
             if kind == "msgpack":
-                _plain(blob)
+                extensions, plain = _plain(blob)
+                if not extensions:
+                    return plain
             return super().loads_typed((kind, blob))
         except (ValueError, TypeError, NotImplementedError, zlib.error) as exc:
             raise Problem(409, tr("这次运行存下的进度读不出来：{reason}。可以从头重建", reason=exc),
@@ -93,6 +101,7 @@ def open_saver(store) -> SqliteSaver:
         conn.execute("PRAGMA busy_timeout=15000")
         saver = SqliteSaver(conn, serde=WorkflowSerializer())
         saver.setup()
+        positions.setup(conn)
         _savers[key] = (saver, conn)
         return saver
 
@@ -109,7 +118,10 @@ def close_saver(store) -> None:
 
 
 def delete_thread(store, run_id: str) -> None:
-    open_saver(store).delete_thread(run_id)
+    saver = open_saver(store)
+    saver.delete_thread(run_id)
+    with saver.cursor() as db:
+        db.execute("DELETE FROM workflow_position_versions WHERE thread_id=?", (run_id,))
 
 
 def drop_checkpoint(store, run_id: str, checkpoint_id: str) -> None:

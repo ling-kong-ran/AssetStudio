@@ -7,12 +7,15 @@ import math
 import numpy as np
 
 
-def sample(rows, *, smooth, high, simplify, sides=1):
+def sample(rows, *, smooth, high, simplify, sides=1, stations=None):
     """Interpolate dimensions, centre and heading, keeping each authored section.
 
     A shape-preserving cubic has no new width or depth extrema. Use local
     chord error rather than redistributing a fixed number of rings. Thin
     necks and changes of direction retain their own control sections.
+    For a sweep, `stations` are also required positions (corners of the
+    path). Subdivide between them, so a corner cannot coincide almost but
+    not quite with a sample, creating a sliver or a welded edge on export.
     `sides`: the vertices of a section, to refuse a loft that is too big before it is made.
     """
     from scipy.interpolate import PchipInterpolator
@@ -40,11 +43,25 @@ def sample(rows, *, smooth, high, simplify, sides=1):
             count = max(count, min(12, math.ceil(math.sqrt(error / tolerance))))
             # Bound the largest angular step even on a steep cubic tangent.
             count = max(count, math.ceil(abs(b[-1] - a[-1]) * 2 / limit))
-        room((len(result) + count) * sides, "this loft with the sections that its roll and curve need")
-        for j in range(1, count):
-            h = z[i] + step * j / count
-            value = cubic(h) if cubic is not None else a + (b - a) * j / count
-            result.append(np.r_[h, value])
+        if stations is None:
+            room((len(result) + count) * sides, "this loft with the sections that its roll and curve need")
+            for j in range(1, count):
+                h = z[i] + step * j / count
+                value = cubic(h) if cubic is not None else a + (b - a) * j / count
+                result.append(np.r_[h, value])
+        else:
+            left = np.searchsorted(stations, z[i], side="right")
+            right = np.searchsorted(stations, z[i + 1])
+            edges = np.r_[z[i], stations[left:right], z[i + 1]]
+            counts = np.maximum(1, np.ceil(count * np.diff(edges) / step - 1.e-12)).astype(int)
+            room((len(result) + int(counts.sum())) * sides, "this sweep with its path and sections")
+            for lo, hi, n in zip(edges[:-1], edges[1:], counts):
+                for j in range(n):
+                    if j == 0 and lo == z[i]:
+                        continue
+                    h = lo + (hi - lo) * j / n
+                    value = cubic(h) if cubic is not None else a + (b - a) * (h - z[i]) / step
+                    result.append(np.r_[h, value])
         result.append(data[i + 1])
     return result
 

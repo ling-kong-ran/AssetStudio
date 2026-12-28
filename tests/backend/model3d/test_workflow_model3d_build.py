@@ -16,7 +16,7 @@ import image_channel
 import numpy as np
 import pytest
 from PIL import Image
-from _workflow_model3d_helpers import assert_shown, given_pictures, said
+from _workflow_model3d_helpers import assert_shown, fake_sheet_png, given_pictures, measured_drawings, said, select_trial
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
 from other_programs import installed
@@ -24,11 +24,11 @@ from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
-from core_daemon import agent_files, ai, blender, material_process, provider_login, website_task
+from core_daemon import ai, blender, material_process, provider_login, website_task
 from core_daemon.ai import channels, programs
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
-from core_daemon.store import Problem, Store
+from core_daemon.store import Problem, Store, file_digest
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
 from core_daemon.workflow.model3d import build, surface
@@ -50,6 +50,7 @@ class Crash(BaseException):
 
 class Harness:
     def __init__(self, tmp_path: Path, sites: Websites, *, mode: str = "auto", project: str | None = "proj"):
+        registry.load_builtin()
         self.tmp, self.sites = tmp_path, sites
         self.store = Store(tmp_path / "lib")
         self.runtime = WorkflowRuntime(self.store, workers=2)
@@ -64,7 +65,7 @@ class Harness:
         return self.records.create_run(
             run_id=run_id,
             project_id=self.project,
-            workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
+            workflow_id="model_3d.standard", workflow_version=registry.get("model_3d.standard").version, domain="model_3d",
             graph="build",
             status="running",
             component_id=component,
@@ -123,6 +124,7 @@ class FakeAgent:
         work_dir = Path(work_dir)
         (work_dir / "result.json").unlink(missing_ok=True)
         call = {
+            "store": ctx.store,
             "instruction": instruction,
             "dir": work_dir,
             "cli": program or ctx.program,
@@ -162,7 +164,7 @@ def ice_material() -> dict:
 
 def part_state(tmp: Path, **over) -> dict:
     sheet = tmp / "sheet.png"
-    sheet.write_bytes(b"\x89PNG\r\n\x1a\n")
+    sheet.write_bytes(fake_sheet_png([1.0, 2.0, 1.0], n=256))
     isolated = tmp / "isolated.png"
     isolated.write_bytes(sheet.read_bytes())
     state = {
@@ -178,7 +180,7 @@ def part_state(tmp: Path, **over) -> dict:
             "bounds": {"sizeYUp": [1.0, 2.0, 1.0], "centerYUp": [0, 1, 0], "pivotYUp": [0, 1, 0]},
             "budget": {"triangleBudget": 200, "textureBudgetPx": 1024},
         },
-        "sheet": {"path": str(sheet)},
+        "sheet": {"path": str(sheet), "sha256": file_digest(sheet), "componentId": "tower"},
         "singlePath": str(isolated),
         "platform": "pc",
         "attempt": 1,
@@ -224,7 +226,7 @@ def test_a_settled_backend_is_used_without_an_ai_call(harness, agent, sites, tmp
 def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_path):
     harness.online()
     ctx = harness.ctx("choose")
-    # a finished build of the same project: the agent must see how each backend did before
+    # A different task in the same project must not leak into this worker.
     harness.records.create_run(
         run_id="old-part",
         project_id="proj",
@@ -242,7 +244,7 @@ def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_pat
     assert choice["by"] == "agent" and choice["reason"] == "冰刺的自然形状让它生成底模更省事"
     assert choice["available"] == ["blender", "tripo", "meshy"]
     facts = json.loads(prompt[prompt.index("{\n") : prompt.index("\nThe part (JSON)")])
-    assert facts["pastScoresByBackend"]["tripo"]["meanScore"] == 8.5
+    assert "pastScoresByBackend" not in facts and "old-part" not in prompt
     assert facts["providers"]["tripo"] == {"loggedIn": True, "keepsFailing": False}
     assert facts["agent"]
     with pytest.raises(ValueError, match="must be one of"):
@@ -300,8 +302,7 @@ def test_who_a_person_chose_while_the_part_was_built_holds_for_its_rework(harnes
 
 
 def builder(call: dict) -> str:
-    box_glb(call["dir"] / "output.glb")
-    (call["dir"] / "build.py").write_text("# the script", encoding="utf-8")
+    select_trial(call["store"], call["dir"], box_glb(call["dir"] / "trial.glb"), "# the script")
     return "built"
 
 
@@ -312,9 +313,11 @@ def restart(h: Harness, ctx: RunCtx) -> RunCtx:
     return again
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not has_blender(), reason="needs Blender")
 def test_direct_primitive_build_skips_agent(harness, agent, tmp_path):
-    state = part_state(tmp_path, sheet={"direct": True})
+    state = part_state(tmp_path)
+    state["sheet"]["verified"] = True
     state["component"].update(primitive="cylinder", details=["smooth surface"])
     with harness.node("shape"):
         shape = build.shape(state)["shape"]
@@ -338,6 +341,18 @@ def test_shape_builds_named_parts_to_the_contract(harness, agent, tmp_path):
     assert shape["parts"] == ["tower_body"] and shape["triangles"] == 12 and Path(shape["glbPath"]).is_file()
     assert shape["scriptPath"].endswith("build.py")
     assert update["tried"] == ["blender"] and update["backend"] == "blender" and update["checks"]["next"] is None
+
+
+def test_a_directly_written_pair_does_not_count_as_a_selected_trial(harness, agent, tmp_path):
+    def rogue(call):
+        box_glb(call["dir"] / "output.glb")
+        (call["dir"] / "build.py").write_text("# same name")
+        return "built"
+
+    agent.when("Build the 3D part", rogue)
+    with harness.node("shape"), pytest.raises(Problem) as caught:
+        build.shape(part_state(tmp_path))
+    assert caught.value.code == "INVALID_BUILD_RECEIPT"
 
 
 def test_a_failed_session_becomes_a_fault_instead_of_a_crash(harness, agent, tmp_path):
@@ -409,10 +424,9 @@ TOO_LONG = Problem(504, "not done after 1500 seconds", code="AGENT_TIMEOUT")
 def session(harness, monkeypatch, *heights: float, then: Problem | None = None):
     """An agent that builds a part of each height, one after the other, and then ends like this."""
     def run(call: dict) -> str:
-        monkeypatch.setattr(agent_files, "workflow_work_dir", lambda store: call["dir"])
-        for height in heights:
-            made = harness.store.import_path(box_glb(harness.tmp / f"{height}.glb", size=(1, height, 1)), operation={"workflowIntermediate": True})
-            agent_files.hand_to_workflow(harness.store, made["id"], script=f"# {height}".encode())
+        for index, height in enumerate(heights):
+            made = box_glb(harness.tmp / f"{height}.glb", size=(1, height, 1))
+            select_trial(harness.store, call["dir"], made, f"# {height}", choose=index == len(heights) - 1)
         if then:
             raise then
         return "done"
@@ -428,6 +442,7 @@ def test_what_a_session_built_before_it_broke_off_is_used(harness, agent, monkey
         made = build.shape(state)["shape"]
     glb, script = Path(made["glbPath"]), Path(made["scriptPath"])
     assert "error" not in made and script.read_text() == "# 2.0" and glb.read_bytes() == (tmp_path / "2.0.glb").read_bytes()
+    assert made["scriptSha256"] == file_digest(script)
     with harness.node("shape", restart(harness, ctx)):
         assert build.shape(state)["shape"]["glbPath"] == made["glbPath"] and len(agent.calls) == 1
 
@@ -446,10 +461,18 @@ def test_a_session_that_broke_off_without_a_model_costs_no_attempt(harness, agen
 def test_builds_that_can_no_longer_be_read_are_built_again_by_the_next_try(harness, agent, monkeypatch, tmp_path):
     agent.when("Build the 3D part", session(harness, monkeypatch, 1.5, then=BROKE_OFF), builder)
     state, ctx = part_state(tmp_path), harness.ctx("shape")
-    monkeypatch.setattr(Store, "asset_path", lambda self, ident: (_ for _ in ()).throw(Problem(404, "deleted from the library")))
+    from core_daemon.workflow.model3d import build_choices
+    original = build_choices._install
+    def lost(store, owner, folder, entry):
+        with monkeypatch.context() as m:
+            m.setattr(Store, "asset_path", lambda self, ident: (_ for _ in ()).throw(Problem(404, "deleted from the library")))
+            return original(store, owner, folder, entry)
+
+    monkeypatch.setattr(build_choices, "_install", lost)
     with harness.node("shape", ctx), pytest.raises(Problem) as err:
         build.shape(state)
     assert err.value.code == "INVALID_BUILD_RECEIPT"
+    monkeypatch.setattr(build_choices, "_install", original)
     with harness.node("shape", restart(harness, ctx)):
         assert Path(build.shape(state)["shape"]["glbPath"]).is_file() and len(agent.calls) == 2
 
@@ -475,6 +498,24 @@ def test_a_rework_gets_the_last_model_the_script_and_the_fixes(harness, agent, t
     call = agent.calls[0]
     assert {"previous.glb", "previous_build.py"} <= set(call["files"])
     assert "REQUIRED FIXES" in call["instruction"] and "the hatch is missing" in call["instruction"]
+
+
+def test_finish_only_keeps_the_original_source_and_refuses_changes_before_a_geometry_edit(harness, agent, tmp_path):
+    agent.when("Build the 3D part", builder)
+    state = part_state(tmp_path)
+    with harness.node("shape"):
+        shape = build.shape(state)["shape"]
+    digest = file_digest(Path(shape["scriptPath"]))
+    assert shape["scriptSha256"] == digest
+    first = surface.candidate_part({**state, "shape": shape})
+    painted = surface.candidate_part({**state, "previous": first, "start": "mat",
+                                      "textured": good_shape(tmp_path, "painted.glb")})
+    assert painted["scriptSha256"] == first["scriptSha256"] == digest
+    assert painted["scriptPath"] == first["scriptPath"] == shape["scriptPath"]
+    Path(shape["scriptPath"]).write_bytes(b"# external edit")
+    with harness.node("shape"), pytest.raises(Problem) as caught:
+        build.shape({**state, "previous": painted, "request": "revise the shape", "attempt": 2})
+    assert caught.value.code == "INVALID_BUILD_RECEIPT" and len(agent.calls) == 1
 
 
 def rendered(tmp: Path, name: str, shade: int) -> dict:
@@ -1051,8 +1092,8 @@ def test_unregistered_crop_needs_independent_material_review():
              "best": {"checks": {"concept": gate}}}
     assert surface._earlier_faults(state)[0]["severity"] == "warning"
     item = surface._checklist(state)[-1]
-    assert item["id"] == "surface_match" and item["kind"] == "mat"
-    answer = {"score": 9, "checklist": [{"id": "surface_match", "present": "no", "note": "wrong finish"}]}
+    assert item["id"] == "surface_1" and item["kind"] == "mat"
+    answer = {"score": 9, "checklist": [{"id": "surface_1", "present": "no", "note": "wrong finish"}]}
     review = surface._check_review(answer, [item])
     assert not review["accept"] and surface._review_faults(review)[0]["fix"] == "mat"
     del gate["registration"]
@@ -1126,13 +1167,36 @@ def test_mat_writes_a_validated_recipe_for_every_part(harness, agent, tmp_path):
     with harness.node("mat"):
         update = surface.mat(unwrapped_state(tmp_path))
     first, second, third = agent.calls
-    assert "tower_body" in (first["dir"] / "parts.json").read_text(encoding="utf-8")
+    listed = json.loads((first["dir"] / "parts.json").read_text(encoding="utf-8"))
+    assert "tower_body" in listed["parts"].values()
+    assert len(listed["objectFrames"]["tower_body"]["principalAxes"]) == 3
+    assert "localOriginM" in first["instruction"] and "principalAxes" in first["instruction"]
     assert {"parts.json", "vocabulary.json"} <= set(first["files"]) and "weathered steel" in first["instruction"]
     # What the validator says goes back to the model.
     assert "missing required parameter" in second["instruction"]
     assert "tower_body" in third["instruction"] and "missing authored material stack" in third["instruction"]
     assert update["materials"] == surface.material_process.validate_authored_materials(ICE)
     assert update["checks"]["next"] is None
+
+
+def test_material_repair_sees_the_measured_mask_coverage_and_exact_targets(harness, agent, tmp_path):
+    meta = [{"atlas": 0, "proximityFalloffM": .44, "surfaces": {"tower_body": {
+        "texels": 100, "layerCoverage": [{"activeTexels": 82, "meanWeight": .74, "maxWeight": 1}],
+        "medianBaseColor": "#456789", "proximity": []}}}]
+    previous = {"checks": {"surfaceCoverage": meta}, "materials": STEEL}
+    state = unwrapped_state(tmp_path, best=previous, feedback="adjust the finish")
+    agent.when("Author the PBR material recipe", ICE)
+    with harness.node("mat"):
+        surface.mat(state)
+    call, = agent.calls
+    assert json.loads((call["dir"] / "previous_masks.json").read_text(encoding="utf-8")) == meta
+    assert "R = 0.44 m" in call["instruction"] and "meanWeight" in call["instruction"]
+    part = STEEL["tower_body"]
+    stale = {"layers": [{**part["layers"][0], "mask": {
+        "source": "near_part", "parts": ["Body"], "low": .1, "high": .2}}]}
+    with pytest.raises(ValueError, match="Unknown near_part"):
+        surface._check_recipe({"Body:front": stale}, ["Body:front"], nodes=["body"])
+    assert surface._check_recipe({"Body:front": stale}, ["Body:front"], nodes=["Body"])
 
 
 # ------------------------------------------------------------------ partcheck
@@ -1146,9 +1210,18 @@ def checked_state(tmp: Path, glb: Path, recipe=ICE, **over) -> dict:
 
 def test_partcheck_passes_a_clean_part_and_keeps_translucent_ice_translucent(harness, tmp_path):
     glb = box_glb(tmp_path / "textured.glb", material=ice_material())
+    state = checked_state(tmp_path, glb)
+    frame = {"principalAxes": [[0, 0, 1], [1, 0, 0], [0, 1, 0]], "localSpanM": [2, 1, .2]}
+    state["textured"]["meta"] = {
+        "partMeasurements": {"tower_body": frame, "other": frame},
+        "textureSets": [{"parts": ["tower_body"], "index": 0, "proximityFalloffM": .44,
+                         "partMeta": {"tower_body": {"texels": 64, "medianBaseColor": "#654321", "proximity": [],
+                                                     "layerCoverage": [{"activeTexels": 64}]}}}],
+    }
     with harness.node("partcheck"):
-        update = surface.partcheck(checked_state(tmp_path, glb))
+        update = surface.partcheck(state)
     checks = update["checks"]
+    assert checks["surfaceCoverage"][0]["bakedFrames"] == {"tower_body": frame}
     assert checks["ok"], checks["issues"]
     assert not [f for f in checks["faults"] if f["id"] == "translucency"]
     assert checks["glbPath"] == str(glb) and update["renders"]["iso_color"].endswith("iso-color.png")
@@ -1230,7 +1303,7 @@ def test_a_fault_goes_back_to_its_step_and_wipes_everything_after_it(harness, tm
 def test_words_on_a_picture_of_a_part_reach_its_rework_and_a_mark_alone_leaves_the_faults(harness, tmp_path, node):
     state = failing(tmp_path, fault("uv", "mat"))
     if node == "partreview":
-        state = {**state, "best": {"glbPath": state["shape"]["glbPath"], "attempts": 1}, "review": {
+        state = {**state, "best": surface.candidate_part(state), "review": {
             "accept": False, "score": 4, "corrections": [{"what": "uv is wrong", "from": "mat"}]}}
     told = []
     for note in ("darker", ""):
@@ -1334,6 +1407,62 @@ def test_a_part_without_any_model_can_never_be_accepted(harness, tmp_path):
     with harness.node("partcheck"):
         surface.validate_partcheck({"action": "revise"}, state)
         surface.validate_partcheck({"action": "approve"}, {**state, "best": {"glbPath": "earlier.glb"}})
+
+
+def test_a_material_only_rejection_keeps_the_shape_and_uv_of_the_reviewed_build(harness, agent, tmp_path):
+    state = unwrapped_state(tmp_path, start="shape", materials=ICE, checks={"ok": True, "score": 9},
+                            textured=good_shape(tmp_path, "painted.glb"))
+    state["best"] = surface.candidate_part(state)
+    before = {key: file_digest(Path(state[key]["glbPath"])) for key in ("shape", "unwrapped")}
+    answer = review_answer(m="no", score=4, issues=[{"from": "mat", "what": "change the finish"}])
+    state["review"] = surface._check_review(answer, ITEMS)
+    decision, update, route, _ = decide(harness, state, "partreview")
+    assert decision["action"] == "revise" and route == "mat"
+    revised = {**state, **update}
+    assert revised["materials"] is None and not revised["textured"]
+    assert "change the finish" in revised["feedback"]
+    agent.when("Author the PBR material recipe", ICE)
+    with harness.node("mat"):
+        surface.mat(revised)
+    assert len(agent.calls) == 1 and "change the finish" in agent.calls[0]["instruction"]
+    for key, digest in before.items():
+        assert revised[key]["glbPath"] == state[key]["glbPath"]
+        assert file_digest(Path(revised[key]["glbPath"])) == digest
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_a_material_revision_binds_the_reviewed_uv_and_palette_across_ranking_changes(harness, agent, tmp_path, legacy):
+    old = unwrapped_state(tmp_path, start="shape", materials=ICE, checks={"ok": True, "score": 9})
+    script = tmp_path / "source.py"
+    script.write_bytes(b"import bpy\n")
+    old["shape"].update(scriptPath=str(script), scriptSha256=file_digest(script))
+    painted = box_glb(tmp_path / "painted.glb", material=ice_material())
+    reviewed = surface.candidate_part({**old, "textured": {"glbPath": str(painted)}})
+    if legacy:
+        del reviewed["finishInput"]
+    # A newer attempt has a different UV domain. The ranking changes again when the review arrives.
+    latest = good_shape(tmp_path, "later.glb")
+    other = {**reviewed, "attempts": 2, "materials": STEEL, "review": {"accept": True, "score": 10}}
+    state = {**old, "attempt": 2, "shape": latest, "unwrapped": latest, "materials": STEEL,
+             "best": {**reviewed, "others": [other]},
+             "review": surface._check_review(review_answer(m="no", score=3), ITEMS)}
+    decision, update, route, _ = decide(harness, state, "partreview")
+    assert decision["action"] == "revise" and route == "mat" and update["best"]["attempts"] == 2
+    revised = {**state, **update}
+    source = painted if legacy else Path(old["unwrapped"]["glbPath"])
+    assert revised["unwrapped"] == {"glbPath": str(source), "sha256": file_digest(source)}
+    assert revised["shape"]["scriptSha256"] == file_digest(script)
+    agent.when("Author the PBR material recipe", ICE)
+    with harness.node("mat"):
+        revised.update(surface.mat(revised))
+    assert len(agent.calls) == 1
+    palette = json.loads((agent.calls[0]["dir"] / "palette.json").read_text(encoding="utf-8"))
+    assert palette["groups"][0]["layers"] == ICE["tower_body"]["layers"]
+    source.write_bytes(b"changed after inspection")
+    for node in ("mat", "maps"):
+        with harness.node(node), pytest.raises(Problem) as stopped:
+            getattr(surface, node)(revised)
+        assert stopped.value.code == "WORKFLOW_MODEL_CHANGED"
 
 
 def test_an_edit_that_starts_at_mat_never_reshapes(harness, tmp_path):
@@ -1474,7 +1603,7 @@ def test_a_person_at_the_gate_can_accept_rework_or_switch(harness, tmp_path):
 # ------------------------------------------------------------------ what the person gave
 
 
-def test_a_part_without_a_picture_of_its_own_is_judged_by_the_whole_concept(harness, agent, tmp_path):
+def test_a_whole_concept_cannot_replace_the_required_component_sheet(harness, agent, tmp_path):
     concept = tmp_path / "whole.png"
     Image.new("RGB", (90, 60), (0, 0, 220)).save(concept)
     agent.when("Author the PBR material recipe", ICE)
@@ -1483,12 +1612,13 @@ def test_a_part_without_a_picture_of_its_own_is_judged_by_the_whole_concept(harn
     for step, state in (("shape", part_state(tmp_path)), ("mat", unwrapped_state(tmp_path)), ("partreview", reviewable(tmp_path))):
         with_crop = {**state, "conceptPath": str(concept)}
         state = {**with_crop, "sheet": {"direct": True}, "component": {**state["component"], "cropPath": None}}
-        for given in (state, with_crop):
-            with harness.node(step):
-                getattr(build, step)(given)
-        alone, usual = agent.calls[-2:]
-        assert (alone["dir"] / "concept.png").read_bytes() == concept.read_bytes()
-        assert "concept.png" not in usual["files"] and "sheet.png" in usual["files"]
+        count = len(agent.calls)
+        with harness.node(step), pytest.raises(Problem) as err:
+            getattr(build, step)(state)
+        assert err.value.code == "WORKFLOW_SHEET_CHANGED" and len(agent.calls) == count
+        with harness.node(step):
+            getattr(build, step)(with_crop)
+        assert "concept.png" not in agent.calls[-1]["files"] and "sheet.png" in agent.calls[-1]["files"]
 
 
 def test_every_question_about_a_part_shows_what_the_person_gave_besides(harness, agent, monkeypatch, tmp_path):
@@ -1527,12 +1657,14 @@ def reviewable(tmp: Path, **over) -> dict:
     glb = box_glb(tmp / "best.glb", material=ice_material())
     best = {
         "glbPath": str(glb),
+        "sha256": file_digest(glb),
         "attempts": 1,
         "checks": {"score": 9.0, "ok": True},
         "renders": {"iso_color": str(render)},
         "backend": "blender",
     }
     state = part_state(tmp, backend="blender", best=best, **over)
+    state["sheet"]["sha256"] = file_digest(Path(state["sheet"]["path"]))
     state["component"]["cropPath"] = str(crop)
     return state
 
@@ -1553,6 +1685,52 @@ def ask_spy(monkeypatch):
 
     monkeypatch.setattr(ai, "ask", spy)
     return seen
+
+
+def test_supplemental_cameras_registered_even_for_existing_checks(harness, agent, tmp_path, monkeypatch):
+    agent.when("Review the 3D part", answers())
+    state = reviewable(tmp_path, request="Use the revised geometry")
+    source = measured_drawings(tmp_path, state["component"]["id"], Path(state["best"]["glbPath"]),
+                               extra=("left", "bottom", "back", "reverse"))
+    state["sheet"].update(source, baseline="original")
+    with harness.node("partcheck"):
+        result = surface.partcheck({**state, "textured": {"glbPath": state["best"]["glbPath"]}})
+    assert all(f"{key}_clay" in result["renders"] for key in state["sheet"]["extraViews"])
+    # An older checkpoint holds six views, including oblique reverse, but no axial back, bottom or left.
+    renders = {k: path for k, path in result["renders"].items() if k.split("_")[0] in surface._VIEW_ORDER}
+    state["best"]["renders"] = renders
+    with harness.node("partreview"):
+        checked = surface.partreview(state)
+    shown = agent.calls[0]
+    for key in state["sheet"]["extraViews"]:
+        for filename in (f"projection_{key}.png", f"{key}_color.png", f"{key}_clay.png"):
+            assert filename in shown["files"] and filename in shown["instruction"]
+        for mode in ("clay", "color"):
+            image = f"{key}_{mode}"
+            assert file_digest(Path(checked["best"]["renders"][image])) == file_digest(Path(result["renders"][image]))
+    assert "camera -Z, screen right -X" in shown["instruction"]
+    assert all(pair in shown["instruction"] for pair in ("front/back", "right/left", "top/bottom"))
+    assert "azimuth -134°" in shown["instruction"]
+    assert "Use the revised geometry" in shown["instruction"] and "original before editing" in shown["instruction"]
+    assert "concept.png" not in shown["instruction"]
+    assert checked["best"]["renders"]["reverse_color"] == renders["reverse_color"]
+    assert "back_color" not in renders
+    monkeypatch.setattr(surface, "_missing_views", lambda *a: pytest.fail("already measured"))
+    with harness.node("partreview") as ctx:
+        surface._review_pictures(ctx, state, checked["best"], tmp_path)
+
+
+@pytest.mark.parametrize("target", ["sheet", "mesh", "render"])
+def test_review_binds_the_sheet_mesh_and_render_files(harness, agent, tmp_path, target):
+    state = reviewable(tmp_path)
+    if target == "render":
+        state["best"]["renders"]["lit"] = str(tmp_path / "missing.png")
+    else:
+        path = state["sheet"]["path"] if target == "sheet" else state["best"]["glbPath"]
+        Path(path).write_bytes(b"changed")
+    with harness.node("partreview"), pytest.raises(Problem):
+        surface.partreview(state)
+    assert agent.calls == []
 
 
 def test_partreview_goes_through_a_checklist_with_a_fresh_reviewer(harness, agent, ask_spy, tmp_path):
@@ -1710,13 +1888,18 @@ def test_the_material_script_says_when_only_another_unwrap_helps(harness, tmp_pa
 @pytest.mark.blender
 @needs_blender
 def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harness, agent, define, tmp_path):
+    from core_daemon.workflow.model3d import master_features
+
     define(enter=build.enter, enters=("uv", "mat", "maps"), output=surface.part_output)
 
     def made(recipe: dict, **over) -> dict:
         agent.rules.clear()
         agent.when("Build the 3D part", builder)
         agent.when("Author the PBR material recipe", recipe)
-        agent.when("Review the 3D part", answers())
+        review = answers()
+        # There is no concept crop in this isolated child. A finish must still receive a viewer check.
+        review["checklist"].append({"id": "surface_1", "present": "yes", "note": "visible in the colour pass"})
+        agent.when("Review the 3D part", review)
         state = part_state(tmp_path, **over)
         state["component"].update(backend="blender", backendChoice={"by": "user"})
         state["contract"]["budget"]["textureBudgetPx"] = 256
@@ -1726,7 +1909,9 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
         run = harness.records.run(run_id)
         assert run["status"] == "completed", run["error"]
         assert harness.records.doubts(run_id) == []
-        return run["output"]["output"]
+        result = run["output"]["output"]
+        assert "surface_1" in {i["id"] for i in master_features.required(state["component"], result)}
+        return result
 
     def look(part: dict) -> tuple[list[str], bool]:
         gltf = surface._load_glb(Path(part["glbPath"])).gltf
@@ -1735,6 +1920,8 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
     part = made(ICE)
     assert part["assetId"] and part["backend"] == "blender" and part["attempts"] == 1
     assert part["checks"]["ok"] and part["review"]["accept"] and "others" not in part
+    assert part["review"]["checklist"][-1]["surface"] == "tower_body"
+    assert "projectedPixels" not in part["review"]["checklist"][-1]
     assert any(layer["type"] == "transmission" for layer in part["materials"]["tower_body"]["layers"])
     assert look(part) == (["tower_body"], True)  # the ice is still see-through in the GLB
     assert len(agent.asked("Build the 3D part")) == 1

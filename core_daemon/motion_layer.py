@@ -33,11 +33,11 @@ def _opened(store: Store, clip: ClipRef, clip_index: int) -> _Clip:
     if clip.assetId:
         kept = motion_doc.kept(store, clip.assetId, clip_index)
         return _Clip(_bytes_of(store, kept.baseAssetId if kept else clip.assetId), {"store": store, "source_asset_id": clip.assetId},
-                     motion_doc.recorded_loop(store.operation(clip.assetId)) is True)
+                     motion_doc.asset_loop(store, clip.assetId, clip_index) is True)
     if clip.presetId:
         entry = library.get(f"motion.{clip.presetId}")
         return _Clip(motion_library.prepared_clip(clip.presetId), {"source_skeleton_standard": entry.get("skeletonStandard")}, entry["loop"])
-    return _Clip(production.find_demo_walk_glb().read_bytes(), {"source_skeleton_standard": SAMPLE_STANDARD}, True)
+    return _Clip(production.find_demo_walk_glb().read_bytes(), {"source_skeleton_standard": SAMPLE_STANDARD}, production.DEMO_WALK["loop"])
 
 
 def _carried(document: Any, rig: dict[str, int], key: PoseKeyOverride, found: tuple[int, Any, Any] | None) -> PoseKeyOverride | None:
@@ -64,7 +64,8 @@ class _Bridge:
         if key not in self._opened:
             rig = {"store": self.store, "target_asset_id": body.modelId} if body.modelId else {"target_skeleton_standard": "assetstudio_mannequin"}
             data = _bytes_of(self.store, body.modelId) if body.modelId else production.find_mannequin_glb(body.mannequin)
-            self._opened[key] = motion_edit._Calibration(motion_edit._load_glb(self.clip.data), motion_edit._load_glb(data), **{**self.clip.rig, **rig})
+            self._opened[key] = motion_edit._Calibration(motion_edit._load_glb(self.clip.data), motion_edit._load_glb(data),
+                                                       source_loop=self.clip.loop, **{**self.clip.rig, **rig})
         return self._opened[key]
 
     def on_clip(self, key: PoseKeyOverride) -> PoseKeyOverride | None:
@@ -180,7 +181,7 @@ def _there(store: Store, asset_id: str) -> bool:
     return True
 
 
-def commit(store: Store, given: MotionDocumentModel, *, name: str | None = None, source: str = "motion") -> dict[str, Any]:
+def commit(store: Store, given: MotionDocumentModel, *, name: str | None = None, source: str = "motion", reviewed: str | None = None) -> dict[str, Any]:
     """Bakes a document into a new version of its clip. The keys are kept with the clip they lie on, so that the next change
     starts from that one. With `replaceSource` the version it was made from leaves the library's list and stays in its history."""
     asset_id, meta = given.assetId, store.asset(given.assetId)
@@ -188,7 +189,8 @@ def commit(store: Store, given: MotionDocumentModel, *, name: str | None = None,
     base = given.baseAssetId or asset_id
     if base != asset_id and (kept is None or base != kept.baseAssetId):
         raise Problem(422, tr("关键帧所在的原始动作不是这段动作的，请重新打开它再修改"), code="MOTION_BASE_UNKNOWN", extra={"baseAssetId": base})
-    clip = _Clip(_bytes_of(store, base), {"store": store, "source_asset_id": asset_id}, motion_doc.recorded_loop(store.operation(asset_id)) is True)
+    clip = _Clip(_bytes_of(store, base), {"store": store, "source_asset_id": asset_id},
+                 motion_doc.asset_loop(store, asset_id, given.clipIndex) is True)
     keys = list(given.overrides)
     if any(key.body for key in keys):
         bridge = _Bridge(store, clip, given.clipIndex, given.fps)
@@ -206,6 +208,8 @@ def commit(store: Store, given: MotionDocumentModel, *, name: str | None = None,
             store.set_aside(asset_id)
         return store.asset(base)
     data = bake(clip.data, doc, loop=clip.loop, store=store)
+    if reviewed is not None and hashlib.sha256(data).hexdigest() != reviewed:
+        raise Problem(409, tr("应用关键帧后的动作和审片时不同，请重新预览并确认后入库"), code="MOTION_REVIEW_CHANGED")
     stem = production._clean_motion_base_stem(meta.get("name"), "motion") + ("" if given.replaceSource else "_edited")
     # The document first: a version whose keys cannot be told from its motion any more must not come to be.
     motion_doc.save_doc(store, doc.model_copy(update={"assetId": "glb-" + hashlib.sha256(data).hexdigest()}))
@@ -213,7 +217,7 @@ def commit(store: Store, given: MotionDocumentModel, *, name: str | None = None,
         data, f"{production.sanitize_name(name, stem) if name else stem}.glb", source=source, parent_id=asset_id, category=meta.get("category"),
         tags=meta.get("tags") or None, skeleton_standard=meta.get("skeletonStandard"), motion_category=meta.get("motionCategory"),
         operation={"kind": motion_doc.BAKED[0], "parentId": asset_id, "baseAssetId": base, "clipIndex": doc.clipIndex, "keys": len(keys),
-                   "replaceSource": given.replaceSource, **({"loop": True} if clip.loop else motion_doc.inherited_loop(store, asset_id))})
+                   "replaceSource": given.replaceSource, **motion_doc.inherited_loop(store, asset_id)})
     motion_doc.copy_rig_profile(store, asset_id, record["id"])
     if given.replaceSource and record["id"] != asset_id:
         store.set_aside(asset_id)
@@ -227,12 +231,14 @@ def commit_builtin(store: Store, clip: ClipRef, given: dict[str, Any]) -> dict[s
             return motion_library.generate_preset_motion(store, clip.presetId)["asset"]
         return store.import_bytes(
             production.find_demo_walk_glb().read_bytes(), production.DEMO_WALK["name"] + ".glb", source="motion", category="motion_clip",
-            tags=list(production.DEMO_WALK["tags"]), operation={"kind": "sample", "loop": True}, skeleton_standard=SAMPLE_STANDARD, motion_category="locomotion")
+            tags=list(production.DEMO_WALK["tags"]), operation={"kind": "sample", "loop": production.DEMO_WALK["loop"]},
+            skeleton_standard=SAMPLE_STANDARD, motion_category="locomotion")
 
     return commit_on_new(store, base, lambda _: given)
 
 
-def commit_on_new(store: Store, make: Callable[[], dict[str, Any]], given: Callable[[dict[str, Any]], dict[str, Any] | None]) -> dict[str, Any]:
+def commit_on_new(store: Store, make: Callable[[], dict[str, Any]], given: Callable[[dict[str, Any]], dict[str, Any] | None], *,
+                  reviewed: str | None = None) -> dict[str, Any]:
     """The motion that `make` puts into the library, with the document `given` has for it (without its `assetId`), if any. The motion
     without the keys is only listed in the library if it was there before."""
     began, listed = time.time(), {row["id"] for row in store.list_assets(project=projects.ALL_PROJECTS)}
@@ -240,7 +246,8 @@ def commit_on_new(store: Store, make: Callable[[], dict[str, Any]], given: Calla
     alone = base["id"] not in listed
     try:
         on_it = given(base)
-        return base if on_it is None else commit(store, MotionDocumentModel.model_validate({**on_it, "assetId": base["id"], "replaceSource": alone}))
+        return base if on_it is None else commit(store, MotionDocumentModel.model_validate({**on_it, "assetId": base["id"], "replaceSource": alone}),
+                                               reviewed=reviewed)
     except BaseException:
         if base["createdAt"] >= began:
             store.delete_asset(base["id"])

@@ -35,8 +35,9 @@ export default function WorkflowGraph({ domain, wf, live, next, marked, viewing,
   const run = live?.run ?? null;
   const shown = viewing ?? run?.workflow ?? next;
   const offer = offers.find((o) => o.id === shown) ?? null;
-  const plan = usePlan(offer && offer.id !== run?.workflow ? offer : null, kindOf(offer?.paid, marked));
-  const flow = shown === run?.workflow ? live : plan.flow;
+  const viewingRun = run && shown === run.workflow && (!viewing || isActiveStatus(run.status));
+  const plan = usePlan(viewingRun ? null : offer, kindOf(offer?.paid, marked));
+  const flow = viewingRun ? live : plan.flow;
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

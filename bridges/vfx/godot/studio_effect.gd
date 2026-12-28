@@ -13,7 +13,7 @@ signal finished
 enum Quality { LOW, MEDIUM, HIGH }
 const HISTORY := 128
 const FIELDS := {"recorded": 0, "ellipsoid": 1, "column": 2, "slab": 3, "torus": 4}
-const COLOR_BY := {"life": 0, "value": 1, "along": 2}
+const COLOR_BY := {"life": 0, "value": 1, "along": 2, "across": 3, "grazing": 4}
 const TEXELS := {"instances": 3, "strips": 3, "volume": 7, "light": 2, "shake": 2}
 const FAR := AABB(Vector3(-4000, -4000, -4000), Vector3(8000, 8000, 8000))
 
@@ -785,13 +785,39 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 			part.gas = data.recordings[draw.gas]
 	else:
 		var look: Dictionary = draw.look
+		if look.has("metalRough"):
+			var u: Array = look.metalRoughU
+			var v: Array = look.metalRoughV
+			set.call({
+				"metal_rough": data.pictures[look.metalRough],
+				"metal_rough_u": Vector4(u[0], u[1], u[2], u[3]),
+				"metal_rough_v": Vector4(v[0], v[1], v[2], v[3]),
+			})
+		if look.has("detailNormal"):
+			var u: Array = look.detailNormalU
+			var v: Array = look.detailNormalV
+			set.call({
+				"detail_normal": data.pictures[look.detailNormal],
+				"detail_normal_u": Vector4(u[0], u[1], u[2], u[3]),
+				"detail_normal_v": Vector4(v[0], v[1], v[2], v[3]),
+			})
+		if look.has("occlusion"):
+			var u: Array = look.occlusionU
+			var v: Array = look.occlusionV
+			set.call({
+				"occlusion": data.pictures[look.occlusion],
+				"occlusion_u": Vector4(u[0], u[1], u[2], u[3]),
+				"occlusion_v": Vector4(v[0], v[1], v[2], v[3]),
+			})
 		set.call({
 			"mask": data.pictures[look.mask], "noise": data.pictures.get("noise"), "lut_base": int(look.lut),
+			"mapping": int(look.get("mapping", 0)),
+			"original_color": look.get("rgba", false),
 			"color_by": COLOR_BY[look.colorBy], "noise_channel": Vector4(look.noise[0], look.noise[1], look.noise[2], look.noise[3]),
 			"noise_scale": Vector2(look.scale[0], look.scale[1]), "noise_flow": Vector2(look.flow[0], look.flow[1]),
 			"sheet": Vector3(look.sheet[0], look.sheet[1], look.sheet[2]), "noise_amount": look.amount, "noise_warp": look.warp,
 			"edge": look.edge, "rim": look.rim, "roughness": look.roughness, "metallic": look.metallic, "covers": look.blend == "mix",
-			"clear": look.clear, "bump": look.bump,
+			"clear": look.clear, "bump": look.bump, "response_channel": int(look.get("response", 0)),
 		})
 		if draw.type == "strips":
 			mesh = _strips(int(draw.strips), int(draw.points))
@@ -804,7 +830,9 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 			})
 		else:
 			mesh = data.shapes[int(draw.geometry)]
+			var shape: Dictionary = _header.geometries[int(draw.geometry)]
 			set.call({
+				"poses": Vector3i(int(shape.get("poseBase", 0)), int(shape.vertices), int(shape.get("poseCount", 0))),
 				"facing": {"none": 0, "camera": 1, "axis": 2}[draw.facing], "relief": draw.get("relief", false) == true,
 				"curved": draw.curved,
 			})

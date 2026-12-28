@@ -49,6 +49,8 @@ import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./F
 import { effectPicture } from "./effectThumb";
 import { compileNotes, useVfxFormat } from "./vfxFormat";
 import WorkflowLayer, { WorkflowSlot } from "./workflow/WorkflowLayer";
+import { ReviewClockContext } from "./workflow/reviewClock";
+import { loadReview, ReviewLayers, ReviewPlayer, ReviewStage, ReviewTimeline } from "./vfx/ReviewStage";
 import { startStudioRun } from "./workflow/start";
 import { workflowWithoutForm } from "./workflow/definitions";
 import { useMark } from "./workflow/Marks";
@@ -73,7 +75,8 @@ import type { InterruptRequest } from "./workflow/types";
 import Viewport, { type CaptureViewport } from "./Viewport";
 import FrameNotesDrawer from "./FrameNotesDrawer";
 import { fetchProductionStatus, type ProductionStatus } from "./coreApi";
-import { formatPercent, tc, tcName, useLocale, useT } from "./i18n";
+import { tc, tcName, useLocale, useT } from "./i18n";
+import { McpActivity, type McpActivityInfo } from "./shell/McpActivity";
 import { closeContextMenu, GlobalContextMenu } from "./ContextMenu";
 import { projectDraftKey, refreshProjects, useProjects } from "./projects";
 import AppBar from "./shell/AppBar";
@@ -108,7 +111,6 @@ function LoadingStudio() {
 const loadingStudio = <LoadingStudio />;
 
 /** Id of the effect a workflow review shows on the stage; it is not part of the scene. */
-const REVIEWED = "workflow-review";
 
 export default function App() {
   // Completely decoupled stores:
@@ -144,8 +146,9 @@ export default function App() {
     studio.items.find((item) => item.id === studio.selectedId) ?? null;
   const [soloDesign, setSoloDesign] = useState<string | null>(null);
   const solo = selected?.vfx?.design && selected.id === soloDesign ? selected.id : null;
-  const [reviewed, setReviewed] = useState<SceneItem | null>(null);
-  const reviewing = useRef("");
+  const [reviewed, setReviewed] = useState<ReviewPlayer | null>(null);
+  const reviewing = useRef<AbortController | null>(null);
+  useEffect(() => () => reviewing.current?.abort(), []);
   const shownVfx = useMemo(()=>solo ? studio.items.filter(it=>it.id===solo) : studio.items,[studio.items,solo]);
   const [assetTab, setAssetTab] = useState<AssetTab>(() => {
     try {
@@ -335,15 +338,7 @@ export default function App() {
   }, []);
   const [mcpCallCount, setMcpCallCount] = useState<number>(0);
   const [mcpPendingReview, setMcpPendingReview] = useState<McpPendingReview | null>(null);
-  const [mcpLiveHud, setMcpLiveHud] = useState<{
-    running: boolean;
-    stage: string;
-    detail: string;
-    progress: number | null;
-    source: string;
-    clientIp: string;
-    recent: Array<{ id: string; tool: string; action: string; label: string; ok: boolean; durationMs: number; source?: string }>;
-  } | null>(null);
+  const [mcpLiveHud, setMcpLiveHud] = useState<McpActivityInfo | null>(null);
   const mcpLiveBar = useMcpLiveBar();
   const mcpLiveSeqRef = useRef<number>(0);
   const mcpLiveHideRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1204,7 +1199,7 @@ export default function App() {
 
   const replaySeq = replay?.seq ?? 0;
   const replayId = replay?.id ?? "";
-  const replayDesign = (replayId === REVIEWED ? reviewed : studio.items.find((i) => i.id === replayId))?.vfx?.design;
+  const replayDesign = studio.items.find((i) => i.id === replayId)?.vfx?.design;
   const replayLength = replayDesign ? previewLength(replayDesign) : 0;
   useEffect(() => {
     if (!replaySeq || !replayId) return;
@@ -1213,10 +1208,8 @@ export default function App() {
     let raf = 0;
     function step(now: number) {
       startTime ??= now;
-      let f = Math.floor(((now - startTime) * FPS) / 1000);
-      // An effect that waits for a decision plays over and over.
-      if (replayId === REVIEWED) f %= replayLength + (reviewPause ? FPS / 2 : 0);
-      if (f >= replayLength && replayId !== REVIEWED) {
+      const f = Math.floor(((now - startTime) * FPS) / 1000);
+      if (f >= replayLength) {
         setReplay(null);
         return;
       }
@@ -1231,10 +1224,11 @@ export default function App() {
     }
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [replaySeq, replayId, replayLength, reviewPause]);
+  }, [replaySeq, replayId, replayLength]);
 
   const keyStateRef = useRef({
     tab,
+    reviewed,
     isDirectorVisible,
     dialog,
     selected: activeStudio.items.find((item) => item.id === activeStudio.selectedId) ?? null,
@@ -1246,6 +1240,7 @@ export default function App() {
   });
   keyStateRef.current = {
     tab,
+    reviewed,
     isDirectorVisible,
     dialog,
     selected: activeStudio.items.find((item) => item.id === activeStudio.selectedId) ?? null,
@@ -1265,10 +1260,20 @@ export default function App() {
         (!cur.isDirectorVisible && cur.tab !== "vfx") ||
         cur.dialog ||
         !(el instanceof HTMLElement) ||
-        el.closest("input,textarea,select,dialog,[contenteditable=true],[role=separator]") ||
+        el.closest("input,textarea,select,dialog,[role=dialog],[contenteditable=true],[role=separator]") ||
         (cur.isDirectorVisible && !!el.closest(".as-split-left"))
       )
         return;
+      if (cur.tab === "vfx" && cur.reviewed) {
+        const draft = cur.reviewed;
+        if (event.code === "Space" && !el.closest("button")) draft.togglePlay();
+        else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+          draft.pauseAt(draft.read().frame + (event.key === "ArrowLeft" ? -1 : 1));
+        else if (event.key === "Home" || event.key === "End") draft.pauseAt(event.key === "Home" ? 0 : draft.length - 1);
+        else return;
+        event.preventDefault();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) cur.redo();
@@ -1326,22 +1331,21 @@ export default function App() {
 
   /** The effect the workflow asks about plays on the stage in place of the user's own until it is decided. */
   async function showReviewed(request: InterruptRequest | null) {
-    reviewing.current = request?.interruptId ?? "";
+    reviewing.current?.abort();
     const effect = request?.data?.effect as Omit<EffectSource, "graph"> | undefined;
-    if (!request || !effect) {
-      setReviewed(null);
-      setReplay((prev) => (prev?.id === REVIEWED ? null : prev));
-      return;
-    }
+    setReviewed(null);
+    if (!request || !effect) return;
+    setPlaying(false);
+    setReplay(null);
+    const controller = new AbortController();
+    reviewing.current = controller;
     try {
-      const vfx = await withDrawnTextures(request.data!.graph as VfxGraph);
-      if (reviewing.current !== request.interruptId) return;
-      setReviewed({ id: REVIEWED, assetId: REVIEWED, name: effect.name, category: effect.category, color: effect.color,
-        x: 0, y: 0, z: 0, rotation: 0, scale: 1, intensity: 1, startFrame: 0, visible: true, vfx });
-      setPlaying(false);
-      setReplay({ id: REVIEWED, frame: 0, seq: ++seq.current });
+      const player = typeof request.data!.file === "string"
+        ? await loadReview(request, controller.signal)
+        : new ReviewPlayer({...effect, graph: await withDrawnTextures(request.data!.graph as VfxGraph)}, request);
+      if (!controller.signal.aborted) setReviewed(player);
     } catch (error) {
-      if (reviewing.current === request.interruptId)
+      if (!controller.signal.aborted)
         reportError(t("无法播放待确认的特效：{reason}", { reason: error instanceof Error ? error.message : String(error) }));
     }
   }
@@ -1480,13 +1484,13 @@ export default function App() {
       if (payload.kind === "model" || payload.kind === "motion") {
         const count = sceneStudio.actors.length;
         const offsetX = count === 0 ? 0 : ((count % 2 === 1 ? 1 : -1) * Math.ceil(count / 2) * 1.6);
-        const createdId = sceneStudio.addActor({
+        const createdId = await sceneStudio.addActor({
           assetId: payload.id,
           name: payload.name,
           x: offsetX,
           y: 0,
           z: 0,
-        });
+        }, reportError);
         if (createdId) {
           sceneStudio.select(null);
           setSelectedActorId(createdId);
@@ -1812,8 +1816,8 @@ export default function App() {
                       openSettingsPane("env");
                       void refreshEnv();
                     }}
-                    onSendToScene={(assetId, name) => {
-                      const id = sceneStudio.addActor({ assetId, name });
+                    onSendToScene={async (assetId, name) => {
+                      const id = await sceneStudio.addActor({ assetId, name }, reportError);
                       if (id) {
                         sceneStudio.select(null);
                         setSelectedActorId(id);
@@ -1837,13 +1841,14 @@ export default function App() {
                 <div className="studio-body studio-body--prod">
                   <MotionStudio
                     key={workshopKey}
+                    sceneDocument={sceneStudio.documentId}
                     openPresetsReq={openMotionPresetsReq}
                     onDeliver={(assetId) => {
                       rememberSelection("model", assetId);
                       openAssetTab("model");
                     }}
-                    onSendToScene={(assetId, name) => {
-                      const id = sceneStudio.addActor({ assetId, name });
+                    onSendToScene={async (assetId, name) => {
+                      const id = await sceneStudio.addActor({ assetId, name }, reportError);
                       if (id) {
                         sceneStudio.select(null);
                         setSelectedActorId(id);
@@ -1913,8 +1918,8 @@ export default function App() {
             <AssetLibrary
               onAdd={add}
               currentFrame={frame}
-              onAddActor={(assetId, name) => {
-                const id = studio.addActor({ assetId, name });
+              onAddActor={async (assetId, name) => {
+                const id = await studio.addActor({ assetId, name }, reportError);
                 if (id) {
                   studio.select(null);
                   setSelectedActorId(id);
@@ -1931,6 +1936,17 @@ export default function App() {
               }}
               customAssets={studio.customAssets}
               onOpenEffect={(effect) => void openEffect(effect)}
+              onPlaceLibrary={(assetId, source, edit) => {
+                const id = source ? studio.placePreset(source, 0, 0) : studio.add(assetId, 0, 0);
+                if (!id) return false;
+                pickEffect(id);
+                setSoloDesign(edit ? id : null);
+                seek(0);
+                setReplay({ id, frame: 0, seq: ++seq.current });
+                setMobilePane(null);
+                notify(t("已添加场景实例"));
+                return true;
+              }}
               onOpenFinished={(effect) => void openFinishedVfx(effect)}
               headerAction={
                 <button
@@ -1943,6 +1959,7 @@ export default function App() {
               }
             />
           </aside>
+          <ReviewClockContext.Provider value={reviewed}>
           <WorkflowLayer domain="vfx" onReview={showReviewed}
             onFinished={(run) => {
               window.dispatchEvent(new Event(FINISHED_VFX_EVENT));
@@ -1964,9 +1981,10 @@ export default function App() {
                   <PanelLeft size={17} />
                 </button>
                 <Box size={18} />
-                <h1>{t("特效预览")}</h1>
+                <h1>{reviewed ? t("三维审片") : t("特效预览")}</h1>
               </div>
               <div>
+                {reviewed ? <span className="stage-count"><i />{reviewed.clip ? t("第 {n} 版", { n: reviewed.clip.version }) : t("草稿")}</span> : <>
                 <button
                   type="button"
                   className="ms-pill-btn is-primary"
@@ -2007,6 +2025,7 @@ export default function App() {
                   <i />
                   {t("{n} 个实例", { n: shownVfx.length })}
                 </span>
+                </>}
                 <button
                   className="mobile-tab inspector-tab"
                   aria-label={t("打开检查器")}
@@ -2018,8 +2037,9 @@ export default function App() {
             </div>
             <WorkflowSlot name="stepper" className="dr vfx-stage-progress" />
             <div className="viewport-wrap" data-testid="viewport">
+              {reviewed ? <ReviewStage key={reviewed.interruptId} player={reviewed} gap={reviewPause} /> : <>
               <Viewport
-                items={reviewed ? [reviewed] : shownVfx}
+                items={shownVfx}
                 actors={[]}
                 selectedId={studio.selectedId}
                 selectedActorId={null}
@@ -2178,6 +2198,7 @@ export default function App() {
                   notify(t("已切换修订对比"));
                 }}
               />
+              </>}
               <WorkflowSlot name="overlay" className="dr vfx-workflow-overlay" />
             </div>
             <div className="dr vfx-composer-host">
@@ -2201,7 +2222,7 @@ export default function App() {
                 workshop="vfx"
               />
             </div>
-            <Timeline
+            {reviewed ? <ReviewTimeline player={reviewed} /> : <Timeline
               length={length}
               reviewPause={reviewPause}
               onReviewPause={setReviewPause}
@@ -2232,9 +2253,10 @@ export default function App() {
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((v) => !v)}
               onSelectNote={jumpToNote}
-            />
+            />}
           </main>
           </WorkflowLayer>
+          </ReviewClockContext.Provider>
           <aside
             className={
               "inspector-panel side-panel " +
@@ -2242,7 +2264,7 @@ export default function App() {
             }
             aria-label={t("实例属性面板")}
           >
-            <Inspector
+            {reviewed ? <ReviewLayers player={reviewed} close={() => setMobilePane(null)} /> : <Inspector
               key={selected?.id ?? "empty"}
               item={selected}
               activeLayerId={activeLayerId}
@@ -2278,7 +2300,7 @@ export default function App() {
                   <X size={15} />
                 </button>
               }
-            />
+            />}
           </aside>
         </div>
               </>
@@ -2336,6 +2358,11 @@ export default function App() {
         state={currentError || envFailed ? "down" : coreState}
         text={currentError || (envFailed?t("本地服务连接失败，请检查运行环境"):envLoading||!envStatus?t("正在检测本地服务…"):t("本地服务已连接"))}
         onSlots={setStatusSlots}
+        activity={mcpLiveHud && mcpLiveBar && <McpActivity info={mcpLiveHud} onSettings={() => openSettingsPane("mcp")}
+          onDismiss={() => {
+            setMcpLiveBar(false);
+            notify(t("已关闭 MCP 直播条，可在 MCP 中心重新打开"));
+          }} />}
         fallback={
           tab === "scene" ? (
             <>
@@ -2410,65 +2437,6 @@ export default function App() {
         />
       )}
       <ProviderDock />
-      {mcpLiveHud && mcpLiveBar && (
-        <aside
-          className={`mcp-live-broadcast ${mcpLiveHud.running ? "is-running" : "is-done"}`}
-          role="status"
-          aria-live="polite"
-          aria-label={t("MCP 实时交互直播")}
-        >
-          <div className="mcp-live-bc-top">
-            <span className={`mcp-live-bc-badge ${mcpLiveHud.running ? "is-live" : "is-ok"}`}>
-              <i aria-hidden="true" />
-              {mcpLiveHud.running ? t("MCP 实时直播") : t("MCP 已同步")}
-            </span>
-            <span className="mcp-live-bc-src">
-              {mcpLiveHud.source === "tailscale"
-                ? `Tailscale · ${mcpLiveHud.clientIp}`
-                : mcpLiveHud.source === "lan"
-                  ? t("局域网 · {ip}", { ip: mcpLiveHud.clientIp })
-                  : t("本机 AI")}
-            </span>
-            <button
-              type="button"
-              className="mcp-live-bc-hub"
-              onClick={() => openSettingsPane("mcp")}
-            >
-              {t("MCP 中心")}
-            </button>
-            <button
-              type="button"
-              className="mcp-live-bc-close"
-              aria-label={t("关闭 MCP 直播条")}
-              onClick={() => {
-                setMcpLiveBar(false);
-                notify(t("已关闭 MCP 直播条，可在 MCP 中心重新打开"));
-              }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-          <div className="mcp-live-bc-main">
-            <strong>{mcpLiveHud.stage}</strong>
-            <span>{mcpLiveHud.detail}</span>
-          </div>
-          {mcpLiveHud.progress !== null && (
-            <div className="mcp-live-bc-bar" aria-label={t("进度 {percent}", { percent: formatPercent(mcpLiveHud.progress ?? 0) })}>
-              <div style={{ width: `${mcpLiveHud.progress}%` }} />
-            </div>
-          )}
-          {mcpLiveHud.recent.length > 0 && (
-            <div className="mcp-live-bc-trail">
-              {mcpLiveHud.recent.slice(0, 3).map((item) => (
-                <span key={item.id} className={`mcp-live-bc-chip ${item.ok ? "is-ok" : "is-err"}`}>
-                  <code>{item.tool}.{item.action}</code>
-                  <em>{Math.round(item.durationMs)}ms</em>
-                </span>
-              ))}
-            </div>
-          )}
-        </aside>
-      )}
       <SettingsWindow
         open={settingsOpen}
         pane={settingsPane}

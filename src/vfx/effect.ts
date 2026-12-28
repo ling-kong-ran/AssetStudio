@@ -4,21 +4,33 @@ import * as THREE from "three";
 
 export type Look = {
   blend: "add" | "mix" | "lit" | "refract";
-  colorBy: "life" | "value" | "along";
+  colorBy: "life" | "value" | "along" | "across" | "grazing";
+  rgba?: boolean; // linear premultiplied colour and coverage, instead of the scalar pattern channels
   lut: number;
   mask: string;
+  metalRough?: string;
+  metalRoughU?: [number, number, number, number];
+  metalRoughV?: [number, number, number, number];
+  detailNormal?: string;
+  detailNormalU?: [number, number, number, number];
+  detailNormalV?: [number, number, number, number];
+  occlusion?: string;
+  occlusionU?: [number, number, number, number];
+  occlusionV?: [number, number, number, number];
   edge: number;
   rim: number;
   roughness: number;
   metallic: number;
   clear: number;
   bump: number;
+  response?: number;
   noise: [number, number, number, number];
   scale: [number, number];
   flow: [number, number];
   amount: number;
   warp: number;
   sheet: [number, number, number];
+  mapping?: number; // 0 or absent in earlier files: original coordinates, 1: repeat, 2: clip
 };
 type Table = {
   layer: string;
@@ -100,6 +112,8 @@ export type Phase = {
 };
 export type Shape = {
   vertices: number;
+  poseBase?: number;
+  poseCount?: number;
   positions: number;
   normals: number;
   uvs: number;
@@ -141,6 +155,21 @@ export function readEffect(bytes: ArrayBuffer): CompiledEffect {
   const length = view.getUint32(4, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 8, length))) as EffectHeader;
   const base = 8 + length;
+  for (const phase of header.phases) for (const draw of phase.draws) {
+    if (!("look" in draw)) continue;
+    for (const key of ["metalRough", "detailNormal", "occlusion"] as const) {
+      const image = draw.look[key], u = draw.look[`${key}U`], v = draw.look[`${key}V`];
+      if (image === undefined && u === undefined && v === undefined) continue;
+      const span = typeof image === "string" && image && Object.hasOwn(header.pictures, image) && header.pictures[image];
+      if (!Array.isArray(span) || span.length !== 2 || !span.every(Number.isSafeInteger)
+          || span[0] < 0 || span[1] <= 0 || base + span[0] + span[1] > bytes.byteLength)
+        throw new Error(`Invalid ${key} texture for ${draw.layer}`);
+      if (!u || !v || ![u, v].every(r => Array.isArray(r) && r.length === 4 && r.every(x => Number.isFinite(x) && Number.isFinite(Math.fround(x))))
+          || ![0, 1].includes(v[3]) || Math.fround(u[3]) === 0
+          || (key === "metalRough" && u[3] !== 1) || (key === "occlusion" && (u[3] < 0 || u[3] > 1)))
+        throw new Error(`Invalid ${key} UV transform for ${draw.layer}`);
+    }
+  }
   // Pictures follow the numbers; the first of them marks where the numbers end.
   const end = Math.min(bytes.byteLength - base, ...Object.values(header.pictures).map(([at]) => at));
   const numbers = bytes.slice(base, base + end);

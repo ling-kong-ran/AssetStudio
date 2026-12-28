@@ -7,7 +7,7 @@ from typing import Any, Sequence
 
 from .. import agent_files, run_program
 from ..i18n import tr
-from ..store import Problem
+from ..store import Passing, Problem
 from . import chat, net, programs, work
 
 
@@ -80,6 +80,10 @@ class _Question:
             models = result.get("models", {})
             active = models.get("currentModelId")
             if self.model and active != self.model:
+                # An empty catalogue can occur while a provider reconnects. No prompt has been sent.
+                if models.get("availableModels") == [] and not active:
+                    raise Passing(503, tr("评审会话返回的模型列表为空，无法确认所选模型 {model}。", model=self.model),
+                                  code="MEDIA_REVIEW_FAILED")
                 if self.model not in {entry["modelId"] for entry in models.get("availableModels", [])}:
                     raise _failed(tr("当前会话无法确认所选模型 {model}。", model=self.model))
                 self.expected = 3

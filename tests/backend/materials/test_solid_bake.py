@@ -11,6 +11,7 @@ from PIL import Image
 
 from core_daemon import bake_backend, solid_surfaces, surface_detail, texture_plan
 from core_daemon import solid_bake as sb
+from core_daemon.mesh_clearance import nearest_surface
 from core_daemon.store import Problem
 from core_daemon.workflow import runtime
 from core_daemon.workflow.model3d import game_surface, geometry_cache, module_lods
@@ -94,7 +95,7 @@ def test_nearest_surface_uses_barycentrics_and_rejects_backfaces_and_distant_fil
     tri = np.asarray([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], np.float32)
     points = np.array([[0.25, 0.25, 0.01], [0.7, 0.7, 0.01], [0.35, 0.35, -0.01], [4.0, 0.0, 0.0]], np.float32)
     normals = np.array([[0, 0, 1], [0, 0, 1], [0, 0, -1], [0, 0, 1]], np.float32)
-    ids, bary, dist = sb._nearest_surface(points, normals, tri, 0.4)
+    ids, bary, dist = nearest_surface(points, tri, front=(normals, 0.05), limit=0.4)
     np.testing.assert_array_equal(ids, [0, 0, -1, -1])
     np.testing.assert_allclose(bary[:2], [[0.5, 0.25, 0.25], [0, 0.5, 0.5]], atol=1.0e-6)
     assert 0.282 < dist[1] < 0.284

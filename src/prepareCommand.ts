@@ -1,5 +1,6 @@
 import { editDesign, type WorkspaceCommand } from "./commandBus";
 import { apiJson, post } from "./coreApi";
+import { t } from "./i18n";
 import { rememberTextures } from "./draftTextures";
 import type { SceneItem } from "./types";
 import type { VfxGraph } from "./vfx";
@@ -8,13 +9,24 @@ import { withPresetDesigns } from "./vfxPresets";
 export type VfxProblem = { path: string; message: string };
 
 /** What is wrong with a design, place by place. Empty when it can be compiled. */
-export async function checkDesign(graph: VfxGraph): Promise<VfxProblem[]> {
-  return (await apiJson<{ problems: VfxProblem[] }>("/production/vfx/check", post({ graph }))).problems;
+export async function checkDesign(graph: VfxGraph, attachMeshes = false) {
+  const { problems, addedMeshes, removedMeshes } = await apiJson<{
+    problems: VfxProblem[]; addedMeshes?: VfxGraph["meshes"]; removedMeshes?: string[];
+  }>("/production/vfx/check", post({ graph, ...(attachMeshes && {attachMeshes}) }));
+  if (!attachMeshes || problems.length) return {problems, graph};
+  if (!addedMeshes || !removedMeshes) throw new Error(t("检查没有返回网格信息，无法应用修改"));
+  if (!removedMeshes.length && !Object.keys(addedMeshes).length) return {problems, graph};
+  const meshes = {...graph.meshes, ...addedMeshes};
+  for (const key of removedMeshes) delete meshes[key];
+  const saved = {...graph};
+  if (Object.keys(meshes).length) saved.meshes = meshes;
+  else delete saved.meshes;
+  return {problems, graph: saved};
 }
 
 /** Everything that is wrong with a design, in one message; null when nothing is. */
 async function designProblems(graph: VfxGraph): Promise<string | null> {
-  const problems = await checkDesign(graph);
+  const { problems } = await checkDesign(graph);
   return problems.length ? problems.map((p) => `${p.path}: ${p.message}`).join("\n") : null;
 }
 

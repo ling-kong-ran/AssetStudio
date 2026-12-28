@@ -10,7 +10,7 @@ from typing import Any, Iterator
 from ..const import const, shown as shown_limit
 from ..formats import SpecError
 from ..i18n import tr
-from . import against, parts, stage
+from . import against, meshes, parts, stage
 
 
 @dataclass
@@ -80,6 +80,8 @@ def snapshots(old, new, checks, stills, make, *, check_cancelled, log):
             candidate, wrong = parts.put(reverse, graph)
             if wrong or not parts.between(old, candidate):
                 continue
+            # Reversing a layer can bring back a mesh that only the older version contains.
+            meshes.include({"meshes": meshes.merged(old.get("meshes", {}), new.get("meshes", {}))}, candidate)
             try:
                 compiled = make(candidate)
             except SpecError:

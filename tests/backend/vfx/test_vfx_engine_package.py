@@ -20,6 +20,8 @@ from core_daemon.vfx import native, unreal_build
 from core_daemon.vfx.compile import compile_design
 
 GODOT = os.environ.get("ASSET_STUDIO_GODOT")
+SURFACE_IMAGES = ("metalRough", "detailNormal", "occlusion")
+SURFACE_FIELDS = {key + row for key in SURFACE_IMAGES for row in ("", "U", "V")}
 ONE_FILE = [target for target in native.TARGETS if native.ENTRY[target] == ".studioeffect"]
 
 
@@ -89,11 +91,18 @@ def test_unity_shaders_declare_what_their_materials_are_given():
     make = files["StudioEffectData.cs"].split("Material Make(")[1]
     every, rest = make.split("if (gas)", 1)
     gas, look = rest.split("return m;", 1)
-    given = {part: set(re.findall(r'm\.Set(?:Texture|Float|Vector)\("(\w+)"', text)) for part, text in (("every", every), ("gas", gas), ("look", look))}
+    lit = ""
+    for field in SURFACE_IMAGES:
+        base, with_maps = look.split(f"if (!string.IsNullOrEmpty(look.{field}))", 1)
+        block, rest = with_maps.split("}", 1)
+        lit += block
+        look = base + rest
+    given = {part: set(re.findall(r'm\.Set(?:Texture|Float|Vector)\("(\w+)"', text)) for part, text in (("every", every), ("gas", gas), ("look", look), ("lit", lit))}
     assert all(given.values())
     for shader, needs in (("Volume", "gas"), ("Glow", "look"), ("Lit", "look"), ("Clear", "look"), ("Bend", "look")):
         declared = set(re.findall(r'^\s*\[HideInInspector\] (\w+) \("', files[f"Effect{shader}.shader"], re.M))
-        assert declared == given["every"] | given[needs], shader
+        extra = given["lit"] if shader in ("Lit", "Clear") else set()
+        assert declared == given["every"] | given[needs] | extra, shader
 
 
 def test_unity_reads_everything_a_look_is_compiled_to():
@@ -103,7 +112,8 @@ def test_unity_reads_everything_a_look_is_compiled_to():
              for part in ("Look", "Draw")}
     draws = [d for name in ("projectile_impact", "melee_slash", "weather") for p in compile_design(item(name)["graph"]).header["phases"] for d in p["draws"]]
     looks = [d["look"] for d in draws if "look" in d]
-    assert looks and all(set(look) == known["Look"] for look in looks)
+    separate = SURFACE_FIELDS
+    assert looks and all(set(look).isdisjoint(separate) and set(look) | separate == known["Look"] for look in looks)
     volumes = [d for d in draws if d["type"] == "volume"]
     # The size of a recording and its frames stand beside the recording as well, and only the checks of the app ask for the rest.
     assert volumes and all(set(d) - known["Draw"] <= {"gasFrames", "grid", "size", "intervals"} for d in volumes)
@@ -138,7 +148,9 @@ def test_unreal_reads_everything_a_look_is_compiled_to():
     known = {part: {n.lower() for n in re.findall(r"UPROPERTY\(\) [\w<>]+ (\w+)", source.split(f"struct FStudioEffect{part}\n")[1].split("};")[0])} for part in ("Look", "Draw")}
     draws = [d for name in ("projectile_impact", "melee_slash", "weather") for p in compile_design(item(name)["graph"]).header["phases"] for d in p["draws"]]
     looks = [d["look"] for d in draws if "look" in d]
-    assert looks and all({n.lower() for n in look} == known["Look"] for look in looks)
+    separate = {field.lower() for field in SURFACE_FIELDS}
+    assert looks and all({n.lower() for n in look} == known["Look"] - separate for look in looks)
+    assert separate <= known["Look"]
     volumes = [d for d in draws if d["type"] == "volume"]
     assert volumes and all(set(d) - {n for n in d if n.lower() in known["Draw"]} <= {"gasFrames", "grid", "size", "intervals"} for d in volumes)
 

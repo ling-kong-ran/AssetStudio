@@ -216,3 +216,65 @@ test("付费预设按引用到达应用：设计由应用用自己的会话取�
   expect(c.vfx).toEqual({ version: 1, layers: [] });
   expect(d.unavailable).toMatchObject({ code: "ONLINE_REQUIRED" });
 });
+
+test("素材独立审片、图层和编辑副本沿用实际预览，关闭不改工程", async ({page}) => {
+  const catalogue = await serveCatalogue(page, { signedIn: true, presets: [
+    { slug: "first", name: "本地作品", state: "ready" },
+    { slug: "second", name: "可用素材", state: "ready" },
+    { slug: "locked", name: "受限素材", state: "locked", tier: "paid", price: 3 },
+    { slug: "offline", name: "断开连接", state: "offline" },
+  ] });
+  await openWorkshop(page);
+  await tile(page, "本地作品").click();
+  await expect.poll(async () => (await items(page)).length).toBe(1);
+  const original = await items(page);
+  const preview = async (name: string) => {
+    await page.getByRole("button", { name: "三维预览 " + name, exact: true }).click();
+    const dialog = page.getByRole("dialog", {name, exact: true});
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
+  const open = await preview("可用素材");
+  await expect(open.getByText("读取中…")).toHaveCount(0, {timeout: SLOW});
+  await expect(open.getByRole("alert")).toHaveCount(0);
+  await open.getByRole("button", { name: "跳到开头" }).click();
+  await open.getByRole("button", { name: "下一帧" }).click();
+  await expect(open.getByRole("slider", { name: "预览进度" })).toHaveValue("1");
+  await open.getByRole("button", { name: /^图层 · / }).click();
+  const one = open.getByRole("button", { name: /^单独查看 / }).first();
+  await one.click();
+  await expect(one).toHaveAttribute("aria-pressed", "true");
+  await open.getByRole("button", { name: "显示", exact: true }).click();
+  const view = page.getByRole("dialog", { name: "显示", exact: true });
+  const exposure = view.getByRole("textbox", {name: "曝光"});
+  await exposure.click();
+  await exposure.fill("-3");
+  await expect(exposure).toHaveValue("-3");
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await expect(open).toBeVisible();
+  await expect(one).toHaveAttribute("aria-pressed", "true");
+  await expect(open.getByRole("slider", { name: "预览进度" })).toHaveValue("1");
+  await open.getByRole("button", { name: "显示全部图层" }).click();
+  await expect(one).toHaveAttribute("aria-pressed", "false");
+  await open.getByRole("button", {name: "关闭", exact: true}).click();
+  expect(await items(page)).toEqual(original);
+  const locked = await preview("受限素材");
+  await expect(locked.getByRole("slider", {name: "预览进度"})).toBeVisible({timeout: SLOW});
+  await expect(locked.getByText("编辑副本")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(locked).toHaveCount(0);
+  const offline = await preview("断开连接");
+  await expect(offline.getByRole("alert")).toContainText("当前离线");
+  await offline.getByRole("button",{name:"关闭"}).click();
+  expect(await items(page)).toEqual(original);
+  const edit = await preview("可用素材");
+  await edit.getByRole("button", {name:"编辑副本"}).click();
+  await expect(edit).toHaveCount(0);
+  await expect.poll(async () => (await items(page)).length).toBe(2);
+  const copies = await items(page);
+  expect(copies[0]).toEqual(original[0]);
+  expect(copies[1].vfx).toEqual(design("shield"));
+  expect(copies[1].assetId).toBe("vfx.second");
+  expect(catalogue.designs).toEqual(["first","second","locked","offline","second"]);
+});

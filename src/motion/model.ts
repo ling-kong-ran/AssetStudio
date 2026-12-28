@@ -10,6 +10,7 @@ export interface SequenceEntry {
   uid: string;
   assetId: string;
   name: string;
+  clipIndex?: number;
   speed: number;
   blendFrames: number;
 }
@@ -35,6 +36,8 @@ export interface AiEngineStatus {
   };
 }
 
+export type BoneReference = string | { assetId: string; node: number };
+
 export interface RigMapInfo {
   modelId: string;
   rigType: string;
@@ -43,12 +46,14 @@ export interface RigMapInfo {
   vrmDetected: boolean;
   needsRigMap: boolean;
   jointCount: number;
-  targetBones: string[];
+  hierarchy: Array<{ name: string; node: number; reference: BoneReference }>;
+  mappingIssues: Record<string, string>;
   slots: Array<{ canonical: string; label: string; group: string }>;
-  spatialProposal: Record<string, string>;
+  spatialProposal: Record<string, BoneReference>;
   spatialSlots: string[];
-  savedMap: Record<string, string>;
-  effectiveMap: Record<string, string>;
+  savedMap: Record<string, BoneReference>;
+  effectiveMap: Record<string, BoneReference>;
+  effectiveNodes: Record<string, number>;
   coverage: { matched: number; total: number; missing: string[] };
 }
 

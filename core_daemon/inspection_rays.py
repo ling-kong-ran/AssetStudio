@@ -42,16 +42,34 @@ class Inspector:
         self._tree = _Scene(mesh)
         self._used = [p.points[np.unique(p.indices)] for p, _ in self.parts]
 
-    def orbit(self, azimuth, elevation):
+    @staticmethod
+    def _basis(azimuth, elevation):
         a, e = np.radians([azimuth, elevation])
         eye = np.array([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)])
         right = np.array([np.cos(a), 0.0, -np.sin(a)])
-        basis = np.column_stack([right, np.cross(right, eye), eye])
+        return np.column_stack([right, np.cross(right, eye), eye])
+
+    def orbit(self, azimuth, elevation):
+        basis = self._basis(azimuth, elevation)
         lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
         for group in self._used:
             view = group @ basis
             lo, hi = np.minimum(lo, view.min(0)), np.maximum(hi, view.max(0))
         return Projection(basis, basis @ ((lo + hi) * 0.5), float(np.max((hi - lo)[:2])))
+
+    def turntable(self, azimuths, elevation):
+        """A single pivot and scale for the entire orbit, even for asymmetric or thin assemblies."""
+        angle = np.radians(elevation)
+        # Over all yaw angles a point's horizontal offset reaches its radius
+        # around Y. Its vertical offset also has a contribution from height.
+        reach = 0.
+        for group in self._used:
+            x, y, z = (group - self.anchor).T
+            radial = np.hypot(x, z)
+            vertical = np.abs(y * np.cos(angle)) + radial * abs(np.sin(angle))
+            reach = max(reach, radial.max(), vertical.max())
+        for azimuth in azimuths:
+            yield Projection(self._basis(azimuth, elevation), self.anchor, float(2 * reach))
 
     def frame(self, azimuth, elevation, *, size):
         return self.project(self.orbit(azimuth, elevation), size=size)

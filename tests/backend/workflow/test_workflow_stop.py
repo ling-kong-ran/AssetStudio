@@ -158,6 +158,21 @@ def test_a_line_from_below_a_step_stands_in_the_log_of_the_run(rt):
         [("assemble", "starting it once more")]
 
 
+def test_tool_pictures_travel_with_the_run_without_publishing_local_paths(rt, tmp_path):
+    picture = tmp_path / "source.png"
+    picture.write_bytes(b"just these bytes")
+    fx.hooks["assemble"] = lambda _run_id: procs.log("made", picture=picture)
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    result, = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "log"]
+    assert result["nodeId"] == "assemble" and result["payload"]["text"] == "made"
+    ref = result["payload"]["picture"]
+    assert ref.startswith("refs/") and str(tmp_path) not in ref
+    assert (rt.tree_dir(run_id) / ref).read_bytes() == picture.read_bytes()
+    assert rt.records.progress_pictures(run_id, result["seq"] - 1) == []
+    assert rt.detail(run_id)["progressPictures"] == [{"seq": result["seq"], "runId": run_id, "src": ref, "label": "made"}]
+
+
 def _step_beside_a_run(rt, tmp_path):
     """`run_step` with a program that does not end by itself, in a thread as a request has it; returns how it ended."""
     run_id = rt.start("demo.standard", {})["run_id"]

@@ -16,14 +16,20 @@ type Placement = {
 };
 type Outline = {
   version: number; source: string; size: number[]; placements: Placement[];
+  measurement?: { source: "concept"; region: [number, number, number, number] };
   limits?: { iou: number; shift: number; ratio: number; gapM?: number };
-  attempts: { id: string; camera: Record<string, number>; box: Measures; iou: number; version: number }[];
+  attempts: { id: string; camera: Record<string, number>; box: Measures; iou: number; version: number;
+    geometry?: "drawings"; cameraFit?: "before" | "after" }[];
 };
 type Edit = { strokes?: Stroke[]; placement?: Partial<Placement>; joint?: Joint | null };
 const axes = ["x", "y", "z"] as const;
 const rotations = ["rotationXDeg", "rotationYDeg", "rotationZDeg"] as const;
 const options = (keys: string[]) => keys.map(value => ({ label: value, value }));
-const pct = (n?: number | null) => n == null ? "—" : (n * 100).toFixed(1) + "%";
+const pct = (n?: number | null, min?: number) => {
+  if (n == null) return "—";
+  const value = (n * 100).toFixed(2);
+  return (min != null && n < min && value === (min * 100).toFixed(2) ? "<" : "") + value + "%";
+};
 
 function Vector({ label, value, change, unit, count = 3 }: {
   label: string; value?: number[]; change: (v: number[]) => void; unit: string; count?: number;
@@ -48,6 +54,7 @@ export default function OutlineReview({ request, values, onChange }: {
   const [selection, select] = useState(values.placement?.id ?? "");
   const [w, h] = data.size;
   const strokes = values.strokes ?? [];
+  const region = data.measurement?.region;
   const picture = (key: string) => request.items.find(i => i.id === key)?.imageUrl;
   const row = data.placements.find(p => p.id === selection);
   const point = (e: PointerEvent<SVGSVGElement>) => {
@@ -67,6 +74,9 @@ export default function OutlineReview({ request, values, onChange }: {
       <button className="btn btn-quiet" type="button" disabled={!strokes.length}
         onClick={() => onChange({ ...values, strokes: strokes.slice(0, -1) })}>{t("撤销")}</button>
     </div>
+    {region && <p>{strokes.length
+      ? t("重新测量时使用涂改后的蒙版，框外的笔画也会生效。")
+      : t("虚线框为自动测量范围。可在蒙版上涂改，再重新测量。")}</p>}
     <div className="geo-grid">
       <div className="geo-mask" style={{ aspectRatio: w + "/" + h }}>
         <DaemonImage src={picture("foreground")} alt={t("前景蒙版")} />
@@ -79,6 +89,10 @@ export default function OutlineReview({ request, values, onChange }: {
           const last = strokes[strokes.length - 1];
           onChange({ ...values, strokes: [...strokes.slice(0, -1), { ...last, points: [...last.points, point(e)] }] });
         }}>
+          {region && !strokes.length && <rect pointerEvents="none" x={region[0] * w} y={region[1] * h}
+            width={(region[2] - region[0]) * w} height={(region[3] - region[1]) * h} fill="none"
+            stroke="white" strokeWidth={2} strokeDasharray="6 4" vectorEffect="non-scaling-stroke"
+            style={{ filter: "drop-shadow(0 0 1px black)" }} />}
           {strokes.map((s, i) => <polyline key={i} fill="none" opacity={.72} stroke={s.include ? "#28baf6" : "#fb6443"}
             strokeWidth={2 * s.radius * Math.min(w, h)} strokeLinecap="round" strokeLinejoin="round"
             points={[s.points[0], ...s.points].map(([x, y]) => x * w + "," + y * h).join(" ")} />)}
@@ -89,7 +103,10 @@ export default function OutlineReview({ request, values, onChange }: {
     <div>{t("蓝色为漏覆盖，红色为多覆盖，黄色箭头指向参考位置。")}</div>
     <div className="geo-grid">{data.attempts.map((a, i) => <div key={a.id}>
       <DaemonImage src={picture(a.id)} alt={t("轮廓")} />
-      <b>#{i + 1} · v{a.version} · IoU {pct(a.iou)} / {pct(data.limits?.iou)}</b>
+      <b>#{i + 1} · v{a.version} · {a.geometry === "drawings" ? t("四视图轮廓") : t("长方体轮廓")}
+        {a.cameraFit && <> · {a.cameraFit === "before" ? t("镜头校准前") : t("镜头校准后")}</>}
+        {" · "}IoU {pct(a.iou, data.limits?.iou)}{data.limits && <> / {pct(data.limits.iou)}</>}
+      </b>
       <div>{measure(a.box)}</div>
       <div>Az {a.camera.azimuthDeg}° · El {a.camera.elevationDeg}° · FOV {a.camera.fovDeg}°</div>
     </div>)}</div>

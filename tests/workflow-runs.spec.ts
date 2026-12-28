@@ -27,6 +27,73 @@ test("打开时服务还没起来：起来以后，正在做的那一个自己�
   await expect(page.getByRole("dialog", { name: "试听确认" })).toBeVisible({ timeout: 20_000 });
 });
 
+test("切到另一任务时立即撤下上一任务的操作，等详情回来再显示", async ({ page }) => {
+  const fake = new Fake(STANDARD);
+  const now = Date.now() / 1000;
+  fake.runs = [
+    fake.run("first", "sfx.standard", { title: "先前的任务", updatedAt: now, status: "failed", error: "上一份失败记录", recoverable: true }),
+    fake.run("later", "sfx.standard", { title: "尚未读完的任务", updatedAt: now - 3, status: "failed", error: "新的失败记录", recoverable: true }),
+  ];
+  await openWith(page, fake, "音效工坊");
+  await expect(page.getByText("上一份失败记录", {exact: true})).toBeVisible({timeout: SLOW});
+  const retry = page.getByRole("button", {name: "重试", exact: true});
+  await expect(retry).toBeVisible();
+  let unblock!: () => void;
+  const requested = new Promise<void>(done => { unblock = done; });
+  await page.route("**/__studio/api/workflow/runs/later", async route => {
+    await requested;
+    await fake.handle(route);
+  });
+  try {
+    await page.getByRole("button", {name: "工作流任务"}).click();
+    await page.getByRole("menuitem", {name: /尚未读完的任务/}).click();
+    await expect(page.getByRole("status").filter({hasText: "读取中…"})).toBeVisible();
+    await expect(page.getByText("上一份失败记录", {exact: true})).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+  } finally {
+    unblock();
+  }
+  await expect(page.getByText("新的失败记录", {exact: true})).toBeVisible();
+  await expect(retry).toBeVisible();
+});
+
+test("顶栏任务的长标题和状态在窗口内换行，缩窄后也能滚到最后一项", async ({ page }) => {
+  const fake = new Fake(STANDARD);
+  const text = "半途" + "Q".repeat(96) + "一整行的最后一段";
+  fake.runs = [fake.run("long", "vfx.standard", { title: "半途", requestText: text }),
+    ...Array.from({length: 9}, (_, i) => fake.run("extra-" + i, "sfx.standard", { title: "特殊记录" + i + "长".repeat(65) }))];
+  await openWith(page, fake, "UI 矢量");
+  const button = page.getByRole("button", {name: "工作流任务"});
+  await expect(button).toContainText("10", {timeout: SLOW});
+  await button.click();
+  const menu = page.getByRole("menu", {name: "工作流任务"});
+  const first = menu.getByRole("menuitem").filter({ hasText: text });
+  await expect(first).toHaveCount(1);
+  for (const width of [1440, 1024, 820]) {
+    await page.setViewportSize({ width, height: 560 });
+    await expect.poll(() => menu.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+        el.scrollWidth === el.clientWidth && el.scrollHeight > el.clientHeight &&
+        [...el.querySelectorAll("button")].every(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight);
+    })).toBe(true);
+    await first.scrollIntoViewIfNeeded();
+    await expect(first.locator(".meta")).toBeInViewport({ ratio: 1 });
+  }
+  const last = menu.getByRole("menuitem").last();
+  await first.press("End");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ratio: 1});
+  await last.press("Home");
+  await expect(first).toBeFocused();
+  await expect(first.locator(".meta")).toBeInViewport({ratio: 1});
+  await first.press("ArrowUp");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ratio: 1});
+  await last.press("Escape");
+  await expect(button).toBeFocused();
+});
+
 test("运行列表打开着的时候不换位置：新增的排在最后，点哪一行就是哪一行", async ({ page }) => {
   const fake = new Fake(STANDARD), now = Date.now() / 1000;
   fake.runs = [

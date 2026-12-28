@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ChevronDown, Check, Circle, ExternalLink, LogIn, Maximize2, Minimize2, RotateCcw, TriangleAlert, CircleCheck, X, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
@@ -67,7 +67,7 @@ export default function InterruptOverlay({ request: raw, review, onReview, more,
   review: Review;
   /** Changes what the review is by then: a file that was picked may arrive later. */
   onReview: (next: (now: Review) => Review) => void;
-  more: number;
+  more: ReactNode;
   /** Going on from here exports the result of a paid run, which ends it: said before the person does it. */
   ends?: boolean;
   busy: boolean;
@@ -294,6 +294,9 @@ function Card({ it, s, onPatch, onZoom, noted, sized, pictures = true, answer }:
   const good = it.status === "error" && !it.imageUrl ? t("跳过") : t("合格"); // without a result there is nothing to call good, only to go on without it
   const cur = s.backend ?? currentBackend(it) ?? "";
   const curLabel = choices.find((c) => c.id === cur)?.label ?? (cur || t("自动"));
+  const drawing = it.meta?.drawingMethod === "projection" ? t("独立投影") : it.meta?.drawingMethod === "picture" ? t("图像绘制") : undefined;
+  const extra = drawing && Array.isArray(it.meta?.views) ? it.meta.views.slice(1).map(view => str(view?.label)).filter(Boolean) : [];
+  const detail = drawing && extra.length ? t("{source}，放大后可看{views}", { source: drawing, views: extra.join(" · ") }) : drawing;
   return (
     <article className={"wf-card" + (answer?.picked ? " is-kept" : answer !== undefined || s.ok ? "" : " is-revise")} data-item={it.id}>
       <div className="wf-card-main">
@@ -304,9 +307,10 @@ function Card({ it, s, onPatch, onZoom, noted, sized, pictures = true, answer }:
         </div>
         {str(it.meta?.size) ? <div className="wf-size num">{String(it.meta!.size)}</div> : sized && <div className="wf-size num" aria-hidden="true">{"\u00a0"}</div>}
         {it.imageUrl ? (
-          <button type="button" className={"wf-sheet" + (it.referenceUrl ? " is-pair" : "")} aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
+          <button type="button" className={"wf-sheet" + (it.referenceUrl ? " is-pair" : "")} aria-label={t("放大 {name}", { name: it.label })} title={detail} aria-description={detail} onClick={onZoom}>
             {it.referenceUrl && <DaemonImage src={it.referenceUrl} alt={t("参考图")} />}
             <DaemonImage src={it.imageUrl} alt={it.label} /><span className="wf-zoom"><ZoomIn className="i sm" /></span>
+            {drawing && <span className="wf-cap tag">{drawing}{extra.length ? ` +${extra.length}` : ""}</span>}
           </button>
         ) : pictures && <div className="wf-sheet is-empty"><span>{t("没有预览图")}</span></div>}
         {audit ? <div className={"wf-audit " + (warn ? "warn" : "ok")} title={audit}>{warn ? <TriangleAlert className="i" /> : <CircleCheck className="i" />}<span>{audit}</span></div> : noted && <div className="wf-audit" aria-hidden="true" />}
@@ -351,7 +355,7 @@ function FieldRow({ f, value, said, disabled, onChange }: { f: AskedField; value
 }
 
 /** manual_action: something only the person can do (a login, a code). It does not cover the stage. */
-export function ManualActionBar({ request, more, busy, onSend }: { request: InterruptRequest; more: number; busy: boolean; onSend: Send }) {
+export function ManualActionBar({ request, more, busy, onSend }: { request: InterruptRequest; more: ReactNode; busy: boolean; onSend: Send }) {
   const t = useT();
   const site = SITES.find((s) => s.id === request.data?.provider);
   const url = str(request.data?.url);

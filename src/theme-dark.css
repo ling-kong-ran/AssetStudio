@@ -31,90 +31,20 @@
   outline: none;
 }
 
-/* Global Live MCP Broadcast HUD (visible across all 5 studios) */
-.mcp-live-broadcast {
-  position: fixed;
-  top: 56px;
-  right: 16px;
-  z-index: 1200;
-  width: min(390px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 10px 12px;
-  border-radius: 13px;
-  background: var(--bg-overlay);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), 0 0 0 1px transparent;
-  backdrop-filter: blur(18px) saturate(150%);
-  color: var(--text-1);
-}
-.mcp-live-broadcast.is-done {
-  border-color: color-mix(in srgb, var(--success) 45%, transparent);
-}
-.mcp-live-bc-top {
+/* MCP activity uses the existing status line across workshops. */
+.mcp-live-broadcast, .mcp-live-summary {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-3);
+  min-width: 0;
 }
-.mcp-live-bc-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-.mcp-live-bc-badge.is-live {
-  background: var(--bg-raised);
-  color: var(--text-1);
-}
-.mcp-live-bc-badge.is-ok {
-  background: var(--success-soft);
-  color: var(--success);
-}
-.mcp-live-bc-badge i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.mcp-live-bc-badge.is-live i {
-  animation: mcpPulse 1s ease-in-out infinite;
-}
-.mcp-live-bc-src {
-  font-size: 11px;
-  color: var(--text-2);
-  font-family: var(--font-mono);
-}
-.mcp-live-bc-hub {
-  margin-left: auto;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 5px;
-  border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--text-1) 6%, transparent);
-  color: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.mcp-live-bc-close {
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  padding: 0;
-  cursor: pointer;
-}
-.mcp-live-bc-close:hover {
-  color: inherit;
-}
+.mcp-live-broadcast { flex: 0 1 auto; min-width: min(124px, 44vw); color: var(--text-2); }
+.mcp-live-summary { flex: auto; max-width: 28vw; height: var(--h-status); }
+.mcp-live-bc-hub { flex: none; font-size: inherit; white-space: nowrap; }
+.mcp-live-bc-hub:hover, .mcp-live-summary:hover { color: var(--text-1); }
+.mcp-live-broadcast .ibtn { height: var(--h-status); }
+.mcp-live-bc-main, .mcp-live-bc-chip { overflow-wrap: anywhere; }
+.mcp-live-bc-chip.is-err code { color: var(--danger); }
 .mcp-live-bc-main {
   display: flex;
   flex-direction: column;

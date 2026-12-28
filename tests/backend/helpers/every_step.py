@@ -45,9 +45,9 @@ from core_daemon import editors, headless, run_program, turn_work
 from core_daemon.ai import channels, net, programs
 from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
-from core_daemon.store import Passing, Problem, Store
+from core_daemon.store import Passing, Problem, Store, file_digest
 from core_daemon.vfx import gas, stage
-from core_daemon.workflow import gates, procs, registry, workshop_steps
+from core_daemon.workflow import gates, open_work, procs, registry, workshop_steps
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
 from core_daemon.workflow.types import Cancelled, RunKind
 
@@ -68,6 +68,7 @@ def until(condition: Callable[[], Any], seconds: float = 60.0, what: str = "") -
 
 # ------------------------------------------------------------------ where a step can be held
 
+RESTORING: contextvars.ContextVar[str | None] = contextvars.ContextVar("restoring", default=None)
 PIECE: contextvars.ContextVar[object] = contextvars.ContextVar("piece", default=None)  # of a step that works on several things at once
 
 
@@ -99,6 +100,8 @@ class Asked:
     question: str
     open: tuple[str, ...]
     piece: object = field(default_factory=lambda: PIECE.get(), compare=False)
+    retry: bool = False
+    restore: str | None = field(default_factory=RESTORING.get)
 
 
 @dataclass
@@ -137,7 +140,7 @@ class Trap:
             self.graphs[ctx.run_id] = ctx.records.run(ctx.run_id)["graph"]
         place = Place(self.graphs[ctx.run_id], ctx.node_id, what)
         with self.changed:
-            self.known.append(Asked(ctx.run_id, place, question, opened))
+            self.known.append(Asked(ctx.run_id, place, question, opened, retry=what != BEGIN and gates.retrying()))
             if (ctx.run_id, place) in self.verdicts:
                 return self.verdicts[ctx.run_id, place]
             if self.at_work and place.graph != "main":
@@ -266,6 +269,8 @@ class World:
     """Everything a workflow asks for outside of the app. `agent`, `model`, `draw`, `page`, `window` and `blender` are the answers; they
     depend on the question alone, so that they are the same in every process."""
 
+    website_model: Callable[[bytes], bytes] | None = None
+
     def __init__(self, folder: Path, patch: pytest.MonkeyPatch, replays: Path):
         folder.mkdir(parents=True, exist_ok=True)
         self.folder, self.replays, self.trap = folder, replays, Trap()
@@ -299,6 +304,18 @@ class World:
             if verdict != "pass":
                 raise Passing(503, BROKE) if verdict == "passes" else RuntimeError(BROKE)
 
+        # Returning to the previous open revision needs a read, and a checkout if the
+        # work changed. Keep those real requests separate from redoing the work.
+        restore = open_work._took_back
+
+        def took_back(ctx, place, before, commands):
+            token = RESTORING.set(place)
+            try:
+                return restore(ctx, place, before, commands)
+            finally:
+                RESTORING.reset(token)
+
+        patch.setattr(open_work, "_took_back", took_back)
         patch.setattr(RunCtx, "enter_node", entered)
         patch.setattr(run_program, "run", self._run)
         patch.setattr(procs, "carried", _pieces(procs.carried))
@@ -491,11 +508,11 @@ class World:
             parting = request.headers.get("content-type", "").rpartition("boundary=")[2].encode()
             data = [{"b64_json": base64.b64encode(self.draw(body.replace(parting, b"").decode("utf-8", "replace"))).decode()}]
             return httpx.Response(200, json={"data": data}, request=request)
-        asked = json.loads(body)["messages"][0]["content"]
+        asked, = [m["content"] for m in json.loads(body)["messages"] if m["role"] == "user"]
         text = asked if isinstance(asked, str) else asked[0]["text"]  # then come its pictures, each with its name
         answer = self.model(text)
         answer = answer if isinstance(answer, str) else json.dumps(answer)
-        return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]}, request=request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}, request=request)
 
     # ---------------------------------------------------------------- the app window and the browser
 
@@ -598,13 +615,91 @@ _NOISE = (
 _TIMES = {"at", "seconds", "createdAt", "updatedAt", "created_at", "updated_at", "elapsed", "durationMs", "timeMet", "met", "group", "folder", "cached"}
 
 
-def plain(value: Any, world: World) -> Any:
+def _screen_content(value: dict[str, Any]) -> dict[str, Any]:
+    """Compare the exact picture and presentation time of every frame. WebM allocates random track IDs."""
+    import cv2
+
+    clip = value["clip"]
+    src = Path(clip["src"])
+    assert not src.is_absolute() and ".." not in src.parts
+    if "files" in value:
+        files = value["files"]
+        name, = [name for name in files if Path(name).parts[-len(src.parts):] == src.parts]
+        path = Path(name)
+        assert files[name] == value["screenSha256"]
+    else:
+        # The model review holds an absolute MP4 path and the screening WebM's run-relative path.
+        folder = Path(value["videoPath"]).parent
+        assert src.parent.parts and folder.parts[-len(src.parent.parts):] == src.parent.parts
+        path = folder / src.name
+    assert value["screenSha256"] == file_digest(path)
+    capture = cv2.VideoCapture(str(path))
+    try:
+        assert capture.isOpened() and capture.get(cv2.CAP_PROP_FPS) == clip["fps"]
+        codec = capture.get(cv2.CAP_PROP_FOURCC)
+        frames = []
+        while True:
+            ok, pixels = capture.read()
+            if not ok:
+                break
+            frames.append((capture.get(cv2.CAP_PROP_POS_MSEC), pixels.shape, str(pixels.dtype),
+                           hashlib.sha256(pixels.tobytes()).hexdigest()))
+        assert len(frames) == clip["count"] > 0
+    finally:
+        capture.release()
+    digest = hashlib.sha256(json.dumps([codec, clip["fps"], frames]).encode()).hexdigest()
+    return {**value, **({"files": {**files, name: digest}} if "files" in value else {}), "screenSha256": digest}
+
+
+def _model_receipt(row, node, state, world):
+    """Prove the original session, drawing and files, then compare content across independent run folders."""
+    from types import SimpleNamespace
+
+    from core_daemon.workflow.model3d import build_choices, part_views
+
+    if node == "shape" and (shape := state.get("shape")) and shape.get("selectedBuild"):
+        folder = Path(shape["scriptPath"]).parent
+        context = SimpleNamespace(run_id=row["run_id"], run_dir=world.store.root / "workflow_runs" / row["root_run_id"])
+        owner = SimpleNamespace(component_id=state["component"]["id"], sheet=state["sheet"],
+                                ctx=context, check_cancelled=lambda: None)
+        receipt = build_choices._read(folder)
+        assert receipt["binding"] == build_choices._context(owner, folder)
+        key = shape["selectedBuild"]
+        assert build_choices.selected_source(folder, key, owner.component_id) == shape["scriptSha256"]
+        entry = receipt["trials"][key]
+        build_choices._verify(world.store, owner, folder, entry)
+
+        def content(data):
+            # The uniquely named source, comparison and contour files were verified by their hashes above.
+            return {k: content(v) for k, v in data.items() if k != "file"} if isinstance(data, dict) else data
+
+        binding = {k: v for k, v in receipt["binding"].items() if k not in {"runId", "folder"}}
+        return {key: build_choices._key(binding, content(entry))}
+    if node == "compare_views" and state.get("pairedReview"):
+        report = part_views.verified_pair(state)
+        assert state["report"] == report
+        source = state["pairedReview"]
+        part = {**state["part"], **{k: source[k] for k in ("review", "checks", "renders")}}
+        evidence = part_views.observation_evidence(state, part, report)
+        return {report["featureSha256"]: hashlib.sha256(json.dumps(plain(evidence, world), sort_keys=True).encode()).hexdigest()}
+    return {}
+
+
+def plain(value: Any, world: World, model_proofs=None) -> Any:
     """A result without what is another one in every run: where it lies, when it was made and what the run is called."""
     if isinstance(value, dict):
-        return {plain(str(key), world): plain(part, world) for key, part in value.items()
+        if {"clip", "screenSha256"} <= value.keys() and ("files" in value or "videoPath" in value):
+            value = _screen_content(value)
+        if model_proofs is not None and world.website_model and (source := value.get("finishInput")):
+            data = Path(source["glbPath"]).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == source["sha256"]
+            digest = hashlib.sha256(world.website_model(data)).hexdigest()
+            value = {**value, "finishInput": {**source, "sha256": digest}}
+        return {plain(str(key), world): (model_proofs[part] if model_proofs and key in {"selectedBuild", "featureSha256"}
+                                         and part in model_proofs else plain(part, world, model_proofs)) for key, part in value.items()
                 if key not in _TIMES and not str(key).endswith("Seconds")}
     if isinstance(value, (list, tuple)):
-        return [plain(part, world) for part in value]
+        return [plain(part, world, model_proofs) for part in value]
     if isinstance(value, float):
         return round(value, 4)
     if not isinstance(value, str):
@@ -671,24 +766,30 @@ class Run:
 
     def steps(self) -> dict[tuple[str, str, str], Any]:
         """What every step wrote the last time it ran, by graph, part and step."""
-        found = {}
+        found, proofs = {}, {}
         for row in self.tree():
-            lineage = self.runtime._read_flow(row)[0]
+            lineage = self.runtime._lineage(row)
             for before, after in zip(lineage, lineage[1:]):
                 if before.next and before.next[0] != "__start__" and self.runtime._stepped(before, after):
-                    changed = {key: value for key, value in after.values.items() if before.values.get(key) != value}
-                    found[(row["graph"], row["child_key"] or "", before.next[0])] = plain(changed, self.world)
-        return found
+                    old = self.runtime._values(row, before)
+                    state = self.runtime._values(row, after)
+                    node = before.next[0]
+                    if row["workflow_id"] == "model_3d.standard" and node in {"shape", "compare_views"}:
+                        proofs.update(_model_receipt(row, node, state, self.world))
+                    found[(row["graph"], row["child_key"] or "", node)] = {
+                        key: value for key, value in state.items() if old.get(key) != value
+                    }
+        return {step: plain(changed, self.world, proofs) for step, changed in found.items()}
 
     def finished(self) -> list[tuple[str, str]]:
         """(run, step) of everything that is done or waits for its parts, the first one first."""
         found = []
         for row in self.tree():
-            lineage = self.runtime._read_flow(row)[0]
+            lineage = self.runtime._lineage(row)
             for before, after in zip(lineage, lineage[1:]):
                 if before.next and before.next[0] != "__start__" and self.runtime._stepped(before, after):
                     found.append((after.created_at, row["run_id"], before.next[0]))
-            if lineage and lineage[-1].interrupts and any(self.runtime._is_wait(item) for item in lineage[-1].interrupts):
+            if lineage and lineage[-1].tasks:
                 found.append((lineage[-1].created_at, row["run_id"], lineage[-1].next[0]))
         return [(run_id, node) for _, run_id, node in sorted(found) if not node.startswith("gate_")]
 
@@ -700,7 +801,7 @@ class Run:
 
     def unsaved(self) -> Counter[tuple[str, str, str]]:
         """Steps that said they are done, and whose result is not in the saved state yet."""
-        saved = Counter((row["graph"], row["child_key"] or "", before.next[0]) for row in self.tree() for lineage in [self.runtime._read_flow(row)[0]]
+        saved = Counter((row["graph"], row["child_key"] or "", before.next[0]) for row in self.tree() for lineage in [self.runtime._lineage(row)]
                         for before, after in zip(lineage, lineage[1:]) if before.next and self.runtime._stepped(before, after))
         return self.done() - saved
 
@@ -732,6 +833,7 @@ class Reference:
     library: dict[str, int]
     met: set[str]  # the graphs whose parts were at work side by side
     named: dict[str, Any] | None  # what a request for a change of the result is prepared to, for a workflow with a target
+    calls: dict[tuple[str, str, str], list[Counter[str]]]  # each visit to the same step of the same child
 
     @property
     def steps(self) -> set[tuple[str, str]]:
@@ -750,11 +852,36 @@ class Reference:
                 asks = {(place.graph, place.node) for place in places if place.what != BEGIN}
                 target, result = registry.get(flow.workflow).target, run.row()["output"]["digest"].get("resultId")
                 named = {"prompt": "another colour", "context": workshop_steps.edit_context(target, result)} if target and result else None
+                calls = {}
+                for row in run.tree():
+                    own = (a for a in world.trap.known if a.run_id == row["run_id"])
+                    for node, turn in itertools.groupby(own, lambda a: a.place.node):
+                        key = (row["graph"], row["child_key"] or "", node)
+                        calls.setdefault(key, []).append(_requests(turn))
                 return cls([place for place in places if place.what != BEGIN or (place.graph, place.node) not in asks],
                            run.steps(), run.done(), run.library(), world.trap.met,
-                           named and registry.get(flow.workflow).prepare(world.store, named))
+                           named and registry.get(flow.workflow).prepare(world.store, named), calls)
             finally:
                 run.close()
+
+
+def _requests(turn) -> Counter[str]:
+    ordinary: Counter[str] = Counter()
+    seen: set[str] = set()
+    for asked in turn:
+        if asked.restore is not None:
+            assert asked.place.what == "window"
+            command = json.loads(asked.question)
+            assert command["target"] == asked.restore
+            if command["type"] == "workspace.read":
+                seen.add(asked.restore)
+            else:
+                assert command["type"] == "history.checkout" and asked.restore in seen
+                assert command["revisionId"] != command["expectedRevision"]
+                seen.remove(asked.restore)
+        elif asked.place.what != BEGIN:
+            ordinary[asked.place.what] += 1
+    return ordinary
 
 
 def differences(want: dict[Any, Any], have: dict[Any, Any]) -> str:
@@ -785,6 +912,7 @@ class Walk:
         self.passed: set[Place] = set()
         self.redone: set[tuple[str, str]] = set()
         self.broken: Broken = {}
+        self.replayed: list[tuple[tuple[str, str, str], int, Counter[str]]] = []
         self.results: dict[tuple[str, str, str], Any] = {}  # what the steps came to after all of it
 
     def note(self, place: Place, check: str, wrong: str) -> None:
@@ -812,7 +940,12 @@ class Walk:
         def here(other: Visit) -> bool:
             if other.place != visit.place:
                 return False
-            if other.run_id == visit.run_id or visit.run_id not in {row["run_id"] for row in self.run.tree()}:
+            if other.run_id == visit.run_id:
+                return True
+            previous = next((row for row in self.run.tree() if row["run_id"] == visit.run_id), None)
+            # latest_children still displays a cancelled part dropped by rollback.
+            # A missing wait link, not cancellation itself, means it cannot come back.
+            if previous is None or (previous["parent_run_id"] and previous["parent_interrupt_id"] is None):
                 return True
             if visit.place.what.startswith("page"):  # there is one browser, and the step waits until the part beside it is done with it
                 self.trap.answer(other, "pass")
@@ -846,7 +979,9 @@ class Walk:
     def redo(self, visit: Visit | None) -> Visit | None:
         """Every step that is done by now is done again, once each, and the run comes back to where it was."""
         graphs = {row["run_id"]: row["graph"] for row in self.run.tree()}
-        for run_id, node in dict.fromkeys(reversed(self.run.finished())):
+        # Rollback by node takes its latest occurrence in the current checkpoint lineage.
+        # The undisturbed run can have more rounds ahead of the one being replayed.
+        for (run_id, node), occurrences in Counter(reversed(self.run.finished())).items():
             if (graphs[run_id], node) in self.redone or (graphs[run_id], node) not in self.steps:
                 continue
             if visit and (run_id, node) == (visit.run_id, visit.place.node):
@@ -864,7 +999,7 @@ class Walk:
                 assert late is None, f"{node} of {run_id} done again: {late} was never met before the run had ended"
             until(lambda: self.run.row(run_id)["status"] not in ("queued", "running") or any(
                 asked.run_id == run_id and asked.place.node != node for asked in self.trap.known[started:]), 120, f"{node} of {run_id} does not end")
-            self.asked_again(run_id, node, started)
+            self.asked_again(run_id, node, started, visit_index=occurrences - 1)
         return visit
 
     def again(self, run_id: str, node: str, **where: str) -> int:
@@ -887,14 +1022,19 @@ class Walk:
     def _place(self, run_id: str, node: str) -> Place:
         return next(asked.place for asked in self.trap.known if (asked.run_id, asked.place.node) == (run_id, node))
 
-    def asked_again(self, run_id: str, node: str, started: int, *, time: int = -1, begins: bool = True) -> None:
-        """It asks the outside for the same as the last `time` before. `begins`: and starts from the same, as nothing before it was
-        done again."""
-        turns = self.turns(self.trap.known[:started], run_id, node)[time], self.turns(self.trap.known[started:], run_id, node)[0]
+    def asked_again(self, run_id: str, node: str, started: int, *, visit_index: int, prior: int = -1, begins: bool = True) -> None:
+        """Compare questions with the actual attempt being replayed. Count calls against the corresponding
+        visit in the clean run, which has neither our rollbacks nor any of their discarded history."""
+        turns = self.turns(self.trap.known[:started], run_id, node)[prior], self.turns(self.trap.known[started:], run_id, node)[0]
+        row = self.run.row(run_id)
+        self.replayed.append(((row["graph"], row["child_key"] or "", node), visit_index, _requests(turns[1])))
         first, second = ({asked.place.what: asked for asked in reversed(turn)} for turn in turns)
         for what, asked in first.items():
             if what not in second:
-                self.note(asked.place, "redo", "not asked for again")
+                # An explicit retry can consult the agent about the failure. The ordinary
+                # redo must still match the undisturbed run, checked in compare().
+                if any(a.place.what == what and not a.retry for a in turns[0]):
+                    self.note(asked.place, "redo", "not asked for again")
             elif second[what].question != asked.question:
                 self.note(asked.place, "redo", f"asks for something else: {differences({0: asked.question}, {0: second[what].question})}")
         # What it asks for last is its work: before that it puts back what it found.
@@ -910,15 +1050,22 @@ class Walk:
     def all_again(self) -> None:
         """The whole run once more, from its first step."""
         steps = [step for step in dict.fromkeys(self.run.finished()) if step[0] == self.run.id]
-        begin = next(snap for snap in self.run.runtime._read_flow(self.run.row())[0] if snap.next and self.run.step_of(snap) == steps[0][1])
-        started = self.again(*steps[0], checkpoint_id=begin.config["configurable"]["checkpoint_id"])
+        begin = next(snap for snap in self.run.runtime._lineage(self.run.row()) if snap.next and self.run.step_of(snap) == steps[0][1])
+        started = self.again(*steps[0], checkpoint_id=begin.checkpoint_id)
         assert self.next() is None
         self.run.ended_well()
         for step in steps:
-            self.asked_again(*step, started, time=0, begins=step == steps[0])
+            self.asked_again(*step, started, visit_index=0, prior=0, begins=step == steps[0])
 
     def compare(self, reference: Reference) -> None:
         """After all of it, every step has come to the same as in a run nobody disturbed."""
+        for key, time, calls in self.replayed:
+            graph, _, node = key
+            expected = reference.calls[key][time]
+            for what in calls.keys() | expected.keys():
+                if calls[what] != expected[what]:
+                    self.note(Place(graph, node, what), "redo",
+                              f"asked {calls[what]} times, the undisturbed step asked {expected[what]} times")
         for step in reference.results.keys() | self.results.keys():
             if wrong := differences({step: reference.results.get(step)}, {step: self.results.get(step)}):
                 graph, _, node = step

@@ -1,0 +1,181 @@
+{
+  "slug": "undertow_seal",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "逆潮鲸印",
+      "description": "古铜鲸印自涡流中翻起，拍开一圈白浪。金鲸穿浪而出，化作弧光和几滴悬珠。",
+      "tags": [
+        "水浪",
+        "鲸",
+        "印章",
+        "冲击",
+        "单次"
+      ]
+    },
+    "zh-TW": {
+      "name": "逆潮鯨印",
+      "description": "古銅鯨印自渦流中翻起，拍開一圈白浪。金鯨穿浪而出，化作弧光和幾滴懸珠。",
+      "tags": [
+        "水浪",
+        "鯨",
+        "印章",
+        "衝擊",
+        "單次"
+      ]
+    },
+    "en": {
+      "name": "Undertow Seal",
+      "description": "A bronze seal flips out of a whirlpool and strikes the water. A golden whale leaps through a ring of foam and fades to arcs of light and suspended drops.",
+      "tags": [
+        "water",
+        "whale",
+        "seal",
+        "impact",
+        "one shot"
+      ]
+    },
+    "ja": {
+      "name": "逆潮の鯨印",
+      "description": "青銅の印章が渦から舞い上がり、水面を打つ。白波の輪を抜けた金の鯨が光の軌跡と宙に浮く水滴に変わる。",
+      "tags": [
+        "波",
+        "鯨",
+        "印章",
+        "衝撃",
+        "単発"
+      ]
+    },
+    "ko": {
+      "name": "역조의 고래 인장",
+      "description": "청동 인장이 소용돌이에서 뒤집혀 수면을 내리칩니다. 흰 파도를 뚫고 솟은 황금 고래가 빛의 궤적과 공중에 맺힌 물방울로 흩어집니다.",
+      "tags": [
+        "파도",
+        "고래",
+        "인장",
+        "충격",
+        "단발"
+      ]
+    },
+    "de": {
+      "name": "Siegel der Gezeiten",
+      "description": "Ein Bronzesiegel steigt drehend aus einem Strudel und schlägt aufs Wasser. Ein goldener Wal durchbricht den Schaumring und zerfällt in Lichtbögen und schwebende Tropfen.",
+      "tags": [
+        "Wellen",
+        "Wal",
+        "Siegel",
+        "Aufprall",
+        "einmalig"
+      ]
+    },
+    "fr": {
+      "name": "Sceau du ressac",
+      "description": "Un sceau de bronze surgit d’un tourbillon et frappe l’eau. Une baleine dorée traverse le cercle d’écume puis s’efface en arcs de lumière et en gouttes suspendues.",
+      "tags": [
+        "vagues",
+        "baleine",
+        "sceau",
+        "impact",
+        "unique"
+      ]
+    },
+    "es": {
+      "name": "Sello de la resaca",
+      "description": "Un sello de bronce gira sobre un remolino y golpea el agua. Una ballena dorada atraviesa un aro de espuma y se desvanece en arcos de luz y gotas suspendidas.",
+      "tags": [
+        "olas",
+        "ballena",
+        "sello",
+        "impacto",
+        "único"
+      ]
+    },
+    "pt-BR": {
+      "name": "Selo da correnteza",
+      "description": "Um selo de bronze gira sobre um redemoinho e golpeia a água. Uma baleia dourada salta pelo anel de espuma e se desfaz em arcos de luz e gotas suspensas.",
+      "tags": [
+        "ondas",
+        "baleia",
+        "selo",
+        "impacto",
+        "único"
+      ]
+    },
+    "ru": {
+      "name": "Печать водоворота",
+      "description": "Бронзовая печать вылетает из водоворота и бьёт по воде. Золотой кит прорывается сквозь кольцо пены, оставляя дуги света и застывшие в воздухе капли.",
+      "tags": [
+        "волны",
+        "кит",
+        "печать",
+        "удар",
+        "однократно"
+      ]
+    },
+    "it": {
+      "name": "Sigillo della risacca",
+      "description": "Un sigillo di bronzo ruota sopra un vortice e colpisce l’acqua. Una balena dorata balza tra gli anelli di schiuma e svanisce in archi di luce e gocce sospese.",
+      "tags": [
+        "onde",
+        "balena",
+        "sigillo",
+        "impatto",
+        "singolo"
+      ]
+    },
+    "tr": {
+      "name": "Girdap mührü",
+      "description": "Bronz mühür girdaptan dönerek çıkar ve suya vurur. Köpük halkasından sıçrayan altın balina, ışık yaylarına ve asılı damlalara dönüşür.",
+      "tags": [
+        "dalga",
+        "balina",
+        "mühür",
+        "darbe",
+        "tek sefer"
+      ]
+    },
+    "pl": {
+      "name": "Pieczęć wiru",
+      "description": "Brązowa pieczęć obraca się nad wirem i uderza w wodę. Złoty wieloryb skacze przez krąg piany i znika, zostawiając łuki światła i zawieszone krople.",
+      "tags": [
+        "fale",
+        "wieloryb",
+        "pieczęć",
+        "uderzenie",
+        "jednorazowy"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "水浪",
+      "鲸",
+      "印章",
+      "冲击",
+      "单次"
+    ],
+    "color": "#2A7E8A",
+    "phases": [
+      {
+        "id": "main",
+        "frames": 90,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "ascend",
+      "finale",
+      "flip_front",
+      "impact",
+      "rise_back"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

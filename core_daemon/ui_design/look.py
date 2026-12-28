@@ -194,7 +194,7 @@ def view(store: Store, document: dict[str, Any], *, check_cancelled: Callable[[]
         place = files.find(store, name) if name in known else None
         if place is None:
             return route.fulfill(status=404, body="")
-        return route.fulfill(content_type=MIMES[place.suffix], body=place.read_bytes())
+        return headless.serve_bytes(route, place, MIMES[place.suffix])
 
     while not _browser.turn.acquire(timeout=0.5):
         check_cancelled()

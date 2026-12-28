@@ -202,5 +202,13 @@
   "特效有对照单图的检查时，按参考改出来的每一处都单独退回去渲染一次，退回去更符合检查的就不留下。时间不够时剩下的几处不再复查，运行日志会写明": "Gdy efekt jest sprawdzany względem pojedynczych obrazów, każda zmiana zrobiona według materiału referencyjnego jest osobno cofana i raz renderowana; nie zostaje, jeśli bez niej kontrole są lepiej spełnione. Gdy brakuje czasu, pozostałe zmiany nie są już sprawdzane; dziennik o tym informuje",
   "每次都要重新设计、渲染一遍预览，再请模型比较前后两版，要花几分钟和额度。对照参考视频时，连着两次没有胜过之前最好的一版就提前停下": "Za każdym razem efekt jest projektowany od nowa, podgląd renderowany, a model porównuje obie wersje, co zajmuje minuty i limit użycia. Przy porównaniu z filmem referencyjnym kończy się wcześniej, gdy dwie wersje z rzędu nie pokonają najlepszej dotychczas",
   "一段流体录像的画面": "Klatki jednego nagrania płynu",
-  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Podczas odtwarzania wszystkie są w pamięci graficznej, do 1,7 MB każda, około 200 MB dla 120"
+  "播放时整段放进显存，一张最多占 1.7 MB，120 张大约 200 MB": "Podczas odtwarzania wszystkie są w pamięci graficznej, do 1,7 MB każda, około 200 MB dla 120",
+  "序列图要整张载入显存，边长翻倍时内存和显存消耗增至四倍。程序图案的分辨率为 512 像素，上界取显卡可读的贴图边长": "Cała sekwencja musi się zmieścić w pamięci wideo. Podwojenie boku czterokrotnie zwiększa zużycie RAM i pamięci wideo. Wzory proceduralne mają rozdzielczość 512 pikseli. Granicą jest najdłuższy bok tekstury obsługiwany przez kartę graficzną.",
+  "特效图案和序列图的边长": "Bok wzorów i sekwencji efektu",
+  "显卡用 32 位浮点数表示曝光倍率，可表示的最大整档倍率为 2 的 127 次方": "GPU zapisuje mnożnik ekspozycji jako 32-bitową liczbę zmiennoprzecinkową. Największy mnożnik w pełnych stopniach wynosi 2¹²⁷.",
+  "显卡用 32 位浮点数表示曝光倍率，最小正规数为 2 的负 126 次方": "GPU zapisuje mnożnik ekspozycji jako 32-bitową liczbę zmiennoprzecinkową. Najmniejsza dodatnia liczba znormalizowana to 2⁻¹²⁶.",
+  "特效试渲染的单帧像素数": "Piksele na klatkę próbną efektu",
+  "特效预览提高曝光": "Zwiększenie ekspozycji w podglądzie efektu",
+  "特效预览降低曝光": "Zmniejszenie ekspozycji w podglądzie efektu",
+  "试渲染要在显卡上保存多重采样的颜色、深度和输出画面。宽高各增加一倍时，占用显存约为原来的四倍": "Podczas renderowania próbnego GPU przechowuje wiele próbek koloru i głębi oraz obraz wynikowy. Podwojenie szerokości i wysokości wymaga około cztery razy więcej pamięci graficznej."
 }

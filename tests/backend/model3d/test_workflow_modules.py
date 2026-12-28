@@ -6,14 +6,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _workflow_model3d_helpers import FakeStore, allow_kinds, answered, assert_shown, given_pictures, install_cli, run_context
+import image_channel
+from _workflow_model3d_helpers import (FakeStore, allow_kinds, answered, apertured_mesh, assert_shown, fake_sheet_png,
+                                      given_pictures, install_cli, measured_drawings, run_context, sheet_observations)
 from PIL import Image
 
-from core_daemon import ai
+from core_daemon import ai, projects
 from core_daemon.ai import Repair, programs
 from core_daemon.motion_edit import _load_glb, _read_accessor
 from core_daemon.solid_surfaces import validate_palette
 from core_daemon.store import Store
+from core_daemon.workflow import gates
+from core_daemon.workflow.graphs import model_3d
 from core_daemon.workflow.model3d import assemble, assembly_review, blockout, module_lods, module_plan, plan, sheets
 from core_daemon.workflow.model3d import module_build as worker
 from core_daemon.workflow.model3d.deliver_steps import _measure_glb_mesh_stats
@@ -37,7 +41,7 @@ def test_sparse_reference_outline_keeps_notches_and_voids(monkeypatch):
     assert module_plan.reference_outline(Image.new("RGB", (40, 40))) is None
 
 
-HARD = {"formType": "hard_surface"}
+HARD = {"formType": "hard_surface", "drawingMethod": "picture"}
 
 
 def _plan():
@@ -131,7 +135,8 @@ def test_split_recovers_record_locally_and_rechecks_every_member(tmp_path, monke
     # Drop a pose-list close before the joint field. The parser only
     # detects it when it reaches the colon after the next key.
     original = module_plan.compact(raw)
-    broken = original.replace(']],"formType":"hard_surface","joint":', '],"formType":"hard_surface","joint":')
+    marker = ']],"formType":"hard_surface","drawingMethod":"picture","joint":'
+    broken = original.replace(marker, marker[1:])
     assert original != broken
     cli = install_cli(monkeypatch, [broken])
     with run_context(FakeStore(tmp_path)):
@@ -202,6 +207,20 @@ def test_split_partial_correction_is_id_bound_and_validates_the_combination():
     assert module_plan.repair_rows(_plan(), verify, "global") is None
 
 
+def _reviewed_drawings(state, tmp_path):
+    given = {}
+    source = plan._file_sha(Path(state["conceptPath"]))
+    for job in sheets.sheet_children(state):
+        comp = job["input"]["component"]
+        path = tmp_path / f"sheet_{comp['id']}.png"
+        path.write_bytes(fake_sheet_png(sheets.size_of(comp)))
+        given[comp["id"]] = {"path": str(path), "componentId": comp["id"], "binding": sheets.binding(comp, source),
+                             "sha256": plan._file_sha(path), "check": {"ok": True}, "verdict": sheet_observations(comp),
+                             "approved": True, "verified": True}
+    state["sheets"] = given
+    assert sheets.pending_sheets(state) == []
+
+
 def _jobs(tmp_path, monkeypatch):
     concept = tmp_path / "concept.png"
     Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
@@ -209,14 +228,14 @@ def _jobs(tmp_path, monkeypatch):
     planner = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
         state.update(plan.split(state))
-        for step in (sheets.wait_sheets, plan.contract):
-            delta = step(state)
-            delta["components"] = merge(state["components"], delta["components"])
-            state.update(delta)
+        _reviewed_drawings(state, tmp_path)
+        delta = plan.contract(state)
+        delta["components"] = merge(state["components"], delta["components"])
+        state.update(delta)
         jobs = plan.part_children(state)
     assert len(jobs) == 4 and all(j["graph"] == "module" for j in jobs)
     assert len(planner.calls) == 2 and state["name"] == "Relay"
-    assert all(s["source"] == "module_context" and not s.get("approved") for s in state["sheets"].values())
+    assert all(s["verified"] and s["approved"] for s in state["sheets"].values())
     return state, jobs
 
 
@@ -233,6 +252,72 @@ def test_module_builder_gets_each_members_four_views(tmp_path, monkeypatch):
         for cid in data["members"]:
             assert files[f"views_{cid}.png"] == tmp_path / f"{cid}.png"
             assert f"views_{cid}.png" in instructions
+
+
+def test_orbit_images_and_words_stay_with_their_member_on_a_module_retry(tmp_path, monkeypatch):
+    state, _ = _jobs(tmp_path, monkeypatch)
+    seen = {"cover": {"orbit_12.png": str(tmp_path / "12.png")}, "case": {"orbit_7.png": str(tmp_path / "7.png")}}
+    for pictures in seen.values():
+        for path in pictures.values():
+            Image.new("RGB", (128, 128)).save(path)
+    job, = plan.part_children({**state, "rebuild": ["cover", "case"], "buildFrom": "shape",
+                               "buildFeedback": {"cover": "orbit_12.png: retain the rim", "case": "orbit_7.png: keep width"},
+                               "orbitReview": {"pictures": seen}})
+    retry = {**job["input"], "corrections": {"cover": [{"what": "nonmanifold"}]}}
+    assert retry["members"]["cover"]["orbitPictures"] == seen["cover"]
+    files = worker._sources_for_cli(retry, ["cover"])
+    assert files["orbit_12.png"] == tmp_path / "12.png" and "orbit_7.png" not in files
+    prompt = worker._instructions(retry, ["cover"], {})
+    assert "retain the rim" in prompt and "nonmanifold" in prompt and "keep width" not in prompt
+    retry["members"]["cover"]["sheet"] = measured_drawings(tmp_path, "cover", apertured_mesh(tmp_path))
+    assert '"cover": {"front/back"' in worker._instructions(retry, ["cover"], {})
+
+
+@pytest.mark.parametrize("prompt", [
+    "Keep the back open. No markings inside.",
+    "侧面的转轴不要缩短，展开和收拢后都能看到内侧刻线。",
+])
+def test_drawn_concept_uses_the_same_geometry_and_keeps_the_brief(tmp_path, monkeypatch, prompt):
+    path = tmp_path / "drawn.png"
+    Image.new("RGB", (128, 128), (130, 106, 64)).save(path)
+    store = Store(tmp_path / "catalog")
+    projects.update_project(store, projects.get_active_project_id(store), settings={"brief": "Test project guidance"})
+    monkeypatch.setattr(gates, "task_id", lambda: "current")
+    drawn = image_channel.channel(monkeypatch, [path])
+    planner = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {}})])
+    state = model_3d.prepare(store, {"prompt": prompt, "assetType": "rigid_assembly"})
+    with run_context(store, receipts=True):
+        state.update(plan.intake(state))
+        assert state["inputKind"] == "text" and len(drawn) == 1
+        assert state["conceptSource"]["origin"] == "drawn"
+        assert prompt in drawn[0][1] and "Test project guidance" in drawn[0][1]
+        with Image.open(state["conceptPath"]) as stored, Image.open(path) as drawn_image:
+            assert np.array_equal(stored, drawn_image.convert("RGBA"))
+        state.update(plan.split(state))
+        assert len(planner.calls) == 2 and all(prompt in call["instruction"] for call in planner.calls)
+        assert all("image model drew" in call["instruction"] for call in planner.calls)
+        assert model_3d._inactive_graphs(state) == {"build"}
+        assert all(job["input"]["prompt"] == prompt for job in sheets.sheet_children(state))
+        _reviewed_drawings(state, tmp_path)
+        delta = plan.contract(state)
+        delta["components"] = merge(state["components"], delta["components"])
+        state.update(delta)
+        jobs = plan.part_children(state)
+        assert jobs == plan.part_children({**state, "inputKind": "concept"})
+        assert all(s["verified"] and s["approved"] for s in state["sheets"].values())
+        assert len(jobs) == 4 and all(j["graph"] == "module" for j in jobs)
+        for job in jobs:
+            data = job["input"]
+            assert data["conceptSource"] == state["conceptSource"]
+            assert "image model drew" in worker._instructions(data, data["members"], {})
+            assert prompt in worker._instructions(data, data["members"], {})
+            assert worker._sources_for_cli(data, data["members"])["concept.png"] == Path(state["conceptPath"])
+        [repair] = plan.part_children({**state, "rebuild": ["cover"], "buildFrom": "shape",
+                                      "buildFeedback": {"cover": "correct the cut"}})
+        data = repair["input"]
+        assert list(data["members"]) == ["cover"]
+        instructions = worker._instructions(data, ["cover"], {})
+        assert prompt in instructions and "correct the cut" in instructions
 
 
 def test_too_many_members_take_a_new_plan_and_not_repaired_rows(tmp_path, monkeypatch):
@@ -274,7 +359,7 @@ def test_a_plan_that_needs_its_own_builders_has_no_more_kinds_than_one_in_module
     monkeypatch.setattr(plan.pictures, "drawer", lambda ctx: "somebody")
     concept = tmp_path / "concept.png"
     Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
-    dragon = ["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic"}]
+    dragon = ["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic", "drawingMethod": "picture"}]
     extra = ["lamp", "Lamp", "Round lamp", ["glass"], "skin", [[0, 1, 1, 0.2, 0.2, 0.2, 0]], HARD]
     whole, crowded, first = _plan(), _plan(), _plan()
     whole["modules"]["housing"]["members"].append(dragon)
@@ -283,7 +368,7 @@ def test_a_plan_that_needs_its_own_builders_has_no_more_kinds_than_one_in_module
     modules = [json.dumps(whole)] if where == "in the plan" else [
         json.dumps(first), json.dumps({"details": {}, "missing": {"housing": [dragon, extra]}}), json.dumps({"details": {}, "missing": {"housing": [dragon]}})]
     listed = plan.normalise_parts(module_plan.expand(crowded)[0]["parts"])[-1]
-    lamp = {"missing": [{key: listed[key] for key in ("id", "label", "description", "details", "formType", "placements")}]}
+    lamp = {"missing": [{key: listed[key] for key in ("id", "label", "description", "details", "formType", "drawingMethod", "placements")}]}
     cli = install_cli(monkeypatch, [*modules, too_many, by_part, json.dumps(lamp), json.dumps({"missing": []})])
     with run_context(FakeStore(tmp_path)) as ctx:
         update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
@@ -302,8 +387,8 @@ def test_organic_members_that_stay_in_modules_count_like_any_other(tmp_path, mon
     concept = tmp_path / "concept.png"
     Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
     fits, crowded = _plan(), _plan()
-    fits["modules"]["housing"]["members"][1][6] = {"formType": "organic"}
-    crowded["modules"]["housing"]["members"].append(["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic"}])
+    fits["modules"]["housing"]["members"][1][6] = {"formType": "organic", "drawingMethod": "picture"}
+    crowded["modules"]["housing"]["members"].append(["dragon", "Dragon", "Coiled dragon", ["scales"], "skin", [[0, 3, 0, 1, 1, 1, 0]], {"formType": "organic", "drawingMethod": "picture"}])
     cli = install_cli(monkeypatch, [json.dumps(crowded), json.dumps(fits), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)) as ctx:
         update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
@@ -339,13 +424,66 @@ def test_mirrored_detail_repair_preserves_exterior_and_master(tmp_path):
         state.update(worker._compile_stage(state, "maps"))
         draft = state["drafts"]["a"]
         original = Path(draft["constructionPath"]).read_bytes()
-        report = worker._check_member(draft, row, "pc")
+        report = worker._check_member("a", draft, row, "pc")
         assert not report["ok"]
         new = worker._repair_parting_lines(state, "a", draft, report)
         assert new and new["checks"]["ok"] and new["triangles"] == draft["triangles"]
         assert new["partingLineRepair"]["indices"] == [0]
         assert new["constructionPath"] != draft["constructionPath"]
         assert Path(draft["constructionPath"]).read_bytes() == original
+
+
+def test_renew_only_legacy_failed_measurements_on_matching_files(tmp_path):
+    recipe = {
+        "solids": [["box", "coat", 0, 0, 0, 100, 100, 100]],
+        "constructionVersion": 14, "size": [0.02, 0.03, 0.01], "purpose": "highpoly",
+        "density": 1024, "tileSize": 512,
+        "palette": validate_palette({"coat": ["667788", 0.3, 0.25]}),
+    }
+    component = {"id": "a", "details": ["face"], "placements": [{"sizeYUp": recipe["size"]}]}
+    members = {"a": {"component": component}}
+    with run_context(FakeStore(tmp_path)) as ctx:
+        part = worker._compile_stage({"members": members, "round": 1}, "maps", {"a": recipe})["drafts"]["a"]
+        report = worker._check_member("a", part, members["a"], "pc")
+        assert report["ok"] and report["metrics"]["uv"]["packingEfficiencyPct"] < 1
+        old = {k: v for k, v in report.items() if k != "source"}
+        old.update(ok=False, score=7, issues=["historical finding"],
+                   faults=[{"id": "module", "fix": "shape", "text": "arbitrary wording", "severity": "error"}])
+        review = {"sha256": part["sha256"], "mode": assembly_review.MODE, "accept": True}
+        approved = {**part, "checks": {**old, "ok": True}, "review": review}
+        failed = {**part, "checks": old, "review": review, "viewReview": {"passed": True}, "accepted": True}
+        state = {"order": ["a", "b"], "components": {"a": component, "b": {**component, "id": "b"}},
+                 "assetType": "rigid_assembly", "platform": "pc", "built": {"a": failed, "b": approved}}
+        frozen = deepcopy(state)
+        update = worker.renew_checks(state, ctx)
+        assert state == frozen
+        assert list(update) == ["a"]
+        fresh = update["a"]
+        assert fresh["checks"] == report and fresh["review"]["pending"] and not fresh["accepted"]
+        assert fresh["viewReview"] == failed["viewReview"] and fresh["sha256"] == part["sha256"]
+        assert fresh["checkHistory"] == [{"checks": old, "review": review, "accepted": True}]
+        updated = {**state, "built": {**state["built"], **update}}
+        assert not worker.renew_checks(updated, ctx)
+        assert list(assembly_review.requested(updated, {})[0]) == ["a"]
+        with pytest.raises(ValueError, match="visual evidence"):
+            assembly_review.apply(updated, {"issues": [], "missing": []})
+        # Re-measuring UV must not remove failed contact checks or promote unrelated findings.
+        collision = worker.with_contacts(old, [{"kind": "penetration", "peer": "b", "penetrationPct": 7}], ["b"])
+        reports = {**state, "built": {"a": {**failed, "checks": collision}}}
+        again = worker.renew_checks(reports, ctx)
+        assert not again["a"]["checks"]["ok"]
+        assert again["a"]["checks"]["dryRunContacts"] == collision["dryRunContacts"]
+        assert [x["id"] for x in again["a"]["checks"]["faults"]] == ["dry_run_contacts"]
+        assert not worker.renew_checks({**state, "built": again}, ctx)
+        for changed in ({"faults": [{"id": "unknown"}]}, {"source": {"version": 100}}):
+            assert not worker.renew_checks({**state, "built": {"a": {**failed, "checks": {**old, **changed}}}}, ctx)
+        for field in ("glbPath", "constructionPath"):
+            source = Path(part[field])
+            original = source.read_bytes()
+            source.write_bytes(original + b" ")
+            with pytest.raises(worker.Problem):
+                worker.renew_checks(state, ctx)
+            source.write_bytes(original)
 
 
 def test_local_frame_uses_actual_visible_copy_and_aspect():
@@ -380,7 +518,7 @@ def test_local_frame_uses_actual_visible_copy_and_aspect():
 def test_inventory_scan_requires_regional_evidence_and_outer_edges(monkeypatch):
     fg = np.zeros((100, 100), bool)
     fg[10:90, 10:90] = True
-    monkeypatch.setattr(blockout, "concept_mask", lambda image: (fg, None))
+    monkeypatch.setattr(blockout, "concept_mask", lambda image, *, measurement: (fg, None))
 
     def ready(boxes):
         rows = [{"details": ["a", "b", "c"], "placements": [{"imageBox": b}]} for b in boxes]
@@ -429,7 +567,7 @@ def test_the_answer_for_all_modules_serves_the_next_try_unless_it_cannot_be_buil
                            ("_instructions", lambda *_: "build"), ("_compile_stage", compile_stage)):
         monkeypatch.setattr(worker, name, stand_in)
     monkeypatch.setattr(worker.ai, "ask", ask)
-    state = {"design": {"palette": palette}}
+    state = {"design": {"palette": palette}, "members": {"wall": {}}}
     with run_context(FakeStore(tmp_path)):
         with pytest.raises(type(fault)):
             worker.module_shape(state)

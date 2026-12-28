@@ -477,23 +477,24 @@ def _wanted(said: Words, most: int) -> int | None:
     return number if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= most else None
 
 
-def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence[Tool]) -> Reply:
+def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence[Tool], *,
+             channel=None, files: Sequence[File] | None = None, room=TURN_ROOM, images=None) -> Reply:
     """A conversation with the dialogue channel the person chose, in which the model calls our functions. For the assistant.
 
     The last of the `messages` is the one to answer; its pictures and those of `Message`s before it that still matter belong into it.
     A call that cannot be handed to a function is told to `ctx.tool`; what a function did, its `run` knows itself.
     """
-    channel = channels.get_active_llm_config(ctx.store)
+    channel = channels.get_active_llm_config(ctx.store) if channel is None else channel
     if channel is None:
         raise Problem(503, tr("还没有设置对话渠道，请在「AI 渠道」里添加"), code="CHANNEL_UNUSABLE")
     *before, now = messages
-    pictures = contents(("", one) for one in now.pictures)
-    album = _Album(ctx, channel, pictures, const("wait.answer"), TURN_ROOM)
+    pictures = contents(("", one) for one in now.pictures) if files is None else files
+    album = _Album(ctx, channel, pictures, const("wait.answer"), room)
     look = album.tool()
     known, used = {tool.name: tool for tool in (*tools, look)}, []
 
     def begin(text: str, pictures: Sequence[File], tools: Sequence[Tool]) -> tuple[_Protocol, list[Any]]:
-        protocol = _protocol(channel, system, tools, room=TURN_ROOM)
+        protocol = _protocol(channel, system, tools, room=room)
         return protocol, protocol.user(_after(before, text), pictures)
 
     def from_notes() -> tuple[_Protocol, list[Any]]:
@@ -528,6 +529,16 @@ def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence
             done.append((call, _called(ctx, known, call)))
         used += [{"tool": call.name, "ok": result.get("ok")} for call, result in done]
         said += [*answer.own, *protocol.results(done)]
+        if images is not None and (drawn := images()):
+            # Only trusted tool callbacks can post image bytes. A path in an arbitrary tool result
+            # (or in the model's text) never provides authority to read another file.
+            label = "Rendered tool output: " + ", ".join(name for name, _ in drawn)
+            more = _Album(ctx, channel, drawn, const("wait.answer"), room)
+            if more.needed():
+                with net.limited("wait.answer"):
+                    said += protocol.user(label + "\n" + more.see(label), ())
+            else:
+                said += protocol.user(label, drawn)
     return Reply(tr("这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。", n=most),
                  work.by_channel(channel), used)
 

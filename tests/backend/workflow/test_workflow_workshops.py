@@ -104,6 +104,32 @@ def agent(monkeypatch):
     return fake
 
 
+@pytest.fixture
+def model_reviews(monkeypatch):
+    """The original has two meshes. Edits may omit a part or leave additional work in the file."""
+    from _workflow_model3d_helpers import answered
+    from core_daemon.workflow.model3d import part_views
+
+    def review(ctx, instruction, check, *, files, **kw):
+        if ctx.node_id == "edit_plan":
+            assert {"original.png", "original_0.png", "original_1.png"} <= files.keys()
+            answer = {"goals": {f"goal{i}": {"source": f"original_{i}", "draw": False, "description": "as requested",
+                                               "details": []} for i in range(2)}, "remove": []}
+        elif ctx.node_id == "edit_match":
+            answer = {"pairs": {"goal0": "candidate_0"}, "missing": [], "extra": []}
+            if "candidate_1.png" in files:
+                answer["pairs"]["goal1"] = "candidate_1"
+                answer["extra"] = [f"candidate_{i}" for i in range(2, 6) if f"candidate_{i}.png" in files]
+            else:
+                answer["missing"] = ["goal1"]
+        else:
+            assert ctx.node_id == "compare_views" and "comparison.png" in files and "ORIGINAL" in instruction
+            answer = {"views": {key: {"status": "match", "note": "same outline"} for key in part_views.VIEWS}}
+        return answered(check(answer))
+
+    monkeypatch.setattr(ai, "ask", review)
+
+
 @pytest.mark.parametrize("sunk, wrong", [(0.0, []), (0.3, ["leftFoot", "rightFoot"])])
 def test_the_check_of_a_motion_measures_the_clip(rt, agent, monkeypatch, sunk, wrong) -> None:
     plain_pictures(monkeypatch)
@@ -124,7 +150,8 @@ def test_every_workshop_has_one_workflow_and_the_agents_steps_are_the_same_in_al
     assert sorted(flow.id for flow in built_in) == sorted(f"{domain}.standard" for domain in ("model_3d", "motion", "vfx", "sfx", "ui", "scene"))
     for domain, shop in workshop_steps.WORKSHOPS.items():
         make, check = (registry.of(domain).node(name) for name in ("make", "check"))
-        assert make.skills == shop.skills and (make.stage, check.stage) == ("make", "look") and check.routes == ("make",), domain
+        routes = ("make", "edit_plan") if domain == "model_3d" else ("make",)
+        assert make.skills == shop.skills and (make.stage, check.stage) == ("make", "look") and check.routes == routes, domain
     assert {workflow for workflow, _ in REQUESTS} == {flow.id for flow in built_in if flow.prepare}, "a workflow is left out of REQUESTS"
 
 
@@ -295,7 +322,7 @@ def test_an_original_that_was_deleted_since_is_compared_with_nothing(rt, agent, 
     assert breaks_once == [[ids["new"]], [ids["new"]]] and len(agent.calls) == 1
 
 
-def test_marked_parts_of_an_original_that_was_deleted_since_cannot_be_compared_and_that_is_said(rt, agent, monkeypatch, tmp_path) -> None:
+def test_marked_parts_of_an_original_that_was_deleted_since_cannot_be_compared_and_that_is_said(rt, agent, monkeypatch, tmp_path, model_reviews) -> None:
     whole, broken = workshop_steps.WORKSHOPS["model_3d"], [RuntimeError("体检工具坏了")]
 
     def check(*given):
@@ -568,7 +595,7 @@ def _picture() -> str:
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-def test_a_model_edit_hands_over_the_circled_pictures_and_again_when_started_again(rt, agent, tmp_path) -> None:
+def test_a_model_edit_hands_over_the_circled_pictures_and_again_when_started_again(rt, agent, tmp_path, model_reviews) -> None:
     old = rt.store.import_path(chest(tmp_path / "a.glb"), source="test", name="Chest")
     seen = []
 
@@ -581,7 +608,8 @@ def test_a_model_edit_hands_over_the_circled_pictures_and_again_when_started_aga
             "snips": [{"label": "红圈1", "image": _picture()}]}
     run_id = rt.start("model_3d.standard", data, policy={"mode": "auto", "maxRework": 0})["run_id"]
     done = _digest(finish(rt, run_id))
-    assert done["assetId"] not in (None, old["id"]) and set(seen[0]) == {"reference.png", "snip_1.png"}
+    assert done["assetId"] not in (None, old["id"]) and set(seen[0]) == {"reference.png", "snip_1.png", "goal_1.png", "goal_2.png"}
+    assert not done["passed"] and any("candidate_3" in reason for reason in done["reasons"])
     assert any("ground" in reason for reason in done["reasons"])  # the new version sinks into the floor, the old one did not
     said = agent.calls[0]["instruction"]
     assert f"Active viewport asset ID: {old['id']}" in said and "marked: Lid." in said and "红圈1" in said
@@ -590,7 +618,7 @@ def test_a_model_edit_hands_over_the_circled_pictures_and_again_when_started_aga
     assert len(seen) == 2 and seen[0] == seen[1]
 
 
-def test_a_change_goes_over_to_another_program_and_is_started_again_with_it(rt, agent, monkeypatch, tmp_path) -> None:
+def test_a_change_goes_over_to_another_program_and_is_started_again_with_it(rt, agent, monkeypatch, tmp_path, model_reviews) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     (tmp_path / "config.toml").write_text('model = "gpt-6.3-astra"', encoding="utf-8")
     old = rt.store.import_path(chest(tmp_path / "a.glb"), source="test", name="Chest")
@@ -622,6 +650,13 @@ class World:
 
     def __init__(self, store) -> None:
         self.store, self.gone = store, []
+
+    def target_body(self) -> str:
+        from scene_fixtures import FIGURE
+
+        ident = self.store.import_path(FIGURE, source="test", skeleton_standard="assetstudio_mannequin")["id"]
+        self.gone.append(functools.partial(self.store.delete_asset, ident))
+        return ident
 
     def model(self, name: str = "Chest") -> str:
         ident = self.store.import_path(chest(self.store.root / f"{name}.glb", extra=name != "Chest"), source="test", name=name)["id"]
@@ -659,10 +694,10 @@ REQUESTS: list[tuple[str, Callable[[World], dict[str, Any]]]] = [
     ("model_3d.standard", lambda w: {"sourceAssetId": w.model(), "maxTriangles": 5000, "category": "small_prop", "assetType": "rigid_assembly"}),
     ("model_3d.standard", lambda w: {"prompt": "thicker", "context": {"assetId": w.model()}, "parts": ["Lid"], "imageBase64": _picture(),
                                  "snips": [{"label": "1", "image": _picture()}], "attachments": w.pictures()}),
-    ("motion.standard", lambda w: {"prompt": "wave", "cli": "codex", "attachments": w.pictures(), "context": {"targetModelId": w.model()}}),
+    ("motion.standard", lambda w: {"prompt": "wave", "cli": "codex", "attachments": w.pictures(), "context": {"targetModelId": w.target_body()}}),
     ("motion.standard", lambda w: {"prompt": "slower", "attachments": w.pictures(), "context": {
-        "assetId": w.model(), "assetName": "Wave", "currentTime": 0.1, "targetModelId": w.model("Body")}}),
-    ("motion.standard", lambda w: {"deliver": {"assetId": w.model(), "modelId": w.model("Body"), "export": {"format": "fbx"}}}),
+        "assetId": w.model(), "assetName": "Wave", "currentTime": 0.1, "targetModelId": w.target_body()}}),
+    ("motion.standard", lambda w: {"deliver": {"assetId": w.model(), "modelId": w.target_body(), "export": {"format": "fbx"}}}),
     ("sfx.standard", lambda w: {"prompt": "", "attachments": [*w.pictures(), _file(w.store, "a.wav", b"RIFF", "audio")], "takes": 2, "seed": 7}),
     ("sfx.standard", lambda w: {"prompt": "deeper", "context": {"assetId": w.sound(), "layer": "bell"}}),
     ("vfx.standard", lambda w: {"prompt": "", "attachments": w.pictures(), "engines": ["unity", "unity"], "color": "#ff8800"}),
@@ -724,7 +759,7 @@ def test_every_workflow_takes_its_stored_input_again_and_checks_it_like_a_new_on
 
 MARKED = {
     # The workshop: what a new item needs beside the words, the mark, and the step each run begins with.
-    "model_3d": ({"engines": ["unity"]}, lambda w: {"assetId": w.model()}, "intake", "make"),
+    "model_3d": ({"engines": ["unity"]}, lambda w: {"assetId": w.model()}, "intake", "edit_plan"),
     "motion": ({}, lambda w: {"assetId": w.model()}, "design", "open_sources"),
     "vfx": ({}, lambda _w: {"itemId": "placed"}, "concept", "open_effect"),
     "sfx": ({}, lambda w: {"assetId": w.sound()}, "design", "open_sources"),
@@ -932,10 +967,15 @@ def test_the_session_list_continues_and_stops_the_run_itself(tmp_path, agent) ->
         runtime.close()
 
 
-def test_a_real_command_line_session_streams_and_is_resumed(rt, tmp_path) -> None:
+def test_a_real_command_line_session_streams_and_is_resumed(rt, tmp_path, model_reviews) -> None:
     """The whole way with a process: it fails half-way, the app restarts, and continuing finds its files again."""
     old = rt.store.import_path(chest(tmp_path / "a.glb"), source="test", name="Chest")
-    new = write_glb(tmp_path / "new.glb", {"Block": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))})
+    # The resumed session delivers both declared parts, so it can be distinguished from
+    # a subsequent correction session (which has its own folder and comparison sheets).
+    new = write_glb(tmp_path / "new.glb", {
+        "Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
+        "Lid": (box((-.3, .3, -.2), (.3, .365, .2)), (0, .3, -.2)),
+    })
     script = tmp_path / "cli.py"
     script.write_text(textwrap.dedent(f"""\
         import json, os, sys, urllib.parse

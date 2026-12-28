@@ -27,12 +27,21 @@ class MotionState(WorkshopState, total=False):
     given: dict[str, Any] | None    # pictures of the motion to change
     motion: dict[str, Any]          # {"name", "category"}
     plan: dict[str, Any]
+    sections: dict[str, Any] | None  # shared design, interval ownership, dependencies and completed keys
+    sectionJob: dict[str, Any]  # only in a child planning run
+    sectionPictures: list[dict[str, Any]]
+    sectionReview: dict[str, Any]  # file identity of explicitly annotated pictures
+    selectedSections: list[dict[str, Any]] | None
+    sectionResult: dict[str, Any]
     request: str                    # what was asked for first; `change` is what is asked for now
     change: str
+    automaticReview: bool           # review action or automatic review, distinct from any text a person enters
     beyond: str | None              # why the design had to change more than the mark, if it had to
     looked: bool                    # the model has seen the current design
     preview: dict[str, Any]
     previousPath: str | None
+    previousClip: dict[str, Any] | None  # last version the person sent back
+    frameNotes: list[dict[str, Any]]  # on that exact version and frame clock
     rounds: int
     goto: str
     delivered: dict[str, Any]

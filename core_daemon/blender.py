@@ -14,7 +14,7 @@ import shutil
 import signal
 import tempfile
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from . import const, run_program
 from .editors import discover_editor
@@ -148,7 +148,7 @@ def run(
     seconds = const.time_for(limit, *reads) if timeout is None else timeout
 
     def start() -> str:
-        with _as_before_unless_done(changes, Path(cwd)):
+        with _as_before_unless_done(changes, Path(cwd)), procs.span("blender"):
             return _start(program, script, [str(arg) for arg in args], cwd=Path(cwd), what=what, writes=writes, timeout=seconds,
                           limit=limit if timeout is None else None, private=private)
 
@@ -157,7 +157,8 @@ def run(
     except Crashed:
         logger.warning("Starting Blender once more (%s)", what)
         procs.log(tr("{what}：Blender 意外退出，再启动一次", what=what))
-    return start()
+    with procs.span("retry"):
+        return start()
 
 
 @contextlib.contextmanager
@@ -251,6 +252,40 @@ def run_source(
         script.write_text(source, encoding="utf-8")
         config_file.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
         return run(script, [config_file], cwd=cwd, what=what, writes=writes, limit=limit, reads=reads, timeout=timeout, store=store)
+
+
+_COMPOSE = """import bpy, json, sys
+from pathlib import Path
+job = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scope = {"__name__": "__main__", "bpy": bpy, job["variable"]: job["before"]}
+# host helpers
+exec(compile(job["script"], "<design>", "exec"), scope)
+with Path(job["out"]).open("w", encoding="utf-8") as out:
+    json.dump(scope[job["variable"]], out, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+"""
+
+
+def compose(script: str, *, variable: str, before: Any, what: str, store: Any,
+            helpers: str = "", collect: Callable[[Path, Any], None] | None = None) -> Any:
+    """Compute JSON in a clean Blender. Only the host supplies helpers and collects side files.
+
+    The checked script is data in the job, never interpolated in the host program. The caller
+    validates the returned JSON against the same format and locks as a direct design answer.
+    """
+    from . import script_check
+
+    script_check.check_blender_script(script)
+    with tempfile.TemporaryDirectory(prefix="as-compose-", ignore_cleanup_errors=True) as temp:
+        folder = Path(temp)
+        out = folder / "result.json"
+        run_source(_COMPOSE.replace("# host helpers", helpers),
+                   dict(script=script, variable=variable, before=before, out=str(out)),
+                   cwd=folder, what=what, store=store, writes=[out])
+        data = json.loads(out.read_text(encoding="utf-8"))
+        if collect is not None:
+            collect(folder, data)
+        return data
 
 
 def result(output: str) -> dict[str, Any]:

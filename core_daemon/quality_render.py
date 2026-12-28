@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 
@@ -13,7 +14,6 @@ from .motion_edit import _load_glb, _read_accessor
 
 SIZE = 320
 PAD = 16
-# _pixels returns flat indices in the draft renderer's larger framebuffer.
 assert SIZE <= _SIZE
 
 
@@ -37,8 +37,15 @@ def _camera(view, top_orientation, flip_top):
     return [u, v, d], np.array([su, sv, sd])
 
 
-def load_scene(path, *, owners=None, geometry_only=False, texture_side=None, materials=None):
-    """Use the same selected instances and topology as the delivery audit."""
+class PartSource(NamedTuple):
+    node_index: int
+    mesh_index: int
+    primitive_index: int
+
+
+def load_scene(path, *, owners=None, geometry_only=False, texture_side=None, materials=None, sources=None,
+               source_nodes=None):
+    """Use the same instances and topology as the delivery audit. Optional sources identify each rendered primitive."""
     doc = _load_glb(path)
     g = doc.gltf
     images, textured = Pictures(doc, texture_side), []
@@ -46,8 +53,8 @@ def load_scene(path, *, owners=None, geometry_only=False, texture_side=None, mat
     shading_slots = set()
     low, high = np.full(3, np.inf), np.full(3, -np.inf)
     total_area = material_area = 0.0
-    for _, node, world, _ in _instances(g):
-        for raw in g["meshes"][node["mesh"]]["primitives"]:
+    for node_index, node, world, _ in _instances(g):
+        for primitive_index, raw in enumerate(g["meshes"][node["mesh"]]["primitives"]):
             if raw.get("mode", 4) not in (4, 5, 6):
                 continue
             points, faces = _geometry(doc, raw, world)
@@ -105,6 +112,10 @@ def load_scene(path, *, owners=None, geometry_only=False, texture_side=None, mat
                 mat.get("alphaCutoff", 0.5),
             )
             scene.append((prim, normals))
+            if sources is not None:
+                sources.append(PartSource(node_index, node["mesh"], primitive_index))
+            if source_nodes is not None:
+                source_nodes.append(node)
             if materials is not None:
                 materials.append((raw.get("material"), mat))
             if owners is not None:
@@ -114,6 +125,26 @@ def load_scene(path, *, owners=None, geometry_only=False, texture_side=None, mat
     for index, source in textured:
         scene[index][0].image = images[source]
     return scene, low, high, material_area / total_area, len(shading_slots)
+
+
+def posed(scene, sources, part_slices, points):
+    """The materials of load_scene on one frame from bounds.Model.placed. Match by instance and primitive."""
+    out = []
+    for (prim, smooth), source in zip(scene, sources, strict=True):
+        moved = points[part_slices[source.node_index, source.primitive_index]]
+        if moved.shape != prim.points.shape or not np.isfinite(moved).all():
+            raise ValueError(f"Invalid posed vertices for {source}")
+        normals = None
+        if smooth is not None:
+            # Area-weighted normals after morphing and skinning. UV seams remain split.
+            a, b, c = moved[prim.indices].transpose(1, 0, 2)
+            faces = np.cross(b - a, c - a)
+            normals = np.zeros_like(moved, dtype=float)
+            for column in prim.indices.T:
+                np.add.at(normals, column, faces)
+            normals = _unit(normals)
+        out.append((replace(prim, points=moved), normals))
+    return out
 
 
 @dataclass
@@ -147,15 +178,36 @@ class Frame:
         return np.dstack([grey, grey, grey, self.rgba[..., 3]])
 
 
-def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, check_overlap=False, owner_ids=None):
+def project(points, center, axes, sign, scale, size):
+    """Orthographic pixel centres and camera coordinates for surfaces and diagnostic overlays."""
+    coords = (points - center)[:, axes] * sign * scale
+    return coords[:, :2] + (size - 1) / 2, coords
+
+
+def _framing(low, high, view, top_orientation, flip_top, size, world_span, projection):
     if not 64 <= size <= _SIZE:
         raise ValueError("预览尺寸超出缓冲区范围")
     axes, sign = _camera(view, top_orientation, flip_top)
     span = max((high - low)[axes[:2]])
     if span <= 0:
         raise ValueError("空投影视角")
+    if world_span is not None:
+        if not np.isfinite(world_span) or world_span <= 0 or (world_span < span and not np.isclose(world_span, span, atol=0)):
+            raise ValueError("world_span must contain the entire projected model")
+        span = world_span
     scale = size * (1 - 2 * PAD / SIZE) / span
     center = (low + high) / 2
+    if projection is not None:
+        # The image origin is the top left. Camera up points against the raster's second axis.
+        basis = np.eye(3)[:, axes] * sign
+        projection.update(center=center.tolist(), eye=basis[:, 2].tolist(), up=(-basis[:, 1]).tolist(),
+                          span=float(size / scale), depth=float((high - low)[axes[2]]))
+    return center, axes, sign, scale
+
+
+def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, check_overlap=False, owner_ids=None, world_span=None,
+           projection=None):
+    center, axes, sign, scale = _framing(low, high, view, top_orientation, flip_top, size, world_span, projection)
     depth = np.full(size**2, -np.inf)
     conflict_depth = np.full(size**2, -np.inf) if check_overlap else None
     tolerance = size * 1e-6
@@ -163,10 +215,8 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
     normals = np.zeros((size**2, 3), dtype=np.float32)
     owners = np.zeros(size**2, dtype=np.int32) if owner_ids is not None else None
     for index, (prim, vertex_normals) in enumerate(scene):
-        coords = (prim.points - center)[:, axes] * sign * scale
-        screen = coords[:, :2] + (size - 1) / 2
-        for pixels, tri, weights in _pixels(screen, prim.indices):
-            pixels = (pixels // _SIZE) * size + pixels % _SIZE
+        screen, coords = project(prim.points, center, axes, sign, scale, size)
+        for pixels, tri, weights in _pixels(screen, prim.indices, width=size, height=size):
             z = np.einsum("ij,ij->i", weights, coords[:, 2][tri])
             rgba = None
             if prim.alpha_mode != "OPAQUE":
@@ -206,20 +256,50 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
                  None if owners is None else owners.reshape(size, size))
 
 
-def orbit_frame(scene, azimuth, elevation, *, size=576, check_overlap=False):
-    """Render the exported mesh from a novel camera. This is inspection only."""
+def orbit_axes(azimuth, elevation):
+    """Camera right, up and toward-eye directions as columns. Both angles are in degrees."""
     a, e = np.radians([azimuth, elevation])
     right = np.array([np.cos(a), 0.0, -np.sin(a)])
     eye = np.array([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)])
-    camera = np.column_stack([right, np.cross(eye, right), eye])
+    return np.column_stack([right, np.cross(eye, right), eye])
+
+
+def _orbit(scene, azimuth, elevation, *, keep_geometry):
+    camera = orbit_axes(azimuth, elevation)
     rotated = []
     low, high = np.full(3, np.inf), np.full(3, -np.inf)
     for prim, normals in scene:
         points = prim.points @ camera
         used = points[np.unique(prim.indices)]
         low, high = np.minimum(low, used.min(0)), np.maximum(high, used.max(0))
-        rotated.append((replace(prim, points=points), normals @ camera if normals is not None else None))
-    return render(rotated, low, high, "front", "y_horiz", (False, False), size=size, check_overlap=check_overlap)
+        if keep_geometry:
+            rotated.append((replace(prim, points=points), normals @ camera if normals is not None else None))
+    return camera, rotated, low, high
+
+
+def _world_camera(camera, projection):
+    for key in ("center", "eye", "up"):
+        projection[key] = (camera @ projection[key]).tolist()
+
+
+def orbit_projection(scene, azimuth, elevation, *, size, world_span=None):
+    """Use orbit_frame's exact visible vertex bounds for a viewer pass without rasterizing a discarded CPU frame."""
+    camera, _, low, high = _orbit(scene, azimuth, elevation, keep_geometry=False)
+    projection = {}
+    _framing(low, high, "front", "y_horiz", (False, False), size, world_span, projection)
+    _world_camera(camera, projection)
+    return projection
+
+
+def orbit_frame(scene, azimuth, elevation, *, size=576, check_overlap=False, world_span=None, projection=None,
+                owner_ids=None):
+    """Render the exported mesh from a novel camera. This is inspection only."""
+    camera, rotated, low, high = _orbit(scene, azimuth, elevation, keep_geometry=True)
+    frame = render(rotated, low, high, "front", "y_horiz", (False, False), size=size, check_overlap=check_overlap,
+                   world_span=world_span, projection=projection, owner_ids=owner_ids)
+    if projection is not None:
+        _world_camera(camera, projection)
+    return frame
 
 
 _ORBITS = (("threeQuarter", 46, 28), ("reverse", -134, 20), ("underside", 114, -32))

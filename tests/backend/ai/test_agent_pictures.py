@@ -16,7 +16,7 @@ from PIL import Image
 
 from core_daemon import const
 from core_daemon.ai import agent_pictures, channels, commands, net, programs
-from core_daemon.ai.work import Helper
+from core_daemon.ai.work import Helper, Outside, drawing_program
 from core_daemon.store import Problem, Store
 from image_channel import one, shows
 
@@ -73,6 +73,59 @@ for line in {spoken!r}:
 
 def leaves(name="picture.png", data=None):
     return f"path = pathlib.Path({str(name)!r}); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes({data or png()!r})"
+
+
+@pytest.mark.parametrize("selected", ["candidate-2.png", None])
+def test_workflow_asks_its_program_about_multiple_pictures_without_accepting_copied_references(
+        store, program, tmp_path, monkeypatch, selected):
+    from core_daemon.ai import answer
+
+    run = Outside(store, program="antigravity")
+    run.run_id = "job"
+    reference = tmp_path / "input.png"
+    reference.write_bytes(png(37))
+    program("antigravity", "\n".join([leaves("a.png", png(1)), leaves("b.png", png(37)), leaves("c.png", png(2))]), "...")
+    checked = []
+
+    def decision(ctx, instruction, check, **options):
+        assert ctx is run and options["program_only"] and options["media"] and options["identity"]
+        assert json.loads(instruction.splitlines()[-1])["brief"] == "my brief"
+        assert {k: v.read_bytes() for k, v in options["files"].items()} == {
+            "candidate-1.png": png(1), "candidate-2.png": png(2), "reference-1.png": png(37)}
+        for unusable in ({"picture": "reference-1.png"}, {"picture": "c.png"}, {}, {"picture": ["candidate-1.png"]}):
+            with pytest.raises(ValueError):
+                check(unusable)
+        checked.append(True)
+        return SimpleNamespace(value=check({"picture": selected}))
+
+    monkeypatch.setattr(answer, "ask", decision)
+    by = drawing_program(run)
+    if selected:
+        assert agent_pictures.picture(run, by, "my brief", [reference]) == png(2)
+    else:
+        with pytest.raises(Problem) as err:
+            agent_pictures.picture(run, by, "my brief", [reference])
+        assert err.value.code == "ANSWER_REFUSED"
+    assert checked == [True]
+
+
+def test_named_output_cannot_be_replaced_by_an_unrelated_picture(store, program):
+    program("antigravity", leaves("still-here.png"), '{"picture":"missing.png"}')
+    with pytest.raises(Problem, match="missing.png"):
+        one(store)
+
+
+@pytest.mark.parametrize("cli", ["antigravity", "claude", "codex"])
+def test_the_picture_session_uses_the_run_selection_not_the_current_default(store, program, monkeypatch, cli):
+    starts = program(cli, leaves(), '{"picture": "picture.png"}')
+    monkeypatch.setenv("ASSET_STUDIO_AGY_MODEL", "changed")
+    run = Outside(store, program=cli)
+    run.models = {cli: "from-run"}
+    by = drawing_program(run)
+    assert by.model == "from-run"
+    assert agent_pictures.picture(run, by, "a request") == png()
+    args = starts()[0]["args"]
+    assert args.count("--model") == 1 and args[args.index("--model") + 1] == "from-run"
 
 
 @pytest.mark.parametrize("cli", EVERY)

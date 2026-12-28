@@ -88,7 +88,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
   // The name of the app's own workflow says nothing the workshop's does not.
   const other = (r: WorkflowRunSummary) => !defs.some((d) => d.id === r.workflow);
   const row = (r: WorkflowRunSummary): MenuEntry => ({
-    label: r.title || workshopName(r.domain),
+    label: r.requestText || r.title || workshopName(r.domain),
     meta: [workshopName(r.domain), other(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
       r.status === "queued" && r.workers && r.workers.active >= r.workers.limit && r.workers.pending > 0 ? t("并发已满") : null,
       r.status === "completed" && r.passed === false ? t("未达标") : isActiveStatus(r.status) && !r.fits ? t("不能接着做") : status(r.pending > 0 ? "waiting_human" : r.status)]

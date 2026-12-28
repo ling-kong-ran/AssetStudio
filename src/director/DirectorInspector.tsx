@@ -22,6 +22,7 @@ import SceneExport from "./SceneExport";
 import { SceneInspector, ShotInspector } from "./ShotInspector";
 import NumField from "../shell/NumField";
 import { Prop, RangeField, Section, Switch } from "./controls";
+import { BoneBinding } from "./BoneBinding";
 import { ClipOwner, CueInspector, RowSounds } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import type { ActorRole, PointBinding, SceneActor, SceneAudioClip, SceneItem } from "../types";
@@ -189,46 +190,34 @@ function ActorInspector() {
 function PointsSection({ item }: { item: SceneItem }) {
   const t = useT();
   const d = useDirectorContext();
-  const { studio } = d;
   const rows = item.pointBindings ?? [];
   const names = Object.keys(item.vfx?.design.points ?? {});
   // A binding of a point the design no longer has stays in sight until the user removes it.
   const all = [...names, ...rows.map((r) => r.point).filter((p) => !names.includes(p))];
   if (!all.length) return null;
   const put = (point: string, next: PointBinding | null) =>
-    studio.update(item.id, { pointBindings: next && !rows.some((r) => r.point === point) ? [...rows, next] : rows.flatMap((r) => (r.point !== point ? [r] : next ? [next] : [])) });
+    d.putBinding(item.id, { pointBindings: next && !rows.some((r) => r.point === point) ? [...rows, next] : rows.flatMap((r) => (r.point !== point ? [r] : next ? [next] : [])) });
   return (
     <Section id="vfx.points" title={t("外部点")} collapsed={Boolean(d.collapsedSections["vfx.points"])} onToggle={d.toggleSection}
       summary={t("已绑定 {n} / {total}", { n: names.filter((p) => rows.some((r) => r.point === p)).length, total: names.length })}>
       {all.map((point) => {
         const row = rows.find((r) => r.point === point);
         const known = names.includes(point);
-        const bones = (row && d.actorMeta[row.actorId]?.bones) || [];
         const offset = row?.offset ?? [0, 0, 0];
         return (
           <div key={point} className="point-binding" role="group" aria-label={t("外部点 {point}", { point })}>
-            <Prop label={point}>
-              <select className="fill" aria-label={t("带动外部点 {point} 的角色", { point })} value={row?.actorId ?? ""}
-                onChange={(e) => put(point, e.target.value ? { point, actorId: e.target.value, boneName: "Root" } : null)}>
-                <option value="">{known ? t("按预览运动") : t("移除绑定")}</option>
-                {known && studio.actors.map((a) => <option key={a.id} value={a.id}>{tcName(a.name)}</option>)}
-                {row && (!known || studio.actors.every((a) => a.id !== row.actorId)) && <option value={row.actorId}>{row.actorId}</option>}
-              </select>
-            </Prop>
-            {!known && <p className="section-note" role="alert">{t("设计里已经没有这个外部点，请移除绑定")}</p>}
-            {row && known && (
-              <>
-                <Prop label={t("骨骼")}>
-                  <select className="fill" aria-label={t("带动外部点 {point} 的骨骼", { point })} value={bones.includes(row.boneName) ? row.boneName : ""}
-                    onChange={(e) => e.target.value && put(point, { ...row, boneName: e.target.value })}>
-                    {!bones.length && <option value="">{t("角色骨骼未加载")}</option>}
-                    {bones.length > 0 && !bones.includes(row.boneName) && <option value="">{t("请选择已加载骨骼…")}</option>}
-                    {bones.map((b) => <option key={b} value={b}>{b}</option>)}
-                  </select>
-                </Prop>
-                {bones.length > 0 && !bones.includes(row.boneName) && (
-                  <p className="section-note" role="alert">{t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: row.boneName })}</p>
-                )}
+            <BoneBinding
+              key={JSON.stringify([item.id, point, known, row?.actorId, row?.boneName])}
+              current={row}
+              title={point}
+              actorLabel={t("带动外部点 {point} 的角色", { point })}
+              empty={known ? t("按预览运动") : t("移除绑定")}
+              boneTitle={t("骨骼")}
+              boneLabel={t("带动外部点 {point} 的骨骼", { point })}
+              missing={!known}
+              change={(target) => put(point, target ? { ...row, point, ...target } : null)}
+            >
+              {row && (
                 <Prop label={t("偏移")}>
                   <div className="vec fill">
                     {(["x", "y", "z"] as const).map((axis, i) => (
@@ -238,8 +227,9 @@ function PointsSection({ item }: { item: SceneItem }) {
                     ))}
                   </div>
                 </Prop>
-              </>
-            )}
+              )}
+            </BoneBinding>
+            {!known && <p className="section-note" role="alert">{t("设计里已经没有这个外部点，请移除绑定")}</p>}
           </div>
         );
       })}
@@ -318,55 +308,17 @@ function VfxInspector() {
       </Section>
       <Section id="vfx.attach" title={t("挂载")} collapsed={sec("vfx.attach")} onToggle={d.toggleSection}
         summary={bound ? `${tcName(bound.name)} · ${item.socketBinding?.boneName}` : t("独立放置（不绑定）")}>
-        <Prop label={t("目标角色")}>
-          <select
-            className="fill"
-            value={item.socketBinding?.actorId ?? ""}
-            aria-label={t("目标角色")}
-            onChange={(e) => {
-              const nextActorId = e.target.value || null;
-              if (!nextActorId) {
-                d.applyVfxBinding(item.id, null, "", d.selectedItemHold);
-                return;
-              }
-              const loaded = d.actorMeta[nextActorId]?.bones ?? [];
-              const existing = item.socketBinding?.boneName ?? "";
-              const nextBone = loaded.includes(existing) ? existing : (loaded[0] ?? "");
-              d.applyVfxBinding(item.id, nextActorId, nextBone, d.selectedItemHold);
-            }}
-          >
-            <option value="">{t("独立放置（不绑定）")}</option>
-            {studio.actors.map((ac) => (
-              <option key={ac.id} value={ac.id}>{tcName(ac.name)}</option>
-            ))}
-          </select>
-        </Prop>
-        {item.socketBinding?.actorId && (
-          <>
-            <Prop label={t("挂点")}>
-              <select
-                className="fill"
-                value={d.selectedItemBoneOptions.includes(item.socketBinding.boneName) ? item.socketBinding.boneName : ""}
-                aria-label={t("绑定骨骼插槽")}
-                onChange={(e) => {
-                  if (!e.target.value) return;
-                  d.applyVfxBinding(item.id, item.socketBinding!.actorId, e.target.value, d.selectedItemHold);
-                }}
-              >
-                {!d.selectedItemBoneOptions.length && <option value="">{t("角色骨骼未加载")}</option>}
-                {d.selectedItemBoneOptions.length > 0 && !d.selectedItemBoneOptions.includes(item.socketBinding.boneName) && (
-                  <option value="">{t("请选择已加载骨骼…")}</option>
-                )}
-                {d.selectedItemBoneOptions.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-            </Prop>
-            {d.selectedItemBoneOptions.length > 0 && !d.selectedItemBoneOptions.includes(item.socketBinding.boneName) && (
-              <p className="section-note" role="alert">
-                {t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: item.socketBinding.boneName })}
-              </p>
-            )}
+        <BoneBinding
+          key={JSON.stringify([item.id, item.socketBinding?.actorId, item.socketBinding?.boneName])}
+          current={item.socketBinding}
+          title={t("目标角色")}
+          actorLabel={t("目标角色")}
+          empty={t("独立放置（不绑定）")}
+          boneTitle={t("挂点")}
+          boneLabel={t("绑定骨骼插槽")}
+          change={(target) => d.applyVfxBinding(item.id, target?.actorId ?? null, target?.boneName ?? "", d.selectedItemHold)}
+        >
+          {item.socketBinding && (
             <Prop label={t("模式")} top>
               <div className="list modes" role="radiogroup" aria-label={t("怎样跟随骨骼")}>
                 {HOLD_MODES.map((opt) => {
@@ -391,8 +343,8 @@ function VfxInspector() {
                 })}
               </div>
             </Prop>
-          </>
-        )}
+          )}
+        </BoneBinding>
       </Section>
       <PointsSection item={item} />
       <BodiesSection item={item} />

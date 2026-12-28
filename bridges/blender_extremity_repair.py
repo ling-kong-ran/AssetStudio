@@ -458,6 +458,93 @@ def _safe_displace(bm, offsets):
             v.co = point
 
 
+def _fit_samples(bm, samples, span, *, surface=None):
+    """Fit reverse nearest-face residuals. With no new support faces, keep the vertices on the source."""
+    bm.faces.ensure_lookup_table()
+    for _ in range(5):
+        tree = BVHTree.FromBMesh(bm)
+        weights, offsets = {}, {}
+        for sample in samples:
+            point, _, index, distance = tree.find_nearest(sample)
+            if distance < span*.0012:
+                continue
+            for v in bm.faces[index].verts:
+                w = 1 / (span*.0005 + (v.co-point).length)
+                weights[v] = weights.get(v, 0.) + w
+                offsets[v] = offsets.get(v, Vector()) + w*(sample-point)
+        if not offsets:
+            break
+        moves = {v: .7*delta/weights[v] for v, delta in offsets.items()}
+        if surface is not None:
+            moves = {v: surface.find_nearest(v.co + step)[0] - v.co for v, step in moves.items()}
+        _safe_displace(bm, moves)
+
+
+def _local_field(base, tree, distances):
+    """A reverse hit farther than the local face can span needs actual reconstruction."""
+    if any(not v.is_manifold for v in base.verts) or any(not e.is_manifold for e in base.edges):
+        return False
+    reach = {face.index: max(e.calc_length() for e in face.edges) for face in base.faces}
+    minimum = min(reach.values())
+    return all(d <= minimum or d <= reach[tree.find_nearest(v.co)[2]] for v, d in distances.items())
+
+
+def _open_folded_field(trial, surface):
+    """Separate coincident corners of a collapsed solver quad, keeping the same vertex and face ordering."""
+    corners = set()
+    for face in trial.faces:
+        if face.normal.length_squared or len(face.verts) != 4:
+            continue
+        a, b, c, d = face.verts
+        for u, v in ((a, c), (b, d)):
+            if tuple(u.co) == tuple(v.co):
+                corners.update((u, v))
+    proposed = {}
+    for v in corners:
+        centre = sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges)
+        proposed[v] = surface.find_nearest(v.co.lerp(centre, .5))[0]
+    for v, coord in proposed.items():
+        v.co = coord
+    if corners:
+        trial.normal_update()
+
+
+def _fit_intact_field(obj, trial, original, source_tree, distances, span):
+    """Keep connectivity and attributes intact. Only accept a closer field in both directions."""
+    samples = [v.co for v in distances]
+    _open_folded_field(trial, source_tree)
+    _fit_samples(trial, samples, span, surface=source_tree)
+    # The solver field and trial have the same vertices and faces in mesh order.
+    # Leave untouched local coordinates bit-for-bit intact and check the float32 round-trip.
+    local = np.empty((len(obj.data.vertices), 3), np.float32)
+    obj.data.vertices.foreach_get("co", local.ravel())
+    inverse = obj.matrix_world.inverted()
+    for i, (prior, current) in enumerate(zip(original.verts, trial.verts, strict=True)):
+        if tuple(prior.co) != tuple(current.co):
+            local[i] = inverse @ current.co
+            current.co = obj.matrix_world @ Vector(local[i])
+    trial.normal_update()
+    if any(e.calc_length() < span*1e-7 for e in trial.edges):
+        raise CollarError("local surface fit collapses edges")
+    if any(not b.normal.length_squared or a.normal.length_squared and a.normal.dot(b.normal) < .15
+           for a, b in zip(original.faces, trial.faces)):
+        raise CollarError("local surface fit turns a face over")
+    if _triangle_crossings(trial, _triangle_crossings(original)):
+        raise CollarError("local surface fit intersects other faces")
+    candidate = BVHTree.FromBMesh(trial)
+    after = [candidate.find_nearest(point)[3] for point in samples]
+    if max(after) >= max(distances.values()) or sum(d*d for d in after) >= sum(d*d for d in distances.values()):
+        raise CollarError("local surface fit does not reduce peak and RMS source error")
+
+    def forward(bm):
+        errors = [source_tree.find_nearest(v.co)[3] for v in bm.verts]
+        return max(errors), math.sqrt(sum(d*d for d in errors) / len(errors))
+
+    if any(b > a + span*1e-6 for a, b in zip(forward(original), forward(trial))):
+        raise CollarError("local surface fit moves vertices off the source")
+    return max(after), local
+
+
 def _fit_collar_support(bm, samples, surface, span):
     """Resolve subthreshold relief on the base adjoining a recovered branch.
 
@@ -481,18 +568,7 @@ def _fit_collar_support(bm, samples, surface, span):
         bm.faces.ensure_lookup_table()
         _safe_displace(bm, {v: .65*(surface.find_nearest(v.co)[0] - v.co)
                             for v in set(bm.verts) - old})
-        for _ in range(5):
-            tree = BVHTree.FromBMesh(bm)
-            weights, offsets = {}, {}
-            for sample in samples:
-                point, _, index, distance = tree.find_nearest(sample)
-                if distance < span*.0012:
-                    continue
-                for v in bm.faces[index].verts:
-                    w = 1 / (span*.0005 + (v.co-point).length)
-                    weights[v] = weights.get(v, 0.) + w
-                    offsets[v] = offsets.get(v, Vector()) + w*(sample-point)
-            _safe_displace(bm, {v: .7*delta/weights[v] for v, delta in offsets.items()})
+        _fit_samples(bm, samples, span)
     candidates = {f for f in bm.faces if len(f.verts)==3 and f not in triangles_before}
     if candidates:
         _pair_triangles(bm, candidates)
@@ -707,7 +783,19 @@ def repair_eroded_extremities(obj, high, *, target_budget: int, face_guide=None)
                         collars.append((*best_retry[1:], True))
             else:
                 reasons = ', '.join(sorted(reasons, key=reasons.get, reverse=True)) or 'no localized collar'
-                limitations.append(f'{obj.name}: kept original surface at {tuple(round(x,4) for x in tip.co)} ({reasons})')
+                limitations.append(f'{obj.name}: did not graft a patch at {tuple(round(x,4) for x in tip.co)} ({reasons})')
         after = max(tree.find_nearest(v.co)[3] for v in src.verts) if repaired else before
-        return dict(extremity_patches_repaired=repaired, max_surface_miss_before=before,
+        fitted = False
+        if not repaired and not face_guide and before > span*.0032 and _local_field(base, tree, distances):
+            try:
+                with _owned(base.copy()) as trial:
+                    candidate, local = _fit_intact_field(obj, trial, base, src_tree, distances, span)
+            except (ValueError, RuntimeError) as exc:
+                limitations.append(f'{obj.name}: kept the solver field ({exc})')
+            else:
+                obj.data.vertices.foreach_set("co", local.ravel())
+                obj.data.update()
+                fitted = True
+                after = candidate
+        return dict(extremity_patches_repaired=repaired, surface_refit=fitted, max_surface_miss_before=before,
                     max_surface_miss_after=after, limitations=limitations)

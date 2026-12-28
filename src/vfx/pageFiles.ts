@@ -2,12 +2,9 @@ import type { ActorRow } from "../scene/picture/actors";
 import type { EffectRow } from "../scene/picture/effects";
 import type { GasSource } from "./gas";
 
-// What the pages share that core_daemon/vfx/stage.py opens. They have no network: files come from the daemon.
-export const bytes = async (path: string) => {
-  const reply = await fetch(path);
-  if (!reply.ok) throw new Error(`${path}: ${reply.status}`);
-  return reply.arrayBuffer();
-};
+import { bytes } from "../headlessBytes";
+export { bytes };
+
 export const gas: GasSource = async (name) => ({
   entry: await (await fetch("/gas/" + name + ".json")).json(),
   png: new Blob([await bytes("/gas/" + name + ".png")], { type: "image/png" }),

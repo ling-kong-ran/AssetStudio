@@ -141,6 +141,8 @@ npm install
 uv venv --python 3.11 .venv
 uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Windows
 # uv pip install --python .venv/bin/python -r requirements.txt       # macOS / Linux
+.venv/Scripts/python.exe -m playwright install chromium --no-shell   # Windows
+# .venv/bin/python -m playwright install chromium --no-shell          # macOS / Linux
 
 # 4. Build the offline pages that draw effects and interfaces & start the studio
 node scripts/build-pages.mjs
@@ -148,6 +150,8 @@ npm run dev
 ```
 
 Open **`http://127.0.0.1:5173/`** in your browser — or run the Electron desktop app with `npm run desktop`.
+
+Background previews, reviews and simulations use the Chromium revision installed by Python Playwright. The desktop build includes it. Browser tests use the Node project's own revision. Install it with `npx playwright install chromium --no-shell` before running those tests. Neither path falls back to Edge.
 
 ---
 
@@ -168,7 +172,7 @@ Installed desktop clients ship with `https://github.com/ling-kong-ran/AssetStudi
 
 ## 🤖 MCP & Agent CLI Integration
 
-For new models in the standard 3D workshop, select **Force four views** beside the prompt or pass `options: {"forceFourViews": true}` to `model_3d.standard` via MCP. This generates and checks a four-view sheet for each part type before high-poly modeling, even in hands-off mode. The option is off by default. It requires an image provider and increases generation time and usage.
+In the standard 3D workshop, each distinct part needs a checked four-view sheet before modeling, including in hands-off mode. Repeated instances share one drawing. The workshop renders the finished part from the corresponding directions, compares the four views, and rechecks revisions. Drawing missing views requires an image provider and incurs generation time and usage.
 
 AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops, whether each is ready (agent CLI, Blender, models, image channel, app window) and what their boxes accept; `run` requests, several in parallel; `runs` to see every run, also those started in the app; `status` with `detail` for a run's steps, parts, review questions and intermediate files; `cancel` to stop one. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`core_daemon/presets/bundled/skill/`](./core_daemon/presets/bundled/skill/) are used by the agents AssetStudio starts behind those input boxes.
 
@@ -191,7 +195,7 @@ Add the following to your Agent's MCP config (`~/.claude.json`, `.mcp.json`, or 
 }
 ```
 
-> **Windows path tip:** replace `.venv/bin/python` with `E:\\code\\AssetStudio\\.venv\\Scripts\\python.exe`.
+> On Windows, set `command` to the full path of `.venv/Scripts/python.exe` inside your checkout. Forward slashes work in JSON.
 
 **Optional Local AI / GPU Environment Variables:**
 | Variable | Purpose |

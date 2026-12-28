@@ -144,23 +144,14 @@ class Triangles:
         return _mix(self.triangles[hit["primID"][idx]], np.column_stack([1 - a - b, a, b]))
 
 
-class MovingView:
-    """One BVH per rigid piece. Inverse rays share depth even after anisotropic scaling.
-
-    Only used while proposing transforms. Every accepted candidate is measured
-    again on the full reassembled mesh with the ordinary camera.
-    """
+class Projection:
+    """One BVH per rigid piece. Inverse rays share depth even after anisotropic scaling."""
 
     def __init__(self, geo, hulls):
         self.solids = []
-        self.geo = geo
         for i, hull in enumerate(hulls):
             faces = np.flatnonzero(geo.nodes == i)
             self.solids.append((_Scene(geo.triangles[faces]), faces, hull))
-
-    def pose(self, matrices):
-        self.transforms = matrices
-        return self
 
     def sample(self, index, transform, target, x, size, rays):
         """Intersect one transformed placement while keeping the camera's depth parameter."""
@@ -180,6 +171,21 @@ class MovingView:
         local = dirs[px] @ inv.astype(np.float32).T
         result = scene.hit(np.broadcast_to(origin, local.shape), local)
         return px, faces, result
+
+
+class MovingView(Projection):
+    """Keep source triangles to recover surface points while proposing transforms.
+
+    Every accepted candidate is measured again on the full reassembled mesh with the ordinary camera.
+    """
+
+    def __init__(self, geo, hulls):
+        super().__init__(geo, hulls)
+        self.geo = geo
+
+    def pose(self, matrices):
+        self.transforms = matrices
+        return self
 
     def trace(self, target, x, size):
         w, h = size
@@ -276,23 +282,18 @@ def _coords(sel, w):
     return np.column_stack([sel % w, sel // w]).astype(float) + 0.5
 
 
-class Reference:
-    def __init__(self, rgb, mask, w):
+class Silhouette:
+    def __init__(self, mask, w):
         h = max(1, round(w * mask.shape[0] / mask.shape[1]))
         if h < 32 or w * h > 1_500_000:
             raise ValueError("reference aspect ratio outside alignment limits")
         self.size = w, h
         self.aspect = mask.shape[0] / mask.shape[1]
         self.mask = cv2.resize(mask.astype(np.uint8), self.size, interpolation=cv2.INTER_NEAREST) > 0
-        self.rgb = cv2.resize(rgb.astype(np.uint8), self.size, interpolation=cv2.INTER_AREA)
         self.edge = _coords(np.flatnonzero(_edge(self.mask)), w)
         self.index = cKDTree(self.edge)
         if not len(self.edge) or not 0.01 < self.mask.mean() < 0.95:
             raise ValueError("insufficient reference silhouette")
-
-    @classmethod
-    def load(cls, path, w):
-        return cls(*fidelity.load_view(path, is_ref=True), w)
 
     def match(self, ids):
         mask = ids >= 0
@@ -306,6 +307,16 @@ class Reference:
         loss = (np.minimum(forward, 0.08 * w).mean() + np.minimum(reverse, 0.08 * w).mean()) * 0.5
         iou = np.count_nonzero(self.mask & mask) / max(1, np.count_nonzero(self.mask | mask))
         return float(loss + 0.2 * w * (1 - iou)), float(iou)
+
+
+class Reference(Silhouette):
+    def __init__(self, rgb, mask, w):
+        super().__init__(mask, w)
+        self.rgb = cv2.resize(rgb.astype(np.uint8), self.size, interpolation=cv2.INTER_AREA)
+
+    @classmethod
+    def load(cls, path, w):
+        return cls(*fidelity.load_view(path, is_ref=True), w)
 
 
 def _pose_prior(x, lines):

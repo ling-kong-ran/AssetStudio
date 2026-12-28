@@ -1,0 +1,153 @@
+{
+  "slug": "crimson_rift",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "绯刃碎界",
+      "description": "猩红斜刃割开两面黑镜，银边碎片迸射后被裂隙猛然吸回，只留一丝红光。",
+      "tags": [
+        "斩击",
+        "破碎",
+        "回流"
+      ]
+    },
+    "zh-TW": {
+      "name": "緋刃碎界",
+      "description": "猩紅斜刃劃開兩面黑鏡，銀邊碎片迸射後被裂隙猛然吸回，只留一絲紅光。",
+      "tags": [
+        "斬擊",
+        "破碎",
+        "回流"
+      ]
+    },
+    "en": {
+      "name": "Crimson Rift",
+      "description": "A scarlet blade cuts through two black mirrors. Silver-edged shards burst out and snap back into the rift, leaving a thread of red light.",
+      "tags": [
+        "Slash",
+        "Shatter",
+        "Pullback"
+      ]
+    },
+    "ja": {
+      "name": "緋刃の裂界",
+      "description": "緋色の刃が斜めに二枚の黒鏡を裂く。銀の縁が光る破片が飛び散り、裂け目に吸い戻されて一筋の赤い光を残す。",
+      "tags": [
+        "斬撃",
+        "破砕",
+        "吸引"
+      ]
+    },
+    "ko": {
+      "name": "진홍의 균열",
+      "description": "비껴 내리친 붉은 칼날이 검은 거울 두 장을 가른다. 은빛 테두리의 파편이 튀었다가 틈으로 빨려 들어가며 한 줄기 붉은빛만 남긴다.",
+      "tags": [
+        "참격",
+        "파편",
+        "흡입"
+      ]
+    },
+    "de": {
+      "name": "Purpurspalt",
+      "description": "Eine scharlachrote Klinge zerschneidet zwei schwarze Spiegel. Silbern gesäumte Splitter schießen hervor und werden in den Spalt zurückgezogen. Ein roter Lichtfaden bleibt.",
+      "tags": [
+        "Hieb",
+        "Splitter",
+        "Sog"
+      ]
+    },
+    "fr": {
+      "name": "Faille écarlate",
+      "description": "Une lame écarlate fend deux miroirs noirs en diagonale. Des éclats aux bords argentés jaillissent puis disparaissent dans la faille, laissant un fil de lumière rouge.",
+      "tags": [
+        "Entaille",
+        "Éclats",
+        "Aspiration"
+      ]
+    },
+    "es": {
+      "name": "Grieta carmesí",
+      "description": "Una hoja escarlata corta dos espejos negros en diagonal. Los fragmentos de bordes plateados salen disparados y la grieta los absorbe, dejando un hilo de luz roja.",
+      "tags": [
+        "Corte",
+        "Fragmentos",
+        "Succión"
+      ]
+    },
+    "pt-BR": {
+      "name": "Fenda carmesim",
+      "description": "Uma lâmina escarlate corta dois espelhos negros na diagonal. Os estilhaços de bordas prateadas se espalham e são sugados pela fenda, deixando um fio de luz vermelha.",
+      "tags": [
+        "Corte",
+        "Estilhaços",
+        "Sucção"
+      ]
+    },
+    "ru": {
+      "name": "Багровый разлом",
+      "description": "Алый клинок рассекает наискось два чёрных зеркала. Осколки с серебристыми краями разлетаются и втягиваются в разлом, оставляя лишь красную нить света.",
+      "tags": [
+        "Удар",
+        "Осколки",
+        "Притяжение"
+      ]
+    },
+    "it": {
+      "name": "Fenditura cremisi",
+      "description": "Una lama scarlatta taglia in diagonale due specchi neri. Le schegge dai bordi argentati si disperdono e vengono risucchiate nella fenditura. Resta un filo di luce rossa.",
+      "tags": [
+        "Fendente",
+        "Schegge",
+        "Risucchio"
+      ]
+    },
+    "tr": {
+      "name": "Kızıl Yarık",
+      "description": "Kızıl bir kılıç iki siyah aynayı çapraz keser. Gümüş kenarlı parçalar etrafa saçılır ve yarığa geri çekilir. Geride ince bir kırmızı ışık kalır.",
+      "tags": [
+        "Kesik",
+        "Parçalanma",
+        "Çekim"
+      ]
+    },
+    "pl": {
+      "name": "Karmazynowa szczelina",
+      "description": "Szkarłatne ostrze przecina po skosie dwa czarne lustra. Odłamki o srebrnych krawędziach rozpryskują się i wracają do szczeliny. Zostaje tylko nić czerwonego światła.",
+      "tags": [
+        "Cięcie",
+        "Odłamki",
+        "Przyciąganie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "斩击",
+      "破碎",
+      "回流"
+    ],
+    "color": "#FF1E2B",
+    "phases": [
+      {
+        "id": "cast",
+        "frames": 60,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "cleave",
+      "shatter",
+      "slash",
+      "suction",
+      "thread"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

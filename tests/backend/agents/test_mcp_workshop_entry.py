@@ -61,7 +61,14 @@ def test_only_the_key_the_app_hands_out_opens_the_internal_tools(tmp_path: Path)
         # Claiming to be an app run, scoped or not, without the key changes nothing.
         assert _tool_names(client, "/mcp?run=app") == ["workflow"]
         assert _tool_names(client, "/mcp?run=app&runKey=guess&scope=vfx") == ["workflow"]
-        assert sorted(_tool_names(client, app_url)) == ["assets", "studio_info", "vfx"]
+        assert sorted(_tool_names(client, app_url)) == ["assets", "model_3d", "studio_info", "vfx"]
+        scoped = _session(client, app_url)
+        surface = _rpc(client, app_url, scoped, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
+        model = next(t for t in surface if t["name"] == "model_3d")
+        assert model["inputSchema"]["properties"]["action"]["enum"] == ["blender_build"]
+        denied = _rpc(client, app_url, scoped, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                                "params": {"name": "model_3d", "arguments": {"action": "asset_status"}}})
+        assert "TOOL_OUT_OF_SCOPE" in json.dumps(denied)
 
         sess = _session(client, "/mcp?run=app")
         for name, args in (("vfx", {"action": "list_presets"}), ("model_3d", {"action": "asset_status"})):
@@ -180,6 +187,7 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     # Effects, motions, sounds and screens are designed on the agent command line or on a dialogue model: one of them is enough.
     assert {key for key, row in rows.items() if row["ready"]} == {"vfx", "motion", "sfx", "ui"}
     assert "image" in rows["model_3d"]["accepts"] and "image" not in rows["vfx"]["accepts"]
+    assert "masterOnly" in rows["model_3d"]["workflows"][0]["options"]
     # Every workshop has one workflow: it makes something new, and changes what the request names. A scene run works on the open scene.
     assert {key: [(f["id"], f["takesTarget"]) for f in row["workflows"]] for key, row in rows.items()} == {
         key: [(f"{key}.standard", key != "scene")] for key in rows}
@@ -224,11 +232,12 @@ def test_vfx_workshop_passes_explicit_checks_and_component_request(entry, tmp_pa
     store, svc, _checks, call = entry
     svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
     ref = _png(tmp_path / "ref.png")
-    options = {"assembly": "plan", "referenceChecks": [{"type": "style", "picture": 1}],
+    options = {"referenceChecks": [{"type": "style", "picture": 1}],
                "profile": {"counts": [{"instances": 3}]}}
     assert call(action="run", workshop="vfx", prompt="Layers", options=options, attachments=[str(ref)])["ok"]
     workflow, data, _ = svc.runtime.started[0]
     assert workflow == "vfx.standard" and {k: data[k] for k in options} == options
+    assert "assembly" not in data
 
 
 def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) -> None:
@@ -248,18 +257,21 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     # The model workshop's picture slot and box options; nothing else gets through.
     svc.records.rows["model_3d-2"] = _row("model_3d-2", "model_3d", "queued")
     out = call(action="run", workshop="model_3d", image=str(ref),
-               options={"engines": ["godot"], "platform": "mobile", "forceFourViews": True})
+               options={"engines": ["godot"], "platform": "mobile"})
     assert out["ok"], out
     _domain, data, title = svc.runtime.started[1]
     assert data["imageBase64"].startswith("data:image/png;base64,") and data["engines"] == ["godot"]
-    assert data["forceFourViews"] is True
+    assert "forceFourViews" not in data
+    assert not call(action="run", workshop="model_3d", image=str(ref), options={"forceFourViews": False})["ok"]
     assert data["prompt"] == "" and title is None
 
     # Pictures and videos beside the slot arrive as files; what becomes of them is up to the workflow, as in the app.
     second = _png(tmp_path / "second.png", 90)
     svc.records.rows["model_3d-3"] = _row("model_3d-3", "model_3d", "queued")
-    assert call(action="run", workshop="model_3d", prompt="a gate", attachments=[str(ref), str(second)])["ok"]
+    assert call(action="run", workshop="model_3d", prompt="a gate", attachments=[str(ref), str(second)],
+                options={"masterOnly": True})["ok"]
     prepared = registry.get("model_3d.standard").prepare(store, svc.runtime.started[2][1])
+    assert prepared["masterOnly"] is True
     assert prepared["inputKind"] == "concept" and len(prepared["pictures"]) == 1
     for path, given in ((prepared["conceptPath"], ref), (prepared["pictures"][0]["path"], second)):
         with Image.open(path) as taken, Image.open(given) as wanted:
@@ -354,6 +366,15 @@ def test_runs_lists_parallel_runs_of_every_kind_newest_first(entry) -> None:
     assert {r["runId"]: r["status"] for r in listed}["model_3d-b"] == "waiting_for_person"
     only = call(action="runs", workshop="model_3d")["data"]["runs"]
     assert [r["runId"] for r in only] == ["model_3d-b", "model_3d-a"]
+
+
+def test_model_status_names_the_verified_master_without_exporting_local_paths(entry):
+    _store, svc, _checks, call = entry
+    review = {"passed": True, "modelSha256": "a" * 64, "parts": [{"id": "panel", "passed": True}]}
+    svc.records.rows["model_3d-1"] = _row("model_3d-1", "model_3d", "completed", asset="model",
+                                         output={"digest": {"masterReview": review, "master": {"path": "not public"}}})
+    result = call(action="status", run_id="model_3d-1")["data"]
+    assert result["assetId"] == "model" and result["masterReview"] == review and "master" not in result
 
 
 def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, tmp_path: Path) -> None:

@@ -30,6 +30,52 @@ import { jointLabel, laneOf, type Lane, posedWith } from "./jointSlots";
 import { Range, Seg, TYPED_IN } from "./motion/controls";
 import type { ClipSpan, PoseKey } from "./motion/poseKeys";
 import type { KeyRef } from "./motion/usePoseKeys";
+import NumField from "./shell/NumField";
+import { CheckRow, Prop } from "./shell/Plate";
+import { Popover } from "./workflow/Popover";
+
+export interface TrimEdit {
+  startFrame: number;
+  endFrame: number;
+  loopBlendFrames: number;
+  preserveRootMotion: boolean;
+  replaceSource: boolean;
+}
+
+function TrimPanel({ anchor, last, start, end, change, apply, close }: {
+  anchor: DOMRect; last: number; start: number; end: number;
+  change: (start: number, end: number) => void; apply: (edit: TrimEdit) => void; close: () => void;
+}) {
+  const t = useT();
+  const [blend, setBlend] = useState(0);
+  const [travel, setTravel] = useState(true);
+  const invalid = blend > end - start || !Number.isSafeInteger(blend) || blend < 0;
+  const unchanged = !start && end === last && !blend;
+  const send = (replaceSource: boolean) => {
+    apply({ startFrame: start, endFrame: end, loopBlendFrames: blend, preserveRootMotion: travel, replaceSource });
+    close();
+  };
+  const title = t("裁切与循环");
+  return <Popover anchor={anchor} keep="[data-motion-trim]" label={title} onClose={close}>
+    <div className="wf-pop-head">{title}</div>
+    <Prop label={t("从第几帧")}>
+      <NumField compact label={t("从第几帧")} value={start} min={0} max={end - 1} onChange={(v) => change(v, end)} />
+    </Prop>
+    <Prop label={t("到第几帧")}>
+      <NumField compact label={t("到第几帧")} value={end} min={start + 1} max={last} onChange={(v) => change(start, v)} />
+    </Prop>
+    <Prop label={t("循环过渡")}>
+      <NumField compact label={t("循环过渡帧")} value={blend} min={0} invalid={invalid} onChange={setBlend} />
+    </Prop>
+    {invalid ? <p role="alert">{t("首帧后只有 {n} 帧可用于循环过渡", { n: end - start })}</p>
+      : <p>{t("保留起止两帧。过渡为 0 时只裁切，大于 0 时把末尾这些帧逐渐过渡到起始姿势。")}</p>}
+    {blend > 0 && <CheckRow checked={travel} onChange={setTravel}>{t("保留水平位移")}</CheckRow>}
+    <div className="wf-do">
+      <button type="button" className="btn btn-secondary" disabled={invalid || unchanged} onClick={() => send(false)}>{t("另存副本")}</button>
+      <button type="button" className="btn btn-primary" disabled={invalid || unchanged} onClick={() => send(true)}>{t("更新此动作")}</button>
+    </div>
+  </Popover>;
+}
 
 export interface ContactIntervalItem {
   effector: "left_foot" | "right_foot" | "left_hand" | "right_hand";
@@ -66,6 +112,7 @@ export default function DopeSheet({
   trimEnd,
   onTrimRangeChange,
   onApplyTrim,
+  trimBlocked,
   gizmoEnabled,
   onToggleGizmo,
   transformMode,
@@ -114,7 +161,8 @@ export default function DopeSheet({
   trimStart: number;
   trimEnd: number;
   onTrimRangeChange: (start: number, end: number) => void;
-  onApplyTrim: () => void;
+  onApplyTrim: (edit: TrimEdit) => void;
+  trimBlocked: string | null;
   gizmoEnabled: boolean;
   onToggleGizmo: () => void;
   transformMode: GizmoTransformMode;
@@ -158,6 +206,11 @@ export default function DopeSheet({
 }) {
   const t = useT();
   const trackRef = useRef<HTMLDivElement>(null);
+  const trimButton = useRef<HTMLButtonElement>(null);
+  const [trimAnchor, setTrimAnchor] = useState<DOMRect | null>(null);
+  const showTrim = () => setTrimAnchor(trimButton.current?.getBoundingClientRect() ?? null);
+  const trimLocked = busy || !!trimBlocked;
+  useEffect(() => { if (trimLocked) setTrimAnchor(null); }, [trimLocked]);
   const [dragMode, setDragMode] = useState<
     | { kind: "scrub" }
     | { kind: "trim-in" }
@@ -213,9 +266,9 @@ export default function DopeSheet({
     if (dragMode.kind === "scrub") {
       onScrub(f / fps);
     } else if (dragMode.kind === "trim-in") {
-      onTrimRangeChange(Math.min(f, safeTrimEnd - 2), safeTrimEnd);
+      onTrimRangeChange(Math.min(f, safeTrimEnd - 1), safeTrimEnd);
     } else if (dragMode.kind === "trim-out") {
-      onTrimRangeChange(safeTrimStart, Math.max(f, safeTrimStart + 2));
+      onTrimRangeChange(safeTrimStart, Math.max(f, safeTrimStart + 1));
     } else if (dragMode.kind === "key") {
       setDragMode({ ...dragMode, to: f, copy: e.altKey });
       if (f !== dragMode.to) onScrub(f / fps);
@@ -295,20 +348,20 @@ export default function DopeSheet({
       {
         label: t("设第 {frame} 帧为裁切入点 (In)", { frame: String(clickedFrame) }),
         icon: <Scissors size={13} />,
-        onClick: () => onTrimRangeChange(Math.min(clickedFrame, safeTrimEnd - 2), safeTrimEnd),
+        onClick: () => onTrimRangeChange(Math.min(clickedFrame, safeTrimEnd - 1), safeTrimEnd),
       },
       {
         label: t("设第 {frame} 帧为裁切出点 (Out)", { frame: String(clickedFrame) }),
         icon: <Scissors size={13} />,
-        onClick: () => onTrimRangeChange(safeTrimStart, Math.max(clickedFrame, safeTrimStart + 2)),
+        onClick: () => onTrimRangeChange(safeTrimStart, Math.max(clickedFrame, safeTrimStart + 1)),
       },
       ...(hasCustomTrim
         ? [
             {
-              label: t("应用裁切并无缝循环 ({start}–{end}f)", { start: String(safeTrimStart), end: String(safeTrimEnd) }),
+              label: trimBlocked || t("裁切与循环"),
               icon: <Scissors size={13} />,
-              disabled: busy,
-              onClick: onApplyTrim,
+              disabled: trimLocked,
+              onClick: showTrim,
             },
             {
               label: t("重置裁切范围 (0–{total}f)", { total: String(totalFrames) }),
@@ -388,10 +441,10 @@ export default function DopeSheet({
       },
       { type: "divider" },
       {
-        label: t("应用裁切并无缝循环 ({start}–{end}f)", { start: String(safeTrimStart), end: String(safeTrimEnd) }),
+        label: trimBlocked || t("裁切与循环"),
         icon: <Scissors size={13} />,
-        disabled: busy || !hasCustomTrim,
-        onClick: onApplyTrim,
+        disabled: trimLocked,
+        onClick: showTrim,
       },
       {
         label: t("重置裁切为全长 (0–{total}f)", { total: String(totalFrames) }),
@@ -683,17 +736,15 @@ export default function DopeSheet({
               <Trash2 className="i" /><span className="mo-bar-label">{t("删除帧")}</span>
             </button>
           )}
-          {hasCustomTrim && (
-            <button
-              type="button"
-              className="btn btn-quiet has-icon"
-              disabled={busy}
-              onClick={onApplyTrim}
-              title={t("只保留第 {start}–{end} 帧并做成无缝循环", { start: String(safeTrimStart), end: String(safeTrimEnd) })}
-            >
-              <Scissors className="i" />{t("裁切 {start}–{end}", { start: String(safeTrimStart), end: String(safeTrimEnd) })}
-            </button>
-          )}
+          <button type="button" className="btn btn-quiet has-icon" ref={trimButton} data-motion-trim
+            aria-label={t("裁切与循环")} aria-haspopup="dialog" aria-expanded={!!trimAnchor}
+            disabled={trimLocked} title={trimBlocked || t("裁切与循环")}
+            onClick={() => trimAnchor ? setTrimAnchor(null) : showTrim()}>
+            <Scissors className="i" />
+            <span className="mo-bar-label">{hasCustomTrim ? t("裁切 {start}–{end}", { start: String(safeTrimStart), end: String(safeTrimEnd) }) : t("裁切")}</span>
+          </button>
+          {trimAnchor && !trimLocked && <TrimPanel anchor={trimAnchor} last={totalFrames} start={safeTrimStart}
+            end={safeTrimEnd} change={onTrimRangeChange} apply={onApplyTrim} close={() => setTrimAnchor(null)} />}
         </div>
 
         <span className="sep-v" />

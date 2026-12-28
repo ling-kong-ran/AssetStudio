@@ -270,6 +270,7 @@ def test_a_damaged_database_of_documents_blocks_no_deletion_and_no_saving(store,
     """Said once, wherever it is met first; the app goes on with what of it can still be read."""
     file = store.root / "production" / "motion_docs.db"
     character, origin = own_character(store)["modelId"], recorded(store)
+    mapped = motion_doc.load_rig_profile(store, character)["slotMap"]
     keyed = asset_of(client, commit(client, origin, [ARM]))["id"]
 
     def damage():
@@ -280,7 +281,7 @@ def test_a_damaged_database_of_documents_blocks_no_deletion_and_no_saving(store,
     assert (refused.status_code, refused.json()["code"]) == (500, "MOTION_DOCS_DAMAGED")
     assert doc_of(client, keyed)["assetId"] == keyed
     damage()
-    slots = {"hips": "Hips", "left_foot": "LeftFoot"}
+    slots = {slot: mapped[slot] for slot in ("hips", "left_foot")}
     assert client.post(f"/production/motion/rig-map/{character}", json={"boneMap": slots}).status_code == 200
     assert motion_doc.load_rig_profile(store, character)["slotMap"] == slots
     damage()

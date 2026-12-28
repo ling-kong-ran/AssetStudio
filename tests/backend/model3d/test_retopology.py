@@ -151,6 +151,19 @@ def test_visible_face_stitched_into_rigged_surface(tmp_path, rigged_source):
 
 
 @pytest.mark.blender
+def test_local_fit_retains_the_closed_field_and_rejects_a_collapsed_trial(tmp_path):
+    fixture = HELPERS / "blender_extremity_fixture.py"
+    result = blender.result(blender.run(fixture, ["local"], cwd=tmp_path, what="retopology", timeout=180))
+    rejected = result["rejected"]
+    assert not rejected["surface_refit"] and rejected["limitations"]
+    assert rejected["max_surface_miss_before"] == rejected["max_surface_miss_after"]
+    fit = result["result"]
+    assert fit["surface_refit"] and not fit["extremity_patches_repaired"]
+    assert fit["max_surface_miss_after"] < fit["max_surface_miss_before"]
+    assert result["nonmanifold"] == result["crossings"] == result["degenerate"] == 0
+
+
+@pytest.mark.blender
 @pytest.mark.parametrize("solver", ["forced", "native", "rollback"])
 def test_thin_branches_survive_quad_retopo(tmp_path, solver):
     fixture = HELPERS / "blender_extremity_fixture.py"

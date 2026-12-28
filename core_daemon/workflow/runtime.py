@@ -34,7 +34,7 @@ from .. import agent_skills, ai, projects
 from ..const import const
 from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
-from . import files, gates, procs, registry
+from . import dependencies, files, gates, positions, procs, registry
 from . import policy as policy_rules
 from .checkpointer import close_saver, delete_thread, drop_checkpoint, open_saver
 from .records import RETURNING
@@ -67,10 +67,12 @@ class _Move:
     run: dict[str, Any]
     status: str = "queued"
     # The checkpoints of its timeline and which of them it goes back to. None: it stays where it is.
-    lineage: list[Any] = field(default_factory=list)
+    lineage: list[positions.Position] = field(default_factory=list)
     index: int | None = None
     # The wait there whose parts it keeps. None: it opens them anew.
     wait: str | None = None
+    # Keys that depend on the part being redone in the same progressive wait.
+    replaced: set[str] = field(default_factory=set)
     said: dict[str, Any] | None = None
     values: dict[str, Any] | None = None
 
@@ -274,11 +276,18 @@ class RunCtx:
         self.records.update_run(self.run_id, current_node=node_id)
         self.emit("node_start", {}, node_id)
 
-    def log(self, text: str, **data: Any) -> None:
+    def log(self, text: str, *, picture: Path | None = None, **data: Any) -> None:
+        if picture is not None:
+            # Same storage and access boundary as the review screen. No absolute
+            # paths or image payloads in the event stream, including child runs.
+            if not picture.is_file():
+                raise FileNotFoundError(picture)
+            data["picture"] = files.portable_ref(str(picture.resolve()), self.run_dir)
         self.emit("log", {"text": text, **data})
 
-    def tool(self, name: str, text: str = "", ok: bool | None = None) -> None:
-        self.emit("tool", {"name": name, "text": text, "ok": ok})
+    def tool(self, name: str, text: str = "", ok: bool | None = None, *, seconds: float | None = None) -> None:
+        duration = {"seconds": seconds} if seconds is not None else {}
+        self.emit("tool", {"name": name, "text": text, "ok": ok, **duration})
 
     def doubt(self, doubt: Doubt) -> None:
         body = {**doubt, "nodeId": doubt.get("nodeId") or self.node_id}
@@ -288,7 +297,9 @@ class RunCtx:
     def policy(self) -> WorkflowPolicy:
         policy = self.runtime._policy_of(self.root_run_id)
         if policy["maxRework"] is None:
-            policy["maxRework"] = int(const(registry.of_run(self.runtime._need(self.root_run_id)).rework))
+            # The user may set a budget for the entire tree. Without that override the default belongs
+            # to the workflow doing this step, including a different workshop running as a child.
+            policy["maxRework"] = int(const(registry.of_run(self.runtime._need(self.run_id)).rework))
         return {**policy, "mode": "auto", "stops": {}} if self.never_asks else policy
 
     def unattended(self) -> bool:
@@ -401,7 +412,7 @@ class WorkflowRuntime:
         self._cancel: dict[str, threading.Event] = {}
         self._steps: dict[str, set[threading.Event]] = {}
         self._roots: dict[str, str] = {}
-        self._flows: dict[str, tuple[tuple[Any, ...], tuple[list[Any], dict[str, int], set[str]]]] = {}
+        self._flows: dict[str, tuple[tuple[Any, ...], tuple[list[positions.Position], dict[str, int], set[str], list[Problem]]]] = {}
         self._graphs: dict[tuple[str, str | None, str], tuple[WorkflowDefinition, Any]] = {}
         self._listeners: set[tuple[str, asyncio.AbstractEventLoop, asyncio.Queue]] = set()
         self._given = workers
@@ -473,6 +484,13 @@ class WorkflowRuntime:
             "nodeId": event.get("node_id"), "kind": event["kind"], "payload": event.get("payload") or {},
             "ts": event["ts"],
         }
+
+    def timing(self, run_id: str) -> dict[str, Any]:
+        from .timing import branch, report
+
+        root = self._need(run_id)["root_run_id"]
+        runs, events = self.records.activity_events(root)
+        return report(run_id, branch(runs, run_id) if root != run_id else runs, events, time.time())
 
     def events(self, root_run_id: str, after: int = 0, limit: int = 500) -> list[dict[str, Any]]:
         return [self._event_shape(e) for e in self.records.events(root_run_id, after, limit)]
@@ -581,12 +599,7 @@ class WorkflowRuntime:
 
     def _latest_children(self, run_id: str) -> list[dict[str, Any]]:
         """One child for every key: the newest on the timeline. One that going back has dropped shows until another is made."""
-        latest: dict[tuple[str, str], dict[str, Any]] = {}
-        for child in self.records.children(run_id):
-            key = (child["graph"], child["child_key"])
-            if key not in latest or child["parent_interrupt_id"] or not latest[key]["parent_interrupt_id"]:
-                latest[key] = child
-        return list(latest.values())
+        return self.records.latest_children(run_id)
 
     # ------------------------------------------------------------- executor
 
@@ -660,7 +673,7 @@ class WorkflowRuntime:
         token = gates.set_context(ctx)
         try:
             with use_locale(run.get("locale")), projects.use_project(run.get("project_id")), procs.bind(
-                self.records, run_id, lambda: ctx.node_id, stop=cancel, log=ctx.log
+                self.records, run_id, lambda: ctx.node_id, stop=cancel, log=ctx.log, emit=ctx.emit
             ):
                 payload = self._recovery_payload(graph, cfg, run) if job.payload is _RECOVER else job.payload
                 if payload is not _RECOVER_SETTLE:
@@ -770,6 +783,11 @@ class WorkflowRuntime:
     def _is_wait(item: Any) -> bool:
         return isinstance(item.value, dict) and item.value.get("wait") == "children"
 
+    @staticmethod
+    def _link(item: Any) -> str:
+        """A progressive wait has several LangGraph interrupts, but only one identity for its child runs."""
+        return item.value.get("group", item.id) if WorkflowRuntime._is_wait(item) else item.id
+
     @_tree_control
     def _settle(self, run_id: str, graph, cfg: dict[str, Any]) -> None:
         """Look at where the graph stopped and bring the records in line with it. Safe to repeat."""
@@ -873,9 +891,15 @@ class WorkflowRuntime:
     def _open_children(self, run: dict[str, Any], item: Any) -> list[dict[str, Any]]:
         """The parts this wait asks for: the ones it has, the ones the run brought along when it went back to it, new ones."""
         run_id = run["run_id"]
-        opened = [self.records.child(item.id, spec["key"])
-                  or self.records.take_over(run_id, spec["graph"], spec["key"], item.id)
-                  or self._create_child(run, item.id, spec) for spec in item.value["children"]]
+        link = self._link(item)
+        if plan := item.value.get("plan"):
+            # A returning sibling may be waiting for an input and appear in a later interrupt of this step.
+            for part in self.records.children(run_id):
+                if self._returning(part) and part["child_key"] in plan:
+                    self.records.take_over(run_id, part["graph"], part["child_key"], link)
+        opened = [self.records.child(link, spec["key"])
+                  or self.records.take_over(run_id, spec["graph"], spec["key"], link)
+                  or self._create_child(run, link, spec) for spec in item.value["children"]]
         self._drop_parts([part for part in self.records.children(run_id) if self._returning(part)])
         return opened
 
@@ -924,7 +948,7 @@ class WorkflowRuntime:
 
     @_tree_control
     def _maybe_wake(self, run_id: str) -> None:
-        """Resume a parent when every child it waits for has ended. Under the control of the tree: a part that is sent back
+        """Resume a parent when all children end or a whole set of prerequisites is available. Under the control of the tree: a part that is sent back
         while its results are read here must not be handed on with the old one."""
         parent = self.records.run(run_id)
         if parent is None or parent["status"] != "waiting_children":
@@ -937,17 +961,30 @@ class WorkflowRuntime:
         item = waits[0]
         results = []
         failed = []
+        unfinished = False
         for spec in item.value["children"]:
-            child = self.records.child(item.id, spec["key"])
-            if child is None or child["status"] not in TERMINAL_STATUSES:
+            child = self.records.child(self._link(item), spec["key"])
+            if child is None:
                 return
+            if child["status"] not in TERMINAL_STATUSES:
+                unfinished = True
+                continue
             if spec.get("required") and child["status"] != "completed":
                 failed.append(child)
+                continue
             output = _json_field(child, "output", {}) or {}
             results.append({
                 "key": spec["key"], "runId": child["run_id"], "status": child["status"],
                 "output": output.get("output", {}), "error": child.get("error"),
             })
+        complete = {row["key"] for row in results if row["status"] == "completed"}
+        if (unfinished or failed) and any(complete.issuperset(keys) for keys in item.value.get("unlock", ())):
+            # A failed sibling stays attached. Its own failure is surfaced after all possible work finishes.
+            if self._set(parent["run_id"], "queued", expect=["waiting_children"]):
+                self._dispatch(parent["run_id"], Command(resume={item.id: results}))
+            return
+        if unfinished:
+            return
         if failed:
             # Leave the interrupt pending so recovery can consume the actual
             # results of the failed dependencies once, with no partial join.
@@ -997,6 +1034,8 @@ class WorkflowRuntime:
         saved = given.get("_selection")
         if "_selection" in (input or {}):
             raise Problem(422, tr("任务参数无效"))
+        if defn.migrate_input is not None and run["workflow_version"] != defn.version:
+            given = defn.migrate_input(dict(given), run["workflow_version"])
         given = {**_handed_over(given, cli), **(input or {})}
         given.pop("_selection", None)
         prepared = defn.prepare(self.store, given) if defn.prepare else given
@@ -1166,16 +1205,26 @@ class WorkflowRuntime:
         # dependencies. Retrying those children would spend new requests
         # whose output cannot reach the resumed checkpoint.
         pending = {}
-        if children := self.records.children(run["run_id"]):
+        children = self.records.children(run["run_id"])
+        explicit = run["status"] == "failed" and "failed" in statuses
+        if children or explicit:
             graph = self._graph(run)
             snapshot = graph.get_state(self._config(run["run_id"]))
-            waited = [(self.records.child(item.id, spec["key"]), spec.get("required"))
+        if children:
+            waited = [(self.records.child(self._link(item), spec["key"]), spec.get("required"))
                       for item in snapshot.interrupts if self._is_wait(item) for spec in item.value["children"]]
             for child, required in [*waited, *((child, False) for child in children if self._returning(child))]:
                 if child and (required or child["status"] not in ("failed", "cancelled") or self._stopped_with(run, child)):
                     pending[child["run_id"]] = child
         claimed = (run["status"] in statuses or self._stale(run)) and self._set(
             run["run_id"], "queued", expect=[run["status"]], error=None, finished_at=None)
+        if claimed and explicit:
+            failed = [task for task in snapshot.tasks if task.error is not None]
+            # The run-level message belongs to an individual task only for an unambiguous failure.
+            # Persist the display message, never the exception object or its traceback.
+            for task in failed:
+                reason = run["error"] if len(failed) == 1 and task.name == run["current_node"] else None
+                self.records.once_done(run["run_id"], gates.retry_key(task.id), reason)
         for child in pending.values():
             self._recover_tree(child, statuses)
         # Requeue dependencies before settling a checkpoint that may still
@@ -1206,7 +1255,7 @@ class WorkflowRuntime:
         self._need_open(run)
         if self._at_work(run):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
-        lineage = self._lineage(self._graph(run), self._config(run_id))
+        lineage = self._lineage(run)
         index = self._rollback_target(lineage, self._own_step(run, node_id) if checkpoint_id is None else None, checkpoint_id)
         values = self._reopened(run, lineage, index, said) if said is not None else None
         self._go_back([_Move(run, lineage=lineage, index=index, said=said, values=values), *self._parents_wait_again(run)])
@@ -1262,7 +1311,7 @@ class WorkflowRuntime:
             if not (returning and run["status"] in LIVE_STATUSES):  # else it is on its way there
                 if self._at_work(run):
                     raise Problem(409, tr("整个运行正在做后面的步骤，先停止它才能重做这个部分"), code="WORKFLOW_RUN_BUSY")
-                lineage = self._lineage(self._graph(run), self._config(run["run_id"]))
+                lineage = self._lineage(run)
                 index = self._where_waited(lineage, wait)
                 if index is None and not returning:
                     raise Problem(409, tr("这个部分已经被后来的结果取代，不能再单独重做"), code="WORKFLOW_PART_REPLACED")
@@ -1276,7 +1325,22 @@ class WorkflowRuntime:
                     elif run["status"] != "waiting_children":
                         moves.append(_Move(run))  # interrupted before it had opened all its parts
                 else:
-                    moves.append(_Move(run, lineage=lineage, index=index, wait=wait))
+                    snap = self._snapshot(run, lineage[index])
+                    item = next(item for item in snap.interrupts if self._link(item) == wait)
+                    plan = item.value.get("plan")
+                    key = part["child_key"]
+                    replaced = dependencies.affected(plan, [key]) - {key} if plan else set()
+                    # A progressive wait may have already consumed this part when a different branch
+                    # was stopped with the parent. Rewind its inputs, but keep the parent stopped.
+                    # Explicit recovery can then restart that branch from its own checkpoint.
+                    paused = run["status"] == "cancelled" and any(
+                        other["parent_interrupt_id"] == link and other["run_id"] != part["run_id"]
+                        and other["child_key"] not in replaced and self._stopped_with(run, other)
+                        for other in self.records.children(run["run_id"]))
+                    moves.append(_Move(run, status="cancelled" if paused else "queued",
+                                       lineage=lineage, index=index, wait=wait, replaced=replaced))
+                    if paused:
+                        break
             part = run
         return moves
 
@@ -1293,18 +1357,20 @@ class WorkflowRuntime:
                    for _, channel, given in (saved.pending_writes or [] if saved else []) if channel == "__resume__"
                    for results in given if isinstance(results, list) for result in results)
 
-    def _where_waited(self, lineage: list[Any], wait: str) -> int | None:
-        return next((index for index, snap in enumerate(lineage) if any(item.id == wait for item in snap.interrupts)), None)
+    @staticmethod
+    def _where_waited(lineage: list[positions.Position], wait: str) -> int | None:
+        return next((index for index, point in enumerate(lineage) if wait in point.waits), None)
 
     def _go_back(self, moves: list[_Move]) -> None:
         """Carry out everything one request means, or nothing of it."""
-        if not self.records.go_back(move.for_records() for move in moves):
+        replaced = {move.wait: move.replaced for move in moves if move.wait and move.replaced}
+        if not self.records.go_back((move.for_records() for move in moves), replaced=replaced):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
         forks: dict[str, dict[str, Any]] = {}
         try:
             for move in moves:
                 if move.index is not None:
-                    forks[move.run["run_id"]] = self._fork(self._graph(move.run), move.lineage, move.index, move.values)
+                    forks[move.run["run_id"]] = self._fork(move.run, move.lineage, move.index, move.values)
         except BaseException:
             for run_id, fork in forks.items():
                 drop_checkpoint(self.store, run_id, fork["configurable"]["checkpoint_id"])
@@ -1321,13 +1387,13 @@ class WorkflowRuntime:
     def _went_back(self, move: _Move, fork: dict[str, Any]) -> None:
         """Close what the old way left open: questions, and the parts of the waits it no longer passes."""
         run_id, target = move.run["run_id"], move.lineage[move.index]
-        passed = {item.id for snap in move.lineage[:move.index] for item in snap.interrupts}
+        passed = {link for point in move.lineage[:move.index] for link in point.waits}
         self._drop_parts([part for part in self.records.children(run_id)
                           if part["parent_interrupt_id"] not in (None, *passed, RETURNING + (move.wait or ""))])
         self.records.cancel_interrupts(run_id)
         self._emit(run_id, "rollback", {
             "nodeId": target.next[0].removeprefix("gate_") if target.next else None,
-            "checkpointId": target.config["configurable"]["checkpoint_id"],
+            "checkpointId": target.checkpoint_id,
             "forkId": fork["configurable"]["checkpoint_id"],
             "redo": sorted({name.removeprefix("gate_") for snap in move.lineage[move.index:] for name in snap.next}),
             **({"said": move.said} if move.said else {}),
@@ -1341,11 +1407,10 @@ class WorkflowRuntime:
                      if self._returning(part)), None)
         if wait is None:
             return
-        graph = self._graph(run)
-        lineage = self._lineage(graph, self._config(run_id))
+        lineage = self._lineage(run)
         index = self._where_waited(lineage, wait)
         if index is not None:
-            self._went_back(_Move(run, lineage=lineage, index=index, wait=wait), self._fork(graph, lineage, index, None))
+            self._went_back(_Move(run, lineage=lineage, index=index, wait=wait), self._fork(run, lineage, index, None))
 
     def _reopened(self, run: dict[str, Any], lineage: list[Any], index: int, said: dict[str, Any]) -> dict[str, Any]:
         """What was said, as values for the state of the step. The graph names the ones it reads."""
@@ -1353,17 +1418,20 @@ class WorkflowRuntime:
         if spec.reopen is None or not target.next:
             raise Problem(422, tr("这个工作流的步骤不读取返工说明，只能原样重做"), code="WORKFLOW_SAID_UNREAD")
         step = target.next[0].removeprefix("gate_")
-        return gates.checked(spec.reopen(target.values, lineage[-1].values, step, said), spec.state, step)
+        before = self._values(run, target)
+        latest = before if target is lineage[-1] else self._values(run, lineage[-1])
+        return gates.checked(spec.reopen(before, latest, step, said), spec.state, step)
 
-    def _fork(self, graph: Any, lineage: list[Any], index: int, values: dict[str, Any] | None) -> dict[str, Any]:
+    def _fork(self, run, lineage: list[positions.Position], index: int, values: dict[str, Any] | None) -> dict[str, Any]:
         """A new end of the timeline in front of the same step as `lineage[index]`, with `values` put into the state."""
-        target = lineage[index]
+        graph, target = self._graph(run), lineage[index]
+        config = self._snapshot(run, target).config
         if values is None:
-            return graph.update_state(target.config, None, as_node="__copy__")
+            return graph.update_state(config, None, as_node="__copy__")
         # Values are put in as a result of the step before, in front of which earlier returns with values can stand.
         while index and not self._stepped(lineage[index - 1], lineage[index]):
             index -= 1
-        fork = graph.update_state(target.config, values, as_node=lineage[index - 1].next[0] if index else "__start__")
+        fork = graph.update_state(config, values, as_node=lineage[index - 1].next[0] if index else "__start__")
         if (ahead := graph.get_state(fork).next) != target.next:  # that step chose anew what comes next
             drop_checkpoint(self.store, fork["configurable"]["thread_id"], fork["configurable"]["checkpoint_id"])
             raise RuntimeError(f"with these values the run goes on at {ahead}, not at {target.next}")
@@ -1373,37 +1441,19 @@ class WorkflowRuntime:
     def _rollback_target(lineage: list[Any], node_id: str | None, checkpoint_id: str | None) -> int:
         for index in range(len(lineage) - 1, -1, -1):
             snap = lineage[index]
-            if checkpoint_id is not None and snap.config["configurable"]["checkpoint_id"] == checkpoint_id:
+            if checkpoint_id is not None and snap.checkpoint_id == checkpoint_id:
                 return index
             if checkpoint_id is None and node_id in snap.next:
                 return index
         raise Problem(404, tr("找不到可以回退到的位置"), code="WORKFLOW_CHECKPOINT_NOT_FOUND")
 
-    @staticmethod
-    def _lineage(graph, cfg: dict[str, Any], unread: list[Problem] | None = None) -> list[Any]:
-        """Checkpoints of the current timeline, oldest first (a rollback leaves the old branch in the table). One that cannot be read
-        is an error, or, given `unread`, goes in there: then the timeline begins after it."""
-        try:
-            snaps = list(graph.get_state_history(cfg))
-        except Problem as exc:
-            if unread is None:
-                raise
-            unread.append(exc)
-            snaps = []
-            with contextlib.suppress(Problem):  # the same again: one after the other, from the newest back to that one
-                at = graph.checkpointer.get_tuple(cfg).config
-                while at:
-                    snaps.append(graph.get_state(at))
-                    at = snaps[-1].parent_config
-        if not snaps:
-            return []
-        by_id = {s.config["configurable"]["checkpoint_id"]: s for s in snaps}
-        chain, current = [], snaps[0]
-        while current is not None:
-            chain.append(current)
-            parent = current.parent_config
-            current = by_id.get(parent["configurable"]["checkpoint_id"]) if parent else None
-        return chain[::-1]
+    def _lineage(self, run) -> list[positions.Position]:
+        """Rollback requires an intact ancestry. The run page can show a readable suffix with a warning."""
+        points, _, _, unread = self._flow(run)
+        if unread:
+            problem = unread[0]
+            raise Problem(problem.status, str(problem), code=problem.code, extra=problem.extra)
+        return points
 
     @_tree_control
     def delete(self, run_id: str) -> None:
@@ -1500,7 +1550,7 @@ class WorkflowRuntime:
         token = gates.set_context(ctx)
         try:
             with use_locale(run.get("locale")), projects.use_project(run.get("project_id")), procs.bind(
-                self.records, run_id, lambda: ctx.node_id, stop=cancel, log=ctx.log
+                self.records, run_id, lambda: ctx.node_id, stop=cancel, log=ctx.log, emit=ctx.emit
             ):
                 return action()
         except Cancelled as stop:
@@ -1537,6 +1587,40 @@ class WorkflowRuntime:
             "passed": digest.get("passed") if digest else None,
         }
 
+    def screenings(self, run_id: str) -> dict[str, Any]:
+        """Original-rate evidence of all revisions on the active branch. Read only when the viewer opens."""
+        root = self._need(run_id)
+        folder = self.tree_dir(root["root_run_id"] or run_id)
+        groups, warnings = [], []
+        for member in self._latest_tree(root):
+            definition = self._to_show(member)
+            if not definition:
+                continue
+            for spec in definition.graphs[member["graph"]].nodes:
+                if not spec.screening:
+                    continue
+                lineage, _, _, unread = self._flow(member)
+                warnings.extend(map(str, unread))
+                films = {}
+                for before, after in zip(lineage, lineage[1:]):
+                    if spec.id not in before.next or not self._stepped(before, after):
+                        continue
+                    film = spec.screening(self._values(member, after))
+                    if not film:
+                        continue
+                    entry = files.portable_request(film, folder)
+                    for item in entry["items"]:
+                        item.pop("imagePath", None)
+                        item.pop("referencePath", None)
+                    films[entry["data"]["clip"]["version"]] = entry
+                if films:
+                    # A person can return to an earlier film. The most recent render need not be the chosen one.
+                    current = spec.screening(self._values(member, lineage[-1]))
+                    groups.append({"id": member["run_id"], "node": spec.id, "component": member.get("component_id"),
+                                   "title": member["title"], "versions": list(films.values()),
+                                   "current": current["data"]["clip"]["version"] if current else None})
+        return {"groups": groups, "warnings": list(dict.fromkeys(warnings))}
+
     def node_outputs(self, run_id: str, node_ids: list[str]) -> dict[str, dict[str, Any]]:
         """What each step wrote the last time it finished, for the run and for every part that runs the step: the
         result it declares, or without one the state keys it changed (cut down for reading), and the files those point at."""
@@ -1559,9 +1643,13 @@ class WorkflowRuntime:
                 if not done:
                     continue
                 for before, after in (reversed(done) if spec.evaluation else done[-1:]):
-                    evaluated = spec.evaluation(after.values) if spec.evaluation else None
-                    changed = ((after.values.get(spec.gives) or {}) if spec.gives else
-                               {key: value for key, value in after.values.items() if before.values.get(key) != value})
+                    values = self._values(member, after)
+                    evaluated = spec.evaluation(values) if spec.evaluation else None
+                    if spec.gives:
+                        changed = values.get(spec.gives) or {}
+                    else:
+                        previous = self._values(member, before)
+                        changed = {key: value for key, value in values.items() if previous.get(key) != value}
                     evidence = dict(evaluated or {})
                     pictures = evidence.pop("pictures", {}) if evaluated else changed
                     items.append({
@@ -1574,40 +1662,35 @@ class WorkflowRuntime:
             out[node_id] = {"nodeId": node_id, "label": spec.label if spec else node_id, "items": items}
         return out
 
-    def _history_mark(self, run_id: str) -> tuple[Any, ...]:
-        """Changes whenever the run's checkpoint history does: its newest checkpoint and how many writes it holds."""
-        saver = self.saver
-        with saver.lock:
-            return saver.conn.execute(
-                "SELECT (SELECT MAX(checkpoint_id) FROM checkpoints WHERE thread_id=?),"
-                " (SELECT COUNT(*) FROM writes WHERE thread_id=?)", (run_id, run_id),
-            ).fetchone()
+    def _snapshot(self, run, point):
+        return positions.snapshot(self._graph(run), self._config(run["run_id"]), point.checkpoint_id)
 
-    def _flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str], list[Problem]]:
-        """Checkpoints of the run's timeline, how often each node ran on it, the nodes still ahead, and why an older part of the
-        timeline is missing. The run can still be looked at then, and started again.
+    def _values(self, run, point):
+        return self._snapshot(run, point).values
 
-        Reading a history means decoding every checkpoint of it, seconds for a tree of two dozen parts; the run page
-        asks every few seconds, so a history is read again only once it moved."""
-        mark = (run["graph"], *self._history_mark(run["run_id"]))
+    def _flow(self, run: dict[str, Any]) -> tuple[list[positions.Position], dict[str, int], set[str], list[Problem]]:
+        """Navigation data for this branch. Full states are read only when an operation needs them."""
+        edition = registry.of_run(run).version
+        mark = (run["graph"], edition, *positions.mark(self.saver, run["run_id"]))
         with self._lock:
             cached = self._flows.get(run["run_id"])
         if cached is not None and cached[0] == mark:
             return cached[1]
-        flow = self._read_flow(run)
-        with self._lock:
-            self._flows[run["run_id"]] = (mark, flow)
+        flow = self._read_flow(run, edition)
+        if mark[2:] == positions.mark(self.saver, run["run_id"]):
+            with self._lock:
+                self._flows[run["run_id"]] = (mark, flow)
         return flow
 
     @staticmethod
     def _stepped(before: Any, after: Any) -> bool:
         """Whether `after` holds the result of the step that was next in `before`. Otherwise the run went back to that step
         with values, which leaves it next."""
-        return after.metadata["source"] == "loop" or after.next != before.next
+        return after.source == "loop" or after.next != before.next
 
-    def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str], list[Problem]]:
+    def _read_flow(self, run, edition):
         unread: list[Problem] = []
-        lineage = self._lineage(self._graph(run), self._config(run["run_id"]), unread)
+        lineage = positions.read(self._graph(run), self._config(run["run_id"]), edition, self._link, unread)
         ran: dict[str, int] = {}
         for before, after in zip(lineage, lineage[1:]):
             if self._stepped(before, after):
@@ -1675,9 +1758,17 @@ class WorkflowRuntime:
             if run_id == root_id or owner in flows:
                 node_spans.setdefault(node, []).extend(spans)
         lineage = flows[run["run_id"]][0]
+        latest = None
+
+        def current_values():
+            nonlocal latest
+            if latest is None:
+                latest = self._values(run, lineage[-1])
+            return latest
+
         inactive = frozenset()
         if defn and defn.inactive_graphs and lineage and run["graph"] == defn.main:
-            inactive = defn.inactive_graphs(lineage[-1].values)
+            inactive = defn.inactive_graphs(current_values())
         kinds = {item["run_id"]: self._kind(item, there) for item in tree if (there := defns[item["run_id"]])}
         for graph_name, graph in sorted(defn.graphs.items(), key=lambda kv: kv[0] != defn.main) if defn else ():
             members = [item for item in tree if item["graph"] == graph_name and item["workflow_id"] == run["workflow_id"]]
@@ -1711,19 +1802,35 @@ class WorkflowRuntime:
         for node in nodes:
             node["canRedo"] = node["id"] in again[run["run_id"]]
             named = defn.node(node["id"]).entries
-            node["entries"] = [{"key": key, "title": titles.get(child, key)} for key, child in named(lineage[-1].values).items()] if named and lineage else []
+            node["entries"] = [{"key": key, "title": titles.get(child, key)} for key, child in named(current_values()).items()] if named and lineage else []
         reached, closed = {key for snap in lineage for key in snap.next}, self._closed(run) is not None
         stage_targets: dict[str, str] = {}
         for spec in defn.graphs[run["graph"]].nodes if defn else ():
             if spec.id in reached and not closed:
                 stage_targets.setdefault(spec.stage, spec.id)
         history = [
-            {"checkpointId": snap.config["configurable"]["checkpoint_id"], "nodeId": snap.next[0],
+            {"checkpointId": snap.checkpoint_id, "nodeId": snap.next[0],
              "at": _iso_to_epoch(snap.created_at)}
             for snap in lineage
             if snap.next and not snap.next[0].startswith("gate_") and snap.next[0] not in hidden | {"__start__"}
         ]
         folder = self.tree_dir(root_id)
+        # A key may be repeated by another parent, step or retry. Bind only this exact wait.
+        bound = {(child["parent_run_id"], child["parent_interrupt_id"], child["child_key"]): child["run_id"]
+                 for child in tree[1:] if child["parent_interrupt_id"]}
+        plans = []
+        for owner in tree:
+            parent = owner["run_id"]
+            line = flows[parent][0]
+            if not line or owner["status"] != "waiting_children":
+                continue
+            groups: dict[str, list[dict[str, Any]]] = {}
+            for task in line[-1].tasks:
+                ident = bound.get((parent, task.link, task.key))
+                groups.setdefault(task.link, []).append({
+                    "key": task.key, "after": list(task.after), "state": task.state, "runId": ident,
+                })
+            plans.extend({"parentId": parent, "items": items} for items in groups.values())
         children = []
         for child in tree[1:]:
             there = defns[child["run_id"]]
@@ -1747,11 +1854,12 @@ class WorkflowRuntime:
         first = {step: n for n, step in enumerate(defn.doubts_first if defn else ())}
         return {
             **self.summary(run, tree=tree), "unfit": self._unfit(run),
+            "progressPictures": self.records.progress_pictures(root_id, cursor) if root_id == run_id else [],
             # It has a model that hand touch-ups can be built into.
             "touchUp": defn is not None and defn.touch_step is not None and any(step["nodeId"] == defn.touch_step for step in history),
             # What it has handed over as files.
             "deliveries": [files.delivery(made["folder"], made["archive"]["path"], folder) for spec in (defn.graphs[run["graph"]].nodes if defn else ())
-                           if spec.delivers and lineage and (made := lineage[-1].values.get(spec.gives))],
+                           if spec.delivers and lineage and (made := current_values().get(spec.gives))],
             "stopping": any(self._stopping(item) for item in tree),
             # The making is over: what was done is not done again, what is left is still carried out.
             "closed": closed,
@@ -1763,7 +1871,9 @@ class WorkflowRuntime:
             "stages": [{"id": stage.id, "label": stage.label, "rerunNodeId": stage_targets.get(stage.id),
                         "seconds": _elapsed(stage_spans.get(stage.id, []))}
                        for stage in (defn.stages if defn else ()) if any(node["stage"] == stage.id for node in nodes)],
-            "nodes": nodes, "children": children,
+            "nodes": nodes, "children": children, "workPlans": plans,
+            "hasScreenings": any(spec.screening and spec.id in flows[item["run_id"]][1] for item in tree
+                                 if (definition := defns[item["run_id"]]) for spec in definition.graphs[item["graph"]].nodes),
             "workerCapacity": self.workers(),
             # Again on reading: a request recorded before its pictures were made portable still shows them.
             "interrupts": [files.portable_request(record["payload"], folder)

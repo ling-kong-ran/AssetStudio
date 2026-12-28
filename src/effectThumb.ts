@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { previewLength, type VfxGraph } from "./vfx";
+import type { VfxGraph } from "./vfx";
 import { daemonGas } from "./vfx/gas";
 import { createEffectStage } from "./vfx/stage";
 import { compiledEffect } from "./vfxCompiled";
@@ -13,7 +13,7 @@ const drawn = new WeakMap<VfxGraph, Map<string, Promise<EffectPicture>>>();
 let queue: Promise<unknown> = Promise.resolve();
 
 /** Looks down at a circle of radius `half` with `high` metres of effect above it, from as near as shows all of it. */
-function frameOn(half: number, high: number): [[number, number, number], [number, number, number]] {
+export function frameOn(half: number, high: number): [[number, number, number], [number, number, number]] {
   const camera = new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 0.05, 1000);
   const target = new THREE.Vector3(0, high * 0.42, 0);
   const points = Array.from({ length: 24 }, (_, i) => {
@@ -65,41 +65,51 @@ function roomOf(change: Float32Array, columns: number, eye: number[], target: nu
   return [most(across), Math.max(0, most(up))];
 }
 
+/** Frame the visible part of the animation with the existing renderer. The compiler's
+ * conservative bounds can include wide paths that are transparent for most of a run. */
+export function frameSequence(stage: ReturnType<typeof createEffectStage>, canvas: HTMLCanvasElement,
+                              extent: [number, number], length: number) {
+  const [wide, tall] = extent;
+  const [eye, target] = frameOn(Math.max(wide, 0.4), Math.max(tall, 0.6));
+  stage.look(eye, target);
+  const small = document.createElement("canvas");
+  small.width = 64;
+  small.height = 48;
+  const pen = small.getContext("2d", { willReadFrequently: true })!;
+  const look = (frame: number) => {
+    stage.render(frame);
+    pen.drawImage(canvas, 0, 0, small.width, small.height);
+    return pen.getImageData(0, 0, small.width, small.height).data;
+  };
+  stage.setSize(WIDTH / 2, HEIGHT / 2);
+  const empty = look(-1);
+  const most = new Float32Array(small.width * small.height);
+  let best = { frame: 0, change: -1 };
+  for (let i = 0; i < 12; i++) {
+    const frame = Math.round(((i + 0.5) / 12) * (length - 1)), shown = look(frame);
+    let change = 0;
+    for (let k = 0; k < shown.length; k++) {
+      const by = Math.abs(shown[k] - empty[k]);
+      change += by;
+      most[k >> 2] = Math.max(most[k >> 2], by);
+    }
+    if (change > best.change) best = { frame, change };
+  }
+  const room = roomOf(most, small.width, eye, target);
+  const [from, aim] = room
+    ? frameOn(Math.max(Math.min(room[0], wide), 0.4), Math.max(Math.min(room[1], tall), 0.6))
+    : [eye, target];
+  stage.look(from, aim);
+  return { eye: from, target: aim, frame: best.frame, aspect: WIDTH / HEIGHT };
+}
+
 async function draw(graph: VfxGraph, color: string): Promise<EffectPicture> {
   const bytes = await compiledEffect(graph, color);
   const canvas = document.createElement("canvas");
   const stage = createEffectStage(canvas, daemonGas, { eye: [0, 2, 6], target: [0, 1, 0], fov: 40, reach: 9, fps: 30 });
   try {
     const player = await stage.addEffect(bytes, { id: "effect", x: 0, y: 0, z: 0, rotation: 0, scale: 1, startFrame: 0, intensity: 1, visible: true });
-    const [wide, tall] = player.header!.extent;
-    const [eye, target] = frameOn(Math.max(wide, 0.4), Math.max(tall, 0.6));
-    stage.look(eye, target);
-    const small = document.createElement("canvas");
-    small.width = 64;
-    small.height = 48;
-    const pen = small.getContext("2d", { willReadFrequently: true })!;
-    const look = (frame: number) => {
-      stage.render(frame);
-      pen.drawImage(canvas, 0, 0, small.width, small.height);
-      return pen.getImageData(0, 0, small.width, small.height).data;
-    };
-    stage.setSize(WIDTH / 2, HEIGHT / 2);
-    const length = previewLength(graph.design);
-    const empty = look(-1);
-    const most = new Float32Array(small.width * small.height);
-    let best = { frame: 0, change: -1 };
-    for (let i = 0; i < 12; i++) {
-      const frame = Math.round(((i + 0.5) / 12) * length), shown = look(frame);
-      let change = 0;
-      for (let k = 0; k < shown.length; k++) {
-        const by = Math.abs(shown[k] - empty[k]);
-        change += by;
-        most[k >> 2] = Math.max(most[k >> 2], by);
-      }
-      if (change > best.change) best = { frame, change };
-    }
-    const room = roomOf(most, small.width, eye, target);
-    if (room) stage.look(...frameOn(Math.max(Math.min(room[0], wide), 0.4), Math.max(Math.min(room[1], tall), 0.6)));
+    const best = frameSequence(stage, canvas, player.header!.extent, player.header!.total);
     stage.setSize(WIDTH, HEIGHT);
     stage.render(best.frame);
     return { src: canvas.toDataURL("image/webp", 0.85), frame: best.frame };

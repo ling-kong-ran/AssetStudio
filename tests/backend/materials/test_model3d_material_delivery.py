@@ -89,7 +89,7 @@ def test_a_surface_correction_may_patch_the_palette_but_not_the_geometry():
         corrected({"patches": {"a": {"edit": {"0": {"w": 80}}}}, "palettePatch": {"skin": {"roughness": 0.2}}})
 
 
-def test_a_palette_patch_of_the_final_review_reaches_the_plan_and_repaints_the_part():
+def test_a_palette_patch_of_the_final_review_reaches_the_plan_and_repaints_the_part(tmp_path):
     state = {
         "order": ["a", "b"], "reviewRound": 0, "modulePlan": {"titles": {"m": "M"}, "palette": PALETTE},
         "components": {cid: {"id": cid, "material": finish, "placements": [placement(f"{cid}_1", [x, 0.5, 0], [1, 1, 1])]}
@@ -97,6 +97,13 @@ def test_a_palette_patch_of_the_final_review_reaches_the_plan_and_repaints_the_p
         "verdict": {"accept": False, "score": 7.0, "missing": [], "palettePatch": {"skin": {"roughness": 0.25}},
                     "issues": [{"componentId": "a", "from": "mat", "what": "skin too matte"}]},
     }
+    # Paint is assigned by the faces actually built, so provide a checked construction and GLB for each.
+    members = {cid: {"component": comp} for cid, comp in state["components"].items()}
+    recipes = {cid: {"purpose": "highpoly", "size": [1, 1, 1], "density": 1024, "tileSize": 128,
+                     "palette": PALETTE, "solids": [["box", comp["material"], 0, 0, 0, 100, 100, 100]]}
+               for cid, comp in state["components"].items()}
+    with run_context(FakeStore(tmp_path)):
+        state["built"] = module_build._compile_stage({"members": members, "round": 1}, "maps", recipes)["drafts"]
     asked = {"action": "revise", "selectedParts": ["a"]}
     taken = {**asked, "formValues": {"palettePatch": {"skin": {"roughness": 0.25}}}}
     for decision in ({**asked, "sourceChannel": "autopilot"}, taken):
@@ -490,7 +497,7 @@ def test_a_character_is_planned_as_one_mesh_and_not_as_modules(tmp_path, monkeyp
     state = model_3d.prepare(store, {"conceptPath": str(picture(tmp_path / "concept.png")), "prompt": "a metal box crate", "name": "box_crate",
                                      "assetType": "organic_character"})
     assert "module" in model_3d._inactive_graphs(state)
-    body = {"id": "body", "label": "Body", "assembly": "main", "description": "Continuous body", "details": ["head"], "material": "cloth", "formType": "organic",
+    body = {"id": "body", "label": "Body", "assembly": "main", "description": "Continuous body", "details": ["head"], "material": "cloth", "formType": "organic", "drawingMethod": "picture",
             "embedIn": [], "thin": False, "inferred": [], "placements": [placement("body_1", [0, 0.9, 0], [0.6, 1.8, 0.4])]}
     install_cli(monkeypatch, [json.dumps({"title": "Body", "visibleKinds": 1, "targetLength": 1.8, "notes": "", "parts": [body]}), json.dumps({"missing": []})])
     with run_context(store) as ctx:

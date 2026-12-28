@@ -37,6 +37,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install -r build/requirements.txt pytest
+          .venv/bin/python -m playwright install chromium --no-shell
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: npm run build
       - run: npm run i18n:check

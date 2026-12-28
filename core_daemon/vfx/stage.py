@@ -9,7 +9,7 @@ import base64
 import json
 import re
 import sys
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from .. import headless, installed_browser
+from .. import headless
 from ..headless import ORIGIN, ask, picture
 from ..i18n import tr
 from ..store import Problem
@@ -65,7 +65,7 @@ def _answer(files: dict[str, tuple[bytes, str]]):
         if path == "/":
             return route.fulfill(content_type="text/html", body="<!doctype html><meta charset=utf-8><body></body>")
         if path in files:
-            return route.fulfill(body=files[path][0], content_type=files[path][1])
+            return headless.serve_bytes(route, *files[path])
         wanted = re.fullmatch(r"/gas/([a-z0-9_]+)\.(json|png)", path)
         entry = gas.known(wanted[1]) if wanted else None
         if entry is None:
@@ -73,7 +73,7 @@ def _answer(files: dict[str, tuple[bytes, str]]):
         if wanted[2] == "json":
             return route.fulfill(content_type="application/json", body=json.dumps({k: entry[k] for k in ("file", "size", "frames")}))
         try:
-            return route.fulfill(content_type="image/png", body=gas.png(wanted[1]))
+            return headless.serve_bytes(route, gas.png(wanted[1]), "image/png")
         except Problem as exc:
             return route.fulfill(status=exc.status, body="")
 
@@ -116,11 +116,6 @@ def _simulated(effect: bytes, check_cancelled) -> None:
 def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dict[str, tuple[bytes, str]], check_cancelled, start="open"):
     """Yields `run(operation)`, which calls `operation(page)` on the thread of a page that has these things on its stage as `view`:
     what its function `start` made of `opening`."""
-    try:
-        from playwright.sync_api import Error as BrowserError
-    except ImportError as exc:
-        raise Problem(503, tr("缺少特效预览组件"), code="VFX_RENDER_MISSING") from exc
-
     files, opening = dict(files), dict(opening, effects=[], actors=[])
     for kind, things in (("effects", effects), ("actors", actors)):
         for i, thing in enumerate(things):
@@ -129,46 +124,10 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
             opening[kind].append({"file": path, **thing.told(i)})
     for effect in effects:
         _simulated(effect.data, check_cancelled)
-    while not _viewport.turn.acquire(timeout=0.5):
-        check_cancelled()
-    try:
-        check_cancelled()
-        built = headless.script(page_name)
-
-        def connect():
-            page = _viewport.page(_answer(files), built)
-            try:
-                ask(page, f"async i=>{{window.view=await {PAGES[page_name]}.{start}(i)}}", opening)
-            except BrowserError as exc:
-                if "WebGL" not in str(exc) or _viewport.software:
-                    raise
-                _viewport.software = True
-                _viewport.close()
-                return connect()
-            return page
-
-        def close():
-            with suppress(Exception):
-                page.evaluate("()=>window.view.dispose()")
-            page.context.close()
-
-        page = _viewport.call(connect)
-
-        def run(operation):
-            check_cancelled()
-            return _viewport.call(lambda: operation(page), page=page)
-
+    with headless.viewport(_viewport, page_name, _answer(files), f"{PAGES[page_name]}.{start}", opening,
+                           check_cancelled, code="VFX_RENDER", missing=tr("缺少特效预览组件")) as run:
         run.files = files
-        try:
-            yield run
-        finally:
-            with suppress(Exception):
-                _viewport.call(close, page=page)
-    except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
-        reason = str(exc).splitlines()[0]
-        raise headless.problem(exc, 503, tr("画面没有渲染出来：{reason}", reason=reason), "VFX_RENDER") from exc
-    finally:
-        _viewport.turn.release()
+        yield run
 
 
 @contextmanager
@@ -176,15 +135,17 @@ def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0),
     """A neutral place to look at effects. Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target and
     light of the stage hold for every shot that does not name its own, and without a light it is NEUTRAL of src/vfx/stage.ts; `reach` is how many metres around the
     middle belong to it, `fps` the rate of its frames; `only` shows a single layer, `without` leaves one out, `counting` shows
-    what the picture costs instead of what it is (READS in src/vfx/shaders.ts), `ruled` puts squares on the ground and behind it: what only bends the
+    what the picture costs instead of what it is (READS in src/vfx/shaders.ts), `coverage` isolates the effect's own light and
+    opacity without the illumination or shadows it casts on the ground, `ruled` puts squares on the ground and behind it: what only bends the
     picture of what is behind it is not seen before a plain place. `capture.change(effect, i)` puts another design in the
     place of the effect number `i`, which takes much less time than another stage."""
     opening = {"stage": dict(eye=eye, target=target, fov=fov, reach=reach, fps=fps)}
     with _opened("vfx", opening, effects, actors, {}, check_cancelled) as run:
 
-        def capture(frame, width, height, *, eye=eye, target=target, daylight=daylight, only=None, without=None, counting=False, ruled=False) -> bytes:
+        def capture(frame, width, height, *, eye=eye, target=target, daylight=daylight, only=None, without=None, counting=False, ruled=False, coverage=False,
+                    channel="final", ev=0) -> bytes:
             shot = dict(frame=frame, width=width, height=height, eye=eye, target=target, daylight=daylight, only=only, without=without,
-                        counting=counting, ruled=ruled)
+                        counting=counting, ruled=ruled, coverage=coverage, inspection={"channel": channel, "ev": ev})
             return base64.b64decode(run(lambda page: ask(page, "i=>window.view.capture(i)", shot)), validate=True)
 
         def change(effect: Effect, i: int = 0) -> None:

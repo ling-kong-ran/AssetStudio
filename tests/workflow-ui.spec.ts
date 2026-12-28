@@ -110,6 +110,9 @@ class Daemon {
   push(kind: WorkflowEvent["kind"], payload: Record<string, unknown>, nodeId: string | null = null) {
     const seq = this.events.length + 1;
     this.events.push({ seq, runId: "r1", rootRunId: "r1", nodeId, kind, payload, ts: this.run.createdAt + seq });
+    if (kind === "log" && typeof payload.picture === "string") {
+      (this.run.progressPictures ??= []).push({ seq, runId: this.run.id, src: payload.picture, label: String(payload.text) });
+    }
     this.run.lastSeq = seq;
   }
 
@@ -232,16 +235,15 @@ test("底部粘贴截图直接启动一次工作流，已打开的旧模型不�
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
   }, [...PNG]);
   await expect(page.getByRole("button", { name: "交给 Agent", exact: true })).toBeEnabled();
-  const force = page.getByRole("checkbox", { name: "强制生成四视图" });
-  await expect(force).not.toBeChecked();
-  await page.getByText("强制生成四视图", { exact: true }).click();
-  await expect(force).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "强制生成四视图" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "分组件设计" })).toHaveCount(0);
   await input.press("Enter");
   await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
   expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
   expect(lastCall(d, "/runs")?.body).toMatchObject({
-    workflow: "model_3d.standard", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64"), forceFourViews: true },
+    workflow: "model_3d.standard", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
   });
+  expect(lastCall(d, "/runs")!.body.input).not.toHaveProperty("forceFourViews");
   expect(estimates).toEqual([]);
   await expect(page.getByRole("button", { name: "移除参考图" })).toHaveCount(0);
   await page.getByRole("button", { name: "流程图", exact: true }).click();
@@ -288,16 +290,26 @@ test("拆件清单有零件时也能填写总意见并重新规划", async ({ pa
 });
 
 test("粗模轮廓：在前景蒙版上补一笔以后才能重新测量，涂抹跟着发出去，这时不能直接继续", async ({ page }) => {
+  const attempts = ["before", "after"].map((cameraFit, i) => ({
+    id: cameraFit, cameraFit, iou: i ? .83 : .58, version: 0, geometry: "drawings",
+    camera: { azimuthDeg: i ? 60 : 120, elevationDeg: 24, fovDeg: 45 },
+    box: { iou: i ? .83 : .58, missingPx: 200, extraPx: 25, boundaryPx: 2 },
+  }));
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review", {
     title: "粗模和概念图的比例对得上吗",
-    items: ["overlay", "foreground"].map((id) => ({ id, label: id, imageUrl: `blockout/${id}.png` })),
+    items: ["overlay", "foreground", "before", "after"].map((id) => ({ id, label: id, imageUrl: `blockout/${id}.png` })),
     options: [{ action: "review", label: "重新测量", style: "secondary" }, { action: "approve", label: "继续", style: "primary" }, { action: "replan", label: "重新拆件", style: "secondary" }],
-    data: { issues: ["塔的轮廓偏窄"], outline: { source: "segmentation", version: 0, size: [400, 300], attempts: [], placements: [] } },
+    data: { issues: ["塔的轮廓偏窄"], outline: { source: "segmentation", version: 0, size: [400, 300], attempts, placements: [],
+      measurement: { source: "concept", region: [.1, .2, .85, .8] } } },
   })]);
   await open(page, d);
   const overlay = page.getByRole("dialog", { name: "粗模和概念图的比例对得上吗" });
   const measure = overlay.getByRole("button", { name: "重新测量" }), goOn = overlay.getByRole("button", { name: "继续" });
   await expect(overlay).toContainText("塔的轮廓偏窄");
+  await expect(overlay).toContainText("镜头校准前 · IoU 58.00%");
+  await expect(overlay).toContainText("镜头校准后 · IoU 83.00%");
+  await expect(overlay.locator(".geo-mask svg rect")).toHaveAttribute("x", "40");
+  await expect(overlay.locator(".geo-mask svg rect")).toHaveAttribute("width", "300");
   await expect(measure).toBeDisabled();
   await expect(goOn).toBeEnabled();
   const mask = (await overlay.locator(".geo-mask svg").boundingBox())!;
@@ -305,6 +317,8 @@ test("粗模轮廓：在前景蒙版上补一笔以后才能重新测量，涂�
   await page.mouse.down();
   await page.mouse.move(mask.x + mask.width / 2, mask.y + mask.height / 4, { steps: 3 });
   await page.mouse.up();
+  await expect(overlay.locator(".geo-mask svg rect")).toHaveCount(0);
+  await expect(overlay).toContainText("框外的笔画也会生效");
   await expect(goOn).toBeDisabled();
   await measure.click();
   await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ interruptId: "i1", action: "review", formValues: { strokes: [{ include: true, radius: 0.03 }] } });
@@ -347,6 +361,36 @@ test("停在确认处：进度条标出等确认的阶段，全部通过一次�
     itemDecisions: { citadel: { accept: true }, walls: { accept: true }, ice: { accept: true } },
   });
   await expect(overlay).toHaveCount(0);
+});
+
+test("四视图审核能看独立投影来源，滚到最后一件仍可放大切换补充视角", async ({ page }) => {
+  const first = interrupt("gallery_review").items[0];
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    ...first, id: `part_${i}`, label: `组件 ${i + 1}`, imageUrl: `draw/${i}/sheet.png`,
+    meta: { ...first.meta, size: "0.018 × 0.14 × 0.021 m", drawingMethod: i ? "projection" : "picture",
+      views: [{ label: "四视图", path: `draw/${i}/sheet.png` }, { label: "背面", path: `draw/${i}/reverse.png` },
+        { label: "底部", path: `draw/${i}/underside.png` }] },
+  }));
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review", { title: "核对组件图纸", items })]);
+  await open(page, d);
+  const panel = page.getByRole("dialog", { name: "核对组件图纸" });
+  const cards = panel.locator(".wf-card");
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toContainText("图像绘制");
+  const last = cards.last();
+  await last.scrollIntoViewIfNeeded();
+  const board = last.getByRole("button", { name: "放大 组件 12" });
+  await expect(board).toContainText("独立投影 +2");
+  await expect(board).toBeInViewport();
+  await board.click();
+  const enlarged = page.getByRole("dialog", { name: "组件 12", exact: true });
+  for (const label of ["背面", "底部", "四视图"]) {
+    await enlarged.getByRole("button", { name: label, exact: true }).click();
+    await expect(enlarged.getByRole("img", { name: `组件 12 ${label}`, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("button", { name: "全部通过，开始建高模" })).toBeInViewport();
+  await expect(last.getByRole("radio", { name: "合格" })).toBeChecked();
 });
 
 test("照着参考里一块做的项目，那一块显示在它旁边，放大时也在；别的项目照旧", async ({ page }) => {
@@ -483,7 +527,81 @@ test("自己下载了几个模型时选一个用", async ({ page }) => {
   await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ interruptId: "i1", action: "approve", formValues: { model: "a1" } });
 });
 
-// A fortress split into two dozen parts: the part list scrolls inside the feed instead of spilling over the input.
+test("制作过程能跟随新图、停在选中的旧图、重新打开和报告读取失败", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  d.push("log", { text: "最早一版", picture: "draw/one.png" }, "shape");
+  for (let n = 0; n < 160; n++) d.push("log", { text: String(n) }, "shape");
+  d.push("log", { text: "另一份", picture: "draw/two.png" }, "shape");
+  await open(page, d, p => p.route("**/files/draw/missing.png", r => r.fulfill({status: 404})));
+  const panel = page.getByRole("region", { name: "制作过程" });
+  await expect(panel.getByRole("img", { name: "另一份" })).toBeVisible();
+  const first = panel.getByRole("button", { name: "最早一版" });
+  await first.click();
+  d.push("log", { text: "又一版", picture: "draw/three.png" }, "shape");
+  await expect(panel.getByRole("button", { name: "又一版" })).toBeVisible();
+  await expect(panel.getByRole("img", { name: "最早一版" })).toBeVisible();
+  await panel.getByRole("button", { name: "跟随最新" }).click();
+  await expect(panel.getByRole("img", { name: "又一版" })).toBeVisible();
+  await page.getByRole("button", { name: "收起，先看视口" }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "看生成进度" }).click();
+  await expect(first).toBeVisible();
+  d.push("log", { text: "读不到", picture: "draw/missing.png" }, "shape");
+  await expect(panel.locator(".wf-made-view").getByRole("alert")).toContainText("图像读取失败");
+  await first.click();
+  await expect(panel.getByRole("img", { name: "最早一版" })).toBeVisible();
+});
+
+test("按制作任务查看过程图，来源按运行标识区分，离开图片释放大图", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.createdAt = Date.now() / 1000 - 3723;
+  const id = "r1:part:first", other = "r1:part:second";
+  d.run.children = [id, other].map(key => child({id: key, title: "同名任务", status: "running", currentLabel: "制作"}));
+  d.run.progressPictures = [
+    {seq: 1, runId: d.run.id, src:"draw/root.png", label:"主任务效果图"},
+    {seq: 2, runId: other, src:"draw/two.png", label:"旧稿"},
+    {seq: 3, runId: id, src:"draw/one.png", label:"当前草稿"},
+  ];
+  await open(page, d);
+  const panel = page.getByRole("region", { name: "运行进度" });
+  await expect(panel.getByRole("button", {name:"查看运行耗时"})).toContainText(/1:02:\d{2}/);
+  const toggle = panel.getByRole("button", {name:"制作过程"});
+  await expect(toggle.locator("img")).toHaveAttribute("src", /^blob:/);
+  await toggle.click();
+  const gallery = panel.getByRole("region", {name:"制作过程"});
+  await expect(gallery.getByRole("img", {name:"当前草稿"})).toBeVisible();
+  await gallery.getByRole("button", {name:"上一张"}).click();
+  await gallery.getByRole("button", {name:"设为对照"}).click();
+  await gallery.getByRole("button", {name:"下一张"}).click();
+  const slider = gallery.getByRole("slider", {name:"滑动对比"});
+  await expect(slider).toBeVisible();
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", "#2 · 旧稿 51% · #3 · 当前草稿 49%");
+  const area = await gallery.locator(".wf-made-view").boundingBox(), bounds = await slider.boundingBox();
+  expect(bounds!.height).toBeGreaterThan(0);
+  expect(bounds!.height).toBeLessThanOrEqual(area!.height + 1);
+  const filter = panel.getByRole("combobox", {name:"图片来源"});
+  await filter.selectOption(other);
+  await expect(slider).toHaveCount(0);
+  const previous = gallery.getByRole("img", {name:"旧稿"});
+  await expect(previous).toBeVisible();
+  await expect(gallery.getByRole("button", {name:"当前草稿"})).toHaveCount(0);
+  const oldUrl = await previous.getAttribute("src");
+  await filter.selectOption(id);
+  await expect(gallery.getByRole("img", {name:"当前草稿"})).toBeVisible();
+  await expect(gallery.getByRole("img", {name:"旧稿"})).toHaveCount(0);
+  expect(oldUrl).toMatch(/^blob:/);
+  await expect.poll(() => page.evaluate(async url => {
+    try { return (await fetch(url!)).ok; } catch { return false; }
+  }, oldUrl)).toBe(false);
+  await filter.selectOption(d.run.id);
+  await expect(gallery.getByRole("img", {name:"主任务效果图"})).toBeVisible();
+  await panel.getByRole("button", {name:"返回任务列表"}).click();
+  await expect(panel.getByRole("listitem")).toHaveCount(2);
+  await expect(toggle).toBeVisible();
+});
+
+// The part list scrolls inside the feed instead of spilling over the input.
 test("零件很多时运行进度的零件列表在面板里滚动，不压住输入框", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   d.run.children = Array.from({ length: 24 }, (_, i) => child({ id: `r1:c:${i}`, title: `零件 ${i + 1}`, status: "queued" }));
@@ -512,6 +630,61 @@ test("有一件没做成而停下时，写出是哪一件、停在哪一步和�
   const bar = page.locator(".wf-bar.is-bad");
   await expect(bar).toContainText("部件甲 · 画四视图 · 生图渠道拒绝了请求：额度已经用完");
   await expect(bar).not.toContainText("部件乙");
+});
+
+test("耗时范围跟随所选任务，读不到子任务时清掉上一份明细，刷新重读同一项", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  const id = "r1:module:m";
+  d.run.children = [child({ id, title: "模块甲", graph: "module", status: "running", currentLabel: "高模" })];
+  let reads = 0;
+  await open(page, d, async (p) => {
+    await p.route("**/workflow/runs/*/timing", (route) => {
+      const part = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-2)!) === id;
+      if (part && ++reads === 1) return route.fulfill({ status: 503, json: { detail: "计时暂不可用" } });
+      const elapsed = part ? 103 : 246;
+      return route.fulfill({ json: { elapsed, peakWorkers: 1, peakSessions: 0, unmatched: 0, activities: {},
+        sessionsAlone: null, seconds: { running: elapsed - 2, queued: 2, waiting_human: 0, other: 0, parallel: 0, parallelSessions: 0 } } });
+    });
+  });
+  await page.getByRole("region", { name: "运行进度" }).getByRole("button", { name: "查看运行耗时" }).click();
+  const pop = page.getByRole("dialog", { name: "耗时明细" });
+  await expect(pop).toContainText("4:06");
+  const scope = pop.getByRole("combobox", { name: "耗时范围" });
+  await scope.selectOption(id);
+  await expect(pop.getByRole("alert")).toBeVisible();
+  await expect(pop).not.toContainText("4:06");
+  await pop.getByRole("button", { name: "刷新" }).click();
+  await expect(pop).toContainText("1:43");
+  await expect(pop.getByRole("alert")).toHaveCount(0);
+  await expect(scope).toHaveValue(id);
+  await scope.selectOption("r1");
+  await expect(pop).toContainText("4:06");
+  expect(reads).toBe(2);
+});
+
+test("只用当前分工统计进度，未启动的任务列出仍在等的输入", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.workerCapacity = 6;
+  d.run.children = [
+    child({id: "a", title: "实际执行的任务", status: "running", currentLabel: "高模"}),
+    child({id: "past", title: "已经撤回的任务", status: "completed"}),
+  ];
+  d.run.workPlans = [{parentId: d.run.id, items: [
+    {key: "first", after: [], state: "accepted", runId: null},
+    {key: "now", after: [], state: "dispatched", runId: "a"},
+    {key: "finish", after: ["first", "now"], state: "waiting", runId: null},
+  ]}];
+  await open(page, d);
+  const panel = page.getByRole("region", { name: "运行进度" });
+  await expect(panel).toContainText("1/3 个已完成");
+  await expect(panel).toContainText("运行中 1，并发上限 6");
+  await expect(panel.getByRole("listitem")).toHaveCount(3);
+  const later = panel.getByRole("listitem", {name: "finish · 尚未开始"});
+  await expect(later).toContainText("正在等待");
+  await expect(later.locator("code")).toHaveText(["now"]);
+  await expect(panel).not.toContainText("已经撤回的任务");
+  await panel.getByText("任务说明").click();
+  await expect(panel.getByText("实际执行的任务")).toBeVisible();
 });
 
 test("高模进度：没做成的模块标记失败、不算成功，运行中的数量和并发上限分开写", async ({ page }) => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -15,11 +15,12 @@ import {
 import { formatFixed, formatNumber, formatPercent, tc, useT } from "../i18n";
 import NumField from "../shell/NumField";
 import { CheckRow, Prop, Section, Select, useSections } from "../shell/Plate";
-import type { AssetRevision } from "../coreApi";
-import type { ProductionAsset } from "../useProduction";
+import { apiJson, type AssetRevision } from "../coreApi";
+import { messageOf, type ProductionAsset } from "../useProduction";
 import { jointLabel } from "../jointSlots";
 import { RangeRow, Seg } from "./controls";
-import { frameLabel, handPoseOptions, handPosePresets, motionTitle, type RigMapInfo, type SequenceEntry } from "./model";
+import { frameLabel, handPoseOptions, handPosePresets, motionTitle, type BoneReference, type RigMapInfo, type SequenceEntry } from "./model";
+import { sequencePlan, type ClipDirectory, type ClipInfo, type Piece } from "./sequence";
 
 export type InspectorTab = "style" | "bind" | "sequence" | "set";
 type RootMode = "in_place" | "root_motion";
@@ -85,6 +86,7 @@ export interface BlendState {
 
 export interface BindState {
   targetId: string;
+  scene: { open: boolean; cancel: () => void } | null;
   onTarget: (id: string) => void;
   models: ProductionAsset[];
   alignRestPose: boolean;
@@ -95,10 +97,10 @@ export interface BindState {
   rigMap: RigMapInfo | null;
   /** The map being edited is the selected clip's own, because it has none yet. */
   rigMapIsClip: boolean;
-  draftMap: Record<string, string>;
+  draftMap: Record<string, BoneReference>;
   draftStandard: string;
   setDraftStandard: (std: string) => void;
-  setDraftBone: (slot: string, bone: string) => void;
+  setDraftBone: (slot: string, bone: BoneReference) => void;
   expanded: boolean;
   setExpanded: (v: boolean) => void;
   busy: boolean;
@@ -112,13 +114,58 @@ export interface SequenceState {
   setName: (v: string) => void;
   loop: boolean;
   setLoop: (v: boolean) => void;
+  loopFrames: number;
+  setLoopFrames: (v: number) => void;
   motions: ProductionAsset[];
   onAdd: (asset: ProductionAsset) => void;
   onMove: (idx: number, delta: -1 | 1) => void;
   onPatch: (uid: string, patch: Partial<SequenceEntry>) => void;
   onRemove: (uid: string) => void;
   onItemMenu: (e: React.MouseEvent, idx: number) => void;
-  onRun: () => void;
+  onRun: (clips: Piece[]) => void;
+}
+
+/** One directory request per file, independent of clip choice, row order, speed and repeated uses. */
+function useSequenceSources(items: SequenceEntry[]) {
+  const t = useT();
+  const wanted = JSON.stringify([...new Set(items.map((it) => it.assetId))].sort());
+  const pending = useRef(new Map<string, Promise<ClipInfo>>());
+  const [sources, setSources] = useState(new Map<string, ClipInfo>());
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const keys = new Set<string>(JSON.parse(wanted));
+    let active = true;
+    const requests = pending.current;
+    for (const key of requests.keys()) if (!keys.has(key)) requests.delete(key);
+    const read = async (asset: string): Promise<ClipInfo> => {
+      try {
+        const { fps, clips } = await apiJson<ClipDirectory>("/production/motion/clips/" + encodeURIComponent(asset));
+        if (!Number.isFinite(fps) || fps <= 0 || !clips?.length || !clips.every((clip) =>
+          clip.name && ("error" in clip ? clip.error : Number.isFinite(clip.duration) && clip.duration >= 0))) {
+          throw new Error(t("无法读取片段名称或时长"));
+        }
+        return { fps, clips };
+      } catch (err) {
+        return { error: messageOf(err) };
+      }
+    };
+    // React may apply this updater after the requests below have started. A retry
+    // must clear the stale error immediately, even if a new request is pending.
+    const retained = new Set(requests.keys());
+    setSources((old) => new Map([...old].filter(([asset]) => retained.has(asset))));
+    for (const asset of keys) {
+      const request = requests.get(asset) ?? read(asset);
+      requests.set(asset, request);
+      void request.then((result) => {
+        if (active) setSources((old) => old.get(asset) === result ? old : new Map(old).set(asset, result));
+      });
+    }
+    return () => { active = false; };
+  }, [wanted, attempt, t]);
+  return { ...sequencePlan(items, sources), retry: (item: SequenceEntry) => {
+    pending.current.delete(item.assetId);
+    retry((value) => value + 1);
+  } };
 }
 
 /**
@@ -165,9 +212,17 @@ export default function MotionInspector({
 }) {
   const t = useT();
   const sections = useSections("motion", { blend: true, history: true });
+  const joined = useSequenceSources(tab === "sequence" ? sequence.items : []);
+  const badCount = sequence.loop && (!Number.isSafeInteger(sequence.loopFrames) || sequence.loopFrames < 1);
+  const invalidLoop = badCount || (sequence.loop && joined.frames !== null && sequence.loopFrames >= joined.frames);
   const sec = (id: string) => ({ collapsed: sections.collapsed(id), onToggle: () => sections.toggle(id) });
   // "unknown" is the daemon's word for a rig nobody has described: the counter alone says that.
   const rigLabel = (bind.rigMap?.skeletonStandard || (bind.rigMap?.rigType === "unknown" ? "" : bind.rigMap?.rigType) || "").toUpperCase();
+  const rigSlots = bind.rigMap ? [
+    ...bind.rigMap.slots.map(({ canonical, label }) => ({ canonical, label: tc(label) })),
+    ...Object.keys(bind.rigMap.mappingIssues).filter(key => !bind.rigMap!.slots.some(slot => slot.canonical === key))
+      .map(canonical => ({ canonical, label: jointLabel(canonical) })),
+  ] : [];
   const tabs: Array<{ id: InspectorTab; label: string; icon: ReactNode; count?: number }> = [
     { id: "style", label: t("调校"), icon: <SlidersHorizontal className="i" /> },
     { id: "bind", label: t("角色映射"), icon: <PersonStanding className="i" /> },
@@ -363,6 +418,13 @@ export default function MotionInspector({
       {tab === "bind" && (
         <>
           <div className="scroll insp-scroll" role="tabpanel">
+            {bind.scene && (
+              <p className="section-note" role="status">
+                {bind.models.length
+                  ? t("此动作没有角色网格。选择角色后，成品会保存到 3D 模型库并加入场景。")
+                  : t("此动作没有角色网格。请先在 3D 模型库添加带骨骼的角色。")}
+              </p>
+            )}
             <Section id="bind" title={t("绑定到角色")} {...sec("bind")}>
               <p className="section-note">{t("把当前动作应用到模型库中带骨骼的角色")}</p>
               <Prop label={t("目标角色")}>
@@ -409,6 +471,7 @@ export default function MotionInspector({
                   <Select
                     className="fill"
                     label={t("骨架标准")}
+                    disabled={bind.busy}
                     value={bind.draftStandard}
                     onChange={bind.setDraftStandard}
                     options={[
@@ -432,12 +495,32 @@ export default function MotionInspector({
                 </div>
                 {bind.expanded && (
                   <div className="mo-rig-list">
-                    {bind.rigMap.slots.map((slot) => (
-                      <Prop key={slot.canonical} label={tc(slot.label)}>
-                        <Select className="fill" label={tc(slot.label)} value={bind.draftMap[slot.canonical] ?? ""} onChange={(v) => bind.setDraftBone(slot.canonical, v)}
-                          options={[{ value: "", label: t("未映射") }, ...bind.rigMap!.targetBones.map((bn) => ({ value: bn, label: bn }))]} />
-                      </Prop>
-                    ))}
+                    {rigSlots.map(({ canonical, label }) => {
+                      const entries = bind.rigMap!.hierarchy;
+                      const draft = bind.draftMap[canonical];
+                      const issue = bind.rigMap!.mappingIssues[canonical];
+                      // A file's VRM mapping can disambiguate a legacy saved name.
+                      const ref = draft === undefined || (!issue && draft && draft === bind.rigMap!.savedMap[canonical])
+                        ? bind.rigMap!.effectiveMap[canonical] : draft;
+                      const selected = entries.find(row => typeof ref === "string" ? row.reference === ref
+                        : ref && ref.assetId === bind.rigMap!.modelId && row.node === ref.node);
+                      return <div key={canonical}>
+                        <Prop label={label}>
+                          <Select className="fill" label={label} disabled={bind.busy} value={selected ? String(selected.node) : ref ? "invalid" : ""}
+                            onChange={(v) => {
+                              if (!v) bind.setDraftBone(canonical, "");
+                              else {
+                                const row = entries.find(option => String(option.node) === v);
+                                if (row) bind.setDraftBone(canonical, row.reference);
+                              }
+                            }}
+                            options={[{ value: "", label: t("未映射") },
+                              ...(ref && !selected ? [{ value: "invalid", label: t("旧映射失效") }] : []),
+                              ...entries.map(row => ({ value: String(row.node), label: typeof row.reference === "string" ? row.name : `${row.name} (#${row.node})` }))]} />
+                        </Prop>
+                        {issue && <p className="section-note" role="alert">{issue}</p>}
+                      </div>;
+                    })}
                     <div className="mo-btn-row end">
                       <button type="button" className="btn btn-secondary" disabled={bind.busy} onClick={bind.onSaveMap}>
                         {t("保存映射并刷新预览")}
@@ -449,8 +532,12 @@ export default function MotionInspector({
             )}
           </div>
           <div className="plate-foot mo-insp-foot">
-            <button type="button" className="btn btn-secondary has-icon" disabled={!hasMotion || !bind.targetId || busy} onClick={bind.onRetarget}>
-              <Link2 className="i" />{t("保存到 3D 模型库")}
+            {bind.scene && (
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={bind.scene.cancel}>{t("取消")}</button>
+            )}
+            <button type="button" className="btn btn-secondary has-icon" disabled={!hasMotion || !bind.targetId || busy || bind.busy} onClick={bind.onRetarget}>
+              <Link2 className="i" />
+              {bind.scene ? (bind.scene.open ? t("绑定并打开场景") : t("绑定并加入场景")) : t("保存到 3D 模型库")}
             </button>
           </div>
         </>
@@ -458,9 +545,9 @@ export default function MotionInspector({
 
       {tab === "sequence" && (
         <>
-          <div className="scroll insp-scroll" role="tabpanel">
+          <div className="scroll insp-scroll mo-seq-panel" role="tabpanel">
             <Section id="sequence" title={t("动作拼接")} count={sequence.items.length ? formatNumber(sequence.items.length) : undefined} {...sec("sequence")}>
-              <p className="section-note">{t("按顺序串联多段动作，衔接处自动平滑过渡")}</p>
+              <p className="section-note">{t("过渡帧是两段变速后重叠的帧数，同时混合姿势和水平速度。填 0 可直接切换。")}</p>
               <Prop label={t("输出名称")}>
                 <label className="input fill">
                   <input type="text" aria-label={t("输出名称")} placeholder={t("组合动作名称")} value={sequence.name} onChange={(e) => sequence.setName(e.target.value)} />
@@ -472,7 +559,7 @@ export default function MotionInspector({
                   options={[{ value: "", label: t("＋ 添加动作…") }, ...sequence.motions.map((a) => ({ value: a.id, label: motionTitle(a.name) }))]} />
               </Prop>
               <div className="mo-seq">
-                {sequence.items.map((it, idx) => (
+                {joined.rows.map(({ item: it, source, names, selected, count, tooLong, overlap, missing, invalidSpeed, invalidBlend, overflow, error }, idx) => (
                   <div key={it.uid} className="mo-seq-item" onContextMenu={(e) => sequence.onItemMenu(e, idx)}>
                     <div className="row">
                       <span className="mo-seq-idx num">{idx + 1}</span>
@@ -490,30 +577,54 @@ export default function MotionInspector({
                       </span>
                     </div>
                     <div className="mo-seq-fields">
+                      {names && (names.length > 1 || missing) && (
+                        <Select className="fill" label={t("第 {n} 段的片段", { n: idx + 1 })} value={selected === undefined || missing ? "" : String(selected)}
+                          onChange={(value) => sequence.onPatch(it.uid, { clipIndex: value === "" ? undefined : Number(value) })}
+                          options={[{ value: "", label: t("选择片段") }, ...names.map((name, i) => ({ value: String(i), label: `${i + 1} · ${name}` }))]} />
+                      )}
                       <span className="mo-seq-field">
                         <span className="k">{t("速度")}</span>
-                        <NumField compact label={t("速度")} value={it.speed} min={0.4} max={2.5} step={0.1} digits={1} unit="×"
+                        <NumField compact label={t("速度")} value={it.speed} min={0} invalid={invalidSpeed || overflow} step={0.1} digits={6} trim unit="×"
                           onChange={(speed) => sequence.onPatch(it.uid, { speed })} />
                       </span>
-                      {idx > 0 && (
+                      {(idx > 0 || invalidBlend) && (
                         <span className="mo-seq-field">
                           <span className="k">{t("过渡帧")}</span>
-                          <NumField compact label={t("过渡帧")} value={it.blendFrames} min={0} max={24}
+                          <NumField compact label={t("过渡帧")} value={it.blendFrames} min={0} invalid={invalidBlend || tooLong}
                             onChange={(blendFrames) => sequence.onPatch(it.uid, { blendFrames })} />
                         </span>
                       )}
+                      {!source && <span className="section-note">{t("正在读取片段…")}</span>}
+                      {source && "error" in source && <span role="alert">{source.error} <button type="button" className="btn btn-quiet"
+                        onClick={() => joined.retry(it)}>{t("重试")}</button></span>}
+                      {error && <span role="alert">{error}</span>}
+                      {missing && <span role="alert">{t("源动作里没有此片段，请重新选择")}</span>}
+                      {invalidSpeed && <span role="alert">{t("速度须大于 0")}</span>}
+                      {invalidBlend && <span role="alert">{t("过渡帧数须为非负整数")}</span>}
+                      {overflow ? <span role="alert">{t("变速后的帧数超出可计算的范围，请提高速度")}</span>
+                        : tooLong && overlap !== null ? <span role="alert">{t("变速后最多重叠 {n} 帧", { n: overlap })}</span>
+                        : count !== undefined && <span className="section-note">{t("变速后 {n} 帧", { n: count })}</span>}
                     </div>
                   </div>
                 ))}
                 {sequence.items.length === 0 && (
-                  <p className="mo-lib-empty">{t("在动作卡片上点击「＋」，或使用上方菜单，添加至少 2 段动作即可拼接。")}</p>
+                  <p className="mo-lib-empty">{t("点击动作卡片上的「＋」或使用上方菜单。添加一段可提取片段或变速，添加多段可连续拼接。")}</p>
                 )}
               </div>
               <CheckRow checked={sequence.loop} onChange={sequence.setLoop}>{t("首尾无缝循环")}</CheckRow>
+              {sequence.loop && <Prop label={t("循环过渡")}>
+                <NumField compact label={t("循环过渡帧")} value={sequence.loopFrames} min={1} invalid={invalidLoop} onChange={sequence.setLoopFrames} />
+              </Prop>}
+              {joined.frames !== null && joined.frames > 0 && joined.fps !== undefined && (
+                badCount ? <p role="alert">{t("循环过渡帧数须为正整数")}</p>
+                  : invalidLoop ? <p role="alert">{t("首帧后只有 {n} 帧可用于循环过渡", { n: joined.frames - 1 })}</p>
+                  : <p className="section-note">{t("合计 {n} 帧，时长 {seconds} 秒", { n: joined.frames, seconds: formatFixed((joined.frames - 1) / joined.fps, 2) })}</p>
+              )}
             </Section>
           </div>
           <div className="plate-foot mo-insp-foot">
-            <button type="button" className="btn btn-secondary has-icon" disabled={sequence.items.length < 2 || busy} onClick={sequence.onRun}>
+            <button type="button" className="btn btn-secondary has-icon" disabled={!sequence.items.length || !joined.clips || invalidLoop || busy}
+              onClick={() => { if (joined.clips) sequence.onRun(joined.clips); }}>
               <Link2 className="i" />
               {sequence.items.length > 0 ? t("拼接生成（{n} 段）", { n: sequence.items.length }) : t("拼接生成")}
             </button>

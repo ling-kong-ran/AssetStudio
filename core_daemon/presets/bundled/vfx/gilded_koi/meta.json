@@ -1,0 +1,181 @@
+{
+  "slug": "gilded_koi",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "墨韵金鲤斩",
+      "description": "墨滴落下，金鳞锦鲤跃出层层墨浪，甩尾扫成一道飞白，余墨与金屑渐散。",
+      "tags": [
+        "水墨",
+        "锦鲤",
+        "斩击",
+        "金线",
+        "单次"
+      ]
+    },
+    "zh-TW": {
+      "name": "墨韻金鯉斬",
+      "description": "墨滴落下，金鱗錦鯉躍出層層墨浪，甩尾掃成一道飛白，餘墨與金屑漸散。",
+      "tags": [
+        "水墨",
+        "錦鯉",
+        "斬擊",
+        "金線",
+        "單次"
+      ]
+    },
+    "en": {
+      "name": "Gilded Koi",
+      "description": "A gold-scaled koi leaps from waves of ink. Its tail sweeps into a dry brushstroke that breaks into flecks of ink and gold.",
+      "tags": [
+        "ink",
+        "koi",
+        "slash",
+        "gold",
+        "one shot"
+      ]
+    },
+    "ja": {
+      "name": "墨波の金鯉斬",
+      "description": "一滴の墨から波が立ち、金の鱗を持つ鯉が跳ねる。尾がかすれた筆の一閃に変わり、墨と金粉が舞い散る。",
+      "tags": [
+        "水墨",
+        "錦鯉",
+        "斬撃",
+        "金線",
+        "単発"
+      ]
+    },
+    "ko": {
+      "name": "먹빛 금잉어 베기",
+      "description": "먹물 한 방울에서 일어난 파도 위로 금빛 잉어가 솟아오릅니다. 꼬리가 거친 붓 자국을 남기고 먹과 금가루가 흩어집니다.",
+      "tags": [
+        "수묵",
+        "잉어",
+        "베기",
+        "금빛",
+        "단발"
+      ]
+    },
+    "de": {
+      "name": "Goldkoi",
+      "description": "Ein goldener Koi springt aus Tintenwellen. Sein Schwanz zieht einen trockenen Pinselstrich, der in Gold und Tinte zerfällt.",
+      "tags": [
+        "Tusche",
+        "Koi",
+        "Hieb",
+        "Gold",
+        "einmalig"
+      ]
+    },
+    "fr": {
+      "name": "Carpe dorée",
+      "description": "Une carpe koï jaillit des vagues d’encre. Sa queue dessine un trait de pinceau sec qui se disperse en éclats d’encre et d’or.",
+      "tags": [
+        "encre",
+        "koï",
+        "entaille",
+        "or",
+        "unique"
+      ]
+    },
+    "es": {
+      "name": "Carpa dorada",
+      "description": "Una carpa koi dorada salta entre olas de tinta. Su cola traza una pincelada seca que se deshace en motas de tinta y oro.",
+      "tags": [
+        "tinta",
+        "koi",
+        "corte",
+        "oro",
+        "único"
+      ]
+    },
+    "pt-BR": {
+      "name": "Carpa dourada",
+      "description": "Uma carpa koi dourada salta de ondas de tinta. Sua cauda deixa uma pincelada seca que se desfaz em pontos de tinta e ouro.",
+      "tags": [
+        "tinta",
+        "koi",
+        "corte",
+        "ouro",
+        "único"
+      ]
+    },
+    "ru": {
+      "name": "Золотой карп",
+      "description": "Из волн туши выпрыгивает золотой карп. Взмах хвоста превращается в сухой мазок кисти и рассыпается каплями туши и золотом.",
+      "tags": [
+        "тушь",
+        "карп",
+        "удар",
+        "золото",
+        "однократно"
+      ]
+    },
+    "it": {
+      "name": "Carpa dorata",
+      "description": "Una carpa koi dorata balza tra onde di inchiostro. La coda lascia una pennellata secca che si disperde in gocce d’inchiostro e oro.",
+      "tags": [
+        "inchiostro",
+        "koi",
+        "fendente",
+        "oro",
+        "singolo"
+      ]
+    },
+    "tr": {
+      "name": "Altın koi",
+      "description": "Altın pullu bir koi mürekkep dalgalarından sıçrar. Kuyruğunun bıraktığı kuru fırça izi mürekkep ve altın zerrelerine dağılır.",
+      "tags": [
+        "mürekkep",
+        "koi",
+        "darbe",
+        "altın",
+        "tek sefer"
+      ]
+    },
+    "pl": {
+      "name": "Złoty karp",
+      "description": "Złoty karp koi wyskakuje z fal tuszu. Zamach ogona zostawia ślad suchego pędzla, który rozpada się na krople tuszu i złoty pył.",
+      "tags": [
+        "tusz",
+        "koi",
+        "cięcie",
+        "złoto",
+        "jednorazowy"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "水墨",
+      "锦鲤",
+      "斩击",
+      "金线",
+      "单次"
+    ],
+    "color": "#E8B959",
+    "phases": [
+      {
+        "id": "main",
+        "frames": 90,
+        "loop": false
+      }
+    ],
+    "markers": [
+      "aftermath",
+      "impact",
+      "koi_leap",
+      "koi_outline",
+      "slash_hit"
+    ],
+    "points": [],
+    "bodies": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

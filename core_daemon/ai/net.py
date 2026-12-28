@@ -10,7 +10,7 @@ import json
 import re
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import copy_context
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Mapping, Sequence, TypeVar
@@ -20,6 +20,7 @@ import httpx
 from .. import const
 from ..i18n import tr
 from ..store import PASSING_ANSWERS, Passing, Problem
+from ..workflow import procs
 
 T = TypeVar("T")
 LOOKS_S = 0.2  # how often a wait looks whether the work is still wanted
@@ -94,6 +95,7 @@ class Reply:
         return (Passing if self.passes else Problem)(status, text, code=code)
 
 
+@procs.span("channel")
 def send(
     ctx: Any,
     method: str,
@@ -143,7 +145,8 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
     failed: Passing | None = None
     for pause in (*(SHORT_PAUSES if ends else PAUSES), None):
         try:
-            return ask(left)
+            with procs.span("retry") if failed else nullcontext():
+                return ask(left)
         except TimeUp:
             if ends and failed:
                 failed.waited = True
@@ -157,7 +160,8 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
                 exc.waited = True
                 raise
             ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=exc.reason, seconds=int(pause)))
-            wait(ctx, pause)
+            with procs.span("backoff"):
+                wait(ctx, pause)
         if ends and (left := ends - time.monotonic()) <= 0:
             failed.waited = True
             raise failed

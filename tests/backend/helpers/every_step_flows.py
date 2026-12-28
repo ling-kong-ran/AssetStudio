@@ -72,8 +72,6 @@ def _in_a_workshop(world: World) -> None:
     def agent(session: Session) -> str:
         if session.scope == "motion":
             _breath(world, "made")
-        elif session.scope == "model_3d":
-            _chest(world, "made")
         else:
             asyncio.run(mcp_compact.run_command(world.store, {"type": "item.update", "id": "a", "patch": {"x": 1}, "target": session.scope}))
         return "done"
@@ -84,11 +82,44 @@ def _in_a_workshop(world: World) -> None:
     world.open = window.made_outside
 
 
+def _change_model(world: World) -> None:
+    """Retain one part using its original views and request a drawing of the replacement."""
+    world.channels()
+    world.draw = _drawn
+    world.page = _on_stage
+
+    def agent(session: Session) -> Any:
+        told = session.told
+        if "Choose the drawing method for the next attempt" in told:
+            return {"drawingMethod": "picture"}
+        if "Plan the requested model edit" in told:
+            assert all((session.dir / f"original_{i}.png").is_file() for i in range(6))
+            return {"goals": {
+                "case": {"source": "original_0", "description": "retain the body", "draw": False, "details": []},
+                "cover": {"source": "original_1", "description": "plain rectangular lid", "draw": True,
+                          "details": ["flat top"], "sizeYUp": [.6, .06, .4], "drawingMethod": "picture"}},
+                "remove": [f"original_{i}" for i in range(2, 6)]}
+        if "Check a drawn four-view sheet" in told:
+            return _sheet_review()
+        if "Associate the verified goals with the resulting GLB" in told:
+            assert all((session.dir / f"candidate_{i}.png").is_file() for i in range(2))
+            return {"pairs": {"case": "candidate_0", "cover": "candidate_1"}, "missing": [], "extra": []}
+        if "Review one component independently" in told:
+            assert (session.dir / "comparison.png").is_file()
+            return _view_review()
+        assert session.scope == "model_3d", told[:270]
+        _chest(world, "made")
+        return "done"
+
+    world.agent = agent
+
+
 AGENTS = [
     Flow("an agent makes a motion", "motion.standard", "new", lambda w: {"prompt": "stand"}, _in_a_workshop),
     Flow("an agent changes a motion", "motion.standard", "change", lambda w: {"prompt": "slower", "context": {"assetId": _breath(w, "old")}}, _in_a_workshop),
     Flow("an agent changes a model", "model_3d.standard", "change",
-         lambda w: {"prompt": "thicker", "context": {"assetId": _chest(w, "old", extra=True)}}, _in_a_workshop),
+         lambda w: {"prompt": "Keep the body, fit a plain rectangular lid and remove the four accessories.",
+                    "context": {"assetId": _chest(w, "old", extra=True)}}, _change_model),
     Flow("an agent changes an effect", "vfx.standard", "change", lambda w: {"prompt": "larger", "context": {"itemId": "a"}}, _in_a_workshop),
     Flow("an agent works in the scene", "scene.standard", "new", lambda w: {"prompt": "a square"}, _in_a_workshop),
 ]
@@ -135,6 +166,24 @@ def _motions(world: World) -> None:
     lean = [{"t": 0, "turn": [8, 0, 0]}, {"t": 0.3, "turn": [8, 0, 0]}]
     world.model = _shown(_designs({"category": "combat", "design": motion_designs.from_clip("casual_idle_breath", 0.3, chest=lean)},
                                   motion_designs.from_clip("casual_idle_breath", 0.3)))
+
+
+def _sectioned_motions(world: World) -> None:
+    """Two independent intervals and one waiting for the first interval's keys."""
+    world.channels()
+    jobs = [{"id": name, "from": start, "to": end, "goal": name, "needs": needs}
+            for name, start, end, needs in (("lean", 0, .1, []), ("hold", .1, .2, []), ("return", .2, .3, ["lean"]))]
+
+    def model(question: str) -> Any:
+        task = _task(question)
+        if "section" in task:
+            job = task["section"]
+            assert set(task.get("dependencies", {})) == set(job["needs"])
+            t = (job["from"] + job["to"]) / 2
+            return {"keys": {"chest": [{"t": t, "turn": [8 - 20 * t, 0, 0]}]}}
+        return {"title": "Made", "category": "combat", "design": motion_designs.from_clip("casual_idle_breath", .3), "sections": jobs}
+
+    world.model = _shown(model)
 
 
 def _laid_out(page: FakePage, code: str, argument: Any) -> Any:
@@ -227,8 +276,8 @@ def _effect_of_parts(world: World) -> None:
     def model(question: str) -> dict[str, Any]:
         part = _task(question).get("componentContract")
         if part is None:
-            return {"title": "Made", "category": schema.CATEGORIES[0], "design": shared, "outputs": [{"id": "alone", "components": ["left"]}],
-                    "components": [{"id": name, "goal": name, "layers": [name], "after": [], "locked": False} for name in ("left", "right")]}
+            return {"assembly": {"title": "Made", "category": schema.CATEGORIES[0], "design": shared, "outputs": [{"id": "alone", "components": ["left"]}],
+                    "components": [{"id": name, "references": [], "goal": name, "layers": [name], "after": [], "locked": False} for name in ("left", "right")]}}
         name = part["id"]
         own = {**layer, "id": name, "name": name, "phase": phase, "look": {**layer["look"], "mask": {**layer["look"]["mask"], "texture": f"sign_{name}"}}}
         return {**whole, "title": name, "graph": {"version": schema.VERSION, "design": shared, "layers": [own], "textures": {f"sign_{name}": {"prompt": f"a crack on the {name}"}}}}
@@ -245,6 +294,19 @@ def _placed_effects(world: World) -> None:
 
 def _on_stage(page: FakePage, code: str, argument: Any) -> Any:
     """The page of the effects and scenes: a square where something is to be seen."""
+    if "ModelPage.open(i)" in code:
+        page.size = {"width": argument["size"], "height": argument["size"]}
+        page.surfaces = [row["index"] for row in argument.get("locator", [])]
+    if "view.materials" in code:
+        return [{"opacity": 1}]
+    if "view.draw(i)" in code:
+        image = picture("model", (page.size["width"], page.size["height"]), (255, 255, 255))
+        data = "data:image/png;base64," + base64.b64encode(image).decode()
+        result = {"color": data, "solid": data, "transmission": None}
+        if page.surfaces:
+            ids = np.resize(np.asarray(page.surfaces, dtype="<u4"), (page.size["height"], page.size["width"]))
+            result["locator"] = "data:application/octet-stream;base64," + base64.b64encode(ids.tobytes()).decode()
+        return result
     if "capture(i)" in code:
         size = (argument["width"], argument["height"])
         if argument["frame"] < 0 or argument["counting"]:
@@ -264,9 +326,12 @@ DESIGNS = [
         "prompt": "a bell", "name": "Bell", "category": "sfx", "design": sound_designs.one({"type": "tone", "pitch": 500}, seconds=0.3)}, _sounds),
     Flow("a new motion", "motion.standard", "new", lambda w: {"prompt": "lean"}, _motions),
     Flow("a changed motion", "motion.standard", "change", lambda w: {"prompt": "deeper", "context": {"assetId": _breath(w, "old")}}, _motions),
+    Flow("a new sectioned motion", "motion.standard", "new", lambda w: {"prompt": "lean in stages"}, _sectioned_motions),
+    Flow("a changed sectioned motion", "motion.standard", "change", lambda w: {"prompt": "deeper in stages", "context": {"assetId": _breath(w, "old")}},
+         _sectioned_motions),
     Flow("a new effect", "vfx.standard", "new", lambda w: {"prompt": "a shield"}, _effects),
     Flow("an effect after a video", "vfx.standard", "new", lambda w: {"prompt": "a shield", "attachments": clip(w.store, 6)}, _effects_after_a_film),
-    Flow("an effect of two parts", "vfx.standard", "new", lambda w: {"prompt": "a shield", "assembly": "plan"}, _effect_of_parts),
+    Flow("an effect of two parts", "vfx.standard", "new", lambda w: {"prompt": "a shield"}, _effect_of_parts),
     Flow("a changed effect", "vfx.standard", "change", lambda w: {"prompt": "larger", "context": {"itemId": "a"}}, _placed_effects),
     Flow("an effect that is handed over", "vfx.standard", "deliver", lambda w: {
         "prompt": "a shield", "name": "Shield", "category": schema.CATEGORIES[0], "graph": _shield(), "engines": ["godot"]}, _effects),
@@ -300,7 +365,7 @@ def _plan() -> dict[str, Any]:
     """A box with a lid on it."""
     return {"title": "Chest", "visibleKinds": len(PARTS), "targetLength": 1.0, "notes": "", "assetType": "rigid_assembly", "parts": [
         {"id": name, "label": name.title(), "assembly": "main", "description": f"the {name} of a chest", "details": ["a plain front"],
-         "material": "painted metal", "formType": "hard_surface", "backend": None, "embedIn": [], "thin": False, "inferred": [], "joint": None, "primitive": None,
+         "material": "painted metal", "formType": "hard_surface", "drawingMethod": "picture", "backend": None, "embedIn": [], "thin": False, "inferred": [], "joint": None, "primitive": None,
          "cropBox": _inside(size, centre, (2, 3, 7, 6) if name == "lid" else (1, 3, 7, 5)),
          "placements": [{"id": f"{name}_1", "centerYUp": centre, "sizeYUp": size, "rotationYDeg": 0, "mirrorX": False,
                          "imageBox": [*_seen(size, centre).min(axis=0).tolist(), *_seen(size, centre).max(axis=0).tolist()]}]}
@@ -312,7 +377,7 @@ def _modules() -> dict[str, Any]:
     return {"title": "Chest", "targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal", "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}]}, "modules": {
         f"{part['id']}_group": {"title": part["label"], "members": [[
             part["id"], part["label"], part["description"], part["details"], "skin",
-            [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]], {"formType": "hard_surface"}]]}
+            [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]], {"formType": "hard_surface", "drawingMethod": "picture"}]]}
         for part in _plan()["parts"]}}
 
 
@@ -350,33 +415,50 @@ def _from_a_picture(world: World) -> dict[str, Any]:
     return {"conceptPath": str(concept), "name": "Chest"}
 
 
-def _from_nothing(world: World) -> None:
+def _sheet_review() -> dict[str, Any]:
+    good = {"status": "yes", "note": "single component"}
+    return {"copies": dict(iso=1, top=1, front=1, right=1), "direction": good, "isolated": good,
+            "cameras": {k: {"status": "yes", "note": f"observed {k} projection"} for k in ("iso", "top", "front", "right")},
+            "details": [{"id": 1, "status": "yes", "note": "plain face in front"}]}
+
+
+def _view_review() -> dict[str, Any]:
+    return {"views": {k: {"status": "match", "note": "geometry verified"} for k in ("iso", "top", "front", "right")}}
+
+
+def _from_nothing(world: World, *, modules: bool = False) -> None:
     world.channels()
+    world.page = _on_stage
     world.draw = _drawn
     _website(world, PARTS["lid"][0])
     site = world.agent
-    good = {"status": "yes", "note": ""}
 
     def agent(session: Session) -> Any:
         told = session.told
         if session.scope == "website":
             return site(session)
+        if "Choose the drawing method for the next attempt" in told:
+            return {"drawingMethod": "picture"}
         if "Build the 3D part" in told:
+            from _workflow_model3d_helpers import select_trial
+
             given = _read(session, "contract.json")["bounds"]
-            write_glb_parts(session.dir / "output.glb", [box_part("body", given["sizeYUp"], material=0)], materials=[{"name": "grey"}])
-            (session.dir / "build.py").write_text("# a box", encoding="utf-8")
+            mesh = write_glb_parts(session.dir / "trial.glb", [box_part("body", given["sizeYUp"], material=0)], materials=[{"name": "grey"}])
+            select_trial(world.store, session.dir, mesh, "# a box")
             return "built"
         for start, answer in reversed({
             WATCHED: lambda: dict(ACCEPTED),
             "You plan how a 3D model is built": lambda: _plan(),
             "Correct the placements that are wrong": lambda: {"changes": []},
             "Here is a concept image": lambda: {"missing": []},
-            "Check a drawn four-view sheet": lambda: {"copies": dict(iso=1, top=1, front=1, right=1), "direction": good, "isolated": good,
-                                                      "details": [{"detail": "a plain front", **good}]},
+            "Check a drawn four-view sheet": _sheet_review,
+            "Review one component independently": _view_review,
             "Author the PBR material recipe": lambda: {"groups": [{
                 "indices": list(range(len(_parts(session)))), "layers": build_fixture_part("metal_painted", color_overrides=["#5a5a64"] * 3)["layers"], "tags": []}]},
-            "Review the 3D part": lambda: {"score": 9, "issues": [], "checklist": [
-                {"id": row["id"], "present": "yes", "note": ""} for row in _read(session, "checklist.json")["items"]]},
+            "Review the 3D part": lambda: {"score": 9, "issues": [], **_view_review(),
+                "checklist": [
+                {"id": row["id"], "present": "yes", "note": "verified", "view": "front"}
+                for row in _read(session, "checklist.json")["items"]]},
             "Decide how many triangles": lambda: {"category": "small_prop", "reason": "x", "parts": {name: 300 for name in PARTS}},
             "You review a finished 3D model": lambda: {"parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
             "Feature checks per prototype": lambda: {
@@ -384,7 +466,7 @@ def _from_nothing(world: World) -> None:
                           for name, count in re.findall(r'"(\w+)":\{"view":[^,]*,"flagCount":(\d+)', told)},
                 "score": 9.5, "missing": [], "issues": [], "grades": dict.fromkeys(("silhouette", "spatial", "geometry", "materials", "lighting"), 9.5)},
             "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
-            "The visible contour [x,y] of the asset": lambda: _modules(),
+            "You are the lead 3D modeller.": lambda: _modules() if modules else {"freeform": True},
             '{"module":': lambda: {"members": {
                 name: [["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3}]] for name in PARTS if f'"{name}_group","required"' in told}},
         }.items()):
@@ -445,8 +527,24 @@ def _figure_in_blender(world: World) -> None:
     world.blender = blender
 
 
+def _website_model(folder: Path, data: bytes) -> bytes:
+    """Verify this simulator's unique download receipt, then compare the entire model without that serial."""
+    from core_daemon import glb_file
+
+    doc, payload, extra = glb_file.read(data)
+    if "number" not in doc.get("extras", {}):
+        return data
+    number = doc["extras"]["number"]
+    assert type(number) is int
+    original, _, _ = glb_file.read(folder / f"website-{number}.glb")
+    assert original["extras"] == {"number": number}
+    del doc["extras"]["number"]
+    return glb_file.dump(doc, payload, extra)
+
+
 def _website(world: World, size: tuple[float, ...] = (1, 1, 1)) -> None:
     world.model = lambda question: {"signedIn": True}
+    world.website_model = lambda data: _website_model(world.folder, data)
 
     def agent(session: Session) -> Any:
         number = len(list(world.folder.glob("website-*.glb")))  # another model every time, as from the real ones
@@ -470,7 +568,8 @@ def _finished_model(world: World) -> dict[str, Any]:
 REST = [
     Flow("a model from a sentence", "model_3d.standard", "new", lambda w: {"prompt": "a chest", "assetType": "rigid_assembly", "name": "Chest"},
          _from_nothing, stops={"blueprint": True}, decide=_lid_from_a_website, needs_blender=True),
-    Flow("a model in modules", "model_3d.standard", "new", _from_a_picture, _from_nothing, needs_blender=True),
+    Flow("a model in modules", "model_3d.standard", "new", _from_a_picture,
+         lambda w: _from_nothing(w, modules=True), needs_blender=True),
     Flow("a finished model for a game", "model_3d.standard", "deliver", _finished_model, _from_nothing, needs_blender=True),
     Flow("a scene that is changed once", "scene.standard", "deliver", _scene, _scenes, stops={"review": True}, decide=_once_more),
     Flow("a clip on a figure", "motion.standard", "deliver", _clip_on_a_figure, _figure_in_blender, needs_blender=True),

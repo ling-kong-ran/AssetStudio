@@ -24,12 +24,39 @@ from PIL import Image
 from .. import ai, designing
 from ..const import const
 from ..i18n import current_locale, tr
+from ..input_checks import InputError, validate_finite_int, validate_prompt
 from ..store import Problem
 from . import gates, inputs
+from .types import ResumeDecision
 
 VIDEO = "video/mp4"
 AUDIO = "audio/wav"
 PICTURE = "image/png"
+
+
+def frame_notes(decision: ResumeDecision, count: int | None, targets: dict[str, str] | None = None, *,
+                optional_target: bool = False) -> list[dict[str, Any]]:
+    """The viewer's notes on the clip in the question. No playable clip means count is None.
+    A note can concern the whole frame only when the workshop accepts that. Never infer a target."""
+    values = decision.get("formValues") or {}
+    if "frameNotes" not in values:
+        return []
+    rows = values["frameNotes"]
+    if decision["action"] != "revise" or count is None or not isinstance(rows, list):
+        raise Problem(422, tr("视频批注只用于修改本次审片的结果"), code="WORKFLOW_BAD_INPUT")
+    notes = []
+    for i, row in enumerate(rows):
+        targeted = targets is not None and (not optional_target or isinstance(row, dict) and "target" in row)
+        if targeted and (not isinstance(row, dict) or not isinstance(row.get("target"), str) or row["target"] not in targets):
+            raise Problem(422, tr("第 {n} 条批注需要选择本次审片中的修改对象", n=i + 1), code="WORKFLOW_BAD_INPUT")
+        if not isinstance(row, dict) or set(row) != ({"frame", "note", "target"} if targeted else {"frame", "note"}):
+            raise Problem(422, tr("第 {n} 条批注需要帧号和修改意见", n=i + 1), code="WORKFLOW_BAD_INPUT")
+        try:
+            f = validate_finite_int(row["frame"], 0, count - 1, f"frameNotes[{i}].frame")
+            notes.append({**row, "frame": f, "note": validate_prompt(row["note"])})
+        except InputError as exc:
+            raise Problem(422, f"frameNotes[{i}] · {exc.user_message}", code="WORKFLOW_BAD_INPUT") from exc
+    return notes
 
 
 def _checked(raw: dict, seconds: float) -> dict:
@@ -62,26 +89,44 @@ class Review:
     slower: int = 1  # how many times slower a film plays than the work it shows
     glances: bool = False  # the film is looked at as pictures: its moments, `slower` for each second of the work
 
-    def movie(self, path: Path, pictures: Iterable[Image.Image], count: int, fps: int) -> Path:
-        """Stream the complete timeline to the encoder. Never submit a partial file as a whole clip."""
+    def movie(self, path: Path | None, pictures: Iterable[Image.Image], count: int, fps: int, *, screen: Path | None = None) -> Path:
+        """Encode one stream of frames. The optional VP8/WebM for the browser runs at work speed even
+        when the model gets slow motion or no film. Verify each file before offering it for review."""
         import cv2
 
-        writer, written, plays = None, 0, fps / self.slower
+        if path is None and screen is None:
+            raise ValueError("A review movie needs a recording path or a screen path")
+        targets = [] if path is None or self.skipped and screen is not None else [(path, "mp4v", fps / self.slower)]
+        if screen is not None:
+            targets.append((screen, "VP80", fps))
+        writers, written = [], 0
         try:
             for picture in pictures:
                 self.ctx.check_cancelled()
-                if writer is None:
+                if not writers:
                     size = picture.size
-                    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), plays, size)
-                    if not writer.isOpened():
-                        raise Problem(500, tr("无法启动 MP4 编码器，未生成送审视频"), code="REVIEW_VIDEO")
+                    for target, codec, plays in targets:
+                        writer = cv2.VideoWriter(str(target), cv2.VideoWriter_fourcc(*codec), plays, size)
+                        writers.append(writer)
+                        if not writer.isOpened():
+                            message = tr("无法启动 WebM 编码器，未生成审片视频") if target == screen else tr("无法启动 MP4 编码器，未生成送审视频")
+                            raise Problem(500, message, code="REVIEW_VIDEO")
                 if picture.size != size:
                     raise Problem(500, tr("送审视频的画面尺寸不一致"), code="REVIEW_VIDEO")
-                writer.write(cv2.cvtColor(np.asarray(picture.convert("RGB")), cv2.COLOR_RGB2BGR))
+                pixels = cv2.cvtColor(np.asarray(picture.convert("RGB")), cv2.COLOR_RGB2BGR)
+                for writer in writers:
+                    writer.write(pixels)
                 written += 1
         finally:
-            if writer is not None:
+            for writer in writers:
                 writer.release()
+        for target, _, plays in targets:
+            self._verify(target, count, written, plays)
+        return targets[0][0]
+
+    def _verify(self, path: Path, count: int, written: int, plays: float) -> None:
+        import cv2
+
         video = cv2.VideoCapture(str(path))
         try:
             decoded = 0
@@ -94,7 +139,6 @@ class Review:
                                       count=count, written=written, decoded=decoded), code="REVIEW_VIDEO")
         finally:
             video.release()
-        return path
 
     def _moments(self, path: Path, count: int, rate: int) -> list[designing.Picture]:
         """What somebody who watches the film gets to see of it, and its last picture."""
@@ -231,6 +275,21 @@ def goal(state: dict, change: str, automatic: bool) -> str:
     if automatic or not change or change == original:
         return original
     return f"{original}\nRevision requested: {change}"
+
+
+def assessment(shown: dict) -> dict:
+    """The public fields shared by a review gate and the archive. Never include local media paths."""
+    review = shown.get("mediaReview") or {}
+    return {key: review[key] for key in ("decision", "start", "end", "note", "correction") if key in review}
+
+
+def screening(shown: dict, data: dict, subject: str, *, items=(), comparison: str = "") -> dict:
+    """Public evidence for the read-only viewer, including when no human question was asked."""
+    return {
+        "subject": subject, "items": list(items), "comparison": comparison,
+        "assessment": assessment(shown),
+        "data": {key: data[key] for key in ("clip", "previousClip", "frames", "frameNotes", "frameTargets") if key in data},
+    }
 
 
 def summary(text: str, *records: dict) -> str:

@@ -26,14 +26,22 @@ def slopes(times, values, eases):
         if ease == "linear":
             into[i], out[i] = 0 if before is None else before, 0 if after is None else after
         elif ease == "hit":
-            into[i] = 0 if before is None else 3 * before
+            # Constant acceleration from the preceding key, then an immediate stop. The mean
+            # velocity must be the secant. Ending at three times the mean first brakes whenever
+            # the preceding velocity is nonzero.
+            if before is not None:
+                into[i] = 2 * before - out[i - 1]
         elif ease == "smooth" and before is not None and after is not None:
             # The weighted harmonic mean (Fritsch and Butland): never swings past a key, zero where the direction turns.
             left, right = step[i - 1], step[i]
             a, b = 2 * right + left, right + 2 * left
             same = before * after > 0
             safe = np.where(same, before * after, 1)
-            into[i] = out[i] = np.where(same, (a + b) * safe / np.where(same, a * after + b * before, 1), 0)
+            speed = np.where(same, (a + b) * safe / np.where(same, a * after + b * before, 1), 0)
+            if eases[i + 1] == "hit":
+                # A start faster than the mean would require decelerating into the hit.
+                speed = np.sign(after) * np.minimum(np.abs(speed), np.abs(after))
+            into[i] = out[i] = speed
     return into, out
 
 
@@ -65,9 +73,11 @@ def rise(u):
     return u * u * (3 - 2 * u)
 
 
-def soften(values, frames=1.0):
-    """Takes the corners off a series; the ends stay."""
+def soften(values, frames=1.0, *, envelope=False):
+    """Blur the series, or take its upper envelope when each value is a required clearance."""
     reach = int(np.ceil(3 * frames))
     kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / frames) ** 2)
     padded = np.pad(np.asarray(values, float), reach, mode="edge")
+    if envelope:
+        return np.max(np.lib.stride_tricks.sliding_window_view(padded, len(kernel)) * kernel, axis=1)
     return np.convolve(padded, kernel / kernel.sum(), mode="valid")

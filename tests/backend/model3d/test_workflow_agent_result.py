@@ -129,6 +129,12 @@ def test_recovery_restores_corresponding_script_for_chosen_glb(store, step, tmp_
     build_session.last_build(store, step)
     assert (step / "build.py").read_bytes() == b"first"
     assert (step / "output.glb").read_bytes() == store.asset_path(first).read_bytes()
+    part = {"scriptPath": str(step / "build.py")}
+    assert build_session.script_digest(part) == agent_files.workflow_build_receipt(step, first)[1]
+    (step / "build.py").write_bytes(b"second")
+    with pytest.raises(Problem, match="checksum mismatch"):
+        build_session.script_digest(part)
+    assert (step / "build.py").read_bytes() == b"second"  # verification never changes the earlier session
 
 
 def test_a_chosen_model_that_was_not_built_here_is_an_error_and_not_the_last_build(store, step, tmp_path):

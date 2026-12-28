@@ -24,7 +24,7 @@ def test_independent_line_camera_handles_clutter():
     assert estimate["heldOut"] > 0.7
     for capacity, most in ((6, 20), (48, 5), (2, 1)):
         asked = module_plan.lead_request(capacity, most, estimate)
-        assert f"{capacity} workers work at the same time" in asked and f"at most {most} members" in asked
+        assert f"Up to {capacity} workers can work at once" in asked and f"at most {most} members" in asked
 
 
 def test_sparse_or_parallel_edges_cannot_set_camera():

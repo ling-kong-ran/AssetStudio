@@ -10,14 +10,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from .. import input_checks, vfx_textures
 from ..formats import HEX, plain
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem
-from . import gas, schema
+from . import gas, images, meshes, schema
 from .compile import compile_design
 
 router = APIRouter()
@@ -26,6 +26,15 @@ router = APIRouter()
 class DesignBody(RequestBody):
     graph: dict[str, Any]
     color: str | None = None
+
+
+class CheckBody(DesignBody):
+    # A portability check must still fail without the original files. Only editing resolves new ids.
+    attachMeshes: bool = False
+
+
+class PatternBody(DesignBody):
+    patterns: list[dict[str, Any]]
 
 
 class PictureBody(RequestBody):
@@ -53,10 +62,12 @@ class TextureBody(RequestBody):
     layers: list[dict[str, Any]] = Field(default_factory=list)
     attachments: list[dict[str, Any]] | None = None
     soFar: str | None = None
+    rgba: StrictBool = False
 
 
 class TextureImportBody(RequestBody):
     prompt: str
+    rgba: StrictBool = False
     imagePath: str | None = None
     imageBase64: str | None = None
 
@@ -72,6 +83,14 @@ class SendBody(PackageBody):
 
 def refusal(exc: schema.SpecError) -> Problem:
     return Problem(422, tr("特效方案不符合格式：{problem}", problem=str(exc)), code="VFX_FORMAT")
+
+
+def with_assets(store, graph):
+    """Freeze models and textures selected by id before a design enters an editor or a workflow."""
+    try:
+        return meshes.attached(store, vfx_textures.with_pictures(store, graph))
+    except schema.SpecError as exc:
+        raise refusal(exc) from exc
 
 
 def checked(graph: Any) -> dict[str, Any]:
@@ -104,24 +123,61 @@ def report(graph: Any, found: list[schema.SpecError] | None = None) -> dict[str,
     return {"ok": not found, "problems": [{"path": p.path, "message": p.message} for p in found], "notes": notes}
 
 
+def _compiled(body: DesignBody):
+    if body.color is not None and not HEX.fullmatch(body.color):
+        raise Problem(422, tr("特效颜色需要六位 RGB（#RRGGBB）"))
+    return compile_design(body.graph, color=body.color)
+
+
 @router.post("/production/vfx/compile")
 async def compile_effect(body: DesignBody):
     """The tables every player replays, as one binary file."""
-    if body.color is not None and not HEX.fullmatch(body.color):
-        raise Problem(422, tr("特效颜色需要六位 RGB（#RRGGBB）"))
-
     def run():
         try:
-            return compile_design(body.graph, color=body.color).pack()
+            return _compiled(body).pack()
         except schema.SpecError as exc:
             raise refusal(exc) from exc
 
     return Response(await run_in_threadpool(run), media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
 
+@router.post("/production/vfx/patterns")
+async def pattern_views(body: PatternBody):
+    """The same baked channels that a designer can inspect during prototyping."""
+    def run():
+        try:
+            compiled = _compiled(body)
+            return [{"url": vfx_textures.data_url(png), **facts,
+                     "paths": [{**detail, "url": vfx_textures.data_url(view)} for detail, view in paths]}
+                    for facts, png, paths in images.patterns(compiled, body.patterns, graph=body.graph)]
+        except schema.SpecError as exc:
+            raise refusal(exc) from exc
+
+    return await run_in_threadpool(run)
+
+
 @router.post("/production/vfx/check")
-async def check_effect(body: DesignBody) -> dict[str, Any]:
-    return await run_in_threadpool(report, body.graph)
+async def check_effect(body: CheckBody, request: Request) -> dict[str, Any]:
+    if not body.attachMeshes:
+        return await run_in_threadpool(report, body.graph)
+
+    def edit():
+        graph = body.graph
+        try:
+            frozen = meshes.attached(request.app.state.store, graph)
+        except schema.SpecError as exc:
+            return report(graph, [exc])
+        result = report(frozen)
+        if result["ok"]:
+            # Do not send the same buffers back on each edit. Undo holds the old graph.
+            target = dict(frozen)
+            meshes.include(frozen, target)
+            kept, owned = target.get("meshes", {}), graph.get("meshes", {})
+            result.update(addedMeshes={k: v for k, v in kept.items() if k not in owned or owned[k] != v},
+                          removedMeshes=[k for k in owned if k not in kept])
+        return result
+
+    return await run_in_threadpool(edit)
 
 
 @router.get("/production/vfx/format")
@@ -215,7 +271,7 @@ async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     """A new design from words and pictures, or a change of the one given, and the textures of it that are still to be drawn."""
     from .design import missing_textures, unsimulated
 
-    previous = checked(body.graph) if body.graph is not None else None
+    previous = checked(await run_in_threadpool(with_assets, request.app.state.store, body.graph)) if body.graph is not None else None
     rows, unseen = [p.model_dump() for p in body.pictures], []
     if previous is not None:
         now, unseen = await run_in_threadpool(looks_now, previous, rows)
@@ -276,14 +332,14 @@ async def generate_texture(body: TextureBody, request: Request) -> dict[str, Any
     so_far = None if body.soFar is None else vfx_textures.decode_image_base64(body.soFar)
     grid, on = vfx_textures.asked_of(body.layers, body.name) if body.layers else ([1, 1], [vfx_textures.CARD])
     texture = await run_in_threadpool(vfx_textures.generate_vfx_texture, request.app.state.store, prompt=body.prompt, grid=grid, on=on,
-                                      attachments=body.attachments, so_far=so_far)
+                                      attachments=body.attachments, so_far=so_far, rgba=body.rgba)
     return {k: v for k, v in texture.items() if k != "path"}
 
 
 @router.post("/vfx/textures/import")
 async def import_texture(body: TextureImportBody, request: Request) -> dict[str, Any]:
     texture = await run_in_threadpool(vfx_textures.import_vfx_texture, request.app.state.store, prompt=body.prompt,
-                                      image_path=body.imagePath, image_base64=body.imageBase64)
+                                      image_path=body.imagePath, image_base64=body.imageBase64, rgba=body.rgba)
     return {k: v for k, v in texture.items() if k != "path"}
 
 

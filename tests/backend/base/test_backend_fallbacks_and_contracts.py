@@ -310,7 +310,8 @@ def test_a_picture_in_the_concepts_light_that_cannot_be_read_stops_the_step(step
     concept = tmp_path / "concept.png"
     Image.new("RGB", (64, 64), (255, 255, 255)).save(concept)
     (tmp_path / "m.glb").write_bytes(b"glTF")
-    frame = SimpleNamespace(rgba=numpy.full((16, 16, 4), 255, dtype="uint8"))
+    rgba = numpy.full((16, 16, 4), 255, dtype="uint8")
+    frame = SimpleNamespace(rgba=rgba, clay=lambda: rgba.copy())
     monkeypatch.setattr(inspection_rays, "Inspector", lambda *a, **k: SimpleNamespace(frame=lambda *_a, **_k: frame))
     monkeypatch.setattr(studio_light, "estimate", failing(ValueError("no light hint")))
     monkeypatch.setattr("core_daemon.blender.run",

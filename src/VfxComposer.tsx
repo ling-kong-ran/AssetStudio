@@ -9,7 +9,7 @@ import { useDeliveredVersions } from "./model/deliveredVersions";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
 import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "./model/EngineDelivery";
 import { checkDesign, type VfxProblem } from "./prepareCommand";
-import { Section, Select, useSections } from "./shell/Plate";
+import { CheckRow, Section, Select, useSections } from "./shell/Plate";
 import type { EffectSource, SceneItem } from "./types";
 import {
   dependents, freeId, phaseStart, previewLength, textureUsers, withLayer,
@@ -19,7 +19,9 @@ import { FormProvider, Fields, Num, TextInput, type FormContext } from "./vfxFie
 import { compileNotes, useVfxFormat, type VfxFields, type VfxFormat } from "./vfxFormat";
 import { fieldLabel, kindLabel, problemPlace, unitLabel } from "./vfxLabels";
 import { drawTexture, importTexture } from "./vfxTextures";
-import { inspection, type Inspection } from "./vfx/output";
+import { inspection } from "./vfx/output";
+import { InspectionControls } from "./vfx/InspectionControls";
+import PatternReview from "./vfx/PatternReview";
 import "./vfxComposer.css";
 
 export const engineName = (target: string) => (ENGINE_LABELS as Record<string, string>)[target] ?? target;
@@ -81,13 +83,13 @@ function useDesignEdit(vfx: VfxGraph, apply: (graph: VfxGraph) => void) {
     setWorking(next);
     void (async () => {
       try {
-        const found = await checkDesign(next);
+        const { problems: found, graph: ready } = await checkDesign(next, true);
         if (latest.current !== next) return;
-        if (!found.length) await rememberTextures(next);
+        if (!found.length) await rememberTextures(ready);
         if (latest.current !== next) return;
         setFailure("");
         setProblems(found);
-        if (!found.length) applyRef.current(next);
+        if (!found.length) applyRef.current(ready);
       } catch (error) {
         if (latest.current === next) setFailure(error instanceof Error ? error.message : String(error));
       }
@@ -140,29 +142,10 @@ function renamedMarker(graph: VfxGraph, from: string, to: string): VfxGraph {
   };
 }
 
-function InspectionControls() {
-  const t = useT();
+function EditorInspection() {
   const view = useSyncExternalStore(inspection.listen, inspection.current);
   useEffect(() => inspection.reset, []);
-  return <div className="section vfx-look">
-    <div className="prop"><span className="k">{t("显示")}</span><div className="v">
-      <Select label={t("显示")} value={view.channel}
-        onChange={channel => inspection.set({ ...view, channel: channel as Inspection["channel"] })}
-        options={[
-          { value: "final", label: t("预览") },
-          { value: "rgb", label: "RGB" },
-          { value: "alpha", label: t("不透明度") },
-          { value: "depth", label: t("不透明物体深度") },
-        ]} />
-    </div></div>
-    {(view.channel === "rgb" || view.channel === "final") && <div className="prop">
-      <span className="k">{t("曝光")}</span><div className="v">
-        {/* The shader receives 2^EV as a normalized 32-bit float. */}
-        <Num label={t("曝光")} value={view.ev} unit="EV" min={-126} max={127}
-          onChange={v => v !== null && inspection.set({ ...view, ev: v as number })} />
-      </div>
-    </div>}
-  </div>;
+  return <InspectionControls view={view} onChange={inspection.set}/>;
 }
 
 export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelectLayer, onSoloLayer, onSeek, onUpdate }: {
@@ -199,7 +182,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
           <button type="button" className="btn btn-secondary" onClick={reset}>{t("放弃这次修改")}</button>
         </div>
       )}
-      <FormProvider value={context}><InspectionControls /></FormProvider>
+      <EditorInspection />
       <Section id="layers" title={t("图层")} count={graph.layers.length} collapsed={sections.collapsed("layers")} onToggle={() => sections.toggle("layers")}>
         <div className="vfx-layers">
           {graph.layers.map((layer, index) => (
@@ -227,7 +210,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
 }
 
 /** Fields that say when and where a layer plays, apart from what it draws. */
-const PLACE = ["phase", "marker", "start", "length", "position", "rotation", "scale", "follow", "repeat"];
+const PLACE = ["phase", "marker", "start", "length", "position", "rotation", "scale", "follow", "pin", "repeat"];
 
 function LayerRow({ layer, index, graph, format, context, edit, open, solo, onToggle, onSolo, onCopied }: {
   layer: VfxLayer; index: number; graph: VfxGraph; format: VfxFormat; context: FormContext; edit: Edit;
@@ -275,6 +258,7 @@ function LayerRow({ layer, index, graph, format, context, edit, open, solo, onTo
                 title={users.length ? t("还有图层依赖它：{names}", { names: users.map((id) => graph.layers.find((l) => l.id === id)!.name).join(" / ") }) : t("删除图层")}
                 onClick={() => edit((g) => ({ ...g, layers: g.layers.filter((l) => l.id !== layer.id) }))}><Trash2 className="i" /></button>
             </div>
+            <PatternReview graph={graph} layer={layer} />
             <Fields fields={own} value={layer} onChange={(next) => change(next as VfxLayer)} owner={layer.kind} path={path} />
             <h4 className="vfx-sub">{t("时间与位置")}</h4>
             <Fields fields={Object.fromEntries(PLACE.filter((k) => k in common).map((k) => [k, common[k]]))} value={layer} onChange={(next) => change(next as VfxLayer)} owner="layer" path={path} />
@@ -473,6 +457,7 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [words, setWords] = useState("");
+  const [newRgba, setNewRgba] = useState(false);
   const files = useAgentAttachments({ onError: setError }), pick = useRef<HTMLInputElement>(null);
   const drawing = !!busy || files.uploading;
   const rows = Object.entries(graph.textures ?? {});
@@ -490,8 +475,9 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
       setBusy("");
     }
   };
+  const wantsColor = (name: string) => graph.textures?.[name] ? graph.textures[name].rgba : newRgba || undefined;
   const draw = async (name: string, prompt: string, soFar?: string) => {
-    const made = await drawTexture(name, textureUsers(graph, name), prompt, files.attachments, soFar);
+    const made = await drawTexture(name, textureUsers(graph, name), prompt, files.attachments, soFar, wantsColor(name));
     files.clear();
     return made;
   };
@@ -504,13 +490,13 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
       <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!!busy || !shows.trim()} onChange={(e) => {
         const file = e.target.files?.[0];
         e.target.value = "";
-        if (file) void make(name, () => importTexture(file, shows.trim()));
+        if (file) void make(name, () => importTexture(file, shows.trim(), wantsColor(name)));
       }} />
     </label>
   );
   return (
     <>
-      <p className="section-note">{t("图层的图案选「贴图」后，可以使用这里的图片。亮的地方显示，黑的地方透明。")}</p>
+      <p className="section-note">{t("保留原色时，图片颜色与图层颜色相乘，透明度由图片控制。关闭后，亮度决定可见度，黑色透明。")}</p>
       {rows.map(([name, texture]) => {
         const users = textureUsers(graph, name);
         const prompt = texture.prompt ?? "";
@@ -519,6 +505,8 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
             <img src={texture.url} alt={prompt || name} />
             <div>
               <strong>{name}</strong>
+              <CheckRow disabled={!!busy} checked={texture.rgba === true} onChange={rgba =>
+                edit(g => ({ ...g, textures: { ...g.textures, [name]: { ...texture, rgba } } }))}>{t("保留贴图原色")}</CheckRow>
               <TextInput label={t("{name} 画的是什么", { name })} value={prompt} placeholder={t("描述画面内容")}
                 onChange={(next) => edit((g) => ({ ...g, textures: { ...g.textures, [name]: { ...texture, prompt: next } } }))} />
               <div className="vfx-acts">
@@ -539,6 +527,7 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
       <div className="vfx-new">
         <span className="input fill"><input value={words} aria-label={t("新贴图的内容")} placeholder={t("描述新贴图的内容")} onChange={(e) => setWords(e.target.value)} /></span>
       </div>
+      <CheckRow checked={newRgba} disabled={!!busy} onChange={setNewRgba}>{t("新贴图保留原色")}</CheckRow>
       {(files.attachments.length > 0 || files.uploading) && (
         <div className="vfx-acts">
           {files.attachments.map((file) => <AttachmentChip key={file.id} file={file} onRemove={() => files.remove(file.id)} />)}

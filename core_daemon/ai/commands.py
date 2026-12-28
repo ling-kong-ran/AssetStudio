@@ -65,6 +65,8 @@ class _Session:
     # Whether there is anything to read in `folder`.
     files: bool
     custom_args: str
+    # A single JSON question, even when it has workshop tools.
+    question: bool = False
 
     def command(self, args: Sequence[str], **more: Any) -> Command:
         return Command(wrap_executable(self.exe, list(args)), env=more.pop("env", self.env), **more)
@@ -141,7 +143,7 @@ def build(
 
         programs.require_website_cli(store, cli_name)
         read_dirs, tool_seconds = (), TOOL_S
-    bare = tools is None or (cli_name == "codex" and question and (schema is not None or not native_skills))
+    bare = tools is None or (cli_name == "codex" and question and (schema is not None or (not native_skills and scope != "vfx_design")))
     files = any(folder.iterdir())  # before anything of ours lies there
     env: dict[str, str] = {}
     headers: dict[str, str] = {}
@@ -167,7 +169,7 @@ def build(
         if tools is not None:
             env["ASSETSTUDIO_OUTPUT_SCHEMA"] = str(path)
     told = None
-    if cli_name not in ("claude", "codex", "custom") and not (cli_name == "antigravity" and tools is None):  # those get it over stdin
+    if cli_name not in ("claude", "codex", "custom") and not (cli_name == "antigravity" and (tools is None or question)):  # those get it over stdin
         if website and not _fits(cli_exe, text):  # it may not open a file there
             raise Problem(422, tr("给 {label} 的任务说明有 {n} 个字符，它在建模网站上一次收不下这么多。请缩短对这个部件的要求，或在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}",
                                   label=programs.active_cli_label(store, cli_name), n=len(text), names=", ".join(
@@ -178,7 +180,7 @@ def build(
     wanted = _Session(
         exe=cli_exe, folder=folder, text=text, tools=tools, headers=headers, env=env, website=website, bare=bare,
         read_dirs=[Path(d).resolve() for d in read_dirs], skills=installed, model=model, resume=resume,
-        tool_seconds=tool_seconds, schema=schema, files=files,
+        tool_seconds=tool_seconds, schema=schema, files=files, question=question,
         custom_args=programs.get_cli_settings(store)["customCliArgs"] if cli_name == "custom" else "")
     builders = {"antigravity": _antigravity, "claude": _claude, "codex": _codex, "gemini": _gemini, "cursor": _cursor, "opencode": _opencode,
                 "qwen": _qwen, "copilot": _copilot, "custom": _custom}
@@ -188,7 +190,8 @@ def build(
     raise Problem(422, tr("不支持的 agent 命令行：{cli_name}", cli_name=cli_name))
 
 
-def build_picture(store: Store | None, cli_name: str, cli_exe: str, text: str, folder: Path, references: Sequence[Path]) -> Command:
+def build_picture(store: Store | None, cli_name: str, cli_exe: str, text: str, folder: Path, references: Sequence[Path],
+                  *, model: str = "") -> Command:
     """The command for a session that makes one picture in `folder`, without any tool of ours.
 
     Which program can make pictures is not known here, nor what with: a tool of its own, or a plugin, skill or MCP server the
@@ -198,17 +201,20 @@ def build_picture(store: Store | None, cli_name: str, cli_exe: str, text: str, f
     def command(*args: str, stdin: str | None = None) -> Command:
         return Command(wrap_executable(cli_exe, list(args)), stdin=stdin.encode("utf-8") if stdin is not None else None)
 
+    if model and cli_name not in ("antigravity", "claude", "codex"):
+        raise Problem(422, tr("无法向 {cli} 的画图会话指定模型 {model}", cli=cli_name, model=model))
+    selected = ("--model", model) if model else ()
     if cli_name == "claude":
         rule = f"{_claude_path_rule(folder)}/**"
-        return command("-p", "--output-format", "stream-json", "--verbose", "--allowedTools", f"Read({rule})", f"Edit({rule})", stdin=text)
+        return command("-p", *selected, "--output-format", "stream-json", "--verbose", "--allowedTools", f"Read({rule})", f"Edit({rule})", stdin=text)
     if cli_name == "codex":
-        return command("exec", "--skip-git-repo-check", "--json", "--ephemeral", "-s", "workspace-write", "--enable", "image_generation",
+        return command("exec", *selected, "--skip-git-repo-check", "--json", "--ephemeral", "-s", "workspace-write", "--enable", "image_generation",
                        "-C", str(folder), *[a for path in references for a in ("-i", str(path))], "--", "-", stdin=text)
     if cli_name not in ("antigravity", "gemini", "copilot", "cursor", "qwen"):
         return build(store, cli_name, cli_exe, text, folder, tools=None)
     text, _ = _argument(cli_exe, text, folder)
     if cli_name == "antigravity":
-        return command("-p", text, "--mode", "accept-edits", "--output-format", "stream-json")
+        return command("-p", text, "--mode", "accept-edits", *selected, "--output-format", "stream-json")
     if cli_name == "gemini":
         return command("-p", text, "--approval-mode", "auto_edit")
     if cli_name == "copilot":
@@ -278,16 +284,20 @@ def _agy_deny_temp_dirs(work_dir: Path) -> list[str]:
 def _antigravity(s: _Session) -> Command:
     here = s.folder.resolve()
     model = ["--model", s.model] if s.model else []
+    def ask(mode, permissions, *, config=None, extra=()):
+        # Long questions should arrive complete in one message. Reading a text file in pieces
+        # can leave the contract, the task or the previous revision out of the conversation.
+        return s.command(
+            ["--mode", mode, "--settings", json.dumps({"permissions": permissions}, ensure_ascii=False), *model,
+             "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "0s", *extra],
+            stdin=(json.dumps({"event": "user", "message": {"content": s.text}}, ensure_ascii=False) + "\n").encode("utf-8"),
+            ends_with_answer=True, secret=config)
+
     if s.tools is None:
         # Plan mode is read-only; the rules also deny commands, URLs, MCP and writes outright.
         rules = {"allow": [f"read_file({here})"],
                  "deny": ["command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)", "write_file(*)", "mcp(*)"]}
-        return s.command(
-            ["--mode", "plan", "--settings", json.dumps({"permissions": rules}, ensure_ascii=False), *model,
-             "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "0s",
-             *(["--sandbox"] if _agy_supports_sandbox(s.exe) else [])],
-            stdin=(json.dumps({"event": "user", "message": {"content": s.text}}, ensure_ascii=False) + "\n").encode("utf-8"),
-            ends_with_answer=True)
+        return ask("plan", rules, extra=["--sandbox"] if _agy_supports_sandbox(s.exe) else [])
     # `--conversation <id>` freezes the tools of an earlier session and drops the updated `.agents/mcp_config.json`, so a
     # conversation is never taken up again: every session starts fresh with our tools mounted.
     config = s.write(".agents/mcp_config.json", s.server("serverUrl"))
@@ -299,6 +309,8 @@ def _antigravity(s: _Session) -> Command:
         "deny": ["command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)",
                  *(["read_file(*)", "write_file(*)"] if s.website else _agy_deny_temp_dirs(s.folder))],
     }
+    if s.question:
+        return ask("accept-edits", rules, config=config)
     return s.command(
         ["-p", s.text, "--mode", "accept-edits", "--settings", json.dumps({"permissions": rules}, ensure_ascii=False), *model,
          "--output-format", "stream-json"], secret=config)
