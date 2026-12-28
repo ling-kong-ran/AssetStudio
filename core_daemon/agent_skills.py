@@ -420,6 +420,10 @@ def resolve_stage_chapter(
             if _any_joint_hits(joints_chk.get("joints")):
                 return "assetstudio-joints/sweep-and-fix"
             ta_ready = bool((chk.get("turnaround") or {}).get("ready"))
+            if ta_ready and (chk.get("materialReport") or {}).get("status") == "awaiting_authored_materials":
+                return "assetstudio-modeling/reference-materials"  # the next call writes the materials
+            if ta_ready and (chk.get("materialCheck") or {}).get("passed") is False:
+                return "assetstudio-modeling/materials"
             rv = chk.get("review") or {}
             rv_ok = bool(rv.get("available") and rv.get("pass"))
             if ta_ready and rv_ok:

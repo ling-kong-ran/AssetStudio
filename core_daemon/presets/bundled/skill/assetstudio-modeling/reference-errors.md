@@ -13,6 +13,11 @@ This decision belongs to the user, who makes it in the desktop app. For a concep
 - Ensure names are unique case-insensitively (`ArmL` vs `armL` collides).
 - Match `params.inventory` keys to the exact corrected `Part` names and retry `model_3d(action="asset_preview")` on the same `job_id`.
 
+## MATERIALS_REFUSED
+`params.materials` names a layer or a value that does not exist, leaves out a required parameter, or a part has no layers yet. The message names the part and the parameter.
+- `studio_info(action="skill", params={"name": "assetstudio-modeling/reference-materials"})` lists every layer type and mask with its required parameters.
+- `check.materialReport.missingParts` names the parts without layers, `partMeasurements` what was measured of each. Parts that already have layers keep them, so only the others need to be sent.
+
 ## AUTH_REQUIRED
 This cloud preset or feature requires a signed-in AssetStudio account. Stop retrying immediately and tell the user to sign in inside the desktop app. Continue at this step once they have.
 

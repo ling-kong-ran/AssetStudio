@@ -1198,6 +1198,8 @@ def _run_user_script(script_path_str: str | None):
     kit_dir = str(Path(__file__).resolve().parent)
     if kit_dir not in sys.path:
         sys.path.insert(0, kit_dir)
+    if REQ.get("kernel_dir"):
+        sys.path.append(str(REQ["kernel_dir"]))  # studio_forms
     sp = Path(script_path_str).resolve()
     if not sp.is_file():
         raise FileNotFoundError(f"Script not found: {sp}")

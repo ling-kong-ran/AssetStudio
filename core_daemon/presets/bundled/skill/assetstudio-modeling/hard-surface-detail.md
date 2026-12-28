@@ -1,14 +1,13 @@
 # Hard-Surface Detail (`hard-surface-detail`)
 
-## 1. Proportional bevel widths
-Let `L` be the asset's longest dimension (metres):
-- Primary structural hard edges: bevel width `0.005 * L` to `0.010 * L` (0.5%–1.0%), `segments = 2`.
-- Secondary panel seams and small chamfers: `0.002 * L` to `0.004 * L`, `segments = 1` or `2`.
-- Pass `bevel` directly to `extrude_outline`; for complex meshes in `model_3d(action="blender_session", params={"op": "exec"})`, apply a `BEVEL` modifier (`limit_method='ANGLE'`, `angle_limit=math.radians(35)`, `clamp_overlap=True`).
+## 1. Bevels
+- An edge without a bevel has no width, so it shows no highlight of its own. How wide and how round each edge is follows from the reference.
+- `bevel` of `extrude_outline` is a width in metres. It applies to every edge of the part, with two segments. `0` leaves the edges sharp.
+- In `model_3d(action="blender_session", params={"op": "exec"})` a `BEVEL` modifier has a `width` in metres. One segment is a flat chamfer; more segments round it and add triangles. With `limit_method='ANGLE'` it takes only edges whose faces meet at more than `angle_limit` (radians). `clamp_overlap=True` stops neighbouring bevels before they run into each other.
 
 ## 2. Support loops and smooth transitions
-- Add a `0.005 * L` chamfer or double support ring at cylinder/revolve end caps to prevent shading gradients on flat faces.
-- Keep lofted section radius jumps within `30%` of the adjacent average radius; insert a transition ring at sharp bends.
+- Smooth shading averages the normals of the faces at a vertex. Where a flat cap shares its rim with a curved wall, a gradient runs over the cap. A chamfer or a second ring next to the rim keeps the gradient between the two rings; an edge marked sharp has none.
+- Between two sections of a loft the wall is straight. The whole change of radius happens there, and a further section between them is where the slope can change.
 
 ## 3. Clean boolean cutouts
 When cutting holes, slots, or bevels via boolean difference in `op="exec"`:
@@ -22,11 +21,13 @@ When cutting holes, slots, or bevels via boolean difference in `op="exec"`:
 4. Verify `nonManifoldEdges == 0` and remove any loose vertices or zero-area faces.
 
 ## 4. Weighted normals and modifier freeze
-- Enable smooth shading with a `WEIGHTED_NORMAL` modifier (`keep_sharp = True`) or mark sharp edges above 40 degrees so large flat panels stay artifact-free.
+- A `WEIGHTED_NORMAL` modifier lets large faces decide the normals at their corners, so flat panels stay evenly lit under smooth shading. `keep_sharp = True` leaves the edges marked sharp as they are.
 - Apply `MIRROR`, `ARRAY`, and `BOOLEAN` modifiers before running `silhouette_fit` or scoring.
 
 ## 5. Interface contact self-check
 ```json
 model_3d(action="blender_session", params={"session_id": "<session>", "op": "audit_interfaces"})
 ```
-- Eliminate unintended floating gaps larger than `0.005 * L` between adjacent parts, then proceed to `materials`.
+- It measures only objects that say what they are attached to, as custom properties set in `op="exec"`: `as_interface_type` (`surface_panel`, `host_mount` or `flush_joint`) and `as_host_name` (the object it sits on, several separated by commas). For any other object it only reports closed meshes that are inside out, so an empty list says nothing about their gaps.
+- A `surface_panel` or `host_mount` more than 10 mm away from its host is reported as detached. `as_max_proud_mm` is how far the part may stand out. The distances are millimetres of the session.
+- The materials come next: `materials`.

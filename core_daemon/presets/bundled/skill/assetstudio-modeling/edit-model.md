@@ -35,4 +35,6 @@ model_3d(action="blender_session", asset_id="<id>", params={"session_id": "edit_
 - `bake_export` saves the version. Pass `asset_id` again so that it belongs to the model, and the `category` the model has.
 - Empties, lights, cameras and the hierarchy between objects are not kept. A model with a skeleton loses its animation this way: use the operations above for it, or say that it cannot be done.
 
-`assetstudio-modeling/geometry-and-forms` says which shapes there are to build with. Materials made of layers are in `assetstudio-modeling/materials`, moving parts in `assetstudio-joints`.
+- For new parts the script can import `studio_forms`; `assetstudio-modeling/geometry-and-forms` says which builders work without drawings. `finish()` adds the parts to what is in the session, with the colours and factors given to `mat()`, and changes no object that was there. Lengths are those of the session, see `init`.
+
+`assetstudio-modeling/reference-kernel` has the signatures of the builders. Materials made of layers are in `assetstudio-modeling/materials`, moving parts in `assetstudio-joints`.

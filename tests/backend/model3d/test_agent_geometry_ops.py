@@ -136,3 +136,35 @@ def test_hull_section_and_envelope_check(tmp_path: Path) -> None:
     assert part["partId"] == "protruding_block" and part["excessRatio"] == pytest.approx(0.5, abs=0.08)
     assert env["uncoveredRatio"] == pytest.approx(0.5, abs=0.08)
     assert env["maxExcessBbox"] is not None and env["maxUncoveredBbox"] is not None
+
+
+def test_a_session_script_builds_with_the_modelling_kernel(tmp_path: Path) -> None:
+    call = _session(tmp_path, "kernel")
+    _solid(call("extrude_outline", part_id="block_a", view="top", outline=SQUARE, depth=[0.0, 0.8]))
+    script = (
+        "import bpy\n"
+        "from studio_forms import Part, mat, finish, Z, VIEWS\n"
+        "assert VIEWS is None\n"
+        "Part('Knob', (0, 0, 1)).turn((0, 0, 1), Z, [(0, .1), (.2, .1)], mat('Brass', 'b08d57', 1, .3), n=24)\n"
+        "finish()\n"
+        "assert {'block_a', 'Knob'} <= {o.name for o in bpy.data.objects if o.type == 'MESH'}\n"
+    )
+    done = call("exec", script=script)
+    assert done["ok"] is True, done
+    # The parts are in the session now, beside what was there.
+    left = call("exec", script="import bpy\nassert {'block_a', 'Knob'} <= {o.name for o in bpy.data.objects}\n"
+                               "assert bpy.data.objects['Knob'].data.materials[0].name == 'Brass'\n")
+    assert left["ok"] is True, left
+
+    # What reads drawings says so instead of building something else.
+    drawn = call("exec", script="from studio_forms import Part, mat\n"
+                                "Part('Lid').trace(mat('Tin', '808080'), 'front', depth=(-.1, .1))\n")
+    assert drawn["ok"] is False and "turnaround drawings" in str(drawn["error"]), drawn
+
+
+def test_a_build_script_has_the_same_kernel(tmp_path: Path) -> None:
+    tool = create_compact_mcp(Store(tmp_path / "data"))._tool_manager.get_tool("model_3d")
+    script = ("from studio_forms import Part, mat, finish\n"
+              "Part('Step').box((0, 0, .1), (1, .4, .2), mat('Stone', '777777'))\nfinish()\n")
+    built = asyncio.run(tool.fn(action="blender_build", params={"script": script, "name": "Step", "category": "scene_prop", "bake_ao": False, "render_4view": False}))
+    assert built["ok"] is True, built

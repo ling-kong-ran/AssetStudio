@@ -12,7 +12,10 @@ from mathutils import Matrix, Vector
 
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 TAU = math.tau
-PARAMS = json.loads(Path(__file__).with_name("controls.json").read_text("utf8"))
+# A single-concept job puts its controls beside a copy of this file. Any other script loads the file itself and has none.
+_CONTROLS = Path(__file__).with_name("controls.json")
+_IN_JOB = _CONTROLS.is_file()
+PARAMS = json.loads(_CONTROLS.read_text("utf8")) if _IN_JOB else {}
 _VIEWS_PATH = PARAMS.pop("_studio_views", None)
 _STUDIO_PREVIEW = bool(PARAMS.pop("_studio_preview", False))
 _STUDIO_BUDGET = PARAMS.pop("_studio_budget", None)
@@ -438,7 +441,8 @@ class Part:
 
     def _sheet(self):
         if VIEWS is None:
-            raise ValueError("This job has no turnaround views. Call asset_views first.")
+            raise ValueError("form(), trace(), tubes() and VIEWS read the turnaround drawings of a single-concept job "
+                             "(asset_views), and there are none here. The other builders take coordinates.")
         return VIEWS
 
     def form(self, material, axis=Z, front=None, side=None, top=None, back=None, power=2.0,
@@ -465,7 +469,8 @@ class Part:
         default. round 0..1 bends both faces down to the outline, from a rounded
         rim to a fully rounded cross-section. edge ("left", "right", "top",
         "bottom" as drawn) thins it linearly to a sharp edge on that side."""
-        vertices, faces = studio_views.prism(self._sheet(), view, box, depth, color, tol, detail, round, edge)
+        sheet = self._sheet()
+        vertices, faces = studio_views.prism(sheet, view, box, depth, color, tol, detail, round, edge)
         self.traced = True
         return self.mesh(vertices, faces, material)
 
@@ -474,7 +479,8 @@ class Part:
         as drawn unless radius is given. depth is one coordinate along the view
         direction, or [(position, depth), ...] read off another view, interpolated
         along the drawing's v axis (or u with along="u")."""
-        runs, joints = studio_views.tubes(self._sheet(), view, box, color, tol, depth, radius, along)
+        sheet = self._sheet()
+        runs, joints = studio_views.tubes(sheet, view, box, color, tol, depth, radius, along)
         for points, r in runs:
             self.pipe(points, r, material, n)
         for centre, r in joints:
@@ -678,6 +684,8 @@ def finish(
     runs Stages 1-4 strictly (stopping if any part lacks an authored layer stack). When no `materials` are
     supplied yet (geometry-only preview), runs Stages 1-2 to emit per-part measurements and concept crops
     so the agent can author explicit materials for every part (no grey fallback, no auto-assignment).
+    Only a job reads those measurements. In any other script the parts keep the factors given to `mat()` unless
+    `materials` are supplied.
     """
     if scale <= 0 or uv_scale <= 0:
         raise ValueError("scale and uv_scale must be positive")
@@ -691,7 +699,7 @@ def finish(
         print(f"Separated {lifted} co-facing overlay triangles")
     _parts.clear()
 
-    if texture and result:
+    if texture and result and (_IN_JOB or materials):
         import studio_materials
 
         eff_budget = dict(_STUDIO_BUDGET) if isinstance(_STUDIO_BUDGET, dict) else {}
@@ -710,8 +718,8 @@ def finish(
         if isinstance(_STUDIO_MATERIALS, dict):
             merged_mats.update(_STUDIO_MATERIALS)
 
-        report_path = _STUDIO_MATERIAL_REPORT or str(Path(__file__).with_name("material_plan.json"))
-        crops_dir = _STUDIO_CROPS_DIR or str(Path(report_path).resolve().parent / "part_crops")
+        report_path = _STUDIO_MATERIAL_REPORT or (str(Path(__file__).with_name("material_plan.json")) if _IN_JOB else None)
+        crops_dir = _STUDIO_CROPS_DIR or (str(Path(report_path).resolve().parent / "part_crops") if report_path else None)
 
         if merged_mats:
             report = studio_materials.apply_material_process(
@@ -750,5 +758,6 @@ def finish(
                 "materialPlan": {},
                 "textureSets": [],
             }
-        Path(report_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        if report_path:
+            Path(report_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
     return result

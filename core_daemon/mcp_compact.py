@@ -34,6 +34,7 @@ from . import (
     vfx_library, vfx_textures,
 )
 from .i18n import use_locale
+from .material_process import SCRIPTS_DIR
 from .presets import library
 from .publish import bridge_scripts
 from .sound_design import library as sound_library
@@ -2500,6 +2501,7 @@ def create_compact_mcp(
                             "camera_options": dict(p.get("camera_options") or {}),
                             "tiles_dir": str(tiles_dir),
                             "stage_args": stage_args,
+                            "kernel_dir": str(SCRIPTS_DIR),
                         }
                         _run_blender(
                             "blender_mcp_runner.py",
@@ -3428,7 +3430,7 @@ def create_compact_mcp(
                                 meta_p = tmp_dir / f"meta_{tag}.json"
 
                                 def _run_once(pl: dict[str, Any]) -> None:
-                                    req_p.write_text(json.dumps(pl, ensure_ascii=False, indent=2), encoding="utf-8")
+                                    req_p.write_text(json.dumps({**pl, "kernel_dir": str(SCRIPTS_DIR)}, ensure_ascii=False, indent=2), encoding="utf-8")
                                     _run_blender(
                                         "blender_session_runner.py",
                                         [blend_p, req_p, meta_p],

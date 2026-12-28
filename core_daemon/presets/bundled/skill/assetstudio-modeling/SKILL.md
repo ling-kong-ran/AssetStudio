@@ -26,7 +26,7 @@ Follow the assigned section of `workflow-nodes.md` and the supplied component co
 ## Decisions that go wrong most often
 - **Cross sections**: Choose construction from the observed profile. Flat `trace()` keeps parallel sides, `round` or `edge` changes the section, `Part.form()` combines two profiles and `turn()` revolves a profile.
 - **Paths**: Use `Part.tubes()` for a reliable traced path or `pipe()` for explicit spatial control. Verify depth and continuity across views.
-- **Floating or interpenetrating parts**: read `check.warnings` every preview. Seat every joined part with deliberate contact (not >10% buried inside another solid and no unintended gap).
+- **Floating or interpenetrating parts**: read `check.warnings` every preview. Seat every joined part with deliberate contact. `geometry-and-forms` says from which overlap on a pair is named.
 - **Wrong scale or ungrounded Z**: always model in the turnaround's metres with `finish()` (`scale=1.0`, ground at `Z=0`). Set real size via `asset_views(params={"size": ...})`, never `finish(scale=...)` when turnaround views are active.
 - **Modeling vs. authored materials**: model geometry that defines the silhouette, physical thickness/openings, bevels, and moving parts. Author each required surface property from evidence in the current request. Keep reference images separate from the material maps.
 - **Copying one stack onto different parts**: two parts that look different in the concept cannot share identical stacks (rejected outright).

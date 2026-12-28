@@ -14,7 +14,7 @@ model_3d(action="build_game_asset", params={
 ## 2. Inspect actual 3D geometry (color + clay)
 - Open every `componentModels[].inspectionPath` at close range. Compare generated drawings against both **color** and **clay** renders.
 - Inspect `assemblyRenders`, `contactChecks`, independent pivots, underside/back views, and LOD meshes (triangle counts alone do not catch collapsed geometry).
-- Any relief, seam, vent, or opening that only exists in color paint and vanishes in clay must be rebuilt as real geometry.
+- What exists only in the colour is gone in the clay render. A feature that the component's `details` or its sheet show as raised, recessed or open is missing from the geometry then: rebuild it. One they show as painted or printed is complete.
 
 ## 3. Replace weak components via Blender
 1. Author crisp meshes in Blender with each moving part's origin on its pivot axis and call:

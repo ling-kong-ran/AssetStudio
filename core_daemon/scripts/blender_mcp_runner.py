@@ -56,6 +56,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sys.argv = [str(USER_SCRIPT), "--", str(OUT_GLB), *[str(a) for a in STAGE_ARGS]]
 if (USER_SCRIPT.parent / "studio_forms.py").is_file() and (USER_SCRIPT.parent / "controls.json").is_file():
     sys.path.append(str(USER_SCRIPT.parent))
+if OPTS.get("kernel_dir"):
+    sys.path.append(str(OPTS["kernel_dir"]))  # studio_forms, for a script that has no copy of its own
 runpy.run_path(str(USER_SCRIPT), run_name="__main__")
 
 scene = bpy.context.scene

@@ -1,4 +1,6 @@
-# Reference: Material Authoring Vocabulary (`core_daemon/data/materials.json`)
+# Reference: Material Authoring Vocabulary
+
+What goes into `params.materials` of `asset_preview`. How a part is compared with its concept crop is in `assetstudio-modeling/materials`: `studio_info(action="skill", params={"name": "assetstudio-modeling/materials"})`.
 
 Product code ships **zero** ready-made material stacks. Every part's entry in `params.materials` must be:
 ```json

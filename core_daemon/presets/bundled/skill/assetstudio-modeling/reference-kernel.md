@@ -1,6 +1,7 @@
 # Reference: `studio_forms` Modeling Kernel
 
 Import: `from studio_forms import Part, mat, finish, ring, fair, unit, frame, X, Y, Z, PARAMS, VIEWS`
+Available in the scripts of `asset_preview`, `blender_build` and `blender_session`. `VIEWS`, `form`, `trace` and `tubes` need the drawings of a single-concept job, `PARAMS` holds the `parameters` of its `asset_preview` and is empty elsewhere.
 Frame: world metres, `X` right, `Y` rear, `Z` up, front faces `-Y`, ground at `Z = 0`.
 
 ## Top-level functions
@@ -11,7 +12,7 @@ Frame: world metres, `X` right, `Y` rear, `Z` up, front faces `-Y`, ground at `Z
 | `mat(name, color, metal=0.0, rough=0.4, *, glow=0.0, transmission=0.0, ior=None)` | Declare a working slot with an explicit sRGB hex colour and physical inputs |
 | `ring(center, axis, radius, n=24, phase=0)` | Closed circular/elliptical point loop (`radius` or `(rx,ry)`) |
 | `fair(rows, steps=3)` | Shape-preserving smooth interpolation of path or section loops |
-| `finish(scale=1.0, uv_scale=.45, crease=43, separate_caps=True, texture=True, texture_size=None, materials=None)` | Emit all parts once and apply the supplied layers (keep `scale=1.0` with views) |
+| `finish(scale=1.0, uv_scale=.45, crease=43, separate_caps=True, texture=True, texture_size=None, materials=None)` | Emit all parts once and apply the supplied layers (`scale=1.0` with views). Outside a single-concept job parts without layers keep the factors of `mat()` |
 
 ## `Part(name, pivot=(0, 0, 0))` methods
 `name` must match `[A-Za-z_][A-Za-z0-9_]*` and be unique case-insensitively.

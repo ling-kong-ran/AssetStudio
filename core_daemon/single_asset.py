@@ -28,6 +28,7 @@ MODES = {
     "premium": (1200, 3, 14, 140000),
 }
 FORMS = Path(__file__).with_name("scripts") / "studio_forms.py"
+OVERLAP_WARNING_PCT = 20  # of the smaller part; geometry-and-forms.md tells the agent this number
 JOINTS_GUIDE = """
 Moving parts: give each one its own Part with the pivot on the line it turns about, and declare how it moves in
 asset_preview params.joints, in your script's metres and axes. Angles are degrees, right-hand rule about axis.
@@ -680,7 +681,7 @@ def _structure(glb, inventory):
         out["assembly"] = {"mesh": mesh}
         if mesh["status"] == "ready":
             severe = [("/".join(q["nodes"]), q.get("smallerVolumePct")) for q in mesh["pairs"]
-                      if q["state"] in ("contained", "crossing", "uncertain") or q.get("smallerVolumePct", 0) > 20]
+                      if q["state"] in ("contained", "crossing", "uncertain") or q.get("smallerVolumePct", 0) > OVERLAP_WARNING_PCT]
             if severe:
                 out["warnings"].append("Parts that intersect or sit inside another (share of the smaller volume): "
                                        + ", ".join(n + (f" {v:.1f}%" if v is not None else " (surface only)")
@@ -783,7 +784,7 @@ def _preview(store, root, state, p, build):
         try:
             authored_updates = _mat_proc.validate_authored_materials(raw_materials)
         except ValueError as exc:
-            raise Problem(422, str(exc)) from exc
+            raise Problem(422, str(exc), code="MATERIALS_REFUSED") from exc
         merged_materials = {**(previous.get("materials") or {}), **authored_updates}
     else:
         merged_materials = dict(previous.get("materials") or {})
@@ -1002,6 +1003,7 @@ def _deliver(store, root, state, p):
             "Delivery refused: missing authored material stack for part(s): "
             + ", ".join(missing)
             + ". Inspect check.materialReport.partMeasurements and call asset_preview with params.materials.",
+            code="MATERIALS_REFUSED",
             extra={"missingParts": missing, "partMeasurements": mat_rep.get("partMeasurements") or {}},
         )
     mat_check = (row.get("check") or {}).get("materialCheck") or {}

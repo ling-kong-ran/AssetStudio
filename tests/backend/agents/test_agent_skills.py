@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_skills, mcp_scopes, motion_edit, motion_library, production, script_check
+from core_daemon import agent_skills, mcp_scopes, motion_edit, motion_library, production, script_check, single_asset
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 from core_daemon.vfx import api as effects
@@ -91,6 +91,9 @@ def test_the_values_a_skill_lists_are_those_of_the_program():
     for row in rows:
         operation, = re.findall(r"`(\w+)`", row[1])
         assert set(re.findall(r"`(\w+)`", row[2])) <= set(production.REFINE_FIELDS[operation]), operation
+
+    text = (SKILLS / "assetstudio-modeling" / "geometry-and-forms.md").read_text(encoding="utf-8")
+    assert f"more than {single_asset.OVERLAP_WARNING_PCT}% of the smaller" in text
 
     text = (SKILLS / "assetstudio-motion" / "edit-and-export.md").read_text(encoding="utf-8")
     for value in (*motion_edit.HAND_POSE_PRESETS, *(m for m in motion_library._BLEND_MASK_SLOTS)):
@@ -214,6 +217,19 @@ def test_checked_joints_choose_the_joint_chapter():
         return agent_skills.resolve_stage_chapter("model_3d", "asset_preview", {"ok": True, "data": {"revisions": [{"check": check}]}})
 
     assert chapter([{"other": "Body"}]) == "assetstudio-joints/sweep-and-fix" != chapter([])
+
+
+def test_the_material_chapters_come_when_the_materials_are_due():
+    def chapter(ready, **check):
+        check = {"turnaround": {"ready": ready}, "review": {"available": True, "pass": True}, **check}
+        return agent_skills.resolve_stage_chapter("model_3d", "asset_preview", {"ok": True, "data": {"revisions": [{"check": check}] * 2}})
+
+    awaiting = {"materialReport": {"status": "awaiting_authored_materials"}}
+    assert chapter(True, **awaiting) == "assetstudio-modeling/reference-materials"
+    assert chapter(True, materialCheck={"passed": False}) == "assetstudio-modeling/materials"
+    # The shape comes first, and finished materials lead on to the delivery.
+    assert chapter(False, **awaiting) == "assetstudio-modeling/review-and-iterate"
+    assert chapter(True, materialReport={"status": "textured"}, materialCheck={"passed": True}) == "assetstudio-game-delivery"
 
 
 def test_a_fault_while_choosing_a_skill_leaves_the_tool_result_alone(monkeypatch):

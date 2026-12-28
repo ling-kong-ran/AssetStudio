@@ -57,7 +57,7 @@ model_3d(action="build_game_asset", params={"component_set_id": "cs_e5f6...", "b
 - Group trim and fasteners inside their parent assembly's `details`. Count reusable parts separately from functional groups and placement count.
 - **Cropping the source image as a `sheet_path`**: strictly forbidden; sheets must be freshly generated isolated 2x2 drawings.
 - **Forgetting to update `job_id`**: every revision returns a NEW `data.id`; always pass the latest `data.id`.
-- **Approving without inspecting `inspectionPath` clay renders**: painted details that disappear in clay need real geometry via `blender_build` + `component_assets`.
+- **Approving without inspecting `inspectionPath` clay renders**: the clay render shows geometry only. A feature the sheet shows as raised, recessed or open and the clay does not needs geometry via `blender_build` + `component_assets`.
 
 ## Stop conditions
 - **Done**: every component's `inspectionPath` (color + clay), `contactChecks`, and `clayRadialCounts` pass.

@@ -24,6 +24,7 @@ from ... import ai, blender, component_sheets, provider_login, turnaround
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import current_locale, tr
+from ...material_process import SCRIPTS_DIR
 from ...motion_edit import _load_glb, _save_glb
 from ...publish import bridge_scripts
 from ...store import Problem, file_digest
@@ -428,7 +429,7 @@ def _broke_off(exc: Exception) -> bool:
 def direct_shape(ctx, script, glb, meta):
     """Keep existing UVs. The UV step supplies any missing layout, before texture baking."""
     options = {"preserve_parts": True, "preserve_world_coords": True, "render_4view": False,
-               "bake_ao": False, "bake_pbr": False, "defer_uv": True}
+               "bake_ao": False, "bake_pbr": False, "defer_uv": True, "kernel_dir": str(SCRIPTS_DIR)}
     blender.run(bridge_scripts() / "blender_mcp_runner.py", [script, glb, meta, json.dumps(options)],
                 cwd=glb.parent, what=tr("Blender AI 建模"), writes=[glb], store=ctx.store)
 

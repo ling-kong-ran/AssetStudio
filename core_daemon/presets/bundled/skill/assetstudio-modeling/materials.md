@@ -1,6 +1,6 @@
 # Materials (`materials`)
 
-Materials are **authored explicitly per part** through the Standard Material Process (`docs/MATERIAL_PROCESS.md`). There is **no** library of ready-made materials to pick by name, no silent defaults, no grey fallback, and no concept projection.
+Materials are **authored explicitly per part**. Every layer type and mask with its required parameters is in `assetstudio-modeling/reference-materials`: `studio_info(action="skill", params={"name": "assetstudio-modeling/reference-materials"})`. There is **no** library of ready-made materials to pick by name, no silent defaults, no grey fallback, and no concept projection.
 
 ## Author the current surface
 
