@@ -106,6 +106,7 @@ class _Build:
     """Compiles the layers of one phase at a time; shapes, pictures and tables are shared between phases."""
 
     def __init__(self, graph, recolor, load, clear):
+        graph = meshes.paced(graph)
         self.graph, self.design = graph, graph["design"]
         self.recolor, self.clear = recolor, clear
         self.load = load if load is not None else lambda name: meshes.unpack(graph["meshes"][name], f"meshes.{name}")

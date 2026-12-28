@@ -36,7 +36,7 @@ When currentBuild is present, this session has a checked copy of the prototype s
 To read a prototype source call vfx(action="prototype", params={"readSource":{"sha256":"...","line":1,"count":...}}) alone. Line is one-based. Omitting count reads to the end. This works with currentBuild.sha256 and this session's prototype script receipts. To edit that source, script_patch takes {"baseSha256":"...","edits":[{"line":1,"remove":0,"text":"..."}]} in rising non-overlapping original line numbers. Remove that many complete lines, then insert the exact text including line breaks.
 With a script or script_patch, params.fromBuild=currentBuild.sha256 initializes graph to the original script input, including None for a new design. It excludes params.draft. Without fromBuild or draft the input is the current design. A script runs only on an explicit request. The checked result is still a draft until selected.
 In that script asset(obj) or asset([obj, ...]) returns one id for shape.asset. Each call freezes only the listed Blender objects at their evaluated world transforms, with modifiers, at the time of the call. Z-up (x,y,z) becomes Y-up (x,z,-y) in metres. Use fileScale=1 to keep those coordinates. The result contains triangles, normals and UVs where present. Multiple calls can build independent meshes in the same script. Only referenced meshes are kept.
-asset(objects, frames=[...]) instead evaluates a list of Blender frame numbers in the given order. shape.pose=0 is the first sample, 1 is the next, and so on; a fractional pose interpolates between neighbours. The shape.pose curve controls the sampling over lifetime independently of the scene frame rate. All samples must have identical vertex and face ordering. Only positions and normals change; UVs and materials come from the first sample. The current Blender frame is restored after capture.
+asset(objects, frames=[...]) plays the scene frame by frame from scene.frame_start and records the objects at the listed Blender frame numbers and at every whole frame between two neighbours of the list. shape.pose=0 is the first listed frame, 1 is the next, and so on; a fractional pose is that share of the way in Blender frames, through all that was recorded between them. The shape.pose curve controls the sampling over lifetime independently of the scene frame rate. All recorded frames must have identical vertex and face ordering. Only positions and normals change; UVs and materials come from the first listed frame. The current Blender frame is restored after capture. asset without frames reads the current state and does not play the scene.
 The script begins with graph set to the design being revised (None for a new design), or to the earlier draft named by params.draft.
 Only plain JSON data in graph is used. The script runs in a separate Blender session, not in the game.
 params.changes applies the same changes as a revision to the specified draft or existing design. Omit graph, script and changes to inspect that version again.
@@ -79,10 +79,10 @@ def call(store, info, params):
 
 # This is part of the host, not code supplied by the agent. A temporary scene ensures
 # selection, hidden siblings and transform parents never add content to an asset.
-_ASSETS = """import hashlib
+_ASSETS = blender.PLAY + """import hashlib
+import struct
 output = Path(job["out"]).parent
 
-import math
 import numpy as np
 
 def _read_surface(obj, deps):
@@ -105,11 +105,53 @@ def _topology(mesh):
     mesh.polygons.foreach_get("loop_start", first)
     return len(mesh.vertices), loops.tobytes(), first.tobytes()
 
-def _at(scene, frame):
-    index = math.floor(frame)
-    scene.frame_set(index, subframe=frame-index)
-    if scene.frame_current != index:
-        raise ValueError(f"Blender cannot evaluate frame {frame}")
+def _between(a, b):
+    whole = range(math.floor(min(a, b)) + 1, math.ceil(max(a, b)))
+    return list(whole if a <= b else reversed(whole))
+
+def _record(scene, objects, frames):
+    # Coordinates of every object at each listed frame and each whole frame between neighbours of the list.
+    wanted = set(frames).union(*(_between(a, b) for a, b in zip(frames, frames[1:])))
+    meshes, topology, seen = [], None, {}
+    for frame in play(scene, wanted):
+        deps = bpy.context.evaluated_depsgraph_get()
+        now, coords = [_read_surface(obj, deps) for obj in objects], []
+        shapes = [_topology(mesh) for mesh in now]
+        topology = topology or shapes
+        for j, mesh in enumerate(now):
+            if shapes[j] != topology[j]:
+                raise ValueError(f"asset object {j}, frame {frame}: morphs require the original vertex and face ordering")
+            coords.append(np.empty(3 * len(mesh.vertices), np.float32))
+            mesh.vertices.foreach_get("co", coords[-1])
+        seen[frame] = coords
+        if frame == frames[0]:
+            meshes = now
+        else:
+            for mesh in now:
+                bpy.data.meshes.remove(mesh)
+    return meshes, seen
+
+def _samples(frames, seen):
+    # What to keep, as (position in the list, coordinates). Between two listed frames nothing is kept when a straight
+    # line from one to the other passes through all of it, to a hundred-thousandth of the size of what was recorded.
+    points = np.concatenate([part.reshape(-1, 3) for coords in seen.values() for part in coords])
+    close = 1e-5 * float(np.ptp(points, axis=0).max())
+    for i, (a, b) in enumerate(zip(frames, frames[1:])):
+        inner = [(f, (f - a) / (b - a)) for f in _between(a, b)]
+        if any(np.abs(here - (start + (end - start) * share)).max() > close
+               for f, share in inner for start, here, end in zip(seen[a], seen[f], seen[b])):
+            yield from ((i + share, seen[f]) for f, share in inner)
+        yield i + 1, seen[b]
+
+def _note(path, positions):
+    raw = path.read_bytes()
+    size, = struct.unpack_from("<I", raw, 12)
+    doc = json.loads(raw[20:20 + size])
+    doc.setdefault("extras", {})["assetStudioPoses"] = positions
+    text = json.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    body = struct.pack("<I4s", len(text), b"JSON") + text + raw[20 + size:]
+    path.write_bytes(raw[:8] + struct.pack("<I", 12 + len(body)) + body)
 
 def asset(objects, *, frames=None):
     if isinstance(objects, bpy.types.Object):
@@ -132,34 +174,26 @@ def asset(objects, *, frames=None):
     restore = scene.frame_current, scene.frame_subframe
     copies = []
     stage = bpy.data.scenes.new("Snapshot")
+    positions = []
     try:
-        if frames is not None:
-            _at(scene, frames[0])
-        deps = bpy.context.evaluated_depsgraph_get()
-        for obj in objects:
-            mesh = _read_surface(obj, deps)
+        if frames is None:
+            deps = bpy.context.evaluated_depsgraph_get()
+            surfaces = [_read_surface(obj, deps) for obj in objects]
+        else:
+            surfaces, seen = _record(scene, objects, frames)
+        for mesh in surfaces:
             part = bpy.data.objects.new("Surface", mesh)
             copies.append(part)
             stage.collection.objects.link(part)
         if frames is not None:
-            topology = [_topology(part.data) for part in copies]
             for part in copies:
                 part.shape_key_add(name="Basis", from_mix=False)
-            for i, frame in enumerate(frames[1:], 1):
-                _at(scene, frame)
-                deps = bpy.context.evaluated_depsgraph_get()
-                for j, (obj, part) in enumerate(zip(objects, copies)):
-                    mesh = _read_surface(obj, deps)
-                    try:
-                        if _topology(mesh) != topology[j]:
-                            raise ValueError(f"asset object {j}, frame {frame}: morphs require the original vertex and face ordering")
-                        coords = np.empty(3 * len(mesh.vertices), np.float32)
-                        mesh.vertices.foreach_get("co", coords)
-                        key = part.shape_key_add(name=f"Pose {i}", from_mix=False)
-                        key.data.foreach_set("co", coords)
-                        key.value = 0
-                    finally:
-                        bpy.data.meshes.remove(mesh)
+            for position, coords in _samples(frames, seen):
+                positions.append(position)
+                for part, here in zip(copies, coords):
+                    key = part.shape_key_add(name=f"Pose {len(positions)}", from_mix=False)
+                    key.data.foreach_set("co", here)
+                    key.value = 0
         path = output / "snapshot.glb"
         path.unlink(missing_ok=True)
         with bpy.context.temp_override(scene=stage, view_layer=stage.view_layers[0]):
@@ -172,6 +206,8 @@ def asset(objects, *, frames=None):
                 export_morph_normal=True, **dense)
         if status != {"FINISHED"} or not path.is_file():
             raise RuntimeError("Blender did not create the requested mesh")
+        if frames is not None and len(positions) >= len(frames):
+            _note(path, positions)
         with path.open("rb") as stream:
             key = "glb-" + hashlib.file_digest(stream, "sha256").hexdigest()
         path.replace(output / (key + ".glb"))

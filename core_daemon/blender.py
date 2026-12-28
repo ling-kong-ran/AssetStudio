@@ -254,6 +254,26 @@ def run_source(
         return run(script, [config_file], cwd=cwd, what=what, writes=writes, limit=limit, reads=reads, timeout=timeout, store=store)
 
 
+# For a host script that reads a scene at some of its frames. What a scene works out from the frame before, such as a
+# simulation, is only right when none is left out, and Blender reports nothing when one is.
+PLAY = """import math
+
+def play(scene, frames):
+    \"\"\"Each of `frames` once, in rising order, with the scene played up to it from its first frame.\"\"\"
+    ahead = min(scene.frame_start, math.floor(min(frames)))
+    for frame in sorted(set(frames)):
+        whole = math.floor(frame)
+        for number in range(ahead, whole + 1):
+            scene.frame_set(number)
+        ahead = max(ahead, whole + 1)
+        if frame != whole:
+            scene.frame_set(whole, subframe=frame - whole)
+        if scene.frame_current != whole:
+            raise ValueError(f"Blender cannot evaluate frame {frame}")
+        yield frame
+"""
+
+
 _COMPOSE = """import bpy, json, sys
 from pathlib import Path
 job = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))

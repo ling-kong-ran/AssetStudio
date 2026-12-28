@@ -2,7 +2,8 @@
 
 One snapshot per id. The payload is little-endian float32 positions, normals, optional UVs
 and uint32 triangle indices, in that order. Optional poses are pairs of position and
-normal arrays in the same vertex order. The design model only reads the ids and counts.
+normal arrays in the same vertex order. `at` says which `shape.pose` each of them is, when more were recorded than the
+script listed; without it they are 1, 2, ... The design model only reads the ids and counts.
 """
 
 from __future__ import annotations
@@ -153,6 +154,10 @@ def snapshot(store, key, *, colours=False, poses=False, expected=None):
                 values[number, 1, start:end] = normal
                 start = end
         result["poses"] = {"count": total, "data": base64.b64encode(values).decode("ascii")}
+        noted = model.doc.gltf.get("extras")
+        if isinstance(noted, dict) and "assetStudioPoses" in noted:
+            result["poses"]["at"] = noted["assetStudioPoses"]
+            _marks(result["poses"], f"meshes.{key}.poses")
     return result
 
 
@@ -188,12 +193,63 @@ def _decode(path, data, total, held):
     return raw
 
 
-def unpack_poses(mesh, path, held=0):
-    where, poses = f"{path}.poses", mesh["poses"]
-    keys_of(poses, ("count", "data"), ("count", "data"), where)
-    count, vertices = poses["count"], mesh["vertices"]
+def _marks(poses, where):
+    """The `shape.pose` of every stored shape, the file pose first."""
+    count = poses["count"]
     if type(count) is not int or count < 1:
         raise SpecError(f"{where}.count", "形态键数量需要正整数")
+    at = poses.get("at")
+    if at is None:
+        return np.arange(count + 1.0)
+    if not isinstance(at, list) or len(at) != count or any(type(v) not in (int, float) for v in at):
+        raise SpecError(f"{where}.at", f"需要 {count} 个数字，依次说明每个形态键对应的 pose")
+    marks = np.array([0, *at], float)
+    if not np.isfinite(marks).all() or (np.diff(marks) <= 0).any():
+        raise SpecError(f"{where}.at", "形态键对应的 pose 需要从大于 0 起逐个增大")
+    return marks
+
+
+def paced(graph):
+    """The design with every `shape.pose` counted in stored shapes, which is how players read them. Straight pieces of a curve stay
+    straight: it gets a key wherever the stored shapes begin to follow each other at another distance."""
+    def counted(value, marks):
+        def stored(v):
+            return float(np.interp(v, marks, np.arange(len(marks))))
+
+        if not isinstance(value, list):
+            return stored(value)
+        gaps = np.diff(marks)
+        bends = marks[1:-1][~np.isclose(gaps[1:], gaps[:-1])]
+        out = []
+        for (t, v), (then, end) in zip(value, value[1:]):
+            out.append([t, stored(v)])
+            crossed = bends[(bends > min(v, end)) & (bends < max(v, end))]
+            for bend in crossed if v < end else crossed[::-1]:
+                out.append([t + (then - t) * float((bend - v) / (end - v)), stored(bend)])
+        return [*out, [value[-1][0], stored(value[-1][1])]]
+
+    def of(shape):
+        poses = graph["meshes"][shape["asset"]]["poses"]
+        return {**shape, "pose": counted(shape["pose"], _marks(poses, f"meshes.{shape['asset']}.poses"))}
+
+    def moves(shape):
+        return isinstance(shape, dict) and shape.get("type") == "asset" and shape.get("pose") is not None
+
+    layers = []
+    for layer in graph["layers"]:
+        if moves(layer.get("shape")):
+            layer = {**layer, "shape": of(layer["shape"])}
+        if moves((layer.get("draw") or {}).get("shape")):
+            layer = {**layer, "draw": {**layer["draw"], "shape": of(layer["draw"]["shape"])}}
+        layers.append(layer)
+    return {**graph, "layers": layers}
+
+
+def unpack_poses(mesh, path, held=0):
+    where, poses = f"{path}.poses", mesh["poses"]
+    keys_of(poses, ("count", "data", "at"), ("count", "data"), where)
+    _marks(poses, where)
+    count, vertices = poses["count"], mesh["vertices"]
     raw = _decode(where, poses["data"], count * vertices * 6, held)
     data = np.frombuffer(raw, "<f4").reshape(count, 2, vertices, 3)
     if not np.isfinite(data).all():
@@ -254,9 +310,9 @@ def check(graph):
         if (pose := shape.get("pose")) is not None:
             if "poses" not in held[key]:
                 raise SpecError(f"{path}.pose", f"没有为网格 {key} 嵌入形态键，需要从同版素材中读取")
-            count = held[key]["poses"]["count"]
-            if curves.highest(pose) > count:
-                raise SpecError(f"{path}.pose", f"网格 {key} 有 {count} 个形态键，pose 可用范围是 0 到 {count}")
+            last = _marks(held[key]["poses"], f"meshes.{key}.poses")[-1]
+            if curves.highest(pose) > last:
+                raise SpecError(f"{path}.pose", f"网格 {key} 的 pose 可用范围是 0 到 {last:g}")
         if not held[key]["uv"] and shape.get("projection") != "cylindrical":
             raise SpecError(f"{path}.projection", "模型没有完整的 TEXCOORD_0。请提供 UV，或指定 cylindrical 生成圆柱投影")
     layers = {l["id"]: l for l in graph["layers"]}

@@ -15,7 +15,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import ai, designing
+from . import ai, blender, designing
 from .const import const
 from .i18n import tr
 from .references import archive_once, open_picture, workshop_pictures
@@ -247,8 +247,8 @@ def generate_vfx_texture(store: Store, *, prompt: str, grid: Sequence[int] = (1,
     return draw(ctx, prompt, list(grid), list(on), task=f"vfx-texture:{uuid4().hex}", references=references, so_far=last, rgba=rgba)
 
 
-_RENDER = """
-import bpy, json, sys
+_RENDER = blender.PLAY + """
+import bpy, json, shutil, sys
 from pathlib import Path
 
 job = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
@@ -257,8 +257,8 @@ exec(compile(job["script"], "<effect>", "exec"), {"__name__": "__main__", "bpy":
 scene = bpy.context.scene
 if scene.camera is None:
     raise ValueError("Set bpy.context.scene.camera to the camera that sees the texture")
-for i, frame in enumerate(job["frames"]):
-    scene.frame_set(frame)
+for frame in play(scene, job["frames"]):
+    first, *again = [i for i, asked in enumerate(job["frames"]) if asked == frame]
     render = scene.render
     render.resolution_x = render.resolution_y = job["size"]
     render.resolution_percentage = 100
@@ -266,15 +266,16 @@ for i, frame in enumerate(job["frames"]):
     render.image_settings.color_mode = 'RGBA'
     render.image_settings.color_depth = '8'
     render.use_file_extension = True
-    render.filepath = str(Path(job["folder"]) / f"{i}.png")
+    render.filepath = str(Path(job["folder"]) / f"{first}.png")
     if "FINISHED" not in bpy.ops.render.render(write_still=True, scene=scene.name):
         raise ValueError(f"Blender did not render frame {frame}")
+    for i in again:
+        shutil.copyfile(render.filepath, Path(job["folder"]) / f"{i}.png")
 """
 
 
 def blender_texture(store: Store, *, prompt: str, script: str, grid: list[int], frames: list[int], rgba: bool = False) -> dict:
     """One checked Blender scene for the whole strip. The host controls output paths, encoding and timing."""
-    from . import blender
     from .script_check import check_blender_script
     from .vfx import schema
     from .workflow import procs

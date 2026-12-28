@@ -274,7 +274,7 @@ STATIC_GEOMETRY = {
 }
 GEOMETRY = {**STATIC_GEOMETRY, "asset": dict(
     STATIC_GEOMETRY["asset"],
-    pose=curve(0, None, "shape over layer or particle life. 0 is the file pose. 1, 2, ... are the glTF morph targets in file order; fractions interpolate positions and normals. Same target index on all parts with morph targets (equal count required), other parts stay fixed. UVs, origin and scale are those of the file pose. Only mesh layers and solid particles, not design.bodies", optional=True),
+    pose=curve(0, None, "shape over layer or particle life. 0 is the file pose. 1, 2, ... are the glTF morph targets in file order, or in a mesh recorded by asset(objects, frames=...) the frames listed after the first; fractions interpolate positions and normals. Same target index on all parts with morph targets (equal count required), other parts stay fixed. UVs, origin and scale are those of the file pose. Only mesh layers and solid particles, not design.bodies", optional=True),
 )}
 SHAPE = variant(GEOMETRY, called="SHAPE", help="solid shape")
 BODY_NAME = "name of design.bodies"

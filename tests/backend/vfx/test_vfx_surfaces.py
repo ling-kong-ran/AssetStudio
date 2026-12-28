@@ -13,9 +13,10 @@ from glb_fixture import GlbBuilder
 from PIL import Image
 from vfx_designs import synthetic
 
+from core_daemon import vfx_textures
 from core_daemon.formats import SpecError
 from core_daemon.store import Store
-from core_daemon.vfx import meshes, prototype, stage
+from core_daemon.vfx import curves, meshes, prototype, stage
 from core_daemon.vfx.compile import LUT, compile_design, mesh_probes
 
 
@@ -593,10 +594,96 @@ graph["layers"][0]["shape"] = dict(type="asset", asset=key, fileScale=1, pose=[[
     one, = saved["meshes"].values()
     poses = meshes.unpack_poses(one, "mesh")
     p = meshes.unpack(one, "mesh")[0]
-    assert poses.shape == (2, 2, len(p), 3)
-    np.testing.assert_allclose(poses[0, 0, :, 1], p[:, 1] + 3, atol=1e-5)
-    np.testing.assert_allclose(poses[1, 0, :, 1], p[:, 1] - 2, atol=1e-5)
-    assert compile_design(saved).header["geometries"][0]["poseCount"] == 2
+    # Between the listed frames the object eases, so every frame from 2 to 10 is there and the listed ones keep their numbers.
+    assert one["poses"]["at"] == [.25, .5, .75, 1, 1.25, 1.5, 1.75, 2]
+    assert poses.shape == (8, 2, len(p), 3)
+    np.testing.assert_allclose(poses[3, 0, :, 1], p[:, 1] + 3, atol=1e-5)
+    np.testing.assert_allclose(poses[7, 0, :, 1], p[:, 1] - 2, atol=1e-5)
+    assert compile_design(saved).header["geometries"][0]["poseCount"] == 8
+
+
+def recorded(store, script):
+    """The mesh a script records, as (its description, stored shapes with the file pose first)."""
+    g = prototype._build(store, script + """
+graph["layers"][0]["shape"] = dict(type="asset", asset=key, fileScale=1, projection="cylindrical", pose=[[0, 0], [1, 1]])
+""", graph())
+    one, = meshes.attached(store, g)["meshes"].values()
+    return one, np.concatenate([meshes.unpack(one, "mesh")[0][None], meshes.unpack_poses(one, "mesh")[:, 0]])
+
+
+FALL = """
+bpy.ops.rigidbody.world_add()
+bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 20))
+part = bpy.context.object
+bpy.ops.rigidbody.object_add()
+"""
+HANG = """
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=4, size=1)
+part = bpy.context.object
+pinned = part.vertex_groups.new(name="pinned")
+pinned.add([v.index for v in part.data.vertices if v.co.x < -.49], 1, "REPLACE")
+part.modifiers.new("Cloth", "CLOTH").settings.vertex_group_mass = "pinned"
+"""
+
+
+@pytest.mark.skipif(not has_blender(), reason="needs Blender")
+@pytest.mark.parametrize("scene", [FALL, HANG], ids=["bodies", "sheets"])
+def test_a_recorded_simulation_runs_and_plays_through_every_frame(tmp_path, scene):
+    one, sparse = recorded(Store(tmp_path / "a"), scene + "key = asset(part, frames=[1, 25])")
+    _, every = recorded(Store(tmp_path / "b"), scene + "key = asset(part, frames=list(range(1, 26)))")
+    np.testing.assert_allclose(sparse, every, atol=1e-6)
+    np.testing.assert_allclose(one["poses"]["at"], np.arange(1, 25) / 24)
+    fallen = sparse[0, :, 1].min() - sparse[:, :, 1].min(1)
+    # It moves, and not evenly: the halfway frame is off the straight line between the first and the last.
+    assert fallen[24] > .5 and abs(fallen[12] - fallen[24] / 2) > .05
+
+
+@pytest.mark.skipif(not has_blender(), reason="needs Blender")
+def test_only_what_is_not_straight_is_kept_between_listed_frames(tmp_path):
+    one, shapes = recorded(Store(tmp_path), """
+import math
+bpy.ops.mesh.primitive_cube_add(size=1)
+part = bpy.context.object
+for frame, x, turn in [(1, 0, 0), (9, 4, 0), (13, 4, math.pi)]:
+    part.location.x, part.rotation_euler.z = x, turn
+    part.keyframe_insert(data_path="location", frame=frame)
+    part.keyframe_insert(data_path="rotation_euler", frame=frame)
+for layer in part.animation_data.action.layers:
+    for strip in layer.strips:
+        for bag in strip.channelbags:
+            for line in bag.fcurves:
+                for key in line.keyframe_points:
+                    key.interpolation = "LINEAR"
+key = asset(part, frames=[1, 9, 13, 9])
+""")
+    assert one["poses"]["at"] == [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3]
+    size = np.linalg.norm(shapes - shapes.mean(1, keepdims=True), axis=-1)
+    np.testing.assert_allclose(size, np.sqrt(.75), atol=1e-5)
+    np.testing.assert_allclose(shapes[1], shapes[9], atol=1e-5)
+
+
+def test_a_pose_is_counted_in_listed_frames_and_played_in_recorded_ones():
+    g = {"meshes": {"m": {"poses": {"count": 5, "at": [1, 1.25, 1.5, 2, 3]}}, "plain": {"poses": {"count": 3}}}, "layers": [
+        {"id": "a", "shape": {"type": "asset", "asset": "m", "pose": [[0, 0], [1, 3]]}},
+        {"id": "b", "draw": {"type": "solid", "shape": {"type": "asset", "asset": "m", "pose": 1.75}}},
+        {"id": "c", "shape": {"type": "asset", "asset": "m", "pose": [[0, 3], [.5, 0], [1, 0]]}},
+        {"id": "d", "shape": {"type": "asset", "asset": "plain", "pose": [[0, 0], [1, 3]]}},
+        {"id": "e", "shape": {"type": "asset", "asset": "still"}}, {"id": "f", "draw": {"type": "sprite"}}]}
+    before = copy.deepcopy(g)
+    a, b, c, d, e, f = meshes.paced(g)["layers"]
+    assert g == before and d == before["layers"][3] and e == before["layers"][4] and f == before["layers"][5]
+    assert b["draw"]["shape"]["pose"] == 3.5
+    listed, stored = np.array([0, 1, 1.25, 1.5, 2, 3]), np.arange(6)
+    t = np.linspace(0, 1, 301)
+    for layer, own in ((a, 3 * t), (c, np.maximum(3 - 6 * t, 0))):
+        assert [k[0] for k in layer["shape"]["pose"]] == sorted(k[0] for k in layer["shape"]["pose"])
+        np.testing.assert_allclose(curves.curve(layer["shape"]["pose"], t), np.interp(own, listed, stored), atol=1e-9)
+
+
+@pytest.mark.parametrize("at", [[1], [0, 1], [2, 1], [1, 1], [1, float("nan")], [1, "2"], 1])
+def test_the_places_of_recorded_shapes_rise_from_the_file_pose(at):
+    with pytest.raises(SpecError, match="poses.at"):
+        meshes.unpack_poses({"vertices": 3, "poses": {"count": 2, "at": at, "data": ""}}, "meshes.m")
 
 
 def test_the_player_interpolates_between_file_pose_and_targets_per_draw(page_browser):
@@ -673,3 +760,30 @@ graph["layers"].append(dict(graph["layers"][0], id="other", shape={"type": "asse
     np.testing.assert_allclose(a[0].min(0), [0, 3, -3])
     np.testing.assert_allclose(b[0].max(0), [-2, 5, -1], atol=1e-5)
     assert len(b[3]) > len(a[3]) and len(compile_design(ready).header["phases"][0]["draws"]) == 2
+
+
+@pytest.mark.skipif(not has_blender(), reason="needs Blender")
+def test_the_cells_of_a_rendered_simulation_follow_it_in_any_order(tmp_path):
+    entry = vfx_textures.blender_texture(Store(tmp_path), prompt="a white square", grid=[4, 1], frames=[21, 1, 21, 11], script="""
+import math
+bpy.ops.rigidbody.world_add()
+bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 2))
+bpy.ops.rigidbody.object_add()
+white = bpy.data.materials.new("white")
+white.use_nodes = True
+nodes = white.node_tree.nodes
+nodes.clear()
+glow = nodes.new("ShaderNodeEmission")
+white.node_tree.links.new(glow.outputs[0], nodes.new("ShaderNodeOutputMaterial").inputs[0])
+bpy.context.object.data.materials.append(white)
+bpy.ops.object.camera_add(location=(0, -10, 0), rotation=(math.pi / 2, 0, 0))
+scene = bpy.context.scene
+scene.camera = bpy.context.object
+scene.camera.data.type, scene.camera.data.ortho_scale = "ORTHO", 6
+""")
+    picture = (vfx_textures.texture_directory(Store(tmp_path)) / f"{entry['textureId']}.png").read_bytes()
+    cells = np.split(np.asarray(Image.open(io.BytesIO(picture)).convert("L"), float), 4, axis=1)
+    rows = np.arange(len(cells[0]))
+    late, first, again, half = ((cell.sum(1) * rows).sum() / cell.sum() / len(rows) for cell in cells)
+    np.testing.assert_array_equal(cells[0], cells[2])
+    assert first < half < late and late - half > 1.5 * (half - first), "it falls faster and faster, as it does in Blender"
