@@ -74,6 +74,25 @@ def test_near_parallel_triangles_with_nonzero_float32_areas_must_keep_both_signs
     assert surface.precision_repair([old], [after], 1)
 
 
+@pytest.mark.parametrize("swap, sign", [(False, 1), (False, -1), (True, 1), (True, -1)])
+def test_near_collinear_mid_tile_rounds_each_shared_corner_once(swap, sign):
+    # At this phase a whole-period shift cannot improve precision. One
+    # triangle inverts even though all corners still have distinct UVs.
+    uv = np.array([[[.4, 0], [.40021, .001], [.40042 - 2.e-9, .002], [.4001365 - 2.e-9, .00065]],
+                   [[.40021, .001], [.41, .001], [.41, .002], [.40042 - 2.e-9, .002]]]) * sign
+    if swap:
+        uv = uv[..., ::-1]
+    reference = surface._tile_areas(uv)
+    assert surface._rounded_folds(uv, reference).tolist() == [True, False]
+    rounded = surface._precise_tiles(_strip(uv), uv, 1)
+    nearest = uv.astype(np.float32)
+    assert (rounded >= np.nextafter(nearest, np.float32(-np.inf))).all()
+    assert (rounded <= np.nextafter(nearest, np.float32(np.inf))).all()
+    np.testing.assert_array_equal(rounded[0, [1, 2]], rounded[1, [0, 3]])
+    assert not surface._rounded_folds(rounded, reference).any()
+    np.testing.assert_array_equal(rounded, surface._precise_tiles(_strip(uv), uv, 1))
+
+
 def test_an_original_fold_or_unrepresentable_chart_does_not_pass_as_repaired():
     uv = _chart()
     uv[0, [0, 3]] = uv[0, [3, 0]]

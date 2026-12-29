@@ -589,11 +589,14 @@ def _tile_areas(uv):
     return np.column_stack((a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0]))
 
 
+_MIN_TILE_AREA2 = 1.e-13
+
+
 def _rounded_folds(uv, reference):
     # A GLB stores these coordinates as floats. Inspect those exact
     # values in double precision as the tile footprint audit does.
     areas = _tile_areas(uv.astype(np.float32).astype(np.float64))
-    return np.any((areas * reference <= 0) | (np.abs(areas) <= 1.e-13), axis=1)
+    return np.any((areas * reference <= 0) | (np.abs(areas) <= _MIN_TILE_AREA2), axis=1)
 
 
 def _tile_islands(shell, uv, metres):
@@ -608,8 +611,75 @@ def _tile_islands(shell, uv, metres):
     return _regions(len(uv), i[joined], j[joined])
 
 
+def _shared_rounding(triangles, choices, allowed, count):
+    # A shared corner gets one decision. Each removal affects only its
+    # incident faces. Prefer nearest when several choices remain possible.
+    incident = defaultdict(list)
+    for i, tri in enumerate(triangles):
+        for vertex in tri:
+            incident[vertex].append(i)
+    viable = np.ones((count, 3), dtype=bool)
+    pending = list(range(len(triangles)))
+    for vertex in sorted(incident):
+        while pending:
+            i = pending.pop()
+            tri = triangles[i]
+            allowed[i] &= viable[tri, choices].all(axis=1)
+            if not allowed[i].any():
+                return None
+            for j, k in enumerate(tri):
+                possible = np.bincount(choices[allowed[i], j], minlength=3) > 0
+                if not np.array_equal(viable[k], possible):
+                    viable[k] = possible
+                    pending.extend(incident[k])
+        if viable[vertex].sum() > 1:
+            viable[vertex] = np.arange(3) == viable[vertex].argmax()
+            pending.extend(incident[vertex])
+    return viable.argmax(axis=1)
+
+
+def _round_tile_corners(uv, reference):
+    """Try adjacent floats for distinct corners whose triangles invert on rounding."""
+    if np.any(np.abs(reference) <= _MIN_TILE_AREA2):
+        return None
+    points, inverse = np.unique(uv.reshape(-1, 2), axis=0, return_inverse=True)
+    quads = inverse.reshape(-1, 4)
+    nearest = points.astype(np.float32)
+    # Never invent a separation for two corners that quantise to the same point.
+    for i in range(1, 4):
+        if (nearest[quads[:, :i]] == nearest[quads[:, i:i+1]]).all(axis=2).any():
+            return None
+    faces = quads[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3)
+    rounded = nearest.astype(np.float64)
+    signs = np.sign(reference.ravel())
+    areas = _tile_areas(rounded[quads]).ravel() * signs
+    choices = np.indices((3, 3, 3)).reshape(3, -1).T
+    for axis in (0, 1):
+        # With one axis fixed, signed double area is linear in the other
+        # three ordinates. Only faces that could cross zero need constraints.
+        fixed = rounded[faces, 1 - axis]
+        gradient = (np.roll(fixed, 1, axis=1) - np.roll(fixed, -1, axis=1)) * (2 * axis - 1)
+        coord = nearest[:, axis]
+        options = np.column_stack((coord, np.nextafter(coord, np.float32(-np.inf)),
+                                   np.nextafter(coord, np.float32(np.inf)))).astype(np.float64)
+        delta = (options - options[:, :1])[faces] * (gradient * signs[:, None])[:, :, None]
+        risk = areas + delta.min(axis=2).sum(axis=1) <= _MIN_TILE_AREA2
+        triangles = faces[risk]
+        changes = delta[risk][:, np.arange(3), choices].sum(axis=2)
+        allowed = areas[risk, None] + changes > _MIN_TILE_AREA2
+        if not allowed.any(axis=1).all():
+            continue
+        selection = _shared_rounding(triangles, choices, allowed, len(points))
+        if selection is not None:
+            candidate = rounded.copy()
+            candidate[:, axis] = options[np.arange(len(points)), selection]
+            if not _rounded_folds(candidate[quads], reference).any():
+                return candidate[quads]
+    return None
+
+
 def _precise_tiles(shell, uv, metres):
-    """Recentre fragile repeating charts by whole UV periods, preserving phase."""
+    """Keep the tile phase, trying exact whole-period moves before directed rounding."""
     reference = _tile_areas(uv)
     if np.any(reference[:, 0] * reference[:, 1] <= 0):
         raise ValueError(f"solids[{shell.source}]: the original material UV folds across a quad diagonal")
@@ -634,9 +704,13 @@ def _precise_tiles(shell, uv, metres):
                 result[group] = trial
                 break
         else:
+            candidate = _round_tile_corners(uv[group] - (u, v), reference[group])
+            if candidate is not None:
+                result[group] = candidate
+                continue
             raise ValueError(
                 f"solids[{shell.source}]: UVs collapse at float32 precision near quad {failed[0]}. "
-                "No tested whole-tile offset preserved the connected chart."
+                "Neither whole-tile offsets nor adjacent floats preserved the connected chart."
             )
     return result
 
