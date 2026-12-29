@@ -9,7 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 from threading import Lock
 
-from ... import agent_files
+from ... import agent_files, ai
 from ...store import Problem
 from .. import procs
 from . import part_views, sheets
@@ -17,8 +17,9 @@ from . import part_views, sheets
 
 ACTION = "preview_component"
 GUIDE = """
-model_3d action preview_component takes a candidate answer as params, e.g. params.patches in the
-same format as the final answer. Each trial starts at the original inputs to this question. It compiles
+To test geometry, call model_3d with exactly two top-level arguments: action="preview_component"
+and proposal, a string containing the entire candidate answer in JSON. Leave params out. Each
+trial starts at the original inputs to this question. Omit unused fields. The tool compiles
 the candidate and renders its actual geometry beside each approved drawing, including previously
 matched views. data.comparisons gives readable board and contour files in this folder, camera rows
 and measured differences. They show opaque geometry; material and assembly review follow delivery.
@@ -54,7 +55,7 @@ class Trials:
             sheets._verify_file(sheet, cid)
         return deepcopy(selected)
 
-    def preview(self, store, info, params):
+    def preview(self, store, info, proposal):
         from . import module_build
 
         def current():
@@ -66,7 +67,7 @@ class Trials:
         folder = agent_files.preview_folder(store)
         if folder is None or folder != Path(info["workDir"]).resolve():
             raise Problem(422, "No matching working directory for this trial.")
-        recipes = self.validate(deepcopy(params))
+        recipes = self.validate(ai.strict_object(proposal))
         token = uuid.uuid4().hex
         comparisons = {}
         with tempfile.TemporaryDirectory(prefix="as_component_") as temp:

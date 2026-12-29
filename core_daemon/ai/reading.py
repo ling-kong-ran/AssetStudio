@@ -50,6 +50,14 @@ def _no_constant(name: str) -> Any:
 _DECODER = json.JSONDecoder(object_pairs_hook=_unique_fields, parse_constant=_no_constant)
 
 
+def strict_object(text: str) -> dict[str, Any]:
+    """An exact JSON tool argument. No prose extraction or punctuation repair."""
+    value = _DECODER.decode(text.strip())
+    if not isinstance(value, dict):
+        raise ValueError("Expected a single JSON object.")
+    return value
+
+
 def read(text: str, cut_off: str | None = None) -> dict[str, Any]:
     """The object in `text`. `cut_off`: why the model stopped, when it did not say that it was done. An object that is whole counts all
     the same; one that is not is never put right here, because nobody knows what was still to come."""

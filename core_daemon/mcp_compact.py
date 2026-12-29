@@ -2137,6 +2137,8 @@ def create_compact_mcp(
             "joints",
             "refine",
         ] = "list_presets",
+        # FastMCP auto-decodes JSON strings for union types, losing duplicate keys.
+        proposal: str = "",
         asset_id: str | None = None,
         preset_id: str | None = None,
         prompt: str | None = None,
@@ -2161,13 +2163,18 @@ def create_compact_mcp(
         async def _run():
             p = dict(params or {})
             _confine_run_paths(store, p)
+            if proposal and action != "preview_component":
+                raise Problem(422, "Only preview_component takes proposal.")
             if action == "preview_component":
                 info = MCP_CLIENT_INFO.get()
                 trials = agent_files.tool_session(store, info, "model_3d", operation=action)
                 if trials is None:
                     raise Problem(409, "Preview requires the active procedural component question.")
+                if p or not proposal:
+                    raise Problem(422, "Use action=preview_component and proposal only. proposal is the complete "
+                                       "candidate answer as a JSON string at the same level as action. Omit params.")
                 try:
-                    outcome = await asyncio.to_thread(trials.preview, store, info, p)
+                    outcome = await asyncio.to_thread(trials.preview, store, info, proposal)
                 except ValueError as exc:
                     raise Problem(422, str(exc)) from exc
                 return _ok("model_3d", action, outcome)
@@ -6958,9 +6965,13 @@ def create_compact_mcp(
             item = tools[index] = tool.model_copy(deep=True)
             if agent_files.tool_session(store, info, "model_3d", operation="preview_component") is None:
                 item.inputSchema["properties"]["action"]["enum"].remove("preview_component")
+                item.inputSchema["properties"].pop("proposal")
             else:
-                item.description += (" preview_component takes a candidate component answer in params and returns "
-                                     "the trialId and drawing comparisons for this question.")
+                item.inputSchema["properties"]["proposal"] = {
+                    "type": "string", "description": "For preview_component only. The candidate answer as JSON text.",
+                }
+                item.description += (" preview_component uses action and proposal only. proposal is the JSON string "
+                                     "of a candidate answer. The result gives trialId and geometry comparisons.")
         if _shape_worker():
             if allowed is not None and "model_3d" not in allowed:
                 return []

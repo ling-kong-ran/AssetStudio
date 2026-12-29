@@ -42,8 +42,11 @@ async def _invoke(server, folder, params=None):
     try:
         if params is None:
             tool = next(item for item in await server.list_tools() if item.name == "model_3d")
-            return tool.inputSchema["properties"]["action"]["enum"]
-        result = await server.call_tool("model_3d", {"action": module_trials.ACTION, "params": params})
+            fields = tool.inputSchema["properties"]
+            assert ("proposal" in fields) == (module_trials.ACTION in fields["action"]["enum"])
+            return fields["action"]["enum"]
+        proposal = params if isinstance(params, str) else json.dumps(params)
+        result = await server.call_tool("model_3d", {"action": module_trials.ACTION, "proposal": proposal})
         blocks = result[0] if isinstance(result, tuple) else result
         return json.loads(blocks[0].text)
     finally:
@@ -70,6 +73,13 @@ def test_preview_only_inside_own_question_and_select_earlier_exact_proposal(tmp_
         assert agent_files.tool_sources(store, _info(left), "model_3d", "blender_build") is None
         assert not invoke(right, _patch(52))["ok"]
         assert not invoke(left, {"patches": {"other": {}}})["ok"]
+        assert not invoke(left, '{"patches": {}, "patches": {}}')["ok"]
+        assert not invoke(left, '[]')["ok"]
+        assert not invoke(left, json.dumps(_patch(52)) + " extra")["ok"]
+        bad = invoke(left, {"patches": {"piece": {"edit": {"9": {"h": 42}}}}})
+        assert not bad["ok"] and "9" in str(bad["error"]) and "[0, 2)" in str(bad["error"])
+        conflict = invoke(left, {"patches": {"piece": {"edit": {"0": {"h": 52}}, "replace": {"0": []}}}})
+        assert not conflict["ok"] and "both edit and replace" in str(conflict["error"])
         first = invoke(left, _patch(52))["data"]
         second = invoke(left, _patch(24))["data"]
         assert first["trialId"] != second["trialId"]

@@ -225,10 +225,13 @@ def _edit_fields(old, updates):
 
 
 def _changes(old, patch, *, palette_edit=False):
+    if isinstance(patch, dict):
+        unknown = set(patch) - {"edit", "replace", "remove", "append"}
+        if unknown:
+            raise ValueError(f"Unexpected patch fields {sorted(unknown)}. Allowed: edit, replace, remove, append.")
     if (
         not isinstance(patch, dict)
         or (not patch and not palette_edit)
-        or set(patch) - {"edit", "replace", "remove", "append"}
         or not isinstance(patch.get("edit", {}), dict)
         or not isinstance(patch.get("replace", {}), dict)
         or not isinstance(patch.get("remove", []), list)
@@ -243,15 +246,17 @@ def _changes(old, patch, *, palette_edit=False):
         for key in group.split(","):
             key = key.strip()
             if key in edit:
-                raise ValueError("duplicate edit index")
+                raise ValueError(f"duplicate edit index {key!r}")
             edit[key] = updates
     remove = patch.get("remove", [])
     if any(type(i) is not int or not 0 <= i < len(old) for i in remove) or len(set(remove)) != len(remove):
-        raise ValueError("invalid removal index")
-    if set(edit) & set(replace) or (set(edit) | set(replace)) - {
-        str(i) for i in range(len(old)) if i not in remove
-    }:
-        raise ValueError("unknown, repeated or removed replacement index")
+        raise ValueError(f"invalid removal index in {remove}: use each original index in [0, {len(old)}) once")
+    if repeated := set(edit) & set(replace):
+        raise ValueError(f"Indices {sorted(repeated)} occur in both edit and replace. Use each original index once.")
+    kept = {str(i) for i in range(len(old)) if i not in remove}
+    if unknown := (set(edit) | set(replace)) - kept:
+        raise ValueError(f"Invalid edit or replace indices {sorted(unknown)}. Use the original indices in "
+                         f"[0, {len(old)}) excluding removed indices {remove}. Only edit accepts grouped indices.")
     updated = []
     for i, s in enumerate(old):
         if i in remove:
@@ -717,7 +722,9 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
     if drawings:
         unknown_top.discard("drawingPatches")
     if unknown_top:
-        raise ValueError(f"unexpected fields in module answer: {sorted(unknown_top)}")
+        allowed = ["members", "patches", "palettePatch"] + (["drawingPatches"] if drawings else [])
+        raise ValueError(f"unexpected fields in module answer: {sorted(unknown_top)}. Allowed: {allowed}. "
+                         f"Assigned component IDs: {list(active)}. Omit unused fields.")
     made, patches = raw.get("members", {}), raw.get("patches", {})
     if not isinstance(made, dict) or not isinstance(patches, dict):
         raise ValueError("members and patches must be maps")  # noqa: TRY004 - `ai.ask` sends a ValueError back
