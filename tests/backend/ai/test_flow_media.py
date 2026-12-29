@@ -348,11 +348,16 @@ def test_a_retry_that_finds_nothing_in_flow_draws_again(store, workflow, flow_dr
     assert flow_draws.looked == [provider.const("wait.flow_lookup")], "a request of long ago is not waited for as long as a new one"
 
 
+@pytest.mark.parametrize("credits", [0, 2])
 @pytest.mark.parametrize("kind", ["image", "video"])
 @pytest.mark.parametrize("elapsed, second", [(12, 108), (125, 13)])
 def test_same_call_reopening_a_submitted_project_does_not_restart_the_timer(
-        workflow, flow_draws, monkeypatch, kind, elapsed, second):
+        workflow, flow_draws, monkeypatch, kind, elapsed, second, credits):
     times, clock = [], [1000]
+    spent = []
+    workflow.policy = lambda: {"spendCap": {"flowCredits": 5}}
+    workflow.spend = lambda unit, number: spent.append((unit, number))
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": credits, "model": "test"})
     # The browser disconnects while waiting. There must be only one Generate,
     # even if the recovery attempt fails to find the result.
     def collect(page, expected, req, path, *args, timeout, **kwargs):
@@ -365,9 +370,10 @@ def test_same_call_reopening_a_submitted_project_does_not_restart_the_timer(
     monkeypatch.setattr(provider, "const", limits.__getitem__)
     monkeypatch.setattr(editor, "collect", collect)
     req = REQ if kind == "image" else editor.MediaRequest("video", "offline", "omni", "16:9", "720p", seconds=8)
-    with pytest.raises(Problem, match="outcome_unknown"):
+    with pytest.raises(Problem, match="无法确认.*outcome_unknown"):
         provider.generate(workflow, req, "one")
     assert times == [120, second]
+    assert spent == ([("flowCredits", credits)] if credits else [])
     assert flow_draws.submitted == 1
 
 

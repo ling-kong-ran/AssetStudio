@@ -81,10 +81,14 @@ def clean_policy(raw: Any, defn: WorkflowDefinition | None = None) -> WorkflowPo
 
     max_rework = _clean_max_rework(raw.get("maxRework", DEFAULT_POLICY["maxRework"]))
     spend_cap = _clean_spend_cap(raw.get("spendCap", {}))
+    source = raw.get("imageSource", "global")
+    if source not in ("global", "agent"):
+        raise store.Problem(422, tr("本次任务的 imageSource 只能是 global 或 agent"), code="INVALID_POLICY")
 
     return {
         "mode": raw_mode,  # type: ignore[typeddict-item]
         "stops": stops,
+        **({"imageSource": source} if "imageSource" in raw else {}),
         "maxRework": max_rework,
         "spendCap": spend_cap,
     }

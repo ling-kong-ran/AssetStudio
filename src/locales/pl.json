@@ -1,4 +1,6 @@
 {
+  "仅本任务用 Agent 生图": "Generuj obrazy agentem tylko w tym zadaniu",
+  "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。": "Po włączeniu nowe obrazy tworzy agent tego zadania. Po wyłączeniu obowiązują ustawienia globalne. Istniejące obrazy zostają zachowane.",
   "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。": "W obu niezależnych ocenach kolejność wersji jest odwrotna. Porównuj wyniki w tej samej rundzie. Ocena wyglądu nie zmienia wyniku odbioru całego modelu.",
   "对照项": "Kryterium",
   "同步缩放": "Wspólne powiększenie",

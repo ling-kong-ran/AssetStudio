@@ -620,7 +620,7 @@ def test_what_is_no_wrong_answer_of_a_person_fails_the_run(rt, mini, status, by_
     assert mini.settled(run_id) == "failed" and "it broke" in rt.records.run(run_id)["error"]
 
 
-def test_a_question_that_could_not_be_decided_automatically_says_so(rt, mini):
+def test_a_question_that_could_not_be_decided_automatically_says_so(rt, mini, monkeypatch):
     fails = [True]
 
     def judge(state):
@@ -638,7 +638,11 @@ def test_a_question_that_could_not_be_decided_automatically_says_so(rt, mini):
     assert "the rules cannot be read" in rt.detail(run_id)["interrupts"][0]["problem"]
     wait_for(lambda: any(event["kind"] == "doubt" for event in rt.events(run_id, before)))  # the page reads the question again
     fails.clear()
-    rt.set_policy(run_id, {"mode": "auto"})
+    with monkeypatch.context() as mp:
+        mp.setattr(rt, "_submit", lambda *a: pytest.fail("an image route must not answer the open question"))
+        rt.set_policy(run_id, {"mode": "auto", "imageSource": "agent"})
+    assert rt.records.run(run_id)["status"] == "waiting_human"
+    rt.set_policy(run_id, {"mode": "auto", "imageSource": "agent"})
     wait_for(lambda: rt.records.run(run_id)["status"] == "completed")
     assert mini.state(run_id)["note"] == "judged"
 

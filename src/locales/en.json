@@ -1,4 +1,6 @@
 {
+  "仅本任务用 Agent 生图": "Use the Agent for images in this run",
+  "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。": "New images use this run’s Agent when enabled and global settings when off. Existing images are kept.",
   "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。": "Each round scores the versions independently in opposite orders. Compare scores within a round. This visual review leaves the final approval unchanged.",
   "对照项": "Criterion",
   "同步缩放": "Zoom both",

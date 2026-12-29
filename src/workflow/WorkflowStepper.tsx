@@ -11,7 +11,7 @@ import { PartList, partsWith } from "./PartActions";
 import { ExportedNote, UseChip } from "./RunControls";
 import { whoOf } from "./WorkflowChart";
 import type { WorkflowFlow } from "./flow";
-import type { WorkflowController } from "./useWorkflow";
+import { goesOn, type WorkflowController } from "./useWorkflow";
 import type { WorkflowNode, WorkflowStage } from "./types";
 
 export type StepState = "skipped" | "done" | "run" | "wait" | "fail" | "todo";
@@ -153,7 +153,7 @@ export default function WorkflowStepper({ flow, approvals, onPlanGraph, wf, name
         <Popover keep="[data-step], .wf-policy" anchor={pop.anchor} onClose={() => setPop(null)} wide={pop.kind === "gates"}
           label={pop.kind === "gates" ? t("在哪些步骤停") : (picked?.stage.label ?? "")}>
           {pop.kind === "gates"
-            ? approvals && <GatesBody flow={approvals} history={finished ? run : null} onGraph={() => { setPop(null); if (finished) onPlanGraph(); else if (!graphOpen) onToggleGraph(); }} />
+            ? approvals && <GatesBody wf={wf} flow={approvals} history={finished ? run : null} onGraph={() => { setPop(null); if (finished) onPlanGraph(); else if (!graphOpen) onToggleGraph(); }} />
             : picked?.state === "todo" ? <AheadBody info={picked} />
             : picked && <StageBody wf={wf} info={picked} disabled={running || wf.busy}
                 onOutputs={() => { setOutputs(picked); setPop(null); }}
@@ -213,9 +213,12 @@ function StageBody({ wf, info, onSent, onOutputs, disabled }: { wf: WorkflowCont
   );
 }
 
-function GatesBody({ flow, history, onGraph }: { flow: WorkflowFlow; history: WorkflowFlow["run"]; onGraph: () => void }) {
+function GatesBody({ wf, flow, history, onGraph }: { wf: WorkflowController; flow: WorkflowFlow; history: WorkflowFlow["run"]; onGraph: () => void }) {
   const t = useT();
   const { run, definition, policy } = flow;
+  // The approval picker can show defaults for the next run after a failure.
+  // The image route always belongs to the task the person is following.
+  const current = wf.run;
   const ids = definition ? Array.from(new Set([...definition.keyStops, ...definition.everyStops])) : [];
   const nodes = ids.map((id) => flow.nodes.find((n) => n.id === id)).filter((n): n is WorkflowNode => !!n && n.canReview !== false);
   const hands = policy.mode === "auto", cap = policy.spendCap.tokens ?? t("不限");
@@ -225,6 +228,16 @@ function GatesBody({ flow, history, onGraph }: { flow: WorkflowFlow; history: Wo
       {!run && <p>{t("以后用这个工作流开始的都按这里停。")}</p>}
       <ModePicker label={t("审批方式")} value={policy.mode} onChange={(v) => void flow.setMode(v as "auto")} />
       <div className="wf-gates">
+        {current && !current.ended && !current.stopping && (goesOn(current) || current.recoverable) &&
+          <label className="check-row wf-gate wf-images">
+            <span className="t">{t("仅本任务用 Agent 生图")}
+              <small>{t("开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。")}</small>
+            </span>
+            <input type="checkbox" aria-label={t("仅本任务用 Agent 生图")} disabled={wf.busy}
+              checked={current.policy.imageSource === "agent"}
+              onChange={e => void wf.setImageSource(e.target.checked ? "agent" : "global")} />
+            <span className="sw" aria-hidden="true" />
+          </label>}
         {nodes.map((n) => (
           <label key={n.id} className="check-row wf-gate">
             <span className="t">{n.label}<small>{definition?.keyStops.includes(n.id) ? t("关键处确认也会停") : t("每步确认才会停")}</small></span>

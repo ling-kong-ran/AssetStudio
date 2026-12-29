@@ -1,4 +1,6 @@
 {
+  "仅本任务用 Agent 生图": "Usa l’agente per le immagini di questa attività",
+  "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。": "Se attivo, l’agente di questa attività genera le nuove immagini. Se disattivato, valgono le impostazioni globali. Le immagini esistenti restano invariate.",
   "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。": "Le due valutazioni indipendenti invertono l’ordine delle versioni. Confronta i punteggi della stessa valutazione. La verifica visiva non modifica l’approvazione del modello completo.",
   "对照项": "Criterio",
   "同步缩放": "Zoom sincronizzato",

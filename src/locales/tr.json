@@ -1,4 +1,6 @@
 {
+  "仅本任务用 Agent 生图": "Bu görevde görselleri Agent oluştursun",
+  "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。": "Açıkken yeni görselleri bu görevin Agent’ı oluşturur. Kapalıyken genel ayarlar kullanılır. Mevcut görseller korunur.",
   "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。": "İki turda sürümler ters sırayla ve bağımsız olarak puanlanır. Puanları aynı tur içinde karşılaştırın. Görsel inceleme tüm modelin onay durumunu değiştirmez.",
   "对照项": "Ölçüt",
   "同步缩放": "Birlikte yakınlaştır",

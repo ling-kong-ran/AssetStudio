@@ -226,6 +226,11 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
         return program(reviewing_program(ctx))
 
     def drawer() -> Helper:
+        # Read the current root policy even in an already scheduled child.
+        # A person explicitly asking for the run's program must see its own
+        # error if it is unavailable, even when the global channel works.
+        if ctx.run_id and hasattr(ctx, "policy") and ctx.policy().get("imageSource") == "agent":
+            return drawing_program(ctx)
         if found := channels.get_active_image_config(store):
             return by_channel(found)
         try:

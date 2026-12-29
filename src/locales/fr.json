@@ -1,4 +1,6 @@
 {
+  "仅本任务用 Agent 生图": "Confier les images de cette tâche à l’agent",
+  "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。": "L’agent de cette tâche crée les nouvelles images. Désactivez cette option pour utiliser les réglages globaux. Les images existantes sont conservées.",
   "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。": "Les deux évaluations indépendantes inversent l’ordre des versions. Comparez les notes d’une même évaluation. Cet examen visuel ne modifie pas la validation du modèle complet.",
   "对照项": "Critère",
   "同步缩放": "Zoom synchronisé",

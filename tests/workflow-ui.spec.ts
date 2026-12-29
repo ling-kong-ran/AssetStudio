@@ -495,6 +495,36 @@ test("停在确认处时切到无人托管，确认层消失", async ({ page }) 
   await expect(page.getByRole("dialog", { name: "审核 3 个组件的四视图" })).toHaveCount(0);
 });
 
+for (const status of ["running", "failed"] as const) {
+  test(`本任务生图渠道只影响当前任务，切换后不自动重试 · ${status}`, async ({ page }) => {
+    const d = new Daemon(status, "shape");
+    d.run.policy.spendCap = { tokens: 60 };
+    await open(page, d);
+    await page.getByRole("button", { name: /在哪些步骤停/ }).click();
+    const source = page.getByRole("checkbox", { name: "仅本任务用 Agent 生图" });
+    await expect(source).not.toBeChecked();
+    await page.locator(".wf-images").click();
+    await expect(source).toBeChecked();
+    await expect.poll(() => lastCall(d, "/policy")?.body).toMatchObject({ imageSource: "agent", mode: "key", spendCap: { tokens: 60 } });
+    await page.locator(".wf-images").click();
+    await expect(source).not.toBeChecked();
+    await expect.poll(() => lastCall(d, "/policy")?.body?.imageSource).toBe("global");
+    expect(lastCall(d, "/recover")).toBeUndefined();
+    expect(d.run.status).toBe(status);
+  });
+}
+
+test("本任务生图渠道没有被保存时显示错误并保留当前选择", async ({ page }) => {
+  const d = new Daemon("failed", "shape");
+  await open(page, d);
+  await page.route("**/workflow/runs/*/policy", route => route.fulfill({ json: { run: d.run } }));
+  await page.getByRole("button", { name: /在哪些步骤停/ }).click();
+  await page.locator(".wf-images").click();
+  await expect(page.getByText("没有保存", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "仅本任务用 Agent 生图" })).not.toBeChecked();
+  expect(lastCall(d, "/recover")).toBeUndefined();
+});
+
 test("流程图里单独设置一个节点做完等你确认", async ({ page }) => {
   const d = new Daemon("running", "shape");
   await open(page, d);
@@ -1149,6 +1179,7 @@ test("从进度条的停点设置进入审批与通知：设置可以保存、�
   await page.getByRole("button", { name: /在哪些步骤停/ }).click();
   const gates = page.locator(".wf-gates");
   await expect(gates).toContainText("Token 30 / 60");
+  await expect(gates.getByRole("checkbox", { name: "仅本任务用 Agent 生图" })).toHaveCount(0);
   await expect(gates).not.toContainText(/Tripo|Meshy/);
   await page.getByRole("button", { name: "默认方式与通知" }).click();
   const win = page.locator('.sw-window[data-pane="approvals"]');

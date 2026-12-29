@@ -66,6 +66,8 @@ def test_clean_policy_normalizes_and_validates():
 
     # Empty dict uses defaults.
     assert policy.clean_policy({}) == policy.DEFAULT_POLICY
+    for source in ("global", "agent"):
+        assert policy.clean_policy({"imageSource": source}) == {**policy.DEFAULT_POLICY, "imageSource": source}
     assert policy.clean_policy({"maxRework": 0})["maxRework"] == 0
 
 
@@ -77,6 +79,8 @@ def test_clean_policy_rejects_invalid_inputs_with_422(subtests):
         {"stops": {"blueprint": 1}},
         {"maxRework": -1},
         {"maxRework": True},
+        {"imageSource": "auto"},
+        {"imageSource": False},
         {"spendCap": [10]},
         {"spendCap": {"tokens": -1}},
         {"spendCap": {"tokens": float("nan")}},

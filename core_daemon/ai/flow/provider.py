@@ -175,8 +175,8 @@ class Receipt:
             req = replace(req, resolution=selection.get("resolution") or req.resolution)
             cost = selection["credits"]
             if self.run and cost:  # only a run has a cap
-                limit = self.ctx.policy()["spendCap"].get("flowCredits")
-                if limit is not None and self.ctx.spent().get("flowCredits", 0) + cost > limit:
+                cap = self.ctx.policy()["spendCap"].get("flowCredits")
+                if cap is not None and self.ctx.spent().get("flowCredits", 0) + cost > cap:
                     raise FlowError("over_budget")
             self.ctx.log(
                 tr(
@@ -362,7 +362,7 @@ def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
         elif exc.code == "generation_failed":
             reason = tr("Google Flow 明确表示生成失败")
         elif "intent" in receipt.data:
-            reason = tr("Google Flow 收到了请求，但没有取到结果")
+            reason = tr("无法确认 Google Flow 的生成结果。重试会先查找原结果，找不到时可能重新生成并消耗点数。")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
         raise (Passing if exc.code in PASSES else Problem)(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc

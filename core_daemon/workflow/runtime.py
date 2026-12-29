@@ -1101,7 +1101,13 @@ class WorkflowRuntime:
         root_id = run["root_run_id"] or run_id
         defn = registry.of_run(run)
         cleaned = policy_rules.clean_policy(policy, defn)
+        previous = self._policy_of(root_id)
         self._save_policy(root_id, cleaned)
+        if (cleaned.get("imageSource") != previous.get("imageSource")
+                and cleaned["mode"] == previous["mode"] and cleaned["stops"] == previous["stops"]):
+            # Selecting a different image provider does not answer pending reviews,
+            # even when an earlier automatic decision failed and needs a person.
+            return self._need(run_id)
         for record in self.records.pending_interrupts(root_id):
             request = record.get("payload") or {}
             asking = registry.of_run(self._need(record["run_id"]))  # a part may be a run of another workflow

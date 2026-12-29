@@ -114,6 +114,49 @@ def test_a_step_can_look_which_of_its_pictures_are_there(runs, painter):
     assert len(painter.of("picture")) == 4, "looking draws nothing"
 
 
+def test_run_can_move_only_missing_pictures_to_its_agent_and_back(store, runs, painter, monkeypatch, agent_draws):
+    from core_daemon.ai import programs
+
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, name: (name or "codex", "test"))
+    seen = []
+
+    def draw(ctx, by, prompt, references):
+        seen.append((by.id, by.model))
+        return png(48)
+
+    monkeypatch.setattr(pictures.agent_pictures, "picture", draw)
+
+    def job(part):
+        ctx = gates.context()
+        # Changing the root after the child starts must take effect for new images.
+        made = pictures.draw(ctx, "first", task="first")
+        original = ctx.policy()
+        runs.runtime.set_policy(ctx.root_run_id, {**original, "imageSource": "agent"})
+        assert pictures.draw(ctx, "first", task="first") == made
+        second = pictures.draw(ctx, "second", task="second")
+        assert pictures.who(Outside(store)).draws.id == "painter"
+        runs.runtime.set_policy(ctx.root_run_id, {**original, "imageSource": "global"})
+        return made.by.id, second.by.id, pictures.draw(ctx, "third", task="third").by.id
+
+    run = runs.start(job, parts=1, cli="codex", cliModel="chosen")
+    wait_for(lambda: runs.status(run) in ("completed", "failed"))
+    assert runs.status(run) == "completed", runs.error(run)
+    assert runs.results[run] == [("painter", "codex", "painter")]
+    assert seen == [("codex", "chosen")] and len(painter.of("picture")) == 2
+
+
+def test_agent_override_reports_missing_program_without_using_the_channel(runs, painter):
+    def attempt():
+        ctx = gates.context()
+        runs.runtime.set_policy(ctx.root_run_id, {**ctx.policy(), "imageSource": "agent"})
+        with pytest.raises(Problem) as blocked:
+            pictures.draw(ctx, "first", task="first")
+        return blocked.value.code
+
+    assert engines.in_a_step(runs, attempt) == "NO_AGENT_CLI"
+    assert not painter.of("picture")
+
+
 def test_a_kept_picture_whose_file_is_gone_is_drawn_again(runs, painter):
     draw = lambda: engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate"))  # noqa: E731
     draw().path.unlink()

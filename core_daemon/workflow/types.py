@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Literal, Mapping, Protocol, Sequence, TypedDict
+from typing import Any, Callable, Iterable, Literal, Mapping, NotRequired, Protocol, Sequence, TypedDict
 
 WorkflowDomain = Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"]
 # What a run does, read from its input alone (`WorkflowDefinition.kind`): make something new, change what is marked, or check
@@ -102,6 +102,8 @@ class SpendCap(TypedDict, total=False):
 class WorkflowPolicy(TypedDict):
     mode: PolicyMode
     stops: dict[str, bool]
+    # Absent on old runs. Only future image requests in this tree use the override.
+    imageSource: NotRequired[Literal["global", "agent"]]
     # How often a run without a person goes back by itself; None: as the settings say (`WorkflowDefinition.rework`). What a person
     # asks for is always done.
     maxRework: int | None

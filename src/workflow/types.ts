@@ -68,6 +68,7 @@ export interface ResumeDecision {
 
 export interface WorkflowPolicy {
   mode: PolicyMode;
+  imageSource?: "global" | "agent";
   stops: Record<string, boolean>;
   spendCap: { tokens?: number };
 }

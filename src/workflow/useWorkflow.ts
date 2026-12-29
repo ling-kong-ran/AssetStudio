@@ -3,6 +3,7 @@ import { STUDIO_RUN_EVENT } from "./start";
 import { useDefinition } from "./definitions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorCode } from "../coreApi";
+import { t } from "../i18n";
 import { messageOf } from "../useProduction";
 import { workflowApi, presenceIsOurs, type StartInput } from "./api";
 import { onWorkflowOpenRequest } from "./open";
@@ -124,6 +125,7 @@ export interface WorkflowController extends UseOfRun {
   restartPaid: (expectedCredits: number) => Promise<void>;
   resume: (decision: ResumeDecision) => Promise<boolean>;
   setMode: (mode: Exclude<PolicyMode, "custom">) => Promise<void>;
+  setImageSource: (source: NonNullable<WorkflowPolicy["imageSource"]>) => Promise<void>;
   setNodeStop: (nodeId: string, stop: boolean) => Promise<void>;
   /** Go on, go back to a step, stop: the whole run, or with `part` one part of it. The other parts keep what they have. */
   recover: (part?: string) => Promise<void>;
@@ -393,6 +395,16 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     if (current) await putPolicy({ ...current.policy, mode });
   }, [putPolicy]);
 
+  // Wait for the saved route before offering a retry or showing it as selected.
+  const setImageSource = useCallback(async (imageSource: NonNullable<WorkflowPolicy["imageSource"]>) => {
+    const current = runRef.current;
+    if (current) adopt(await attempt(async () => {
+      const saved = await workflowApi.setPolicy(current.id, { ...current.policy, imageSource });
+      if (saved.policy.imageSource !== imageSource) throw new Error(t("没有保存"));
+      return saved;
+    }));
+  }, [adopt, attempt]);
+
   const setNodeStop = useCallback(async (nodeId: string, stop: boolean) => {
     const current = runRef.current;
     if (!current) return;
@@ -435,6 +447,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   return {
     run, definition, events, loading, idle: !run && !followId && !loading, began: began.current, offline, busy, error,
     clearError: () => setError(""),
-    ...use, start, restart, restartPaid, resume, setMode, setNodeStop, recover, rollback, cancel, dismiss, follow,
+    ...use, start, restart, restartPaid, resume, setMode, setImageSource, setNodeStop, recover, rollback, cancel, dismiss, follow,
   };
 }

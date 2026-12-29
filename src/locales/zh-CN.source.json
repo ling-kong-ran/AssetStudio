@@ -3816,6 +3816,12 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
+  "仅本任务用 Agent 生图": {
+    "text": "仅本任务用 Agent 生图",
+    "files": [
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "仅本机": {
     "text": "仅本机",
     "files": [
@@ -14869,6 +14875,12 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。": {
+    "text": "开启后，新图由本任务的 Agent 生成。关闭后跟随全局设置，已有图片保留。",
+    "files": [
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "开启循环播放": {
     "text": "开启循环播放",
     "files": [
@@ -22120,7 +22132,8 @@
     "text": "没有保存",
     "files": [
       "src/workflow/WorkflowGraph.tsx",
-      "src/workflow/WorkflowStepper.tsx"
+      "src/workflow/WorkflowStepper.tsx",
+      "src/workflow/useWorkflow.ts"
     ]
   },
   "没有做完，出了问题": {

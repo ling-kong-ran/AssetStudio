@@ -908,12 +908,6 @@
       "core_daemon/ai/flow/provider.py"
     ]
   },
-  "Google Flow 收到了请求，但没有取到结果": {
-    "text": "Google Flow 收到了请求，但没有取到结果",
-    "files": [
-      "core_daemon/ai/flow/provider.py"
-    ]
-  },
   "Google Flow 明确表示生成失败": {
     "text": "Google Flow 明确表示生成失败",
     "files": [
@@ -13234,6 +13228,12 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "无法确认 Google Flow 的生成结果。重试会先查找原结果，找不到时可能重新生成并消耗点数。": {
+    "text": "无法确认 Google Flow 的生成结果。重试会先查找原结果，找不到时可能重新生成并消耗点数。",
+    "files": [
+      "core_daemon/ai/flow/provider.py"
+    ]
+  },
   "无法确认组件 {a} 和 {b} 之间的安全间隙": {
     "text": "无法确认组件 {a} 和 {b} 之间的安全间隙",
     "params": [
@@ -14419,6 +14419,12 @@
     "text": "本机保存的工作流和我们签名的不一致，已经删掉，接着做时会重新下载",
     "files": [
       "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "本次任务的 imageSource 只能是 global 或 agent": {
+    "text": "本次任务的 imageSource 只能是 global 或 agent",
+    "files": [
+      "core_daemon/workflow/policy.py"
     ]
   },
   "本次会话第 {version} 版外形已交给设计模型核对或修改。三角面数 {n}，对照视角数 {views}。": {
