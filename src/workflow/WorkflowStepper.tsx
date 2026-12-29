@@ -93,7 +93,7 @@ export default function WorkflowStepper({ flow, approvals, onPlanGraph, wf, name
             : s.state === "wait" ? <i className="wf-tally" /> : s.state === "fail" ? <CircleAlert className="i" /> : run ? <CircleDashed className="i" /> : <span className="num">{i + 1}</span>;
           const word = s.state === "wait" ? (s.hold === "interrupted" ? t("已中断") : s.hold === "action" ? t("等你操作") : t("待确认"))
             : s.state === "fail" ? t("没通过") : s.state === "skipped" ? t("已跳过") : "";
-          const say = s.state === "done" ? <span className="num">{clock(s.seconds)}</span>
+          const say = s.state === "done" ? (s.stage.reused ? t("已复用") : <span className="num">{clock(s.seconds)}</span>)
             : s.state === "run" ? <span className="num">{s.done}/{s.nodes.length}</span>
               : word || (s.nodes.some((n) => n.stops) ? <Hand className="i xs wf-hand" aria-label={t("会停下等你确认")} /> : null);
           const open = pop?.kind === "stage" && pop.id === s.stage.id;
@@ -200,7 +200,12 @@ function StageBody({ wf, info, onSent, onOutputs, disabled }: { wf: WorkflowCont
   const parts = partsWith(wf, steps).length > 0;
   return (
     <>
-      <div className="wf-pop-head">{info.stage.label}<span className="spacer" /><span className="num dim">{clock(info.seconds)}</span></div>
+      <div className="wf-pop-head">{info.stage.label}<span className="spacer" /><span className="num dim">
+        {info.stage.reused && info.state === "done" ? t("已复用") : clock(info.seconds)}
+      </span></div>
+      {info.stage.previousSeconds !== undefined && <p className="wf-fine">
+        {t("重做前累计耗时")} <span className="num">{clock(info.stage.previousSeconds)}</span>
+      </p>}
       <p>{t("{done}/{total} 个步骤已完成", { done: info.done, total: info.nodes.length })}</p>
       <button type="button" className="btn btn-primary has-icon" onClick={onOutputs}><LayoutGrid className="i" />{t("查看产出")}</button>
       {info.state === "fail" && wf.run?.recoverable && <button type="button" className="btn btn-secondary has-icon" disabled={wf.busy} onClick={() => void wf.recover()}><Play className="i" />{t("重试")}</button>}

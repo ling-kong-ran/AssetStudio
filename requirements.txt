@@ -14,5 +14,6 @@ Pillow>=10
 soundfile>=0.12,<1
 playwright>=1.66,<1.67
 langgraph>=1.3,<2
+jsonpatch>=1.33,<2
 langgraph-checkpoint-sqlite>=3.2,<4
 xxhash>=3.5,<5

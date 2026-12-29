@@ -27,9 +27,10 @@ REDRAW_HELP = (
     'A retry can name additional views for otherwise occluded features in the optional list "extraViews": '
     + EXTRA_HELP + '. These supplement the four required views and are checked on the finished mesh. '
     'For drawingMethod="picture", each extra camera costs one picture. For "projection", the assigned drawing '
-    'operations can be projected locally or revised without image generation. With "keepPanels":true either method preserves '
+    'operations can be projected locally or revised without image generation. A requested extra view preserves '
     'the four existing panels and draws only the requested extra views. This requires verified direction, isolation, '
     'projection and counts for all four panels, with no conflicting visible detail. '
+    'Set "keepPanels":false to also change that board. A change of geometry always requires new projections. '
     'If only specific camera checks or copy counts fail, the verified panels can stay in place while those cameras '
     'are corrected. Unseen detail may also require an additional camera. The complete set is reviewed again.'
 )
@@ -63,10 +64,10 @@ def retry_choice(raw, verdict):
     if "keepPanels" in raw:
         if not isinstance(raw["keepPanels"], bool):
             raise ValueError("keepPanels must be a boolean.")
+        choice["keepPanels"] = raw["keepPanels"]
         if raw["keepPanels"]:
             if not choice.get("drawingMethod") or not choice.get("extraViews") or not can_keep(verdict):
                 raise ValueError(REDRAW_HELP)
-            choice["keepPanels"] = True
     return choice
 
 

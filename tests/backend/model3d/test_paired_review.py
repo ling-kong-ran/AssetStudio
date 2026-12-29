@@ -33,6 +33,44 @@ def paired(tmp_path, monkeypatch):
         yield state, part, reply, calls
 
 
+def test_builds_wait_for_their_own_sheet_and_explicit_dependencies(paired, monkeypatch, tmp_path):
+    from core_daemon.workflow import dependencies
+
+    state, _, _, _ = paired
+    components = {cid: {**state["components"]["panel"], "id": cid}
+                  for cid in ("fast", "slow", "mounted")}
+    components["mounted"]["dependsOn"] = ["slow"]
+    sheets = {cid: reviewed_sheet(tmp_path, comp) for cid, comp in components.items()}
+    state.update(order=list(components), components=components, sheets={})
+    state["drawingJobs"] = part_tasks.sheets.sheet_children(state)
+
+    def schedule(needs, done, make, receive, **options):
+        assert set(dependencies.ready(needs, done)) == {"drawing." + cid for cid in components}
+        def deliver(cid, item):
+            job = make("drawing." + cid)
+            assert job["graph"] == "sheet" and job["input"]["componentId"] == cid
+            return receive({"key": job["key"], "status": "completed", "output": {"sheet": item}})
+
+        with pytest.raises(Problem):
+            deliver("fast", sheets["slow"])
+        with pytest.raises(Problem):
+            deliver("fast", {**sheets["fast"], "verified": False})
+        assert not done
+        assert deliver("fast", sheets["fast"]) and deliver("mounted", sheets["mounted"])
+        assert set(dependencies.ready(needs, done)) == {"fast", "drawing.slow"}
+        assert make("fast")["input"]["sheet"] == sheets["fast"]
+        assert "slow" not in state["sheets"]
+        assert deliver("slow", sheets["slow"])
+        assert "mounted" not in dependencies.ready(needs, done)
+        done["slow"] = True
+        assert "mounted" not in dependencies.ready(needs, done)
+        done["views.slow"] = True
+        assert "mounted" in dependencies.ready(needs, done)
+
+    monkeypatch.setattr(part_tasks.gates, "wait_plan", schedule)
+    part_tasks.construct(state)
+
+
 def test_pair_follows_the_actual_work_plan_and_requires_all_bound_files(paired, monkeypatch):
     state, part, _, calls = paired
     views = {}

@@ -11,6 +11,35 @@ from core_daemon.workflow import checkpointer
 from core_daemon.workflow.model3d import assemble, contour_fit, part_views, plan, view_placement
 
 
+@pytest.mark.parametrize(("mount_y", "expected_y"), [(.5, .5), (.4, .6)])
+def test_old_image_fit_restores_only_the_unchanged_automatic_branch(tmp_path, monkeypatch, mount_y, expected_y):
+    from core_daemon.workflow.model3d import blockout, sheets
+
+    parts = {k: {"id": k, "placements": [{"id": k, "centerYUp": [.15, .5, z], "sizeYUp": [.2, .5, .2]}]}
+             for k, z in (("unit", .5), ("support", .3))}
+    parts["unit"]["mountOn"] = ["support"]
+    parts["support"]["placements"][0]["centerYUp"][1] = mount_y
+    before = {"order": list(parts), "targetLength": 2, "components": parts}
+    state = {**deepcopy(before), "blockout": {"passed": True, "layout": {"selected": "solver"}},
+             "modulePlan": {"reviewMode": "test"}}
+    state["components"]["unit"]["placements"][0]["centerYUp"] = [.2, .6, .5]
+    event = {"node": "blockout", "passed": True, "placements": deepcopy(blockout.placements_of(state))}
+    state["history"] = [event]
+    monkeypatch.setattr(view_placement, "_previous", lambda *args: before)
+    monkeypatch.setattr(sheets, "pending_sheets", lambda s: [])
+    with run_context(FakeStore(tmp_path)) as ctx:
+        restored = view_placement.recover_registration(ctx, state)
+        assert list(restored) == ["unit"]
+        assert restored["unit"]["placements"][0]["centerYUp"] == [.15, expected_y, .5]
+        assert not view_placement.recover_registration(ctx, {**state, "reviewRound": 1})
+        assert not view_placement.recover_registration(ctx, {**state, "history": [event, {"node": "blockout", "decision": "correct"}]})
+        monkeypatch.setattr(sheets, "pending_sheets", lambda s: ["unit"])
+        assert not view_placement.recover_registration(ctx, state)
+        monkeypatch.setattr(sheets, "pending_sheets", lambda s: [])
+        state["components"]["unit"]["placements"][0]["centerYUp"][0] = .25
+        assert not view_placement.recover_registration(ctx, state)
+
+
 @pytest.fixture
 def placed(tmp_path, monkeypatch):
     mock_materials(monkeypatch)

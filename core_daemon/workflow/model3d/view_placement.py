@@ -69,6 +69,62 @@ def _previous(ctx, history, index):
     return None
 
 
+def recover_registration(ctx, state):
+    """Recover an automatic image fit from before the fitter preserved registered mount planes.
+
+    Prove the layout on the current branch is still the solver's output, and that the signed-off
+    local drawings and the explicit mount identities are unchanged. Never infer an offset from a
+    picture, a component name, a different run or a later placement decision.
+    """
+    from ... import assembly_constraints
+    from . import blockout, plan
+
+    draft = state.get("blockout") or {}
+    fit = draft.get("layout") or {}
+    if (not state.get("modulePlan") or state.get("reviewRound") or state.get("assembly")
+            or any(c.get("fitting") for c in state["components"].values())
+            or not state.get("targetLength") or state.get("planFeedback") or not draft.get("passed")
+            or fit.get("selected") != "solver" or "mountPlanes" in fit or not ctx.unattended()):
+        return {}
+    history = state.get("history") or []
+    steps = [i for i, row in enumerate(history) if row.get("node") == "blockout"]
+    if (not steps or any(history[i].get("decision") for i in steps)
+            or history[steps[-1]].get("passed") is not True):
+        return {}
+    saved = {p["id"]: p for p in history[steps[-1]].get("placements", ())}
+    current = blockout.placements_of(state)
+    if not current or len(current) != len(saved) or any(
+            any(saved.get(p["id"], {}).get(k) != value for k, value in p.items()) for p in current):
+        return {}
+    before = _previous(ctx, history, steps[0])
+    if (not before or before.get("order") != state["order"] or before.get("targetLength") != state["targetLength"]
+            or before.get("planRound") != state.get("planRound") or sheets._source(before) != sheets._source(state)):
+        return {}
+    original = {key: before["components"][key] for key in before["order"]}
+    planes = assembly_constraints.mounted_planes(original)
+    proposed = {}
+    for cid, owner in original.items():
+        part = state["components"][cid]
+        poses = {p["id"]: p for p in owner["placements"]}
+        if (part.get("mountOn") != owner.get("mountOn") or part.get("joint") != owner.get("joint")
+                or set(poses) != {p["id"] for p in part["placements"]}):
+            return {}
+        changed = deepcopy(part)
+        for place in changed["placements"]:
+            key = place["id"]
+            for axis in planes.get(key, ()):
+                if place.get("pivotYUp") is not None or place.get("spanSeat"):
+                    return {}
+                place["centerYUp"][axis] = poses[key]["centerYUp"][axis]
+        if changed != part:
+            proposed[cid] = changed
+    if proposed:
+        plan._check_bounds(list(proposed.values()), state["targetLength"])
+        if sheets.pending_sheets({**state, "components": {**state["components"], **proposed}}):
+            return {}
+    return proposed
+
+
 def recover(ctx, state):
     """Only migrate an old, recorded uniform change of coordinates. Require exact forward replay."""
     from . import contour_fit, part_views

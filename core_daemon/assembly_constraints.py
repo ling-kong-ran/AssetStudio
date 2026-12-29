@@ -23,6 +23,30 @@ def joint_axis(component, place):
     return (placement_rotation(place) @ direction).tolist()
 
 
+def mounted_planes(components):
+    """Centre coordinates already shared at an explicit rigid mount in the submitted layout.
+
+    Only image fitting uses these constraints. A drawing cannot establish that an existing
+    registration should be broken. No snapping, matching by proximity or choice between copies.
+    An explicit repositioning or a physical repair supplies its own new layout.
+    """
+    planes = {}
+    for component in components.values():
+        if component.get("joint"):
+            continue
+        for key in component.get("mountOn") or ():
+            host = components[key]
+            if host.get("joint") or len(host["placements"]) != 1:
+                continue
+            anchor, = host["placements"]
+            for place in component["placements"]:
+                for axis, (a, b) in enumerate(zip(place["centerYUp"], anchor["centerYUp"], strict=True)):
+                    if a == b:
+                        planes.setdefault(place["id"], set()).add(axis)
+                        planes.setdefault(anchor["id"], set()).add(axis)
+    return planes
+
+
 def frame(p):
     axes = placement_rotation(p)
     half = np.array(p["sizeYUp"], float) / 2
@@ -282,6 +306,35 @@ def span_seats(placements, owners, pairs, checks, tolerance):
         }
 
 
+def mating_checks(spec, placements, owners, length, observations, tolerance):
+    """Check instance datums and the corresponding measured GLB surfaces independently."""
+    from . import assembly_alignment
+    from .i18n import tr
+
+    for datum in assembly_alignment.errors(placements, spec, length):
+        a, b = datum["nodes"]
+        req = spec[a]["mates"][datum["mate"]]
+        mode = req.get("surface")
+        measured = observations.get(tuple(sorted((a, b)))) or {}
+        state, gap = measured.get("state"), measured.get("distance")
+        ok = datum["ok"]
+        allowed = tolerance
+        if mode == "touch":
+            ok = ok and gap is not None and gap <= tolerance and state in ("clear", "touching")
+        elif mode == "embed":
+            ok = ok and state in ("contained", "penetrating")
+        elif mode == "gap":
+            # A positive separation cannot be witnessed by a tolerance band containing zero.
+            allowed = min(tolerance, req["gapM"] / 2)
+            ok = ok and gap is not None and state == "clear" and abs(gap - req["gapM"]) <= allowed
+        evidence = {**datum, "surface": mode, "gapM": gap, "targetGapM": req.get("gapM"),
+                    "clearanceState": state, "toleranceM": allowed, "penetrationPct": measured.get("smallerVolumePct")}
+        issues = [] if ok else [tr("实例 {a} 和 {b} 的装配约束未满足。{reason}", a=a, b=b,
+                                  reason=str({k: v for k, v in evidence.items() if v is not None and k not in ("nodes", "ok")}))]
+        yield {**evidence, "ok": ok, "pair": [owners[a], owners[b]], "contactRequired": mode == "touch",
+               "jointCheck": None, "mismatches": issues}
+
+
 def extra_checks(clearance, owners, embedded, checks, tol, max_penetration):
     """Keep a connected physical assembly and check collisions beyond known seats."""
     from .i18n import tr
@@ -320,12 +373,19 @@ def extra_checks(clearance, owners, embedded, checks, tol, max_penetration):
                 }
             )
 
+    allowed = set()
+    for check in checks:
+        if check.get("ok") and check.get("surface") == "gap":
+            # A verified positive gap is a deliberate relationship, not mesh contact.
+            connect(*check["nodes"])
+        if check.get("ok") and check.get("surface") == "embed":
+            allowed.add(frozenset(check["nodes"]))
     for row in rows:
         a, b = row["nodes"]
         state = row["state"]
         if row["distance"] <= tol or state in ("contained", "penetrating", "crossing"):
             connect(a, b)
-        if frozenset((owners[a], owners[b])) in embedded:
+        if frozenset((owners[a], owners[b])) in embedded or frozenset((a, b)) in allowed:
             continue
         pct = row.get("smallerVolumePct")
         if state == "contained" or (pct is not None and pct > max_penetration):

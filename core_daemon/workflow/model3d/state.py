@@ -29,7 +29,8 @@ DRAWING_CHOICE = (
     'additional cameras for occluded features. Approved operations can be edited for construction; '
     'the finished mesh and materials are rendered and checked separately. '
     'This method shows geometry and colour, without painted textures or lighting effects. '
-    'Both methods require a review of all four views before modelling.'
+    'A picture requires visual confirmation of camera direction and projection. Projection fixes the cameras '
+    'by construction and can render more angles directly from the same draft. Both require four-view review.'
 )
 
 
@@ -190,6 +191,7 @@ class Part(TypedDict, total=False):
     constructionPath: str           # exact procedural operations and palette for this GLB
     constructionSha256: str
     finishIds: list[str]             # keys written on at least one generated face
+    geometrySourceSha256: str        # GLB supplying unmodified attributes and indices for this finish edit
     materials: dict[str, Any] | None
     checks: dict[str, Any]
     review: dict[str, Any]           # {"accept", "score", "issues"}
@@ -238,6 +240,8 @@ class Model3DState(TypedDict, total=False):
     projectionSeeds: dict[str, Sheet]  # prior references available for reprojection, never approvals for the new size
     editBaselines: dict[str, Sheet]  # pre-edit sheets of the parts needing a separate target drawing
     redraw: list[str]                # component ids to draw (again)
+    pipelineDrawings: bool           # New plans can schedule drawings as explicit building dependencies.
+    drawingJobs: list[dict[str, Any]]  # Pinned on handoff to reproduce the dependency graph after a restart.
     manifestPath: str | None         # contracts/manifest.json
     blockout: dict[str, Any]         # {"glbPath", "overlayPath", "iou", "passed", "issues"}
     foregroundEdit: dict[str, Any]
@@ -249,6 +253,8 @@ class Model3DState(TypedDict, total=False):
     rebuild: list[str]               # component ids to build (again)
     workQueue: dict[str, dict[str, Any]]  # unstarted assignments and their own feedback
     planWorkers: Literal["reviewAll", True]  # True in older contracts scheduled only prerequisite reviews early
+    draftWorkers: bool               # Separate ready projection builds from members still needing a design answer.
+    independentWorkers: bool         # This contract identifies joint sessions explicitly.
     reviewRevisions: bool            # This revision starts with a dependency plan, never change a pending wait.
     pairReviews: bool                # New contracts can ask about features and registered views in one independent turn.
     earlyViews: list[str]               # exact reports already obtained for this first batch
@@ -257,11 +263,13 @@ class Model3DState(TypedDict, total=False):
     assemblyFindings: dict[str, list[str]]  # observations on the prior assembly, scoped to the current repairs
     meshComparisons: dict[str, dict[str, Any]]  # approved inputs to re-render during a verified UV precision repair
     finishComparisons: dict[str, dict[str, Any]]  # previous boards for this batch, with identical rendered triangles
+    deferredViews: dict[str, dict[str, Any]]  # changed leaf surfaces still awaiting review, never accepted by deferral
     viewBatch: list[str]             # parts whose construction just finished
     buildFeedback: dict[str, str]
     circled: list[str]               # the views on which the person circled what they mean when they sent parts back
     orbitReview: dict[str, Any]      # previous clip and notes, with its exact pictures grouped by component ID
     repaint: dict[str, list]         # approved finish entries to compile without changing geometry
+    finishBindings: dict[str, dict[str, str]]  # component to source slot and the distinct local slot replacing it
     finishTransfers: dict[str, list[str]]  # automatic propagation alone, by prototype and bound finish IDs
     finishLocks: dict[str, list]     # parameters selected explicitly by the user across automatic reworks
     buildFromByPart: dict[str, str]
@@ -301,6 +309,7 @@ class SheetState(TypedDict, total=False):
 
     component: ComponentSpec
     sheetPath: str | None            # whole assembly reference
+    wholeAsset: bool                # a single explicitly planned unit, with exactly one instance
     conceptPath: str
     conceptSource: ConceptSource
     measurement: dict[str, Any]

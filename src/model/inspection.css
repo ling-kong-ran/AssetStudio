@@ -16,6 +16,11 @@
 .finish-changes { flex: 1 1 300px; min-width: 0; display: grid; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
 .finish-changes strong { color: var(--text-1); }
 .finish-changes .finish-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); }
+.finish-scope { min-width: 0; border-block: 1px solid var(--line); padding-block: var(--sp-2); }
+.finish-scope summary { cursor: pointer; line-height: var(--lh-body); }
+.finish-scope > div { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); padding-block: var(--sp-2); }
+.finish-scope .check-row { max-width: 100%; overflow-wrap: anywhere; }
+.finish-scope small { color: var(--text-2); }
 .finish-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); line-height: var(--lh-body); }
 .finish-row .check-row { max-width: 100%; }
 .finish-row details { min-width: 0; }

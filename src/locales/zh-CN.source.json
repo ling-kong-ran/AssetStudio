@@ -575,6 +575,12 @@
       "src/materials/MaterialCenter.tsx"
     ]
   },
+  "CLI 默认": {
+    "text": "CLI 默认",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
+    ]
+  },
   "Cookie 已持久化（重启保留 · {count} 项）": {
     "text": "Cookie 已持久化（重启保留 · {count} 项）",
     "params": [
@@ -2924,6 +2930,15 @@
       "src/motion/usePoseKeys.ts"
     ]
   },
+  "上次活动 {time} 前": {
+    "text": "上次活动 {time} 前",
+    "params": [
+      "time"
+    ],
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "上次的草稿要先转换成现在的格式，这次没有成功，重新打开时再试：{reason}": {
     "text": "上次的草稿要先转换成现在的格式，这次没有成功，重新打开时再试：{reason}",
     "params": [
@@ -3035,6 +3050,7 @@
   "下次运行": {
     "text": "下次运行",
     "files": [
+      "src/workflow/NodeAgent.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
@@ -3436,6 +3452,12 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "两版模型的网格、UV 或摆放有变化。": {
+    "text": "两版模型的网格、UV 或摆放有变化。",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "两版需要同一机位和同一通道的图才能滑动对比": {
     "text": "两版需要同一机位和同一通道的图才能滑动对比",
     "files": [
@@ -3808,6 +3830,12 @@
     "text": "仅左臂",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "仅影响此节点调用的 CLI，独立渠道不变。": {
+    "text": "仅影响此节点调用的 CLI，独立渠道不变。",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
     ]
   },
   "仅打包桌面版可用": {
@@ -4608,6 +4636,7 @@
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/UiDialogs.tsx",
       "src/workflow/ChannelSettings.tsx",
+      "src/workflow/NodeAgent.tsx",
       "src/workflow/WorkflowChart.tsx"
     ]
   },
@@ -7263,7 +7292,8 @@
   "加载中": {
     "text": "加载中",
     "files": [
-      "src/VfxComposer.tsx"
+      "src/VfxComposer.tsx",
+      "src/workflow/NodeAgent.tsx"
     ]
   },
   "加载中…": {
@@ -8408,6 +8438,12 @@
     "text": "只擦掉手绘和导入的部分，露出原来的贴图。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "只改选中的部件，共用材质的其他部件保持原样。": {
+    "text": "只改选中的部件，共用材质的其他部件保持原样。",
+    "files": [
+      "src/model/FinishChanges.tsx"
     ]
   },
   "只是自己发亮并映在别的表面上；要照亮周围，旁边再放一盏灯。": {
@@ -10679,6 +10715,16 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "复查 {n} 个部件": {
+    "text": "复查 {n} 个部件",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/model/FinishChanges.tsx"
+    ]
+  },
   "复核建议改的材质": {
     "text": "复核建议改的材质",
     "files": [
@@ -11545,6 +11591,12 @@
       "src/workflow/VideoReview.tsx"
     ]
   },
+  "对照修改前的实渲": {
+    "text": "对照修改前的实渲",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "对照项": {
     "text": "对照项",
     "files": [
@@ -12273,6 +12325,7 @@
   "工作流步骤": {
     "text": "工作流步骤",
     "files": [
+      "src/workflow/RunClock.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
@@ -13247,6 +13300,12 @@
       "src/director/DirectorAssets.tsx"
     ]
   },
+  "已复用": {
+    "text": "已复用",
+    "files": [
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "已复用 Blender 快照": {
     "text": "已复用 Blender 快照",
     "files": [
@@ -13313,6 +13372,7 @@
       "src/ModelStudio.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
+      "src/workflow/RunClock.tsx",
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
@@ -13858,6 +13918,12 @@
     "text": "已本地修改",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "已核对两版模型。网格、UV 和摆放未变，外观和可见细节仍需复核。": {
+    "text": "已核对两版模型。网格、UV 和摆放未变，外观和可见细节仍需复核。",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "已核对视角": {
@@ -15703,6 +15769,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "思考等级": {
+    "text": "思考等级",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
+    ]
+  },
   "总帧数": {
     "text": "总帧数",
     "files": [
@@ -15720,6 +15792,12 @@
     "files": [
       "src/model/ModelInspection.tsx",
       "src/settings/ProjectsPane.tsx"
+    ]
+  },
+  "恢复 CLI 默认": {
+    "text": "恢复 CLI 默认",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
     ]
   },
   "恢复上下文": {
@@ -20518,10 +20596,31 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "本次使用": {
+    "text": "本次使用",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
+    ]
+  },
+  "本次重做": {
+    "text": "本次重做",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "本次预览": {
     "text": "本次预览",
     "files": [
       "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "本步 {time}": {
+    "text": "本步 {time}",
+    "params": [
+      "time"
+    ],
+    "files": [
+      "src/workflow/RunClock.tsx"
     ]
   },
   "本版已结束": {
@@ -20576,6 +20675,12 @@
     "text": "材质修改版",
     "files": [
       "src/workflow/VersionReview.tsx"
+    ]
+  },
+  "材质修改范围": {
+    "text": "材质修改范围",
+    "files": [
+      "src/model/FinishChanges.tsx"
     ]
   },
   "材质名称": {
@@ -21173,7 +21278,14 @@
       "src/WorkshopComposer.tsx",
       "src/director/DirectorInspector.tsx",
       "src/scene/setLabels.ts",
-      "src/settings/DropsPane.tsx"
+      "src/settings/DropsPane.tsx",
+      "src/workflow/NodeAgent.tsx"
+    ]
+  },
+  "模型 ID": {
+    "text": "模型 ID",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
     ]
   },
   "模型 {id} 已经不在素材库里，布景里放不了它。换一个，或去掉这一项。": {
@@ -21844,6 +21956,12 @@
       "src/model/ModelInspection.tsx",
       "src/motion/MotionStage.tsx",
       "src/scene/framings.ts"
+    ]
+  },
+  "此 CLI 不支持节点模型参数": {
+    "text": "此 CLI 不支持节点模型参数",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
     ]
   },
   "此修订包含整场景或分支操作，不支持重放。": {
@@ -25658,6 +25776,12 @@
       "src/motion/model.ts"
     ]
   },
+  "累计耗时": {
+    "text": "累计耗时",
+    "files": [
+      "src/workflow/RunClock.tsx"
+    ]
+  },
   "红圈标注特写": {
     "text": "红圈标注特写",
     "files": [
@@ -26603,6 +26727,7 @@
     "text": "自定义",
     "files": [
       "src/uivector/UiFields.tsx",
+      "src/workflow/NodeAgent.tsx",
       "src/workflow/ui.tsx"
     ]
   },
@@ -26813,6 +26938,12 @@
     "text": "节点接口已核对",
     "files": [
       "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "节点模型": {
+    "text": "节点模型",
+    "files": [
+      "src/workflow/NodeAgent.tsx"
     ]
   },
   "花费上限": {
@@ -30626,6 +30757,12 @@
       "src/workflow/PartActions.tsx"
     ]
   },
+  "重做前累计耗时": {
+    "text": "重做前累计耗时",
+    "files": [
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "重做姿态修改": {
     "text": "重做姿态修改",
     "files": [
@@ -30958,6 +31095,7 @@
       "src/settings/LimitsPane.tsx",
       "src/vfx/LibraryPreview.tsx",
       "src/viewport/stageContent.ts",
+      "src/workflow/NodeAgent.tsx",
       "src/workflow/PartActions.tsx",
       "src/workflow/RecoverBar.tsx",
       "src/workflow/WorkflowStepper.tsx",

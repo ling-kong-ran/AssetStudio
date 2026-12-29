@@ -168,6 +168,8 @@ test("长评语、材质建议和展开的评分都不会挤掉模型或答复�
     options: [{ action: "revise", label: "局部返工", style: "secondary" }],
     data: { issues, notes: [note], reviewDetails: {
       score: 4, threshold: 7, grades: {}, view: {}, problems: { mat: 4, shape: 2, placement: 2 }, missing: 0,
+      finishComparison: { version: 1, layoutUnchanged: true },
+      views: { baseline: "before.png", viewerPbr: "current.png" },
     }, finishes: [{ id: "surface", entry: ["ccddee", 0.251, 0.2, {}, 0, 1, 1],
       changes: { color: ["bb8844", "ccddee"] }, parts: [{ id: "panel", label: "外板" }] }] },
   });
@@ -190,6 +192,13 @@ test("长评语、材质建议和展开的评分都不会挤掉模型或答复�
     await findings.getByRole("button", { name: "关闭" }).click();
     await expect(field).toHaveValue("保留批注");
     await page.locator(".wf-master-grade summary").click();
+    if (width === 1280) {
+      await expect(page.getByText(/网格、UV 和摆放未变/)).toBeVisible();
+      await page.getByRole("button", { name: "对照修改前的实渲" }).click();
+      const comparison = page.getByRole("dialog", { name: "工坊实渲" });
+      await expect(comparison).toBeVisible();
+      await comparison.getByRole("button", { name: "关闭" }).click();
+    }
     const materials = page.getByRole("region", { name: "复核建议改的材质" });
     await materials.scrollIntoViewIfNeeded();
     await expect(materials).toBeInViewport();
@@ -197,6 +206,35 @@ test("长评语、材质建议和展开的评分都不会挤掉模型或答复�
     await expect(field).toBeInViewport();
   }
   expect(fake.answers).toEqual([]);
+});
+
+test("共享材质只改选中的部件，排除未绑定到选择范围的调整", async ({ page }) => {
+  const fake = new Fake(STANDARD);
+  const shared = ["ccddee", 0.25, 0.2, {}, 0, 1, 1];
+  const first = { id: "u", label: "内板" };
+  const second = { id: "v", label: "外板" };
+  fake.runs = [fake.run("run-1", "model_3d.standard")];
+  fake.ask({
+    kind: "viewport_review", title: "整机高模定版", summary: "复核完成",
+    options: [{ action: "approve", label: "定版", style: "primary" }, { action: "revise", label: "返工选中的件", style: "secondary" }],
+    data: { finishes: [
+      { id: "side", entry: shared, changes: { roughness: [0.4, 0.25] }, parts: [first, second] },
+      { id: "edge", entry: ["ccddff", 0.2, 1], changes: { metallic: [0.4, 1] }, parts: [second] },
+    ] },
+  });
+  await openWith(page, fake, "3D 模型");
+  const panel = page.getByRole("region", { name: "复核建议改的材质" });
+  await panel.getByText(/材质修改范围/).click({ timeout: SLOW });
+  await panel.getByText("外板", { exact: true }).click();
+  await expect(panel.getByRole("checkbox", { name: "外板", exact: true })).not.toBeChecked();
+  const apply = panel.getByRole("button", { name: "按建议改材质" });
+  await panel.getByRole("checkbox", { name: "内板", exact: true }).press("Space");
+  await expect(apply).toBeDisabled();
+  await panel.getByRole("checkbox", { name: "内板", exact: true }).press("Space");
+  await expect(panel).toContainText("复查 1 个部件");
+  await apply.click();
+  await expect.poll(() => fake.answers).toEqual([{ interruptId: "q-1", action: "revise",
+    formValues: { palettePatch: { side: shared }, finishScope: "local" }, selectedParts: ["u"] }]);
 });
 
 test("逐项选择材质与实际受影响的部件，保留尚未提交的修改意见", async ({ page }) => {

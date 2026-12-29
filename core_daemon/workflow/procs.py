@@ -38,8 +38,9 @@ class Binding:
 
 
 @contextlib.contextmanager
-def span(activity: str) -> Iterator[None]:
-    """One measured operation. Intervals can nest or overlap across workers. Do not log prompts or file names."""
+def span(activity: str, *, succeeded: Callable[[], bool] | None = None,
+         program: str | None = None, model: str | None = None) -> Iterator[None]:
+    """One measured operation. A result can also signal failure without raising inside this scope."""
     owner = _binding.get()
     if not owner or not owner.emit:
         yield
@@ -48,9 +49,12 @@ def span(activity: str) -> Iterator[None]:
     finished = False
     try:
         yield
-        finished = True
+        finished = succeeded is None or succeeded()
     finally:
-        owner.emit("activity", {"activity": activity, "start": started, "seconds": time.monotonic() - clock, "ok": finished})
+        info = {"activity": activity, "start": started, "seconds": time.monotonic() - clock, "ok": finished}
+        if program and model:
+            info.update(program=program, model=model)
+        owner.emit("activity", info)
 
 
 @contextlib.contextmanager

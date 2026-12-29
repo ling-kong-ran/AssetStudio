@@ -34,10 +34,28 @@ def cli(rt, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(commands, "build", lambda *a, **k: commands.Command(["agy"]))
     monkeypatch.setattr(run_program, "run", run)
 
-    def call():
-        return rt.run_step(run_id, "draw", lambda: ai.run_session(gates.context(), "hi", tmp_path, scope="model_3d", seconds=5, patient=True).text)
+    def call(model=None):
+        return rt.run_step(run_id, "draw", lambda: ai.run_session(
+            gates.context(), "hi", tmp_path, scope="model_3d", seconds=5, patient=True,
+            models={"antigravity": model} if model else None).text)
 
     return call, outcomes, starts
+
+
+@pytest.mark.parametrize("exit_code, late, expected", [(0, False, True), (1, False, False), (0, True, False)])
+def test_agent_clock_marks_process_failure_and_timeout(monkeypatch, tmp_path, exit_code, late, expected):
+    from threading import Event
+    from types import SimpleNamespace
+    from core_daemon.ai import agent
+    from core_daemon.workflow import procs
+
+    ctx = SimpleNamespace(run_id="r", cancel=Event())
+    seen = []
+    monkeypatch.setattr(run_program, "run", lambda *args, **kw: (exit_code, b"", b"", late))
+    with procs.bind(None, "r", lambda: "check", emit=lambda kind, data: seen.append(data)):
+        result = agent.start(ctx, commands.Command(["agy"]), tmp_path, 5, env={})
+    assert result.late is late
+    assert len(seen) == 1 and seen[0]["activity"] == "agent" and seen[0]["ok"] is expected
 
 
 def test_a_review_is_asked_of_the_program_and_model_of_the_run_with_the_picture(rt, monkeypatch, tmp_path):
@@ -96,6 +114,43 @@ def test_only_a_hiccup_before_any_work_is_retried(cli, answers, starts_expected,
         with pytest.raises(Problem, match=error):
             call()
     assert len(starts) == starts_expected
+
+
+@pytest.mark.parametrize("prior, model, mismatch_count, retries", [
+    (False, "selected", 1, False), (True, "different", 1, False),
+    (True, "selected", 1, True), (True, "selected", 2, False),
+])
+def test_catalogue_reconnect_uses_the_same_model_only_after_service_failure(cli, prior, model, mismatch_count, retries):
+    call, outcomes, starts = cli
+    unavailable = (b'invalid model selection (--model "selected" --effort ""): model selected '
+                   b'is not recognized as a known model or custom model in settings')
+    if prior:
+        outcomes.append((1, b"", BAD_GATEWAY))
+    outcomes += [(1, b"", unavailable)] * mismatch_count + [(0, b"OK", b"")]
+    if retries:
+        assert call(model) == "OK"
+    else:
+        with pytest.raises(Problem, match="invalid model selection"):
+            call(model)
+    assert len(starts) == int(prior) + mismatch_count + int(retries)
+
+
+@pytest.mark.parametrize("prior, printed, expected", [
+    ("selected", b"", True), ("another", b"", False), ("selected", b'{"event":"message"}', False),
+])
+@pytest.mark.parametrize("listing", [b"", b"\r\nAvailable models:\r\n" + b"  option\r\n" * 70])
+def test_catalogue_reconnect_after_a_success_in_the_same_run_uses_exact_identity(cli, prior, printed, expected, listing):
+    call, outcomes, starts = cli
+    unavailable = (b'invalid model selection (--model "selected" --effort ""): model selected '
+                   b'is not recognized as a known model or custom model in settings')
+    outcomes += [(0, b"first", b""), (1, printed, unavailable + listing), (0, b"second", b"")]
+    assert call(prior) == "first"
+    if expected:
+        assert call("selected") == "second"
+    else:
+        with pytest.raises(Problem, match="option" if listing else "invalid model selection"):
+            call("selected")
+    assert len(starts) == 2 + int(expected)
 
 
 def test_a_session_that_breaks_off_after_an_answer_has_failed(cli):

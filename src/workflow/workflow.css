@@ -68,6 +68,16 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 .wf-times dt { color: var(--text-2); overflow-wrap: anywhere; }
 .wf-times dd { text-align: end; margin: 0; align-self: baseline; }
 .wf-times small { font-size: var(--fs-xs); }
+.wf-call-counts { font-size: var(--fs-sm); border-top: 1px solid var(--line); padding-top: var(--sp-2); }
+.wf-call-counts summary { color: var(--text-2); cursor: pointer; }
+.wf-call-counts table { width: 100%; margin-top: var(--sp-2); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.wf-call-counts th, .wf-call-counts td { text-align: end; padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.wf-call-counts th { font-weight: normal; color: var(--text-2); }
+.wf-call-counts thead { font-size: var(--fs-xs); }
+.wf-call-counts th:first-child { text-align: start; width: 42%; }
+.wf-period { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.wf-period button { flex: 1 1 auto; padding: var(--sp-2); border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+.wf-period button[aria-pressed="true"] { border-color: currentColor; color: var(--accent); }
 .wf-times + .wf-times { border-top: 1px solid var(--line); padding-top: var(--sp-3); }
 .wf-pop-head { display: flex; align-items: center; gap: var(--sp-3); font-weight: var(--fw-semibold); }
 .wf-pop p { margin: 0; font-size: var(--fs-sm); line-height: 18px; color: var(--text-2); }
@@ -152,6 +162,14 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 .wf-ginfo dl { display: grid; grid-template-columns: auto 1fr; gap: 3px var(--sp-4); margin: 0; } .wf-ginfo dt { color: var(--text-3); } .wf-ginfo dd { margin: 0; color: var(--text-1); }
 /* a step without facts leaves their column to what is said about it */
 .wf-ginfo > div:first-child:not(:has(+ dl)) { grid-column: span 2; }
+.wf-graph > .wf-ginfo:has(.wf-node-agent:not(:empty)) { max-height: 52cqh; overflow: auto; overscroll-behavior: contain; }
+.wf-node-agent { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4); }
+.wf-node-agent:empty { display: none; }
+.wf-node-agent label { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; flex: 1 1 160px; }
+.wf-node-agent label:first-of-type { flex-grow: 2; }
+.wf-node-agent input, .wf-node-agent select { min-width: 0; flex: 1; height: var(--h-control); color: var(--text-1); background: var(--bg-panel); border: 1px solid var(--line); padding-inline: var(--sp-3); border-radius: 6px; }
+.wf-node-agent .wf-agent-next { font-weight: var(--fw-medium); }
+.wf-agent-hint, .wf-agent-current, .wf-node-agent [role="alert"] { flex-basis: 100%; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .wf-ginfo-stop { display: flex; align-items: center; gap: var(--sp-4); } .wf-ginfo-stop .k { color: var(--text-3); } .wf-ginfo-stop .is-active .i { color: var(--accent-ink); }
 @container wf-overlay (max-width: 820px) { .wf-ginfo { grid-template-columns: 1fr 1fr; } .wf-ginfo-stop { grid-column: 1 / -1; } }
 /* Let the actual stage count set the width. On a shallow stage the inspector
@@ -170,6 +188,7 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
   }
 }
 @container wf-overlay ((max-height: 380px) and (min-width: 655px)) or ((max-height: 240px) and (min-width: 480px)) {
+  .wf-graph > .wf-ginfo:has(.wf-node-agent:not(:empty)) { max-height: none; }
   .wf-graph > .wf-ginfo {
     grid-row: 2;
     grid-column: 2;
@@ -416,6 +435,13 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-feed-head { display: flex; align-items: center; gap: var(--sp-4); height: 34px; padding: 0 var(--sp-3) 0 var(--sp-5); font-size: var(--fs-sm); min-width: 0; }
 .wf-feed-head .wf-node { font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wf-feed-head .wf-clock { flex-shrink: 0; }
+.wf-step-clock { color: var(--text-2); margin-inline-start: var(--sp-4); }
+.wf-feed-head .wf-step-clock { margin: 0; }
+@container wf-desk (max-width: 820px) {
+  .wf-feed-head:has(.wf-step-clock) { height: auto; min-height: 34px; flex-wrap: wrap; gap: var(--sp-2); }
+  .wf-feed-head .wf-step-clock { order: 2; }
+  .wf-feed-head:has(.wf-step-clock) .wf-clock { flex-basis: auto; }
+}
 @container wf-desk (max-width: 600px) {
   .wf-feed-head { gap: var(--sp-2); height: auto; min-height: 34px; flex-wrap: wrap; }
   .wf-feed-head .wf-clock { order: 1; flex-basis: 100%; white-space: normal; }

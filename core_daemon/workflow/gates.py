@@ -190,8 +190,9 @@ def wait_children(specs: list[ChildSpec], *, progress: dict[str, Any] | None = N
 
 
 def wait_plan(needs: dependencies.Needs, done: Mapping[str, Any],
-              make: Callable[[str], ChildSpec], receive: Callable[[ChildResult], bool | Literal["reject"]], *,
-              whole: bool = False) -> None:
+              make: Callable[[str], ChildSpec | None], receive: Callable[[ChildResult], bool | Literal["reject", "repair"]], *,
+              whole: bool = False, repairs: Mapping[str, str] | None = None,
+              settled: dependencies.Needs | None = None) -> None:
     """Start a dependent as soon as its own inputs arrive. Only a validated result updates the caller's done map.
 
     Unless whole is set, a plain wait remains a single checkpoint when nobody can start early. All interrupts of this step
@@ -199,23 +200,55 @@ def wait_plan(needs: dependencies.Needs, done: Mapping[str, Any],
     Return "reject" for a finished check that failed: the caller keeps the evidence, never the result in done.
     Its dependants stay blocked, independent chains continue. False pauses the entire plan after active siblings
     finish, for example when a shared input needs replacement. A Problem also propagates to the caller.
+    A "repair" result opens only the declared correction for that rejected check. Its ordinary
+    consumers stay blocked. A later verified result is needed to resume them outside this plan.
+    A settled task consumes the decisions of its listed checks, including rejections, never their
+    unapproved products. When all decisions arrive, make can return None for an inapplicable task.
     """
     active: dict[str, ChildSpec] = {}
     rejected: set[str] = set()
     batch = {key: [k for k in sources if k not in done] for key, sources in needs.items() if key not in done}
+    pending = dict(settled or {})
+    if repairs or pending:
+        # A rollback must invalidate a conditional job even when it did not exist at the initial wait.
+        needs = dict(needs)
+        for check, correction in (repairs or {}).items():
+            if check not in batch or correction in batch or correction in done:
+                raise ValueError("each repair requires a distinct child key and a scheduled check")
+            batch[correction] = [check]
+        for key, checks in pending.items():
+            if key in batch or key in done or not checks or not set(checks) <= needs.keys():
+                raise ValueError("each conditional task needs a distinct key and existing checks")
+            batch[key] = [check for check in checks if check not in done]
+        dependencies.validate(batch)
     group, refused, problem = None, False, None
     while True:
         if not refused:
+            for key, checks in list(pending.items()):
+                if all(check in done or check in rejected for check in checks):
+                    del pending[key]
+                    spec = make(key)
+                    if spec is not None:
+                        if spec["key"] != key or not spec.get("required"):
+                            raise ValueError("wait_plan requires a required child for an active conditional task")
+                        needs[key] = []
+                        active[key] = spec
             for key in dependencies.ready(needs, done):
                 if key not in active and key not in rejected:
                     spec = make(key)
-                    if spec["key"] != key or not spec.get("required"):
+                    if spec is None or spec["key"] != key or not spec.get("required"):
                         raise ValueError("wait_plan requires one required child per declared task")
                     active[key] = spec
         if not active:
             break
         unlock = [] if refused else dependencies.releases(needs, done, active)
-        if (unlock or whole) and group is None:
+        if not refused and pending:
+            waiting = set(active)
+            for checks in pending.values():
+                outstanding = set(checks) - done.keys() - rejected
+                if outstanding and outstanding < waiting and not any(set(keys) <= outstanding for keys in unlock):
+                    unlock.append(sorted(outstanding))
+        if (unlock or whole or repairs or settled) and group is None:
             group = task_id()
         # The execution batch may be a single link in a longer chain. Keep the full schedule for
         # progress reporting on its parent. Each child still gets only its own specification.
@@ -236,11 +269,16 @@ def wait_plan(needs: dependencies.Needs, done: Mapping[str, Any],
             del active[key]
             try:
                 accepted = receive(item)
-                if accepted == "reject":
+                if accepted in ("reject", "repair"):
                     if key in done:
                         raise ValueError(f"rejected result marked as accepted for {key}")
                     # ready() and releases() already require all prerequisites to have succeeded.
                     rejected.add(key)
+                    if accepted == "repair":
+                        if not repairs or key not in repairs:
+                            raise ValueError("undeclared repair")
+                        # This task consumes the rejection itself, not an approved output.
+                        needs[repairs[key]] = []
                 elif not accepted:
                     refused = True
                 elif key not in done:

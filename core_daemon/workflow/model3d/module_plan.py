@@ -7,71 +7,58 @@ import re
 from pathlib import Path
 
 from ...ai import Repair
-from ...solid_surfaces import validate_palette
+from ...solid_surfaces import validate_palette, validate_palette_keys
 from ...surface_program import LAYER_FORMAT
 from ..types import ChildSpec
 from .state import DRAWING_CHOICE
 
 
-REQUEST = """You are the lead 3D modeller. You plan how the whole asset in concept.png is built, in world space.
-Choose one job or divide the work according to the request. Each module is a job with its own context, responsible for
-its members. Unrelated modules have no shared conversation. Up to {capacity} workers can work at once. Use "dependsOn"
-on a member to name the member IDs whose verified geometry is an input to it. Such members are scheduled after their
-prerequisites and receive their approved views. The dependency graph must be acyclic. Assembly relationships and task
-prerequisites are separate: a mount alone does not delay a job. A member is a piece that is placed,
-repeated or moved as a whole; its details are built with it, as part of it. What is in no member and in no details is not built.
-The whole plan has at most {most} members, whatever the number of copies, because each is built, checked and textured on its
-own. When you find more, neighbours that do not move against each other are joined into one: its details name all that was
-joined, and its box holds all of it.
-The workers' tool makes lofts, offset profiles, cutouts, recessed panels, curved sweeps, tapered solids, facets, arrays along
-paths, seeded surface variation, and repeats of these inside a member. "formType" of a member is {form_types}
-{freeform}, return {"freeform":true} instead: such an asset is planned part by part.
+REQUEST = """Plan the asset in concept.png, excluding background, ground and cast shadows. This step returns only
+a compact JSON inventory. A single member can represent the whole asset, with multiple materials and editable
+features. Decide which units need independent placement, motion, reuse or replacement from the request.
+Each distinct member receives its own four-view drawing, construction and rendered inspection. The worker receives
+the brief, concept and shared design and decides local construction. "form" describes the shape and interfaces.
+"details" lists the landmarks to verify individually in the drawing and finished model. Every listed item requires
+visible evidence. Use [] when none are specified. Up to {capacity} workers can work at once. There are at most {most} members
+because each needs its own drawing, build, inspection and textures. Copies share one design.
+The worker supports lofts, profiles, cutouts, recesses, sweeps, tapers, facets, path and surface arrays, variation
+and repeats. formType: {form_types}
+{freeform}, return {"freeform":true} for part-by-part planning instead.
 
-Y up in metres, centred on x=z=0, ground y=0, +Z front.
-width, height and depth of a placement are those of the member itself, before yaw, pitch and roll, which turn it in local Y,X,Z
-order in degrees; zero is upright. The workers build inside these boxes, and the finished member is scaled into its box.
-The box spans the complete exterior including all protrusions. Dimensions of individual features belong in form and details.
-Describe which local dimensions belong to the full envelope and which to a feature. Relief is measured from its own base
-surface; its outermost point and every other surface must fit within the same exterior dimensions.
-Contact is looked for at every mountOn, and collisions along the range of every joint, in world space.
-A member that moves has a joint relative to a parent member. The origin of a hinge or spin is on the bearing of the first copy
-in WORLD metres. When copies of one moving member sit on different supports, add "parents":["base_a","base_b",...] inside its
-joint in placement order. Each value is a host member ID or exact placement ID. "parent" is still the first host member ID.
-One member describes one copy; every copy is a row of its own, also when it is scaled or turned, and all copies have the same
-geometry. The first row is the copy that the worker is shown in the image, so where several members make up one repeated unit,
-the same unit is first in all of them. [left,top,right,bottom] is the box of this copy in 0..1 image fractions: positions are
-measured with it, so leave it out where a copy is hidden or uncertain.
+IDs are snake_case, labels in the user's language. Omit unused options. Declare shared facts once:
+{"title":"name","targetLength":longest_world_dimension_metres,"style":"shared design",
+ "palette":{"finish_id":["rrggbb",roughness01,metallic01,surface,emission,opacity01,variation]},
+ "layout":{"member_id":{
+ "label":"name","form":"shape and contacts","formType":"hard_surface or organic",
+ "details":["observable requirement"],"drawingMethod":"picture or projection","finish":"space-separated finish IDs",
+ "poses":[[x,y,z,width,height,depth,yaw,pitch,roll,left,top,right,bottom]]}}}
+World metres, Y up, +Z front, ground y=0, centred on x=z=0. Each copy has one numeric pose row:
+centre, full local envelope including protrusions, intrinsic Y/X/Z degrees, then optional first-copy box
+in 0..1 image fractions for measurement (omit its four numbers if uncertain). Use the same first unit for
+related repeated members. A row ending after depth has zero rotation. Workers fit geometry to the envelope.
+Shared interface dimensions belong in form.
 
-Return compact JSON, one record per member. IDs are short snake_case, names in the user's language.
-form says what the member is, its shape and what it touches. details are what the worker builds and what the result is compared
-with, one phrase for each feature with its place, shape and depth.
-{ "title": "short name of the whole asset", "targetLength": longest world dimension in metres, "style": "what holds for all modules, every worker is given it",
-  "palette": {"finish_id":["rrggbb",roughness01,metallic01,surface,emission,opacity01,variation]},
-  "groups": {"module_id":"label"},
-  "layout": {
-    "member_id":{"group":"module_id","label":"label","form":"form and contact description",
-      "formType":"hard_surface or organic","drawingMethod":"picture or projection","details":["feature","feature"],"finish":"finish_id finish_id",
-      "poses":[[x,y,z,width,height,depth,yaw,pitch,roll,left,top,right,bottom]],
-      "mountOn":["member_id"],"embedIn":["member_id"],"dependsOn":["member_id"],"thin":false,"inferred":["unseen side"],
-      "joint":{"parent":"member_id","type":"hinge","axis":"X","origin":[x,y,z],"range":[min,max]}}
-  }}
-Each pose is a flat numeric row. ONLY its final four numbers can be left out. Absent options are left out.
-embedIn names members that this one is meant to penetrate; any other overlap is reported as a fault. mountOn of a fixed member
-names those that EVERY copy rests on: a copy that does not touch them is reported. The parent of a joint is a mount already.
-Joint axes are in the member's LOCAL coordinates before yaw and mirroring; every copy turns around its own axis.
-Joint type hinge (range in degrees), slide (range in metres, omit origin), spin (omit range);
-axis X,Y,Z; the range is relative to the pose in the plan and includes 0.
-A finish needs its first three values. The others default to {}, 0, 1, 1. The colour is the sRGB colour of the surface itself:
-the renderer adds light, shadow and highlights. emission multiplies the colour into light: 0 none, 1 the colour itself, more is
-brighter. opacity is the coverage of the surface. variation multiplies everything the layers and micro of the surface do.
-surface is an object; {} is a uniform finish. Each of its fields adds one effect:
+Optional member fields:
+- group: explicit module ID for related members. Its label can be set in top-level groups:{module_id:label}.
+  A member without group is independent, with its own ID and label. jointDesign requires an explicit group.
+- dependsOn: acyclic list of members whose verified geometry is needed as input. Mounts alone do not delay work.
+  Workers are independent. jointDesign:true requests joint work with marked group members with the same prerequisites.
+- mountOn: member IDs every copy contacts. embedIn: IDs allowed to intersect. Other penetration is reported.
+- joint: {parent:hostMemberId,type:hinge|slide|spin,axis:X|Y|Z,origin:[x,y,z],range:[min,max]}.
+  Parent is a mount. For different supports, add parents:[member or placement ID per copy] in pose order.
+  Axis is local before rotation/mirroring. Origin is first copy's world bearing in metres (omit for slide).
+  Range includes zero, in degrees or slide metres (omit for spin). Motion is checked for collisions.
+- thin: boolean. inferred: list of features unseen in the reference.
+
+Palette: first three values required, colour is surface sRGB before lighting. Optional values default to
+{},0,1,1 respectively. Emission multiplies colour into light, opacity controls coverage, variation scales layers
+and micro. surface={} is uniform. Optional surface fields:
 - """ + LAYER_FORMAT + """
-- seed: unsigned 32-bit integer. micro: [tone,roughnessVariation,relief], 0 or more, noise finer than the tile, down to one
-  texel. At 1 it changes the colour by about a fifth, the roughness by about 0.1 and the slope by about 3 degrees.
-- edge and contact: [darkening01,roughDelta,metalDelta] on convex edges and where surfaces meet, measured on the finished model.
-- clearcoat: [amount01,roughness01]. transmission: [amount01,ior1to4] is light that passes through, independent of opacity.
-  With transmission, optional volume: [attenuationRGBHex,attenuationDistanceM,thicknessM].
-The background, the ground and the shadow on it are not part of the asset.
+- seed: uint32. micro:[tone,roughnessVariation,relief] nonnegative sub-tile noise down to one texel.
+  Unit strength changes colour by ~20%, roughness by ~0.1 and slope by ~3 degrees.
+- edge/contact: [darkening01,roughDelta,metalDelta] at convex edges/surface contacts measured on the mesh.
+- clearcoat:[amount01,roughness01]. transmission:[amount01,ior1to4] passes light independently of opacity,
+  enabling volume:[attenuationRGBHex,attenuationDistanceM,thicknessM].
 """
 
 
@@ -136,7 +123,8 @@ def lead_request(capacity, most, prior=None, outline=None, organic=False):
             "tips and notches show where copies stand and how they lean. It is a projection and says nothing about depth. "
             + compact(outline)
         )
-    return prompt + "\nEach member needs drawingMethod. " + DRAWING_CHOICE + "\n"
+    from ...assembly_alignment import GUIDE
+    return prompt + GUIDE + "\nEach member needs drawingMethod. " + DRAWING_CHOICE + "\n"
 
 
 CHECK = """This is the plan of the model of concept.png. The model gets what is in the plan and nothing else. Find what the
@@ -158,15 +146,22 @@ def grouped(raw):
     if "modules" in raw or "parts" in raw:
         raise ValueError("use only one layout, without a second inventory")
     modules = {}
-    options = {"mountOn", "embedIn", "inferred", "joint", "thin", "cropBox", "formType", "backend", "dependsOn", "drawingMethod"}
+    independent = {pid for pid, record in records.items() if isinstance(record, dict) and "group" not in record}
+    if independent & titles.keys():
+        raise ValueError("a named group requires an explicit group on its members")
+    options = {"mountOn", "embedIn", "fitting", "inferred", "joint", "thin", "cropBox", "formType", "backend",
+               "dependsOn", "drawingMethod", "jointDesign"}
     for pid, record in records.items():
-        if not isinstance(record, dict) or not isinstance(record.get("group"), str):
-            raise ValueError(f"{pid}: supply an object with a group ID")  # noqa: TRY004 - `ai.ask` sends a ValueError back
+        if not isinstance(record, dict) or ("group" in record and not isinstance(record["group"], str)):
+            raise ValueError(f"{pid}: supply an object with an optional group ID")  # noqa: TRY004
+        if record.get("group") in independent or (pid in independent and record.get("jointDesign")):
+            raise ValueError(f"{pid}: a shared group needs explicit group IDs distinct from independent members")
         unknown = record.keys() - options - {"group", "label", "form", "details", "finish", "poses"}
         if unknown:
             raise ValueError(f"{pid}: unrecognized member fields {sorted(unknown)}")
-        gid = record["group"]
-        group = modules.setdefault(gid, {"title": titles.get(gid, gid), "members": []})
+        gid = pid if pid in independent else record["group"]
+        title = record.get("label") if pid in independent else titles.get(gid, gid)
+        group = modules.setdefault(gid, {"title": title, "members": []})
         poses = record.get("poses")
         if isinstance(poses, list):
             poses = [_flat_pose(p) for p in poses]
@@ -229,8 +224,8 @@ def member(row, group_id, palette):
         "details": details,
         "material": " ".join(keys),
         "placements": [_placement(v) for v in placements],
-        **{k: opt[k] for k in ("embedIn", "mountOn", "thin", "inferred", "joint", "cropBox", "formType", "backend",
-                              "dependsOn", "drawingMethod") if k in opt},
+        **{k: opt[k] for k in ("embedIn", "mountOn", "fitting", "thin", "inferred", "joint", "cropBox", "formType", "backend",
+                              "dependsOn", "drawingMethod", "jointDesign") if k in opt},
     }
 
 
@@ -238,7 +233,6 @@ def _sections(raw):
     groups = raw.get("modules")
     if not isinstance(groups, dict) or not groups:
         raise ValueError("modules must be an object with one key for every module")
-    palette = validate_palette(raw.get("palette"))
     sections = {}
     for gid, group in groups.items():
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", gid) or not isinstance(group, dict):
@@ -247,15 +241,16 @@ def _sections(raw):
         if not isinstance(rows, list) or not rows:
             raise ValueError(f"{gid}: each module needs members")
         sections[gid] = rows
-    return palette, sections
+    return sections
 
 
 def member_count(raw):
-    return sum(len(rows) for rows in _sections(raw)[1].values())
+    return sum(len(rows) for rows in _sections(raw).values())
 
 
 def expand(raw):
-    palette, sections = _sections(raw)
+    sections = _sections(raw)
+    palette = validate_palette(raw.get("palette"))
     titles = {gid: str(raw["modules"][gid].get("title") or gid) for gid in sections}
     parts = [member(row, gid, palette) for gid, rows in sections.items() for row in rows]
     style = str(raw.get("style") or "")
@@ -267,8 +262,32 @@ def expand(raw):
     }
 
 
+def _repair_palette(raw, verify, error):
+    """The layout and all unaffected finishes stay fixed. Revalidate the entire combined plan."""
+    palette = raw["palette"]
+    failed = {}
+    for key, entry in palette.items():
+        try:
+            validate_palette({key: entry})
+        except ValueError as exc:
+            failed[key] = {"entry": entry, "issue": str(exc)}
+    if not failed:
+        return None
+
+    def restore(reply):
+        edits = reply.get("palette") if isinstance(reply, dict) else None
+        if not isinstance(edits, dict) or set(reply) != {"palette"} or edits.keys() != failed.keys():
+            raise ValueError(f"Return only the corrected palette entries for {list(failed)}")
+        return verify({**raw, "palette": {**palette, **edits}})
+
+    return Repair(str(error), 'Correct only the reported palette entries, retaining IDs and other values. '
+                  'Return {"palette":{"finish_id":[sRGB,roughness01,metallic01,surface?,emission?,opacity01?,'
+                  'variation?,flags?]}}. The original layout and other finishes are retained. '
+                  + LAYER_FORMAT + "\n" + compact(failed), restore)
+
+
 def repair_rows(raw, verify, error):
-    """Recover a small invalid subset without asking the lead to redraw the entire layout."""
+    """Recover invalid entries without asking the lead to redraw the entire layout."""
     from copy import deepcopy
 
     from . import plan
@@ -277,9 +296,14 @@ def repair_rows(raw, verify, error):
     if type(length) not in (float, int) or not 0.001 <= length <= 10000:
         return None
     try:
-        palette, sections = _sections(raw)
+        sections = _sections(raw)
+        validate_palette_keys(raw.get("palette"))
     except ValueError:
         return None
+    try:
+        palette = validate_palette(raw["palette"])
+    except ValueError:
+        return _repair_palette(raw, verify, error)
     index = {}
     for gid, rows in sections.items():
         for i, row in enumerate(rows):
@@ -308,12 +332,12 @@ def repair_rows(raw, verify, error):
                 raise ValueError("host must be a different member ID from the inventory")
         except ValueError as exc:
             failed[pid] = {"module": gid, "member": row, "issue": str(exc)}
-    if not failed or len(failed) > min(5, len(index) // 2):
+    if not failed:
         return None
 
     def restore(reply):
-        changes = reply.get("replacements")
-        if set(reply) != {"replacements"} or not isinstance(changes, dict) or changes.keys() != failed.keys():
+        changes = reply.get("replacements") if isinstance(reply, dict) else None
+        if not isinstance(changes, dict) or set(reply) != {"replacements"} or changes.keys() != failed.keys():
             raise ValueError(f"provide replacements only for {list(failed)}")
         repaired = deepcopy(raw)
         for pid, row in changes.items():
@@ -387,8 +411,6 @@ def inventory_coverage(parts, image, *, measurement=None):
         not parts
         or any(not group for group in boxes)
         or count < 0.7 * sum(len(c["placements"]) for c in parts)
-        or any(not c.get("details") for c in parts)
-        or sum(len(c["details"]) for c in parts) < 3 * len(parts)
     ):
         return None
     mask, _ = concept_mask(image, measurement=measurement)
@@ -410,16 +432,25 @@ def inventory_coverage(parts, image, *, measurement=None):
     boundary = mask & ~cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
     if not boundary.any():
         return None
-    return {
+    coverage = {
         "area": float(covered[mask].mean()),
         "edges": float(covered[boundary].mean()),
         "regional": float(regional[mask].mean()),
     }
+    if len(parts) == 1 and len(parts[0]["placements"]) == 1:
+        # A single object has no regional siblings. Compare its declared extent with
+        # the measured silhouette bounds, so a loose full-frame box is not evidence.
+        ys, xs = np.where(mask)
+        bounds = np.zeros_like(covered)
+        bounds[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = True
+        coverage["extent"] = float((covered & bounds).sum() / (covered | bounds).sum())
+    return coverage
 
 
 def inventory_complete(coverage):
     return bool(
-        coverage and coverage["area"] >= 0.97 and coverage["edges"] >= 0.91 and coverage["regional"] >= 0.55
+        coverage and coverage["area"] >= 0.97 and coverage["edges"] >= 0.91
+        and (coverage["extent"] >= 0.91 if "extent" in coverage else coverage["regional"] >= 0.55)
     )
 
 
@@ -451,6 +482,7 @@ def spatial_context(state):
             ),
             **({"embedIn": c["embedIn"]} if c.get("embedIn") else {}),
             **({"mountOn": c["mountOn"]} if c.get("mountOn") else {}),
+            **({"fitting": c["fitting"]} if c.get("fitting") else {}),
         }
         for cid, c in state["components"].items()
         if cid in state["order"]
@@ -460,6 +492,64 @@ def spatial_context(state):
 def _assignments(groups, spec):
     """The lead chose the task boundaries. The execution pool limits concurrency without rewriting them."""
     return [(key, spec["titles"][key], rows) for key, rows in groups.items()]
+
+
+def task_layout(layout, members, active):
+    """Only the declared interfaces of this job. Resolve joint anchors by explicit placement IDs."""
+    wanted = set(active)
+    anchors = set()
+    for cid in active:
+        component = members[cid]["component"]
+        for key in ("embedIn", "mountOn", "dependsOn"):
+            wanted.update(component.get(key) or [])
+        for rule in (component.get("fitting") or {}).values():
+            anchors.update(m["target"] for m in rule["mates"])
+        if component.get("joint"):
+            anchors.add(component["joint"]["parent"])
+            anchors.update(p["jointParent"] for p in component["placements"] if p.get("jointParent"))
+    return {cid: row for cid, row in layout.items()
+            if cid in wanted or cid in anchors or anchors.intersection(row.get("instanceIds") or [])}
+
+
+def _repair_assignments(state, assignments):
+    """A returned component has its own mesh, edit request and evidence. Keep unfinished designs together."""
+    queue = state.get("workQueue") or {}
+    if (state.get("independentWorkers") and state.get("reviewRevisions")
+            and not state.get("context") and not state.get("repaint")):
+        split = []
+        for key, title, members in assignments:
+            joint = {}
+            for cid, row in members.items():
+                if len(members) == 1 or row["component"].get("jointDesign"):
+                    joint[cid] = row
+                else:
+                    split.append((f"repair.{cid}", row["component"].get("label") or cid, {cid: row}))
+            if joint:
+                split.append((key, title, joint))
+        return split
+    if not queue or not state.get("reviewRevisions") or state.get("context") or state.get("repaint"):
+        return assignments
+    from . import part_views
+
+    result = []
+    for key, title, members in assignments:
+        remaining = {}
+        for cid, row in members.items():
+            entry = queue.get(cid) or {}
+            prior = row.get("previous") or {}
+            report = prior.get("viewReview") or {}
+            faults = report.get("faults")
+            if (len(members) == 1 or row.get("start") != "shape" or not faults or not entry.get("fromComparison")
+                    or report.get("passed") is not False or entry.get("request") != row.get("request")
+                    or not any(item["fix"] == "shape" for item in faults)
+                    or entry != part_views._correction(state, cid, report, faults)):
+                remaining[cid] = row
+                continue
+            # Component and module IDs exclude dots. Keep task identities stable during interrupt replay.
+            result.append((f"repair.{cid}", row["component"].get("label") or cid, {cid: row}))
+        if remaining:
+            result.append((key, title, remaining))
+    return result
 
 
 def _mount_frame(c, layout, sweeps):
@@ -560,12 +650,17 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
             data["faceEvidence"] = visible
         return data
 
-    def siblings_for(group_keys):
+    def siblings_for(group):
+        available = context
+        if state.get("workQueue") and state.get("reviewRevisions"):
+            # Parallel repairs cannot attest to one another's unfinished geometry.
+            # The parent tests the complete set again after the local workers finish.
+            available = task_layout(context, group, group).keys() - state["workQueue"].keys()
         return {
             cid: {"glbPath": part["glbPath"], **({"sha256": part["sha256"]} if part.get("sha256") else {})}
             for cid, part in built.items()
-            if cid not in group_keys
-            and cid in context
+            if cid not in group
+            and cid in available
             and isinstance(part, dict)
             and part.get("glbPath")
             and Path(part["glbPath"]).is_file()
@@ -597,7 +692,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                 "overlayPath": (state.get("blockout") or {}).get("overlayPath"),
                 **(
                     {"siblingBuilt": sibs}
-                    if (sibs := siblings_for(group.keys()))
+                    if (sibs := siblings_for(group))
                     else {}
                 ),
                 **(
@@ -608,7 +703,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                 **({"circled": state["circled"]} if state.get("rebuild") and state.get("circled") else {}),
             },
         }
-        for gid, title, group in shared_finishes.coordinate(state, _assignments(groups, spec))
+        for gid, title, group in shared_finishes.coordinate(state, _repair_assignments(state, _assignments(groups, spec)))
     ]
 
 

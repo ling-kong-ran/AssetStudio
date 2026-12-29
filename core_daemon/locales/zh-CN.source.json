@@ -1629,6 +1629,7 @@
       "rc"
     ],
     "files": [
+      "core_daemon/ai/programs.py",
       "core_daemon/single_asset_jobs.py"
     ]
   },
@@ -2493,6 +2494,15 @@
   },
   "{id} 已复用三维草稿重新投影，等待图纸复核。": {
     "text": "{id} 已复用三维草稿重新投影，等待图纸复核。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/drawing_draft.py"
+    ]
+  },
+  "{id} 已按复核意见局部修改草稿并重新投影，等待四视图复核。": {
+    "text": "{id} 已按复核意见局部修改草稿并重新投影，等待四视图复核。",
     "params": [
       "id"
     ],
@@ -5772,6 +5782,12 @@
       "core_daemon/production.py"
     ]
   },
+  "仅改未通过的部件": {
+    "text": "仅改未通过的部件",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
   "仅检查静态网格，未应用骨骼、变形或动画。": {
     "text": "仅检查静态网格，未应用骨骼、变形或动画。",
     "files": [
@@ -5938,6 +5954,7 @@
       "core_daemon/workflow/model3d/inspection.py",
       "core_daemon/workflow/model3d/mesh_repair.py",
       "core_daemon/workflow/model3d/module_build.py",
+      "core_daemon/workflow/model3d/part_views.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/runtime.py"
     ]
@@ -6903,6 +6920,16 @@
     "text": "分享经验需要先登录账号",
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "分件 · {types} 种 {count} 件": {
+    "text": "分件 · {types} 种 {count} 件",
+    "params": [
+      "count",
+      "types"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "分件后的网格未闭合，未发布该候选": {
@@ -9364,6 +9391,15 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}": {
+    "text": "安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}",
+    "params": [
+      "issue"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
   "完成": {
     "text": "完成",
     "files": [
@@ -9430,6 +9466,17 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
+  "实例 {a} 和 {b} 的装配约束未满足。{reason}": {
+    "text": "实例 {a} 和 {b} 的装配约束未满足。{reason}",
+    "params": [
+      "a",
+      "b",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/assembly_constraints.py"
     ]
   },
   "实例复用 {id}": {
@@ -10184,6 +10231,13 @@
       "core_daemon/live_turns.py"
     ]
   },
+  "已恢复自动拟合前的挂接位置，沿用原网格并重新检查装配。": {
+    "text": "已恢复自动拟合前的挂接位置，沿用原网格并重新检查装配。",
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py",
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "已手动停止本次 Agent 执行": {
     "text": "已手动停止本次 Agent 执行",
     "files": [
@@ -10447,6 +10501,18 @@
       "core_daemon/motion_t2m.py"
     ]
   },
+  "已采用逐角复核提出的局部造型修改，将重新渲染复查。": {
+    "text": "已采用逐角复核提出的局部造型修改，将重新渲染复查。",
+    "files": [
+      "core_daemon/workflow/model3d/module_build.py"
+    ]
+  },
+  "已采用逐角复核给出的材质修改，保留网格和 UV，将重新渲染复查。": {
+    "text": "已采用逐角复核给出的材质修改，保留网格和 UV，将重新渲染复查。",
+    "files": [
+      "core_daemon/workflow/model3d/module_build.py"
+    ]
+  },
   "布景": {
     "text": "布景",
     "files": [
@@ -10569,6 +10635,18 @@
     "text": "建外形失败",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "建模规划": {
+    "text": "建模规划",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "建模规划没有给出资产结构类型": {
+    "text": "建模规划没有给出资产结构类型",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "建议上限 {n} 面（{reason}）": {
@@ -11040,6 +11118,15 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "思考等级可选 {levels}": {
+    "text": "思考等级可选 {levels}",
+    "params": [
+      "levels"
+    ],
+    "files": [
+      "core_daemon/ai/programs.py"
+    ]
+  },
   "想让别的东西跟着骨骼，在 {cast} 下面的角色里找到那根骨骼，把东西放到它下面。换成自己的角色时，把角色放进 {cast}，再把时间轴上那条轨道的对象换成它。": {
     "text": "想让别的东西跟着骨骼，在 {cast} 下面的角色里找到那根骨骼，把东西放到它下面。换成自己的角色时，把角色放进 {cast}，再把时间轴上那条轨道的对象换成它。",
     "params": [
@@ -11120,6 +11207,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "所有共用此材质的部件": {
+    "text": "所有共用此材质的部件",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
   "所有可见部件均标记为细长件，LOD2 无法全部剔除，已保留原网格。": {
     "text": "所有可见部件均标记为细长件，LOD2 无法全部剔除，已保留原网格。",
     "files": [
@@ -11141,6 +11234,8 @@
     "files": [
       "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/module_build.py",
+      "core_daemon/workflow/model3d/part_views.py",
+      "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/shared_finishes.py"
     ]
   },
@@ -11682,18 +11777,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "拆件规划": {
-    "text": "拆件规划",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "拆件规划没有给出资产结构类型": {
-    "text": "拆件规划没有给出资产结构类型",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
   "拆件需要一张概念图": {
     "text": "拆件需要一张概念图",
     "files": [
@@ -11993,6 +12076,12 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "换材质后逐角复核未通过": {
+    "text": "换材质后逐角复核未通过",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
   "授权不允许随游戏分发，没有放进来；需要自己取得授权并安装": {
     "text": "授权不允许随游戏分发，没有放进来；需要自己取得授权并安装",
     "files": [
@@ -12083,7 +12172,8 @@
       "latency_ms"
     ],
     "files": [
-      "core_daemon/ai/channels.py"
+      "core_daemon/ai/channels.py",
+      "core_daemon/ai/programs.py"
     ]
   },
   "接口配合尺寸 mating_size_m 需要 2 或 3 个大于 0 的有限数值": {
@@ -12256,6 +12346,7 @@
   "收到的四视图与待建零件不一致，请重做四视图": {
     "text": "收到的四视图与待建零件不一致，请重做四视图",
     "files": [
+      "core_daemon/workflow/model3d/part_tasks.py",
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
@@ -12499,6 +12590,12 @@
     "text": "整体",
     "files": [
       "core_daemon/workflow/kinds/person.py"
+    ]
+  },
+  "整体建模": {
+    "text": "整体建模",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
@@ -14439,6 +14536,12 @@
       "core_daemon/mcp_compact.py"
     ]
   },
+  "本次只修改了材质。继续将按下列意见扩大返工范围并复查。": {
+    "text": "本次只修改了材质。继续将按下列意见扩大返工范围并复查。",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
   "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": {
     "text": "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。",
     "files": [
@@ -14493,6 +14596,12 @@
     "text": "材质与烘焙 UV",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "材质修改范围": {
+    "text": "材质修改范围",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "材质修改记录、模型版本或工程副本不一致，无法继续同步": {
@@ -15691,6 +15800,12 @@
     "text": "正视图",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "此 CLI 不支持节点模型参数": {
+    "text": "此 CLI 不支持节点模型参数",
+    "files": [
+      "core_daemon/ai/programs.py"
     ]
   },
   "步骤 {step} 的结果和声明的不一致：{reason}": {
@@ -18097,6 +18212,12 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "确定整体或分件": {
+    "text": "确定整体或分件",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "确认": {
     "text": "确认",
     "files": [
@@ -18697,6 +18818,12 @@
     "files": [
       "core_daemon/workflow/model3d/drawing_hull.py",
       "core_daemon/workflow/model3d/outline_review.py"
+    ]
+  },
+  "粗糙度": {
+    "text": "粗糙度",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "粗糙度和金属度来自图像和材质估计，无法从参考图测得真实物性。": {
@@ -20105,6 +20232,13 @@
       "core_daemon/material_nodes.py"
     ]
   },
+  "节点模型参数无效": {
+    "text": "节点模型参数无效",
+    "files": [
+      "core_daemon/ai/programs.py",
+      "core_daemon/workflow/policy.py"
+    ]
+  },
   "节点编号来自另一份角色文件，请在当前角色的骨骼映射中重新选择": {
     "text": "节点编号来自另一份角色文件，请在当前角色的骨骼映射中重新选择",
     "files": [
@@ -20332,12 +20466,6 @@
     "text": "要的是背景透明的图片，画出来的没有透明的地方",
     "files": [
       "core_daemon/ai/pictures.py"
-    ]
-  },
-  "规划拆件": {
-    "text": "规划拆件",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "规划服务返回为空，请重试": {
@@ -21443,6 +21571,12 @@
     "text": "读取选中的特效",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "调整下面的材质可保留造型，只复查使用它的部件。保持原值将按复核意见返工。": {
+    "text": "调整下面的材质可保留造型，只复查使用它的部件。保持原值将按复核意见返工。",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "账号授权已失效，请联网登录后再试": {
@@ -23306,6 +23440,16 @@
       "core_daemon/workflow/model3d/part_views.py"
     ]
   },
+  "部件 {id} 的局部造型修改未通过校验，已交给建模步骤修正。{reason}": {
+    "text": "部件 {id} 的局部造型修改未通过校验，已交给建模步骤修正。{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/module_build.py"
+    ]
+  },
   "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": {
     "text": "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图",
     "params": [
@@ -23324,6 +23468,16 @@
       "core_daemon/workflow/model3d/part_views.py"
     ]
   },
+  "部件 {id} 的草稿无法直接生成高模，已交给建模步骤修正。{reason}": {
+    "text": "部件 {id} 的草稿无法直接生成高模，已交给建模步骤修正。{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/module_build.py"
+    ]
+  },
   "部件 {id} 的装配检查未完成，请重试": {
     "text": "部件 {id} 的装配检查未完成，请重试",
     "params": [
@@ -23331,6 +23485,15 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/module_build.py"
+    ]
+  },
+  "部件 {id} 的造型、UV 和参考未变，沿用造型验收，逐角检查新材质。": {
+    "text": "部件 {id} 的造型、UV 和参考未变，沿用造型验收，逐角检查新材质。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "部件 {id} 缺少完整的四视图对照结果，请重新检查": {
@@ -23869,6 +24032,12 @@
     ],
     "files": [
       "core_daemon/character_set.py"
+    ]
+  },
+  "金属度": {
+    "text": "金属度",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "键盘和手柄每次移动全程的二十分之一": {
@@ -24410,7 +24579,8 @@
   "颜色": {
     "text": "颜色",
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_director.py",
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "颜色值必须是 #RRGGBB 格式的字符串": {

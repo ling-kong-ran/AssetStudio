@@ -17,7 +17,7 @@ from typing import Any, Sequence
 from PIL import Image
 
 from . import agent as sessions
-from . import commands, events, net, programs, reading
+from . import commands, events, net, programs, reading, work
 from .work import Helper
 from .. import agent_files
 from ..i18n import current_locale, tr
@@ -75,7 +75,9 @@ def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: S
             language=current_locale(), brief=json.dumps(prompt, ensure_ascii=False),
             references="- The brief speaks of these references, in this order. Hand them to the tool: " + ", ".join(map(str, given)) + "\n" + (
                 FEWER.format(together=together) if together else "") if given else "")
-        command = commands.build_picture(ctx.store, name, exe, text, folder, given, model=by.model)
+        options = work.node_options(ctx, name)
+        command = commands.build_picture(ctx.store, name, exe, text, folder, given, model=by.model,
+                                         **({"effort": options["effort"]} if "effort" in options else {}))
         env = {key: value for key, value in programs.build_isolated_env(extra=command.env, cli_name=name).items()
                if not key.startswith(_OTHER_SESSION)}
         began = time.time()

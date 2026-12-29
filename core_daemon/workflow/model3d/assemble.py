@@ -322,7 +322,15 @@ def dry_run_rework(
 
 
 def join(state: dict[str, Any]) -> dict[str, Any]:
+    from . import view_placement
+
     ctx = _ctx()
+    restored = {}
+    if state.get("inputKind") in CONCEPT_INPUTS and not run_edits(ctx):
+        restored = view_placement.recover_registration(ctx, state)
+        if restored:
+            state = {**state, "components": {**state["components"], **restored}}
+            ctx.log(tr("已恢复自动拟合前的挂接位置，沿用原网格并重新检查装配。"))
     inspected = []
     if state.get("masterOnly"):
         from . import part_views
@@ -365,7 +373,8 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
                 "procedural": bool(state.get("modulePlan") and original == out),
                 "appliedEdits": applied,
                 **({"reworkPrecheck": rework_precheck} if rework_precheck is not None else {})}
-    return {"assembly": assembly}
+    return {"assembly": assembly, **({"components": restored,
+            "history": [{"node": "join", "restoredMounts": sorted(restored)}]} if restored else {})}
 
 
 # ---------------------------------------------------------------------------
@@ -393,6 +402,11 @@ def interface_manifest(state: dict[str, Any], joint_ops: list[dict[str, Any]] | 
             # turn a neighbour into a required mount or lose a real seam.
             row["plannedPlacements"] = row["placements"]
         row["placements"] = [{**pl, "pivotYUp": _placement_pivot(comp, pl)} for pl in comp.get("placements") or []]
+        if comp.get("fitting"):
+            row["fitting"] = comp["fitting"]
+            manifest["targetLengthM"] = state["targetLength"]
+        else:
+            row.pop("fitting", None)
         row["embedIn"] = list(comp.get("embedIn") or row.get("embedIn") or [])
         if modules:
             # A resumed archive can outlive its temporary contract file.
@@ -430,7 +444,19 @@ def iface(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     with mesh_clearance.inspection():
         update = _check_interfaces(state)
+        if update.get("components") and any(c.get("fitting") for c in state["components"].values()):
+            from ... import assembly_alignment
+            try:
+                assembly_alignment.guard(_active(state), {**state["components"], **update["components"]}, state["targetLength"])
+            except ValueError as exc:
+                raise Problem(422, str(exc), code="WORKFLOW_BAD_SELECTION") from exc
     update = _refine_camera(state, update, ctx)
+    if update.get("components") and any(c.get("fitting") for c in _active(state).values()):
+        from ... import assembly_alignment
+        try:
+            assembly_alignment.guard(_active(state), {**_active(state), **update["components"]}, state["targetLength"])
+        except ValueError as exc:
+            raise Problem(422, str(exc), code="WORKFLOW_BAD_SELECTION") from exc
     if links := view_placement.record(state, update.get("components")):
         update["history"] = [*update.get("history", ()), {"node": "iface", **links}]
     joints = [op for op in run_edits(ctx) if op.get("tool") == "joint"]
@@ -581,6 +607,9 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
             except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 logger.warning("Scale and grounding did not verify: %s",str(exc))
                 ctx.log(f"iface: scale and grounding did not verify ({str(exc)})")
+    # Cache hits depend on whether this worker was restarted. They are diagnostics, never
+    # part of the approved assembly, its identity, or an input to another review.
+    update["interfaces"] = {k: v for k, v in update["interfaces"].items() if k not in ("measuredPairs", "reusedPairs")}
     for back in report.get("sendBacks") or []:
         ctx.doubt({"componentId": back["componentId"], "what": back["mismatch"], "nodeId": "iface"}) \
             if state.get("reviewRound", 0) >= _max_rework() else None
@@ -655,7 +684,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
     out = ctx.new_dir()
     from ... import finish_layers
 
-    assembly=state["assembly"]
+    assembly = {k: v for k, v in state["assembly"].items() if k != "finishComparison"}
     updated={}
     profile = (state.get("modulePlan") or {}).get("surfaceProfile")
     if assembly.get("procedural") and not assembly.get("surfaceLayers") and profile:
@@ -666,6 +695,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
         saved=save_stage(ctx,state,surface,"render")
         assembly={**assembly,"assetId":saved["id"],"glbPath":str(surface),"surfaceLayers":stats}
         updated["assembly"]=assembly
+    from . import assembly_review
     source = file_digest(Path(assembly["glbPath"])) if state.get("masterOnly") else None
     with procs.span("render"):
         view, inspector = _view(Path(assembly["glbPath"]), bool(state.get("modulePlan")))
@@ -687,6 +717,8 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                 viewer = material_views.fitted_image(ctx, model, source or file_digest(model), cam, out, 1024)
             if viewer:
                 paths["viewerPbr"] = str(viewer)
+                if pair := assembly_review.finish_comparison(ctx, state, model, source or file_digest(model), cam, 1024):
+                    assembly = {**assembly, "finishComparison": {**pair, "viewerSha256": file_digest(viewer)}}
         if Path(state["conceptPath"]).is_file():
             paths["compare"] = str(side_by_side(Path(state["conceptPath"]), path, out / "compare.png",
                                                 fitted=opts["conceptProjection"] is not None))
@@ -924,6 +956,8 @@ def _placement_updates(state, verdict, changes):
         if joint.get("origin") is not None:
             updated[cid]["joint"] = {**joint, "origin": _placement_pivot(comp, places[0])}
     _check_bounds(list(updated.values()), state["targetLength"])
+    from ... import assembly_alignment
+    assembly_alignment.guard(components, {**components, **updated}, state["targetLength"])
     return updated
 
 
@@ -1096,6 +1130,15 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     previous = assembly_review.baseline(state, best) if collective else None
     if previous:
         files["baseline.png"] = previous
+        if (state["assembly"].get("finishComparison") or {}).get("layoutUnchanged"):
+            instruction += (
+                "\nThe previous and current GLBs have identical static vertex positions, normals, UVs, indices "
+                "and node transforms. Only surface data was edited. Silhouette, spatial and geometry grades concern "
+                "the current form. Record any previously hidden shape problem visible now, identifying its view. "
+                "Surface contrast and transparency can change which details are visible. Material IDs identify "
+                "bindings only. A local material copy can differ from the shared source by explicit selection. "
+                "Its ID does not establish a visual defect."
+            )
     renewed = {}
     if collective:
         from . import module_build
@@ -1146,6 +1189,10 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             "as absolute values. They are applied without building the part again: a new sizeYUp stretches the finished part, and a "
             "copy that loses the contact it has now or runs into another part is not moved. "
             + json.dumps(instances, separators=(",", ":")))
+        constraints = {k: v["fitting"] for k, v in _active(state).items() if v.get("fitting")}
+        if constraints:
+            from ... import assembly_alignment
+            instruction += assembly_alignment.GUIDE + "\nPlacement constraints: " + json.dumps(constraints)
 
     from .plan import add_whole_sheet
 
@@ -1208,6 +1255,9 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             if assembly_review.baseline(state, best) != previous:
                 raise _review_changed()
             photographs["baseline"] = previous
+            if pair := state["assembly"].get("finishComparison"):
+                verdict["finishComparison"] = {"version": pair["source"]["version"],
+                                                "layoutUnchanged": pair["layoutUnchanged"]}
         verdict["assessedViews"] = {name: path.relative_to(ctx.run_dir).as_posix()
                                     for name, path in photographs.items()}
     if state.get("masterOnly"):
@@ -1273,6 +1323,9 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
     verdict = state.get("verdict") or {}
     renders = state.get("renders") or {}
     notes = media_review.notes(verdict)
+    last_action = next((row for row in reversed(state.get("history") or [])
+                        if row.get("node") == "highpoly" and row.get("decision")), {})
+    finish_review = bool(last_action.get("finishOnly") and not verdict.get("accept"))
     try:
         repair = mesh_repair.available(state)
     except Problem as exc:
@@ -1287,7 +1340,8 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
     items = [{"id": name, "label": name, "imagePath": path, "status": "pending"} for name, path in renders.items()]
     return {
         "kind": "viewport_review", "title": tr("整机高模定版"),
-        "personOnly": media_review.decision(verdict) in ("revise", "unavailable") and judge_highpoly(state)["action"] != "revise",
+        "personOnly": finish_review or (media_review.decision(verdict) in ("revise", "unavailable")
+                                       and judge_highpoly(state)["action"] != "revise"),
         "summary": tr("整机复核") + " " + (str(verdict["score"]) + "/10" if verdict.get("score") is not None else tr("未评分")),
         "items": items, "assetId": (state.get("assembly") or {}).get("assetId"),
         "options": [{"action": "approve", "label": tr("定版"), "style": "primary"},
@@ -1413,6 +1467,10 @@ def _orbit_changes(state, notes):
 def validate_highpoly(decision: ResumeDecision, state: dict[str, Any]) -> None:
     """Circled places go to the workers that build the parts again; without a rework nobody would see them."""
     notes = _frame_notes(decision, state)
+    if "finishScope" in (decision.get("formValues") or {}):
+        if decision["action"] != "revise":
+            raise Problem(422, tr("任务参数无效"))
+        apply_highpoly(state, decision)
     if "repairMesh" in (decision.get("formValues") or {}):
         from . import mesh_repair
         if decision["action"] != "revise":
@@ -1423,11 +1481,19 @@ def validate_highpoly(decision: ResumeDecision, state: dict[str, Any]) -> None:
 
 
 def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
+    from . import assembly_review
+
     notes = _frame_notes(decision, state)
     verdict = _checked_verdict(state, state.get("verdict") or {})
     rows = _to_rebuild(verdict)
     if decision.get("action") == "revise":
         form = decision.get("formValues") or {}
+        if "finishScope" in form and (
+            form["finishScope"] != "local" or set(form) != {"finishScope", "palettePatch"}
+            or not decision.get("selectedParts") or gates.in_words(decision) or decision.get("viewportSnips")
+            or decision.get("sourceChannel") == "autopilot"
+        ):
+            raise Problem(422, tr("任务参数无效"))
         if "repairMesh" in form:
             from . import mesh_repair
             return mesh_repair.request(state, decision, notes)
@@ -1475,6 +1541,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         patched_keys: list[str] = []
         transfers = {}
         repaint = {}
+        forks = {}
         if raw_patch or "palettePatch" in form:
             if not (state.get("modulePlan") or {}).get("palette"):
                 raise Problem(422, tr("当前版本没有可修改的共享材质"), code="WORKFLOW_BAD_SELECTION")
@@ -1490,10 +1557,20 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                 # The button applies only the shown values. No model should
                 # be asked to invent another change to the approved parts.
                 actual = solid_surfaces.palette_changes(state["modulePlan"]["palette"], changed_entries)
-                if (not painted or set(actual) != set(patched_keys) or set(patched_keys).difference(*bindings.values())
-                        or (chosen and set(chosen) != set(painted))):
+                local = form.get("finishScope") == "local"
+                if (not painted or set(actual) != set(patched_keys)
+                        or not set(chosen) <= set(painted)
+                        or (not local and chosen and set(chosen) != set(painted))
+                        or set(patched_keys).difference(*(bindings[cid] for cid in (chosen if local else painted)))):
                     raise Problem(422, tr("所选材质与当前部件的表面不匹配，请重新选择"), code="WORKFLOW_BAD_SELECTION")
+                if local:
+                    forks, changed_entries = inspection.local_finishes(state, bindings, chosen, changed_entries)
+                    module_plan_update["palette"] = {**state["modulePlan"]["palette"], **changed_entries}
+                    patched_keys = sorted(changed_entries)
+                    painted = chosen
                 repaint = changed_entries
+                # Keep unrelated modelling findings on the whole review, outside this finish-only assignment.
+                rows = {cid: [issue for issue in issues if issue["from"] == "mat"] for cid, issues in rows.items()}
             elif not notes and not decision.get("viewportSnips") and (
                     ("palettePatch" in form and decision.get("selectedParts"))
                     or (decision.get("sourceChannel") == "autopilot" and not gates.in_words(decision))):
@@ -1539,12 +1616,16 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                 "rebuild": chosen, "buildFeedback": feedback, "buildFromByPart": starts, "circled": decision.get("viewportSnips") or [],
                 "assemblyFindings": {cid: [i["what"] for i in rows[cid]] for cid in chosen if rows.get(cid) and cid not in transfers},
                 "orbitReview": orbit, "repaint": repaint, "finishTransfers": transfers, "reviewRevisions": True,
+                **({"finishBindings": forks} if forks else {}),
                 "buildFrom": "shape" if any(s in ("shape", "uv") for s in starts.values()) else "mat",
                 "reviewRound": round_no,
                 "history": [{"node": "highpoly", "decision": "revise" if chosen else ("reposition" if moves else "approve"),
                              "rebuild": chosen, "moved": sorted(moves or {}),
                              **view_placement.record(state, moves),
                              **({"palettePatched": patched_keys} if patched_keys else {}),
+                             **({"finishOnly": chosen} if repaint else {}),
+                             **({"finishSource": source} if repaint and (source := assembly_review.finish_source(state)) else {}),
+                             **({"finishBindings": forks} if forks else {}),
                              **({"reworkPrecheck": precheck} if precheck is not None else {})}]}
     approval = {"node": "highpoly", "decision": "approve"}
     if (state.get("masterOnly") and decision.get("action") == "approve"

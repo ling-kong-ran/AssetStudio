@@ -343,6 +343,15 @@ def called_us(stdout_text: str) -> bool:
     return bool(_CALLS_US.search(stdout_text))
 
 
+def missing_catalogue_entry(failure: str, model: str) -> bool:
+    """Exact Antigravity startup diagnostic for the model requested on the command line."""
+    # The optional listing can be longer than turn_failure's user-facing tail.
+    lines = failure.splitlines()
+    return (bool(model) and bool(lines) and (len(lines) == 1 or lines[1] == "Available models:")
+            and lines[0].startswith(f'invalid model selection (--model "{model}" --effort "')
+            and lines[0].endswith(f'"): model {model} is not recognized as a known model or custom model in settings'))
+
+
 def passes(failure: str) -> bool:
     """Whether what `turn_failure` found goes away by itself, because only the service of the program hiccuped."""
     return bool(_HICCUP.search(failure))

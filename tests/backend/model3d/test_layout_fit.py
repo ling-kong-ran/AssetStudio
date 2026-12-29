@@ -37,6 +37,39 @@ def _fixture():
     return parts, camera, mask.astype(bool)
 
 
+def test_camera_fit_keeps_declared_mount_registration_without_centring_other_objects():
+    from core_daemon.workflow.model3d import contour_fit
+
+    parts = {
+        key: {"id": key, "placements": [{"id": key, "centerYUp": [x, y, .25], "sizeYUp": [.2, .6, .3]}]}
+        for key, x, y in (("support", .4, .5), ("end", .4, 1.1), ("side", .41, 1.1), ("other", .4, 1.1))
+    }
+    parts["end"]["mountOn"] = ["support"]
+    parts["side"]["mountOn"] = ["support"]
+    places = bo.placements_of({"components": parts})
+    rig = fit.Rig(parts, places, 2.)
+    assert constraints.mounted_planes(parts) == {"end": {0, 2}, "support": {0, 2}, "side": {2}}
+    assert not rig.limit[1, 0] and rig.limit[2, 0] and rig.limit[3, 0]
+    scene = object.__new__(contour_fit.SceneFit)
+    scene.instance = rig.centres.copy()
+    scene.centres = rig.centres + [.03, -.05, .04]  # Contact pivots differ from the placement centres.
+    scene.angles = np.zeros((4, 3))
+    scene.spans = rig.span[:, None]
+    scene.registered = rig.limit[:, :3] == 0
+    scene.fixed = np.array([p["id"] in rig.protected for p in places])
+    trial = np.zeros((4, 9))
+    trial[:, [0, 3]] = [.01, .1]
+    fixed = scene.registered_pose(trial)
+    matrices = contour_fit._matrices(fixed, scene.centres, scene.angles, scene.spans)
+    moved = contour_fit._apply(scene.instance, matrices)
+    assert np.allclose(moved[:2, 0], .4) and not np.allclose(moved[2:, 0], scene.instance[2:, 0])
+    assert np.allclose(trial[:, 0], .01)
+    scene.fixed[2] = True
+    assert not scene.registered_pose(trial)[2].any() and trial[2].any()
+    parts["support"]["placements"].append({**parts["support"]["placements"][0], "id": "copy"})
+    assert not constraints.mounted_planes(parts)
+
+
 def test_registered_views_allow_only_measured_translations_with_sizes_and_joint_unchanged():
     parts, camera, _ = _fixture()
     place = parts["sign"]["placements"][0]
@@ -56,6 +89,34 @@ def test_registered_views_allow_only_measured_translations_with_sizes_and_joint_
     for flag in ("hidden", "visibleOnly"):
         assert fit.translate_outliers(parts, 4.5, camera, [{**row, flag: True} for row in rows]) is None
     place["pivotYUp"] = [0, 0, 0]
+    assert fit.translate_outliers(parts, 4.5, camera, rows) is None
+
+
+@pytest.mark.parametrize("kind,direction", [("projection", [0, 1, 0]), ("plane", [0, 1, 0]), ("axis", [1, 0, 0])])
+def test_programmatic_repair_follows_only_declared_slide_without_changing_the_mount(kind, direction):
+    from core_daemon import assembly_alignment
+
+    parts, camera, _ = _fixture()
+    sign = parts["sign"]
+    p = sign["placements"][0]
+    p["centerYUp"][0] += .14
+    mate = {"kind": kind, "target": "bar", "local": [0, 0, 0], "remote": [0, 0, 0],
+            "offsetM": [0, .75, 0], "targetDirection": direction}
+    if kind != "projection":
+        mate["direction"] = direction
+    sign["fitting"] = {"sign": {"free": ["x", "y"], "mates": [mate]}}
+    before = deepcopy(parts)
+    rows = bo.part_deviations(camera, bo.placements_of({"components": parts}))
+    corrected = fit.translate_outliers(parts, 4.5, camera, rows)
+    assert corrected and parts == before
+    assembly_alignment.guard(parts, corrected, 4.5)
+    updated = corrected["sign"]["placements"][0]
+    assert updated["centerYUp"][1:] == pytest.approx(p["centerYUp"][1:], abs=1e-12)
+    assert updated["sizeYUp"] == p["sizeYUp"]
+    assert corrected["bar"] == parts["bar"]
+    assert not bo.deviation_issues(bo.part_deviations(camera, [updated]))
+    assert abs(constraints.signed_gap(updated, corrected["bar"]["placements"][0])) < 1e-8
+    sign["fitting"]["sign"]["free"] = []
     assert fit.translate_outliers(parts, 4.5, camera, rows) is None
 
 

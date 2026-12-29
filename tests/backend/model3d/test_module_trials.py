@@ -53,6 +53,69 @@ async def _invoke(server, folder, params=None):
         mcp_compact.MCP_CLIENT_INFO.reset(token)
 
 
+def test_retry_reopens_only_verified_proposals_for_unchanged_inputs(tmp_path, monkeypatch):
+    store = Store(tmp_path / "lib")
+    ctx = FakeCtx(store)
+    monkeypatch.setattr(ctx, "marked", lambda key: key in ctx.done)
+    sheet = measured_drawings(tmp_path, "piece", apertured_mesh(tmp_path))
+    original = _question(ctx, sheet)
+    folder = ctx.new_dir()
+    server = mcp_compact.create_compact_mcp(store)
+    files = {"reference.png": Path(sheet["path"])}
+    assert not original.reopen("build:0", "same request", files.copy())
+    with agent_files.bind_tool_session(store, folder, "model_3d", original, operation=module_trials.ACTION):
+        for height in (52, 24, 52):
+            old = asyncio.run(_invoke(server, folder, _patch(height)))["data"]
+    assert len(ctx.done) == 2
+    for key, text, refs in [("build:1", "same request", files), ("build:0", "new request", files),
+                            ("build:0", "same request", {})]:
+        assert not _question(ctx, sheet).reopen(key, text, refs.copy())
+    retry = _question(ctx, sheet)
+    restored = files.copy()
+    note = retry.reopen("build:0", "same request", restored)
+    entries = json.loads(note.splitlines()[-1])
+    assert len(entries) == 2
+    with pytest.raises(ValueError, match="No completed trial"):
+        retry.answer({"selectedTrial": old["trialId"]})
+    for item, height in zip(entries, (52, 24), strict=True):
+        assert retry.answer({"selectedTrial": item["trialId"]}) == original.answer(_patch(height))
+        assert json.loads(restored[item["proposal"]].read_text()) == _patch(height)
+        assert restored[item["comparisons"]["piece"]].is_file()
+    assert all(p.parent != folder for p in restored.values())
+    next(iter(ctx.done.values()))["proposal"] = _patch(13)
+    with pytest.raises(Problem, match="saved component trial"):
+        _question(ctx, sheet).reopen("build:0", "same request", files.copy())
+
+
+def test_local_trial_changes_are_checked_and_saved_as_an_independent_candidate(tmp_path, monkeypatch):
+    store = Store(tmp_path / "lib")
+    ctx = FakeCtx(store)
+    monkeypatch.setattr(ctx, "marked", lambda key: key in ctx.done)
+    sheet = measured_drawings(tmp_path, "piece", apertured_mesh(tmp_path))
+    session = _question(ctx, sheet)
+    folder = ctx.new_dir()
+    server = mcp_compact.create_compact_mcp(store)
+    session.reopen("build", "shape", {})
+    with agent_files.bind_tool_session(store, folder, "model_3d", session, operation=module_trials.ACTION):
+        first = asyncio.run(_invoke(server, folder, _patch(40)))["data"]
+        delta = {"baseTrial": first["trialId"],
+                 "changes": [{"op": "replace", "path": "/patches/piece/edit/0/h", "value": 60}]}
+        second = asyncio.run(_invoke(server, folder, delta))["data"]
+        assert session.answer({"selectedTrial": first["trialId"]}) == session.answer(_patch(40))
+        assert session.answer({"selectedTrial": second["trialId"]}) == session.answer(_patch(60))
+        for bad in ([], [{"op": "copy", "path": "/patches", "from": "/patches"}],
+                    [{"op": "replace", "path": "/bad", "value": 22}],
+                    [{"op": "remove", "path": "/patches/piece/edit/0/h", "value": 22}]):
+            with pytest.raises(ValueError):
+                session._proposal({**delta, "changes": bad})
+        with pytest.raises(ValueError, match="current question"):
+            _question(ctx, sheet)._proposal(delta)
+    assert [item["proposal"] for item in ctx.done.values()] == [_patch(40), _patch(60)]
+    retry = _question(ctx, sheet)
+    restored = json.loads(retry.reopen("build", "shape", {}).splitlines()[-1])
+    assert retry._proposal({**delta, "baseTrial": restored[0]["trialId"]}) == _patch(60)
+
+
 def test_preview_only_inside_own_question_and_select_earlier_exact_proposal(tmp_path):
     store = Store(tmp_path / "lib")
     ctx = FakeCtx(store)

@@ -478,7 +478,7 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
                 "parts": _feature_observations(told),
                 "missing": [], "issues": [], **_appearance("viewerPbr" if "viewerPbr.png" in told else "conceptCamera")},
             "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
-            "You are the lead 3D modeller.": lambda: _modules() if modules else {"freeform": True},
+            "Plan the asset in concept.png": lambda: _modules() if modules else {"freeform": True},
             '{"module":': lambda: {"members": {
                 name: [["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3}]] for name in PARTS if f'"{name}_group","required"' in told}},
         }.items()):

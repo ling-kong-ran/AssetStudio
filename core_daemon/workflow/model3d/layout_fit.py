@@ -13,6 +13,7 @@ import time
 
 import cv2
 import numpy as np
+from scipy.linalg import null_space
 from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
@@ -158,6 +159,24 @@ class Rig:
         self.prior = np.tile([.12, .10, .12, .165, .16, .165], (self.n, 1))
         self.limit = np.tile([.24, .20, .24, .19, .21, .19], (self.n, 1))
         index = {p["id"]: i for i, p in enumerate(places)}
+        for name, axes in mounts.mounted_planes(parts).items():
+            self.limit[index[name], list(axes)] = 0.
+        from ... import assembly_alignment
+        spec = assembly_alignment.rules(parts)
+        self.protected = assembly_alignment.participants(spec)
+        fixed = assembly_alignment.fixed_poses(spec)
+        for name in self.protected:
+            free = spec[name]["free"] if name not in fixed else ()
+            self.limit[index[name], 3:] = 0.
+            for axis, coord in enumerate(assembly_alignment.TRANSLATION):
+                if coord not in free:
+                    self.limit[index[name], axis] = 0.
+        self.registration = []
+        poses = {p["id"]: p for p in places}
+        for source, target, matrix in assembly_alignment.translation_constraints(poses, spec):
+            if source in fixed and target in fixed:
+                continue
+            self.registration.append((index[source], index[target], matrix))
         supports = set()
         prototypes = {}
         for i, p in enumerate(places):
@@ -241,6 +260,34 @@ class Rig:
                 return False
         return True
 
+    def allowed_motion(self, free):
+        """Eliminate forbidden relative translations before the image solve.
+
+        Only the explicitly constrained coordinates enter the dense factorization.
+        Camera and unrelated instance parameters keep their independent columns.
+        """
+        if not self.registration:
+            return None
+        axes = {i for a, b, _ in self.registration for i in (a, b)}
+        selected = [6 + 6*i + d for i in sorted(axes) for d in range(3) if free[6 + 6*i + d]]
+        if not selected:
+            return None
+        slots = {col: slot for slot, col in enumerate(selected)}
+        rows = np.zeros((len(self.registration), 3, len(slots)))
+        for row, (a, b, projection) in zip(rows, self.registration, strict=True):
+            for i, sign in ((a, 1), (b, -1)):
+                for d in range(3):
+                    col = 6 + 6*i + d
+                    if col in slots:
+                        row[:, slots[col]] = sign * self.span[i] * projection[:, d]
+        basis = null_space(rows.reshape(-1, len(slots)))
+        independent = np.flatnonzero(free)
+        independent = independent[~np.isin(independent, selected)]
+        i, j = np.nonzero(basis)
+        return csr_matrix((np.r_[np.ones(len(independent)), basis[i, j]],
+                           (np.r_[independent, np.asarray(selected)[i]], np.r_[np.arange(len(independent)), j + len(independent)])),
+                          shape=(self.width, len(independent) + basis.shape[1]))
+
     def equations(self, blocked):
         """Contact planes are hard constraints, including bearing chains and the ground."""
         # A corner may touch along two or three planes. Keeping the first
@@ -290,6 +337,10 @@ class Rig:
                              sizeYUp=(2 * self.half[i] * (1. + v[i, 3:])).round(7).tolist())
             if p.get("pivotYUp") is not None:
                 candidate["pivotYUp"] = (np.array(p["pivotYUp"]) + shift).round(7).tolist()
+            if p["id"] in self.protected:
+                candidate = dict(p, centerYUp=(self.centres[i] + shift).tolist())
+                if p.get("pivotYUp") is not None:
+                    candidate["pivotYUp"] = (np.asarray(p["pivotYUp"]) + shift).tolist()
             candidate.pop("componentId")
             changes[p["id"]] = candidate
         for key, part in parts.items():
@@ -424,13 +475,19 @@ def _step(rig, z, terms, local=None):
     system, rhs = j.T @ j, j.T @ (residual + j @ z)
     system.setdiag(system.diagonal() + 1 / prior**2)
     free = limit > 0.
+    basis = rig.allowed_motion(free)
+    if basis is not None and not basis.shape[1]:
+        return z
     blocked = np.zeros(len(rig.initial), bool)
     for _ in range(12):
         planes = rig.equations(blocked)
         constraint = csr_matrix(planes / (rig.tol * .035))
         a = system + constraint.T @ constraint
         y = np.zeros_like(z)
-        y[free] = spsolve(a.tocsr()[free][:, free], rhs[free])
+        if basis is None:
+            y[free] = spsolve(a.tocsr()[free][:, free], rhs[free])
+        else:
+            y = basis @ spsolve((basis.T @ a @ basis).tocsr(), basis.T @ rhs)
         if not np.isfinite(y).all():
             return z
         collisions = rig.gaps(y).max(1) < rig.floor - rig.tol
@@ -499,7 +556,7 @@ def translate_outliers(parts, length, camera, deviations):
     proposed = {cid: {**part, "placements": [
         dict(p, centerYUp=edits[p["id"]]) if p["id"] in edits else p for p in part["placements"]
     ]} for cid, part in parts.items()}
-    plan.check_parts(list(proposed.values()), length)
+    plan.check_fit(parts, proposed, length)
     mounts.validate_parents(proposed)
     return proposed
 
@@ -556,7 +613,7 @@ def solve(parts, length, base, obs, check, *, steps=7, seconds=5.):
             trial, marks, outline = obs.measure(camera, current, px_new + offset)
             if better(trial, best):
                 try:
-                    plan.check_parts(list(revised.values()), length)
+                    plan.check_fit(parts, revised, length)
                 except ValueError:
                     continue
                 if mounts.distant_bearings(revised, length):
@@ -654,7 +711,8 @@ def calibrate(state, mask, camera, check):
     before = obs.measure(camera, places)[0]
     rejected = _blockers(parts, length, camera, before, obs)
     best = parts, camera, before, rejected
-    evidence = {"before": before, "selected": "plan", "iterations": 0}
+    evidence = {"before": before, "selected": "plan", "iterations": 0,
+                "mountPlanes": {key: sorted(axes) for key, axes in mounts.mounted_planes(parts).items()}}
     end = time.monotonic() + 6.
     views = camera.get("candidates") or [camera]
     # A front/back ambiguity must not be resolved by moving boxes around.
@@ -678,7 +736,9 @@ def calibrate(state, mask, camera, check):
                 evidence.update(selected="solver", iterations=report["iterations"])
 
     prior = state.get("layoutPrior") or {}
-    if prior and prior.get("order") == state["order"] and prior.get("length") == length:
+    if (prior and prior.get("order") == state["order"] and prior.get("length") == length
+            and not any(c.get("fitting") for c in parts.values())
+            and not any(c.get("fitting") for c in prior["components"].values())):
         old = prior["components"]
         old_places = bo.placements_of({"components": old})
         if [(p["id"], p.get("imageBox")) for p in old_places] == [(p["id"], p.get("imageBox")) for p in places]:

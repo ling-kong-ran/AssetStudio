@@ -46,6 +46,25 @@ def concept(tmp_path):
     return str(path)
 
 
+def test_planned_parallel_handoff_respects_global_outline_and_existing_interrupts(store, concept, monkeypatch):
+    parts = {k: component(id=k, material="base", drawingMethod="projection") for k in ("box", "frame")}
+    state = {"inputKind": "text", "order": list(parts), "components": parts, "conceptPath": concept,
+             "modulePlan": {"palette": {"base": []}}, "pipelineDrawings": True}
+
+    def barrier(*args, **kwargs):
+        raise RuntimeError("separate drawing wait")
+
+    monkeypatch.setattr(gates, "wait_children", barrier)
+    monkeypatch.setattr(gates, "answering", lambda: False)
+    with drawing(store, mode="auto"):
+        assert [job["key"] for job in sheets.wait_sheets(state)["drawingJobs"]] == list(parts)
+        with pytest.raises(RuntimeError, match="separate drawing wait"):
+            sheets.wait_sheets({**state, "blockout": {"pendingOutline": "registered"}})
+        monkeypatch.setattr(gates, "answering", lambda: True)
+        with pytest.raises(RuntimeError, match="separate drawing wait"):
+            sheets.wait_sheets(state)
+
+
 def drawing(store, **kwargs):
     return run_context(store, receipts=True, **kwargs)
 
@@ -360,7 +379,7 @@ def blueprint_state(tmp_path):
 def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval(store, concept, monkeypatch, width):
     import json
 
-    from core_daemon.workflow.model3d import drawing_draft, module_build, plan
+    from core_daemon.workflow.model3d import assembly_review, drawing_draft, inspection, module_build, plan, sheet_camera
 
     comp = component(drawingMethod="projection", material="stone")
     palette = {"stone": ["737373", .4, .2]}
@@ -420,6 +439,18 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
             return module_build._drawing_sources(dict(batch, members={"tower": member}), ["tower"], {})
 
         assert resume(legacy) == resume(current) == drawings
+        # The design and the primary board have already been checked. Build the final mesh
+        # without a second design session, but do not inherit any review from the drawing.
+        member = dict(job, component=updated, contract=current, start="shape")
+        initial = dict(batch, members={"tower": member}, drafts={}, round=0,
+                       design=dict(batch["design"], reviewMode=assembly_review.MODE))
+        initial.update(module_build.module_shape(initial))
+        built = module_build.module_maps(initial)["drafts"]["tower"]
+        recipe = inspection.read_recipe("tower", built, with_model=True)
+        assert recipe["drawingSourceSha256"] == sheet["draftSource"]["sha256"]
+        assert recipe["solids"] == solids and "viewReview" not in built
+        assert not sheet_camera.from_draft(sheet, built["sha256"])
+        assert len(cli.calls) == 3
         assert module_build._dimensions(dict(job, contract=legacy)) == [width, 1., 1.]
         for bad in (dict(legacy, id="other"), dict(legacy, sheetSha256="changed"), dict(current, bounds={}),
                     dict(legacy, bounds={"sizeYUp": [1.250001, 1., 1.]}),
@@ -446,6 +477,72 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
         Path(sheet["draftSource"]["path"]).write_text("{}", encoding="utf8")
         with pytest.raises(Problem, match="投影草稿"):
             module_build._drawing_sources(batch, ["tower"], {})
+
+
+def test_draft_reuse_respects_revisions_and_does_not_hide_invalid_high_mesh(store, monkeypatch):
+    from core_daemon.workflow.model3d import assembly_review, module_build
+
+    row = {"component": component(), "contract": {"id": "tower"}, "sheet": {"draftSource": {"sha256": "source"}}}
+    state = {"members": {"tower": row}, "design": {"reviewMode": assembly_review.MODE,
+                                                    "palette": {"stone": ["737373", .4, .2]}}}
+    drawings = {"tower": [["box", "stone", 0, 0, 0, 100, 100, 100]]}
+    with drawing(store) as ctx:
+        for delta in ({"round": 1}, {"corrections": {"tower": "revise"}}, {"circled": ["tower"]}):
+            assert not module_build._approved_drafts(ctx, {**state, **delta}, drawings)
+        for key in ("request", "previous", "circled", "assemblyRevision"):
+            edited = {**state, "members": {"tower": dict(row, **{key: "change"})}}
+            assert not module_build._approved_drafts(ctx, edited, drawings)
+        assert not ctx.doubts
+        assert not module_build._approved_drafts(ctx, state, {"tower": [["box", "absent", 0, 0, 0, 100, 100, 100]]})
+        assert len(ctx.doubts) == 1 and ctx.doubts[0]["componentId"] == "tower"
+        assert "absent" in ctx.doubts[0]["what"]
+        monkeypatch.setattr(module_build.gates, "retrying", lambda: True)
+        assert not module_build._approved_drafts(ctx, state, drawings)
+
+
+@pytest.mark.parametrize("case", ["auto", "manual", "changed", "unbuildable"])
+def test_rejected_projection_can_be_patched_locally_but_needs_fresh_evidence(store, concept, monkeypatch, case):
+    from core_daemon.workflow.model3d import drawing_draft
+
+    comp = component(id="fold", description="panel", details=["slot"], drawingMethod="projection", material="body")
+    palette = {"body": ["324789", .7, .1]}
+    slot = ["box", "body", 22, 7, 0, 20, 55, 130]
+    box = ["box", "body", 0, 0, 0, 100, 100, 100]
+    fix = {"edit": {"0": {"difference": [slot]}}} if case != "unbuildable" else {"edit": {"0": {"w": -1}}}
+    refusal = {**CHECKLIST, "details": [{"id": 1, "status": "no", "note": "front lacks slot"}],
+               "drawingMethod": "projection", "shapePatch": fix}
+    accepted = {**CHECKLIST, "details": [{"id": 1, "status": "yes", "note": "front slot"}]}
+    redesign = {"solids": [[*box, {"difference": [slot]}]]}
+    cli = install_cli(monkeypatch, [answer({"solids": [box]}), answer(refusal),
+                                    *([] if case == "auto" else [answer(redesign)]), answer(accepted)])
+    shared = {"components": {"fold": comp}, "order": ["fold"], "conceptPath": concept,
+              "prompt": "retain the aperture", "modulePlan": {"style": "flat", "palette": palette}}
+    with drawing(store):
+        state = sheets.sheet_children(shared)[0]["input"]
+        state.update(sheets.draw(state))
+        state.update(sheets.sheetcheck(state))
+        state.update(sheets.blueprint(state))
+        old = state["sheet"]
+        assert "geometry.json" in cli.calls[1]["files"] and not sheets.verified(old)
+        assert old["verdict"]["shapeSourceSha256"] == old["draftSource"]["sha256"]
+        decision = sheets.judge_blueprint(state)
+        assert decision["action"] == "revise"
+        if case != "manual":
+            decision["sourceChannel"] = "autopilot"
+        state.update(sheets.apply_blueprint(state, decision))
+        if case == "changed":
+            state["prompt"] = "change the requested opening"
+        state.update(sheets.draw(state))
+        assert len(cli.calls) == (2 if case == "auto" else 3)
+        assert drawing_draft.read(state["sheet"], "fold")["solids"] == redesign["solids"]
+        assert drawing_draft.read(old, "fold")["solids"] == [box]
+        assert old["sha256"] != state["sheet"]["sha256"] and state["round"] == 2
+        with pytest.raises(Problem):
+            sheets.apply_blueprint(state, {"action": "approve"})
+        state.update(sheets.sheetcheck(state))
+        state.update(sheets.blueprint(state))
+        state.update(sheets.apply_blueprint(state, sheets.judge_blueprint(state)))
+        assert sheets.verified(state["sheet"]) and len(cli.calls) == (3 if case == "auto" else 4)
 
 
 @pytest.mark.parametrize("extra", [[], ["underside", "reverse"], ["back", "left", "bottom"]])
@@ -720,7 +817,7 @@ def test_blueprint_asks_a_checklist_with_a_fresh_reviewer_and_keeps_unsure_apart
     with run_context(store):
         assert sheets.judge_blueprint({**update, "component": component()}) == {"action": "revise", "note": "detail unclear: door: small"}
     assert cli.calls[0]["cli"] == "not mine"
-    assert cli.calls[0]["files"] == ["cameras.png", "concept.png", "sheet.png"]
+    assert cli.calls[0]["files"] == ["aligned.png", "cameras.png", "concept.png", "sheet.png"]
     with run_context(store, program="mine"):  # the person has named one for the whole run
         sheets.blueprint(blueprint_state(tmp_path))
     assert cli.calls[1]["cli"] == "mine"

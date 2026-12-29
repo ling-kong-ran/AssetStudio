@@ -14,6 +14,30 @@ from . import inspection, part_views, seam_repair, sheets, surface_map
 from .state import modelling_brief
 
 
+def pending_reviews(state, specs):
+    """When different jobs can revise a common finish, inspect its consumers after publication.
+
+    The lead declares palette keys for modular members. Previous surface bindings may include
+    further keys. An unknown scope cannot establish independence. Different surfaces in one
+    worker share one published palette, so they do not block each other.
+    """
+    if not state.get("independentWorkers") or not state.get("modulePlan"):
+        return set()
+    scopes, writers = {}, {}
+    for key, spec in specs.items():
+        if spec["graph"] != "module":
+            continue
+        for cid, member in spec["input"]["members"].items():
+            keys = set((member["component"].get("material") or "").split())
+            keys.update((member.get("previous") or {}).get("finishIds") or ())
+            scopes[cid] = keys
+            for finish in keys:
+                writers.setdefault(finish, set()).add(key)
+    if any(not keys for keys in scopes.values()):
+        return set(scopes)
+    return {cid for cid, keys in scopes.items() if any(len(writers[k]) > 1 for k in keys)}
+
+
 def coordinate(state, assignments):
     """One design decision per connected set of rejected material-only modules.
 

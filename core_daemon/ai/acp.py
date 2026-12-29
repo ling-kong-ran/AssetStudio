@@ -8,7 +8,7 @@ from typing import Any, Sequence
 from .. import agent_files, run_program
 from ..i18n import tr
 from ..store import Passing, Problem
-from . import chat, net, programs, work
+from . import chat, commands, net, programs, work
 
 
 def _failed(detail: str) -> Problem:
@@ -111,7 +111,8 @@ def question(ctx: Any, helper: work.Helper, exe: str, text: str, files: Sequence
         request = _Question(folder.resolve(), helper.model, text, files)
         with work.ends_with_the_app(ctx):
             code, _, err, late = run_program.run(
-                [exe, *args], cwd=folder, env=programs.build_isolated_env(cli_name=helper.id),
+                [exe, *args, *commands.effort_args(helper.id, work.node_options(ctx, helper.id).get("effort"))],
+                cwd=folder, env=programs.build_isolated_env(cli_name=helper.id),
                 stdin_bytes=_request(1, "initialize", protocolVersion=1, clientCapabilities={},
                                      clientInfo={"name": "AssetStudio", "version": "1"}),
                 exchange=request.exchange, timeout=seconds, cancel_event=ctx.cancel)

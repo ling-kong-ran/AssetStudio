@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from copy import deepcopy
 from contextlib import contextmanager
 from contextvars import ContextVar
 from hashlib import sha256
@@ -11,9 +12,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from .memory_cache import MemoryCache
 from .workflow import procs
 
 _inspection = ContextVar("mesh_inspection", default=None)
+# Only the numeric evidence crosses inspections. Never retain native geometry or the verdict.
+_pair_evidence = MemoryCache(16 * 1024 * 1024)
 
 
 @contextmanager
@@ -514,7 +518,8 @@ def time_for(scene, seconds):
     return seconds * max(1.0, sum(len(prim.indices) for prim, _ in scene) / 500_000)
 
 
-def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_motion=False, observed=None):
+def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_motion=False, observed=None,
+            required_pairs=()):
     """Return exact nearest mesh neighbours and nearby pairs, never infer a hit from bounds.
 
     `seconds` is for a small model, see `time_for`. An interface inspector can also retain exact measurements outside the
@@ -539,8 +544,10 @@ def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_mo
         candidates.append((float(lower), i, j))
     rows = []
     status = "ready"
+    reused = []
+    required = {tuple(sorted(pair)) for pair in required_pairs}
     for lower, i, j in sorted(candidates):
-        if lower > max(extent * 0.025, nearest[i], nearest[j]):
+        if (i, j) not in required and lower > max(extent * 0.025, nearest[i], nearest[j]):
             continue
         procs.check_stop()
         if time.monotonic() - started >= seconds:
@@ -553,9 +560,17 @@ def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_mo
         else:
             pair=(a.key,b.key,float(tol))
             memo=session["pairs"]
-            if pair not in memo:
-                memo[pair]=_pair(a,b,tol)
-            row=memo[pair]
+            row = memo.get(pair)
+            if row is None:
+                row = _pair_evidence.get(pair)
+            if row is None:
+                row = _pair(a, b, tol)
+                if row["state"] != "uncertain":
+                    _pair_evidence.put(pair, deepcopy(row))
+            else:
+                reused.append([i, j])
+            memo[pair] = row
+            row = deepcopy(row)
         d = row["distance"]
         nearest[i] = min(nearest[i], d)
         nearest[j] = min(nearest[j], d)
@@ -566,7 +581,7 @@ def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_mo
     rows = [
         r
         for r in rows
-        if r["distance"] <= max(extent * 0.025, *(nearest[k] for k in r["nodes"]))
+        if tuple(r["nodes"]) in required or r["distance"] <= max(extent * 0.025, *(nearest[k] for k in r["nodes"]))
         or r["state"] != "clear"
     ]
     links = [
@@ -578,6 +593,7 @@ def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_mo
     result = {
         "status": status,
         "extent": extent,
+        **({"reusedPairs": reused} if observed is not None else {}),
         "contactTolerance": contact,
         "pairs": rows,
         "contacts": links,

@@ -564,6 +564,40 @@ test("流程图分别列出回路、当前部件数与历次执行次数", async
   }
 });
 
+test("流程图的节点模型独立保存并可恢复 CLI 默认", async ({ page }) => {
+  const d = new Daemon("running", "split");
+  d.run.selection = {cli: "antigravity", model: "active", answers: null, reviews: null};
+  d.run.nodes[0].startedAt = Date.now()/1000-95;
+  await page.route("**/__studio/api/production/agent-model/models?cli=antigravity", r =>
+    r.fulfill({json: {models: [{id: "chosen", label: "Studio model"}]}}));
+  await open(page, d, p => p.route("**/__studio/api/production/agent-model/capabilities", r =>
+    r.fulfill({json: { available: true, activeCli: "antigravity",
+      clis: {antigravity: {label: "Test CLI", listsModels: true, efforts: ["low", "high"]}} }})));
+  await expect(page.locator(".wf-step-clock").first()).toContainText("本步 1:");
+  await page.getByRole("button", { name: "流程图" }).click();
+  const graph = page.getByRole("region", { name: "流程图" });
+  const form = graph.getByRole("region", {name: "节点模型"});
+  await expect(form).toContainText("本次使用 · antigravity · active");
+  const model = form.getByRole("combobox", {name: "模型", exact: true});
+  await expect(model).toHaveValue("");
+  await model.selectOption({label: "自定义"});
+  await form.getByRole("textbox", {name: "模型 ID"}).fill("manual");
+  await model.selectOption({label: "Studio model"});
+  await form.getByRole("combobox", { name: "思考等级" }).selectOption("low");
+  await form.getByRole("button", {name: "保存"}).click();
+  await expect.poll(() => d.defaults.nodeAgents?.[d.run.workflow]?.split?.antigravity).toEqual({model: "chosen", effort: "low"});
+  await expect(form).toContainText("本次使用 · antigravity · active");
+  await graph.getByRole("button", { name: /^装配/ }).click();
+  await expect(form).toHaveCount(0);
+  await graph.getByRole("button", { name: /^画四视图/ }).click();
+  await expect(model).toHaveValue("");
+  await graph.getByRole("button", { name: /^拆件规划/ }).click();
+  await expect(model).toHaveValue("id:chosen");
+  await form.getByRole("button", {name: "恢复 CLI 默认"}).click();
+  await expect(model).toHaveValue("");
+  await expect(form.getByRole("combobox", { name: "思考等级" })).toHaveValue("");
+});
+
 test("流程图里单独设置一个节点做完等你确认", async ({ page }) => {
   const d = new Daemon("running", "shape");
   await open(page, d);
@@ -736,6 +770,44 @@ test("子任务等待确认时冻结实际运行耗时，停止整个任务指�
   await expect(feed.locator(".spinner")).toHaveCount(0);
   await feed.getByRole("button", {name: "停止", exact: true}).click();
   await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/cancel");
+});
+
+test("回退后显示本次重做的耗时与会话数，累计记录仍可查看", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.stages = d.run.stages.map(s => s.id === "sheets" ? {...s, seconds: 0, previousSeconds: 2193, reused: true} : s);
+  d.run.children = [child({ id: "r1:module:m", title: "一项", graph: "module", status: "running" })];
+  const period = (running: number, waiting_human: number, count: number) => ({
+    elapsed: running + waiting_human, peakWorkers: 1, peakSessions: 1, unmatched: 0, sessionsAlone: running,
+    seconds: { running, queued: 0, waiting_human, other: 0, parallel: 0, parallelSessions: 0 },
+    activities: { agent: { seconds: running, count, failed: 0 } },
+    steps: [{ workflow: "test", graph: "check", node: "compare", label: "逐角核对", done: count - 1, agent: count, channel: 0 }],
+  });
+  const timing = {...period(14880, 3300, 80), sinceRollback: period(180, 0, 3)};
+  d.run.createdAt = Date.now() / 1000 - timing.elapsed;
+  await open(page, d, async p => {
+    await p.route("**/workflow/runs/*/timing", route => route.fulfill({json: timing}));
+  });
+  const timer = page.getByRole("region", { name: "运行进度" }).getByRole("button", { name: "查看运行耗时" });
+  await expect(timer).toContainText(/本次重做 3:0\d/);
+  const sheets = page.locator('.wf-stepper [data-step="sheets"]');
+  await expect(sheets).toContainText("已复用");
+  await expect(sheets).not.toContainText("36:33");
+  await sheets.click();
+  await expect(page.getByText("重做前累计耗时", {exact:false})).toContainText("36:33");
+  await page.keyboard.press("Escape");
+  await expect(timer).not.toContainText("等你确认");
+  await timer.click();
+  const details = page.getByRole("dialog", { name: "耗时明细" });
+  await expect(details).toContainText("× 3");
+  await details.locator(".wf-call-counts summary").click();
+  const counts = details.getByRole("row", { name: /逐角核对/ });
+  await expect(counts.getByRole("cell")).toHaveText(["2", "3"]);
+  await details.getByRole("button", { name: "累计耗时" }).click();
+  await expect(details).toContainText("× 80");
+  await expect(counts.getByRole("cell")).toHaveText(["79", "80"]);
+  await expect(details).toContainText("55:00");
+  await details.getByRole("button", { name: "本次重做" }).click();
+  await expect(details).not.toContainText("55:00");
 });
 
 test("耗时范围跟随所选任务，读不到子任务时清掉上一份明细，刷新重读同一项", async ({ page }) => {

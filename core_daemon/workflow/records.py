@@ -777,13 +777,14 @@ class Records:
         """An on-demand snapshot of the tree's clocks. Never read tool arguments, output, prompts or file paths."""
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            runs = db.execute("SELECT run_id, parent_run_id, created_at, finished_at FROM workflow_runs WHERE root_run_id=?", (root,)).fetchall()
+            runs = db.execute("SELECT run_id, parent_run_id, workflow_id, graph, created_at, finished_at "
+                              "FROM workflow_runs WHERE root_run_id=?", (root,)).fetchall()
             events = db.execute(
-                "SELECT run_id, kind, ts, json_extract(payload_json, '$.status') AS status, "
+                "SELECT run_id, node_id, kind, ts, json_extract(payload_json, '$.status') AS status, "
                 "json_extract(payload_json, '$.activity') AS activity, json_extract(payload_json, '$.start') AS start, "
                 "json_extract(payload_json, '$.seconds') AS seconds, json_extract(payload_json, '$.ok') AS ok, "
                 "json_extract(payload_json, '$.name') AS name FROM workflow_events "
-                "WHERE root_run_id=? AND kind IN ('run_status','activity','tool') ORDER BY seq", (root,)
+                "WHERE root_run_id=? AND kind IN ('run_status','activity','tool','rollback','node_done') ORDER BY seq", (root,)
             ).fetchall()
         return runs, events
 
@@ -799,7 +800,26 @@ class Records:
                 "WHERE e.root_run_id=? AND e.seq<=? AND e.kind IN ('node_start','node_done') ORDER BY e.seq",
                 (root, cursor),
             ).fetchall()
-        return cursor, [_decode_event(row) for row in rows]
+            # Never load a rollback's comment or files into the progress feed.
+            returns = db.execute(
+                "SELECT run_id, seq, ts FROM workflow_events WHERE root_run_id=? AND seq<=? AND kind='rollback'",
+                (root, cursor),
+            ).fetchall()
+        events = [_decode_event(row) for row in rows]
+        if returns:
+            events.extend({**dict(row), "kind": "rollback", "node_id": None, "payload": {},
+                           "workflow_id": None, "graph": None} for row in returns)
+            events.sort(key=lambda event: event["seq"])
+        return cursor, events
+
+    def ran_model(self, root: str, program: str, model: str) -> bool:
+        """The same command-line provider has already accepted this model within this run tree."""
+        with closing(self.connect()) as db:
+            return db.execute(
+                "SELECT 1 FROM workflow_events WHERE root_run_id=? AND kind='activity' "
+                "AND json_extract(payload_json, '$.activity')='agent' AND json_extract(payload_json, '$.ok')=1 "
+                "AND json_extract(payload_json, '$.program')=? AND json_extract(payload_json, '$.model')=? LIMIT 1",
+                (root, program, model)).fetchone() is not None
 
     def starts_in_vain(self, root_run_id: str) -> int:
         """How often the app has found the same run of this tree cut off when it started, since a step was last finished."""

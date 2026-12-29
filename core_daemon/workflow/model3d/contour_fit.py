@@ -93,6 +93,8 @@ class SceneFit:
         self.limit = np.zeros((len(rows), 9))
 
     def bind(self, parts, report):
+        from ...assembly_constraints import mounted_planes
+
         places = {p["id"]: p for c in parts.values() for p in c["placements"]}
         members = {p["id"]: c for c in parts.values() for p in c["placements"]}
         self.instance = np.array([places[k]["centerYUp"] for k in self.geo.owners])
@@ -237,6 +239,29 @@ class SceneFit:
             if not member.get("mountOn"):
                 self.limit[i, 6:] = 0.141
                 self.lam[i, 6:] = 0.77
+
+        planes = mounted_planes(parts)
+        self.registered = np.zeros((n, 3), dtype=bool)
+        for i, name in enumerate(self.geo.owners):
+            self.registered[i, list(planes.get(name, ()))] = True
+        self.limit[:, :3][self.registered] = 0.
+        from ... import assembly_alignment
+        protected = assembly_alignment.participants(assembly_alignment.rules(parts))
+        self.fixed = np.asarray([name in protected for name in self.geo.owners], dtype=bool)
+        self.limit[self.fixed] = 0.
+
+    def registered_pose(self, z):
+        """Scaling about a contact pivot can move the instance centre even with zero translation."""
+        if self.fixed.any():
+            z = z.copy()
+            z[self.fixed] = 0.
+        if not self.registered.any():
+            return z
+        moved = _apply(self.instance, _matrices(z, self.centres, self.angles, self.spans))
+        corrected = z.copy()
+        corrected[:, :3] += np.where(self.registered, (self.instance - moved) / self.spans, 0.)
+        corrected[self.fixed] = 0.
+        return corrected
 
     def transformed(self, z):
         mat = _matrices(z, self.centres, self.angles, self.spans)
@@ -412,7 +437,7 @@ class SceneFit:
                 stale += 1
             if stale >= 5 or time.monotonic() - start >= seconds:
                 break
-            z = self.refine(scene, z, ids, hit, step)
+            z = self.registered_pose(self.refine(scene, z, ids, hit, step))
         return self._rest_on_ground(accepted), candidate, step + 1
 
     def updates(self, z, components):
@@ -612,7 +637,7 @@ def _trial(geo, components, camera, report, ref, lines, check):
     matcher.anchor = matcher.anchor * ratio + shift
     z, pose, steps = matcher.solve(check)
     check()
-    z = matcher.connect(z, parts, info)
+    z = matcher.registered_pose(matcher.connect(z, parts, info))
     return matcher, parts, z, rf.as_camera(cam, undo(pose)), factor, steps
 
 
@@ -885,6 +910,7 @@ def propose(state, report, ctx, *, translations=None):
     reset = []
     for attempt in range(2):
         ctx.check_cancelled()
+        z = fit.registered_pose(z)
         candidate = _contain(fit, z, candidate, ref)
         posed = fit.transformed(z)
         candidate, measured = _refit_frame(fit, z, posed, candidate, ref, before, ctx.check_cancelled)
@@ -892,7 +918,11 @@ def propose(state, report, ctx, *, translations=None):
             break
         updates = fit.updates(z, parts)
         plan._check_bounds(list(updates.values()), state["targetLength"])
-        final_camera, world_scale = _fit_world(updates, candidate, posed, state["targetLength"])
+        if fit.fixed.any():
+            # Uniform resizing would change specified metre offsets and absolute locks.
+            final_camera, world_scale = candidate, 1.
+        else:
+            final_camera, world_scale = _fit_world(updates, candidate, posed, state["targetLength"])
         variant = {**state, "components": updates, "camera": final_camera}
         items, owners, missing = assemble.assembly_items(variant)
         if missing:
@@ -964,6 +994,7 @@ def normalize_world(state, report, ctx):
 
     if (
         not state.get("targetLength")
+        or any(c.get("fitting") for c in (state.get("components") or {}).values())
         or report.get("clearanceStatus") != "ready"
         or not state.get("components")
         or not report.get("joints")

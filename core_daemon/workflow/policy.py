@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 
-from .. import store
+from .. import ai, store
 from ..i18n import tr
 from . import registry
 from .types import PolicyMode, WorkflowDefinition, WorkflowPolicy
@@ -171,7 +171,50 @@ def load_defaults(records: Any) -> dict[str, Any]:
             for flow, nodes in raw_stops.items()
             if isinstance(nodes, Mapping) and base["workflows"].get(flow) == "custom"
         }
+    if raw.get("nodeAgents"):
+        base["nodeAgents"] = raw["nodeAgents"]
     return base
+
+
+def _agent_changes(current, patch):
+    """Merge only the selected workflow/node/program. Clearing one never affects siblings."""
+    if not isinstance(patch, dict):
+        raise store.Problem(422, tr("节点模型参数无效"), code="INVALID_NODE_AGENT")
+    saved = dict(current)
+    for flow, nodes in patch.items():
+        definition = registry.get(flow)
+        if definition.package or not isinstance(nodes, dict):
+            raise store.Problem(422, tr("节点模型参数无效"), code="INVALID_NODE_AGENT")
+        changed = dict(saved.get(flow, {}))
+        for node, choices in nodes.items():
+            spec = definition.node(node)
+            if not spec or spec.by != "ai" or not isinstance(choices, dict):
+                raise store.Problem(422, tr("节点模型参数无效"), code="INVALID_NODE_AGENT")
+            programs = dict(changed.get(node, {}))
+            for cli, values in choices.items():
+                if values is None:
+                    programs.pop(cli, None)
+                else:
+                    programs[cli] = ai.node_options(cli, values)
+            if programs:
+                changed[node] = programs
+            else:
+                changed.pop(node, None)
+        if changed:
+            saved[flow] = changed
+        else:
+            saved.pop(flow, None)
+    return saved
+
+
+def pin_agents(records, definition, selection):
+    """Snapshot only the chosen CLI, for the whole run including its component subgraphs."""
+    cli = selection.get("cli")
+    agents = load_defaults(records).get("nodeAgents", {}).get(definition.id, {})
+    choices = {node: ai.node_options(cli, entries[cli]) for node, entries in agents.items()
+               if cli in entries and (spec := definition.node(node)) and spec.by == "ai"}
+    result = {key: value for key, value in selection.items() if key != "nodeAgents"}
+    return {**result, **({"nodeAgents": choices} if choices else {})}
 
 
 def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -183,7 +226,7 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         raise store.Problem(422, tr("默认审批设置必须为对象"), code="INVALID_POLICY")
 
     current = load_defaults(records)
-    unknown = sorted(str(key) for key in set(body) - set(current))
+    unknown = sorted(str(key) for key in set(body) - set(current) - {"nodeAgents"})
     if unknown:
         raise store.Problem(422, tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="policy", fields=", ".join(unknown),
                                         allowed=", ".join(sorted(current))), code="INVALID_POLICY")
@@ -241,12 +284,16 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         "workflows": workflows,
         "stops": {flow: nodes for flow, nodes in stops.items() if workflows.get(flow) == "custom"},
     }
+    agents = _agent_changes(current.get("nodeAgents", {}), body.get("nodeAgents", {}))
+    if agents:
+        saved["nodeAgents"] = agents
     records.put_setting(_DEFAULTS_KEY, saved)
     return {
         "mode": saved["mode"],
         "spendCap": dict(saved["spendCap"]),
         "workflows": dict(saved["workflows"]),
         "stops": dict(saved["stops"]),
+        **({"nodeAgents": agents} if agents else {}),
     }
 
 

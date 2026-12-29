@@ -674,7 +674,12 @@ def _model_receipt(row, node, state, world):
             return {k: content(v) for k, v in data.items() if k != "file"} if isinstance(data, dict) else data
 
         binding = {k: v for k, v in receipt["binding"].items() if k not in {"runId", "folder"}}
-        return {key: build_choices._key(binding, content(entry))}
+        # Keep the checked evidence visible in a replay diff. A restarted session may
+        # have additional unselected trials before the very same chosen source.
+        chosen = content(entry)
+        version = chosen["geometryComparison"].pop("version")
+        assert version == list(receipt["trials"]).index(key) + 1
+        return {key: {"binding": binding, "chosen": chosen}}
     if node == "compare_views" and state.get("pairedReview"):
         report = part_views.verified_pair(state)
         assert state["report"] == report

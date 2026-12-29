@@ -712,8 +712,8 @@ SPLIT_PROMPT = """You plan how a 3D model is built from one concept image, conce
 1. "visibleKinds" is the number of different part types you count in the image. A part type is what is built once, as one piece, \
 and then placed, repeated or moved as a whole. A feature that never does this apart from its host can be one of the details of its host.
 2. Repeated geometry is one part with several placements. mirrorX makes a copy mirrored.
-3. Every part has id, label, assembly, description and material (observed appearance) as text, details (a list of at least one
-text: the features that the part and later its model are compared with, one by one), embedIn (a list of the ids of parts it may intersect, [] when none), thin (true or
+3. Every part has id, label, assembly, description and material (observed appearance) as text, details (a list of visible
+requirements checked individually on the drawing and model, [] if none), embedIn (a list of the ids of parts it may intersect, [] when none), thin (true or
 false), inferred (a list of texts naming features the image does not show, [] when none), cropBox (bounds of one
 clear instance) and placements. Set "joint" to null for fixed parts. A moving part needs a joint with parent id,
 type (hinge, slide, spin), axis (X, Y or Z), range [low,high] including zero in degrees or metres except spin,
@@ -741,7 +741,7 @@ SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part
 {listing}
 The model gets what is in this inventory and nothing else. Find what the image shows and the inventory does not have.
 Do not repeat listed parts, nor what stands behind them: that is already planned as part of them. {room} Each missing part has these fields: id (letters, digits and underscores), label, \
-assembly, description and material as text; formType, {form_types} details as a list of at least one text; embedIn and mountOn as lists of \
+assembly, description and material as text; formType, {form_types} details as a list of visible requirements ([] if none); embedIn and mountOn as lists of \
 part ids, listed or new ([] when none); inferred as a list of texts naming features the image does not show \
 ([] when none); thin as true or false; cropBox as [left, top, right, bottom] in 0..1 or null; joint as null for a \
 part that does not move. A moving part's joint is {{"parent": part id, "type": "hinge", "slide" or "spin", \
@@ -872,8 +872,8 @@ def normalise_part(raw: Any) -> dict[str, Any]:
     description, details, placements = str(raw.get("description") or "").strip(), texts("details"), field("placements", places, [])
     if not description:
         refused["description"] = f"part '{pid}' needs a description"
-    if not details and "details" not in refused:
-        refused["details"] = f"part '{pid}' needs at least one detail"
+    if not isinstance(raw.get("details"), list):
+        refused["details"] = f"part '{pid}' needs a details list ([] when no individual checks are specified)"
     part: dict[str, Any] = {
         "id": pid, "label": str(raw.get("label") or pid), "assembly": str(raw.get("assembly") or "main"),
         "description": description, "details": list(dict.fromkeys(details)),
@@ -883,6 +883,11 @@ def normalise_part(raw: Any) -> dict[str, Any]:
         "inferred": texts("inferred"),
     }
     part["drawingMethod"] = field("drawingMethod", drawing_method, None)
+    if "jointDesign" in raw:
+        if not isinstance(raw["jointDesign"], bool):
+            refused["jointDesign"] = f"jointDesign of '{pid}' must be a boolean"
+        else:
+            part["jointDesign"] = raw["jointDesign"]
     if raw.get("formType") in FORM_TYPES:
         part["formType"] = raw["formType"]
     else:
@@ -910,6 +915,11 @@ def normalise_part(raw: Any) -> dict[str, Any]:
             refused["placements"] = f"placements of '{pid}' are not as many as joint.parents; repeat them as they are if they are right"
     if raw.get("mountOn"):
         part["mountOn"] = texts("mountOn")
+    if "fitting" in raw:
+        if not isinstance(raw["fitting"], dict):
+            refused["fitting"] = "fitting must map explicit instance IDs to free and mates"
+        else:
+            part["fitting"] = raw["fitting"]
     if refused:
         raise BadFields({pid: refused})
     return part
@@ -988,7 +998,15 @@ def _check_bounds(parts: list[dict[str, Any]], length: float) -> None:
                 )
 
 
-def check_parts(parts: list[dict[str, Any]], length: float) -> None:
+def check_fit(original, candidate, length):
+    """A fitted proposal must already satisfy the design. Validate the exact poses being measured."""
+    from ... import assembly_alignment
+
+    check_parts(list(candidate.values()), length, solve=False)
+    assembly_alignment.guard(original, candidate, length)
+
+
+def check_parts(parts: list[dict[str, Any]], length: float, *, solve=True) -> None:
     if not parts:
         raise ValueError("the plan has no part types")
     ids = [p["id"] for p in parts]
@@ -997,6 +1015,12 @@ def check_parts(parts: list[dict[str, Any]], length: float) -> None:
     from .. import dependencies
 
     dependencies.validate({p["id"]: p.get("dependsOn", []) for p in parts})
+    shared = {}
+    for part in parts:
+        if part.get("jointDesign"):
+            needs = set(part.get("dependsOn") or [])
+            if shared.setdefault(part["assembly"], needs) != needs:
+                raise ValueError(f"{part['id']}: jointDesign members in a module require the same dependsOn inputs")
     places = [pl["id"] for p in parts for pl in p["placements"]]
     if len(set(places)) != len(places):
         raise ValueError("placement ids must be unique in the whole plan")
@@ -1015,6 +1039,16 @@ def check_parts(parts: list[dict[str, Any]], length: float) -> None:
     if any("jointParent" in place for p in parts for place in p["placements"]):
         from ...assembly_constraints import validate_parents
         validate_parents({p["id"]: p for p in parts})
+    if any(p.get("fitting") for p in parts):
+        layout = {p["id"]: p for p in parts}
+        if solve:
+            from .placement_fit import constrain
+            updated = constrain(layout, length)
+            parts[:] = [updated.get(p["id"], p) for p in parts]
+        else:
+            from ... import assembly_alignment
+            assembly_alignment.validate({p["id"]: p for c in parts for p in c["placements"]},
+                                        assembly_alignment.rules(layout), length)
     _check_bounds(parts, length)
 
 
@@ -1056,7 +1090,7 @@ def check_split(raw: dict[str, Any], most: int) -> dict[str, Any]:
 
 
 ASSET_TYPE_CHOICE = (
-    'Also set "assetType" to how this model is built: "rigid_assembly" for separate rigid parts fitted together, '
+    'Also set "assetType" to how this model is built: "rigid_assembly" for one rigid object or multiple rigid parts, '
     '"organic_character" for one continuous deformable body meant for skeletal rigging, or "cutout_foliage" for '
     "open double-sided alpha-masked leaf or frond cards."
 )
@@ -1177,6 +1211,36 @@ def _build_inputs(part, design, used_finishes):
     return (*local, design.get("style"), design.get("jointAxes"), design.get("surfaceProfile"), colors)
 
 
+def _verified_move(state, old, current, design, finishes):
+    """Reuse only a checked local model and its exact drawing. The joined model is always rechecked."""
+    from . import part_views
+
+    cid = current["id"]
+    product = (state.get("built") or {}).get(cid) or {}
+    sheet = (state.get("sheets") or {}).get(cid) or {}
+    if (not product or not sheet or sheet.get("baseline") or (product.get("checks") or {}).get("ok") is not True
+            or not old.get("placements") or len(old["placements"]) != len(current["placements"])):
+        return False
+    # The full ordered identities, local sizes, mirrors, reference crops and interface IDs must match.
+    transform = {"centerYUp", "rotationXDeg", "rotationYDeg", "rotationZDeg", "pivotYUp"}
+    for before, after in zip(old["placements"], current["placements"], strict=True):
+        if (not before.get("id") or not before.get("sizeYUp")
+                or {k: v for k, v in before.items() if k not in transform}
+                != {k: v for k, v in after.items() if k not in transform}):
+            return False
+    local = {**current, "placements": old["placements"]}
+    if (old.get("joint") or {}).get("origin") and (current.get("joint") or {}).get("origin"):
+        local["joint"] = {**current["joint"], "origin": old["joint"]["origin"]}
+    if (_drawing_inputs(local) != _drawing_inputs(old)
+            or _build_inputs(old, state.get("modulePlan"), finishes) != _build_inputs(local, design, finishes)
+            or any(old.get(k) != current.get(k) for k in ("editSource", "drawingMethod", "thin"))
+            or not part_views.trusted(cid, sheet, product)):
+        return False
+    part_views.checked_mesh(cid, product)
+    part_views.checked_sheet(state, cid)
+    return True
+
+
 def invalidated(state, parts, design, *, new_concept=False):
     """A changed drawing invalidates a build. Moving a copy or changing an interface does not invalidate the drawing."""
     from .. import dependencies
@@ -1194,11 +1258,14 @@ def invalidated(state, parts, design, *, new_concept=False):
         old = previous.get(cid)
         if not old and not (built.get(cid) or (state.get("sheets") or {}).get(cid)):
             continue
+        finishes = (built.get(cid) or {}).get("finishIds") or []
+        if (old and not new_concept and (old.get("placements") != part["placements"] or old.get("joint") != part.get("joint"))
+                and _verified_move(state, old, part, design, finishes)):
+            continue
         if new_concept or not old or _drawing_inputs(old) != _drawing_inputs(part):
             drawings[cid] = None
             changed.add(cid)
             continue
-        finishes = (built.get(cid) or {}).get("finishIds") or []
         if _build_inputs(old, state.get("modulePlan"), finishes) != _build_inputs(part, design, finishes):
             changed.add(cid)
     affected = dependencies.affected(needs, changed)
@@ -1303,8 +1370,9 @@ PART_SCHEMA: dict[str, Any] = {
         "id": {"type": "string", "pattern": _ID.pattern},
         "label": {"type": "string"},
         "assembly": {"type": "string"},
+        "jointDesign": {"type": "boolean", "description": "Share one design session with marked members of this module."},
         "description": {"type": "string", "minLength": 1},
-        "details": {**_TEXTS, "minItems": 1},
+        "details": _TEXTS,
         "material": {"type": "string"},
         "formType": {"type": "string", "enum": list(FORM_TYPES), "description": FORM_TYPE_MEANING},
         "drawingMethod": {"type": "string", "enum": list(DRAWING_METHODS), "description": DRAWING_CHOICE},
@@ -1312,6 +1380,7 @@ PART_SCHEMA: dict[str, Any] = {
                     "description": "what the user's brief wants this part built with; null when it names nothing"},
         "embedIn": {**_TEXTS, "description": "ids of other listed parts this part may intersect"},
         "mountOn": {**_TEXTS, "description": "ids of other listed parts this part rests on"},
+        "fitting": {"type": "object", "description": "per-instance constraints, keyed by the exact placement ID"},
         "thin": {"type": "boolean"},
         "inferred": {**_TEXTS, "description": "features not visible in the image; [] when none"},
         "primitive": {"anyOf": [{"type": "string", "enum": list(PRIMITIVES)}, {"type": "null"}]},
@@ -1388,13 +1457,20 @@ SECOND_LOOK_SCHEMA: dict[str, Any] = {
 
 def _correct_placements(state: State, files: dict[str, Path], given: str) -> dict:
     """Correct a measured blockout without regenerating a validated inventory."""
+    from ... import assembly_alignment
+
     parts = [state["components"][cid] for cid in state["order"]]
+    spec = assembly_alignment.rules({part["id"]: part for part in parts})
+    fixed = assembly_alignment.fixed_poses(spec)
     length = state["targetLength"]
     info = state["blockout"]
     positions = {pl["id"]: pl for part in parts for pl in part["placements"]}
     suggested = blockout.placement_suggestions(state.get("camera") or {}, list(positions.values()))
     occlusion = info.get("occlusion") or {}
-    suggested = {key: value for key, value in suggested.items() if key not in occlusion}
+    # These single-box estimates know nothing about assembly constraints. Only
+    # offer them where no other frame or coordinate can be affected.
+    protected = assembly_alignment.participants(spec)
+    suggested = {key: value for key, value in suggested.items() if key not in occlusion and key not in protected}
 
     def apply(raw: dict) -> dict:
         rows = raw.get("changes")
@@ -1421,6 +1497,7 @@ def _correct_placements(state: State, files: dict[str, Path], given: str) -> dic
                 updated["joint"] = {**joint, "origin": _placement_pivot(part, places[0])}
             revised.append(updated)
         check_parts(revised, length)
+        assembly_alignment.guard({p["id"]: p for p in parts}, {p["id"]: p for p in revised}, length)
         return {"targetLength": length, "parts": revised, "notes": state.get("planNotes") or "",
                 **_measurement(state, raw, revised)}
 
@@ -1428,13 +1505,23 @@ def _correct_placements(state: State, files: dict[str, Path], given: str) -> dic
                 "suggestedCentersYUp": suggested,
                 "occlusion": occlusion,
                 "parts": [{"id": p["id"], "label": p["label"], "joint": p.get("joint"),
-                           "embedIn": p.get("embedIn"), "mountOn": p.get("mountOn"), "placements": p["placements"]} for p in parts]}
+                           "embedIn": p.get("embedIn"), "mountOn": p.get("mountOn"), "fitting": p.get("fitting"),
+                           "placements": p["placements"]} for p in parts]}
     if info.get("hull"):
         evidence["openings"] = info["hull"]["openings"]
+    constraints = ""
+    if spec:
+        evidence["fixedPoses"] = sorted(fixed)
+        constraints = (
+            "For fitting participants, including targets, size and mirror are fixed. Only coordinates in free may "
+            "change and every mate still has to hold. Poses in fixedPoses have no movement left after solving "
+            "the mates, even where free lists coordinates. Exclude them from pose edits. "
+        )
     return ai.ask(
         gates.context(),
         "Each part has a placement box. Projected from the camera of concept.png the layout has discrepancies. Correct the "
         "placements that are wrong. The list of parts is settled. Changes refer to placements, in Y-up metres, +Z front. "
+        + constraints +
         "If only the measured foreground is wrong, return an empty changes list with the measurement object. "
         "A box holds all of its part, also what is hidden in the image or lies inside another part: what is seen of it can be smaller. "
         "occlusion gives, for a partly hidden placement, [fraction visible, whether the visible bounds were used for its error]. "
@@ -1455,14 +1542,26 @@ def _split_name(state):
     return f"split:round{int(state.get('planRound') or 0)}"
 
 
-def _module_split(state, files, most, drawable, given_pictures=""):
+def _planning_evidence(concept, capacity):
+    """Decode once. Independent image observations share no model sessions."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .. import procs
     from .camera_lines import camera_prior
 
+    with Image.open(concept) as image:
+        if capacity <= 1:
+            return camera_prior(image), module_plan.reference_outline(image), _file_sha(concept)
+        image.load()
+        jobs = ((camera_prior, image), (module_plan.reference_outline, image), (_file_sha, concept))
+        with ThreadPoolExecutor(max_workers=min(capacity, len(jobs)), thread_name_prefix="asset-plan") as pool:
+            tasks = [pool.submit(procs.carried(fn), arg) for fn, arg in jobs]
+            return tuple(task.result() for task in tasks)
+
+
+def _module_split(state, files, most, drawable, given_pictures=""):
     capacity = gates.context().parallel_capacity()
-    with Image.open(files["concept.png"]) as image:
-        prior = camera_prior(image)
-        outline = module_plan.reference_outline(image)
-    concept_sha = _file_sha(files["concept.png"])
+    prior, outline, concept_sha = _planning_evidence(files["concept.png"], capacity)
 
     given = _given_asset_type(state)
 
@@ -1542,10 +1641,11 @@ def _split_by_part(state: State, files: dict[str, Path], asset_type: str | None,
         parts = checked(raw, most)
         return {**parts, **_measurement(state, raw, parts["parts"])}
 
+    from ...assembly_alignment import GUIDE
     plan = _ask_once(
         gates.context(), _split_name(state),
         SPLIT_PROMPT.format(most=most, feedback=_feedback(state), title=_title_request(state), primitives=", ".join(PRIMITIVES), form_types=FORM_TYPE_MEANING,
-                            backends=", ".join(BACKEND_IDS)) + guidance + "\nEach part needs drawingMethod. " + DRAWING_CHOICE + given,
+                            backends=", ".join(BACKEND_IDS)) + GUIDE + guidance + "\nEach part needs drawingMethod. " + DRAWING_CHOICE + given,
         _only_fields("parts", validate), files=files, schema=SPLIT_SCHEMA,
     )
     return {"assetType": asset_type, **plan} if asset_type else plan
@@ -1615,7 +1715,7 @@ def split(state: State) -> dict[str, Any]:
     elif plan.get("assetType") in ASSET_TYPES:
         resolved_asset_type = plan["assetType"]
     else:
-        raise Problem(502, tr("拆件规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
+        raise Problem(502, tr("建模规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
     parts, length = plan["parts"], plan["targetLength"]
     # The overlay shows the plan before this one.
     seen = drawn + modelling_brief(state) + inputs.add_to_question(ctx.store, state.get("pictures"), whole)
@@ -1634,7 +1734,6 @@ def split(state: State) -> dict[str, Any]:
             design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
             design["conceptSha256"] = _file_sha(Path(concept))
             design = finish_layers.prepare(design)
-            ctx.log(f"Grouped {len(parts)} prototypes into {len(design['titles'])} structural modules")
             for part in parts:
                 if part["formType"] == "organic":
                     ctx.doubt({
@@ -1671,7 +1770,7 @@ def split(state: State) -> dict[str, Any]:
         if not previous:
             continue
         # Components merge field by field. Clear omitted optional fields.
-        for name in ("joint", "cropBox", "primitive", "mountOn", "dependsOn"):
+        for name in ("joint", "cropBox", "primitive", "mountOn", "dependsOn", "fitting", "jointDesign"):
             if name in previous and name not in part:
                 part[name] = [] if name == "dependsOn" else None
         if (previous.get("backendChoice") or {}).get("by") == "user":  # chosen at a review: a new plan does not take it back
@@ -1681,7 +1780,11 @@ def split(state: State) -> dict[str, Any]:
     from . import sheets
 
     components = {p["id"]: p for p in parts}
+    ctx.log(inventory_label(parts))
     drawings, discard = invalidated(state, components, design)
+    from . import view_placement
+    links = view_placement.record(state, {k: c for k, c in components.items()
+                                          if k not in discard and old.get(k) != c and k in (state.get("built") or {})})
     for cid in drawings:
         components[cid]["cropPath"] = None
     order = list(components)
@@ -1692,6 +1795,7 @@ def split(state: State) -> dict[str, Any]:
         # The name a person gave stays. Of a corrected plan the title stays as well.
         "title": title, "name": state["name"] if state.get("name") and state["name"] != state.get("title") else title,
         "components": {**removed, **components}, "order": order, "targetLength": length,
+        **({"history": [{"node": "split", **links}]} if links else {}),
         "assetType": resolved_asset_type,
         "modulePlan": design,
         "measurement": plan.get("measurement", state.get("measurement")),
@@ -1700,7 +1804,11 @@ def split(state: State) -> dict[str, Any]:
         "planNotes": plan["notes"], "planFeedback": None, "planRound": int(state.get("planRound") or 0) + 1,
         "redraw": list(drawings), "sheets": {**removed, **drawings}, "built": {**removed, **discard},
         "projectionSeeds": sheets.projection_seeds(state, drawings),
+        "pipelineDrawings": bool(design and len(order) > 1 and not any((state.get("built") or {}).values())),
+        "drawingJobs": [],
         "workQueue": {}, "viewBatch": [], "viewRetries": {}, "assemblyFindings": {}, "viewRequests": {},
+        "finishBindings": {}, "deferredViews": {}, "finishComparisons": {}, "finishTransfers": {},
+        "finishLocks": {}, "repaint": {}, "meshComparisons": {}, "earlyViews": [],
         "manifestPath": None, "camera": {}, "blockout": {}, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {},
     }
 
@@ -1711,6 +1819,11 @@ def limit_notice(state: State) -> str | None:
         return None
     return tr("零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限",
               n=state["partLimit"])
+
+
+def inventory_label(parts) -> str:
+    count = sum(len(part["placements"]) for part in parts)
+    return tr("整体建模") if count == 1 else tr("分件 · {types} 种 {count} 件", types=len(parts), count=count)
 
 
 def review_split(state: State) -> InterruptRequest:
@@ -1915,7 +2028,18 @@ def game_contract(state: State) -> dict[str, Any]:
 
 
 def contract(state: State) -> dict[str, Any]:
+    from . import assemble, view_placement
+
     ctx: Any = gates.context()
+    update = {}
+    restored = {}
+    if (state.get("inputKind") in CONCEPT_INPUTS and not state.get("built") and state.get("modulePlan")
+            and not assemble.run_edits(ctx)):
+        restored = view_placement.recover_registration(ctx, state)
+        if restored:
+            state = {**state, "components": {**state["components"], **restored}}
+            ctx.log(tr("已恢复自动拟合前的挂接位置，沿用原网格并重新检查装配。"))
+            update["history"] = [{"node": "contract", "restoredMounts": sorted(restored)}]
     # Platform-specific shares belong to the derivative. Keep the editable
     # master independent of both the initial and any subsequent game target.
     manifest = component_contracts.build_contracts_from_component_set(
@@ -1925,8 +2049,9 @@ def contract(state: State) -> dict[str, Any]:
     for c in manifest["components"]:
         c["budget"] = _high_budget(c)
     path = component_contracts.write_component_contracts(ctx.new_dir(), manifest)
-    return {"manifestPath": str(path), "planWorkers": "reviewAll", "pairReviews": True,
-            "components": {c["id"]: {"triangleBudget": None} for c in manifest["components"]}}
+    return {**update, "manifestPath": str(path), "planWorkers": "reviewAll", "pairReviews": True, "draftWorkers": True,
+            "independentWorkers": True,
+            "components": {c["id"]: {**restored.get(c["id"], {}), "triangleBudget": None} for c in manifest["components"]}}
 
 
 def _high_budget(contract: dict) -> dict:
@@ -2065,6 +2190,7 @@ def part_children(state: State, active: list[str] | None = None) -> list[ChildSp
 
 def _sync_sibling_palettes(state: State, built: dict[str, Any], updated_palette: dict[str, Any], patched_keys: set[str]) -> set[str]:
     """Apply a shared change to the actual surfaces, including members built in parallel."""
+    from ... import solid_surfaces
     from . import inspection, module_build
 
     current = {**(state.get("built") or {}), **built}
@@ -2075,15 +2201,29 @@ def _sync_sibling_palettes(state: State, built: dict[str, Any], updated_palette:
         if not prior or prior.get("backend") != "procedural":
             continue
         recipe, used = inspection.finish_recipe(cid, prior)
-        if not any(recipe["palette"][k] != updated_palette.get(k) for k in patched_keys & used):
+        bindings = (state.get("finishBindings") or {}).get(cid, {})
+        if bindings and (not bindings.keys() <= used or not set(bindings.values()) <= patched_keys):
+            raise Problem(422, tr("所选材质与当前部件的表面不匹配，请重新选择"), code="WORKFLOW_BAD_SELECTION")
+        if not bindings and not any(recipe["palette"][k] != updated_palette.get(k) for k in patched_keys & used):
             continue
-        recipes[cid] = {**recipe, "palette": updated_palette}
-        members[cid] = {"component": state["components"][cid], "contract": contracts.get(cid)}
+        recipes[cid] = {**recipe, "palette": updated_palette,
+                        "solids": solid_surfaces.rebind_solids(recipe["solids"], bindings)}
+        members[cid] = {"component": state["components"][cid], "contract": contracts.get(cid),
+                        "start": "mat", "previous": prior, "finishBindings": bindings}
     if not recipes:
         return set()
     outputs = module_build._compile_stage({"members": members, "round": 1}, "maps", recipes)["drafts"]
     for cid, changed in outputs.items():
         previous = current[cid]
+        # A worker's PBR proposal and the merged palette can both have reused the same buffers.
+        # Link to the reviewed input only when both transfers and the final bytes are verified.
+        source = (state.get("built") or {}).get(cid) or {}
+        if (source.get("sha256") and previous.get("geometrySourceSha256") == source["sha256"]
+                and changed.get("geometrySourceSha256") == previous["sha256"]):
+            from . import part_views, shape_approval
+            old = shape_approval.geometry(part_views.checked_mesh(cid, source))
+            if old and old == shape_approval.geometry(part_views.checked_mesh(cid, changed)):
+                changed["geometrySourceSha256"] = source["sha256"]
         checks = module_build._check_member(cid, changed, members[cid], state.get("platform") or "pc",
                                             asset_type=asset_type_of(state))
         contacts = (previous.get("checks") or {}).get("dryRunContacts")
@@ -2106,14 +2246,42 @@ def wait_parts(state: State) -> dict[str, Any]:
         state = {**state, "history": [*state["history"], *migrated]}
     before = state.get("built") or {}
     asked_for = _asked_for(state)
+    pending = state.get("deferredViews") or {}
+    if pending and not state.get("workQueue") and not state.get("rebuild") and not state.get("repaint"):
+        batch, later = part_tasks.review_batch(state, {}, [], {}, set(), {})
+        return {"viewBatch": batch, "earlyViews": [], "deferredViews": later, "finishComparisons": pending,
+                **({"history": migrated} if migrated else {})}
+    synchronized = set()
     requests = dict(state.get("viewRequests") or {})
     early = {}
     planned = part_tasks.applicable(state)
     assignments = {}
-    if planned:
-        built, patches = part_tasks.construct(state)
+    revisions = {}
+    if state.get("repaint") and not state.get("workQueue") and asked_for:
+        # The exact values and affected faces were selected at the assembly gate.
+        # No construction task or geometry-dependent consumer is needed for this transaction.
+        selected = state["rebuild"]
+        for cid in selected:
+            part_views.checked_sheet(state, cid)
+        built, patches, queue, results = {}, {}, {}, ()
+        painted = _sync_sibling_palettes(state, built, state["modulePlan"]["palette"], set(state["repaint"]))
+        if not selected or painted != set(selected):
+            raise Problem(422, tr("所选材质与当前部件的表面不匹配，请重新选择"), code="WORKFLOW_BAD_SELECTION")
+        batch = list(built)
+        migrated.append({"node": "wait_parts", "repainted": batch,
+                         "reusedGeometry": [cid for cid, part in built.items()
+                                            if part.get("geometrySourceSha256") == before[cid]["sha256"]]})
+    elif planned:
+        if state.get("drawingJobs"):
+            # Private maps reconstructed from verified child outputs on each replay.
+            state = {**state, "components": dict(state["components"]), "sheets": dict(state.get("sheets") or {})}
+        built, patches = part_tasks.construct(state, revisions=revisions, assignments=assignments)
         before_sync = {cid: part["sha256"] for cid, part in built.items()}
-        queue, batch, results = {}, [], ()
+        queue, batch, results = {}, [], [revisions[cid] for cid in built if cid in revisions]
+        if revisions or patches:
+            before = dict(built)
+        if revisions:
+            migrated.append({"node": "wait_parts", "earlyCorrections": [result["key"] for result in results]})
     else:
         state, queue, batch = part_views.dispatch(state)
         for cid in batch:
@@ -2155,14 +2323,16 @@ def wait_parts(state: State) -> dict[str, Any]:
                    "what": tr("这个零件重做失败，保留了上一版：{reason}", reason=reason)})
 
     # Pre-commit dry-run check for reworked parts against unchanged siblings.
-    if state.get("rebuild") and before and built and not asked_for:
+    if (state.get("rebuild") or revisions) and before and built and not asked_for:
         from . import assemble
 
-        reworked = [cid for cid, part in built.items() if not part.get("accepted")]
+        reworked = [cid for cid in built if not built[cid].get("accepted")
+                    and (not revisions or cid in revisions and before_sync[cid] != built[cid]["sha256"])]
         if reworked:
-            after_check = assemble.dry_run_rework(state, candidate_built=built, changed_ids=reworked)
+            source = {**state, "built": before} if revisions else state
+            after_check = assemble.dry_run_rework(source, candidate_built=built, changed_ids=reworked)
             if not after_check["ok"]:
-                before_check = assemble.dry_run_rework(state, changed_ids=reworked)
+                before_check = assemble.dry_run_rework(source, changed_ids=reworked)
                 bad_after = {c["member"] for c in after_check["conflicts"]}
                 bad_before = {c["member"] for c in before_check["conflicts"]}
                 for cid in sorted(bad_after - bad_before):
@@ -2186,15 +2356,18 @@ def wait_parts(state: State) -> dict[str, Any]:
         update["orbitReview"] = {k: v for k, v in state["orbitReview"].items() if k != "pictures"}
     if state.get("repaint"):
         update["repaint"] = {}
+        if state.get("finishBindings"):
+            update["finishBindings"] = {}
     if patches:
         from . import shared_finishes
 
         if not (state.get("modulePlan") or {}).get("palette"):
             raise Problem(422, tr("当前版本没有可修改的共享材质"), code="WORKFLOW_BAD_SELECTION")
-        updated_palette, changed_entries = shared_finishes.merge(ctx, state, built, patches)
+        transaction = {**state, "built": before, "rebuild": list(revisions)} if revisions else state
+        updated_palette, changed_entries = shared_finishes.merge(ctx, transaction, built, patches)
         update["modulePlan"] = {**state["modulePlan"], "palette": updated_palette}
-        synchronized = _sync_sibling_palettes(state, built, updated_palette, set(changed_entries))
-        part_views.offer_recheck(state, queue, built, synchronized)
+        synchronized = _sync_sibling_palettes(transaction, built, updated_palette, set(changed_entries))
+        part_views.offer_recheck(transaction, queue, built, synchronized, updated_palette)
     if asked_for:
         if state.get("repaint"):
             for cid in built:
@@ -2202,12 +2375,26 @@ def wait_parts(state: State) -> dict[str, Any]:
                 if selected:
                     requests[cid] = "\n".join(filter(None, [requests.get(cid),
                         "The user explicitly approved these finish changes: " + json.dumps(selected, ensure_ascii=False)]))
-    if baseline := part_views.finish_comparisons(state, built):
+    baseline = part_views.finish_comparisons({**state, "built": before} if planned else state, built)
+    view_batch, deferred = part_tasks.review_batch(state, built, batch, queue, synchronized, baseline)
+    if baseline or state.get("finishComparisons"):
         update["finishComparisons"] = baseline
-    elif state.get("finishComparisons"):
-        update["finishComparisons"] = {}
+    if deferred or pending:
+        update["deferredViews"] = deferred
+        update.setdefault("history", []).append({"node": "wait_parts", "pendingSurfaceChecks": list(deferred),
+                                                "replacedIntermediate": sorted(pending.keys() & synchronized)})
     if planned:
-        queue, update["earlyViews"] = part_tasks.remaining(state, built, before_sync)
+        if state.get("drawingJobs"):
+            ids = [job["key"] for job in state["drawingJobs"]]
+            update.update(sheets={cid: state["sheets"][cid] for cid in ids},
+                          components={cid: state["components"][cid] for cid in ids}, drawingJobs=[],
+                          redraw=[], projectionSeeds={}, pipelineDrawings=False)
+        queue, update["earlyViews"] = part_tasks.remaining(state, built, before_sync, baseline)
+        if revisions:
+            attempts = dict(state.get("viewRetries") or {})
+            for cid in revisions.keys() & built.keys():
+                attempts[cid] = attempts.get(cid, 0) + 1
+            update["viewRetries"] = attempts
     else:
         # A resumed worker may have completed a material recheck on this exact GLB. Palette synchronisation or
         # a later geometry repair invalidates it. Never transfer an earlier review to a changed request.
@@ -2217,5 +2404,5 @@ def wait_parts(state: State) -> dict[str, Any]:
         if early:
             final = {**state, **update, "viewRequests": requests, "workQueue": queue}
             update["earlyViews"].extend(part_tasks.retain_revision(final, built, early))
-    update.update(viewBatch=list(dict.fromkeys([*batch, *built])), workQueue=queue, viewRequests=requests)
+    update.update(viewBatch=list(built) if planned else view_batch, workQueue=queue, viewRequests=requests)
     return update

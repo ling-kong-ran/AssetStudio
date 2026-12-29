@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from . import joints, mesh_clearance
+from . import assembly_alignment, joints, mesh_clearance
 from .component_contacts import inspect_contacts
 from .component_contracts import placement_box
 from .i18n import tr
@@ -32,9 +32,14 @@ def check_assembly_interfaces(
     # 2. Exact mesh clearance (gaps + solid penetration / surface crossings)
     owners: list[str] = []
     scene = load_scene(assembly_glb, owners=owners, geometry_only=True)[0]
-    physical=bool(manifest.get("physicalMounts"))
+    components = {c["id"]: c for c in manifest.get("components") or []}
+    constraints = assembly_alignment.rules(components) if any(c.get("fitting") for c in components.values()) else {}
+    surfaces = {tuple(sorted((k, m["target"]))): m["surface"] for k, rule in constraints.items()
+                for m in rule["mates"] if m.get("surface")}
+    physical=bool(manifest.get("physicalMounts") or surfaces)
     observed = {}
-    clearance = (mesh_clearance.measure(scene,owners,seconds=16.0,observed=observed) if physical
+    clearance = (mesh_clearance.measure(scene, owners, seconds=16.0, observed=observed,
+                                       **({"required_pairs": surfaces} if surfaces else {})) if physical
                  else mesh_clearance.measure(scene, owners, seconds=6.0))
     pair_lookup: dict[tuple[str, str], dict[str, Any]] = {}
     for pair in clearance.get("pairs") or []:
@@ -208,6 +213,9 @@ def check_assembly_interfaces(
                 # Different copies of one prototype need not share a host.
                 pairs = [(a, raw_joints.get(a, {}).get("parent") or b) for a,b in pairs]
             for best_nodes in pairs:
+                surface = surfaces.get(tuple(sorted(best_nodes)))
+                if surface and not has_joint and not declared and inf.get("source") == "derived_bounds":
+                    continue  # The exact pair is checked below, without adding a contradictory inferred seat.
                 if has_joint:
                     nb = owner_map[best_nodes[1]]
                 best_pair_row = pair_lookup.get(best_nodes)
@@ -222,7 +230,7 @@ def check_assembly_interfaces(
 
                 mismatches: list[str] = []
                 # Check gap fit
-                may_embed = frozenset((cid, nb)) in embedded
+                may_embed = frozenset((cid, nb)) in embedded or surface == "embed"
                 # Broad-phase neighbours can be separated by design. Do not turn
                 # all copies into mandatory seams just because one copy touches.
                 planned_gap = None
@@ -325,6 +333,14 @@ def check_assembly_interfaces(
                         },
                     })
 
+    if constraints:
+        from .assembly_constraints import mating_checks
+        for entry in mating_checks(constraints, placements, owner_map, target_len, observed, default_tol):
+            checks.append(entry)
+            if not entry["ok"]:
+                a, b = entry["pair"]
+                send_backs.append({"componentId": a, "neighbourId": b, "nodes": entry["nodes"],
+                                   "mismatch": entry["mismatches"][0], "measured": entry})
     complete=True
     if physical:
         # Check every close mesh pair, including collisions outside the
@@ -363,6 +379,7 @@ def check_assembly_interfaces(
         "sendBacks": send_backs,
         "contacts": contacts,
         "clearanceStatus": clearance.get("status"),
+        **({"measuredPairs": len(observed), "reusedPairs": clearance.get("reusedPairs", [])} if physical else {}),
         **({"clearanceGroups":clearance.get("groups",[]),"seats":seats(clearance,default_tol)} if physical else {}),
         "joints": joint_report,
     }

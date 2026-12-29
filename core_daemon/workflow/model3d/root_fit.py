@@ -182,7 +182,7 @@ def repair(state, report, ctx):
                                   for p in c["placements"]]}
         for key, c in parts.items()
     }
-    plan.check_parts(list(revised.values()), state["targetLength"])
+    plan.check_fit(parts, revised, state["targetLength"])
     dst = ctx.new_dir() / "inserts.glb"
     ctx.check_cancelled()
     trial = {**state, "components": revised}

@@ -67,6 +67,7 @@ class _Session:
     custom_args: str
     # A single JSON question, even when it has workshop tools.
     question: bool = False
+    effort: str | None = None
 
     def command(self, args: Sequence[str], **more: Any) -> Command:
         return Command(wrap_executable(self.exe, list(args)), env=more.pop("env", self.env), **more)
@@ -122,6 +123,7 @@ def build(
     native_skills: bool = False,
     read_dirs: Sequence[Path] = (),
     model: str | None = None,
+    effort: str | None = None,
     schema: dict[str, Any] | None = None,
     resume: str | None = None,
     tool_seconds: int | None = None,
@@ -180,7 +182,7 @@ def build(
     wanted = _Session(
         exe=cli_exe, folder=folder, text=text, tools=tools, headers=headers, env=env, website=website, bare=bare,
         read_dirs=[Path(d).resolve() for d in read_dirs], skills=installed, model=model, resume=resume,
-        tool_seconds=tool_seconds, schema=schema, files=files, question=question,
+        tool_seconds=tool_seconds, schema=schema, files=files, question=question, effort=effort,
         custom_args=programs.get_cli_settings(store)["customCliArgs"] if cli_name == "custom" else "")
     builders = {"antigravity": _antigravity, "claude": _claude, "codex": _codex, "gemini": _gemini, "cursor": _cursor, "opencode": _opencode,
                 "qwen": _qwen, "copilot": _copilot, "custom": _custom}
@@ -190,8 +192,15 @@ def build(
     raise Problem(422, tr("不支持的 agent 命令行：{cli_name}", cli_name=cli_name))
 
 
+def effort_args(cli: str, effort: str | None) -> list[str]:
+    if not effort:
+        return []
+    programs.node_options(cli, {"effort": effort})
+    return ["-c", "model_reasoning_effort=" + json.dumps(effort)] if cli == "codex" else ["--effort", effort]
+
+
 def build_picture(store: Store | None, cli_name: str, cli_exe: str, text: str, folder: Path, references: Sequence[Path],
-                  *, model: str = "") -> Command:
+                  *, model: str = "", effort: str | None = None) -> Command:
     """The command for a session that makes one picture in `folder`, without any tool of ours.
 
     Which program can make pictures is not known here, nor what with: a tool of its own, or a plugin, skill or MCP server the
@@ -203,7 +212,7 @@ def build_picture(store: Store | None, cli_name: str, cli_exe: str, text: str, f
 
     if model and cli_name not in ("antigravity", "claude", "codex"):
         raise Problem(422, tr("无法向 {cli} 的画图会话指定模型 {model}", cli=cli_name, model=model))
-    selected = ("--model", model) if model else ()
+    selected = [*(("--model", model) if model else ()), *effort_args(cli_name, effort)]
     if cli_name == "claude":
         rule = f"{_claude_path_rule(folder)}/**"
         return command("-p", *selected, "--output-format", "stream-json", "--verbose", "--allowedTools", f"Read({rule})", f"Edit({rule})", stdin=text)
@@ -284,6 +293,7 @@ def _agy_deny_temp_dirs(work_dir: Path) -> list[str]:
 def _antigravity(s: _Session) -> Command:
     here = s.folder.resolve()
     model = ["--model", s.model] if s.model else []
+    model.extend(effort_args("antigravity", s.effort))
     def ask(mode, permissions, *, config=None, extra=()):
         # Long questions should arrive complete in one message. Reading a text file in pieces
         # can leave the contract, the task or the previous revision out of the conversation.
@@ -379,6 +389,7 @@ def _claude(s: _Session) -> Command:
     confined = ["--permission-mode", "dontAsk", "--setting-sources", "",
                 *(["--settings", json.dumps(settings, ensure_ascii=False)] if settings else [])]
     model = ["--model", s.model] if s.model else []
+    model.extend(effort_args("claude", s.effort))
     spoken = ["--output-format", "stream-json", "--verbose"]
     no_tool = ["--disallowedTools", "Bash", "PowerShell", "WebFetch", "WebSearch"]
     env = {**s.env, **provider_env}
@@ -480,7 +491,7 @@ def _codex(s: _Session) -> Command:
     # The text goes in over stdin: cmd.exe, which starts the npm version on Windows, cuts an argument at its first newline and
     # interprets characters in it. `--` ends the list of pictures, or `-` would be read as one more.
     return s.command(
-        ["exec", *(["--model", s.model] if s.model else []), "--skip-git-repo-check", "--json", "--ephemeral",
+        ["exec", *(["--model", s.model] if s.model else []), *effort_args("codex", s.effort), "--skip-git-repo-check", "--json", "--ephemeral",
          "--ignore-user-config", "--ignore-rules", "-s", *(["read-only"] if s.website or s.tools is None else writes),
          *limits, "-c", 'web_search="disabled"', "-C", str(s.folder), *ours, *form,
          *[a for p in pictures_in(s.folder) for a in ("-i", str(p))], "--", "-"],

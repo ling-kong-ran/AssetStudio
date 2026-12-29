@@ -240,7 +240,7 @@ def repair(state, report, ctx, *, moves=None, bodies=None):
     revised = {}
     for cid, c in parts.items():
         revised[cid] = {**c, "placements": [s for p in c["placements"] for s in edits.get(p["id"], [p])]}
-    plan.check_parts(list(revised.values()), state["targetLength"])
+    plan.check_fit(assemble._active(state), revised, state["targetLength"])
     trial = {**state, "components": revised}
     items, owners, missing = assemble.assembly_items(trial)
     if missing:

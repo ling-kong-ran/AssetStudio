@@ -156,7 +156,8 @@ def read(sheet, cid):
                       code="WORKFLOW_DRAFT_CHANGED") from exc
 
 
-def draw(ctx, files, prompt, size, palette, path, check, requested=(), *, owner, only_extra=False, seed=None, resize=False):
+def draw(ctx, files, prompt, size, palette, path, check, requested=(), *, owner, only_extra=False, seed=None,
+         resize=False, proposal=None):
     """Project compatible operations locally. The resulting board still needs both review gates."""
     fields = {"solids": {"type": "array", "items": {"type": "array"}, "minItems": 1}}
     if palette is None:
@@ -251,6 +252,17 @@ Only JSON data is used. The part is called a member in the solid format below.
                     or (palette is None and not isinstance(raw.get("palette"), dict))):
                 raise
             raise ai.Repair(str(exc), repair(raw, str(exc)), lambda corrected: validate(corrected, raw)) from exc
+
+    if proposal is not None:
+        try:
+            result = validate({"patch": proposal}, seed)
+        except ValueError as exc:
+            ctx.log(tr("{id} 的草稿重投影失败，交给设计模型修正。{why}", id=owner["componentId"], why=str(exc)),
+                    level="notice")
+            instruction += "\nRejected patch and projection error: " + json.dumps([proposal, str(exc)], ensure_ascii=False)
+        else:
+            ctx.log(tr("{id} 已按复核意见局部修改草稿并重新投影，等待四视图复核。", id=owner["componentId"]))
+            return result
 
     schema = {"type": "object", "properties": fields, "required": required, "additionalProperties": False}
     question = instruction

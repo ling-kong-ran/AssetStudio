@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 import { kindOf, offersOf, useWorkflowChoice, useWorkflows, type WorkflowOffer } from "./definitions";
 import { usePlan, type WorkflowFlow } from "./flow";
 import { OutputStrip } from "./NodeOutputs";
+import { NodeAgent } from "./NodeAgent";
 import { PaidFacts } from "./PaidFacts";
 import { StepActions, StopButton } from "./PartActions";
 import type { WorkflowDomain, WorkflowNode } from "./types";
@@ -170,6 +171,8 @@ function Steps({ wf, flow, error, head }: { wf: WorkflowController; flow: Workfl
             </div>
             {error && <span className="tag bad" role="alert" title={error}>{t("没有保存")}</span>}
           </div>}
+          {pick.by === "ai" && definition && !run?.paid && !head &&
+            <NodeAgent key={definition.id + ":" + pick.id} workflow={definition.id} node={pick.id} run={run} />}
           {run && pick.status !== "pending" && pick.status !== "skipped" && <OutputStrip key={pick.id} runId={run.id} nodeId={pick.id} label={pick.label} stamp={`${pick.status}${pick.times}${pick.progress?.done ?? ""}`} done={pick.status === "done"} />}
         </footer>
       )}

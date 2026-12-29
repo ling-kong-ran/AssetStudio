@@ -71,9 +71,40 @@ def report(root: str, runs: Iterable[Any], events: Iterable[Any], now: float) ->
     start = records[root]["created_at"]
     finished = records[root]["finished_at"]
     end = max(start, finished if finished is not None else now)
+    timeline = list(events)
+    result = _period(records, timeline, start, end)
+    # Only an explicit return in the selected run starts a new clock. Child retries and
+    # automatic correction loops are real work and must stay in the measured interval.
+    since = next((event["ts"] for event in reversed(timeline)
+                  if event["kind"] == "rollback" and event["run_id"] == root), None)
+    if since is not None and start <= since <= end:
+        result["sinceRollback"] = _period(records, timeline, since, end)
+    return result
+
+
+def _steps(totals):
+    """A completed step may reuse evidence, start several agents, or call a channel directly."""
+    from . import registry
+
+    labels = {}
+    result = []
+    for (workflow, graph, node), counts in totals.items():
+        if workflow not in labels:
+            spec = registry.find(workflow)
+            labels[workflow] = {(name, item.id): item.label for name, branch in spec.graphs.items()
+                                for item in branch.nodes} if spec else {}
+        result.append({"workflow": workflow, "graph": graph, "node": node,
+                       "label": labels[workflow].get((graph, node), node), "done": counts["node_done"],
+                       "agent": counts["agent"], "channel": counts["channel"]})
+    return sorted(result, key=lambda row: -(row["agent"] + row["channel"]))
+
+
+def _period(records, events, start, end):
+    """Replay status and in-flight tool boundaries, clipping every duration to the selected window."""
     marks: list[tuple[float, str, int]] = []
     counts: Counter[str] = Counter()
     failed: Counter[str] = Counter()
+    steps = defaultdict(Counter)
     pending: dict[tuple[str, str], deque[float]] = defaultdict(deque)
     states: dict[str, tuple[str, float]] = {k: ("queued", v["created_at"]) for k, v in records.items()}
     unmatched = 0
@@ -92,15 +123,24 @@ def report(root: str, runs: Iterable[Any], events: Iterable[Any], now: float) ->
             interval(previous, at, ts)
         if previous == "running":
             for key in [key for key in pending if key[0] == owner]:
-                unmatched += len(pending.pop(key))
+                count = len(pending.pop(key))
+                if ts >= start:
+                    unmatched += count
         states[owner] = status, ts
 
     for event in events:
         owner, ts = event["run_id"], event["ts"]
-        if owner not in states:
+        if owner not in states or event["kind"] == "rollback":
             continue
         if event["kind"] == "run_status":
             change(owner, event["status"], ts)
+            continue
+        if start <= ts <= end and event["kind"] in ("node_done", "activity") and "node_id" in event.keys():
+            record = records[owner]
+            kind = "node_done" if event["kind"] == "node_done" else event["activity"]
+            if event["node_id"] and kind in ("node_done", "agent", "channel"):
+                steps[record["workflow_id"], record["graph"], event["node_id"]][kind] += 1
+        if event["kind"] == "node_done":
             continue
         if event["kind"] == "tool":
             # Some clients send only completions. They have no measurable duration.
@@ -109,6 +149,8 @@ def report(root: str, runs: Iterable[Any], events: Iterable[Any], now: float) ->
                 pending[key].append(ts)
                 continue
             began = pending[key].popleft() if pending.get(key) else None
+            if ts < start:
+                continue
             seconds = event["seconds"]
             # Start and end messages can arrive in the same buffered read. Use a structured duration when supplied.
             if seconds is not None and isinstance(seconds, (int, float)) and isfinite(seconds) and seconds >= 0:
@@ -118,6 +160,8 @@ def report(root: str, runs: Iterable[Any], events: Iterable[Any], now: float) ->
                 continue
             name, a, b = "tool", began, ts
         else:
+            if ts < start:
+                continue
             name, a, seconds = event["activity"], event["start"], event["seconds"]
             if name not in _MEASURED or not all(isinstance(v, (float, int)) and isfinite(v) for v in (a, seconds)) or seconds < 0:
                 unmatched += 1
@@ -162,4 +206,5 @@ def report(root: str, runs: Iterable[Any], events: Iterable[Any], now: float) ->
         "sessionsAlone": durations["sessionsAlone"] if counts["agent"] or counts["channel"] else None,
         "activities": {k: {"seconds": durations[k], "count": counts[k], "failed": failed[k]} for k in _MEASURED if counts[k]},
         "unmatched": unmatched,
+        "steps": _steps(steps),
     }

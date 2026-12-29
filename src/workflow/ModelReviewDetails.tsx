@@ -50,6 +50,7 @@ interface Review {
   threshold: number;
   grades: Record<string, number>;
   assessment?: Assessment;
+  finishComparison?: { version: number; layoutUnchanged: boolean };
   views?: Record<string, string>;
   problems: Record<"mat" | "shape" | "placement", number>;
   missing: number;
@@ -104,6 +105,14 @@ export function ModelReviewDetails({ value, parts, runId }: { value: unknown; pa
       </dl>
     </div>
     <p>{t("分项独立评价。整机分达标后，还要通过部件、装配和转台审片。")}</p>
+    {data.finishComparison && data.views?.baseline && <p>
+      {data.finishComparison.layoutUnchanged
+        ? t("已核对两版模型。网格、UV 和摆放未变，外观和可见细节仍需复核。")
+        : t("两版模型的网格、UV 或摆放有变化。")}
+      {" "}<button type="button" className="btn btn-secondary" onClick={() => setShot("viewerPbr")}>
+        {t("对照修改前的实渲")}
+      </button>
+    </p>}
     {data.assessment && <details>
       <summary>{t("评分依据")}</summary>
       <AssessmentNotes data={data.assessment} onView={data.views ? setShot : undefined} />

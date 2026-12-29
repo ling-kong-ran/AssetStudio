@@ -20,7 +20,7 @@ from ..types import ALWAYS, END, GraphSpec, NodeSpec, RunKind, StageSpec, State,
 
 
 STAGES = (
-    StageSpec("plan", tr("规划拆件")), StageSpec("sheets", tr("四视图")), StageSpec("high", tr("高模")),
+    StageSpec("plan", tr("建模规划")), StageSpec("sheets", tr("四视图")), StageSpec("high", tr("高模")),
     StageSpec("final", tr("定版")), StageSpec("delivery", tr("交付")), stages.MAKE, stages.LOOK,
 )
 KEY_STOPS = frozenset({"blueprint", "highpoly", "check"})
@@ -88,10 +88,11 @@ MAIN_NODES = (
                         apply=edit_views.apply_check, route=edit_views.route_check, routes=("make", "edit_plan")),
     _node(plan, "intake", tr("入口分流"), "plan", next="split", routes=("wait_parts", "wait_sheets", "arc"), when=DELIVER,
           saves=tr("输入类型、原图"), redo=tr("这一步")),
-    _node(plan, "split", tr("拆件规划"), "plan", by="ai", next="blockout", routes=("split",),
+    _node(plan, "split", tr("确定整体或分件"), "plan", by="ai", next="blockout", routes=("split",),
           when=NEW,
           saves=tr("零件清单"), redo=tr("一次规划"),
-          writes=("components", "order", "targetLength", "measurement", "projectionSeeds"), skills=("assetstudio-part-sheets/workflow-nodes#split",)),
+          writes=("components", "order", "targetLength", "measurement", "projectionSeeds", "pipelineDrawings", "drawingJobs"),
+          skills=("assetstudio-part-sheets/workflow-nodes#split",)),
     _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split", "blockout"),
           when=NEW,
           saves=tr("粗模、对比图"), redo=tr("这一步"),
@@ -99,22 +100,27 @@ MAIN_NODES = (
           writes=("blockout", "camera", "components", "projectionSeeds")),
     _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract",
           when=MODELLING, routes=("make", "blockout", "wait_parts", "wait_sheets"),
-          reads=("components", "order", "projectionSeeds"), writes=("sheets", "projectionSeeds")),
+          reads=("components", "order", "projectionSeeds", "pipelineDrawings"), writes=("sheets", "projectionSeeds", "drawingJobs")),
     _node(plan, "contract", tr("组件契约"), "high", next="wait_parts", saves=tr("高模尺寸、接口和运动轴心"),
           when=NEW,
           redo=tr("这一步"),
-          reads=("components", "order"), writes=("manifestPath", "planWorkers")),
+          reads=("components", "order"), writes=("manifestPath", "planWorkers", "draftWorkers", "pairReviews",
+                                                "independentWorkers")),
     _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="wait_views",
           when=NEW,
-          reads=("components", "order", "blockout", "sheets", "manifestPath", "planWorkers",
-                 "modulePlan", "finishLocks", "repaint", "finishTransfers", "buildFromByPart", "reviewRevisions"),
-          writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan", "reviewRevisions", "finishComparisons")),
+          reads=("components", "order", "blockout", "sheets", "manifestPath", "planWorkers", "draftWorkers",
+                 "modulePlan", "finishLocks", "repaint", "finishBindings", "finishTransfers", "buildFromByPart",
+                 "reviewRevisions", "deferredViews", "independentWorkers", "drawingJobs"),
+          writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan", "reviewRevisions", "finishComparisons",
+                  "deferredViews", "finishBindings", "viewRetries", "drawingJobs", "sheets", "components", "projectionSeeds", "pipelineDrawings")),
     _node(part_views, "wait_views", tr("等待逐件复核"), "high", hidden=True, next="join", routes=("wait_parts", "check"),
-          when=MODELLING, reads=("sheets", "built", "viewBatch", "earlyViews", "meshComparisons", "finishComparisons"),
-          writes=("workQueue", "viewRetries", "built", "editReports", "earlyViews", "meshComparisons", "finishComparisons")),
+          when=MODELLING, reads=("sheets", "built", "viewBatch", "earlyViews", "meshComparisons", "finishComparisons",
+                                 "modulePlan", "finishLocks", "deferredViews"),
+          writes=("workQueue", "viewRetries", "built", "editReports", "earlyViews", "meshComparisons", "finishComparisons",
+                  "modulePlan", "finishLocks", "repaint", "finishBindings", "reviewRevisions", "independentWorkers")),
     _node(assemble, "join", tr("装配"), "final", next="iface", saves=tr("整机模型"), redo=tr("这一步"),
           when=NEW,
-          reads=("components", "order", "built"), writes=("assembly",)),
+          reads=("components", "order", "built"), writes=("assembly", "components")),
     _node(assemble, "iface", tr("接口与关节"), "final", next="render", saves=tr("接口报告"), redo=tr("这一步"),
           when=NEW,
           reads=("components", "order", "built", "assembly"), writes=("interfaces",)),
@@ -125,7 +131,7 @@ MAIN_NODES = (
           when=NEW,
           saves=tr("复核结论"), redo=tr("只重跑复核"),
           reads=("assembly", "interfaces", "renders", "modulePlan", "finishLocks"),
-          writes=("verdict", "repaint", "finishTransfers", "finishLocks", "reviewRevisions", "meshComparisons"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
+          writes=("verdict", "repaint", "finishBindings", "finishTransfers", "finishLocks", "reviewRevisions", "meshComparisons"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
     _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget", (END,),
           reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict", "history"), writes=("master", "masterReview")),
     _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
@@ -492,6 +498,16 @@ def unmet_reasons(state: State) -> list[str]:
 # ---------------------------------------------------------------- definition
 
 
+def _stage_labels(state: State) -> dict[str, str]:
+    order = state.get("order")
+    if state.get("inputKind") not in CONCEPT_INPUTS or not order:
+        return {}
+    components = state.get("components") or {}
+    if not all((components.get(cid) or {}).get("placements") for cid in order):
+        return {}
+    return {"plan": plan.inventory_label([components[cid] for cid in order])}
+
+
 def _inactive_graphs(state: State) -> frozenset[str]:
     """Leave both choices pending until the split has actually selected one."""
     if state.get("context"):
@@ -528,6 +544,7 @@ registry.register(WorkflowDefinition(
     },
     needs=(("agentCli",), ("blender",)),
     inactive_graphs=_inactive_graphs,
+    stage_labels=_stage_labels,
     label=tr("制作模型"),
     summary=tr("按文字或参考图从零做一个模型，或修改选中的模型和零件；也能把高模做成交付到引擎的游戏资产"),
     graphs={

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock3, Minimize2,
 import ImageCompare from "../shell/ImageCompare";
 import { Select } from "../shell/Plate";
 import { useT } from "../i18n";
-import { clockState, RunClock } from "./RunClock";
+import { clockState, RunClock, StepClock } from "./RunClock";
 import { DaemonImage, runFileUrl, useDaemonImage, useSeen } from "./ui";
 import { eventLine } from "./LiveFeed";
 import PartActions, { PartMark, partState, usePartSays } from "./PartActions";
@@ -242,6 +242,7 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
             <span className="spinner sm is-spinning" aria-hidden="true" />}{lead}</h2>
           <div className="wf-ov-sub">
             <RunClock id={run.id} parts={run.children} state={state} elapsed={Math.max(0, now - run.createdAt)} />
+            <StepClock run={run} events={wf.events} now={now} />
             {sub && <> · {sub}</>}{parallel && <> · {parallel}</>}
           </div>
         </div>

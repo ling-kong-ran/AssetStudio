@@ -128,18 +128,24 @@ def _unpack_palette_entry(name: str, args: Any) -> tuple[Any, Any, Any, Any, Any
     return color, rough, metal, surface, emit, alpha, variation, flags
 
 
+def validate_palette_keys(raw) -> None:
+    """Only stable IDs can be the targets of a local palette correction."""
+    # A baked map names the finish of each pixel with one byte, and 0 is none.
+    if not isinstance(raw, dict) or not 1 <= len(raw) <= 255:
+        raise ValueError("palette must be a map with 1 to 255 finishes")
+    for name in raw:
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,46}", name):
+            raise ValueError("use short snake_case finish keys")
+
+
 def validate_palette(raw) -> dict:
     """Short arrays keep the CLI response small. Values are sRGB, roughness,
     metallic, surface parameters, light emission, opacity, variation multiplier,
     and optional render flags ({alphaMode, alphaCutoff, doubleSided}).
     """
-    # A baked map names the finish of each pixel with one byte, and 0 is none.
-    if not isinstance(raw, dict) or not 1 <= len(raw) <= 255:
-        raise ValueError("palette must be a map with 1 to 255 finishes")
+    validate_palette_keys(raw)
     palette = {}
     for name, args in raw.items():
-        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,46}", name):
-            raise ValueError("use short snake_case finish keys")
         color, rough, metal, surface, emit, alpha, variation, flags = _unpack_palette_entry(name, args)
         if not isinstance(color, str) or not re.fullmatch(r"#?[A-Fa-f0-9]{6}", color):
             raise ValueError(f"{name}: use a six digit sRGB colour")
@@ -298,10 +304,10 @@ def _finish_maps(color, rough, metal, source, variation, side):
     return base, surface, normal
 
 
-def _finish(writer, key, params, side, td, layer=None):
+def _finish(writer, key, params, side, td, layer=None, *, source_maps=None):
     color, rough, metal, surface, emit, alpha, variance = params[:7]
     flags = palette_render_flags(params)
-    base, orm, normal = finish_maps(color, rough, metal, surface, variance, side)
+    base, orm, normal = source_maps if source_maps is not None else finish_maps(color, rough, metal, surface, variance, side)
     if layer:
         if layer.get("baseLevels"):
             from .workflow.model3d.material_source import material_key
@@ -320,6 +326,7 @@ def _finish(writer, key, params, side, td, layer=None):
     mat["normalTexture"] = writer._image(key + "_normal", normal)
     mat["extras"] = {
         "studioTile": {
+            "finishId": key,
             # The whole palette entry, render flags included, is the finish identity for every reader.
             "parameters": [*params[:7], *([flags] if flags else [])],
             "size": side,
@@ -759,6 +766,131 @@ def precision_repair(before, after, metres):
     return changed
 
 
+def bound_tiles(doc, recipe, finish_ids):
+    """Only our unbaked procedural master has this explicit, single-primitive-per-finish contract."""
+    palette = validate_palette(recipe["palette"])
+    if recipe["purpose"] != "highpoly" or len(doc["meshes"]) != 1:
+        raise ValueError("expected an isolated procedural master")
+    primitives = doc["meshes"][0]["primitives"]
+    materials = doc["materials"]
+    if not primitives or len(primitives) != len(materials):
+        raise ValueError("incomplete primitive bindings")
+    keys = []
+    explicit = ["finishId" in material["extras"]["studioTile"] for material in materials]
+    if any(explicit) and not all(explicit):
+        raise ValueError("incomplete procedural finish IDs")
+    for i, (primitive, material) in enumerate(zip(primitives, materials, strict=True)):
+        extra = material["extras"]
+        tile = extra["studioTile"]
+        if explicit[i]:
+            key = tile["finishId"]
+        else:
+            # Earlier masters bound each slot by its full tile identity. A display
+            # name cannot disambiguate two different IDs with identical parameters.
+            matches = [key for key in finish_ids if palette[key] == tile["parameters"]]
+            if len(matches) != 1:
+                raise ValueError("ambiguous archived procedural finish binding")
+            key = matches[0]
+        if (primitive["material"] != i or "studioBake" in extra or tile["parameters"] != palette[key]
+                or tile["size"] != recipe.get("tileSize", 256) or tile["metres"] != tile["size"] / recipe["density"]):
+            raise ValueError("the material slot no longer matches its source")
+        keys.append(key)
+    if len(set(keys)) != len(keys) or sorted(keys) != sorted(finish_ids):
+        raise ValueError("the source finish IDs do not match the mesh")
+    return keys
+
+
+def rebind_solids(solids, bindings):
+    """One-to-one substitution at the declared finish slots, including cuts. Leave other strings alone."""
+    if not bindings:
+        return solids
+    from copy import deepcopy
+
+    def replace(rows):
+        for row in rows:
+            row[1] = bindings.get(row[1], row[1])
+            if not isinstance(row[-1], dict):
+                continue
+            options = row[-1]
+            for field in ("cap", "rim"):
+                if field in options:
+                    options[field] = bindings.get(options[field], options[field])
+            for field in ("bands", "facets"):
+                if field in options:
+                    options[field] = [bindings.get(k, k) for k in options[field]]
+            for step in options.get("inset", []):
+                if len(step) >= 4:
+                    step[3] = bindings.get(step[3], step[3])
+            replace(options.get("difference", []))
+
+    copied = deepcopy(solids)
+    replace(copied)
+    return copied
+
+
+def repaint_glb(path, source, recipe, finish_ids, *, bindings=None):
+    """Copy the original attribute/index bytes. Re-encode only changed finishes with the normal exporter."""
+    bindings = bindings or {}
+    if (not bindings.keys() <= set(finish_ids) or set(bindings.values()).intersection(source["palette"])
+            or len(set(bindings.values())) != len(bindings)):
+        raise ValueError("a local finish requires a distinct new ID for each bound source")
+    revised = {**source, "solids": rebind_solids(source["solids"], bindings)}
+    if {k: v for k, v in revised.items() if k != "palette"} != {k: v for k, v in recipe.items() if k != "palette"}:
+        raise ValueError("the source geometry or UV recipe changed")
+    doc, data, chunks = glb_file.read(path)
+    keys = bound_tiles(doc, source, finish_ids)
+    palette = validate_palette(recipe["palette"])
+    writer = _GLB()
+    if data is None or chunks or len(doc["buffers"]) != 1:
+        raise ValueError("expected a self-contained model")
+
+    def payload(index):
+        if type(index) is not int or not 0 <= index < len(doc["bufferViews"]):
+            raise ValueError("invalid source buffer view index")
+        view = doc["bufferViews"][index]
+        start, size = view["byteOffset"], view["byteLength"]
+        if view["buffer"] != 0 or start < 0 or size <= 0 or start + size > len(data):
+            raise ValueError("invalid source buffer view")
+        return memoryview(data)[start:start + size]
+
+    for i, (key, prim) in enumerate(zip(keys, doc["meshes"][0]["primitives"], strict=True)):
+        key = bindings.get(key, key)
+        old = doc["materials"][i]
+        tile = old["extras"]["studioTile"]
+        images = None
+        if tile["parameters"] == palette[key]:
+            pbr = old["pbrMetallicRoughness"]
+            slots = (pbr["baseColorTexture"], pbr["metallicRoughnessTexture"], old["normalTexture"])
+            images = tuple(payload(doc["images"][doc["textures"][s["index"]]["source"]]["bufferView"]) for s in slots)
+            if [sha256(image).hexdigest() for image in images] != tile["maps"]:
+                raise ValueError("the archived texture no longer matches its binding")
+        _finish(writer, key, palette[key], tile["size"], recipe["density"], source_maps=images)
+        if optics := finish_layers.optics(palette[key]):
+            writer.materials[i].setdefault("extensions", {}).update(optics)
+        for index in (*prim["attributes"].values(), prim["indices"]):
+            if index != len(writer.accessors):
+                raise ValueError("expected a dedicated accessor for each procedural channel")
+            acc = doc["accessors"][index]
+            view = acc["bufferView"]
+            target = doc["bufferViews"][view]["target"]
+            writer.accessors.append({**acc, "bufferView": writer.view(payload(view), target=target)})
+    if len(writer.accessors) != len(doc["accessors"]):
+        raise ValueError("unbound mesh channels")
+    doc.update(bufferViews=writer.views, materials=writer.materials, images=writer.images, textures=writer.textures,
+               accessors=writer.accessors)
+    return _write_maps(doc, writer)
+
+
+def _write_maps(doc, writer):
+    extensions = sorted({e for m in writer.materials for e in m.get("extensions", {})})
+    if extensions:
+        doc["extensionsUsed"] = extensions
+    else:
+        doc.pop("extensionsUsed", None)
+    doc["buffers"][0]["byteLength"] = len(writer.data)
+    return _dump_glb(glb_file.Document(doc, writer.data, True, []))
+
+
 def export_glb(
     shells: list[Shell],
     palette: dict[str, Any],
@@ -915,8 +1047,4 @@ def export_glb(
         )
     if layer:
         doc["samplers"].append({"wrapS": 33071, "wrapT": 33071, "minFilter": 9987, "magFilter": 9729})
-    extensions = sorted({e for m in writer.materials for e in m.get("extensions", {})})
-    if extensions:
-        doc["extensionsUsed"] = extensions
-    doc["buffers"][0]["byteLength"] = len(writer.data)
-    return _dump_glb(glb_file.Document(doc, writer.data, True, []))
+    return _write_maps(doc, writer)

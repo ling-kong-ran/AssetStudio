@@ -35,6 +35,11 @@ class Program:
     skills: str = ""
     # Optional isolated ACP stdio transport. Prompt capabilities are negotiated before sending any media.
     acp: tuple[str, ...] = ()
+    # Session switches supported by the adapter. An empty tuple accepts a
+    # provider-defined effort value. None means the adapter cannot select one.
+    efforts: tuple[str, ...] | None = None
+    # A read-only command returning tab-separated model IDs and display names.
+    model_list: tuple[str, ...] = ()
 
 
 OPENAI, ANTHROPIC, GOOGLE = {"OPENAI_API_KEY"}, {"ANTHROPIC_API_KEY"}, {"GEMINI_API_KEY", "GOOGLE_API_KEY"}
@@ -44,9 +49,10 @@ OTHERS = {"MOONSHOT_API_KEY", "ZHIPU_API_KEY"}
 # The only table of them. The order is the one in which `auto` looks for a program.
 PROGRAMS: dict[str, Program] = {
     "antigravity": Program("Antigravity CLI", ("agy", "antigravity"), frozenset(GOOGLE), websites=True, skills=".agents/skills",
+                           efforts=("none", "low", "medium", "high", "xhigh", "max"), model_list=("models",),
                            acp=("acp", "--sandbox", "--include-default-customizations=false", "--disable-telemetry")),
-    "claude": Program("Claude Code", ("claude",), frozenset(ANTHROPIC), websites=True),
-    "codex": Program("Codex CLI", ("codex",), frozenset(OPENAI), websites=True, skills=".agents/skills"),
+    "claude": Program("Claude Code", ("claude",), frozenset(ANTHROPIC), websites=True, efforts=("low", "medium", "high", "max")),
+    "codex": Program("Codex CLI", ("codex",), frozenset(OPENAI), websites=True, skills=".agents/skills", efforts=()),
     "gemini": Program("Gemini CLI", ("gemini",), frozenset(GOOGLE), skills=".gemini/skills"),
     # Its documentation does not say where the command line looks for skills.
     "cursor": Program("Cursor Agent", ("cursor-agent", "agent"),
@@ -236,6 +242,8 @@ def list_cli_capabilities(store: Store | None) -> dict[str, Any]:
             "id": name, "label": program.label, "binary": binary or program.binaries[0], "binaries": list(program.binaries),
             "installed": bool(path), "path": path, **_permission(name, settings),
             "mediaTransport": "ACP" if program.acp else "CLI",
+            "efforts": list(program.efforts) if program.efforts is not None else None,
+            "listsModels": bool(program.model_list),
             "negotiatedMedia": ["audio/wav", "video/mp4"] if program.acp else [],
         }
     command = settings["customCliCommand"]
@@ -355,11 +363,57 @@ def build_isolated_env(*, extra: dict[str, str] | None = None, cli_name: str) ->
     return {**env, **(extra or {})}
 
 
+def available_models(store: Store, cli: str) -> list[dict[str, str]]:
+    """Only an installed adapter may provide the invocation. Never start a prompt."""
+    import time
+    from tempfile import TemporaryDirectory
+    from ..const import const, took_too_long
+    from .commands import wrap_executable
+
+    spec = PROGRAMS.get(cli)
+    if not spec or not spec.model_list:
+        raise Problem(422, tr("节点模型参数无效"), code="INVALID_NODE_AGENT")
+    _, path = resolve_cli(store, cli)
+    limit = const("wait.program")
+    start = time.monotonic()
+    with TemporaryDirectory() as tmp:
+        rc, out, err, expired = run_program.run(wrap_executable(path, list(spec.model_list)), cwd=Path(tmp),
+                                                timeout=limit, env=build_isolated_env(cli_name=cli))
+    elapsed = time.monotonic() - start
+    if expired:
+        raise Problem(504, took_too_long("wait.program", limit), code="CLI_MODELS_TIMEOUT")
+    if rc:
+        raise Problem(502, run_program.text(err).strip() or tr("agent 提前退出（退出码 {rc}）", rc=rc),
+                      code="CLI_MODELS_UNAVAILABLE")
+    choices = {}
+    for row in run_program.text(out).splitlines():
+        key, sep, label = row.strip().partition("\t")
+        if sep and key and label:
+            choices[key] = label
+    if not choices:
+        raise Problem(502, tr("接口连通（{latency_ms} ms），但未返回标准模型列表，请手动填写模型名", latency_ms=round(elapsed * 1000)),
+                      code="CLI_MODELS_EMPTY")
+    return [{"id": key, "label": label} for key, label in choices.items()]
+
+
 def default_model(cli_name: str) -> str | None:
     """The model of a question without tools when its caller names none. None: the program takes its own."""
     if cli_name == "antigravity":
-        return (os.getenv("ASSET_STUDIO_AGY_MODEL") or "").strip() or "gemini-4-neon-high"
+        return (os.getenv("ASSET_STUDIO_AGY_MODEL") or "").strip() or None
     return None
+
+
+def node_options(cli: str, values: dict[str, Any]) -> dict[str, str]:
+    """Check explicit session arguments, including arguments persisted by another app version."""
+    spec = PROGRAMS.get(cli) if isinstance(cli, str) else None
+    if not spec or spec.efforts is None:
+        raise Problem(422, tr("此 CLI 不支持节点模型参数"), code="INVALID_NODE_AGENT")
+    if (not isinstance(values, dict) or not values or set(values) - {"model", "effort"}
+            or any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/+@-]*", v) for v in values.values())):
+        raise Problem(422, tr("节点模型参数无效"), code="INVALID_NODE_AGENT")
+    if "effort" in values and spec.efforts and values["effort"] not in spec.efforts:
+        raise Problem(422, tr("思考等级可选 {levels}", levels=", ".join(spec.efforts)), code="INVALID_NODE_AGENT")
+    return dict(values)
 
 
 def codex_model() -> str | None:

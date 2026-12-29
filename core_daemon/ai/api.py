@@ -111,6 +111,10 @@ def create_router(store: Store) -> APIRouter:
     def able() -> dict[str, Any]:
         return {"ok": True, **capabilities(store)}
 
+    @routes.get("/production/agent-model/models")
+    def cli_models(cli: str) -> dict[str, Any]:
+        return {"ok": True, "models": programs.available_models(store, cli)}
+
     @routes.put("/production/agent-model/settings")
     def configure_programs(body: ProgramsBody) -> dict[str, Any]:
         return {"ok": True, **programs.save_cli_settings(

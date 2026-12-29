@@ -222,7 +222,7 @@ def _paint(state, strokes, folder):
 
 
 def _correct(state, form, ctx):
-    from . import plan, sheets
+    from . import plan, sheets, view_placement
     from .assemble import _placement_pivot
 
     if not isinstance(form, dict) or set(form) - {"placement", "joint", "strokes"}:
@@ -259,7 +259,7 @@ def _correct(state, form, ctx):
         elif item is comp["placements"][0] and (comp.get("joint") or {}).get("origin") is not None:
             updated["joint"] = {**comp["joint"], "origin": _placement_pivot(comp, new)}
         parts[cid] = updated
-        plan.check_parts(list(parts.values()), state["targetLength"])
+        plan.check_fit({k: state["components"][k] for k in parts}, parts, state["targetLength"])
         constraints.validate_parents(parts)
     elif "joint" in form:
         raise ValueError("placement.id")
@@ -268,13 +268,17 @@ def _correct(state, form, ctx):
     # Keep only valid siblings. An interrupted first build may not have produced all of them yet.
     retained = state.get("built") or {}
     pending = [k for k in state["order"] if k in drop or not retained.get(k)]
-    update.update(components={k: {**parts[k], "cropPath": None} if k in drawings else parts[k] for k in drop},
+    changed = {k: v for k, v in parts.items() if k in drop or v != state["components"][k]}
+    kept = {k: v for k, v in changed.items() if k not in drop and k in retained}
+    links = view_placement.record(state, kept)
+    update.update(components={k: {**v, "cropPath": None} if k in drawings else v for k, v in changed.items()},
                   built=drop, sheets=drawings, projectionSeeds={} if strokes else sheets.projection_seeds(state, drawings),
                   rebuild=pending if retained else [], buildFrom="shape", buildFromByPart={}, buildFeedback={},
                   inspectionVersions=[], assembly={}, interfaces={}, renders={}, verdict={},
                   manifestPath=None, redraw=list(drawings), layoutPrior=None, bestAssembly={},
                   workQueue={}, viewBatch=[], viewRetries={},
-                  history=[{"node": "blockout", "decision": "correct", "invalidated": list(drop)}])
+                  history=[{"node": "blockout", "decision": "correct", "invalidated": list(drop),
+                            **({"reusedPlacements": list(kept)} if kept else {}), **links}])
     return update
 
 

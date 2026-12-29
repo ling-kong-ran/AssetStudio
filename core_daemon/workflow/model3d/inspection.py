@@ -218,6 +218,38 @@ def preview(ctx, state, assembly, folder, scene):
         return _unavailable(ctx, "render", exc)
 
 
+def static_layout(path):
+    """Fingerprint the actual static assembly independently of buffers, PBR slots and vertex paint."""
+    from ...motion_edit import _load_glb, _read_accessor
+
+    source = _load_glb(path)
+    doc = source.gltf
+    if doc.get("skins") or doc.get("animations") or doc.get("extensions"):
+        raise ValueError("expected a static procedural assembly")
+    digest = hashlib.sha256()
+
+    def describe(value):
+        digest.update(json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")).encode())
+
+    describe({k: doc[k] for k in ("nodes", "scene", "scenes")})
+    for mesh in doc["meshes"]:
+        describe(len(mesh["primitives"]))
+        for primitive in mesh["primitives"]:
+            if primitive.get("targets") or primitive.get("extensions"):
+                raise ValueError("expected static, uncompressed geometry")
+            attributes = primitive["attributes"]
+            if not {"POSITION", "NORMAL", "TEXCOORD_0"} <= attributes.keys():
+                raise ValueError("missing static geometry attributes")
+            describe(primitive.get("mode", 4))
+            for channel, index in sorted({**attributes, "indices": primitive["indices"]}.items()):
+                if channel == "COLOR_0":
+                    continue
+                data = np.ascontiguousarray(_read_accessor(source, index))
+                describe([channel, str(data.dtype), data.shape])
+                digest.update(memoryview(data).cast("B"))
+    return digest.hexdigest()
+
+
 def version(state, verdict, built):
     shot = state["assembly"].get("inspection")
     if not shot:
@@ -262,7 +294,10 @@ def finish_recipe(cid, part):
 
     recipe = read_recipe(cid, part, with_model=True)
     try:
-        used = {finish for shell in module_lods.detail_shells(recipe) for finish in shell.finishes}
+        if part.get("backend") == "procedural" and part.get("finishIds"):
+            used = set(solid_surfaces.bound_tiles(_load_glb(Path(part["glbPath"])).gltf, recipe, part["finishIds"]))
+        else:
+            used = {finish for shell in module_lods.detail_shells(recipe) for finish in shell.finishes}
         if recipe.get("purpose") != "highpoly" or not used or not isinstance(recipe.get("palette"), dict) or not used.issubset(recipe["palette"]):
             raise ValueError("material bindings")
     except (KeyError, IndexError, TypeError, ValueError, OSError) as exc:
@@ -278,6 +313,25 @@ def bound_finishes(state):
     built = state.get("built") or {}
     return {cid: finish_recipe(cid, part)[1] for cid in _active(state)
             if (part := built.get(cid)) and (part.get("backend") == "procedural" or part.get("constructionPath"))}
+
+
+def local_finishes(state, owners, chosen, changes):
+    """Split an explicit subset of a finish's owners. Whole-group edits retain their original ID."""
+    bindings, paint = {}, {}
+    palette = state["modulePlan"]["palette"]
+    for old, entry in changes.items():
+        key = old
+        if any(old in used for cid, used in owners.items() if cid not in chosen):
+            seed = json.dumps([old, sorted(chosen), entry, int(state.get("reviewRound") or 0) + 1],
+                              sort_keys=True, allow_nan=False, ensure_ascii=False)
+            key = "local_" + hashlib.sha256(seed.encode()).hexdigest()[:32]
+            if key in palette or key in paint:
+                raise Problem(422, tr("任务参数无效"))
+            for cid in chosen:
+                if old in owners[cid]:
+                    bindings.setdefault(cid, {})[old] = key
+        paint[key] = entry
+    return bindings, paint
 
 
 def proposed_finishes(state):

@@ -30,25 +30,37 @@ def plan(rt):  # noqa: F811
     def build(state):
         key = state["key"]
         seen[key] += 1
-        assert set(state["supplied"]) == set(needs[key])
+        expected = ["panel"] if key == "fix" else needs[key]
+        assert set(state["supplied"]) == set(expected)
         if key in hooks:
             hooks[key]()
         return {"made": {"version": seen[key], "inputs": {k: row["version"] for k, row in state["supplied"].items()}}}
 
     def dispatch(state):
         done = {}
+        declined = {}
 
         def start(key):
-            supplied = {k: done[k] for k in needs[key]}
+            if key == "unused":
+                return None
+            supplied = {"panel": declined["panel"]} if key == "fix" else {k: done[k] for k in needs[key]}
             return {"graph": "part", "key": key, "required": True, "input": {"key": key, "supplied": supplied}}
 
         def take(row):
+            if row["key"] == "panel" and hooks.get("requestFix"):
+                declined["panel"] = row["output"]
+                return "reject" if hooks.get("settle") else "repair"
             if row["key"] in hooks.get("rejected", ()):
                 return "reject"
             done[row["key"]] = row["output"]
             return True
 
-        gates.wait_plan(needs, done, start, take, whole=True)
+        gates.wait_plan(needs, done, start, take, whole=True,
+                        repairs={"panel": "fix"} if hooks.get("canFix") else None,
+                        settled={"fix": ["panel"], "unused": ["panel"]} if hooks.get("settle") else None)
+        if declined:
+            assert set(done) == {"long", "fix"}
+            return {"done": done}
         assert done.keys() == needs.keys() - dependencies.affected(needs, hooks.get("rejected", set()))
         return {"done": done}
 
@@ -67,6 +79,20 @@ def plan(rt):  # noqa: F811
         yield lambda: rt.start(workflow, {})["run_id"], seen, hooks
     finally:
         registry.unregister(workflow)
+
+
+def test_conditional_repair_does_not_release_dependants_or_wait_for_unrelated_workers(plan, rt):  # noqa: F811
+    start, seen, hooks = plan
+    hold, repairing = threading.Event(), threading.Event()
+    hooks.update(long=lambda: hold.wait(30), fix=repairing.set, requestFix=True, settle=True)
+    root = start()
+    try:
+        assert repairing.wait(15), seen
+        assert not seen["unused"] and not seen["paint"]
+    finally:
+        hold.set()
+    wait_for(lambda: rt.records.run(root)["status"] == "completed")
+    assert seen == {"panel": 1, "fix": 1, "long": 1}
 
 
 def test_work_plan_shows_unstarted_dependants_without_leaking_inputs(plan, rt):  # noqa: F811
@@ -101,6 +127,28 @@ def test_release_requires_a_full_set_and_does_not_repeat_supersets():
     assert dependencies.releases(needs, {"root", "a"}, ["b", "slow"]) == [["b"]]
     assert dependencies.releases(needs, {"root", "a", "b"}, ["slow", "c"]) == [["slow"]]
     assert dependencies.releases(needs, {"root", "a", "b", "c"}, ["slow"]) == []
+
+
+def test_early_repair_uses_the_rejected_input_and_never_releases_consumers(plan, rt):  # noqa: F811
+    start, seen, hooks = plan
+    repaired, release = threading.Event(), threading.Event()
+    hooks.update(canFix=True, requestFix=True, fix=repaired.set, long=lambda: release.wait(30))
+    run_id = start()
+    try:
+        assert repaired.wait(15)
+        assert not release.is_set()
+    finally:
+        release.set()
+    result = finish(rt, run_id)
+    assert result["status"] == "completed", result.get("error")
+    assert result["output"]["digest"]["done"]["fix"]["inputs"] == {"panel": 1}
+    assert seen == {"panel": 1, "long": 1, "fix": 1}
+    panel, = (row for row in rt.records.children(run_id) if row["child_key"] == "panel")
+    hooks["requestFix"] = False
+    rt.rollback(panel["run_id"], node_id="build")
+    result = finish(rt, run_id)
+    assert result["status"] == "completed", result.get("error")
+    assert seen == {"panel": 2, "long": 1, "fix": 1, "paint": 1, "seal": 1, "print": 1}
 
 
 def test_returned_but_rejected_check_blocks_only_its_own_chain(plan, rt):  # noqa: F811

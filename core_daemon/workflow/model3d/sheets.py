@@ -19,7 +19,7 @@ from .. import gates, inputs, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
 from . import sheet_camera
 from .plan import BACKEND_IDS, _drawing_inputs, _file_sha, builder_meta, expected_builder, reference_ref, representative, size_text
-from .state import DRAWING_CHOICE, concept_context, drawing_method, modelling_brief
+from .state import CONCEPT_INPUTS, DRAWING_CHOICE, concept_context, drawing_method, modelling_brief
 
 CROP_MARGIN = 0.12
 CROP_MIN_SIDE = 768
@@ -289,7 +289,9 @@ def draw(state: State) -> dict[str, Any]:
     if feedback:
         description += f". Fix from the last drawing: {feedback}"
     source = crop or concept
-    views = component_sheets._load_source(source, "concept")
+    # Matching the whole concept is expected only when the plan explicitly assigns its entirety.
+    # The byte check, independent cameras, part isolation and full blueprint review still apply.
+    views = {} if state.get("wholeAsset") else component_sheets._load_source(source, "concept")
     if before := state.get("before"):
         _verify_file(before, comp["id"])
     method = _method(comp, previous)
@@ -297,6 +299,8 @@ def draw(state: State) -> dict[str, Any]:
     requested = sheet_camera.extra_angles(response.get("extraViews", []))
     existing = (*previous.get("extraViews", {}), *previous.get("awaitingViews", []))
     keep = previous.get("keepPanels") is True
+    if keep:
+        requested = tuple(key for key in requested if key not in previous.get("extraViews", {}))
     # An older checkpoint may already have passed the rework decision and then failed at the picture request.
     # Only an explicit retry of that draw can revisit the method without waiting for another blueprint.
     retry_draw = method == "picture" and gates.retrying()
@@ -340,10 +344,17 @@ def draw(state: State) -> dict[str, Any]:
                 elif original:
                     raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=comp["id"]),
                                   code="WORKFLOW_SHEET_UNVERIFIED")
+            proposal = None
+            if (seed and draft and not original and not keep and not gates.retrying()
+                    and previous.get("applyShapePatch") and response.get("accept") is False
+                    and response.get("drawingMethod") == "projection"
+                    and response.get("shapeSourceSha256") == previous["draftSource"]["sha256"]
+                    and seed["size"] == size):
+                proposal = response["shapePatch"]
             data = drawing_draft.draw(ctx, files, given, size, (state.get("design") or {}).get("palette"),
                                       folder / "sheet.png", inspect,
                                       requested if keep else tuple(dict.fromkeys([*existing, *requested])),
-                                      owner=owner, only_extra=keep, seed=seed, resize=bool(original))
+                                      owner=owner, only_extra=keep, seed=seed, resize=bool(original), proposal=proposal)
             if original:
                 _verify_file(original, comp["id"])
             if owner != _owner(state):
@@ -387,6 +398,8 @@ def draw(state: State) -> dict[str, Any]:
 
     refs = [concept, *([crop] if crop else [])]
     prompt = _sheet_prompt(comp, description, concept, bool(crop)) + brief + _registration(comp) + _design(state) + _whole(state, refs)
+    if state.get("wholeAsset"):
+        prompt += " The assigned unit is the entire subject of this design."
     if before:
         refs.append(Path(before["path"]))
         prompt += f" Reference {len(refs)} is the same component before editing. Draw the requested changes."
@@ -567,8 +580,22 @@ def _revise(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
     mine = (decision.get("itemDecisions") or {}).get(cid) or {}
     if decision.get("action") in ("revise", "replan") or mine.get("accept") is False:
         sheet["feedback"] = gates.wishes(decision, [cid])[cid] or tr("请重画这件的四视图")
+        sheet.pop("applyShapePatch", None)
+        if (decision.get("sourceChannel") == "autopilot" and not mine
+                and (sheet.get("verdict") or {}).get("shapePatch") and not gates.retrying()
+                and sheet["feedback"] == judge_blueprint(state).get("note")):
+            sheet["applyShapePatch"] = True
         sheet["redrawViews"] = sheet_camera.corrections(sheet) if decision.get("sourceChannel") == "autopilot" else []
-        if decision.get("sourceChannel") == "autopilot" and (sheet.get("verdict") or {}).get("keepPanels"):
+        verdict = sheet.get("verdict") or {}
+        missing = set(verdict.get("extraViews", [])) - set(sheet.get("extraViews", {}))
+        # The designer explicitly selected the missing cameras. No need to recreate a verified
+        # board for a visibility question. A change of geometry always invalidates its views.
+        supplement = (missing and "keepPanels" not in verdict and "shapePatch" not in verdict
+                      and not mine and not gates.retrying() and sheet_camera.can_keep(verdict)
+                      and (sheet.get("check") or {}).get("ok") is True
+                      and all(row.get("status") == "yes" for row in verdict.get("cameras", {}).values())
+                      and all(n == 1 for n in verdict.get("copies", {}).values()))
+        if decision.get("sourceChannel") == "autopilot" and (verdict.get("keepPanels") or supplement):
             sheet["keepPanels"] = True
         if decision.get("sourceChannel") == "autopilot" and gates.retrying() and "drawingMethod" not in (sheet.get("verdict") or {}):
             sheet["chooseMethod"] = True
@@ -711,22 +738,27 @@ def verdict_of(answer: dict[str, Any]) -> dict[str, Any]:
 
 
 def blueprint(state: State) -> dict[str, Any]:
-    from . import part_views
+    from . import module_build, part_views
 
     ctx: Any = gates.context()
     sheet = dict(state.get("sheet") or {})
     comp = state["component"]
     details = _details(comp)
-    _verify_file(sheet, comp["id"])
+    recipe = _verify_file(sheet, comp["id"])
     _ensure(state, review=False)
     guide = ctx.new_dir() / "cameras.png"
     sheet_camera.frame(size_of(comp), guide)
-    files = {"sheet.png": Path(sheet["path"]), "cameras.png": guide}
+    aligned = guide.parent / "aligned.png"
+    part_views.aligned_reference(Path(sheet["path"]), aligned)
+    files = {"sheet.png": Path(sheet["path"]), "cameras.png": guide, "aligned.png": aligned}
     if state.get("conceptPath"):
         files["concept.png"] = Path(state["conceptPath"])
     if sheet.get("cropPath"):
         files["crop.png"] = Path(sheet["cropPath"])
-    given = ("\ncameras.png projects the declared local bounds to scale with the actual review cameras. "
+    given = ("\naligned.png uses the final comparison's independent foreground crop, uniform scale and centering per view. "
+             "No rotation, reflection or change of aspect ratio is applied. Pixel margins and magnification are independent. "
+             "sheet.png retains the original evidence including any markings lost in foreground extraction. "
+             "cameras.png projects the declared local bounds to scale with the actual review cameras. "
              "The box is a coordinate frame. It does not represent the shape of the component.\n")
     given += DRAWING_CHOICE + " " + sheet_camera.REDRAW_HELP + _design(state) + modelling_brief(state)
     given += inputs.add_to_question(ctx.store, state.get("pictures"), files)
@@ -752,16 +784,38 @@ def blueprint(state: State) -> dict[str, Any]:
         given += "\nassembly.png is the person's four-view sheet of the whole asset."
     measurements = {k: v for k, v in sheet["check"].items()
                     if k in ("projection", "similarViews", "aspectErrorPct", "geometryCeiling", "worstView")}
+    source = None
+    if recipe and recipe["intent"] == _owner(state)["intent"]:
+        source = module_build.attach_geometry(files, guide.parent, recipe, sheet["draftSource"]["sha256"])
+        given += (
+            "\nFor a rejected projection you can include shapePatch with drawingMethod=\"projection\". "
+            "geometry.json contains the indexed operations in previous and the patch format in fields. "
+            "A patch replaces the geometry of the next drawing, so it cannot be combined with keepPanels. "
+            "The new projections receive a separate review. Omitting shapePatch leaves the correction to design. "
+            "Source operations do not count as visual evidence.\n"
+        )
+    inspect = check_blueprint(details, extra)
+
+    def check(raw):
+        result = verdict_of(inspect(raw))
+        if "shapePatch" in raw and raw["shapePatch"] != {}:
+            if (not source or result["accept"] or result.get("drawingMethod") != "projection"
+                    or result.get("keepPanels")):
+                raise ValueError("shapePatch requires a rejected editable projection without keepPanels.")
+            module_build._changes(source["solids"], raw["shapePatch"])
+            result.update(shapePatch=raw["shapePatch"], shapeSourceSha256=source["sha256"])
+        return result
+
     answer = ai.ask(
         ctx,
         BLUEPRINT_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
                                 iso=component_sheets.oblique_camera(), measurement=json.dumps(measurements, ensure_ascii=False),
                                 details=json.dumps([{"id": i, "requirement": d} for i, d in enumerate(details, 1)], ensure_ascii=False))
         + _registration(comp) + given,
-        check_blueprint(details, extra), files=files, review=True, agent=True,
+        check, files=files, review=True, agent=True,
     ).value
     _verify_file(sheet, comp["id"])
-    return {"sheet": {**sheet, "verdict": verdict_of(answer),
+    return {"sheet": {**sheet, "verdict": answer,
                       **({"oppositeViews": opposites} if opposites else {})}}
 
 
@@ -889,6 +943,7 @@ def _source(state: State) -> str:
 
 def pending_sheets(state: State, *, source: str | None = None) -> list[str]:
     """One drawing per distinct component, independent of the build strategy or supervision."""
+    from . import view_placement
     if source is None:
         source = _source(state)
     pending = []
@@ -896,18 +951,21 @@ def pending_sheets(state: State, *, source: str | None = None) -> list[str]:
         if state.get("inputKind") == "edit" and cid not in (state.get("editBaselines") or {}):
             continue
         item = (state.get("sheets") or {}).get(cid)
-        if not accepted(item, state["components"][cid], source):
+        if not item or not view_placement.accepted(state, item, state["components"][cid], source):
             pending.append(cid)
         else:
             _verify_file(item, cid)
     return pending
 
 
+def _whole_asset(state: State) -> bool:
+    ids = state.get("order") or []
+    return len(ids) == 1 and len(state["components"][ids[0]].get("placements") or []) == 1
+
+
 def _given(state: State) -> bool:
     """A whole-model sheet identifies one part only when the plan has just that single instance."""
-    ids = state.get("order") or []
-    return bool(state.get("inputKind") == "sheet" and state.get("sheetPath") and len(ids) == 1
-                and len(state["components"][ids[0]].get("placements") or []) == 1)
+    return bool(state.get("inputKind") == "sheet" and state.get("sheetPath") and _whole_asset(state))
 
 
 def sheet_children(state: State) -> list[ChildSpec]:
@@ -927,6 +985,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
             given = {"path": state["sheetPath"], "given": True, "componentId": cid,
                      "sha256": _file_sha(Path(state["sheetPath"])), "binding": binding(comp, source)}
         data = {"component": comp, "conceptPath": state.get("conceptPath"), "pictures": state.get("pictures") or [],
+                **({"wholeAsset": True} if _whole_asset(state) and state.get("inputKind") in CONCEPT_INPUTS else {}),
                 **{k: state[k] for k in ("conceptSource", "measurement") if state.get(k)},
                 **({"sheetPath": state["sheetPath"]} if state.get("sheetPath") else {}),
                 "prompt": state.get("prompt") or "", "sheet": given, "round": 0}
@@ -950,6 +1009,17 @@ def sheet_children(state: State) -> list[ChildSpec]:
     return children
 
 
+def received(state, cid, output, source, *, allow_recheck=False):
+    item = output.get("sheet") or {}
+    comp = state["components"][cid]
+    review = not accepted(item, comp, source)
+    if review and (not allow_recheck or ((state.get("sheets") or {}).get(cid) or {}).get("sha256") == item.get("sha256")
+                   or not _review_existing(item, comp, source)):
+        raise Problem(422, tr("部件 {id} 的四视图未完成复核，请重做四视图", id=cid), code="WORKFLOW_SHEET_UNVERIFIED")
+    _verify_file(item, cid)
+    return item, {k: output[k] for k in ("cropPath", "backend", "backendChoice") if output.get(k)}, review
+
+
 def wait_sheets(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     specs = sheet_children(state)
@@ -963,6 +1033,17 @@ def wait_sheets(state: State) -> dict[str, Any]:
                           code="IMAGE_GEN_NOT_CONFIGURED")
         for data in missing:
             data["missingChannel"] = True
+    # When an assembled silhouette is needed to decide dimensions, the plan is not yet stable.
+    # A pending interrupt also has to keep its original child identities.
+    if (state.get("pipelineDrawings") and not gates.answering() and not any((state.get("built") or {}).values())
+            and not (state.get("blockout") or {}).get("pendingOutline")
+            and state.get("inputKind") in CONCEPT_INPUTS and state.get("modulePlan")
+            and not state.get("context") and not state.get("workQueue") and not state.get("rebuild")
+            and not state.get("repaint") and not any(job["input"]["sheet"] for job in specs)):
+        from .. import policy, registry
+
+        if not policy.stops_at(ctx.policy(), registry.get(ctx.workflow_id), "contract"):
+            return {"drawingJobs": specs, "redraw": []}
     sheets: dict[str, Any] = {}
     comps: dict[str, Any] = {}
     recheck = []
@@ -972,14 +1053,11 @@ def wait_sheets(state: State) -> dict[str, Any]:
         raise Problem(422, tr("收到的四视图与待建零件不一致，请重做四视图"), code="WORKFLOW_SHEET_UNVERIFIED")
     for result in results:
         cid, output = result["key"], result.get("output") or {}
-        item = output.get("sheet") or {}
-        if not accepted(item, state["components"][cid], source):
-            if ((state.get("sheets") or {}).get(cid) or {}).get("sha256") == item.get("sha256") or not _review_existing(item, state["components"][cid], source):
-                raise Problem(422, tr("部件 {id} 的四视图未完成复核，请重做四视图", id=cid), code="WORKFLOW_SHEET_UNVERIFIED")
+        item, edits, review = received(state, cid, output, source, allow_recheck=True)
+        if review:
             recheck.append(cid)
-        _verify_file(item, cid)
         sheets[cid] = item
-        comps[cid] = {k: output[k] for k in ("cropPath", "backend", "backendChoice") if output.get(k)}
+        comps[cid] = edits
     return {"sheets": sheets, "components": comps, "redraw": recheck, "projectionSeeds": {}}
 
 

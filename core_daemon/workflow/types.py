@@ -337,6 +337,8 @@ class WorkflowDefinition:
     # Unused child branches once the main run has selected a route. This
     # only affects progress, never scheduling or recorded child executions.
     inactive_graphs: Callable[[State], frozenset[str]] | None = None
+    # A choice made in this branch may give a stage a more informative caption.
+    stage_labels: Callable[[State], Mapping[str, str]] | None = None
     # The limit in const.json of how often a run without a person goes back to a step because a check did not pass.
     rework: str = "again.rework"
     # One line that says what it does.

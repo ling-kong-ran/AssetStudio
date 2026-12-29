@@ -265,7 +265,8 @@ def test_a_person_sees_the_finishes_the_review_would_change_and_can_take_them(tm
         pytest.fail("Applying explicit material values must not ask an agent to redesign the part")
 
     monkeypatch.setattr(ai, "ask", no_design)
-    with run_context(store) as ctx:
+    with run_context(store) as ctx, monkeypatch.context() as fast:
+        fast.setattr(module_build, "compile_member", no_design)
         ctx.node_id = "repaint"
         changed.update(module_build.module_shape(changed))
         changed.update(module_build.module_maps(changed))
@@ -274,6 +275,8 @@ def test_a_person_sees_the_finishes_the_review_would_change_and_can_take_them(tm
         revised, bound = inspection.finish_recipe(cid, after)
         assert "skin" in bound and revised["palette"]["skin"] == patch["skin"]
         assert revised["constructionVersion"] == 12 and revised["solids"] == recipes[cid]["solids"]
+        assert after["geometrySourceSha256"] == state["built"][cid]["sha256"]
+        assert Path(after["glbPath"]).read_bytes() == module_build.compile_member(revised, "maps")[0]
         assert mesh_digest(module_lods.detail_shells(revised)) == mesh_digest(module_lods.detail_shells(recipes[cid]))
         assert after["sha256"] != state["built"][cid]["sha256"]
     # A distinct request must not be turned into an unconditional repaint.
@@ -295,6 +298,241 @@ def test_a_person_sees_the_finishes_the_review_would_change_and_can_take_them(tm
     shown = assemble.review_highpoly(state)
     assert not shown["data"]["finishes"] and "部件 c" in " ".join(shown["data"]["notes"])
     assert "revise" in [option["action"] for option in shown["options"]]
+
+
+def test_local_finish_fork_rebinds_only_declared_surfaces_and_keeps_the_shared_source(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import module_build, part_views
+
+    state = _plan()
+    for cid, comp in state["components"].items():
+        comp.update(label=cid, assembly="group", material="side", details=[])
+    palette = solid_surfaces.validate_palette({"side": ["445566", .55, .2], "end": ["112233", .3, .1]})
+    state.update(modulePlan={"titles": {"group": "Group"}, "palette": palette, "capacity": 1},
+                 assetType="rigid_assembly", finishLocks={"end": palette["end"]}, verdict={"issues": []})
+    store = FakeStore(tmp_path)
+    drafts = {"members": {cid: {"component": comp} for cid, comp in state["components"].items()}, "round": 1}
+    recipes = {cid: {"constructionVersion": 12, "purpose": "highpoly", "size": [1, 1, 1], "density": 1024,
+                     "tileSize": 128, "palette": palette, "solids": [["box", "side", 0, 0, 0, 100, 100, 100,
+                                                                   {"cap": "end" if cid != "b" else "side"}]]}
+               for cid in state["order"]}
+    with run_context(store):
+        state["built"] = module_build._compile_stage(drafts, "maps", recipes)["drafts"]
+    fields = part_views._finish_fields(state, {"a"})
+    rejected = {"a": {"viewReview": {"faults": [{"view": "left", "fix": "mat", "what": "adjust roughness"}]}}}
+    def change(**extra):
+        return part_views._change_finishes(state, rejected, {"a"}, fields,
+                                           {"action": "approve", "sourceChannel": "in_app",
+                                            "formValues": {"end.roughness": .7, **extra}})
+    with pytest.raises(Problem):
+        change(finishScope="other")
+    with pytest.raises(Problem):
+        change(**{"side.color": "#cccccc"})
+    assert change(finishScope="shared")["rebuild"] == ["a", "c"]
+    update = change(finishScope="local")
+    assert update["rebuild"] == ["a"]
+    assert update["finishLocks"]["end"] == palette["end"]
+    key = update["finishBindings"]["a"]["end"]
+    assert update["repaint"][key][1] == .7
+    work = {**state, **update, "built": state["built"]}
+    built = {}
+    with run_context(store) as ctx, monkeypatch.context() as mp:
+        ctx.node_id = "repaint"
+        mp.setattr(module_build, "compile_member", lambda *args: pytest.fail("recompiled geometry"))
+        assert plan._sync_sibling_palettes(work, built, work["modulePlan"]["palette"], {key}) == {"a"}
+    assert built["a"]["geometrySourceSha256"] == state["built"]["a"]["sha256"]
+    revised, used = inspection.finish_recipe("a", built["a"])
+    assert used == {key, "side"} and revised["solids"][0][-1]["cap"] == key
+    assert recipes["a"]["solids"][0][-1]["cap"] == "end"
+    assert set(inspection.finish_recipe("c", state["built"]["c"])[1]) == {"end", "side"}
+    assert Path(built["a"]["glbPath"]).read_bytes() == module_build.compile_member(revised, "maps")[0]
+    assert inspection.static_layout(Path(built["a"]["glbPath"])) == inspection.static_layout(
+        Path(state["built"]["a"]["glbPath"]))
+    moved = {**recipes["a"], "size": [1, 2, 1]}
+    target = tmp_path / "moved.glb"
+    target.write_bytes(module_build.compile_member(moved, "maps")[0])
+    assert inspection.static_layout(target) != inspection.static_layout(Path(built["a"]["glbPath"]))
+    bad = {**revised, "density": 512}
+    with pytest.raises(ValueError, match="UV recipe"):
+        solid_surfaces.repaint_glb(Path(built["a"]["glbPath"]), revised, bad, list(used))
+
+
+def test_procedural_bindings_ignore_display_names_and_reject_ambiguous_archives():
+    from copy import deepcopy
+
+    palette = solid_surfaces.validate_palette({"x": ["aabbcc", .3, .1], "y": ["aabbcc", .3, .1]})
+    recipe = {"purpose": "highpoly", "density": 1024, "tileSize": 128, "palette": palette}
+    slots = [{"name": "y", "extras": {"studioTile": {"finishId": key, "parameters": palette[key],
+                                                    "size": 128, "metres": .125}}} for key in ("x", "y")]
+    doc = {"meshes": [{"primitives": [{"material": 0}, {"material": 1}]}], "materials": slots}
+    assert solid_surfaces.bound_tiles(doc, recipe, ["y", "x"]) == ["x", "y"]
+    legacy = deepcopy(doc)
+    del legacy["materials"][0]["extras"]["studioTile"]["finishId"]
+    with pytest.raises(ValueError, match="incomplete"):
+        solid_surfaces.bound_tiles(legacy, recipe, ["x", "y"])
+    del legacy["materials"][1]["extras"]["studioTile"]["finishId"]
+    with pytest.raises(ValueError, match="ambiguous"):
+        solid_surfaces.bound_tiles(legacy, recipe, ["x", "y"])
+    palette["y"][1] = .6
+    legacy["materials"][1]["extras"]["studioTile"]["parameters"] = palette["y"]
+    assert solid_surfaces.bound_tiles(legacy, recipe, ["y", "x"]) == ["x", "y"]
+
+
+def test_finish_fork_does_not_infer_slots_from_equal_strings():
+    row = ["box", "x", 0, 1, 0, 2, 2, 1, {"axis": "x", "rim": "x", "cap": "z", "facets": ["x", None],
+           "bands": ["x", "z"], "inset": [[1, 2, 3, "x"]], "difference": [["cylinder", "x", 1, 2, 3, 4, 5, 6]]}]
+    changed, = solid_surfaces.rebind_solids([row], {"x": "coat"})
+    assert changed[1] == "coat" and row[1] == "x"
+    assert changed[-1] == {"axis": "x", "rim": "coat", "cap": "z", "facets": ["coat", None],
+                           "bands": ["coat", "z"], "inset": [[1, 2, 3, "coat"]],
+                           "difference": [["cylinder", "coat", 1, 2, 3, 4, 5, 6]]}
+
+
+def test_finish_comparison_validates_both_renders_and_both_models(tmp_path):
+    from core_daemon.workflow.model3d import assembly_review
+
+    def write(name):
+        path = tmp_path / name
+        path.write_bytes(name.encode())
+        return path
+
+    before, model, old, current = map(write, ("before.glb", "current.glb", "before.png", "current.png"))
+    pair = {"source": {"path": str(before), "sha256": file_digest(before)}, "modelSha256": file_digest(model),
+            "image": str(old), "imageSha256": file_digest(old), "viewerSha256": file_digest(current)}
+    state = {"renders": {"viewerPbr": str(current)}, "assembly": {"glbPath": str(model), "finishComparison": pair}}
+    assert assembly_review.baseline(state, {}) == old
+    for path in (before, model, old, current):
+        data = path.read_bytes()
+        path.write_bytes(b"changed")
+        with pytest.raises(Problem):
+            assembly_review.baseline(state, {})
+        path.write_bytes(data)
+
+
+def test_palette_only_design_answer_uses_verified_finished_surface_slots(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import module_build, module_lods
+
+    comp = _plan()["components"]["a"]
+    palette = solid_surfaces.validate_palette({"side": ["445566", .55, .2], "spare": ["335577", .2, .2]})
+    recipe = {"constructionVersion": 12, "purpose": "highpoly", "size": [1, 1, 1], "density": 1024,
+              "tileSize": 128, "palette": palette, "solids": [["box", "side", 0, 0, 0, 100, 100, 100]]}
+    with run_context(FakeStore(tmp_path)):
+        draft = module_build._compile_stage({"members": {"a": {"component": comp}}, "round": 1},
+                                            "maps", {"a": recipe})["drafts"]["a"]
+    draft["checks"] = {"ok": True}
+    row = {"component": comp, "previous": draft, "start": "mat", "assemblyRevision": 1}
+    state = {"members": {"a": row}, "design": {"palette": palette}}
+    monkeypatch.setattr(module_lods, "detail_shells", lambda *a: pytest.fail("recompiled geometry"))
+    def apply(key):
+        return module_build._validate_answer({"palettePatch": {key: {"roughness": .63}}},
+                                              state, ["a"], {"a": recipe["solids"]})
+    assert apply("side")["a"] == {**recipe, "palette": {**palette, "side": ["445566", .63, *palette["side"][2:]]}}
+    with pytest.raises(ValueError, match="actual surface"):
+        apply("spare")
+    Path(draft["glbPath"]).write_bytes(b"changed")
+    with pytest.raises(Problem):
+        apply("side")
+
+
+def test_an_indexed_shape_return_uses_only_its_bound_source_and_needs_fresh_views(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import module_build, part_views
+
+    comp = _plan()["components"]["a"]
+    palette = solid_surfaces.validate_palette({"edge": ["445566", .55, .2]})
+    solids = [["box", "edge", -25, 0, 0, 30, 35, 50], ["box", "edge", 25, 0, 0, 35, 80, 30]]
+    recipe = {"constructionVersion": 13, "purpose": "highpoly", "size": [1, 1, 1], "density": 1024,
+              "tileSize": 64, "palette": palette, "solids": solids}
+    sheet = reviewed_sheet(tmp_path, comp)
+    board = tmp_path / "board.png"
+    Image.new("RGB", (32, 32)).save(board)
+    with run_context(FakeStore(tmp_path)) as ctx:
+        row = {"component": comp, "start": "shape", "sheet": sheet, "comparison": str(board)}
+        state = {"members": {"a": row}, "design": {"palette": palette}}
+        draft = module_build._compile_stage({**state, "round": 1}, "maps", {"a": recipe})["drafts"]["a"]
+        views = {v: {"status": "match", "note": "visible"} for v in part_views.VIEWS}
+        views["front"] = {"status": "change", "fix": "shape", "note": "height"}
+        report = {**part_views.verdict({"views": views}), "componentId": "a", "binding": sheet["binding"],
+                  "sheetSha256": sheet["sha256"], "modelSha256": draft["sha256"], "studio": {"checked": True},
+                  "comparison": str(board), "comparisonSha256": file_digest(board)}
+        draft.update(checks={"ok": True}, viewReview=report)
+        row.update(previous=draft, request=part_views.feedback(report["faults"]))
+        source = {"sha256": draft["constructionSha256"], "solids": solids}
+        proposal = {"shapePatch": {"edit": {"0": {"h": 60}}}}
+        for wrong in ({"faults": []}, {"faults": [{"fix": "mat"}]}):
+            with pytest.raises(ValueError):
+                part_views._shape_proposal(proposal, source, wrong)
+        for index in ("0", "12"):
+            with pytest.raises(ValueError):
+                part_views._shape_proposal({"shapePatch": {"edit": {index: {"h": 35}}}}, source, report)
+        part_views._shape_proposal(proposal, source, report)
+        assert report["passed"] is False
+        monkeypatch.setattr(module_build.ai, "ask", lambda *a, **kw: pytest.fail("duplicate model call"))
+        compiled = module_build.module_shape(state)
+        fresh = module_build.module_maps({**state, **compiled})["drafts"]["a"]
+        assert fresh["sha256"] != draft["sha256"] and "viewReview" not in fresh
+        changed = module_build.inspection.read_recipe("a", fresh, with_model=True)["solids"]
+        assert changed[0][6] == 60 and changed[1] == solids[1]
+        row["request"] = "new requirement"
+        assert not module_build._reviewed_shape(ctx, state, ["a"], {"a": solids})
+        row.update(request=part_views.feedback(report["faults"]))
+        report["shapeSourceSha256"] = "wrong source"
+        with pytest.raises(Problem):
+            module_build._reviewed_shape(ctx, state, ["a"], {"a": solids})
+
+
+def test_material_only_board_proposals_are_not_an_approval_or_a_second_design_job(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import module_build, module_lods, part_views
+
+    components = _plan()["components"]
+    palette = solid_surfaces.validate_palette({"side": ["445566", .55, .2], "spare": ["335577", .2, .2]})
+    members = {cid: {"component": components[cid]} for cid in ("a", "b")}
+    recipes = {cid: {"constructionVersion": 13, "purpose": "highpoly", "size": [1, 1, 1], "density": 1024,
+                     "tileSize": 64, "palette": palette, "solids": [["box", "side", 0, 0, 0, 100, 100, 100]]}
+               for cid in members}
+    with run_context(FakeStore(tmp_path)):
+        drafts = module_build._compile_stage({"members": members, "round": 1}, "maps", recipes)["drafts"]
+        views = {v: {"status": "match", "note": "visible"} for v in part_views.VIEWS}
+        views["front"] = {"status": "change", "fix": "mat", "note": "glare"}
+        for cid, row in members.items():
+            (tmp_path / cid).mkdir()
+            sheet = reviewed_sheet(tmp_path / cid, row["component"])
+            board = tmp_path / f"{cid}.png"
+            Image.new("RGB", (32, 32)).save(board)
+            draft = drafts[cid]
+            report = {**part_views.verdict({"views": views}), "componentId": cid, "binding": sheet["binding"],
+                      "sheetSha256": sheet["sha256"], "modelSha256": draft["sha256"], "studio": {"checked": True},
+                      "comparison": str(board), "comparisonSha256": file_digest(board)}
+            draft.update(checks={"ok": True}, viewReview=report)
+            row.update(previous=draft, start="mat", sheet=sheet, comparison=str(board),
+                       request=part_views.feedback(report["faults"]))
+            editable = part_views._editable_finishes({}, draft, None)
+            assert set(editable) == {"side"}
+            assert not part_views._editable_finishes({}, draft, "user change")
+            assert not part_views._editable_finishes({"finishLocks": palette}, draft, None)
+            patch = {"palettePatch": {"side": {"roughness": .63}}}
+            for wrong in ({"passed": True, "faults": []}, {"faults": [{"fix": "shape"}]}):
+                with pytest.raises(ValueError):
+                    part_views._finish_proposal(patch, editable, wrong, None)
+            for bad in ({"spare": {"roughness": .63}}, {"side": {"roughness": .55}}):
+                with pytest.raises(ValueError):
+                    part_views._finish_proposal({"palettePatch": bad}, editable, report, None)
+            part_views._finish_proposal(patch, editable, report, None)
+            assert report["passed"] is False
+        state = {"members": members, "design": {"palette": palette}, "drafts": {}, "round": 0}
+        monkeypatch.setattr(module_lods, "detail_shells", lambda *a: pytest.fail("recompiled geometry"))
+        monkeypatch.setattr(module_build.ai, "ask", lambda *a, **kw: pytest.fail("asked a second time"))
+        state.update(module_build.module_shape(state))
+        assert state["palettePatch"]["side"][1] == .63
+        changes = module_build.module_maps(state)["drafts"]
+        for cid, changed in changes.items():
+            assert changed["geometrySourceSha256"] == drafts[cid]["sha256"]
+            assert "viewReview" not in changed and drafts[cid]["sha256"] != changed["sha256"]
+        drafts["b"]["viewReview"]["palettePatch"]["side"][1] = .82
+        fresh = {**state, "drafts": {}, "round": 0, "design": {"palette": palette}}
+        sources = module_build._sources(fresh, members)
+        assert not module_build._reviewed_finishes(fresh, list(members), sources)
+        Path(members["a"]["comparison"]).write_bytes(b"modified")
+        with pytest.raises(Problem):
+            module_build._reviewed_finishes(fresh, list(members), sources)
 
 
 def test_a_revised_shape_checks_its_previous_fit_before_baking_only_against_bound_dependencies(tmp_path, monkeypatch):

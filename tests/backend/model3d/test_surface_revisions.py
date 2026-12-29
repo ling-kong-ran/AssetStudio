@@ -99,6 +99,95 @@ def test_uv_migration_excludes_atlases_and_requires_actual_rounding_evidence(tmp
         mesh_repair.recipes(worker, ["p"])
 
 
+def test_wait_until_shared_finishes_are_committed_before_releasing_a_review(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    state = {"reviewRevisions": True, "independentWorkers": True, "modulePlan": {"palette": {}}}
+    groups = {"sides": {"l": "stone", "r": "steel", "cap": "stone steel"},
+              "base": {"b": "wood"}, "top": {"t": "steel"}, "other": {"f": "paper"}}
+    jobs = []
+    for key, ids in groups.items():
+        members = {cid: {"component": {"id": cid, "material": finish}, "start": "mat",
+                         "previous": {"finishIds": ["stone"] if cid == "b" else []}}
+                   for cid, finish in ids.items()}
+        jobs.append({"key": key, "graph": "module", "required": True, "input": {"members": members}})
+    assert shared_finishes.pending_reviews(state, {job["key"]: job for job in reversed(jobs)}) == {"l", "r", "cap", "b", "t"}
+    mesh = tmp_path / "result.glb"
+    mesh.write_bytes(b"provisional")
+    product = {"glbPath": str(mesh), "sha256": file_digest(mesh)}
+    batches = []
+
+    def interrupt(batch):
+        active = {job["key"] for job in batch["children"]}
+        batches.append(active)
+        if len(batches) == 1:
+            active = {"other", "sides"}
+        return [{"key": k, "status": "completed", "output": (
+            {"parts": dict.fromkeys(groups[k], product)} if k in groups else {"passed": True}
+        )} for k in active]
+
+    monkeypatch.setattr(gates, "task_id", lambda: "wave")
+    monkeypatch.setattr(gates, "context", lambda: SimpleNamespace(mark=lambda _: None))
+    monkeypatch.setattr(gates, "interrupt", interrupt)
+    monkeypatch.setattr(part_views, "_assignment", lambda work, cid: {"component": {"id": cid}, "sheet": {"binding": cid}})
+    monkeypatch.setattr(part_views, "received_report", lambda cid, given, answer: (answer, answer))
+    outputs, early = part_tasks.revision(state, jobs)
+    assert batches == [set(groups), {"base", "top", "views.f"}]
+    assert set(early) == {"f"} and len(outputs) == len(groups)
+    assert not part_tasks.retain_revision(state, {"l": dict(product)}, early)
+
+
+def test_queued_shape_returns_split_and_use_the_new_mount_while_its_review_runs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from core_daemon.workflow.model3d import module_plan
+
+    faults = [{"view": "side", "fix": "shape", "what": "outline"}]
+    report = {"faults": faults, "passed": False, "comparisonSha256": "board"}
+    members = {cid: {"start": "shape", "component": {"id": cid, "mountOn": [peer]},
+                     "previous": {"viewReview": report}, "request": part_views.feedback(faults)}
+               for cid, peer in (("a", "base"), ("b", "fixed"))}
+    group = [("unit", "parts", members)]
+    queue = {cid: part_views._correction({}, cid, report, faults) for cid in members}
+    state = {"workQueue": {**queue, "base": {"stage": "shape"}}, "reviewRevisions": True}
+    assert module_plan._repair_assignments({"workQueue": queue}, group) == group
+    assert module_plan._repair_assignments({**state, "context": {"fromEdit": True}}, group) == group
+    jobs = module_plan._repair_assignments(state, [*group, ("new", "new", {"base": {"component": {"id": "base"}}})])
+    layout = {cid: {} for cid in ("a", "b", "base", "fixed")}
+    specs = [{"graph": "module", "key": key, "required": True, "input": {"members": parts, "layout": layout}}
+             for key, _, parts in jobs]
+    assert [list(row["input"]["members"]) for row in specs] == [["a"], ["b"], ["base"]]
+    path = tmp_path / "mount.glb"
+    path.write_bytes(b"assembly")
+    peer = {"glbPath": str(path), "sha256": file_digest(path)}
+    groups = []
+
+    def interrupt(batch):
+        active = {job["key"]: job for job in batch["children"]}
+        groups.append(set(active))
+        if len(groups) == 1:
+            return [{"key": "new", "status": "completed", "output": {"parts": {"base": peer}}}]
+        if len(groups) == 2:
+            assert active["repair.a"]["input"]["siblingBuilt"] == {"base": peer}
+            assert "siblingBuilt" not in active["repair.b"]["input"]
+            return [{"key": "repair." + cid, "status": "completed", "output": {"parts": {cid: peer}}}
+                    for cid in ("a", "b")]
+        return [{"key": key, "status": "completed", "output": {"passed": key != "views.a"}} for key in active]
+
+    def assignment(work, cid):
+        assert cid not in work["workQueue"]
+        return {"component": {"id": cid}, "sheet": {"binding": cid}}
+
+    monkeypatch.setattr(gates, "task_id", lambda: "wave")
+    monkeypatch.setattr(gates, "context", lambda: SimpleNamespace(mark=lambda _: None))
+    monkeypatch.setattr(gates, "interrupt", interrupt)
+    monkeypatch.setattr(part_views, "_assignment", assignment)
+    monkeypatch.setattr(part_views, "received_report", lambda cid, given, answer: (answer, answer))
+    returned, early = part_tasks.revision(state, specs)
+    assert groups == [{"new", "repair.b"}, {"repair.a", "repair.b", "views.base"}, {"views.a", "views.b", "views.base"}]
+    assert not early["a"][1]["passed"] and early["b"][1]["passed"]
+    assert len(returned) == 3 and all("siblingBuilt" not in spec["input"] for spec in specs)
+
+
 def test_revised_parts_release_their_own_checks_and_discard_stale_reviews(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

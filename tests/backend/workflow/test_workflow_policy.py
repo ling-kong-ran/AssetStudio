@@ -117,6 +117,46 @@ def test_over_cap(subtests):
             assert policy.over_cap({"spendCap": cap}, spent) == over
 
 
+def test_node_options_are_pinned_by_workflow_program_and_node(tmp_path):
+    from core_daemon.workflow import registry
+    from core_daemon.workflow.runtime import RunCtx
+
+    workflow = "model_3d.standard"
+    definition = registry.get(workflow)
+    rec = Records(SimpleNamespace(root=tmp_path))
+    def save(value, node="split", cli="antigravity"):
+        return policy.save_defaults(rec, {"nodeAgents": {workflow: {node: {cli: value}}}})
+
+    save({"model": "test-planner", "effort": "low"})
+    save({"effort": "high"}, node="blueprint")
+    save({"model": "second-provider"}, cli="claude")
+    base = {"cli": "antigravity", "model": "original"}
+    active = policy.pin_agents(rec, definition, base)
+    assert active["nodeAgents"] == {"split": {"model": "test-planner", "effort": "low"}, "blueprint": {"effort": "high"}}
+    root = {"workflow_id": workflow, "input": {"_selection": active}}
+    ctx = RunCtx(SimpleNamespace(records=SimpleNamespace(run=lambda _: root), store=None),
+                 {**root, "run_id": "r", "root_run_id": "r", "domain": "model_3d"}, None)
+    ctx.node_id = "split"
+    assert ctx.models == {"antigravity": "test-planner"} and ctx.node_agent["effort"] == "low"
+    save(None)
+    assert ctx.models == {"antigravity": "test-planner"}
+    assert policy.pin_agents(rec, definition, active)["nodeAgents"] == {"blueprint": {"effort": "high"}}
+    assert policy.pin_agents(rec, definition, {"cli": "claude"})["nodeAgents"]["split"]["model"] == "second-provider"
+    ctx.node_id = "blueprint"
+    assert ctx.node_agent["effort"] == "high" and ctx.models == {"antigravity": "original"}
+    ctx.node_id = "highpoly"
+    assert not ctx.node_agent and ctx.models == {"antigravity": "original"}
+    ctx.workflow_id, ctx.node_id = "another", "split"
+    assert not ctx.node_agent
+    for value in ({"effort": "invalid"}, {"model": "--unsafe"}, {"model": "a b"}, {"other": True}, {}):
+        with pytest.raises(Problem):
+            save(value)
+    with pytest.raises(Problem):
+        save({"effort": "low"}, "blockout")
+    with pytest.raises(Problem):
+        save({"model": "x"}, cli="custom")
+
+
 def test_defaults_load_save_and_default_policy(tmp_path):
     store = SimpleNamespace(root=tmp_path)
     rec = Records(store)

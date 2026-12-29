@@ -5,7 +5,28 @@ import { Select } from "../shell/Plate";
 import { workflowApi } from "./api";
 import { Popover } from "./Popover";
 import { clock } from "./ui";
-import type { RunTiming, TimedOperation, WorkflowChild, WorkflowRunDetail } from "./types";
+import type { RunTiming, TimedOperation, WorkflowChild, WorkflowEvent, WorkflowRunDetail } from "./types";
+
+/** The current attempt, never time from earlier nodes, siblings or human approval. */
+export function StepClock({ run, events, now }: {
+  run: WorkflowRunDetail; events: WorkflowEvent[]; now: number;
+}) {
+  const t = useT();
+  if (run.status !== "running" || !run.currentNode) return null;
+  const node = run.nodes.find(n => n.id === run.currentNode);
+  if (node?.startedAt == null) return null;
+  let start = node.startedAt, recent: number | undefined;
+  for (const event of events) {
+    if (event.runId !== run.id || event.nodeId !== node.id || event.ts < start) continue;
+    if (event.kind === "node_start") { start = event.ts; recent = undefined; }
+    if (event.kind === "log" || event.kind === "tool" || event.kind === "node_start" || event.kind === "activity")
+      recent = Math.max(recent ?? start, event.ts);
+  }
+  return <span className="wf-step-clock num">
+    {t("本步 {time}", {time: clock(Math.max(0, now - start))})}
+    {recent != null && <> · {t("上次活动 {time} 前", {time: clock(Math.max(0, now - recent))})}</>}
+  </span>;
+}
 
 function Breakdown({ data }: { data: RunTiming }) {
   const t = useT();
@@ -15,6 +36,7 @@ function Breakdown({ data }: { data: RunTiming }) {
     render: t("渲染与读回"), renderQueue: t("等待渲染"), retry: t("重试执行"), backoff: t("等待重试"),
   };
   const interval = (s: number) => s > 0 && s < 1 ? "< 0:01" : clock(s);
+  const hasChannel = data.steps?.some(row => row.channel > 0);
   return <>
     <dl className="wf-times">
       <dt>{t("总耗时")}</dt><dd className="num">{interval(data.elapsed)}</dd>
@@ -41,6 +63,17 @@ function Breakdown({ data }: { data: RunTiming }) {
       </>}
     </dl>
     <p className="wf-fine">{t("运行和等待按实际经过时间统计。下方只列已结束且有计时记录的操作，同类重叠只算一次，不同项可能重叠。会话包含传输时间。")}</p>
+    {!!data.steps?.length && <details className="wf-call-counts">
+      <summary>{t("工作流步骤")}</summary>
+      <table>
+        <thead><tr><th>{t("工作流步骤")}</th><th>{t("已完成")}</th><th>{labels.agent}</th>
+          {hasChannel && <th>{labels.channel}</th>}</tr></thead>
+        <tbody>{data.steps.map(row => <tr key={JSON.stringify([row.workflow, row.graph, row.node])}>
+          <th scope="row" title={row.node}>{row.label}</th>
+          <td>{row.done}</td><td>{row.agent}</td>{hasChannel && <td>{row.channel}</td>}
+        </tr>)}</tbody>
+      </table>
+    </details>}
     {data.unmatched > 0 && <p className="wf-fine">{t("有 {n} 条记录缺少起止时间，未计入操作明细。", { n: String(data.unmatched) })}</p>}
   </>;
 }
@@ -48,6 +81,7 @@ function Breakdown({ data }: { data: RunTiming }) {
 function Clocks({ id, parts }: { id: string; parts: WorkflowChild[] }) {
   const t = useT();
   const [selected, select] = useState(id);
+  const [total, showTotal] = useState(false);
   const [stamp, update] = useState(0);
   const [record, set] = useState<{id: string; value: RunTiming | string} | null>(null);
   const result = record?.id === selected ? record.value : null;
@@ -70,11 +104,17 @@ function Clocks({ id, parts }: { id: string; parts: WorkflowChild[] }) {
         <RefreshCw className="i" />
       </button>
     </div>
-    {(parts.length > 0 || !known) && <Select label={t("耗时范围")} value={selected} onChange={select}
+    {(parts.length > 0 || !known) && <Select label={t("耗时范围")} value={selected} onChange={value => {select(value); showTotal(false);}}
       options={known ? options : [...options, {value: selected, label: t("原任务 · {id}", {id: selected})}]} />}
     {selected !== id && <p className="wf-fine">{t("包含所选任务与它的子任务。")}</p>}
+    {result && typeof result !== "string" && result.sinceRollback &&
+      <div className="wf-period">
+        <button type="button" aria-pressed={!total} onClick={() => showTotal(false)}>{t("本次重做")}</button>
+        <button type="button" aria-pressed={total} onClick={() => showTotal(true)}>{t("累计耗时")}</button>
+      </div>}
     {result === null ? <span role="status" className="spinner sm is-spinning" />
-      : typeof result === "string" ? <span role="alert" className="bad">{result}</span> : <Breakdown data={result} />}
+      : typeof result === "string" ? <span role="alert" className="bad">{result}</span>
+        : <Breakdown data={total ? result : result.sinceRollback ?? result} />}
   </>;
 }
 
@@ -105,8 +145,9 @@ export function RunClock({ id, elapsed, parts, state }: {
     return () => { alive = false; };
   }, [id, state]);
   const result = sample?.id === id && sample.state === state ? sample : undefined;
-  const timing = result?.data;
-  const extra = timing && elapsed !== undefined ? Math.max(0, elapsed - timing.elapsed) : 0;
+  const whole = result?.data;
+  const timing = whole?.sinceRollback ?? whole;
+  const extra = whole && elapsed !== undefined ? Math.max(0, elapsed - whole.elapsed) : 0;
   const time = (name: "running" | "waiting_human" | "queued") =>
     clock((timing?.seconds[name] ?? 0) + (state === name ? extra : 0));
   const [anchor, open] = useState<DOMRect | null>(null);
@@ -116,7 +157,7 @@ export function RunClock({ id, elapsed, parts, state }: {
       onClick={(e) => open(anchor ? null : e.currentTarget.getBoundingClientRect())}>
       <Timer className="i" />{elapsed !== undefined && <span className="num" data-clock>
         {timing?.seconds ? <>
-          {t("实际运行")} {time("running")}
+          {whole?.sinceRollback ? t("本次重做") : t("实际运行")} {time("running")}
           {state === "queued" ? <> · {t("排队")} {time("queued")}</>
             : (state === "waiting_human" || timing.seconds.waiting_human > 0) && <> · {t("等你确认")} {time("waiting_human")}</>}
         </> : <>{t("总耗时")} {clock(elapsed)}{result?.error && <span className="bad"> !</span>}</>}

@@ -157,8 +157,9 @@ def _gap_failures(obs, actual):
 def _fit_camera(ctx, state, mask, camera):
     """Use intersections with the actual orthographic hulls to disambiguate opposing box views.
 
-    For each direction and distance the foreground extents determine the principal point and zoom.
-    The remaining search compares exterior and interior edges, with no knowledge of the pass criteria.
+    Compare an extent registration with independent principal point and zoom
+    refinement. A protrusion on an estimated hull need not determine the zoom
+    of every other part. Both use the same exterior and interior edge objective.
     """
     from scipy import optimize
 
@@ -192,8 +193,7 @@ def _fit_camera(ctx, state, mask, camera):
         pose[4:] = (center - (proj.max(0) + proj.min(0)) * .5 * ratio) / [1., ref.aspect]
         return pose
 
-    def cost(angles):
-        pose = pose_at(angles)
+    def loss(pose):
         rays = reference_fit._rays(target, pose, ref.size)
         trial = np.zeros(ref.size[0] * ref.size[1], bool)
         for model, transforms in models:
@@ -201,6 +201,14 @@ def _fit_camera(ctx, state, mask, camera):
         if not trial.any():
             return np.inf
         return ref.match(trial.reshape(ref.size[::-1]).astype(np.int8) - 1)[0]
+
+    def cost(angles):
+        return loss(pose_at(angles))
+
+    def lens(x):
+        values = x.copy()
+        values[2] /= scene.radius
+        return values
 
     results = []
     for option in camera.get("candidates") or (camera,):
@@ -211,6 +219,32 @@ def _fit_camera(ctx, state, mask, camera):
                                 options={"initial_simplex": simplex, "xatol": .05, "fatol": 1e-5})
         if np.isfinite(fit.fun):
             results.append((float(fit.fun / width), reference_fit.as_camera(option, pose_at(fit.x))))
+    if not camera.get("ambiguous") and len(places) > 1:
+        # The original camera already fixes a viewing direction. Refine the
+        # six parameters together, without changing an instance or its scale.
+        origin = reference_fit.camera_values(camera)
+        origin[2] *= scene.radius
+        simplex = np.vstack([origin, origin + np.diag([5., -4., .08, .045 * origin[3], .015, .025])])
+        fit = optimize.minimize(lambda x: loss(lens(x)), origin, method="Nelder-Mead",
+                                bounds=((None, None), (-90., 90.), (1 / bo.RHO_RANGE[1], 1 / bo.RHO_RANGE[0]),
+                                        (np.finfo(float).eps, None), (None, None), (None, None)),
+                                options={"initial_simplex": simplex, "xatol": .01, "fatol": 1e-5})
+        if np.isfinite(fit.fun):
+            # Backtrack a step which trades too many local observations for
+            # silhouette gain. Stop below the precision of this image.
+            step = fit.x - origin
+            allowance = len(state["blockout"]["localIssues"])
+            while True:
+                pose = lens(origin + step)
+                candidate = reference_fit.as_camera(camera, pose)
+                moved = bo.part_deviations(candidate, places, visibility=bool(state.get("modulePlan")))
+                if len(bo.deviation_issues(moved)) <= allowance:
+                    results.append((float(loss(pose) / width), candidate))
+                    break
+                delta = bo.project_boxes(candidate, places) - bo.project_boxes(camera, places)
+                if np.max(np.abs(delta)) * max(mask.shape) < .5:
+                    break
+                step *= .5
     if not results:
         raise ValueError("No drawing projection could be measured in this frame.")
     results.sort(key=lambda item: item[0])

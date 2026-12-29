@@ -445,6 +445,68 @@ def test_available_models_can_be_reviewed_and_consumed_while_an_unrelated_build_
     assert sorted(built) == sorted(reviewed) == sorted(needs)
 
 
+@pytest.mark.parametrize("technically_valid", [True, False])
+def test_early_shape_repair_is_checked_before_any_consumer(runtime, concept, tmp_path, technically_valid):
+    initial = chest(tmp_path / "initial.glb")
+    updated = chest(tmp_path / "updated.glb", extra=True)
+    built, reviewed = [], []
+    needs = {"waiting": [], "frame": [], "link": ["frame"]}
+
+    def split(_state):
+        parts = {k: planned(k, "hard_surface", dependsOn=deps, assembly=k, material="surface")
+                 for k, deps in needs.items()}
+        return {"components": parts, "order": list(needs), "targetLength": 4., "planRound": 1,
+                "modulePlan": {"titles": {k: k for k in needs}, "palette": {"surface": ["d2dffa", .4, .1]}}}
+
+    def build(state):
+        (cid, row), = state["members"].items()
+        if cid == "waiting":
+            gates.ask_person({**_approve_request("waiting")(state), "personOnly": True})
+        repair = cid == "frame" and cid in built
+        if repair:
+            assert not state.get("siblingBuilt")
+            assert row["previous"]["sha256"] == plan._file_sha(initial)
+            assert row["start"] == "shape" and "top (shape): missing detail" in row["request"]
+        if cid == "link":
+            assert technically_valid and reviewed.count("frame") == 2
+            assert set(row["dependencyViews"]) == {"frame"}
+        built.append(cid)
+        mesh = updated if repair else initial
+        ok = not repair or technically_valid
+        return {"best": {cid: {"glbPath": str(mesh), "sha256": plan._file_sha(mesh), "backend": "procedural",
+                               "checks": {"ok": ok, "issues": [] if ok else ["technical defect"]}}}}
+
+    def check(state):
+        cid = state["component"]["id"]
+        views = {key: {"status": "match", "note": "visible"} for key in part_views.VIEWS}
+        if cid == "frame" and cid not in reviewed:
+            views["top"] = {"status": "change", "fix": "shape", "note": "missing detail"}
+        elif cid == "frame":
+            assert technically_valid and state["part"]["sha256"] == plan._file_sha(updated)
+        reviewed.append(cid)
+        source = state["sheet"]
+        return {"report": {**part_views.verdict({"views": views}), "componentId": cid,
+                "sheetSha256": source["sha256"], "modelSha256": state["part"]["sha256"],
+                "comparison": source["path"], "comparisonSha256": source["sha256"]}}
+
+    registry.register(_fake_definition(concept, split=split, module_review=build, compare_views=check,
+                                       contract=lambda s: {"planWorkers": "reviewAll", "draftWorkers": True}))
+    rid = runtime.start(ID, {"conceptPath": concept, **RIGID}, policy={"mode": "auto", "maxRework": 1})["run_id"]
+    item = _question(runtime, rid)
+    wait_for(lambda: built.count("frame") == 2 or runtime.records.run(rid)["status"] == "failed", 30)
+    assert built == ["frame", "frame"] and reviewed == ["frame"], runtime.records.run(rid)["error"]
+    _answer(runtime, item, "approve")
+    wait_for(lambda: runtime.records.run(rid)["status"] in ("completed", "failed"), 60)
+    final = runtime.records.run(rid)
+    if technically_valid:
+        assert final["status"] == "completed", final.get("error")
+        assert sorted(built) == sorted(reviewed) == ["frame", "frame", "link", "waiting"]
+    else:
+        assert final["status"] == "failed", final.get("error")
+        assert "frame" in str(final["error"]) and "missing detail" in str(final["error"])
+        assert "link" not in built and reviewed.count("frame") == 1
+
+
 @pytest.mark.parametrize("linked", [False, True])
 def test_independent_views_finish_while_a_sibling_waits_and_a_rejected_branch_stays_closed(runtime, concept, tmp_path, linked):
     mesh = chest(tmp_path / "object.glb")
@@ -507,6 +569,33 @@ def test_task_graph_keeps_module_responsibilities_and_invalidates_only_consumers
     assert not part_tasks.applicable({**singles, "planWorkers": "reviewAll", "inputKind": "edit"})
     workers, checks, schedule = part_tasks._tasks(state, needs)
     assert sorted(sorted(m) for m in workers.values()) == [["a", "c"], ["b", "f"], ["d"], ["e"]]
+    mixed = {**state, "planWorkers": "reviewAll", "sheets": {"b": {"draftSource": {"sha256": "source"}}}}
+    assert part_tasks._tasks(mixed, needs)[0] == workers
+    fast, _, timing = part_tasks._tasks({**mixed, "draftWorkers": True}, needs)
+    parallel = {**mixed, "draftWorkers": True, "independentWorkers": True}
+    singles, _, _ = part_tasks._tasks(parallel, needs)
+    assert len(singles) == len(needs) and all(len(items) == 1 for items in singles.values())
+    joint = {**parallel, "components": {cid: {**part, "jointDesign": cid in {"b", "f"}}
+                                        for cid, part in state["components"].items()}}
+    joined, _, _ = part_tasks._tasks(joint, needs)
+    assert [group for group in joined.values() if len(group) > 1] == [["b", "f"]]
+    projected = {**parallel, "sheets": dict.fromkeys(needs, mixed["sheets"]["b"]),
+                 "components": {cid: {**part, "material": "paint" if cid != "a" else "glass"}
+                                for cid, part in state["components"].items()}}
+    waves = part_tasks._finish_waves(projected, needs, list(reversed(needs)))
+    assert waves["b"] == waves["f"] == ("b", "f")
+    assert waves["a"] == ("a",) and waves["c"] == ("c",)
+    for picture in ({"drawingMethod": "picture"}, {"drawingMethod": "picture", "given": True}):
+        mixed_boards = {**projected, "sheets": {**projected["sheets"], "f": picture}}
+        release = part_tasks._finish_waves(mixed_boards, needs, list(needs))
+        assert release["b"] == ("b",) and release["f"] == ("f",)
+    edited = {**projected, "sheets": {**projected["sheets"], "f": {"baseline": True}}}
+    assert "f" not in part_tasks._finish_waves(edited, needs, list(needs))
+    drafts, = [key for key, ids in fast.items() if ids == ["b"]]
+    job, = [key for key, ids in fast.items() if ids == ["f"]]
+    assert timing[drafts] == timing[job] == ["views.a"]
+    assert timing["views.b"] == [drafts] and timing["views.f"] == [job]
+    assert len(fast) == len(workers) + 1
     for key, members in workers.items():
         for cid in members:
             assert {checks[job] for job in schedule[key]} == set(needs[cid])
@@ -515,6 +604,34 @@ def test_task_graph_keeps_module_responsibilities_and_invalidates_only_consumers
     built["a"] = {"sha256": "corrected"}
     queue, early = part_tasks.remaining(state, built, before)
     assert set(queue) == {"b", "d", "e", "f"} and early == ["c"] and set(built) == {"a", "c"}
+
+
+def test_first_pass_repaint_preserves_consumers_only_on_verified_unchanged_inputs():
+    from core_daemon.workflow.model3d import part_tasks, part_views
+
+    needs = {"a": [], "b": ["a"], "c": ["b"], "d": [], "e": ["d", "a"]}
+    state = {"order": list(needs), "components": {cid: {"dependsOn": refs} for cid, refs in needs.items()}}
+    initial = {cid: cid for cid in needs}
+    built = {cid: {"sha256": cid, "viewReview": {"passed": True}} for cid in needs}
+    built["a"] = {"sha256": "new", "geometrySourceSha256": "a", "checks": {"ok": True}}
+    pair = {"componentId": "a", "modelSha256": "new", "previousSha256": "a"}
+    for proof in ({}, {"a": {**pair, "previousSha256": "wrong"}}, {"a": {**pair, "componentId": "d"}}):
+        candidates = dict(built)
+        queue, early = part_tasks.remaining(state, candidates, initial, proof)
+        assert set(queue) == {"b", "c", "e"} and early == ["d"] and set(candidates) == {"a", "d"}
+    pairs = {"a": pair}
+    queue, early = part_tasks.remaining(state, built, initial, pairs)
+    assert set(early) == {"b", "c", "d", "e"} and set(built) == set(needs)
+    assert set(queue) == {"b", "c", "e"} and all(j["fitInputs"] == {"a": "a"} for j in queue.values())
+    review = {**state, "built": built, "finishComparisons": pairs}
+    part_views._fulfill(review, queue, set(early))
+    assert set(queue) == {"b", "c", "e"}
+    part_views._fulfill(review, queue, set(needs))
+    assert not queue
+    built["d"] = {"sha256": "new-shape"}
+    queue, early = part_tasks.remaining(state, built, initial, pairs)
+    assert "e" not in built and "fitInputs" not in queue["e"]
+    assert set(early) == {"b", "c"}
 
 
 @pytest.mark.parametrize("plan_workers", [False, "reviewAll"])

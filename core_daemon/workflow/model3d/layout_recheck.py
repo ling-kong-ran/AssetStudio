@@ -91,14 +91,14 @@ def recover(state, update, geo, ref, ctx):
     camera = update.get("camera") or state.get("camera")
     if not old or not camera or camera.get("ambiguous") or alternative["camera"].get("ambiguous"):
         return None
-    plan.check_parts(list(old.values()), state["targetLength"])
     current = {**assemble._active(state), **update.get("components", {})}
+    plan.check_fit(current, old, state["targetLength"])
     winner = choose(geo, current, camera, old, alternative["camera"], ref, ctx.check_cancelled)
     if not winner:
         return None
     trial, pose, before, original = winner
     pose, scale = contour_fit._fit_world(old, pose, trial, state["targetLength"])
-    plan.check_parts(list(old.values()), state["targetLength"])
+    plan.check_fit(current, old, state["targetLength"])
     variant = {**state, "components": old, "camera": pose}
     items, owners, missing = assemble.assembly_items(variant)
     if missing or owners != state["assembly"]["owners"]:

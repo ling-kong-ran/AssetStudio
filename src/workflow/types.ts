@@ -82,7 +82,10 @@ export interface Doubt {
   nodeId: string;
 }
 
-export interface WorkflowStage { id: string; label: string; rerunNodeId?: string | null; seconds?: number }
+export interface WorkflowStage {
+  id: string; label: string; rerunNodeId?: string | null; seconds?: number;
+  previousSeconds?: number; reused?: boolean;
+}
 
 /** What is said on the way back to a step: what is to change, and which entries of its result are meant. */
 export type Heard = "note" | "items";
@@ -127,6 +130,7 @@ export interface RunChannel {
 export interface WorkflowRunSummary {
   selection?: {
     cli?: string; model?: string; transport?: string; formats?: string[];
+    nodeAgents?: Record<string, NodeAgentOptions>;
     answers: RunChannel | null; reviews: RunChannel | null;
   } | null;
   workers?: { active: number; limit: number; pending: number; availableGiB: number | null; lowMemory: boolean | null };
@@ -268,12 +272,14 @@ export interface WorkflowEvent {
 
 export type TimedOperation = "agent" | "channel" | "tool" | "renderQueue" | "render" | "blender" | "retry" | "backoff";
 export interface RunTiming {
+  sinceRollback?: Omit<RunTiming, "sinceRollback">;
   elapsed: number;
   peakWorkers: number;
   peakSessions: number;
   seconds: Record<"running" | "queued" | "waiting_human" | "other" | "parallel" | "parallelSessions", number>;
   sessionsAlone: number | null;
   activities: Partial<Record<TimedOperation, { seconds: number; count: number; failed: number }>>;
+  steps?: Array<{ workflow: string; graph: string; node: string; label: string; done: number; agent: number; channel: number }>;
   unmatched: number;
 }
 
@@ -365,6 +371,8 @@ export type RunUse = { state: "unpaid" } | {
 /** Empty where this app has no paid workflows. `skipped`: how many the catalogue has that this app cannot read. */
 export interface PaidWorkflows { presets: PaidWorkflow[]; skipped: number }
 
+export interface NodeAgentOptions { model?: string; effort?: string }
+
 export interface WorkflowDefaults {
   mode: Exclude<PolicyMode, "custom">;
   spendCap: WorkflowPolicy["spendCap"];
@@ -372,6 +380,8 @@ export interface WorkflowDefaults {
   workflows: Record<string, PolicyMode | null>;
   /** The steps to stop at of each workflow set to "custom". */
   stops: Record<string, Record<string, boolean>>;
+  /** Workflow, node and CLI. A null leaf clears only this CLI on this node. */
+  nodeAgents?: Record<string, Record<string, Record<string, NodeAgentOptions | null>>>;
 }
 
 export interface ChannelSettings {

@@ -281,6 +281,31 @@ def _bounded_changes(changes, limit):
     return result
 
 
+def constrain(components, length):
+    """Solve the declared rest frame. Pivots move with each copy, including mirrored instances."""
+    from ... import assembly_alignment
+    from .assemble import _placement_pivot
+
+    changes = assembly_alignment.solve(components, length)
+    updated = {}
+    for cid, comp in components.items():
+        if not any(p["id"] in changes for p in comp["placements"]):
+            continue
+        places = []
+        for p in comp["placements"]:
+            new = changes.get(p["id"], p)
+            pivot = _placement_pivot(comp, p)
+            if pivot is not None:
+                local = {"placements": [p], "joint": {"origin": pivot}}
+                new = {**new, "pivotYUp": _placement_pivot(local, {**new, "pivotYUp": None})}
+            places.append(new)
+        item = {**comp, "placements": places}
+        if (comp.get("joint") or {}).get("origin") is not None:
+            item["joint"] = {**comp["joint"], "origin": places[0]["pivotYUp"]}
+        updated[cid] = item
+    return updated
+
+
 def moved_components(components, changes):
     from .assemble import _placement_pivot
 
@@ -333,10 +358,12 @@ def evaluate(state, moves, destination, *, bodies=None):
     active = assemble._active(state)
     updates = moved_components(active, moves)
     length = state["targetLength"]
+    from ... import assembly_alignment
+    assembly_alignment.guard(active, {**active, **updates}, length)
     plan._check_bounds(list(updates.values()), length)
     cam = state.get("camera") or {}
     transform = None
-    if bodies is not None:
+    if bodies is not None and not any(c.get("fitting") for c in active.values()):
         low, high = translated_bounds(bodies, moves)
         origin = contour_fit._world_origin(low, high)
         if max(np.max(abs(origin)), abs(length - max(high - low))) >= max(1.0e-5, length * 1.0e-5):

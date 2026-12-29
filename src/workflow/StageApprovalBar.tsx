@@ -177,8 +177,8 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
         </div>}
         {!findings && said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
         {finishes.length > 0 && <FinishChanges key={request.interruptId} finishes={finishes}
-          disabled={busy || timed || !!note || !!parts.length || !!snips.length} onTake={(palettePatch, painted) => onSend({
-          action: "revise", formValues: { palettePatch }, selectedParts: [...new Set(painted)],
+          disabled={busy || timed || !!note || !!parts.length || !!snips.length} onTake={(palettePatch, painted, local) => onSend({
+          action: "revise", formValues: { palettePatch, ...(local ? { finishScope: "local" } : {}) }, selectedParts: painted,
         })} />}
       </div>
       {zoom && (

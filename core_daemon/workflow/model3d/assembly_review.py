@@ -129,14 +129,60 @@ def check_assessment(raw, views, compare, validate):
     raise Repair("incomplete assessment: " + json.dumps(missing), question, restore)
 
 
+def finish_source(state):
+    """An explicit finish transaction keeps the last assembled model, even if it was not selected as best."""
+    assembly = state.get("assembly") or {}
+    previous = assembly.get("inspection") or {}
+    if not (assembly.get("procedural") and previous.get("sha256") and (state.get("renders") or {}).get("viewerPbr")):
+        return {}
+    from . import assemble
+
+    model = Path(assembly["glbPath"])
+    if not model.is_file() or file_digest(model) != previous["sha256"]:
+        raise assemble._review_changed()
+    return {"sha256": previous["sha256"], "path": str(model), "version": len(state.get("inspectionVersions") or [])}
+
+
+def finish_comparison(ctx, state, model, current, camera, size):
+    """Render the previous GLB using the current renderer, camera and lighting. No cached score is transferred."""
+    from .. import procs
+    from . import assemble, inspection, material_views
+
+    action = next((h for h in reversed(state.get("history") or []) if h.get("node") == "highpoly"), {})
+    prior = action.get("finishSource")
+    if not prior or not action.get("finishOnly"):
+        return {}
+    path = Path(prior["path"])
+    if not path.is_file() or file_digest(path) != prior["sha256"]:
+        raise assemble._review_changed()
+    if prior["sha256"] == current:
+        return {}
+    with procs.span("render"):
+        picture = material_views.fitted_image(ctx, path, prior["sha256"], camera, ctx.new_dir(), size)
+    if not picture:
+        raise assemble._review_changed()
+    return {"source": prior, "modelSha256": current, "image": str(picture), "imageSha256": file_digest(picture),
+            "layoutUnchanged": inspection.static_layout(path) == inspection.static_layout(model)}
+
+
 def baseline(state, best):
     """Compare only an unchanged request and camera, with evidence bound to each GLB."""
+    from . import assemble
+
+    assembly = state.get("assembly") or {}
+    if pair := assembly.get("finishComparison"):
+        old, current = Path(pair["source"]["path"]), Path(assembly["glbPath"])
+        picture = Path(pair["image"])
+        viewer = (state.get("renders") or {}).get("viewerPbr")
+        if (not old.is_file() or not current.is_file() or not picture.is_file() or not viewer or not Path(viewer).is_file()
+                or file_digest(old) != pair["source"]["sha256"] or file_digest(current) != pair["modelSha256"]
+                or file_digest(picture) != pair["imageSha256"] or file_digest(Path(viewer)) != pair["viewerSha256"]):
+            raise assemble._review_changed()
+        return picture
     if not (best and state.get("masterOnly") and best.get("camera") == state.get("camera")
             and best.get("referenceSha256") and best["referenceSha256"] == (state.get("conceptSource") or {}).get("sha256")
             and "viewerPbr" in (state.get("renders") or {}) and "viewerPbr" in (best.get("renders") or {})):
         return None
-    from . import assemble
-
     previous = best["assembly"]
     bound = previous.get("reviewInputs") or {}
     current = state["assembly"]["reviewInputs"]
@@ -507,6 +553,7 @@ def breakdown(state):
     interface = state.get("interfaces") or {}
     return {
         "score": verdict.get("score"), "threshold": SCORE_GATE,
+        **({"finishComparison": verdict["finishComparison"]} if verdict.get("finishComparison") else {}),
         **({"assessment": verdict["assessment"]} if "assessment" in verdict else {}),
         **({"views": verdict["assessedViews"]} if "assessedViews" in verdict else {}),
         "grades": {axis: verdict["grades"][axis] for axis in AXES if axis in (verdict.get("grades") or {})},

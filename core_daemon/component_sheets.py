@@ -254,7 +254,7 @@ def sheet_prompt(prompt, *, background, has_draft=False, isolate_only=False, top
         f"top-right = top-down orthographic view (front pointing {top_front}); "
         "bottom-left = front orthographic view; "
         "bottom-right = right-side orthographic view (front pointing left). "
-        "Sizes are measured across the views: scale and proportions are the same in all four quadrants. " + alone +
+        "Each quadrant is cropped and uniformly scaled independently. The same geometry is projected in all views. " + alone +
         "The component: "
     )
     return prefix + prompt

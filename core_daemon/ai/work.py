@@ -261,6 +261,11 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
                found("reviews", lambda: dialogue(channels.get_reviewer_config, reviewer)), found("draws", drawer), found("films", films), missing)
 
 
+def node_options(ctx: Any, cli: str) -> dict[str, str]:
+    pinned = getattr(ctx, "node_agent", {})
+    return pinned if pinned.get("cli") == cli else {}
+
+
 def reviewing_program(ctx: Any) -> str | None:
     """The agent program that judges when no channel does: in a run another one than builds, unless the person named one for all of it.
     None for the chosen one."""

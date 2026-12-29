@@ -279,6 +279,17 @@ def _changes(old, patch, *, palette_edit=False):
     return updated
 
 
+def attach_geometry(files, folder, recipe, digest):
+    """Expose the same indexed operations for corrections on a projection or a finished mesh."""
+    from ... import shared_files
+
+    document = {"previous": dict(enumerate(recipe["solids"])), "sizeMetres": recipe["size"],
+                "finishes": list(recipe["palette"]), "fields": PATCH_FIELDS, "operations": OPERATIONS}
+    files["geometry.json"] = folder / "geometry.json"
+    shared_files.write_text(files["geometry.json"], json.dumps(document, ensure_ascii=False, allow_nan=False))
+    return {"sha256": digest, "solids": recipe["solids"]}
+
+
 def _dimensions(row):
     c = row["component"]
     contract = row.get("contract") or {}
@@ -417,7 +428,8 @@ def _finish_only(row, previous):
         previous
         and row.get("start") == "mat"
         and (row.get("assemblyRevision") or _material_review(row))
-        and ((row.get("previous") or {}).get("checks") or {}).get("ok")
+        and (((row.get("previous") or {}).get("checks") or {}).get("ok")
+             or _contacts_only(row.get("previous") or {}))
     )
 
 
@@ -473,6 +485,13 @@ def pending_finish(cid, row, prior, part):
     if any(not prior.get(k) or prior[k] != previous.get(k) for k in ("sha256", "constructionSha256")):
         return False
 
+    if part.get("geometrySourceSha256") == prior["sha256"]:
+        # Verify the actual output buffers even if another worker reported a new placement
+        # fault. Recompiling the design here cannot establish what went into either GLB.
+        for source in (prior, part):
+            inspection.read_recipe(cid, source, with_model=True)
+        return inspection.static_layout(Path(prior["glbPath"])) == inspection.static_layout(Path(part["glbPath"]))
+
     def fingerprint(source):
         recipe = inspection.read_recipe(cid, source, with_model=True)
         return mesh_digest(module_lods.detail_shells(recipe), include_finishes=False)
@@ -481,17 +500,9 @@ def pending_finish(cid, row, prior, part):
 
 
 def _task_layout(state, active):
-    """All bodies remain available to the program's contact checks. The worker gets only its own interfaces."""
-    wanted = set(active)
-    for cid in active:
-        component = state["members"][cid]["component"]
-        for key in ("embedIn", "mountOn", "dependsOn"):
-            wanted.update(component.get(key) or [])
-        if component.get("joint"):
-            wanted.add(component["joint"]["parent"])
-            wanted.update(p["jointParent"] for p in component["placements"] if p.get("jointParent"))
-    return {cid: row for cid, row in state["layout"].items()
-            if cid in wanted or wanted.intersection(row.get("instanceIds") or [])}
+    from . import module_plan
+
+    return module_plan.task_layout(state["layout"], state["members"], active)
 
 
 def _interface_peers(state, row):
@@ -526,6 +537,72 @@ def _finish_boards(state, active):
     return True
 
 
+def _reviewed_shape(ctx, state, active, previous):
+    """A complete proposed change replaces only the design call. Every delivery gate still runs."""
+    from . import part_views
+
+    if (len(active) != 1 or state.get("round") or state.get("corrections") or state.get("finishLocks")
+            or state.get("circled") or gates.retrying()):
+        return {}
+    cid, = active
+    row = state["members"][cid]
+    prior = row.get("previous") or {}
+    if (not (prior.get("viewReview") or {}).get("shapePatch") or row.get("start") != "shape"
+            or not row.get("comparison") or row.get("assemblyRevision") or row.get("orbitPictures")
+            or row.get("circled") or row.get("finishTransfer") or cid not in previous):
+        return {}
+    report = part_views.previous_report(row)
+    if (not report.get("faults") or any(f["fix"] != "shape" for f in report["faults"])
+            or row.get("request") != part_views.feedback(report["faults"])):
+        return {}
+    if not prior.get("constructionSha256") or report.get("shapeSourceSha256") != prior["constructionSha256"]:
+        raise part_views._missing(cid)
+    recipe = inspection.read_recipe(cid, prior, with_model=True)
+    if recipe["solids"] != previous[cid]:
+        raise part_views._missing(cid)
+    if recipe["palette"] != solid_surfaces.validate_palette(state["design"]["palette"]):
+        return {}
+    try:
+        proposal = {"patches": {cid: report["shapePatch"]}}
+        answer = _validate_answer(proposal, state, active, previous)
+        if answer[cid]["solids"] == previous[cid]:
+            raise ValueError("The proposed operations are unchanged.")
+    except ValueError as exc:
+        ctx.doubt({"nodeId": "module_shape", "componentId": cid, "tried": 1,
+                   "what": tr("部件 {id} 的局部造型修改未通过校验，已交给建模步骤修正。{reason}",
+                              id=cid, reason=str(exc))})
+        return {}
+    ctx.log(tr("已采用逐角复核提出的局部造型修改，将重新渲染复查。"))
+    return answer
+
+
+def _reviewed_finishes(state, active, previous):
+    """Use a complete, consistent decision from the current boards without a second design call."""
+    from . import part_views
+
+    if (state.get("finishLocks") or state.get("round") or gates.retrying()
+            or not _finish_boards(state, active)):
+        return {}
+    changes = {}
+    base = solid_surfaces.validate_palette(state["design"]["palette"])
+    for cid in active:
+        row = state["members"][cid]
+        report = part_views.previous_report(row)
+        patch = report.get("palettePatch")
+        if (not patch or row.get("circled") or row.get("request") != part_views.feedback(report["faults"])
+                or row.get("assemblyRevision") or row.get("finishTransfer")):
+            return {}
+        source, used = inspection.finish_recipe(cid, row["previous"])
+        if (not isinstance(patch, dict) or not patch.keys() <= used
+                or set(solid_surfaces.palette_changes(source["palette"], patch)) != patch.keys()):
+            raise part_views._missing(cid)
+        for key, value in patch.items():
+            if (base.get(key) != source["palette"][key] or key in changes and changes[key] != value):
+                return {}  # The design step receives the proposals and the current palette.
+            changes[key] = value
+    return _validate_answer({"palettePatch": changes}, state, active, previous)
+
+
 def _finish_instructions(state, active, previous):
     from . import part_views, surface_map
 
@@ -535,6 +612,7 @@ def _finish_instructions(state, active, previous):
         report = part_views.previous_report(row)
         required[cid] = {
             "comparison": f"comparison_{cid}.png",
+            **({"reviewProposal": report["palettePatch"]} if report.get("palettePatch") else {}),
             **({"conceptCrop": f"crop_{cid}.png"} if row["component"].get("cropPath") else {}),
             "rows": list(report["views"]),
             "fix": row["request"],
@@ -810,7 +888,18 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
                 # masters as well. A finish key can affect rod welding.
                 from .geometry_cache import mesh_digest
 
-                prior = inspection.read_recipe(cid, row["previous"]) if row["previous"].get("constructionPath") else {}
+                original = row["previous"]
+                if (solids == previous[cid] and original.get("backend") == "procedural" and original.get("finishIds")
+                        and not state.get("corrections")):
+                    verified, used = inspection.finish_recipe(cid, original)
+                    if verified["solids"] == solids:
+                        if not used.issubset(effective_palette) or not used.intersection(palette_changed_keys):
+                            raise ValueError("finishOnly must change an actual surface")
+                        if not any(verified["palette"][key] != effective_palette[key] for key in used):
+                            raise ValueError("finishOnly must change an actual surface")
+                        output[cid] = {**verified, "palette": effective_palette}
+                        continue
+                prior = inspection.read_recipe(cid, original) if original.get("constructionPath") else {}
                 for field in ("size", "density", "tileSize", "constructionVersion", "resolutions", "drawingSourceSha256"):
                     if field in prior:
                         recipe[field] = prior[field]
@@ -1000,7 +1089,32 @@ def _compile_stage(state, stage, recipes=None):
             path.write_text(compact(recipes[cid]), encoding="utf-8")
             draft = {"constructionPath": str(path), "constructionSha256": plan._file_sha(path)}
         recipe = inspection.read_recipe(cid, draft)
-        data, shells = compile_member(recipe, stage)
+        row = state["members"][cid]
+        previous = row.get("previous") or {}
+        same_shape = False
+        bindings = row.get("finishBindings") or {}
+        if (row.get("start") == "mat" and previous.get("backend") == "procedural"
+                and previous.get("finishIds") and not state.get("corrections")):
+            source = inspection.read_recipe(cid, previous, with_model=True)
+            bound = {**source, "solids": solid_surfaces.rebind_solids(source["solids"], bindings)}
+            same_shape = {k: v for k, v in bound.items() if k != "palette"} == {
+                k: v for k, v in recipe.items() if k != "palette"}
+        if bindings and not same_shape:
+            raise Problem(422, tr("所选材质与当前部件的表面不匹配，请重新选择"), code="WORKFLOW_BAD_SELECTION")
+        if same_shape and stage == "shape":
+            # The maps stage reads the verified master itself. A shape-only preview is not an input.
+            drafts[cid] = draft
+            continue
+        if same_shape and stage == "maps":
+            data = solid_surfaces.repaint_glb(Path(previous["glbPath"]), source, recipe, previous["finishIds"],
+                                               bindings=bindings)
+            draft["geometrySourceSha256"] = previous["sha256"]
+            finishes = sorted(bindings.get(key, key) for key in previous["finishIds"])
+            triangles = previous["triangles"]
+        else:
+            data, shells = compile_member(recipe, stage)
+            finishes = sorted({finish for shell in shells for finish in shell.finishes})
+            triangles = sum(2 * len(s.faces) for s in shells)
         path = folder / f"member_{i}.glb"
         path.write_bytes(data)
         draft[stage + "Path"] = str(path)
@@ -1014,9 +1128,9 @@ def _compile_stage(state, stage, recipes=None):
                 sha256=digest,
                 backend="procedural",
                 materials={"palette": recipe["palette"]},
-                finishIds=sorted({finish for shell in shells for finish in shell.finishes}),
-                attempts=_prior_attempts(state, cid) + state["round"],
-                triangles=sum(2 * len(s.faces) for s in shells),
+                finishIds=finishes,
+                attempts=previous["attempts"] if same_shape and state.get("repaint") else _prior_attempts(state, cid) + state["round"],
+                triangles=triangles,
             )
         drafts[cid] = draft
     return {"drafts": drafts}
@@ -1040,6 +1154,32 @@ def _transfers(state, active):
         updated, _ = solid_surfaces.apply_palette_patch(recipe["palette"], {k: palette[k] for k in keys})
         result[cid] = {**recipe, "palette": updated}
     return result
+
+
+def _approved_drafts(ctx, state, drawings):
+    """Try the designer's verified operations first. The resulting high mesh has no review yet."""
+    from . import assembly_review
+
+    if ((state.get("design") or {}).get("reviewMode") != assembly_review.MODE
+            or state.get("round") or state.get("corrections") or gates.retrying()):
+        return {}
+    selected = {}
+    for cid, operations in drawings.items():
+        row = state["members"][cid]
+        if (not row.get("contract") or row.get("request") or row.get("circled")
+                or row.get("previous") or row.get("assemblyRevision") or state.get("circled")):
+            continue
+        ctx.check_cancelled()
+        try:
+            result = _validate_answer({"drawingPatches": {cid: {}}}, state, [cid], {}, {cid: operations})
+        except ValueError as exc:
+            # Operations valid for the draft can fail at final resolution. Keep the source in the
+            # regular design assignment, and expose the failed trial instead of accepting the draft.
+            ctx.doubt({"nodeId": "module_shape", "componentId": cid, "tried": 1,
+                       "what": tr("部件 {id} 的草稿无法直接生成高模，已交给建模步骤修正。{reason}", id=cid, reason=str(exc))})
+            continue
+        selected[cid] = result[cid]
+    return selected
 
 
 def module_shape(state):
@@ -1086,10 +1226,17 @@ def module_shape(state):
     active = [cid for cid in active if cid not in transfers]
     repaired, evidence = seam_repair.candidates(ctx, state, active)
     active = [cid for cid in active if cid not in repaired]
+    previous = _sources(state, active)
+    supplied = _drawing_sources(state, active, previous)
+    reused = _approved_drafts(ctx, state, supplied) if supplied else _reviewed_finishes(state, active, previous)
+    if reused and not supplied:
+        ctx.log(tr("已采用逐角复核给出的材质修改，保留网格和 UV，将重新渲染复查。"))
+    if not reused and not supplied:
+        reused = _reviewed_shape(ctx, state, active, previous)
+    active = [cid for cid in active if cid not in reused]
+    drawings = {cid: supplied[cid] for cid in active if cid in supplied}
     recipes = {}
     if active:
-        previous = _sources(state, active)
-        drawings = _drawing_sources(state, active, previous)
         files = _sources_for_cli(state, active)
         if state.get("previews") and set(active) == set(state["members"]):
             files["previous_preview.png"] = Path(state["previews"]["sheet"])
@@ -1099,7 +1246,7 @@ def module_shape(state):
             identities = {cid: [state["members"][cid]["sheet"]["draftSource"]["sha256"],
                                 state["members"][cid].get("contract")] for cid in drawings}
             task += ":" + hashlib.sha256(compact(identities).encode()).hexdigest()
-        if repaired:
+        if repaired or reused:
             task += ":" + hashlib.sha256(compact(active).encode()).hexdigest()
         asked = ai.task_for(ctx, task)
         constraints = ("\nUser-locked finish values (unchangeable): " + compact(state["finishLocks"])
@@ -1118,6 +1265,7 @@ def module_shape(state):
             boards = {cid: state["members"][cid].get("sheet") for cid in active}
             if all(boards.values()) and any(not _finish_only(state["members"][cid], previous.get(cid)) for cid in active):
                 trials = module_trials.Trials(ctx, boards, validate)
+                description += trials.reopen(asked, description, files)
                 schema["properties"]["selectedTrial"] = {"type": "string"}
                 if "required" in schema:
                     schema["anyOf"] = [{"required": schema.pop("required")}]
@@ -1128,11 +1276,12 @@ def module_shape(state):
             return ai.ask(ctx, description, validate, files=files, schema=schema, agent=True).value
 
         recipes = ctx.kept(asked, build_recipes)
-        if drawings:
-            _drawing_sources(state, active, previous)
-            for cid in drawings:
-                if "drawingSourceSha256" in recipes[cid]:
-                    ctx.log(tr("{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。", id=cid))
+    recipes = {**reused, **recipes}
+    if supplied:
+        _drawing_sources(state, list(supplied), previous)
+        for cid in supplied:
+            if "drawingSourceSha256" in recipes[cid]:
+                ctx.log(tr("{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。", id=cid))
     try:
         built = _compile_stage({**state, **resumed}, "shape", {**recipes, **repaired, **transfers})
     except (ValueError, Problem):

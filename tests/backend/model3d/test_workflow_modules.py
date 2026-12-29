@@ -111,6 +111,58 @@ def _flat():
     return plan
 
 
+def test_complete_object_can_use_one_member_with_multiple_finishes(tmp_path, monkeypatch):
+    image = tmp_path / "concept.png"
+    Image.new("RGB", (80, 80)).save(image)
+    raw = _flat()
+    whole = raw["layout"]["case"]
+    whole.update(finish="skin edge", details=["body", "rim"])
+    raw.update(groups={"housing": "Body"}, layout={"all": whole})
+    cli = install_cli(monkeypatch, [json.dumps(raw)])
+    with run_context(FakeStore(tmp_path)):
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6, True)
+    assert len(cli.calls) == 1
+    part, = result["parts"]
+    assert part["id"] == "all" and part["material"] == "skin edge" and part["details"] == ["body", "rim"]
+    assert part["drawingMethod"] == whole["drawingMethod"]
+
+
+def test_independent_members_need_no_group_declaration_and_cannot_bind_by_id():
+    raw = _flat()
+    raw.pop("groups")
+    for entry in raw["layout"].values():
+        entry.pop("group")
+    data, design = module_plan.expand(module_plan.grouped(raw))
+    assert design["titles"] == {key: row["label"] for key, row in raw["layout"].items()}
+    assert all(p["assembly"] == p["id"] for p in plan.check_split(data, 6)["parts"])
+    raw["layout"]["case"]["jointDesign"] = True
+    with pytest.raises(ValueError, match="explicit group"):
+        module_plan.grouped(raw)
+    raw["layout"]["case"]["group"] = "motor_0"
+    with pytest.raises(ValueError, match="explicit group"):
+        module_plan.grouped(raw)
+
+
+def test_plan_observations_run_independently_and_single_slot_is_equivalent(tmp_path, monkeypatch):
+    from threading import Barrier
+    from core_daemon.workflow.model3d import camera_lines
+
+    image = tmp_path / "plan.png"
+    Image.new("RGB", (80, 64)).save(image)
+    serial = plan._planning_evidence(image, 1)
+    rendezvous = Barrier(2, timeout=10)
+
+    def measured(original):
+        def read(im):
+            rendezvous.wait()
+            return original(im)
+        return read
+
+    monkeypatch.setattr(camera_lines, "camera_prior", measured(camera_lines.camera_prior))
+    monkeypatch.setattr(module_plan, "reference_outline", measured(module_plan.reference_outline))
+    assert plan._planning_evidence(image, 2) == serial
+
+
 def test_flat_layout_preserves_inventory_boxes_and_motion():
     raw = _flat()
     data, design = module_plan.expand(module_plan.grouped(raw))
@@ -182,6 +234,40 @@ def test_split_retries_only_refused_members_and_preserves_layout(tmp_path, monke
     retry = cli.calls[1]["instruction"]
     assert 'nonexistent' in retry and 'ghost' in retry and 'replacements' in retry
     assert 'satin alloy' not in retry and 'targetLength' in retry
+
+
+def test_split_repairs_invalid_finish_without_repeating_the_layout(tmp_path, monkeypatch):
+    image = tmp_path / "ref.png"
+    Image.new("RGB", (80, 80)).save(image)
+    raw = _flat()
+    raw["palette"]["edge"][1] = 12
+    fixed = {"palette": {"edge": _plan()["palette"]["edge"]}}
+    cli = install_cli(monkeypatch, [json.dumps(raw), json.dumps(fixed)])
+    with run_context(FakeStore(tmp_path)):
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6, True)
+    assert len(cli.calls) == 2
+    retry = cli.calls[1]["instruction"]
+    assert "8c9499" in retry and "65718b" not in retry and "Raised cabinet" not in retry
+    assert result["modulePlan"]["palette"] == module_plan.expand(_plan())[1]["palette"]
+    assert result["parts"] == plan.check_split(module_plan.expand(_plan())[0], 6)["parts"]
+    retry = module_plan.repair_rows(module_plan.grouped(raw), module_plan.expand, "invalid")
+    for other in (None, {"palette": {}}, {"palette": _plan()["palette"]}, {**fixed, "modules": {}},
+                  {"palette": {"edge": ["bad", 20, 0]}}):
+        with pytest.raises(ValueError):
+            retry.check(other)
+    assert raw["palette"]["edge"][1] == 12
+
+
+def test_split_repair_keeps_valid_members_even_when_a_majority_need_fixes():
+    raw = _plan()
+    fixed = {}
+    for i in range(3):
+        rows = raw["modules"][f"section_{i}"]["members"]
+        fixed[rows[0][0]] = rows[0]
+        rows[0] = [*rows[0][:4], "undeclared", *rows[0][5:]]
+    retry = module_plan.repair_rows(raw, module_plan.expand, "missing finish")
+    assert retry.check({"replacements": fixed}) == module_plan.expand(_plan())
+    assert "Raised cabinet" not in retry.instruction
 
 
 def test_split_partial_correction_is_id_bound_and_validates_the_combination():
@@ -433,7 +519,7 @@ def test_mirrored_detail_repair_preserves_exterior_and_master(tmp_path):
         assert Path(draft["constructionPath"]).read_bytes() == original
 
 
-def test_locked_finish_keeps_contact_faults_without_asking_for_an_impossible_mesh_edit(tmp_path):
+def test_locked_finish_keeps_contact_faults_without_asking_for_an_impossible_mesh_edit(tmp_path, monkeypatch):
     recipe = {
         "solids": [["box", "coat", 0, 0, 0, 100, 100, 100]],
         "constructionVersion": 19, "size": [0.02, 0.03, 0.01], "purpose": "highpoly",
@@ -473,6 +559,17 @@ def test_locked_finish_keeps_contact_faults_without_asking_for_an_impossible_mes
         changed["checks"] = worker.with_contacts(changed["checks"], [conflict], ["b"])
         assert worker.locked_contact_faults(row, changed)
         assert not worker.pending_finish("a", row, prior, changed)
+        # A source pointer cannot excuse even a small geometry change. A real repaint
+        # can verify the actual buffers without compiling either design again.
+        same = {**part, "geometrySourceSha256": prior["sha256"]}
+        with monkeypatch.context() as protected:
+            protected.setattr(worker.module_lods, "detail_shells", lambda *a: pytest.fail("geometry regenerated"))
+            assert worker.pending_finish("a", row, prior, same)
+            assert not worker.pending_finish("a", row, prior, dict(changed, geometrySourceSha256=prior["sha256"]))
+            contact = {**same, "viewReview": prior["viewReview"]}
+            assert worker._finish_only({**row, "previous": contact}, contact)
+            broken = {**contact, "checks": {**contact["checks"], "failedMetrics": [["uv", "bad"]]}}
+            assert not worker._finish_only({**row, "previous": broken}, broken)
         Path(part["glbPath"]).write_bytes(b"changed")
         with pytest.raises(worker.Problem):
             worker.pending_finish("a", row, prior, part)
@@ -660,6 +757,10 @@ def test_inventory_scan_requires_regional_evidence_and_outer_edges(monkeypatch):
         return module_plan.inventory_complete(module_plan.inventory_coverage(rows, None))
 
     assert not ready([[0, 0, 1, 1]])
+    assert ready([[0.1, 0.1, 0.9, 0.9]])
+    assert module_plan.inventory_complete(module_plan.inventory_coverage([
+        {"details": [], "placements": [{"imageBox": [0.1, 0.1, 0.9, 0.9]}]}
+    ], None))
     tiles = [[x, y, x + 0.4, y + 0.4] for x in (0.1, 0.5) for y in (0.1, 0.5)]
     assert ready(tiles)
     assert not ready(tiles[:-1])

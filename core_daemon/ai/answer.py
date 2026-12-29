@@ -75,7 +75,7 @@ def _target(ctx: Any, review: bool, program_only: bool) -> _MediaTarget:
     args = programs.PROGRAMS[name].acp
     binary = Path(exe)
     version = binary.stat().st_mtime_ns if binary.is_file() else None
-    key = [by.kind, by.id, by.model, exe, args, version]
+    key = [by.kind, by.id, by.model, exe, args, version, work.node_options(ctx, name).get("effort")]
     kinds = chat.IMAGES | {chat.WAV, chat.MP4} if args else chat.IMAGES
     return _MediaTarget(hashlib.sha256(json.dumps(key).encode()).hexdigest(), kinds, by, exe=exe)
 

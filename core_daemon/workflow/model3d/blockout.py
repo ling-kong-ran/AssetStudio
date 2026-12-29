@@ -776,6 +776,21 @@ def judge_blockout(state: dict[str, Any]) -> ResumeDecision:
     b = state.get("blockout") or {}
     if b.get("pendingOutline"):
         return {"action": "review"}
+    if b.get("passed") is False and b.get("hull") and b.get("verifyGeometry") and b.get("layout"):
+        # Do not dispatch a placement correction that cannot move any frame.
+        from ... import assembly_alignment
+        parts = {cid: state["components"][cid] for cid in state["order"]}
+        spec = assembly_alignment.rules(parts)
+        fixed = assembly_alignment.fixed_poses(spec)
+        poses = {p["id"]: p for c in parts.values() for p in c["placements"]}
+        if poses and fixed == poses.keys():
+            if outline_review.requires_repair(b):
+                raise Problem(422, tr("安装约束已锁定全部位置，程序校准后仍未通过。请检查前景蒙版或修改装配约束。{issue}",
+                                      issue=" / ".join(b["layout"].get("blockers") or b["issues"])),
+                              code="WORKFLOW_LAYOUT_MISMATCH")
+            # Only local projection discrepancies remain. Keep the failed
+            # measurement and all affected IDs for actual mesh verification.
+            return {"action": "fallback"}
     if b.get("structural") and not b.get("layout") and _failures(state) < 3:
         return {"action": "replan"}
     if b.get("passed") is False and _failures(state) == 1:

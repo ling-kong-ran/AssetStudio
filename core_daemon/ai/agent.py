@@ -47,25 +47,29 @@ class Ended:
 
 
 def start(ctx: Any, command: commands.Command, folder: Path, seconds: float, *, env: Mapping[str, str],
-          done: threading.Event | None = None, feed: _Feed | None = None) -> Ended:
+          done: threading.Event | None = None, feed: _Feed | None = None, by: Helper | None = None) -> Ended:
     """Start a program in `folder` once and wait for its end, at most `seconds`. What it used up is counted, however it ends.
 
     Everything it started ends with it: when the work is stopped, which raises what `ctx.check_cancelled` does, and when the app
     closes. `done`: set when the work is accepted, so that a program which then does not exit is ended."""
     from ..workflow import procs
-    with work.ends_with_the_app(ctx), procs.span("agent"):
+    successful = False
+    with work.ends_with_the_app(ctx), procs.span("agent", succeeded=lambda: successful,
+                                                program=by.id if by else None, model=by.model if by else None):
         code, out, err, late = run_program.run(
             command.argv, cwd=folder, stdin_bytes=command.stdin, timeout=seconds, env=env, max_output_bytes=run_program.MAX_OUTPUT_BYTES,
             stop_on_result_event=command.ends_with_answer, done_event=done, cancel_event=ctx.cancel,
             on_stdout_line=feed.stdout if feed else None, on_stderr_line=feed.stderr if feed else None)
+        printed, complaint = run_program.text(out), run_program.text(err).strip()
+        failure = None if late else events.turn_failure(code, printed, complaint)
+        successful = not late and failure is None and not ctx.cancel.is_set()
     if feed:
         feed.flush()
-    printed, complaint = run_program.text(out), run_program.text(err).strip()
     if used := events.tokens(printed):  # a session that breaks off has used them too
         ctx.spend("tokens", used)
     if ctx.cancel.is_set():
         ctx.check_cancelled()
-    return Ended(printed, complaint, late, None if late else events.turn_failure(code, printed, complaint))
+    return Ended(printed, complaint, late, failure)
 
 
 def run_session(
@@ -125,14 +129,15 @@ def run_session(
     choose = programs.website_cli if scope == "website" else programs.resolve_cli
     name, exe = choose(store, program or ctx.program)
     label = programs.active_cli_label(store, name)
-    asked = (models or {}).get(name)
+    options = work.node_options(ctx, name)
+    asked = options.get("model") or (models or {}).get(name)
     model = asked or (programs.default_model(name) if scope in (None, "vfx_design") else None)
     by = Helper("program", name, label, model or "")
     if turn:
         live_turns.set_cli(turn, name, label)
         live_turns.append_event(turn, "status", tr("已启动 {label}，正在连接 AssetStudio MCP…", label=label))
-    if asked:
-        ctx.log(f"{label} · {asked}")
+    if asked or options.get("effort"):
+        ctx.log(" · ".join(filter(None, [label, asked, options.get("effort")])))
     question = question or scope is None
     answer = folder / "result.json"
     if question:
@@ -141,17 +146,20 @@ def run_session(
         instruction += _documents(folder)
     command = commands.build(
         store, name, exe, instruction, folder, scope=scope, turn=turn, question=question, native_skills=native_skills, model=model,
-        schema=schema, resume=resume,
+        schema=schema, resume=resume, effort=options.get("effort"),
         tools=None if scope is None else programs.resolve_mcp_connection(store, scope=scope, turn_id=turn),
         read_dirs=() if scope is None else agent_files.read_dirs(store),
         # Blender or a picture may take longer than the limit a program has of its own for a tool.
         tool_seconds=None if scope is None else math.ceil(const("wait.agent") if seconds is None else seconds))
     feed = _Feed(ctx, turn, log, tools=scope != "website", words=scope is not None, quiet=quiet)
     env = programs.build_isolated_env(extra=command.env, cli_name=name)
+    service_interrupted = False
+    catalogue_retried = False
 
     def once(left: float) -> Ended:
+        nonlocal service_interrupted, catalogue_retried
         try:
-            ended = start(ctx, command, folder, left, env=env, done=done, feed=feed)
+            ended = start(ctx, command, folder, left, env=env, done=done, feed=feed, by=by)
         except FileNotFoundError as exc:
             raise Problem(503, tr("未找到本地 {cli} 命令行，请确认已正确安装", cli=label), code="NO_AGENT_CLI") from exc
         except OSError as exc:
@@ -160,7 +168,16 @@ def run_session(
             raise net.TimeUp(504, tr("本地 {cli} 命令行执行超过 {minutes} 分钟仍未完成", cli=label, minutes=f"{left / 60:.3g}"), code="AGENT_TIMEOUT")
         if ended.failure is not None:
             told = tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=ended.failure)
-            if events.passes(ended.failure):  # a session that has used our tools may have changed things, a question has not
+            # The CLI can lose its model catalogue on reconnect or between two sibling steps.
+            # Only repeat an empty startup once, with the very same command and retry budget.
+            reconnecting = (not catalogue_retried and name == "antigravity" and not ended.printed.strip()
+                            and events.missing_catalogue_entry(ended.complaint, by.model)
+                            and (service_interrupted or (ctx.root_run_id and
+                                 ctx.records.ran_model(ctx.root_run_id, name, by.model))))
+            if reconnecting:
+                catalogue_retried = True
+            service_interrupted = events.passes(ended.failure)
+            if service_interrupted or reconnecting:
                 raise Passing(502, told, code="AGENT_FAILED", reason=ended.failure, begun=not question and events.called_us(ended.printed))
             raise Problem(502, told, code="AGENT_FAILED")
         return ended

@@ -257,11 +257,23 @@ class RunCtx:
         return None if named == "auto" else named or None
 
     @property
+    def node_agent(self) -> dict[str, str]:
+        """A child's node uses its root's snapshot only in the same workflow."""
+        root = self.records.run(self.root_run_id)
+        if root["workflow_id"] != self.workflow_id:
+            return {}
+        selection = (root.get("input") or {}).get("_selection", {})
+        options = selection.get("nodeAgents", {}).get(self.node_id)
+        return {"cli": selection["cli"], **options} if options else {}
+
+    @property
     def models(self) -> dict[str, str]:
         """The model a run was started with, keyed by the explicitly selected program."""
         data = self.records.run(self.root_run_id).get("input") or {}
         saved = data.get("_selection", {})
         model, cli = saved.get("model") or data.get("cliModel"), saved.get("cli") or data.get("cli")
+        if saved.get("nodeAgents"):
+            model = self.node_agent.get("model", model)
         return {cli: model} if cli and model else {}
 
     def check_cancelled(self) -> None:
@@ -1015,8 +1027,15 @@ class WorkflowRuntime:
         chosen = policy_rules.clean_policy(
             policy if policy is not None else policy_rules.default_policy(self.records, workflow), defn
         )
-        if not defn.package and defn.domain in {"vfx", "model_3d", "motion", "sfx"}:
-            prepared = {**prepared, "_selection": ai.selection_for_run(self.store, prepared)}
+        agents = policy_rules.load_defaults(self.records).get("nodeAgents", {}).get(workflow)
+        if not defn.package and (defn.domain in {"vfx", "model_3d", "motion", "sfx"} or agents):
+            selected = ai.selection_for_run(self.store, prepared)
+            if agents and not selected.get("cli"):
+                chosen_cli = ai.list_programs(self.store).get("activeCli")
+                if chosen_cli and any(chosen_cli in row for row in agents.values()):
+                    selected = ai.selection_for_run(self.store, {**prepared, "cli": chosen_cli})
+            selected = policy_rules.pin_agents(self.records, defn, selected)
+            prepared = {**prepared, "_selection": selected}
         return self._begin(defn, prepared, chosen, title or defn.label, projects.resolve_write_project(self.store, project), locale or current_locale())
 
     @_tree_control
@@ -1040,7 +1059,8 @@ class WorkflowRuntime:
         given.pop("_selection", None)
         prepared = defn.prepare(self.store, given) if defn.prepare else given
         if saved:
-            prepared = {**prepared, "_selection": ai.confirmed(self.store, saved, cli)}
+            selected = policy_rules.pin_agents(self.records, defn, ai.confirmed(self.store, saved, cli))
+            prepared = {**prepared, "_selection": selected}
         return self._begin(defn, prepared, policy_rules.clean_policy(_json_field(run, "policy", {}), defn),
                            run["title"], projects.resolve_write_project(self.store, run["project_id"]), run.get("locale"))
 
@@ -1767,10 +1787,18 @@ class WorkflowRuntime:
                    if flows[item["run_id"]][2] else None for item in tree}
         started: dict[tuple[str, str], float] = {}
         intervals: dict[tuple[str, str], list[tuple[float, float]]] = {}
+        boundary = next((e["seq"] for e in reversed(events) if e["kind"] == "rollback" and e["run_id"] == run_id), None)
+        historical: dict[str, list[tuple[float, float]]] = {}
+        previous_stages: dict[str, list[tuple[float, float]]] = {}
         for event in events:
             key = (event["run_id"], event.get("node_id") or "")
+            if boundary is not None and event["seq"] <= boundary:
+                if event["kind"] == "node_done" and (run_id == root_id or key[0] in flows):
+                    end = event["ts"]
+                    historical.setdefault(key[1], []).append((end - float(event["payload"].get("seconds", 0)), end))
+                continue
             if event["kind"] == "node_start":
-                started.setdefault(key, event["ts"])
+                started[key] = event["ts"]
             elif event["kind"] == "node_done":
                 duration = float(event["payload"].get("seconds", 0))
                 intervals.setdefault(key, []).append((event["ts"] - duration, event["ts"]))
@@ -1795,6 +1823,8 @@ class WorkflowRuntime:
         inactive = frozenset()
         if defn and defn.inactive_graphs and lineage and run["graph"] == defn.main:
             inactive = defn.inactive_graphs(current_values())
+        labels = (defn.stage_labels(current_values())
+                  if defn and defn.stage_labels and lineage and run["graph"] == defn.main else {})
         kinds = {item["run_id"]: self._kind(item, there) for item in tree if (there := defns[item["run_id"]])}
         for graph_name, graph in sorted(defn.graphs.items(), key=lambda kv: kv[0] != defn.main) if defn else ():
             members = [item for item in tree if item["graph"] == graph_name and item["workflow_id"] == run["workflow_id"]]
@@ -1810,6 +1840,7 @@ class WorkflowRuntime:
                 listed.add(spec.id)
                 spans = node_spans.get(spec.id, [])
                 stage_spans.setdefault(spec.stage, []).extend(spans)
+                previous_stages.setdefault(spec.stage, []).extend(historical.get(spec.id, ()))
                 states = [self._node_state(m, spec.id, flows[m["run_id"]][1], flows[m["run_id"]][2], to_come[m["run_id"]])
                           for m in members]
                 if not members and (run["status"] == "completed" or graph_name in inactive):
@@ -1899,8 +1930,10 @@ class WorkflowRuntime:
             # What it was started with, as it can be handed in again. `selection` of the summary names who works on it.
             "input": {key: value for key, value in (run.get("input") or {}).items() if key != "_selection"},
             "inputPicture": files.input_picture(run.get("input"), folder),
-            "stages": [{"id": stage.id, "label": stage.label, "rerunNodeId": stage_targets.get(stage.id),
-                        "seconds": _elapsed(stage_spans.get(stage.id, []))}
+            "stages": [{"id": stage.id, "label": labels.get(stage.id, stage.label), "rerunNodeId": stage_targets.get(stage.id),
+                        "seconds": _elapsed(stage_spans.get(stage.id, [])),
+                        **({"previousSeconds": _elapsed(previous_stages[stage.id]),
+                            "reused": not stage_spans.get(stage.id)} if previous_stages.get(stage.id) else {})}
                        for stage in (defn.stages if defn else ()) if any(node["stage"] == stage.id for node in nodes)],
             "nodes": nodes, "children": children, "workPlans": plans,
             "loops": loops(defn.graphs, (ev for ev in events if ev["workflow_id"] == run["workflow_id"]
