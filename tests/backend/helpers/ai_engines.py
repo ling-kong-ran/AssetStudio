@@ -179,7 +179,7 @@ class Runs:
     """A workflow whose steps do what a test hands them: `start(job)` runs `job(None)` in a step, `start(job, parts=3)` runs
     `job(0)`, `job(1)` and `job(2)`, each in a child run of its own as the parts of a model are."""
 
-    ID = "demo.side_by_side"
+    ID = "side_by_side.standard"
 
     def __init__(self, runtime: Any):
         self.runtime = runtime
@@ -196,7 +196,7 @@ class Runs:
 
         graph = lambda name: GraphSpec(name=name, state=_State, entry="work", nodes=(  # noqa: E731
             NodeSpec("work", "Work", "all", by="ai", fn=work, skills=("assetstudio-part-sheets/workflow-nodes#split",)),))
-        registry.register(WorkflowDefinition(id=self.ID, domain="demo", label="Side by side", graphs={"main": graph("main"), "part": graph("part")},
+        registry.register(WorkflowDefinition(id=self.ID, domain="side_by_side", label="Side by side", graphs={"main": graph("main"), "part": graph("part")},
                                              stages=(StageSpec("all", "All"),), digest=lambda state: {"assetId": None, "summary": "", "passed": True}))
 
     def start(self, job: Callable[[int | None], Any], *, parts: int = 0, **given: Any) -> str:

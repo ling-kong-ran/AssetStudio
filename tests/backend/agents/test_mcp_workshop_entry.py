@@ -191,7 +191,8 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     # Every workshop has one workflow: it makes something new, and changes what the request names. A scene run works on the open scene.
     assert {key: [(f["id"], f["takesTarget"]) for f in row["workflows"]] for key, row in rows.items()} == {
         key: [(f"{key}.standard", key != "scene")] for key in rows}
-    assert set(rows["vfx"]["workflows"][0]["options"]) == {"engines", "referenceChecks", "assembly", "profile"} and set(rows["motion"]["workflows"][0]["options"]) == {"context"}
+    assert set(rows["vfx"]["workflows"][0]["options"]) == {"engines", "referenceChecks", "assembly", "profile", "modelIds"}
+    assert set(rows["motion"]["workflows"][0]["options"]) == {"context"}
     assert "asset id" in rows["sfx"]["accepts"]["target"] and "asset id" not in rows["ui"]["accepts"]["target"]
     assert "target" not in rows["scene"]["accepts"] and not any("workflow" in row["accepts"] for row in rows.values())
     # Paid workflows are not on sale: nothing of them is listed.
