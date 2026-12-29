@@ -12,9 +12,8 @@ from PIL import Image, ImageDraw
 from core_daemon.fidelity import _iou, load_view
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
-from blender_env import has_blender
 
-pytestmark = pytest.mark.skipif(not has_blender(), reason="Blender executable not available")
+pytestmark = pytest.mark.blender
 
 
 def _session(tmp_path: Path, session_id: str):
