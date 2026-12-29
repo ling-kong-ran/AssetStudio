@@ -48,7 +48,11 @@ def test_uv_migration_excludes_atlases_and_requires_actual_rounding_evidence(tmp
     decision = {"action": "revise", "formValues": {"repairMesh": {"p": part["sha256"]}}}
     assert not mesh_repair.request(state, decision, [])["meshComparisons"]
     part["viewReview"] = {"passed": True, "inspectionInput": "key"}
-    assert mesh_repair.request(state, decision, [])["meshComparisons"]["p"]["sha256"] == part["sha256"]
+    state["assemblyFindings"] = {"p": ["prior observation"], "other": ["unrelated observation"]}
+    repair = mesh_repair.request(state, decision, [])
+    assert repair["meshComparisons"]["p"]["sha256"] == part["sha256"]
+    assert repair["meshComparisons"]["p"]["priorFindings"] == ["prior observation"]
+    assert not repair["assemblyFindings"]
     for changed in ({"missing": ["p"]}, {"issues": [{"componentId": "p", "what": "unresolved"}]}):
         assert not mesh_repair.request({**state, "verdict": changed}, decision, [])["meshComparisons"]
     part["viewReview"]["featureProof"] = {"shots": {"feature": {}}}

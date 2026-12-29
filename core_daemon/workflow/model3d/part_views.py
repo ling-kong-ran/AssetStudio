@@ -741,20 +741,26 @@ def _assignment(state, cid):
     job = (state.get("workQueue") or {}).get(cid) or {}
     request = (state.get("viewRequests") or {}).get(cid)
     comparison = (state.get("meshComparisons") or {}).get(cid)
+    notes = (state.get("assemblyFindings") or {}).get(cid)
+    if notes or job or (part.get("checks") or {}).get("ok") is not True:
+        comparison = None
+    elif comparison:
+        # The original edit request persists across a UV repair. Both the request and
+        # these observations are in the hashed question, so changes still require review.
+        notes = comparison.get("priorFindings")
     if proof := job.get("synchronized"):
         if (job.get("stage") != "mat" or proof["modelSha256"] != part["sha256"]
                 or proof["sheetSha256"] != sheet["sha256"] or proof["binding"] != sheet["binding"]):
             raise _missing(cid)
         request = job["request"]
     return {"component": comp, "part": {k: part[k] for k in ("glbPath", "sha256")}, "sheet": sheet,
-            **({"meshComparison": comparison} if comparison and (part.get("checks") or {}).get("ok") is True
-               and not (state.get("assemblyFindings") or {}).get(cid) and not job and not request else {}),
+            **({"meshComparison": comparison} if comparison else {}),
             **({"requiredFeatures": needed} if needed else {}),
             **({k: state[k] for k in ("conceptPath", "conceptSource", "measurement") if state.get(k)}
                if sheet_camera.projected(sheet) else {}),
             "pictures": state.get("pictures") or [], "prompt": state.get("prompt") or "",
             **({"finishLocks": selected} if (selected := _bound_locks(state, part)) else {}),
-            **({"priorFindings": notes} if (notes := (state.get("assemblyFindings") or {}).get(cid)) else {}),
+            **({"priorFindings": notes} if notes else {}),
             "request": request}
 
 
@@ -899,6 +905,29 @@ def received_report(cid, given, report):
     return report, checked_report(cid, given, report)
 
 
+def _confirm_wider_rework(state, built):
+    """A manual mesh-only request authorizes a recheck, not subsequent design changes."""
+    last = next((h for h in reversed(state.get("history") or []) if h.get("node") == "highpoly"), {})
+    if not last.get("meshRepair") or last.get("channel") not in ("in_app", "desktop_os"):
+        return
+    items = []
+    for cid, part in built.items():
+        report = part["viewReview"]
+        if cid not in last["meshRepair"] or not report["faults"] or (state.get("viewRetries") or {}).get(cid):
+            continue
+        items.append({"id": cid, "label": state["components"][cid]["label"], "status": "warning",
+                      "imagePath": report["comparison"], "meta": {"audit": feedback(report["faults"])}})
+    if items:
+        gates.ask_person({
+            "kind": "form_confirm", "title": tr("网格修复后逐角复核未通过"),
+            "summary": tr("本次只要求修复网格。继续将按下列意见修改造型或材质并复查。"),
+            "items": items, "assetId": None, "expiresAt": None,
+            "options": [{"action": "approve", "label": tr("按复核意见返工"), "style": "primary"},
+                        {"action": "abort", "label": tr("停止"), "style": "danger"}],
+            "data": {"fields": []},
+        })
+
+
 def wait_views(state: State) -> dict:
     """The selected mesh after assembly-level material synchronization is the one reviewed."""
     ctx = gates.context()
@@ -940,6 +969,7 @@ def wait_views(state: State) -> dict:
         attempts[cid] = tried + 1
     if state.get("context"):
         return {"editReports": reports, "viewBatch": []}
+    _confirm_wider_rework(state, built)
     _fulfill(state, queue, {cid for cid, part in built.items() if part["viewReview"]["passed"]})
     if not queue:
         require_complete({**state, "built": {**(state.get("built") or {}), **built}})

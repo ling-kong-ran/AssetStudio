@@ -1571,6 +1571,10 @@ class WorkflowRuntime:
         if status == "waiting_children" and any(c["status"] == "interrupted" for c in tree or self._latest_tree(run)):
             status = "interrupted"
         digest = (run.get("output") or {}).get("digest") if run["status"] == "completed" else None
+        master = (digest or {}).get("masterReview") if run["domain"] == "model_3d" else None
+        approved = master.get("userApproval") if isinstance(master, dict) else None
+        confirmed = (isinstance(approved, dict) and isinstance(sha := approved.get("modelSha256"), str)
+                     and sha == master.get("modelSha256") and run.get("final_asset_id") == "glb-" + sha)
         return {
             "id": run["run_id"], "workflow": run["workflow_id"], "workflowVersion": run["workflow_version"],
             "workflowLabel": defn.label if defn else None, "fits": fits,
@@ -1585,6 +1589,7 @@ class WorkflowRuntime:
             "pending": len(self.records.pending_interrupts(root)),
             **({"workers": self._queue.snapshot()} if status in ("queued", "running", "waiting_children", "waiting_human") else {}),
             "passed": digest.get("passed") if digest else None,
+            **({"userApproved": True} if confirmed else {}),
         }
 
     def screenings(self, run_id: str) -> dict[str, Any]:

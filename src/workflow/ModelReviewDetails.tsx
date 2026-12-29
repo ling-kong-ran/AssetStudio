@@ -13,11 +13,16 @@ interface Review {
     meanDeltaL?: number; weights?: Record<string, number> };
 }
 
-export function ModelReviewDetails({ value }: { value: unknown }) {
+export function ModelReviewDetails({ value, parts }: { value: unknown; parts?: unknown }) {
   const t = useT();
   const data = value as Review | undefined;
   if (!data?.grades || !data.problems || !data.view) return null;
   const { score, threshold, grades, view, problems } = data;
+  // Only require_complete produces these records. A part unchanged by an edit
+  // has no comparison and the assembly's own "passed" field has a different scope.
+  const inspected = Array.isArray(parts) ? parts.filter(p => p?.comparisonSha256 && p.modelSha256
+    && p.sheetSha256 && Array.isArray(p.angles) && p.angles.length > 0 && !p.sourceUnchanged) : [];
+  const assembled = inspected.length > 0 && inspected.every(p => typeof p.passed === "boolean");
   const grade = (v: unknown, scale: number) => typeof v === "number" ? `${v}/${scale}` : t("未评分");
   const status = (v?: boolean) => v === true ? t("通过") : v === false ? t("未通过") : t("待验证");
   const movie = data.orbit === "accept" ? true : data.orbit === "revise" ? false : undefined;
@@ -32,6 +37,10 @@ export function ModelReviewDetails({ value }: { value: unknown }) {
     <summary>{t("整机复核")} {grade(score, 10)} · {t("最低 {score} 分", { score: threshold })}
       {typeof score === "number" && score < threshold && <strong> · {t("低于门槛")}</strong>}
       {" · "}{t("查看详情")}</summary>
+    {inspected.length > 0 && <p>
+      {t("单件逐角复核通过")} {inspected.length} · {t("已核对视角")} {inspected.reduce((n, p) => n + p.angles.length, 0)}
+      {assembled && <> · {t("装配后综合通过")} {inspected.filter(p => p.passed).length}/{inspected.length}</>}
+    </p>}
     <div className="wf-quality-grid">
       <dl aria-label={t("整机复核")}>{axes.map(([key, label]) =>
         <div key={key}><dt>{label}</dt><dd>{grade(grades[key], 10)}</dd></div>)}</dl>

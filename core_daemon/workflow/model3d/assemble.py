@@ -323,9 +323,10 @@ def dry_run_rework(
 
 def join(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
+    inspected = []
     if state.get("masterOnly"):
         from . import part_views
-        part_views.require_complete(state, placed=True)
+        inspected = part_views.require_complete(state, placed=True)
     items, owners, missing = assembly_items(state)
     if missing:
         # The part builds stop the run when one of them gives nothing, so this is a file that is gone since.
@@ -360,6 +361,7 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
     # finds the same asset; a rework becomes the next version of the previous assembly.
     saved = save_stage(ctx,state,out,"join")
     assembly = {"glbPath": str(out), "assetId": saved["id"], "owners": owners, "triangles": triangles,
+                **({"partViews": inspected} if inspected else {}),
                 "procedural": bool(state.get("modulePlan") and original == out),
                 "appliedEdits": applied,
                 **({"reworkPrecheck": rework_precheck} if rework_precheck is not None else {})}
@@ -1235,6 +1237,7 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": verdict.get("issues") or [], "missing": verdict.get("missing") or [], "notes": notes,
                  "reviewDetails": assembly_review.breakdown(state),
+                 "partViews": (state.get("assembly") or {}).get("partViews"),
                  **({"meshRepair": repair} if repair else {}),
                  **_orbit_question(state), "versions": inspection.public_versions(state),
                  "finishes": finishes,
@@ -1473,8 +1476,17 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                              **view_placement.record(state, moves),
                              **({"palettePatched": patched_keys} if patched_keys else {}),
                              **({"reworkPrecheck": precheck} if precheck is not None else {})}]}
+    approval = {"node": "highpoly", "decision": "approve"}
+    if (state.get("masterOnly") and decision.get("action") == "approve"
+            and decision.get("sourceChannel") in ("in_app", "desktop_os") and decision.get("interruptId")):
+        # Keep a person's choice separate from every automated check. The archive verifies
+        # these exact inputs again, including the images the person was shown.
+        inputs = _review_inputs(state)
+        if inputs != verdict.get("reviewInputs") or inputs != state["assembly"].get("reviewInputs"):
+            raise _review_changed()
+        approval.update(approvedInputs=inputs, interruptId=decision["interruptId"], channel=decision["sourceChannel"])
     if verdict.get("accept"):
-        return {"passed": True, "history": [{"node": "highpoly", "decision": "approve"}]}
+        return {"passed": True, "history": [approval]}
     ctx = _ctx()
     # A person accepts the model in front of them. Only the judge, out of reworks, goes back to the best one, and not to one
     # without a part that a person has accepted since.
@@ -1491,7 +1503,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                    "nodeId": "highpoly"})
     for cid in verdict.get("missing") or []:
         ctx.doubt({"componentId": cid, "what": tr("整机复核没有在渲染图里找到这一件"), "nodeId": "highpoly"})
-    update: dict[str, Any] = {"passed": False, "history": [{"node": "highpoly", "decision": "approve"}]}
+    update: dict[str, Any] = {"passed": False, "history": [approval]}
     if best.get("assembly"):
         update.update(assembly=best["assembly"], verdict=best["verdict"], renders=best.get("renders") or {})
         if best.get("camera"):

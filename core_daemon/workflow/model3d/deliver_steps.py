@@ -1153,6 +1153,13 @@ def arc(state: Model3DState) -> dict[str, Any]:
     if state.get("masterOnly"):
         from . import assemble
         review = assemble.reviewed_master(state, sha)
+        # Only the latest review on this branch can release this standalone master.
+        # A child run still needs to pass all checks before another workshop can use it.
+        last = next((row for row in reversed(state.get("history") or []) if row.get("node") == "highpoly"), {})
+        if ctx.run_id == ctx.root_run_id and last.get("decision") == "approve" and last.get("approvedInputs"):
+            if last["approvedInputs"] != state["assembly"]["reviewInputs"]:
+                raise assemble._review_changed()
+            review["userApproval"] = {"modelSha256": sha, "interruptId": last["interruptId"], "channel": last["channel"]}
         update = {"masterReview": review, "passed": review["passed"]}
     master_copy = out_dir / "master_v1.glb"
     if src_path.resolve() != master_copy.resolve():
@@ -1162,7 +1169,8 @@ def arc(state: Model3DState) -> dict[str, Any]:
 
     base_name = str(state.get("name") or "model").strip().removesuffix(".glb") or "model"
     asset_name = f"{base_name}_v1.glb"
-    standalone = bool(state.get("masterOnly") and update["passed"] and ctx.run_id == ctx.root_run_id)
+    approval = update.get("masterReview", {}).get("userApproval")
+    standalone = bool(state.get("masterOnly") and (update["passed"] or approval) and ctx.run_id == ctx.root_run_id)
 
     # Only pass parent_id when a distinct parent revision actually exists in store.
     parent_id: str | None = None
@@ -1183,6 +1191,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
             operation={
                 "kind": "highpoly_master",
                 **({"masterOnly": True} if standalone else {}),
+                **({"userApproval": approval} if approval else {}),
                 "version": 1,
                 "assetType": asset_type,
                 "runId": ctx.run_id,

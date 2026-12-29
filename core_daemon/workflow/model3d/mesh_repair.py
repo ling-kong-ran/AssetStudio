@@ -89,11 +89,16 @@ def request(state, decision, notes):
         source = inspection.read_recipe(cid, part, with_model=True)
         if _upgrade(source, part["checks"]) == _UV_PRECISION:
             comparisons[cid] = {k: part[k] for k in ("glbPath", "sha256", "viewReview")}
+            # These observations belonged to the accepted inspection. Keep them separate
+            # from new objections, which require a fresh decision even on identical pixels.
+            if prior := (state.get("assemblyFindings") or {}).get(cid):
+                comparisons[cid]["priorFindings"] = prior
     return {"rebuild": chosen, "buildFrom": "mesh", "buildFromByPart": {cid: "mesh" for cid in chosen},
             "reviewRound": int(state.get("reviewRound") or 0) + 1, "buildFeedback": {}, "assemblyFindings": findings,
             "meshComparisons": comparisons,
             "circled": [], "orbitReview": {}, "repaint": {}, "finishTransfers": {}, "reviewRevisions": True,
-            "history": [{"node": "highpoly", "decision": "revise", "rebuild": chosen, "meshRepair": scope}]}
+            "history": [{"node": "highpoly", "decision": "revise", "rebuild": chosen, "meshRepair": scope,
+                         "channel": decision.get("sourceChannel")}]}
 
 
 def recipes(state, active):

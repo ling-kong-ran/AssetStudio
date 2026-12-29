@@ -1,4 +1,8 @@
 {
+  "已人工定版": "Confirmado pelo usuário",
+  "单件逐角复核通过": "Peças aprovadas individualmente",
+  "已核对视角": "Vistas verificadas",
+  "装配后综合通过": "Peças aprovadas após a montagem",
   "当前预览与待审模型不同，切回后可继续答复。": "A prévia mostra outro modelo. Volte ao modelo em análise para responder.",
   "切回待审模型": "Voltar ao modelo em análise",
   "* 只能确认表面关系，无法判定内部体积。": "* Só é possível confirmar relações de superfície; não é possível determinar o volume interno.",

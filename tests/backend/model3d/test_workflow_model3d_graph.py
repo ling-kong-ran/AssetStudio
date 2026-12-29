@@ -606,6 +606,30 @@ def test_master_only_stops_after_archiving_the_actual_reviewed_glb(runtime, stor
         assert Path(path).read_bytes() == model.read_bytes()
 
 
+def test_person_can_keep_reviewed_master_without_turning_rejection_into_a_pass(
+        runtime, store, concept, tmp_path, monkeypatch):
+    model, sha, seen = _reviewed_definition(concept, tmp_path, monkeypatch, "revise")
+    run_id = runtime.start(ID, {"conceptPath": concept, "prompt": "study", "masterOnly": True, **RIGID},
+                           policy={"mode": "custom", "stops": {"highpoly": True}})["run_id"]
+    item = _question(runtime, run_id)
+    assert item["node_id"] == "highpoly"
+    assert not store.list_assets()
+    _answer(runtime, item, "approve")
+    _until(runtime, run_id, "completed")
+    result = runtime.records.run(run_id)["output"]["digest"]
+    assert seen == ["whole"]
+    assert result["passed"] is result["masterReview"]["passed"] is False
+    assert result["masterReview"]["assemblyPassed"] is False
+    approval = result["masterReview"]["userApproval"]
+    assert approval == {"channel": "in_app", "modelSha256": sha, "interruptId": item["interrupt_id"]}
+    completed = runtime.records.run(run_id)
+    assert runtime.summary(completed)["userApproved"] is True
+    assert not runtime.summary({**completed, "final_asset_id": "glb-" + "a" * 64}).get("userApproved")
+    assert [row["id"] for row in store.list_assets()] == ["glb-" + sha]
+    assert store.asset_path(result["assetId"]).read_bytes() == model.read_bytes()
+    assert store.history(result["assetId"])[0]["operation"]["userApproval"] == approval
+
+
 @pytest.mark.parametrize("decision", ["accept", "skipped"])
 def test_a_model_requested_by_an_effect_stays_private_and_requires_the_same_reviewed_file(
         runtime, store, concept, tmp_path, monkeypatch, decision):

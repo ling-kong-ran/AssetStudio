@@ -208,7 +208,12 @@ export default function InterruptOverlay({ request: raw, review, onReview, more,
               {request.items.length > 0 && (
                 <div className="prop top"><span className="k">{str(request.data?.itemsLabel) ?? t("包含")}</span>
                   <ul className="wf-split">
-                    {request.items.map((it) => <li key={it.id}><span>{it.label}</span>{str(it.meta?.tag) && <span className="meta">{String(it.meta!.tag)}</span>}</li>)}
+                    {request.items.map((it) => <li key={it.id}>
+                      {it.imageUrl && <button type="button" className="wf-split-image" aria-label={t("放大 {name}", { name: it.label })}
+                        onClick={() => setZoom(it)}><DaemonImage src={it.imageUrl} alt={it.label} /></button>}
+                      <span>{it.label}{saidOf(it) && <small>{saidOf(it)}</small>}</span>
+                      {str(it.meta?.tag) && <span className="meta">{String(it.meta!.tag)}</span>}
+                    </li>)}
                   </ul>
                 </div>
               )}

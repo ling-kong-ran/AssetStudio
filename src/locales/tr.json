@@ -1,4 +1,8 @@
 {
+  "已人工定版": "Kullanıcı onayladı",
+  "单件逐角复核通过": "Ayrı ayrı incelenip onaylanan parçalar",
+  "已核对视角": "Kontrol edilen açılar",
+  "装配后综合通过": "Montaj sonrası onaylanan parçalar",
   "当前预览与待审模型不同，切回后可继续答复。": "Önizlemede farklı bir model var. Yanıt vermek için incelemedeki modele dönün.",
   "切回待审模型": "İncelemedeki modele dön",
   "* 只能确认表面关系，无法判定内部体积。": "* Yalnızca yüzey ilişkileri doğrulanabilir; iç hacim belirlenemez.",

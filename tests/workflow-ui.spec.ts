@@ -325,6 +325,25 @@ test("粗模轮廓：在前景蒙版上补一笔以后才能重新测量，涂�
   expect(lastCall(d, "/resume")!.body.formValues.strokes[0].points.length).toBeGreaterThan(1);
 });
 
+test("仅修复网格后先查看新意见和对照图再决定是否返工", async ({ page }) => {
+  const d = new Daemon("waiting_human", "shape", [interrupt("form_confirm", {
+    title: "网格修复后逐角复核未通过", items: [
+      { id: "plate", label: "板件", status: "warning", imageUrl: "refs/abc_sheet.png", meta: { audit: "侧视图需修改材质" } },
+    ], data: { fields: [] },
+    options: [{ action: "approve", label: "按复核意见返工", style: "primary" }, { action: "abort", label: "停止", style: "danger" }],
+  })]);
+  await open(page, d);
+  const overlay = page.getByRole("dialog", { name: "网格修复后逐角复核未通过" });
+  await expect(overlay).toContainText("侧视图需修改材质");
+  await overlay.getByRole("button", { name: "放大 板件" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(overlay.getByRole("button", { name: "停止" })).toBeVisible();
+  expect(lastCall(d, "/resume")).toBeUndefined();
+  await overlay.getByRole("button", { name: "按复核意见返工" }).click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ interruptId: "i1", action: "approve" });
+});
+
 test("返工用不上文字时有自己的按钮，输入框不去答复它，写着的话留给下一个要求", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("form_confirm", {
     title: "交付体检结果", options: [{ action: "approve", label: "继续打包", style: "primary" }, { action: "revise", label: "回到重拓扑修复", style: "secondary", refusesNote: true }],
@@ -844,6 +863,30 @@ test("高模定版条：选中部件并写意见后主按钮变成按批注返�
   await expect(bar2).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: /处理过了|另一个版本/ })).toHaveCount(0);
   await expect(box).toHaveValue("塔再高一点");
+});
+
+test("高模人工定版和整机复核分别显示，长评语可以展开查看", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.passed = false;
+  d.run.userApproved = true;
+  const note = "观察到的表面区别".repeat(120);
+  d.run.digest = {
+    masterReview: { passed: false, parts: [
+      { modelSha256: "a", sheetSha256: "b", comparisonSha256: "c", angles: ["front", "side", "back", "top"], passed: false },
+      { sourceUnchanged: true, angles: [] },
+    ] }, reasons: ["本轮复核需要修改", note],
+    reviewDetails: { score: 5, threshold: 6, grades: {}, problems: { mat: 1, shape: 0, placement: 0 }, view: {} },
+  };
+  await open(page, d);
+  const master = page.getByRole("group", { name: "高模母版 · 已人工定版" });
+  await expect(master).toBeVisible();
+  await master.locator("summary").click();
+  await expect(master).toContainText("单件逐角复核通过 1 · 已核对视角 4 · 装配后综合通过 0/1");
+  const check = page.getByRole("group", { name: "整机复核 · 未达标" });
+  await expect(check).toBeVisible();
+  await expect(check).not.toContainText(note);
+  await check.getByRole("button", { name: "检查结果 · 2" }).click();
+  await expect(page.getByRole("dialog", { name: "检查结果 · 2" })).toContainText(note);
 });
 
 test("未达标的工作流模型在主视口保留预览，刷新模型库不把它变成正式资产", async ({ page }) => {

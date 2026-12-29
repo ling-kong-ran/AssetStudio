@@ -1,4 +1,7 @@
 {
+  "网格修复后逐角复核未通过": "Échec du contrôle des vues après réparation du maillage",
+  "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": "Vous avez demandé uniquement une réparation du maillage. En continuant, vous autorisez les modifications de forme ou de matériaux indiquées ci-dessous, puis un nouveau contrôle.",
+  "（已人工定版）": " (Validé par l’utilisateur)",
   "\n法线与切线约定：GLB 已导出三角化后的 MikkTSpace 切线与 OpenGL (+Y) 法线贴图（数据贴图为线性非色彩空间；Unreal 贴图包使用 DirectX -Y 法线）。在 Unity、Unreal、Godot 导入时请保留/导入原始法线与切线，不要重新计算切线；多套贴图模型按材质槽分别绑定对应贴图集。\n": "\nConventions de normales et tangentes : le GLB exporte des tangentes MikkTSpace triangulées et des normal maps OpenGL (+Y) (cartes de données linéaires non-color ; le pack Unreal utilise des normales DirectX -Y). Importez les normales et tangentes d’origine dans Unity, Unreal et Godot sans les recalculer ; les modèles multi-jeux lient chaque jeu aux emplacements de matériaux correspondants.\n",
   " · 概念视角 {score}/100": " · Fidélité à la vue de référence {score}/100",
   " 含 alphaMode=MASK 镂空裁片与 alphaCutoff 参数。": " Contient un matériau découpé alphaMode=MASK et des paramètres alphaCutoff.",

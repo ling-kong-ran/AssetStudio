@@ -7481,6 +7481,12 @@
       "src/shell/FormatFields.tsx"
     ]
   },
+  "单件逐角复核通过": {
+    "text": "单件逐角复核通过",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "单击切换预览，拖入可叠加": {
     "text": "单击切换预览，拖入可叠加",
     "files": [
@@ -12183,7 +12189,8 @@
       "src/ModelStudio.tsx",
       "src/settings/SettingsWindow.tsx",
       "src/workflow/WorkflowPicker.tsx",
-      "src/workflow/WorkflowTasks.tsx"
+      "src/workflow/WorkflowTasks.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "工作流任务": {
@@ -12577,6 +12584,13 @@
     ],
     "files": [
       "src/workflow/DeliveryCard.tsx"
+    ]
+  },
+  "已人工定版": {
+    "text": "已人工定版",
+    "files": [
+      "src/workflow/WorkflowTasks.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "已保存": {
@@ -13765,6 +13779,12 @@
     "text": "已本地修改",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "已核对视角": {
+    "text": "已核对视角",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "已检测到本地 GVHMR 动捕引擎": {
@@ -18102,7 +18122,9 @@
     "text": "整机复核",
     "files": [
       "src/workflow/ModelQuality.tsx",
-      "src/workflow/ModelReviewDetails.tsx"
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/WorkflowTasks.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "整片待复核": {
@@ -26889,6 +26911,12 @@
       "src/workflow/ModelReviewDetails.tsx"
     ]
   },
+  "装配后综合通过": {
+    "text": "装配后综合通过",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "装配检查 · {overlaps} 对相交，{groups} 组连通": {
     "text": "装配检查 · {overlaps} 对相交，{groups} 组连通",
     "params": [
@@ -31878,7 +31906,8 @@
     "files": [
       "src/Master3DStudioPanel.tsx",
       "src/ModelStudio.tsx",
-      "src/vfx/InspectionControls.tsx"
+      "src/vfx/InspectionControls.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "预览播放次数": {

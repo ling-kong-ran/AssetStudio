@@ -159,6 +159,8 @@ export interface WorkflowRunSummary {
   pending: number;
   /** null until the run is done; false = below the acceptance bar ("未达标"). */
   passed: boolean | null;
+  /** Explicit approval of this exact deliverable, independent of the automatic checks. */
+  userApproved?: boolean;
 }
 
 /** A parent announces each wait independently. A later item need not have started a run yet. */

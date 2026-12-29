@@ -79,10 +79,10 @@ function buildSubtitle(asset: ProductionAsset, catShort: string): string {
   const parts: string[] = [];
   if (isMasterAIAsset(asset)) {
     parts.push(t("AI 精雕"));
-    if (asset.versionCount) parts.push(t("{n} 个版本", { n: asset.versionCount }));
   } else {
     parts.push(catShort);
   }
+  if (asset.versionCount) parts.push(t("{n} 个版本", { n: asset.versionCount }));
   const sz = formatSize(asset.size);
   if (sz) parts.push(sz);
   return parts.join(" · ");

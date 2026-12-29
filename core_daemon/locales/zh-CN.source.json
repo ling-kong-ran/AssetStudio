@@ -6425,6 +6425,7 @@
       "core_daemon/workflow/gates.py",
       "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/model3d/deliver_steps.py",
+      "core_daemon/workflow/model3d/part_views.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/surface.py",
       "core_daemon/workflow/scene_steps/steps.py",
@@ -11809,6 +11810,7 @@
   "按复核意见返工": {
     "text": "按复核意见返工",
     "files": [
+      "core_daemon/workflow/model3d/part_views.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
@@ -14412,6 +14414,12 @@
     "plural": true,
     "files": [
       "core_daemon/mcp_compact.py"
+    ]
+  },
+  "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": {
+    "text": "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
     ]
   },
   "本次将按选定原稿重新展开 UV，再烘焙贴图。": {
@@ -19596,6 +19604,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "网格修复后逐角复核未通过": {
+    "text": "网格修复后逐角复核未通过",
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
   "网格名称缺失或重复，无法一一匹配高低模": {
     "text": "网格名称缺失或重复，无法一一匹配高低模",
     "files": [
@@ -24565,6 +24579,12 @@
     "text": "（审片未达标）",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "（已人工定版）": {
+    "text": "（已人工定版）",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "（未达标）": {

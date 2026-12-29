@@ -91,7 +91,9 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
     label: r.requestText || r.title || workshopName(r.domain),
     meta: [workshopName(r.domain), other(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
       r.status === "queued" && r.workers && r.workers.active >= r.workers.limit && r.workers.pending > 0 ? t("并发已满") : null,
-      r.status === "completed" && r.passed === false ? t("未达标") : isActiveStatus(r.status) && !r.fits ? t("不能接着做") : status(r.pending > 0 ? "waiting_human" : r.status)]
+      r.userApproved ? t("已人工定版") : null,
+      r.status === "completed" && r.passed === false ? (r.userApproved ? t("整机复核") + " · " : "") + t("未达标")
+        : isActiveStatus(r.status) && !r.fits ? t("不能接着做") : status(r.pending > 0 ? "waiting_human" : r.status)]
       .filter(Boolean).join(" · "),
     onSelect: () => onOpen(r),
   });

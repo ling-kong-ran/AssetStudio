@@ -124,7 +124,7 @@ MAIN_NODES = (
           reads=("assembly", "interfaces", "renders", "modulePlan", "finishLocks"),
           writes=("verdict", "repaint", "finishTransfers", "finishLocks", "reviewRevisions", "meshComparisons"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
     _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget", (END,),
-          reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict"), writes=("master", "masterReview")),
+          reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict", "history"), writes=("master", "masterReview")),
     _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
           when=DELIVER,
           saves=tr("面数预算"), redo=tr("一次评估"),
@@ -416,7 +416,12 @@ def digest(state: State) -> dict[str, Any]:
         passed = bool(state.get("passed", True))
     name = state.get("name") or tr("模型")
     summary = tr("{name}：{n} 面", name=name, n=triangles) if triangles else tr("{name}已完成", name=name)
-    if not passed:
+    if (master_only and review.get("userApproval") and review.get("modelSha256")
+            and review["userApproval"]["modelSha256"] == review["modelSha256"] == master.get("sha256")):
+        summary += tr("（已人工定版）")
+        if not passed:
+            summary += " · " + tr("整机复核") + tr("（未达标）")
+    elif not passed:
         summary += tr("（未达标）")
     target = quality_target(state) if state.get("conceptPath") and not master_only else None
     if target and target["visualScore"] is not None:

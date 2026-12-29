@@ -14,7 +14,7 @@ import { ModelReviewDetails } from "./ModelReviewDetails";
 import { onWorkflowChartRequest } from "./open";
 import RecoverBar from "./RecoverBar";
 import { aboutOf, frameNotesOf, readFrameDraft, reviewOf, verdictsOf, writeFrameDraft, type About, type FrameNote, type Review } from "./review";
-import StageApprovalBar, { GateBar } from "./StageApprovalBar";
+import StageApprovalBar, { GateBar, ReviewFindings } from "./StageApprovalBar";
 import WorkflowGraph from "./WorkflowGraph";
 import WorkflowProgress from "./WorkflowProgress";
 import WorkflowStepper from "./WorkflowStepper";
@@ -304,18 +304,32 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     } else if (run.status === "interrupted" || run.status === "failed" || run.status === "cancelled" || (run.unfit && run.status !== "completed")) {
       bar = <RecoverBar wf={wf} />;
       topState = run.status === "failed" ? "failed" : "gate";
+    } else if (run.status === "completed" && run.domain === "model_3d" && run.digest?.masterReview
+               && run.assetId && opts.viewedAsset !== undefined && opts.viewedAsset !== run.assetId) {
+      // The library may be showing a derivative. Neither the score nor a confirmation transfers to that version.
+      const masterId = run.assetId;
+      bar = <GateBar title={t("工作流") + " · " + t("高模母版")}>
+        <button type="button" className="btn btn-secondary" onClick={() => o.onAsset(masterId, run)}>
+          {t("预览") + " · " + t("高模母版")}
+        </button>
+      </GateBar>;
     } else if (run.status === "completed") {
       const target = run.digest?.qualityTarget as Record<string, unknown> | undefined;
       if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
         extra.push(<ModelQuality key="quality" target={target} runId={run.id} />);
       } else if (run.domain === "model_3d" && run.digest?.masterReview && run.digest.reviewDetails) {
-        extra.push(<GateBar key="master" title={t("高模母版")} sub={<ModelReviewDetails value={run.digest.reviewDetails} />} />);
+        const title = run.userApproved ? t("高模母版") + " · " + t("已人工定版") : t("高模母版");
+        const master = run.digest.masterReview as { parts?: unknown };
+        extra.push(<GateBar key="master" title={title} sub={<ModelReviewDetails value={run.digest.reviewDetails} parts={master.parts} />} />);
       }
       if (run.passed === false) {
         const reasons = Array.isArray(run.digest?.reasons) ? (run.digest!.reasons as unknown[]).filter((x): x is string => typeof x === "string") : [];
         extra.push(
-          <GateBar key="unmet" tone="bad" mark={<i className="dot bad" />} title={t("未达标")}
-            sub={reasons.length > 0 ? reasons.join(t("；")) : (run.error ?? t("结果已保存，可以预览，但没有自动发布到引擎工程。"))} />,
+          <GateBar key="unmet" tone="bad" mark={<i className="dot bad" />}
+            title={run.userApproved ? t("整机复核") + " · " + t("未达标") : t("未达标")}
+            sub={reasons.length > 0 ? (run.domain === "model_3d" && run.digest?.masterReview
+              ? <ReviewFindings key={run.id} entries={[...new Set(reasons)]} /> : reasons.join(t("；")))
+              : (run.error ?? t("结果已保存，可以预览，但没有自动发布到引擎工程。"))} />,
         );
       }
       run.deliveries.forEach((one, n) => extra.push(<DeliveryCard key={"delivery:" + n} run={run} delivery={one} />));

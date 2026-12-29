@@ -1,4 +1,7 @@
 {
+  "网格修复后逐角复核未通过": "Ansichtsprüfung nach Netzreparatur fehlgeschlagen",
+  "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": "Nur die Netzreparatur war angefordert. Beim Fortfahren werden Form oder Materialien wie unten beschrieben geändert und erneut geprüft.",
+  "（已人工定版）": " (Vom Benutzer bestätigt)",
   "\n法线与切线约定：GLB 已导出三角化后的 MikkTSpace 切线与 OpenGL (+Y) 法线贴图（数据贴图为线性非色彩空间；Unreal 贴图包使用 DirectX -Y 法线）。在 Unity、Unreal、Godot 导入时请保留/导入原始法线与切线，不要重新计算切线；多套贴图模型按材质槽分别绑定对应贴图集。\n": "\nNormalen- & Tangenten-Konvention: Das GLB exportiert triangulierte MikkTSpace-Tangenten und OpenGL-(+Y)-Normal-Maps (Daten-Maps sind linear/Non-Color; das Unreal-Paket nutzt DirectX-(-Y)-Normalen). Importieren Sie die mitgelieferten Normalen und Tangenten in Unity, Unreal und Godot, statt sie neu zu berechnen; Modelle mit mehreren Textursätzen binden jeden Satz an die jeweiligen Material-Slots.\n",
   " · 概念视角 {score}/100": " · Vorlagentreue der Konzeptansicht {score}/100",
   " 含 alphaMode=MASK 镂空裁片与 alphaCutoff 参数。": " Enthält alphaMode=MASK-Ausschnittmaterial und alphaCutoff-Parameter.",

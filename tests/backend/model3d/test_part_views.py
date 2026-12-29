@@ -70,6 +70,41 @@ def test_palette_resolves_only_the_matching_pending_correction_after_review(tmp_
         assert part_views.route_wait_views({**work, **update}) is None
 
 
+def test_manual_mesh_fix_does_not_authorize_a_redesign(tmp_path, monkeypatch):
+    mock_materials(monkeypatch)
+    cid = "plate"
+    comp = {"id": cid, "label": "Panel", "placements": [{"sizeYUp": [1., .8, .12]}], "details": []}
+    sheet = reviewed_sheet(tmp_path, comp)
+    mesh = apertured_mesh(tmp_path)
+    part = {"glbPath": str(mesh), "sha256": file_digest(mesh)}
+    history = {"node": "highpoly", "decision": "revise", "meshRepair": {cid: "prior"}, "channel": "in_app"}
+    state = {"order": [cid], "components": {cid: comp}, "built": {cid: part}, "sheets": {cid: sheet},
+             "viewBatch": [cid], "history": [history]}
+    views = observations()
+    views["right"] = {"status": "change", "fix": "mat", "note": "Check this finish"}
+    monkeypatch.setattr(part_views.ai, "ask", lambda ctx, text, check, **kw: answered(check({"views": views})))
+    with run_context(FakeStore(tmp_path)) as ctx:
+        report = part_views.inspect(ctx, part_views._assignment(state, cid))
+        monkeypatch.setattr(gates, "wait_children", lambda _: [{"key": cid, "output": report}])
+        def stop(q):
+            assert q["items"][0]["imagePath"] == report["comparison"]
+            assert "Check this finish" in q["items"][0]["meta"]["audit"]
+            raise gates.Aborted()
+
+        monkeypatch.setattr(gates, "ask_person", stop)
+        with pytest.raises(gates.Aborted):
+            part_views.wait_views(state)
+        assert not state.get("workQueue")
+        questions = []
+        monkeypatch.setattr(gates, "ask_person", lambda q: questions.append(q) or {"action": "approve"})
+        for changes in ({}, {"history": [{**history, "channel": "autopilot"}]}, {"viewRetries": {cid: 1}},
+                        {"history": [history, {"node": "highpoly", "decision": "revise"}]}):
+            result = part_views.wait_views({**state, **changes})
+            assert result["workQueue"][cid]["stage"] == "mat"
+            assert not result["built"][cid]["viewReview"]["passed"]
+        assert len(questions) == 1
+
+
 def test_only_declared_consumers_recheck_interfaces_after_another_shape_rejection():
     needs = {"source": [], "consumer": ["source"], "independent": []}
     state = {"order": list(needs), "components": {k: {"dependsOn": v} for k, v in needs.items()},
@@ -238,11 +273,21 @@ def test_uv_recheck_renders_all_views_and_rebinds_only_identical_inspections(tmp
         sheet = {"path": str(drawing), "sha256": file_digest(drawing), "binding": sheets.binding(comp, ""),
                  "componentId": cid, "approved": True, "verified": True, "check": {"ok": True},
                  "verdict": sheet_observations(comp)}
-        before = {"part": old, "sheet": sheet, "component": comp,
-                  "requiredFeatures": [{"id": "item", "text": "opening"}]}
+        state = {"order": [cid], "components": {cid: comp}, "sheets": {cid: sheet}, "built": {cid: old},
+                 "viewRequests": {cid: "Revise the opening"}, "assemblyFindings": {cid: ["Check the edge"]}}
+        def assignment(data):
+            return {**part_views._assignment(data, cid), "requiredFeatures": [{"id": "item", "text": "opening"}]}
+
+        before = assignment(state)
         first = part_views.inspect(ctx, before)
-        after = {**before, "part": new, "meshComparison": {
-            **old, "viewReview": {**first, "binding": sheet["binding"]}}}
+        repaired = {**state, "built": {cid: {**new, "checks": {"ok": True}}}, "assemblyFindings": {},
+                    "meshComparisons": {cid: {**old, "viewReview": {**first, "binding": sheet["binding"]},
+                                              "priorFindings": before["priorFindings"]}}}
+        after = assignment(repaired)
+        assert after["priorFindings"] == before["priorFindings"] and after["request"] == before["request"]
+        for changed in ({"assemblyFindings": state["assemblyFindings"]}, {"workQueue": {cid: {"stage": "mat"}}},
+                        {"built": {cid: {**new, "checks": {"ok": False}}}}):
+            assert "meshComparison" not in assignment({**repaired, **changed})
         second = part_views.inspect(ctx, after)
         assert len(calls) == 1 and first["comparison"] != second["comparison"]
         assert second["comparisonSha256"] == first["comparisonSha256"]

@@ -359,7 +359,11 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 @media (max-width: 620px) { .wf-form.wf-form-fit { grid-template-columns: minmax(0, 1fr); } .wf-form-reference { max-width: 290px; justify-self: center; } }
 .wf-form > img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--r-control); display: block; }
 .wf-form .prop { min-height: 34px; } .wf-form .wf-split { margin: 0; padding: var(--sp-2) 0 0; list-style: none; font-size: var(--fs-sm); color: var(--text-2); }
-.wf-form .wf-split li { display: flex; align-items: center; gap: var(--sp-3); height: 24px; } .wf-form .wf-split .meta { margin-left: auto; color: var(--text-3); }
+.wf-form .wf-split li { display: flex; align-items: center; gap: var(--sp-3); min-height: 24px; overflow-wrap: anywhere; }
+.wf-form .wf-split .meta { margin-left: auto; color: var(--text-3); }
+.wf-form .wf-split small { display: block; white-space: pre-wrap; padding-block: var(--sp-2); line-height: var(--lh-body); color: var(--text-3); }
+.wf-split-image { width: min(28%, 10rem); flex: none; cursor: zoom-in; align-self: flex-start; }
+.wf-split-image img { display: block; width: 100%; }
 
 /* ---------- desk: feed, approval bar and composer in one plate ---------- */
 /* The model and shared workshop composers both occupy an auto-sized grid row.

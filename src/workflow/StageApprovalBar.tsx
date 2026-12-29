@@ -41,7 +41,7 @@ export function optionClass(o: InterruptOption, primary: boolean): string {
   return "btn " + (primary ? "btn-primary" : o.style === "primary" || o.style === "secondary" ? "btn-secondary" : "btn-quiet");
 }
 
-function ReviewFindings({ entries }: { entries: string[] }) {
+export function ReviewFindings({ entries }: { entries: string[] }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const label = t("检查结果") + " · " + entries.length;
@@ -107,7 +107,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
         : graded
           ? <><QuestionText request={request} more={more} text="" />
             <div className="wf-review-summary">
-              <ModelReviewDetails value={request.data?.reviewDetails} />
+              <ModelReviewDetails value={request.data?.reviewDetails} parts={request.data?.partViews} />
               {findings && <ReviewFindings key={request.interruptId} entries={said} />}
             </div></>
           : <QuestionText request={request} more={more} text={text} />}>

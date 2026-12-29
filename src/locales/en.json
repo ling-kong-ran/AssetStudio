@@ -1,4 +1,8 @@
 {
+  "已人工定版": "Confirmed by user",
+  "单件逐角复核通过": "Parts passing individual view checks",
+  "已核对视角": "Views checked",
+  "装配后综合通过": "Parts passing after assembly",
   "当前预览与待审模型不同，切回后可继续答复。": "The preview shows a different model. Switch back to reply to this review.",
   "切回待审模型": "Show model under review",
   "* 只能确认表面关系，无法判定内部体积。": "* Only surface relationships can be confirmed; internal volume cannot be determined.",
