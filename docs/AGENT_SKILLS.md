@@ -33,7 +33,7 @@ A skill is what an agent has to know for one kind of work. A step of a workflow 
 - **Directory layout**: a skill is a finished asset of the family `skill`: a folder `core_daemon/presets/bundled/skill/<skill>/` with `SKILL.md`, optional `<chapter>.md` and `reference-<topic>.md` files, and `meta.json`. Every folder there is a skill, whatever its name.
 - **`meta.json`** is what the asset store needs, in the shape every bundled asset has: `i18n` with a `name` and a one-sentence `description` for people in the 13 interface languages, and `meta.version`, which is 1 in the repository. It is not part of the skill's text: signed packages, their hashes and the copies installed into agent CLIs hold the `.md` files only.
 - **Front matter**: every `SKILL.md` starts with YAML front matter containing `name` (matching the directory name) and `description` (one clear sentence stating when to use it).
-- **Language & size**: English, concrete, a `# ` title in every file, no longer than what it says needs: the text is paid for in every session that gets it. A chapter that comes with a call is cut after 60 lines.
+- **Language & size**: English, concrete, a `# ` title in every file, no longer than what it says needs: the text is paid for in every session that gets it. A chapter that comes with a call comes whole.
 - **What belongs in it**: what each parameter does, in which order things are done, what decides between two ways. No recipe for one kind of subject, no list the tool returns anyway (`sfx(action="contract")`), no step the workflow does itself: the check after an agent's step, the export after it.
 - **Truthfulness**: `tests/backend/agents/test_agent_skills.py` parses every call written in a skill and checks the tool, the action and the names of its arguments against the live schema, the tables of values against the program, and that a workshop's skills only call tools that workshop has.
 
@@ -41,9 +41,10 @@ A skill is what an agent has to know for one kind of work. A step of a workflow 
 
 - **Automatic stage inlining**: every MCP tool call passes through `_dispatch` in `core_daemon/mcp_compact.py`, which calls `SkillDeliveryTracker.attach(...)`.
   - When a call enters or advances a workflow stage, the response carries a `skill` object next to `nextHint`:
-    - First time that chapter is needed in the job/session: `{"name": "<skill>[/<chapter>]", "inlined": true, "content": "<trimmed to <= 60 lines>"}`.
+    - First time that chapter is needed in the job/session: `{"name": "<skill>[/<chapter>]", "inlined": true, "content": "<the chapter>"}`.
     - Subsequent calls in the same job/session mapping to the same chapter: `{"name": "<skill>[/<chapter>]", "inlined": false}` (name only, avoiding duplicate token cost).
   - Job keys (`sa_*`, `cd_*`, `cs_*`, `asm_*`, `scn_*`, UI `projectId`) scope delivery per job; calls without a job ID fall back to the MCP session/turn key.
+- **Results**: `skill_outcomes` keeps, for each job, what was measured, whether a file was delivered, and what the user decided, each on its own. An export alone is no sign of quality and changes no lesson. `studio_info(action="request_review")` names the work the images show in `command.jobId` or `command.skill`; the decision is recorded there, also when it comes after the export (rules at the top of `core_daemon/skill_store.py`).
 - **Automatic error recovery**: when any tool returns `ok: false`, `extract_error_recovery` matches the stable code in `error.details.code`, then `error.code` (and known message patterns) against `assetstudio-modeling/reference-errors.md` and inlines the matching recovery section on the first occurrence in that job/session.
 - **Explicit access stays available**:
   - `studio_info(action="skill")` with no `name` lists all skills and chapters; with `params={"name": "<skill>[/<chapter>]"}` (or `params={"name": "<skill>", "chapter": "<chapter>"}`) returns the full text.

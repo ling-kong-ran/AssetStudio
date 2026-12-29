@@ -752,6 +752,8 @@ class McpActivityLog:
         client_ip: str = "127.0.0.1",
         is_remote: bool = False,
         source: str = "local",
+        job_id: str | None = None,
+        skill: str | None = None,
     ) -> dict[str, Any]:
         rid = f"rev_{uuid.uuid4().hex[:10]}"
         from .mcp_review import review_options
@@ -766,6 +768,8 @@ class McpActivityLog:
             "options": clean_opts,
             "optionKinds": option_kinds,
             "targetTab": target_tab,
+            "jobId": job_id,
+            "skill": skill,
             "createdAt": round(time.time(), 3),
             "respondedAt": None,
             "decision": None,
@@ -1783,7 +1787,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Inspect studio runtime state, active project brief, AI channels, and built-in skills, or coordinate the live desktop UI.
         Use at session start to read the project brief/target engine, check installed editors or AI channels, load skills, or show a user review card. Do not use to create or edit 3D, motion, VFX, SFX, UI, or scene assets; use their workshop tools instead.
-        Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (the Tripo/Meshy websites and whether the user is signed in), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
+        Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (the Tripo/Meshy websites and whether the user is signed in), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images; command.jobId, the id of the job, UI project or scene the images show, or command.skill, the skill the work was done with, says whose result the decision is recorded for, and without them it is not recorded for any), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
         """
         async def _run():
             if action == "overview":
@@ -1905,6 +1909,10 @@ def create_compact_mcp(
                 cinfo = MCP_CLIENT_INFO.get()
                 title = str(payload.get("title") or "MCP 阶段成果审核确认")
                 description = str(payload.get("description") or "请检查下方预览图后确认是否继续下一步。")
+                judged = {key: str(payload[key]).strip() for key in ("jobId", "skill") if payload.get(key)}
+                known = [row["name"] for row in agent_skills.list_skills(store=store)]
+                if judged.get("skill") and judged["skill"] not in known:
+                    raise Problem(422, f"command.skill must be one of: {', '.join(known)}")
                 raw_images = payload.get("images") if isinstance(payload.get("images"), list) else []
                 review_root = store.root / "mcp_reviews"
                 review_root.mkdir(parents=True, exist_ok=True)
@@ -1946,6 +1954,8 @@ def create_compact_mcp(
                     client_ip=str(cinfo.get("ip") or "127.0.0.1"),
                     is_remote=bool(cinfo.get("isRemote")),
                     source=str(cinfo.get("source") or "local"),
+                    job_id=judged.get("jobId"),
+                    skill=judged.get("skill"),
                 )
                 # Optionally block/await user click inside AssetStudio so caller resumes automatically!
                 raw_wait = payload.get("waitSeconds")

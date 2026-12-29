@@ -624,13 +624,10 @@ def _extract_outcome_signals(
         elif action == "build_game_asset":
             signals["delivered"] = True
             signals["finalize"] = True
-    elif tool == "studio_info" and action == "review_status":
-        dec = data.get("decision")
-        if dec == "approve":
-            signals["user_accepted"] = True
-            signals["finalize"] = True
-        elif dec == "reject":
-            signals["user_accepted"] = False
+    elif tool == "studio_info" and action in ("request_review", "review_status"):
+        decided = data["review"]["decision"]
+        if decided in ("approve", "reject"):
+            signals["user_accepted"] = decided == "approve"
             signals["finalize"] = True
     elif (tool, action) in (
         ("assets", "publish"),
@@ -638,6 +635,9 @@ def _extract_outcome_signals(
         ("character_assembly", "bake"),
         ("ui", "export"),
         ("scene", "export"),
+        ("vfx", "add_to_scene"),
+        ("sfx", "save"),
+        ("sfx", "export"),
     ):
         signals["delivered"] = True
         signals["finalize"] = True
@@ -696,6 +696,9 @@ class SkillDeliveryTracker:
 
         if self._store is None:
             return
+        # A session without a job may use several skills, and each has its own result.
+        if job_key.startswith("session:"):
+            job_key = f"{job_key}:{skill}"
         try:
             skill_store.record_outcome(self._store, job_key=job_key, skill=skill, **found)
         except Exception as exc:
@@ -719,6 +722,15 @@ class SkillDeliveryTracker:
             return None, False, scope_key
 
         signals = _extract_outcome_signals(tool, action, res)
+
+        if tool == "studio_info" and action in ("request_review", "review_status") and res.get("ok") is not False:
+            # The decision belongs to the work the request named. Without a name it is not put down to any.
+            review = res["data"]["review"]
+            if signals and review["jobId"]:
+                self._outcome(res, f"job:{review['jobId']}", review["skill"] or "unattributed", **signals)
+            elif signals and review["skill"]:
+                self._outcome(res, extract_job_key(tool, action, None, client_info), review["skill"], **signals)
+            return None, False, scope_key
 
         if res.get("ok") is False:
             err = res.get("error") if isinstance(res.get("error"), dict) else {}

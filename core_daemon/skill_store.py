@@ -40,11 +40,15 @@ from .request_body import RequestBody
 UPDATE_CHECK_INTERVAL = 86400  # at most once per day automatically
 
 # Outcome-driven lesson state transition rule & thresholds:
-#   - Job score S in [0, 1] combines delivery (0.5) and normalized gate/review scores (0.5), capped at <= 0.2 on
-#     explicit user rejection and floored at >= 0.8 on explicit user approval.
-#   - Project baseline B is the mean S of prior finalized jobs for the same (project, skill), or 0.50 when fewer than
-#     BASELINE_MIN_JOBS prior jobs exist.
-#   - A job is counted as "worse" when S < B - CONTRADICT_MARGIN (0.10) or when not delivered and user rejected.
+#   - Job score S in [0, 1] is the mean of the normalized gate/review scores, capped at <= 0.2 when the user rejected
+#     the work and floored at >= 0.8 when the user approved it. That a file was exported says nothing about how good it
+#     is: a job with neither a score nor a decision of the user has no S and changes no lesson.
+#   - Project baseline B is the mean S of the other finalized jobs for the same (project, skill) that have one, or 0.50
+#     when fewer than BASELINE_MIN_JOBS do.
+#   - A job is counted as "worse" when S < B - CONTRADICT_MARGIN (0.10) or the user rejected it, as "better" when the
+#     user approved it or when it was delivered with S >= B.
+#   - Each job counts once per lesson. The decision of the user often comes after the export: it then replaces what the
+#     job counted before (`counted_json`).
 #   - A lesson becomes `contradicted` (stops being delivered) once jobs_count >= CONTRADICT_MIN_JOBS (2) and either
 #     its mean score < B - 0.10 or worse_count >= 2 and worse_count > better_count.
 #   - An `unverified` lesson promotes to `supported` once better_count >= 1, worse_count == 0, and mean_score >= B.
@@ -685,12 +689,15 @@ def ensure_schema(db) -> None:
           error_codes_json TEXT NOT NULL DEFAULT '[]',
           finalized INTEGER NOT NULL DEFAULT 0,
           uploaded_at REAL,
+          counted_json TEXT,
           created_at REAL NOT NULL,
           updated_at REAL NOT NULL
         );
         CREATE INDEX IF NOT EXISTS skill_outcomes_by_project ON skill_outcomes(project_id, skill, finalized);
         """
     )
+    if "counted_json" not in {row["name"] for row in db.execute("PRAGMA table_info(skill_outcomes)")}:
+        db.execute("ALTER TABLE skill_outcomes ADD COLUMN counted_json TEXT")
 
 
 # ---------------------------------------------------------------------------
@@ -770,8 +777,7 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
             outline_before = matches[0] if len(matches) >= 2 else None
             outline_after = matches[-1] if matches else None
             improved = bool(
-                delivered
-                or accepted
+                accepted
                 or review_pass is True
                 or (outline_before is not None and outline_after is not None and outline_after > outline_before + 0.01)
             )
@@ -851,7 +857,6 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
             delivered = bool(row["delivered"])
             accepted = None if row["user_accepted"] is None else bool(row["user_accepted"])
             rev_score = row["review_score"]
-            supports = bool(accepted is True or (delivered and accepted is not False))
             measured = {
                 "delivered": delivered,
                 "previewsUsed": int(row["previews_used"] or 0),
@@ -866,7 +871,7 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
                 "jobId": clean_id,
                 "jobKind": "outcome",
                 "found": True,
-                "supportsLesson": supports,
+                "supportsLesson": accepted is True,
                 "measured": measured,
             }
 
@@ -1184,11 +1189,11 @@ def format_lessons_section(lessons: list[dict[str, Any]]) -> str:
 
 def compute_job_score(
     *,
-    delivered: bool,
     gate_scores: dict[str, Any] | None = None,
     review_score: float | None = None,
     user_accepted: bool | None = None,
-) -> float:
+) -> float | None:
+    """How good the work of a job is; None when nobody measured or judged it."""
     quality_parts: list[float] = []
     if isinstance(gate_scores, dict):
         for val in gate_scores.values():
@@ -1205,34 +1210,36 @@ def compute_job_score(
             rv = rv / 10.0
         quality_parts.append(max(0.0, min(1.0, rv)))
 
-    base = (0.5 * (1.0 if delivered else 0.0) + 0.5 * (sum(quality_parts) / len(quality_parts))) if quality_parts else (1.0 if delivered else 0.0)
+    if not quality_parts and user_accepted is None:
+        return None
+    base = sum(quality_parts) / len(quality_parts) if quality_parts else (0.8 if user_accepted else 0.2)
     if user_accepted is False:
         base = min(base, 0.2)
     elif user_accepted is True:
         base = max(base, 0.8)
-    return round(max(0.0, min(1.0, base)), 4)
+    return round(base, 4)
 
 
 def _project_baseline(db, project_id: str, skill: str, exclude_job_key: str) -> float:
     rows = db.execute(
         """
-        SELECT delivered, gate_scores_json, review_score, user_accepted
+        SELECT gate_scores_json, review_score, user_accepted
         FROM skill_outcomes
         WHERE project_id=? AND skill=? AND finalized=1 AND job_key != ?
         """,
         (project_id, skill, exclude_job_key),
     ).fetchall()
-    if len(rows) < BASELINE_MIN_JOBS:
-        return BASELINE_DEFAULT
     scores = [
         compute_job_score(
-            delivered=bool(r["delivered"]),
             gate_scores=json.loads(r["gate_scores_json"] or "{}"),
             review_score=r["review_score"],
             user_accepted=None if r["user_accepted"] is None else bool(r["user_accepted"]),
         )
         for r in rows
     ]
+    scores = [score for score in scores if score is not None]
+    if len(scores) < BASELINE_MIN_JOBS:
+        return BASELINE_DEFAULT
     return round(sum(scores) / len(scores), 4)
 
 
@@ -1254,7 +1261,8 @@ def record_outcome(
     finalize: bool = False,
     project_id: str | None = None,
 ) -> dict[str, Any]:
-    """Upsert a per-job outcome row; when `finalize=True`, update states of all delivered lessons."""
+    """Upsert a per-job outcome row. Once a job is finalized, what it says about the lessons it was given is counted,
+    and counted anew when more becomes known about it."""
     key = str(job_key or "").strip()
     if not key:
         raise Problem(422, "job_key is required")
@@ -1278,21 +1286,22 @@ def record_outcome(
             eff_ver = int(skill_version or 1)
             eff_override = 1 if override_used else 0
             was_finalized = False
+            counted: dict[str, Any] | None = {}
             db.execute(
                 """
                 INSERT INTO skill_outcomes(
                   id, job_key, project_id, skill, skill_version, override_used,
                   chapters_json, lesson_ids_json, delivered, previews_used,
                   gate_scores_json, review_score, user_accepted, error_codes_json,
-                  finalized, created_at, updated_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                  finalized, counted_json, created_at, updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     oid, key, pid, eff_skill, eff_ver, eff_override,
                     json.dumps(merged_chapters), json.dumps(merged_lessons),
                     1 if eff_delivered else 0, eff_previews,
                     json.dumps(merged_gates), eff_review, eff_accepted, json.dumps(merged_errors),
-                    1 if finalize else 0, now, now,
+                    1 if finalize else 0, "{}", now, now,
                 ),
             )
         else:
@@ -1310,6 +1319,8 @@ def record_outcome(
             eff_review = float(review_score) if isinstance(review_score, (int, float)) else existing["review_score"]
             eff_accepted = existing["user_accepted"] if user_accepted is None else (1 if user_accepted else 0)
             was_finalized = bool(existing["finalized"])
+            # A job finalized before this was kept has been counted, and how is not known: it stays as it is.
+            counted = json.loads(existing["counted_json"]) if existing["counted_json"] else (None if was_finalized else {})
             db.execute(
                 """
                 UPDATE skill_outcomes
@@ -1325,36 +1336,36 @@ def record_outcome(
                 ),
             )
 
-        # Update lesson states once when a job transitions to finalized.
         updated_lessons: dict[str, str] = {}
-        if finalize and not was_finalized and merged_lessons:
+        accepted = None if eff_accepted is None else bool(eff_accepted)
+        score = compute_job_score(gate_scores=merged_gates, review_score=eff_review, user_accepted=accepted)
+        if (finalize or was_finalized) and merged_lessons and score is not None and counted is not None:
             baseline = _project_baseline(db, pid, eff_skill, key)
-            acc_bool = None if eff_accepted is None else bool(eff_accepted)
-            score = compute_job_score(
-                delivered=eff_delivered,
-                gate_scores=merged_gates,
-                review_score=eff_review,
-                user_accepted=acc_bool,
-            )
-            is_worse = (score < baseline - CONTRADICT_MARGIN) or (not eff_delivered and acc_bool is False)
-            is_better = (score >= baseline) and (eff_delivered or acc_bool is True)
-
+            verdict = {
+                "delivered": int(eff_delivered),
+                "score": score,
+                "worse": int(accepted is False or score < baseline - CONTRADICT_MARGIN),
+                "better": int(accepted is True or (accepted is None and eff_delivered and score >= baseline)),
+            }
             for lid in merged_lessons:
                 lrow = db.execute("SELECT * FROM skill_lessons WHERE id=?", (lid,)).fetchone()
-                if lrow is None:
+                before = counted.get(lid)
+                if lrow is None or before == verdict:
                     continue
-                jcount = int(lrow["jobs_count"] or 0) + 1
-                jdeliv = int(lrow["jobs_delivered"] or 0) + (1 if eff_delivered else 0)
-                ssum = float(lrow["score_sum"] or 0.0) + score
-                scount = int(lrow["score_count"] or 0) + 1
-                wcount = int(lrow["worse_count"] or 0) + (1 if is_worse else 0)
-                bcount = int(lrow["better_count"] or 0) + (1 if is_better else 0)
-                mean_s = ssum / scount if scount > 0 else score
-                cur_state = str(lrow["state"])
-                next_state = cur_state
+                was = before or {name: 0 for name in verdict}
+                jcount = lrow["jobs_count"] + (0 if before else 1)
+                jdeliv = lrow["jobs_delivered"] + verdict["delivered"] - was["delivered"]
+                ssum = lrow["score_sum"] + verdict["score"] - was["score"]
+                scount = lrow["score_count"] + (0 if before else 1)
+                wcount = lrow["worse_count"] + verdict["worse"] - was["worse"]
+                bcount = lrow["better_count"] + verdict["better"] - was["better"]
+                mean_s = ssum / scount
+                next_state = str(lrow["state"])
+                if before and next_state == "contradicted":  # maybe by what this job counted before
+                    next_state = "supported" if lrow["author_kind"] == "user" else "unverified"
                 if jcount >= CONTRADICT_MIN_JOBS and (mean_s < baseline - CONTRADICT_MARGIN or (wcount >= CONTRADICT_MIN_JOBS and wcount > bcount)):
                     next_state = "contradicted"
-                elif cur_state == "unverified" and bcount >= 1 and wcount == 0 and mean_s >= baseline:
+                elif next_state == "unverified" and bcount >= 1 and wcount == 0 and mean_s >= baseline:
                     next_state = "supported"
                 db.execute(
                     """
@@ -1365,7 +1376,9 @@ def record_outcome(
                     """,
                     (jcount, jdeliv, round(ssum, 6), scount, wcount, bcount, next_state, now, lid),
                 )
+                counted[lid] = verdict
                 updated_lessons[lid] = next_state
+            db.execute("UPDATE skill_outcomes SET counted_json=? WHERE job_key=?", (json.dumps(counted), key))
 
     return {
         "id": oid,
