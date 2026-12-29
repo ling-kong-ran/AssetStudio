@@ -37,7 +37,7 @@ def patch_format() -> str:
         + ", ".join(sorted(_PALETTE_DICT_KEYS)) + ". "
         "Array order: [color, roughness, metallic, surface, emission, opacity, variation, optional render flags]. "
         "Omit unchanged keys. In a design or review answer, omit palettePatch or use {} when no finish changes. "
-        "A shared finish applies to every surface bound to its ID."
+        "A shared finish applies to every surface bound to its ID. " + surface_program.LAYER_FORMAT
     )
 
 

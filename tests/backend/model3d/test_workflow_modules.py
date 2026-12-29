@@ -433,6 +433,141 @@ def test_mirrored_detail_repair_preserves_exterior_and_master(tmp_path):
         assert Path(draft["constructionPath"]).read_bytes() == original
 
 
+def test_locked_finish_keeps_contact_faults_without_asking_for_an_impossible_mesh_edit(tmp_path):
+    recipe = {
+        "solids": [["box", "coat", 0, 0, 0, 100, 100, 100]],
+        "constructionVersion": 19, "size": [0.02, 0.03, 0.01], "purpose": "highpoly",
+        "density": 1024, "tileSize": 512,
+        "palette": validate_palette({"coat": ["667788", 0.3, 0.25]}),
+    }
+    component = {"id": "a", "details": ["face"], "placements": [{"sizeYUp": recipe["size"]}]}
+    base = {"component": component}
+    conflict = {"kind": "mount_gap", "member": "a", "peer": "b", "gapM": 0.008, "toleranceM": 0.005}
+
+    def compile_one(item):
+        context = {"members": {"a": base}, "round": 1}
+        made = worker._compile_stage(context, "maps", {"a": item})["drafts"]["a"]
+        checks = worker._check_member("a", made, base, "pc")
+        return {**made, "checks": checks}
+
+    with run_context(FakeStore(tmp_path)):
+        prior = {**compile_one(recipe), "viewReview": {"passed": False, "faults": [{"fix": "mat"}]}}
+        row = {**base, "start": "mat", "previous": prior}
+        edited = {**recipe, "palette": validate_palette({"coat": ["908070", 0.3, 0.4]})}
+        part = compile_one(edited)
+        assert prior["checks"]["ok"] and part["checks"]["ok"]
+        part["checks"] = worker.with_contacts(part["checks"], [conflict], ["b"])
+        state = {"members": {"a": row}, "drafts": {"a": part}, "round": 1, "previews": {}}
+        result = assembly_review.queue(state)
+        assert not result["corrections"] and worker.pending_finish("a", row, prior, part)
+        assert result["drafts"]["a"]["checks"] == part["checks"] and not part["checks"]["ok"]
+        assert not worker.pending_finish("a", row, {**prior, "accepted": True}, part)
+        assert not worker.pending_finish("a", row, {**prior, "sha256": "other"}, part)
+        assert assembly_review.queue({**state, "members": {"a": {**row, "start": "shape"}}})["corrections"]
+        for changes in ({"issues": ["other"]}, {"failedMetrics": [["topology", "a"]]}, {"source": {}},
+                        {"faults": []}, {"dryRunContacts": {}}):
+            failed = {**part, "checks": {**part["checks"], **changes}}
+            assert not worker.pending_finish("a", row, prior, failed)
+            assert assembly_review.queue({**state, "drafts": {"a": failed}})["corrections"]
+        changed = compile_one({**edited, "solids": [["box", "coat", 0, 0, 0, 100, 100, 100, {"bevel": 3}]]})
+        changed["checks"] = worker.with_contacts(changed["checks"], [conflict], ["b"])
+        assert worker.locked_contact_faults(row, changed)
+        assert not worker.pending_finish("a", row, prior, changed)
+        Path(part["glbPath"]).write_bytes(b"changed")
+        with pytest.raises(worker.Problem):
+            worker.pending_finish("a", row, prior, part)
+
+
+def test_a_gap_outside_the_placement_boxes_cannot_be_fixed_by_resculpting(monkeypatch):
+    monkeypatch.setattr(assemble, "_max_rework", lambda: 2)
+    placement = {"centerYUp": [0., 0., 0.], "sizeYUp": [.4, .5, .6]}
+    a = {"mountOn": ["b"], "placements": [placement]}
+    b = {"placements": [{**placement, "centerYUp": [.6, 0., 0.], "rotationYDeg": 90.}]}
+    part = {"sha256": "model", "constructionSha256": "source", "attempts": 1}
+    conflict = {"kind": "mount_gap", "member": "a", "peer": "b", "gapM": .12, "toleranceM": .005}
+    checks = {"source": worker._check_source(part), "failedMetrics": []}
+    part["checks"] = worker.with_contacts(checks, [conflict], ["b"])
+    state = {"members": {"a": {"component": a}}, "layout": {"b": {"component": b}},
+             "round": 1, "drafts": {"a": part}, "previews": {}}
+    scheduled = assembly_review.queue(state)
+    assert not scheduled["corrections"] and not scheduled["best"]["a"]["checks"]["ok"]
+    whole = {"order": ["a"], "components": {"a": a, "b": b}, "built": {"a": part}}
+    verdict = {"memberReviews": {"a": {"accept": True}}, "issues": [], "missing": [], "accept": True}
+    result = assembly_review.apply(whole, verdict)
+    assert not verdict["accept"] and not result["a"]["review"]["accept"]
+    assert verdict["issues"][0]["from"] == "placement" and not assemble._to_rebuild(verdict)
+    summary = assembly_review.breakdown({"verdict": verdict})
+    assert summary["meshFailures"] == 0 and summary["problems"]["placement"] == 1
+    # A separate technical fault, missing link or another copy within reach
+    # cannot be attributed solely to a placement.
+    other = {**part["checks"], "failedMetrics": [["topology", "degenerate_faces"]]}
+    assert not worker.misplaced(whole, "a", {**part, "checks": other})
+    assert not worker.misplaced({**whole, "components": {"a": {"placements": [placement]}, "b": b}}, "a", part)
+    b["placements"].append({**placement, "centerYUp": [.401, 0., 0.]})
+    assert assembly_review.queue(state)["corrections"]["a"] == part["checks"]["issues"]
+
+
+def test_an_earlier_gap_needs_the_assembled_measurement_and_a_fresh_fit_on_the_current_parts(tmp_path):
+    recipe = {
+        "solids": [["box", "coat", 0, 0, 0, 100, 100, 100]],
+        "constructionVersion": 19, "size": [0.2, 0.3, 0.1], "purpose": "highpoly",
+        "density": 1024, "tileSize": 512,
+        "palette": validate_palette({"coat": ["667788", 0.3, 0.25]}),
+    }
+    place = {"id": "left", "centerYUp": [0, 0, 0], "sizeYUp": recipe["size"]}
+    other = {**place, "id": "right", "centerYUp": [0.2, 0, 0]}
+    component = {"id": "a", "placements": [place], "mountOn": ["b"]}
+    row = {"component": component}
+    with run_context(FakeStore(tmp_path)) as ctx:
+        made = worker._compile_stage({"members": {"a": row}, "round": 1}, "maps", {"a": recipe})["drafts"]["a"]
+        report = worker._check_member("a", made, row, "pc")
+        assert report["ok"]
+        fault = {"kind": "mount_gap", "member": "a", "peer": "b", "gapM": 0.008, "toleranceM": 0.005}
+        old = worker.with_contacts(report, [fault], ["b"])
+        part = {**made, "checks": old, "viewReview": {"passed": True}}
+        measured = {"pair": ["b", "a"], "nodes": ["right", "left"], "ok": True, "contactRequired": True,
+                    "gapM": 0.0, "clearanceState": "touching"}
+        interfaces = {"clearanceStatus": "ready", "ok": True, "sendBacks": [], "interfaceChecks": [measured]}
+        state = {"order": ["a", "b"], "assembly": {"procedural": True}, "interfaces": interfaces,
+                 "components": {"a": component, "b": {"id": "b", "placements": [other]}},
+                 "assetType": "rigid_assembly", "platform": "pc", "built": {"a": part, "b": {**made, "checks": report}}}
+        update = worker.renew_checks(state, ctx)
+        assert update["a"]["checks"]["ok"] and update["a"]["review"]["pending"]
+        assert update["a"]["checkHistory"][0]["checks"] == old and not part["checks"]["ok"]
+        for change in ({"clearanceStatus": "partial"}, {"interfaceChecks": []}, {"ok": False},
+                       {"interfaceChecks": [{**measured, "nodes": ["left", "other"]}]},
+                       {"interfaceChecks": [{**measured, "gapM": 0.008}]}):
+            assert not worker.renew_checks({**state, "interfaces": {**interfaces, **change}}, ctx)
+        other["centerYUp"] = [0.21, 0, 0]
+        assert not worker.renew_checks(state, ctx)
+        Path(made["glbPath"]).write_bytes(b"changed")
+        with pytest.raises(worker.Problem):
+            worker.renew_checks(state, ctx)
+
+
+def test_only_finish_changes_bound_to_the_returned_draft_reach_the_parent(tmp_path):
+    palette = validate_palette({"a": ["8899aa", 0.3, 0.6], "b": ["bb9977", 0.3, 0.2]})
+    spec = {"design": {"palette": palette}, "members": {"first": {}, "next": {}, "same": {}}}
+    jobs = [{"graph": "module", "key": "unit", "input": spec}]
+    first = validate_palette({**palette, "a": ["8899aa", 0.5, 0.6]})
+    revised = validate_palette({"a": ["8899aa", 0.8, 0.6], "b": ["bb9977", 0.6, 0.2]})
+    recipes = {}
+    for cid, finish, values in [("first", "a", first), ("next", "b", revised), ("same", "a", palette)]:
+        recipes[cid] = {"purpose": "highpoly", "constructionVersion": 19, "palette": values,
+                        "size": [0.2, 0.2, 0.2], "density": 1024, "tileSize": 512,
+                        "solids": [["box", finish, 0, 0, 0, 100, 100, 100]]}
+    with run_context(FakeStore(tmp_path)):
+        parts = worker._compile_stage({**spec, "round": 1}, "maps", recipes)["drafts"]
+        result = {"key": "unit", "status": "completed", "output": {"parts": parts, "palettePatch": revised}}
+        a, b, original = module_plan.member_results(jobs, [result])
+        assert a["palettePatch"] == {"a": first["a"]}
+        assert b["palettePatch"] == {"b": revised["b"]}
+        assert "palettePatch" not in original
+        Path(parts["first"]["glbPath"]).write_bytes(b"changed")
+        with pytest.raises(worker.Problem):
+            list(module_plan.member_results(jobs, [result]))
+
+
 def test_renew_only_legacy_failed_measurements_on_matching_files(tmp_path):
     recipe = {
         "solids": [["box", "coat", 0, 0, 0, 100, 100, 100]],

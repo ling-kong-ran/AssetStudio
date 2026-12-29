@@ -165,6 +165,7 @@ def checked_grades(raw):
 
 def queue(state):
     """Repair broken output once. Defer all aesthetic decisions to the whole-model review."""
+    from . import module_build
     from .assemble import _max_rework
 
     best = dict(state.get("best") or {})
@@ -184,6 +185,8 @@ def queue(state):
             not ok
             and state["round"] == 1
             and not state["members"][cid].get("assemblyRevision")
+            and not module_build.locked_contact_faults(state["members"][cid], part)
+            and not module_build.misplaced(state, cid, part)
             and part["attempts"] <= _max_rework()
         ):
             urgent[cid] = part["checks"]["issues"]
@@ -429,6 +432,8 @@ def validate(raw, verdict, lists):
 
 def apply(state, verdict):
     """Propagate explicit per-feature verdicts, never infer acceptance from an overall score."""
+    from . import module_build
+
     reviews = verdict.pop("memberReviews", {})
     updates = {}
     for cid in state["order"]:
@@ -439,8 +444,9 @@ def apply(state, verdict):
         checks = part.get("checks") or {}
         issues = [x for x in verdict["issues"] if x["componentId"] == cid]
         if not checks.get("ok"):
+            origin = "placement" if module_build.misplaced(state, cid, part) else "shape"
             for detail in checks.get("issues") or ["failed mesh inspection"]:
-                verdict["issues"].append({"componentId": cid, "from": "shape", "what": str(detail), "source": "moduleCheck"})
+                verdict["issues"].append({"componentId": cid, "from": origin, "what": str(detail), "source": "moduleCheck"})
         if not reviews.get(cid) and review.get("sha256") != part.get("sha256"):
             raise ValueError(f"no matching visual evidence for {cid}")
         clean = bool(review.get("accept") and checks.get("ok") and not issues and cid not in verdict["missing"])
@@ -496,15 +502,15 @@ def breakdown(state):
     verdict = state.get("verdict") or {}
     measured_view = verdict.get("evidence") or {}
     issues = verdict.get("issues") or []
-    visual = [i for i in issues if i.get("source") != "moduleCheck"]
-    mesh = {i["componentId"] for i in issues if i.get("source") == "moduleCheck"}
+    reported = [i for i in issues if i.get("source") != "moduleCheck" or i["from"] == "placement"]
+    mesh = {i["componentId"] for i in issues if i.get("source") == "moduleCheck" and i["from"] != "placement"}
     interface = state.get("interfaces") or {}
     return {
         "score": verdict.get("score"), "threshold": SCORE_GATE,
         **({"assessment": verdict["assessment"]} if "assessment" in verdict else {}),
         **({"views": verdict["assessedViews"]} if "assessedViews" in verdict else {}),
         "grades": {axis: verdict["grades"][axis] for axis in AXES if axis in (verdict.get("grades") or {})},
-        "problems": {key: sum(i["from"] == key for i in visual) for key in FROM_VALUES},
+        "problems": {key: sum(i["from"] == key for i in reported) for key in FROM_VALUES},
         "meshFailures": len(mesh),
         "missing": len(verdict.get("missing") or []),
         "interfaces": False if interface.get("sendBacks") else interface.get("ok"),

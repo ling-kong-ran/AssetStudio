@@ -14,6 +14,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .surface_program import TILE_SAMPLES
+
 
 def _refine(field, delta_x, delta_y, *, halo=False):
     """Conservative periodic 2D subdivision with bounded slopes at gamut edges."""
@@ -44,7 +46,7 @@ def _next(layers, surface, variation, check):
     value, gloss, height = surface.get("micro", (0, 0, 0))
     base, orm, normal = layers
     n = len(base)
-    k = variation * (256.0 / n) ** 0.2
+    k = variation * (TILE_SAMPLES / n) ** 0.2
     grain = None
     if k and (value or gloss or height):
         rng = np.random.default_rng([surface.get("seed", 0), n])
@@ -87,7 +89,7 @@ def render(params, side, *, check=lambda: None):
     if type(side) is not int or side not in (512, 1024, 2048, 4096, 8192):
         raise ValueError("invalid native surface size")
     color, rough, metal, surface, _, _, variation = params
-    root = finish_maps(color, rough, metal, surface, variation, 256)
+    root = finish_maps(color, rough, metal, surface, variation, TILE_SAMPLES)
     layers = tuple(np.asarray(Image.open(BytesIO(data))) for data in root)
     while len(layers[0]) < side:
         check()

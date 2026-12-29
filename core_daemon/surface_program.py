@@ -17,6 +17,17 @@ import numpy as np
 
 FIELDS = {"layers", "seed", "micro", "edge", "contact", "transmission", "volume", "clearcoat"}
 OPERATORS = ("noise", "wave", "ridge", "cells")
+TILE_SAMPLES = 256  # size of the source field refined by surface_detail.render
+MAX_CYCLES = TILE_SAMPLES // 2
+LAYER_FORMAT = (
+    "layers is an array of [op,u,v,tone,roughDelta,relief,warp?,metalDelta?] rows added on a repeating tile. "
+    f"op is one of {', '.join(OPERATORS)}. wave is a sine, ridge a periodic peak, cells irregular cell borders. "
+    "u,v are signed integer periods per tile in "
+    f"[-{MAX_CYCLES},{MAX_CYCLES}], never both zero. The source tile has {TILE_SAMPLES} samples per side "
+    "and a period needs two samples. tone changes the sRGB colour relative to itself (number or RGB triple). "
+    "roughDelta and metalDelta in [-1,1] add to roughness and metallic. "
+    "relief is height in texels. warp is displacement in cycles, zero or greater."
+)
 ANY = 1.0e6  # for strengths without an end of their own: finite, and nothing overflows
 
 
@@ -64,8 +75,9 @@ def validate(data):
     for i, row in enumerate(layers):
         if not isinstance(row, list) or not 6 <= len(row) <= 8 or row[0] not in OPERATORS:
             raise ValueError(f"layer {i} needs [noise|wave|ridge|cells, u, v, tone, roughness, relief, warp?, metal?]")
-        if not any(row[1:3]) or any(type(k) is not int or abs(k) > 128 for k in row[1:3]):
-            raise ValueError(f"layer {i} needs integer frequencies from -128 to 128, not both zero: a tile is 256 samples wide, two for a period")
+        if not any(row[1:3]) or any(type(k) is not int or abs(k) > MAX_CYCLES for k in row[1:3]):
+            raise ValueError(f"layer {i} needs integer frequencies from -{MAX_CYCLES} to {MAX_CYCLES}, "
+                             f"not both zero: a tile is {TILE_SAMPLES} samples wide, two for a period")
         tone = row[3] if isinstance(row[3], list) else [row[3]] * 3
         _vector(tone, [(-ANY, ANY)] * 3, f"layer {i} tone")
         _vector(row[4:], [(-1, 1), (-ANY, ANY), (0, ANY), (-1, 1)][:len(row)-4], f"layer {i} strengths")

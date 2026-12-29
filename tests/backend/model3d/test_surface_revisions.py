@@ -15,6 +15,37 @@ from core_daemon.workflow.model3d import (
 )
 
 
+def test_the_worker_and_reviewer_receive_the_same_tile_contract_as_the_planner():
+    from core_daemon import surface_program
+    from core_daemon.workflow.model3d import module_plan
+
+    text = surface_program.LAYER_FORMAT
+    assert text in module_plan.REQUEST and text in solid_surfaces.patch_format()
+    edge = surface_program.TILE_SAMPLES // 2
+    assert f"[-{edge},{edge}]" in text
+    for u, v in [(edge, -edge), (0, 1)]:
+        surface_program.validate({"layers": [["wave", u, v, 0, 0, 0]]})
+    for u, v in [(edge + 1, 0), (0, -edge - 1), (0, 0), (0.5, 1)]:
+        with pytest.raises(ValueError, match="integer frequencies"):
+            surface_program.validate({"layers": [["wave", u, v, 0, 0, 0]]})
+
+
+def test_local_projection_facts_bind_to_the_assigned_sheet_and_distinguish_the_plan(tmp_path):
+    picture = tmp_path / "sheet.png"
+    Image.new("RGB", (32, 16)).save(picture)
+    facts = {"front": {"axes": ["+X", "-Y"], "aspect": 1.75, "plannedAspect": 2.0, "expectedAspect": 1.88}}
+    sheet = {"componentId": "a", "path": str(picture), "sha256": file_digest(picture), "check": {"projection": facts}}
+    text = part_views.projection_guidance({"a": sheet})
+    assert '"aspect": 1.75' in text and '"plannedAspect": 2.0' in text
+    assert "expectedAspect" not in text
+    assert not part_views.projection_guidance({"a": {**sheet, "baseline": "existing"}})
+    with pytest.raises(Problem):
+        part_views.projection_guidance({"b": sheet})
+    picture.write_bytes(b"changed")
+    with pytest.raises(Problem):
+        part_views.projection_guidance({"a": sheet})
+
+
 def _palette():
     return solid_surfaces.validate_palette({"a": ["224466", .5, .25], "b": ["cc7744", .15, .8]})
 

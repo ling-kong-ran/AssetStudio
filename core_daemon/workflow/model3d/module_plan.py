@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ...ai import Repair
 from ...solid_surfaces import validate_palette
+from ...surface_program import LAYER_FORMAT
 from ..types import ChildSpec
 from .state import DRAWING_CHOICE
 
@@ -64,11 +65,7 @@ A finish needs its first three values. The others default to {}, 0, 1, 1. The co
 the renderer adds light, shadow and highlights. emission multiplies the colour into light: 0 none, 1 the colour itself, more is
 brighter. opacity is the coverage of the surface. variation multiplies everything the layers and micro of the surface do.
 surface is an object; {} is a uniform finish. Each of its fields adds one effect:
-- layers: rows [op,u,v,tone,roughDelta,relief,warp?,metalDelta?] that are added up on a repeating tile. op is noise, wave
-  (a sine), ridge (thin lines) or cells (the borders of irregular cells). Integer u,v are signed periods per tile in
-  [-128,128], because the tile is 256 samples wide, not both zero. tone changes the sRGB colour relative to itself (one number
-  or an RGB triple; -1 is black, 1 twice as bright). roughDelta and metalDelta in [-1,1] are added to roughness and metallic.
-  relief is a height in texels. warp in cycles, 0 or more, bends the pattern.
+- """ + LAYER_FORMAT + """
 - seed: unsigned 32-bit integer. micro: [tone,roughnessVariation,relief], 0 or more, noise finer than the tile, down to one
   texel. At 1 it changes the colour by about a fifth, the roughness by about 0.1 and the slope by about 3 degrees.
 - edge and contact: [darkening01,roughDelta,metalDelta] on convex edges and where surfaces meet, measured on the finished model.
@@ -617,7 +614,9 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
 
 def member_results(jobs, results):
     """A failed worker cannot override unrelated members or publish a partial success."""
-    expected = {j["key"]: list(j["input"]["members"]) for j in jobs if j["graph"] == "module"}
+    from . import inspection
+
+    expected = {j["key"]: j["input"] for j in jobs if j["graph"] == "module"}
     for result in results:
         key = result["key"]
         if key not in expected:
@@ -626,10 +625,16 @@ def member_results(jobs, results):
         raw_out = result.get("output") or {}
         output = raw_out.get("parts") or {}
         palette_patch = raw_out.get("palettePatch")
-        for cid in expected[key]:
+        spec = expected[key]
+        for cid in spec["members"]:
             entry = {**result, "key": cid, "output": output.get(cid) or {}}
-            # Any member may be rejected independently at assembly. Only
-            # the members actually kept can contribute their shared changes.
-            if isinstance(palette_patch, dict) and palette_patch:
-                entry["palettePatch"] = palette_patch
+            # A later retry can change a shared finish on just one draft.
+            # A sibling must not publish that value if the draft is rejected.
+            if result["status"] == "completed" and palette_patch:
+                recipe, used = inspection.finish_recipe(cid, entry["output"])
+                initial = validate_palette(spec["design"]["palette"])
+                values = validate_palette(recipe["palette"])
+                bound = {k: values[k] for k in palette_patch if k in used and values[k] != initial.get(k)}
+                if bound:
+                    entry["palettePatch"] = bound
             yield entry

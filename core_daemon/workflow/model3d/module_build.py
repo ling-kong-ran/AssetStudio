@@ -416,6 +416,65 @@ def _finish_only(row, previous):
     )
 
 
+def _contacts_only(part):
+    """The source still matches and all the failures were measured between components."""
+    checks = part.get("checks") or {}
+    contacts = checks.get("dryRunContacts") or {}
+    if (checks.get("ok") is not False
+            or checks.get("failedMetrics") != [] or not contacts.get("conflicts")
+            or not part.get("sha256") or not part.get("constructionSha256") or checks.get("source") != _check_source(part)):
+        return False
+    # Verify the full structured evidence, including the absence of unrelated issues.
+    expected = with_contacts({}, contacts["conflicts"], contacts.get("checkedSiblings", []))
+    return all(checks.get(k) == expected[k] for k in ("issues", "faults", "dryRunContacts"))
+
+
+def locked_contact_faults(row, part):
+    return _finish_only(row, row.get("previous")) and _contacts_only(part)
+
+
+def misplaced(state, cid, part):
+    """An exported mesh fits its assigned box. No local edit can bridge two separated boxes."""
+    from ...assembly_constraints import signed_gap
+
+    if not _contacts_only(part):
+        return False
+    components = state["components"] if "components" in state else _components_from_layout(state)
+    for conflict in part["checks"]["dryRunContacts"]["conflicts"]:
+        if conflict["kind"] != "mount_gap" or conflict["member"] != cid:
+            return False
+        peer = conflict["peer"]
+        a, b = components.get(cid), components.get(peer)
+        if not a or not b or not a.get("placements") or not b.get("placements"):
+            return False
+        if not any(other in (own.get("mountOn") or []) or (own.get("joint") or {}).get("parent") == other
+                   for own, other in ((a, peer), (b, cid))):
+            return False
+        tolerance = conflict.get("toleranceM")
+        if (type(tolerance) not in (int, float) or not 0 <= tolerance < conflict["gapM"]
+                or not all(signed_gap(pa, pb) > tolerance for pa in a["placements"] for pb in b["placements"])):
+            return False
+    return True
+
+
+def pending_finish(cid, row, prior, part):
+    """Keep an independently verifiable finish as a draft. Assembly faults still block approval."""
+    from .geometry_cache import mesh_digest
+
+    if (prior.get("accepted") or (prior.get("viewReview") or {}).get("passed") is not False
+            or prior.get("sha256") == part.get("sha256") or not locked_contact_faults(row, part)):
+        return False
+    previous = row["previous"]
+    if any(not prior.get(k) or prior[k] != previous.get(k) for k in ("sha256", "constructionSha256")):
+        return False
+
+    def fingerprint(source):
+        recipe = inspection.read_recipe(cid, source, with_model=True)
+        return mesh_digest(module_lods.detail_shells(recipe), include_finishes=False)
+
+    return fingerprint(prior) == fingerprint(part)
+
+
 def _task_layout(state, active):
     """All bodies remain available to the program's contact checks. The worker gets only its own interfaces."""
     wanted = set(active)
@@ -564,7 +623,9 @@ def _instructions(state, active, previous, drawings=None):
         )
         if not previous:
             instruction += PATCH_FIELDS
-    instruction += part_views.opposite_guidance({cid: state["members"][cid].get("sheet") for cid in active})
+    assigned_sheets = {cid: state["members"][cid].get("sheet") for cid in active}
+    instruction += part_views.projection_guidance(assigned_sheets)
+    instruction += part_views.opposite_guidance(assigned_sheets)
     return instruction + modelling_brief(state) + compact(
         {
             "module": state["moduleId"],
@@ -1105,6 +1166,47 @@ def _check_member(cid, draft, row, platform, *, asset_type: str = "rigid_assembl
     }
 
 
+def _fitted_contacts(state, cid, part):
+    """A dry run predates assembly fitting. Require fresh evidence on both the joined GLB and the parts."""
+    report = state.get("interfaces") or {}
+    if (not _contacts_only(part) or report.get("ok") is not True or report.get("clearanceStatus") != "ready"
+            or report.get("sendBacks") or not (state.get("assembly") or {}).get("procedural")):
+        return None
+    components = assemble._active(state)
+    items, owners, missing = assemble.assembly_items(state)
+    if missing or len(items) < 2:
+        return None
+    for problem in part["checks"]["dryRunContacts"]["conflicts"]:
+        peer = problem["peer"]
+        if (problem.get("member") != cid or peer not in components or peer == cid
+                or problem.get("kind") not in {"mount_gap", "penetration", "crossing"}):
+            return None
+        matches = [c for c in report.get("interfaceChecks", ()) if set(c["pair"]) == {cid, peer}]
+        if not matches or not all(c.get("ok") is True and c.get("gapM") is not None
+                                  and c.get("clearanceState") in {"clear", "touching", "penetrating"}
+                                  and {owners.get(n) for n in c.get("nodes", ())} == {cid, peer} for c in matches):
+            return None
+        if problem.get("nodes") and not any(set(c["nodes"]) == set(problem["nodes"]) for c in matches):
+            return None
+        if problem["kind"] == "mount_gap" and not all(
+                c.get("contactRequired") and c["gapM"] <= problem["toleranceM"] for c in matches):
+            return None
+    members = {k: {"component": comp} for k, comp in components.items()}
+    from ...store import file_digest
+
+    for k in components:
+        source = state["built"][k]
+        if not source.get("sha256") or file_digest(Path(source["glbPath"])) != source["sha256"]:
+            raise assemble._review_changed()
+    evidence = {}
+    check = dry_run_module_contacts({"members": members, "corrections": {cid: []}}, {cid: part},
+                                    sibling_built=state["built"], evidence=evidence)
+    if (not check["ok"] or evidence.get("status") != "ready"
+            or set(check["checkedSiblings"]) != set(components) - {cid}):
+        return None
+    return {"conflicts": [], "checkedSiblings": check["checkedSiblings"]}
+
+
 def renew_checks(state, ctx):
     """Revisit failed technical tests from a known earlier contract before the next whole-model review."""
     from . import assembly_review
@@ -1116,13 +1218,14 @@ def renew_checks(state, ctx):
         if part.get("backend") != "procedural" or checks.get("ok") is not False:
             continue
         # Only the original complete module reports lacked a source tag. Unknown checks stay blocking.
-        if "source" in checks and (not part.get("sha256") or not part.get("constructionSha256")
+        fitted = _fitted_contacts(state, cid, part)
+        if not fitted and "source" in checks and (not part.get("sha256") or not part.get("constructionSha256")
                                    or checks["source"] != {**_check_source(part), "version": 2}):
             continue
         if (not {"topology", "uv"} <= (checks.get("metrics") or {}).keys()
                 or not checks.get("faults") or any(f.get("id") not in {"module", "dry_run_contacts"} for f in checks["faults"])):
             continue
-        contacts = checks.get("dryRunContacts")
+        contacts = fitted or checks.get("dryRunContacts")
         if not contacts and any(f["id"] == "dry_run_contacts" for f in checks["faults"]):
             continue
         ctx.check_cancelled()

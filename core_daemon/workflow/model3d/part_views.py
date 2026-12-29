@@ -177,6 +177,32 @@ def opposite_checks(sheet):
     return checks
 
 
+def projection_guidance(by_component):
+    """Expose the registered sheet dimensions to both the local builder and the camera reviewer."""
+    readings = {}
+    for cid, sheet in by_component.items():
+        if not sheet or sheet.get("baseline"):
+            continue
+        projection = (sheet.get("check") or {}).get("projection") or {}
+        rows = {view: {k: p[k] for k in ("axes", "aspect", "plannedAspect")}
+                for view, p in projection.items() if {"axes", "aspect", "plannedAspect"} <= p.keys()}
+        if rows:
+            if sheet.get("componentId") != cid:
+                raise _missing(cid)
+            sheets._verify_file(sheet, cid)
+            readings[cid] = rows
+    if not readings:
+        return ""
+    return (
+        "\nOrthographic width / height by component and view. aspect is the measured drawing silhouette. "
+        "plannedAspect is the full local envelope at drawing time, including protrusions. "
+        "A procedural component is fitted to its assigned full dimensions on export. Changing internal operations "
+        "cannot change that envelope. Distinguish a difference already present between drawing and plan "
+        "from differences in local outlines, openings, detail or surface appearance. The original views and "
+        "the brief remain the evidence for the requested result. " + json.dumps(readings) + "\n"
+    )
+
+
 def opposite_guidance(by_component, *, explain_masks=True):
     """Re-measure the assigned files, including drawings accepted before these facts were retained."""
     readings = {}
@@ -276,6 +302,9 @@ def compare(ctx, cid: str, sheet: dict, part: dict, dest: Path, *, measurements=
                 contours[view] = view_contours.measure(ref_mask, actual_mask, registrations[view])
             if measurements is not None:
                 measurements[view] = _shape_facts(ref_mask, actual_mask)
+                if actual_mask.any():
+                    left, right, top, bottom = fidelity._bbox(actual_mask)
+                    measurements[view]["modelAspect"] = round((right - left) / (bottom - top), 5)
                 common = measurements[view]["foregroundIoU"]
             else:
                 common = round(fidelity._iou(ref_mask, actual_mask), 5)
@@ -457,7 +486,9 @@ of the stated request. Respond with a JSON object containing "views" keyed by {'
 "status" ("match", "change" or "unclear") and "note" (observed details; for a change include the difference and correction).
 Only a change also has "fix" ("shape" for geometry or "mat" for surface).
 """
-    instruction += MASK_FACTS + " (reference/GLB): " + json.dumps(measurements) + "\n"
+    instruction += MASK_FACTS + " modelAspect is the GLB silhouette width divided by its height. "
+    instruction += "(reference/GLB): " + json.dumps(measurements) + "\n"
+    instruction += projection_guidance({cid: sheet})
     instruction += opposite_guidance({cid: sheet}, explain_masks=False)
     instruction += "GLB viewer materials and per-view coverage: " + json.dumps(
         {key: studio[key] for key in ("materials", "coverage")}) + "\n"

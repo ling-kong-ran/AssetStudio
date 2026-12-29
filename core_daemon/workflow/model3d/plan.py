@@ -2097,7 +2097,7 @@ def _sync_sibling_palettes(state: State, built: dict[str, Any], updated_palette:
 
 
 def wait_parts(state: State) -> dict[str, Any]:
-    from . import part_tasks, part_views, view_placement
+    from . import module_build, part_tasks, part_views, view_placement
 
     ctx: Any = gates.context()
     links = view_placement.recover(ctx, state)
@@ -2109,6 +2109,7 @@ def wait_parts(state: State) -> dict[str, Any]:
     requests = dict(state.get("viewRequests") or {})
     early = {}
     planned = part_tasks.applicable(state)
+    assignments = {}
     if planned:
         built, patches = part_tasks.construct(state)
         before_sync = {cid: part["sha256"] for cid, part in built.items()}
@@ -2127,6 +2128,8 @@ def wait_parts(state: State) -> dict[str, Any]:
                 if not (state.get("viewRetries") or {}).get(cid) and (request := state["buildFeedback"].get(cid)):
                     requests[cid] = request
         returned, early = part_tasks.revision({**state, "viewRequests": requests}, jobs)
+        assignments = {cid: member for job in jobs if job["graph"] == "module"
+                       for cid, member in job["input"]["members"].items()}
         results = module_plan.member_results(jobs, returned)
     for result in results:
         cid = result["key"]
@@ -2137,6 +2140,7 @@ def wait_parts(state: State) -> dict[str, Any]:
             # What the person asked for or accepted stays, with its faults in sight, as in a first build. Only a rework by
             # the review gives way to the version it was to improve.
             if (asked_for or output.get("accepted") or checks.get("ok") is not False or not prior.get("glbPath")
+                    or module_build.pending_finish(cid, assignments.get(cid, {}), prior, output)
                     or not ((prior.get("checks") or {}).get("ok") or prior.get("accepted"))):
                 built[cid] = output
                 if result.get("palettePatch"):
