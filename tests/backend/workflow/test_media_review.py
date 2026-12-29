@@ -233,7 +233,8 @@ def test_model_review_includes_the_orbit_and_static_views_and_passes_feedback(ct
     state.update(assemble.render(state))
     assemble.highpoly(state)  # Re-enter the same task after receiving the two answers.
     state.update(assemble.highpoly(state))
-    (_, movie), (instruction, stills) = reviewer.requests
+    (scope, movie), (instruction, stills) = reviewer.requests
+    assert "model viewer's materials and studio lighting" in scope and "six fixed diffuse views" in scope
     assert movie["review"] and movie["program_only"]
     assert set(movie["files"]) == {"preview.mp4", *(f"{name}.png" for name in assemble.ANGLES)}
     check_movie(state["verdict"]["mediaReview"], movie)

@@ -22,6 +22,7 @@ import type { SettingsPaneId } from "../settings/SettingsWindow";
 import { MenuButton, type MenuEntry } from "./Menu";
 import ProjectSwitcher from "./ProjectSwitcher";
 import WorkflowTasks from "../workflow/WorkflowTasks";
+import MaterialButton from "../materials/MaterialButton";
 import type { WorkflowDomain, WorkflowRunSummary } from "../workflow/types";
 
 export type WorkshopId = "model" | "motion" | "vfx" | "sfx" | "ui";
@@ -207,6 +208,7 @@ export default function AppBar({
       <div className="spacer" />
       <div className="syscluster" role="group" aria-label={t("系统状态")}>
         <WorkflowTasks onOpen={onOpenWorkflowRun} onChart={onOpenWorkflowChart} />
+        <MaterialButton iconOnly />
         <MenuButton
           className="cell shell-cell-agent"
           label={t("切换本地 Agent")}

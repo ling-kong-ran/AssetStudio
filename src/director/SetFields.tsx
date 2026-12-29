@@ -12,6 +12,7 @@ import { presetThumbUrl } from "../vfxPresets";
 import { useDaemonImage, useSeen } from "../workflow/ui";
 import { Section } from "./controls";
 import { useDirectorContext } from "./useDirector";
+import MaterialButton from "../materials/MaterialButton";
 
 /** A set that ships with the app: values that become those of the scene. */
 interface SetPreset extends PresetEntry {
@@ -25,10 +26,13 @@ function Picture({ value, label, onChange }: EditorProps) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ busy: boolean; error: string }>({ busy: false, error: "" });
+  const importPicture = async (chosen: File) => {
+    onChange((await apiJson<{ id: string }>("/production/scene/pictures", { method: "POST", body: chosen })).id);
+  };
   const add = async (chosen: File) => {
     setState({ busy: true, error: "" });
     try {
-      onChange((await apiJson<{ id: string }>("/production/scene/pictures", { method: "POST", body: chosen })).id);
+      await importPicture(chosen);
       setState({ busy: false, error: "" });
     } catch (error) {
       setState({ busy: false, error: error instanceof Error ? error.message : String(error) });
@@ -40,6 +44,7 @@ function Picture({ value, label, onChange }: EditorProps) {
         <Upload className="i sm" aria-hidden />
         <span className="trunc">{state.busy ? t("正在加入图片") : value ? t("换一张图片") : t("选择图片")}</span>
       </button>
+      <MaterialButton disabled={state.busy} onPick={importPicture} />
       <input ref={file} type="file" hidden accept=".png,.jpg,.jpeg,.webp,.hdr" onChange={(e) => {
         const [chosen] = e.target.files ?? [];
         e.target.value = "";

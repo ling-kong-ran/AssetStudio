@@ -31,6 +31,8 @@ class ViewState(TypedDict, total=False):
     part: dict[str, Any]
     prompt: str
     request: str
+    priorFindings: list[str]
+    finishLocks: dict[str, list]
     conceptPath: str
     conceptSource: ConceptSource
     measurement: dict[str, Any]
@@ -353,6 +355,7 @@ def observation_evidence(state, part, report):
         "component": {k: comp[k] for k in ("id", "label", "description", "details", "material") if k in comp},
         "sheet": [sheet["binding"], sheet["sha256"], _extra_hashes(sheet)],
         "model": part["sha256"], "prompt": state.get("prompt") or "", "request": state.get("request"),
+        **({"finishLocks": state["finishLocks"]} if state.get("finishLocks") else {}),
         "pictures": pictures, "references": _file_proof(cid, paths),
         "renders": _file_proof(cid, part["renders"]), "features": review,
         "report": {k: v for k, v in report.items() if k not in ("featureSha256", "binding")},
@@ -453,6 +456,17 @@ requested result. Requested changes take priority. Compare what should remain an
         if state.get("conceptPath"):
             files["concept.png"] = Path(state["conceptPath"])
             reference += "concept.png shows the whole design. " + concept_context(state)
+    if state.get("finishLocks"):
+        reference += ("The user selected these shared finish values after the reference views were made. "
+                      "Order: sRGB, roughness, metallic, surface, emission, opacity, variation, optional render flags. "
+                      "They override the original values only on explicitly bound surfaces. Verify their visible "
+                      "appearance against the brief and concept independently. A setting is not proof of a match.\n"
+                      + json.dumps(state["finishLocks"], ensure_ascii=False) + "\n")
+    if state.get("priorFindings"):
+        reference += ("The previous assembly review reported the following differences for this component. "
+                      "Check these observations independently against the brief, concept and current renders. "
+                      "They do not override the user's instructions or certify that an edit was made.\n"
+                      + json.dumps(state["priorFindings"], ensure_ascii=False) + "\n")
     reference += json.dumps({"component": {k: comp[k] for k in ("id", "label", "description", "details", "material") if k in comp},
                              "brief": state.get("prompt"), "change": state.get("request")}, ensure_ascii=False)
     if features is not None:
@@ -562,16 +576,21 @@ def dispatch(state: State) -> tuple[State, dict, list[str]]:
                 job.update(_dependent(job.get("request")))
             if state.get("repaint") and cid in requested:
                 job["repaint"] = state["repaint"]
+            if cid in requested and (state.get("finishTransfers") or {}).get(cid):
+                job["finishTransfer"] = state["finishTransfers"][cid]
             if not requested and not job["stage"]:
                 job["stage"] = "shape"
             queue[cid] = job
     active = dependencies.ready(needs, needs.keys() - queue.keys())
+    if any(queue[cid].get("stage") == "mesh" for cid in active):
+        active = [cid for cid in active if queue[cid].get("stage") == "mesh"]
     # Preserve an explicit finish-only edit when a dependent geometry task becomes ready in the same wave.
     if any(queue[cid].get("repaint") for cid in active):
         active = [cid for cid in active if queue[cid].get("repaint")]
     jobs = {cid: queue.pop(cid) for cid in active}
     work = {**state, "buildFeedback": {cid: item.get("request") for cid, item in jobs.items()},
             "buildFromByPart": {cid: item.get("stage") for cid, item in jobs.items()},
+            "finishTransfers": {cid: item["finishTransfer"] for cid, item in jobs.items() if item.get("finishTransfer")},
             "repaint": next((item["repaint"] for item in jobs.values() if item.get("repaint")), {})}
     return work, queue, active
 
@@ -655,6 +674,11 @@ def _uses_projection(sheet, part):
     return "draftSource" in sheet and part.get("backend") == "procedural"
 
 
+def _bound_locks(state, part):
+    locked = state.get("finishLocks") or {}
+    return {key: locked[key] for key in part.get("finishIds", ()) if key in locked}
+
+
 def _assignment(state, cid):
     if state.get("context"):
         from . import edit_views
@@ -677,6 +701,8 @@ def _assignment(state, cid):
             **({k: state[k] for k in ("conceptPath", "conceptSource", "measurement") if state.get(k)}
                if sheet_camera.projected(sheet) else {}),
             "pictures": state.get("pictures") or [], "prompt": state.get("prompt") or "",
+            **({"finishLocks": selected} if (selected := _bound_locks(state, part)) else {}),
+            **({"priorFindings": notes} if (notes := (state.get("assemblyFindings") or {}).get(cid)) else {}),
             "request": request}
 
 
@@ -734,6 +760,8 @@ def _correction(state, cid, report, faults):
     stage = "shape" if any(row["fix"] == "shape" for row in faults) else "mat"
     request = (state.get("viewRequests") or {}).get(cid)
     return {"stage": stage, "request": "\n".join(filter(None, [request, feedback(faults)])),
+            **({"finishModelSha256": report["modelSha256"]}
+               if stage == "mat" and not request and report.get("modelSha256") else {}),
             "fromComparison": report["comparisonSha256"]}
 
 
@@ -753,8 +781,8 @@ def offer_recheck(state, queue, built, synchronized):
         previous_report({"component": state["components"][cid], "sheet": sheet, "previous": previous,
                          "comparison": prior["comparison"]})
         expected = _correction(state, cid, prior, prior["faults"])
-        # Older queues have no comparison digest. Only the exact prior machine-generated request can migrate.
-        if job != expected and job != {k: v for k, v in expected.items() if k != "fromComparison"}:
+        # Earlier queues did not store both digests. Never ignore a digest that was supplied.
+        if job != {k: v for k, v in expected.items() if k in job or k not in ("fromComparison", "finishModelSha256")}:
             continue
         changed = False
         for source in state["components"][cid].get("dependsOn") or []:

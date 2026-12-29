@@ -258,7 +258,7 @@ export function saveModelLevel(asset: string, revision: string, level: number, n
   return saveModelFile(route, modelBaseName(name) + "_LOD" + level + ".glb");
 }
 
-async function saveModelFile(route: string, filename: string) {
+export async function saveModelFile(route: string, filename: string) {
   const picker = (window as Window & {
     showSaveFilePicker?: (options: { suggestedName: string }) => Promise<{ createWritable(): Promise<WritableStream<Uint8Array>> }>;
   }).showSaveFilePicker;

@@ -1,0 +1,262 @@
+"""Review evidence and edits are scoped by verified bindings, never the text of a brief."""
+from copy import deepcopy
+import json
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from core_daemon import ai, solid_surfaces
+from core_daemon.store import Problem, file_digest
+from core_daemon.workflow import gates
+from core_daemon.workflow.model3d import (
+    assemble, assembly_review, drawing_draft, inspection, mesh_repair, module_build,
+    module_lods, part_tasks, part_views, shared_finishes,
+)
+
+
+def _palette():
+    return solid_surfaces.validate_palette({"a": ["224466", .5, .25], "b": ["cc7744", .15, .8]})
+
+
+def test_review_receives_only_explicitly_bound_locked_finishes():
+    state = {"finishLocks": _palette()}
+    part = {"finishIds": ["b", "c"], "label": "a"}
+    assert part_views._bound_locks(state, part) == {"b": _palette()["b"]}
+    assert part_views._bound_locks(state, {**part, "finishIds": ["c", "b"], "label": "other"}) == {"b": _palette()["b"]}
+    assert not part_views._bound_locks(state, {"label": "b"})
+    assert not part_views._bound_locks({}, part)
+
+
+def test_uv_migration_excludes_atlases_and_requires_actual_rounding_evidence(tmp_path, monkeypatch):
+    recipe = {"palette": _palette(), "solids": [["box", "a", 0, 0, 0, 40, 30, 60]],
+              "density": 1024, "tileSize": 512, "purpose": "highpoly", "size": [.3, .2, .1],
+              "constructionVersion": 18}
+    original, model = tmp_path / "input.json", tmp_path / "draft.glb"
+    original.write_text(json.dumps(recipe))
+    model.write_bytes(solid_surfaces.export_glb(module_lods.detail_shells(recipe), recipe["palette"], stage="maps",
+                                               texels_per_metre=1024, tile_size=512))
+    part = {"backend": "procedural", "constructionPath": str(original), "constructionSha256": file_digest(original),
+            "glbPath": str(model), "sha256": file_digest(model)}
+    metrics = {"verifiedTiledSets": 0, "textureSetCount": 1, "bakeAtlases": [], "mappedFaces": 12, "totalFaces": 12}
+    checks = {"source": module_build._check_source(part), "ok": False, "metrics": {"uv": metrics},
+              "failedMetrics": [["uv", "no_overlap"]]}
+    part["checks"] = checks
+    assert mesh_repair._upgrade(recipe, checks) == 19
+    for invalid in ({"verifiedTiledSets": 1}, {"mappedFaces": 11}, {"bakeAtlases": [0]}, {"textureSetCount": 0}):
+        assert not mesh_repair._upgrade(recipe, {**checks, "metrics": {"uv": {**metrics, **invalid}}})
+    assert not mesh_repair._upgrade(recipe, {**checks, "failedMetrics": [["uv", "no_overlap"], ["uv", "distortion"]]})
+    assert not mesh_repair._upgrade({**recipe, "geometrySha256": "source"}, checks)
+    worker = {"design": {"palette": recipe["palette"]},
+              "members": {"p": {"previous": part, "assemblyRevision": 1, "start": "mesh"}}}
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: pytest.fail("regenerated source"))
+    with pytest.raises(Problem):
+        mesh_repair.recipes(worker, ["p"])
+
+
+def test_revised_parts_release_their_own_checks_and_discard_stale_reviews(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    meshes = {}
+    for cid in ("a", "b", "c"):
+        path = tmp_path / cid
+        path.write_text(cid)
+        meshes[cid] = {"glbPath": str(path), "sha256": file_digest(path)}
+    specs = [{"graph": "module", "key": "slow", "input": {"members": {"a": {}, "c": {}}}, "required": True},
+             {"graph": "build", "key": "b", "input": {}, "required": True}]
+    issued = []
+
+    def interrupt(batch):
+        assert batch["group"] == "current"
+        active = {job["key"]: job for job in batch["children"]}
+        issued.append(set(active))
+        if len(issued) == 1:
+            return [{"key": "b", "status": "completed", "output": meshes["b"]}]
+        if len(issued) == 2:
+            assert active["views.b"]["input"]["request"] == "local"
+            return [{"key": "slow", "status": "completed", "output": {"parts": {k: meshes[k] for k in ("a", "c")}}}]
+        return [{"key": k, "status": "completed", "output": {"passed": k != "views.b"}} for k in active]
+
+    def assignment(state, cid):
+        return {"component": {"id": cid}, "sheet": {"binding": cid}, "part": {"sha256": state["built"][cid]["sha256"]},
+                "request": state["viewRequests"].get(cid)}
+
+    monkeypatch.setattr(gates, "task_id", lambda: "current")
+    monkeypatch.setattr(gates, "context", lambda: SimpleNamespace(mark=lambda _: None))
+    monkeypatch.setattr(gates, "interrupt", interrupt)
+    monkeypatch.setattr(part_views, "_assignment", assignment)
+    monkeypatch.setattr(part_views, "received_report", lambda cid, given, answer: (answer, answer))
+    state = {"reviewRevisions": True, "viewRequests": {"b": "local"}}
+    results, early = part_tasks.revision(state, specs)
+    assert issued == [{"slow", "b"}, {"slow", "views.b"}, {"views.a", "views.b", "views.c"}]
+    assert [r["key"] for r in results] == ["slow", "b"]
+    state["viewRequests"]["c"] = "another request"
+    meshes["a"]["sha256"] = "changed after shared finish sync"
+    assert part_tasks.retain_revision(state, meshes, early) == ["b"]
+    assert not meshes["b"]["viewReview"]["passed"]
+    assert "viewReview" not in meshes["a"] and "viewReview" not in meshes["c"]
+    monkeypatch.setattr(gates, "wait_children", lambda jobs: jobs)
+    assert part_tasks.revision({}, specs) == (specs, {})
+    specs[0]["required"] = False
+    assert part_tasks.revision(state, specs) == (specs, {})
+
+
+@pytest.mark.parametrize("size", [(200, 150), (140, 280), (110, 110)])
+def test_fitted_review_preserves_the_known_camera_border_and_full_render(tmp_path, size):
+    from core_daemon.workflow.model3d import blockout
+
+    left, right = tmp_path / "ref.png", tmp_path / "model.png"
+    Image.new("RGB", size, "black").save(left)
+    actual = Image.new("RGB", (640, 640), "gray")
+    actual.putpixel((0, 0), (123, 210, 35))
+    actual.save(right)
+    chart = assemble.side_by_side(left, right, tmp_path / "side.png", fitted=True)
+    with Image.open(chart) as opened:
+        assert opened.size == (1288, 640)
+        assert opened.crop((648, 0, 1288, 640)).tobytes() == actual.tobytes()
+        panel = opened.crop((0, 0, 640, 640))
+        w, h = [round(x * 640 / (max(size) * blockout.CONCEPT_SENSOR_MARGIN)) for x in size]
+        assert panel.getpixel(((640 - w) // 2, (640 - h) // 2)) == (0, 0, 0)
+        assert panel.getpixel(((640 - w) // 2 - 1, (640 - h) // 2)) == (255, 255, 255)
+
+
+def test_invalid_finish_repairs_do_not_reask_for_reviews_or_clobber_valid_edits():
+    raw = {"score": 8, "parts": {"x": {"seen": 2}},
+           "palettePatch": {"a": {"roughness": .31}, "b": {"roughness": 2}}}
+    original = deepcopy(raw)
+    with pytest.raises(ai.Repair) as exc:
+        assembly_review.checked_finishes(raw, _palette(), {}, lambda reply: reply)
+    for bad in ({"palettePatch": {}}, {"palettePatch": {"a": {}}}, {"score": 9, "palettePatch": {"b": {}}}):
+        with pytest.raises(ValueError):
+            exc.value.check(bad)
+    answer = exc.value.check({"palettePatch": {"b": {"roughness": .88}}})
+    assert answer["score"] == 8 and answer["parts"] == raw["parts"] and raw == original
+    entries = assembly_review.checked_finishes(answer, _palette(), {}, lambda r: r)
+    assert entries["a"][1] == .31 and entries["b"][1] == .88
+    with pytest.raises(ai.Repair):
+        assembly_review.checked_finishes(answer, _palette(), {"b": _palette()["b"]}, lambda r: r)
+
+
+@pytest.mark.parametrize("brief", ["Change nothing on b", "not b. a at 1.2 seconds and b at 2", "重做色调"])
+def test_empty_optional_palette_can_accompany_geometry_but_cannot_substitute_for_it(brief):
+    job = {"members": {"p": {"component": {}, "contract": {"bounds": {"sizeYUp": [1, 1, 1]}}}},
+           "prompt": brief, "design": {"palette": _palette()}}
+    ops = [["box", "a", 0, 0, 0, 10, 10, 10]]
+    by_geometry = {"members": {"p": ops}, "palettePatch": {}}
+    result = module_build._validate_answer(by_geometry, job, ["p"], {})
+    assert result["p"]["palette"] == _palette() and result["p"]["solids"] == ops
+    for bad in ({"palettePatch": {}}, {**by_geometry, "palettePatch": None},
+                {**by_geometry, "palettePatch": {"a": {}}}):
+        with pytest.raises(ValueError):
+            module_build._validate_answer(bad, job, ["p"], {})
+    with pytest.raises(ValueError):
+        solid_surfaces.apply_palette_patch(_palette(), {})
+
+
+def test_single_view_metric_neither_approves_nor_masks_a_resolved_blocker():
+    previous = {"node": "highpoly", "measured": 76, "score": 4, "blockers": [["x", "mat"], ["y", "shape"]]}
+    current = {**previous, "measured": 75.8, "blockers": [["x", "mat"]]}
+    state = {"reviewRound": 1, "history": [previous, current],
+             "verdict": {"score": 4, "evidence": {"score": 75.8}, "grades": {"spatial": 6},
+                         "issues": [{"from": "mat"}], "mediaReview": {"decision": "revise"}}}
+    assert not assembly_review.stalled(state)
+    report = assembly_review.breakdown(state)
+    assert report["threshold"] == assemble.SCORE_GATE and report["score"] == 4
+    assert report["view"]["score"] == 75.8 and report["problems"]["mat"] == 1
+    assert report["orbit"] == "revise" and report["interfaces"] is None
+    issues = [{"componentId": part, "from": "shape", "source": "moduleCheck", "what": problem}
+              for part, problem in [("a", "first"), ("a", "second"), ("b", "third")]]
+    state["verdict"]["issues"].extend([*issues, {"from": "shape", "componentId": "a"}])
+    report = assembly_review.breakdown(state)
+    assert report["meshFailures"] == 2 and report["problems"]["shape"] == 1
+    assert len(state["verdict"]["issues"]) == 5
+    for each in ({"blockers": [["other", "mat"]]}, {"measured": 69}, {"blockers": previous["blockers"]}):
+        assert assembly_review.stalled({**state, "history": [previous, {**current, **each}]})
+
+
+def test_only_verified_material_workers_with_shared_bindings_are_combined(monkeypatch):
+    queue, jobs = {}, []
+    marks = {"aa": {"a"}, "bb": {"b"}, "cc": {"a"}, "dd": {"a"}}
+    observed = []
+    for cid in marks:
+        faults = [{"view": "front", "what": "detail", "fix": "mat"}]
+        row = {"component": {"id": cid}, "start": "mat", "request": part_views.feedback(faults),
+               "previous": {"sha256": cid, "backend": "procedural", "checks": {"ok": True},
+                            "viewReview": {"passed": False, "studio": True, "faults": faults, "comparisonSha256": "r" + cid}}}
+        jobs.append((cid, cid, {cid: row}))
+        queue[cid] = {"finishModelSha256": cid, "fromComparison": "r" + cid}
+    queue["dd"]["fromComparison"] = "different"
+    monkeypatch.setattr(part_views, "previous_report", lambda r: observed.append(r["component"]["id"]))
+    monkeypatch.setattr(inspection, "finish_recipe", lambda cid, _: ({}, marks[cid]))
+    state = {"workQueue": queue}
+    for order in (jobs, list(reversed(jobs))):
+        groups = shared_finishes.coordinate(state, order)
+        assert {tuple(sorted(components)) for _, _, components in groups} == {("aa", "cc"), ("bb",), ("dd",)}
+    assert "dd" not in observed
+    assert shared_finishes.coordinate({**state, "finishLocks": {"a": _palette()["a"]}}, jobs) == jobs
+    jobs[2][2]["cc"]["request"] = "User request"
+    assert shared_finishes.coordinate(state, jobs) == jobs
+
+
+def test_transfer_only_changes_explicit_bindings_and_preserves_geometry(monkeypatch):
+    original = {"palette": _palette(), "solids": [["box", "a", 0, 0, 0, 10, 10, 10]]}
+    changed = _palette()
+    changed["a"][1] = .6
+    changed["b"][1] = .42
+    monkeypatch.setattr(inspection, "finish_recipe", lambda *_: (original, {"a"}))
+    row = {"previous": {}, "start": "mat", "assemblyRevision": 1, "finishTransfer": ["a"]}
+    state = {"members": {"p": row}, "design": {"palette": changed}}
+    candidate = module_build._transfers(state, ["p"])["p"]
+    assert candidate["solids"] == original["solids"]
+    assert candidate["palette"]["a"] == changed["a"] and candidate["palette"]["b"] == original["palette"]["b"]
+    for bad in ({"finishTransfer": ["b"]}, {"request": "manual edit"}, {"start": "shape"}, {"assemblyRevision": 0}):
+        with pytest.raises(Problem):
+            module_build._transfers({**state, "members": {"p": {**row, **bad}}}, ["p"])
+
+
+def test_read_only_projection_remains_bound_across_compiler_upgrade(tmp_path):
+    recipe = {"componentId": "p", "binding": "bind", "size": [1, 1, 1], "intent": "intent",
+              "sheetSha256": "sheet", "draftSha256": "draft", "solids": [["box"]], "palette": _palette()}
+    path = tmp_path / "projection.json"
+    sheet = {"componentId": "p", "binding": "bind", "drawingMethod": "projection",
+             "draftSha256": "draft", "sha256": "sheet", "path": str(tmp_path / "drawing.png")}
+    for version in (17, module_lods.CONSTRUCTION_VERSION, 16, True, module_lods.CONSTRUCTION_VERSION + 1):
+        path.write_text(json.dumps({**recipe, "constructionVersion": version}), encoding="utf-8")
+        sheet["draftSource"] = {"path": str(path), "sha256": file_digest(path)}
+        if version in (17, module_lods.CONSTRUCTION_VERSION):
+            assert drawing_draft.read(sheet, "p")["constructionVersion"] == version
+        else:
+            with pytest.raises(Problem):
+                drawing_draft.read(sheet, "p")
+
+
+def test_mesh_repair_uses_exact_prior_bytes_and_is_never_a_geometry_redesign(tmp_path, monkeypatch):
+    palette = _palette()
+    recipe = {"purpose": "highpoly", "constructionVersion": 17, "density": 1024, "tileSize": 512,
+              "solids": [["box", "a", 0, 0, 0, 10, 10, 10]], "size": [1, 1, 1], "palette": palette}
+    original = tmp_path / "source.json"
+    model = tmp_path / "part.glb"
+    original.write_text(json.dumps(recipe), encoding="utf-8")
+    model.write_bytes(solid_surfaces.export_glb(module_lods.detail_shells(recipe), palette, stage="maps",
+                                               texels_per_metre=1024, tile_size=512))
+    part = {"backend": "procedural", "constructionPath": str(original), "constructionSha256": file_digest(original),
+            "glbPath": str(model), "sha256": file_digest(model)}
+    part["checks"] = {"ok": False, "source": module_build._check_source(part),
+                      "failedMetrics": [["topology", "degenerate_faces"]]}
+    state = {"order": ["p", "ok"], "modulePlan": {"palette": palette}, "inputKind": "text", "assetType": "rigid_assembly",
+             "built": {"p": part, "ok": {**part, "checks": {"ok": True}}}}
+    scope = mesh_repair.available(state)
+    assert scope == {"p": part["sha256"]}
+    decision = {"action": "revise", "formValues": {"repairMesh": scope}}
+    request = mesh_repair.request(state, decision, [])
+    assert request["rebuild"] == ["p"] and "passed" not in request
+    for change in ({"note": "Move a part"}, {"selectedParts": ["ok"]}, {"formValues": {"repairMesh": {"p": "wrong"}}}):
+        with pytest.raises(Problem):
+            mesh_repair.request(state, {**decision, **change}, [])
+    worker = {"design": state["modulePlan"], "members": {"p": {"previous": part, "assemblyRevision": 1, "start": "mesh"}}}
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: pytest.fail("regenerated source"))
+    assert mesh_repair.recipes(worker, ["p"]) == {"p": {**recipe, "constructionVersion": 18}}
+    model.write_bytes(b"different")
+    with pytest.raises(Problem):
+        mesh_repair.recipes(worker, ["p"])
+    assert Path(part["constructionPath"]).read_text(encoding="utf-8") == json.dumps(recipe)

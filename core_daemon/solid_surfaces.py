@@ -29,6 +29,26 @@ _PALETTE_DICT_KEYS = frozenset({
 })
 
 
+def patch_format() -> str:
+    """Describe the same field names that the palette reader accepts."""
+    return (
+        'A "palettePatch" maps finish IDs to changed fields or complete palette arrays. '
+        'Use "color" for the sRGB hex value. The allowed field names are '
+        + ", ".join(sorted(_PALETTE_DICT_KEYS)) + ". "
+        "Array order: [color, roughness, metallic, surface, emission, opacity, variation, optional render flags]. "
+        "Omit unchanged keys. In a design or review answer, omit palettePatch or use {} when no finish changes. "
+        "A shared finish applies to every surface bound to its ID."
+    )
+
+
+def patch_schema() -> dict:
+    fields = {k: {} for k in sorted(_PALETTE_DICT_KEYS)}
+    return {"type": "object", "additionalProperties": {"anyOf": [
+        {"type": "array"},
+        {"type": "object", "properties": fields, "additionalProperties": False, "minProperties": 1},
+    ]}}
+
+
 def _validate_render_flags(raw_flags: Any, name: str) -> dict[str, Any]:
     if not isinstance(raw_flags, dict):
         raise ValueError(f"{name}: render flags must be an object")
@@ -161,7 +181,7 @@ def apply_palette_patch(base_palette: dict[str, Any], patch: dict[str, Any]) -> 
             raise ValueError(f"{name}: palettePatch entry must be a palette array or non-empty object")
         unknown = set(spec) - _PALETTE_DICT_KEYS
         if unknown:
-            raise ValueError(f"{name}: unknown palettePatch fields {sorted(unknown)}")
+            raise ValueError(f"{name}: unknown palettePatch fields {sorted(unknown)}. Allowed: {sorted(_PALETTE_DICT_KEYS)}")
         if name not in merged:
             merged[name] = spec
             continue
@@ -563,13 +583,106 @@ def _tangents(q, charts, normals):
     return np.concatenate([t, np.where(sign >= 0, 1.0, -1.0)], axis=2)
 
 
+def _tile_areas(uv):
+    # Signed double areas on the diagonal exported to glTF.
+    a, b, c = (uv[:, 1:] - uv[:, :1]).transpose(1, 0, 2)
+    return np.column_stack((a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0]))
+
+
+def _rounded_folds(uv, reference):
+    # A GLB stores these coordinates as floats. Inspect those exact
+    # values in double precision as the tile footprint audit does.
+    areas = _tile_areas(uv.astype(np.float32).astype(np.float64))
+    return np.any((areas * reference <= 0) | (np.abs(areas) <= 1.e-13), axis=1)
+
+
+def _tile_islands(shell, uv, metres):
+    a, b = _pairs(shell.faces, len(shell.points))
+    i, j = a // 4, b // 4
+    an, bn = i * 4 + (a + 1) % 4, j * 4 + (b + 1) % 4
+    p = uv.reshape(-1, 2)
+    # Use the same metric edge criterion as stitch_metric. Never place
+    # the ends of a continuous edge on different copies of the tile.
+    joined = ((np.max(abs(p[a] - p[bn]), axis=1) <= 1.e-7 / metres)
+              & (np.max(abs(p[an] - p[b]), axis=1) <= 1.e-7 / metres))
+    return _regions(len(uv), i[joined], j[joined])
+
+
+def _precise_tiles(shell, uv, metres):
+    """Recentre fragile repeating charts by whole UV periods, preserving phase."""
+    reference = _tile_areas(uv)
+    if np.any(reference[:, 0] * reference[:, 1] <= 0):
+        raise ValueError(f"solids[{shell.source}]: the original material UV folds across a quad diagonal")
+    bad = _rounded_folds(uv, reference)
+    if not bad.any():
+        return uv
+    result = uv.copy()
+    regions = _tile_islands(shell, uv, metres)
+    affected = np.flatnonzero(np.isin(regions, np.unique(regions[bad])))
+    order = affected[np.argsort(regions[affected], kind="stable")]
+    for group in np.split(order, np.flatnonzero(np.diff(regions[order])) + 1):
+        failed = group[bad[group]]
+        patch = uv[failed].reshape(-1, 2)
+        # Keep a coordinate unchanged when shifting just the other
+        # coordinate suffices. All proposals must preserve every face.
+        u, v = np.rint((patch.min(axis=0) + patch.max(axis=0)) * .5)
+        for du, dv in ((u, 0.), (0., v), (u, v)):
+            if not (du or dv):
+                continue
+            trial = uv[group] - (du, dv)
+            if not _rounded_folds(trial, reference[group]).any():
+                result[group] = trial
+                break
+        else:
+            raise ValueError(
+                f"solids[{shell.source}]: UVs collapse at float32 precision near quad {failed[0]}. "
+                "No tested whole-tile offset preserved the connected chart."
+            )
+    return result
+
+
 def material_uv(shell, index, metres):
     """Local metric UVs shared by the editable source, exchange and bake."""
     if shell.tile_index >= 0:
         index = shell.tile_index
     charts = stitch_metric(shell) / metres
     # Connected coplanar caps and revolved strips share the same phase.
-    return charts + np.mod([index * 0.41421356, index * 0.73205081], 1.0)
+    uv = charts + np.mod([index * 0.41421356, index * 0.73205081], 1.0)
+    # Compact LODs export only the original triangle corners, not the quad fan.
+    return _precise_tiles(shell, uv, metres) if shell.precise_tiles and not shell.facets else uv
+
+
+def precision_repair(before, after, metres):
+    """Prove an archived replay differs only by whole UV periods on folded islands."""
+    from dataclasses import fields
+
+    if len(before) != len(after):
+        return False
+    changed = False
+    for i, (old, new) in enumerate(zip(before, after)):
+        if (old.precise_tiles or not new.precise_tiles or old.facets
+                or any(not np.array_equal(getattr(old, f.name), getattr(new, f.name))
+                       for f in fields(old) if f.name != "precise_tiles")):
+            return False
+        uv = material_uv(old, i, metres)
+        try:
+            candidate = material_uv(new, i, metres)
+        except ValueError:
+            return False
+        if np.array_equal(uv, candidate):
+            continue
+        area = _tile_areas(uv)
+        bad = _rounded_folds(uv, area)
+        if not bad.any() or _rounded_folds(candidate, area).any():
+            return False
+        regions = _tile_islands(old, uv, metres)
+        shifts = np.rint(uv[:, 0] - candidate[:, 0])
+        if not np.array_equal(uv - shifts[regions, None], candidate):
+            return False
+        if not np.array_equal(np.unique(regions[np.any(shifts != 0, axis=1)]), np.unique(regions[bad])):
+            return False
+        changed = True
+    return changed
 
 
 def export_glb(

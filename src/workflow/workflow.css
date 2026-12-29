@@ -604,6 +604,10 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-quality-grid dl > div { display: flex; justify-content: space-between; gap: var(--sp-4); padding: 4px 0; border-top: 1px solid var(--line); }
 .wf-quality-grid dd { color: var(--text-1); margin: 0; font-variant-numeric: tabular-nums; }
 .wf-quality-grid .is-missing { color: var(--danger); }
+.wf-master-grade { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.wf-master-grade strong { color: var(--danger); }
+.wf-master-grade p { margin: 6px 0; line-height: 1.5; }
+.wf-master-grade .wf-quality-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); }
 
 /* ---------- the start form of a paid workflow, in the plate of the workshop's box ---------- */
 .wf-start { display: flex; flex-direction: column; flex: 1; min-width: 0; padding-top: var(--sp-3); }

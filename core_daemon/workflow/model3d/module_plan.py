@@ -530,6 +530,8 @@ def _preserved_face_evidence(state) -> dict:
 
 def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
     """Schedule a module once. A local revision sends only the affected members."""
+    from . import shared_finishes
+
     spec = state["modulePlan"]
     groups: dict[str, dict] = {}
     for job in members:
@@ -586,6 +588,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                     for cid, row in context.items()
                 },
                 "design": spec,
+                **({"finishLocks": state["finishLocks"]} if state.get("finishLocks") else {}),
                 **({"repaint": state["repaint"]} if state.get("rebuild") and state.get("repaint") else {}),
                 "assetType": asset_type,
                 "conceptPath": state["conceptPath"],
@@ -608,7 +611,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                 **({"circled": state["circled"]} if state.get("rebuild") and state.get("circled") else {}),
             },
         }
-        for gid, title, group in _assignments(groups, spec)
+        for gid, title, group in shared_finishes.coordinate(state, _assignments(groups, spec))
     ]
 
 

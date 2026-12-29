@@ -426,6 +426,12 @@ def _view_review() -> dict[str, Any]:
     return {"views": {k: {"status": "match", "note": "geometry verified"} for k in ("iso", "top", "front", "right")}}
 
 
+def _feature_observations(question):
+    data, _ = json.JSONDecoder().raw_decode(question.split("Feature checks per prototype (in order):", 1)[1].lstrip())
+    return {cid: {"seen": 1, "note": "", "score": 9.5, "features": "Y" * request["flagCount"]}
+            for cid, request in data.items()}
+
+
 def _from_nothing(world: World, *, modules: bool = False) -> None:
     world.channels()
     world.page = _on_stage
@@ -462,8 +468,7 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
             "Decide how many triangles": lambda: {"category": "small_prop", "reason": "x", "parts": {name: 300 for name in PARTS}},
             "You review a finished 3D model": lambda: {"parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
             "Feature checks per prototype": lambda: {
-                "parts": {name: {"seen": 1, "note": "", "score": 9.5, "features": "Y" * int(count)}
-                          for name, count in re.findall(r'"(\w+)":\{"view":[^,]*,"flagCount":(\d+)', told)},
+                "parts": _feature_observations(told),
                 "score": 9.5, "missing": [], "issues": [], "grades": dict.fromkeys(("silhouette", "spatial", "geometry", "materials", "lighting"), 9.5)},
             "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
             "You are the lead 3D modeller.": lambda: _modules() if modules else {"freeform": True},

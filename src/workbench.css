@@ -16,6 +16,8 @@
 .toast.app-toast .t {font-size:var(--fs-md)}
 .toast.app-toast .b {font-size:var(--fs-md); margin-top:0}
 .toast.app-toast .ibtn {margin-top:0}
+/* A workshop notice belongs to the stage behind an open dialog. Dialog errors appear inside the dialog. */
+body:has(.modal-layer [aria-modal="true"]) .toast.app-toast.ms-toast { z-index:79; }
 /* The model workshop's one primary (SPEC §5: 交付) */
 
 .stage-header .vfx-quick-publish select {

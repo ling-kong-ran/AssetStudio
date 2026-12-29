@@ -246,7 +246,20 @@ export function studioLights(scene: THREE.Scene) {
   );
   fill.position.set(...LIGHTING_PRESETS.studio.fillPos);
   scene.add(fill);
-  return key;
+  const apply = (mode: LightingPreset, renderer: THREE.WebGLRenderer) => {
+    const preset = LIGHTING_PRESETS[mode];
+    renderer.toneMappingExposure = preset.exposure;
+    scene.environmentIntensity = preset.envIntensity;
+    hemi.color.setHex(preset.hemiSky);
+    hemi.groundColor.setHex(preset.hemiGround);
+    hemi.intensity = preset.hemiIntensity;
+    for (const [light, label] of [[key, "key"], [rim, "rim"], [fill, "fill"]] as const) {
+      light.color.setHex(preset[`${label}Color`]);
+      light.intensity = preset[`${label}Intensity`];
+      light.position.fromArray(preset[`${label}Pos`]);
+    }
+  };
+  return { key, apply };
 }
 
 export function fitLight(key: THREE.DirectionalLight, center: THREE.Vector3, radius: number) {

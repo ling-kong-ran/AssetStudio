@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,43 @@ from core_daemon.motion_edit import _append_float32_accessor, _load_glb, _save_g
 from core_daemon.store import Problem, file_digest
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import material_recheck, material_views, module_build, part_views, sheets, surface_map
+
+
+def test_turntable_uses_viewer_colour_and_closes_its_stream_on_cancellation(monkeypatch, tmp_path):
+    from core_daemon.inspection_rays import Inspector, Projection
+    from core_daemon.quality_render import PAD, SIZE
+
+    def png(rgb):
+        f = io.BytesIO()
+        Image.new("RGB", (8, 8), rgb).save(f, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(f.getvalue()).decode()
+
+    events = []
+
+    @contextmanager
+    def viewport(*args, **kwargs):
+        events.append(args[4])
+        try:
+            yield lambda task: task(None)
+        finally:
+            events.append("closed")
+
+    def ask(_page, code, arg):
+        if "view.materials" in code:
+            return [{"blended": True}]
+        events.append(arg)
+        return {"color": png((191, 31, 99)), "solid": png("white"), "transmission": None}
+
+    monkeypatch.setattr(headless, "viewport", viewport)
+    monkeypatch.setattr(headless, "ask", ask)
+    ctx = SimpleNamespace(check_cancelled=lambda: None)
+    pose = Projection(Inspector._basis(0, 0), np.array([5, 2, 1]), 1.4)
+    stream = material_views.turntable(ctx, tmp_path / "subject.glb", "digest", SimpleNamespace(radius=2), [pose, pose], 8)
+    assert next(stream).getpixel((2, 2)) == (191, 31, 99)
+    stream.close()
+    assert events == [{"mesh": None, "size": 8, "sha256": "digest"},
+                      {"center": [5, 2, 1], "eye": [0, 0, 1], "up": [0, 1, 0], "span": 1.4 / (1 - 2 * PAD / SIZE),
+                       "depth": 2, "orbit": True}, "closed"]
 
 
 def test_shared_viewport_waiting_cancellation_and_disposal_do_not_release_another_owners_turn(monkeypatch):

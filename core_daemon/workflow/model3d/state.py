@@ -249,15 +249,18 @@ class Model3DState(TypedDict, total=False):
     rebuild: list[str]               # component ids to build (again)
     workQueue: dict[str, dict[str, Any]]  # unstarted assignments and their own feedback
     planWorkers: Literal["reviewAll", True]  # True in older contracts scheduled only prerequisite reviews early
+    reviewRevisions: bool            # This revision starts with a dependency plan, never change a pending wait.
     pairReviews: bool                # New contracts can ask about features and registered views in one independent turn.
     earlyViews: list[str]               # exact reports already obtained for this first batch
     viewRetries: dict[str, int]      # correction attempts for this batch
     viewRequests: dict[str, str]     # explicit edits that supersede the pre-edit view
+    assemblyFindings: dict[str, list[str]]  # observations on the prior assembly, scoped to the current repairs
     viewBatch: list[str]             # parts whose construction just finished
     buildFeedback: dict[str, str]
     circled: list[str]               # the views on which the person circled what they mean when they sent parts back
     orbitReview: dict[str, Any]      # previous clip and notes, with its exact pictures grouped by component ID
     repaint: dict[str, list]         # approved finish entries to compile without changing geometry
+    finishTransfers: dict[str, list[str]]  # automatic propagation alone, by prototype and bound finish IDs
     finishLocks: dict[str, list]     # parameters selected explicitly by the user across automatic reworks
     buildFromByPart: dict[str, str]
     buildFrom: str                   # first node of a rebuild: "shape", "mat" or "maps"

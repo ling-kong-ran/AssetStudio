@@ -51,6 +51,7 @@ def requested(state, files):
     """Reuse a review only for an accepted, byte-identical unchanged prototype."""
     lists = {}
     assignments = {}
+    comparisons = {}
     sheets = {}
     for cid in state.get("order", []):
         part = (state.get("built") or {}).get(cid) or {}
@@ -65,18 +66,32 @@ def requested(state, files):
         ):
             continue
         lists[cid] = surface._checklist({"component": state["components"][cid]})
+        record = part.get("viewReview") or {}
+        if record.get("studio") and record.get("comparison"):
+            from . import part_views
+
+            part_views.previous_report({"component": state["components"][cid], "sheet": state["sheets"][cid],
+                                        "previous": part, "comparison": record["comparison"]})
+            name = f"comparison_{len(comparisons) + 1}.png"
+            files[name] = Path(record["comparison"])
+            comparisons[cid] = name
+            continue
         path = part.get("renders", {}).get("sheet")
         if path and Path(path).is_file():
             name = sheets.setdefault(path, f"unit_{len(sheets) + 1}.png")
             files[name] = Path(path)
             assignments[cid] = name
     data = {
-        k: {"view": assignments.get(k), "flagCount": len(rows), "checks": [x["text"] for x in rows]}
+        k: {**({"comparison": comparisons[k]} if k in comparisons else {"view": assignments.get(k)}),
+            "flagCount": len(rows), "checks": [x["text"] for x in rows]}
         for k, rows in lists.items()
     }
     instruction = f"""
 Unit views (first angle, opposite, front, side) show one module alone, with repeated mechanisms ONCE. They tell missing geometry
 from hidden geometry. There are no neighbours and no lighting in these diffuse views.
+When a comparison is attached instead, each row starts with that part's drawing and the current GLB in studio light.
+Remaining columns are diagnostics. The drawing can share errors with its model. Assess the full assembly against
+the original concept and brief. The isolated render shows which visible surfaces belong to this part.
 For each id listed below include "features" (one Y, N or ? per check, in order) and "score" (0-10, how close the part is to the
 concept; below {surface.REVIEW_GATE:g} it is built again) inside its parts entry beside "seen" and "note". E.g. {{"seen":2,"note":"...","features":"YYN?","score":7}}.
 ? is for what is hidden. Every N needs an issue that says what is wrong.
@@ -198,6 +213,41 @@ def repair_fields(raw, lists, validate_full):
     raise Repair("incomplete review fields: " + ", ".join(missing), request, restore)
 
 
+def checked_finishes(raw, palette, locks, validate_full):
+    """A malformed finish does not invalidate the critic's observations or other finish edits."""
+    from ... import ai, solid_surfaces
+
+    changes = raw["palettePatch"]
+    if not isinstance(changes, dict):
+        raise ValueError("palettePatch must be an object mapping finish IDs to updates")
+    accepted, problems = {}, {}
+    for key, value in changes.items():
+        try:
+            _, entries = solid_surfaces.apply_palette_patch(palette, {key: value})
+            if key in locks and entries[key] != locks[key]:
+                raise ValueError(f"{key}: the user chose this finish. Leave its parameters unchanged.")
+            accepted.update(entries)
+        except ValueError as exc:
+            problems[key] = {"submitted": value, "current": palette.get(key), "error": str(exc)}
+    if not problems:
+        return accepted
+
+    def restore(reply):
+        if not isinstance(reply, dict) or set(reply) != {"palettePatch"}:
+            raise ValueError("return only palettePatch")
+        patch = reply["palettePatch"]
+        if not isinstance(patch, dict) or patch.keys() != problems.keys():
+            raise ValueError(f"correct only these finish entries: {sorted(problems)}")
+        return validate_full({**raw, "palettePatch": {**changes, **patch}})
+
+    task = (
+        'Correct only the rejected finish entries. Return {"palettePatch":{"<listed ID>":<corrected entry>}}. '
+        'The earlier observations and all other fields are retained. ' + solid_surfaces.patch_format()
+        + "\n" + json.dumps(problems, ensure_ascii=False, separators=(",", ":"))
+    )
+    raise ai.Repair("; ".join(item["error"] for item in problems.values()), task, restore)
+
+
 def validate(raw, verdict, lists):
     from .module_build import _reviews
 
@@ -287,6 +337,9 @@ def measured(state):
             "score": result.get("score"),
             "silhouette": (result.get("geometry") or {}).get("score"),
             "appearance": (result.get("appearance") or {}).get("score"),
+            "structure": (result.get("structure") or {}).get("score"),
+            "meanDeltaL": (result.get("appearance") or {}).get("meanDeltaL"),
+            "weights": dict(fidelity.OVERALL_WEIGHTS),
             "reason": result.get("reason"),
         }
     except (OSError, ValueError, ArithmeticError) as exc:
@@ -295,6 +348,29 @@ def measured(state):
     if local:
         evidence["local"] = local
     return evidence
+
+
+def breakdown(state):
+    """Do not present a single-view measurement as either review score or proof of completion."""
+    from .assemble import SCORE_GATE, FROM_VALUES
+
+    verdict = state.get("verdict") or {}
+    measured_view = verdict.get("evidence") or {}
+    issues = verdict.get("issues") or []
+    visual = [i for i in issues if i.get("source") != "moduleCheck"]
+    mesh = {i["componentId"] for i in issues if i.get("source") == "moduleCheck"}
+    interface = state.get("interfaces") or {}
+    return {
+        "score": verdict.get("score"), "threshold": SCORE_GATE,
+        "grades": {axis: verdict["grades"][axis] for axis in AXES if axis in (verdict.get("grades") or {})},
+        "problems": {key: sum(i["from"] == key for i in visual) for key in FROM_VALUES},
+        "meshFailures": len(mesh),
+        "missing": len(verdict.get("missing") or []),
+        "interfaces": False if interface.get("sendBacks") else interface.get("ok"),
+        "orbit": (verdict.get("mediaReview") or {}).get("decision"),
+        "view": {k: measured_view[k] for k in ("score", "silhouette", "appearance", "structure", "weights", "meanDeltaL")
+                 if k in measured_view},
+    }
 
 
 def _critical(issues):
@@ -312,6 +388,12 @@ def stalled(state):
     # A subjective increase alone cannot justify another broad revision
     # when reference fidelity regressed. Blocking repairs remain eligible.
     gain = current["measured"] - earlier["measured"]
+    # A similar silhouette is expected when fixing materials or placement.
+    # Resolving a blocker on the reviewed asset is progress even if the
+    # single concept camera cannot see it. Do not infer this for old reports.
+    if (gain >= -1.0 and "blockers" in current and "blockers" in earlier
+            and set(map(tuple, current["blockers"])) < set(map(tuple, earlier["blockers"]))):
+        return False
     return gain < -1.0 or (gain < 1.0 and current.get("score", 0) - earlier.get("score", 0) < 0.3)
 
 

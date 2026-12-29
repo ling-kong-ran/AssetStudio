@@ -104,8 +104,8 @@ MAIN_NODES = (
     _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="wait_views",
           when=NEW,
           reads=("components", "order", "blockout", "sheets", "manifestPath", "planWorkers",
-                 "modulePlan", "finishLocks", "repaint", "buildFromByPart"),
-          writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan")),
+                 "modulePlan", "finishLocks", "repaint", "finishTransfers", "buildFromByPart", "reviewRevisions"),
+          writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan", "reviewRevisions")),
     _node(part_views, "wait_views", tr("等待逐件复核"), "high", hidden=True, next="join", routes=("wait_parts", "check"),
           when=MODELLING, reads=("sheets", "built", "viewBatch", "earlyViews"),
           writes=("workQueue", "viewRetries", "built", "editReports", "earlyViews")),
@@ -122,7 +122,7 @@ MAIN_NODES = (
           when=NEW,
           saves=tr("复核结论"), redo=tr("只重跑复核"),
           reads=("assembly", "interfaces", "renders", "modulePlan", "finishLocks"),
-          writes=("verdict", "repaint", "finishLocks"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
+          writes=("verdict", "repaint", "finishTransfers", "finishLocks", "reviewRevisions"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
     _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget", (END,),
           reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict"), writes=("master", "masterReview")),
     _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
@@ -399,6 +399,8 @@ def quality_target(state: State) -> dict[str, Any]:
 
 
 def digest(state: State) -> dict[str, Any]:
+    from ..model3d import assembly_review
+
     if state.get("context"):
         return workshop_steps.digest("model_3d", state)
     master = state.get("master") or {}
@@ -426,6 +428,7 @@ def digest(state: State) -> dict[str, Any]:
     made = package.get("assetId") or master.get("assetId")
     return {"assetId": made, "resultId": made,
             **({"masterReview": {**review, "passed": passed}} if master_only else {}),
+            **({"reviewDetails": assembly_review.breakdown(state)} if state.get("verdict") else {}),
             **({"deliverySpec": spec} if spec else {}),
             "passed": passed, "summary": summary, "triangles": triangles,
             **({"qualityTarget": target} if target else {}),

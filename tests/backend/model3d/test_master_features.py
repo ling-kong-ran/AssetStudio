@@ -31,7 +31,7 @@ def master(tmp_path, monkeypatch):
              "passed": True, "renders": {name: sheet["path"] for name in assemble.ANGLES}}
     bound = assemble._review_inputs(state)
     state["assembly"]["reviewInputs"] = bound
-    state["verdict"] = {"accept": True, "reviewInputs": bound, "counts": {cid: 1}, "mediaReview": {"decision": "accept"}}
+    state["verdict"] = {"accept": True, "score": 8, "reviewInputs": bound, "counts": {cid: 1}, "mediaReview": {"decision": "accept"}}
     given = part_views._assignment(state, cid)
     assert [i["id"] for i in given["requiredFeatures"]] == ["d2", "m1"]
     assert "requiredFeatures" not in part_views._assignment({**state, "masterOnly": False}, cid)
@@ -61,6 +61,9 @@ def test_fully_observed_items_do_not_pay_for_a_second_review(master):
     assert part_views.require_complete(state)
     assert assemble.reviewed_master(state, part["sha256"])["passed"]
     assert len(calls) == 1
+    for score in (None, 5.99, True, 11, "9"):
+        changed = {**state, "verdict": {**state["verdict"], "score": score}}
+        assert not assemble.reviewed_master(changed, part["sha256"])["passed"]
     del part["viewReview"]["featureProof"]
     summary = assemble.reviewed_master(state, part["sha256"])
     assert not summary["passed"] and summary["parts"][0]["unverifiedFeatures"] == ["d2", "m1"]

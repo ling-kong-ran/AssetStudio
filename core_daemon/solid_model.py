@@ -16,7 +16,7 @@ import numpy as np
 
 from .const import const
 
-CONSTRUCTION_VERSION = 17
+CONSTRUCTION_VERSION = 19
 KINDS = ("box", "cylinder", "tube", "loft", "rod", "prism", "sweep")
 OPTIONS = {
     "axis",
@@ -70,6 +70,7 @@ class Shell:
     frame: tuple = ()  # unfitted prototype bounds, shared by all its operations
     tile_index: int = -1  # original material phase for downstream levels
     facets: bool = False  # restore CSG triangles on distant levels only
+    precise_tiles: bool = False  # preserve the pre-float32 UV winding of repeating maps
 
 
 # Coordinates are percent of a part and end as 32-bit floats. Beside a larger number the rest of the part would vanish in their rounding.
@@ -1055,7 +1056,7 @@ def construct(
                 charts = apply_strips(p, s.faces, charts, proposals)
         except ValueError as exc:
             raise ValueError(f"solids[{s.source}]: {exc}") from exc
-        out.append(replace(s, points=p, charts=charts, frame=frame))
+        out.append(replace(s, points=p, charts=charts, frame=frame, precise_tiles=construction_version >= 19))
     if construction_version >= 14:
         from .solid_ops import weld_groups
 

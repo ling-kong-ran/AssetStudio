@@ -14,6 +14,63 @@ from . import inspection, part_views, seam_repair, sheets, surface_map
 from .state import modelling_brief
 
 
+def coordinate(state, assignments):
+    """One design decision per connected set of rejected material-only modules.
+
+    Use the explicit GLB and comparison identities written by the camera reviewer.
+    Older in-flight assignments, manual requests and mixed geometry jobs keep
+    their original workers. Only the current ready wave is eligible.
+    """
+    queue = state.get("workQueue") or {}
+    if len(assignments) < 2 or not queue or state.get("repaint") or state.get("finishLocks"):
+        return assignments
+    by_finish = {}
+    edges = {gid: set() for gid, _, _ in assignments}
+    groups = {gid: members for gid, _, members in assignments}
+    for gid, _, members in assignments:
+        used = set()
+        for cid, row in members.items():
+            job = queue.get(cid) or {}
+            part = row.get("previous") or {}
+            report = part.get("viewReview") or {}
+            faults = report.get("faults")
+            if (row.get("start") != "mat" or row.get("finishTransfer") or not job.get("finishModelSha256")
+                    or part.get("backend") != "procedural" or (part.get("checks") or {}).get("ok") is not True
+                    or job["finishModelSha256"] != part.get("sha256") or not job.get("fromComparison")
+                    or job["fromComparison"] != report.get("comparisonSha256") or not report.get("studio")
+                    or report.get("passed") is not False or not faults or any(f["fix"] != "mat" for f in faults)
+                    or row.get("request") != part_views.feedback(faults)):
+                break
+            part_views.previous_report(row)
+            _, bound = inspection.finish_recipe(cid, part)
+            used.update(bound)
+        else:
+            for finish in used:
+                other = by_finish.setdefault(finish, gid)
+                edges[gid].add(other)
+                edges[other].add(gid)
+
+    scheduled, jobs = set(), []
+    for gid, title, members in assignments:
+        if gid in scheduled:
+            continue
+        linked, pending = set(), {gid}
+        while pending:
+            key = pending.pop()
+            linked.add(key)
+            pending.update(edges[key] - linked)
+        scheduled.update(linked)
+        if len(linked) == 1:
+            jobs.append((gid, title, members))
+            continue
+        joined = {cid: row for key in sorted(linked) for cid, row in groups[key].items()}
+        # Child keys are also directory names. A stable ordinal in the declared set
+        # keeps paths short even when many components share this job.
+        slot = sorted(groups).index(min(linked))
+        jobs.append((f"finish.{slot}", tr("共享材质"), joined))
+    return jobs
+
+
 def _choices(answer, conflicts, options=None):
     keys = {"decisions", "uvLayouts"} if options else {"decisions"}
     if not isinstance(answer, dict) or set(answer) != keys or not isinstance(answer["decisions"], dict):

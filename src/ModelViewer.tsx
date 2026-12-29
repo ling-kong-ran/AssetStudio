@@ -13,6 +13,8 @@ import { RigMarkers, type RigJoints } from "./rigMarkers";
 import { createJointPoser, sanitizedPartName, tintMeshes, type CheckedJoint, type JointPoser, type JointValues } from "./modelJoints";
 import { createStageBackdrop, stageColor, stageColorOver } from "./stageTokens";
 import { fileNodeName, rememberFileNodes } from "./gltfNames";
+import { surfaceAddress } from "./model/surfaceIds";
+import type { LightingPreset } from "./model/lighting";
 
 export type { LightingPreset } from "./model/lighting";
 
@@ -105,6 +107,9 @@ interface ModelViewerProps {
   hidePartToolbar?: boolean;
   selectedParts?: string[];
   onSelectParts?: (parts: string[]) => void;
+  onSelectSurface?: (node: number, primitive: number) => void;
+  highlightSurfaces?: ReadonlyArray<{ node: number; primitive: number }>;
+  lighting?: LightingPreset;
   /** Fired when user finishes drawing a red box/circle on a frozen close-up screenshot of the 3D viewport. */
   onCaptureSnip?: (snip: ViewportVisualSnip) => void;
   /** Incrementing token from parent to programmatically launch screenshot-snip mode (e.g. "+ 继续截图"). */
@@ -211,6 +216,7 @@ type ViewerRuntime = {
   load: (bytes: ArrayBuffer | null) => void;
   refresh: () => void;
   setInspection: (mode: InspectionMode) => void;
+  setLighting: (mode: LightingPreset) => void;
   setMannequinMode: (mode: MannequinMode) => void;
   setPoseGizmo: (opts?: PoseGizmoOptions) => void;
   setRigJoints: (joints: RigJoints | null) => void;
@@ -302,7 +308,7 @@ export default function ModelViewer(props: ModelViewerProps) {
         setStageError(t("影棚环境光未能加载：{reason}", { reason }));
       }
     }
-    const key = studioLights(scene);
+    const { key, apply: applyLighting } = studioLights(scene);
 
     // Neutral stage from the --stage-* tokens, rebuilt when the theme changes.
     let stageBackdrop = createStageBackdrop();
@@ -411,7 +417,8 @@ export default function ModelViewer(props: ModelViewerProps) {
       clearPartHighlights?.();
       clearPartHighlights = undefined;
       activeSelectedParts = [...parts];
-      if (!renderer || !asset || parts.length === 0) return;
+      const marked = latest.current.highlightSurfaces;
+      if (!renderer || !asset || (parts.length === 0 && !marked?.length)) return;
 
       const selectedSet = new Set(parts);
       const groups = getMeshGroupsByPart(asset.scene);
@@ -424,8 +431,12 @@ export default function ModelViewer(props: ModelViewerProps) {
       });
 
       for (const [pid, meshes] of groups.entries()) {
-        if (!selectedSet.has(pid)) continue;
+        if (!selectedSet.has(pid) && !marked?.length) continue;
         for (const mesh of meshes) {
+          if (marked?.length) {
+            const address = surfaceAddress(asset, mesh);
+            if (!marked.some(s => s.node === address.node && s.primitive === address.primitive)) continue;
+          }
           // 1. Subtle cyan-blue emissive highlight on cloned material
           const origMat = mesh.material;
           const mats = Array.isArray(origMat) ? origMat : [origMat];
@@ -876,7 +887,7 @@ export default function ModelViewer(props: ModelViewerProps) {
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (!latest.current.partSelectEnabled || !clickPickRef.current || e.button !== 0 || !asset) return;
+      if ((!latest.current.partSelectEnabled && !latest.current.onSelectSurface) || !clickPickRef.current || e.button !== 0 || !asset) return;
       const rect = canvas.getBoundingClientRect();
       pointerDownPos = {
         x: e.clientX - rect.left,
@@ -889,7 +900,8 @@ export default function ModelViewer(props: ModelViewerProps) {
       if (!pointerDownPos) return;
       const start = pointerDownPos;
       pointerDownPos = null;
-      if (!latest.current.partSelectEnabled || !clickPickRef.current || !asset || !latest.current.onSelectParts) return;
+      const { onSelectParts, onSelectSurface, partSelectEnabled } = latest.current;
+      if (!clickPickRef.current || !asset || (!onSelectSurface && !(onSelectParts && partSelectEnabled))) return;
 
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
@@ -905,10 +917,22 @@ export default function ModelViewer(props: ModelViewerProps) {
         );
         raycaster.setFromCamera(ndc, camera);
         const targets: THREE.Object3D[] = [];
-        asset.scene.traverse((n) => {
+        asset.scene.traverseVisible((n) => {
           if (n instanceof THREE.Mesh && !n.userData.__asHighlightOverlay) targets.push(n);
         });
         const hits = raycaster.intersectObjects(targets, false);
+        if (onSelectSurface) {
+          const hit = hits[0]?.object;
+          if (!(hit instanceof THREE.Mesh)) return;
+          try {
+            const { node, primitive } = surfaceAddress(asset, hit);
+            onSelectSurface(node, primitive);
+          } catch (e) {
+            latest.current.onError?.(e instanceof Error ? e.message : String(e));
+          }
+          return;
+        }
+        if (!latest.current.onSelectParts) return;
         if (hits.length > 0) {
           const pid = resolvePartIdFromMesh(hits[0].object, asset.scene);
           const cur = latest.current.selectedParts ?? [];
@@ -931,6 +955,10 @@ export default function ModelViewer(props: ModelViewerProps) {
     runtime.current = {
       load,
       refresh: invalidate,
+      setLighting(mode) {
+        if (renderer) applyLighting(mode, renderer);
+        invalidate();
+      },
       setInspection(mode) {
         applyInspection(mode);
         applyPartHighlights(activeSelectedParts);
@@ -1043,6 +1071,7 @@ export default function ModelViewer(props: ModelViewerProps) {
   }, []);
   useEffect(() => runtime.current?.load(props.bytes), [props.bytes]);
   useEffect(() => runtime.current?.setInspection(inspection), [inspection]);
+  useEffect(() => runtime.current?.setLighting(props.lighting ?? "studio"), [props.lighting]);
   useEffect(() => runtime.current?.setMannequinMode(props.mannequinMode ?? "none"), [props.mannequinMode]);
   useEffect(() => runtime.current?.setPoseGizmo(props.poseGizmo), [props.poseGizmo]);
   useEffect(() => runtime.current?.setRigJoints(props.rigJoints ?? null), [props.rigJoints]);
@@ -1051,7 +1080,7 @@ export default function ModelViewer(props: ModelViewerProps) {
   }, [props.cameraPreset]);
   useEffect(() => {
     runtime.current?.setSelectedParts(props.selectedParts ?? []);
-  }, [props.selectedParts]);
+  }, [props.selectedParts, props.highlightSurfaces]);
   const hiddenKey = (props.hiddenParts ?? []).join("\n");
   useEffect(() => {
     runtime.current?.setHiddenParts(hiddenKey ? hiddenKey.split("\n") : []);

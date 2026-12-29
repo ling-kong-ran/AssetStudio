@@ -1,4 +1,4 @@
-"""First construction: a prerequisite becomes available only with its own verified GLB and angle checks."""
+"""Schedule component work and checks from explicit dependencies, retaining only current evidence."""
 
 from __future__ import annotations
 
@@ -16,6 +16,75 @@ def applicable(state):
     contract = state.get("planWorkers")
     return contract == "reviewAll" or (contract is True and any(
         state["components"][cid].get("dependsOn") for cid in state["order"]))
+
+
+def revision(state, jobs):
+    """Overlap mandatory independent builds with their own checks. No consumers are released here.
+
+    The normal wait_views step validates the answers again after all palette changes. An optional
+    build may revert to the previous mesh and uses the original barrier and retry contract.
+    """
+    if (not state.get("reviewRevisions") or len(jobs) < 2 or not all(job["required"] for job in jobs)
+            or state.get("context") or state.get("workQueue") or state.get("repaint")):
+        return gates.wait_children(jobs), {}
+    specs = {job["key"]: job for job in jobs}
+    schedule = {key: [] for key in specs}
+    checks = {}
+    for key, job in specs.items():
+        members = job["input"]["members"] if job["graph"] == "module" else [key]
+        for cid in members:
+            check = f"views.{cid}"
+            if check in schedule:
+                raise part_views._missing(cid)
+            checks[check] = cid
+            schedule[check] = [key]
+    dependencies.validate(schedule)
+    done, results, built, assignments, early = {}, {}, {}, {}, {}
+
+    def make(key):
+        if key in specs:
+            return specs[key]
+        cid = checks[key]
+        given = part_views._assignment({**state, "built": built}, cid)
+        assignments[cid] = given
+        return {"graph": "views", "key": key, "title": given["component"].get("label") or cid,
+                "required": True, "input": {**given, "componentId": cid}}
+
+    def receive(result):
+        key = result["key"]
+        if result["status"] != "completed":
+            raise Problem(422, result.get("error") or tr("部件制作没有完成：{id}", id=key), code="WORKFLOW_DEPENDENCIES")
+        if key in specs:
+            results[key] = result
+            for row in module_plan.member_results([specs[key]], [result]):
+                cid, part = row["key"], row.get("output") or {}
+                part_views.checked_mesh(cid, part)
+                built[cid] = part
+        else:
+            cid = checks[key]
+            given = assignments[cid]
+            report, findings = part_views.received_report(cid, given, result.get("output") or {})
+            early[cid] = (given, {**report, **findings, "binding": given["sheet"]["binding"]})
+            if not findings["passed"]:
+                return "reject"
+        done[key] = True
+        return True
+
+    gates.wait_plan(schedule, done, make, receive, whole=True)
+    return [results[key] for key in specs], early
+
+
+def retain_revision(state, built, early):
+    """Never transfer a comparison to a different model, view, feature list or instruction."""
+    retained = []
+    for cid, part in built.items():
+        if cid not in early:
+            continue
+        given, report = early[cid]
+        if given == part_views._assignment({**state, "built": built}, cid):
+            built[cid] = {**part, "viewReview": report}
+            retained.append(cid)
+    return retained
 
 
 def _tasks(state, needs):

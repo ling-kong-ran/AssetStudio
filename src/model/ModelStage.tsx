@@ -18,6 +18,7 @@ export default function ModelStage({
   onPlay,
   onSendToScene,
   onTouchUp,
+  materials,
   subhead,
   children,
 }: {
@@ -33,6 +34,7 @@ export default function ModelStage({
   onSendToScene?: () => void;
   /** Opens the hand touch-up of the shown model. */
   onTouchUp?: () => void;
+  materials?: ReactNode;
   /** A row under the header (the workflow stepper). */
   subhead?: ReactNode;
   children: ReactNode;
@@ -56,6 +58,7 @@ export default function ModelStage({
           </span>
         )}
         <span className="spacer" />
+        {materials}
         {onTouchUp && (
           <button type="button" className="btn btn-quiet has-icon" onClick={onTouchUp}>
             <SlidersHorizontal className="i" />{t("微调")}

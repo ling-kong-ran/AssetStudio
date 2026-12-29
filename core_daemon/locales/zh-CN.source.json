@@ -510,6 +510,15 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "GLB 材质绑定无效，请检查 {field}": {
+    "text": "GLB 材质绑定无效，请检查 {field}",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/material_binding.py"
+    ]
+  },
   "GLB 法线贴图强度无效": {
     "text": "GLB 法线贴图强度无效",
     "files": [
@@ -1635,6 +1644,12 @@
       "core_daemon/single_asset_jobs.py"
     ]
   },
+  "alphaMode 必须是 OPAQUE、MASK 或 BLEND": {
+    "text": "alphaMode 必须是 OPAQUE、MASK 或 BLEND",
+    "files": [
+      "core_daemon/material_binding.py"
+    ]
+  },
   "budget 需要是正整数": {
     "text": "budget 需要是正整数",
     "files": [
@@ -1723,6 +1738,12 @@
     "text": "dmg 中没有找到 .app",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "doubleSided 必须是布尔值": {
+    "text": "doubleSided 必须是布尔值",
+    "files": [
+      "core_daemon/material_binding.py"
     ]
   },
   "enabled 必须是布尔值": {
@@ -2001,6 +2022,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "scope 必须是 instance 或 shared": {
+    "text": "scope 必须是 instance 或 shared",
+    "files": [
+      "core_daemon/material_binding.py"
+    ]
+  },
   "seed 必须为非负的 31 位整数": {
     "text": "seed 必须为非负的 31 位整数",
     "files": [
@@ -2190,6 +2217,16 @@
     ],
     "files": [
       "core_daemon/component_contracts.py"
+    ]
+  },
+  "{field} 只接受以下字段：{keys}": {
+    "text": "{field} 只接受以下字段：{keys}",
+    "params": [
+      "field",
+      "keys"
+    ],
+    "files": [
+      "core_daemon/material_binding.py"
     ]
   },
   "{field} 各轴尺寸必须大于 0": {
@@ -3833,6 +3870,15 @@
     ],
     "files": [
       "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "{slot} 需要可读取的 PNG 或 JPEG 贴图": {
+    "text": "{slot} 需要可读取的 PNG 或 JPEG 贴图",
+    "params": [
+      "slot"
+    ],
+    "files": [
+      "core_daemon/material_binding.py"
     ]
   },
   "{stem}_AI风格化.glb": {
@@ -5895,6 +5941,8 @@
       "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/blockout.py",
       "core_daemon/workflow/model3d/inspection.py",
+      "core_daemon/workflow/model3d/mesh_repair.py",
+      "core_daemon/workflow/model3d/module_build.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/runtime.py"
     ]
@@ -6470,6 +6518,12 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "共享材质": {
+    "text": "共享材质",
+    "files": [
+      "core_daemon/workflow/model3d/shared_finishes.py"
     ]
   },
   "共享蒙皮关节的有 {shared} 对，沿网格相连的有 {connected} 对": {
@@ -7569,6 +7623,7 @@
   "受保护的资产请使用标准导出": {
     "text": "受保护的资产请使用标准导出",
     "files": [
+      "core_daemon/material_center.py",
       "core_daemon/model_masters.py"
     ]
   },
@@ -7870,6 +7925,12 @@
     "text": "同名 Godot 场景已有内容，请核对后重新发布",
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "同步 Blender 工程材质": {
+    "text": "同步 Blender 工程材质",
+    "files": [
+      "core_daemon/material_snapshot.py"
     ]
   },
   "同步放大": {
@@ -8824,17 +8885,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/surface.py"
-    ]
-  },
-  "复核评分 {score}，缺少 {n} 件": {
-    "text": "复核评分 {score}，缺少 {n} 件",
-    "params": [
-      "n",
-      "score"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "外部 MCP 会话超时未更新，任务已中断": {
@@ -11079,7 +11129,14 @@
     "text": "所选材质与当前部件的表面不匹配，请重新选择",
     "files": [
       "core_daemon/workflow/model3d/assemble.py",
+      "core_daemon/workflow/model3d/module_build.py",
       "core_daemon/workflow/model3d/shared_finishes.py"
+    ]
+  },
+  "所选表面与 Blender 母版没有唯一对应关系，请使用该母版原始的预览或交换模型": {
+    "text": "所选表面与 Blender 母版没有唯一对应关系，请使用该母版原始的预览或交换模型",
+    "files": [
+      "core_daemon/material_snapshot.py"
     ]
   },
   "手低于地面 {n} 厘米": {
@@ -11346,6 +11403,18 @@
     ],
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "找不到材质版本": {
+    "text": "找不到材质版本",
+    "files": [
+      "core_daemon/material_center.py"
+    ]
+  },
+  "找不到材质通道": {
+    "text": "找不到材质通道",
+    "files": [
+      "core_daemon/material_center.py"
     ]
   },
   "找不到源 PBR 模型文件：{source_glb}": {
@@ -12446,7 +12515,8 @@
   "整机复核": {
     "text": "整机复核",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "整机复核没有在渲染图里找到这一件": {
@@ -13108,6 +13178,7 @@
     "files": [
       "core_daemon/workflow/model3d/inspection.py",
       "core_daemon/workflow/model3d/material_recheck.py",
+      "core_daemon/workflow/model3d/mesh_repair.py",
       "core_daemon/workflow/model3d/module_build.py"
     ]
   },
@@ -14075,6 +14146,15 @@
       "core_daemon/publish.py"
     ]
   },
+  "未生成工程副本，{reason}": {
+    "text": "未生成工程副本，{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/material_center.py"
+    ]
+  },
   "未知的关节 {names}，可选值：{allowed}": {
     "text": "未知的关节 {names}，可选值：{allowed}",
     "params": [
@@ -14129,6 +14209,12 @@
     "text": "未能调起 Unity Hub，已打开官方下载页",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "未评分": {
+    "text": "未评分",
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "未进行减面重拓扑，直接保留原始高模贴图（建议分辨率 {res}px）。": {
@@ -14378,10 +14464,36 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "材质修改记录、模型版本或工程副本不一致，无法继续同步": {
+    "text": "材质修改记录、模型版本或工程副本不一致，无法继续同步",
+    "files": [
+      "core_daemon/material_center.py",
+      "core_daemon/material_snapshot.py"
+    ]
+  },
   "材质分仅检查参数和贴图绑定。": {
     "text": "材质分仅检查参数和贴图绑定。",
     "files": [
       "core_daemon/game_asset.py"
+    ]
+  },
+  "材质文件已变更，请检查来源": {
+    "text": "材质文件已变更，请检查来源",
+    "files": [
+      "core_daemon/material_center.py",
+      "core_daemon/material_nodes.py"
+    ]
+  },
+  "材质烘焙未完成": {
+    "text": "材质烘焙未完成",
+    "files": [
+      "core_daemon/material_nodes.py"
+    ]
+  },
+  "材质版本无效": {
+    "text": "材质版本无效",
+    "files": [
+      "core_daemon/material_center.py"
     ]
   },
   "材质配方": {
@@ -14549,6 +14661,12 @@
     "text": "检查未被参考视图覆盖的表面，按需补充视图或烘焙贴图。",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "检查材质节点": {
+    "text": "检查材质节点",
+    "files": [
+      "core_daemon/material_nodes.py"
     ]
   },
   "检查没有发现问题": {
@@ -14929,6 +15047,7 @@
   "模型已变更，请重新渲染后再审片": {
     "text": "模型已变更，请重新渲染后再审片",
     "files": [
+      "core_daemon/material_center.py",
       "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/shared_finishes.py"
     ]
@@ -14993,6 +15112,7 @@
   "模型未入库": {
     "text": "模型未入库",
     "files": [
+      "core_daemon/material_center.py",
       "core_daemon/store.py"
     ]
   },
@@ -15256,6 +15376,12 @@
     "text": "正在下载…",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "正在保存，请稍候": {
+    "text": "正在保存，请稍候",
+    "files": [
+      "core_daemon/material_center.py"
     ]
   },
   "正在决定画哪几张效果图": {
@@ -16516,6 +16642,12 @@
       "core_daemon/ui_design/engines/unreal.py"
     ]
   },
+  "源模型已变化，请重新选择要修改的表面": {
+    "text": "源模型已变化，请重新选择要修改的表面",
+    "files": [
+      "core_daemon/material_binding.py"
+    ]
+  },
   "源模型文件缺失或校验失败，请重新导入": {
     "text": "源模型文件缺失或校验失败，请重新导入",
     "files": [
@@ -16601,6 +16733,12 @@
     "text": "烘焙报告中的网格与交付网格不一致",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "烘焙材质": {
+    "text": "烘焙材质",
+    "files": [
+      "core_daemon/material_nodes.py"
     ]
   },
   "烘焙质量报告无效": {
@@ -16858,6 +16996,12 @@
     "text": "状态里的缩放和移动",
     "files": [
       "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "独立 UV 的烘焙结果只能用于原表面": {
+    "text": "独立 UV 的烘焙结果只能用于原表面",
+    "files": [
+      "core_daemon/material_center.py"
     ]
   },
   "独立四视图 {sheets} 套 · 镜像实例 {mirrors} 个 · 本轮沿用 {reused} 套": {
@@ -19905,6 +20049,12 @@
       "core_daemon/workflow/shape.py"
     ]
   },
+  "节点接口与本机 Blender 不一致，请检查连接": {
+    "text": "节点接口与本机 Blender 不一致，请检查连接",
+    "files": [
+      "core_daemon/material_nodes.py"
+    ]
+  },
   "节点编号来自另一份角色文件，请在当前角色的骨骼映射中重新选择": {
     "text": "节点编号来自另一份角色文件，请在当前角色的骨骼映射中重新选择",
     "files": [
@@ -20008,6 +20158,12 @@
       "core_daemon/workflow/model3d/blockout.py",
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/model3d/inspection.py"
+    ]
+  },
+  "表面烘焙需要 0 到 1 内的独立 UV。平铺 UV 请使用平铺烘焙。": {
+    "text": "表面烘焙需要 0 到 1 内的独立 UV。平铺 UV 请使用平铺烘焙。",
+    "files": [
+      "core_daemon/material_nodes.py"
     ]
   },
   "被停止了": {
@@ -20591,6 +20747,12 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
+  "请使用新路径保存修改后的模型": {
+    "text": "请使用新路径保存修改后的模型",
+    "files": [
+      "core_daemon/material_binding.py"
+    ]
+  },
   "请使用有效的 PNG、JPEG 或 WebP 参考图": {
     "text": "请使用有效的 PNG、JPEG 或 WebP 参考图",
     "files": [
@@ -20772,6 +20934,24 @@
       "core_daemon/scenes.py"
     ]
   },
+  "请填写材质名称": {
+    "text": "请填写材质名称",
+    "files": [
+      "core_daemon/material_center.py"
+    ]
+  },
+  "请填写材质要求": {
+    "text": "请填写材质要求",
+    "files": [
+      "core_daemon/material_nodes.py"
+    ]
+  },
+  "请填写模型名称": {
+    "text": "请填写模型名称",
+    "files": [
+      "core_daemon/material_center.py"
+    ]
+  },
   "请填写生成动作数据的 Blender 脚本": {
     "text": "请填写生成动作数据的 Blender 脚本",
     "files": [
@@ -20864,6 +21044,12 @@
     "text": "请提供本地文件路径",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "请明确选择材质版本和通道": {
+    "text": "请明确选择材质版本和通道",
+    "files": [
+      "core_daemon/material_center.py"
     ]
   },
   "请核对原图清单，组件 id 忽略大小写后须唯一": {
@@ -21060,6 +21246,12 @@
     "files": [
       "core_daemon/engine_place.py",
       "core_daemon/publish.py"
+    ]
+  },
+  "请选择要修改的材质属性或贴图": {
+    "text": "请选择要修改的材质属性或贴图",
+    "files": [
+      "core_daemon/material_binding.py"
     ]
   },
   "请选择要导出到哪个引擎：{names}。": {
@@ -21386,6 +21578,15 @@
     ],
     "files": [
       "core_daemon/workflow/edits.py"
+    ]
+  },
+  "贴图边长应为正整数，最多 {limit} 像素": {
+    "text": "贴图边长应为正整数，最多 {limit} 像素",
+    "params": [
+      "limit"
+    ],
+    "files": [
+      "core_daemon/material_nodes.py"
     ]
   },
   "贴图铺在什么上面要从 {allowed} 里选一种或几种，现在是 {value}": {
@@ -21930,6 +22131,12 @@
     "text": "这个回调已经处理过了",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "这个图元没有材质索引，不能按共享材质修改": {
+    "text": "这个图元没有材质索引，不能按共享材质修改",
+    "files": [
+      "core_daemon/material_binding.py"
     ]
   },
   "这个地址不属于该网站": {
@@ -22802,6 +23009,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "选中表面的 UV 存在重叠或零面积，请展开独立 UV 或使用平铺烘焙。": {
+    "text": "选中表面的 UV 存在重叠或零面积，请展开独立 UV 或使用平铺烘焙。",
+    "files": [
+      "core_daemon/material_nodes.py"
+    ]
+  },
   "选建模方式": {
     "text": "选建模方式",
     "files": [
@@ -22907,6 +23120,12 @@
     "text": "遮挡处的薄连接层按支撑框架推断，相同轮廓也可能对应实心层板。",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": {
+    "text": "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。",
+    "files": [
+      "core_daemon/material_snapshot.py"
     ]
   },
   "那里不能这样操作": {

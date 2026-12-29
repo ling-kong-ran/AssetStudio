@@ -116,6 +116,7 @@
 | 保留刚算过的结果，按占用字节回收 | `core_daemon/memory_cache.py` 的 `MemoryCache`，大段输入用 `digest` 作为键。值是不可变的计算结果，超出缓存的结果仍正常返回，需要时重新计算。 |
 | 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，参考图和参考视频的检查与存档用 `references.py`，图片大小上限用 `image_limits.py`（模型里的贴图用它的 `open_texture`），请求里传来的文件用 `uploads.py` 的 `receive` 或 `staged` 边收边写进硬盘，写大文件前用 `storage.py` 的 `need_room` 看硬盘放不放得下，占用和清理用 `storage.py`，用户填的密钥用 `local_secrets.py` 保存 |
 | 上限和时限（等多久、占多少磁盘、同时几个、退回几次、作品多大、一次给模型多少） | 数字都在 `core_daemon/data/const.json`，用 `core_daemon/const.py` 的 `const("组.名称")` 取，得到字节、秒或个数；接口在 `const_api.py`，设置页是 `src/settings/LimitsPane.tsx`。新增一项只在 JSON 里加一条，设置页自动出现 |
+| 项目可编辑材质、按表面局部改色和换贴图、Blender 工程同步 | `core_daemon/material_center.py` 管版本和历史，`material_nodes.py` 处理节点、几何信息、逐通道依赖与烘焙，`material_binding.py` 核对 glTF 表面与影响范围，`material_snapshot.py` 同步工程。建模、特效与场景共用 `src/materials/MaterialButton.tsx`，用法见 `docs/MATERIAL_CENTER.md` |
 | 后台出图、审片和计算用的独立 Chromium | `core_daemon/installed_browser.py` 的 `chromium`，只用当前 Python Playwright 对应的程序或显式指定的独立 Chromium。界面测试用 `tests/chromium.mjs` 的 `testChromium`。两者均不回退到 Edge。Google Flow 的登录浏览器由 `installed_browser.find` 单独管理 |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
 | 动作和建模任务的进度、重开工坊后接着查看结果 | `src/useProduction.ts` 的 `useProduction`。用户指定的后续操作放在任务的 `after` 里，工坊收到 `ended` 后核对操作和目标。加入导演台前核对项目和 `src/commandBus.ts` 的 `documentId`，同一场景继续编辑时这个标识不变 |

@@ -6,6 +6,7 @@ import ImageCompare from "../shell/ImageCompare";
 import type { FrameNote } from "./review";
 import FinishChanges, { type FinishChange } from "../model/FinishChanges";
 import ModelInspection from "../model/ModelInspection";
+import { ModelReviewDetails } from "./ModelReviewDetails";
 import { useT } from "../i18n";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision, Screening } from "./types";
 import { DaemonImage, LargePicture, Modal, runFileUrl } from "./ui";
@@ -81,6 +82,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const assessment = film && verdict?.note ? verdict : undefined;
   const said = [...new Set([...issues, ...notesOf(request)])].filter(text => text !== assessment?.note);
   const finishes = Array.isArray(request.data?.finishes) ? (request.data.finishes as FinishChange[]) : [];
+  const repair = request.domain === "model_3d" && request.data?.meshRepair as Record<string, string> | undefined;
   const text = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
@@ -88,13 +90,20 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
     <GateBar title={changes ? revise.label : component ? [t("特效组件"), part, t("整片待复核")].filter(Boolean).join(" · ") : request.title}
       sub={component ? <><QuestionText request={request} more={more} text={t("批注与确认只作用于当前组件")} />
         <details className="wf-compare-note"><summary>{t("查看详情")}</summary>{text}</details></>
-        : <QuestionText request={request} more={more} text={text} />}>
+        : request.domain === "model_3d" && request.data?.reviewDetails && !changes
+          ? <><QuestionText request={request} more={more} text="" /><ModelReviewDetails value={request.data.reviewDetails} /></>
+          : <QuestionText request={request} more={more} text={text} />}>
       {film && <button type="button" className="btn btn-secondary has-icon" onClick={() => setWatch({frame: clock?.pauseAt() ?? 0})}>
         <Clapperboard className="i" />{timed ? t("审片 · {n} 条批注", { n: frameNotes.length }) : t("审片与修改")}
       </button>}
       {request.domain === "model_3d" && request.data && Array.isArray(request.data.versions) &&
         <ModelInspection target={request.data} runId={request.runId}
           onRestore={!busy && !changes && !timed ? (version, componentId) => onSend({ action: "revise", formValues: { restore: { version, componentId } } }) : undefined} />}
+      {revise && repair && !changes && <button type="button" className="btn btn-secondary"
+        disabled={busy || timed || !!note} title={Object.keys(repair).join(" · ")}
+        onClick={() => onSend({ action: "revise", formValues: { repairMesh: repair } })}>
+        {t("仅修复网格并复查")} · {Object.keys(repair).length}
+      </button>}
       {others.map((o) => (
         <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || timed || (o.action === "review" && !!note)}
           onClick={() => onSend({ action: o.action })}>{o.label}</button>

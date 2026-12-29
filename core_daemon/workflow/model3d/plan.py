@@ -1700,7 +1700,7 @@ def split(state: State) -> dict[str, Any]:
         "planNotes": plan["notes"], "planFeedback": None, "planRound": int(state.get("planRound") or 0) + 1,
         "redraw": list(drawings), "sheets": {**removed, **drawings}, "built": {**removed, **discard},
         "projectionSeeds": sheets.projection_seeds(state, drawings),
-        "workQueue": {}, "viewBatch": [], "viewRetries": {},
+        "workQueue": {}, "viewBatch": [], "viewRetries": {}, "assemblyFindings": {}, "viewRequests": {},
         "manifestPath": None, "camera": {}, "blockout": {}, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {},
     }
 
@@ -2030,7 +2030,7 @@ def part_children(state: State, active: list[str] | None = None) -> list[ChildSp
         specs.append({
             "graph": "build", "key": cid, "title": comp.get("label") or cid,
             # Without this part there is no model. A rework by the review that fails leaves the version it was to improve.
-            "required": asked_for or needs_repair or start_stage == "uv" or not (previous or {}).get("glbPath"),
+            "required": asked_for or needs_repair or start_stage in ("uv", "mesh") or not (previous or {}).get("glbPath"),
             "input": {
                 "component": comp, "contract": contract,
                 "sheet": reference, "conceptPath": state.get("conceptPath"),
@@ -2044,6 +2044,7 @@ def part_children(state: State, active: list[str] | None = None) -> list[ChildSp
                 "start": start_stage,
                 "previous": previous,
                 "assemblyRevision": review_round if state.get("rebuild") else 0,
+                **({"finishTransfer": keys} if (keys := (state.get("finishTransfers") or {}).get(cid)) else {}),
                 **source_uv.invitation(state, cid, start_stage, asked_for),
                 **({"assemblyComparison": compared} if compared else {}),
                 **({"circled": state["circled"]} if state.get("rebuild") and state.get("circled") else {}),
@@ -2105,6 +2106,8 @@ def wait_parts(state: State) -> dict[str, Any]:
         state = {**state, "history": [*state["history"], *migrated]}
     before = state.get("built") or {}
     asked_for = _asked_for(state)
+    requests = dict(state.get("viewRequests") or {})
+    early = {}
     planned = part_tasks.applicable(state)
     if planned:
         built, patches = part_tasks.construct(state)
@@ -2117,8 +2120,14 @@ def wait_parts(state: State) -> dict[str, Any]:
         built, patches = {}, {}
         jobs = part_children(state, batch)
         if not jobs:
-            return {"viewBatch": [], "workQueue": queue, "rebuild": [], **({"history": migrated} if migrated else {})}
-        results = module_plan.member_results(jobs, gates.wait_children(jobs))
+            return {"viewBatch": [], "workQueue": queue, "rebuild": [], "reviewRevisions": False,
+                    **({"history": migrated} if migrated else {})}
+        if asked_for:
+            for cid in batch:
+                if not (state.get("viewRetries") or {}).get(cid) and (request := state["buildFeedback"].get(cid)):
+                    requests[cid] = request
+        returned, early = part_tasks.revision({**state, "viewRequests": requests}, jobs)
+        results = module_plan.member_results(jobs, returned)
     for result in results:
         cid = result["key"]
         output = result.get("output") or {}
@@ -2166,6 +2175,7 @@ def wait_parts(state: State) -> dict[str, Any]:
 
     update: dict[str, Any] = {
         "built": built, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {}, "buildFrom": "shape",
+        "finishTransfers": {}, "reviewRevisions": False,
         **({"history": migrated} if migrated else {}),
     }
     if state.get("orbitReview") and not queue:
@@ -2181,11 +2191,7 @@ def wait_parts(state: State) -> dict[str, Any]:
         update["modulePlan"] = {**state["modulePlan"], "palette": updated_palette}
         synchronized = _sync_sibling_palettes(state, built, updated_palette, set(changed_entries))
         part_views.offer_recheck(state, queue, built, synchronized)
-    requests = dict(state.get("viewRequests") or {})
     if asked_for:
-        for cid in batch:
-            if not (state.get("viewRetries") or {}).get(cid) and (request := state["buildFeedback"].get(cid)):
-                requests[cid] = request
         if state.get("repaint"):
             for cid in built:
                 selected = {key: row for key, row in state["repaint"].items() if key in built[cid].get("finishIds", [])}
@@ -2200,5 +2206,8 @@ def wait_parts(state: State) -> dict[str, Any]:
         update["earlyViews"] = [cid for cid in batch if cid in built and not requests.get(cid)
                                 and (built[cid].get("viewReview") or {}).get("materialRecheck")
                                 and part_views.trusted(cid, state["sheets"][cid], built[cid])]
+        if early:
+            final = {**state, **update, "viewRequests": requests, "workQueue": queue}
+            update["earlyViews"].extend(part_tasks.retain_revision(final, built, early))
     update.update(viewBatch=list(dict.fromkeys([*batch, *built])), workQueue=queue, viewRequests=requests)
     return update

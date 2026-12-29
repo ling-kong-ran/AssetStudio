@@ -19,6 +19,7 @@ import { FormProvider, Fields, Num, TextInput, type FormContext } from "./vfxFie
 import { compileNotes, useVfxFormat, type VfxFields, type VfxFormat } from "./vfxFormat";
 import { fieldLabel, kindLabel, problemPlace, unitLabel } from "./vfxLabels";
 import { drawTexture, importTexture } from "./vfxTextures";
+import MaterialButton from "./materials/MaterialButton";
 import { inspection } from "./vfx/output";
 import { InspectionControls } from "./vfx/InspectionControls";
 import PatternReview from "./vfx/PatternReview";
@@ -513,6 +514,10 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
                 <button type="button" className="btn btn-quiet has-icon" disabled={drawing || !prompt.trim()} title={paid ? t("原来的图片属于付费特效，不交给画图的模型看") : undefined}
                   onClick={() => void make(name, () => draw(name, prompt.trim(), paid ? undefined : texture.url))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
                 {upload(name, prompt, t("换成图片"))}
+                <MaterialButton disabled={drawing} onPick={async (file, label) => {
+                  const made = await importTexture(file, label, wantsColor(name));
+                  edit(g => ({ ...g, textures: { ...g.textures, [name]: made.texture } }));
+                }} />
                 <button type="button" className="ibtn cmp" disabled={!!busy || users.length > 0} aria-label={t("删除贴图 {name}", { name })}
                   title={users.length ? t("还有图层依赖它：{names}", { names: users.map((l) => l.name).join(" / ") }) : t("删除")}
                   onClick={() => edit((g) => {
@@ -545,6 +550,11 @@ function TextureFields({ graph, edit, paid }: { graph: VfxGraph; edit: Edit; pai
           void make(name, () => draw(name, words.trim()));
         }}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
         {upload(fresh(), words, t("导入图片"))}
+        <MaterialButton disabled={drawing} onPick={async (file, label) => {
+          const name = fresh();
+          const made = await importTexture(file, label, wantsColor(name));
+          edit(g => ({ ...g, textures: { ...g.textures, [name]: made.texture } }));
+        }} />
       </div>
       {error && <p className="vfx-error" role="alert">{error}</p>}
     </>

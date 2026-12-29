@@ -663,7 +663,8 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
             else:
                 paths["studioLight"] = str(out / "studio.png")
         if Path(state["conceptPath"]).is_file():
-            paths["compare"] = str(side_by_side(Path(state["conceptPath"]), path, out / "compare.png"))
+            paths["compare"] = str(side_by_side(Path(state["conceptPath"]), path, out / "compare.png",
+                                                fitted=opts["conceptProjection"] is not None))
     evidence = inspection.preview(ctx, state, assembly, out, inspector)
     updated["assembly"] = {**assembly, "inspection": evidence}
     if source:
@@ -728,7 +729,9 @@ def reviewed_master(state, sha):
                                      for r in review.get("checklist") or []))
     interface = state["interfaces"]
     connected = bool(interface.get("ok") is True and not interface.get("sendBacks"))
-    assembled = bool(verdict.get("accept") is True and not verdict.get("missing") and not verdict.get("issues")
+    score = verdict.get("score")
+    assembled = bool(type(score) in (int, float) and SCORE_GATE <= score <= 10
+                     and verdict.get("accept") is True and not verdict.get("missing") and not verdict.get("issues")
                      and set(verdict.get("counts") or {}) == set(bound["parts"])
                      and (verdict.get("mediaReview") or {}).get("decision") == "accept")
     passed = bool(state.get("passed") is True and connected and assembled and any(e.get("passed") for e in entries)
@@ -747,11 +750,21 @@ def _unreadable(source: Path, target: Path) -> str | None:
     return None
 
 
-def side_by_side(left: Path, right: Path, target: Path, height: int = 640) -> Path:
+def side_by_side(left: Path, right: Path, target: Path, height: int = 640, *, fitted=False) -> Path:
+    """Preserve the projection's framing. A fitted square sensor includes the entire reference plus its border."""
     images = []
     for p in (left, right):
-        im = Image.open(p).convert("RGB")
-        images.append(im.resize((max(1, round(im.width * height / im.height)), height)))
+        with Image.open(p) as source:
+            im = source.convert("RGB")
+        if fitted and not images:
+            # Place the reference in the sensor, never crop or resize the result to its subject's bounds.
+            scale = height / (max(im.size) * blockout.CONCEPT_SENSOR_MARGIN)
+            reference = im.resize(tuple(max(1, round(side * scale)) for side in im.size), Image.Resampling.LANCZOS)
+            panel = Image.new("RGB", (height, height), "white")
+            panel.paste(reference, ((height - reference.width) // 2, (height - reference.height) // 2))
+            images.append(panel)
+        else:
+            images.append(im.resize((max(1, round(im.width * height / im.height)), height)))
     canvas = Image.new("RGB", (sum(i.width for i in images) + 8, height), (255, 255, 255))
     canvas.paste(images[0], (0, 0))
     canvas.paste(images[1], (images[0].width + 8, 0))
@@ -802,10 +815,9 @@ def make_check(ids: list[str]):
         unmentioned = [i for i in ids if i not in parts]
         if unmentioned:
             raise ValueError("these listed parts are not mentioned in \"parts\": " + ", ".join(unmentioned))
-        try:
-            score = float(data["score"])
-        except (KeyError, TypeError, ValueError):
-            raise ValueError('"score" must be a number from 0 to 10') from None
+        score = data.get("score")
+        if type(score) not in (int, float):
+            raise ValueError('"score" must be a number from 0 to 10')
         if not 0 <= score <= 10:
             raise ValueError('"score" must be between 0 and 10')
         missing = [str(m) for m in data.get("missing") or []]
@@ -943,7 +955,7 @@ def _highpoly_schema(
     if allow_changes:
         props["changes"] = {"type": "array", "items": {"type": "object"}}
     if allow_palette_patch:
-        props["palettePatch"] = {"type": "object", "additionalProperties": True}
+        props["palettePatch"] = solid_surfaces.patch_schema()
     return {"type": "object", "required": required, "properties": props}
 
 
@@ -954,7 +966,9 @@ def _best_assembly(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _turntable(ctx, state, views):
-    """A full orbit in the same coordinates and diffuse lighting as the six inspection views."""
+    """A full orbit of the delivered GLB with viewer materials. Keep all six diagnostic views."""
+    from contextlib import closing
+    from . import material_views
     review = media_review.prepare(ctx, media_review.VIDEO, reviewer=True, program_only=True)
     # A screen clip belongs to one recorded inspection version. A checkpoint
     # predating versioned inspections can still be sent to the reviewer.
@@ -976,15 +990,15 @@ def _turntable(ctx, state, views):
         folder = ctx.new_dir()
         scene = Inspector(model)
         poses = scene.turntable((360 * frame / count for frame in range(count)), elevation)
-        pictures = (_on_white(inspection.neutral(scene.project(pose, size=512))) for pose in poses)
         screen = folder / "orbit.webm" if record else None
-        path = review.movie(folder / "orbit.mp4", pictures, count, fps, screen=screen)
+        with closing(material_views.turntable(ctx, model, digest, scene, poses, 512)) as pictures:
+            path = review.movie(folder / "orbit.mp4", pictures, count, fps, screen=screen)
         files = {"review": path, **({"screen": screen} if screen else {})}
         return {role: {"src": p.relative_to(ctx.run_dir).as_posix(), "sha256": file_digest(p)} for role, p in files.items()}
 
     # Re-entering this step after receiving an answer must reuse the same
     # bytes, including the original-rate pictures the person can annotate.
-    key = f"model-orbit:{digest}:{fps}:{count}:{elevation}:{review.slower}:{bool(review.skipped)}:{bool(record)}"
+    key = f"model-orbit-studio:{digest}:{fps}:{count}:{elevation}:{review.slower}:{bool(review.skipped)}:{bool(record)}"
     files = ctx.kept(key, render_orbit)
     for info in files.values():
         path = ctx.run_dir / info["src"]
@@ -993,8 +1007,9 @@ def _turntable(ctx, state, views):
     result = review.assess(ctx.run_dir / files["review"]["src"], count=count, rate=fps, goal=state.get("prompt", ""),
                            references=state.get("pictures"), views=views,
                            scope="The camera orbits the static high-poly assembly at fixed scale around a fixed centre. "
-                                 "The orbit is diffuse only: nothing in it says how the materials or the motion are. "
-                                 "The supplied still views show the same assembly. A concept image is marked concept."
+                                 "The orbit shows the GLB with the model viewer's materials and studio lighting. "
+                                 "The six fixed diffuse views show geometry and base colour, not optical properties. "
+                                 "A concept image is marked concept."
                                  + concept_context(state))
     if "screen" in files:
         result.update(clip={"src": files["screen"]["src"], "count": count, "fps": fps,
@@ -1055,7 +1070,7 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         instruction += (
             "\nWhen a material defect requires refining shared palette colour, roughness, metallic, surface layers, "
             "or optics (clearcoat/transmission/ior/volume), you may include an optional top-level \"palettePatch\" "
-            "object mapping finish keys to updated parameters."
+            "object. " + solid_surfaces.patch_format()
         )
         if state.get("finishLocks"):
             instruction += ("\nThese finish parameters were selected by the user and cannot change in an automatic "
@@ -1100,14 +1115,10 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         result = check(raw)
         if collective:
             result=assembly_review.validate(raw,result,lists)
-        if has_palette and raw.get("palettePatch"):
-            _, changed_entries = solid_surfaces.apply_palette_patch(
-                state["modulePlan"]["palette"], raw["palettePatch"]
+        if has_palette and "palettePatch" in raw and raw["palettePatch"] != {}:
+            result["palettePatch"] = assembly_review.checked_finishes(
+                raw, state["modulePlan"]["palette"], state.get("finishLocks") or {}, validate
             )
-            for key, entry in (state.get("finishLocks") or {}).items():
-                if key in changed_entries and changed_entries[key] != entry:
-                    raise ValueError(f"{key}: the user chose this finish. Leave its parameters unchanged.")
-            result["palettePatch"] = changed_entries
         if correct and raw.get("changes"):
             proposed = _placement_updates(state, result, raw["changes"])
             if not collective or assembly_review.safe_moves(state, proposed):
@@ -1170,7 +1181,10 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     if (best.get("score") is None or (assembly_review.rank(candidate)>assembly_review.rank(best)
             if collective else candidate["score"]>best["score"])):
         result["bestAssembly"]=candidate
+    blockers = {(row["componentId"], row["from"]) for row in verdict["issues"]}
+    blockers.update((cid, "missing") for cid in verdict["missing"])
     result["history"] = [{"node": "highpoly", "score": verdict["score"], "accept": verdict["accept"],
+                          "blockers": [list(pair) for pair in sorted(blockers)],
                           **({"rechecked": list(renewed)} if renewed else {}),
                           **({"measured":verdict["evidence"].get("score"),
                               "selected": "bestAssembly" in result} if collective else {})}]
@@ -1194,9 +1208,16 @@ def _orbit_question(state):
 
 
 def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
+    from . import assembly_review, mesh_repair
+
     verdict = state.get("verdict") or {}
     renders = state.get("renders") or {}
     notes = media_review.notes(verdict)
+    try:
+        repair = mesh_repair.available(state)
+    except Problem as exc:
+        notes.append(str(exc))
+        repair = {}
     try:
         finishes = inspection.proposed_finishes(state)
     except Problem as exc:
@@ -1207,12 +1228,14 @@ def review_highpoly(state: dict[str, Any]) -> InterruptRequest:
     return {
         "kind": "viewport_review", "title": tr("整机高模定版"),
         "personOnly": media_review.decision(verdict) in ("revise", "unavailable") and judge_highpoly(state)["action"] != "revise",
-        "summary": tr("复核评分 {score}，缺少 {n} 件", score=f"{verdict.get('score', 0):.1f}", n=len(verdict.get("missing") or [])),
+        "summary": tr("整机复核") + " " + (str(verdict["score"]) + "/10" if verdict.get("score") is not None else tr("未评分")),
         "items": items, "assetId": (state.get("assembly") or {}).get("assetId"),
         "options": [{"action": "approve", "label": tr("定版"), "style": "primary"},
                     {"action": "revise", "label": tr("返工选中的件"), "style": "secondary"},
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": verdict.get("issues") or [], "missing": verdict.get("missing") or [], "notes": notes,
+                 "reviewDetails": assembly_review.breakdown(state),
+                 **({"meshRepair": repair} if repair else {}),
                  **_orbit_question(state), "versions": inspection.public_versions(state),
                  "finishes": finishes,
                  "glbPath": (state.get("assembly") or {}).get("glbPath")},
@@ -1316,7 +1339,12 @@ def _orbit_changes(state, notes):
 
 def validate_highpoly(decision: ResumeDecision, state: dict[str, Any]) -> None:
     """Circled places go to the workers that build the parts again; without a rework nobody would see them."""
-    _frame_notes(decision, state)
+    notes = _frame_notes(decision, state)
+    if "repairMesh" in (decision.get("formValues") or {}):
+        from . import mesh_repair
+        if decision["action"] != "revise":
+            raise Problem(422, tr("任务参数无效"))
+        mesh_repair.request(state, decision, notes)
     if decision["action"] != "revise" or "restore" in (decision.get("formValues") or {}):
         gates.refuse_unused(decision, "viewportSnips")
 
@@ -1327,6 +1355,9 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
     rows = _to_rebuild(verdict)
     if decision.get("action") == "revise":
         form = decision.get("formValues") or {}
+        if "repairMesh" in form:
+            from . import mesh_repair
+            return mesh_repair.request(state, decision, notes)
         if "restore" in form:
             if set(form) != {"restore"} or decision.get("selectedParts") or not isinstance(form["restore"], dict):
                 raise Problem(422, tr("任务参数无效"))
@@ -1369,6 +1400,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
 
         module_plan_update: dict[str, Any] | None = None
         patched_keys: list[str] = []
+        transfers = {}
         repaint = {}
         if raw_patch or "palettePatch" in form:
             if not (state.get("modulePlan") or {}).get("palette"):
@@ -1389,6 +1421,15 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                         or (chosen and set(chosen) != set(painted))):
                     raise Problem(422, tr("所选材质与当前部件的表面不匹配，请重新选择"), code="WORKFLOW_BAD_SELECTION")
                 repaint = changed_entries
+            elif not notes and not decision.get("viewportSnips") and (
+                    ("palettePatch" in form and decision.get("selectedParts"))
+                    or (decision.get("sourceChannel") == "autopilot" and not gates.in_words(decision))):
+                # Explicit selections limit the design changes. Propagating a shared finish cannot
+                # authorize unrelated corrections on every component that also uses it.
+                actual = solid_surfaces.palette_changes(state["modulePlan"]["palette"], changed_entries)
+                transfers = {cid: sorted(bindings[cid].intersection(actual)) for cid in painted
+                             if cid not in chosen and (cid not in rows or decision.get("selectedParts"))
+                             and bindings[cid].intersection(actual)}
             chosen = list(dict.fromkeys([*chosen, *painted]))
 
         from . import visible_review
@@ -1397,7 +1438,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         observations = ((verdict.get("evidence") or {}).get("local") or {}).get("members") or {}
         feedback = {c: "; ".join(filter(None, [*(i["what"] for i in rows.get(c, [])), gates.in_words(decision),
                                                 visible_review.note(observations.get(c)) if rows.get(c) else None]))
-                    for c in chosen}
+                    for c in chosen if c not in transfers}
         for row in notes:
             cid = row["target"]
             mark = f"User's change for this part in the assembly view orbit_{row['frame']}.png: " + json.dumps(row["note"], ensure_ascii=False)
@@ -1406,6 +1447,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
         # subsequently requests on a particular view of that component.
         starts = {c: "mat" if (repaint or (rows.get(c) and all(i["from"] == "mat" for i in rows[c])) or (not rows.get(c) and patched_keys))
                   and c not in (verdict.get("missing") or []) and c not in orbit.get("pictures", {}) else "shape" for c in chosen}
+        starts.update(dict.fromkeys(transfers, "mat"))
         if (not form and not gates.in_words(decision) and not decision.get("viewportSnips")
                 and not patched_keys and not notes and not had_moves):
             from . import seam_repair
@@ -1422,7 +1464,8 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                    if "palettePatch" in form and decision.get("sourceChannel") != "autopilot" else {}),
                 **({} if decision.get("sourceChannel") == "autopilot" else {"personRound": round_no}),
                 "rebuild": chosen, "buildFeedback": feedback, "buildFromByPart": starts, "circled": decision.get("viewportSnips") or [],
-                "orbitReview": orbit, "repaint": repaint,
+                "assemblyFindings": {cid: [i["what"] for i in rows[cid]] for cid in chosen if rows.get(cid) and cid not in transfers},
+                "orbitReview": orbit, "repaint": repaint, "finishTransfers": transfers, "reviewRevisions": True,
                 "buildFrom": "shape" if any(s in ("shape", "uv") for s in starts.values()) else "mat",
                 "reviewRound": round_no,
                 "history": [{"node": "highpoly", "decision": "revise" if chosen else ("reposition" if moves else "approve"),

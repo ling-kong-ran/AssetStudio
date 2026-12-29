@@ -71,6 +71,7 @@
 .ms-root .stage-head .title { flex: 0 1 auto; }
 @container stage-head (max-width: 640px) {
   .ms-root .stage-head .meta { display: none; }
+  .ms-root .stage-head .mc-launch span { display: none; }
 }
 @container stage-head (max-width: 480px) {
   .ms-root .stage-head .stage-scene-lbl { display: none; }

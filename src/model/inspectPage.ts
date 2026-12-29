@@ -7,7 +7,7 @@ import { fitLight, modelLoader, modelRenderer, prepareSurface, releaseModel,
   studioEnvironment, studioLights, validateSelfContained } from "./lighting";
 
 type Triplet = [number, number, number];
-type View = { center: Triplet; eye: Triplet; up: Triplet; span: number; depth: number };
+type View = { center: Triplet; eye: Triplet; up: Triplet; span: number; depth: number; orbit?: boolean };
 
 /** A marked edit reviews one mesh in its local frame. Its nodes can include other meshes or repeated instances. */
 async function prototype(asset: GLTF, mesh: number) {
@@ -69,7 +69,7 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   if (!backdrop) throw Error("Could not create the model viewer background");
   scene.background = backdrop;
   const light = studioEnvironment(renderer, scene);
-  const key = studioLights(scene);
+  const { key } = studioLights(scene);
   prepareSurface(root, renderer);
   scene.add(root);
   const bounds = new THREE.Box3().setFromObject(root, true);
@@ -98,7 +98,7 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   };
   return {
     materials,
-    async draw({ center, eye, up, span, depth }: View) {
+    async draw({ center, eye, up, span, depth, orbit }: View) {
       const half = span / 2, reach = Math.max(span, depth);
       const camera = new THREE.OrthographicCamera(-half, half, half, -half, .1 * reach, 4 * reach);
       camera.position.fromArray(center).addScaledVector(new THREE.Vector3(...eye), 2 * reach);
@@ -106,7 +106,7 @@ export async function open({ size, mesh, sha256, locator }: Input) {
       camera.lookAt(...center);
       const color = png(camera);
       scene.background = grid;
-      const transmission = through ? png(camera) : null;
+      const transmission = through && !orbit ? png(camera) : null;
       // Independent, opaque pass connects the viewer render to the CPU silhouette even on cutouts and transmission.
       scene.overrideMaterial = coverage;
       scene.background = black;

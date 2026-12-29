@@ -987,6 +987,8 @@ def create_app(
     app.include_router(interfaces(store), dependencies=auth)
     from .scene_design.api import create_router as scene_sets
     app.include_router(scene_sets(store), dependencies=auth)
+    from .material_api import create_router as materials
+    app.include_router(materials(store), dependencies=auth)
     from .sound_design.api import create_router as sounds
     app.include_router(sounds(store), dependencies=auth)
 

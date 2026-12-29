@@ -29,6 +29,7 @@ class ModuleState(TypedDict, total=False):
     assetType: str
     siblingBuilt: dict
     palettePatch: dict
+    finishLocks: dict[str, list]
     repaint: dict[str, list]
     layout: dict
     conceptPath: str
@@ -170,10 +171,9 @@ fix says what is to change. assembly_comparison.png, when supplied, has the conc
 right; circled images show what the person circled on the last assembly; previous_unit images show the member alone.
 Visible-copy statistics pool the first surfaces in the concept view. Their values include lighting and occlusion, so they are not
 the colours of a finish. A gap that shows a neighbour belongs to the neighbour when it is the neighbour that is out of place.
-A finishOnly member accepts edits to finish, rim, cap, bands and facets. A top-level "palettePatch" maps finish keys to
-refined palette parameters (array or object with color, roughness, metallic, surface, clearcoat,
-transmission, ior, volume, edge, contact, micro, layers, seed, emission, opacity, variation, alphaMode, alphaCutoff, doubleSided).
-Changing a palette value affects all members using that key. Conflicting values for a shared key cannot be applied together.
+A finishOnly member accepts edits to finish, rim, cap, bands and facets.
+""" + solid_surfaces.patch_format() + """
+Conflicting values for a shared key cannot be applied together.
 For a surface correction limited to palette parameters, omit the unmodified member's patch. At least one altered key
 must be used by that member. The physical checks and material comparison run on the actual GLB after the change.
 Its shape, placement, detail, and count are settled, and an answer that changes them is refused.
@@ -311,6 +311,28 @@ def _drawing_sources(state, active, previous):
     return drawings
 
 
+def _drawing_reference(state, cid, previous):
+    """An accepted projection is useful as a read-only reference during a later local correction."""
+    from . import sheets
+
+    row = state["members"][cid]
+    sheet = row.get("sheet") or {}
+    if (cid not in previous or row.get("start") != "shape" or not row.get("comparison")
+            or not sheet.get("draftSource") or sheet.get("baseline") or sheet.get("given")):
+        return {}
+    recipe = sheets._verify_file(sheet, cid)
+    # A placement revision can change the assembled dimensions. The parent
+    # checks placement provenance and binds the original board in the contract.
+    contract = row.get("contract") or {}
+    if (sheet.get("componentId") != cid or not sheets.verified(sheet, row["component"])
+            or contract.get("id") != cid or contract.get("sheetSha256") != sheet["sha256"]):
+        raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=cid),
+                      code="WORKFLOW_SHEET_UNVERIFIED")
+    if recipe["solids"] == previous[cid]:
+        return {}
+    return {"projectionReference": {"size": recipe["size"], "solids": recipe["solids"]}}
+
+
 def _project_axes(centre, frame, camera):
     """Use only local directions and scales supported by every plausible camera."""
     from . import reference_fit
@@ -410,9 +432,61 @@ def _interface_peers(state, row):
             and cid in siblings}
 
 
+def _finish_boards(state, active):
+    """A current PBR board already includes every reference angle and the actual GLB."""
+    if state.get("corrections") or state.get("drafts") or not active:
+        return False
+    for cid in active:
+        row = state["members"][cid]
+        prior = row.get("previous") or {}
+        review = prior.get("viewReview") or {}
+        if (not row.get("comparison") or not review.get("studio") or not _material_review(row)
+                or not _finish_only(row, prior) or not prior.get("constructionPath")
+                or row.get("orbitPictures") or (row.get("sheet") or {}).get("baseline")):
+            return False
+    return True
+
+
+def _finish_instructions(state, active, previous):
+    from . import part_views, surface_map
+
+    required = {}
+    for cid in active:
+        row = state["members"][cid]
+        report = part_views.previous_report(row)
+        required[cid] = {
+            "comparison": f"comparison_{cid}.png",
+            **({"conceptCrop": f"crop_{cid}.png"} if row["component"].get("cropPath") else {}),
+            "rows": list(report["views"]),
+            "fix": row["request"],
+            "details": row["component"]["details"],
+            "finishOnly": True,
+            "size": _dimensions(row),
+            "previous": dict(enumerate(previous[cid])),
+            **({"readings": f"readings_{cid}.json"} if report.get("surfaceReadings") else {}),
+        }
+    instruction = (
+        "Revise the finishes of the assigned 3D prototypes. Each comparison row starts with the approved reference "
+        "and then the actual GLB under studio lighting. Later columns are diagnostics. "
+        "The previous solids are indexed in local space. Each entry begins with its kind and finish ID. "
+        "Only surface assignments and palette values can change. Geometry and UVs are verified unchanged. "
+        'Return {"palettePatch":{"finish_id":parameters},"patches":{"member_id":{"edit":{"index":fields}}}}. '
+        "Omit unused sections. Fields for edits are finish, cap, rim, bands and facets. "
+        "Supply one decision per changed finish across the listed members. Each member must be affected by a "
+        "palette change or an assignment edit. " + solid_surfaces.patch_format()
+    )
+    if any("readings" in v for v in required.values()):
+        instruction += "\n" + surface_map.READINGS
+    return instruction + modelling_brief(state) + compact({
+        "style": state["design"]["style"], "palette": state["design"]["palette"], "required": required,
+    })
+
+
 def _instructions(state, active, previous, drawings=None):
     from . import part_views
 
+    if _finish_boards(state, active):
+        return _finish_instructions(state, active, previous)
     required = {}
     for cid in active:
         row = state["members"][cid]
@@ -434,6 +508,7 @@ def _instructions(state, active, previous, drawings=None):
             **({"fitCheckedAgainst": list(peers)} if (peers := _interface_peers(state, row)) else {}),
             **({"comparison": f"comparison_{cid}.png"} if row.get("comparison") else {}),
             **({"finishOnly": True} if _finish_only(row, previous.get(cid)) else {}),
+            **_drawing_reference(state, cid, previous),
             **_local_frame(comp, state["camera"]),
             "fix": correction or row.get("request"),
             **({"originalRequest": row["request"]} if correction and row.get("request") else {}),
@@ -449,6 +524,11 @@ def _instructions(state, active, previous, drawings=None):
     indexed = {cid: dict(enumerate(rows)) for cid, rows in previous.items()}
     if previous:
         instruction = CONTEXT + OPERATIONS + REVISE
+        if any("projectionReference" in row for row in required.values()):
+            instruction += (
+                "projectionReference contains the original solids used to render this member's approved views. "
+                "Its indices are independent. Edits address only the current solids in previous.\n"
+            )
         if any("fitCheckedAgainst" in row for row in required.values()):
             instruction += (
                 "fitCheckedAgainst lists previously fitted dependencies whose geometry and placements are fixed "
@@ -543,10 +623,7 @@ def _module_shape_schema(active: list[str], previous: dict[str, Any], drawings=N
                 "additionalProperties": False,
             },
         },
-        "palettePatch": {
-            "type": "object",
-            "additionalProperties": True,
-        },
+        "palettePatch": solid_surfaces.patch_schema(),
     }
     schema: dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": False}
     if drawings:
@@ -580,12 +657,19 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
     base_palette = solid_surfaces.validate_palette(state["design"]["palette"])
     raw_palette_patch = raw.get("palettePatch")
     palette_changed_keys: set[str] = set()
-    if raw_palette_patch is not None:
-        effective_palette, patched_entries = solid_surfaces.apply_palette_patch(base_palette, raw_palette_patch)
+    if "palettePatch" in raw:
+        from . import assembly_review
+
+        patched_entries = assembly_review.checked_finishes(
+            raw, base_palette, state.get("finishLocks") or {},
+            lambda reply: _validate_answer(reply, state, active, previous, drawings,
+                                           from_drawings=from_drawings),
+        )
+        effective_palette = solid_surfaces.validate_palette({**base_palette, **patched_entries})
         palette_changed_keys = {
             k for k, v in patched_entries.items() if base_palette.get(k) != v
         }
-        if not palette_changed_keys:
+        if raw_palette_patch and not palette_changed_keys:
             raise ValueError("palettePatch has no effective changes")
     else:
         effective_palette = base_palette
@@ -644,7 +728,7 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
                 from .geometry_cache import mesh_digest
 
                 prior = inspection.read_recipe(cid, row["previous"]) if row["previous"].get("constructionPath") else {}
-                for field in ("size", "density", "tileSize", "constructionVersion", "resolutions"):
+                for field in ("size", "density", "tileSize", "constructionVersion", "resolutions", "drawingSourceSha256"):
                     if field in prior:
                         recipe[field] = prior[field]
                 before = module_lods.detail_shells({**recipe, "palette": base_palette, "solids": previous[cid]})
@@ -717,6 +801,15 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
 
 def _sources_for_cli(state, active):
     files = {"concept.png": Path(state["conceptPath"])}
+    if _finish_boards(state, active):
+        for cid in active:
+            row = state["members"][cid]
+            files[f"comparison_{cid}.png"] = Path(row["comparison"])
+            if crop := row["component"].get("cropPath"):
+                files[f"crop_{cid}.png"] = Path(crop)
+            if reading := row["previous"]["viewReview"].get("surfaceReadings"):
+                files[f"readings_{cid}.json"] = Path(reading["path"])
+        return files
     # Required drawings take priority over optional crops and previews.
     for cid in active:
         path = (state["members"][cid].get("sheet") or {}).get("path")
@@ -808,11 +901,38 @@ def _compile_stage(state, stage, recipes=None):
     return {"drafts": drafts}
 
 
+def _transfers(state, active):
+    """Apply only the reviewer's already decided shared changes to their other bound faces."""
+    if state.get("corrections"):
+        return {}
+    result = {}
+    for cid in active:
+        row = state["members"][cid]
+        keys = row.get("finishTransfer")
+        if not keys:
+            continue
+        recipe, used = inspection.finish_recipe(cid, row["previous"])
+        palette = state["design"]["palette"]
+        if (row.get("start") != "mat" or row.get("request") or not row.get("assemblyRevision")
+                or not set(keys) <= used.intersection(palette)):
+            raise Problem(422, tr("所选材质与当前部件的表面不匹配，请重新选择"), code="WORKFLOW_BAD_SELECTION")
+        updated, _ = solid_surfaces.apply_palette_patch(recipe["palette"], {k: palette[k] for k in keys})
+        result[cid] = {**recipe, "palette": updated}
+    return result
+
+
 def module_shape(state):
     """One answer for all modules of the round. It is kept, so that a try that ends while they are built does not ask again; when they
     cannot be built the next try asks for others."""
     ctx = gates.context()
     active = _active(state)
+    if any(state["members"][cid].get("start") == "mesh" for cid in active):
+        from . import mesh_repair
+
+        recipes = mesh_repair.recipes(state, active)
+        if set(recipes) != set(active):
+            raise Problem(422, tr("任务参数无效"), code="WORKFLOW_BAD_SELECTION")
+        return {**_compile_stage(state, "shape", recipes), "round": 1}
     if state.get("repaint"):
         # A person took the exact finish values shown on the approval bar.
         # Keep the source operations, frame, UVs and construction version.
@@ -841,6 +961,8 @@ def module_shape(state):
             return {**resumed, "drafts": state["drafts"], "round": 1}
     from . import seam_repair
 
+    transfers = _transfers(state, active)
+    active = [cid for cid in active if cid not in transfers]
     repaired, evidence = seam_repair.candidates(ctx, state, active)
     active = [cid for cid in active if cid not in repaired]
     recipes = {}
@@ -859,9 +981,11 @@ def module_shape(state):
         if repaired:
             task += ":" + hashlib.sha256(compact(active).encode()).hexdigest()
         asked = ai.task_for(ctx, task)
+        constraints = ("\nUser-locked finish values (unchangeable): " + compact(state["finishLocks"])
+                       if state.get("finishLocks") else "")
         recipes = ctx.kept(asked, lambda: ai.ask(
             ctx,
-            _instructions(state, active, previous, drawings) + given,
+            _instructions(state, active, previous, drawings) + constraints + given,
             lambda data: _validate_answer(data, state, active, previous, drawings),
             files=files,
             schema=_module_shape_schema(active, previous, drawings),
@@ -873,7 +997,7 @@ def module_shape(state):
                 if "drawingSourceSha256" in recipes[cid]:
                     ctx.log(tr("{id} 的高模沿用已审核草稿的造型操作，成品将单独渲染和复核。", id=cid))
     try:
-        built = _compile_stage({**state, **resumed}, "shape", {**recipes, **repaired})
+        built = _compile_stage({**state, **resumed}, "shape", {**recipes, **repaired, **transfers})
     except (ValueError, Problem):
         if active:
             ai.refuse(ctx, asked)

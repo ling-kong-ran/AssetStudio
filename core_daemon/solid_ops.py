@@ -786,7 +786,84 @@ def _straight_cuts(verts, triangles, names, weld):
     return verts[used], ids.reshape(-1, 3), names
 
 
-def _quad_mesh(result, sources, rim, *, weld=None):
+def _retessellate_cuts(verts, triangles, names, weld):
+    """Flip a cut's internal diagonal only inside a planar patch of one finish.
+
+    A triangle is split into six equal areas on export. A thin ear on a
+    plane can therefore disappear even when all its edges have ample
+    clearance. At a short edge an adjacent ear can also flatten when a
+    redundant vertex is contracted. Change the diagonal in that ear,
+    then retry the exact contraction without displacing any vertex.
+    """
+    xyz = verts[triangles]
+    edges = xyz - np.roll(xyz, -1, axis=1)
+    normals = np.cross(edges[:, 0], edges[:, 1])
+    area2 = np.linalg.norm(normals, axis=1)
+    lengths = np.linalg.norm(edges, axis=2)
+    del xyz, edges
+    # The export audit's area floor is weld². Half an edge must span
+    # more than the diagonal of a weld cell to survive any grid phase.
+    diagonal = math.sqrt(3) * weld
+    small = area2 <= 12 * weld**2
+    short = lengths <= 2 * diagonal
+    if not (small.any() or short.any()):
+        return verts, triangles, names
+    near = np.zeros(len(verts), dtype=bool)
+    near[triangles[short | np.roll(short, 1, axis=1)]] = True
+    fragile = near[triangles].any(axis=1) & ~short.any(axis=1) & (area2 <= lengths.max(axis=1) * diagonal)
+    candidates = np.flatnonzero(small | fragile)
+    if not len(candidates):
+        return verts, triangles, names
+
+    # Look up oriented neighbours once. Try at most one diagonal per
+    # candidate, and never edit either face twice in the same pass.
+    n = len(verts)
+    keys = (triangles.astype(np.int64) * n + np.roll(triangles, -1, axis=1)).ravel()
+    order = np.argsort(keys)
+    keys = keys[order]
+    def edge(a, b):
+        key = a * n + b
+        pos = np.searchsorted(keys, key)
+        return int(order[pos]) if pos < len(keys) and keys[pos] == key else None
+
+    tolerance = max(float(np.ptp(verts, axis=0).max()) * 1.0e-11, 1.0e-13)
+    touched = np.zeros(len(triangles), dtype=bool)
+    added = set()
+    result = triangles.copy()
+    for i in candidates:
+        if touched[i]:
+            continue
+        a, b, c = map(int, np.roll(triangles[i], -lengths[i].argmax()))
+        other = edge(b, a)
+        if other is None:
+            continue
+        j, k = divmod(other, 3)
+        if touched[j] or names[i] != names[j] or min(area2[i], area2[j]) <= 0:
+            continue
+        d = int(triangles[j, (k + 2) % 3])
+        new = min(c, d), max(c, d)
+        if c == d or new in added or edge(*new) is not None:
+            continue
+        # Test both supporting planes. A large face alone cannot
+        # distinguish a very thin crease from a planar boundary.
+        first, second = normals[i] / area2[i], normals[j] / area2[j]
+        if (first @ second <= 0 or abs(first @ (verts[d] - verts[a])) > tolerance
+                or abs(second @ (verts[c] - verts[a])) > tolerance):
+            continue
+        pair = np.array([[c, a, d], [c, d, b]])
+        x, y, z = verts[pair].transpose(1, 0, 2)
+        # Both signed areas must improve on the smaller triangle. This
+        # also rejects concavities where the new diagonal leaves the patch.
+        if np.all(np.cross(y - x, z - x) @ first > min(area2[i], area2[j])):
+            result[[i, j]] = pair
+            touched[[i, j]] = True
+            added.add(new)
+    if added and short.any():
+        return _straight_cuts(verts, result, names, weld)
+    return verts, result, names
+
+
+def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False):
     """Recover closed quad connectivity from the exact CSG boundary.
 
     Insert one shared midpoint per edge. Each triangular face contributes
@@ -804,6 +881,8 @@ def _quad_mesh(result, sources, rim, *, weld=None):
             names[selection] = np.array(sources[source])[ids[selection]]
     if weld is not None:
         verts, tris, names = _straight_cuts(verts, tris, names, weld)
+        if retessellate:
+            verts, tris, names = _retessellate_cuts(verts, tris, names, weld)
     return _triangle_quads(verts, tris, names)
 
 
@@ -977,7 +1056,9 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
     if body.num_tri() > const("model3d.faces") // 3:
         raise ValueError(f"the cut solid has more than {const('model3d.faces')} faces, the safety limit. Use fewer or simpler cutters")
     weld = max(max(size) * 1.0e-5, 1.0e-6) if construction_version >= 5 and cutters else None
-    points, faces, names, charts = _quad_mesh(body, sources, opt.get("rim", finish), weld=weld)
+    points, faces, names, charts = _quad_mesh(
+        body, sources, opt.get("rim", finish), weld=weld, retessellate=construction_version >= 18,
+    )
     return points + centre, faces, names, charts
 
 

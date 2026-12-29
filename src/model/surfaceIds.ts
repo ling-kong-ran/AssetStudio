@@ -4,7 +4,7 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 export type SurfaceId = { node: number; material: number | null; index: number };
 
 /** The loader can rename nodes or group several primitives under one node. Follow its glTF links. */
-function source(asset: GLTF, mesh: THREE.Mesh) {
+export function surfaceAddress(asset: GLTF, mesh: THREE.Mesh) {
   const links = asset.parser.associations;
   let node: number | undefined;
   for (let obj: THREE.Object3D | null = mesh; obj && node === undefined; obj = obj.parent)
@@ -14,8 +14,14 @@ function source(asset: GLTF, mesh: THREE.Mesh) {
   if (node === undefined || part?.meshes === undefined || part.primitives === undefined
     || gltf.nodes[node].mesh !== part.meshes) throw Error("Missing source node or primitive for surface check");
   const material: number | null = gltf.meshes[part.meshes].primitives[part.primitives].material ?? null;
+  return { node, primitive: part.primitives, material };
+}
+
+function source(asset: GLTF, mesh: THREE.Mesh) {
+  const { node, primitive, material } = surfaceAddress(asset, mesh);
+  const links = asset.parser.associations;
   if (Array.isArray(mesh.material) || material !== (links.get(mesh.material)?.materials ?? null))
-    throw Error(`The material changed on node ${node}, primitive ${part.primitives}`);
+    throw Error(`The material changed on node ${node}, primitive ${primitive}`);
   return { node, material };
 }
 

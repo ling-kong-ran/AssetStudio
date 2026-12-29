@@ -40,6 +40,11 @@ def _read(root, version=None):
     return None
 
 
+def current_revision(history, ident):
+    """Store.history returns revisions newest first, as used by Store._parent_origins."""
+    return next((r for r in history if r["asset"] == ident), None)
+
+
 def _source(history, ident):
     """Follow the same current revision and parent links as the model inspector.
 
@@ -47,13 +52,17 @@ def _source(history, ident):
     same bytes. Neither is a source of the revision being inspected.
     """
     revisions = {row["id"]: row for row in history}
-    row = next((r for r in history if r["asset"] == ident), None)
+    row = current_revision(history, ident)
     seen = set()
     while row is not None:
         if row["id"] in seen:
             raise master_source._failure()
         seen.add(row["id"])
         op = row.get("operation") or {}
+        if op.get("kind") == "material_edit":
+            # Edited materials have their own derivative project. Its ancestor's
+            # engineering file would silently discard the edits.
+            return ident, None, False
         parent = revisions.get(row.get("parent"))
         if op.get("kind") == "deliver_package" and (op.get("masterId") is not None or op.get("masterVersion") is not None):
             # A delivery is made directly from its master. When both GLBs
@@ -121,7 +130,7 @@ def lookup(store, ident, *, verify=False, history=None):
 
 def _levels(history, ident):
     """Only the displayed revision itself can own a delivery, never an ancestor or sibling."""
-    row = next((r for r in history if r["asset"] == ident), None)
+    row = current_revision(history, ident)
     if not row:
         return None
     op = row.get("operation")

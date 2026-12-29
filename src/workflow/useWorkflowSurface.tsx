@@ -10,6 +10,7 @@ import { exportsNext, runFlow, usePlan } from "./flow";
 import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
+import { ModelReviewDetails } from "./ModelReviewDetails";
 import { onWorkflowChartRequest } from "./open";
 import RecoverBar from "./RecoverBar";
 import { aboutOf, frameNotesOf, readFrameDraft, reviewOf, verdictsOf, writeFrameDraft, type About, type FrameNote, type Review } from "./review";
@@ -296,6 +297,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
       const target = run.digest?.qualityTarget as Record<string, unknown> | undefined;
       if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
         extra.push(<ModelQuality key="quality" target={target} runId={run.id} />);
+      } else if (run.domain === "model_3d" && run.digest?.masterReview && run.digest.reviewDetails) {
+        extra.push(<GateBar key="master" title={t("高模母版")} sub={<ModelReviewDetails value={run.digest.reviewDetails} />} />);
       }
       if (run.passed === false) {
         const reasons = Array.isArray(run.digest?.reasons) ? (run.digest!.reasons as unknown[]).filter((x): x is string => typeof x === "string") : [];

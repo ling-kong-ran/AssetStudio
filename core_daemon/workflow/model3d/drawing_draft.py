@@ -146,7 +146,9 @@ def read(sheet, cid):
                 or not isinstance(recipe["palette"], dict) or not recipe["intent"]
                 or not isinstance(recipe["size"], list) or len(recipe["size"]) != 3
                 or type(recipe["constructionVersion"]) is not int
-                or recipe["constructionVersion"] != solid_model.CONSTRUCTION_VERSION):
+                # Version 17 introduced archived projection operations. Upgrading the compiler does
+                # not invalidate a verified source or the views already drawn from those bytes.
+                or not 17 <= recipe["constructionVersion"] <= solid_model.CONSTRUCTION_VERSION):
             raise ValueError("projection")
         return recipe
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:

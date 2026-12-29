@@ -569,6 +569,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "Blender 源文件": {
+    "text": "Blender 源文件",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "Cookie 已持久化（重启保留 · {count} 项）": {
     "text": "Cookie 已持久化（重启保留 · {count} 项）",
     "params": [
@@ -3049,6 +3055,7 @@
   "下载": {
     "text": "下载",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/settings/EnvironmentPane.tsx",
       "src/sfx/SfxDialogs.tsx"
     ]
@@ -3111,6 +3118,12 @@
     "text": "下载引擎包",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "下载当前模型的工程副本": {
+    "text": "下载当前模型的工程副本",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "下载文件": {
@@ -3335,9 +3348,17 @@
       "src/scene/format.ts"
     ]
   },
+  "不透明": {
+    "text": "不透明",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "不透明度": {
     "text": "不透明度",
     "files": [
+      "src/materials/MaterialCenter.tsx",
+      "src/materials/NodeControls.tsx",
       "src/model/FinishChanges.tsx",
       "src/uivector/labels.ts",
       "src/vfx/InspectionControls.tsx",
@@ -3736,6 +3757,12 @@
       "src/director/DirectorStage.tsx"
     ]
   },
+  "仅修复网格并复查": {
+    "text": "仅修复网格并复查",
+    "files": [
+      "src/workflow/StageApprovalBar.tsx"
+    ]
+  },
   "仅发送技能版本号、交付结果、预览次数、检查与评审分数及错误代码；不含图片、文件名或你输入的任何文字。": {
     "text": "仅发送技能版本号、交付结果、预览次数、检查与评审分数及错误代码；不含图片、文件名或你输入的任何文字。",
     "files": [
@@ -3777,6 +3804,12 @@
     "text": "仅桌面版支持迁移资产库；开发模式下使用环境变量或项目缓存目录。",
     "files": [
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "仅此表面": {
+    "text": "仅此表面",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "仅清理可重建缓存与临时目录（{folders}），不会删除任何已入库资产、场景、导出文件或已下载预设。": {
@@ -4137,6 +4170,12 @@
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
+  "任务进行中，请先停止或等待完成": {
+    "text": "任务进行中，请先停止或等待完成",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "仿制": {
     "text": "仿制",
     "files": [
@@ -4242,6 +4281,7 @@
     "files": [
       "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/materials/NodeControls.tsx",
       "src/model/OutlineReview.tsx",
       "src/scene/setLabels.ts",
       "src/settings/StoragePane.tsx",
@@ -4275,6 +4315,12 @@
     ],
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "低于门槛": {
+    "text": "低于门槛",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "低处填充": {
@@ -4447,6 +4493,15 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "使用{channel}": {
+    "text": "使用{channel}",
+    "params": [
+      "channel"
+    ],
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "使用云端动作模板「{name}」需要登录账号。": {
     "text": "使用云端动作模板「{name}」需要登录账号。",
     "params": [
@@ -4469,6 +4524,12 @@
     "text": "使用内置 MediaPipe 3D 动捕与平滑滤波",
     "files": [
       "src/motion/MotionDrawer.tsx"
+    ]
+  },
+  "使用表面原图": {
+    "text": "使用表面原图",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "例如：主力云端对话 / 自建服务 / 本机算力": {
@@ -4535,6 +4596,7 @@
     "text": "保存中…",
     "files": [
       "src/UiVectorStudio.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/motion/MotionInspector.tsx"
     ]
   },
@@ -4766,6 +4828,7 @@
   "修改前": {
     "text": "修改前",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/workflow/AudioReview.tsx"
     ]
   },
@@ -4796,6 +4859,7 @@
   "修改记录": {
     "text": "修改记录",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
@@ -5027,6 +5091,7 @@
       "src/SfxStudio.tsx",
       "src/StudioAgentDrawer.tsx",
       "src/director/SceneExport.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/sfx/SfxStage.tsx",
@@ -5294,7 +5359,8 @@
   "光影一致性": {
     "text": "光影一致性",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "免费": {
@@ -5534,6 +5600,16 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
+  "共享 · {n} 处": {
+    "text": "共享 · {n} 处",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "共鸣": {
     "text": "共鸣",
     "files": [
@@ -5621,6 +5697,7 @@
       "src/MotionExportModal.tsx",
       "src/director/DirectorStage.tsx",
       "src/director/SoundFields.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/model/ConceptDraftCard.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/FlowChannel.tsx",
@@ -6047,7 +6124,8 @@
   "几何细节": {
     "text": "几何细节",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "凹凸": {
@@ -6191,6 +6269,12 @@
     "files": [
       "src/director/SceneExport.tsx",
       "src/director/ShotTrack.tsx"
+    ]
+  },
+  "分项独立评价。整机分达标后，还要通过部件、装配和转台审片。": {
+    "text": "分项独立评价。整机分达标后，还要通过部件、装配和转台审片。",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "切回改后": {
@@ -6357,6 +6441,12 @@
     "text": "创建分支",
     "files": [
       "src/HistoryDrawer.tsx"
+    ]
+  },
+  "创建可编辑的 Blender 材质": {
+    "text": "创建可编辑的 Blender 材质",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "创建并切换至此游戏": {
@@ -7415,6 +7505,17 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "单图只测量同一镜头下的相似度。轮廓占 {geometry}%，外观占 {appearance}%，结构占 {structure}%。": {
+    "text": "单图只测量同一镜头下的相似度。轮廓占 {geometry}%，外观占 {appearance}%，结构占 {structure}%。",
+    "params": [
+      "geometry",
+      "appearance",
+      "structure"
+    ],
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "单图进度": {
     "text": "单图进度",
     "files": [
@@ -7551,6 +7652,12 @@
     "text": "原始参考图",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "原始纹理": {
+    "text": "原始纹理",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "原文": {
@@ -8008,6 +8115,7 @@
   "变体": {
     "text": "变体",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/sfx/SfxInspector.tsx"
     ]
   },
@@ -8145,6 +8253,12 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "另存模型副本": {
+    "text": "另存模型副本",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "只上传你勾选的已验证经验文字与量化指标，经人工审核后才会进入下一版官方技能。": {
     "text": "只上传你勾选的已验证经验文字与量化指标，经人工审核后才会进入下一版官方技能。",
     "files": [
@@ -8226,6 +8340,12 @@
     "text": "只拍主体从下到上的这一段，0 是脚，100% 是顶。",
     "files": [
       "src/scene/labels.ts"
+    ]
+  },
+  "只换勾选的贴图，保留其余通道与 UV。": {
+    "text": "只换勾选的贴图，保留其余通道与 UV。",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "只擦掉手绘和导入的部分，露出原来的贴图。": {
@@ -8755,6 +8875,12 @@
     "text": "同步分组",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "同步生成 Blender 工程副本": {
+    "text": "同步生成 Blender 工程副本",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "同盘迁移会直接重命名目录；跨盘迁移会先复制并校验文件与数据库，确认无误后再移除旧目录。": {
@@ -10489,6 +10615,12 @@
       "src/model/FinishChanges.tsx"
     ]
   },
+  "复用": {
+    "text": "复用",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "复用描述": {
     "text": "复用描述",
     "files": [
@@ -10500,7 +10632,8 @@
     "files": [
       "src/Inspector.tsx",
       "src/uivector/UiInspector.tsx",
-      "src/vfxLabels.ts"
+      "src/vfxLabels.ts",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "外观主题": {
@@ -12114,6 +12247,12 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "工程副本": {
+    "text": "工程副本",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "工程目录": {
     "text": "工程目录",
     "files": [
@@ -12438,6 +12577,7 @@
     "text": "已保存",
     "files": [
       "src/UiVectorStudio.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/workflow/ChannelSettings.tsx"
     ]
   },
@@ -12472,6 +12612,12 @@
     "text": "已保存本地修改",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "已保存的版本": {
+    "text": "已保存的版本",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "已保存项目设置": {
@@ -12510,6 +12656,7 @@
   "已停止": {
     "text": "已停止",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/workflow/PartActions.tsx",
@@ -13000,6 +13147,12 @@
     ],
     "files": [
       "src/director/DirectorAssets.tsx"
+    ]
+  },
+  "已复用 Blender 快照": {
+    "text": "已复用 Blender 快照",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "已套用「{name}」连接模板，填入密钥后可一键拉取模型列表": {
@@ -14283,6 +14436,15 @@
       "src/workflow/AudioReview.tsx"
     ]
   },
+  "平均明度差 {delta}，受灯光影响，不计入单图分。": {
+    "text": "平均明度差 {delta}，受灯光影响，不计入单图分。",
+    "params": [
+      "delta"
+    ],
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "平头": {
     "text": "平头",
     "files": [
@@ -14387,6 +14549,7 @@
     "text": "应用",
     "files": [
       "src/DopeSheet.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
@@ -14466,6 +14629,18 @@
     ],
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "底色": {
+    "text": "底色",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "底色系数": {
+    "text": "底色系数",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "度": {
@@ -14977,6 +15152,12 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "当前画面与模型版本不一致，请重新打开模型": {
+    "text": "当前画面与模型版本不一致，请重新打开模型",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "当前离线，只能使用已下载到本机的素材。": {
     "text": "当前离线，只能使用已下载到本机的素材。",
     "files": [
@@ -15092,6 +15273,7 @@
     "files": [
       "src/scene/setLabels.ts",
       "src/sfx/labels.ts",
+      "src/workflow/ModelReviewDetails.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
@@ -15102,6 +15284,22 @@
     ],
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "影响 {n} 处表面": {
+    "text": "影响 {n} 处表面",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "影响范围": {
+    "text": "影响范围",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "影响距离": {
@@ -15135,6 +15333,12 @@
     "text": "待删",
     "files": [
       "src/coreApi.ts"
+    ]
+  },
+  "待处理": {
+    "text": "待处理",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "待处理 ({count})": {
@@ -15182,7 +15386,8 @@
     "files": [
       "src/model/ModelInspection.tsx",
       "src/settings/AgentSkillsPane.tsx",
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "循环": {
@@ -15391,6 +15596,12 @@
     "text": "恢复上下文并重试",
     "files": [
       "src/settings/AgentHistoryPane.tsx"
+    ]
+  },
+  "恢复原参数": {
+    "text": "恢复原参数",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "恢复失败": {
@@ -15781,6 +15992,12 @@
     "text": "打开一个声音，看它由哪些图层组成",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "打开上版材质": {
+    "text": "打开上版材质",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "打开为新界面稿": {
@@ -16644,6 +16861,12 @@
       "src/settings/PlansPane.tsx"
     ]
   },
+  "按此表面的独立 UV 烘焙": {
+    "text": "按此表面的独立 UV 烘焙",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "按表单的选择还需要": {
     "text": "按表单的选择还需要",
     "files": [
@@ -16921,6 +17144,12 @@
       "src/VfxComposer.tsx"
     ]
   },
+  "描述材质或编辑节点。烘焙后可逐通道检查，确认后再保存。": {
+    "text": "描述材质或编辑节点。烘焙后可逐通道检查，确认后再保存。",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "描述画面内容": {
     "text": "描述画面内容",
     "files": [
@@ -16943,6 +17172,12 @@
     "text": "描述要新建的特效，或放入参考图片、视频…",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "描述需要制作或修改的材质": {
+    "text": "描述需要制作或修改的材质",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "提交中": {
@@ -17068,6 +17303,12 @@
     "text": "搜索资产名称或标签",
     "files": [
       "src/AssetLibraryPanel.tsx"
+    ]
+  },
+  "摆放": {
+    "text": "摆放",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "摆放的几何体": {
@@ -17848,7 +18089,8 @@
   "整机复核": {
     "text": "整机复核",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "整片待复核": {
@@ -18058,6 +18300,12 @@
     "text": "新建场景",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "新建材质": {
+    "text": "新建材质",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "新建模型": {
@@ -18386,6 +18634,12 @@
     "text": "无法区分",
     "files": [
       "src/workflow/AudioReview.tsx"
+    ]
+  },
+  "无法定位该表面，请重新打开模型": {
+    "text": "无法定位该表面，请重新打开模型",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "无法恢复上次任务：{reason}": {
@@ -19269,6 +19523,12 @@
       "src/commandBus.ts"
     ]
   },
+  "替换通道": {
+    "text": "替换通道",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "最低 {min}": {
     "text": "最低 {min}",
     "params": [
@@ -19276,6 +19536,15 @@
     ],
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "最低 {score} 分": {
+    "text": "最低 {score} 分",
+    "params": [
+      "score"
+    ],
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "最响在": {
@@ -19818,7 +20087,8 @@
   "未评分": {
     "text": "未评分",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "未达标": {
@@ -19885,6 +20155,7 @@
       "src/FinishedVfx.tsx",
       "src/model/ModelInspection.tsx",
       "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx",
       "src/workflow/VideoReview.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
@@ -20099,6 +20370,12 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "本次预览": {
+    "text": "本次预览",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "本版已结束": {
     "text": "本版已结束",
     "files": [
@@ -20127,14 +20404,41 @@
     "text": "材质",
     "files": [
       "src/model/ModelInspection.tsx",
-      "src/scene/setLabels.ts"
+      "src/scene/setLabels.ts",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "材质与贴图": {
     "text": "材质与贴图",
     "files": [
       "src/model/ModelInspection.tsx",
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
+  "材质中心": {
+    "text": "材质中心",
+    "files": [
+      "src/materials/MaterialButton.tsx",
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "材质名称": {
+    "text": "材质名称",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "材质源": {
+    "text": "材质源",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "材质要求": {
+    "text": "材质要求",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "条带": {
@@ -20348,6 +20652,7 @@
   "查看详情": {
     "text": "查看详情",
     "files": [
+      "src/workflow/ModelReviewDetails.tsx",
       "src/workflow/RecoverBar.tsx",
       "src/workflow/StageApprovalBar.tsx",
       "src/workflow/VideoReview.tsx"
@@ -20562,6 +20867,12 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "检查材质节点": {
+    "text": "检查材质节点",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "检查没有完成": {
     "text": "检查没有完成",
     "files": [
@@ -20609,6 +20920,12 @@
     "text": "检测连接",
     "files": [
       "src/settings/FlowChannel.tsx"
+    ]
+  },
+  "检视灯光": {
+    "text": "检视灯光",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "棱角": {
@@ -20671,7 +20988,8 @@
   "概念视角还原度": {
     "text": "概念视角还原度",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "模型": {
@@ -20724,6 +21042,12 @@
     "text": "模型历史产物（点击切换预览）",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "模型名称": {
+    "text": "模型名称",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "模型名称（Model ID）": {
@@ -20929,7 +21253,8 @@
   "正在加入图片": {
     "text": "正在加入图片",
     "files": [
-      "src/director/SetFields.tsx"
+      "src/director/SetFields.tsx",
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "正在加载 UI 矢量场景图...": {
@@ -21923,6 +22248,7 @@
   "法线": {
     "text": "法线",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/model/ModelInspection.tsx",
       "src/model/ModelInspector.tsx",
       "src/scene/setLabels.ts",
@@ -22749,6 +23075,12 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "点击模型选择表面，拖动旋转": {
+    "text": "点击模型选择表面，拖动旋转",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "点击添加或向上拖拽到 3D 监视器（支持右键菜单）": {
     "text": "点击添加或向上拖拽到 3D 监视器（支持右键菜单）",
     "files": [
@@ -22847,10 +23179,22 @@
       "src/director/ShotInspector.tsx"
     ]
   },
+  "烘焙": {
+    "text": "烘焙",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "烘焙中…": {
     "text": "烘焙中…",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "烘焙材质": {
+    "text": "烘焙材质",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "焦点": {
@@ -23186,6 +23530,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "独立 UV 的烘焙结果只能用于原表面": {
+    "text": "独立 UV 的烘焙结果只能用于原表面",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "独立工程，打开就能播放": {
     "text": "独立工程，打开就能播放",
     "files": [
@@ -23240,6 +23590,12 @@
     "text": "环境详情",
     "files": [
       "src/settings/BlenderMissingBanner.tsx"
+    ]
+  },
+  "环境遮蔽": {
+    "text": "环境遮蔽",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "环形": {
@@ -23339,10 +23695,22 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "生成预览": {
+    "text": "生成预览",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "生物叫声": {
     "text": "生物叫声",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "用 AI 校正节点接口": {
+    "text": "用 AI 校正节点接口",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "用 {price} 点解锁「{name}」？（商业授权有效期内可用，续费自动恢复）": {
@@ -23879,6 +24247,12 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
+  "目标表面": {
+    "text": "目标表面",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "目标角色": {
     "text": "目标角色",
     "files": [
@@ -24390,6 +24764,7 @@
     "text": "移除",
     "files": [
       "src/director/DirectorInspector.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx",
       "src/scene/Fields.tsx",
@@ -24544,7 +24919,8 @@
   "空间布局": {
     "text": "空间布局",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "空间混响": {
@@ -24990,6 +25366,7 @@
   "粗糙度": {
     "text": "粗糙度",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/model/FinishChanges.tsx",
       "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
@@ -25453,6 +25830,12 @@
       "src/workflow/RunControls.tsx"
     ]
   },
+  "结构": {
+    "text": "结构",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "结果在 {date} 导出，点数不再退回。": {
     "text": "结果在 {date} 导出，点数不再退回。",
     "params": [
@@ -25650,6 +26033,12 @@
       "src/uivector/UiComponents.tsx"
     ]
   },
+  "编辑节点": {
+    "text": "编辑节点",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "缝宽": {
     "text": "缝宽",
     "files": [
@@ -25714,6 +26103,12 @@
     "text": "缩略图网格视图",
     "files": [
       "src/AssetLibraryPanel.tsx"
+    ]
+  },
+  "缺件": {
+    "text": "缺件",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "缺声音": {
@@ -25802,6 +26197,12 @@
     "text": "网格排列",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "网格未通过的部件": {
+    "text": "网格未通过的部件",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "网格距离检查未完成。": {
@@ -25999,6 +26400,7 @@
   "自发光": {
     "text": "自发光",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/model/FinishChanges.tsx",
       "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts"
@@ -26212,6 +26614,18 @@
     "text": "节奏",
     "files": [
       "src/director/ShotInspector.tsx"
+    ]
+  },
+  "节点参数": {
+    "text": "节点参数",
+    "files": [
+      "src/materials/NodeControls.tsx"
+    ]
+  },
+  "节点接口已核对": {
+    "text": "节点接口已核对",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "花费上限": {
@@ -26458,7 +26872,8 @@
   "装配与接缝": {
     "text": "装配与接缝",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "装配检查 · {overlaps} 对相交，{groups} 组连通": {
@@ -26965,6 +27380,12 @@
       "src/VfxComposer.tsx"
     ]
   },
+  "设计并烘焙": {
+    "text": "设计并烘焙",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "设计里已经没有这个外部模型，请移除绑定": {
     "text": "设计里已经没有这个外部模型，请移除绑定",
     "files": [
@@ -27246,6 +27667,18 @@
       "src/Inspector.tsx"
     ]
   },
+  "请填写材质要求": {
+    "text": "请填写材质要求",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "请检查节点 JSON": {
+    "text": "请检查节点 JSON",
+    "files": [
+      "src/materials/NodeControls.tsx"
+    ]
+  },
   "请求模型": {
     "text": "请求模型",
     "files": [
@@ -27335,6 +27768,7 @@
     "text": "读取中…",
     "files": [
       "src/AssetLibrary.tsx",
+      "src/materials/MaterialCenter.tsx",
       "src/model/ModelInspector.tsx",
       "src/shell/ImageCompare.tsx",
       "src/vfx/LibraryPreview.tsx",
@@ -27579,6 +28013,12 @@
     "text": "贴图平铺图，在这里画和在模型上画是同一张",
     "files": [
       "src/workflow/touchup/LayoutPane.tsx"
+    ]
+  },
+  "贴图边长": {
+    "text": "贴图边长",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "贴图需要内嵌的 PNG 图片。": {
@@ -28043,6 +28483,16 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "跳过 {n} 条损坏记录": {
+    "text": "跳过 {n} 条损坏记录",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "身份": {
     "text": "身份",
     "files": [
@@ -28091,6 +28541,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "转台审片": {
+    "text": "转台审片",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "转正": {
     "text": "转正",
     "files": [
@@ -28112,7 +28568,8 @@
   "轮廓与比例": {
     "text": "轮廓与比例",
     "files": [
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "轮廓光": {
@@ -29566,6 +30023,18 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "选择节点": {
+    "text": "选择节点",
+    "files": [
+      "src/materials/NodeControls.tsx"
+    ]
+  },
+  "选择节点与图元": {
+    "text": "选择节点与图元",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "选择要分享的已验证经验": {
     "text": "选择要分享的已验证经验",
     "files": [
@@ -29607,6 +30076,18 @@
     "text": "透光",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "透明模式": {
+    "text": "透明模式",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "透明混合": {
+    "text": "透明混合",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "透明通道": {
@@ -29694,6 +30175,7 @@
       "src/FinishedVfx.tsx",
       "src/model/ModelInspection.tsx",
       "src/workflow/ModelQuality.tsx",
+      "src/workflow/ModelReviewDetails.tsx",
       "src/workflow/VideoReview.tsx"
     ]
   },
@@ -30301,10 +30783,17 @@
   "金属度": {
     "text": "金属度",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/model/FinishChanges.tsx",
       "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
+    ]
+  },
+  "金属度与粗糙度": {
+    "text": "金属度与粗糙度",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "金属度倍率": {
@@ -30377,7 +30866,14 @@
   "镂空": {
     "text": "镂空",
     "files": [
+      "src/materials/MaterialCenter.tsx",
       "src/vfxLabels.ts"
+    ]
+  },
+  "镂空阈值": {
+    "text": "镂空阈值",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
     ]
   },
   "镜像": {
@@ -31463,6 +31959,7 @@
     "text": "颜色",
     "files": [
       "src/Inspector.tsx",
+      "src/materials/NodeControls.tsx",
       "src/model/FinishChanges.tsx",
       "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
@@ -31567,6 +32064,18 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "验收并保存": {
+    "text": "验收并保存",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "验收并保存后，可在其他工坊复用。": {
+    "text": "验收并保存后，可在其他工坊复用。",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "验证码不正确": {
     "text": "验证码不正确",
     "files": [
@@ -31667,6 +32176,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "高亮范围": {
+    "text": "高亮范围",
+    "files": [
+      "src/materials/MaterialCenter.tsx"
+    ]
+  },
   "高低": {
     "text": "高低",
     "files": [
@@ -31703,7 +32218,8 @@
     "text": "高模母版",
     "files": [
       "src/model/ModelInspector.tsx",
-      "src/workflow/ModelQuality.tsx"
+      "src/workflow/ModelQuality.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "高角度": {

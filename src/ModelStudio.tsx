@@ -40,6 +40,7 @@ import { ENGINE_LABELS } from "./model/EngineDelivery";
 import ModelInspector, { type InspectReport } from "./model/ModelInspector";
 import { useAutoRig } from "./model/AutoRig";
 import Composer from "./model/Composer";
+import MaterialButton from "./materials/MaterialButton";
 import { isRasterImageFile, readDataUrl, toAttachmentPayloads } from "./agentAttachments";
 import { parseAgentLogEvents, type AgentLiveTurn, type AgentTurnEvent } from "./agentTurn";
 import ModelStage from "./model/ModelStage";
@@ -997,6 +998,9 @@ export default function ModelStudio({
 
       <ModelStage
         title={title}
+        materials={viewedAsset && previewBytes && !previewPreset && <MaterialButton model={{
+          id: viewedAsset, name: selectedAssetName, bytes: previewBytes, select: handleMasterSelectAsset,
+        }} />}
         meta={stageMeta}
         progress={prod.progress}
         inspection={inspection}
