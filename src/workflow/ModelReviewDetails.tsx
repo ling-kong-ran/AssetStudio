@@ -83,6 +83,8 @@ export function ModelReviewDetails({ value, parts, runId }: { value: unknown; pa
     <summary>{data.assessment ? <>{t("原始需求")} · {labels.status[data.assessment.brief.status]} · {t("概念图还原")}</>
       : t("整机复核")} {grade(score, 10)} · {t("最低 {score} 分", { score: threshold })}
       {typeof score === "number" && score < threshold && <strong> · {t("低于门槛")}</strong>}
+      {data.interfaces === false && <strong> · {t("装配与接缝")} · {t("未通过")}</strong>}
+      {(data.orbit === "revise" || data.orbit === "unavailable") && <strong> · {t("转台审片")} · {status(movie)}</strong>}
       {" · "}{t("查看详情")}</summary>
     {!data.assessment && typeof score === "number" && <p>{t("这份记录没有单独判断是否满足原始需求。")}</p>}
     {inspected.length > 0 && <p>

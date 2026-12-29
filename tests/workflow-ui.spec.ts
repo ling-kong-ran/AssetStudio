@@ -525,6 +525,45 @@ test("本任务生图渠道没有被保存时显示错误并保留当前选择",
   expect(lastCall(d, "/recover")).toBeUndefined();
 });
 
+test("流程图分别列出回路、当前部件数与历次执行次数", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  d.run.loops = [
+    { graph: "sheet", from: "blueprint", to: "draw", fromLabel: "核对", toLabel: "绘制", count: 4 },
+    { graph: "main", from: "join", to: "shape", fromLabel: "装配", toLabel: "建模", count: 2 },
+  ];
+  const node = d.run.nodes.find((n) => n.id === "shape")!;
+  node.progress = { done: 2, total: 3, unit: "component" };
+  node.times = 7;
+  await open(page, d);
+  await page.getByRole("button", { name: "流程图" }).click();
+  const chart = page.getByRole("region", { name: "流程图" });
+  await expect(chart.locator(".wf-loops summary")).toContainText("核对 → 绘制 × 4");
+  await chart.locator(".wf-loops summary").click();
+  await expect(chart.locator(".wf-loops li")).toHaveCount(2);
+  await expect(chart.locator(".wf-loops li").last()).toContainText("跑过 2 次");
+  await chart.locator('[data-node="shape"]').click();
+  await expect(chart.locator(".wf-ginfo")).toContainText("部件 2/3");
+  await expect(chart.locator(".wf-ginfo")).toContainText("跑过 7 次");
+  for (const viewport of [{ width: 780, height: 520 }, { width: 334, height: 1008 }, { width: 400, height: 334 }]) {
+    await page.setViewportSize(viewport);
+    await expect(chart.locator(".wf-loops summary")).toBeAttached();
+    for (const row of await chart.locator(".wf-loops li").all()) {
+      expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+    }
+    await expect.poll(() => chart.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    const pane = chart.locator(".wf-gscroll");
+    await expect.poll(() => pane.evaluate((el) => el.clientHeight)).toBeGreaterThan(viewport.height / 4);
+    if (viewport.width < 500) {
+      await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await expect.poll(() => chart.evaluate((el) => el.clientWidth)).toBeGreaterThan(viewport.width * .88);
+      await expect(chart.getByRole("button", { name: "关闭流程图" })).toBeInViewport();
+      const last = chart.locator(".wf-gnode").last();
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: .95 });
+    }
+  }
+});
+
 test("流程图里单独设置一个节点做完等你确认", async ({ page }) => {
   const d = new Daemon("running", "shape");
   await open(page, d);
@@ -943,12 +982,13 @@ test("版本面板从当前材质分支找到母版，不按名称或第一条�
 test("母版复核分开显示需求和概念还原，并能打开评分原图", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.digest = { masterReview: { passed: false }, reviewDetails: {
-    ...evidenceForReview(), score: 4, threshold: 6, problems: { mat: 1, shape: 0, placement: 0 },
+    ...evidenceForReview(), score: 4, threshold: 6, orbit: "revise", problems: { mat: 1, shape: 0, placement: 0 },
     view: {}, views: { viewerPbr: "actual.png" },
   } };
   await open(page, d);
   const review = page.locator(".wf-master-grade");
   await expect(review).toContainText("原始需求 · 已满足 · 概念图还原 4/10");
+  await expect(review.locator("summary").first()).toContainText("转台审片 · 未通过");
   await review.getByText(/原始需求 · 已满足 · 概念图还原/).click();
   await review.getByText("评分依据", { exact: true }).click();
   await expect(review.getByText("两面亮暗变化清晰", { exact: true })).toHaveCount(7);

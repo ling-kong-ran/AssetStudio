@@ -12,6 +12,39 @@ from ..store import Problem
 _MEASURED = ("agent", "channel", "tool", "renderQueue", "render", "blender", "retry", "backoff")
 
 
+def loops(graphs, events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Count a return only when an observed transition closes a path in this exact run.
+
+    A resumed wait may emit many starts. Only a completed node followed by the first
+    start of a declared successor can close a loop. Erase that cycle before continuing
+    so its forward path isn't counted again. Keep nested cycles and parallel runs apart.
+    """
+    specs = {name: {node.id: node for node in graph.nodes} for name, graph in graphs.items()}
+    paths: dict[str, list[str]] = defaultdict(list)
+    ended: dict[str, str] = {}
+    counts: Counter = Counter()
+    for event in events:
+        owner, graph, target = event["run_id"], event["graph"], event["node_id"]
+        nodes = specs.get(graph, {})
+        path = paths[owner]
+        if target not in nodes:
+            path.clear()
+            ended.pop(owner, None)
+        elif event["kind"] == "node_done":
+            ended[owner] = target
+            path.append(target)
+        elif event["kind"] == "node_start" and (source := ended.pop(owner, None)):
+            node = nodes[source]
+            if target != node.next and target not in node.routes:
+                path.clear()  # a manual jump, not a declared transition
+            elif target in path:
+                counts[graph, source, target] += 1
+                del path[path.index(target):]
+    return [{"graph": graph, "from": a, "to": b, "fromLabel": specs[graph][a].label,
+             "toLabel": specs[graph][b].label, "count": count}
+            for (graph, a, b), count in counts.most_common()]
+
+
 def branch(runs: Iterable[Any], run_id: str) -> list[Any]:
     """A component and its descendants, by stored parent links. Never infer ancestry from IDs."""
     children = defaultdict(list)

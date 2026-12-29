@@ -1618,6 +1618,7 @@
   "执行中：{count}": "En cours : {count}",
   "执行出错：{message}": "Erreur : {message}",
   "执行失败": "Échec",
+  "已走过的回路": "Boucles parcourues",
   "执行记录": "Journal d'exécution",
   "批注状态筛选": "Filtrer les annotations par statut",
   "批量管理": "Sélectionner",

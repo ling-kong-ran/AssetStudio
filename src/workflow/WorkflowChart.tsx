@@ -20,7 +20,7 @@ export function whoOf(by: WorkflowNode["by"], t: (s: string) => string) {
  * The picture of a workflow: a column per stage, its steps below each other, the way on between them and, dashed, the
  * ways back. The same for a run and for a workflow that is only looked at; `look` says how one step appears.
  */
-export function WorkflowChart<S extends Step>({ stages, steps, links, picked, onPick, look, went, stamp, head }: {
+export function WorkflowChart<S extends Step>({ stages, steps, links, picked, onPick, look, went, stamp, head, trace }: {
   stages: WorkflowStage[];
   steps: S[];
   /** Where each step goes on to and back to. Without them the steps follow one another. */
@@ -34,6 +34,8 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
   stamp: string;
   /** Read before the steps; it scrolls with them, and the chart begins at it until a step is picked. */
   head?: ReactNode;
+  /** Live return paths scroll with the graph but do not override the current selection. */
+  trace?: ReactNode;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
   const [paths, setPaths] = useState<Array<{ d: string; kind: "e" | "on" | "b" }>>([]);
@@ -59,9 +61,9 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
           const A = box(p.id), B = box(id);
           if (!n || !A || !B) continue;
           const kind = went?.(p, n) ? "on" : "e";
-          if (p.stage === n.stage) {
+          if (p.stage === n.stage || A.l === B.l) {
             const x = A.l - 10;
-            out.push({ d: next === n ? 'M' + A.x + ' ' + A.b + 'V' + B.t
+            out.push({ d: p.stage === n.stage && next === n ? 'M' + A.x + ' ' + A.b + 'V' + B.t
               : 'M' + A.l + ' ' + A.y + 'H' + x + 'V' + B.y + 'H' + B.l, kind });
             continue;
           }
@@ -77,7 +79,7 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
         const f = box(from), tt = box(to);
         if (!f || !tt) return;
         const same = steps.find((n) => n.id === from)?.stage === steps.find((n) => n.id === to)?.stage;
-        if (same) {
+        if (same || f.r === tt.r) {
           const x = f.r + 8 + (j % 2) * 4;
           out.push({ d: `M${f.r} ${f.y}H${x - 4}Q${x} ${f.y} ${x} ${f.y - 4}V${tt.y + 4}Q${x} ${tt.y} ${x - 4} ${tt.y}H${tt.r}`, kind: "b" });
         } else {
@@ -117,7 +119,8 @@ export function WorkflowChart<S extends Step>({ stages, steps, links, picked, on
   return (
     <div className="wf-gscroll">
       {head}
-      <div className="wf-gcanvas" ref={canvas} style={{ gridTemplateColumns: `repeat(${Math.max(1, stages.length)}, minmax(var(--wf-node-min, 148px), 1fr))` }}>
+      {trace}
+      <div className="wf-gcanvas" ref={canvas} style={{ gridTemplateColumns: `var(--wf-columns, repeat(${Math.max(1, stages.length)}, minmax(var(--wf-node-min, 148px), 1fr)))` }}>
         <svg className="wf-gedges" aria-hidden="true">
           {paths.map((p, i) => <path key={i} className={p.kind === "b" ? "b" : "e" + (p.kind === "on" ? " on" : "")} d={p.d} />)}
         </svg>

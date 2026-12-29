@@ -1618,6 +1618,7 @@
   "执行中：{count}": "In esecuzione: {count}",
   "执行出错：{message}": "Errore: {message}",
   "执行失败": "Non riuscito",
+  "已走过的回路": "Cicli eseguiti",
   "执行记录": "Registro di esecuzione",
   "批注状态筛选": "Filtra note per stato",
   "批量管理": "Seleziona",

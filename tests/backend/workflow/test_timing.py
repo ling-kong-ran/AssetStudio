@@ -9,7 +9,24 @@ import pytest
 from core_daemon.workflow import procs
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import WorkflowRuntime
-from core_daemon.workflow.timing import report
+from core_daemon.workflow.timing import loops, report
+
+
+def test_nested_loops_do_not_count_forward_steps_repeated_waits_or_unrelated_runs():
+    def step(name, to, *routes):
+        return SimpleNamespace(id=name, label=name.upper(), next=to, routes=routes)
+
+    graphs = {"g": SimpleNamespace(nodes=[step("a", "b"), step("b", "c"),
+                                          step("c", "d", "b"), step("d", None, "a")])}
+    events = []
+    for run, path in [("left", "abcb"), ("right", "bc"), ("left", "cbd"), ("right", "d"),
+                      ("other", "abcdabcda"), ("jumper", "aba")]:
+        for name in path:
+            for kind in ("node_start", "node_start", "node_done"):
+                events.append({"run_id": run, "graph": "g", "node_id": name, "kind": kind})
+    found = loops(graphs, events)
+    assert [(e["from"], e["to"], e["count"]) for e in found] == [("c", "b", 2), ("d", "a", 2)]
+    assert (found[0]["fromLabel"], found[0]["toLabel"]) == ("C", "B")
 
 
 def _state(owner, ts, status):

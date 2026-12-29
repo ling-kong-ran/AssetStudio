@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, CircleAlert, CircleDashed, Hand, X } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, CircleDashed, Hand, X } from "lucide-react";
 import { useT } from "../i18n";
 import { kindOf, offersOf, useWorkflowChoice, useWorkflows, type WorkflowOffer } from "./definitions";
 import { usePlan, type WorkflowFlow } from "./flow";
@@ -121,6 +121,20 @@ function Steps({ wf, flow, error, head }: { wf: WorkflowController; flow: Workfl
   return (
     <>
       <WorkflowChart head={head} stages={flow.stages} steps={nodes} links={definition?.nodes} picked={pick?.id} onPick={setPicked}
+        trace={run?.loops?.length ? (
+          <details className="wf-loops">
+            <summary>
+              <ChevronRight className="i xs" aria-hidden="true" />{t("已走过的回路")}
+              <span>{run.loops[0].fromLabel} → {run.loops[0].toLabel} × {run.loops[0].count}</span>
+            </summary>
+            <ul>{run.loops.map((edge) => (
+              <li key={JSON.stringify([edge.graph, edge.from, edge.to])}>
+                <span>{edge.fromLabel} → {edge.toLabel}</span>
+                <b className="num">{t("跑过 {n} 次", { n: edge.count })}</b>
+              </li>
+            ))}</ul>
+          </details>
+        ) : null}
         stamp={(run?.id ?? "") + nodes.map((n) => n.id + n.status + (n.progress ? n.progress.done + "/" + n.progress.total : "")).join("|")}
         went={(from, to) => to.status !== "pending" && to.status !== "skipped" && from.status === "done"}
         look={(n) => {

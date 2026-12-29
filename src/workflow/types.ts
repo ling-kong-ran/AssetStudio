@@ -220,6 +220,7 @@ export interface RunScreenings {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  loops?: Array<{ graph: string; from: string; to: string; fromLabel: string; toLabel: string; count: number }>;
   hasScreenings?: boolean;
   progressPictures?: ProgressPicture[];
   /** Why this run cannot go on in this app, null when it can. */

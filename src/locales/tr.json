@@ -1541,6 +1541,7 @@
   "执行中：{count}": "Çalışıyor: {count}",
   "执行出错：{message}": "Hata: {message}",
   "执行失败": "Başarısız",
+  "已走过的回路": "İzlenen döngüler",
   "执行记录": "Yürütme günlüğü",
   "批注状态筛选": "Notları duruma göre filtrele",
   "批量管理": "Toplu yönet",

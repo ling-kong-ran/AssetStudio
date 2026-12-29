@@ -1541,6 +1541,7 @@
   "执行中：{count}": "Laufend: {count}",
   "执行出错：{message}": "Fehler: {message}",
   "执行失败": "Fehlgeschlagen",
+  "已走过的回路": "Durchlaufene Schleifen",
   "执行记录": "Ausführungsprotokoll",
   "批注状态筛选": "Notizen nach Status filtern",
   "批量管理": "Auswählen",

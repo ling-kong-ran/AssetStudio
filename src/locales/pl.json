@@ -1695,6 +1695,7 @@
   "执行中：{count}": "W trakcie: {count}",
   "执行出错：{message}": "Błąd wykonania: {message}",
   "执行失败": "Niepowodzenie",
+  "已走过的回路": "Wykonane pętle",
   "执行记录": "Dziennik wykonania",
   "批注状态筛选": "Filtruj notatki według statusu",
   "批量管理": "Zarządzaj zbiorczo",

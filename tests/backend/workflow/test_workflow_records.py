@@ -181,7 +181,9 @@ def test_events_ordered_by_seq_with_after_and_limit(rec):
     assert rec.events("r1") == [e1, e2, e3]
     assert rec.events("r1", after=e1["seq"]) == [e2, e3]
     assert rec.events("r1", after=0, limit=2) == [e1, e2]
-    assert rec.timing_events("r1") == (e3["seq"], [e1]) and rec.timing_events("absent") == (0, [])
+    # Unlinked event history still contributes time, with no assumed graph.
+    assert rec.timing_events("r1") == (e3["seq"], [{**e1, "workflow_id": None, "graph": None}])
+    assert rec.timing_events("absent") == (0, [])
 
 
 def test_a_channel_is_told_of_an_event_once_and_the_outcome_is_kept(rec):

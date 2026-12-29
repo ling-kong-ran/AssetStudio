@@ -1752,6 +1752,8 @@ class WorkflowRuntime:
         return list(selected.values())
 
     def detail(self, run_id: str) -> dict[str, Any]:
+        from .timing import loops
+
         # A concurrent change after this cursor must still be replayed by the UI.
         cursor, events = self.records.timing_events(self._root(run_id))
         run = self._need(run_id)
@@ -1901,6 +1903,8 @@ class WorkflowRuntime:
                         "seconds": _elapsed(stage_spans.get(stage.id, []))}
                        for stage in (defn.stages if defn else ()) if any(node["stage"] == stage.id for node in nodes)],
             "nodes": nodes, "children": children, "workPlans": plans,
+            "loops": loops(defn.graphs, (ev for ev in events if ev["workflow_id"] == run["workflow_id"]
+                                         and (run_id == root_id or ev["run_id"] in flows))) if defn else [],
             "hasScreenings": any(spec.screening and spec.id in flows[item["run_id"]][1] for item in tree
                                  if (definition := defns[item["run_id"]]) for spec in definition.graphs[item["graph"]].nodes),
             "workerCapacity": self.workers(),

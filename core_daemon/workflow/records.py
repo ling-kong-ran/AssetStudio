@@ -794,8 +794,9 @@ class Records:
                 "SELECT COALESCE(MAX(seq),0) FROM workflow_events WHERE root_run_id=?", (root,)
             ).fetchone()[0]
             rows = db.execute(
-                "SELECT * FROM workflow_events INDEXED BY idx_workflow_timings "
-                "WHERE root_run_id=? AND seq<=? AND kind IN ('node_start','node_done') ORDER BY seq",
+                "SELECT e.*, r.workflow_id, r.graph FROM workflow_events AS e INDEXED BY idx_workflow_timings "
+                "LEFT JOIN workflow_runs AS r ON r.run_id=e.run_id "
+                "WHERE e.root_run_id=? AND e.seq<=? AND e.kind IN ('node_start','node_done') ORDER BY e.seq",
                 (root, cursor),
             ).fetchall()
         return cursor, [_decode_event(row) for row in rows]

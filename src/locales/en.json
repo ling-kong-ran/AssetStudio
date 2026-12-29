@@ -1499,6 +1499,7 @@
   "执行中：{count}": "Running: {count}",
   "执行出错：{message}": "Error: {message}",
   "执行失败": "Failed",
+  "已走过的回路": "Loops taken",
   "执行记录": "Execution log",
   "批注状态筛选": "Filter notes by status",
   "批量管理": "Select",

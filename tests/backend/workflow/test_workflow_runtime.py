@@ -139,7 +139,7 @@ def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeyp
     other = next(n["id"] for n in detail["nodes"] if n["stage"] == node["stage"] and n["id"] != "draw")
 
     def done(run, name, start, end):
-        return {"run_id": run, "node_id": name, "kind": "node_done", "ts": end,
+        return {"run_id": run, "node_id": name, "kind": "node_done", "ts": end, "workflow_id": None, "graph": None,
                 "payload": {"seconds": end - start}}
 
     events = [done("previous", "draw", 1, 7), done(child, "draw", 13, 17),

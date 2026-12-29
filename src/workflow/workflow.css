@@ -112,6 +112,15 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 }
 
 /* graph view */
+.wf-loops { position: sticky; left: 0; font-size: var(--fs-sm); color: var(--text-2); margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
+.wf-loops summary { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; list-style: none; cursor: pointer; color: var(--accent-ink); }
+.wf-loops summary::-webkit-details-marker { display: none; }
+.wf-loops summary span { color: var(--text-2); }
+.wf-loops[open] summary .i { transform: rotate(90deg); }
+.wf-loops[open] summary span { display: none; }
+.wf-loops ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 0; }
+.wf-loops li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); background: var(--bg-raised); border-radius: var(--r-control); padding: var(--sp-2) var(--sp-3); }
+.wf-loops li b { font-weight: 500; color: var(--accent-ink); }
 .wf-graph {
   inset: var(--sp-4);
   container-type: size;
@@ -120,6 +129,10 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .wf-graph > .wf-ov-head, .wf-graph > .wf-ginfo { grid-column: 1 / -1; }
+/* Detached from the small centre preview on a narrow device. */
+@media (max-width: 860px), (max-height: 540px) {
+  .wf-overlay.wf-graph { position: fixed; inset: var(--sp-3); max-height: none; }
+}
 .wf-graph > .wf-gscroll { grid-column: 1; grid-row: 2; min-width: 0; overscroll-behavior: contain; }
 .wf-gscroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-5) var(--sp-5); }
 .wf-gcanvas { position: relative; display: grid; grid-template-columns: repeat(5, minmax(148px, 1fr)); column-gap: 32px; min-width: 0; align-items: start; padding-bottom: 20px; }
@@ -175,6 +188,27 @@ button.wf-step:hover { background: var(--bg-hover); color: var(--text-1); }
 @container wf-overlay (max-height: 380px) and (max-width: 654.99px) and ((min-height: 240.01px) or (max-width: 479.99px)) {
   .wf-graph > .wf-ginfo { max-height: 34cqh; grid-template-columns: 1fr 1fr; }
   .wf-ginfo-stop, .wf-ginfo .wf-outs { flex-wrap: wrap; }
+}
+@container wf-overlay (max-width: 570px) {
+  .wf-graph > .wf-ov-head { flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3); max-height: 32cqh; overflow: auto; }
+  .wf-graph .wf-ov-titles { flex: 1 1 calc(100% - 44px); }
+  .wf-graph .wf-ov-title { overflow-wrap: anywhere; }
+  .wf-graph .wf-ov-sub:not([role="alert"]) { display: none; }
+  .wf-graph .wf-ov-head > :is(.btn, .select, .tag) { order: 1; max-width: 100%; }
+  .wf-graph .wf-ov-head > .select { flex: 1 1 110px; }
+  .wf-graph .wf-flows { flex-wrap: nowrap; overflow-x: auto; margin-left: 0; }
+  .wf-graph .wf-flowtab { flex: none; }
+  .wf-graph .wf-gcanvas { --wf-columns: minmax(0, 1fr); row-gap: var(--sp-5); }
+  .wf-graph > .wf-gscroll { padding-inline: 16px; }
+  .wf-graph .wf-gnode { min-height: 32px; height: auto; padding-block: var(--sp-2); gap: var(--sp-2); }
+  .wf-graph .wf-gnode .trunc { white-space: normal; overflow-wrap: anywhere; line-height: var(--lh-body); }
+  .wf-graph > .wf-ginfo { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); padding: var(--sp-3);
+    overflow: auto; max-height: 38cqh; min-height: 0; overscroll-behavior: contain; overflow-wrap: anywhere; }
+  .wf-graph .wf-ginfo > * { flex: none; min-width: 0; }
+  .wf-graph .wf-ginfo dl { grid-template-columns: fit-content(35%) minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); }
+  .wf-graph .wf-ginfo-t, .wf-graph .wf-ginfo-stop, .wf-graph .wf-ginfo .wf-outs { flex-wrap: wrap; gap: var(--sp-2); }
+  .wf-graph .wf-ginfo .wf-outs-strip { order: 2; flex-basis: 100%; overflow-x: auto; }
+  .wf-graph .wf-ginfo .btn { max-width: 100%; height: auto; min-height: var(--h-control); white-space: normal; }
 }
 .wf-gedges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .wf-gedges path { fill: none; stroke: var(--line-strong); stroke-width: 1.25; } .wf-gedges .e.on { stroke: var(--text-3); } .wf-gedges .b { stroke: var(--text-3); stroke-dasharray: 3 3; } .wf-gedges text { font-size: var(--fs-xs); fill: var(--text-3); text-anchor: middle; }
