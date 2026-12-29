@@ -150,6 +150,58 @@ def test_only_a_declared_leaf_can_take_a_longer_seating_step(monkeypatch, gap, e
         np.testing.assert_allclose(moves["trim"], [0.0, -gap, 0.0])
 
 
+def test_only_a_verified_single_mount_can_close_a_long_gap_along_the_measured_view(monkeypatch, tmp_path):
+    from PIL import Image
+
+    reference = tmp_path / "reference.png"
+    Image.new("RGB", (40, 40)).save(reference)
+    parts = {
+        "base": {"placements": [_place("pad", [0, 0, 0], [10, 1, 10])]},
+        "detail": {"placements": [_place("trim", [0, 2.4, 0], [1, 3, 1])], "mountOn": ["base"]},
+    }
+    bodies = {
+        "pad": SimpleNamespace(lo=np.array([-5., -.5, -5]), hi=np.array([5., .5, 5])),
+        "trim": SimpleNamespace(lo=np.array([-.5, .9, -.5]), hi=np.array([.5, 3.9, .5])),
+    }
+    camera = {"distance": 10., "target": [0, 2.4, 0], "image": {"scale": 1.},
+              "azimuthDeg": 0., "elevationDeg": 60.}
+    state = {"components": parts, "camera": camera, "conceptPath": str(reference),
+             "assembly": {"owners": {"trim": "detail", "pad": "base"}}}
+    row = {"nodes": ["pad", "trim"], "toleranceM": .01, "gapM": .4, "contactRequired": True, "ok": False}
+    report = {"joints": {"joints": []}, "interfaceChecks": [row], "clearanceStatus": "ready"}
+
+    def measure(a, b, shift):
+        return abs(.4 + shift[1]), np.array([[0., .9, 0.], [0., .5, 0.]])
+
+    def run():
+        return mount_fit.propose(state, report, bodies, {}, float("inf"), lambda: None)
+
+    monkeypatch.setattr(placement_fit, "_distance", measure)
+    move = run()["trim"]
+    np.testing.assert_allclose(move, [0., -.4, -.4 / np.sqrt(3)])
+    assert np.linalg.norm(move) <= mount_fit.travel_limit(10.)
+    with monkeypatch.context() as change:
+        change.setitem(state, "conceptPath", str(tmp_path / "missing.png"))
+        assert not run()
+    with monkeypatch.context() as change:
+        change.setitem(camera, "ambiguous", True)
+        assert not run()
+    with monkeypatch.context() as change:
+        change.setitem(camera, "elevationDeg", 10.)
+        assert not run()
+    with monkeypatch.context() as change:
+        change.setitem(report, "clearanceStatus", "unavailable")
+        assert not run()
+    with monkeypatch.context() as change:
+        change.setitem(parts["base"], "placements", [*parts["base"]["placements"], _place("other", [0, 0, 0], [1] * 3)])
+        assert not run()
+    with monkeypatch.context() as change:
+        change.setattr(placement_fit, "_distance", lambda *args: measure(None, None, np.zeros(3)))
+        assert not run()
+    parts["detail"].pop("mountOn")
+    assert not run()
+
+
 def _layout():
     return {
         "base": {"id": "base", "placements": [_place("base_1", [0, 0.25, 0], [1, 0.5, 1])]},

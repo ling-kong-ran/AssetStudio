@@ -300,18 +300,26 @@ def _describe(scene: _Scene, tgt: _Target, best: dict[str, Any], near: list[dict
     return out
 
 
-def part_camera_direction(camera: dict[str, Any], place: dict[str, Any]) -> list[float] | None:
-    """Direction to the concept camera, in the unplaced part's Blender (+Z up) space."""
+def world_camera_direction(camera: dict[str, Any], centre: list[float] | None) -> np.ndarray | None:
+    """Direction from a world point to the concept camera, in Y-up axes."""
     if camera.get("azimuthDeg") is None or camera.get("elevationDeg") is None:
         return None
     _, _, direction = _basis(camera["azimuthDeg"], camera["elevationDeg"])
-    if camera.get("distance") and camera.get("target") and place.get("centerYUp"):
+    if camera.get("distance") and camera.get("target") and centre:
         eye = np.asarray(camera["target"]) + camera["distance"] * direction
-        direction = eye - np.asarray(place["centerYUp"])
+        direction = eye - np.asarray(centre)
         norm = np.linalg.norm(direction)
         if norm < 1e-9:
             return None
         direction /= norm
+    return direction
+
+
+def part_camera_direction(camera: dict[str, Any], place: dict[str, Any]) -> list[float] | None:
+    """Direction to the concept camera, in the unplaced part's Blender (+Z up) space."""
+    direction = world_camera_direction(camera, place.get("centerYUp"))
+    if direction is None:
+        return None
     x, y, z = placement_rotation(place).T @ direction
     return [float(-x if place.get("mirrorX") else x), float(-z), float(y)]
 

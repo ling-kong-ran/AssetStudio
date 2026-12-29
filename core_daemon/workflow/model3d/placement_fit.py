@@ -257,16 +257,16 @@ def propose(path, report, check, *, seconds=12.0, state=None, bodies=None):
                     np.median(bodies[k].hi - bodies[k].lo) >= limit * 0.55 for k in move
                 ):
                     changes.update(move)
-    if state is not None and state.get("components"):
-        from . import mount_fit
+    from . import mount_fit
 
+    if state is not None and state.get("components"):
         changes = mount_fit.propose(state, report, bodies, changes, deadline, check)
         limit = mount_fit.assembly_span(bodies, limit)
     else:
         for row in report.get("interfaceChecks", []):
             if not row["ok"] and not row.get("jointCheck"):
                 changes.update(_seat_repair(row, bodies, locked | changes.keys(), deadline, check))
-    return _bounded_changes(changes, limit * 0.06)
+    return _bounded_changes(changes, mount_fit.travel_limit(limit))
 
 
 def _bounded_changes(changes, limit):

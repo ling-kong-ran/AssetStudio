@@ -97,6 +97,43 @@ def assembly_span(bodies, extent):
     return min(float(np.max(upper - lower)), extent * 1.20)
 
 
+def travel_limit(span):
+    return span * 0.06
+
+
+def _depth_shift(state, name, host, body, normal, reach):
+    """Intersect one measured view ray with the peer's witness plane.
+
+    A nearest-point correction can slide the visible outline. A translation
+    along the centre ray keeps its projection fixed. The plane is only a
+    proposal: the actual meshes, joint sweep and image still need rechecking.
+    """
+    from . import blockout, outline_review
+
+    camera = state.get("camera") or {}
+    if (camera.get("ambiguous") or not camera.get("image") or not camera.get("distance")
+            or not camera.get("target") or not state.get("conceptPath")
+            or not outline_review.measured_reference(state).is_file()):
+        return None
+    owners = (state.get("assembly") or {}).get("owners") or {}
+    if name not in owners or host not in owners:
+        return None
+    # The declared prototype must identify one actual host, not the
+    # nearest of several plausible instances.
+    parts = state["components"]
+    if (parts[owners[name]].get("mountOn") != [owners[host]]
+            or len(parts[owners[host]]["placements"]) != 1):
+        return None
+    ray = blockout.world_camera_direction(camera, ((body.lo + body.hi) * 0.5).tolist())
+    if ray is None:
+        return None
+    along = float(normal @ ray)
+    squared = float(normal @ normal)
+    if not 0 < squared <= abs(along) * reach:
+        return None
+    return ray * (squared / along)
+
+
 def _candidates(body, other, extent, attached, cluster):
     dims = body.hi - body.lo
     axis = (body.hi + body.lo - other.hi - other.lo) * 0.5
@@ -188,6 +225,15 @@ def propose(state, report, bodies, seed, deadline, check):
             )
             if 0 < distance <= reach:
                 changes.update(dict.fromkeys(branches[name], witness[1] - witness[0]))
+            elif (explicit and distance > reach and row.get("contactRequired") and seats[name] == {host}
+                  and not touches[name] and len(tasks[name]) == 1 and host not in changes
+                  and report.get("clearanceStatus") == "ready"):
+                # For longer gaps only a depth-only move is eligible. Keep
+                # both the existing part bound and the total assembly bound.
+                travel = min(max(body.hi - body.lo) * 0.18, travel_limit(assembly_span(bodies, extent)))
+                shift = _depth_shift(state, name, host, body, witness[1] - witness[0], travel)
+                if shift is not None and _distance(body, bodies[host], shift)[0] <= tol:
+                    changes[name] = shift
             continue
         if volume(name) is None:
             continue
