@@ -194,6 +194,17 @@ def test_studio_uses_actual_materials_one_camera_and_a_second_background(tmp_pat
         color, solid, grid = viewer["front"]
         assert np.abs(color[solid].astype(float) - grid[solid]).mean() > 8
         assert np.std(grid[solid].astype(float)) > 10
+        cameras = {name: studio["cameras"][name] for name in ("front", "right")}
+        lighting = material_views.light_pair(ctx, part, cameras, tmp_path, part_views.SIDE)
+        with Image.open(lighting) as paired:
+            pixels = np.asarray(paired)
+        n = part_views.SIDE
+        assert pixels.shape == (2 * n + 4, 2 * n, 3)
+        for i, name in enumerate(cameras):
+            # The next camera must start back in studio after a soft-light pass.
+            row = pixels[i * n + 19:(i + 1) * n]
+            assert np.array_equal(row[:, :n], viewer[name][0][19:])
+            assert not np.array_equal(row[:, :n], row[:, n:])
         with pytest.raises(Problem, match="changed before rendering"):
             material_views.capture(ctx, path, None, "x", studio["cameras"], part_views.SIDE)
     finally:

@@ -139,7 +139,8 @@ function Steps({ wf, flow, error, head }: { wf: WorkflowController; flow: Workfl
         <footer key={pick.id} className="wf-ginfo" aria-label={pick.label}>
           <div>
             <div className="wf-ginfo-t">{pick.label}
-              <span className="wf-who"><who.Icon className="i xs" />{who.label}{pick.progress?.total ? ` · ${pick.progress.done}/${pick.progress.total}` : ""}</span>
+              <span className="wf-who"><who.Icon className="i xs" />{who.label}{pick.progress?.total
+                ? ` · ${pick.progress.unit === "component" ? t("部件") + " " : ""}${pick.progress.done}/${pick.progress.total}` : ""}</span>
             </div>
             <p>{statusText(pick)}{pick.seconds != null && pick.status === "done" ? " · " + clock(pick.seconds) : ""}{pick.times > 1 ? " · " + t("跑过 {n} 次", { n: pick.times }) : ""}</p>
             {pick.exports && (run ? run.paid && !run.ended && !wf.exported : !!head) && <p role="note">{t("导出后这次制作就结束，不能再重做")}</p>}

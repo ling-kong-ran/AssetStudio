@@ -2202,6 +2202,10 @@ def wait_parts(state: State) -> dict[str, Any]:
                 if selected:
                     requests[cid] = "\n".join(filter(None, [requests.get(cid),
                         "The user explicitly approved these finish changes: " + json.dumps(selected, ensure_ascii=False)]))
+    if baseline := part_views.finish_comparisons(state, built):
+        update["finishComparisons"] = baseline
+    elif state.get("finishComparisons"):
+        update["finishComparisons"] = {}
     if planned:
         queue, update["earlyViews"] = part_tasks.remaining(state, built, before_sync)
     else:

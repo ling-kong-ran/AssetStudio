@@ -283,6 +283,64 @@ def test_report_checks_both_mesh_and_drawing_while_the_reviewer_looks(tmp_path, 
             part_views.require_complete(state)
 
 
+def test_finish_review_compares_approved_geometry_but_keeps_a_new_rejection(tmp_path, monkeypatch):
+    mock_materials(monkeypatch)
+    cid, comp = "panel", {"id": "panel"}
+    src = apertured_mesh(tmp_path)
+    doc = _load_glb(src)
+    doc.gltf["materials"] = [{"pbrMetallicRoughness": {"baseColorFactor": [.15, .32, .5, 1.]}}]
+    doc.gltf["meshes"][0]["primitives"][0]["material"] = 0
+    updated = _save_glb(doc, tmp_path / "changed.glb")
+
+    def part(path):
+        return {"backend": "procedural", "glbPath": str(path), "sha256": file_digest(path)}
+
+    old, new = part(src), part(updated)
+    calls = []
+
+    def review(_ctx, text, check, *, files, **kwargs):
+        calls.append(set(files))
+        result = observations()
+        if "previous_finish.png" in files:
+            assert "identical vertex positions" in text
+            assert file_digest(files["previous_finish.png"]) == old["viewReview"]["comparisonSha256"]
+            result["front"] = {"status": "change", "note": "An edge is missing in both opaque views.", "fix": "shape"}
+        return answered(check({"views": result}))
+
+    monkeypatch.setattr(part_views.ai, "ask", review)
+    with run_context(FakeStore(tmp_path), program="selected") as ctx:
+        ctx.models = {"selected": "x"}
+        drawing = tmp_path / "sheet.png"
+        part_views.write_sheet(part_views._pictures(ctx, cid, src), drawing)
+        sheet = {"path": str(drawing), "sha256": file_digest(drawing), "binding": sheets.binding(comp, ""),
+                 "componentId": cid, "approved": True, "verified": True, "check": {"ok": True},
+                 "verdict": sheet_observations(comp)}
+        state = {"order": [cid], "components": {cid: comp}, "sheets": {cid: sheet}, "built": {cid: old}}
+        first = part_views.inspect(ctx, part_views._assignment(state, cid))
+        old["viewReview"] = {**first, "binding": sheet["binding"]}
+        baseline = part_views.finish_comparisons(state, {cid: new})
+        assert set(baseline) == {cid}
+        assert part_views.finish_comparisons(state, {cid: old}) == {}
+        transformed = _load_glb(updated)
+        transformed.gltf["nodes"][0]["translation"] = [0., .5, 0.]
+        moved = _save_glb(transformed, tmp_path / "moved.glb")
+        assert part_views.finish_comparisons(state, {cid: part(moved)}) == {}
+        assert part_views.finish_comparisons({**state, "sheets": {cid: {**sheet, "binding": "other"}}}, {cid: new}) == {}
+        given = part_views._assignment({**state, "built": {cid: new}, "finishComparisons": baseline}, cid)
+        second = part_views.inspect(ctx, given)
+        assert len(calls) == 2 and calls[1] - calls[0] == {"previous_finish.png", "current_lighting.png"}
+        assert file_digest(Path(second["lightingPair"]["path"])) == second["lightingPair"]["sha256"]
+        assert "reviewedFrom" not in second
+        assert not part_views.checked_report(cid, given, second)["passed"]
+        assert second["faults"][0]["fix"] == "shape"
+        with pytest.raises(Problem):
+            part_views.checked_report(cid, given, {**second, "finishComparison": {}})
+        Path(first["comparison"]).write_bytes(b"edited")
+        with pytest.raises(Problem):
+            part_views.inspect(ctx, given)
+        assert len(calls) == 2
+
+
 def test_uv_recheck_renders_all_views_and_rebinds_only_identical_inspections(tmp_path, monkeypatch):
     from copy import deepcopy
 

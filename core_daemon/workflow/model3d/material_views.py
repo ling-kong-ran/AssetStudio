@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ... import headless
+from ... import fidelity, headless
 from ...i18n import tr
 from ...store import Problem
 
@@ -55,6 +55,23 @@ def capture(ctx, path: Path, mesh: int | None, digest: str, projections: dict, s
                                           locator=locator, detail=detail):
         frames[view] = frame
     return frames, materials
+
+
+def light_pair(ctx, part, cameras, folder, size):
+    """Hold the GLB and camera constant across the viewer's two inspection lights."""
+    shots = {(view, mode): {**camera, "lighting": mode} for view, camera in cameras.items()
+             for mode in ("studio", "soft")}
+    frames, _ = capture(ctx, Path(part["glbPath"]), None, part["sha256"], shots, size)
+    rows = []
+    for view in cameras:
+        bright, soft = frames[view, "studio"], frames[view, "soft"]
+        if not np.array_equal(bright[1], soft[1]):
+            raise Problem(422, tr("模型材质视图 {view} 不完整。{why}", view=view, why="coverage mismatch"),
+                          code="MODEL_RENDER")
+        rows.append((view, bright[0], soft[0], "viewer PBR: studio / soft"))
+    path = folder / "current_lighting.png"
+    fidelity._compose_sheet(rows, path, tile=size)
+    return path
 
 
 def fitted_camera(camera):

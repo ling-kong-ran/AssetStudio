@@ -106,7 +106,7 @@ export interface WorkflowNode {
   /** How often the node has run, over all components. */
   times: number;
   /** Component nodes: how many components are through, out of how many. */
-  progress: { done: number; total: number } | null;
+  progress: { done: number; total: number; unit?: "component" } | null;
   /** What it takes from a person who sends the run back to it. */
   hears: Heard[];
   /** It lets something of the result out, itself or in a run it starts; that ends the making of a paid run. */

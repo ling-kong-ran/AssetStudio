@@ -277,6 +277,9 @@ class GraphSpec:
     parent_node: str | None = None
     # Takes what is said when the run goes back to one of the steps. Without it only the step can be named.
     reopen: ReopenFn | None = None
+    # Multiple tasks in this graph may be successive reviews of the same explicit component.
+    # Affects displayed progress only, never child scheduling or history.
+    progress_by_component: bool = False
 
     def reached(self, first: Iterable[str]) -> set[str]:
         """The steps a run can still come to from `first`, those included; END too."""

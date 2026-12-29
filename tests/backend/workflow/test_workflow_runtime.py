@@ -23,6 +23,20 @@ NORMAL = {"plan": 1, "spawn": 1, "assemble": 1, "submit": 1, "collect": 1, "grin
           "draw": 2, "check": 2, "fin": 2}
 
 
+def test_progress_picks_current_component_review_without_mutating_the_child_tree():
+    def child(run, parent, part, created, branch="live"):
+        return {"run_id": run, "parent_run_id": parent, "component_id": part, "created_at": created,
+                "parent_interrupt_id": branch}
+
+    members = [child("later", "a", "one", 2), child("early", "a", "one", 1),
+               child("other-parent", "b", "one", 3), child("other-part", "a", "two", 3),
+               child("abandoned", "a", "one", 4, None), child("unbound", "a", None, 5),
+               child("unbound2", "a", None, 6)]
+    current = WorkflowRuntime._progress_members(members)
+    assert {m["run_id"] for m in current} == {"later", "other-parent", "other-part", "unbound", "unbound2"}
+    assert len(members) == 7 and members[0]["run_id"] == "later"
+
+
 def pending(rt, run_id):
     return rt.detail(run_id)["interrupts"]
 

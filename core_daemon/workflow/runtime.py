@@ -1740,6 +1740,17 @@ class WorkflowRuntime:
             found.extend(self._latest_tree(child))
         return found
 
+    @staticmethod
+    def _progress_members(members: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """One current review per parent and component, regardless of its dispatch step."""
+        selected = {}
+        # Mirror records.latest_children: prefer the current branch, then the newest run.
+        for item in sorted(members, key=lambda row: (bool(row["parent_interrupt_id"]), row["created_at"], row["run_id"])):
+            cid = item.get("component_id")
+            key = (item["parent_run_id"], cid, None if cid else item["run_id"])
+            selected[key] = item
+        return list(selected.values())
+
     def detail(self, run_id: str) -> dict[str, Any]:
         # A concurrent change after this cursor must still be replayed by the UI.
         cursor, events = self.records.timing_events(self._root(run_id))
@@ -1786,6 +1797,10 @@ class WorkflowRuntime:
         for graph_name, graph in sorted(defn.graphs.items(), key=lambda kv: kv[0] != defn.main) if defn else ():
             members = [item for item in tree if item["graph"] == graph_name and item["workflow_id"] == run["workflow_id"]]
             component = graph_name != defn.main
+            per_part = component and graph.progress_by_component and bool(members) and all(
+                m.get("component_id") for m in members)
+            if per_part:
+                members = self._progress_members(members)
             been = {name for m in members for name in (*flows[m["run_id"]][1], *flows[m["run_id"]][2])}
             for spec in graph.nodes:
                 if spec.hidden or spec.id in listed or (kinds[run_id] not in spec.when and spec.id not in been):
@@ -1806,8 +1821,9 @@ class WorkflowRuntime:
                     "startedAt": min((started[(m["run_id"], spec.id)] for m in members
                                       if (m["run_id"], spec.id) in started), default=None),
                     "seconds": _elapsed(spans) or None,
-                    "times": sum(flows[m["run_id"]][1].get(spec.id, 0) for m in members),
-                    "progress": {"done": states.count("done"), "total": len(states) - states.count("skipped")} if component else None,
+                    "times": len(spans) if per_part else sum(flows[m["run_id"]][1].get(spec.id, 0) for m in members),
+                    "progress": {"done": states.count("done"), "total": len(states) - states.count("skipped"),
+                                 **({"unit": "component"} if per_part else {})} if component else None,
                 })
         hidden = {spec.id for graph in defn.graphs.values() for spec in graph.nodes if spec.hidden} if defn else set()
         again = {item["run_id"]: self._steps_to_do_again(item, flows[item["run_id"]][0]) for item in tree}

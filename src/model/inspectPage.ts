@@ -3,11 +3,11 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { bytes } from "../headlessBytes";
 import { surfaceIds, type SurfaceId } from "./surfaceIds";
 import { createStageBackdrop } from "../stageTokens";
-import { fitLight, modelLoader, modelRenderer, prepareSurface, releaseModel,
+import { fitLight, modelLoader, modelRenderer, prepareSurface, releaseModel, type LightingPreset,
   studioEnvironment, studioLights, validateSelfContained } from "./lighting";
 
 type Triplet = [number, number, number];
-type View = { center: Triplet; eye: Triplet; up: Triplet; orbit?: boolean } & (
+type View = { center: Triplet; eye: Triplet; up: Triplet; orbit?: boolean; lighting?: LightingPreset } & (
   { perspective: { distance: number; focal: number; shiftX: number; shiftY: number } } |
   { span: number; depth: number }
 );
@@ -97,7 +97,7 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   if (!backdrop) throw Error("Could not create the model viewer background");
   scene.background = backdrop;
   const light = studioEnvironment(renderer, scene);
-  const { key } = studioLights(scene);
+  const { key, apply } = studioLights(scene);
   prepareSurface(root, renderer);
   scene.add(root);
   const bounds = new THREE.Box3().setFromObject(root, true);
@@ -127,7 +127,8 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   return {
     materials,
     async draw(view: View) {
-      const { orbit } = view;
+      const { orbit, lighting = "studio" } = view;
+      apply(lighting, renderer);
       const camera = inspectionCamera(view, bounds);
       const color = png(camera);
       scene.background = grid;

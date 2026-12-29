@@ -33,6 +33,7 @@ class ViewState(TypedDict, total=False):
     request: str
     priorFindings: list[str]
     meshComparison: dict[str, Any]
+    finishComparison: dict[str, Any]
     finishLocks: dict[str, list]
     conceptPath: str
     conceptSource: ConceptSource
@@ -464,6 +465,38 @@ def _reviewed_pixels(state, fingerprint):
     return answer
 
 
+def finish_comparisons(state, built):
+    """Show the last accepted studio picture only for the same drawing and exact static geometry.
+
+    Compare the triangles actually used in the opaque columns. Identical source operations
+    or triangle counts alone do not establish this after rebuilding a procedural mesh.
+    """
+    pairs = {}
+    for cid, current in built.items():
+        old = (state.get("built") or {}).get(cid) or {}
+        sheet = (state.get("sheets") or {}).get(cid) or {}
+        report = old.get("viewReview") or {}
+        if (old.get("backend") != "procedural" or current.get("backend") != "procedural"
+                or old.get("sha256") == current.get("sha256") or not report.get("studio")
+                or report.get("passed") is not True or not sheet.get("binding")
+                or report.get("binding") != sheet["binding"] or report.get("sheetSha256") != sheet.get("sha256")
+                or report.get("extraSha256", {}) != _extra_hashes(sheet)
+                or report.get("drawingSourceSha256") != sheet.get("draftSource", {}).get("sha256")):
+            continue
+        previous_report({"component": state["components"][cid], "sheet": sheet, "previous": old,
+                         "comparison": report.get("comparison")})
+        before, after = (quality_render.load_scene(checked_mesh(cid, item), geometry_only=True)[0]
+                         for item in (old, current))
+        if (before and len(before) == len(after)
+                and all(np.array_equal(a.points, b.points) and np.array_equal(a.indices, b.indices)
+                        for (a, _), (b, _) in zip(before, after, strict=True))):
+            pairs[cid] = {"componentId": cid, "binding": sheet["binding"], "sheetSha256": sheet["sha256"],
+                          "extraSha256": _extra_hashes(sheet), "drawingSourceSha256": report.get("drawingSourceSha256"),
+                          "modelSha256": current["sha256"], "previousSha256": old["sha256"],
+                          "comparison": report["comparison"], "comparisonSha256": report["comparisonSha256"]}
+    return pairs
+
+
 def inspect(ctx, state: State, extras: dict[str, Path] | None = None, *,
             features: tuple[str, Callable[[dict], dict]] | None = None) -> dict:
     comp, part, sheet = state["component"], state["part"], state["sheet"]
@@ -535,6 +568,28 @@ requested result. Requested changes take priority. Compare what should remain an
         if state.get("conceptPath"):
             files["concept.png"] = Path(state["conceptPath"])
             reference += "concept.png shows the whole design. " + concept_context(state)
+    prior_finish = state.get("finishComparison")
+    if prior_finish:
+        path = Path(prior_finish["comparison"])
+        if (prior_finish["componentId"] != cid or prior_finish["modelSha256"] != part["sha256"]
+                or prior_finish["binding"] != sheet["binding"] or prior_finish["sheetSha256"] != sheet["sha256"]
+                or prior_finish["extraSha256"] != extra
+                or prior_finish["drawingSourceSha256"] != sheet.get("draftSource", {}).get("sha256")
+                or not path.is_file() or file_digest(path) != prior_finish["comparisonSha256"]):
+            raise _missing(cid)
+        files["previous_finish.png"] = path
+        # Only the lighting varies. Keep both images separate from the primary
+        # comparison so the studio, locator and transmission columns retain their meaning.
+        files["current_lighting.png"] = material_views.light_pair(ctx, part, studio["cameras"], folder, SIDE)
+        reference += (
+            "current_lighting.png shows the current GLB under the viewer's studio and soft lighting, "
+            "respectively, with fixed cameras. Light, reflections and exposure affect apparent contrast. "
+            "previous_finish.png is the previous four-view comparison of this component. It passed with the same "
+            "drawing and identical vertex positions and triangle indices in the opaque geometry views. The studio "
+            "appearance can differ, including visibility through transparent areas. Judge comparison.png afresh. "
+            "For a change distinguish an appearance difference from an existing geometric discrepancy, identifying "
+            "the evidence in the corresponding views. A previous pass does not establish a current match.\n"
+        )
     if state.get("finishLocks"):
         reference += ("The user selected these shared finish values after the reference views were made. "
                       "Order: sRGB, roughness, metallic, surface, emission, opacity, variation, optional render flags. "
@@ -592,6 +647,9 @@ requested result. Requested changes take priority. Compare what should remain an
               **({"renderSha256": part["renderSha256"]} if "rendered" in part else {}),
               "overlap": metrics, "measurements": measurements, "studio": studio,
               "comparison": str(board), "comparisonSha256": board_hash}
+    if prior_finish:
+        report["finishComparison"] = prior_finish
+        report["lightingPair"] = {"path": str(files["current_lighting.png"]), "sha256": bound["current_lighting.png"]}
     if readings := studio.pop("readings", None):
         report["surfaceReadings"] = surface_map.save_readings(folder, report, readings)
     if needed:
@@ -798,7 +856,9 @@ def _assignment(state, cid):
                 or proof["sheetSha256"] != sheet["sha256"] or proof["binding"] != sheet["binding"]):
             raise _missing(cid)
         request = job["request"]
+    baseline = (state.get("finishComparisons") or {}).get(cid)
     return {"component": comp, "part": {k: part[k] for k in ("glbPath", "sha256")}, "sheet": sheet,
+            **({"finishComparison": baseline} if baseline else {}),
             **({"meshComparison": comparison} if comparison else {}),
             **({"requiredFeatures": needed} if needed else {}),
             **({k: state[k] for k in ("conceptPath", "conceptSource", "measurement") if state.get(k)}
@@ -814,6 +874,12 @@ def checked_report(cid: str, given: dict, report: dict) -> dict:
         extra = _extra_hashes(given["sheet"])
         findings = verdict(report, extra)
         surface_map.checked_readings(report)
+        if given.get("finishComparison") and report.get("finishComparison") != given["finishComparison"]:
+            raise _missing(cid)
+        if report.get("finishComparison"):
+            pair = report["lightingPair"]
+            if file_digest(Path(pair["path"])) != pair["sha256"]:
+                raise _missing(cid)
         if "featureProof" in report:
             findings = master_features.check(report, report["featureProof"], findings)
         if given.get("requiredFeatures") and (report.get("featureProof") or {}).get("items") != given["requiredFeatures"]:
@@ -1019,6 +1085,7 @@ def wait_views(state: State) -> dict:
     if not queue:
         require_complete({**state, "built": {**(state.get("built") or {}), **built}})
     return {"built": built, "viewBatch": [], "earlyViews": [], "workQueue": queue, "viewRetries": attempts if queue else {},
+            **({"finishComparisons": {}} if state.get("finishComparisons") else {}),
             **({"meshComparisons": {k: v for k, v in state["meshComparisons"].items()
                                     if k not in expected and (queue.get(k) or {}).get("stage") == "mesh"}}
                if state.get("meshComparisons") else {}),

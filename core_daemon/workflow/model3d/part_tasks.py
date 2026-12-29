@@ -45,7 +45,8 @@ def revision(state, jobs):
         if key in specs:
             return specs[key]
         cid = checks[key]
-        given = part_views._assignment({**state, "built": built}, cid)
+        baseline = part_views.finish_comparisons(state, {cid: built[cid]})
+        given = part_views._assignment({**state, "built": built, "finishComparisons": baseline}, cid)
         assignments[cid] = given
         return {"graph": "views", "key": key, "title": given["component"].get("label") or cid,
                 "required": True, "input": {**given, "componentId": cid}}
