@@ -16,6 +16,7 @@ import pytest
 
 from core_daemon import agent_skills, mcp_scopes, motion_edit, motion_library, production, script_check, single_asset
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.presets import store as preset_store
 from core_daemon.store import Store
 from core_daemon.vfx import api as effects
 from core_daemon.workflow import registry, workshop_instructions, workshop_steps
@@ -70,7 +71,11 @@ def test_every_file_has_a_title_and_names_only_files_that_exist():
         assert not LEAK.search(body), path
         if path.name == "SKILL.md":
             assert meta["name"] == path.parent.name
-            assert len(meta["description"]) >= 20 and not re.search(r"\.\s+[A-Z]", meta["description"]), path
+            assert meta["description"].startswith("Use when ") and not re.search(r"\.\s+[A-Z]", meta["description"]), path
+        assert not re.search(r"(?i)\bread `?[a-z-]+\.md", body), f"{path}: an agent reads a chapter by its name, not by a file"
+        # The effects a call names ship with the app, or stand for one: <preset_id>.
+        named = re.findall(r'"([^"]+)"', " ".join(re.findall(r'"vfxIds":\s*\[([^\]]*)\]', body)))
+        assert {ident for ident in named if not ident.startswith("<")} <= {row["slug"] for row in preset_store.bundled("vfx").values()}, path
         assert set(re.findall(r"\bassetstudio-[a-z-]+(?:/[a-z-]+)?", body)) <= known, path
 
 

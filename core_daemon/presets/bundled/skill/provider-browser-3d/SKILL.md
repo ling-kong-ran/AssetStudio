@@ -1,6 +1,6 @@
 ---
 name: provider-browser-3d
-description: Carry out one task on a model website, from its page to a downloaded model; only for an agent that was started for such a task.
+description: Use when started for one task on a model website, from its page to a downloaded model.
 ---
 
 # Work on a model website
