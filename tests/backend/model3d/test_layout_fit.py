@@ -59,6 +59,48 @@ def test_registered_views_allow_only_measured_translations_with_sizes_and_joint_
     assert fit.translate_outliers(parts, 4.5, camera, rows) is None
 
 
+@pytest.mark.parametrize("side", [-1, 1])
+def test_registered_translation_cannot_pull_a_mounted_box_off_a_support(side):
+    # The small box is already embedded. Sliding past either edge would
+    # break contact even though no original pair of faces was tangent.
+    parts = {
+        "holder": dict(id="holder", placements=[dict(id="base", centerYUp=[0, 1, 0], sizeYUp=[.1, 2, .5])]),
+        "insert": dict(id="insert", mountOn=["holder"], embedIn=["holder"],
+                       placements=[dict(id="pin", centerYUp=[.01, 2, 0], sizeYUp=[.06, .8, .3])]),
+    }
+    places = bo.placements_of({"components": parts})
+    rig = fit.Rig(parts, places, 3.)
+    z = np.zeros(rig.width)
+    v = z[6:].reshape(-1, 6)
+    v[1, 0] = side * .025 / rig.span[1]
+    assert rig.safe(z)
+    v[1, 0] = side * .12 / rig.span[1]
+    revised = dict(places[1], centerYUp=[.01 + side * .12, 2, 0])
+    assert rig.gaps(z).max() == pytest.approx(constraints.signed_gap(places[0], revised))
+    assert not rig.safe(z)
+    # Translating both boxes keeps the original mounting intact.
+    v[0, 0] = side * .12 / rig.span[0]
+    assert rig.safe(z)
+    # Permission to intersect by itself does not require contact.
+    del parts["insert"]["mountOn"]
+    v[0, 0] = 0
+    assert fit.Rig(parts, places, 3.).safe(z)
+
+
+def test_rejected_image_shift_reports_the_detached_mount():
+    parts, camera, _ = _fixture()
+    bar, sign = parts["bar"]["placements"][0], parts["sign"]["placements"][0]
+    bar.update(centerYUp=[0, 3.25, 0], sizeYUp=[.08, .6, .55])
+    sign.update(centerYUp=[0, 4, 0], sizeYUp=[.06, 1., .36], imageBox=[.57, .06, .60, .25])
+    parts["sign"]["mountOn"] = ["bar"]
+    pair = {k:parts[k] for k in ("bar", "sign")}
+    before = deepcopy(pair)
+    rows = bo.part_deviations(camera, bo.placements_of({"components": pair}))
+    with pytest.raises(ValueError, match="mountOn: bar / sign"):
+        fit.translate_outliers(pair, 4.5, camera, rows)
+    assert pair == before
+
+
 def test_mounted_prototype_shares_scale_only_between_equal_copies():
     parts, camera, mask = _fixture()
     item = parts["left"]

@@ -140,8 +140,8 @@ def better(after, before):
 class Rig:
     """Six variables per box: translation in local spans and fractional size change.
 
-    For fixed axes the signed separation along each separating axis is linear.
-    Use its exact derivative to keep seams closed and prevent new overlap.
+    Each oriented gap is linear. A trial may cross the other box's centre,
+    so check both directions of each separating axis before accepting it.
     """
 
     def __init__(self, parts, places, length):
@@ -158,9 +158,14 @@ class Rig:
         self.prior = np.tile([.12, .10, .12, .165, .16, .165], (self.n, 1))
         self.limit = np.tile([.24, .20, .24, .19, .21, .19], (self.n, 1))
         index = {p["id"]: i for i, p in enumerate(places)}
+        supports = set()
         prototypes = {}
         for i, p in enumerate(places):
             part = parts[p["componentId"]]
+            for owner in part.get("mountOn") or []:
+                hosts = parts[owner]["placements"]
+                if len(hosts) == 1:
+                    supports.add(tuple(sorted((i, index[hosts[0]["id"]]))))
             if part.get("mountOn") and len(part["placements"]) > 1:
                 # Preserve authored differences, including intentionally
                 # nonuniform copies. Only tie identical local dimensions.
@@ -184,6 +189,10 @@ class Rig:
             | np.array([bool(parts[p["componentId"]].get("embedIn")) for p in places])
         )
         self._constraints()
+        # An overlapping pair can be an explicit attachment too. Never
+        # select among copies by order or infer a mount from embedIn.
+        self.mounted = np.array([(a, b) in supports for a, b in zip(self.i, self.j, strict=True)], bool)
+        self.mounted &= self.initial <= self.tol
 
     def _constraints(self):
         # Broad phase expanded by the largest permitted relative motion.
@@ -201,6 +210,7 @@ class Rig:
         da = np.concatenate([-axes * self.span[i, None, None], -abs(axes @ self.arms[i])], axis=2)
         db = np.concatenate([axes * self.span[j, None, None], -abs(axes @ self.arms[j])], axis=2)
         gap = (axes @ (self.centres[j] - self.centres[i])[:, :, None]).squeeze(-1)
+        self.distance = gap.copy()
         gap += (da[:, :, 3:] + db[:, :, 3:]).sum(2)
         gap[(axes**2).sum(2) < .5] = -np.inf
         self.i, self.j, self.da, self.db, self.gap = i, j, da, db, gap
@@ -213,12 +223,17 @@ class Rig:
 
     def gaps(self, z):
         v = z[6:].reshape(-1, 6)
-        return (self.gap + np.einsum("bki,bi->bk", self.da, v[self.i])
-                + np.einsum("bki,bi->bk", self.db, v[self.j]))
+        offset = self.distance + np.einsum("bki,bi->bk", self.da[:, :, :3], v[self.i, :3])
+        offset += np.einsum("bki,bi->bk", self.db[:, :, :3], v[self.j, :3])
+        return (self.gap + abs(offset) - self.distance
+                + np.einsum("bki,bi->bk", self.da[:, :, 3:], v[self.i, 3:])
+                + np.einsum("bki,bi->bk", self.db[:, :, 3:], v[self.j, 3:]))
 
     def safe(self, z):
         gaps = self.gaps(z).max(1)
         if np.any(gaps < self.floor - self.tol) or np.any(gaps[self.seam] > self.initial[self.seam] + self.tol):
+            return False
+        if np.any(gaps[self.mounted] > self.tol):
             return False
         if len(self.links):
             disp = z[6:].reshape(-1, 6)[:, :3] * self.span[:, None]
@@ -467,6 +482,17 @@ def translate_outliers(parts, length, camera, deviations):
         terms.append((np.array([i, i]), derivative / sigma[:, None], -np.array([row["dx"], row["dy"]]) / sigma))
     step = _step(rig, z, terms, moving)
     if not np.any(step) or not rig.safe(step):
+        gaps = rig.gaps(step).max(1)
+        detached = np.flatnonzero(rig.mounted & (gaps > rig.tol))
+        if len(detached):
+            details = ", ".join(
+                f"{places[rig.i[k]]['id']} / {places[rig.j[k]]['id']} ({gaps[k]:.6g} m)"
+                for k in detached
+            )
+            raise ValueError(
+                f"Fitting the image would open a gap at mountOn: {details}. "
+                "Check imageBox, camera and 3D placement together. The current positions have been kept."
+            )
         return None
     centres = rig.centres + rig.span[:, None] * step[6:].reshape(-1, 6)[:, :3]
     edits = {places[i]["id"]: centres[i].tolist() for i in np.flatnonzero(moving)}
