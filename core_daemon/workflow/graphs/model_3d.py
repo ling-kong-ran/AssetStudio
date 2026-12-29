@@ -14,7 +14,7 @@ from ... import ai
 from ...i18n import tr
 from ...store import Problem
 from .. import inputs, registry, stages, workshop_steps
-from ..model3d import assemble, blockout, build, deliver_steps, edit_views, game_surface, module_build, part_views, plan, sheets, surface
+from ..model3d import assemble, blockout, build, deliver_steps, edit_views, game_surface, module_build, part_views, plan, sheets, surface, variant_review
 from ..model3d.state import CONCEPT_INPUTS, Model3DState, PartState, SheetState
 from ..types import ALWAYS, END, GraphSpec, NodeSpec, RunKind, StageSpec, State, WorkflowDefinition
 
@@ -33,7 +33,7 @@ DELIVER: tuple[RunKind, ...] = ("new", "deliver")
 INPUT = frozenset({
     "prompt", "name", "imageBase64", "conceptPath", "sheetPath", "inputKind", "assetType", "sourceAssetId", "parts", "buildFrom", "deriveFromMaster",
     "platform", "engines", "maxTriangles", "category", "budget", "cli", "cliModel", "projectPath", "attachments", "context", "masterOnly",
-    "pictures", "referencesPath"})  # the last two: what an earlier run made of the attachments
+    "reviewRunId", "pictures", "referencesPath"})  # the last two: what an earlier run made of the attachments
 
 
 class ModelRunState(workshop_steps.WorkshopState, Model3DState, total=False):
@@ -48,6 +48,9 @@ class ModelRunState(workshop_steps.WorkshopState, Model3DState, total=False):
     editInspection: dict[str, Any]
     editReports: dict[str, Any]
     replanEdit: bool
+    reviewRunId: str
+    reviewFiles: dict[str, Any]
+    visualReview: dict[str, Any]
 
 
 def _node(module: ModuleType, node_id: str, label: str, stage: str, *, by: str = "program", saves: str = "",
@@ -149,6 +152,12 @@ MAIN_NODES = (
           reads=("master", "lods", "qa"), writes=("package",)),
     _delivery("engine", tr("引擎内验证"), tr("导入报告、截图"), tr("这一步"), None,
           reads=("package",), writes=("engine",)),
+    _node(variant_review, "review_frames", tr("同机位渲染"), "final", when=(), next="review_versions",
+          saves=tr("多角度渲染"), redo=tr("这一步"),
+          reads=("reviewRunId", "sourceAssetId"), writes=("reviewFiles",)),
+    _node(variant_review, "review_versions", tr("版本对照"), "final", when=(),
+          saves=tr("版本对照"), redo=tr("这一步"),
+          reads=("reviewFiles", "reviewRunId", "sourceAssetId"), writes=("visualReview",)),
 )
 
 # ---------------------------------------------------------------- drawing child graph
@@ -279,6 +288,12 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if data.get("cli") == "codex" and not data.get("cliModel"):
         data.update(ai.named_in_run("codex"))
     data.update(inputs.program_of(data))
+    if "reviewRunId" in data:
+        if (set(data) - {"reviewRunId", "sourceAssetId", "inputKind", "cli", "cliModel"}
+                or data.get("inputKind", "model") != "model"
+                or not all(isinstance(data.get(k), str) and data[k].strip() for k in ("reviewRunId", "sourceAssetId"))):
+            raise _fail(tr("任务参数无效"))
+        return {**data, "inputKind": "model"}
     if data.get("imageBase64"):
         data["conceptPath"] = _decode_image(store, str(data.pop("imageBase64")))
     for key, what in (("conceptPath", tr("概念图")), ("sheetPath", tr("四视图"))):
@@ -401,6 +416,8 @@ def quality_target(state: State) -> dict[str, Any]:
 def digest(state: State) -> dict[str, Any]:
     from ..model3d import assembly_review
 
+    if state.get("reviewRunId"):
+        return {"visualReview": state["visualReview"], "summary": tr("版本对照")}
     if state.get("context"):
         return workshop_steps.digest("model_3d", state)
     master = state.get("master") or {}
@@ -443,16 +460,23 @@ def digest(state: State) -> dict[str, Any]:
 
 def unmet_reasons(state: State) -> list[str]:
     """Short texts for a result that stays below the bar."""
+    from ..model3d import assembly_review
+
     reasons: list[str] = []
     verdict = state.get("verdict") or {}
     if verdict and verdict.get("accept") is False:
         reasons.append(tr("整机复核没有通过（{score} 分）", score=verdict.get("score", 0)))
+        brief = (verdict.get("assessment") or {}).get("brief")
+        if brief and brief["status"] != "met":
+            reasons.append(brief["note"])
+        reasons.extend(assembly_review.concerns(verdict))
     if verdict.get("missing"):
         reasons.append(tr("整机里缺少：{names}", names="、".join(str(m) for m in verdict["missing"])))
     if state.get("masterOnly"):
         review = state.get("masterReview") or {}
-        if not review.get("assemblyPassed"):
-            reasons.append((verdict.get("mediaReview") or {}).get("note") or tr("高模未完成整机复核"))
+        movie = verdict.get("mediaReview") or {}
+        if not review.get("assemblyPassed") and movie.get("decision") != "accept":
+            reasons.append(movie.get("note") or tr("高模未完成整机复核"))
         if not review.get("interfacesPassed"):
             reasons.append(tr("高模未通过接口检查"))
         if failed := [row["id"] for row in review.get("parts") or [] if row.get("passed") is False]:
@@ -508,7 +532,13 @@ registry.register(WorkflowDefinition(
     summary=tr("按文字或参考图从零做一个模型，或修改选中的模型和零件；也能把高模做成交付到引擎的游戏资产"),
     graphs={
         "main": GraphSpec(name="main", state=ModelRunState, entry="intake", nodes=MAIN_NODES,
-                          enter=lambda state: "edit_plan" if state.get("context") else None, enters=("edit_plan",)),
+                          enter=lambda state: "review_frames" if state.get("reviewRunId") else "edit_plan" if state.get("context") else None,
+                          enters=("edit_plan", "review_frames")),
+        "pair": GraphSpec(name="pair", state=variant_review.PairState, entry="assess_pair",
+                          nodes=(_node(variant_review, "assess_pair", tr("版本对照"), "final", by="ai", when=(),
+                                       saves=tr("检查结果"), redo=tr("这一步"),
+                                       reads=("brief", "files", "views"), writes=("report",)),),
+                          output=variant_review.output, parent_node="review_versions"),
         "sheet": GraphSpec(name="sheet", state=SheetState, entry="draw", nodes=SHEET_NODES, enter=sheets.enter_sheet,
                            enters=("sheetcheck",), output=sheets.sheet_output, parent_node="wait_sheets"),
         "build": GraphSpec(name="build", state=PartState, entry="choose", nodes=BUILD_NODES, enter=build.enter,

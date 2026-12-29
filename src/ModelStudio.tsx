@@ -51,6 +51,8 @@ import ConceptDraftList from "./model/ConceptDraftCard";
 import { SnipLightbox } from "./model/ModelDialogs";
 import { useBoxDraft } from "./workflow/useBoxDraft";
 import { useWorkflowSurface } from "./workflow/useWorkflowSurface";
+import { isActiveStatus } from "./workflow/useWorkflow";
+import { workflowApi } from "./workflow/api";
 import { chosenWorkflow, workflowWithoutForm } from "./workflow/definitions";
 import { useMark } from "./workflow/Marks";
 import { runNotice } from "./WorkshopComposer";
@@ -244,6 +246,37 @@ export default function ModelStudio({
     () => (prod.selected ? modelHistoryById.get(prod.selected) ?? [] : []),
     [modelHistoryById, prod.selected],
   );
+  const materialRoot = useMemo(() => {
+    const versions = new Map(currentModelHistory.map(a => [a.id, a]));
+    const seen = new Set<string>();
+    let child = versions.get(prod.selected);
+    while (child?.source === "pbr_variant") {
+      if (!child.parentAssetId || seen.has(child.id)) return;
+      seen.add(child.id);
+      child = versions.get(child.parentAssetId);
+    }
+    return seen.size ? child : undefined;
+  }, [currentModelHistory, prod.selected]);
+  const [comparisonSource, setComparisonSource] = useState<{ asset: string; revision: string; run: string; workflow: string }>();
+  const rootId = materialRoot?.id;
+  const rootRevision = materialRoot?.revisionId;
+  useEffect(() => {
+    let live = true;
+    setComparisonSource(undefined);
+    if (!rootId || !rootRevision) return;
+    // References to an imported copy may have blank operations. Read the origin's
+    // own recorded revision and never pick a run by title or by recency.
+    void fetchAssetHistory(rootId).then(async ({ revisions }) => {
+      const op = revisions.find(row => row.id === rootRevision && row.asset === rootId)?.operation;
+      if (!live || !op || typeof op !== "object" || op.kind !== "highpoly_master"
+          || !op.masterOnly || typeof op.runId !== "string") return;
+      const source = await workflowApi.run(op.runId);
+      if (live && source.status === "completed" && source.assetId === rootId && source.digest?.masterReview) {
+        setComparisonSource({ asset: rootId, revision: rootRevision, run: source.id, workflow: source.workflow });
+      }
+    }).catch(err => { if (live) prod.setError(messageOf(err)); });
+    return () => { live = false; };
+  }, [rootId, rootRevision]);
 
   // Clear viewport selection when switching to a different model family
   useEffect(() => {
@@ -595,6 +628,11 @@ export default function ModelStudio({
   }
 
   const [touchUp, setTouchUp] = useState<{ target: TouchUpTarget; tool: TouchUpTool; part: string | null } | null>(null);
+  const materialReview = comparisonSource && comparisonSource.asset === rootId && comparisonSource.revision === rootRevision
+    && !showingParent && !previewPreset && prod.selected ? {
+      workflow: comparisonSource.workflow, title: t("版本对照") + " · " + selectedAssetName,
+      input: { reviewRunId: comparisonSource.run, sourceAssetId: prod.selected, cli: agentCaps?.activeCli || undefined },
+    } : undefined;
   const surface = useWorkflowSurface({
     onTouchUp: (r) => setTouchUp({ target: r.runId ? { kind: "run", runId: r.runId, assetId: r.assetId } : { kind: "asset", assetId: r.assetId }, tool: r.tool ?? "part", part: r.part ?? null }),
     domain: "model_3d",
@@ -605,6 +643,7 @@ export default function ModelStudio({
     onNote: setQuickPrompt,
     partLabel: friendlyPartLabel,
     viewedAsset: showingParent || previewPreset ? null : prod.selected,
+    materialReview,
     onAsset: (id) => {
       setShowPresets(false);
       setCompareParent(false);
@@ -626,6 +665,10 @@ export default function ModelStudio({
       if (parts.length > 0) applyPartSelection(parts, true);
     },
     onFinished: (done) => {
+      if (done.digest?.visualReview) {
+        prod.setNotice(t("版本对照") + " · " + t("已完成"));
+        return;
+      }
       if (done.assetId) mark.set(done.assetId);
       window.dispatchEvent(new CustomEvent("studio-assets-changed"));
       prod.setNotice(runNotice(done, t("模型已完成")));
@@ -1264,6 +1307,10 @@ export default function ModelStudio({
             revisions,
             history: currentModelHistory,
             selected: prod.selected,
+            review: materialReview && !isActiveStatus(run?.status) ? {
+              busy: surface.wf.busy || surface.wf.loading,
+              start: () => void surface.wf.start(materialReview.workflow, materialReview.input, materialReview.title),
+            } : undefined,
             onSelect: (id) => { mark.set(id); prod.setSelected(id); },
             parentName: parent ? parent.name : undefined,
             compareParent,

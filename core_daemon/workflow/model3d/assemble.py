@@ -605,6 +605,51 @@ def _view(path: Path, modules: bool):
     return partial(quality_render.orbit_frame, quality_render.load_scene(path)[0]), None
 
 
+def light_options(ctx, state, inspector, studio):
+    cam = state["camera"]
+    opts = {"mode": "concept_preview", "conceptCameraDir": blockout.part_camera_direction(cam, {}), "res": 640, "samples": 12,
+            "conceptProjection": blockout.concept_projection(cam), "studioPreview": studio}
+    if opts["studioPreview"]:
+        from . import studio_light
+        try:
+            hint = studio_light.estimate(inspector, outline_review.measured_reference(state), cam)
+        except (OSError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
+            ctx.doubt({"what": tr("参考图光照估计失败，本次使用标准影棚灯光。{reason}", reason=str(exc))})
+        else:
+            if hint:
+                opts["studioKey"] = hint
+    return opts
+
+
+def lit_views(ctx, path_glb, out, opts, *, required=False):
+    from ... import blender, material_process
+
+    path = out / "concept_camera.png"
+    paths = {}
+    failed = None
+    try:
+        material_process.render_lights(path_glb, out, opts, what=tr("灯光渲染"), store=ctx.store)
+    except blender.BlenderError as exc:
+        if required:
+            raise
+        failed = exc
+    # The review judges finish and light from this picture. A plain one in its place would be judged as if it were lit.
+    why = _unreadable(out / "concept_lit.png", path)
+    if why:
+        raise failed or Problem(502, tr("概念视角的灯光渲染图读不出来：{reason}", reason=why), code="WORKFLOW_RENDER_FAILED")
+    paths["conceptCamera"] = str(path)
+    if opts["studioPreview"]:
+        why = _unreadable(out / "studio_lit.png", out / "studio.png")
+        if why:
+            if required:
+                raise Problem(502, tr("概念视角的灯光渲染图读不出来：{reason}", reason=why), code="WORKFLOW_RENDER_FAILED")
+            ctx.doubt({"nodeId": "render", "what": tr(
+                "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}", reason=str(failed or why))})
+        else:
+            paths["studioLight"] = str(out / "studio.png")
+    return paths
+
+
 def render(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     out = ctx.new_dir()
@@ -632,38 +677,16 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
             paths[name] = str(path)
     cam = state.get("camera") or {}
     if cam:
-        from ... import blender, material_process
-
-        path = out / "concept_camera.png"
-        opts = {"mode": "concept_preview", "conceptCameraDir": blockout.part_camera_direction(cam, {}), "res": 640, "samples": 12,
-                "conceptProjection": blockout.concept_projection(cam), "studioPreview": bool(state.get("modulePlan"))}
+        opts = light_options(ctx, state, inspector, bool(state.get("modulePlan")))
+        paths.update(lit_views(ctx, Path(assembly["glbPath"]), out, opts))
+        path = Path(paths["conceptCamera"])
         if opts["studioPreview"]:
-            from . import studio_light
-            try:
-                hint = studio_light.estimate(inspector, outline_review.measured_reference(state), cam)
-            except (OSError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
-                logger.info("Using standard studio lighting: %s", str(exc))
-                ctx.log(f"render: using standard studio lighting ({str(exc)})")
-            else:
-                if hint:
-                    opts["studioKey"] = hint
-        failed = None
-        try:
-            material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), store=ctx.store)
-        except blender.BlenderError as exc:
-            failed = exc
-        # The review judges finish and light from this picture. A plain one in its place would be judged as if it were lit.
-        why = _unreadable(out / "concept_lit.png", path)
-        if why:
-            raise failed or Problem(502, tr("概念视角的灯光渲染图读不出来：{reason}", reason=why), code="WORKFLOW_RENDER_FAILED")
-        paths["conceptCamera"] = str(path)
-        if opts["studioPreview"]:
-            why = _unreadable(out / "studio_lit.png", out / "studio.png")
-            if why:
-                ctx.doubt({"nodeId": "render", "what": tr(
-                    "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}", reason=str(failed or why))})
-            else:
-                paths["studioLight"] = str(out / "studio.png")
+            from . import material_views
+            model = Path(assembly["glbPath"])
+            with procs.span("render"):
+                viewer = material_views.fitted_image(ctx, model, source or file_digest(model), cam, out, 1024)
+            if viewer:
+                paths["viewerPbr"] = str(viewer)
         if Path(state["conceptPath"]).is_file():
             paths["compare"] = str(side_by_side(Path(state["conceptPath"]), path, out / "compare.png",
                                                 fitted=opts["conceptProjection"] is not None))
@@ -800,7 +823,7 @@ def _instruction(parts: list[dict[str, Any]], has_compare: bool) -> str:
         "Count EVERY listed part. An issue is a difference from the concept, or something broken, that can be seen in the pictures. "
         "It goes to whoever changes this part, as you write it.\n"
         'Write JSON: {"parts": {"<part id>": {"seen": <count>, "note": "<short>"}, ...} (every id above),'
-        f' "score": <0-10, how close the shape is to the concept; below {SCORE_GATE:g} the model is worked on again>, "missing": ["<part id not found at all or too few>"], '
+        ' "score": <0-10, overall visual correspondence of the assembled model to the concept>, "missing": ["<part id not found at all or too few>"], '
         '"issues": [{"componentId": "<id>", "what": "<what is wrong, concrete>", "from": "shape"|"mat"|"placement"}]}. '
         '"shape" = change specific geometry parameters, "mat" = colour or surface, "placement" = position, size or '
         "rotation in the assembly."
@@ -910,6 +933,8 @@ def _highpoly_schema(
     collective: bool,
     allow_changes: bool,
     allow_palette_patch: bool,
+    assessed_views=(),
+    compare=False,
 ) -> dict[str, Any]:
     part_entry_props: dict[str, Any] = {
         "seen": {"type": "integer", "minimum": 0},
@@ -945,15 +970,20 @@ def _highpoly_schema(
     }
     required = ["parts", "score", "missing", "issues"]
     if collective:
+        from . import assembly_review
+
         props["grades"] = {
             "type": "object",
-            "required": ["silhouette", "spatial", "geometry", "materials", "lighting"],
+            "required": list(assembly_review.AXES),
             "properties": {
                 axis: {"type": "number", "minimum": 0, "maximum": 10}
-                for axis in ("silhouette", "spatial", "geometry", "materials", "lighting")
+                for axis in assembly_review.AXES
             },
         }
         required.append("grades")
+        if assessed_views:
+            props["assessment"] = assembly_review.assessment_schema(assessed_views, compare)
+            required.append("assessment")
     if allow_changes:
         props["changes"] = {"type": "array", "items": {"type": "object"}}
     if allow_palette_patch:
@@ -1031,7 +1061,8 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     part_ids = [p["id"] for p in parts]
     check = make_check(part_ids)
     from . import assembly_review, part_views
-    instruction = _instruction(parts, "compare" in renders) + modelling_brief(state)
+    instruction = _instruction(parts, "compare" in renders)
+    background = modelling_brief(state)
     instruction += part_views.opposite_guidance({cid: (state.get("sheets") or {}).get(cid) for cid in part_ids})
     reviewed = _turntable(_ctx(), state, files)
     if reviewed["decision"] == "revise":
@@ -1057,7 +1088,14 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     if renders.get("studioLight"):
         instruction += ("\nstudioLight.png shows the model from the same camera under directional lights, which make bevels, gloss, "
                         "translucency and depth visible. The light is not that of the concept, so it is no difference of the model.")
+    if renders.get("viewerPbr"):
+        instruction += ("\nviewerPbr.png is the assembled GLB from the fitted perspective, with the workshop's actual "
+                        "materials, studio environment and tone mapping. The backdrop and lights are not part of the asset.")
     collective=(state.get("modulePlan") or {}).get("reviewMode")==assembly_review.MODE
+    best = _best_assembly(state)
+    previous = assembly_review.baseline(state, best) if collective else None
+    if previous:
+        files["baseline.png"] = previous
     renewed = {}
     if collective:
         from . import module_build
@@ -1067,6 +1105,8 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             state = {**state, "built": {**state["built"], **renewed}}
         lists, inspection_prompt = assembly_review.requested(state, files)
         instruction += inspection_prompt
+        if renders:
+            instruction += assembly_review.assessment_instructions(renders, bool(previous))
     has_palette = bool((state.get("modulePlan") or {}).get("palette"))
     if has_palette:
         instruction += (
@@ -1082,8 +1122,8 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                  for cid, part in (state.get("built") or {}).items()}
     conflicts = {k: notes for k, notes in conflicts.items() if notes and k in _active(state)}
     if conflicts:
-        instruction += ("\nThese were found when the parts were looked at alone. What still holds in the assembled model is an issue. "
-                        "What does not is explained in the note of that part. "
+        instruction += ("\nEarlier observations may refer to an earlier revision, individual parts or their assembly. "
+                        "Verify them on this model. Only differences still visible here are current issues. "
                         + json.dumps(conflicts,ensure_ascii=False))
     correct = bool(state.get("targetLength") and state.get("inputKind") in CONCEPT_INPUTS
                    and int(state.get("reviewRound") or 0) < _max_rework())
@@ -1109,7 +1149,9 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
 
     from .plan import add_whole_sheet
 
-    instruction += add_whole_sheet(state, files) + inputs.add_to_question(_ctx().store, state.get("pictures"), files)
+    # Field repairs can start a clean session. They still need the user's request
+    # and the distinction between supplied and generated references.
+    background += add_whole_sheet(state, files) + inputs.add_to_question(_ctx().store, state.get("pictures"), files)
 
     def validate(raw):
         if collective:
@@ -1117,6 +1159,10 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         result = check(raw)
         if collective:
             result=assembly_review.validate(raw,result,lists)
+            if renders:
+                result["assessment"] = assembly_review.check_assessment(raw, renders, bool(previous), validate)
+                if result["assessment"]["brief"]["status"] != "met" or assembly_review.concerns(result):
+                    result["accept"] = False
         if has_palette and "palettePatch" in raw and raw["palettePatch"] != {}:
             result["palettePatch"] = assembly_review.checked_finishes(
                 raw, state["modulePlan"]["palette"], state.get("finishLocks") or {}, validate
@@ -1139,12 +1185,14 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
                 ctx, instruction + (
                     "\nThe concept camera image is a neutral Cycles render: it shows the surface finish."
                     if renders.get("conceptCamera") else ""), validate,
-                files=files, review=True, agent=True,
+                files=files, review=True, agent=True, background=background,
                 schema=_highpoly_schema(
                     part_ids,
                     collective=collective,
                     allow_changes=correct,
                     allow_palette_patch=has_palette,
+                    assessed_views=renders,
+                    compare=bool(previous),
                 )).value
 
     # The node's own cap check covers only the first call, which can be the orbit.
@@ -1154,6 +1202,14 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         key += ":" + hashlib.sha256(json.dumps(renewed_checks, sort_keys=True).encode()).hexdigest()
     verdict = judge() if key is None else gates.kept_charge(ctx, key, judge)
     verdict = _checked_verdict(state, verdict)
+    if verdict.get("assessment"):
+        photographs = {name: Path(path) for name, path in renders.items()}
+        if previous:
+            if assembly_review.baseline(state, best) != previous:
+                raise _review_changed()
+            photographs["baseline"] = previous
+        verdict["assessedViews"] = {name: path.relative_to(ctx.run_dir).as_posix()
+                                    for name, path in photographs.items()}
     if state.get("masterOnly"):
         bound = _review_inputs(state)
         if bound != state["assembly"].get("reviewInputs"):
@@ -1164,7 +1220,6 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         verdict["accept"] = False
     round_no = int(state.get("reviewRound") or 0)
     result: dict[str, Any] = {"verdict": verdict}
-    best = _best_assembly(state)
     built=state.get("built") or {}
     if collective:
         result["built"]=assembly_review.apply(state,verdict)
@@ -1176,14 +1231,17 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     candidate={
         "score": verdict["score"] - 10 * len(verdict["missing"]), "assembly": state["assembly"],
         "verdict": verdict, "renders": renders, "round": round_no, "camera":state.get("camera"),
+        "referenceSha256": (state.get("conceptSource") or {}).get("sha256"),
         "interfaces":state.get("interfaces") or {},"components":_active(state),
         "built":{cid:{k:v for k,v in part.items() if k!="others"} for cid,part in built.items() if part},
         **({"modulePlan": state["modulePlan"]} if state.get("modulePlan") else {}),
     }
-    if (best.get("score") is None or (assembly_review.rank(candidate)>assembly_review.rank(best)
+    if (best.get("score") is None or (assembly_review.prefer(candidate, best)
             if collective else candidate["score"]>best["score"])):
         result["bestAssembly"]=candidate
     blockers = {(row["componentId"], row["from"]) for row in verdict["issues"]}
+    for note in assembly_review.concerns(verdict):
+        ctx.doubt({"nodeId": "highpoly", "what": note, "tried": round_no})
     blockers.update((cid, "missing") for cid in verdict["missing"])
     result["history"] = [{"node": "highpoly", "score": verdict["score"], "accept": verdict["accept"],
                           "blockers": [list(pair) for pair in sorted(blockers)],

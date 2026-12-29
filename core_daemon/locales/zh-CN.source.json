@@ -5937,6 +5937,7 @@
     "text": "任务参数无效",
     "files": [
       "core_daemon/ai/selection.py",
+      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/inputs.py",
       "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/blockout.py",
@@ -7551,6 +7552,15 @@
       "core_daemon/references.py"
     ]
   },
+  "参考图光照估计失败，本次使用标准影棚灯光。{reason}": {
+    "text": "参考图光照估计失败，本次使用标准影棚灯光。{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "参考图填到": {
     "text": "参考图填到",
     "files": [
@@ -7926,6 +7936,12 @@
     "text": "同名 Godot 场景已有内容，请核对后重新发布",
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "同机位渲染": {
+    "text": "同机位渲染",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "同步 Blender 工程材质": {
@@ -11473,6 +11489,7 @@
   "找不到这个工作流运行": {
     "text": "找不到这个工作流运行",
     "files": [
+      "core_daemon/workflow/model3d/variant_review.py",
       "core_daemon/workflow/runtime.py",
       "core_daemon/workflow/timing.py"
     ]
@@ -16791,6 +16808,13 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "版本对照": {
+    "text": "版本对照",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/variant_review.py"
+    ]
+  },
   "物体底部带有明显的地面投影，会破坏轮廓边界，建议去掉地面阴影。": {
     "text": "物体底部带有明显的地面投影，会破坏轮廓边界，建议去掉地面阴影。",
     "files": [
@@ -19385,6 +19409,12 @@
     "text": "缺少可定位的正交轮廓",
     "files": [
       "core_daemon/workflow/model3d/drawing_hull.py"
+    ]
+  },
+  "缺少可对齐的概念图机位，请先复核母版": {
+    "text": "缺少可对齐的概念图机位，请先复核母版",
+    "files": [
+      "core_daemon/workflow/model3d/variant_review.py"
     ]
   },
   "缺少可打包的交付模型文件": {
@@ -24517,7 +24547,8 @@
   "高模未完成整机复核": {
     "text": "高模未完成整机复核",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/variant_review.py"
     ]
   },
   "高模未通过接口检查": {

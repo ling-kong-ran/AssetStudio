@@ -1,4 +1,4 @@
-"""Photograph the actual glTF with the model viewer's lights, surfaces and orthographic camera."""
+"""Photograph the actual glTF with the model viewer's lights, surfaces and inspection cameras."""
 from __future__ import annotations
 
 import base64
@@ -57,13 +57,41 @@ def capture(ctx, path: Path, mesh: int | None, digest: str, projections: dict, s
     return frames, materials
 
 
-def turntable(ctx, path, digest, scene, poses, size):
+def fitted_camera(camera):
+    """Match the square Blender sensor. The viewer and GLB are Y up, Blender is Z up."""
+    from . import blockout
+
+    projection = blockout.concept_projection(camera)
+    if (not projection or camera.get("azimuthDeg") is None or camera.get("elevationDeg") is None
+            or camera.get("roll")):
+        return None
+    _, up, eye = blockout._basis(camera["azimuthDeg"], camera["elevationDeg"])
+    return {"center": camera["target"], "eye": eye.tolist(), "up": up.tolist(),
+            "perspective": {k: projection[k] for k in ("distance", "focal", "shiftX", "shiftY")}}
+
+
+def fitted_image(ctx, path, digest, camera, folder, size):
+    """A registered photograph of the actual GLB, with the workshop's environment and tone mapping."""
+    projection = fitted_camera(camera)
+    if projection is None:
+        return None
+    frames, _ = capture(ctx, path, None, digest, {"viewerPbr": projection}, size)
+    picture = folder / "viewerPbr.png"
+    Image.fromarray(frames["viewerPbr"][0]).save(picture)
+    return picture
+
+
+def orthographic(scene, pose):
     """Use the same orthographic centre, scale and upright direction as Inspector.project."""
     from ...quality_render import PAD, SIZE
 
-    cameras = ((str(i), {"center": p.centre.tolist(), "eye": p.basis[:, 2].tolist(),
-                         "up": (-p.basis[:, 1]).tolist(), "span": p.span / (1 - 2 * PAD / SIZE),
-                         "depth": float(scene.radius)}) for i, p in enumerate(poses))
+    return {"center": pose.centre.tolist(), "eye": pose.basis[:, 2].tolist(),
+            "up": (-pose.basis[:, 1]).tolist(), "span": pose.span / (1 - 2 * PAD / SIZE),
+            "depth": float(scene.radius)}
+
+
+def turntable(ctx, path, digest, scene, poses, size):
+    cameras = ((str(i), orthographic(scene, p)) for i, p in enumerate(poses))
     with closing(_frames(ctx, path, None, digest, cameras, size, orbit=True)) as stream:
         for _, (colour, _, _), _ in stream:
             yield Image.fromarray(colour)

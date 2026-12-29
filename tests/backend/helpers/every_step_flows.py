@@ -432,6 +432,13 @@ def _feature_observations(question):
             for cid, request in data.items()}
 
 
+def _appearance(view):
+    axes = ("silhouette", "spatial", "geometry", "materials", "lighting")
+    note = {"view": view, "note": "the edges match the drawing"}
+    return {"score": 9.5, "grades": dict.fromkeys(axes, 9.5),
+            "assessment": {**dict.fromkeys((*axes, "score"), note), "brief": {**note, "status": "met"}}}
+
+
 def _from_nothing(world: World, *, modules: bool = False) -> None:
     world.channels()
     world.page = _on_stage
@@ -469,7 +476,7 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
             "You review a finished 3D model": lambda: {"parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
             "Feature checks per prototype": lambda: {
                 "parts": _feature_observations(told),
-                "score": 9.5, "missing": [], "issues": [], "grades": dict.fromkeys(("silhouette", "spatial", "geometry", "materials", "lighting"), 9.5)},
+                "missing": [], "issues": [], **_appearance("viewerPbr" if "viewerPbr.png" in told else "conceptCamera")},
             "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
             "You are the lead 3D modeller.": lambda: _modules() if modules else {"freeform": True},
             '{"module":': lambda: {"members": {
@@ -570,12 +577,54 @@ def _finished_model(world: World) -> dict[str, Any]:
             "assetType": "rigid_assembly", "name": "Chest", "engines": ["godot"], "budget": {"category": "medium_prop", "maxTriangles": 2000, "source": "user"}}
 
 
+def _material_pair(world: World) -> dict[str, Any]:
+    from core_daemon import material_center, projects
+    from core_daemon.store import file_digest
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    store = world.store
+    original = _finished_model(world)["sourceAssetId"]
+    master = {"assetId": original, "sha256": store.asset(original)["sha256"]}
+    view = material_center.preview(store, surface={**master, "node": 0, "primitive": 0}, scope="instance",
+                                   patch={"roughnessFactor": .25}, version_id=None, slots=[], snapshot=False)
+    current = material_center.commit(store, view["id"], "Edit")["asset"]
+    source = world.folder / "original.png"
+    source.write_bytes(picture("reference"))
+    runtime = WorkflowRuntime(store)
+    try:
+        definition = registry.get("model_3d.standard")
+        base = runtime.records.create_run(project_id=projects.resolve_write_project(store),
+                                          workflow_id=definition.id, workflow_version=definition.version,
+                                          domain=definition.domain, status="completed", final_asset_id=original)
+        runtime._graph(base).update_state(runtime._config(base["run_id"]), {
+            "master": master, "masterOnly": True, "masterReview": {"modelSha256": master["sha256"]},
+            "prompt": "a chest", "conceptPath": str(source),
+            "conceptSource": {"origin": "supplied", "sha256": file_digest(source)},
+            "camera": {"target": [0, 0, 0], "azimuthDeg": 5, "elevationDeg": 12, "distance": 4,
+                       "image": {"scale": 1, "aspect": [1, 1], "offset": [.5, .5]}},
+        }, as_node="arc")
+    finally:
+        runtime.close()
+    return {"inputKind": "model", "reviewRunId": base["run_id"], "sourceAssetId": current["id"]}
+
+
+def _review_pair(world: World):
+    def answer(session):
+        assert "Compare two rendered models" in session.told
+        same = {"view": "viewerPbr", "note": "same contour", "closer": "equal"}
+        return {"A": _appearance("viewerPbr"), "B": _appearance("viewerPbr"), "overall": same, "materials": same}
+
+    world.page = _on_stage
+    world.agent = answer
+
+
 REST = [
     Flow("a model from a sentence", "model_3d.standard", "new", lambda w: {"prompt": "a chest", "assetType": "rigid_assembly", "name": "Chest"},
          _from_nothing, stops={"blueprint": True}, decide=_lid_from_a_website, needs_blender=True),
     Flow("a model in modules", "model_3d.standard", "new", _from_a_picture,
          lambda w: _from_nothing(w, modules=True), needs_blender=True),
     Flow("a finished model for a game", "model_3d.standard", "deliver", _finished_model, _from_nothing, needs_blender=True),
+    Flow("compare material edits", "model_3d.standard", "deliver", _material_pair, _review_pair, needs_blender=True),
     Flow("a scene that is changed once", "scene.standard", "deliver", _scene, _scenes, stops={"review": True}, decide=_once_more),
     Flow("a clip on a figure", "motion.standard", "deliver", _clip_on_a_figure, _figure_in_blender, needs_blender=True),
 ]

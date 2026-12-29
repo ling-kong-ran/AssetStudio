@@ -107,7 +107,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
         : graded
           ? <><QuestionText request={request} more={more} text="" />
             <div className="wf-review-summary">
-              <ModelReviewDetails value={request.data?.reviewDetails} parts={request.data?.partViews} />
+              <ModelReviewDetails value={request.data?.reviewDetails} parts={request.data?.partViews} runId={request.runId} />
               {findings && <ReviewFindings key={request.interruptId} entries={said} />}
             </div></>
           : <QuestionText request={request} more={more} text={text} />}>

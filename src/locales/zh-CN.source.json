@@ -1527,6 +1527,16 @@
       "src/uivector/UiFields.tsx"
     ]
   },
+  "{name}更接近参考图": {
+    "text": "{name}更接近参考图",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
+    ]
+  },
   "{name}最大": {
     "text": "{name}最大",
     "params": [
@@ -3414,6 +3424,12 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
+  "两次判断不一致": {
+    "text": "两次判断不一致",
+    "files": [
+      "src/workflow/VersionReview.tsx"
+    ]
+  },
   "两次输入的密码不一致": {
     "text": "两次输入的密码不一致",
     "files": [
@@ -3442,6 +3458,12 @@
     "text": "两端跳变",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。": {
+    "text": "两轮交换顺序独立评分，请在同一轮内比较。外观复核不改变整机验收结果。",
+    "files": [
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "严格重叠": {
@@ -4829,7 +4851,8 @@
     "text": "修改前",
     "files": [
       "src/materials/MaterialCenter.tsx",
-      "src/workflow/AudioReview.tsx"
+      "src/workflow/AudioReview.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "修改当前场景": {
@@ -4897,7 +4920,8 @@
     "text": "俯视",
     "files": [
       "src/model/ModelInspection.tsx",
-      "src/workflow/InterruptOverlay.tsx"
+      "src/workflow/InterruptOverlay.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "俯视图": {
@@ -7672,6 +7696,13 @@
       "src/materials/MaterialCenter.tsx"
     ]
   },
+  "原始需求": {
+    "text": "原始需求",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
+    ]
+  },
   "原文": {
     "text": "原文",
     "files": [
@@ -7790,6 +7821,7 @@
       "src/model/OutlineReview.tsx",
       "src/workflow/InterruptOverlay.tsx",
       "src/workflow/StageApprovalBar.tsx",
+      "src/workflow/VersionReview.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
@@ -7797,6 +7829,12 @@
     "text": "参考图填到",
     "files": [
       "src/settings/ToolInputFields.tsx"
+    ]
+  },
+  "参考图对照": {
+    "text": "参考图对照",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "参考图的传法": {
@@ -8731,7 +8769,8 @@
   "右视": {
     "text": "右视",
     "files": [
-      "src/ConceptReview.tsx"
+      "src/ConceptReview.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "右视图和顶视图的前后方向相反，已把右视图左右镜像。": {
@@ -8870,6 +8909,13 @@
       "src/workflow/RunClock.tsx"
     ]
   },
+  "同机位交换顺序复核两次，保留已确认版本。": {
+    "text": "同机位交换顺序复核两次，保留已确认版本。",
+    "files": [
+      "src/model/ModelInspector.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
   "同样的声音换一个先后和轻重": {
     "text": "同样的声音换一个先后和轻重",
     "files": [
@@ -8893,6 +8939,12 @@
     "text": "同步生成 Blender 工程副本",
     "files": [
       "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "同步缩放": {
+    "text": "同步缩放",
+    "files": [
+      "src/shell/ImageCompare.tsx"
     ]
   },
   "同盘迁移会直接重命名目录；跨盘迁移会先复制并校验文件与数据库，确认无误后再移除旧目录。": {
@@ -10627,6 +10679,13 @@
       "src/model/FinishChanges.tsx"
     ]
   },
+  "复核当前版本": {
+    "text": "复核当前版本",
+    "files": [
+      "src/model/ModelInspector.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
   "复用": {
     "text": "复用",
     "files": [
@@ -11480,6 +11539,12 @@
       "src/workflow/VideoReview.tsx"
     ]
   },
+  "对照项": {
+    "text": "对照项",
+    "files": [
+      "src/workflow/VersionReview.tsx"
+    ]
+  },
   "对着主体": {
     "text": "对着主体",
     "files": [
@@ -12254,6 +12319,12 @@
       "src/workflow/RunClock.tsx"
     ]
   },
+  "工坊实渲": {
+    "text": "工坊实渲",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "工程 .blend": {
     "text": "工程 .blend",
     "files": [
@@ -12337,7 +12408,8 @@
     "text": "左侧",
     "files": [
       "src/model/ModelInspection.tsx",
-      "src/scene/framings.ts"
+      "src/scene/framings.ts",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "左侧面板": {
@@ -13232,6 +13304,7 @@
     "text": "已完成",
     "files": [
       "src/Master3DStudioPanel.tsx",
+      "src/ModelStudio.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/workflow/WorkflowGraph.tsx",
@@ -13913,6 +13986,12 @@
     ],
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "已满足": {
+    "text": "已满足",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "已生成当前特效的引擎资源包，安装方法见包内 README。": {
@@ -15117,7 +15196,8 @@
   "当前版本": {
     "text": "当前版本",
     "files": [
-      "src/settings/UpdatesPane.tsx"
+      "src/settings/UpdatesPane.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "当前版本 .glb": {
@@ -15338,6 +15418,12 @@
     "text": "影响距离",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "影棚灯光": {
+    "text": "影棚灯光",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "影棚环境光未能加载：{reason}": {
@@ -18094,7 +18180,9 @@
   "整体": {
     "text": "整体",
     "files": [
-      "src/workflow/InterruptOverlay.tsx"
+      "src/workflow/InterruptOverlay.tsx",
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "整体修改意见": {
@@ -18226,7 +18314,8 @@
   "斜视": {
     "text": "斜视",
     "files": [
-      "src/model/ModelInspection.tsx"
+      "src/model/ModelInspection.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "斜角": {
@@ -20118,6 +20207,13 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
+  "未见明显差别": {
+    "text": "未见明显差别",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
+    ]
+  },
   "未评分": {
     "text": "未评分",
     "files": [
@@ -20439,7 +20535,8 @@
     "files": [
       "src/model/ModelInspection.tsx",
       "src/scene/setLabels.ts",
-      "src/workflow/ModelReviewDetails.tsx"
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "材质与贴图": {
@@ -20455,6 +20552,12 @@
     "files": [
       "src/materials/MaterialButton.tsx",
       "src/materials/MaterialCenter.tsx"
+    ]
+  },
+  "材质修改版": {
+    "text": "材质修改版",
+    "files": [
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "材质名称": {
@@ -20642,6 +20745,12 @@
     "text": "查看参考图",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "查看对照": {
+    "text": "查看对照",
+    "files": [
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "查看建模任务": {
@@ -21008,6 +21117,12 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
+  "概念图机位": {
+    "text": "概念图机位",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "概念图草稿": {
     "text": "概念图草稿",
     "files": [
@@ -21018,6 +21133,13 @@
     "text": "概念图轮廓差异",
     "files": [
       "src/model/ModelInspection.tsx"
+    ]
+  },
+  "概念图还原": {
+    "text": "概念图还原",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "概念视角还原度": {
@@ -21694,7 +21816,8 @@
   "正视": {
     "text": "正视",
     "files": [
-      "src/ConceptReview.tsx"
+      "src/ConceptReview.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "正面": {
@@ -23304,6 +23427,14 @@
     "text": "版本对比",
     "files": [
       "src/model/ModelInspection.tsx"
+    ]
+  },
+  "版本对照": {
+    "text": "版本对照",
+    "files": [
+      "src/ModelStudio.tsx",
+      "src/workflow/VersionReview.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "版本要求": {
@@ -25143,7 +25274,8 @@
     ],
     "plural": true,
     "files": [
-      "src/workflow/NodeOutputs.tsx"
+      "src/workflow/NodeOutputs.tsx",
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "第 {round} 轮": {
@@ -26299,7 +26431,8 @@
     "files": [
       "src/model/ModelInspection.tsx",
       "src/motion/MotionStage.tsx",
-      "src/scene/framings.ts"
+      "src/scene/framings.ts",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "胸腔": {
@@ -27457,6 +27590,13 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "证据不足": {
+    "text": "证据不足",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
+    ]
+  },
   "评分 {score}": {
     "text": "评分 {score}",
     "params": [
@@ -27464,6 +27604,13 @@
     ],
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "评分依据": {
+    "text": "评分依据",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx",
+      "src/workflow/VersionReview.tsx"
     ]
   },
   "评审依据": {
@@ -29495,6 +29642,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "这份记录没有单独判断是否满足原始需求。": {
+    "text": "这份记录没有单独判断是否满足原始需求。",
+    "files": [
+      "src/workflow/ModelReviewDetails.tsx"
+    ]
+  },
   "这是字体，请到「样式」里添加": {
     "text": "这是字体，请到「样式」里添加",
     "files": [
@@ -31421,7 +31574,8 @@
   "需要修改": {
     "text": "需要修改",
     "files": [
-      "src/uivector/UiFindings.tsx"
+      "src/uivector/UiFindings.tsx",
+      "src/workflow/ModelReviewDetails.tsx"
     ]
   },
   "需要准备": {
@@ -31907,6 +32061,7 @@
       "src/Master3DStudioPanel.tsx",
       "src/ModelStudio.tsx",
       "src/vfx/InspectionControls.tsx",
+      "src/workflow/VersionReview.tsx",
       "src/workflow/useWorkflowSurface.tsx"
     ]
   },
@@ -32261,6 +32416,7 @@
     "files": [
       "src/model/ModelInspector.tsx",
       "src/workflow/ModelQuality.tsx",
+      "src/workflow/VersionReview.tsx",
       "src/workflow/useWorkflowSurface.tsx"
     ]
   },

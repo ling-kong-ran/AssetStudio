@@ -857,12 +857,122 @@ test("高模定版条：选中部件并写意见后主按钮变成按批注返�
   await expect(box).toHaveValue("塔再高一点");
   await expect(line).toContainText("tower");
   // Answered from another place meanwhile is no failure: the run says how it goes on.
-  Object.assign(d, { refuses: "这个确认已经处理过了", code: "WORKFLOW_INTERRUPT_RESOLVED" });
-  Object.assign(d.run, { interrupts: [], pending: 0, status: "running" });
+  // Resolve on receipt. An earlier poll could otherwise legitimately remove the
+  // button before the click, skipping the conflict we mean to exercise.
+  await page.route("**/__studio/api/workflow/runs/r1/resume", route => {
+    Object.assign(d, { refuses: "这个确认已经处理过了", code: "WORKFLOW_INTERRUPT_RESOLVED" });
+    Object.assign(d.run, { interrupts: [], pending: 0, status: "running" });
+    return d.handle(route);
+  }, { times: 1 });
+  const sent = d.calls.filter(c => c.path.endsWith("/resume")).length;
   await send.click();
   await expect(bar2).toHaveCount(0);
+  expect(d.calls.filter(c => c.path.endsWith("/resume"))).toHaveLength(sent + 1);
   await expect(page.getByRole("alert").filter({ hasText: /处理过了|另一个版本/ })).toHaveCount(0);
   await expect(box).toHaveValue("塔再高一点");
+});
+
+function evidenceForReview() {
+  const axes = ["silhouette", "spatial", "geometry", "materials", "lighting"];
+  const note = { view: "viewerPbr", note: "两面亮暗变化清晰" };
+  const assessment = { ...Object.fromEntries(axes.map(k => [k, note])), brief: { ...note, status: "met" }, score: note };
+  return { assessment, grades: Object.fromEntries(axes.map(k => [k, 7])) };
+}
+
+test("版本面板从当前材质分支找到母版，不按名称或第一条记录启动对照", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  const read: string[] = [];
+  await open(page, d, async p => {
+    await p.route("**/__studio/api/assets", r => r.fulfill({ json: { assets: [
+      { id: "hp", name: "Tower", source: "pbr_variant", parentAssetId: "base", revisionId: "finish" },
+      { id: "other", name: "Tower", source: "agent", revisionId: "other-r" },
+      { id: "base", name: "Former title", source: "agent", revisionId: "base-r" },
+    ] } }));
+    await p.route("**/__studio/api/assets/base/history", r => r.fulfill({ json: { revisions: [
+      { id: "other-r", asset: "other", operation: { kind: "highpoly_master", masterOnly: true, runId: "unrelated" } },
+      { id: "base-r", asset: "base", operation: { kind: "highpoly_master", masterOnly: true, runId: "original" } },
+    ] } }));
+    await p.route("**/__studio/api/workflow/runs/original", r => {
+      read.push(r.request().method());
+      return r.fulfill({ json: { run: { ...d.run, id: "original", assetId: "base", digest: { masterReview: {} } } } });
+    });
+  });
+  const panel = page.getByRole("button", { name: /^版本(?: \d+)?$/ });
+  await expect(panel).toBeVisible();
+  if (await panel.getAttribute("aria-expanded") !== "true") await panel.click();
+  const start = page.getByRole("button", { name: "复核当前版本", exact: true });
+  await expect(start).toBeEnabled();
+  expect(read).toContain("GET");
+  expect(lastCall(d, "/runs")).toBeUndefined();
+  await start.click();
+  await expect.poll(() => lastCall(d, "/runs")?.body).toMatchObject({
+    workflow: "model_3d.standard", input: { reviewRunId: "original", sourceAssetId: "hp" },
+  });
+});
+
+test("母版复核分开显示需求和概念还原，并能打开评分原图", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.digest = { masterReview: { passed: false }, reviewDetails: {
+    ...evidenceForReview(), score: 4, threshold: 6, problems: { mat: 1, shape: 0, placement: 0 },
+    view: {}, views: { viewerPbr: "actual.png" },
+  } };
+  await open(page, d);
+  const review = page.locator(".wf-master-grade");
+  await expect(review).toContainText("原始需求 · 已满足 · 概念图还原 4/10");
+  await review.getByText(/原始需求 · 已满足 · 概念图还原/).click();
+  await review.getByText("评分依据", { exact: true }).click();
+  await expect(review.getByText("两面亮暗变化清晰", { exact: true })).toHaveCount(7);
+  await review.getByRole("button", { name: "工坊实渲" }).first().click();
+  await expect(page.getByRole("dialog", { name: "工坊实渲" }).locator("img")).toBeVisible();
+});
+
+test("材质版本对照分开显示两轮判断，在窄窗口能从长评语回看证据", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.assetId = null;
+  d.run.passed = null;
+  const master = { ...evidenceForReview(), score: 7 };
+  const current = { ...evidenceForReview(), score: 8 };
+  const vote = { view: "studioLight", note: "可观察到不同的粗糙度。".repeat(30), closer: "master" };
+  const views = { viewerPbr: { src: "pbr.png" }, studioLight: { src: "light.png" } };
+  d.run.digest = { visualReview: {
+    versions: { master: { assetId: "hp", sha256: "abc" }, current: { assetId: "alt", sha256: "def" } },
+    references: { photo: { src: "ref.png" } }, views: { master: views, current: views },
+    summary: { overall: "disagree", materials: "master" },
+    rounds: [
+      { master, current, order: ["master", "current"], overall: vote, materials: vote },
+      { master: { ...master, score: 6 }, current, order: ["current", "master"], overall: { ...vote, closer: "current" }, materials: vote },
+    ],
+  } };
+  await page.setViewportSize({ width: 470, height: 790 });
+  await open(page, d);
+  await page.getByRole("button", { name: "查看对照" }).click();
+  const dialog = page.getByRole("dialog", { name: "版本对照" });
+  await expect(dialog).toContainText("外观复核不改变整机验收结果");
+  await expect(dialog.getByText("整体 · 两次判断不一致", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("row", { name: "概念图还原 7/10 8/10" })).toBeVisible();
+  await dialog.getByRole("button", { name: "第 2 轮" }).click();
+  await expect(dialog.getByRole("row", { name: "概念图还原 6/10 8/10" })).toBeVisible();
+  await dialog.getByRole("button", { name: /整体 · 材质修改版更接近参考图/ }).click();
+  await expect(dialog.getByRole("button", { name: "影棚灯光", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.locator(".image-compare")).toBeInViewport();
+  await dialog.getByRole("button", { name: "同步缩放" }).click();
+  await expect(dialog.getByRole("button", { name: "左图" })).toHaveCount(0);
+  const move = dialog.getByRole("group", { name: "拖动移位，滚轮缩放" });
+  await dialog.getByRole("button", { name: "放大" }).click();
+  await move.press("ArrowRight");
+  const transforms = () => dialog.locator(".image-compare img").evaluateAll(imgs => imgs.map(img => (img as HTMLElement).style.transform));
+  const adjusted = await transforms();
+  expect(adjusted).toHaveLength(2);
+  expect(adjusted[0]).toBe(adjusted[1]);
+  expect(adjusted[0]).not.toContain("scale(1)");
+  await dialog.getByRole("button", { name: "滑动对比" }).click();
+  await dialog.getByRole("slider", { name: "滑动对比" }).press("ArrowLeft");
+  expect(await transforms()).toEqual(adjusted);
+  await dialog.getByRole("button", { name: "还原对齐" }).click();
+  expect((await transforms()).every(s => s.includes("scale(1)"))).toBe(true);
+  expect(await dialog.locator(".wf-ver-content").evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  expect(d.calls.filter(c => c.path === "/workflow/runs")).toHaveLength(0);
 });
 
 test("高模人工定版和整机复核分别显示，长评语可以展开查看", async ({ page }) => {
@@ -881,6 +991,7 @@ test("高模人工定版和整机复核分别显示，长评语可以展开查�
   const master = page.getByRole("group", { name: "高模母版 · 已人工定版" });
   await expect(master).toBeVisible();
   await master.locator("summary").click();
+  await expect(master).toContainText("这份记录没有单独判断是否满足原始需求。");
   await expect(master).toContainText("单件逐角复核通过 1 · 已核对视角 4 · 装配后综合通过 0/1");
   const check = page.getByRole("group", { name: "整机复核 · 未达标" });
   await expect(check).toBeVisible();

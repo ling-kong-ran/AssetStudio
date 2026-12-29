@@ -11,6 +11,7 @@ import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
 import { ModelReviewDetails } from "./ModelReviewDetails";
+import { VersionReview } from "./VersionReview";
 import { onWorkflowChartRequest } from "./open";
 import RecoverBar from "./RecoverBar";
 import { aboutOf, frameNotesOf, readFrameDraft, reviewOf, verdictsOf, writeFrameDraft, type About, type FrameNote, type Review } from "./review";
@@ -38,6 +39,7 @@ export interface SurfaceOptions {
   partLabel?: (id: string) => string;
   /** Library id in the editable viewport. A comparison or preset is not an editable review target. */
   viewedAsset?: string | null;
+  materialReview?: { workflow: string; title: string; input: { reviewRunId: string; sourceAssetId: string; cli?: string } };
   /** Load this asset in the viewer. */
   onAsset?: (assetId: string, run: WorkflowRunDetail) => void;
   /** The review the run waits for in the viewport, null when there is none (any more). Called on every change. */
@@ -308,19 +310,28 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
                && run.assetId && opts.viewedAsset !== undefined && opts.viewedAsset !== run.assetId) {
       // The library may be showing a derivative. Neither the score nor a confirmation transfers to that version.
       const masterId = run.assetId;
+      const compare = opts.materialReview;
       bar = <GateBar title={t("工作流") + " · " + t("高模母版")}>
+        {compare && compare.input.reviewRunId === run.id && compare.input.sourceAssetId === opts.viewedAsset &&
+          <button type="button" className="btn btn-primary" disabled={wf.busy}
+            title={t("同机位交换顺序复核两次，保留已确认版本。")}
+            onClick={() => void wf.start(compare.workflow, compare.input, compare.title)}>{t("复核当前版本")}</button>}
         <button type="button" className="btn btn-secondary" onClick={() => o.onAsset(masterId, run)}>
           {t("预览") + " · " + t("高模母版")}
         </button>
       </GateBar>;
     } else if (run.status === "completed") {
       const target = run.digest?.qualityTarget as Record<string, unknown> | undefined;
-      if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
+      if (run.domain === "model_3d" && run.digest?.visualReview) {
+        extra.push(<GateBar key="version-review" title={t("版本对照")}
+          sub={<VersionReview key={run.id} value={run.digest.visualReview} runId={run.id}
+            viewedAsset={opts.viewedAsset} preview={id => o.onAsset(id, run)} />} />);
+      } else if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
         extra.push(<ModelQuality key="quality" target={target} runId={run.id} />);
       } else if (run.domain === "model_3d" && run.digest?.masterReview && run.digest.reviewDetails) {
         const title = run.userApproved ? t("高模母版") + " · " + t("已人工定版") : t("高模母版");
         const master = run.digest.masterReview as { parts?: unknown };
-        extra.push(<GateBar key="master" title={title} sub={<ModelReviewDetails value={run.digest.reviewDetails} parts={master.parts} />} />);
+        extra.push(<GateBar key="master" title={title} sub={<ModelReviewDetails value={run.digest.reviewDetails} parts={master.parts} runId={run.id} />} />);
       }
       if (run.passed === false) {
         const reasons = Array.isArray(run.digest?.reasons) ? (run.digest!.reasons as unknown[]).filter((x): x is string => typeof x === "string") : [];

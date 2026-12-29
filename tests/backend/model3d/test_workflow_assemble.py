@@ -276,6 +276,33 @@ def test_the_reviewer_of_the_whole_sees_what_the_person_gave_besides(tmp_path, s
         assert_shown(call, given)
 
 
+def test_a_reviewer_repairing_only_the_material_evidence_keeps_the_brief_and_photographs(tmp_path, store, monkeypatch):
+    from core_daemon.workflow.model3d import assembly_review
+
+    brief = "Leave both sides unchanged. Do not add markings."
+    given = given_pictures(tmp_path)
+    axes = assembly_review.AXES
+    notes = {k: {"note": "visible contours", "view": "front"} for k in ("score", *axes)}
+    notes["brief"] = {"status": "met", "note": "sides match", "view": "front"}
+    notes["materials"] = {"view": "viewerPbr"}
+    notes["lighting"]["view"] = "viewerPbr"
+    first = {**GOOD, "assessment": notes, "grades": dict.fromkeys(axes, 7)}
+    repair = {"assessment": {"materials": {"note": "plain surface"}}}
+    fake = install_cli(monkeypatch, [write_result(first), write_result(repair)])
+    with run_context(store) as ctx:
+        state = review_state(ctx.new_dir(), prompt=brief, pictures=given, modulePlan={"reviewMode": assembly_review.MODE})
+        state["order"] = list(state["components"])
+        state["renders"]["viewerPbr"] = state["renders"]["front"]
+        out = assemble.highpoly(state)
+    assert len(fake.calls) == 2
+    for call in fake.calls:
+        assert brief in call["instruction"] and "viewerPbr.png" in call["files"]
+        assert_shown(call, given)
+    assert "partial correction" in fake.calls[1]["instruction"]
+    assert out["verdict"]["score"] == GOOD["score"] and out["verdict"]["grades"] == first["grades"]
+    assert out["verdict"]["assessment"]["materials"] == {"view": "viewerPbr", "note": "plain surface"}
+
+
 def test_assembly_review_explains_only_bound_reference_conflicts_without_assuming_a_mesh_fault(tmp_path, store, monkeypatch):
     sheet = measured_drawings(tmp_path, "wall", apertured_mesh(tmp_path), other_mesh=apertured_mesh(tmp_path, False))
     fake = install_cli(monkeypatch, [write_result(GOOD)])

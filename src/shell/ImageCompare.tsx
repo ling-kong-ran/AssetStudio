@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { ChevronsLeftRight, Move, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { useT } from "../i18n";
 import { useDaemonImageState } from "../workflow/ui";
 import "./imageCompare.css";
 
-type Pair = { left: string; right: string | ReactElement; a: string; b: string; alignable?: boolean };
+type Pair = { left: string; right: string | ReactElement; a: string; b: string; alignable?: boolean | "linked" };
 type Side = "left" | "right";
 type View = { x: number; y: number; scale: number };
 
@@ -25,7 +25,9 @@ function zoom(view: View, ratio: number, x = 0, y = 0): View {
 
 /** Alignment is local to one pair of pictures. Calibrated comparisons can keep the original registration. */
 export default function ImageCompare(props: Pair) {
-  return <Comparison key={props.alignable ? JSON.stringify([props.left, typeof props.right === "string" ? props.right : props.right.key]) : undefined} {...props} />;
+  const key = props.alignable && JSON.stringify([props.alignable, props.left,
+    typeof props.right === "string" ? props.right : props.right.key]);
+  return <Comparison key={key || undefined} {...props} />;
 }
 
 function Comparison({ left, right, a, b, alignable }: Pair) {
@@ -40,7 +42,11 @@ function Comparison({ left, right, a, b, alignable }: Pair) {
   const [aligning, setAligning] = useState(false);
   const surface = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; view: View } | null>(null);
-  const adjust = (change: (v: View) => View) => setViews(pair => ({ ...pair, [side]: change(pair[side]) }));
+  const linked = alignable === "linked";
+  const adjust = useCallback((change: (v: View) => View) => setViews(pair => {
+    const next = change(pair[side]);
+    return linked ? { left: next, right: next } : { ...pair, [side]: next };
+  }), [linked, side]);
 
   useEffect(() => {
     const box = surface.current;
@@ -53,11 +59,11 @@ function Comparison({ left, right, a, b, alignable }: Pair) {
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? r.height : 1;
       const ratio = zoomStep ** (-event.deltaY * unit / 100);
       const x = (event.clientX - r.left) / r.width - .5, y = (event.clientY - r.top) / r.height - .5;
-      setViews(pair => ({ ...pair, [side]: zoom(pair[side], ratio, x, y) }));
+      adjust(v => zoom(v, ratio, x, y));
     };
     box.addEventListener("wheel", wheel, { passive: false });
     return () => { box.removeEventListener("wheel", wheel); drag.current = null; };
-  }, [aligning, side]);
+  }, [aligning, adjust]);
 
   if (first.failed || second.failed || (broken && (first.url === broken || second.url === broken))) {
     return <p role="alert">{t("图像读取失败")}</p>;
@@ -72,7 +78,7 @@ function Comparison({ left, right, a, b, alignable }: Pair) {
     {typeof right === "string"
       ? <img src={second.url!} alt={b} style={{ transform: transform(views.right) }} onError={e => setBroken(e.currentTarget.src)} />
       : <div className="image-compare-live" style={{ transform: transform(views.right) }}>{right}</div>}
-    {alignable ? <div className="image-compare-plane" style={aligning ? { opacity: .5 } : wipe}>{reference}</div> : reference}
+    {alignable ? <div className="image-compare-plane" style={aligning && !linked ? { opacity: .5 } : wipe}>{reference}</div> : reference}
     <span>{a}</span><span>{b}</span>
     {aligning ? <div className="image-compare-drag" role="group" tabIndex={0} ref={surface}
       aria-label={t("拖动移位，滚轮缩放")} title={t("拖动移位，滚轮缩放")}
@@ -114,13 +120,13 @@ function Comparison({ left, right, a, b, alignable }: Pair) {
       <button type="button" className="btn btn-secondary has-icon" aria-pressed={aligning}
         onClick={() => setAligning(!aligning)} title={t("仅调整对照视图，不修改原图")}>
         {aligning ? <ChevronsLeftRight className="i" /> : <Move className="i" />}
-        {aligning ? t("滑动对比") : t("对齐画面")}
+        {aligning ? t("滑动对比") : linked ? t("同步缩放") : t("对齐画面")}
       </button>
       {aligning && <>
-        <div className="image-compare-switch">
+        {!linked && <div className="image-compare-switch">
           <button type="button" className="btn btn-quiet" title={a} aria-pressed={side === "left"} onClick={() => setSide("left")}>{t("左图")}</button>
           <button type="button" className="btn btn-quiet" title={b} aria-pressed={side === "right"} onClick={() => setSide("right")}>{t("右图")}</button>
-        </div>
+        </div>}
         <div className="image-compare-zoom">
           <button type="button" className="ibtn" aria-label={t("缩小")} title={t("缩小")} onClick={() => adjust(v => zoom(v, 1 / zoomStep))}><ZoomOut className="i" /></button>
           <span>{Number((views[side].scale * 100).toFixed(1))}%</span>

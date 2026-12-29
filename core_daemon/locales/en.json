@@ -1,4 +1,8 @@
 {
+  "参考图光照估计失败，本次使用标准影棚灯光。{reason}": "Could not estimate lighting from the reference. Standard studio lighting was used. {reason}",
+  "同机位渲染": "Render from the same camera",
+  "版本对照": "Version comparison",
+  "缺少可对齐的概念图机位，请先复核母版": "Review the master first. The concept camera is missing or cannot be aligned.",
   "网格修复后逐角复核未通过": "View checks failed after mesh repair",
   "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": "You requested a mesh repair only. Continuing will change the shape or materials as described below and run the checks again.",
   "（已人工定版）": " (Confirmed by user)",

@@ -7,7 +7,35 @@ import { fitLight, modelLoader, modelRenderer, prepareSurface, releaseModel,
   studioEnvironment, studioLights, validateSelfContained } from "./lighting";
 
 type Triplet = [number, number, number];
-type View = { center: Triplet; eye: Triplet; up: Triplet; span: number; depth: number; orbit?: boolean };
+type View = { center: Triplet; eye: Triplet; up: Triplet; orbit?: boolean } & (
+  { perspective: { distance: number; focal: number; shiftX: number; shiftY: number } } |
+  { span: number; depth: number }
+);
+
+/** Same square sensor and off-axis projection as the fitted Blender concept camera. */
+function inspectionCamera(view: View, bounds: THREE.Box3) {
+  const center = new THREE.Vector3(...view.center);
+  const eye = new THREE.Vector3(...view.eye);
+  let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  if ("perspective" in view) {
+    const { distance, focal, shiftX, shiftY } = view.perspective;
+    if (![distance, focal, shiftX, shiftY].every(Number.isFinite) || !(distance > 0 && focal > 0))
+      throw Error("Invalid fitted camera");
+    const radius = bounds.getBoundingSphere(new THREE.Sphere()).radius + bounds.getCenter(new THREE.Vector3()).distanceTo(center);
+    const far = distance + 2 * radius;
+    const near = Math.max(far / 1e6, distance - 2 * radius);
+    camera = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(.5 / focal)), 1, near, far);
+    camera.setViewOffset(1, 1, shiftX, -shiftY, 1, 1);
+    camera.position.copy(center).addScaledVector(eye, distance);
+  } else {
+    const half = view.span / 2, reach = Math.max(view.span, view.depth);
+    camera = new THREE.OrthographicCamera(-half, half, half, -half, .1 * reach, 4 * reach);
+    camera.position.copy(center).addScaledVector(eye, 2 * reach);
+  }
+  camera.up.fromArray(view.up);
+  camera.lookAt(center);
+  return camera;
+}
 
 /** A marked edit reviews one mesh in its local frame. Its nodes can include other meshes or repeated instances. */
 async function prototype(asset: GLTF, mesh: number) {
@@ -90,7 +118,7 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   grid.needsUpdate = true;
   const coverage = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, side: THREE.DoubleSide });
   const black = new THREE.Color(0);
-  const png = (camera: THREE.OrthographicCamera) => {
+  const png = (camera: THREE.Camera) => {
     renderer.render(scene, camera);
     const gl = renderer.getContext();
     if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("WebGL failed to render the model");
@@ -98,12 +126,9 @@ export async function open({ size, mesh, sha256, locator }: Input) {
   };
   return {
     materials,
-    async draw({ center, eye, up, span, depth, orbit }: View) {
-      const half = span / 2, reach = Math.max(span, depth);
-      const camera = new THREE.OrthographicCamera(-half, half, half, -half, .1 * reach, 4 * reach);
-      camera.position.fromArray(center).addScaledVector(new THREE.Vector3(...eye), 2 * reach);
-      camera.up.fromArray(up);
-      camera.lookAt(...center);
+    async draw(view: View) {
+      const { orbit } = view;
+      const camera = inspectionCamera(view, bounds);
       const color = png(camera);
       scene.background = grid;
       const transmission = through && !orbit ? png(camera) : null;

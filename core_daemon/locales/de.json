@@ -1,4 +1,8 @@
 {
+  "参考图光照估计失败，本次使用标准影棚灯光。{reason}": "Das Licht der Vorlage konnte nicht ermittelt werden. Die Standardbeleuchtung des Studios wurde verwendet. {reason}",
+  "同机位渲染": "Aus gleicher Kameraposition rendern",
+  "版本对照": "Versionsvergleich",
+  "缺少可对齐的概念图机位，请先复核母版": "Die passende Kamera zum Konzeptbild fehlt. Prüfe zuerst die Masterversion.",
   "网格修复后逐角复核未通过": "Ansichtsprüfung nach Netzreparatur fehlgeschlagen",
   "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": "Nur die Netzreparatur war angefordert. Beim Fortfahren werden Form oder Materialien wie unten beschrieben geändert und erneut geprüft.",
   "（已人工定版）": " (Vom Benutzer bestätigt)",

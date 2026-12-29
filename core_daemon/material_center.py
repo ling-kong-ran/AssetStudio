@@ -170,6 +170,17 @@ def _chain(store, head, revisions):
     return row, list(reversed(edits))
 
 
+def edited_from(store, asset_id, original):
+    """Only allow an uninterrupted sequence of recorded material edits from the requested revision."""
+    head, revisions = _current(store, asset_id)
+    _, edits = _chain(store, head, revisions)
+    if asset_id != original:
+        for i, edit in enumerate(edits):
+            if edit["surface"]["assetId"] == original:
+                return edits[i:]
+    raise _stale()
+
+
 def inventory(store, asset_id):
     result = material_binding.inventory(model(store, asset_id))
     head, revisions = _current(store, asset_id)

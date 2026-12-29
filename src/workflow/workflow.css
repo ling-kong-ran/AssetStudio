@@ -620,6 +620,38 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-master-grade { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .wf-master-grade strong { color: var(--danger); }
 .wf-master-grade p { margin: 6px 0; line-height: 1.5; }
+.wf-assessment { display: grid; gap: 10px; padding: 10px 0; color: var(--text-2); }
+.wf-assessment b { color: var(--text-1); font-weight: var(--fw-medium); }
+.wf-assessment p, .wf-ver-report p { white-space: pre-wrap; margin: 4px 0 10px; line-height: 1.55; }
+.wf-ver-summary, .wf-ver-choices, .wf-ver-digests { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.wf-ver-content {
+  max-height: 82dvh; overflow: auto; display: grid; align-items: start; gap: 18px; padding: 4px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); font-size: var(--fs-sm); line-height: 1.5;
+  color: var(--text-2); overflow-wrap: anywhere; overscroll-behavior: contain;
+}
+.wf-ver-content > section { min-width: 0; }
+.wf-ver-content.single { grid-template-columns: minmax(0, 1fr); }
+.wf-ver-content .image-compare img { height: 100%; border-radius: 0; }
+.wf-ver-content .image-compare { --compare-height: 58dvh; }
+.wf-ver-choices { margin-bottom: 10px; gap: 5px; }
+.wf-ver-choices button { line-height: 1.6; padding: 4px 8px; background: var(--bg-raised); border-radius: var(--r-control); }
+.wf-ver-choices button[aria-pressed=true] { color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent) inset; }
+.wf-ver-choices button:hover { background: var(--bg-hover); }
+.wf-ver-digests { font-variant-numeric: tabular-nums; margin: 10px 0 0; }
+.wf-ver-report { max-height: 78dvh; overflow: auto; padding-right: 8px; }
+.wf-ver-report > b { display: block; font-size: 15px; color: var(--text-1); }
+.wf-ver-report table { border-collapse: collapse; margin: 10px 0; width: 100%; font-variant-numeric: tabular-nums; }
+.wf-ver-report :is(td, th) { text-align: end; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.wf-ver-report th { font-weight: var(--fw-medium); color: var(--text-1); }
+.wf-ver-report th:first-child { text-align: start; }
+.wf-ver-link, .wf-ver-report summary { cursor: pointer; color: var(--accent-ink); line-height: 1.6; text-align: start; }
+.wf-ver-link:hover { text-decoration: underline; }
+.wf-ver-report details { padding: 6px 0; border-top: 1px solid var(--line); }
+@media (max-width: 780px) {
+  .wf-ver-content { grid-template-columns: minmax(0, 1fr); }
+  .wf-ver-report { overflow: visible; max-height: none; }
+  .wf-ver-content .image-compare { --compare-height: 42dvh; }
+}
 .wf-master-grade .wf-quality-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); }
 
 /* ---------- the start form of a paid workflow, in the plate of the workshop's box ---------- */

@@ -84,6 +84,7 @@ export interface VersionsState {
   compareParent: boolean;
   showingParent: boolean;
   onCompare: () => void;
+  review?: { busy: boolean; start: () => void };
 }
 
 /**
@@ -619,6 +620,9 @@ export default function ModelInspector({
                 </button>
               )}
             >
+              {versions.review && <button type="button" className="btn btn-secondary"
+                title={t("同机位交换顺序复核两次，保留已确认版本。")}
+                disabled={versions.review.busy} onClick={versions.review.start}>{t("复核当前版本")}</button>}
               {versions.revisions.map((rev, i) => {
                 const opObj = typeof rev.operation === "object" && rev.operation ? rev.operation : null;
                 const desc = opObj ? String(opObj.kind || opObj.type || "import") : String(rev.operation);

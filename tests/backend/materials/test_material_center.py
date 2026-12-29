@@ -136,6 +136,11 @@ def test_project_and_authorization_cover_previews_sources_and_saves(tmp_path, mo
     saved = center.commit(store, preview["id"], "second")["asset"]
     original = center.inventory(store, surface["assetId"])
     changed = center.inventory(store, saved["id"])
+    edits = center.edited_from(store, saved["id"], surface["assetId"])
+    assert [item["id"] for item in edits] == [preview["id"]]
+    for other_id in (saved["id"], "unrelated"):
+        with pytest.raises(Problem):
+            center.edited_from(store, saved["id"], other_id)
     assert original["sha256"] == surface["sha256"] != changed["sha256"]
     assert [v["factors"]["roughnessFactor"] for v in changed["surfaces"]] == [1., .36]
     assert "snapshotEditId" not in changed

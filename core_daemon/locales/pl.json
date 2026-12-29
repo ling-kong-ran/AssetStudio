@@ -1,4 +1,8 @@
 {
+  "参考图光照估计失败，本次使用标准影棚灯光。{reason}": "Nie udało się oszacować oświetlenia na obrazie odniesienia. Użyto standardowego oświetlenia studyjnego. {reason}",
+  "同机位渲染": "Renderuj z tej samej kamery",
+  "版本对照": "Porównanie wersji",
+  "缺少可对齐的概念图机位，请先复核母版": "Brak kamery dopasowanej do grafiki koncepcyjnej. Najpierw sprawdź wersję główną.",
   "网格修复后逐角复核未通过": "Kontrola widoków po naprawie siatki nie powiodła się",
   "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": "Zlecono tylko naprawę siatki. Kontynuacja zmieni kształt lub materiały zgodnie z uwagami poniżej i powtórzy kontrolę.",
   "（已人工定版）": " (Potwierdzono ręcznie)",

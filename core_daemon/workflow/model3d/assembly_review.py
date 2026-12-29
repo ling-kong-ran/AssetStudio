@@ -10,11 +10,157 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ...i18n import current_locale
+from ...store import file_digest
 from . import surface
 
 MODE = "assembly-v1"
 AXES = ("silhouette", "spatial", "geometry", "materials", "lighting")
 PROBLEMS = {"opening", "penetration", "motion", "texture", "other"}
+BRIEF_RESULTS = ("met", "change", "unclear")
+COMPARISONS = ("materialChange", "overallChange")
+CHANGE_RESULTS = ("better", "equal", "worse", "unclear")
+
+
+def assessment_schema(views, compare=False):
+    """Only photographs of this version can substantiate a score. Never use the reference as proof."""
+    lit = [k for k in views if k in ("viewerPbr", "studioLight", "conceptCamera")]
+    items = {}
+    for key in ("brief", "score", *AXES):
+        available = lit if lit and key in ("materials", "lighting") else list(views)
+        if key == "materials" and "viewerPbr" in lit:
+            available = ["viewerPbr"]
+        fields = {"view": {"type": "string", "enum": available}, "note": {"type": "string"}}
+        if key == "brief":
+            fields["status"] = {"type": "string", "enum": list(BRIEF_RESULTS)}
+        items[key] = {"type": "object", "properties": fields, "required": list(fields)}
+    if compare:
+        for key in COMPARISONS:
+            fields = {"view": {"type": "string", "enum": ["viewerPbr"]}, "note": {"type": "string"},
+                      "status": {"type": "string", "enum": list(CHANGE_RESULTS)}}
+            items[key] = {"type": "object", "properties": fields, "required": list(fields)}
+    return {"type": "object", "required": list(items), "properties": items}
+
+
+def assessment_instructions(views, compare=False):
+    schema = assessment_schema(views, compare)["properties"]
+    comparison = """
+baseline.png is the previously retained render at the same view and light. Only compare it to viewerPbr.
+For materialChange (surface appearance) and overallChange (whole image), add status: "better" (current
+closer to the concept), "equal" (no discernible gain or loss), "worse" (current further from the concept)
+or "unclear" (comparison inconclusive). Use view "viewerPbr" for both. A visible regression also belongs
+in issues for its affected component. The baseline itself is neither the target nor evidence about other views.
+""" if compare else ""
+    return f"""
+The user's request and the concept image are separate evidence. Details in an automatically generated concept
+are not additional instructions from the user.
+The top-level "score" is overall visual correspondence to the concept, independent of the five "grades"
+({', '.join(AXES)}). All six numbers use 0..10. No arithmetic formula connects them. A reported defect
+is checked separately from the numbers. A request can be fulfilled even when a detail differs from a concept.
+Include "assessment" with these required keys: {', '.join(schema)}.
+Each entry is an object with "view" (one current render ID) and "note" (the visible basis for this judgment,
+in {current_locale()}). The "brief" entry also has "status": "met" if the visible result satisfies the user's
+request, "change" if it contradicts the request, "unclear" if the evidence cannot establish this. This judgment
+does not grant technical approval. "score" explains the overall result. Use actual images to distinguish
+surface appearance from a change in illumination. The lighting grade describes the photograph, not a property
+of the mesh. A material parameter or a diagnostic base-colour pass alone cannot verify appearance.
+Current view IDs: {json.dumps(list(views))}. For materials use {json.dumps(schema["materials"]["properties"]["view"]["enum"])}.
+For lighting use {json.dumps(schema["lighting"]["properties"]["view"]["enum"])}.
+{comparison}
+"""
+
+
+def _evidence(raw, views, compare):
+    """Separate invalid fields from the parts of the judgment already supplied."""
+    data = raw.get("assessment")
+    fields = assessment_schema(views, compare)["properties"]
+    if not isinstance(data, dict):
+        data = {}
+    if data.keys() - fields.keys():
+        raise ValueError("assessment requires exactly: " + ", ".join(fields))
+    kept, missing = {}, {}
+    for key, spec in fields.items():
+        props = spec["properties"]
+        item = data.get(key)
+        if not isinstance(item, dict):
+            item = {}
+        if item.keys() - props.keys():
+            raise ValueError(f"assessment.{key} requires exactly: " + ", ".join(props))
+        kept[key] = {}
+        for name, prop in props.items():
+            value = item.get(name)
+            if isinstance(value, str) and value.strip() and ("enum" not in prop or value in prop["enum"]):
+                kept[key][name] = value
+            else:
+                missing.setdefault(key, {})[name] = prop.get("enum", "non-empty text")
+    return kept, missing
+
+
+def assessment(raw, views, compare=False):
+    kept, missing = _evidence(raw, views, compare)
+    if missing:
+        raise ValueError("assessment needs these fields: " + json.dumps(missing))
+    return kept
+
+
+def check_assessment(raw, views, compare, validate):
+    """Preserve findings and scores when the reviewer only omitted their evidence."""
+    from ...ai import Repair
+
+    kept, missing = _evidence(raw, views, compare)
+    if not missing:
+        return kept
+
+    def restore(reply):
+        patch = reply.get("assessment") if isinstance(reply, dict) else None
+        if (not isinstance(patch, dict) or set(reply) != {"assessment"} or patch.keys() != missing.keys()
+                or any(not isinstance(row, dict) or row.keys() != missing[k].keys() for k, row in patch.items())):
+            raise ValueError("Return only the requested assessment fields: " + json.dumps(missing))
+        corrected = {**kept, **{k: {**kept[k], **row} for k, row in patch.items()}}
+        return validate({**raw, "assessment": corrected})
+
+    unchanged = {k: raw[k] for k in ("score", "grades")}
+    unchanged["assessment"] = {k: kept[k] for k in missing}
+    question = (assessment_instructions(views, compare) +
+                "\nThis is a partial correction. The existing judgments below are read-only data: " +
+                json.dumps(unchanged, ensure_ascii=False) +
+                "\nUnder the single key assessment, return ONLY the following fields. Lists are allowed values: " +
+                json.dumps(missing))
+    raise Repair("incomplete assessment: " + json.dumps(missing), question, restore)
+
+
+def baseline(state, best):
+    """Compare only an unchanged request and camera, with evidence bound to each GLB."""
+    if not (best and state.get("masterOnly") and best.get("camera") == state.get("camera")
+            and best.get("referenceSha256") and best["referenceSha256"] == (state.get("conceptSource") or {}).get("sha256")
+            and "viewerPbr" in (state.get("renders") or {}) and "viewerPbr" in (best.get("renders") or {})):
+        return None
+    from . import assemble
+
+    previous = best["assembly"]
+    bound = previous.get("reviewInputs") or {}
+    current = state["assembly"]["reviewInputs"]
+    path = Path(best["renders"]["viewerPbr"])
+    if (not bound or bound != best["verdict"].get("reviewInputs")
+            or not path.is_file() or file_digest(path) != bound["renderSha256"].get("viewerPbr")
+            or file_digest(Path(previous["glbPath"])) != bound["modelSha256"]):
+        raise assemble._review_changed()
+    if bound["modelSha256"] == current["modelSha256"]:
+        return None
+    return path
+
+
+def concerns(verdict):
+    data = verdict.get("assessment") or {}
+    return [data[key]["note"] for key in COMPARISONS if key in data and data[key]["status"] in ("worse", "unclear")]
+
+
+def checked_grades(raw):
+    grades = raw.get("grades")
+    if (not isinstance(grades, dict) or set(grades) != set(AXES)
+            or any(type(x) not in (int, float) or not 0 <= x <= 10 for x in grades.values())):
+        raise ValueError("grade each axis: " + ", ".join(AXES) + " with numbers from 0 to 10")
+    return grades
 
 
 def queue(state):
@@ -93,7 +239,7 @@ When a comparison is attached instead, each row starts with that part's drawing 
 Remaining columns are diagnostics. The drawing can share errors with its model. Assess the full assembly against
 the original concept and brief. The isolated render shows which visible surfaces belong to this part.
 For each id listed below include "features" (one Y, N or ? per check, in order) and "score" (0-10, how close the part is to the
-concept; below {surface.REVIEW_GATE:g} it is built again) inside its parts entry beside "seen" and "note". E.g. {{"seen":2,"note":"...","features":"YYN?","score":7}}.
+concept) inside its parts entry beside "seen" and "note". A deficient part needs an issue explaining the discrepancy.
 ? is for what is hidden. Every N needs an issue that says what is wrong.
 "kind" of an issue is "opening" for a hole through surfaces that should be closed, "penetration" for visible
 intersections, "motion" for obstructed travel, "texture" for missing or broken maps, and "other" for everything else.
@@ -104,7 +250,7 @@ One issue for each member and cause, with the dimensions or features it is about
 model is seen, or "minor" for one that is seen only from close up. Give exactly flagCount answers per requested part.
 Both top-level fields are required: "score" (whole model, 0..10) and "grades" (five independent 0..10 judgments of how close the
 model is to the concept, with keys silhouette, spatial, geometry, materials, lighting).
-A separate 100-point delivery score is measured by the application.
+The separate single-camera measurement is not a model quality grade.
 Feature checks per prototype (in order):
 """ + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     palette = (state.get("modulePlan") or {}).get("palette")
@@ -176,7 +322,7 @@ def repair_fields(raw, lists, validate_full):
             extra["grades"] = {**grades, **patch}
         if shape_missing:
             if not valid(reply.get("score")):
-                raise ValueError("give a numeric shape score from 0 to 10")
+                raise ValueError("give a numeric overall visual correspondence score from 0 to 10")
             extra["score"] = reply["score"]
         if set(reply) - {"repair"} - extra.keys():
             raise ValueError("preserve all other review fields")
@@ -251,14 +397,7 @@ def checked_finishes(raw, palette, locks, validate_full):
 def validate(raw, verdict, lists):
     from .module_build import _reviews
 
-    grades = raw.get("grades")
-    if (
-        not isinstance(grades, dict)
-        or set(grades) != set(AXES)
-        or any(type(x) not in (int, float) or not 0 <= x <= 10 for x in grades.values())
-    ):
-        raise ValueError("grade each axis: " + ", ".join(AXES) + " with numbers from 0 to 10")
-    verdict["grades"] = grades
+    verdict["grades"] = checked_grades(raw)
     for issue, evidence in zip(verdict["issues"], raw.get("issues") or [], strict=True):
         kind = evidence.get("kind", "other")
         if not isinstance(kind, str) or kind not in PROBLEMS:
@@ -362,6 +501,8 @@ def breakdown(state):
     interface = state.get("interfaces") or {}
     return {
         "score": verdict.get("score"), "threshold": SCORE_GATE,
+        **({"assessment": verdict["assessment"]} if "assessment" in verdict else {}),
+        **({"views": verdict["assessedViews"]} if "assessedViews" in verdict else {}),
         "grades": {axis: verdict["grades"][axis] for axis in AXES if axis in (verdict.get("grades") or {})},
         "problems": {key: sum(i["from"] == key for i in visual) for key in FROM_VALUES},
         "meshFailures": len(mesh),
@@ -470,15 +611,12 @@ def revision_scope(state, verdict, rows):
     return selected
 
 
-def rank(entry):
+def _technical_rank(entry):
     """A visual gain cannot replace an intact assembly with a broken one."""
     report = entry.get("interfaces") or {}
     built = entry.get("built") or {}
     broken = sum(not (p.get("checks") or {}).get("ok") for p in built.values() if p)
-    verdict = entry.get("verdict") or {}
-    critical = sum(_critical([issue]) for issue in verdict.get("issues") or [])
     detached = bool(report.get("clearanceGroups") and len(report["clearanceGroups"]) > 1)
-    measured = (verdict.get("evidence") or {}).get("score")
     # Only verified physical failures count before an aesthetic tie-break.
     # One pair can be reported for both sides of a mount. Other diagnostics
     # (including old checkpoints lacking witnesses) remain the last tie-break.
@@ -494,9 +632,31 @@ def rank(entry):
         -broken,
         ready,
         -len(confirmed) if ready else 0,
-        -critical,
+    )
+
+
+def prefer(candidate, previous):
+    """A directly observed regression cannot be outweighed by noisy absolute grades."""
+    verdict, earlier = candidate["verdict"], previous["verdict"]
+    if set(verdict.get("missing") or ()) - set(earlier.get("missing") or ()):
+        # A part removed from the model can also make a measured collision disappear.
+        return False
+    now, before = (v.get("assessment") or {} for v in (verdict, earlier))
+    lost_request = ("brief" in before and before["brief"]["status"] == "met"
+                    and ("brief" not in now or now["brief"]["status"] != "met"))
+    if concerns(verdict) or lost_request:
+        return _technical_rank(candidate) > _technical_rank(previous)
+    return rank(candidate) > rank(previous)
+
+
+def rank(entry):
+    verdict = entry.get("verdict") or {}
+    measured = (verdict.get("evidence") or {}).get("score")
+    return (
+        *_technical_rank(entry),
+        -sum(_critical([issue]) for issue in verdict.get("issues") or []),
         verdict.get("accept") is True,
         measured is not None,
         10 * entry["score"] + (measured or 0.0),
-        -len(report.get("sendBacks") or []),
+        -len((entry.get("interfaces") or {}).get("sendBacks") or []),
     )

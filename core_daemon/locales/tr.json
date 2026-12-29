@@ -1,4 +1,8 @@
 {
+  "参考图光照估计失败，本次使用标准影棚灯光。{reason}": "Referanstaki aydınlatma tahmin edilemedi. Standart stüdyo ışıkları kullanıldı. {reason}",
+  "同机位渲染": "Aynı kamerayla işle",
+  "版本对照": "Sürüm karşılaştırması",
+  "缺少可对齐的概念图机位，请先复核母版": "Konsept görseliyle hizalı kamera eksik. Önce ana sürümü inceleyin.",
   "网格修复后逐角复核未通过": "Ağ onarımından sonra açı denetimi başarısız oldu",
   "本次只要求修复网格。继续将按下列意见修改造型或材质并复查。": "Yalnızca ağ onarımı istediniz. Devam ederseniz şekil veya malzemeler aşağıdaki notlara göre değiştirilecek ve yeniden denetlenecektir.",
   "（已人工定版）": " (Kullanıcı onayladı)",

@@ -36,7 +36,7 @@ def test_long_dependency_chain_does_not_use_the_call_stack():
     assert dependencies.affected(plan, ["0"]) == set(plan)
 
 
-def test_only_previous_saved_input_is_migrated_before_fresh_overrides(rt, monkeypatch):
+def test_only_previous_saved_input_is_migrated_before_fresh_overrides(rt):
     original = registry.get("demo.standard")
     old = rt.start(original.id, {"retired": True, "keep": "saved"})["run_id"]
     finish(rt, old)
@@ -47,7 +47,9 @@ def test_only_previous_saved_input_is_migrated_before_fresh_overrides(rt, monkey
         del data["retired"]
         return data
 
-    monkeypatch.setitem(registry._definitions, original.id, replace(original, version=original.version + 1, migrate_input=migrate))
+    # rt owns this registration and removes it on teardown. A longer-lived monkeypatch
+    # would reinstall the original demo after rt removed it, leaking into later tests.
+    registry.register(replace(original, version=original.version + 1, migrate_input=migrate))
     new = rt.start_again(old, input={"keep": "fresh", "retired": "fresh"})["run_id"]
     finish(rt, new)
     again = rt.start_again(new)["run_id"]
