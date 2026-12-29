@@ -3381,5 +3381,6 @@
   "贴图边长应为正整数，最多 {limit} 像素": "Doku kenar uzunluğu en fazla {limit} piksel olan pozitif bir tam sayı olmalıdır.",
   "这个图元没有材质索引，不能按共享材质修改": "Bu temel geometrinin materyal dizini yok. Ortak materyal olarak düzenlenemez.",
   "选中表面的 UV 存在重叠或零面积，请展开独立 UV 或使用平铺烘焙。": "Seçili yüzeyde çakışan veya alanı sıfır olan UV’ler var. Benzersiz bir UV açılımı oluşturun ya da döşeme fırınlamasını kullanın.",
-  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": "Gölgeleme haritası, glTF dışa aktarımı için Occlusion kanalına bağlandı. Blender’ın Principled BSDF düğümünde ayrı bir gölgeleme girişi yoktur."
+  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": "Gölgeleme haritası, glTF dışa aktarımı için Occlusion kanalına bağlandı. Blender’ın Principled BSDF düğümünde ayrı bir gölgeleme girişi yoktur.",
+  "部件 {id} 的多视角实渲、参考和复核要求均未改变，沿用逐角意见。整机仍需复核。": "{id} parçasının işlenmiş görünümleri, referansları ve inceleme ölçütleri değişmedi. Her görünümün bulguları yeniden kullanılıyor. Modelin tamamı yine de incelenmeli."
 }

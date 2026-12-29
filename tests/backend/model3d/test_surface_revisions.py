@@ -43,6 +43,16 @@ def test_uv_migration_excludes_atlases_and_requires_actual_rounding_evidence(tmp
               "failedMetrics": [["uv", "no_overlap"]]}
     part["checks"] = checks
     assert mesh_repair._upgrade(recipe, checks) == 19
+    state = {"order": ["p"], "modulePlan": {"palette": recipe["palette"]}, "assetType": "rigid_assembly",
+             "inputKind": "text", "built": {"p": part}}
+    decision = {"action": "revise", "formValues": {"repairMesh": {"p": part["sha256"]}}}
+    assert not mesh_repair.request(state, decision, [])["meshComparisons"]
+    part["viewReview"] = {"passed": True, "inspectionInput": "key"}
+    assert mesh_repair.request(state, decision, [])["meshComparisons"]["p"]["sha256"] == part["sha256"]
+    for changed in ({"missing": ["p"]}, {"issues": [{"componentId": "p", "what": "unresolved"}]}):
+        assert not mesh_repair.request({**state, "verdict": changed}, decision, [])["meshComparisons"]
+    part["viewReview"]["featureProof"] = {"shots": {"feature": {}}}
+    assert not mesh_repair.request(state, decision, [])["meshComparisons"]
     for invalid in ({"verifiedTiledSets": 1}, {"mappedFaces": 11}, {"bakeAtlases": [0]}, {"textureSetCount": 0}):
         assert not mesh_repair._upgrade(recipe, {**checks, "metrics": {"uv": {**metrics, **invalid}}})
     assert not mesh_repair._upgrade(recipe, {**checks, "failedMetrics": [["uv", "no_overlap"], ["uv", "distortion"]]})
@@ -250,6 +260,10 @@ def test_mesh_repair_uses_exact_prior_bytes_and_is_never_a_geometry_redesign(tmp
     decision = {"action": "revise", "formValues": {"repairMesh": scope}}
     request = mesh_repair.request(state, decision, [])
     assert request["rebuild"] == ["p"] and "passed" not in request
+    issues = [{"componentId": "p", "what": "missing bevel"}, {"componentId": "ok", "what": "different part"},
+              {"componentId": "p", "source": "moduleCheck", "what": "technical issue"}]
+    update = mesh_repair.request({**state, "verdict": {"issues": issues}}, decision, [])
+    assert update["assemblyFindings"] == {"p": ["missing bevel"]} and not update["meshComparisons"]
     for change in ({"note": "Move a part"}, {"selectedParts": ["ok"]}, {"formValues": {"repairMesh": {"p": "wrong"}}}):
         with pytest.raises(Problem):
             mesh_repair.request(state, {**decision, **change}, [])

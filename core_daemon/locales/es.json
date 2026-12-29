@@ -3435,5 +3435,6 @@
   "贴图边长应为正整数，最多 {limit} 像素": "La longitud del lado de la textura debe ser un entero positivo de hasta {limit} píxeles.",
   "这个图元没有材质索引，不能按共享材质修改": "Esta primitiva no tiene índice de material y no se puede editar como material compartido.",
   "选中表面的 UV 存在重叠或零面积，请展开独立 UV 或使用平铺烘焙。": "Las UV de la superficie seleccionada se solapan o tienen un área nula. Despliega la superficie con UV únicas o usa el horneado en mosaico.",
-  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": "El mapa de oclusión se ha conectado al canal Occlusion para la exportación glTF. El nodo Principled BSDF de Blender no tiene una entrada de oclusión independiente."
+  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": "El mapa de oclusión se ha conectado al canal Occlusion para la exportación glTF. El nodo Principled BSDF de Blender no tiene una entrada de oclusión independiente.",
+  "部件 {id} 的多视角实渲、参考和复核要求均未改变，沿用逐角意见。整机仍需复核。": "Las vistas renderizadas, las referencias y los requisitos de revisión de la pieza {id} no han cambiado. Se reutilizan las observaciones por vista. Falta revisar el conjunto."
 }

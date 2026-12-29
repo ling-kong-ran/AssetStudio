@@ -32,6 +32,7 @@ class ViewState(TypedDict, total=False):
     prompt: str
     request: str
     priorFindings: list[str]
+    meshComparison: dict[str, Any]
     finishLocks: dict[str, list]
     conceptPath: str
     conceptSource: ConceptSource
@@ -387,6 +388,39 @@ def verified_pair(state):
     return report
 
 
+def _evidence_hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False, ensure_ascii=False).encode()).hexdigest()
+
+
+def _receipt(report):
+    return _evidence_hash({k: report.get(k) for k in (
+        "inspectionInput", "componentId", "sheetSha256", "extraSha256", "drawingSourceSha256",
+        "modelSha256", "comparisonSha256", "views", "featureProof", "surfaceReadings")})
+
+
+def _reviewed_pixels(state, fingerprint):
+    """Reuse only answers about the very same pictures. The new mesh still gets its own checks and evidence."""
+    previous = state.get("meshComparison")
+    if not previous or fingerprint is None:
+        return None
+    report = previous["viewReview"]
+    if report.get("inspectionInput") != fingerprint:
+        return None
+    cid = state["component"]["id"]
+    checked_mesh(cid, previous)
+    if (report.get("inspectionReceipt") != _receipt(report)
+            or not checked_report(cid, {**state, "part": previous}, report)["passed"]
+            or report.get("binding") != state["sheet"].get("binding")):
+        raise _missing(cid)
+    proof = report.get("featureProof")
+    if proof and proof["shots"]:
+        return None
+    answer = {"views": report["views"]}
+    if proof:
+        answer["features"] = [{"id": k, **row} for k, row in proof["responses"].items()]
+    return answer
+
+
 def inspect(ctx, state: State, extras: dict[str, Path] | None = None, *,
             features: tuple[str, Callable[[dict], dict]] | None = None) -> dict:
     comp, part, sheet = state["component"], state["part"], state["sheet"]
@@ -476,7 +510,7 @@ requested result. Requested changes take priority. Compare what should remain an
         files["concept_crop.png"] = Path(comp["cropPath"])
         reference += "\nconcept_crop.png is this part's region of the whole design.\n"
     reference += inputs.add_to_question(ctx.store, state.get("pictures"), files)
-    bound = _file_proof(cid, files) if features is not None or needed else None
+    bound = _file_proof(cid, files)
 
     def check(raw):
         result = verdict(raw, extra)
@@ -495,7 +529,17 @@ requested result. Requested changes take priority. Compare what should remain an
         return result
 
     question = instruction + reference + (master_features.instruction(needed) if needed else "")
-    result = ai.ask(ctx, question, check, files=files, review=True, agent=True).value
+    key = None
+    program = getattr(ctx, "program", None)
+    if features is None and sheet.get("binding") and program and (model := ctx.models.get(program)):
+        key = _evidence_hash([ctx.root_run_id, program, model, cid, sheet["binding"], sheet["sha256"],
+                              extra, sheet.get("draftSource", {}).get("sha256"), question, bound])
+    seen = None if gates.retrying() else _reviewed_pixels(state, key)
+    if seen is None:
+        result = ai.ask(ctx, question, check, files=files, review=True, agent=True).value
+    else:
+        result = check(seen)
+        ctx.log(tr("部件 {id} 的多视角实渲、参考和复核要求均未改变，沿用逐角意见。整机仍需复核。", id=cid))
     responses = result.pop("responses", None)
     report = {**result, "componentId": cid, "sheetSha256": sheet["sha256"], "modelSha256": part["sha256"],
               **({"drawingSourceSha256": sheet["draftSource"]["sha256"]} if "draftSource" in sheet else {}),
@@ -511,8 +555,13 @@ requested result. Requested changes take priority. Compare what should remain an
     if "concept.png" in files:
         concept_context(state)
     sheets._verify_file(sheet, cid)
-    if file_digest(board) != board_hash or (bound is not None and bound != _file_proof(cid, files)):
+    if file_digest(board) != board_hash or bound != _file_proof(cid, files):
         raise _missing(cid)
+    if key and report["passed"]:
+        report["inspectionInput"] = key
+        report["inspectionReceipt"] = _receipt(report)
+        if seen is not None:
+            report["reviewedFrom"] = state["meshComparison"]["sha256"]
     return report
 
 
@@ -691,12 +740,15 @@ def _assignment(state, cid):
     needed = [item for item in master_features.required(comp, part) if full or "surface" in item]
     job = (state.get("workQueue") or {}).get(cid) or {}
     request = (state.get("viewRequests") or {}).get(cid)
+    comparison = (state.get("meshComparisons") or {}).get(cid)
     if proof := job.get("synchronized"):
         if (job.get("stage") != "mat" or proof["modelSha256"] != part["sha256"]
                 or proof["sheetSha256"] != sheet["sha256"] or proof["binding"] != sheet["binding"]):
             raise _missing(cid)
         request = job["request"]
     return {"component": comp, "part": {k: part[k] for k in ("glbPath", "sha256")}, "sheet": sheet,
+            **({"meshComparison": comparison} if comparison and (part.get("checks") or {}).get("ok") is True
+               and not (state.get("assemblyFindings") or {}).get(cid) and not job and not request else {}),
             **({"requiredFeatures": needed} if needed else {}),
             **({k: state[k] for k in ("conceptPath", "conceptSource", "measurement") if state.get(k)}
                if sheet_camera.projected(sheet) else {}),
@@ -892,6 +944,9 @@ def wait_views(state: State) -> dict:
     if not queue:
         require_complete({**state, "built": {**(state.get("built") or {}), **built}})
     return {"built": built, "viewBatch": [], "earlyViews": [], "workQueue": queue, "viewRetries": attempts if queue else {},
+            **({"meshComparisons": {k: v for k, v in state["meshComparisons"].items()
+                                    if k not in expected and (queue.get(k) or {}).get("stage") == "mesh"}}
+               if state.get("meshComparisons") else {}),
             "rebuild": [cid for cid in queue if cid in state["built"]]}
 
 

@@ -3345,5 +3345,6 @@
   "贴图边长应为正整数，最多 {limit} 像素": "The texture side length must be a positive integer up to {limit} pixels.",
   "这个图元没有材质索引，不能按共享材质修改": "This primitive has no material index, so it cannot be edited as a shared material.",
   "选中表面的 UV 存在重叠或零面积，请展开独立 UV 或使用平铺烘焙。": "The selected surface has overlapping or zero-area UVs. Unwrap it with unique UVs or use tile baking.",
-  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": "The occlusion map is connected to the Occlusion channel for glTF export. Blender’s Principled BSDF has no separate occlusion input."
+  "遮蔽贴图已接入 glTF 导出的 Occlusion 通道。Blender 的原理化 BSDF 没有单独的遮蔽输入。": "The occlusion map is connected to the Occlusion channel for glTF export. Blender’s Principled BSDF has no separate occlusion input.",
+  "部件 {id} 的多视角实渲、参考和复核要求均未改变，沿用逐角意见。整机仍需复核。": "The rendered views, references and review instructions for part {id} are unchanged. Reusing the per-view findings. The assembly still needs review."
 }

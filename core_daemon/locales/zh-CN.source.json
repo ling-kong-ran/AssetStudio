@@ -23247,6 +23247,15 @@
       "core_daemon/workflow/model3d/part_views.py"
     ]
   },
+  "部件 {id} 的多视角实渲、参考和复核要求均未改变，沿用逐角意见。整机仍需复核。": {
+    "text": "部件 {id} 的多视角实渲、参考和复核要求均未改变，沿用逐角意见。整机仍需复核。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/part_views.py"
+    ]
+  },
   "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图": {
     "text": "部件 {id} 的投影草稿缺失、已改变或与图纸不符，请重做该件四视图",
     "params": [

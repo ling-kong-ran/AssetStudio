@@ -70,8 +70,28 @@ def request(state, decision, notes):
             or available(state) != scope):
         raise Problem(422, tr("任务参数无效"), code="WORKFLOW_BAD_SELECTION")
     chosen = [cid for cid in state["order"] if cid in scope]
+    findings, comparisons = {}, {}
+    verdict = state.get("verdict") or {}
+    for cid in chosen:
+        # Technical failures were measured on the old file. A later visual objection, even on
+        # an identical board, is new evidence and must reach the independent reviewer.
+        observations = [row["what"] for row in verdict.get("issues", ())
+                        if row["componentId"] == cid and row.get("source") != "moduleCheck"]
+        if observations:
+            findings[cid] = observations
+            continue
+        part = state["built"][cid]
+        report = part.get("viewReview") or {}
+        if (report.get("passed") is not True or not report.get("inspectionInput")
+                or cid in (verdict.get("missing") or ()) or not _tiled_check(part["checks"])
+                or (report.get("featureProof") or {}).get("shots")):
+            continue
+        source = inspection.read_recipe(cid, part, with_model=True)
+        if _upgrade(source, part["checks"]) == _UV_PRECISION:
+            comparisons[cid] = {k: part[k] for k in ("glbPath", "sha256", "viewReview")}
     return {"rebuild": chosen, "buildFrom": "mesh", "buildFromByPart": {cid: "mesh" for cid in chosen},
-            "reviewRound": int(state.get("reviewRound") or 0) + 1, "buildFeedback": {}, "assemblyFindings": {},
+            "reviewRound": int(state.get("reviewRound") or 0) + 1, "buildFeedback": {}, "assemblyFindings": findings,
+            "meshComparisons": comparisons,
             "circled": [], "orbitReview": {}, "repaint": {}, "finishTransfers": {}, "reviewRevisions": True,
             "history": [{"node": "highpoly", "decision": "revise", "rebuild": chosen, "meshRepair": scope}]}
 

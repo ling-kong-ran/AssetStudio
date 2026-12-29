@@ -211,6 +211,65 @@ def test_report_checks_both_mesh_and_drawing_while_the_reviewer_looks(tmp_path, 
             part_views.require_complete(state)
 
 
+def test_uv_recheck_renders_all_views_and_rebinds_only_identical_inspections(tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    mock_materials(monkeypatch)
+    cid, comp = "panel", {"id": "panel"}
+    original = apertured_mesh(tmp_path)
+    doc = _load_glb(original)
+    doc.gltf["asset"]["extras"] = {"revision": 2}
+    updated = _save_glb(doc, tmp_path / "second.glb")
+    old = {"glbPath": str(original), "sha256": file_digest(original)}
+    new = {"glbPath": str(updated), "sha256": file_digest(updated)}
+    assert old["sha256"] != new["sha256"]
+    calls = []
+
+    def review(_ctx, text, check, *, files, **kwargs):
+        calls.append(text)
+        return answered(check({"views": observations(), "features": [
+            {"id": "item", "view": "front", "status": "match", "note": "visible"}]}))
+
+    monkeypatch.setattr(part_views.ai, "ask", review)
+    with run_context(FakeStore(tmp_path), program="selected") as ctx:
+        ctx.models = {"selected": "x"}
+        drawing = tmp_path / "source.png"
+        part_views.write_sheet(part_views._pictures(ctx, cid, original), drawing)
+        sheet = {"path": str(drawing), "sha256": file_digest(drawing), "binding": sheets.binding(comp, ""),
+                 "componentId": cid, "approved": True, "verified": True, "check": {"ok": True},
+                 "verdict": sheet_observations(comp)}
+        before = {"part": old, "sheet": sheet, "component": comp,
+                  "requiredFeatures": [{"id": "item", "text": "opening"}]}
+        first = part_views.inspect(ctx, before)
+        after = {**before, "part": new, "meshComparison": {
+            **old, "viewReview": {**first, "binding": sheet["binding"]}}}
+        second = part_views.inspect(ctx, after)
+        assert len(calls) == 1 and first["comparison"] != second["comparison"]
+        assert second["comparisonSha256"] == first["comparisonSha256"]
+        assert second["reviewedFrom"] == old["sha256"] and second["modelSha256"] == new["sha256"]
+        assert second["featureProof"]["sha256"] != first["featureProof"]["sha256"]
+        assert part_views.checked_report(cid, after, second)["passed"]
+        for change in ({"request": "Another detail"}, {"priorFindings": ["check this angle again"]}):
+            assert "reviewedFrom" not in part_views.inspect(ctx, {**after, **change})
+        ctx.models = {"selected": "y"}
+        assert "reviewedFrom" not in part_views.inspect(ctx, after)
+        ctx.models = {"selected": "x"}
+        corrupt = deepcopy(after)
+        corrupt["meshComparison"]["viewReview"]["views"]["front"]["note"] = "edited"
+        with pytest.raises(Problem):
+            part_views.inspect(ctx, corrupt)
+        prior = part_views.compare
+
+        def changed(*args, **kwargs):
+            measured = prior(*args, **kwargs)
+            args[4].write_bytes(args[4].read_bytes() + b"different")
+            return measured
+
+        monkeypatch.setattr(part_views, "compare", changed)
+        assert "reviewedFrom" not in part_views.inspect(ctx, after)
+        assert len(calls) == 5
+
+
 def test_edit_repeated_mesh_reordered_output_and_incomplete_recovery(tmp_path, monkeypatch):
     mock_materials(monkeypatch)
     store = Store(tmp_path / "store")

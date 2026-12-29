@@ -255,6 +255,7 @@ class Model3DState(TypedDict, total=False):
     viewRetries: dict[str, int]      # correction attempts for this batch
     viewRequests: dict[str, str]     # explicit edits that supersede the pre-edit view
     assemblyFindings: dict[str, list[str]]  # observations on the prior assembly, scoped to the current repairs
+    meshComparisons: dict[str, dict[str, Any]]  # approved inputs to re-render during a verified UV precision repair
     viewBatch: list[str]             # parts whose construction just finished
     buildFeedback: dict[str, str]
     circled: list[str]               # the views on which the person circled what they mean when they sent parts back
