@@ -572,7 +572,8 @@ def test_queue_prioritizes_complex_prototypes_without_changing_assembly_order():
 
 
 def test_part_children_carry_contract_and_only_the_wanted_parts(store):
-    state = _split_state(budget={"maxTriangles": 60000}, sheets={"wall": {"path": "w.png"}}, conceptPath="c.png",
+    reference = {"path": "w.png", "sha256": "a" * 64}
+    state = _split_state(budget={"maxTriangles": 60000}, sheets={"wall": reference}, conceptPath="c.png",
                          built={"wall": {"assetId": "old"}})
     with run_context(store):
         state["manifestPath"] = plan.contract(state)["manifestPath"]
@@ -585,6 +586,7 @@ def test_part_children_carry_contract_and_only_the_wanted_parts(store):
     assert spec["graph"] == "build" and spec["key"] == "wall"
     assert spec["input"]["request"] == "door too small" and spec["input"]["start"] == "mat"
     assert spec["input"]["contract"]["id"] == "wall" and spec["input"]["previous"] == {"assetId": "old"}
+    assert spec["input"]["contract"]["sheetSha256"] == reference["sha256"]
     assert "sourceSheetPath" not in spec["input"]["contract"]
 
 

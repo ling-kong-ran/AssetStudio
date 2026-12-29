@@ -8,19 +8,28 @@ from pathlib import Path
 
 from ...ai import Repair
 from ...solid_surfaces import validate_palette, validate_palette_keys
-from ...surface_program import LAYER_FORMAT
+from ...surface_program import LAYER_FORMAT, TILE_SAMPLES
 from ..types import ChildSpec
 from .state import DRAWING_CHOICE
 
 
-REQUEST = """Plan the asset in concept.png, excluding background, ground and cast shadows. This step returns only
-a compact JSON inventory. A single member can represent the whole asset, with multiple materials and editable
-features. Decide which units need independent placement, motion, reuse or replacement from the request.
-Each distinct member receives its own four-view drawing, construction and rendered inspection. The worker receives
-the brief, concept and shared design and decides local construction. "form" describes the shape and interfaces.
-"details" lists the landmarks to verify individually in the drawing and finished model. Every listed item requires
-visible evidence. Use [] when none are specified. Up to {capacity} workers can work at once. There are at most {most} members
+MASTER_TILE_SIZE = 512
+MASTER_DENSITY = 1024
+TILE_SCALE = (
+    f"A new high-poly member repeats its {MASTER_TILE_SIZE} px tile over "
+    f"{1000 * MASTER_TILE_SIZE / MASTER_DENSITY:g} mm of local UV distance. Divide that distance by "
+    "the absolute nonzero u or v for the nominal period along that axis. "
+    f"The {TILE_SAMPLES} px source fields are refined to the output tile with micro detail."
+)
+
+
+REQUEST = """Return only the JSON inventory of the subject of concept.png. Background, ground and shadows are excluded.
+One member can contain the whole asset with multiple materials and editable features. Distinct members support
+independent placement, motion, reuse or replacement. Up to {capacity} workers can work at once. There are at most {most} members
 because each needs its own drawing, build, inspection and textures. Copies share one design.
+The worker sees the brief, concept and shared design. It determines local construction. "form" gives shape and
+interfaces. "details" lists landmarks requiring individual visible evidence in both drawing and finished model,
+[] when none. The program constructs a blockout from poses, measures the camera and checks the assembly.
 The worker supports lofts, profiles, cutouts, recesses, sweeps, tapers, facets, path and surface arrays, variation
 and repeats. formType: {form_types}
 {freeform}, return {"freeform":true} for part-by-part planning instead.
@@ -34,7 +43,8 @@ IDs are snake_case, labels in the user's language. Omit unused options. Declare 
  "poses":[[x,y,z,width,height,depth,yaw,pitch,roll,left,top,right,bottom]]}}}
 World metres, Y up, +Z front, ground y=0, centred on x=z=0. Each copy has one numeric pose row:
 centre, full local envelope including protrusions, intrinsic Y/X/Z degrees, then optional first-copy box
-in 0..1 image fractions for measurement (omit its four numbers if uncertain). Use the same first unit for
+in 0..1 image fractions for measurement (omit its four numbers if uncertain). The program measures inventory
+coverage from these boxes. Missing or insufficient coverage requires another visual inventory pass. Use the same first unit for
 related repeated members. A row ending after depth has zero rotation. Workers fit geometry to the envelope.
 Shared interface dimensions belong in form.
 
@@ -53,7 +63,7 @@ Optional member fields:
 Palette: first three values required, colour is surface sRGB before lighting. Optional values default to
 {},0,1,1 respectively. Emission multiplies colour into light, opacity controls coverage, variation scales layers
 and micro. surface={} is uniform. Optional surface fields:
-- """ + LAYER_FORMAT + """
+- """ + LAYER_FORMAT + " " + TILE_SCALE + """
 - seed: uint32. micro:[tone,roughnessVariation,relief] nonnegative sub-tile noise down to one texel.
   Unit strength changes colour by ~20%, roughness by ~0.1 and slope by ~3 degrees.
 - edge/contact: [darkening01,roughDelta,metalDelta] at convex edges/surface contacts measured on the mesh.

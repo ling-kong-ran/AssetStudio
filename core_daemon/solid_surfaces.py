@@ -304,6 +304,20 @@ def _finish_maps(color, rough, metal, source, variation, side):
     return base, surface, normal
 
 
+def tile_metrics(params, side, density):
+    """Measure the compiler's native normal map before filtering, lighting or instance scaling."""
+    color, rough, metal, surface, _, _, variation = params[:7]
+    normal = finish_maps(color, rough, metal, surface, variation, side)[2]
+    with Image.open(BytesIO(normal)) as picture:
+        xyz = np.asarray(picture, dtype=np.float32) - 127.5
+    # A flat tangent normal encodes x,y at one of the two nearest integer midpoints.
+    xy = np.hypot(xyz[..., 0], xyz[..., 1])
+    xy[xy <= math.sqrt(.5)] = 0
+    degrees = np.degrees(np.arctan2(xy, xyz[..., 2]))
+    return {"tileMM": 1000 * side / density,
+            "normalTiltDegP50P95": np.percentile(degrees, [50, 95]).round(2).tolist()}
+
+
 def _finish(writer, key, params, side, td, layer=None, *, source_maps=None):
     color, rough, metal, surface, emit, alpha, variance = params[:7]
     flags = palette_render_flags(params)

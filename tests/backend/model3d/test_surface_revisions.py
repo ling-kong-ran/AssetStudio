@@ -21,6 +21,7 @@ def test_the_worker_and_reviewer_receive_the_same_tile_contract_as_the_planner()
 
     text = surface_program.LAYER_FORMAT
     assert text in module_plan.REQUEST and text in solid_surfaces.patch_format()
+    assert module_plan.TILE_SCALE in module_plan.lead_request(2, 4)
     edge = surface_program.TILE_SAMPLES // 2
     assert f"[-{edge},{edge}]" in text
     for u, v in [(edge, -edge), (0, 1)]:
@@ -28,6 +29,33 @@ def test_the_worker_and_reviewer_receive_the_same_tile_contract_as_the_planner()
     for u, v in [(edge + 1, 0), (0, -edge - 1), (0, 0), (0.5, 1)]:
         with pytest.raises(ValueError, match="integer frequencies"):
             surface_program.validate({"layers": [["wave", u, v, 0, 0, 0]]})
+
+
+def test_finish_measurements_follow_the_actual_tile_and_only_explicitly_bound_members(monkeypatch):
+    from core_daemon.workflow.model3d import module_plan
+
+    def flat():
+        return ["555555", .4, .1, {}, 0, 1, 1]
+
+    side, density = module_plan.MASTER_TILE_SIZE, module_plan.MASTER_DENSITY
+    actual = solid_surfaces.tile_metrics(flat(), side, density)
+    assert actual == {"tileMM": side * 1000 / density, "normalTiltDegP50P95": [0, 0]}
+    textured = flat()
+    textured[3] = {"layers": [["wave", 16, 0, .01, 0, .5]]}
+    assert solid_surfaces.tile_metrics(textured, side, density)["normalTiltDegP50P95"][1] > 0
+    assert solid_surfaces.tile_metrics(textured, side, density * 2)["tileMM"] == actual["tileMM"] / 2
+    palette = {"bound": textured, "unused": textured}
+    part = {"backend": "procedural", "materials": {"palette": palette}, "finishIds": ["bound"]}
+    seen = []
+    def recipe(cid, source, *, with_model):
+        assert with_model and source == part
+        seen.append(cid)
+        return {"tileSize": side, "density": density, "palette": palette}
+    monkeypatch.setattr(inspection, "read_recipe", recipe)
+    facts = inspection.tile_facts({"a": part, "b": part, "c": {}})
+    assert seen == ["a", "b"] and "unused" not in facts
+    assert facts.count('"finish":"bound"') == 1 and '"members":["a","b"]' in facts
+    assert "normalTiltDegP50P95" in facts
 
 
 def test_local_projection_facts_bind_to_the_assigned_sheet_and_distinguish_the_plan(tmp_path):

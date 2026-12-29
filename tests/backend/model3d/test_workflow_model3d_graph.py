@@ -56,12 +56,12 @@ def test_the_steps_shown_to_a_person_follow_hidden_fanout_and_join():
     assert DEFN.graphs["views"].progress_by_component
     nodes = {n["id"]: n for n in _definition_shape(DEFN)["nodes"]}
     assert {name: nodes[name]["nextNodes"] for name in ("split", "blockout", "blueprint", "arc", "budget", "partreview", "module_review")} == {
-        "split": ["blockout"], "blockout": ["draw"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
+        "split": ["blockout"], "blockout": ["draw", "compare_views"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
         "arc": ["budget"], "budget": ["repair"],
         "partreview": ["compare_views"], "module_review": ["compare_views"]}
     assert set(nodes["contract"]["nextNodes"]) == {"shape", "uv", "module_shape"} and "arc" in nodes["intake"]["nextNodes"]
     assert {name: nodes[name]["returnsTo"] for name in ("blueprint", "blockout", "module_review")} == {
-        "blueprint": ["blockout", "draw"], "blockout": ["split"], "module_review": ["module_shape"]}
+        "blueprint": ["blockout", "draw"], "blockout": ["split"], "module_review": ["blockout", "module_shape"]}
     assert "module_shape" in nodes["highpoly"]["returnsTo"] and "wait_parts" not in nodes["highpoly"]["returnsTo"]
     assert "retopo" in nodes["qa"]["returnsTo"]
     assert [s.id for graph in DEFN.graphs.values() for s in graph.nodes if s.by == "paid"] == ["website"]

@@ -1786,6 +1786,7 @@ class WorkflowRuntime:
         to_come = {item["run_id"]: defns[item["run_id"]].graphs[item["graph"]].reached(flows[item["run_id"]][2])
                    if flows[item["run_id"]][2] else None for item in tree}
         started: dict[tuple[str, str], float] = {}
+        active_steps: dict[str, tuple[str, float]] = {}
         intervals: dict[tuple[str, str], list[tuple[float, float]]] = {}
         boundary = next((e["seq"] for e in reversed(events) if e["kind"] == "rollback" and e["run_id"] == run_id), None)
         historical: dict[str, list[tuple[float, float]]] = {}
@@ -1799,18 +1800,25 @@ class WorkflowRuntime:
                 continue
             if event["kind"] == "node_start":
                 started[key] = event["ts"]
+                active_steps[key[0]] = (key[1], event["ts"])
             elif event["kind"] == "node_done":
+                active_steps.pop(key[0], None)
                 duration = float(event["payload"].get("seconds", 0))
                 intervals.setdefault(key, []).append((event["ts"] - duration, event["ts"]))
+            elif event["kind"] == "rollback":
+                active_steps.pop(key[0], None)
         nodes: list[dict[str, Any]] = []
         listed: set[str] = set()
         # Progress is for the latest generation, but earlier builds still
         # consumed time. Count overlapping nodes only once per stage.
         node_spans: dict[str, list[tuple[float, float]]] = {}
+        child_spans: dict[str, list[tuple[float, float]]] = {}
         stage_spans: dict[str, list[tuple[float, float]]] = {}
         for (owner, node), spans in intervals.items():
             if run_id == root_id or owner in flows:
                 node_spans.setdefault(node, []).extend(spans)
+            if owner in flows and owner != run_id:
+                child_spans.setdefault(owner, []).extend(spans)
         lineage = flows[run["run_id"]][0]
         latest = None
 
@@ -1898,11 +1906,18 @@ class WorkflowRuntime:
             there = defns[child["run_id"]]
             node = there.node(child.get("current_node") or "") if there else None
             _, ran, ahead, _ = flows[child["run_id"]]
+            active = active_steps.get(child["run_id"])
+            spans = child_spans.get(child["run_id"])
             children.append({
                 "id": child["run_id"], "graph": child["graph"], "componentId": child.get("component_id"),
                 "title": child["title"], "status": child["status"], "currentNode": child.get("current_node"),
                 "currentLabel": node.label if node else None, "error": child.get("error"),
                 "updatedAt": child["updated_at"],
+                # Only completed node intervals on this branch. Never charge a worker for its
+                # siblings, the parent's dependency wait, or the time a person spent deciding.
+                "stepSeconds": _elapsed(spans) if spans else None,
+                "activeStepAt": active[1] if active and child["status"] == "running"
+                                and active[0] == child.get("current_node") else None,
                 "stopping": self._stopping(child),
                 "recoverable": self._fits(child) and child["status"] in RECOVERABLE and self._can_wait_again(child) and not self._ended(child),
                 "steps": [{"id": spec.id, "label": spec.label, "canRedo": spec.id in again[child["run_id"]],

@@ -459,7 +459,13 @@ def test_material_revision_preserves_shape_evidence_and_requires_all_new_views(t
         return {"backend": "procedural", "glbPath": str(out), "sha256": file_digest(out), "checks": {"ok": True}}
 
     old = candidate("before", .1)
+    # Repainting can deduplicate two maps and renumber the geometry bufferViews.
+    # Reorder them here while keeping all accessor bytes and interpretation intact.
+    doc.gltf["bufferViews"].reverse()
+    for field in doc.gltf["accessors"]:
+        field["bufferView"] = len(doc.gltf["bufferViews"]) - 1 - field["bufferView"]
     current = {**candidate("after", .4), "geometrySourceSha256": old["sha256"]}
+    assert shape_approval.geometry(Path(old["glbPath"])) == shape_approval.geometry(Path(current["glbPath"]))
     sheet = reviewed_sheet(tmp_path, comp)
     state = {"built": {cid: old}, "components": {cid: comp}, "sheets": {cid: sheet}, "order": [cid]}
     calls = []
@@ -505,6 +511,32 @@ def test_material_revision_preserves_shape_evidence_and_requires_all_new_views(t
         broken["shapeReuse"]["responses"]["a"]["note"] = "tampered"
         with pytest.raises(Problem):
             part_views.checked_report(cid, given, broken)
+
+
+def test_repacked_finish_does_not_hide_uv_or_accessor_changes(tmp_path):
+    from core_daemon import glb_file
+    from core_daemon.workflow.model3d import shape_approval
+
+    data = bytearray(24)
+    doc = {"buffers": [{"byteLength": len(data)}], "materials": [{"extras": {"studioTile": {"finishId": "a"}}}],
+           "bufferViews": [{"buffer": 0, "byteLength": len(data), "byteStride": 12}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "type": "VEC2", "count": 2}],
+           "meshes": [{"primitives": [{"attributes": {"TEXCOORD_0": 0}, "material": 0}]}]}
+    def signature():
+        return shape_approval.geometry(glb_file.write(tmp_path / "tile.glb", doc, data))
+    before = signature()
+    assert before
+    data[4] = 1
+    assert signature() != before
+    data[4] = 0
+    doc["accessors"][0]["byteOffset"] = 4
+    assert signature() != before
+    del doc["accessors"][0]["byteOffset"]
+    doc["bufferViews"][0]["byteStride"] = 8
+    assert signature() != before
+    doc["bufferViews"][0]["byteStride"] = 12
+    doc["materials"][0]["extras"]["studioTile"]["finishId"] = "b"
+    assert signature() != before
 
 
 def test_uv_recheck_renders_all_views_and_rebinds_only_identical_inspections(tmp_path, monkeypatch):

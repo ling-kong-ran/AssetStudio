@@ -47,6 +47,9 @@ def concept(tmp_path):
 
 
 def test_planned_parallel_handoff_respects_global_outline_and_existing_interrupts(store, concept, monkeypatch):
+    from core_daemon.workflow import registry
+
+    registry.load_builtin()
     parts = {k: component(id=k, material="base", drawingMethod="projection") for k in ("box", "frame")}
     state = {"inputKind": "text", "order": list(parts), "components": parts, "conceptPath": concept,
              "modulePlan": {"palette": {"base": []}}, "pipelineDrawings": True}
@@ -58,11 +61,49 @@ def test_planned_parallel_handoff_respects_global_outline_and_existing_interrupt
     monkeypatch.setattr(gates, "answering", lambda: False)
     with drawing(store, mode="auto"):
         assert [job["key"] for job in sheets.wait_sheets(state)["drawingJobs"]] == list(parts)
-        with pytest.raises(RuntimeError, match="separate drawing wait"):
-            sheets.wait_sheets({**state, "blockout": {"pendingOutline": "registered"}})
+        pending = {**state, "blockout": {"pendingOutline": "registered"}}
+        handoff = sheets.wait_sheets(pending)
+        assert [job["key"] for job in handoff["drawingJobs"]] == list(parts)
+        assert sheets.route_wait_sheets({**pending, **handoff}) is None
+        assert sheets.route_wait_sheets(pending) == "blockout"
         monkeypatch.setattr(gates, "answering", lambda: True)
         with pytest.raises(RuntimeError, match="separate drawing wait"):
             sheets.wait_sheets(state)
+    monkeypatch.setattr(gates, "answering", lambda: False)
+    with drawing(store, mode="every"):
+        with pytest.raises(RuntimeError, match="separate drawing wait"):
+            sheets.wait_sheets(pending)
+
+
+def test_parallel_mesh_candidates_must_return_to_the_exact_drawing_check_before_join():
+    from core_daemon.workflow.model3d import assemble, blockout, plan
+
+    block = {"pendingOutline": "proof", "builtDuringDrawings": True}
+    state = {"blockout": block, "order": ["one"], "sheets": {"one": {"sha256": "original"}}}
+    assert plan.route_wait_parts(state) == "blockout"
+    with pytest.raises(Problem, match="轮廓复测"):
+        assemble.join(state)
+    incomplete = {**state, "sheets": {}, "blockout": {**block, "hull": {"drawings": {"one": None}},
+                                                        "pendingOutline": None, "verifyGeometry": True}}
+    with pytest.raises(Problem, match="轮廓复测"):
+        assemble.join(incomplete)
+    del block["pendingOutline"]
+    block.update(hull={"drawings": {"one": "other"}}, passed=False, verifyGeometry=True, layout={"focus": ["one"]})
+    with pytest.raises(Problem, match="轮廓复测"):
+        assemble.join(state)
+    block["hull"]["drawings"]["one"] = "original"
+    with pytest.raises(Problem, match="轮廓复测"):
+        assemble.highpoly(state)  # Missing final projection stops before the orbit review session.
+    assert blockout.judge_blockout(state) == {"action": "fallback"}
+    assert blockout.route_blockout(state) == "wait_views"
+    assert plan.route_wait_parts(state) is None
+    block["layout"]["blockers"] = ["opening"]
+    with pytest.raises(Problem, match="轮廓复测"):
+        blockout.route_blockout(state)
+    with pytest.raises(Problem, match="轮廓复测"):
+        assemble.join(state)
+    state["history"] = [{"node": "blockout", "decision": "replan"}]
+    assert blockout.route_blockout(state) == "split"
 
 
 def drawing(store, **kwargs):
@@ -375,6 +416,29 @@ def blueprint_state(tmp_path):
             "conceptPath": str(tmp_path / "c.png")}
 
 
+def test_measured_fitted_origin_respects_independent_instance_axes_and_does_not_move_them():
+    from copy import deepcopy
+
+    from core_daemon import solid_model
+    from core_daemon.workflow.model3d import assemble
+
+    size = [2, 1, 1]
+    shells = solid_model.construct([["box", "finish", 20, 0, 0, 80, 100, 100]], size)
+    frame = solid_model.construction_frame(shells, size)
+    assert frame["originFraction"] == pytest.approx([-.25, 0, 0])
+    assert frame["scale"] == pytest.approx([1.25, 1, 1])
+    a = {"id": "instanceA", "sizeYUp": size, "centerYUp": [5, 6, 7]}
+    b = dict(a, id="instanceB", sizeYUp=[4, 1, 1], rotationYDeg=90, mirrorX=True)
+    state = {"components": {"p": {"placements": [a, b]}, "q": {"placements": [dict(a, id="other")]}},
+             "built": {"p": {"constructionFrame": frame}, "q": {}}}
+    before = deepcopy(state)
+    result = assemble._review_instances(state)
+    assert result["p"][0]["operationOriginOffsetYUp"] == pytest.approx([-.5, 0, 0])
+    assert result["p"][1]["operationOriginOffsetYUp"] == pytest.approx([0, 0, -1])
+    assert "operationOriginOffsetYUp" not in result["q"][0]
+    assert state == before
+
+
 @pytest.mark.parametrize("width", [1.25, 1.2500004])
 def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval(store, concept, monkeypatch, width):
     import json
@@ -424,6 +488,7 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
         job.update(sheets.blueprint(job))
         job.update(sheets.apply_blueprint(job, sheets.judge_blueprint(job)))
         assert len(cli.calls) == 3 and sheets.accepted(job["sheet"], updated, sheets._source(revision))
+        sheet = job["sheet"]
         assert drawing_draft.read(old, "tower")["size"] == SIZE
         assert drawing_draft.read(job["sheet"], "tower")["size"] == [width, 1., 1.]
         batch = dict(revision, members={"tower": job}, design=shared["modulePlan"])
@@ -439,14 +504,52 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
             return module_build._drawing_sources(dict(batch, members={"tower": member}), ["tower"], {})
 
         assert resume(legacy) == resume(current) == drawings
+        # The contract can be published before this member's job has returned.
+        # Only an unbound slot can be completed. The provisional checkpoint stays unchanged.
+        pending = dict(current, sheetSha256=None)
+        assert plan.bind_pending_sheet(batch, pending, updated, sheet) == current
+        assert pending["sheetSha256"] is None
+        for wrong in (dict(pending, id="other"), dict(pending, bounds={}),
+                      dict(pending, sourceSheetPath="different.png")):
+            with pytest.raises(Problem, match="四视图与当前设计不符"):
+                plan.bind_pending_sheet(batch, wrong, updated, sheet)
+        for unreviewed in (dict(sheet, approved=False), dict(sheet, componentId="other"), dict(sheet, binding="other")):
+            with pytest.raises(Problem, match="四视图与当前设计不符"):
+                plan.bind_pending_sheet(batch, pending, updated, unreviewed)
+        pinned = dict(current, sheetSha256="changed")
+        assert plan.bind_pending_sheet(batch, pinned, updated, sheet) is pinned
+        with pytest.raises(Problem):
+            resume(pinned)
+        # Exercise actual dispatch, including the provisional on-disk manifest.
+        work = dict(revision, assetType="rigid_assembly", targetLength=width, inputKind="text",
+                    modulePlan=None, sheets={})
+        _, provisional = plan._master_contract(gates.context(), work)
+        dispatched = dict(work, manifestPath=str(provisional), sheets={"tower": sheet})
+        spec, = plan.part_children(dispatched)
+        assert spec["input"]["contract"]["sheetSha256"] == sheet["sha256"]
+        assert plan._part_contracts(dispatched)["tower"]["sheetSha256"] is None
+        _, completed = plan._master_contract(gates.context(), dispatched)
+        assert completed != provisional
+        assert plan._part_contracts(dict(dispatched, manifestPath=str(completed)))["tower"]["sheetSha256"] == sheet["sha256"]
         # The design and the primary board have already been checked. Build the final mesh
         # without a second design session, but do not inherit any review from the drawing.
         member = dict(job, component=updated, contract=current, start="shape")
         initial = dict(batch, members={"tower": member}, drafts={}, round=0,
                        design=dict(batch["design"], reviewMode=assembly_review.MODE))
-        initial.update(module_build.module_shape(initial))
+        if width == round(width, 6):
+            # A child interrupted after dispatch but before it ever compiled can be recovered
+            # from its verified inputs, without buying another design session.
+            initial["members"] = {"tower": dict(member, contract=pending)}
+            with monkeypatch.context() as patch:
+                patch.setattr(gates, "retrying", lambda: True)
+                initial.update(module_build.module_shape(initial))
+            assert initial["members"]["tower"]["contract"] == current
+        else:
+            initial.update(module_build.module_shape(initial))
         built = module_build.module_maps(initial)["drafts"]["tower"]
         recipe = inspection.read_recipe("tower", built, with_model=True)
+        assert built["constructionFrame"] == drawing_draft.read(sheet, "tower")["constructionFrame"]
+        assert built["constructionFrame"]["originFraction"] == pytest.approx([0, 0, 0])
         assert recipe["drawingSourceSha256"] == sheet["draftSource"]["sha256"]
         assert recipe["solids"] == solids and "viewReview" not in built
         assert not sheet_camera.from_draft(sheet, built["sha256"])

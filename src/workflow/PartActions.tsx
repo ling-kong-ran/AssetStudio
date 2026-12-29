@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CircleAlert, CircleCheck, CircleDashed, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { useT } from "../i18n";
+import { clock, useNow } from "./ui";
 import GoBack, { hearsAnything } from "./GoBack";
 import { Popover } from "./Popover";
 import { ExportedNote } from "./RunControls";
@@ -28,6 +29,15 @@ export function usePartSays(): (part: WorkflowChild) => string {
       default: return part.currentLabel ?? t("进行中");
     }
   };
+}
+
+export function PartClock({ part, now }: { part: WorkflowChild; now: number }) {
+  const t = useT();
+  const active = part.status === "running" && part.activeStepAt != null;
+  const seconds = active ? Math.max(0, now - part.activeStepAt!) : part.status === "completed" ? part.stepSeconds : null;
+  if (seconds == null) return null;
+  const time = seconds > 0 && seconds < 1 ? "< 0:01" : clock(seconds);
+  return <span className="wf-part-clock num">{active ? t("本步 {time}", { time }) : <>{t("实际运行")} {time}</>}</span>;
 }
 
 export function PartMark({ part }: { part: WorkflowChild }) {
@@ -91,13 +101,18 @@ export default function PartActions({ wf, part, within }: { wf: WorkflowControll
 export function PartList({ wf, steps }: { wf: WorkflowController; steps: string[] }) {
   const t = useT();
   const says = usePartSays();
+  const rows = partsWith(wf, steps);
+  const now = useNow(rows.some(p => p.status === "running" && p.activeStepAt != null));
   return (
     <ul className="wf-parts" aria-label={t("各部分")}>
-      {partsWith(wf, steps).map((part) => (
+      {rows.map((part) => (
         <li key={part.id} className={"is-" + partState(part)}>
           <PartMark part={part} />
           <span className="trunc" title={part.title}>{part.title}</span>
-          <span className="trunc wf-lmsg" title={says(part)}>{says(part)}</span>
+          <span className="wf-part-detail">
+            <span className="trunc wf-lmsg" title={says(part)}>{says(part)}</span>
+            <PartClock part={part} now={now} />
+          </span>
           <PartActions wf={wf} part={part} within={steps} />
         </li>
       ))}

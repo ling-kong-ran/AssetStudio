@@ -339,7 +339,11 @@ def _fillet_path(path, direction, length, radius, clearance, closed, high, level
                     length[i] * (.46 if closed or i < count - 1 else .92))
         r = min(radius, limit / half)
         if r <= clearance * 1.001:
-            raise ValueError("tight bend: increase bendRadius and adjacent path lengths, or narrow the sweep")
+            raise ValueError(
+                f"tight bend at path[{i}] (metres): requested {radius:.8g}, span limit {limit / half:.8g}, "
+                f"effective radius {r:.8g} must exceed {clearance * 1.001:.8g} for this section. "
+                "Increase bendRadius and adjacent path lengths, or narrow the sweep"
+            )
         entry = path[i] - a * (r * half)
         lateral = (b - dot * a) / math.sin(angle)
         increment = angle / n

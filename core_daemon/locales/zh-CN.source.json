@@ -8239,6 +8239,7 @@
   "四视图轮廓复测尚未完成": {
     "text": "四视图轮廓复测尚未完成",
     "files": [
+      "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/blockout.py"
     ]
   },
@@ -23368,6 +23369,7 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/module_build.py",
+      "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },

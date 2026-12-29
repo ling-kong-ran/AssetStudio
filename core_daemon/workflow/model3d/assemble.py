@@ -61,14 +61,24 @@ def _placement_pivot(comp: dict, pl: dict) -> list | None:
         return None
     first = comp["placements"][0]
 
-    def transform(place):
-        scale = np.array(place["sizeYUp"], dtype=float)
-        if place.get("mirrorX"):
-            scale[0] *= -1
-        return component_assembly.placement_rotation(place) * scale
+    offset = np.linalg.solve(component_assembly.placement_basis(first), np.asarray(origin) - first["centerYUp"])
+    return (np.asarray(pl["centerYUp"]) + component_assembly.placement_basis(pl) @ offset).tolist()
 
-    offset = np.linalg.solve(transform(first), np.asarray(origin) - first["centerYUp"])
-    return (np.asarray(pl["centerYUp"]) + transform(pl) @ offset).tolist()
+
+def _review_instances(state):
+    """Report the actual fitted origins, using the current transform of each copy."""
+    result = {}
+    for cid, comp in _active(state).items():
+        frame = ((state.get("built") or {}).get(cid) or {}).get("constructionFrame")
+        rows = result[cid] = []
+        for place in comp["placements"]:
+            item = {k: place[k] for k in ("id", "centerYUp", "sizeYUp", "rotationYDeg", "rotationXDeg",
+                                         "rotationZDeg", "mirrorX") if k in place}
+            if frame:
+                offset = component_assembly.placement_basis(place) @ frame["originFraction"]
+                item["operationOriginOffsetYUp"] = offset.round(9).tolist()
+            rows.append(item)
+    return result
 
 
 def assembly_items(state: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, str], list[str]]:
@@ -324,6 +334,16 @@ def dry_run_rework(
 def join(state: dict[str, Any]) -> dict[str, Any]:
     from . import view_placement
 
+    # Speculative local meshes never authorize assembly without the combined
+    # check against the exact approved drawing bytes.
+    block = state.get("blockout") or {}
+    if block.get("pendingOutline"):
+        raise Problem(422, tr("四视图轮廓复测尚未完成"), code="WORKFLOW_LAYOUT_MISMATCH")
+    if block.get("builtDuringDrawings"):
+        drawings = {cid: ((state.get("sheets") or {}).get(cid) or {}).get("sha256") for cid in state["order"]}
+        if (not drawings or not all(drawings.values()) or not block.get("verifyGeometry")
+                or outline_review.requires_repair(block) or (block.get("hull") or {}).get("drawings") != drawings):
+            raise Problem(422, tr("四视图轮廓复测尚未完成"), code="WORKFLOW_LAYOUT_MISMATCH")
     ctx = _ctx()
     restored = {}
     if state.get("inputKind") in CONCEPT_INPUTS and not run_edits(ctx):
@@ -332,7 +352,7 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
             state = {**state, "components": {**state["components"], **restored}}
             ctx.log(tr("已恢复自动拟合前的挂接位置，沿用原网格并重新检查装配。"))
     inspected = []
-    if state.get("masterOnly"):
+    if state.get("masterOnly") or block.get("builtDuringDrawings"):
         from . import part_views
         inspected = part_views.require_complete(state, placed=True)
     items, owners, missing = assembly_items(state)
@@ -1088,6 +1108,13 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     renders = state.get("renders") or {}
     if state.get("masterOnly") and _review_inputs(state) != state["assembly"].get("reviewInputs"):
         raise _review_changed()
+    block = state.get("blockout") or {}
+    focus = (block.get("layout") or {}).get("focus")
+    outline = ((state.get("assembly") or {}).get("inspection") or {}).get("outline")
+    if (block.get("builtDuringDrawings") and focus and (not outline or not outline.get("difference")
+            or not set(focus) <= (outline.get("placements") or {}).keys()
+            or not (_ctx().run_dir / outline["difference"]).is_file())):
+        raise Problem(422, tr("四视图轮廓复测尚未完成"), code="WORKFLOW_LAYOUT_MISMATCH")
     parts = part_list(state)
     files = {"concept.png": Path(state["conceptPath"])} if state.get("conceptPath") else {}
     for name, path in renders.items():
@@ -1103,13 +1130,10 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         instruction += ("\nSomebody who saw the model turn around says the following. It may be wrong: look for it in the parts and the "
                         "assembled views. What you find there too is an issue of the component it belongs to. "
                         + json.dumps(reviewed["note"], ensure_ascii=False))
-    block = state.get("blockout") or {}
-    focus = (block.get("layout") or {}).get("focus")
     if block.get("verifyGeometry") and focus:
         instruction += ("\nWhether the following instances are in the right place could not be measured. Only looking at them beside the "
                         "reference tells. A part that is hidden is not missing. "
                         + json.dumps(focus))
-    outline = ((state.get("assembly") or {}).get("inspection") or {}).get("outline")
     if outline:
         files["geometry_difference.png"] = _ctx().run_dir / outline["difference"]
         instruction += (
@@ -1157,6 +1181,7 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
             "or optics (clearcoat/transmission/ior/volume), you may include an optional top-level \"palettePatch\" "
             "object. " + solid_surfaces.patch_format()
         )
+        instruction += inspection.tile_facts({cid: (state.get("built") or {}).get(cid) for cid in part_ids})
         if state.get("finishLocks"):
             instruction += ("\nThese finish parameters were selected by the user and cannot change in an automatic "
                             "revision: " + json.dumps(state["finishLocks"], ensure_ascii=False))
@@ -1171,9 +1196,13 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     correct = bool(state.get("targetLength") and state.get("inputKind") in CONCEPT_INPUTS
                    and int(state.get("reviewRound") or 0) < _max_rework())
     if correct:
-        instances = {cid: [{k: p[k] for k in ("id", "centerYUp", "sizeYUp", "rotationYDeg", "rotationXDeg",
-                                             "rotationZDeg", "mirrorX") if k in p}
-                           for p in c["placements"]] for cid, c in _active(state).items()}
+        instances = _review_instances(state)
+        if any("operationOriginOffsetYUp" in item for rows in instances.values() for item in rows):
+            instruction += (
+                "\nAfter fitting all operations to the envelope, the original local [0,0,0] is at "
+                "centerYUp + operationOriginOffsetYUp (world metres, including mirror and rotation). "
+                "This origin does not imply a required alignment. For an intended world origin with unchanged "
+                "geometry, size and orientation, centerYUp equals that target minus the offset.")
         joints = (state.get("interfaces") or {}).get("joints") or {}
         collisions = [{"node": j["name"], "declared": j.get("declaredRange"), "clear": j.get("range"),
                        "obstacle": j["hits"][0].get("with")}

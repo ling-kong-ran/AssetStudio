@@ -288,6 +288,39 @@ def read_recipe(cid, part, *, with_model=False):
                       code="WORKFLOW_BAD_SELECTION") from exc
 
 
+def tile_facts(parts):
+    """Measure each distinct explicitly bound tile once, including earlier masters with other UV scales."""
+    rows, seen = [], {}
+    for cid, part in parts.items():
+        if not part or part.get("backend") != "procedural" or not part.get("finishIds"):
+            continue
+        palette = (part.get("materials") or {}).get("palette") or {}
+        layered = [key for key in part["finishIds"] if key in palette and
+                   (palette[key][3].get("layers") or palette[key][3].get("micro"))]
+        if not layered:
+            continue
+        recipe = read_recipe(cid, part, with_model=True)
+        side = recipe.get("tileSize", 256)
+        for key in layered:
+            params = recipe["palette"][key]
+            if params != palette[key]:
+                raise Problem(422, tr("无法核对部件 {id} 的材质和建模记录，请重新生成该部件", id=cid),
+                              code="WORKFLOW_BAD_SELECTION")
+            identity = (key, side, recipe["density"], json.dumps(params, sort_keys=True))
+            if identity not in seen:
+                facts = solid_surfaces.tile_metrics(params, side, recipe["density"])
+                seen[identity] = {"finish": key, "members": [], **facts}
+                rows.append(seen[identity])
+            seen[identity]["members"].append(cid)
+    if not rows:
+        return ""
+    return ("\nCurrent finish source measurements before mip filtering, lighting and instance scaling. "
+            "tileMM is one tile in local UV millimetres. Divide by absolute nonzero u or v for nominal period. "
+            "normalTiltDegP50P95 is median and 95th percentile angular departure from a flat tangent normal "
+            "in the compiled normal map. These do not measure similarity to the reference. "
+            + json.dumps(rows, separators=(",", ":")) + "\n")
+
+
 def finish_recipe(cid, part):
     """Read a verified build record and the finish IDs on its actual faces."""
     from . import module_lods

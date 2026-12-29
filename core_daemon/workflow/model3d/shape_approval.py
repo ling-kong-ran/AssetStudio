@@ -28,7 +28,11 @@ def geometry(path):
         start, size = view.get("byteOffset", 0), view["byteLength"]
         if start < 0 or size <= 0 or start + size > len(binary):
             raise ValueError("Invalid geometry buffer range")
-        refs.append([item, view.get("byteStride"), hashlib.sha256(memoryview(binary)[start:start + size]).hexdigest()])
+        # Repacking shared images can renumber bufferViews without touching an accessor.
+        # Its resolved bytes and stride identify the source. Preserve the offset within
+        # that source, component format, count and every other interpretation field.
+        layout = {k: v for k, v in item.items() if k != "bufferView"}
+        refs.append([layout, view.get("byteStride"), hashlib.sha256(memoryview(binary)[start:start + size]).hexdigest()])
     if not refs:
         return None
     return _evidence_hash([bindings, refs, {k: doc.get(k) for k in ("scene", "scenes", "nodes", "meshes")}])

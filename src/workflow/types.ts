@@ -189,6 +189,10 @@ export interface WorkflowChild {
   currentLabel: string | null;
   error: string | null;
   updatedAt: number;
+  /** Active duration of this child's completed steps on the selected branch. */
+  stepSeconds?: number | null;
+  /** Start of the current step attempt, excluding time waiting for another worker or a person. */
+  activeStepAt?: number | null;
   /** It was stopped, and its step has not ended yet. */
   stopping: boolean;
   /** It stopped or failed, and can go on by itself now. */

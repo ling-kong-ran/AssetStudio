@@ -787,12 +787,16 @@ def blueprint(state: State) -> dict[str, Any]:
     source = None
     if recipe and recipe["intent"] == _owner(state)["intent"]:
         source = module_build.attach_geometry(files, guide.parent, recipe, sheet["draftSource"]["sha256"])
+        if frame := recipe.get("constructionFrame"):
+            given += "\n" + module_build.FRAME_GUIDE + json.dumps({"constructionFrame": frame})
         given += (
-            "\nFor a rejected projection you can include shapePatch with drawingMethod=\"projection\". "
+            "\nThe four panels are orthographic renders of the same archived mesh at one scale, "
+            "using the listed cameras. Verify visible geometry and local orientation in each panel. "
+            "For a rejected projection you can include shapePatch with drawingMethod=\"projection\". "
             "geometry.json contains the indexed operations in previous and the patch format in fields. "
             "A patch replaces the geometry of the next drawing, so it cannot be combined with keepPanels. "
             "The new projections receive a separate review. Omitting shapePatch leaves the correction to design. "
-            "Source operations do not count as visual evidence.\n"
+            "geometry.json is only needed to author a correction. Source operations do not count as visual evidence.\n"
         )
     inspect = check_blueprint(details, extra)
 
@@ -1033,16 +1037,19 @@ def wait_sheets(state: State) -> dict[str, Any]:
                           code="IMAGE_GEN_NOT_CONFIGURED")
         for data in missing:
             data["missingChannel"] = True
-    # When an assembled silhouette is needed to decide dimensions, the plan is not yet stable.
-    # A pending interrupt also has to keep its original child identities.
+    # Independent design and mesh checks do not consume the combined drawing
+    # silhouette. The combined measurement stays mandatory before assembly.
+    # A pending interrupt must retain its original children and their keys.
     if (state.get("pipelineDrawings") and not gates.answering() and not any((state.get("built") or {}).values())
-            and not (state.get("blockout") or {}).get("pendingOutline")
             and state.get("inputKind") in CONCEPT_INPUTS and state.get("modulePlan")
             and not state.get("context") and not state.get("workQueue") and not state.get("rebuild")
             and not state.get("repaint") and not any(job["input"]["sheet"] for job in specs)):
         from .. import policy, registry
 
-        if not policy.stops_at(ctx.policy(), registry.get(ctx.workflow_id), "contract"):
+        definition, settings = registry.get(ctx.workflow_id), ctx.policy()
+        pending = (state.get("blockout") or {}).get("pendingOutline")
+        if not policy.stops_at(settings, definition, "contract") and not (
+                pending and policy.stops_at(settings, definition, "blockout")):
             return {"drawingJobs": specs, "redraw": []}
     sheets: dict[str, Any] = {}
     comps: dict[str, Any] = {}
@@ -1064,6 +1071,8 @@ def wait_sheets(state: State) -> dict[str, Any]:
 def route_wait_sheets(state: State) -> str | None:
     if state.get("redraw"):
         return "wait_sheets"
+    if state.get("drawingJobs"):
+        return None  # First publish the component contracts, then wait on individual drawings.
     if (state.get("blockout") or {}).get("pendingOutline"):
         return "blockout"
     if state.get("inputKind") == "edit":

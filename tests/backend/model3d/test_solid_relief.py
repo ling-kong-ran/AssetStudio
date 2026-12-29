@@ -46,6 +46,8 @@ def test_curved_sweep_has_one_skin_and_stable_bake_identity_across_levels(shape,
 def test_bend_preserves_tangents_and_touches_requested_circle():
     pts = [[-50, 0, 0], [0, 0, 0], [0, 0, 50]]
     path, axes, lengths = solid_ops._path(pts, np.ones(3))
+    with pytest.raises(ValueError, match=r"path\[1\].*span limit 0\.46.*effective radius 0\.46 must exceed 0\.5005"):
+        solid_ops._fillet_path(path, axes, lengths, .6, .5, False, True, 0)
     x, d, _ = solid_ops._fillet_path(path, axes, lengths, .12, .02, False, True, 0)
     np.testing.assert_allclose(x[[0, -1]], path[[0, -1]])
     np.testing.assert_allclose(d[[0, -1]], axes, atol=1.e-8)

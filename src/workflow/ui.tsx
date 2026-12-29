@@ -7,6 +7,16 @@ import type { PolicyMode } from "./types";
 import { PopoverHost } from "./Popover";
 import "./workflow.css";
 
+export function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
 export const clock = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
   const secondsPart = String(s % 60).padStart(2, "0");

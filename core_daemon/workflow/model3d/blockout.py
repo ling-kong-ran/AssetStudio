@@ -776,6 +776,12 @@ def judge_blockout(state: dict[str, Any]) -> ResumeDecision:
     b = state.get("blockout") or {}
     if b.get("pendingOutline"):
         return {"action": "review"}
+    if (b.get("builtDuringDrawings") and b.get("hull") and b.get("verifyGeometry")
+            and b.get("passed") is False and (b.get("layout") or {}).get("focus")
+            and not outline_review.requires_repair(b)):
+        # The independent silhouette passed. Compare the remaining local box
+        # discrepancies to actual mesh projections before any placement replan.
+        return {"action": "fallback"}
     if b.get("passed") is False and b.get("hull") and b.get("verifyGeometry") and b.get("layout"):
         # Do not dispatch a placement correction that cannot move any frame.
         from ... import assembly_alignment
@@ -846,5 +852,13 @@ def route_blockout(state: dict[str, Any]) -> str | None:
         if entry.get("node") == "blockout":
             if entry.get("decision") == "correct":
                 return "blockout"
-            return "split" if entry.get("decision") == "replan" else None
+            if entry.get("decision") == "replan":
+                return "split"
+            break
+    measured = state.get("blockout") or {}
+    if measured.get("builtDuringDrawings"):
+        if (measured.get("pendingOutline") or not measured.get("hull") or not measured.get("verifyGeometry")
+                or outline_review.requires_repair(measured)):
+            raise Problem(422, tr("四视图轮廓复测尚未完成"), code="WORKFLOW_LAYOUT_MISMATCH")
+        return "wait_views"
     return None

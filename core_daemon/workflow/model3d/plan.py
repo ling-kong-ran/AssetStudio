@@ -2034,12 +2034,20 @@ def contract(state: State) -> dict[str, Any]:
     update = {}
     restored = {}
     if (state.get("inputKind") in CONCEPT_INPUTS and not state.get("built") and state.get("modulePlan")
+            and not (state.get("blockout") or {}).get("pendingOutline")
             and not assemble.run_edits(ctx)):
         restored = view_placement.recover_registration(ctx, state)
         if restored:
             state = {**state, "components": {**state["components"], **restored}}
             ctx.log(tr("已恢复自动拟合前的挂接位置，沿用原网格并重新检查装配。"))
             update["history"] = [{"node": "contract", "restoredMounts": sorted(restored)}]
+    manifest, path = _master_contract(ctx, state)
+    return {**update, "manifestPath": str(path), "planWorkers": "reviewAll", "pairReviews": True, "draftWorkers": True,
+            "independentWorkers": True,
+            "components": {c["id"]: {**restored.get(c["id"], {}), "triangleBudget": None} for c in manifest["components"]}}
+
+
+def _master_contract(ctx, state):
     # Platform-specific shares belong to the derivative. Keep the editable
     # master independent of both the initial and any subsequent game target.
     manifest = component_contracts.build_contracts_from_component_set(
@@ -2049,9 +2057,23 @@ def contract(state: State) -> dict[str, Any]:
     for c in manifest["components"]:
         c["budget"] = _high_budget(c)
     path = component_contracts.write_component_contracts(ctx.new_dir(), manifest)
-    return {**update, "manifestPath": str(path), "planWorkers": "reviewAll", "pairReviews": True, "draftWorkers": True,
-            "independentWorkers": True,
-            "components": {c["id"]: {**restored.get(c["id"], {}), "triangleBudget": None} for c in manifest["components"]}}
+    return manifest, path
+
+
+def bind_pending_sheet(state, contract, component, sheet):
+    """Complete a provisional component contract exactly once, without changing a pinned identity."""
+    from . import sheets
+
+    if not contract or "sheetSha256" not in contract or contract["sheetSha256"] is not None:
+        return contract
+    cid = component["id"]
+    if (contract.get("id") != cid or contract.get("sourceSheetPath") or not sheet.get("sha256")
+            or not sheets.accepted(sheet, component, sheets._source(state))
+            or (contract.get("bounds") or {}).get("sizeYUp") != sheets.size_of(component)):
+        raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=cid),
+                      code="WORKFLOW_SHEET_UNVERIFIED")
+    sheets._verify_file(sheet, cid)
+    return {**contract, "sheetSha256": sheet["sha256"]}
 
 
 def _high_budget(contract: dict) -> dict:
@@ -2142,10 +2164,8 @@ def part_children(state: State, active: list[str] | None = None) -> list[ChildSp
         previous = (state.get("built") or {}).get(cid)
         reference = (state.get("sheets") or {}).get(cid) or {}
         if reference.get("path"):
-            # A saved contract can name a former drawing; the active drawing is the only input to this build.
+            contract = bind_pending_sheet(state, contract, comp, reference)
             contract.pop("sourceSheetPath", None)
-            if "sourceSheetSha256" in contract:
-                contract["sourceSheetSha256"] = reference["sha256"]
         dependencies = part_views.dependents(state, comp)
         previous_review = (previous or {}).get("viewReview") or {}
         previous_board = previous_review.get("comparison")
@@ -2386,6 +2406,15 @@ def wait_parts(state: State) -> dict[str, Any]:
     if planned:
         if state.get("drawingJobs"):
             ids = [job["key"] for job in state["drawingJobs"]]
+            # Keep the original planning checkpoint immutable. Later revisions and
+            # exports consume a complete manifest, including every checked sheet.
+            if state.get("manifestPath"):
+                _, path = _master_contract(ctx, state)
+                update["manifestPath"] = str(path)
+            if (state.get("blockout") or {}).get("pendingOutline"):
+                # Record why this draft has meshes before the layout is signed
+                # off. A resumed, edited or imported assembly has no such marker.
+                update["blockout"] = {**state["blockout"], "builtDuringDrawings": True}
             update.update(sheets={cid: state["sheets"][cid] for cid in ids},
                           components={cid: state["components"][cid] for cid in ids}, drawingJobs=[],
                           redraw=[], projectionSeeds={}, pipelineDrawings=False)
@@ -2406,3 +2435,9 @@ def wait_parts(state: State) -> dict[str, Any]:
             update["earlyViews"].extend(part_tasks.retain_revision(final, built, early))
     update.update(viewBatch=list(built) if planned else view_batch, workQueue=queue, viewRequests=requests)
     return update
+
+
+def route_wait_parts(state: State) -> str | None:
+    if (state.get("blockout") or {}).get("pendingOutline"):
+        return "blockout"
+    return None

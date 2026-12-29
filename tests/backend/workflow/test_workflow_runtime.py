@@ -151,6 +151,8 @@ def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeyp
     assert next(n for n in root_info["nodes"] if n["id"] == "draw")["seconds"] == 11
     assert next(n for n in rt.detail(child)["nodes"] if n["id"] == "draw")["seconds"] == 4
     assert len(root_info["children"]) == 2
+    assert {c["id"]: c["stepSeconds"] for c in root_info["children"]} == {child: 4, sibling: 7}
+    assert all(c["activeStepAt"] is None for c in root_info["children"])
     events.insert(1, {"run_id": root, "kind": "rollback", "node_id": None, "workflow_id": None, "ts": 9})
     for seq, row in enumerate(events):
         row["seq"] = seq
@@ -160,6 +162,7 @@ def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeyp
     events.append({"run_id": root, "kind": "rollback", "node_id": None, "seq": 5, "ts": 21, "workflow_id": None})
     stage = next(s for s in rt.detail(root)["stages"] if s["id"] == node["stage"])
     assert stage["previousSeconds"] == 13 and stage["seconds"] == 0 and stage["reused"] is True
+    assert all(c["stepSeconds"] is None for c in rt.detail(root)["children"])
     assert next(n for n in rt.detail(child)["nodes"] if n["id"] == "draw")["seconds"] == 4
 
 

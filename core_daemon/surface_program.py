@@ -26,7 +26,8 @@ LAYER_FORMAT = (
     f"[-{MAX_CYCLES},{MAX_CYCLES}], never both zero. The source tile has {TILE_SAMPLES} samples per side "
     "and a period needs two samples. tone changes the sRGB colour relative to itself (number or RGB triple). "
     "roughDelta and metalDelta in [-1,1] add to roughness and metallic. "
-    "relief is height in texels. warp is displacement in cycles, zero or greater."
+    "relief is height in source texels. Adjacent height differences times variation tilt the tangent-space "
+    "normal. Shorter periods can increase that tilt at the same relief. warp is displacement in cycles, zero or greater."
 )
 ANY = 1.0e6  # for strengths without an end of their own: finite, and nothing overflows
 

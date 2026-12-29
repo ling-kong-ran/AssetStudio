@@ -4,9 +4,9 @@ import ImageCompare from "../shell/ImageCompare";
 import { Select } from "../shell/Plate";
 import { useT } from "../i18n";
 import { clockState, RunClock, StepClock } from "./RunClock";
-import { DaemonImage, runFileUrl, useDaemonImage, useSeen } from "./ui";
+import { DaemonImage, runFileUrl, useDaemonImage, useNow, useSeen } from "./ui";
 import { eventLine } from "./LiveFeed";
-import PartActions, { PartMark, partState, usePartSays } from "./PartActions";
+import PartActions, { PartClock, PartMark, partState, usePartSays } from "./PartActions";
 import type { WorkflowController } from "./useWorkflow";
 import type { ProgressPicture, WorkflowChild, WorkflowRunDetail, WorkPlan } from "./types";
 
@@ -43,7 +43,8 @@ function Picture({ runId, src, alt }: { runId: string; src: string; alt: string 
 
 type Item = WorkPlan["items"][number];
 
-function TaskCard({ task, part, ready, wf, run }: {
+function TaskCard({ task, part, ready, wf, run, now }: {
+  now: number;
   task: Item; part?: WorkflowChild; ready: Set<string>; wf: WorkflowController; run: WorkflowRunDetail;
 }) {
   const t = useT(), say = usePartSays();
@@ -58,6 +59,7 @@ function TaskCard({ task, part, ready, wf, run }: {
         {state === "fail" ? <CircleAlert className="i" /> : state === "done" ? <CircleCheck className="i" />
           : part ? <PartMark part={part} /> : <Clock3 className="i" />}
         {status}
+        {part && <PartClock part={part} now={now} />}
       </div>
       {task.after.length > 0 && <div className="wf-task-after">
         <span>{pending.length > 0 && !part ? t("正在等待") : t("前置任务")}</span>
@@ -75,7 +77,8 @@ function TaskCard({ task, part, ready, wf, run }: {
   );
 }
 
-function Schedule({ plan, childrenById, run, wf }: {
+function Schedule({ plan, childrenById, run, wf, now }: {
+  now: number;
   plan: WorkPlan; childrenById: Map<string, WorkflowChild>; run: WorkflowRunDetail; wf: WorkflowController;
 }) {
   const ready = new Set(plan.items.filter(row => row.state === "accepted").map(row => row.key));
@@ -87,14 +90,14 @@ function Schedule({ plan, childrenById, run, wf }: {
       <ul className="wf-cards wf-pcards">{plan.items.map(task => {
         const part = task.runId ? childrenById.get(task.runId) : undefined;
         return !showPlan && part && (part.preview || part.hint || part.title === task.key)
-          ? <PartCard key={task.key} wf={wf} run={run} c={part} />
-          : <TaskCard key={task.key} task={task} part={part} wf={wf} run={run} ready={ready} />;
+          ? <PartCard key={task.key} wf={wf} run={run} c={part} now={now} />
+          : <TaskCard key={task.key} task={task} part={part} wf={wf} run={run} ready={ready} now={now} />;
       })}</ul>
     </>
   );
 }
 
-function PartCard({ wf, run, c }: { wf: WorkflowController; run: WorkflowRunDetail; c: WorkflowChild }) {
+function PartCard({ wf, run, c, now }: { wf: WorkflowController; run: WorkflowRunDetail; c: WorkflowChild; now: number }) {
   const say = usePartSays()(c);
   return (
     <li className={"wf-card wf-pcard is-" + partState(c)} aria-label={`${c.title} · ${say}`}>
@@ -107,6 +110,7 @@ function PartCard({ wf, run, c }: { wf: WorkflowController; run: WorkflowRunDeta
         </span>
       </div>
       <div className="wf-card-head"><span className="wf-card-name" title={c.title}>{c.title}</span><PartActions wf={wf} part={c} /></div>
+      <PartClock part={c} now={now} />
     </li>
   );
 }
@@ -185,15 +189,6 @@ function ProgressGallery({ runId, pictures }: { runId: string; pictures: Progres
   );
 }
 
-function useNow() {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
-
 /**
  * What a running workflow is making, laid over the stage: one card per part of the current step (a four-view sheet
  * being drawn, a part being built), each shimmering over its crop of the concept until its picture arrives; a step
@@ -203,7 +198,7 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
   const t = useT();
   const run = wf.run as WorkflowRunDetail;
   const state = clockState(run);
-  const now = useNow();
+  const now = useNow(true);
   const node = run.nodes.find((n) => n.id === run.currentNode);
   const label = node?.label ?? run.currentLabel ?? t("准备中");
   // Explicit wait links also cover sibling jobs from different workflows. A finished task from
@@ -260,9 +255,9 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
       {gallery ? <ByTask key={run.id} run={run} pictures={pictures} /> : (total > 0 || run.inputPicture) && (
         <div className="wf-ov-body">
           {plans && total > 0 ? plans.map((plan, index) => (
-            <Schedule key={`${plan.parentId}:${index}`} plan={plan} childrenById={childrenById} wf={wf} run={run} />
+            <Schedule key={`${plan.parentId}:${index}`} plan={plan} childrenById={childrenById} wf={wf} run={run} now={now} />
           )) : parts.length > 0 ? (
-            <ul className="wf-cards wf-pcards">{parts.map((c) => <PartCard key={c.id} wf={wf} run={run} c={c} />)}</ul>
+            <ul className="wf-cards wf-pcards">{parts.map((c) => <PartCard key={c.id} wf={wf} run={run} c={c} now={now} />)}</ul>
           ) : (
             <div className="wf-scan">
               <div className="wf-sheet wf-gen is-run">

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
 import PartActions, { PartMark, partState, StopButton, usePartSays } from "./PartActions";
-import { clock } from "./ui";
+import { clock, useNow } from "./ui";
 import { clockState, RunClock, StepClock } from "./RunClock";
 import type { WorkflowController } from "./useWorkflow";
 import type { WorkflowEvent, WorkflowNode, WorkflowRunDetail } from "./types";
@@ -21,16 +21,6 @@ export function eventLine(e: WorkflowEvent, nodes: WorkflowNode[], t: (s: string
     case "log": case "tool": return msg ? { text: msg, bad: false } : null;
     default: return null;
   }
-}
-
-function useNow(active: boolean) {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => clearInterval(id);
-  }, [active]);
-  return now;
 }
 
 export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowController; onShowProgress?: () => void }) {

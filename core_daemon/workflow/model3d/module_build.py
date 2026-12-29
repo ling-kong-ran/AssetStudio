@@ -12,13 +12,13 @@ from typing import Any, TypedDict
 import numpy as np
 from PIL import Image
 
-from ... import ai, component_assembly, finish_layers, solid_ops, solid_surfaces, stage_quality
+from ... import ai, component_assembly, finish_layers, solid_model, solid_ops, solid_surfaces, stage_quality
 from ...i18n import tr
 from ...solid_surfaces import export_glb
 from ...store import Problem
 from .. import gates, inputs, procs
 from . import assemble, inspection, module_lods, plan, sheet_camera, surface
-from .module_plan import compact
+from .module_plan import MASTER_DENSITY, MASTER_TILE_SIZE, compact
 from .state import ConceptSource, modelling_brief
 
 
@@ -62,7 +62,8 @@ data: there are no scripts and no file calls. The finished asset is compared wit
 _SOLID = """A solid is
 ["kind","finish",cx,cy,cz,w,h,d,options?]. All 6 numbers are PERCENT of the member's full X,Y,Z size.
 The nominal box is -50 to +50 on every axis. +Y up, +Z front. yaw from the layout is applied later.
-The complete set is scaled to the envelope once. A finish is a key in the palette.
+The complete set is centred on its combined bounds then scaled on each axis to the envelope.
+Changing an extreme point can shift and rescale all operations. A finish is a key in the palette.
 Two coplanar surfaces in the same place flicker, because the graphics card cannot tell which of them is in front.
 """
 _BUILD = """This is the high-poly source. The game mesh is derived from it later: relief that the game mesh loses is baked into its normal map.
@@ -129,7 +130,8 @@ _OPTIONS = """More options. Angles are degrees.
 * ["sweep","finish",[[x,y,z],...],width,depth,options?] follows a path with true mitred corners. Width,
   depth in % of shortest MEMBER dimension. n makes it round, cut boxed, outline gives a convex section.
   bendRadius in those units rounds corners of the path. Bends have to fit on their spans without folding the inside wall.
-  A uniform section needs clearance for its half-diagonal (larger radius for round sections).
+  For a uniform section the actual bend radius must exceed 1.001 times half the width-depth diagonal
+  (half the larger diameter with n). Short adjacent spans can reduce the requested radius.
   Optional up=[0,1,0] orients section depth on the first span.
   Optional sections=[[distance%,width%,depth%,roll],...] changes the profile along the path. Distance is arc length after
   rounding, strictly increasing from 0 to 100 to cover the whole path. Width and depth are positive percentages of this
@@ -279,6 +281,13 @@ def _changes(old, patch, *, palette_edit=False):
     return updated
 
 
+FRAME_GUIDE = (
+    "constructionFrame measures how the previous operations fit their envelope. For each local axis, "
+    "fitted fraction from the centre = originFraction + scale * operation coordinate in percent / 100. "
+    "The fit is recalculated after edits.\n"
+)
+
+
 def attach_geometry(files, folder, recipe, digest):
     """Expose the same indexed operations for corrections on a projection or a finished mesh."""
     from ... import shared_files
@@ -404,10 +413,7 @@ def _local_frame(comp, camera):
     """Relate the crop to the prototype, including a mirrored representative."""
     place = plan.representative(comp)
     centre = np.asarray(place["centerYUp"], float)
-    scale = np.array(place["sizeYUp"], float)
-    if place.get("mirrorX"):
-        scale[0] *= -1
-    frame = component_assembly.placement_rotation(place) * scale
+    frame = component_assembly.placement_basis(place)
     result = {}
     pivot = assemble._placement_pivot(comp, place)
     if pivot is not None:
@@ -634,6 +640,7 @@ def _finish_instructions(state, active, previous):
     )
     if any("readings" in v for v in required.values()):
         instruction += "\n" + surface_map.READINGS
+    instruction += inspection.tile_facts({cid: state["members"][cid]["previous"] for cid in active})
     return instruction + modelling_brief(state) + compact({
         "style": state["design"]["style"], "palette": state["design"]["palette"], "required": required,
     })
@@ -670,6 +677,12 @@ def _instructions(state, active, previous, drawings=None):
             "fix": correction or row.get("request"),
             **({"originalRequest": row["request"]} if correction and row.get("request") else {}),
         }
+        if cid in previous:
+            source = (state.get("drafts") or {}).get(cid)
+            if source is None:
+                source = row.get("previous") or {}
+            if frame := source.get("constructionFrame"):
+                required[cid]["constructionFrame"] = frame
     view = {
         k: state["camera"][k]
         for k in ("azimuthDeg", "elevationDeg", "fovDeg", "roll", "ambiguous")
@@ -681,6 +694,10 @@ def _instructions(state, active, previous, drawings=None):
     indexed = {cid: dict(enumerate(rows)) for cid, rows in previous.items()}
     if previous:
         instruction = CONTEXT + OPERATIONS + REVISE
+        instruction += inspection.tile_facts({cid: state["members"][cid].get("previous") for cid in active
+                                              if cid not in (state.get("drafts") or {})})
+        if any("constructionFrame" in row for row in required.values()):
+            instruction += FRAME_GUIDE
         if any("projectionReference" in row for row in required.values()):
             instruction += (
                 "projectionReference contains the original solids used to render this member's approved views. "
@@ -728,7 +745,6 @@ def _invalid_rows(recipe, first, reason):
     pass only on rejection, and never expand a whole array just to diagnose it.
     Combined safety limits and scatter dependencies need the full compiler.
     """
-    from ... import solid_model
 
     rows = recipe["solids"]
     errors = [{"index": first, "reason": reason, "operation": rows[first]}]
@@ -878,8 +894,8 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
                 "size": _dimensions(row),
                 "palette": effective_palette,
                 "purpose": "highpoly",
-                "density": 1024,
-                "tileSize": 512,
+                "density": MASTER_DENSITY,
+                "tileSize": MASTER_TILE_SIZE,
                 "constructionVersion": module_lods.CONSTRUCTION_VERSION,
                 **({"drawingSourceSha256": row["sheet"]["draftSource"]["sha256"]} if cid in from_drawings else {}),
             }
@@ -1109,10 +1125,13 @@ def _compile_stage(state, stage, recipes=None):
             data = solid_surfaces.repaint_glb(Path(previous["glbPath"]), source, recipe, previous["finishIds"],
                                                bindings=bindings)
             draft["geometrySourceSha256"] = previous["sha256"]
+            if "constructionFrame" in previous:
+                draft["constructionFrame"] = previous["constructionFrame"]
             finishes = sorted(bindings.get(key, key) for key in previous["finishIds"])
             triangles = previous["triangles"]
         else:
             data, shells = compile_member(recipe, stage)
+            draft["constructionFrame"] = solid_model.construction_frame(shells, recipe["size"])
             finishes = sorted({finish for shell in shells for finish in shell.finishes})
             triangles = sum(2 * len(s.faces) for s in shells)
         path = folder / f"member_{i}.glb"
@@ -1156,15 +1175,17 @@ def _transfers(state, active):
     return result
 
 
-def _approved_drafts(ctx, state, drawings):
+def _approved_drafts(ctx, state, drawings, *, newly_bound=()):
     """Try the designer's verified operations first. The resulting high mesh has no review yet."""
     from . import assembly_review
 
     if ((state.get("design") or {}).get("reviewMode") != assembly_review.MODE
-            or state.get("round") or state.get("corrections") or gates.retrying()):
+            or state.get("round") or state.get("corrections")):
         return {}
     selected = {}
     for cid, operations in drawings.items():
+        if gates.retrying() and cid not in newly_bound:
+            continue
         row = state["members"][cid]
         if (not row.get("contract") or row.get("request") or row.get("circled")
                 or row.get("previous") or row.get("assemblyRevision") or state.get("circled")):
@@ -1207,6 +1228,19 @@ def module_shape(state):
             recipes[cid] = {**recipe, "palette": palette}
         return {**_compile_stage(state, "shape", recipes), "round": 1}
     resumed = {"retainedViews": []} if state.get("retainedViews") else {}
+    # A dispatch saved before the drawing completed can still have an explicit
+    # empty slot. Revalidate the actual board before the first compilation.
+    newly_bound = {}
+    for cid in active:
+        member = state["members"][cid]
+        contract = member.get("contract")
+        if member.get("sheet") and not member.get("previous") and contract:
+            bound = plan.bind_pending_sheet(state, contract, member["component"], member["sheet"])
+            if bound is not contract:
+                newly_bound[cid] = {**member, "contract": bound}
+    if newly_bound:
+        resumed["members"] = {**state["members"], **newly_bound}
+        state = {**state, "members": resumed["members"]}
     if gates.retrying() and not state.get("round") and not state.get("corrections"):
         from . import material_recheck
 
@@ -1228,7 +1262,8 @@ def module_shape(state):
     active = [cid for cid in active if cid not in repaired]
     previous = _sources(state, active)
     supplied = _drawing_sources(state, active, previous)
-    reused = _approved_drafts(ctx, state, supplied) if supplied else _reviewed_finishes(state, active, previous)
+    reused = (_approved_drafts(ctx, state, supplied, newly_bound=newly_bound) if supplied
+              else _reviewed_finishes(state, active, previous))
     if reused and not supplied:
         ctx.log(tr("已采用逐角复核给出的材质修改，保留网格和 UV，将重新渲染复查。"))
     if not reused and not supplied:

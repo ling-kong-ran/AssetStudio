@@ -399,6 +399,14 @@ def placement_rotation(p):
     return matrix
 
 
+def placement_basis(place):
+    """Map an offset in fractions of local full extents to a world displacement in metres."""
+    scale = np.array(place["sizeYUp"], dtype=float)
+    if place.get("mirrorX"):
+        scale[0] *= -1
+    return placement_rotation(place) * scale
+
+
 def _place(writer, surfaces, origin, scale, offset, size, rotation_y_deg: float = 0.0, *, batchable=(),rotation=None):
     primitives = []
     batches = {}

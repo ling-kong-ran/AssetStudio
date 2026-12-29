@@ -113,7 +113,8 @@ def _project(ctx, raw, size, palette, path: Path, *, only_extra=False) -> dict:
             part_views.panel(views[key]).save(picture)
             images[key] = {"path": str(picture), "sha256": file_digest(picture),
                            "drawingMethod": "projection", "draftSha256": digest}
-    return {**({} if only_extra else {"draftSha256": digest}), **({"extraViews": images} if images else {})}
+    source = {} if only_extra else {"draftSha256": digest, "constructionFrame": solid_model.construction_frame(shells, size)}
+    return {**source, **({"extraViews": images} if images else {})}
 
 
 def _save(path, raw, size, palette, evidence, owner):
@@ -123,6 +124,7 @@ def _save(path, raw, size, palette, evidence, owner):
         **owner, "constructionVersion": solid_model.CONSTRUCTION_VERSION, "size": size,
         "solids": raw["solids"], "palette": palette if palette is not None else raw["palette"],
         "sheetSha256": evidence["sha256"], "draftSha256": evidence["draftSha256"],
+        "constructionFrame": evidence["constructionFrame"],
     }
     shared_files.write_text(source, json.dumps(recipe, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
     return {"path": str(source), "sha256": file_digest(source)}
@@ -203,6 +205,7 @@ Only JSON data is used. The part is called a member in the solid format below.
                 return evidence
             result = {**check(path), **evidence}
             result["draftSource"] = _save(path, raw, size, palette, result, owner)
+            del result["constructionFrame"]
             return result
         except (KeyError, IndexError, TypeError, OverflowError, np.linalg.LinAlgError) as exc:
             raise ValueError(f"Cannot project this drawing: {exc}") from exc

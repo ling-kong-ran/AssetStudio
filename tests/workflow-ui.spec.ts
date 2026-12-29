@@ -844,7 +844,7 @@ test("只用当前分工统计进度，未启动的任务列出仍在等的输�
   const d = new Daemon("waiting_children", "shape");
   d.run.workerCapacity = 6;
   d.run.children = [
-    child({id: "a", title: "实际执行的任务", status: "running", currentLabel: "高模"}),
+    child({id: "a", title: "实际执行的任务", status: "running", currentLabel: "高模", activeStepAt: Date.now() / 1000 - 68}),
     child({id: "past", title: "已经撤回的任务", status: "completed"}),
   ];
   d.run.workPlans = [{parentId: d.run.id, items: [
@@ -860,6 +860,7 @@ test("只用当前分工统计进度，未启动的任务列出仍在等的输�
   const later = panel.getByRole("listitem", {name: "finish · 尚未开始"});
   await expect(later).toContainText("正在等待");
   await expect(later.locator("code")).toHaveText(["now"]);
+  await expect(panel.locator(".wf-part-clock")).toHaveText(/本步 1:\d\d/);
   await expect(panel).not.toContainText("已经撤回的任务");
   await panel.getByText("任务说明").click();
   await expect(panel.getByText("实际执行的任务")).toBeVisible();
@@ -885,7 +886,7 @@ test("画四视图时舞台上每个零件一张卡片，画好的显示图，�
   const part = (n: number, status: WorkflowChild["status"], extra: Partial<WorkflowChild>) => child({ id: `r1:sheet:p${n}`, graph: "sheet", title: ["指挥塔", "城墙与角炮", "冰晶基座"][n], status, currentNode: status === "running" ? "draw" : null, currentLabel: status === "running" ? "画四视图" : null, ...extra });
   d.run.inputPicture = "intake/concept.png";
   d.run.children = [
-    part(0, "completed", { preview: "refs/abc_sheet.png", hint: { src: "intake/concept.png", box: [0.1, 0.1, 0.4, 0.5] } }),
+    part(0, "completed", { stepSeconds: 522, preview: "refs/abc_sheet.png", hint: { src: "intake/concept.png", box: [0.1, 0.1, 0.4, 0.5] } }),
     part(1, "running", { preview: null, hint: { src: "intake/concept.png", box: [0.4, 0.2, 0.9, 0.6] } }),
     part(2, "queued", { preview: null, hint: { src: "draw/p2/1/crop.png", box: null } }),
   ];
@@ -896,6 +897,7 @@ test("画四视图时舞台上每个零件一张卡片，画好的显示图，�
   await expect(panel).toContainText("1/3 个已完成");
   const cards = panel.locator(".wf-pcard");
   await expect(cards).toHaveCount(3);
+  await expect(cards.locator(".wf-part-clock")).toHaveText("实际运行 8:42");
   await expect(cards.nth(0)).toHaveClass(/is-done/);
   await expect(cards.nth(0).locator("img.wf-made")).toHaveAttribute("src", /^blob:/);
   await expect(cards.nth(1)).toHaveClass(/is-run/);
@@ -1460,7 +1462,7 @@ for (const assembled of [true, false]) {
 function sheets(d: Daemon) {
   const at = { graph: "sheet", currentNode: "draw", currentLabel: "画四视图" };
   d.run.children = [
-    child({ ...at, id: "r1:sheet:tower", title: "指挥塔", status: "completed", preview: "refs/a.png", steps: stepsOf("done", true) }),
+    child({ ...at, id: "r1:sheet:tower", title: "指挥塔", status: "completed", preview: "refs/a.png", stepSeconds: 182, steps: stepsOf("done", true) }),
     child({ ...at, id: "r1:sheet:wall", title: "城墙与角炮", status: "running", steps: stepsOf("running", false) }),
     child({ ...at, id: "r1:sheet:ice", title: "冰晶基座", status: "failed", error: "生图渠道拒绝了请求", recoverable: true, steps: stepsOf("failed", true).slice(0, 1) }),
     child({ ...at, id: "r1:sheet:flag", title: "旗帜", status: "cancelled", recoverable: true, steps: stepsOf("pending", true).slice(0, 1) }),
@@ -1506,6 +1508,7 @@ test("流程图里：做完的步骤可以重跑，没通过的可以重试，�
   await graph.getByRole("button", { name: "逐个重做" }).click();
   const parts = page.getByRole("dialog", { name: "画四视图" });
   await expect(parts.getByRole("listitem")).toHaveCount(4);
+  await expect(parts.locator(".wf-part-clock")).toHaveText("实际运行 3:02");
   await parts.getByRole("button", { name: "重做「指挥塔」" }).click();
   await expect.poll(() => d.calls.at(-1)).toMatchObject({ path: "/workflow/runs/r1%3Asheet%3Atower/rollback", body: { nodeId: "draw" } });
 });

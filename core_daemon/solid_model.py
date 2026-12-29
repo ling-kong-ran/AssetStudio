@@ -931,6 +931,16 @@ def _join_rods(shells, operations, *, extended=False, with_sweeps=False, stable_
     return [merged.get(i, s) for i, s in enumerate(shells) if i not in removed or i in merged]
 
 
+def construction_frame(shells, size):
+    """Measure the common fit applied by construct, before instance rotation or mirroring."""
+    low, high = np.asarray(shells[0].frame, dtype=float)
+    span = high - low
+    # Map the original operation coordinates to the centred, fitted member. Its origin
+    # need not be a pivot, contact point or symmetry axis, and may lie outside the mesh.
+    return {"originFraction": (-(low + high) / (2 * span)).tolist(),
+            "scale": (np.asarray(size, dtype=float) / span).tolist()}
+
+
 def construct(
     operations: list,
     size_y_up: list,

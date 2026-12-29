@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 from ... import component_sheets, fidelity, voxel_carving
-from ...component_assembly import placement_rotation
+from ...component_assembly import placement_basis
 from ...i18n import tr
 from ...store import Problem, file_digest
 from .. import procs
@@ -85,10 +85,7 @@ def _prototype(path: Path, *, support=False):
 
 
 def _transform(place):
-    scale = np.asarray(place["sizeYUp"], float).copy()
-    if place.get("mirrorX"):
-        scale[0] *= -1
-    return np.column_stack((placement_rotation(place) * scale, place["centerYUp"]))
+    return np.column_stack((placement_basis(place), place["centerYUp"]))
 
 
 def _reviewed(state, cid, source):
@@ -384,7 +381,7 @@ def measure(ctx, state, folder):
     faults = []
     updates = {}
     automatic = (not state.get("cameraHint") and (previous.get("layout") or {}).get("selected") != "manual"
-                 and not any((state.get("built") or {}).values()))
+                 and (previous.get("builtDuringDrawings") or not any((state.get("built") or {}).values())))
     if (automatic and (not camera.get("ambiguous") or camera.get("candidates"))
             and (fidelity._iou(source, actual) < bo.THRESHOLDS["IOU_PASS"] or _gap_failures(obs, actual)[2])):
         try:

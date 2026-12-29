@@ -23,14 +23,13 @@ CONCEPT_INPUTS = ("concept", "text")
 DRAWING_METHODS = ("picture", "projection")
 DRAWING_CHOICE = (
     '"drawingMethod" selects the source of the independent four-view reference. '
-    '"picture" asks the image channel for a drawing from the references. '
-    '"projection" uses a separate designer to specify local solids, paths, cutouts and surface colours without image generation. '
-    'The review cameras project that design at the declared dimensions. Its designer can also request '
-    'additional cameras for occluded features. Approved operations can be edited for construction; '
-    'the finished mesh and materials are rendered and checked separately. '
-    'This method shows geometry and colour, without painted textures or lighting effects. '
-    'A picture requires visual confirmation of camera direction and projection. Projection fixes the cameras '
-    'by construction and can render more angles directly from the same draft. Both require four-view review.'
+    '"picture" generates a drawing from the references. Its cameras require visual confirmation, '
+    'and constructing the mesh takes a separate design step. '
+    '"projection" designs editable local solids, paths, cutouts and surface colours once. The renderer '
+    'generates the four fixed cameras and any requested extra angles without image calls. It shows geometry '
+    'and colour without painted textures or lighting effects. In modular construction, approved operations '
+    'can also compile directly to the first high-resolution mesh. Both methods require four-view review '
+    'and separate checks of the actual finished geometry and materials.'
 )
 
 
