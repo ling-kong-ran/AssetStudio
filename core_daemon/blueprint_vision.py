@@ -1540,7 +1540,7 @@ def _build_local_cv_critic_report(
     Never expires, never costs money, never depends on GPT/cloud APIs.
     Synthesizes exact P0/P1/P2 defects from Silhouette IoU + Symmetric Oriented Interior Edges (Recall+Precision)
     + Layer F Blue/Green Rulers + Layer G 3D Surface-Tilt / Curvature NCC + Part-ID Attributed Hotspots
-    + 3D Evaluated-Mesh BVH Interface Audit (step heights, proud panel offsets, floating parts, winding/doubleSided).
+    + 3D Evaluated-Mesh BVH Interface Audit (gaps and steps against the limits the parts declare, winding/doubleSided).
     """
     dd = dual_diff if isinstance(dual_diff, dict) else {}
     ms = microscope if isinstance(microscope, dict) else {}
@@ -1598,14 +1598,14 @@ def _build_local_cv_critic_report(
         if abs(top_g) >= 6.0 or abs(bot_g) >= 6.0:
             parts = []
             if abs(top_g) >= 6.0:
-                parts.append(f"上缘峰顶{'偏低' if top_g > 0 else '偏高'} {abs(top_g):.1f}%")
+                parts.append(f"上缘{'偏低' if top_g > 0 else '偏高'} {abs(top_g):.1f}%")
             if abs(bot_g) >= 6.0:
-                parts.append(f"底部龙骨{'偏浅' if bot_g > 0 else '偏深'} {abs(bot_g):.1f}%")
+                parts.append(f"下缘{'偏浅' if bot_g > 0 else '偏深'} {abs(bot_g):.1f}%")
             defects.append({
                 "zone": z,
                 "severity": "P0" if max(abs(top_g), abs(bot_g)) >= 10.0 else "P1",
                 "defect": f"{z} 视图外包络高度/纵深错位：{'，'.join(parts)}（高宽比 {env_d.get('renderHeightOverWidth')} vs 参考 {env_d.get('refHeightOverWidth')}）。",
-                "geometryFix": f"按 {z} 视图精准方向误差调整对应截环 Z 坐标（峰顶与底部龙骨分别按百分比拉齐参考外包络）。",
+                "geometryFix": f"按 {z} 视图精准方向误差调整上缘和下缘的高度，按百分比对齐参考外包络。",
             })
         if dark_a >= 2.2:
             defects.append({
@@ -1722,7 +1722,7 @@ def _build_local_cv_critic_report(
     if min_edge < 58.0:
         raw_local = min(raw_local, 74.0)
     if p0_3d_cnt > 0:
-        # 3D BVH interface P0 (floating part, proud step >18mm, flipped normals) strictly caps score!
+        # 3D BVH interface P0 (a limit the part declares, flipped normals, folds) strictly caps score!
         raw_local = min(raw_local, max(25.0, 72.0 - 8.0 * p0_3d_cnt))
     if p0_cnt > 0:
         raw_local = min(raw_local, 85.0)

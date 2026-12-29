@@ -305,7 +305,7 @@ def surface_conform_panel(
     n_y: int = 28,
     n_z: int = 8,
     y_lead_slant_m: float = 0.0,
-    max_proud_mm: float = 22.0,
+    max_proud_mm: float | None = None,
     sharp_deg: float = 28.0,
 ) -> bpy.types.Object:
     """Project a caller-defined strip onto an explicit host along the X axis."""
@@ -348,5 +348,6 @@ def surface_conform_panel(
     obj = loft_rings(name, rows, mat, cap=True, sharp_deg=sharp_deg)
     obj["as_interface_type"] = "surface_panel"
     obj["as_host_name"] = host_primary
-    obj["as_max_proud_mm"] = float(max_proud_mm)
+    if max_proud_mm is not None:
+        obj["as_max_proud_mm"] = float(max_proud_mm)
     return obj

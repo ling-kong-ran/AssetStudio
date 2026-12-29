@@ -28,6 +28,11 @@ When cutting holes, slots, or bevels via boolean difference in `op="exec"`:
 ```json
 model_3d(action="blender_session", params={"session_id": "<session>", "op": "audit_interfaces"})
 ```
-- It measures only objects that say what they are attached to, as custom properties set in `op="exec"`: `as_interface_type` (`surface_panel`, `host_mount` or `flush_joint`) and `as_host_name` (the object it sits on, several separated by commas). For any other object it only reports closed meshes that are inside out, so an empty list says nothing about their gaps.
-- A `surface_panel` or `host_mount` more than 10 mm away from its host is reported as detached. `as_max_proud_mm` is how far the part may stand out. The distances are millimetres of the session.
+- It measures the parts that say what they are attached to, as custom properties set in `op="exec"`. A part without them is not measured, so an empty list says nothing about its gaps.
+  - `as_interface_type`: `surface_panel` or `host_mount` for a part on the surface of another, `flush_joint` for one beside another whose faces have to be level.
+  - `as_host_name`: the object it sits on, several separated by commas. Each is measured.
+  - `as_face_normal`: only for `flush_joint`, the direction `[x, y, z]` in the world that the level face looks in.
+  - `as_max_gap_mm`: how far the part may be from each host. `as_max_proud_mm`: how far it may stand out of the surface, or for `flush_joint` how far its face may be above or below. In millimetres of the session.
+- `measurements` holds `gapMm` for each host and `proudMm` or `stepMm` (negative is deeper). A limit that is not set gives the number and no defect. A part that names no host, an object that does not exist or an unknown type is listed as a defect, because nothing was measured.
+- It also lists closed meshes that are inside out, faces folded back onto themselves, and large parts whose surfaces lie in one another and flicker.
 - The materials come next: `materials`.

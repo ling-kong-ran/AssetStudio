@@ -774,14 +774,155 @@ def _eval_world_verts(obj: bpy.types.Object, depsgraph) -> list[Vector]:
         oe.to_mesh_clear()
 
 
-def _audit_3d_interfaces() -> dict[str, Any]:
-    """Zero-LLM 3D Evaluated-Mesh BVH Interface & Assembly Auditor.
+def _declared_mm(obj: bpy.types.Object, name: str) -> float | None:
+    """A limit the part itself carries, in millimetres; None when it has none."""
+    return float(obj[name]) if name in obj else None
 
-    Measures real geometric defects directly on Blender's evaluated meshes in millimeters:
-      1. Step and gap at explicitly declared flush joints
-      2. Surface offset, exposed ends and floating vertices
-      3. Attachment contact and overhang relative to the selected host
-      4. Closed-manifold inverted winding & `doubleSided` backface-culling masking audit
+
+def _surface_gap_mm(verts_a: list[Vector], bvh_a: Any, verts_b: list[Vector], bvh_b: Any) -> float:
+    """How far two meshes are apart, from the corners of each to the surface of the other; 0 where they meet."""
+    if bvh_a.overlap(bvh_b):
+        return 0.0
+    gap = min(float(bvh_b.find_nearest(p)[3]) for p in verts_a)
+    # Only corners closer than that can bring it down.
+    low = [min(v[k] for v in verts_a) - gap for k in range(3)]
+    high = [max(v[k] for v in verts_a) + gap for k in range(3)]
+    for p in verts_b:
+        if all(low[k] <= p[k] <= high[k] for k in range(3)):
+            gap = min(gap, float(bvh_a.find_nearest(p)[3]))
+    return round(gap * 1000.0, 2)
+
+
+def _facing_triangles(obj: bpy.types.Object, depsgraph, direction: Vector) -> tuple[list[Vector], list[tuple[int, int, int]]]:
+    """World-space corners, and the triangles that look within 45 degrees of `direction`."""
+    oe = obj.evaluated_get(depsgraph)
+    me = oe.to_mesh()
+    try:
+        me.calc_loop_triangles()
+        mw = oe.matrix_world
+        verts = [mw @ v.co for v in me.vertices]
+        mirrored = mw.determinant() < 0
+        tris = []
+        for lt in me.loop_triangles:
+            a, b, c = lt.vertices
+            normal = (verts[b] - verts[a]).cross(verts[c] - verts[a])
+            if normal.length > 0 and normal.normalized().dot(direction) * (-1.0 if mirrored else 1.0) >= math.sqrt(0.5):
+                tris.append((a, b, c))
+        return verts, tris
+    finally:
+        oe.to_mesh_clear()
+
+
+def _step_mm(part: bpy.types.Object, host: bpy.types.Object, depsgraph, direction: Vector) -> float | None:
+    """How far the face of `part` that looks along `direction` stands above that of `host` where the two are side by side.
+    Negative when it lies deeper, None when one of them has no such face."""
+    from mathutils.bvhtree import BVHTree
+
+    verts, tris = _facing_triangles(part, depsgraph, direction)
+    host_verts, host_tris = _facing_triangles(host, depsgraph, direction)
+    if not tris or not host_tris:
+        return None
+    face = BVHTree.FromPolygons(host_verts, host_tris, all_triangles=True)
+    steps = []  # (distance across the joint, height over the host)
+    for index in sorted({i for tri in tris for i in tri}):
+        away = verts[index] - face.find_nearest(verts[index])[0]
+        height = away.dot(direction)
+        steps.append(((away - direction * height).length, height))
+    near, far = min(s[0] for s in steps), max(s[0] for s in steps)
+    edge = [height for across, height in steps if across <= near + 0.1 * (far - near)]
+    return round(max(edge, key=abs) * 1000.0, 2)
+
+
+INTERFACE_TYPES = ("surface_panel", "host_mount", "flush_joint")
+
+
+def _audit_declared_interfaces(meshes: list[bpy.types.Object], depsgraph, by_name: dict[str, bpy.types.Object]) -> tuple[list[dict], list[dict]]:
+    """Measure the parts that say what they are attached to. How far is too far is said by the part as well: without a
+    limit there is a measurement and no verdict. Nothing is concluded from names, sizes or the axes of the model."""
+    defects: list[dict[str, Any]] = []
+    measurements: list[dict[str, Any]] = []
+    surfaces: dict[str, tuple[list[Vector], Any]] = {}
+
+    def surface(obj):
+        if obj.name not in surfaces:
+            surfaces[obj.name] = (_eval_world_verts(obj, depsgraph), _build_world_bvh_for_objects([obj], depsgraph))
+        return surfaces[obj.name]
+
+    for o in meshes:
+        iface = str(o.get("as_interface_type") or "")
+        if not iface:
+            continue
+        host_label = str(o.get("as_host_name") or "")
+        names = [name.strip() for name in host_label.split(",") if name.strip()]
+
+        def fault(what: str, fix: str, measured: dict[str, Any]):
+            defects.append({
+                "zone": "3D_INTERFACE", "severity": "P0", "partName": o.name, "hostName": host_label, "interfaceType": iface,
+                "measurementMm": measured, "defect": f"3D接口实测：{what}", "geometryFix": fix,
+            })
+
+        missing = [name for name in names if name not in by_name or by_name[name] == o]
+        if iface not in INTERFACE_TYPES:
+            fault(f"{o.name} 的 as_interface_type 是 {iface}，没有测量。", f"只接受 {'、'.join(INTERFACE_TYPES)}。", {})
+            continue
+        if not names or missing:
+            fault(f"{o.name} 没有写明贴在哪个物体上，没有测量。" if not names else f"{o.name} 的宿主 {'、'.join(missing)} 不是场景里的另一个物体，没有测量。",
+                  "在 as_host_name 里写宿主物体的名称，多个用逗号分开。", {})
+            continue
+        direction = None
+        if iface == "flush_joint":
+            raw = o.get("as_face_normal")
+            direction = Vector([float(c) for c in raw]) if raw is not None and len(raw) == 3 else None
+            if direction is None or direction.length < 1e-9:
+                fault(f"{o.name} 没有写明哪一面要齐平，没有测量。", "在 as_face_normal 里写这一面朝外的方向 [x, y, z]（世界坐标）。", {})
+                continue
+            direction.normalize()
+
+        verts, bvh = surface(o)
+        hosts = [(name, *surface(by_name[name])) for name in names]
+        if bvh is None or any(host_bvh is None for _, _, host_bvh in hosts):
+            fault(f"{o.name} 或它的宿主没有面，没有测量。", "补上网格，或去掉 as_interface_type。", {})
+            continue
+        gaps = {name: _surface_gap_mm(verts, bvh, host_verts, host_bvh) for name, host_verts, host_bvh in hosts}
+        row: dict[str, Any] = {"partName": o.name, "hostName": host_label, "interfaceType": iface, "gapMm": gaps}
+        max_gap, max_proud = _declared_mm(o, "as_max_gap_mm"), _declared_mm(o, "as_max_proud_mm")
+
+        if direction is None:
+            together = hosts[0][2] if len(hosts) == 1 else _build_world_bvh_for_objects([by_name[name] for name in names], depsgraph)
+            proud = []
+            for p in verts:
+                loc, normal, _index, dist = together.find_nearest(p)
+                proud.append(float(dist) * 1000.0 if (p - loc).dot(normal) > 0.0 else 0.0)
+            proud.sort()
+            row["proudMm"] = {"median": round(proud[len(proud) // 2], 2), "max": round(proud[-1], 2)}
+            if max_proud is not None and proud[-1] > max_proud:
+                fault(f"{o.name} 高出宿主 {host_label} 表面 {proud[-1]:.1f}mm，超过它自己声明的 {max_proud:g}mm。",
+                      f"让 {o.name} 贴近宿主表面，或改它的 as_max_proud_mm。", row["proudMm"])
+        else:
+            steps = {name: _step_mm(o, by_name[name], depsgraph, direction) for name in names}
+            row["stepMm"] = steps
+            if faceless := [name for name, step in steps.items() if step is None]:
+                fault(f"{o.name} 或 {'、'.join(faceless)} 没有朝 as_face_normal 方向的面，没有测量。", "核对 as_face_normal 的方向。", {})
+            high = {name: step for name, step in steps.items() if step is not None and max_proud is not None and abs(step) > max_proud}
+            if high:
+                said = "、".join(f"{name} {step:+.1f}mm" for name, step in high.items())
+                fault(f"{o.name} 与宿主不齐平：{said}（正数为高出，负数为凹进），超过它自己声明的 {max_proud:g}mm。",
+                      f"沿 as_face_normal 移动 {o.name}，或改它的 as_max_proud_mm。", {"stepMm": steps})
+        apart = {name: gap for name, gap in gaps.items() if max_gap is not None and gap > max_gap}
+        if apart:
+            said = "、".join(f"{name} {gap:.1f}mm" for name, gap in apart.items())
+            fault(f"{o.name} 与宿主之间有间隙：{said}，超过它自己声明的 {max_gap:g}mm。",
+                  f"让 {o.name} 接触宿主，或改它的 as_max_gap_mm。", {"gapMm": gaps})
+        measurements.append(row)
+    return defects, measurements
+
+
+def _audit_3d_interfaces() -> dict[str, Any]:
+    """Measure on the evaluated meshes, without asking a model:
+      1. How the parts that declare it sit on their hosts (`_audit_declared_interfaces`)
+      2. Closed meshes that are inside out
+      3. Surfaces of the largest parts that lie in one another and flicker
+      4. Surfaces folded back onto themselves
     """
     meshes = _scene_mesh_objects(include_guides=False)
     if not meshes:
@@ -790,226 +931,22 @@ def _audit_3d_interfaces() -> dict[str, Any]:
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     by_name = {o.name: o for o in meshes}
+    mn, mx = _world_bounds(meshes)
+    extent = max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z)
 
-    # Identify possible hosts from geometry, excluding declared attachments.
-    secondary_ifaces = {"surface_panel", "host_mount", "flush_joint"}
+    # The largest parts are compared with each other in 3.
     vol_scored: list[tuple[float, bpy.types.Object]] = []
     for o in meshes:
-        iface_o = str(o.get("as_interface_type") or "")
-        if iface_o in secondary_ifaces:
+        if o.get("as_interface_type"):
             continue
         mn, mx = _world_bounds([o])
-        vol = max(0.0, (mx.x - mn.x) * (mx.y - mn.y) * (mx.z - mn.z))
-        vol_scored.append((vol, o))
+        vol_scored.append((max(0.0, (mx.x - mn.x) * (mx.y - mn.y) * (mx.z - mn.z)), o))
     vol_scored.sort(key=lambda t: t[0], reverse=True)
-    if vol_scored:
-        max_vol = max(1e-6, vol_scored[0][0])
-        primary_shells = [o for v, o in vol_scored[:6] if v >= 0.18 * max_vol]
-        if not primary_shells:
-            primary_shells = [vol_scored[0][1]]
-    else:
-        primary_shells = []
+    primary_shells = [o for v, o in vol_scored[:6] if v >= 0.18 * vol_scored[0][0]]
 
-    hull_bvh_cache: dict[str, Any] = {}
+    defects, measurements = _audit_declared_interfaces(meshes, depsgraph, by_name)
 
-    def _get_bvh(host_objs: list[bpy.types.Object]) -> Any:
-        key = "|".join(sorted(o.name for o in host_objs))
-        if key not in hull_bvh_cache:
-            hull_bvh_cache[key] = _build_world_bvh_for_objects(host_objs, depsgraph)
-        return hull_bvh_cache[key]
-
-    defects: list[dict[str, Any]] = []
-    measurements: list[dict[str, Any]] = []
-
-    # Only the construction contract defines which interfaces should be flush.
-    flush_joints = [o for o in meshes if o.get("as_interface_type") == "flush_joint"]
-    for cb in flush_joints:
-        host_hint = str(cb.get("as_host_name") or "").strip()
-        names = [part.strip() for part in host_hint.split(",") if part.strip()]
-        host_surfaces = [by_name[k] for k in names if k in by_name and by_name[k] != cb]
-        if not host_surfaces:
-            continue
-        host_verts: list[Vector] = []
-        for dp in host_surfaces:
-            host_verts.extend(_eval_world_verts(dp, depsgraph))
-        cb_vs = _eval_world_verts(cb, depsgraph)
-        if not cb_vs or not host_verts:
-            continue
-        host_label_j = host_hint or host_surfaces[0].name
-        y_cb_min = min(v.y for v in cb_vs)
-        y_cb_max = max(v.y for v in cb_vs)
-        z_cb_top = max(v.z for v in cb_vs)
-        z_cb_bot = min(v.z for v in cb_vs)
-        fore_zs = [v.z for v in host_verts if (y_cb_min - 0.065) <= v.y <= (y_cb_min + 0.015)]
-        aft_zs = [v.z for v in host_verts if (y_cb_max - 0.015) <= v.y <= (y_cb_max + 0.065)]
-        if not fore_zs:
-            fore_zs = [v.z for v in host_verts if (y_cb_min - 0.18) <= v.y <= (y_cb_min + 0.02)]
-        if not aft_zs:
-            aft_zs = [v.z for v in host_verts if (y_cb_max - 0.02) <= v.y <= (y_cb_max + 0.18)]
-        fore_top = sorted(fore_zs)[int(0.95 * (len(fore_zs) - 1))] if fore_zs else z_cb_top
-        aft_top = sorted(aft_zs)[int(0.95 * (len(aft_zs) - 1))] if aft_zs else z_cb_top
-        cb_fore_zs = [v.z for v in cb_vs if v.y <= 0.5 * (y_cb_min + y_cb_max)]
-        cb_aft_zs = [v.z for v in cb_vs if v.y >= 0.5 * (y_cb_min + y_cb_max)]
-        z_cb_fore_top = max(cb_fore_zs) if cb_fore_zs else z_cb_top
-        z_cb_aft_top = max(cb_aft_zs) if cb_aft_zs else z_cb_top
-        fore_step_mm = round((z_cb_fore_top - fore_top) * 1000.0, 1)
-        aft_step_mm = round((z_cb_aft_top - aft_top) * 1000.0, 1)
-        under_gap_mm = round(max(0.0, (z_cb_bot - max(fore_top, aft_top)) * 1000.0), 1)
-        max_step = max(abs(fore_step_mm), abs(aft_step_mm))
-        max_allow = float(cb.get("as_max_proud_mm", 12.0))
-        iface_j = "flush_joint"
-        measurements.append({
-            "partName": cb.name,
-            "hostName": host_label_j,
-            "interfaceType": iface_j,
-            "foreStepMm": fore_step_mm,
-            "aftStepMm": aft_step_mm,
-            "underGapMm": under_gap_mm,
-        })
-        if max_step > max(18.0, max_allow * 1.5) or under_gap_mm > 6.0:
-            defects.append({
-                "zone": "TOP",
-                "severity": "P0",
-                "partName": cb.name,
-                "hostName": host_label_j,
-                "interfaceType": iface_j,
-                "measurementMm": {"foreStepMm": fore_step_mm, "aftStepMm": aft_step_mm, "underGapMm": under_gap_mm},
-                "defect": f"3D接口实测：接缝件 {cb.name} 顶面相对前后基面分别凸出 {fore_step_mm:+.1f}mm / {aft_step_mm:+.1f}mm（底隙 {under_gap_mm:.1f}mm），形成明显硬台阶黑边。",
-                "geometryFix": f"降低 {cb.name} 截面高度并沿基面局部切平面斜率落座（容差 {max_allow:g}mm）。",
-            })
-        elif max_step > max_allow:
-            defects.append({
-                "zone": "TOP",
-                "severity": "P1",
-                "partName": cb.name,
-                "hostName": host_label_j,
-                "interfaceType": iface_j,
-                "measurementMm": {"foreStepMm": fore_step_mm, "aftStepMm": aft_step_mm, "underGapMm": under_gap_mm},
-                "defect": f"3D接口实测：接缝件 {cb.name} 相对前后基面凸出 {fore_step_mm:+.1f}mm / {aft_step_mm:+.1f}mm（超过 {max_allow:.0f}mm 容差）。",
-                "geometryFix": f"微调 {cb.name} 高度与倾角使两端平滑齐平基面。",
-            })
-
-    # 2 & 3. Surface-Conforming Panels / Inlays & Host-Mounted Attachments (driven by explicit `as_interface_type`!)
-    for o in meshes:
-        if o in primary_shells or o in flush_joints:
-            continue
-        iface = str(o.get("as_interface_type") or "")
-        if iface not in {"surface_panel", "host_mount"}:
-            continue
-        host_name = str(o.get("as_host_name") or "")
-        if host_name:
-            host_tokens = [h.strip() for h in host_name.split(",") if h.strip()]
-            host_objs = [by_name[h] for h in host_tokens if h in by_name and by_name[h] != o]
-        else:
-            host_objs = [h for h in primary_shells if h != o]
-        if not host_objs:
-            continue
-        bvh = _get_bvh(host_objs)
-        if bvh is None:
-            continue
-        vs = _eval_world_verts(o, depsgraph)
-        if len(vs) < 4:
-            continue
-        # Sample evenly + always include extreme Y/Z/X tip vertices so protruding tips are never missed!
-        step = max(1, len(vs) // 360)
-        sample_vs = vs[::step]
-        sample_vs.extend([
-            min(vs, key=lambda v: v.y), max(vs, key=lambda v: v.y),
-            min(vs, key=lambda v: v.z), max(vs, key=lambda v: v.z),
-            min(vs, key=lambda v: abs(v.x)), max(vs, key=lambda v: abs(v.x)),
-        ])
-        dists_mm: list[float] = []
-        outward_mm: list[float] = []
-        for p in sample_vs:
-            loc, nrm, _idx, dist = bvh.find_nearest(p)
-            if loc is None:
-                continue
-            d_mm = float(dist) * 1000.0
-            dists_mm.append(d_mm)
-            sgn = 1.0 if (p - loc).dot(nrm) >= 0.0 else -1.0
-            outward_mm.append(sgn * d_mm)
-        if not dists_mm:
-            continue
-        dists_mm.sort()
-        out_pos = sorted(max(0.0, d) for d in outward_mm)
-        min_d = round(dists_mm[0], 1)
-        # If vertex sampling showed > 0 gap, check exact triangle-triangle BVH overlap (catches solid intersections!)
-        if min_d > 2.0:
-            part_bvh = _build_world_bvh_for_objects([o], depsgraph)
-            if part_bvh is not None and len(part_bvh.overlap(bvh)) > 0:
-                min_d = 0.0
-        med_out = round(out_pos[len(out_pos) // 2], 1)
-        p95_out = round(out_pos[int(0.95 * (len(out_pos) - 1))], 1)
-        max_out = round(out_pos[-1], 1)
-        max_proud = float(o.get("as_max_proud_mm", 32.0 if iface == "surface_panel" else 62.0))
-        float_pct = round(sum(1 for d in out_pos if d > max_proud) / max(1, len(out_pos)) * 100.0, 1)
-
-        host_label = host_name or (host_objs[0].name if len(host_objs) == 1 else "hosts")
-        measurements.append({
-            "partName": o.name,
-            "hostName": host_label,
-            "interfaceType": iface,
-            "minDistMm": min_d,
-            "medianProudMm": med_out,
-            "p95ProudMm": p95_out,
-            "maxProudMm": max_out,
-            "overThresholdPct": float_pct,
-        })
-
-        # Check the second host when declared.
-        sec_name = str(o.get("as_host_secondary") or "")
-        if sec_name and sec_name in by_name:
-            sec_bvh = _get_bvh([by_name[sec_name]])
-            if sec_bvh is not None:
-                sec_min = min((float(sec_bvh.find_nearest(p)[3]) * 1000.0 for p in sample_vs if sec_bvh.find_nearest(p)[0] is not None), default=999.0)
-                if sec_min > 8.0:
-                    defects.append({
-                        "zone": "HOST",
-                        "severity": "P0",
-                        "partName": o.name,
-                        "hostName": sec_name,
-                        "interfaceType": "bridged_rib",
-                        "measurementMm": {"gapToSecondaryHostMm": round(sec_min, 1)},
-                        "defect": f"3D接口实测：桥接部件 {o.name} 未贴合第二宿主 {sec_name}（最小间隙 {sec_min:.1f}mm）。",
-                        "geometryFix": f"同时检查并贴合 {host_label} 与 {sec_name}。",
-                    })
-
-        if min_d > 10.0:
-            defects.append({
-                "zone": "3D_INTERFACE",
-                "severity": "P0",
-                "partName": o.name,
-                "hostName": host_label,
-                "interfaceType": iface,
-                "measurementMm": {"minDistMm": min_d, "maxProudMm": max_out},
-                "defect": f"3D接口实测：零件 {o.name} 完全脱离宿主 {host_label} 悬空（最小间隙 {min_d:.1f}mm）。",
-                "geometryFix": f"将 {o.name} 通过宿主曲面贴合原语重新落座到 {host_label} 表面（间隙 <= 2mm）。",
-            })
-        elif iface == "surface_panel" and (max_out > max(42.0, max_proud * 1.45) or float_pct > 20.0):
-            defects.append({
-                "zone": "3D_INTERFACE",
-                "severity": "P0",
-                "partName": o.name,
-                "hostName": host_label,
-                "interfaceType": iface,
-                "measurementMm": {"medianProudMm": med_out, "p95ProudMm": p95_out, "maxProudMm": max_out, "overThresholdPct": float_pct},
-                "defect": f"3D接口实测：覆板/嵌片 {o.name} 相对宿主 {host_label} 外凸过高（最大 {max_out:.1f}mm，P95 {p95_out:.1f}mm，{float_pct:.1f}% 顶点超限），存在端面外露或翘边。",
-                "geometryFix": f"将 {o.name} 顶点投射贴合至 {host_label} 曲面，检查法向距离。",
-            })
-        # A mount may stand out from its host by design, so only a limit the part itself declares is checked.
-        elif iface == "host_mount" and "as_max_proud_mm" in o and (p95_out > max_proud or max_out > max(85.0, max_proud * 1.45)):
-            defects.append({
-                "zone": "HOST",
-                "severity": "P0",
-                "partName": o.name,
-                "hostName": host_label,
-                "interfaceType": iface,
-                "measurementMm": {"minDistMm": min_d, "p95ProudMm": p95_out, "maxProudMm": max_out},
-                "defect": f"3D接口实测：表面槽件/百叶 {o.name} 下沿或端头突出曲面船体 {max_out:.1f}mm（P95 {p95_out:.1f}mm），形成悬空方块穿帮。",
-                "geometryFix": f"将 {o.name} 按宿主 {host_label} 局部曲面法线与曲率贴合内嵌。",
-            })
-
-    # 4. Winding / Inverted-Normal & Double-Sided Masking Audit
+    # 2. Inside-out meshes, also where a double-sided material hides it
     def _is_cutout_mask_material(mat) -> bool:
         if mat is None:
             return False
@@ -1030,27 +967,30 @@ def _audit_3d_interfaces() -> dict[str, Any]:
             bm.faces.ensure_lookup_table()
             is_closed = all(len(e.link_faces) == 2 for e in bm.edges) if len(bm.edges) > 0 else False
             signed_vol = float(bm.calc_volume(signed=True)) if is_closed else 0.0
+            surface_area = sum(f.calc_area() for f in bm.faces)
             bm.free()
             has_double_sided = any(
                 (m is not None and not bool(getattr(m, "use_backface_culling", False)) and not _is_cutout_mask_material(m))
                 for m in (o.data.materials or [])
             )
-            if is_closed and signed_vol < -1e-5:
+            # Rounding leaves a volume near 0 on a closed sheet; it counts against the size of the mesh.
+            if is_closed and signed_vol < -1e-6 * surface_area ** 1.5:
                 defects.append({
                     "zone": "3D_INTERFACE",
                     "severity": "P0",
                     "partName": o.name,
                     "hostName": o.name,
                     "interfaceType": "winding_check",
-                    "measurementMm": {"signedVolume": round(signed_vol, 5), "maskedByDoubleSided": has_double_sided},
-                    "defect": f"3D法线实测：封闭零件 {o.name} 存在整体翻转法线（有符号体积 {signed_vol:.5f}）" + ("，且被 doubleSided 材质掩盖！" if has_double_sided else "。"),
+                    "measurementMm": {"signedVolume": signed_vol, "maskedByDoubleSided": has_double_sided},
+                    "defect": f"3D法线实测：封闭零件 {o.name} 存在整体翻转法线（有符号体积 {signed_vol:.3g}）" + ("，且被 doubleSided 材质掩盖！" if has_double_sided else "。"),
                     "geometryFix": f"对 {o.name} 执行 bmesh.ops.recalc_face_normals 并开启单面背面剔除验证。",
                 })
         finally:
             oe.to_mesh_clear()
 
-    # 5. Near-Coplanar Overlap / Z-Fighting Audit across primary structural hull shells!
-    # Catches overlapping inner gunwale walls / duplicated hull strips (e.g. HostFit_V3 port S-curve streaks!).
+    # 3. Two surfaces that look the same way and lie closer than a depth buffer tells apart when the whole model is in
+    # the picture. That distance grows with the model. Surfaces that face each other touch and are never both seen.
+    near_limit = extent * 0.0015
     if len(primary_shells) >= 2:
         shell_tri_data: list[tuple[bpy.types.Object, Any, list[Vector], list[Vector], list[float]]] = []
         from mathutils.bvhtree import BVHTree
@@ -1076,14 +1016,14 @@ def _audit_3d_interfaces() -> dict[str, Any]:
                     v0, v1, v2 = w_vs[i0], w_vs[i1], w_vs[i2]
                     cr = (v1 - v0).cross(v2 - v0)
                     ar = 0.5 * cr.length
-                    if ar < 1e-7:
+                    if ar <= 0.0:
                         continue
                     tris.append((i0, i1, i2))
                     ctrs.append((v0 + v1 + v2) / 3.0)
                     nrms.append(cr.normalized())
                     areas.append(ar)
                 if tris:
-                    bvh_s = BVHTree.FromPolygons(w_vs, tris, all_triangles=True, epsilon=0.004)
+                    bvh_s = BVHTree.FromPolygons(w_vs, tris, all_triangles=True)
                     shell_tri_data.append((o, bvh_s, ctrs, nrms, areas))
             finally:
                 oe.to_mesh_clear()
@@ -1092,23 +1032,22 @@ def _audit_3d_interfaces() -> dict[str, Any]:
             oa, bvha, ctrs_a, nrms_a, areas_a = shell_tri_data[ai]
             for bi in range(ai + 1, len(shell_tri_data)):
                 ob, bvhb, ctrs_b, nrms_b, areas_b = shell_tri_data[bi]
-                # Query near-coplanar faces within 4.5mm (catches BOTH exact-touching AND 1..4mm WebGL Z-fighting!)
                 n_a = len(ctrs_a)
                 stride = max(1, n_a // 360)
                 coplanar_hits = 0
                 coplanar_area_m2 = 0.0
                 for ia_t in range(0, n_a, stride):
-                    loc, nb, ib_t, dist = bvhb.find_nearest(ctrs_a[ia_t], 0.0045)
+                    loc, nb, ib_t, dist = bvhb.find_nearest(ctrs_a[ia_t], near_limit)
                     if loc is None or nb is None:
                         continue
                     na = nrms_a[ia_t]
-                    if abs(na.dot(nb)) < 0.965:
+                    if na.dot(nb) < 0.965:
                         continue
                     coplanar_hits += 1
                     coplanar_area_m2 += areas_a[ia_t] * stride
                 if coplanar_hits >= 4:
                     est_cm2 = round(coplanar_area_m2 * 10000.0, 1)
-                    if est_cm2 >= 35.0:
+                    if coplanar_area_m2 >= 0.01 * min(sum(areas_a), sum(areas_b)):
                         measurements.append({
                             "partName": oa.name,
                             "hostName": ob.name,
@@ -1123,11 +1062,11 @@ def _audit_3d_interfaces() -> dict[str, Any]:
                             "hostName": ob.name,
                             "interfaceType": "coplanar_zfighting",
                             "measurementMm": {"overlapAreaCm2": est_cm2, "coplanarTriHits": coplanar_hits},
-                            "defect": f"3D共面重叠实测：{oa.name} 与 {ob.name} 存在约 {est_cm2:.1f} cm² 近共面重叠（<4.5mm），实时 WebGL 会出现锯齿状 Z-fighting 条纹。",
-                            "geometryFix": f"修剪 {oa.name} 与 {ob.name} 的重叠站位区间，或改用单一连续内壁壳体并将次壳内壁退让 >= 15mm。",
+                            "defect": f"3D共面重叠实测：{oa.name} 与 {ob.name} 存在约 {est_cm2:.1f} cm² 朝同一方向、相距不到 {near_limit * 1000.0:.2g}mm 的重叠表面，实时画面里会交替闪烁。",
+                            "geometryFix": f"去掉 {oa.name} 或 {ob.name} 重叠的那一部分，或把两个表面分开到 {near_limit * 1000.0:.2g}mm 以上。",
                         })
 
-    # 6. Self-Folded / Accordion Ribbon & Non-Manifold Pinch Audit (catches folded bow/panel skins BEFORE Cycles AO bakes black tears!)
+    # 4. Surfaces folded back onto themselves
     for o in meshes:
         if len(o.data.polygons) < 12:
             continue
@@ -1141,13 +1080,14 @@ def _audit_3d_interfaces() -> dict[str, Any]:
             bm.edges.ensure_lookup_table()
             bm.faces.ensure_lookup_table()
             bm.normal_update()
+            sliver = 1e-6 * sum(f.calc_area() for f in bm.faces)
             folded_edges = 0
             checked_edges = 0
             for e in bm.edges:
                 if len(e.link_faces) != 2:
                     continue
                 f0, f1 = e.link_faces[0], e.link_faces[1]
-                if f0.calc_area() < 1e-5 or f1.calc_area() < 1e-5:
+                if f0.calc_area() < sliver or f1.calc_area() < sliver:
                     continue
                 checked_edges += 1
                 # Two adjacent faces on the same manifold edge pointing nearly opposite (< -0.82 -> >145 deg fold-back!)
@@ -1175,7 +1115,7 @@ def _audit_3d_interfaces() -> dict[str, Any]:
                     "interfaceType": "self_fold_artifact",
                     "measurementMm": {"foldedEdges": folded_edges, "foldedPct": fold_pct},
                     "defect": f"3D自折叠实测：{o.name} 存在 {folded_edges} 条严重反折边（{fold_pct:.1f}%），Cycles AO 烘焙将产生黑色撕裂三角。",
-                    "geometryFix": f"修复 {o.name} 放样截面排序避免环面回折，或直接将该特征融合进主船体单流形网格。",
+                    "geometryFix": f"核对 {o.name} 截面的顺序和点的方向，让相邻的面不再折回。",
                 })
         finally:
             oe.to_mesh_clear()
@@ -1186,7 +1126,7 @@ def _audit_3d_interfaces() -> dict[str, Any]:
         "defectCount": len(defects),
         "p0Count": sum(1 for d in defects if d.get("severity") == "P0"),
         "defects": defects,
-        "measurements": measurements[:40],
+        "measurements": measurements,
     }
 
 

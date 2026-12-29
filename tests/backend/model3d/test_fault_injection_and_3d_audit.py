@@ -56,6 +56,7 @@ for sign, name in ((-1, "host_a"), (1, "host_b")):
 joint = hsk.bevel_box("member_01", (0, 0, 0.7125), (0.8, 0.1, 0.024), pal["silver"], bevel=0)
 joint["as_interface_type"] = "flush_joint"
 joint["as_host_name"] = "host_a,host_b"
+joint["as_face_normal"] = (0, 0, 1)
 joint["as_max_proud_mm"] = 10.0
 # An inlay panel that follows the hull.
 hsk.surface_conform_panel(
@@ -70,6 +71,7 @@ hsk.surface_conform_panel(
     thickness=0.012,
     recess_into_host=0.008,
     end_taper_frac=0.14,
+    max_proud_mm=22.0,
 )
 """
 FAULTS = """
@@ -107,7 +109,7 @@ def test_geometry_faults_are_found_and_a_clean_scene_has_none(tmp_path: Path):
     lifted, shifted, flipped = (next((d for (part, _), d in found.items() if part == name), None)
                                 for name in ("member_01", "member_02", "Hull_FlippedPatch"))
     assert ia["p0Count"] >= 5, ia
-    assert lifted["severity"] == "P0" and lifted["measurementMm"]["foreStepMm"] >= 35.0
+    assert lifted["severity"] == "P0" and lifted["measurementMm"]["stepMm"] == {"host_a": pytest.approx(46.5, abs=.1), "host_b": pytest.approx(46.5, abs=.1)}
     assert shifted["severity"] == "P0"
     assert flipped["interfaceType"] == "winding_check" and flipped["measurementMm"]["maskedByDoubleSided"] is True
     assert ("Hull_FoldedShield", "self_fold_artifact") in found
@@ -120,6 +122,55 @@ def test_geometry_faults_are_found_and_a_clean_scene_has_none(tmp_path: Path):
         interface_audit=ia,
     )
     assert rep["criticScore"] <= 50.0 and rep["interfaceDefectCount"] >= 5
+
+
+# A rail beside two plates and a badge on one of them, built level along Z and then turned and shrunk as a whole.
+JOINED = """
+import bpy
+import assetstudio_hardsurface_kit as hsk
+from mathutils import Euler, Matrix, Vector
+bpy.ops.wm.read_factory_settings(use_empty=True)
+mat = bpy.data.materials.new("Tin")
+hsk.bevel_box("plate_a", (0, -.5, 0), (1, .8, .2), mat, bevel=0)
+hsk.bevel_box("plate_b", (0, .5, 0), (1, .8, .2), mat, bevel=0)
+rail = hsk.bevel_box("rail", (0, 0, .02), (1, .2, .2), mat, bevel=0)
+badge = hsk.bevel_box("badge", (0, .5, .14), (.2, .2, .04), mat, bevel=0)
+loose = hsk.bevel_box("loose", (3, 0, 0), (.2, .2, .2), mat, bevel=0)
+rail["as_interface_type"], rail["as_host_name"] = "flush_joint", "plate_a, plate_b"
+badge["as_interface_type"], badge["as_host_name"] = "host_mount", "plate_b"
+whole = Euler((.4, 1.1, -.7)).to_matrix().to_4x4() @ Matrix.Scale(SCALE, 4)
+bpy.context.view_layer.update()
+for o in (o for o in bpy.data.objects if o.type == "MESH"):
+    o.matrix_world = whole @ o.matrix_world
+rail["as_face_normal"] = tuple((whole.to_3x3() @ Vector((0, 0, 1))).normalized())
+"""
+
+
+@pytest.mark.blender
+@pytest.mark.parametrize("scale", [1.0, 0.01])
+def test_a_joint_is_measured_in_any_direction_and_judged_by_its_own_limits(tmp_path: Path, scale: float):
+    def audit(name, more=""):
+        found = _run_blender_audit(tmp_path / name, JOINED.replace("SCALE", str(scale)) + more)["interfaceAudit"]
+        return {row["partName"]: row for row in found["measurements"]}, {d["partName"]: d for d in found["defects"]}
+
+    def mm(value):
+        return pytest.approx(value * scale, abs=.02)
+
+    # Without limits there are numbers and no verdict, and a part that declares nothing is not measured.
+    rows, defects = audit("plain")
+    assert not defects and set(rows) == {"rail", "badge"}
+    assert rows["rail"]["stepMm"] == {"plate_a": mm(20), "plate_b": mm(20)} and rows["rail"]["gapMm"]["plate_a"] == mm(0)
+    assert rows["badge"]["gapMm"] == {"plate_b": mm(20)} and rows["badge"]["proudMm"]["max"] == mm(60)
+
+    # The same gap is too far for one limit and fine for another.
+    tight = f"rail['as_max_proud_mm'] = {19 * scale}\nbadge['as_max_gap_mm'] = {19 * scale}\n"
+    assert set(audit("tight", tight)[1]) == {"rail", "badge"}
+    assert not audit("wide", tight.replace(str(19 * scale), str(21 * scale)))[1]
+
+    # What cannot be measured is said, not passed over.
+    broken = "del rail['as_face_normal']\nbadge['as_host_name'] = 'plate_c'\nloose['as_interface_type'] = 'glued'\n"
+    rows, defects = audit("broken", broken)
+    assert not rows and set(defects) == {"rail", "badge", "loose"}
 
 
 def test_hotspots_name_their_part_and_spurious_edges_cost_precision(tmp_path: Path):
