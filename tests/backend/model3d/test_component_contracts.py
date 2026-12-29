@@ -27,6 +27,20 @@ def test_repeated_instances_share_texture_area_but_each_cost_triangles():
     assert many[0]["triangleBudget"] < one[0]["triangleBudget"]
 
 
+def test_contract_preserves_projection_dimensions_for_each_instance(tmp_path: Path) -> None:
+    first = [1.23456789, .0000047, 1.]
+    second = [.0000051, 2.00000049, 3.]
+    manifest = make_manifest("sized", tmp_path, [{
+        "id": "panel", "sizeYUp": first,
+        "placements": [{"id": "a", "sizeYUp": first}, {"id": "b", "sizeYUp": second}],
+    }])
+    component_contracts.write_component_contracts(tmp_path, manifest)
+    stored = json.loads((tmp_path / "contracts/panel.json").read_text(encoding="utf-8"))
+    assert stored["schemaVersion"] == manifest["schemaVersion"] == 2
+    assert stored["bounds"]["sizeYUp"] == first
+    assert [p["sizeYUp"] for p in stored["placements"]] == [first, second]
+
+
 def test_repeated_components_collapse_into_single_contract_with_placements(tmp_path: Path) -> None:
     corners = {"turret_nw": (-0.6, -0.6), "turret_ne": (0.6, -0.6), "turret_se": (0.6, 0.6), "turret_sw": (-0.6, 0.6)}
     manifest = make_manifest(

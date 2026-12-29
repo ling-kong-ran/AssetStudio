@@ -276,8 +276,19 @@ def _changes(old, patch, *, palette_edit=False):
 
 def _dimensions(row):
     c = row["component"]
-    bounds = (row.get("contract") or {}).get("bounds") or {}
-    return bounds.get("sizeYUp") or plan.representative(c)["sizeYUp"]
+    contract = row.get("contract") or {}
+    size = (contract.get("bounds") or {}).get("sizeYUp")
+    if size is None:
+        return plan.representative(c)["sizeYUp"]
+    # V1 checkpoints stored only six decimals. Recover the original input
+    # only for the same board and a reproducible V1 serialization.
+    if (contract.get("schemaVersion") == 1 and c.get("placements")
+            and contract.get("id") == c["id"] and contract.get("sheetSha256")
+            and contract["sheetSha256"] == (row.get("sheet") or {}).get("sha256")):
+        original = plan.representative(c)["sizeYUp"]
+        if [round(float(x), 6) for x in original] == size:
+            return original
+    return size
 
 
 def _sources(state, active):
@@ -304,7 +315,11 @@ def _drawing_sources(state, active, previous):
                 or sheet.get("baseline") or sheet.get("given") or row.get("start") not in (None, "shape")):
             continue
         recipe = sheets._verify_file(sheet, cid)
-        if not sheets.accepted(sheet, row["component"], sheets._source(state)) or recipe["size"] != _dimensions(row):
+        contract = row.get("contract")
+        if ((contract is not None and (contract.get("id") != cid or contract.get("sheetSha256") != sheet["sha256"]
+                                       or (contract.get("bounds") or {}).get("sizeYUp") is None))
+                or not sheets.accepted(sheet, row["component"], sheets._source(state))
+                or recipe["size"] != sheets.size_of(row["component"]) or recipe["size"] != _dimensions(row)):
             raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=cid),
                           code="WORKFLOW_SHEET_UNVERIFIED")
         drawings[cid] = recipe["solids"]

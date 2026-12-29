@@ -356,7 +356,8 @@ def blueprint_state(tmp_path):
             "conceptPath": str(tmp_path / "c.png")}
 
 
-def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval(store, concept, monkeypatch):
+@pytest.mark.parametrize("width", [1.25, 1.2500004])
+def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval(store, concept, monkeypatch, width):
     import json
 
     from core_daemon.workflow.model3d import drawing_draft, module_build, plan
@@ -380,7 +381,7 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
         old = child["sheet"]
         assert sheets.verified(old, comp)
         shared["sheets"] = {"tower": old}
-        updated = {**comp, "placements": [dict(comp["placements"][0], sizeYUp=[1.25, 1., 1.])]}
+        updated = {**comp, "placements": [dict(comp["placements"][0], sizeYUp=[width, 1., 1.])]}
         changed, _ = plan.invalidated(shared, {"tower": updated}, shared["modulePlan"])
         assert set(changed) == {"tower"}
         revision = {**shared, "components": {"tower": updated}, "sheets": {},
@@ -405,10 +406,31 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
         job.update(sheets.apply_blueprint(job, sheets.judge_blueprint(job)))
         assert len(cli.calls) == 3 and sheets.accepted(job["sheet"], updated, sheets._source(revision))
         assert drawing_draft.read(old, "tower")["size"] == SIZE
-        assert drawing_draft.read(job["sheet"], "tower")["size"] == [1.25, 1., 1.]
+        assert drawing_draft.read(job["sheet"], "tower")["size"] == [width, 1., 1.]
         batch = dict(revision, members={"tower": job}, design=shared["modulePlan"])
         drawings = module_build._drawing_sources(batch, ["tower"], {})
         assert drawings == {"tower": solids}
+        # Checkpoints made with the old writer rounded the contract but not the board.
+        legacy = {"schemaVersion": 1, "id": "tower", "sheetSha256": sheet["sha256"],
+                  "bounds": {"sizeYUp": [round(width, 6), 1., 1.]}}
+        current = dict(legacy, schemaVersion=2, bounds={"sizeYUp": [width, 1., 1.]})
+
+        def resume(contract, part=updated):
+            member = dict(job, component=part, contract=contract)
+            return module_build._drawing_sources(dict(batch, members={"tower": member}), ["tower"], {})
+
+        assert resume(legacy) == resume(current) == drawings
+        assert module_build._dimensions(dict(job, contract=legacy)) == [width, 1., 1.]
+        for bad in (dict(legacy, id="other"), dict(legacy, sheetSha256="changed"), dict(current, bounds={}),
+                    dict(legacy, bounds={"sizeYUp": [1.250001, 1., 1.]}),
+                    dict(current, bounds={"sizeYUp": [width + 1e-8, 1., 1.]})):
+            with pytest.raises(Problem, match="四视图与当前设计不符"):
+                resume(bad)
+        with pytest.raises(Problem, match="四视图与当前设计不符"):
+            resume(legacy, dict(updated, placements=[dict(updated["placements"][0], sizeYUp=[width + 1e-8, 1., 1.])]))
+        if width != round(width, 6):
+            with pytest.raises(Problem, match="四视图与当前设计不符"):
+                resume(dict(legacy, schemaVersion=2))
         assert not module_build._drawing_sources(batch, ["tower"], {"tower": solids})
         for patch in ({}, {"edit": {"0": {"cx": 2}}}):
             made = module_build._validate_answer({"drawingPatches": {"tower": patch}}, batch,

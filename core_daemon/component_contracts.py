@@ -16,7 +16,7 @@ import numpy as np
 from .i18n import tr
 from .store import Problem
 
-CONTRACT_SCHEMA_VERSION = 1
+CONTRACT_SCHEMA_VERSION = 2
 
 _VALID_JOINT_TYPES = ("hinge", "spin", "slide", "fixed")
 _VALID_MATING_SHAPES = (
@@ -39,7 +39,9 @@ def _vec3(val: Any, field: str, *, positive: bool = False) -> list[float]:
         or any(type(x) not in (int, float) or not math.isfinite(float(x)) for x in val)
     ):
         raise Problem(422, tr("{field} 需要 3 个有限数值", field=field))
-    out = [round(float(x), 6) for x in val]
+    # Sizes are also the identity of verified projections. A rounded size
+    # can no longer be matched to the drawing or used to rebuild its geometry.
+    out = [float(x) if positive else round(float(x), 6) for x in val]
     if positive and min(out) <= 0:
         raise Problem(422, tr("{field} 各轴尺寸必须大于 0", field=field))
     return out
