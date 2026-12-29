@@ -210,6 +210,24 @@ def test_program_with_tools_only_sees_its_own_declared_paths_including_subfolder
     assert sessions[0]["folder"] != sessions[1]["folder"]
 
 
+def test_question_tool_owner_is_operation_specific_and_released_on_error(store, monkeypatch):
+    marker = object()
+    info = {}
+
+    def session(ctx, text, folder, **options):
+        info.update(scope=options["scope"], appRun=True, workDir=str(folder))
+        assert agent_files.tool_session(store, info, "model_3d", operation="preview_component") is marker
+        assert agent_files.tool_session(store, info, "model_3d") is None
+        raise RuntimeError("session interrupted")
+
+    monkeypatch.setattr(agent, "run_session", session)
+    with pytest.raises(ValueError, match="agent question"):
+        answer.ask(Outside(store), "Inspect.", number, tool_session=("preview_component", marker))
+    with pytest.raises(RuntimeError, match="session interrupted"):
+        answer.ask(Outside(store), "Inspect.", number, agent=True, tool_session=("preview_component", marker))
+    assert info and agent_files.tool_session(store, info, "model_3d", operation="preview_component") is None
+
+
 def test_a_program_finds_the_files_in_a_folder_of_its_own(store, program):
     sessions = program('{"n": 1}', '{"n": 1}')
     answer.ask(Outside(store), "compare", number, files={"concept.png": png(), "views/top.png": png()}, background="Know this.")

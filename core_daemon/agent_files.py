@@ -42,6 +42,7 @@ class _ToolSession:
     scope: str
     owner: Any
     folder: Path
+    operation: str | None = None
     originals: dict[str, Sources] = field(default_factory=dict)
 
     def sources(self, action: str) -> Sources:
@@ -57,13 +58,13 @@ _tool_sessions: dict[tuple[Path, Path], _ToolSession] = {}
 
 
 @contextmanager
-def bind_tool_session(store: Store, folder: Path, scope: str, owner: Any):
+def bind_tool_session(store: Store, folder: Path, scope: str, owner: Any, *, operation: str | None = None):
     """MCP requests run on other threads. One active question owns its folder until it exits."""
     key = store.root.resolve(), folder.resolve()
     with _session_lock:
         if key in _tool_sessions:
             raise RuntimeError("A design session already owns this folder")
-        _tool_sessions[key] = live = _ToolSession(scope, owner, key[1])
+        _tool_sessions[key] = live = _ToolSession(scope, owner, key[1], operation)
     try:
         yield live
     finally:
@@ -81,15 +82,15 @@ def _live_tool(store: Store, info: dict[str, Any] | None, scope: str) -> _ToolSe
         return live if live is not None and live.scope == scope else None
 
 
-def tool_session(store: Store, info: dict[str, Any] | None, scope: str):
+def tool_session(store: Store, info: dict[str, Any] | None, scope: str, *, operation: str | None = None):
     live = _live_tool(store, info, scope)
-    return live.owner if live is not None else None
+    return live.owner if live is not None and live.operation == operation else None
 
 
 def tool_sources(store: Store, info: dict[str, Any] | None, scope: str, action: str) -> Sources | None:
     """A fresh registry per action and question, even when a later question reuses the same folder."""
     live = _live_tool(store, info, scope)
-    return live.sources(action) if live is not None else None
+    return live.sources(action) if live is not None and live.operation in (None, action) else None
 
 
 def turns_root(store: Store) -> Path:

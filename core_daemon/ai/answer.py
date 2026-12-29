@@ -107,6 +107,7 @@ def ask(
     identity: str | None = None,
     program_only: bool = False,
     agent: bool = False,
+    tool_session: tuple[str, Any] | None = None,
     background: str = "",
     seconds: float | None = None,
 ) -> Answer[T]:
@@ -122,6 +123,7 @@ def ask(
         person named none.
     `agent`: the agent program answers even when a channel is set up, with the tools of the 3D workshop, the model the run was started
         with and, before everything else, the skills the step declares.
+    `tool_session`: bind an operation and its owner to this agent's question folder only.
     `background`: what the model has to know. It stands before every question, also before the one of a `Repair` or `Patch`.
     `seconds` per answer, without them those of `wait.answer`. Outside a run they cover the answers sent back too; when they are used up, an answer that was refused is what
         it ends with.
@@ -129,6 +131,8 @@ def ask(
     work.require_models()
     if media and agent:
         raise ValueError("media questions cannot run tools")
+    if tool_session is not None and not agent:
+        raise ValueError("a tool session requires an agent question")
     if (identity is not None or program_only) and not media:
         raise ValueError("identity and program_only require a media question")
     if media:
@@ -153,7 +157,10 @@ def ask(
                         models=ctx.models if agent else None)
     before = _joined(ctx.guidance() if agent else UNTRUSTED_CONTENT_NOTICE, background)  # a session with tools has the notice anyway
     try:
-        value, refused = settle(ctx, asked, instruction, check, schema, before=before)
+        live = (agent_files.bind_tool_session(ctx.store, asked.folder, "model_3d", tool_session[1],
+                                              operation=tool_session[0]) if tool_session else nullcontext())
+        with live:
+            value, refused = settle(ctx, asked, instruction, check, schema, before=before)
         if media and kinds and getattr(ctx, "selection", None):
             # A successful structured response acknowledges the request. Only the session
             # handshake supplies model evidence. It does not prove perceptual quality.

@@ -364,6 +364,7 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("model_3d", "generate_builtin"): "生成内置 PBR 模型",
     ("model_3d", "generate_variant"): "生成模型材质/形态变体",
     ("model_3d", "blender_build"): "Blender 5.2 定制建模与 Cycles AO 烘焙",
+    ("model_3d", "preview_component"): "试渲本次建模草稿并对照四视图",
     ("motion", "generate_preset"): "生成角色动作预设",
     ("motion", "design"): "设计动作",
     ("motion", "retarget"): "重定向 52 骨角色动作",
@@ -2105,6 +2106,7 @@ def create_compact_mcp(
     @server.tool()
     async def model_3d(
         action: Literal[
+            "preview_component",
             "concept_draft",
             "concept_check",
             "create_asset",
@@ -2159,6 +2161,16 @@ def create_compact_mcp(
         async def _run():
             p = dict(params or {})
             _confine_run_paths(store, p)
+            if action == "preview_component":
+                info = MCP_CLIENT_INFO.get()
+                trials = agent_files.tool_session(store, info, "model_3d", operation=action)
+                if trials is None:
+                    raise Problem(409, "Preview requires the active procedural component question.")
+                try:
+                    outcome = await asyncio.to_thread(trials.preview, store, info, p)
+                except ValueError as exc:
+                    raise Problem(422, str(exc)) from exc
+                return _ok("model_3d", action, outcome)
             if action == "joints":
                 from .joints import apply
                 if p.keys() - {"joints"}:
@@ -6940,6 +6952,15 @@ def create_compact_mcp(
         if info.get("scope") != "website":
             tools = [item for item in tools if item.name != "provider_browser"]
         allowed = mcp_scopes.allowed_tools(info.get("scope"))
+        for index, tool in enumerate(tools):
+            if tool.name != "model_3d":
+                continue
+            item = tools[index] = tool.model_copy(deep=True)
+            if agent_files.tool_session(store, info, "model_3d", operation="preview_component") is None:
+                item.inputSchema["properties"]["action"]["enum"].remove("preview_component")
+            else:
+                item.description += (" preview_component takes a candidate component answer in params and returns "
+                                     "the trialId and drawing comparisons for this question.")
         if _shape_worker():
             if allowed is not None and "model_3d" not in allowed:
                 return []

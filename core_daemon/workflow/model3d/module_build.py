@@ -969,6 +969,16 @@ def _active(state):
     return list(state.get("corrections") or state["members"])
 
 
+def compile_member(recipe, stage):
+    """Use identical topology, material coordinates and export settings for trials and delivery."""
+    shells = module_lods.detail_shells(recipe)
+    data = export_glb(
+        shells, recipe["palette"], stage=stage,
+        texels_per_metre=recipe["density"], tile_size=recipe.get("tileSize", 256),
+    )
+    return data, shells
+
+
 def _compile_stage(state, stage, recipes=None):
     ctx = gates.context()
     folder = ctx.new_dir()
@@ -983,14 +993,7 @@ def _compile_stage(state, stage, recipes=None):
             path.write_text(compact(recipes[cid]), encoding="utf-8")
             draft = {"constructionPath": str(path), "constructionSha256": plan._file_sha(path)}
         recipe = inspection.read_recipe(cid, draft)
-        shells = module_lods.detail_shells(recipe)
-        data = export_glb(
-            shells,
-            recipe["palette"],
-            stage=stage,
-            texels_per_metre=recipe["density"],
-            tile_size=recipe.get("tileSize", 256),
-        )
+        data, shells = compile_member(recipe, stage)
         path = folder / f"member_{i}.glb"
         path.write_bytes(data)
         draft[stage + "Path"] = str(path)
@@ -1096,12 +1099,26 @@ def module_shape(state):
                        if state.get("finishLocks") else "")
 
         def build_recipes():
+            from . import module_trials
+
             description = _instructions(state, active, previous, drawings) + constraints + given
             description += _returned_contours(ctx, state, active, files)
-            return ai.ask(
-                ctx, description, lambda data: _validate_answer(data, state, active, previous, drawings),
-                files=files, schema=_module_shape_schema(active, previous, drawings), agent=True,
-            ).value
+            schema = _module_shape_schema(active, previous, drawings)
+
+            def validate(data):
+                return _validate_answer(data, state, active, previous, drawings)
+
+            boards = {cid: state["members"][cid].get("sheet") for cid in active}
+            if all(boards.values()) and any(not _finish_only(state["members"][cid], previous.get(cid)) for cid in active):
+                trials = module_trials.Trials(ctx, boards, validate)
+                schema["properties"]["selectedTrial"] = {"type": "string"}
+                if "required" in schema:
+                    schema["anyOf"] = [{"required": schema.pop("required")}]
+                if "anyOf" in schema:
+                    schema["anyOf"].append({"required": ["selectedTrial"]})
+                return ai.ask(ctx, description + module_trials.GUIDE, trials.answer, files=files, schema=schema,
+                              agent=True, tool_session=(module_trials.ACTION, trials)).value
+            return ai.ask(ctx, description, validate, files=files, schema=schema, agent=True).value
 
         recipes = ctx.kept(asked, build_recipes)
         if drawings:
