@@ -443,7 +443,7 @@ def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_anoth
     store = Store(tmp_path / "data")
     seen = flow(monkeypatch, store, drawn)
     seen.loses = "outcome_unknown"
-    with pytest.raises(Problem, match="没有取到结果") as stopped:
+    with pytest.raises(Problem, match="无法确认 Google Flow 的生成结果.*先查找原结果.*消耗点数.*outcome_unknown") as stopped:
         concept_drafts.propose(store, description="crate")
     ident, seen.loses = stopped.value.extra["draftId"], None
     draft = concept_drafts.another(store, ident)

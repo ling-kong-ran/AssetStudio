@@ -392,7 +392,14 @@ def test_with_google_flow_the_turn_stays_open_as_well(store, monkeypatch, worksh
     monkeypatch.setattr(flow.Receipt, "execute", execute)
     answers, _ = workshop.run(workshop.turn(), "a crate", "a wooden crate", ("a long crack",))
     assert len(asked) == 3
-    assert all(("没有取到结果" if submitted else "尚未提交生成") in answer["error"]["message"] for answer in answers), answers
+    assert len(answers) == 3
+    for answer in answers:
+        message = answer["error"]["message"]
+        if submitted:
+            assert "无法确认 Google Flow 的生成结果" in message and "outcome_unknown" in message
+            assert "先查找原结果" in message and "消耗点数" in message
+        else:
+            assert "尚未提交生成" in message and "layout_unknown" in message
 
 
 def test_a_picture_of_the_asked_size_is_no_reason_for_a_warning(store, provider):

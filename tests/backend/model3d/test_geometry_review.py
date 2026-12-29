@@ -450,8 +450,19 @@ def test_parallel_members_share_actual_finishes_and_review_conflicting_edits(tmp
         assert result["built"]["c"] == drafts["c"]
         # A second answer cannot win just by being last in the job list.
         assert not calls
-        _, other = solid_surfaces.apply_palette_patch(palette, {"coat": {"color": "c14433"}})
+        other_palette, other = solid_surfaces.apply_palette_patch(palette, {"coat": {"color": "c14433"}})
         outputs["b"]["output"]["palettePatch"] = other
+        # A proposal alone is not a conflicting surface. It must be in the
+        # actual selected mesh. The first render of b still has the base coat.
+        assert plan.wait_parts(state)["modulePlan"]["palette"] == revised and not calls
+
+        def painted_b(values):
+            source = {**records["b"], "palette": values}
+            return module_build._compile_stage({"members": {"b": contracts["b"]}, "round": 1},
+                                               "maps", {"b": source})["drafts"]["b"]
+
+        conflicting = painted_b(other_palette)
+        outputs["b"]["output"]["parts"]["b"] = conflicting
         for order in (["a", "b", "c"], ["c", "b", "a"]):
             monkeypatch.setattr(gates, "wait_children", lambda jobs: [outputs[cid] for cid in order])
             result = plan.wait_parts(state)
@@ -465,12 +476,13 @@ def test_parallel_members_share_actual_finishes_and_review_conflicting_edits(tmp
         assert locked["built"]["a"]["sha256"] == drafts["b"]["sha256"]
         assert len(calls) == 1
         outputs["b"]["output"]["palettePatch"] = patch
+        outputs["b"]["output"]["parts"]["b"] = painted_b(revised)
         unanimous = plan.wait_parts(state)
         assert unanimous["modulePlan"]["palette"] == revised and len(calls) == 1
         outputs["b"]["output"]["palettePatch"] = other
         # If a revision is discarded for failing checks, its proposal is discarded too.
         outputs["a"]["output"].pop("palettePatch")
-        broken = {**drafts["b"], "checks": {"ok": False, "issues": ["bad map"]}}
+        broken = {**conflicting, "checks": {"ok": False, "issues": ["bad map"]}}
         outputs["b"]["output"]["parts"]["b"] = broken
         previous = {**drafts["b"], "checks": {"ok": True}}
         kept = plan.wait_parts({**state, "built": {"b": previous}})
