@@ -875,6 +875,41 @@ def _validate_answer(raw, state, active, previous, drawings=None, *, from_drawin
     return output
 
 
+def _returned_contours(ctx, state, active, files):
+    """Measure the exact rejected geometry once, apart from the shared-finish decision."""
+    from . import part_views
+
+    if state.get("corrections") or state.get("drafts"):
+        return ""
+    evidence = {}
+    for cid in active:
+        row = state["members"][cid]
+        previous = row.get("previous") or {}
+        report = previous.get("viewReview") or {}
+        faults = report.get("faults") or []
+        if (row.get("start") != "shape" or row.get("assemblyRevision") or report.get("passed") is not False
+                or not any(item["fix"] == "shape" for item in faults)
+                or row.get("request") != part_views.feedback(faults) or not row.get("comparison")):
+            continue
+        part_views.previous_report(row)
+        path = ctx.new_dir() / f"geometry_{cid}.png"
+        model = {key: previous[key] for key in ("glbPath", "sha256")}
+        result = part_views.geometry_evidence(ctx, cid, row["sheet"], model, path)
+        files[path.name] = path
+        outlines = {}
+        for view, record in result["contours"].items():
+            name = record["file"]
+            files[name] = path.with_name(name)
+            outlines[view] = name
+        evidence[cid] = {"comparison": path.name, "views": outlines}
+    if not evidence:
+        return ""
+    return ("\nMeasured outlines of the returned mesh. Each view JSON contains separate reference and model "
+            "loops in panel pixels, their bounding boxes, and the current camera plane in GLB coordinates. "
+            "The masks are fitted independently. Pixel positions do not measure depth or absolute drawing size. "
+            "These files describe the submitted version, not a new design. " + compact(evidence) + "\n")
+
+
 def _sources_for_cli(state, active):
     files = {"concept.png": Path(state["conceptPath"])}
     if _finish_boards(state, active):
@@ -1059,14 +1094,16 @@ def module_shape(state):
         asked = ai.task_for(ctx, task)
         constraints = ("\nUser-locked finish values (unchangeable): " + compact(state["finishLocks"])
                        if state.get("finishLocks") else "")
-        recipes = ctx.kept(asked, lambda: ai.ask(
-            ctx,
-            _instructions(state, active, previous, drawings) + constraints + given,
-            lambda data: _validate_answer(data, state, active, previous, drawings),
-            files=files,
-            schema=_module_shape_schema(active, previous, drawings),
-            agent=True,
-        ).value)
+
+        def build_recipes():
+            description = _instructions(state, active, previous, drawings) + constraints + given
+            description += _returned_contours(ctx, state, active, files)
+            return ai.ask(
+                ctx, description, lambda data: _validate_answer(data, state, active, previous, drawings),
+                files=files, schema=_module_shape_schema(active, previous, drawings), agent=True,
+            ).value
+
+        recipes = ctx.kept(asked, build_recipes)
         if drawings:
             _drawing_sources(state, active, previous)
             for cid in drawings:

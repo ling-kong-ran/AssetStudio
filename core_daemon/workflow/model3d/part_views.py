@@ -329,6 +329,20 @@ def compare(ctx, cid: str, sheet: dict, part: dict, dest: Path, *, measurements=
     return metrics
 
 
+def geometry_evidence(ctx, cid, sheet, model, path):
+    """Registered, camera-specific outlines for a trial GLB or a returned component."""
+    from . import view_contours
+
+    measurements, contours = {}, {}
+    compare(ctx, cid, sheet, model, path, measurements=measurements, clay=True, contours=contours)
+    comparison = {"file": path.name, "comparisonSha256": file_digest(path), "modelSha256": model["sha256"],
+                  "sheetSha256": sheet["sha256"], "extraSha256": _extra_hashes(sheet),
+                  "componentId": cid, "measurements": measurements,
+                  "rows": {key: sheet_camera.camera_description(key) for key in measurements}}
+    comparison["contours"] = view_contours.save(ctx, path, comparison, contours)
+    return comparison
+
+
 def observation(key, row):
     if not isinstance(row, dict) or row.get("status") not in ("match", "change", "unclear"):
         raise ValueError(f'{key}: status must be "match", "change" or "unclear".')

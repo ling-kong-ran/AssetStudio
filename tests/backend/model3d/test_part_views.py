@@ -150,6 +150,43 @@ def test_outer_angle_repair_keeps_rejection_and_technical_checks_without_a_neste
         surface.judge_partreview(state)
 
 
+def test_a_returned_shape_gets_outlines_of_its_own_reviewed_version_only(tmp_path):
+    import json
+    from core_daemon.workflow.model3d import module_build
+
+    comp = {"id": "a", "placements": [{"sizeYUp": [1., .8, .12]}], "details": []}
+    sheet = reviewed_sheet(tmp_path, comp)
+    glb = apertured_mesh(tmp_path)
+    board = tmp_path / "comparison.png"
+    views = {**observations(), "top": {"status": "change", "fix": "shape", "note": "missing opening"}}
+    part = {"glbPath": str(glb), "sha256": file_digest(glb)}
+    with run_context(FakeStore(tmp_path)) as ctx:
+        part_views.compare(ctx, "a", sheet, part, board)
+        review = {**part_views.verdict({"views": views}), "modelSha256": part["sha256"],
+                  "sheetSha256": sheet["sha256"], "componentId": "a", "binding": sheet["binding"],
+                  "comparison": str(board), "comparisonSha256": file_digest(board)}
+        item = {"component": comp, "start": "shape", "sheet": sheet, "comparison": str(board),
+                "previous": {**part, "viewReview": review}, "request": part_views.feedback(review["faults"])}
+        state = {"members": {"a": item, "b": {}}}
+        sources = {}
+        words = module_build._returned_contours(ctx, state, ["a"], sources)
+        assert len(sources) == 1 + len(part_views.VIEWS)
+        measurements = []
+        for name, path in sources.items():
+            assert name in words
+            if path.suffix == ".json":
+                data = json.loads(path.read_text(encoding="utf8"))
+                assert data["componentId"] == "a" and data["modelSha256"] == part["sha256"]
+                assert data["sheetSha256"] == sheet["sha256"] and data["reference"] and data["model"]
+                measurements.append(data["view"])
+        assert set(measurements) == set(part_views.VIEWS)
+        assert not module_build._returned_contours(ctx, {**state, "drafts": {"a": part}}, ["a"], {})
+        assert not module_build._returned_contours(ctx, state, ["b"], {})
+        board.write_bytes(b"stale")
+        with pytest.raises(Problem):
+            module_build._returned_contours(ctx, state, ["a"], {})
+
+
 def test_existing_opposite_drawings_are_remeasured_before_the_real_mesh_is_judged(tmp_path, monkeypatch):
     mock_materials(monkeypatch)
     model = apertured_mesh(tmp_path)

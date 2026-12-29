@@ -132,8 +132,12 @@ def test_blender_build_compares_only_its_own_reference_across_parallel_mcp_calls
                 for key in ("componentId", "comparisonSha256", "sheetSha256", "modelSha256", "extraSha256"):
                     assert data[key] == match[key]
                 shape = (data["side"], data["side"])
-                assert part_views._shape_facts(_mask(data["reference"], shape),
-                                               _mask(data["model"], shape)) == match["measurements"][view]
+                mesh = _mask(data["model"], shape)
+                y, x = np.nonzero(mesh)
+                facts = part_views._shape_facts(_mask(data["reference"], shape), mesh)
+                assert match["measurements"][view] == {
+                    **facts, "modelAspect": round((np.ptp(x) + 1) / (np.ptp(y) + 1), 5),
+                }
             assert match["file"] in result["nextHint"] and not (other / match["file"]).exists()
             assert not (folder / "output.glb").exists() and "savedTo" not in result["data"]
             assert not asyncio.run(_call(server, other, {"select_build": result["data"]["buildChoice"]}))["ok"]

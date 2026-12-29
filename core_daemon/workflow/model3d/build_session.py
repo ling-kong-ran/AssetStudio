@@ -37,7 +37,7 @@ class GeometryReview:
 
 def compare_build(store, info, asset_id):
     """Show the grey build against the approved drawings in its own current construction session."""
-    from . import part_views, sheet_camera, view_contours
+    from . import part_views
 
     owner = agent_files.tool_session(store, info, SCOPE)
     if owner is None:
@@ -48,14 +48,7 @@ def compare_build(store, info, asset_id):
         raise Problem(422, tr("工具无法将预览图交给当前工作目录"), code="PATH_OUTSIDE_JOB_DIR")
     model = {"glbPath": str(store.asset_path(asset_id)), "sha256": asset_id.removeprefix("glb-")}
     path = folder / f"geometry_{uuid.uuid4().hex}.png"
-    measurements, contours = {}, {}
-    part_views.compare(owner, owner.component_id, owner.sheet, model, path, measurements=measurements, clay=True,
-                       contours=contours)
-    comparison = {"file": path.name, "comparisonSha256": file_digest(path), "modelSha256": model["sha256"],
-                  "sheetSha256": owner.sheet["sha256"], "extraSha256": part_views._extra_hashes(owner.sheet),
-                  "componentId": owner.component_id, "measurements": measurements,
-                  "rows": {key: sheet_camera.camera_description(key) for key in measurements}}
-    comparison["contours"] = view_contours.save(owner, path, comparison, contours)
+    comparison = part_views.geometry_evidence(owner, owner.component_id, owner.sheet, model, path)
     owner.check_cancelled()
     if agent_files.tool_session(store, info, SCOPE) is not owner:
         raise Problem(422, tr("工具无法将预览图交给当前工作目录"), code="PATH_OUTSIDE_JOB_DIR")
