@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from hashlib import sha256
 
+import numpy as np
+
 from ... import solid_surfaces
 from ...i18n import tr
 from ...store import Problem
@@ -14,6 +16,7 @@ from . import inspection, module_lods, plan
 # silently alter what this particular repair does to an existing construction.
 _SUBDIVISION = 18
 _UV_PRECISION = 19
+_CUT_INTERSECTIONS = 20
 
 
 def _tiled_check(checks):
@@ -46,6 +49,20 @@ def _upgrade(recipe, checks):
         return _SUBDIVISION
     if version == _UV_PRECISION - 1 and _tiled_check(checks):
         return _UV_PRECISION
+    if version == _CUT_INTERSECTIONS - 1 and ["topology", "degenerate_faces"] in checks["failedMetrics"]:
+        # Do not offer an archived upgrade just because a version is older.
+        # A real cut must change, with all material assignments still in use
+        # and the fitted bounds of every shell preserved. Normal QA follows.
+        try:
+            old = module_lods.detail_shells(recipe)
+            new = module_lods.detail_shells({**recipe, "constructionVersion": _CUT_INTERSECTIONS})
+        except (ArithmeticError, ValueError) as exc:
+            raise Problem(422, str(exc), code="WORKFLOW_BAD_SELECTION") from exc
+        if (len(old) == len(new) and any(len(a.faces) > len(b.faces) for a, b in zip(old, new))
+                and all(a.source == b.source and set(a.finishes) == set(b.finishes)
+                        and np.array_equal(a.points.min(axis=0), b.points.min(axis=0))
+                        and np.array_equal(a.points.max(axis=0), b.points.max(axis=0)) for a, b in zip(old, new))):
+            return _CUT_INTERSECTIONS
     return None
 
 

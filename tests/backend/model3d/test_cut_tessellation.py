@@ -7,6 +7,75 @@ from core_daemon import solid_model, solid_ops, solid_surfaces, stage_quality
 from core_daemon.workflow.model3d.geometry_cache import mesh_digest
 
 
+def test_subgrid_intersections_can_rebuild_a_failed_archive_without_changing_the_design(tmp_path, monkeypatch):
+    import json
+    from core_daemon.workflow.model3d import mesh_repair, module_build, module_lods, plan
+
+    # A cut grazes the turnaround of a curved surface. After splitting into
+    # quads its very short edges lost a half in the exporter's weld grid.
+    cutter = ["box", "a", 24.99913, 0, 0, 50, 40, 125]
+    solids = [["cylinder", "a", 0, 0, 0, 100, 100, 100, {"difference": [cutter]}]]
+    recipe = {"purpose": "highpoly", "constructionVersion": 19, "palette": {"a": ["777777", .6, .1]},
+              "size": [1., 1., 1.], "density": 1024, "tileSize": 512, "solids": solids}
+
+    def export(source, path):
+        data = solid_surfaces.export_glb(module_lods.detail_shells(source), source["palette"], stage="maps",
+                                         texels_per_metre=source["density"], tile_size=source["tileSize"])
+        path.write_bytes(data)
+        return stage_quality.check_topology(path, high_poly=True, require_closed=True)
+
+    archive, glb = tmp_path / "original.json", tmp_path / "original.glb"
+    archive.write_text(json.dumps(recipe), encoding="utf8")
+    failed = export(recipe, glb)
+    assert failed["metrics"]["degenerateFaces"] > 0
+    part = {"backend": "procedural", "glbPath": str(glb), "sha256": plan._file_sha(glb),
+            "constructionPath": str(archive), "constructionSha256": plan._file_sha(archive)}
+    checks = {"ok": False, "source": module_build._check_source(part),
+              "failedMetrics": [["topology", c["name"]] for c in failed["checks"] if not c["passed"]]}
+    part["checks"] = checks
+    from core_daemon.workflow.model3d import assemble
+
+    monkeypatch.setattr(assemble, "_max_rework", lambda: 2)
+    issue = {"componentId": "part", "from": "shape", "source": "moduleCheck", "what": "mesh inspection"}
+    review = {"order": ["part"], "modulePlan": {"palette": recipe["palette"]}, "assetType": "rigid_assembly",
+              "inputKind": "text", "verdict": {"issues": [issue]},
+              "built": {"part": {**part, "viewReview": {"passed": True}}}}
+    choice = assemble.judge_highpoly(review)
+    assert choice == {"action": "revise", "formValues": {"repairMesh": {"part": part["sha256"]}}}
+    assert mesh_repair.request(review, choice, [])["buildFromByPart"] == {"part": "mesh"}
+    assert "formValues" not in assemble.judge_highpoly({**review, "built": {"part": part}})
+    assert "formValues" not in assemble.judge_highpoly({**review, "reviewRound": 2})
+    other = {**issue, "source": "visual"}
+    assert "formValues" not in assemble.judge_highpoly({**review, "verdict": {"issues": [issue, other]}})
+    row = {"start": "mesh", "previous": part, "assemblyRevision": 1}
+    state = {"members": {"part": row}, "design": {"palette": recipe["palette"]}}
+    fixed = mesh_repair.recipes(state, ["part"])["part"]
+    assert fixed == {**recipe, "constructionVersion": 20}
+    result = tmp_path / "fixed.glb"
+    assert all(c["passed"] for c in export(fixed, result)["checks"])
+    assert all(c["passed"] for c in stage_quality.check_uvs(result, platform="pc")["checks"])
+    assert mesh_repair._upgrade(fixed, checks) is None
+    assert mesh_repair._upgrade({**recipe, "solids": [solids[0][:-1]]}, checks) is None
+    again = tmp_path / "replayed.glb"
+    export(recipe, again)
+    assert again.read_bytes() == glb.read_bytes()
+
+
+@pytest.mark.parametrize("protected", ["original", "seam", "extreme", "neither"])
+def test_only_new_interior_intersections_of_a_single_finish_can_be_contracted(protected):
+    tip = [4e-6, 1e-6, -1e-6 if protected == "extreme" else 1e-6]
+    pts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], tip], float)
+    faces = np.array([[0, 2, 4], [4, 2, 1], [0, 4, 3], [4, 1, 3], [0, 3, 2], [1, 2, 3]])
+    names = np.array(["a", "b" if protected == "seam" else "a", "a", "a", "a", "a"])
+    inputs = [pts if protected == "original" else pts[:4]]
+    xyz, tris, slots = solid_ops._straight_cuts(pts, faces, names, 1e-5, originals=inputs)
+    np.testing.assert_array_equal(xyz, pts[:4] if protected == "neither" else pts)
+    assert set(slots) == set(names)
+    solid_ops._triangle_quads(xyz, tris, slots)
+    if protected != "neither":
+        np.testing.assert_array_equal(tris, faces)
+
+
 def _pyramid():
     # A genuine corner almost on the diagonal across a planar cap.
     points = [[-.5, 0, 0], [.5, 0, 0], [-.1, 3e-10, 0], [0, -.3, 0], [0, 0, -.25]]

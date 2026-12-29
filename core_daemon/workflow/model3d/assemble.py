@@ -1353,6 +1353,18 @@ def judge_highpoly(state: dict[str, Any]) -> ResumeDecision:
             and not assembly_review._critical(verdict.get("issues") or [])):
         moves = {}
     if (rows or moves) and int(state.get("reviewRound") or 0) < _max_rework():
+        # No design change was requested. A known compiler repair uses the same
+        # verified sources as the manual action, within this round's budget.
+        if (rows and not moves and not verdict.get("palettePatch") and not verdict.get("missing")
+                and all(issue.get("source") == "moduleCheck" for issue in verdict["issues"])
+                and all((state["built"][cid].get("viewReview") or {}).get("passed") is True
+                        and not (state["built"][cid].get("checks", {}).get("dryRunContacts") or {}).get("conflicts")
+                        for cid in rows)):
+            from . import mesh_repair
+
+            scope = mesh_repair.available(state)
+            if scope.keys() == rows.keys():
+                return {"action": "revise", "formValues": {"repairMesh": scope}}
         return {"action": "revise", "selectedParts": sorted(rows),
                 **({"formValues": {"applyPlacements": True}} if moves else {})}
     return {"action": "approve"}

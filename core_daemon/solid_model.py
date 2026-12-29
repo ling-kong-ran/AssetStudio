@@ -16,7 +16,7 @@ import numpy as np
 
 from .const import const
 
-CONSTRUCTION_VERSION = 19
+CONSTRUCTION_VERSION = 20
 KINDS = ("box", "cylinder", "tube", "loft", "rod", "prism", "sweep")
 OPTIONS = {
     "axis",

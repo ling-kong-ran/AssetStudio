@@ -714,8 +714,8 @@ def distribution(opt, size, reference):
         yield np.eye(3), np.zeros(3), 1.0
 
 
-def _collapse_planar_vertex(verts, triangles, names, a, b, tolerance):
-    """Remove a redundant point on a straight cut without moving any support plane."""
+def _collapse_cut_vertex(verts, triangles, names, a, b, tolerance, *, min_area2=None):
+    """Return the maximum change to an incident plane and the reconnected boundary."""
     incident = np.flatnonzero(np.any(triangles == a, axis=1))
     if not len(incident):
         return None
@@ -735,7 +735,8 @@ def _collapse_planar_vertex(verts, triangles, names, a, b, tolerance):
     if not length.min() > 0:
         return None
     normal /= length[:, None]
-    if np.max(np.abs(normal @ (verts[b] - verts[a]))) > tolerance:
+    distance = np.max(np.abs(normal @ (verts[b] - verts[a])))
+    if distance > tolerance:
         return None
     # A painted seam within a plane must not slide. Only different planes
     # can have different finishes through the removable vertex.
@@ -750,38 +751,70 @@ def _collapse_planar_vertex(verts, triangles, names, a, b, tolerance):
     repl[repl == a] = b
     xyz = verts[repl]
     changed = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
-    if not np.all(np.einsum("ij,ij->i", changed, normal[~both]) > tolerance**2):
+    floor = tolerance**2 if min_area2 is None else min_area2
+    if not np.all(np.einsum("ij,ij->i", changed, normal[~both]) > floor):
         return None
     live = np.ones(len(triangles), bool)
     live[incident[both]] = False
     out = triangles.copy()
     out[incident[~both]] = repl
-    return out[live], names[live]
+    return distance, out[live], names[live]
 
 
-def _straight_cuts(verts, triangles, names, weld):
+def _straight_cuts(verts, triangles, names, weld, *, originals=None):
     """Remove slivers created where a cutter crosses a coplanar triangulation.
 
     Edge midpoints added by quadrangulation halve clearances. A rigid
     placement can change the grid phase and increase its span by sqrt(3).
-    Preserve authored features even if no exact consolidation exists.
+    The initial pass only contracts points on the same support planes.
+    After exact retessellation, a cut edge shorter than two weld cells may
+    still lose one half when split into quads. Only in this second pass,
+    allow collapsing a new intersection on a single finish. Preserve the
+    source vertices, extreme planes and the positions of surviving points.
     """
     edges = np.stack((triangles, np.roll(triangles, -1, axis=1)), axis=2).reshape(-1, 2)
     delta = verts[edges[:, 1]] - verts[edges[:, 0]]
     length2 = np.einsum("ij,ij->i", delta, delta)
-    short = np.flatnonzero((edges[:, 0] < edges[:, 1]) & (length2 < (6.2 * weld) ** 2))
+    limit = (6.2 if originals is None else 2) * weld
+    short = np.flatnonzero((edges[:, 0] < edges[:, 1]) & (length2 < limit**2))
     if not len(short):
         return verts, triangles, names
     tolerance = max(float(np.ptp(verts, axis=0).max()) * 1.0e-11, 1.0e-13)
     # Bound work on pathological inputs. The normal topology audit remains
     # mandatory regardless of how many edges can be contracted here.
-    for idx in short[np.argsort(length2[short], kind="stable")[: min(128, 2_000_000 // len(triangles))]]:
-        a, b = edges[idx]
+    chosen = edges[short[np.argsort(length2[short], kind="stable")[:min(128, 2_000_000 // len(triangles))]]]
+    generated = None
+    if originals is not None:
+        low, high = verts.min(axis=0), verts.max(axis=0)
+        generated = {tuple(v) for v in verts[np.unique(chosen)] if np.all((low < v) & (v < high))}
+        for points in originals:
+            if not generated:
+                return verts, triangles, names
+            generated.difference_update(map(tuple, points))
+    for a, b in chosen:
+        if generated is None:
+            for source, target in ((a, b), (b, a)):
+                reduced = _collapse_cut_vertex(verts, triangles, names, source, target, tolerance)
+                if reduced is not None:
+                    _, triangles, names = reduced
+                    break
+            continue
+        ring = ((triangles == a) | (triangles == b)).any(axis=1)
+        if len(np.unique(names[ring])) != 1:
+            continue
+        # Each incident triangle is split into six. Keep all signed areas
+        # above the export floor and never move the same corner twice.
+        best = None
         for source, target in ((a, b), (b, a)):
-            reduced = _collapse_planar_vertex(verts, triangles, names, source, target, tolerance)
-            if reduced is not None:
-                triangles, names = reduced
-                break
+            if tuple(verts[source]) not in generated:
+                continue
+            trial = _collapse_cut_vertex(verts, triangles, names, source, target, limit, min_area2=12 * weld**2)
+            if trial is not None and (best is None or trial[0] < best[0]):
+                best = trial
+        if best is not None:
+            _, triangles, names = best
+            generated.discard(tuple(verts[a]))
+            generated.discard(tuple(verts[b]))
     used, ids = np.unique(triangles, return_inverse=True)
     return verts[used], ids.reshape(-1, 3), names
 
@@ -863,7 +896,7 @@ def _retessellate_cuts(verts, triangles, names, weld):
     return verts, result, names
 
 
-def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False):
+def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False, originals=None):
     """Recover closed quad connectivity from the exact CSG boundary.
 
     Insert one shared midpoint per edge. Each triangular face contributes
@@ -883,6 +916,8 @@ def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False):
         verts, tris, names = _straight_cuts(verts, tris, names, weld)
         if retessellate:
             verts, tris, names = _retessellate_cuts(verts, tris, names, weld)
+        if originals is not None:
+            verts, tris, names = _straight_cuts(verts, tris, names, weld, originals=originals)
     return _triangle_quads(verts, tris, names)
 
 
@@ -1058,6 +1093,7 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
     weld = max(max(size) * 1.0e-5, 1.0e-6) if construction_version >= 5 and cutters else None
     points, faces, names, charts = _quad_mesh(
         body, sources, opt.get("rim", finish), weld=weld, retessellate=construction_version >= 18,
+        originals=(points - centre for points, _, _ in inputs) if construction_version >= 20 else None,
     )
     return points + centre, faces, names, charts
 
