@@ -69,6 +69,16 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
+  "Google Flow 生成一段视频": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "Google Flow 重新查找结果": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "Google Gemini 图像模型": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
@@ -869,6 +879,11 @@
       "core_daemon/data/const.json limits.unit"
     ]
   },
+  "秒": {
+    "sources": [
+      "core_daemon/data/const.json limits.unit"
+    ]
+  },
   "程序会一直做到自己觉得完成；卡住或做不出来时，靠这个时间停下来，不再花额度": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -969,6 +984,11 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
+  "视频生成可能排队。重新连接后只等剩余时间，避免同一次生成重复计时": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "视频超过半分钟时，按每秒视频 10 秒自动加长": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -1017,6 +1037,11 @@
   "重新布线": {
     "sources": [
       "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "重新打开已提交的项目时，留出时间加载结果。超过生成时限后只查找原结果": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "金属度微调": {

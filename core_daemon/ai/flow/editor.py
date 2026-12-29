@@ -120,6 +120,25 @@ def _dismiss_tour(page):
     if skip is not None:
         skip.click()
         page.wait_for_timeout(250)
+        return True
+    return False
+
+
+def _settings_click(page, control):
+    """A first-use tour may mount only after entering a media mode or opening settings.
+
+    Retry just a blocked *preflight*, never a click whose result is uncertain.
+    Other dialogs (including consent) must continue to block the action.
+    """
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    _dismiss_tour(page)
+    try:
+        control.click(trial=True)
+    except BrowserTimeout:
+        if not _dismiss_tour(page):
+            raise
+    control.click()
 
 
 def _projects(page):
@@ -356,7 +375,7 @@ def prepare(page, req: MediaRequest, progress=None) -> dict:
     if " ".join(req.prompt.split()) not in " ".join(editor.inner_text().split()):
         raise FlowError("prompt_unverified")
     trigger = _button(page, CONFIG)
-    trigger.click()
+    _settings_click(page, trigger)
     model = _set_model(page, req)
     if progress:
         progress(tr("已选定 {model}，正在核对输出规格", model=model))
@@ -365,7 +384,7 @@ def prepare(page, req: MediaRequest, progress=None) -> dict:
             page, re.compile(r"^(?:宽高比|長寬比|Aspect ratio)", re.IGNORECASE), "aspect_unavailable"
         )
         if req.aspect not in aspect_button.inner_text():
-            aspect_button.click()
+            _settings_click(page, aspect_button)
             _show(
                 page,
                 page.get_by_role(
@@ -532,7 +551,7 @@ def _choose_download(page, group, req):
                 return
 
 
-def collect(page, expected: str, req: MediaRequest, output: Path, stop: Callable, *, timeout=600):
+def collect(page, expected: str, req: MediaRequest, output: Path, stop: Callable, *, timeout: float):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         stop()

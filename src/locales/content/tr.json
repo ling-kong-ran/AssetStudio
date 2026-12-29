@@ -1,4 +1,9 @@
 {
+  "Google Flow 生成一段视频": "Google Flow’da video oluşturma",
+  "视频生成可能排队。重新连接后只等剩余时间，避免同一次生成重复计时": "Video oluşturma isteği sıraya alınabilir. Yeniden bağlanıldığında aynı istek için yalnızca kalan süre kadar beklenir.",
+  "Google Flow 重新查找结果": "Google Flow sonucunu yeniden arama",
+  "重新打开已提交的项目时，留出时间加载结果。超过生成时限后只查找原结果": "Gönderilen proje yeniden açıldığında sonuçların yüklenmesi için süre tanır. Oluşturma süresi dolduktan sonra yalnızca ilk sonuç aranır.",
+  "秒": "saniye",
   "Anthropic 接口": "Anthropic API",
   "DeepSeek 官方": "DeepSeek (resmi)",
   "Gemini 生图": "Gemini görsel",

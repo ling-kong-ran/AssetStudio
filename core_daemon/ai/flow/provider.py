@@ -21,6 +21,7 @@ from typing import Any, Iterator, Sequence
 from PIL import Image
 
 from ... import agent_files
+from ...const import const, took_too_long
 from ...i18n import tr
 from ...references import cleaned
 from ...store import Passing, Problem, Store
@@ -31,8 +32,6 @@ from .config import _write_login, preferences
 
 _browser_lock = threading.Lock()
 LIMITS = {"image": 96 * 1024 * 1024, "video": 120 * 1024 * 1024}
-WAIT_S = {"image": 300, "video": 720}  # for a result, from the click on
-LOOK_S = 45  # at least this long for the page of an earlier request to show what it has
 REFERENCES = 8  # the most pictures that can go along with one request
 PASSES = {"profile_busy", "site_unreachable"}  # goes away by itself, and nothing was submitted yet
 
@@ -166,7 +165,8 @@ class Receipt:
         expected = editor.project_url(page.url)
         if not self.data.get("project"):
             remember(expected)
-        wait = WAIT_S[req.kind]
+        limit = "wait.picture" if req.kind == "image" else "wait.flow_video"
+        wait = const(limit)
         if "intent" not in self.data:
             if editor.media(page, req.kind):
                 raise FlowError("project_not_empty")
@@ -199,12 +199,23 @@ class Receipt:
             # The settings may have changed since: look for what was chosen then.
             chosen = state["selection"]
             req = replace(req, aspect=chosen.get("aspect") or req.aspect, resolution=chosen.get("resolution") or req.resolution)
-            if self.looking:
-                wait = max(LOOK_S, wait - (time.time() - state["intent"]))
-            self.ctx.log(tr("正在 Google Flow 里找上次提交的结果"))
+            # This includes a browser reopened in attempts() during the original call.
+            # A reconnect never grants a second full generation window.
+            left = wait - max(0.0, time.time() - state["intent"])
+            lookup = const("wait.flow_lookup")
+            if left < lookup:
+                limit, wait = "wait.flow_lookup", lookup
+            else:
+                wait = left
+            self.ctx.log(tr("正在 Google Flow 里找上次提交的结果") + f" · {wait:.0f} s")
         self.home.mkdir(exist_ok=True, parents=True)
         partial = self.home / ("pending.mp4" if req.kind == "video" else "pending.image")
-        editor.collect(page, expected, req, partial, self.ctx.check_cancelled, timeout=wait)
+        try:
+            editor.collect(page, expected, req, partial, self.ctx.check_cancelled, timeout=wait)
+        except FlowError as exc:
+            if exc.code == "outcome_unknown":
+                self.ctx.log(took_too_long(limit, const(limit)))
+            raise
         details = _verify(partial, req)
         self.ctx.check_cancelled()
         partial.replace(self.output)
@@ -274,10 +285,12 @@ class Receipt:
                 frame = frames[-1] if frames else None
                 location = "/".join(f"{f.name}@{f.lineno}" for f in frames[-3:]) if frame else "browser"
                 reason = next((code for phrase, code in (
-                    ("strict mode violation", "multiple_matches"), ("Timeout", "timeout"),
+                    ("strict mode violation", "multiple_matches"), ("intercepts pointer events", "covered"),
+                    ("element is not enabled", "disabled"), ("element is not stable", "moving"),
+                    ("Timeout", "timeout"),
                     ("Target closed", "closed"), ("not attached", "detached"),
                     ("Execution context was destroyed", "navigation"),
-                    ("has been closed", "closed"), ("intercepts pointer events", "covered"),
+                    ("has been closed", "closed"),
                     ("not an HTML", "element_type"), ("not a valid selector", "selector"),
                     ("InvalidSelectorError", "selector"), ("Invalid regular expression", "pattern"), ("not editable", "read_only")
                 ) if phrase in str(exc)), "browser_error")

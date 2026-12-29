@@ -38,6 +38,36 @@ def store(tmp_path):
     return Store(tmp_path / "library")
 
 
+@pytest.mark.parametrize("when", ["before", "late", "absent", "uncertain"])
+def test_settings_can_dismiss_a_delayed_tour_but_never_repeat_an_actual_click(monkeypatch, when):
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    calls = []
+    page = SimpleNamespace(wait_for_timeout=lambda ms: None)
+    skip = SimpleNamespace(click=lambda: calls.append("skip"))
+
+    def tour(target, pattern):
+        assert target is page and pattern is editor.SKIP
+        if (when == "before" and not calls) or (when == "late" and calls == ["trial"]):
+            return skip
+        return None
+
+    def click(*, trial=False):
+        calls.append("trial" if trial else "click")
+        if (trial and when in ("absent", "late")) or (not trial and when == "uncertain"):
+            raise BrowserTimeout("covered")
+
+    monkeypatch.setattr(editor, "button", tour)
+    control = SimpleNamespace(click=click)
+    if when in ("absent", "uncertain"):
+        with pytest.raises(BrowserTimeout):
+            editor._settings_click(page, control)
+    else:
+        editor._settings_click(page, control)
+    assert calls == {"before": ["skip", "trial", "click"], "late": ["trial", "skip", "click"],
+                     "absent": ["trial"], "uncertain": ["trial", "click"]}[when]
+
+
 def test_card_kind_survives_the_video_player_swap():
     for tag, alt, expected in [
         ("IMG", "生成的视频缩略图", "video"),
@@ -315,7 +345,30 @@ def test_a_retry_that_finds_nothing_in_flow_draws_again(store, workflow, flow_dr
     flow_draws.lost = lost
     made = provider.generate(ctx, REQ, "form0")
     assert made.path.is_file() and flow_draws.submitted == 1
-    assert flow_draws.looked == [provider.LOOK_S], "a request of long ago is not waited for as long as a new one"
+    assert flow_draws.looked == [provider.const("wait.flow_lookup")], "a request of long ago is not waited for as long as a new one"
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+@pytest.mark.parametrize("elapsed, second", [(12, 108), (125, 13)])
+def test_same_call_reopening_a_submitted_project_does_not_restart_the_timer(
+        workflow, flow_draws, monkeypatch, kind, elapsed, second):
+    times, clock = [], [1000]
+    # The browser disconnects while waiting. There must be only one Generate,
+    # even if the recovery attempt fails to find the result.
+    def collect(page, expected, req, path, *args, timeout, **kwargs):
+        times.append(timeout)
+        clock[0] += elapsed
+        raise browser.FlowError("outcome_unknown", retry=True)
+
+    limits = {"wait.picture" if kind == "image" else "wait.flow_video": 120, "wait.flow_lookup": 13}
+    monkeypatch.setattr(provider, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda _: None))
+    monkeypatch.setattr(provider, "const", limits.__getitem__)
+    monkeypatch.setattr(editor, "collect", collect)
+    req = REQ if kind == "image" else editor.MediaRequest("video", "offline", "omni", "16:9", "720p", seconds=8)
+    with pytest.raises(Problem, match="outcome_unknown"):
+        provider.generate(workflow, req, "one")
+    assert times == [120, second]
+    assert flow_draws.submitted == 1
 
 
 @pytest.mark.parametrize("in_a_run", [True, False])

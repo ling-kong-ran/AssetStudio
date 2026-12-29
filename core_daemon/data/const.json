@@ -91,6 +91,18 @@
         "unit": "分钟",
         "why": "复杂的图服务商自己说要两分钟左右，超过这个时间一般不会再有结果"
       },
+      "flow_video": {
+        "name": "Google Flow 生成一段视频",
+        "value": 12,
+        "unit": "分钟",
+        "why": "视频生成可能排队。重新连接后只等剩余时间，避免同一次生成重复计时"
+      },
+      "flow_lookup": {
+        "name": "Google Flow 重新查找结果",
+        "value": 45,
+        "unit": "秒",
+        "why": "重新打开已提交的项目时，留出时间加载结果。超过生成时限后只查找原结果"
+      },
       "agent_picture": {
         "name": "Agent 程序画一张图",
         "value": 10,

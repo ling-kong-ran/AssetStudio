@@ -1,4 +1,9 @@
 {
+  "Google Flow 生成一段视频": "Gerar um vídeo no Google Flow",
+  "视频生成可能排队。重新连接后只等剩余时间，避免同一次生成重复计时": "A geração de vídeos pode entrar em fila. Ao reconectar, só se aguarda o tempo restante da mesma solicitação.",
+  "Google Flow 重新查找结果": "Buscar novamente o resultado do Google Flow",
+  "重新打开已提交的项目时，留出时间加载结果。超过生成时限后只查找原结果": "Permite carregar os resultados ao reabrir um projeto enviado. Após o prazo de geração, busca apenas o resultado original.",
+  "秒": "segundos",
   "Anthropic 接口": "API Anthropic",
   "DeepSeek 官方": "DeepSeek (oficial)",
   "Gemini 生图": "Imagens Gemini",
