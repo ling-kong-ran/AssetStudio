@@ -36,6 +36,8 @@ export interface SurfaceOptions {
   /** Writes it from the large window of a question, which covers the box. */
   onNote?: (text: string) => void;
   partLabel?: (id: string) => string;
+  /** Library id in the editable viewport. A comparison or preset is not an editable review target. */
+  viewedAsset?: string | null;
   /** Load this asset in the viewer. */
   onAsset?: (assetId: string, run: WorkflowRunDetail) => void;
   /** The review the run waits for in the viewport, null when there is none (any more). Called on every change. */
@@ -154,6 +156,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     optsRef.current.onAsset(id, run);
   }, [run, first]);
   const onStage = first?.kind === "viewport_review" ? first : null;
+  const away = onStage?.assetId && opts.viewedAsset !== undefined && opts.viewedAsset !== onStage.assetId
+    ? onStage.assetId : null;
   useEffect(() => {
     optsRef.current.onReview(onStage);
   }, [onStage?.interruptId]);
@@ -210,7 +214,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   };
   const issue = [wf.error, storageError].filter(Boolean).join(" ");
   const send = async (decision: Omit<ResumeDecision, "interruptId">): Promise<boolean> => {
-    if (!first || sending.current) return false;
+    if (!first || away || sending.current) return false;
     sending.current = true;
     change((now) => now); // as it is shown: what an earlier answer had set is not known after the next line
     answered.current = { request: first, decision, words: note };
@@ -228,10 +232,10 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   };
   const onSend = (decision: Omit<ResumeDecision, "interruptId">) => void send(decision);
   useEffect(() => { if (again) optsRef.current.onReturned(again); }, [first?.interruptId]);
-  const takesPicks = first?.kind === "viewport_review" && first.assetId !== null;
+  const takesPicks = !away && first?.kind === "viewport_review" && first.assetId !== null;
   const parts = takesPicks ? o.parts : [], snips = takesPicks ? o.snips : [];
   // A circled place says what is meant; a picked part does not.
-  const ready = (text: string) => notes.length > 0 ? notes.every(row => !!row.note.trim()) : !!text.trim() || (snips.length > 0 && !answer?.requiresNote);
+  const ready = (text: string) => !away && (notes.length > 0 ? notes.every(row => !!row.note.trim()) : !!text.trim() || (snips.length > 0 && !answer?.requiresNote));
 
   // Records of a run are built into its model again; a run that started from a finished model edits the one of the library.
   const touchRun = run?.touchUp ? run.id : undefined;
@@ -274,7 +278,14 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     }
     if (first) {
       topState = "gate";
-      if (first.kind === "viewport_review") {
+      if (away) {
+        bar = <GateBar title={first.title} sub={<>{t("当前预览与待审模型不同，切回后可继续答复。")}{more}</>}>
+          <button type="button" className="btn btn-secondary" disabled={wf.busy} onClick={() => {
+            if (o.parts.length || o.snips.length) o.onClearPicks();
+            o.onAsset(away, run);
+          }}>{t("切回待审模型")}</button>
+        </GateBar>;
+      } else if (first.kind === "viewport_review") {
         bar = <StageApprovalBar key={first.interruptId} request={first} more={more} parts={parts} snips={snips} note={note} ready={ready(note)} busy={wf.busy} onSend={onSend} onClear={o.onClearPicks}
           error={issue} frameNotes={notes} onFrameNotes={(frameNotes) => {
             saveNotes(frameNotes);

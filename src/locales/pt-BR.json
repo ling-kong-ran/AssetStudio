@@ -1,4 +1,6 @@
 {
+  "当前预览与待审模型不同，切回后可继续答复。": "A prévia mostra outro modelo. Volte ao modelo em análise para responder.",
+  "切回待审模型": "Voltar ao modelo em análise",
   "* 只能确认表面关系，无法判定内部体积。": "* Só é possível confirmar relações de superfície; não é possível determinar o volume interno.",
   "0–179 帧": "Quadros 0–179",
   "1.5s 实时同步": "Sincronização ao vivo a cada 1,5 s",

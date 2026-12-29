@@ -362,13 +362,14 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-form .wf-split li { display: flex; align-items: center; gap: var(--sp-3); height: 24px; } .wf-form .wf-split .meta { margin-left: auto; color: var(--text-3); }
 
 /* ---------- desk: feed, approval bar and composer in one plate ---------- */
-.wf-top { display: flex; flex-direction: column; min-width: 0; }
+/* The model and shared workshop composers both occupy an auto-sized grid row.
+   Only the review scrolls. Its contents must not size the viewport or move the reply out of reach. */
+.wf-top { display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: min(26vh, 200px); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.wf-top:has(.wf-evidence) { max-height: min(30vh, 240px); }
+.wf-top > * { flex: none; }
 .wf-flow { flex: none; display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .wf-flow > .input { flex: none; width: auto; max-width: 180px; }
 .wf-flow > .input:has(> .wf-flow-price) { max-width: 260px; } .wf-flow-price { flex: none; color: var(--text-2); }
-.wa-composer > .wf-top { max-height: min(26vh, 200px); overflow-y: auto; overscroll-behavior: contain; }
-.wa-composer > .wf-top:has(.wf-evidence) { max-height: min(30vh, 240px); }
-.wa-composer > .wf-top > * { flex: none; }
 .ms-root > .composer.is-gate { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
 .ms-root > .composer.is-failed { box-shadow: 0 0 0 1px var(--danger) inset, var(--shadow-plate); }
 .wf-desk-row { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: calc(var(--h-control) + 16px); min-width: 0; }
@@ -486,7 +487,7 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
   .wf-film-remarks { flex: auto; max-height: 26vh; }
   .wf-film-review aside { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: var(--sp-4); }
 }
-.wf-evidence { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
+.wf-evidence { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
 /* All pictures in one row: they get narrower first, then the row scrolls. */
 .wf-shots { display: flex; gap: var(--sp-4); min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior: contain; }
 .wf-shots > button { position: relative; display: flex; justify-content: center; flex: 0 1 auto; min-width: 84px; padding: 0; border-radius: var(--r-control); overflow: hidden; }
@@ -496,7 +497,8 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-review-note { flex: 1 1 280px; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); overflow-wrap: anywhere; }
 .wf-review-note summary { cursor: pointer; color: var(--text-1); }
 .wf-review-note p { margin: var(--sp-2) 0; white-space: pre-wrap; }
-.wf-evidence ul { flex: 1 1 240px; margin: 0; padding-left: 1.2em; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); }
+.wf-evidence ul { flex: 1 1 100%; min-width: 0; margin: 0; padding-left: 1.2em; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); }
+.wf-evidence li + li { margin-top: var(--sp-4); }
 .wf-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding: 0 var(--sp-5) var(--sp-2); }
 .wf-tray .tag { height: 24px; padding-right: 3px; color: var(--text-1); } .wf-tray .tag button { display: grid; place-items: center; width: 18px; height: 18px; color: var(--text-3); border-radius: var(--r-inner); } .wf-tray .tag button:hover { color: var(--text-1); background: var(--bg-pressed); }
 .wf-snip { position: relative; width: 48px; height: 34px; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); } .wf-snip img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -604,6 +606,13 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-quality-grid dl > div { display: flex; justify-content: space-between; gap: var(--sp-4); padding: 4px 0; border-top: 1px solid var(--line); }
 .wf-quality-grid dd { color: var(--text-1); margin: 0; font-variant-numeric: tabular-nums; }
 .wf-quality-grid .is-missing { color: var(--danger); }
+.wf-review-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-5); }
+.wf-findings-link { color: var(--accent-ink); cursor: pointer; }
+.wf-findings-link:hover { text-decoration: underline; }
+.wf-findings { margin: 0; padding: 0 var(--sp-5) 0 2.5em; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; }
+.wf-findings li { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh-body); padding-block: var(--sp-5); }
+.wf-findings li + li { border-top: 1px solid var(--line); }
+.wf-findings li::marker { color: var(--accent-ink); font-weight: var(--fw-semibold); }
 .wf-master-grade { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .wf-master-grade strong { color: var(--danger); }
 .wf-master-grade p { margin: 6px 0; line-height: 1.5; }

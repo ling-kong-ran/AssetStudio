@@ -1,4 +1,6 @@
 {
+  "当前预览与待审模型不同，切回后可继续答复。": "Vous prévisualisez un autre modèle. Revenez au modèle à valider pour répondre.",
+  "切回待审模型": "Revenir au modèle à valider",
   "* 只能确认表面关系，无法判定内部体积。": "* Seules les relations de surface peuvent être confirmées ; le volume interne ne peut pas être déterminé.",
   "0–179 帧": "Images 0–179",
   "1.5s 实时同步": "Synchronisation en direct toutes les 1,5 s",

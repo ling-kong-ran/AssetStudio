@@ -6277,6 +6277,12 @@
       "src/workflow/ModelReviewDetails.tsx"
     ]
   },
+  "切回待审模型": {
+    "text": "切回待审模型",
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
   "切回改后": {
     "text": "切回改后",
     "files": [
@@ -15211,6 +15217,12 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "当前预览与待审模型不同，切回后可继续答复。": {
+    "text": "当前预览与待审模型不同，切回后可继续答复。",
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
   "当前默认": {
     "text": "当前默认",
     "files": [
@@ -20894,7 +20906,8 @@
   "检查结果": {
     "text": "检查结果",
     "files": [
-      "src/workflow/ItemPictures.tsx"
+      "src/workflow/ItemPictures.tsx",
+      "src/workflow/StageApprovalBar.tsx"
     ]
   },
   "检测中": {

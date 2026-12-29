@@ -121,6 +121,84 @@ test("可逐档下载这次交付的 LOD，版本改变时显示错误并停止�
   expect(names).toEqual(["Gimbal_LOD0.glb", "Gimbal_LOD1.glb"]);
 });
 
+test("预览其他模型时不能误把原稿定版，切回后再答复", async ({ page }) => {
+  const fake = new Fake(STANDARD);
+  const asset = { id: "copy", name: "Variant.glb", source: "local", category: "scene_prop", createdAt: 1 };
+  const glb = boxesGlb(PARTS, 64);
+  await page.route("**/__studio/api/assets", r => r.fulfill({ json: { assets: [asset] } }));
+  for (const id of [asset.id, "source"]) {
+    const route = "**/__studio/api/assets/" + id;
+    await page.route(route + "/history", r => r.fulfill({ json: { revisions: [] } }));
+    await page.route(route + "/file*", r => r.fulfill({ contentType: "model/gltf-binary", body: glb }));
+    await page.route(route + "/masters", r => r.fulfill({ json: { available: false } }));
+  }
+  fake.runs = [fake.run("run-1", "model_3d.standard")];
+  fake.ask({ kind: "viewport_review", assetId: "source", title: "待审", summary: "复核完成",
+    options: [{ action: "approve", label: "确认原稿", style: "primary" }, { action: "revise", label: "修改原稿", style: "secondary" }] });
+  await openWith(page, fake, "3D 模型");
+  const confirm = page.getByRole("button", { name: "确认原稿" });
+  await expect(confirm).toBeVisible({ timeout: SLOW });
+  const library = page.locator(".ms-drawer-pane:not([hidden])");
+  if (!await library.isVisible()) await page.getByRole("button", { name: /^模型库/ }).first().click();
+  await library.getByText("Variant", { exact: true }).click();
+  const back = page.getByRole("button", { name: "切回待审模型" });
+  await expect(back).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  const field = page.getByRole("textbox", { name: "向 3D 建模 Agent 发送新建或修改指令" });
+  await field.fill("只调整原稿的表面");
+  await expect(page.getByRole("button", { name: "答复", exact: true })).toBeDisabled();
+  await field.press("Enter");
+  await expect(back).toBeVisible();
+  expect(fake.answers).toEqual([]);
+  await back.click();
+  await expect(confirm).toBeVisible();
+  await expect(field).toHaveValue("只调整原稿的表面");
+  await page.getByRole("button", { name: "修改原稿", exact: true }).click();
+  await expect.poll(() => fake.answers).toEqual([{ interruptId: "q-1", action: "revise", note: "只调整原稿的表面" }]);
+});
+
+test("长评语、材质建议和展开的评分都不会挤掉模型或答复框", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const fake = new Fake(STANDARD);
+  fake.runs = [fake.run("run-1", "model_3d.standard")];
+  const issues = Array.from({ length: 8 }, (_, i) => ({ what: i + " · " + "Review the local surface. ".repeat(40) }));
+  const note = "逐帧审查".repeat(300);
+  fake.ask({
+    kind: "viewport_review", title: "整机高模定版", summary: "复核完成",
+    options: [{ action: "revise", label: "局部返工", style: "secondary" }],
+    data: { issues, notes: [note], reviewDetails: {
+      score: 4, threshold: 7, grades: {}, view: {}, problems: { mat: 4, shape: 2, placement: 2 }, missing: 0,
+    }, finishes: [{ id: "surface", entry: ["ccddee", 0.251, 0.2, {}, 0, 1, 1],
+      changes: { color: ["bb8844", "ccddee"] }, parts: [{ id: "panel", label: "外板" }] }] },
+  });
+  await openWith(page, fake, "3D 模型");
+  const field = page.getByRole("textbox", { name: "向 3D 建模 Agent 发送新建或修改指令" });
+  const stage = page.locator(".model-stage");
+  const link = page.getByRole("button", { name: "检查结果 · 9" });
+  await expect(link).toBeInViewport({ timeout: SLOW });
+  await field.fill("保留批注");
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(stage).toBeInViewport({ ratio: 0.95 });
+    expect((await stage.boundingBox())!.height).toBeGreaterThan(150);
+    await expect(field).toBeInViewport({ ratio: 0.95 });
+    await link.click();
+    const findings = page.getByRole("dialog", { name: "检查结果 · 9" });
+    await expect(findings.getByRole("listitem")).toHaveCount(9);
+    await findings.getByText(note).scrollIntoViewIfNeeded();
+    await expect(findings.getByText(note)).toBeInViewport();
+    await findings.getByRole("button", { name: "关闭" }).click();
+    await expect(field).toHaveValue("保留批注");
+    await page.locator(".wf-master-grade summary").click();
+    const materials = page.getByRole("region", { name: "复核建议改的材质" });
+    await materials.scrollIntoViewIfNeeded();
+    await expect(materials).toBeInViewport();
+    await expect(stage).toBeInViewport();
+    await expect(field).toBeInViewport();
+  }
+  expect(fake.answers).toEqual([]);
+});
+
 test("逐项选择材质与实际受影响的部件，保留尚未提交的修改意见", async ({ page }) => {
   const fake = new Fake(STANDARD);
   const shell = ["ccddee", 0.251, 0.2, { clearcoat: [0.6, 0.1] }, 0, 1, 1];

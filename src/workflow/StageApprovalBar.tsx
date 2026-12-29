@@ -41,6 +41,18 @@ export function optionClass(o: InterruptOption, primary: boolean): string {
   return "btn " + (primary ? "btn-primary" : o.style === "primary" || o.style === "secondary" ? "btn-secondary" : "btn-quiet");
 }
 
+function ReviewFindings({ entries }: { entries: string[] }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const label = t("检查结果") + " · " + entries.length;
+  return <>
+    <button type="button" className="wf-findings-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>{label}</button>
+    {open && <Modal label={label} onClose={() => setOpen(false)}>
+      <ol className="wf-findings" tabIndex={0}>{entries.map(entry => <li key={entry}>{entry}</li>)}</ol>
+    </Modal>}
+  </>;
+}
+
 /**
  * Review of what the viewport shows (viewport_review). What the workshop's box says about it, and for a model the parts
  * picked and places circled, make the revise option the main action. Pictures of the checks can be opened from here.
@@ -81,6 +93,8 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const verdict = request.data?.assessment as Screening["assessment"] | undefined;
   const assessment = film && verdict?.note ? verdict : undefined;
   const said = [...new Set([...issues, ...notesOf(request)])].filter(text => text !== assessment?.note);
+  const graded = request.domain === "model_3d" && !!request.data?.reviewDetails && !changes;
+  const findings = graded && said.length > 0;
   const finishes = Array.isArray(request.data?.finishes) ? (request.data.finishes as FinishChange[]) : [];
   const repair = request.domain === "model_3d" && request.data?.meshRepair as Record<string, string> | undefined;
   const text = changes
@@ -90,8 +104,12 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
     <GateBar title={changes ? revise.label : component ? [t("特效组件"), part, t("整片待复核")].filter(Boolean).join(" · ") : request.title}
       sub={component ? <><QuestionText request={request} more={more} text={t("批注与确认只作用于当前组件")} />
         <details className="wf-compare-note"><summary>{t("查看详情")}</summary>{text}</details></>
-        : request.domain === "model_3d" && request.data?.reviewDetails && !changes
-          ? <><QuestionText request={request} more={more} text="" /><ModelReviewDetails value={request.data.reviewDetails} /></>
+        : graded
+          ? <><QuestionText request={request} more={more} text="" />
+            <div className="wf-review-summary">
+              <ModelReviewDetails value={request.data?.reviewDetails} />
+              {findings && <ReviewFindings key={request.interruptId} entries={said} />}
+            </div></>
           : <QuestionText request={request} more={more} text={text} />}>
       {film && <button type="button" className="btn btn-secondary has-icon" onClick={() => setWatch({frame: clock?.pauseAt() ?? 0})}>
         <Clapperboard className="i" />{timed ? t("审片 · {n} 条批注", { n: frameNotes.length }) : t("审片与修改")}
@@ -124,7 +142,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
       )}
     </GateBar>
   );
-  if (!pictures.length && !said.length && !finishes.length && !film) return bar;
+  if (!pictures.length && (!said.length || findings) && !finishes.length && !film) return bar;
   return (
     <>
       {bar}
@@ -157,7 +175,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
           </details> : component ? <details><summary>{t("查看详情")}</summary><p>{assessment.note}</p></details>
             : <p>{assessment.note}</p>}
         </div>}
-        {said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
+        {!findings && said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
         {finishes.length > 0 && <FinishChanges key={request.interruptId} finishes={finishes}
           disabled={busy || timed || !!note || !!parts.length || !!snips.length} onTake={(palettePatch, painted) => onSend({
           action: "revise", formValues: { palettePatch }, selectedParts: [...new Set(painted)],

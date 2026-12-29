@@ -1,4 +1,6 @@
 {
+  "当前预览与待审模型不同，切回后可继续答复。": "Die Vorschau zeigt ein anderes Modell. Zum Antworten zurückwechseln.",
+  "切回待审模型": "Modell in Prüfung anzeigen",
   "* 只能确认表面关系，无法判定内部体积。": "* Nur die Oberflächenbeziehung lässt sich bestätigen, nicht das innere Volumen.",
   "0–179 帧": "Frames 0–179",
   "1.5s 实时同步": "Live-Sync alle 1.5 s",

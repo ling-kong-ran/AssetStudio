@@ -604,8 +604,10 @@ export default function ModelStudio({
     note: quickPrompt,
     onNote: setQuickPrompt,
     partLabel: friendlyPartLabel,
+    viewedAsset: showingParent || previewPreset ? null : prod.selected,
     onAsset: (id) => {
       setShowPresets(false);
+      setCompareParent(false);
       prod.previewWorkflowAsset(id);
     },
     onDoubt: (d) => {

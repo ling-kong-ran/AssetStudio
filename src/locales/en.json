@@ -1,4 +1,6 @@
 {
+  "当前预览与待审模型不同，切回后可继续答复。": "The preview shows a different model. Switch back to reply to this review.",
+  "切回待审模型": "Show model under review",
   "* 只能确认表面关系，无法判定内部体积。": "* Only surface relationships can be confirmed; internal volume cannot be determined.",
   "0–179 帧": "Frames 0–179",
   "1.5s 实时同步": "Live sync every 1.5 s",
