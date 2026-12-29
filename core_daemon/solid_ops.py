@@ -761,14 +761,17 @@ def _collapse_cut_vertex(verts, triangles, names, a, b, tolerance, *, min_area2=
     return distance, out[live], names[live]
 
 
-def _straight_cuts(verts, triangles, names, weld, *, originals=None):
+def _straight_cuts(verts, triangles, names, weld, *, originals=None, diagonal=False):
     """Remove slivers created where a cutter crosses a coplanar triangulation.
 
     Edge midpoints added by quadrangulation halve clearances. A rigid
     placement can change the grid phase and increase its span by sqrt(3).
     The initial pass only contracts points on the same support planes.
-    After exact retessellation, a cut edge shorter than two weld cells may
-    still lose one half when split into quads. Only in this second pass,
+    After exact retessellation, an edge's two half-edges may be shorter
+    than the weld-cell diagonal. In addition, the two midpoints opposite
+    that edge are half an edge apart and may weld into a duplicate face.
+    Version 20 measured two cell widths along a single axis. Version 21
+    uses the diagonal for arbitrary orientations. Only in this second pass,
     allow collapsing a new intersection on a single finish. Preserve the
     source vertices, extreme planes and the positions of surviving points.
     """
@@ -776,6 +779,8 @@ def _straight_cuts(verts, triangles, names, weld, *, originals=None):
     delta = verts[edges[:, 1]] - verts[edges[:, 0]]
     length2 = np.einsum("ij,ij->i", delta, delta)
     limit = (6.2 if originals is None else 2) * weld
+    if originals is not None and diagonal:
+        limit *= math.sqrt(3)
     short = np.flatnonzero((edges[:, 0] < edges[:, 1]) & (length2 < limit**2))
     if not len(short):
         return verts, triangles, names
@@ -896,7 +901,7 @@ def _retessellate_cuts(verts, triangles, names, weld):
     return verts, result, names
 
 
-def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False, originals=None):
+def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False, originals=None, diagonal=False):
     """Recover closed quad connectivity from the exact CSG boundary.
 
     Insert one shared midpoint per edge. Each triangular face contributes
@@ -917,7 +922,7 @@ def _quad_mesh(result, sources, rim, *, weld=None, retessellate=False, originals
         if retessellate:
             verts, tris, names = _retessellate_cuts(verts, tris, names, weld)
         if originals is not None:
-            verts, tris, names = _straight_cuts(verts, tris, names, weld, originals=originals)
+            verts, tris, names = _straight_cuts(verts, tris, names, weld, originals=originals, diagonal=diagonal)
     return _triangle_quads(verts, tris, names)
 
 
@@ -1094,6 +1099,7 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
     points, faces, names, charts = _quad_mesh(
         body, sources, opt.get("rim", finish), weld=weld, retessellate=construction_version >= 18,
         originals=(points - centre for points, _, _ in inputs) if construction_version >= 20 else None,
+        diagonal=construction_version >= 21,
     )
     return points + centre, faces, names, charts
 

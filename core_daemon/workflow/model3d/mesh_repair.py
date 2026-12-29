@@ -17,6 +17,7 @@ from . import inspection, module_lods, plan
 _SUBDIVISION = 18
 _UV_PRECISION = 19
 _CUT_INTERSECTIONS = 20
+_CUT_DIAGONAL = 21
 
 
 def _tiled_check(checks):
@@ -50,19 +51,24 @@ def _upgrade(recipe, checks):
     if version == _UV_PRECISION - 1 and _tiled_check(checks):
         return _UV_PRECISION
     if version == _CUT_INTERSECTIONS - 1 and ["topology", "degenerate_faces"] in checks["failedMetrics"]:
-        # Do not offer an archived upgrade just because a version is older.
-        # A real cut must change, with all material assignments still in use
-        # and the fitted bounds of every shell preserved. Normal QA follows.
-        try:
-            old = module_lods.detail_shells(recipe)
-            new = module_lods.detail_shells({**recipe, "constructionVersion": _CUT_INTERSECTIONS})
-        except (ArithmeticError, ValueError) as exc:
-            raise Problem(422, str(exc), code="WORKFLOW_BAD_SELECTION") from exc
-        if (len(old) == len(new) and any(len(a.faces) > len(b.faces) for a, b in zip(old, new))
-                and all(a.source == b.source and set(a.finishes) == set(b.finishes)
-                        and np.array_equal(a.points.min(axis=0), b.points.min(axis=0))
-                        and np.array_equal(a.points.max(axis=0), b.points.max(axis=0)) for a, b in zip(old, new))):
-            return _CUT_INTERSECTIONS
+        target = _CUT_INTERSECTIONS
+    elif version == _CUT_DIAGONAL - 1 and ["topology", "duplicate_faces"] in checks["failedMetrics"]:
+        target = _CUT_DIAGONAL
+    else:
+        return None
+    # Do not offer an archived upgrade just because a version is older.
+    # A real cut must change, with all material assignments still in use
+    # and the fitted bounds of every shell preserved. Normal QA follows.
+    try:
+        old = module_lods.detail_shells(recipe)
+        new = module_lods.detail_shells({**recipe, "constructionVersion": target})
+    except (ArithmeticError, ValueError) as exc:
+        raise Problem(422, str(exc), code="WORKFLOW_BAD_SELECTION") from exc
+    if (len(old) == len(new) and any(len(a.faces) > len(b.faces) for a, b in zip(old, new))
+            and all(a.source == b.source and set(a.finishes) == set(b.finishes)
+                    and np.array_equal(a.points.min(axis=0), b.points.min(axis=0))
+                    and np.array_equal(a.points.max(axis=0), b.points.max(axis=0)) for a, b in zip(old, new))):
+        return target
     return None
 
 

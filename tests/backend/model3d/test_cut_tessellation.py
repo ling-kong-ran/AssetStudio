@@ -76,6 +76,31 @@ def test_only_new_interior_intersections_of_a_single_finish_can_be_contracted(pr
         np.testing.assert_array_equal(tris, faces)
 
 
+def test_diagonal_half_edges_cannot_weld_opposite_midpoints_into_a_duplicate_face():
+    # No original edge is shorter than two cells. The two midpoints seen
+    # from the far corner of a triangle occupy the same diagonal cell.
+    weld = 1e-5
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1.2e-5] * 3]) - .3 * weld
+    triangles = np.array([[0, 2, 4], [4, 2, 1], [0, 4, 3], [4, 1, 3], [0, 3, 2], [1, 2, 3]])
+    names = np.array(["a"] * 6)
+    assert np.linalg.norm(points[4] - points[0]) > 2 * weld
+
+    def run(diagonal, original_count):
+        cut = solid_ops._straight_cuts(points, triangles, names, weld,
+                                       originals=[points[:original_count]], diagonal=diagonal)
+        xyz, quads, _, _ = solid_ops._triangle_quads(*cut)
+        faces = quads[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3)
+        return cut[0], stage_quality._analyze_part_topology(xyz, faces, None)
+
+    previous, failed = run(False, 4)
+    np.testing.assert_array_equal(previous, points)
+    assert failed["duplicateMask"].any()
+    current, repaired = run(True, 4)
+    np.testing.assert_array_equal(current, points[:4])
+    assert repaired["isClosed"] and not repaired["degenerateMask"].any() and not repaired["duplicateMask"].any()
+    np.testing.assert_array_equal(run(True, 5)[0], points)
+
+
 def _pyramid():
     # A genuine corner almost on the diagonal across a planar cap.
     points = [[-.5, 0, 0], [.5, 0, 0], [-.1, 3e-10, 0], [0, -.3, 0], [0, 0, -.25]]
