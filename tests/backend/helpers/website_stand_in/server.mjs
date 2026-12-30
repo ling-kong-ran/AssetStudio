@@ -8,6 +8,7 @@
 //           download that opens a new window, which sends on to another host.
 //
 // Run directly it stands in for the real sites, to try the whole app: it prints how to start it.
+import "../../../test-temp.mjs";
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';

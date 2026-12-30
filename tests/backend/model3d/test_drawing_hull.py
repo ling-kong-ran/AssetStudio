@@ -207,3 +207,70 @@ def test_near_limit_display_never_rounds_a_rejection_to_equality():
     assert bo.percentage(.7771) == "77.71%"
     assert bo.percentage(.779999) == "<78.00%"
     assert bo.percentage(.78) == "78.00%"
+
+
+def test_reprojection_corrects_a_shifted_frame_when_lens_only_fit_cannot(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import drawing_hull
+
+    with run_context(FakeStore(tmp_path)) as ctx:
+        state, sheet = aperture_state(tmp_path, monkeypatch, ctx)
+        placement = state["components"]["shape"]["placements"][0]
+        placement["centerYUp"][1] = .4
+        camera = bo.estimate_camera(None)
+        camera["target"] = [0., .4, 0.]
+        corners = bo.project_boxes(camera, [placement])[0]
+        placement["imageBox"] = [*corners.min(0), *corners.max(0)]
+        placement["centerYUp"][0] = .12
+        # Both camera-only estimates remain at the recorded perspective.
+        # The joint solve and full-resolution hull projections run normally.
+        monkeypatch.setattr(bo, "estimate_camera", lambda *_: deepcopy(camera))
+        monkeypatch.setattr(drawing_hull, "_fit_camera", lambda *_: deepcopy(camera))
+        state.update(bo.blockout(state))
+        state["sheets"] = _approved(state, sheet)
+        state["modulePlan"] = {"order": state["order"]}
+        block = state["blockout"]
+        obs = layout_fit.Observation(drawing_hull._original(state, camera, block))
+        block["layout"] = {"selected": "plan", "after": obs.measure(camera, bo.placements_of(state))[0],
+                           "focus": [placement["id"]]}
+        original = deepcopy(placement)
+        final = bo.blockout(state)
+        checked = final["blockout"]
+        old = checked["cameraFit"]["beforeHull"]
+        assert old["iou"] < bo.THRESHOLDS["IOU_PASS"] < checked["iou"]
+        assert checked["hull"]["boundaryPx"] < old["boundaryPx"]
+        assert checked["passed"] and not sheets.pending_sheets({**state, **final})
+        assert checked["layout"]["placementFit"]["scaled"] == []
+        assert checked["layout"]["placementFit"]["original"]["shape"]["placements"] == [original]
+        assert placement == original and final["components"]["shape"]["placements"][0]["sizeYUp"] == original["sizeYUp"]
+        assert all(a["placementFit"] for a in bo.review_blockout({**state, **final})["data"]["outline"]["attempts"])
+        for locked in ({**state, "cameraHint": camera}, {**state, "blockout": {
+                **block, "layout": {**block["layout"], "selected": "manual"}}}):
+            result = bo.blockout(locked)
+            assert not result["blockout"]["passed"] and "components" not in result
+
+
+def test_jointly_calibrated_drawings_preserve_the_local_issue_for_the_mesh(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import assemble
+
+    with run_context(FakeStore(tmp_path)) as ctx:
+        state, sheet = aperture_state(tmp_path, monkeypatch, ctx)
+        state.update(bo.blockout(state))
+        state["sheets"] = _approved(state, sheet)
+        measured = bo.blockout(state)
+        block = measured["blockout"]
+        block["layout"].update(placementFit={"scaled": []}, focus=["placement"])
+        block.update(passed=False, issues=["partially obscured"])
+        state.update(measured, history=[{"node": "blockout", "passed": False}])
+        assert bo.judge_blockout(state) == {"action": "fallback"}
+        assert bo.review_blockout(state)["data"]["outline"]["pendingGeometry"]
+        assert bo.apply_blockout(state, bo.judge_blockout(state))["history"][0]["decision"] == "verify_geometry"
+        with pytest.raises(Problem, match="轮廓复测尚未完成"):
+            assemble.highpoly(state)
+        block["hull"]["drawings"] = {}
+        with pytest.raises(Problem, match="轮廓复测尚未完成"):
+            assemble.join(state)
+        block["layout"]["blockers"] = ["the opening is blocked"]
+        assert not bo.review_blockout(state)["data"]["outline"]["pendingGeometry"]
+        assert bo.judge_blockout(state) == {"action": "replan"}
+        with pytest.raises(Problem, match="粗模校正无效"):
+            bo.apply_blockout(state, {"action": "fallback"})

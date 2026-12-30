@@ -17,6 +17,7 @@ namespace AssetStudio
         // `prefab` is a prefab to create. `existing` instead names one an unconfirmed delivery left behind, which is only checked:
         // the project may use or have edited it since. `update` names one whose FBX was replaced by a newer version of the model.
         [Serializable] public class Job { public string model; public string prefab; public string existing; public string update; public string[] colliders;
+            public int editorPid; public bool sceneRequest; public string sceneKey; public string expectedGuid;
             // Clips with a role, as in core_daemon/character_set.py read_states, and those of the version this one replaces.
             public State[] states; public State[] previous;
             // What the FBX is shown with, and the folders those materials came in.
@@ -28,6 +29,7 @@ namespace AssetStudio
         internal static readonly System.Collections.Generic.HashSet<string> ImportedColliderNodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         [Serializable] public class Result {
             public string error; public string editorVersion;
+            public int editorPid; public bool targetChanged; public string sceneName; public string sceneKey; public bool placed;
             public int objects; public int meshes; public int actions; public int materials; public string guid;
             // The prefab was already there and was checked, not written.
             public bool existingPrefab;
@@ -46,6 +48,7 @@ namespace AssetStudio
             nextScan = EditorApplication.timeSinceStartup + 0.6;
             if (!Directory.Exists(Inbox)) return;
             foreach (var file in Directory.GetFiles(Inbox, "*.job")) Process(file);
+            foreach (var file in Directory.GetFiles(Inbox, "*.live")) Process(file);
         }
         public static void ImportFromQueue() {
             var file = Environment.GetEnvironmentVariable("ASSETSTUDIO_UNITY_JOB");
@@ -372,6 +375,36 @@ namespace AssetStudio
             result.unplacedClips = unplaced.ToArray();
         }
 
+        static void ActiveScene(Job job, Result result) {
+            var scene = SceneManager.GetActiveScene();
+            if (Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode ||
+                !scene.IsValid() || !scene.isLoaded || EditorSceneManager.IsPreviewScene(scene) ||
+                PrefabStageUtility.GetCurrentPrefabStage() != null)
+                throw new InvalidOperationException("Open a scene in Edit mode before placing the model.");
+            result.guid = AssetDatabase.AssetPathToGUID(job.existing);
+            if (String.IsNullOrEmpty(result.guid) || result.guid != job.expectedGuid) {
+                result.targetChanged = true;
+                return;
+            }
+            result.sceneName = String.IsNullOrEmpty(scene.path) ? scene.name : scene.path;
+            result.sceneKey = scene.handle + ":" + scene.path + ":" + result.guid;
+            if (String.IsNullOrEmpty(job.sceneKey)) return;
+            if (job.sceneKey != result.sceneKey) { result.targetChanged = true; return; }
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(job.existing);
+            if (!prefab) throw new InvalidDataException("The exported prefab is no longer available.");
+            var placed = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            if (!placed) throw new InvalidOperationException("Could not place the prefab.");
+            try {
+                Undo.RegisterCreatedObjectUndo(placed, "Place AssetStudio model");
+                Selection.activeGameObject = placed;
+                EditorSceneManager.MarkSceneDirty(scene);
+                result.placed = true;
+            } catch {
+                UnityEngine.Object.DestroyImmediate(placed);
+                throw;
+            }
+        }
+
         static void Process(string file) {
             string claimed = file + ".processing";
             try { File.Move(file, claimed); } catch (IOException) { return; }
@@ -379,10 +412,21 @@ namespace AssetStudio
             GameObject instance = null;
             try {
                 var job = JsonUtility.FromJson<Job>(File.ReadAllText(claimed));
+                using (var editor = System.Diagnostics.Process.GetCurrentProcess()) result.editorPid = editor.Id;
+                if (file.EndsWith(".live", StringComparison.Ordinal) &&
+                    (job.editorPid != result.editorPid || Application.isBatchMode)) {
+                    result.targetChanged = true;
+                    throw new InvalidOperationException("The selected Unity editor is no longer available.");
+                }
                 // Jobs may only write a prefab next to the managed FBX.
                 if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/(?!\.)[^/\\]+/model\.fbx$")
                     || job.model.Substring(0, job.model.Length - 9) + "model.prefab" != (job.prefab ?? "") + (job.existing ?? "") + (job.update ?? ""))
                     throw new InvalidDataException("Invalid managed model path");
+                if (job.sceneRequest) {
+                    if (job.editorPid != result.editorPid || String.IsNullOrEmpty(job.existing))
+                        throw new InvalidDataException("Scene placement needs a selected editor and exported prefab.");
+                    ActiveScene(job, result);
+                } else {
                 result.existingPrefab = !string.IsNullOrEmpty(job.existing);
                 result.updatedPrefab = !string.IsNullOrEmpty(job.update);
                 if (Any(job.states) && !Any(job.previous)) {
@@ -456,6 +500,7 @@ namespace AssetStudio
                 result.bareMaterials = inside.OfType<Material>().Select(m => m.name).ToArray();
                 result.meshes = verified.GetComponentsInChildren<MeshFilter>(true).Length
                     + verified.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+                }
             } catch (Exception e) { result.error = e.Message; }
             finally { if (instance != null) UnityEngine.Object.DestroyImmediate(instance); }
             string tmp = file + ".tmp", output = file + ".result";

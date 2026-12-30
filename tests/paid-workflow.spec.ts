@@ -321,7 +321,7 @@ test("运行时写明点数能不能退回；结束并退回之前问一次，�
   await expect(chip(page)).toHaveText("点数已退回");
   const bar = page.locator(".wf-bar");
   await expect(bar).toContainText("已结束，点数已退回");
-  await expect(bar.getByRole("button")).toHaveText(["重新开始"]);
+  await expect(bar.getByRole("button")).toHaveText(["收起任务", "重新开始"]);
   await page.keyboard.press("Escape");
 
   await bar.getByRole("button", { name: "重新开始" }).click();
@@ -623,7 +623,11 @@ test("有结果等着答复时，选着付费工作流，输入框写的也是�
   await expect(line(page).getByRole("status")).not.toHaveText("答复");
   await expect(tray(page)).toContainText(RULE);
   await tray(page).getByRole("button", { name: /展开表单/ }).click();
-  await expect(page.getByRole("textbox", { name: "这本图鉴讲什么" })).toHaveValue("要水彩的");
+  await expect(page.getByRole("textbox", { name: "这本图鉴讲什么" })).toHaveValue("");
+  await line(page).getByRole("button", { name: "答复「所有书页都照哪一张画」" }).click();
+  await expect(words(page)).toHaveValue("要水彩的");
+  await line(page).getByRole("button", { name: "不答复它，改为提新的要求" }).click();
+  await expect(tray(page)).toContainText(RULE);
   await fill(page);
   await start(page).click();
   await expect.poll(() => starts(daemon).map((one) => one.body.input.request)).toEqual(["厨房里的东西"]);

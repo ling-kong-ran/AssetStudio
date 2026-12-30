@@ -257,6 +257,21 @@ def design(store, prompt, graph, facts, images, *, sources=()):
                   files={k + ".png": path for k, path in images.items()}).value
 
 
+def snapshot_tiles(store, folder, jobs):
+    """Open native channel images as editable, packed nodes. The pixels already exist, so do not bake them again."""
+    if not jobs:
+        return
+    config = folder / "tiles.json"
+    config.write_text(canonical({"tiles": jobs}), encoding="utf-8")
+    writes = [Path(job["out"]) / "source.blend" for job in jobs]
+    reads = [Path(path) for job in jobs for path in job["images"].values()]
+    source = Path(__file__).parent / "scripts" / "blender_material_nodes.py"
+    result = blender.result(blender.run(source, [config], cwd=folder, what=tr("烘焙材质"), store=store,
+                                        writes=writes, limit="wait.blender_bake", reads=reads))
+    if result.get("tiles") != len(writes):
+        raise Problem(422, tr("材质烘焙未完成"))
+
+
 def author(store, folder, graph, images, side, geometry_id, *, prior=None, previous=None, mesh=None):
     """Copy earlier maps only on verified channel identity. Any change is baked against the new graph."""
     if type(side) is not int or side <= 0 or side > const("format.texture_side"):

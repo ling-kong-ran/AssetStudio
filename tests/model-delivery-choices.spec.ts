@@ -9,6 +9,7 @@ type Sent = { target: string; projectPath: string | null };
 /** The workshop with a model loaded, a project with these settings, and a daemon in which `missing` is not installed. */
 async function open(page: Page, settings: Record<string, string>, missing: string[] = [], updatable: Version[] = []) {
   const sent: Sent[] = [], current = { settings, updatable };
+  await page.route("**/production/editors/unity/running", (r) => r.fulfill({ json: { editors: [], unavailable: [] } }));
   // The versions are in the Unity project, or in the one of the engine named in their path.
   await page.route(/\/__studio\/api\/assets\/[^/]+\/deliveries\/\w+/, (r) => {
     const engine = /deliveries\/(\w+)/.exec(r.request().url())![1];
@@ -39,8 +40,8 @@ async function open(page: Page, settings: Record<string, string>, missing: strin
   await expect(deliver(page)).toBeEnabled();
   return { sent, current };
 }
-const deliver = (page: Page) => page.locator(".insp .plate-foot").getByRole("button", { name: "交付" });
-const pill = (page: Page, name: string) => page.getByRole("group", { name: "交付引擎" }).getByRole("button", { name });
+const deliver = (page: Page) => page.locator(".insp .plate-foot").getByRole("button", { name: "导出", exact: true });
+const pill = (page: Page, name: string) => page.getByRole("group", { name: "选择导出引擎" }).getByRole("button", { name });
 const folder = (page: Page, name: string) => page.locator(".engine-dir", { hasText: name });
 async function showFolders(page: Page) {
   if (!(await page.locator(".engine-dirs").isVisible())) await page.getByRole("button", { name: "工程目录", exact: true }).click();
@@ -51,7 +52,7 @@ test("一个引擎交付失败，后面的引擎照常交付，结果和每个�
   const { sent } = await open(page, {}, ["godot"]);
   await deliver(page).click();
   await expect.poll(() => sent.map((s) => s.target)).toEqual(["godot", "unity", "unreal"]);
-  await expect(page.getByText(/Godot 没有交付成功：未检测到 godot/).first()).toBeVisible();
+  await expect(page.getByText(/Godot · 未检测到 godot/).first()).toBeVisible();
   await expect(page.getByText(/已导入 Unity：\/game\/unity\/model/).first()).toBeVisible();
   await expect(page.getByText(/已导入 Unreal[^：]*：\/game\/unreal\/model/).first()).toBeVisible();
   for (const engine of ["unity", "unreal"]) await expect(page.locator(".toast").first()).toContainText(`${engine} 里看起来不同`);
@@ -75,7 +76,7 @@ test("选过的工程目录刷新后还在，交付时使用；清除后回到�
   await deliver(page).click();
   await expect.poll(() => sent).toEqual([{ target: "unity", projectPath: "/work/harbour" }]);
 
-  await page.getByRole("button", { name: "改为交付到应用的导出文件夹" }).click();
+  await page.getByRole("button", { name: "不再使用这个工程目录" }).click();
   await expect(folder(page, "Unity")).toContainText("应用的导出文件夹");
   await expect(deliver(page)).toBeEnabled();
   await deliver(page).click();
@@ -182,4 +183,35 @@ test("带状态机的角色：说明去哪里试玩、哪些动作没接上、�
   await expect(said).toContainText("打开 play.tscn 就能用键盘控制这个角色");
   await expect(said).toContainText("请手动添加：挥手");
   await expect(said).toContainText("Unreal 收到了全部动作，但还不会自动生成状态机");
+});
+
+test("选择正在运行的 Unity，确认当前场景，拒绝把其他目录里选的版本带过来", async ({ page }) => {
+  const { sent } = await open(page, { targetEngine: "unity" }, [], [{ assetId: "old", name: "Old", path: "/unity/old", direct: true }]);
+  const editors = [{ pid: 51, session: "51:4", projectPath: "/work/first" }, { pid: 61, session: "61:6", projectPath: "/work/second" }];
+  await page.route("**/production/editors/unity/running", (r) => r.fulfill({ json: { editors, unavailable: [99] } }));
+  const requests: Record<string, unknown>[] = [];
+  await page.route("**/assets/*/unity-scene", (r) => {
+    const body = r.request().postDataJSON();
+    requests.push(body);
+    return r.fulfill({ json: { placed: !!body.sceneKey, sceneKey: "selected", sceneName: "Assets/Stage.unity" } });
+  });
+  await deliver(page).click();
+  const dialog = page.getByRole("dialog", { name: "选择 Unity 工程" });
+  await expect(dialog).toContainText("PID 99");
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  expect(sent).toEqual([]);
+  await deliver(page).click();
+  const exporting = page.waitForRequest("**/assets/*/publish/unity");
+  await dialog.getByRole("button", { name: /PID 61/ }).click();
+  const actual = (await exporting).postDataJSON();
+  expect(actual).toEqual({ projectPath: "/work/second", editorSession: "61:6", openEngine: false });
+  const placement = page.getByRole("dialog", { name: "已导入 Unity 工程" });
+  await expect(placement).toContainText("Assets/Stage.unity");
+  expect(requests).toHaveLength(1);
+  await placement.getByRole("button", { name: "放入当前场景" }).click();
+  await expect.poll(() => requests).toEqual([
+    { projectPath: "/work/second", editorSession: "61:6" },
+    { projectPath: "/work/second", editorSession: "61:6", sceneKey: "selected" },
+  ]);
+  await expect(page.getByText(/已放入当前场景/).first()).toBeVisible();
 });

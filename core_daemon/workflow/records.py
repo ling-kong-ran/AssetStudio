@@ -658,6 +658,15 @@ class Records:
             ).fetchone()
         return _decode_interrupt(row) if row else None
 
+    def decisions_for(self, run_id: str, node_id: str) -> list[dict[str, Any]]:
+        """Resolved actions of this node, excluding child runs and unanswered questions."""
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                "SELECT decision_json FROM workflow_interrupts WHERE run_id=? AND node_id=? AND status='resolved' "
+                "ORDER BY resolved_at, interrupt_id", (run_id, node_id),
+            )
+            return [_decode_json(row[0]) for row in rows]
+
     def pending_interrupts(self, root_run_id: str | None = None) -> list[dict[str, Any]]:
         with closing(self.connect()) as db:
             if root_run_id is None:

@@ -150,6 +150,42 @@ def test_only_a_declared_leaf_can_take_a_longer_seating_step(monkeypatch, gap, e
         np.testing.assert_allclose(moves["trim"], [0.0, -gap, 0.0])
 
 
+def test_short_snap_obeys_contact_and_exact_instance_even_when_reordered(monkeypatch):
+    left = _place("a", [0, 0, 0], [10, 1, 10])
+    right = _place("b", [12, 0, 0], [10, 1, 10])
+    detail = _place("d", [0, 1.53, 0], [.3, 2, .3])
+    child = {"placements": [detail], "mountOn": ["base"]}
+    parts = {"base": {"placements": [left, right]}, "detail": child}
+    bodies = {}
+    for p in [left, right, detail]:
+        c = np.asarray(p["centerYUp"])
+        h = np.asarray(p["sizeYUp"]) / 2
+        bodies[p["id"]] = SimpleNamespace(lo=c-h, hi=c+h)
+    row = {"nodes": ["a", "d"], "toleranceM": .01, "gapM": .03, "contactRequired": True, "ok": False}
+    report = {"joints": {"joints": []}, "interfaceChecks": [row]}
+    monkeypatch.setattr(placement_fit, "_distance", lambda *args: (.03, np.array([[0, .03, 0], [0, 0, 0]])))
+
+    def run():
+        return mount_fit.propose({"components": parts}, report, bodies, {}, float("inf"), lambda: None)
+
+    assert not run()
+    child["fitting"] = {"d": {"free": ["y"], "mates": [{"target": "b", "surface": "touch"}]}}
+    assert not run()
+    row["nodes"] = ["b", "d"]
+    np.testing.assert_allclose(run()["d"], [0., -.03, 0.])
+    parts["base"]["placements"].reverse()
+    np.testing.assert_allclose(run()["d"], [0., -.03, 0.])
+    bodies.pop("b")
+    row["nodes"] = ["d", "a"]
+    assert not run()
+    child.pop("fitting")
+    assert not run()
+    child.pop("mountOn")
+    row.update(contactRequired=False, surface="gap", targetGapM=.04)
+    assert not run()
+    assert not placement_fit._seat_repair(row, bodies, set(), float("inf"), lambda: None)
+
+
 def test_only_a_verified_single_mount_can_close_a_long_gap_along_the_measured_view(monkeypatch, tmp_path):
     from PIL import Image
 
@@ -180,6 +216,10 @@ def test_only_a_verified_single_mount_can_close_a_long_gap_along_the_measured_vi
     move = run()["trim"]
     np.testing.assert_allclose(move, [0., -.4, -.4 / np.sqrt(3)])
     assert np.linalg.norm(move) <= mount_fit.travel_limit(10.)
+    with monkeypatch.context() as change:
+        mate = {**row, "nodes": ["trim", "pad"], "surface": "touch"}
+        change.setitem(report, "interfaceChecks", [row, mate])
+        np.testing.assert_allclose(run()["trim"], move)
     with monkeypatch.context() as change:
         change.setitem(state, "conceptPath", str(tmp_path / "missing.png"))
         assert not run()

@@ -1,7 +1,7 @@
 """Resolve box outline ambiguity using the checked drawings, without carving from the assembly reference.
 
 The three orthographic panels define a local visual hull. The fourth panel is for the independent visual review.
-Hold the measured foreground fixed, including its holes. Fit the lens before testing any local translation.
+Hold the measured foreground fixed, including its holes. Fit the lens before testing any instance changes.
 Only accept a move if the assembly improves and the original drawings and contact constraints still hold.
 This measurement cannot authorize an unverified drawing or override a structural error.
 """
@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import cache
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -21,7 +23,7 @@ from ...component_assembly import placement_basis
 from ...i18n import tr
 from ...store import Problem, file_digest
 from .. import procs
-from . import blockout as bo, layout_fit, outline_review, reference_fit, sheets
+from . import blockout as bo, layout_fit, outline_review, reference_fit, sheets, view_placement
 
 
 def signature(camera, placements):
@@ -90,7 +92,7 @@ def _transform(place):
 
 def _reviewed(state, cid, source):
     sheet = (state.get("sheets") or {}).get(cid) or {}
-    if not sheets.accepted(sheet, state["components"][cid], source):
+    if not view_placement.accepted(state, sheet, state["components"][cid], source):
         raise Problem(422, tr("部件 {id} 的四视图未完成复核，请重做四视图", id=cid), code="WORKFLOW_SHEET_UNVERIFIED")
     sheets._verify_file(sheet, cid)
     return sheet
@@ -106,7 +108,7 @@ def _imprint(ctx, surface, model, transforms, target, pose, size, rays):
 
 
 @procs.span("render")
-def project(ctx, state, camera, size):
+def project(ctx, state, camera, size, *, prototype=None):
     """A single prototype tree per distinct mesh. Copies consume only a transform and a ray window."""
     target, pose = np.asarray(camera["target"]), reference_fit.camera_values(camera)
     rays = reference_fit._rays(target, pose, size)
@@ -118,7 +120,7 @@ def project(ctx, state, camera, size):
         comp = state["components"][cid]
         sheet = _reviewed(state, cid, source)
         try:
-            model, _ = _prototype(Path(sheet["path"]))
+            model, _ = prototype(sheet["path"], sheet["sha256"]) if prototype else _prototype(Path(sheet["path"]))
             _imprint(ctx, surface, model, map(_transform, comp["placements"]), target, pose, size, rays)
             del model
         except (OSError, ValueError, IndexError, TypeError, KeyError, RuntimeError, ArithmeticError, cv2.error) as exc:
@@ -151,7 +153,7 @@ def _gap_failures(obs, actual):
 
 
 @procs.span("render")
-def _fit_camera(ctx, state, mask, camera):
+def _fit_camera(ctx, state, mask, camera, prototype):
     """Use intersections with the actual orthographic hulls to disambiguate opposing box views.
 
     Compare an extent registration with independent principal point and zoom
@@ -173,7 +175,7 @@ def _fit_camera(ctx, state, mask, camera):
     for cid in state["order"]:
         ctx.check_cancelled()
         sheet = _reviewed(state, cid, source)
-        model, support = _prototype(Path(sheet["path"]), support=True)
+        model, support = prototype(sheet["path"], sheet["sha256"])
         transforms = list(map(_transform, state["components"][cid]["placements"]))
         supports.extend(support @ t[:, :3].T + t[:, 3] for t in transforms)
         models.append((model, transforms))
@@ -261,12 +263,17 @@ def _fit_camera(ctx, state, mask, camera):
     return view
 
 
-def _reproject(ctx, state, mask, obs, actual, folder):
-    """A position inferred from drawings must also improve the independent full-resolution comparison."""
-    previous = state["blockout"]
-    original = state["camera"]
+class _Projection(NamedTuple):
+    metrics: dict
+    deviations: list
+    local: list[str]
+    projected: np.ndarray
+    after: dict
+
+
+def _verify_projection(ctx, state, mask, obs, candidate, before, prototype, *, adjusted=False):
+    """The small working view only proposes a change. Verify it on the original mask and all local observations."""
     places = bo.placements_of(state)
-    candidate = _fit_camera(ctx, state, mask, original)
     parts = {cid: state["components"][cid] for cid in state["order"]}
     metrics = obs.measure(candidate, places)[0]
     other = layout_fit._blockers(parts, state["targetLength"], candidate, metrics, obs)
@@ -274,14 +281,96 @@ def _reproject(ctx, state, mask, obs, actual, folder):
         return None
     deviations = bo.part_deviations(candidate, places, visibility=bool(state.get("modulePlan")))
     local = bo.deviation_issues(deviations)
-    if len(local) > len(previous["localIssues"]):
+    if len(local) > len(state["blockout"]["localIssues"]):
         return None
-    projected, _ = project(ctx, state, candidate, mask.shape[::-1])
-    before = {**outline_review.compare_masks(mask, actual), "iou": fidelity._iou(mask, actual)}
+    if adjusted or state["blockout"].get("placements"):
+        # A better count can still hide a newly displaced instance. Compare
+        # all observed IDs, not just the short list shown to the planner.
+        previous = {r["id"] for r in state["blockout"]["placements"]
+                    if r.get("imageBox") and bo.deviation_issues([r])}
+        if any(r["id"] not in previous and bo.deviation_issues([r]) for r in deviations):
+            return None
+    projected, _ = project(ctx, state, candidate, mask.shape[::-1], prototype=prototype)
     after = {**outline_review.compare_masks(mask, projected), "iou": fidelity._iou(mask, projected)}
     if (not projected.any() or after["iou"] <= before["iou"] or after["boundaryPx"] >= before["boundaryPx"]
             or _gap_failures(obs, projected)[2]):
         return None
+    if adjusted:
+        baseline = state["blockout"]["layout"]["after"]
+        if (after["iou"] < bo.THRESHOLDS["IOU_PASS"] or metrics["landmarks"] > baseline["landmarks"]
+                or metrics["clipping"] > baseline["clipping"]):
+            return None
+    return _Projection(metrics, deviations, local, projected, after)
+
+
+def _placements(ctx, state, parts, camera, mask, prototype):
+    """Try the direct landmark solve first. Intersect the registered hulls if those steps fail."""
+    from . import drawing_registration
+
+    places = bo.placements_of(state)
+    markers = bo.part_deviations(camera, places, visibility=True)
+    # World scaling leaves an existing local mesh intact. A future build
+    # still needs its projection's exact local dimensions.
+    built = state.get("built") or {}
+    scalable = {cid for cid in parts if built.get(cid)}
+    for resize, local in ((False, True), (False, False), (True, True), (True, False)):
+        ctx.check_cancelled()
+        if resize and len(scalable) != len(parts):
+            break
+        proposal = layout_fit.fit_drawings(parts, state["targetLength"], camera, markers,
+                                           resize=resize, local=local)
+        if proposal:
+            yield proposal
+    models = []
+    for place in places:
+        sheet = state["sheets"][place["componentId"]]
+        models.append(prototype(sheet["path"], sheet["sha256"])[0])
+    yield from drawing_registration.proposals(
+        ctx, parts, state["targetLength"], camera, mask, models, list(map(_transform, places)),
+        state["blockout"]["placements"], scalable=scalable)
+
+
+def _reproject(ctx, state, mask, obs, actual, folder):
+    """Try the lens alone, then a joint solve before asking the planner to revise placements."""
+    from . import part_views
+
+    @cache
+    def prototype(path, digest):
+        # Each caller verifies the file before and after use. Keep the
+        # acceleration structures only for this measurement.
+        return _prototype(Path(path), support=True)
+
+    previous, original = state["blockout"], state["camera"]
+    before = {**outline_review.compare_masks(mask, actual), "iou": fidelity._iou(mask, actual)}
+    candidate = _fit_camera(ctx, state, mask, original, prototype)
+    outcome = _verify_projection(ctx, state, mask, obs, candidate, before, prototype)
+    adjusted = None
+    links = {}
+    layout = previous.get("layout") or {}
+    if ((not outcome or outcome.after["iou"] < bo.THRESHOLDS["IOU_PASS"])
+            and not candidate.get("ambiguous") and state.get("modulePlan") and not previous.get("structural")
+            and layout.get("after") and layout.get("selected") != "manual" and not state.get("cameraHint")):
+        parts = {cid: state["components"][cid] for cid in state["order"]}
+        for proposed, pose in _placements(ctx, state, parts, candidate, mask, prototype):
+            trial = {**state, "components": proposed}
+            for cid in state["order"]:
+                before_poses, after_poses = parts[cid]["placements"], proposed[cid]["placements"]
+                if any(a["sizeYUp"] != b["sizeYUp"] for a, b in zip(before_poses, after_poses, strict=True)):
+                    part_views.checked_mesh(cid, (state.get("built") or {}).get(cid) or {})
+            proof = view_placement.record(state, proposed)
+            trial["history"] = [*state.get("history", []), {"node": "blockout", **proof}]
+            if sheets.pending_sheets(trial):
+                continue
+            refreshed = layout_fit._refresh(mask, bo.placements_of(trial), pose, {})
+            view = {k: v for k, v in refreshed.items() if not k.startswith("_")}
+            verified = _verify_projection(ctx, trial, mask, obs, view, before, prototype, adjusted=True)
+            if verified:
+                adjusted, candidate, state, outcome, links = proposed, view, trial, verified, proof
+                break
+    if not outcome:
+        return None
+    metrics, deviations, local, projected, after = outcome
+    places = bo.placements_of(state)
     delta = folder / "hull_before.png"
     outline_review.differences(mask, actual, delta)
     with Image.open(state["conceptPath"]) as source:
@@ -298,9 +387,21 @@ def _reproject(ctx, state, mask, obs, actual, folder):
     if state.get("modulePlan"):
         updated["occlusion"] = {r["id"]: [r["visibleFraction"], bool(r.get("visibleOnly"))]
                                 for r in deviations if "visibleFraction" in r}
-    ctx.log(tr("按已核对的图纸重新测量镜头，轮廓重合度从 {before} 变为 {after}。各件的尺寸和摆放未改动。",
-               before=bo.percentage(before["iou"]), after=bo.percentage(after["iou"])), picture=overlay)
-    return updated, candidate, projected
+    if adjusted:
+        updated["layout"].pop("alternative", None)
+        updated["layout"]["placementFit"] = {
+            "original": layout_fit.snapshot(parts),
+            "scaled": [p["id"] for p, q in zip(bo.placements_of({"components": parts}), places, strict=True)
+                       if p["sizeYUp"] != q["sizeYUp"]],
+        }
+        with Image.open(state["conceptPath"]) as source:
+            colors = bo._mean_colors(np.asarray(source.convert("RGB")), bo.project_boxes(candidate, places))
+        updated["glbPath"] = str(bo.boxes_glb(places, folder / "blockout.glb", colors))
+        ctx.log(bo.placement_summary(updated["layout"]), picture=overlay)
+    else:
+        ctx.log(tr("按已核对的图纸重新测量镜头，轮廓重合度从 {before} 变为 {after}。各件的尺寸和摆放未改动。",
+                   before=bo.percentage(before["iou"]), after=bo.percentage(after["iou"])), picture=overlay)
+    return updated, candidate, projected, adjusted, links
 
 
 def _align(ctx, state, mask, obs, actual, folder):
@@ -380,18 +481,33 @@ def measure(ctx, state, folder):
     obs = layout_fit.Observation(source)
     faults = []
     updates = {}
+    links = {}
+    # After an automatic placement correction the planner retains verified local
+    # meshes. Measure the current frames, not the previous plan's boxes. An
+    # imported, hand-positioned or camera-locked assembly has no such permission.
+    prior = state.get("layoutPrior") or {}
+    retained = (prior.get("order") == state.get("order") and prior.get("length") == state.get("targetLength")
+                and state.get("modulePlan") and not state.get("assembly") and not state.get("planFeedback")
+                and next((h.get("decision") for h in reversed(state.get("history") or [])
+                          if h.get("node") == "blockout" and h.get("decision")), None) == "replan")
     automatic = (not state.get("cameraHint") and (previous.get("layout") or {}).get("selected") != "manual"
-                 and (previous.get("builtDuringDrawings") or not any((state.get("built") or {}).values())))
+                 and (previous.get("builtDuringDrawings") or not any((state.get("built") or {}).values()) or retained))
+    if automatic and retained and not previous.get("layout"):
+        metrics = obs.measure(camera, bo.placements_of(state))[0]
+        previous = {**previous, "layout": {"before": metrics, "after": metrics, "selected": "plan"}}
+        state = {**state, "blockout": previous}
     if (automatic and (not camera.get("ambiguous") or camera.get("candidates"))
             and (fidelity._iou(source, actual) < bo.THRESHOLDS["IOU_PASS"] or _gap_failures(obs, actual)[2])):
         try:
             if fitted := _reproject(ctx, state, source, obs, actual, folder):
-                previous, camera, actual = fitted
+                previous, camera, actual, adjusted, links = fitted
+                if adjusted:
+                    updates["components"] = adjusted
         except (ValueError, ArithmeticError, cv2.error) as exc:
             # Keep the failed comparison available for manual mask correction if calibration has no usable edges.
             faults.append(tr("无法用四视图校准镜头。请检查前景蒙版并重新测量。{why}", why=str(exc)))
             ctx.log(faults[-1])
-    if (automatic and not faults and previous["localIssues"] and not camera.get("ambiguous")
+    if (automatic and not updates and not faults and previous["localIssues"] and not camera.get("ambiguous")
             and previous.get("layout") and state.get("modulePlan") and not previous.get("structural")):
         try:
             aligned = _align(ctx, {**state, "camera": camera, "blockout": previous}, source, obs, actual, folder)
@@ -424,9 +540,11 @@ def measure(ctx, state, folder):
     attempt = {"node": "blockout", "passed": not issues, "iou": overlap,
                "camera": {k: camera[k] for k in ("azimuthDeg", "elevationDeg", "fovDeg")},
                "foreground": result["foreground"], "box": measured, "geometry": "drawings", "issues": issues,
-               "differencePath": str(delta), "placements": result["placements"]}
+               "differencePath": str(delta), "placements": result["placements"], **links}
     if fit := result.get("cameraFit"):
         # This is one attempt with the same parts and measurement. Recalibration is not a failed planning round.
+        if layout.get("placementFit"):
+            attempt["placementFit"] = True
         attempt["beforeCalibration"] = {
             "differencePath": fit["differencePath"], "camera": {k: fit["before"][k] for k in attempt["camera"]},
             "iou": fit["beforeHull"]["iou"], "box": fit["beforeHull"],

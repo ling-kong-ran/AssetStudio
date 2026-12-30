@@ -60,8 +60,9 @@ test("切到另一任务时立即撤下上一任务的操作，等详情回来�
 test("顶栏任务的长标题和状态在窗口内换行，缩窄后也能滚到最后一项", async ({ page }) => {
   const fake = new Fake(STANDARD);
   const text = "半途" + "Q".repeat(96) + "一整行的最后一段";
-  fake.runs = [fake.run("long", "vfx.standard", { title: "半途", requestText: text }),
-    ...Array.from({length: 9}, (_, i) => fake.run("extra-" + i, "sfx.standard", { title: "特殊记录" + i + "长".repeat(65) }))];
+  const latest = Date.now() / 1000;
+  fake.runs = [fake.run("long", "vfx.standard", { title: "半途", requestText: text, updatedAt: latest }),
+    ...Array.from({length: 9}, (_, i) => fake.run("extra-" + i, "sfx.standard", { title: "特殊记录" + i + "长".repeat(65), updatedAt: latest - i - 1 }))];
   await openWith(page, fake, "UI 矢量");
   const button = page.getByRole("button", {name: "工作流任务"});
   await expect(button).toContainText("10", {timeout: SLOW});
@@ -122,6 +123,50 @@ test("运行列表打开着的时候不换位置：新增的排在最后，点�
 
   await button.click();
   expect((await places()).slice(0, 4).map((one) => one.name)).toEqual(["丁", "乙", "甲", "丙"]);
+});
+
+test("两个任务使用相同的问题编号，切换复核和新建仍各有自己的草稿", async ({page}) => {
+  const fake = new Fake(STANDARD);
+  for (const [id, title] of [["two", "第二个音效"], ["one", "第一个音效"]]) {
+    fake.runs.unshift(fake.run(id, "sfx.standard", {title, updatedAt: id === "one" ? 20 : 10}));
+    fake.ask({ title: "试听确认", summary: title, options: [
+      {action: "revise", label: "按意见修改", style: "secondary", requiresNote: true},
+      {action: "approve", label: "确认", style: "primary"},
+    ] });
+  }
+  await openWith(page, fake, "音效工坊");
+  const input = page.getByRole("textbox", {name: /AI 指令栏$/});
+  const tasks = page.getByRole("button", {name: "工作流任务"});
+  const open = async (title: string) => {
+    await tasks.click();
+    await page.getByRole("menuitem", {name: new RegExp(title)}).click();
+    await expect(page.getByText(title, {exact: true}).first()).toBeVisible();
+  };
+  await expect(tasks).toContainText("待确认 2");
+  await expect(page.getByText("第一个音效", {exact: true}).first()).toBeVisible();
+  await input.fill("保留第一个的尾音");
+  await page.getByRole("button", {name: "新建任务", exact: true}).click();
+  await expect(input).toHaveValue("");
+  await input.fill("新做一段");
+  await page.getByRole("button", {name: "答复「试听确认」"}).click();
+  await expect(input).toHaveValue("保留第一个的尾音");
+  await open("第二个音效");
+  await expect(input).toHaveValue("");
+  await input.fill("只修改第二个");
+  await open("第一个音效");
+  await expect(input).toHaveValue("保留第一个的尾音");
+  await page.getByRole("button", {name: "新建任务", exact: true}).click();
+  await expect(input).toHaveValue("新做一段");
+  await open("第二个音效");
+  await expect(input).toHaveValue("只修改第二个");
+  const sent = page.waitForRequest("**/workflow/runs/two/resume");
+  await input.press("Enter");
+  expect((await sent).postDataJSON()).toMatchObject({ interruptId: "q-1", note: "只修改第二个" });
+  expect(fake.started).toHaveLength(0);
+  await open("第一个音效");
+  await expect(input).toHaveValue("新做一段");
+  await page.getByRole("button", {name: "答复「试听确认」"}).click();
+  await expect(input).toHaveValue("保留第一个的尾音");
 });
 
 test("整机复核建议改材质：写明每种材质改什么、用在哪些部件，一次答复就采用", async ({ page }) => {

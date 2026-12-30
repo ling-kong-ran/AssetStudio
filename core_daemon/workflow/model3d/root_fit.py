@@ -59,10 +59,10 @@ def propose(state, report, bodies, check, *, seconds=9.):
 
     deadline = time.monotonic() + seconds
     records = report["joints"]["joints"]
-    parent, _, inserted = mf._support_tree(state, bodies, records)
+    parent, _, inserted, unresolved = mf._support_tree(state, bodies, records)
     # A contact forest can include the very penetration we must correct.
     # Preserve actual required seats, explicit bindings and moving members.
-    locked = set(parent) | set(parent.values()) | {r["name"] for r in records}
+    locked = set(parent) | set(parent.values()) | {r["name"] for r in records} | unresolved
     locked.update(host for hosts in inserted.values() for host in hosts)
     locked.update(k for r in report["interfaceChecks"] if r.get("contactRequired") for k in r["nodes"])
     blocked = {}

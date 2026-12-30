@@ -24,6 +24,8 @@ class Preferences(BaseModel):
     imageSource: str = Field(default="auto", min_length=1, max_length=160)
     videoSource: Literal["auto", "google_flow", "off"] = "auto"
     _connected: bool = PrivateAttr(False)
+    _image_session: bool = PrivateAttr(False)
+    _agent_if_offline: bool = PrivateAttr(False)
 
     @model_validator(mode="before")
     @classmethod
@@ -45,7 +47,13 @@ class Preferences(BaseModel):
 
     @property
     def images(self):
-        return self.imageSource == "google_flow" or (self.imageSource == "auto" and self._connected)
+        return self.imageSource == "google_flow" or (self.imageSource == "auto" and (self._connected or self._image_session))
+
+    @property
+    def agent_images(self) -> bool:
+        # Libraries with an enabled API but no global selection keep that choice
+        # until a Flow profile exists or the person explicitly chooses Auto.
+        return self.imageSource == "agent" or (self._agent_if_offline and not self.images)
 
     @property
     def videos(self):
@@ -62,13 +70,19 @@ _active: dict[Path, threading.Event] = {}
 
 
 def preferences(store: Store | None) -> Preferences:
-    if not store or not getattr(store, "root", None) or not (Path(store.root) / "workflows.db").exists():
+    if not store or not getattr(store, "root", None):
         return Preferences()
-    records = Records(store)
-    cfg = Preferences.model_validate(records.get_setting(KEY, {}))
-    # Remember successful opt-in across temporary disconnects. Never reroute
-    # a failed Flow request to a paid API behind the user's back.
-    cfg._connected = bool(records.get_setting(KEY + ".connected", False))
+    records = Records(store) if (Path(store.root) / "workflows.db").exists() else None
+    saved = records.get_setting(KEY, {}) if records else {}
+    cfg = Preferences.model_validate(saved)
+    cfg._connected = bool(records and records.get_setting(KEY + ".connected", False))
+    # A library has its own settings, but the dedicated browser belongs to the OS user.
+    # A profile is only a reason to try. Receipt.run_browser verifies the live account
+    # before sending any prompt or references. Do not enable video in a new library.
+    if cfg.imageSource == "auto" and not cfg._connected:
+        state = records.get_setting(LOGIN, {}).get("state") if records else None
+        cfg._image_session = state == "ready" or browser.profile_root().is_dir()
+        cfg._agent_if_offline = bool(state) or saved.get("imageSource") == "auto"
     return cfg
 
 

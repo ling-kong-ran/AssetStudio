@@ -363,7 +363,8 @@ def _inside(size: list[float], centre: list[float], face: tuple[int, ...]) -> li
 
 def _plan() -> dict[str, Any]:
     """A box with a lid on it."""
-    return {"title": "Chest", "visibleKinds": len(PARTS), "targetLength": 1.0, "notes": "", "assetType": "rigid_assembly", "parts": [
+    return {"category": "small_prop", "includeColliders": True,
+            "title": "Chest", "visibleKinds": len(PARTS), "targetLength": 1.0, "notes": "", "assetType": "rigid_assembly", "parts": [
         {"id": name, "label": name.title(), "assembly": "main", "description": f"the {name} of a chest", "details": ["a plain front"],
          "material": "painted metal", "formType": "hard_surface", "drawingMethod": "picture", "backend": None, "embedIn": [], "thin": False, "inferred": [], "joint": None, "primitive": None,
          "cropBox": _inside(size, centre, (2, 3, 7, 6) if name == "lid" else (1, 3, 7, 5)),
@@ -374,9 +375,13 @@ def _plan() -> dict[str, Any]:
 
 def _modules() -> dict[str, Any]:
     """The same model for the two agents that each build a group of its parts at the same time."""
-    return {"title": "Chest", "targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal", "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}]}, "modules": {
+    return {"category": "small_prop", "includeColliders": True,
+            "materialSources": {"skin": {"designation": {"substance": "alloy", "finish": "satin", "tone": "blue gray"}},
+                                "coat": {"designation": {"substance": "alloy", "finish": "brushed", "tone": "gray"}}},
+            "title": "Chest", "targetLength": 1.0, "assetType": "rigid_assembly", "style": "plain metal",
+            "palette": {"skin": ["#5a5a64", 0.5, 0.3, {}], "coat": ["#717171", 0.4, 0.5, {}]}, "modules": {
         f"{part['id']}_group": {"title": part["label"], "members": [[
-            part["id"], part["label"], part["description"], part["details"], "skin",
+            part["id"], part["label"], part["description"], part["details"], {"body": "skin", "lid": "coat"}[part["id"]],
             [[*part["placements"][0]["centerYUp"], *part["placements"][0]["sizeYUp"], 0, part["placements"][0]["imageBox"]]], {"formType": "hard_surface", "drawingMethod": "picture"}]]}
         for part in _plan()["parts"]}}
 
@@ -428,7 +433,7 @@ def _view_review() -> dict[str, Any]:
 
 def _feature_observations(question):
     data, _ = json.JSONDecoder().raw_decode(question.split("Feature checks per prototype (in order):", 1)[1].lstrip())
-    return {cid: {"seen": 1, "note": "", "score": 9.5, "features": "Y" * request["flagCount"]}
+    return {cid: {"visualPass": True, "seen": 1, "note": "", "score": 9.5, "features": "Y" * request["flagCount"]}
             for cid, request in data.items()}
 
 
@@ -468,20 +473,18 @@ def _from_nothing(world: World, *, modules: bool = False) -> None:
             "Review one component independently": _view_review,
             "Author the PBR material recipe": lambda: {"groups": [{
                 "indices": list(range(len(_parts(session)))), "layers": build_fixture_part("metal_painted", color_overrides=["#5a5a64"] * 3)["layers"], "tags": []}]},
-            "Review the 3D part": lambda: {"score": 9, "issues": [], **_view_review(),
+            "Review the 3D part": lambda: {"visualPass": True, "score": 9, "issues": [], **_view_review(),
                 "checklist": [
                 {"id": row["id"], "present": "yes", "note": "verified", "view": "front"}
                 for row in _read(session, "checklist.json")["items"]]},
-            "Decide how many triangles": lambda: {"category": "small_prop", "reason": "x", "includeColliders": True,
-                                                   "parts": {name: 300 for name in PARTS}},
-            "You review a finished 3D model": lambda: {"parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
+            "You review a finished 3D model": lambda: {"visualPass": True, "parts": {name: {"seen": 1, "note": ""} for name in PARTS}, "score": 9.5, "missing": [], "issues": []},
             "Feature checks per prototype": lambda: {
-                "parts": _feature_observations(told),
+                "visualPass": True, "parts": _feature_observations(told),
                 "missing": [], "issues": [], **_appearance("viewerPbr" if "viewerPbr.png" in told else "conceptCamera")},
             "This is the plan of the model of concept.png": lambda: {"details": {}, "missing": {}},
             "Return only the JSON inventory of the subject of concept.png": lambda: _modules() if modules else {"freeform": True},
             '{"module":': lambda: {"members": {
-                name: [["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3}]] for name in PARTS if f'"{name}_group","required"' in told}},
+                name: [["box", {"body": "skin", "lid": "coat"}[name], 0, 0, 0, 100, 100, 100, {"bevel": 3}]] for name in PARTS if f'"{name}_group","required"' in told}},
         }.items()):
             if start in told:
                 return answer()
@@ -575,7 +578,7 @@ def _finished_model(world: World) -> dict[str, Any]:
     parts = [box_part(name, tuple(size), tuple(centre), material=0) for name, (size, centre) in PARTS.items()]
     made = write_glb_parts(world.folder / "finished.glb", parts, materials=[{"name": "grey"}])
     return {"inputKind": "model", "sourceAssetId": world.store.import_path(made, source="local", name="Chest")["id"],
-            "assetType": "rigid_assembly", "name": "Chest", "engines": ["godot"], "budget": {"category": "medium_prop", "maxTriangles": 2000, "source": "user"}}
+            "assetType": "rigid_assembly", "name": "Chest", "engines": ["godot"], "budget": {"category": "medium_prop", "includeColliders": True}}
 
 
 def _material_pair(world: World) -> dict[str, Any]:

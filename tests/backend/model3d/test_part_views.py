@@ -400,6 +400,9 @@ def test_finish_review_compares_approved_geometry_but_keeps_a_new_rejection(tmp_
             assert "identical vertex positions" in text
             assert ('returned for material changes only in ["top"]' in text) is returned
             assert ("It passed." in text) is not returned
+            assert ("Different gloss" in text) is returned
+            assert ("Visible reflection on panel" in text) is not returned
+            assert "Separate component" not in text and "Separate shape change" not in text
             assert file_digest(files["previous_finish.png"]) == old["viewReview"]["comparisonSha256"]
             result["front"] = {"status": "change", "note": "An edge is missing in both opaque views.", "fix": "shape"}
         elif returned:
@@ -418,8 +421,17 @@ def test_finish_review_compares_approved_geometry_but_keeps_a_new_rejection(tmp_
         first = part_views.inspect(ctx, part_views._assignment(state, cid))
         old["viewReview"] = {**first, "binding": sheet["binding"]}
         assert first["passed"] is not returned
+        state.update(finishTransfers={cid: ["coat"]}, verdict={"issues": [
+            {"from": "mat", "componentId": cid, "what": "Visible reflection on panel"},
+            {"from": "shape", "componentId": cid, "what": "Separate shape change"},
+            {"from": "mat", "componentId": "other", "what": "Separate component"},
+        ]})
+        if not returned:
+            assert "surfaceFindings" not in part_views.finish_comparisons(state, {cid: new})[cid]
+        new["geometrySourceSha256"] = old["sha256"]
         baseline = part_views.finish_comparisons(state, {cid: new})
         assert set(baseline) == {cid}
+        assert baseline[cid]["surfaceFindings"] == (["Different gloss"] if returned else ["Visible reflection on panel"])
         assert part_views.finish_comparisons(state, {cid: old}) == {}
         transformed = _load_glb(updated)
         transformed.gltf["nodes"][0]["translation"] = [0., .5, 0.]
@@ -537,6 +549,12 @@ def test_repacked_finish_does_not_hide_uv_or_accessor_changes(tmp_path):
     doc["bufferViews"][0]["byteStride"] = 12
     doc["materials"][0]["extras"]["studioTile"]["finishId"] = "b"
     assert signature() != before
+    tile = doc["materials"][0]["extras"]["studioTile"]
+    tile["shapeSlot"] = {"original": "a", "finish": "b"}
+    assert signature() == before
+    tile["finishId"] = "other"
+    with pytest.raises(ValueError, match="slot"):
+        signature()
 
 
 def test_uv_recheck_renders_all_views_and_rebinds_only_identical_inspections(tmp_path, monkeypatch):

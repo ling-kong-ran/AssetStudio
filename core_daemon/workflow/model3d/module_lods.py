@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ... import component_assembly
-from ...solid_model import CONSTRUCTION_VERSION, SMOOTH_SIDES
+from ...solid_model import CONSTRUCTION_VERSION, SMOOTH_SIDES, triangle_split
 from ...solid_surfaces import export_glb
 from . import assemble, lod_sweeps, plan
 from .geometry_cache import geometry
@@ -137,7 +137,7 @@ def detail_shells(recipe):
     return [s for s in shells if s.source not in skipped]
 
 
-def fit_budget(recipe):
+def fit_budget(recipe, *, max_deviation=None, check=lambda: None):
     """Reduce sampling before asking for a revision. Never remove a solid in LOD0."""
     if recipe.get("purpose") == "highpoly":
         raise ValueError("derive a separate game mesh before fitting a target")
@@ -146,13 +146,19 @@ def fit_budget(recipe):
     total = sum(map(_count, selected.values()))
     if total <= target:
         return recipe
-    variants = [_groups(recipe, level) for level in range(1, 5)]
+    variants = []
+    for level in range(1, 5):
+        check()
+        variants.append(_groups(recipe, level))
     candidates = []
     for k, shells in selected.items():
+        check()
         size = np.sort(np.ptp(shells[0].points, axis=0))
         importance = (1.0, 0.7, 0.45, 0.25)[shells[0].detail] * size[-2] * size[-1]
         count = _count(shells)
         outline = _outline_cost(shells, recipe["size"])
+        if max_deviation is not None:
+            envelope = _envelope(shells, shells[0], recipe["size"])
         for level, bank in enumerate(variants, 1):
             group = bank.get(k)
             if not group or len(group) != len(shells) or _count(group) >= count:
@@ -160,6 +166,11 @@ def fit_budget(recipe):
             # Protect every finish and the outer profile of visible rings.
             if not _same_finishes(shells, group):
                 continue
+            if max_deviation is not None:
+                if any(a.smooth != b.smooth for a, b in zip(shells, group)):
+                    continue
+                if np.max(abs(_envelope(group, shells[0], recipe["size"]) - envelope)) > max_deviation:
+                    continue
             if shells[0].smooth and group[0].sides < (8 if shells[0].detail <= 1 else 6):
                 continue
             cost = (level * level + outline(group)) * importance * len(group) / (count - _count(group))
@@ -180,25 +191,7 @@ def fit_budget(recipe):
 
 def _compact(shell):
     """Undo a complete planar split, never a cap adjoining unsplit walls."""
-    if len(shell.faces) % 3 or shell.facets:
-        return shell
-    groups = shell.faces.reshape(-1, 3, 4)
-    if not np.all(groups[:, :, 2] == groups[:, :1, 2]):
-        return shell
-    shared = groups[:, :, 1]
-    if not any(np.array_equal(shared, np.roll(groups[:, :, 3], d, axis=1)) for d in (1, -1)):
-        return shell
-    names = np.asarray(shell.finishes).reshape(-1, 3)
-    if not np.all(names == names[:, :1]):
-        return shell
-    p = shell.points[groups]
-    scale = max(np.max(np.abs(p)), 1.0e-8)
-    # Never undo a split if a deformation moved a midpoint or the centre.
-    if np.max(abs(p[:, :, 2] - p[:, :, 0].mean(1, keepdims=True))) > scale * 4.0e-7:
-        return shell
-    if np.max(abs(p[:, :, 1] + p[:, :, 3] - p[:, :, 0] * 0.5 - p[:, :, 2] * 1.5)) > scale * 8.0e-7:
-        return shell
-    return replace(shell, facets=True)
+    return replace(shell, facets=True) if not shell.facets and triangle_split(shell) else shell
 
 
 def _in_frame(shell, source, size):

@@ -3,7 +3,7 @@ import test from "node:test";
 import * as THREE from "three";
 import { inspectMaterials } from "../src/modelInspection.ts";
 
-for (const mode of ["chrome", "checker", "wireframe"]) {
+for (const mode of ["chrome", "checker", "wireframe", "baseColor", "normals", "clay"]) {
   test(`inspection ${mode} restores shared materials and releases only temporary GPU resources`, () => {
     const root = new THREE.Group();
     const original = new THREE.MeshStandardMaterial({ normalMap: new THREE.Texture(), map: new THREE.Texture() });
@@ -28,6 +28,19 @@ for (const mode of ["chrome", "checker", "wireframe"]) {
       assert.equal(override.normalMap, original.normalMap);
       assert.deepEqual(override.normalScale, original.normalScale);
       assert.equal(override.map, null);
+    } else if (mode === "baseColor") {
+      assert.equal(override.map, original.map);
+      assert.equal(override.vertexColors, false);
+      assert.equal(override.toneMapped, false);
+      assert.ok(override.isMeshBasicMaterial);
+    } else if (mode === "normals") {
+      assert.ok(override.isMeshNormalMaterial);
+      assert.equal(override.normalMap, null);
+    } else if (mode === "clay") {
+      assert.equal(override.color.r, .18);
+      assert.equal(override.map, null);
+      assert.equal(override.normalMap, null);
+      assert.equal(override.metalness, 0);
     } else if (mode === "checker") {
       assert.ok(override.map.isDataTexture);
       assert.equal(override.map.channel, 0);

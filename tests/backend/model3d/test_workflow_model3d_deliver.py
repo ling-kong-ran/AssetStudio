@@ -914,13 +914,15 @@ def test_an_imported_model_goes_through_every_delivery_step(tmp_path, monkeypatc
     runtime = WorkflowRuntime(store)
     try:
         state = {"inputKind": "model", "sourceAssetId": source, "assetType": "rigid_assembly", "engines": ["generic", "godot"],
-                 "name": "Crate", "budget": budget()}
+                 "name": "Crate", "budget": {"category": "small_prop", "includeColliders": True}}
         run_id = runtime.start("model_3d.standard", state, policy={"mode": "auto"})["run_id"]
         run = finish(runtime, run_id, timeout=120)
         final = runtime._graph(runtime.records.run(run_id)).get_state(runtime._config(run_id)).values
         assert runtime.records.doubts(run_id) == []
     finally:
         runtime.close()
+    assert final["budget"]["source"] == "geometry"
+    assert final["budget"]["maxTriangles"] == final["low"]["triangles"] == 48
     assert final["master"]["version"] == 1 and final["repaired"]["skipped"] is True
     assert final["low"]["retopo"] is False and final["baked"]["skipped"] is True and final["colliders"]["pieceCount"] >= 1
     assert len(final["lods"]["paths"]) == 3 and final["qa"]["passed"] is True and final["passed"] is True

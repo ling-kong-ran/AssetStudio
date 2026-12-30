@@ -213,11 +213,11 @@ const lastCall = (d: Daemon, suffix: string) => [...d.calls].reverse().find((c) 
 
 test("底部粘贴截图直接启动一次工作流，已打开的旧模型不受影响", async ({ page }) => {
   const d = new Daemon("running", "split");
-  const estimates: string[] = []; // a model is asked for a budget only by its own button
+  const estimates: string[] = []; // Creating a new model must not measure the asset open in the inspector.
   await open(page, d, async (p) => {
     await p.route("**/__studio/api/production/agent-model/capabilities", (r) =>
       r.fulfill({ json: { available: true, activeCli: "codex" } }));
-    await p.route("**/__studio/api/production/agent-model/estimate-budget", (r) => {
+    await p.route("**/__studio/api/production/model/triangle-budget", (r) => {
       estimates.push(r.request().url());
       return r.abort();
     });
@@ -287,6 +287,27 @@ test("拆件清单有零件时也能填写总意见并重新规划", async ({ pa
   await page.getByLabel("向 3D 建模 Agent 发送新建或修改指令").fill("补上左侧塔楼");
   await replan.click();
   await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ action: "replan", note: "补上左侧塔楼" });
+});
+
+test("整体轮廓达标后，区分联合校准和仍待实模核对的局部", async ({ page }) => {
+  const attempts = ["before", "after"].map((cameraFit, i) => ({
+    id: cameraFit, placementFit: true, cameraFit, iou: i ? .81 : .69, version: 1, geometry: "drawings",
+    camera: { azimuthDeg: 14, elevationDeg: 8, fovDeg: 32 },
+    box: { iou: i ? .81 : .69, missingPx: 98, extraPx: 25, boundaryPx: 2 },
+  }));
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review", {
+    title: "粗模和概念图的比例对得上吗",
+    items: ["overlay", "foreground", "before", "after"].map(id => ({ id, label: id, imageUrl: `blockout/${id}.png` })),
+    options: [{ action: "approve", label: "继续", style: "primary" }],
+    data: { issues: ["局部被挡住"], outline: { source: "segmentation", version: 1, size: [400, 300],
+      pendingGeometry: true, attempts, placements: [] } },
+  })]);
+  await open(page, d);
+  const overlay = page.getByRole("dialog", { name: "粗模和概念图的比例对得上吗" });
+  await expect(overlay).toContainText("镜头与摆放校准前 · IoU 69.00%");
+  await expect(overlay).toContainText("镜头与摆放校准后 · IoU 81.00%");
+  await expect(overlay).toContainText("整体轮廓达标，局部偏差待实模复核。");
+  await expect(overlay.getByText("局部被挡住")).not.toHaveClass(/bad/);
 });
 
 test("粗模轮廓：在前景蒙版上补一笔以后才能重新测量，涂抹跟着发出去，这时不能直接继续", async ({ page }) => {
@@ -969,6 +990,24 @@ test("产出里的声音和视频能播放，表格和其他文件列出名字",
   for (const name of ["jump.wav", "walk.webm", "frames.csv", "body.glb"]) await expect(gallery.getByText(name, { exact: true })).toBeVisible();
 });
 
+test("高模定版条只应用已核验的摆放校正，不确认定版或重建部件", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("viewport_review", {
+    data: { placementFit: { members: ["left"], before: .825, after: .881 } },
+  })]);
+  await open(page, d);
+  const apply = page.getByRole("button", { name: /只校正摆放与比例并复查/ });
+  await expect(apply).toContainText("82.5% → 88.1%");
+  await expect(apply).toHaveAttribute("title", "left");
+  const box = page.getByLabel("向 3D 建模 Agent 发送新建或修改指令");
+  await box.fill("保留位置");
+  await expect(apply).toBeDisabled();
+  await box.fill("");
+  await apply.click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toEqual({
+    interruptId: "i1", action: "revise", formValues: { applyPlacements: true },
+  });
+});
+
 test("高模定版条：选中部件并写意见后主按钮变成按批注返工", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("viewport_review", { nodeId: "blueprint" })]);
   await open(page, d);
@@ -1053,15 +1092,47 @@ test("版本面板从当前材质分支找到母版，不按名称或第一条�
   });
 });
 
+test("视觉复核通过仍显示装配与审片退回及实际间隙", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.digest = { masterReview: { passed: false }, reviewDetails: {
+    ...evidenceForReview(), score: 4, visualPass: true, orbit: "revise", interfaces: false,
+    contactGaps: [{ nodes: ["panel", "frame"], gapM: .003625, toleranceM: .001 }],
+    problems: { mat: 0, shape: 0, placement: 1 }, missing: 0, view: {},
+  } };
+  await open(page, d);
+  const review = page.locator(".wf-master-grade");
+  const summary = review.locator("summary").first();
+  await expect(summary).toContainText("概念图还原 4/10 · 视觉复核 · 通过");
+  await expect(summary).not.toContainText("最低");
+  await expect(summary).toContainText("待处理 · 摆放 1");
+  await expect(summary).not.toContainText("自动返工上限");
+  await expect(summary).toContainText("装配与接缝 · 未通过");
+  await expect(summary).toContainText("转台审片 · 未通过");
+  await summary.click();
+  await expect(review).toContainText("panel ↔ frame · 间隙 3.625 mm，允许 1 mm");
+  d.run.digest.reviewDetails = { ...d.run.digest.reviewDetails, interfaces: true, reworkLimitReached: 2,
+    problems: { shape: 3, mat: 1, placement: 0 },
+    suggestions: [{ componentId: "panel", what: "边缘可再做一道装饰" }],
+    contactGaps: [{ nodes: ["frame", "panel"], previousGapM: .003625, gapM: .00004, toleranceM: .001 }] };
+  d.push("run_status", {});
+  await expect(review).toContainText("frame ↔ panel · 已自动吸附 · 间隙 3.625 → 0.04 mm，允许 1 mm");
+  await expect(summary).not.toContainText("装配与接缝 · 未通过");
+  await expect(summary).toContainText("待处理 · 形状 3 / 材质 1");
+  await review.getByText("可选改进，不影响交付", { exact: false }).click();
+  await expect(review.getByText("边缘可再做一道装饰", { exact: false })).toBeVisible();
+  await expect(summary).toContainText("已到自动返工上限（2 轮）");
+  await expect(summary).toContainText("转台审片 · 未通过");
+});
+
 test("母版复核分开显示需求和概念还原，并能打开评分原图", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.digest = { masterReview: { passed: false }, reviewDetails: {
-    ...evidenceForReview(), score: 4, threshold: 6, orbit: "revise", problems: { mat: 1, shape: 0, placement: 0 },
+    ...evidenceForReview(), score: 4, visualPass: false, orbit: "revise", problems: { mat: 1, shape: 0, placement: 0 },
     view: {}, views: { viewerPbr: "actual.png" },
   } };
   await open(page, d);
   const review = page.locator(".wf-master-grade");
-  await expect(review).toContainText("原始需求 · 已满足 · 概念图还原 4/10");
+  await expect(review).toContainText("原始需求 · 已满足 · 概念图还原 4/10 · 视觉复核 · 未通过");
   await expect(review.locator("summary").first()).toContainText("转台审片 · 未通过");
   await review.getByText(/原始需求 · 已满足 · 概念图还原/).click();
   await review.getByText("评分依据", { exact: true }).click();
@@ -1170,10 +1241,16 @@ test("未达标的工作流模型在主视口保留预览，刷新模型库不�
 for (const fromHistory of [false, true]) {
   test(`交付规格读取${fromHistory ? "资产历史，切换平台和对比上一版时各有各的" : "当前工作流，不取资产以前的"}`, async ({ page }) => {
     const d = new Daemon("completed", null);
-    const spec = { category: "architecture", platform: "pc", maxTriangles: 219900, lodLevels: [1, 0.5, 0.25], includeColliders: false };
+    const measures: unknown[] = [];
+    const spec = { category: "architecture", platform: "pc", maxTriangles: 5, lodLevels: [1, 0.5, 0.25], includeColliders: false };
     d.run.digest = { deliverySpec: fromHistory ? undefined : spec };
     await page.setViewportSize({ width: 1760, height: 996 });
     await open(page, d, async (p) => {
+      await p.route("**/__studio/api/production/model/triangle-budget", r => {
+        measures.push(r.request().postDataJSON());
+        return r.fulfill({ json: { ok: true, source: "geometry", category: "architecture", platform: "mobile",
+          maxTriangles: 4 } });
+      });
       await p.route("**/__studio/api/assets/hp/file", r => r.fulfill({ body: glb("base", true), contentType: "model/gltf-binary" }));
       await p.route("**/__studio/api/assets/earlier/file", r => r.fulfill({ body: glb("old"), contentType: "model/gltf-binary" }));
       await p.route("**/__studio/api/assets/hp/history", r => r.fulfill({ json: { revisions: [
@@ -1186,47 +1263,67 @@ for (const fromHistory of [false, true]) {
         available: true, engineeringBytes: 100, exchangeBytes: 100, masterId: "master",
       } }));
     });
-    const cap = page.getByRole("spinbutton", { name: "三角面预算" });
-    await expect(cap).toHaveValue("219900");
+    await expect(page.getByRole("spinbutton", { name: "三角面预算" })).toHaveCount(0);
+    const cap = page.locator('output[aria-label="三角面预算"], output[aria-label="预计三角面数"]');
+    const calculate = page.getByRole("button", { name: "按模型和平台计算面数" });
+    await expect(cap).toHaveText("5");
     await expect(page.getByText("本次交付不需要碰撞体")).toBeVisible();
     await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "5");
     await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
+    await expect(page.getByText("符合预算", { exact: true })).toBeVisible();
+    await expect(page.getByText("接近上限", { exact: true })).toHaveCount(0);
     if (!fromHistory) return; // where the budget was read is the only difference
     const parts = page.locator(".list.parts .row-main");
     await expect(parts).toHaveCount(3);
     await expect(parts.nth(2)).toHaveAttribute("title", "wrist");
     await page.getByRole("group", { name: "目标平台" }).getByRole("button", { name: "PC" }).click();
-    await expect(cap).toHaveValue("219900");
-    await cap.fill("");
-    await cap.pressSequentially("213712");
-    await cap.press("Enter");
+    await expect(cap).toHaveText("5");
     const platforms = page.getByRole("group", { name: "目标平台" });
     await platforms.getByRole("button", { name: "移动端" }).click();
-    await expect(cap).toHaveValue("20000");
-    await cap.fill("43000");
+    await expect(cap).toHaveText("交付时自动计算面数");
+    await calculate.click();
+    await expect(cap).toHaveText("4");
+    await expect(cap).toHaveAttribute("aria-label", "预计三角面数");
+    await expect(page.getByText("超出预算", { exact: true })).toHaveCount(0);
+    await expect(page.locator(".chk").filter({ hasText: /三角面\s*5\s*\/\s*5/ })).toBeVisible();
+    expect(measures).toEqual([{ assetId: "hp", category: "architecture", platform: "mobile" }]);
     await platforms.getByRole("button", { name: "PC" }).click();
-    await expect(cap).toHaveValue("213712");
+    await expect(cap).toHaveText("5");
     await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
     await platforms.getByRole("button", { name: "移动端" }).click();
-    await expect(cap).toHaveValue("43000");
+    await expect(cap).toHaveText("4");
     await platforms.getByRole("button", { name: "PC" }).click();
     await page.getByRole("button", { name: "对比上一版" }).click();
-    await expect(cap).toBeDisabled();
-    await expect(cap).toHaveValue("55000");
+    await expect(calculate).toHaveCount(0);
+    await expect(cap).toHaveText("55,000");
     await expect(page.getByText("本次交付不需要碰撞体")).toHaveCount(0);
     await expect(platforms.getByRole("button", { name: "PC" })).toBeDisabled();
     await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "1");
     await page.getByRole("button", { name: "返回当前" }).click();
-    await expect(cap).toBeEnabled();
+    await expect(calculate).toBeEnabled();
     await page.evaluate(() => window.dispatchEvent(new Event("studio-assets-changed")));
-    await expect(cap).toHaveValue("213712");
+    await expect(cap).toHaveText("5");
     await page.getByRole("button", { name: "从母版生成 PC 版" }).click();
     await expect.poll(() => lastCall(d, "/runs")?.body?.input).toMatchObject({
       sourceAssetId: "hp", deriveFromMaster: true, platform: "pc",
-      budget: { category: "architecture", maxTriangles: 213712, includeColliders: false },
+      budget: { category: "architecture", includeColliders: false },
     });
+    expect(lastCall(d, "/runs")?.body?.input.budget).toEqual({ category: "architecture", includeColliders: false });
   });
 }
+
+test("质量通过但用时超标，参考分只展示，可选建议单列", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.digest = { qualityTarget: {
+    visualScore: 62, reviewScore: 5, qualityMet: true, timeMet: false, checksPassed: true, wallSeconds: 1903, met: false,
+  }, reviewDetails: { suggestions: [{ componentId: "frame", what: "备选表面处理" }] } };
+  await open(page, d);
+  const card = page.getByRole("group", { name: "建模目标 · 未达标" });
+  await expect(card).toContainText("质量验收 通过 · 用时目标 未达标");
+  await expect(card).toContainText("整机复核 5/10");
+  await card.getByText("可选改进，不影响交付", { exact: false }).click();
+  await expect(card.getByText("备选表面处理", { exact: false })).toBeVisible();
+});
 
 test("建模目标：没有评分的项不显示分数，复核没通过时已通过的检查照样列出", async ({ page }) => {
   const d = new Daemon("completed", null);

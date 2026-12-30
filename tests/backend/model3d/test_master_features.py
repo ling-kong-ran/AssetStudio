@@ -34,7 +34,7 @@ def master(tmp_path, monkeypatch):
     state["verdict"] = {"accept": True, "score": 8, "reviewInputs": bound, "counts": {cid: 1}, "mediaReview": {"decision": "accept"}}
     given = part_views._assignment(state, cid)
     assert [i["id"] for i in given["requiredFeatures"]] == ["d2", "m1"]
-    assert "requiredFeatures" not in part_views._assignment({**state, "masterOnly": False}, cid)
+    assert part_views._assignment({**state, "masterOnly": False}, cid)["requiredFeatures"] == given["requiredFeatures"]
     reply = {"views": {k: {"status": "match", "note": "verified from this camera"} for k in part_views.VIEWS},
              "features": [{"id": key, "view": "right", "status": "match", "note": "visible"} for key in ("m1", "d2")]}
     calls, supplement = [], []
@@ -52,6 +52,29 @@ def master(tmp_path, monkeypatch):
         yield state, ctx, given, calls, reply, supplement
 
 
+@pytest.mark.parametrize("source", ["in_app", "autopilot"])
+def test_game_delivery_rechecks_the_same_evidence_and_does_not_accept_a_replaced_file(master, source):
+    from core_daemon.workflow.model3d import deliver_steps
+
+    state, ctx, given, calls, *_ = master
+    state["masterOnly"] = False
+    part = state["built"]["component"]
+    result = part_views.inspect(ctx, given)
+    part["viewReview"] = {**result, "binding": given["sheet"]["binding"]}
+    state["assembly"]["partViews"] = part_views.require_complete(state, placed=True)
+    decision = {"action": "approve", "sourceChannel": source}
+    state["verdict"].update(visualPass=True, score=4.5)
+    assert assemble.apply_highpoly(state, decision)["passed"] and len(calls) == 1
+    part["review"]["visualPass"] = False
+    blocked = assemble.apply_highpoly(state, decision)
+    assert not blocked["passed"] and blocked["verdict"]["unverifiedParts"] == ["component"]
+    part["review"]["visualPass"] = True
+    Path(state["assembly"]["glbPath"]).write_bytes(b"later edit")
+    with pytest.raises(Problem) as mismatch:
+        deliver_steps.arc(state)
+    assert mismatch.value.code == "WORKFLOW_MASTER_REVIEW_CHANGED" and len(calls) == 1
+
+
 def test_fully_observed_items_do_not_pay_for_a_second_review(master):
     state, ctx, given, calls, reply, _ = master
     part = state["built"]["component"]
@@ -61,7 +84,11 @@ def test_fully_observed_items_do_not_pay_for_a_second_review(master):
     assert part_views.require_complete(state)
     assert assemble.reviewed_master(state, part["sha256"])["passed"]
     assert len(calls) == 1
-    for score in (None, 5.99, True, 11, "9"):
+    low = {**state["verdict"], "score": 5.99, "visualPass": True}
+    assert assemble.reviewed_master({**state, "verdict": low}, part["sha256"])["passed"]
+    rejected = {**state["verdict"], "score": 10, "visualPass": False}
+    assert not assemble.reviewed_master({**state, "verdict": rejected}, part["sha256"])["passed"]
+    for score in (None, True, 11, "9"):
         changed = {**state, "verdict": {**state["verdict"], "score": score}}
         assert not assemble.reviewed_master(changed, part["sha256"])["passed"]
     del part["viewReview"]["featureProof"]
@@ -115,10 +142,11 @@ def test_surface_locator_binds_the_model_and_the_requested_camera(master, shot):
     part["materials"] = {"open": {}}
     part["checks"]["concept"] = {"registration": "extent_only", "unmeasured": {"open": "transparent"}}
     given = part_views._assignment({**state, "masterOnly": False}, "component")
-    item, = given["requiredFeatures"]
+    item, = [row for row in given["requiredFeatures"] if "surface" in row]
     assert item["surface"] == "open"
     key = item["id"]
-    reply["features"] = [{"id": key, "view": "front", "status": "unclear", "note": "occluded", "shot": shot}]
+    assert {row["id"] for row in given["requiredFeatures"]} == {"d2", "m1", key}
+    reply["features"].append({"id": key, "view": "front", "status": "unclear", "note": "occluded", "shot": shot})
     supplement.append({"id": key, "view": f"detail_{key}", "status": "match", "note": "visible join"})
     result = part_views.inspect(ctx, given)
     mapped = result["studio"]["surfaceMap"][key]
@@ -190,15 +218,18 @@ def test_matching_a_hidden_surface_from_the_occluded_angle_is_refused(master, tm
     part.update(glbPath=str(model), sha256=file_digest(model), materials={"Cover": {}, "Cover.001": {}})
     part["checks"]["concept"] = {"parts": {"Cover": {}}, "unmeasured": {"Cover.001": "occluded"}}
     given = part_views._assignment({**state, "masterOnly": False}, "component")
-    item, = given["requiredFeatures"]
+    item, = [row for row in given["requiredFeatures"] if "surface" in row]
     assert item["surface"] == "Cover.001"
-    reply["features"] = [{"id": item["id"], "view": "front", "status": "match", "note": "I saw it"}]
+    # This is a different GLB. Even the former positive detail needs a fresh observation.
+    assert {row["id"] for row in given["requiredFeatures"]} == {"d1", "d2", "m1", item["id"]}
+    reply["features"] = [{"id": row["id"], "view": "front", "status": "match", "note": "I saw it"}
+                         for row in given["requiredFeatures"]]
     mark = surface_map.Locator.mark
     monkeypatch.setattr(surface_map.Locator, "mark", lambda self, view, ids: mark(
         self, view, ids * 0 if view == "front" else ids))
     with pytest.raises(ValueError, match="no projected samples"):
         part_views.inspect(ctx, given)
-    given["requiredFeatures"][0]["surface"] = "cover.001"
+    item["surface"] = "cover.001"
     with pytest.raises(Problem):
         part_views.inspect(ctx, given)
 

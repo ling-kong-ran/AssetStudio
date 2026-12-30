@@ -1,8 +1,5 @@
 # Internal component workflow
 
-## budget
-The archived high-poly project remains unchanged. The triangle budget applies to the game derivative and counts every placement. The closest camera distance and the size of a projected surface determine how much of its shape can be seen. A normal map changes surface shading. It cannot change the silhouette, create an opening, or give a moving part more clearance.
-
 ## choose
 The supplied candidates are the available construction methods. Return the selection. The application starts the work and handles any website session.
 

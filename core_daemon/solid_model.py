@@ -16,7 +16,7 @@ import numpy as np
 
 from .const import const
 
-CONSTRUCTION_VERSION = 21
+CONSTRUCTION_VERSION = 22
 KINDS = ("box", "cylinder", "tube", "loft", "rod", "prism", "sweep")
 OPTIONS = {
     "axis",
@@ -71,6 +71,34 @@ class Shell:
     tile_index: int = -1  # original material phase for downstream levels
     facets: bool = False  # restore CSG triangles on distant levels only
     precise_tiles: bool = False  # preserve the pre-float32 UV winding of repeating maps
+    interpolate_normals: bool = False  # transfer shading across exact midpoint / centroid subdivisions
+
+
+def triangle_split(shell):
+    """Direction of the adjacent corner for a complete, undeformed 3-quad split, or 0 otherwise.
+
+    Both LOD reconstruction and normal interpolation require the same proof. A partial cap,
+    an unrelated set of quads, or a subsequently deformed surface does not satisfy it.
+    """
+    if not len(shell.faces) or len(shell.faces) % 3:
+        return 0
+    groups = shell.faces.reshape(-1, 3, 4)
+    if not np.all(groups[:, :, 2] == groups[:, :1, 2]):
+        return 0
+    step = next((d for d in (-1, 1) if np.array_equal(groups[:, :, 1], np.roll(groups[:, :, 3], d, axis=1))), 0)
+    if not step:
+        return 0
+    names = np.asarray(shell.finishes).reshape(-1, 3)
+    if not np.all(names == names[:, :1]):
+        return 0
+    points = shell.points[groups]
+    scale = max(np.max(np.abs(points)), 1.0e-8)
+    corners = points[:, :, 0]
+    if np.max(abs(points[:, :, 2] - corners.mean(1, keepdims=True))) > scale * 4.0e-7:
+        return 0
+    if np.max(abs(2 * points[:, :, 1] - corners - np.roll(corners, step, axis=1))) > scale * 8.0e-7:
+        return 0
+    return step
 
 
 # Coordinates are percent of a part and end as 32-bit floats. Beside a larger number the rest of the part would vanish in their rounding.
@@ -1071,4 +1099,6 @@ def construct(
         from .solid_ops import weld_groups
 
         out = weld_groups(operations, out)
+    if construction_version >= 22:
+        out = [replace(shell, interpolate_normals=True) if shell.smooth else shell for shell in out]
     return out

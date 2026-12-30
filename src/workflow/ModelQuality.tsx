@@ -1,3 +1,4 @@
+import { ReviewSuggestions } from "./ModelReviewDetails";
 import { useT } from "../i18n";
 import ModelInspection from "../model/ModelInspection";
 import { GateBar } from "./StageApprovalBar";
@@ -10,7 +11,10 @@ type ScoreCard = {
   hardChecks: Record<string, boolean>;
 };
 
-export default function ModelQuality({ target, runId }: { target: Record<string, unknown>; runId: string }) {
+export default function ModelQuality({ target, runId, review, confirmed }: {
+  confirmed?: boolean;
+  target: Record<string, unknown>; runId: string; review?: unknown;
+}) {
   const t = useT();
   const card = target.card as ScoreCard | undefined;
   const ready = card?.version === 1 && card.axes && card.hardChecks;
@@ -30,7 +34,10 @@ export default function ModelQuality({ target, runId }: { target: Record<string,
   ];
   const firstFailure = ready ? gates.find(([key]) => card.hardChecks[key] === false) : undefined;
   const grade = (value: unknown, weight: number) => typeof value === "number" ? `${value}/${weight}` : t("未评分");
+  const suggestions = (review as { suggestions?: { componentId: string; what: string }[] } | undefined)?.suggestions;
   const details = [
+    typeof target.qualityMet === "boolean" && t("质量验收") + " " + (target.qualityMet ? t("通过") : t("未通过")),
+    typeof target.timeMet === "boolean" && t("用时目标") + " " + (target.timeMet ? t("达标") : t("未达标")),
     ready && `${t("综合评分")} ${grade(card.score, 100)}`,
     `${t("概念视角还原度")} ${grade(target.visualScore, 100)}`,
     [t("整机复核"), grade(target.reviewScore, 10), firstFailure?.[0] === "review" && t("未通过")].filter(Boolean).join(" "),
@@ -39,10 +46,12 @@ export default function ModelQuality({ target, runId }: { target: Record<string,
       `${t("交付检查")} ${card.hardChecks.delivery ? t("通过") : t("未通过")}`,
     typeof target.wallSeconds === "number" ? `${t("已用时")} ${clock(target.wallSeconds)}` : "",
   ].filter(Boolean).join(" · ");
-  const title = `${t("建模目标")} · ${target.met ? t("达标") : t("未达标")}`;
+  const title = confirmed ? t("已人工定版") + " · " + t("已入库")
+    : `${t("建模目标")} · ${target.met ? t("达标") : t("未达标")}`;
   return <GateBar title={title} sub={ready ? (
     <details className="wf-quality">
       <summary>{details}</summary>
+      <p>{t("评分仅供参考。验收依据实际画面、部件检查、装配和转台审片。")}</p>
       <div className="wf-quality-grid">
         <dl aria-label={t("综合评分")}>{axes.map(([key, label]) => {
           const row = card.axes[key];
@@ -55,5 +64,8 @@ export default function ModelQuality({ target, runId }: { target: Record<string,
         ))}</dl>
       </div>
     </details>
-  ) : <span title={details}>{details}</span>}><ModelInspection runId={runId} target={target} /></GateBar>;
+  ) : <span title={details}>{details}</span>}>
+    <ReviewSuggestions value={suggestions} />
+    <ModelInspection runId={runId} target={target} />
+  </GateBar>;
 }

@@ -57,7 +57,7 @@ def reviewer(monkeypatch):
             data = ACCEPT if "anonymous recording" in instruction and channel.response == REVISE else channel.response
         else:
             assert options["agent"] and options["review"]
-            data = {"parts": {"wall": {"seen": 1}}, "score": 6, "missing": [],
+            data = {"parts": {"wall": {"seen": 1}}, "visualPass": False, "score": 6, "missing": [],
                     "issues": [{"componentId": "wall", "what": "joint", "from": "shape"}]}
         return SimpleNamespace(value=check(data), by=ai.Helper("channel", "id", "label", "model"))
 

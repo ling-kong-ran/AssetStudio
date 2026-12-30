@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from ... import glb_file
+from ... import glb_file, solid_surfaces
 from ...store import file_digest
 
 
@@ -15,8 +15,8 @@ def geometry(path):
     doc, binary, chunks = glb_file.read(path)
     if not binary or chunks or doc.get("animations") or doc.get("skins") or doc.get("extensions"):
         return None
-    bindings = [m.get("extras", {}).get("studioTile", {}).get("finishId") for m in doc.get("materials", [])]
-    if not bindings or not all(bindings):
+    bindings = [solid_surfaces.shape_slot(m.get("extras", {}).get("studioTile", {})) for m in doc.get("materials", [])]
+    if not bindings or not all(bindings) or len(set(bindings)) != len(bindings):
         return None
     refs = []
     for item in doc.get("accessors", ()):

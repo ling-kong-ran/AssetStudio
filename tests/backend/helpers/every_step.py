@@ -272,6 +272,10 @@ class World:
     website_model: Callable[[bytes], bytes] | None = None
 
     def __init__(self, folder: Path, patch: pytest.MonkeyPatch, replays: Path):
+        from core_daemon.ai.flow import browser
+
+        # Spawned kill/restart workers do not inherit pytest's account-isolation fixtures.
+        patch.setattr(browser, "profile_root", lambda: folder / "private-flow")
         folder.mkdir(parents=True, exist_ok=True)
         self.folder, self.replays, self.trap = folder, replays, Trap()
         self.store = Store(folder / "library")
@@ -657,6 +661,21 @@ def _model_receipt(row, node, state, world):
 
     from core_daemon.workflow.model3d import build_choices, part_views
 
+    if node == "sample_materials":
+        from core_daemon import material_center, material_nodes, material_tiles
+        from core_daemon.workflow.model3d import material_line
+
+        material_line.checked(world.store, state["sources"], state["palette"], state["versions"])
+        # Separate runs have independent creation times and packed .blend snapshots. Prove every
+        # file above, then compare the recipe, editable graph, swatch and actual compiler pixels.
+        proofs = {}
+        for binding in state["versions"].values():
+            key = binding["version"]
+            source = material_center.version(world.store, key)
+            contents = {k: source[k] for k in ("name", "tile", "side", "swatch", "graph", "images", "keys")}
+            contents["maps"] = {slot: source["files"][slot] for slot in material_tiles.CHANNELS}
+            proofs[key] = material_nodes.digest(contents)
+        return proofs
     if node == "shape" and (shape := state.get("shape")) and shape.get("selectedBuild"):
         folder = Path(shape["scriptPath"]).parent
         context = SimpleNamespace(run_id=row["run_id"], run_dir=world.store.root / "workflow_runs" / row["root_run_id"])
@@ -709,6 +728,8 @@ def plain(value: Any, world: World, model_proofs=None) -> Any:
         return round(value, 4)
     if not isinstance(value, str):
         return value
+    if model_proofs and value in model_proofs and isinstance(model_proofs[value], str):
+        return model_proofs[value]
     text = value.replace(str(world.folder), "<world>").replace(world.folder.as_posix(), "<world>")
     for pattern, name in _NOISE:
         text = pattern.sub(name, text)
@@ -783,7 +804,7 @@ class Run:
                     old = self.runtime._values(row, before)
                     state = self.runtime._values(row, after)
                     node = before.next[0]
-                    if row["workflow_id"] == "model_3d.standard" and node in {"shape", "compare_views"}:
+                    if row["workflow_id"] == "model_3d.standard" and node in {"shape", "compare_views", "sample_materials"}:
                         proofs.update(_model_receipt(row, node, state, self.world))
                     found[(row["graph"], row["child_key"] or "", node)] = {
                         key: value for key, value in state.items() if old.get(key) != value

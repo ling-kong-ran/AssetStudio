@@ -460,13 +460,19 @@ def _frame(px, jac, obs):
     return index[0], jac[index] * 840., delta[index] * 840.
 
 
-def _step(rig, z, terms, local=None):
+def _step(rig, z, terms, local=None, *, uniform=False):
     ids, data, residual = (np.concatenate(items) for items in zip(*terms, strict=True))
     cols = np.tile(np.arange(12), (len(ids), 1))
     cols[:, 6:] += 6 * ids[:, None]
     j = csr_matrix((data.ravel(), cols.ravel(), 12*np.arange(len(ids)+1)), shape=(len(ids), rig.width))
     prior = np.r_[.042, .068, .32, .047, .024, .024, rig.prior.ravel()]
     limit = np.r_[.095, .122, .50, .090, .044, .044, rig.limit.ravel()]
+    if uniform:
+        # The three columns describe a single fractional change. Charge
+        # the mean of the three squared priors, not their sum.
+        prior[6:].reshape(-1, 6)[:, 3:] *= math.sqrt(3.)
+        limits = limit[6:].reshape(-1, 6)[:, 3:]
+        limits[:] = limits.min(axis=1, keepdims=True)
     if local is not None:
         limit[:6] = 0.
         limit[6:].reshape(-1, 6)[~local] = 0.
@@ -475,7 +481,21 @@ def _step(rig, z, terms, local=None):
     system, rhs = j.T @ j, j.T @ (residual + j @ z)
     system.setdiag(system.diagonal() + 1 / prior**2)
     free = limit > 0.
+    # A verified local drawing allows a change of world scale, never
+    # independent stretching of its axes. Give all three the same unknown.
+    if uniform:
+        scale = free[6:].reshape(-1, 6)[:, 3:]
+        scale[:, 1:] = False
     basis = rig.allowed_motion(free)
+    if uniform and free[9::6].any():
+        if basis is None:
+            columns = np.flatnonzero(free)
+            basis = csr_matrix((np.ones(len(columns)), (columns, np.arange(len(columns)))),
+                               shape=(rig.width, len(columns)))
+        rows = np.arange(rig.width)
+        rows[10::6] = rows[9::6]
+        rows[11::6] = rows[9::6]
+        basis = basis[rows]
     if basis is not None and not basis.shape[1]:
         return z
     blocked = np.zeros(len(rig.initial), bool)
@@ -490,7 +510,15 @@ def _step(rig, z, terms, local=None):
             y = basis @ spsolve((basis.T @ a @ basis).tocsr(), basis.T @ rhs)
         if not np.isfinite(y).all():
             return z
-        collisions = rig.gaps(y).max(1) < rig.floor - rig.tol
+        gaps = rig.gaps(y).max(1)
+        # A declared mount may initially overlap its host. If a step
+        # pulls it free, keep its contact plane in the next linear solve
+        # instead of discarding unrelated translations with the trial.
+        collisions = gaps < rig.floor - rig.tol
+        if local is None:
+            # A fixed-lens local edit must still report an incompatible
+            # requested shift to its caller, without moving its neighbours.
+            collisions |= rig.mounted & (gaps > rig.tol)
         over = (abs(y) > limit * 1.00001) & free
         if np.any(collisions & ~blocked):
             blocked |= collisions
@@ -504,6 +532,127 @@ def _step(rig, z, terms, local=None):
     if ratio > 1.:
         y /= ratio
     return y
+
+
+def _observation_terms(i, box, row, px, jac, *, scale=False):
+    lo, hi = px[i].argmin(0), px[i].argmax(0)
+    first, last = jac[i, lo, [0, 1]], jac[i, hi, [0, 1]]
+    span = np.maximum(np.subtract(box[2:], box[:2]), bo.THRESHOLDS["MIN_BOX"])
+    # The shift tolerance is radial in the two normalised image axes.
+    sigma = span * bo.THRESHOLDS["PART_SHIFT"] / math.sqrt(2.)
+    yield np.array([i, i]), (first + last) * .5 / sigma[:, None], -np.array([row["dx"], row["dy"]]) / sigma
+    if scale:
+        # The measured ratio is the square root of the projected area ratio.
+        size = np.ptp(px[i], axis=0)
+        derivative = np.mean((last - first) / size[:, None], axis=0)
+        tolerance = math.log(bo.THRESHOLDS["PART_SCALE"])
+        yield np.array([i]), derivative[None, :] / tolerance, np.array([-math.log(row["ratio"]) / tolerance])
+
+
+def _retain_insert_depth(rig, parts, step):
+    """A visible box can omit the inserted end. Project a proposed resize
+    back to the authored size and axial separation, leaving the tangential
+    shift for image fitting. A rigid-only pass has no scale to compensate.
+    """
+    delta = step[6:].reshape(-1, 6)
+    indices = {p["id"]: i for i, p in enumerate(rig.places)}
+    resizing = delta[:, 3:].any(1)
+    for i in np.flatnonzero(resizing):
+        place = rig.places[i]
+        part = parts[place["componentId"]]
+        mounts_in = set(part.get("mountOn") or ()) & set(part.get("embedIn") or ())
+        if not mounts_in:
+            continue
+        if len(mounts_in) != 1:
+            return False
+        host = parts[next(iter(mounts_in))]
+        if len(host["placements"]) != 1 or host.get("joint"):
+            return False
+        anchor, = host["placements"]
+        if mounts.signed_gap(place, anchor) >= 0:
+            continue
+        j = indices[anchor["id"]]
+        axis = rig.centres[i] - rig.centres[j]
+        if not axis.any() or resizing[j]:
+            return False
+        offset = delta[i, :3] * rig.span[i]
+        relative = offset - delta[j, :3] * rig.span[j]
+        shift = (offset - axis * (relative @ axis) / (axis @ axis)) / rig.span[i]
+        if np.any(abs(shift) > rig.limit[i, :3]):
+            return False
+        delta[i, :3] = shift
+        delta[i, 3:] = 0.
+    return True
+
+
+def fit_drawings(parts, length, camera, deviations, *, resize, local=False):
+    """Refine the measured lens and instance frames together. No local mesh is edited.
+
+    Lock unobserved placements and keep the constraints from the initial plan.
+    A caller must verify the exact candidate on the full drawing projection.
+    """
+    rows = {r["id"]: r for r in deviations if not r.get("hidden") and not r.get("visibleOnly")}
+    places = bo.placements_of({"components": parts})
+    rig = Rig(parts, places, length)
+    z = np.zeros(rig.width)
+    px, jac = _jacobian(rig, z, camera)
+    terms = []
+    for i, p in enumerate(places):
+        row = rows.get(p["id"])
+        part = parts[p["componentId"]]
+        if (not row or part.get("joint") or p.get("pivotYUp") is not None or p.get("spanSeat")
+                or min(p["imageBox"][:2]) <= 0 or max(p["imageBox"][2:]) >= 1):
+            rig.limit[i] = 0.
+            continue
+        scale = (resize and len(part["placements"]) == 1 and np.all(rig.limit[i, 3:] > 0)
+                 and abs(math.log(row["ratio"])) > math.log(bo.THRESHOLDS["PART_SCALE"])
+                 and np.all(np.ptp(px[i], axis=0) > 0))
+        if not scale:
+            rig.limit[i, 3:] = 0.
+        terms.extend(_observation_terms(i, p["imageBox"], row, px, jac, scale=scale))
+    if not terms or (resize and not rig.limit[:, 3:].any()):
+        return None
+    moving = None
+    if local:
+        # The lens may already be correct. A joint step can move in-tolerance
+        # instances to compensate for a different member's landmark error.
+        moving = np.array([p["id"] in rows and bool(bo.deviation_issues([rows[p["id"]]])) for p in places])
+        if not moving.any():
+            return None
+    step = _step(rig, z, terms, moving, uniform=True)
+    if resize and not _retain_insert_depth(rig, parts, step):
+        return None
+    return drawing_trial(parts, length, rig, step, camera, local=local)
+
+
+def drawing_trial(parts, length, rig, step, camera, *, local=False):
+    """Apply only a verified rigid translation or uniform instance scale, keeping the prototype untouched."""
+    from . import plan
+
+    places = rig.places
+    change = step[6:].reshape(-1, 6)
+    if (not np.isfinite(step).all() or np.any(abs(change) > rig.limit + 1.e-10)
+            or np.any(change[:, 3:] != change[:, 3:4])):
+        return None
+    if not np.any(step[6:]) or not rig.safe(step):
+        return None
+    pose = camera if local else _camera(camera, step)
+    if not bo.EL_RANGE[0] <= pose["elevationDeg"] <= bo.EL_RANGE[1]:
+        return None
+    edits = {}
+    for i, p in enumerate(places):
+        delta = step[6 + 6*i:12 + 6*i]
+        update = {}
+        if delta[:3].any():
+            update["centerYUp"] = (rig.centres[i] + rig.span[i] * delta[:3]).tolist()
+        if delta[3]:
+            update["sizeYUp"] = (np.asarray(p["sizeYUp"]) * (1. + delta[3])).tolist()
+        edits[p["id"]] = update
+    proposed = {cid: {**part, "placements": [{**p, **edits[p["id"]]} for p in part["placements"]]}
+                for cid, part in parts.items()}
+    plan.check_fit(parts, proposed, length)
+    mounts.validate_parents(proposed)
+    return proposed, pose
 
 
 def translate_outliers(parts, length, camera, deviations):
@@ -530,13 +679,7 @@ def translate_outliers(parts, length, camera, deviations):
     terms = []
     for i in np.flatnonzero(moving):
         p = places[i]
-        box, row = p["imageBox"], rows[p["id"]]
-        lo, hi = px[i].argmin(0), px[i].argmax(0)
-        derivative = (jac[i, lo, [0, 1]] + jac[i, hi, [0, 1]]) * .5
-        span = np.maximum(np.subtract(box[2:], box[:2]), bo.THRESHOLDS["MIN_BOX"])
-        # The shift tolerance is radial in the two normalised image axes.
-        sigma = span * bo.THRESHOLDS["PART_SHIFT"] / math.sqrt(2.)
-        terms.append((np.array([i, i]), derivative / sigma[:, None], -np.array([row["dx"], row["dy"]]) / sigma))
+        terms.extend(_observation_terms(i, p["imageBox"], rows[p["id"]], px, jac))
     step = _step(rig, z, terms, moving)
     if not np.any(step) or not rig.safe(step):
         gaps = rig.gaps(step).max(1)

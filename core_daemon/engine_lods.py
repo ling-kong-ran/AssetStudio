@@ -346,6 +346,38 @@ class _Mesh:
             prim["indices"] = writer.array(indices.ravel(), "SCALAR")
 
 
+def measure_triangles(path, target, check):
+    """Dry-run the existing constrained edge reducer on each shared mesh once.
+
+    No vertex buffers on disk are rewritten. Seams, disconnected islands and
+    protected corners can require more faces than the platform's guide.
+    """
+    try:
+        doc = _load_glb(path)
+        counts = Counter(node["mesh"] for _, node, _, _ in _instances(doc.gltf))
+    except (ValueError, IndexError, KeyError, TypeError) as exc:
+        raise Problem(422, str(exc)) from exc
+    meshes = {}
+    for i in counts:
+        check()
+        try:
+            desc = _get(doc.gltf["meshes"], i)
+            for primitive in desc["primitives"]:
+                primitive["attributes"].pop("_AS_FACE", None)
+            meshes[i] = _Mesh(doc, desc)
+        except (ValueError, IndexError, KeyError, TypeError) as exc:
+            raise Problem(422, str(exc)) from exc
+    total = sum(len(meshes[i].faces) * copies for i, copies in counts.items())
+    if not total:
+        raise Problem(422, tr("模型中没有可见网格"))
+    if total > target:
+        for mesh in meshes.values():
+            check()
+            mesh.reduce(max(1, round(target * len(mesh.faces) / total)))
+    measured = sum(len(meshes[i].faces) * copies for i, copies in counts.items())
+    return {"maxTriangles": measured}
+
+
 def _encode(doc, meshes, path):
     result = deepcopy(doc)
     # Do not expose stale vertex/face and projection counts as LOD measurements.

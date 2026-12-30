@@ -1022,14 +1022,15 @@ ITEMS = [{"id": "a", "kind": "shape", "text": "painted pattern"}, {"id": "b", "k
 
 
 def review_answer(a="yes", b="yes", m="yes", *, score=9.2, issues=(), fix="mat") -> dict:
-    return {"score": score, "issues": list(issues), "checklist": [
+    return {"visualPass": True, "score": score, "issues": list(issues), "checklist": [
         {"id": key, "present": value, **({"fix": fix} if value == "no" and key != "b" else {})}
         for key, value in (("a", a), ("b", b), ("m", m))]}
 
 
 @pytest.mark.parametrize("answer, accept, targets", [
-    pytest.param(review_answer(issues=["a nearby part appears in the crop"]), True, [], id="only-a-remark"),
-    pytest.param(review_answer(score=5.9), False, None, id="low-score"),
+    pytest.param(review_answer(issues=[{"from": "mat", "what": "an alternate finish", "optional": True,
+                                       "priority": "minor", "kind": "other"}]), True, [], id="optional"),
+    pytest.param(review_answer(score=5.9), True, [], id="informational-score"),
     # The finish is never repaired by a new shape, and a detail that is only painted needs none.
     pytest.param(review_answer(m="no", fix="shape"), False, ["mat"], id="finish"),
     pytest.param(review_answer(a="no"), False, ["mat"], id="painted-detail"),
@@ -1050,6 +1051,9 @@ def test_a_review_accepts_only_a_complete_part_and_sends_each_defect_to_its_step
 @pytest.mark.parametrize("answer, message", [
     pytest.param({**review_answer(), "checklist": review_answer()["checklist"][:1]}, "no answer for checklist item", id="missing"),
     pytest.param({**review_answer(), "checklist": review_answer()["checklist"] * 2}, "exactly once", id="twice"),
+    pytest.param({**review_answer(), "visualPass": None}, "visualPass", id="missing-visual-decision"),
+    pytest.param({**review_answer(), "visualPass": False}, "concrete required", id="unexplained-refusal"),
+    pytest.param(review_answer(issues=["unrouted"]), 'needs "from"', id="unstructured"),
     pytest.param(review_answer(a="maybe"), '"present" must be', id="unknown-answer"),
     pytest.param(review_answer(a="no", fix="bad"), "to mat or shape", id="unknown-step"),
     pytest.param(review_answer(issues=[{"from": "unknown", "what": "x"}]), 'needs "from"', id="correction-from-nowhere"),
@@ -1072,7 +1076,7 @@ def test_outer_visual_rework_cannot_multiply_inner_budget(monkeypatch):
 
 
 def test_contract_aspect_conflict_is_kept_for_assembly_without_rebuilding_the_same_box():
-    review = surface._check_review({"score": 8.0, "checklist": [],
+    review = surface._check_review({"visualPass": False, "score": 8.0, "checklist": [],
                                     "issues": [{"from": "placement", "what": "contract too tall"}]}, [])
     assert not review["accept"]
     assert surface._review_faults(review)[0]["fix"] == "placement"
@@ -1093,7 +1097,7 @@ def test_unregistered_crop_needs_independent_material_review():
     assert surface._earlier_faults(state)[0]["severity"] == "warning"
     item = surface._checklist(state)[-1]
     assert item["id"] == "surface_1" and item["kind"] == "mat"
-    answer = {"score": 9, "checklist": [{"id": "surface_1", "present": "no", "note": "wrong finish"}]}
+    answer = {"visualPass": False, "issues": [], "score": 9, "checklist": [{"id": "surface_1", "present": "no", "note": "wrong finish"}]}
     review = surface._check_review(answer, [item])
     assert not review["accept"] and surface._review_faults(review)[0]["fix"] == "mat"
     del gate["registration"]
@@ -1670,7 +1674,7 @@ def reviewable(tmp: Path, **over) -> dict:
 
 
 def answers(detail1="yes", detail2="yes", surface_="yes", score=8.0) -> dict:
-    return {"score": score, "issues": [], "checklist": [
+    return {"visualPass": "no" not in (detail1, detail2, surface_), "score": score, "issues": [], "checklist": [
         {"id": key, "present": present, "note": ""} for key, present in (("d1", detail1), ("d2", detail2), ("m1", surface_))]}
 
 

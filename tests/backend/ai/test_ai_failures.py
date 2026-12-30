@@ -12,7 +12,6 @@ import pytest
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import BRIEF_S, PROGRAMS, Cut, Work, WAIT_S, clock, needs_programs, in_turn, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import triangle_budget
 from core_daemon.const import const
 from workflow_fixture import wait_for
 
@@ -201,15 +200,6 @@ def test_a_plan_that_cannot_be_read_goes_back(asking, place):
     place.answer = in_turn('{"fps": 30, "poses": 2, "fps": 24}', '{"fps": 24, "poses": 2}')
     assert ask() == {"fps": 24, "poses": 2}
     assert len(place.of("program")) == 2 and "fps" in place.of("program")[1].stdin.split("was refused:")[1]
-
-
-@needs_programs
-def test_a_budget_nobody_can_read_is_told_in_the_language_of_the_person(asking, store, place):
-    asking("claude")
-    place.answer = lambda call: "I cannot help with that."
-    with pytest.raises(engines.Problem) as failed:
-        triangle_budget.estimate(store, prompt="a crate")
-    assert str(failed.value).startswith("无法取得智能体预算估算：AI 连续 3 次给出无法使用的答案，已停止。")
 
 
 def test_the_pauses_before_a_program_or_a_provider_is_asked_again():

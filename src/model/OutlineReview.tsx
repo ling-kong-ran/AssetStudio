@@ -18,8 +18,9 @@ type Outline = {
   version: number; source: string; size: number[]; placements: Placement[];
   measurement?: { source: "concept"; region: [number, number, number, number] };
   limits?: { iou: number; shift: number; ratio: number; gapM?: number };
+  pendingGeometry?: boolean;
   attempts: { id: string; camera: Record<string, number>; box: Measures; iou: number; version: number;
-    geometry?: "drawings"; cameraFit?: "before" | "after" }[];
+    geometry?: "drawings"; cameraFit?: "before" | "after"; placementFit?: boolean }[];
 };
 type Edit = { strokes?: Stroke[]; placement?: Partial<Placement>; joint?: Joint | null };
 const axes = ["x", "y", "z"] as const;
@@ -104,13 +105,17 @@ export default function OutlineReview({ request, values, onChange }: {
     <div className="geo-grid">{data.attempts.map((a, i) => <div key={a.id}>
       <DaemonImage src={picture(a.id)} alt={t("轮廓")} />
       <b>#{i + 1} · v{a.version} · {a.geometry === "drawings" ? t("四视图轮廓") : t("长方体轮廓")}
-        {a.cameraFit && <> · {a.cameraFit === "before" ? t("镜头校准前") : t("镜头校准后")}</>}
+        {a.cameraFit && <> · {a.placementFit
+          ? (a.cameraFit === "before" ? t("镜头与摆放校准前") : t("镜头与摆放校准后"))
+          : (a.cameraFit === "before" ? t("镜头校准前") : t("镜头校准后"))}</>}
         {" · "}IoU {pct(a.iou, data.limits?.iou)}{data.limits && <> / {pct(data.limits.iou)}</>}
       </b>
       <div>{measure(a.box)}</div>
       <div>Az {a.camera.azimuthDeg}° · El {a.camera.elevationDeg}° · FOV {a.camera.fovDeg}°</div>
     </div>)}</div>
-    {(request.data!.issues as string[]).map((message, i) => <div key={i} className="wf-audit bad">{message}</div>)}
+    {data.pendingGeometry && <b>{t("整体轮廓达标，局部偏差待实模复核。")}</b>}
+    {(request.data!.issues as string[]).map((message, i) =>
+      <div key={i} className={data.pendingGeometry ? "wf-audit" : "wf-audit bad"}>{message}</div>)}
     {data.placements.length > 0 && <div className="geo-row">
       <Select label={t("部件")} value={selection} options={[{ label: t("部件"), value: "" }, ...options(data.placements.map(p => p.id))]}
         onChange={key => { select(key); onChange({ strokes }); }} />

@@ -201,7 +201,7 @@ def write_result(data):
     return reply
 
 
-GOOD = {"parts": {"wall": {"seen": 1, "note": "ok"}, "skirt": {"seen": 1, "note": "ok"}}, "score": 7.5,
+GOOD = {"visualPass": True, "parts": {"wall": {"seen": 1, "note": "ok"}, "skirt": {"seen": 1, "note": "ok"}}, "score": 7.5,
         "missing": [], "issues": []}
 
 
@@ -242,6 +242,34 @@ def test_high_score_cannot_hide_missing_or_bad_interfaces(tmp_path):
     with pytest.raises(ValueError, match='"from"'):
         check({**GOOD, "issues": [{"componentId": "wall", "what": "x", "from": "paint"}]})
     assert [p["id"] for p in assemble.part_list(review_state(tmp_path, order=["wall"]))] == ["wall"]
+
+
+def test_highpoly_explains_when_a_passing_score_still_needs_a_person(tmp_path, store, monkeypatch):
+    monkeypatch.setattr(assemble, "_max_rework", lambda: 2)
+    verdict = {**GOOD, "accept": False,
+               "issues": [{"componentId": "wall", "from": "shape", "what": "visible mismatch"}]}
+    state = review_state(tmp_path, order=["wall", "skirt"], verdict=verdict, reviewRound=1)
+    with run_context(store):
+        first = assemble.review_highpoly(state)
+        assert not first["personOnly"] and "reworkLimitReached" not in first["data"]["reviewDetails"]
+        last = assemble.review_highpoly({**state, "reviewRound": 2})
+        assert last["personOnly"]
+        details = last["data"]["reviewDetails"]
+        assert details["visualPass"] is True and "threshold" not in details
+        assert details["reworkLimitReached"] == 2 and details["problems"]["shape"] == 1
+        passed = assemble.review_highpoly({**state, "reviewRound": 2, "verdict": {**GOOD, "accept": True}})
+        assert not passed["personOnly"] and "reworkLimitReached" not in passed["data"]["reviewDetails"]
+
+
+def test_stationary_pivot_retains_exact_coordinates_after_numeric_round_trip():
+    first = {"id": "unit", "centerYUp": [.3, 0, 0], "sizeYUp": [.4, 1, 1]}
+    origin = [.1, 0, 0]
+    part = {"joint": {"origin": origin}, "placements": [first]}
+    resized = {**first, "centerYUp": [.5, 0, 0], "sizeYUp": [.8, 1, 1]}
+    assert assemble._placement_pivot(part, resized) == origin
+    moved = {**resized, "centerYUp": [.51, 0, 0]}
+    assert assemble._placement_pivot(part, moved) == pytest.approx([.11, 0, 0])
+    assert assemble._placement_pivot(part, {**moved, "pivotYUp": [.2, 0, 0]}) == [.2, 0, 0]
 
 
 def test_pivot_follows_repeated_mirrored_instances():
@@ -346,11 +374,37 @@ def test_best_assembly_is_kept_by_score(tmp_path, store, monkeypatch):
 
 def verdict(score, issues=(), missing=()):
     return {"score": score, "issues": list(issues), "missing": list(missing),
-            "accept": score >= 6 and not missing}
+            "visualPass": not issues and not missing, "accept": not issues and not missing}
 
 
 def issue(cid, origin, what="bad"):
     return {"componentId": cid, "what": what, "from": origin}
+
+
+def test_verified_placement_at_the_limit_requires_an_explicit_recheck(tmp_path, store, monkeypatch):
+    from core_daemon.workflow.model3d import assembly_review
+
+    local = {"before": {"iou": .81}, "after": {"iou": .9}}
+    changes = {"skirt": skirt([.1, .1, 0], [4, 1, 1])}
+    state = review_state(tmp_path, reviewRound=2, verdict={
+        **verdict(7, [issue("skirt", "placement")]), "accept": False,
+        "placementUpdates": changes, "localFit": local, "evidence": {"modelSha256": "reviewed"},
+    })
+    action = {"action": "revise", "formValues": {"applyPlacements": True}}
+    with run_context(store, max_rework=2):
+        question = assemble.review_highpoly(state)
+        assert question["personOnly"] and question["data"]["placementFit"]["after"] == .9
+        with pytest.raises(Problem, match="高模"):
+            assemble.validate_highpoly(action, state)
+        with pytest.raises(Problem):
+            assemble.validate_highpoly({**action, "action": "approve"}, state)
+        monkeypatch.setattr(assembly_review, "still_current", lambda _, proof: proof["modelSha256"] == "reviewed")
+        assemble.validate_highpoly(action, state)
+        updated = assemble.apply_highpoly(state, action)
+        assert not updated["rebuild"] and updated["components"] == changes
+        assert "passed" not in updated and "built" not in updated
+        assert updated["history"][-1]["localFit"] == local
+        assert assemble.route_highpoly(updated) == "join"
 
 
 def test_judge_accepts_and_reworks_only_named_parts_until_the_limit(tmp_path, store):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -117,8 +118,12 @@ def _save_channels(shot, folder, key, ctx):
     return paths
 
 
+def _reference_pose(camera):
+    return deepcopy({key: camera[key] for key in ("target", "azimuthDeg", "elevationDeg", "distance", "image")})
+
+
 def _geometry(state, scene, folder, ctx):
-    """Same original camera as the boxes. Trace geometry, independent of surface shading."""
+    """Trace the same perspective as the assembly render on the original foreground grid."""
     b = state.get("blockout") or {}
     info = b.get("foreground")
     if not info or not b.get("box"):
@@ -128,7 +133,9 @@ def _geometry(state, scene, folder, ctx):
         raise ValueError("foreground SHA-256")
     with Image.open(path) as im:
         expected = np.asarray(im) > 0
-    camera = b["projection"]
+    # A standalone blockout inspection has only its own camera. Once
+    # assembly has fitted the mesh, even the world origin may have moved.
+    camera = _reference_pose(state["camera"] if "camera" in state else b["projection"])
     eye, rays = reference_fit._rays(np.asarray(camera["target"]), reference_fit.camera_values(camera), info["size"])
     hit = scene._tree.hit(np.broadcast_to(eye - scene.anchor, rays.shape), rays)
     ids = hit["primID"]
@@ -136,6 +143,8 @@ def _geometry(state, scene, folder, ctx):
     target = folder / "geometry.png"
     evidence = outline_review.differences(expected, mask, target)
     evidence["difference"] = target.relative_to(ctx.run_dir).as_posix()
+    evidence["differenceSha256"] = file_digest(target)
+    evidence["projection"] = camera
     evidence["box"] = b["box"]
     evidence["placements"] = {}
     primitive = np.searchsorted(scene.offsets, ids, side="right") - 1
@@ -148,6 +157,35 @@ def _geometry(state, scene, folder, ctx):
             window[y:d, x:r] = expected[y:d, x:r]
             evidence["placements"][row["id"]] = outline_review.compare_masks(window, labels == row["id"])
     return evidence
+
+
+def review_outline(ctx, state):
+    """On resuming an old render, reproject stale box-camera evidence without regenerating the model."""
+    assembly = state.get("assembly") or {}
+    inspected = assembly.get("inspection") or {}
+    outline = inspected.get("outline")
+    if not outline:
+        return None
+    from . import assemble
+
+    try:
+        path = Path(assembly["glbPath"])
+        if file_digest(path) != inspected["sha256"]:
+            raise assemble._review_changed()
+        if "projection" in outline:
+            if (outline["projection"] != _reference_pose(state["camera"])
+                    or file_digest(ctx.run_dir / outline["difference"]) != outline["differenceSha256"]):
+                raise assemble._review_changed()
+            return outline
+        # Older inspections have neither a camera binding nor a checksum
+        # for the difference image. Do not attach those bytes to a new review.
+        ctx.check_cancelled()
+        evidence = _geometry(state, Inspector(path), ctx.new_dir(), ctx)
+        if not evidence or file_digest(path) != inspected["sha256"]:
+            raise assemble._review_changed()
+        return evidence
+    except (OSError, KeyError, TypeError, ValueError, ArithmeticError) as exc:
+        raise assemble._review_changed() from exc
 
 
 @procs.span("render")
@@ -316,6 +354,9 @@ def tile_facts(parts):
         return ""
     return ("\nCurrent finish source measurements before mip filtering, lighting and instance scaling. "
             "tileMM is one tile in local UV millimetres. Divide by absolute nonzero u or v for nominal period. "
+            "tilePixels is the compiled side. Layers are evaluated at layerSamples per side before refinement. "
+            "samplesPerPeriodUV lists nominal samples per U and V period for each layer in order, before warp "
+            "(null for a zero frequency). "
             "normalTiltDegP50P95 is median and 95th percentile angular departure from a flat tangent normal "
             "in the compiled normal map. These do not measure similarity to the reference. "
             + json.dumps(rows, separators=(",", ":")) + "\n")

@@ -16,13 +16,13 @@ def _scores(total=5, note="The side catches the light"):
 
 
 def test_meeting_the_brief_does_not_raise_an_overall_score_or_hide_a_defect():
-    evidence = _scores()
+    evidence = {**_scores(), "visualPass": True, "missing": [], "issues": []}
     views = ["front", "viewerPbr"]
     assert review.assessment(evidence, views)["brief"]["status"] == "met"
     assert review.checked_grades(evidence)["geometry"] == 8
     check = assemble.make_check(["panel"])
     verdict = check({**evidence, "parts": {"panel": {"seen": 1}}})
-    assert verdict["score"] == 5 and not verdict["accept"]
+    assert verdict["score"] == 5 and verdict["accept"]
     assert not check({**evidence, "score": 9, "parts": {"panel": {"seen": 1}},
                       "issues": [{"from": "mat", "componentId": "panel", "what": "visible seam"}]})["accept"]
     verdict["mediaReview"] = {"decision": "accept", "note": "movie passed"}

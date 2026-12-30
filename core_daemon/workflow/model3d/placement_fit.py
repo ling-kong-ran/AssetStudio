@@ -224,7 +224,7 @@ def _seat_repair(row, bodies, locked, deadline, check):
                 if ratio <= 0.05:
                     break
         return change
-    if row.get("gapM") and row["gapM"] > row["toleranceM"]:
+    if row.get("contactRequired") and row.get("gapM") and row["gapM"] > row["toleranceM"]:
         distance, witness = _distance(a, b, np.zeros(3))
         if distance <= max(a.hi - a.lo) * 0.15:
             return {left: witness[1] - witness[0]}

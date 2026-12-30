@@ -34,7 +34,7 @@ def _only_seams(part, component):
     if (not _technical_issue(part) or review.get("pending")
             or review.get("mode") != assembly_review.MODE or review.get("sha256") != part["sha256"]
             or review.get("accept") is not False or review.get("issues") or review.get("corrections")
-            or type(review.get("score")) not in (int, float) or review["score"] < surface.REVIEW_GATE):
+            or review.get("visualPass") is not True):
         return False
     expected = surface._checklist({"component": component})
     observed = review.get("checklist") or []

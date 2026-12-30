@@ -64,6 +64,7 @@ export default function FlowChannel({ revision }: { revision?: number }) {
     if (cfg) void request("", {...cfg, ...fields});
   };
   const auto = t("自动") + (channel?.flowConnected ? " · Google Flow" : "");
+  const flowImages = cfg?.imageSource === "auto" || cfg?.imageSource === "google_flow";
   const choices = channel?.imageChoices ?? [];
   return (
     <SettingsSection title={t("全局生图")+" / "+t("全局视频")} meta={<span role="status">Google Flow · {label}</span>}
@@ -80,10 +81,12 @@ export default function FlowChannel({ revision }: { revision?: number }) {
       {error && <div role="alert">{error}</div>}
       {channel && !channel.configured && <p className="muted">{t("首次登录后自动启用全局生图和视频。每次提交一个结果，积分按 Flow 当次报价计。")}</p>}
       {cfg && <>
-        <SettingsRow label={t("全局生图")} help={t("用于概念图、参考图与特效贴图。浏览器保留登录，生成和下载由工作流完成。")}>
+        <SettingsRow label={t("全局生图")} help={flowImages
+          ? t("优先使用 Google Flow。未登录或提交前连接异常时，由当前 Agent 选择生图工具。")
+          : t("用于概念图、参考图与特效贴图。浏览器保留登录，生成和下载由工作流完成。")}>
           <select aria-label={t("全局生图")} value={cfg.imageSource} disabled={pending}
             onChange={e=>update({imageSource:e.target.value})}>
-            <option value="auto">{auto}</option>
+            <option value="auto">{t("自动")} · Google Flow → Agent</option>
             <option value="google_flow">Google Flow</option>
             {choices.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
             <option value="agent">Agent</option>
@@ -92,7 +95,7 @@ export default function FlowChannel({ revision }: { revision?: number }) {
               && !choices.some(p=>p.id===cfg.imageSource) &&
               <option disabled value={cfg.imageSource}>{cfg.imageSource} · {t("未配置")}</option>}
           </select>
-          {cfg.imageSource==="google_flow" &&
+          {(cfg.imageSource==="google_flow" || (cfg.imageSource==="auto" && ready)) &&
           <select aria-label={t("图像模型")} value={cfg.imageModel} disabled={pending} onChange={e=>update({imageModel:e.target.value})}>
             <option value="auto">{t("可用的图片模型")}</option>
             <option value="nano-banana-3">Nano Banana 3</option>

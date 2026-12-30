@@ -6,6 +6,7 @@ import { useT } from "../i18n";
 import NumField from "../shell/NumField";
 import { DaemonImage, Modal } from "../workflow/ui";
 import { LIGHTING_PRESETS, type LightingPreset } from "../model/lighting";
+import type { SurfaceInspection } from "../modelInspection";
 import type { MaterialsProps } from "./MaterialButton";
 import NodeControls from "./NodeControls";
 import "./center.css";
@@ -22,7 +23,9 @@ type Entry = {
 };
 type HistoryRow = { editId: string; version: Recipe; slots: string[]; surfaces: { node: number; primitive: number }[] };
 type Inventory = { sha256: string; surfaces: Entry[]; snapshotEditId?: string; sourceHistory: HistoryRow[]; warnings?: string[] };
-type Recipe = { id: string; name: string; createdAt: number; files: Record<string, string>; side: number; parent?: string };
+type Recipe = { id: string; name: string; createdAt: number; files: Record<string, string>; side: number; parent?: string;
+  swatch?: string; tile?: { designation: { substance: string; finish: string; tone: string }; parameters: unknown[]; density: number } };
+type Listing = { items: Recipe[]; skipped: number };
 type Version = Recipe & {
   graph: object; images: string[]; prompt: string; baked: string[]; reused: string[]; openedSnapshot: boolean;
   seconds: number; surface: Surface | null; sources?: InputMap[];
@@ -41,6 +44,12 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
     occlusionTexture: t("环境遮蔽"), emissiveTexture: t("自发光"),
   };
   const [library, setLibrary] = useState<Recipe[]>([]);
+  const [samples, setSamples] = useState<Recipe[]>([]);
+  const [filter, setFilter] = useState("");
+  const [concept, setConcept] = useState<string>();
+  const [studyBrief, setStudyBrief] = useState("");
+  const conceptInput = useRef<HTMLInputElement>(null);
+  const [showSample, setShowSample] = useState(false);
   const [skipped, setSkipped] = useState(0);
   const [version, setVersion] = useState<Version>();
   const [inventory, setInventory] = useState<Inventory>();
@@ -61,6 +70,7 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
   const [snapshot, setSnapshot] = useState(true);
   const [preview, setPreview] = useState<{ result: Edit; bytes: ArrayBuffer }>();
   const [lighting, setLighting] = useState<LightingPreset>("studio");
+  const [inspection, setInspection] = useState<SurfaceInspection>("standard");
   const [locate, setLocate] = useState(false);
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState("");
@@ -85,10 +95,12 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
   const saved = library.some(v => v.id === version?.id);
   const changed = () => { setPreview(undefined); setNotice(""); setOriginal(false); setInspectMap(false); };
   const reset = () => {
+    setShowSample(false);
     setName(""); setSource(""); setPrompt(""); setImages([]); setSources([]); setVersion(undefined); setMap(""); setSlots([]);
     setPatch({}); setMesh(false); setError(""); setLocate(false); changed();
   };
   const load = (next: Version) => {
+    setShowSample(!!next.swatch);
     setVersion(next); setSource(format(next.graph)); setPrompt(next.prompt); setSide(next.side); setName(next.name);
     setImages(next.images); setSources(next.sources ?? []); setMesh(next.surface != null); setSlots([]); setPatch({});
     if (next.surface) setScope("instance");
@@ -112,9 +124,18 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
   };
   useEffect(() => {
     const ctl = new AbortController(), signal = ctl.signal;
-    apiJson<{ items: Recipe[]; skipped: number }>(API, { signal })
-      .then(r => { if (!signal.aborted) { setLibrary(r.items); setSkipped(r.skipped); } })
-      .catch(e => { if (!signal.aborted) setError(describe(e)); });
+    Promise.allSettled([apiJson<Listing>(API, { signal }), apiJson<Listing>(API + "/samples", { signal })])
+      .then(([kept, drafts]) => {
+        if (signal.aborted) return;
+        const failures: string[] = [];
+        let skipped = 0;
+        if (kept.status === "fulfilled") { setLibrary(kept.value.items); skipped += kept.value.skipped; }
+        else { setLibrary([]); failures.push(describe(kept.reason)); }
+        if (drafts.status === "fulfilled") { setSamples(drafts.value.items); skipped += drafts.value.skipped; }
+        else { setSamples([]); failures.push(describe(drafts.reason)); }
+        setSkipped(skipped);
+        if (failures.length) setError(failures.join(" · "));
+      });
     if (model) Promise.all([apiJson<Inventory>(API + "/models/" + encodeURIComponent(model.id), { signal }),
       crypto.subtle.digest("SHA-256", model.bytes)])
       .then(([r, hash]) => {
@@ -127,6 +148,15 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
     return () => ctl.abort();
   }, [model?.id, model?.bytes, t]);
   const open = (id: string) => void act(t("读取中…"), async () => load(await apiJson<Version>(API + "/versions/" + id)));
+  const study = () => concept && void act(t("从概念图制样"), async () => {
+    const result = await request<{ items: Version[] }>("/study", { concept, prompt: studyBrief });
+    if (!result.items.length) throw new Error(t("材质烘焙未完成"));
+    const drafts = result.items.filter(row => !library.some(saved => saved.id === row.id));
+    setSamples(prev => [...drafts, ...prev.filter(row => !drafts.some(next => next.id === row.id))]);
+    setFilter("");
+    if (result.items.length === 1) load(result.items[0]);
+    setNotice(t("材质样片") + " · " + result.items.length);
+  });
   const build = (design: boolean) => void act(design ? t("设计并烘焙") : t("烘焙材质"), async () => {
     changed();
     let graph = source.trim() ? JSON.parse(source) : null;
@@ -142,6 +172,7 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
   const save = () => version && void act(t("保存中…"), async () => {
     const item = await apiJson<Version>(route(version.id, "accept"), post({}));
     setLibrary(prev => [item, ...prev.filter(p => p.id !== item.id)]);
+    setSamples(prev => prev.filter(p => p.id !== item.id));
     setNotice(t("已保存"));
   });
   const apply = () => void act(t("生成预览"), async () => {
@@ -149,7 +180,7 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
     const result = await request<Edit>("/preview", { surface, scope, patch, slots, snapshot,
       versionId: slots.length && fresh ? version?.id : undefined });
     const bytes = await apiBytes(API + "/edits/" + result.id + "/glb");
-    setPreview({ result, bytes });
+    setInspection("standard"); setShowSample(false); setPreview({ result, bytes });
   });
   const pick = (channel: string) => void act(t("应用"), async () => {
     if (!version || !onPick) return;
@@ -165,12 +196,18 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
   const keyOf = (r: Entry) => r.node + "/" + r.primitive;
   const show = (r: Entry) => [r.nodeName, r.materialName, "#" + keyOf(r)].filter(Boolean).join(" · ");
   const active = Boolean(busy);
+  const matches = (item: Recipe) => item.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase());
+  const studying = !!version?.swatch && fresh && showSample;
+  const swatch = studying && <div className="mc-hero mc-swatch">
+    <DaemonImage src={route(version.id, "swatch")} alt={t("材质样片")} />
+    <span>{LIGHTING_PRESETS.studio.label}</span><span>{LIGHTING_PRESETS.soft.label}</span>
+  </div>;
   const history = inventory?.sourceHistory?.filter(row => !target ||
     row.surfaces.some(s => s.node === target.node && s.primitive === target.primitive));
   const card = (item: Recipe, row?: HistoryRow) =>
     <button type="button" key={row?.editId ?? item.id} className="mc-version" aria-pressed={version?.id === item.id}
       onClick={() => open(item.id)} disabled={active}>
-      <DaemonImage src={route(item.id, row ? row.slots[0] : Object.keys(item.files).find(k => k !== "blend")!)} alt="" />
+      <DaemonImage src={route(item.id, row ? row.slots[0] : item.swatch ? "swatch" : Object.keys(item.files).find(k => k !== "blend")!)} alt="" />
       <span>{item.name}<small>{item.side}px · {item.id.slice(0, 8)}</small>
         {row && <small>{row.slots.map(k => labels[k]).join(" · ")}</small>}</span>
     </button>;
@@ -180,6 +217,12 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
     <div className="mc-window">
       <aside className="mc-library">
         <button className="btn btn-secondary has-icon" disabled={active} onClick={reset}><Plus className="i" />{t("新建材质")}</button>
+        <input type="search" className="mc-filter" value={filter} placeholder={t("搜索材质")} aria-label={t("搜索材质")}
+          onChange={e => setFilter(e.target.value)} />
+        {samples.length > 0 && <>
+          <h3>{t("待验收")} · {samples.length}</h3>
+          {samples.filter(matches).map(item => card(item))}
+        </>}
         {!!history?.length && <><h3>{t("材质源")} · {t("修改记录")}</h3>
           {history.map(row => card(row.version, row))}</>}
         {version?.parent && <button type="button" className="btn btn-quiet has-icon" disabled={active}
@@ -187,48 +230,66 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
         <h3>{t("已保存的版本")}</h3>
         {skipped > 0 && <p role="alert">{t("跳过 {n} 条损坏记录", { n: skipped })}</p>}
         {!library.length && <p>{t("验收并保存后，可在其他工坊复用。")}</p>}
-        {library.map(item => card(item))}
+        {library.filter(matches).map(item => card(item))}
+        {filter.trim() && ![...library, ...samples].some(matches) && <p>{t("没有匹配的材质")}</p>}
       </aside>
       <div className={model ? "mc-preview with-model" : "mc-preview"}>
         {model && <>
-          <div className="mc-line mc-toolbar">
+          {!studying && <div className="mc-line mc-toolbar">
             <small>{t("点击模型选择表面，拖动旋转")}</small>
-            <select aria-label={t("检视灯光")} value={lighting}
+            <select aria-label={t("质检视图")} value={inspection} onChange={e => {
+              setInspectMap(false); setLocate(false); setInspection(e.target.value as SurfaceInspection);
+            }}>
+              <option value="standard">{t("标准")}</option>
+              <option value="baseColor">{t("无光底色")}</option>
+              <option value="clay">{t("中性灰检视")}</option>
+              <option value="normals">{t("网格法线")}</option>
+            </select>
+            <select aria-label={t("检视灯光")} value={lighting} disabled={inspection === "baseColor" || inspection === "normals"}
               onChange={e => setLighting(e.target.value as LightingPreset)}>
               {(Object.keys(LIGHTING_PRESETS) as LightingPreset[]).map(k =>
                 <option key={k} value={k}>{LIGHTING_PRESETS[k].label}</option>)}
             </select>
-          </div>
+          </div>}
           <div className="mc-view">
             <Suspense fallback={null}><Viewer bytes={!original && preview ? preview.bytes : model.bytes} framingGroup={model.id}
               hideOverlayControls hidePartToolbar partSelectEnabled={false} clickPickEnabled={!active && !!inventory}
-              lighting={lighting} highlightSurfaces={highlighted}
+              lighting={lighting} inspection={inspection} highlightSurfaces={highlighted}
               onSelectSurface={(node, primitive) => {
                 const entry = inventory?.surfaces.find(s => s.node === node && s.primitive === primitive);
                 if (!entry) { setError(t("无法定位该表面，请重新打开模型")); return; }
                 if (entry !== target) select(entry);
               }} onError={setError} /></Suspense>
+            {swatch}
             {inspectMap && version && fresh && <button className="mc-zoom" type="button"
               aria-label={t("关闭")} onClick={() => setInspectMap(false)}>
               <DaemonImage src={route(version.id, selectedMap)} alt={labels[selectedMap]} />
             </button>}
           </div>
-          <div className="mc-line">
+          {!studying && <div className="mc-line">
             <button className="btn btn-quiet" aria-pressed={!preview || original} disabled={!preview} onClick={() => { setInspectMap(false); setOriginal(true); }}>{t("修改前")}</button>
             <button className="btn btn-quiet" aria-pressed={!!preview && !original} disabled={!preview} onClick={() => { setInspectMap(false); setOriginal(false); }}>{t("本次预览")}</button>
             {preview && <small>{t("影响 {n} 处表面", { n: preview.result.affected.length })} · {preview.result.seconds.toFixed(2)}s</small>}
             {target && <button className="btn btn-quiet mc-right" aria-pressed={locate} onClick={() => setLocate(!locate)}>{t("高亮范围")}</button>}
-          </div>
+          </div>}
           {inventory?.warnings?.map(w => <p role="alert" key={w}>{w}</p>)}
           {inventory?.snapshotEditId && <button className="btn btn-quiet has-icon" disabled={active}
             onClick={() => download(API + "/edits/" + inventory.snapshotEditId + "/blend", model.name)}>
             <Download className="i" />{t("下载当前模型的工程副本")}</button>}
         </>}
         {version && fresh && <>
-          {!model && <div className="mc-hero"><DaemonImage src={route(version.id, selectedMap)} alt={labels[selectedMap]} /></div>}
+          {!model && swatch}
+          {version.swatch && <div className="mc-line">
+            <button type="button" className="btn btn-quiet" aria-pressed={studying}
+              onClick={() => { setShowSample(true); setInspectMap(false); }}>{t("材质样片")}</button>
+            {model && <button type="button" className="btn btn-quiet" aria-pressed={!studying && !inspectMap}
+              onClick={() => { setShowSample(false); setInspectMap(false); }}>{t("模型预览")}</button>}
+            <small>{version.name}</small>
+          </div>}
+          {!model && !studying && <div className="mc-hero"><DaemonImage src={route(version.id, selectedMap)} alt={labels[selectedMap]} /></div>}
           <div className="mc-channels">{channels.map(slot =>
-            <button type="button" key={slot} aria-pressed={slot === selectedMap && (!model || inspectMap)}
-              onClick={() => { setInspectMap(!inspectMap || slot !== selectedMap); setMap(slot); }}>
+            <button type="button" key={slot} aria-pressed={!studying && slot === selectedMap && (!model || inspectMap)}
+              onClick={() => { setShowSample(false); setInspectMap(!inspectMap || slot !== selectedMap); setMap(slot); }}>
               <DaemonImage src={route(version.id, slot)} alt={labels[slot]} />
               <span>{labels[slot]}</span><small>{version.reused.includes(slot) ? t("复用") : t("烘焙")}</small>
             </button>)}</div>
@@ -236,7 +297,7 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
             <button className="btn btn-quiet has-icon" disabled={active} onClick={() => download(route(version.id, "blend"), version.name)}>
               <Download className="i" />.blend</button>
             <button className="btn btn-secondary has-icon" disabled={active || saved} onClick={save}><Save className="i" />{saved ? t("已保存") : t("验收并保存")}</button>
-            {onPick && compatible && <button className="btn btn-primary" disabled={active || !selectedMap} onClick={() => pick(selectedMap)}>
+            {onPick && compatible && !studying && <button className="btn btn-primary" disabled={active || !selectedMap} onClick={() => pick(selectedMap)}>
               {t("使用{channel}", { channel: labels[selectedMap] })}</button>}
           </div>
         </>}
@@ -246,6 +307,26 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
       </div>
       <div className="mc-panel">
       <fieldset className="mc-editor" disabled={active}>
+        <section>
+          <h3>{t("从概念图制样")}</h3>
+          <div className="mc-line mc-input">
+            {concept && <DaemonImage src={API + "/images/" + concept} alt={t("概念图")} />}
+            <button type="button" className="btn btn-secondary has-icon" onClick={() => conceptInput.current?.click()}>
+              <Upload className="i" />{t("选择概念图")}</button>
+            <input ref={conceptInput} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => {
+              const file = e.target.files?.[0]; e.target.value = "";
+              if (file) void act(t("正在加入图片"), async () => {
+                setConcept(undefined);
+                setConcept((await apiJson<{ id: string }>(API + "/images", { method: "POST", body: file })).id);
+              });
+            }} />
+          </div>
+          {concept && <>
+            <textarea rows={2} value={studyBrief} aria-label={t("制样要求")} placeholder={t("描述需要制作或修改的材质")}
+              onChange={e => setStudyBrief(e.target.value)} />
+            <button type="button" className="btn btn-primary has-icon" onClick={study}><Sparkles className="i" />{t("生成材质样片")}</button>
+          </>}
+        </section>
         {model && <section>
           <h3>{t("目标表面")}</h3>
           <select aria-label={t("目标表面")} value={target ? keyOf(target) : ""} onChange={e => select(inventory?.surfaces.find(row => keyOf(row) === e.target.value))}>
@@ -370,7 +451,8 @@ export default function MaterialCenter({ model, onPick, close }: MaterialsProps 
             {preview.result.snapshot && <button type="button" className="btn btn-quiet has-icon"
               onClick={() => download(API + "/edits/" + preview.result.id + "/blend", copyName)}><Download className="i" />{t("工程副本")}</button>}
             <input aria-label={t("模型名称")} value={copyName} onChange={e => setCopyName(e.target.value)} />
-            <button type="button" className="btn btn-primary has-icon" disabled={!copyName.trim() || original || inspectMap || locate}
+            <button type="button" className="btn btn-primary has-icon"
+              disabled={!copyName.trim() || original || inspectMap || locate || studying || inspection !== "standard"}
               onClick={() => void act(t("保存中…"), async () => {
                 const response = await apiJson<{ asset: { id: string } }>(API + "/edits/" + preview.result.id + "/save", post({ name: copyName }));
                 model.select(response.asset.id); close();

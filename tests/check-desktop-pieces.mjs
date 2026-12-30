@@ -1,5 +1,6 @@
 // node --test tests/check-desktop-pieces.mjs
 // Files of any size go between the window and the service in pieces, here against a stand-in for the service.
+import "./test-temp.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import fs from "node:fs";

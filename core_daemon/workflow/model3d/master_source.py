@@ -148,6 +148,44 @@ def _edit_project(state, store, design):
             "previousMaster": digest, "previousIdentity": bundle["identity"], "reuse": keep}
 
 
+def _replay_bindings(part, recipe):
+    """A local material edit preserves the original primitive order and records each renamed slot.
+
+    Replay that exact edit from the construction data. Neither the stored GLB nor
+    its textures are accepted as a substitute for reproducing the stored bytes.
+    """
+    from ... import glb_file, solid_surfaces
+    from . import module_lods
+
+    try:
+        doc, _, _ = glb_file.read(Path(part["glbPath"]))
+        keys = solid_surfaces.bound_tiles(doc, recipe, part["finishIds"])
+        origins = {}
+        for key, mat in zip(keys, doc["materials"], strict=True):
+            tile = mat["extras"]["studioTile"]
+            if "shapeSlot" in tile:
+                origins[key] = solid_surfaces.shape_slot(tile)
+        if not origins:
+            raise _failure()
+        before = {
+            **recipe,
+            "solids": solid_surfaces.rebind_solids(recipe["solids"], origins),
+            "palette": {origins.get(k, k): recipe["palette"][k] for k in keys},
+        }
+        original = solid_surfaces.export_glb(
+            module_lods.detail_shells(before), before["palette"],
+            texels_per_metre=recipe["density"], tile_size=recipe.get("tileSize", 256),
+        )
+        encoded = solid_surfaces.repaint_glb(
+            original, before, recipe, list(before["palette"]), bindings={v: k for k, v in origins.items()},
+        )
+    except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
+        raise _failure() from exc
+    if sha256(encoded).hexdigest() != part["sha256"]:
+        raise _failure()
+    return keys
+
+
 def archive(state, store, source, digest, check=lambda: None, *, version=None):
     """Keep the recipe beside the catalogue, independent of workflow retention.
 
@@ -202,7 +240,7 @@ def archive(state, store, source, digest, check=lambda: None, *, version=None):
                 shells, raw["palette"], texels_per_metre=raw["density"], tile_size=raw.get("tileSize", 256)
             )
             if sha256(encoded).hexdigest() != part["sha256"]:
-                raise _failure()
+                recipes[cid]["sourceFinishOrder"] = _replay_bindings(part, raw)
             recipes[cid]["geometrySha256"] = geometry_cache.mesh_digest(shells)
             recipes[cid].update(material_source.authoring_plan(state, c, recipes[cid], shells))
             recipes[cid]["prototypeSha256"] = part["sha256"]

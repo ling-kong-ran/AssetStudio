@@ -195,3 +195,9 @@
 .ms-root .ms-rig-dot.is-placed { background: #4ade80; }
 .ms-root [data-section="autorig"] .section-body { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ms-root [data-section="autorig"] .btn-group { justify-content: flex-end; }
+
+.ms-unity-target { display: grid; gap: var(--sp-3); padding: var(--sp-4); overflow: auto; max-height: 70vh; overflow-wrap: anywhere; }
+.ms-unity-target > .btn { height: auto; padding: var(--sp-4); justify-content: flex-start; gap: var(--sp-3); white-space: normal; text-align: left; }
+.ms-unity-target > .btn span { min-width: 0; }
+.ms-unity-target small { display: block; color: var(--text-2); line-height: 1.5; }
+.ms-unity-target > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-3); }

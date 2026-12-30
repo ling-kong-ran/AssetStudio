@@ -19,9 +19,7 @@ def _recipe_limit(state, source, maximum):
     return {}
 
 
-def _write_low(state, bundle, out, targets, density, check):
-    """Allocate the total across prototypes, including all their instances."""
-    maximum, shares = targets
+def _game_recipes(bundle, density, check):
     recipes = {}
     copies = {}
     for cid in bundle["order"]:
@@ -46,6 +44,51 @@ def _write_low(state, bundle, out, targets, density, check):
         recipes[cid].update(
             purpose="game", density=max(16, min(4096, round(density * scale))), targetDensity=density
         )
+    return recipes, copies
+
+
+def measure_budget(bundle, profile, check):
+    """Measure the actual tessellation. A map cannot replace a missing piece of geometry."""
+    from ...store import Problem
+    from ...i18n import tr
+
+    density = profile["texelDensity"]
+    recipes, copies = _game_recipes(bundle, density, check)
+    counts = {cid: module_lods._count(module_lods.detail_shells(rec)) for cid, rec in recipes.items()}
+    total = sum(counts[cid] * n for cid, n in copies.items())
+    if total <= 0 or any(not n or not counts[cid] for cid, n in copies.items()):
+        raise Problem(422, tr("模型中没有可见网格"))
+    parts, sampling = {}, {}
+    for cid, recipe in recipes.items():
+        check()
+        # Use the largest stretch along any axis of any copy. One texel of
+        # the delivery surface bounds a change to the sampled outer profile.
+        stretch = max(dim / original for placement in bundle["components"][cid]["placements"]
+                      for dim, original in zip(placement["sizeYUp"], recipe["size"], strict=True))
+        target = max(1, round(profile["maxTriangles"] * counts[cid] / total))
+        selected = module_lods.fit_budget({**recipe, "target": target},
+                                          max_deviation=1 / (density * stretch), check=check)
+        sampling[cid] = selected.get("resolutions", {})
+        parts[cid] = module_lods._count(module_lods.detail_shells(selected))
+    return {"parts": parts, "sampling": sampling, "maxTriangles": sum(parts[k] * n for k, n in copies.items())}
+
+
+def _write_low(state, bundle, out, targets, density, check):
+    """Allocate the total across prototypes, including all their instances."""
+    maximum, shares = targets
+    recipes, copies = _game_recipes(bundle, density, check)
+    budget = state.get("budget") or {}
+    if "sampling" in budget:
+        if (budget["recipeSha256"] != state["master"]["recipeSha256"]
+                or budget["sampling"].keys() != recipes.keys() or budget["texelDensity"] != density):
+            raise master_source._failure()
+        for cid, recipe in recipes.items():
+            recipe["resolutions"] = budget["sampling"][cid]
+        meshes = {cid: module_lods.detail_shells(rec) for cid, rec in recipes.items()}
+        counts = {cid: module_lods._count(mesh) for cid, mesh in meshes.items()}
+        if counts != budget["parts"] or sum(counts[k] * n for k, n in copies.items()) != maximum:
+            raise master_source._failure()
+        return recipes, meshes
     initial = {cid: module_lods._count(module_lods.detail_shells(rec)) for cid, rec in recipes.items()}
     total = sum(n * copies[c] for c, n in initial.items())
     target = maximum
@@ -89,7 +132,7 @@ def retopologize(state, source, stats, budget, ctx):
         return None
     folder = ctx.new_dir()
     limit = int(budget["maxTriangles"])
-    targets = (limit, _recipe_limit(state, bundle, limit))
+    targets = (limit, {} if "sampling" in (state.get("budget") or {}) else _recipe_limit(state, bundle, limit))
     recipes, meshes = _write_low(state, bundle, folder, targets, int(budget["texelDensity"]), ctx.check_cancelled)
     copies = {cid: len(bundle["components"][cid]["placements"]) for cid in meshes}
     sampling = sample_repair.refine(recipes, meshes, copies, limit, ctx.check_cancelled)

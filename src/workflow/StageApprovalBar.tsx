@@ -97,6 +97,8 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
   const findings = graded && said.length > 0;
   const finishes = Array.isArray(request.data?.finishes) ? (request.data.finishes as FinishChange[]) : [];
   const repair = request.domain === "model_3d" && request.data?.meshRepair as Record<string, string> | undefined;
+  const placement = request.domain === "model_3d" && request.data?.placementFit as
+    { members: string[]; before: number; after: number } | undefined;
   const text = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
@@ -117,6 +119,11 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
       {request.domain === "model_3d" && request.data && Array.isArray(request.data.versions) &&
         <ModelInspection target={request.data} runId={request.runId}
           onRestore={!busy && !changes && !timed ? (version, componentId) => onSend({ action: "revise", formValues: { restore: { version, componentId } } }) : undefined} />}
+      {revise && placement && !changes && <button type="button" className="btn btn-secondary"
+        disabled={busy || timed || !!note} title={placement.members.join(" · ")}
+        onClick={() => onSend({ action: "revise", formValues: { applyPlacements: true } })}>
+        {t("只校正摆放与比例并复查")} · IoU {(placement.before * 100).toFixed(1)}% → {(placement.after * 100).toFixed(1)}%
+      </button>}
       {revise && repair && !changes && <button type="button" className="btn btn-secondary"
         disabled={busy || timed || !!note} title={Object.keys(repair).join(" · ")}
         onClick={() => onSend({ action: "revise", formValues: { repairMesh: repair } })}>
@@ -177,9 +184,11 @@ export default function StageApprovalBar({ request, more, parts, snips, note, re
         </div>}
         {!findings && said.length > 0 && <ul>{said.map((what) => <li key={what}>{what}</li>)}</ul>}
         {finishes.length > 0 && <FinishChanges key={request.interruptId} finishes={finishes}
-          disabled={busy || timed || !!note || !!parts.length || !!snips.length} onTake={(palettePatch, painted, local) => onSend({
-          action: "revise", formValues: { palettePatch, ...(local ? { finishScope: "local" } : {}) }, selectedParts: painted,
-        })} />}
+          shapeRepairs={request.data?.shapeRepairs as FinishChange["parts"] | undefined}
+          disabled={busy || timed || !!note || !!parts.length || !!snips.length}
+          onTake={(palettePatch, painted, local, shapeRepairs) => onSend(shapeRepairs
+            ? { action: "revise", formValues: { palettePatch, shapeRepairs } }
+            : { action: "revise", formValues: { palettePatch, ...(local ? { finishScope: "local" } : {}) }, selectedParts: painted })} />}
       </div>
       {zoom && (
         <Modal label={zoom.label} onClose={() => setZoom(null)} wide>

@@ -12,6 +12,7 @@ from collections import defaultdict
 
 import numpy as np
 
+from ...assembly_constraints import mount_instances
 from ...assembly_interfaces import MAX_ALLOWED_PENETRATION_PCT as LIMIT
 from ...solid_bake import _Scene
 
@@ -60,18 +61,23 @@ def _support_tree(state, bodies, records):
     children = defaultdict(set)
     parent = {}
     inserted = defaultdict(set)
-    centres = {k: (b.lo + b.hi) * 0.5 for k, b in bodies.items()}
+    unresolved = set()
     verts = {p["id"]: cid for cid, c in state["components"].items() if c for p in c["placements"]}
     for record in records:
         if record.get("parent") in bodies:
             parent[record["name"]] = record["parent"]
     for name in bodies:
         component = state["components"][verts[name]]
-        for owner in component.get("mountOn") or []:
-            options = [k for k in bodies if verts.get(k) == owner and k != name]
-            if options:
-                near = min(options, key=lambda k: np.linalg.norm(centres[name] - centres[k]))
-                parent.setdefault(name, near)
+        mounts = component.get("mountOn") or ()
+        if mounts and name not in parent:
+            # A single branch can follow one bound support. Multiple seats
+            # need a joint solve. Never rebind if a declared copy is absent.
+            options = {k for k, cid in verts.items() if cid in mounts and k != name}
+            bound = mount_instances(component, name, options)
+            if len(mounts) == 1 and len(bound) == 1 and bound <= bodies.keys():
+                parent[name], = bound
+            else:
+                unresolved.update({name} | (options & bodies.keys()))
         for other in bodies:
             if verts.get(other) in (component.get("embedIn") or []):
                 inserted[name].add(other)
@@ -86,7 +92,7 @@ def _support_tree(state, bodies, records):
             group.update(fresh)
             todo.extend(sorted(fresh))
         branches[name] = group
-    return parent, branches, inserted
+    return parent, branches, inserted, unresolved
 
 
 def assembly_span(bodies, extent):
@@ -116,8 +122,10 @@ def _mount_ray(state, name, host, body):
     # The declared prototype must identify one actual host, not the
     # nearest of several plausible instances.
     parts = state["components"]
-    if (parts[owners[name]].get("mountOn") != [owners[host]]
-            or len(parts[owners[host]]["placements"]) != 1):
+    child = parts[owners[name]]
+    candidates = [p["id"] for p in parts[owners[host]]["placements"]]
+    if (child.get("mountOn") != [owners[host]]
+            or mount_instances(child, name, candidates) != {host}):
         return None
     return blockout.world_camera_direction(camera, ((body.lo + body.hi) * 0.5).tolist())
 
@@ -160,7 +168,7 @@ def propose(state, report, bodies, seed, deadline, check, *, registration=None):
     from .placement_fit import _distance, _overlap
 
     records = report["joints"]["joints"]
-    parent, branches, inserted = _support_tree(state, bodies, records)
+    parent, branches, inserted, unresolved = _support_tree(state, bodies, records)
     extent = max(float(max(b.hi - b.lo)) for b in bodies.values())
     locked = {r["name"] for r in records}
     locked.update(k for k, b in bodies.items() if np.median(b.hi - b.lo) > 0.55 * extent or len(branches[k]) > 6)
@@ -187,11 +195,15 @@ def propose(state, report, bodies, seed, deadline, check, *, registration=None):
         tight = pct > LIMIT * 0.89 and b not in inserted[a] and a not in inserted[b]
         if (row["ok"] and not tight) or row.get("jointCheck") or not (pct or row.get("gapM")):
             continue
+        if not pct and not row.get("contactRequired"):
+            continue
         if parent.get(b) == a or (
             parent.get(a) != b and np.prod(bodies[a].hi - bodies[a].lo) > np.prod(bodies[b].hi - bodies[b].lo)
         ):
             a, b = b, a
-        if a not in locked and not ((branches[a] - {a}) & changes.keys()):
+        if not pct and a in parent and parent[a] != b:
+            continue
+        if a not in locked and not (branches[a] & unresolved) and not ((branches[a] - {a}) & changes.keys()):
             tasks[a].append((b, row))
 
     def volume(k):
@@ -223,7 +235,8 @@ def propose(state, report, bodies, seed, deadline, check, *, registration=None):
             if 0 < distance <= reach:
                 changes.update(dict.fromkeys(branches[name], witness[1] - witness[0]))
             elif (explicit and distance > reach and row.get("contactRequired") and seats[name] == {host}
-                  and not touches[name] and len(tasks[name]) == 1 and host not in changes
+                  and not touches[name] and host not in changes
+                  and all(k == host and not r.get("penetrationPct") for k, r in tasks[name])
                   and report.get("clearanceStatus") == "ready"):
                 # Only a depth move may be used as an independent correction.
                 # A move across the image needs a new, verified contour fit.

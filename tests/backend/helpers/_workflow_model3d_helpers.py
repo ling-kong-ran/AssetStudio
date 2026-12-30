@@ -336,7 +336,8 @@ def fortress_parts() -> dict[str, Any]:
     part("crates", 4, [1, 1, 1], 5)
     part("ice_skirt", 1, [16, 1, 16], 0, embedIn=["wall"])
     part("ice_spikes", 12, [0.6, 2, 0.6], 8, embedIn=["ice_skirt"])
-    return {"title": "Ice fortress", "visibleKinds": 14, "targetLength": 20.0, "notes": "ice fortress", "parts": parts}
+    return {"title": "Ice fortress", "category": "architecture", "includeColliders": True,
+            "visibleKinds": 14, "targetLength": 20.0, "notes": "ice fortress", "parts": parts}
 
 
 def select_trial(store, folder, mesh, script, *, choose=True):

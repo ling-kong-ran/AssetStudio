@@ -89,7 +89,11 @@ export default function Marks({ domain, paid = null, refused = false, mark, item
         {answers ? t("答复") : edits ? t("修改") : <>{!change && <Plus className="i" />}{plain.changes && paid ? t("新建") : plain.label}</>}
       </span>
       <div className="mark-chips">
-        {answers && <Chip label={answering.title} clear={t("不答复它，改为提新的要求")} disabled={disabled} onClear={() => answering.set(false)} />}
+        {answers && <Chip label={answering.title} title={answering.task} clear={t("不答复它，改为提新的要求")} disabled={disabled || answering.busy} onClear={() => answering.set(false)} />}
+        {answers && <button type="button" className="mark-switch" disabled={disabled || answering.busy} onClick={() => {
+          answering.set(false);
+          if (!always) mark.set(null);
+        }}><Plus className="i" />{t("新建任务")}</button>}
         {answers && answering.about && (
           <span className="tag" aria-live="polite">{answering.about.back ? t("说的是打回的 {n} 项", { n: answering.about.n }) : t("说的是全部 {n} 项", { n: answering.about.n })}</span>
         )}

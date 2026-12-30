@@ -1601,6 +1601,13 @@ class WorkflowRuntime:
         approved = master.get("userApproval") if isinstance(master, dict) else None
         confirmed = (isinstance(approved, dict) and isinstance(sha := approved.get("modelSha256"), str)
                      and sha == master.get("modelSha256") and run.get("final_asset_id") == "glb-" + sha)
+        if digest and run["domain"] == "model_3d" and digest.get("libraryApproval"):
+            release, source = digest["libraryApproval"], digest.get("master") or {}
+            confirmed = (isinstance(release, dict) and bool(release.get("interruptId"))
+                         and release.get("channel") in ("in_app", "desktop_os")
+                         and bool(source.get("sha256")) and release.get("modelSha256") == source["sha256"]
+                         and bool(run.get("final_asset_id"))
+                         and run["final_asset_id"] == digest.get("assetId") == release.get("assetId"))
         return {
             "id": run["run_id"], "workflow": run["workflow_id"], "workflowVersion": run["workflow_version"],
             "workflowLabel": defn.label if defn else None, "fits": fits,

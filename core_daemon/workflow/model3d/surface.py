@@ -23,12 +23,12 @@ from ...store import Problem, file_digest
 from .. import gates, inputs, procs
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
 from . import sheet_camera
+from . import review_decision
 from .state import modelling_brief
 
 logger = logging.getLogger(__name__)
 
 BACKENDS = ("blender", *provider_login.SITES)
-REVIEW_GATE = 6.0
 # Faults of the UV audit that stop a part; density and packing are delivery concerns (the `bake` node re-unwraps).
 _UV_BLOCKING = ("no_overlap", "every_face_mapped", "angle_stretch", "area_distortion")
 _DEFAULT_NAME = re.compile(
@@ -1414,28 +1414,30 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
                 **({"surface": item["surface"], "view": row.get("view")} if "surface" in item else {}),
             }
         )
-    try:
-        score = float(raw["score"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError('"score" must be a number from 0 to 10') from exc
-    if not 0 <= score <= 10:
+    score = raw.get("score")
+    if type(score) not in (float, int) or not 0 <= score <= 10:
         raise ValueError('"score" must be a number from 0 to 10')
-    corrections = []
-    notes = []
-    for issue in raw.get("issues") or []:
-        if isinstance(issue, dict):
-            if issue.get("from") not in ("mat", "shape", "placement") or not str(issue.get("what") or "").strip():
-                raise ValueError('each issue needs "from" (mat, shape or placement) and a concrete "what"')
-            corrections.append({"from": issue["from"], "what": str(issue["what"])})
-        else:
-            notes.append(str(issue))
-    accept = score >= REVIEW_GATE and all(r["present"] != "no" for r in out) and not corrections
+    visual = review_decision.visual(raw)
+    if not isinstance(raw.get("issues"), list):
+        raise ValueError('"issues" must list required changes and optional refinements')
+    corrections, suggestions = [], []
+    for issue in raw["issues"]:
+        if (not isinstance(issue, dict) or issue.get("from") not in ("mat", "shape", "placement")
+                or not isinstance(issue.get("what"), str) or not issue["what"].strip()):
+            raise ValueError('each issue needs "from" (mat, shape or placement) and a concrete "what"')
+        target = suggestions if review_decision.optional(issue) else corrections
+        target.append({"from": issue["from"], "what": issue["what"]})
+    missing = any(r["present"] == "no" for r in out)
+    if not visual and not corrections and not missing:
+        raise ValueError("explain a failed visual review with a concrete required issue or missing feature")
     return {
-        "accept": accept,
+        "visualPass": visual,
+        "accept": visual and not missing and not corrections,
         "score": score,
         "checklist": out,
-        "issues": notes,
+        "issues": [],
         "corrections": corrections,
+        **({"suggestions": suggestions} if suggestions else {}),
         "next": None,
     }
 
@@ -1515,11 +1517,12 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
         "Clay shows opaque geometry and depth edges. The colour pass is diffuse only, without reflections or glow. "
         "Go through checklist.json item by item and say for each whether it is "
         'present in the renders: "yes", "no" or "unsure" (hidden or too small to see), with a short note. Then give '
-        f"a score from 0 to 10 for how close the part is to the reference; below {REVIEW_GATE:g} it is made again. issues are further "
+        "a score from 0 to 10 for how close the part is to the reference. Issues are further "
         "differences from the reference that can be seen, empty if there are none. from and fix are mat when changing the surface "
         "alone solves it, and shape when geometry has to change.\n"
-        'Answer {"checklist": [{"id": "...", "present": "yes|no|unsure", "note": "...", "fix":"mat|shape"}], "score": <number>, '
+        'Answer {"visualPass": <boolean>, "checklist": [{"id": "...", "present": "yes|no|unsure", "note": "...", "fix":"mat|shape"}], "score": <number>, '
         '"issues": [{"from":"mat|shape|placement","what":"specific problem and fix"}]}.'
+        + review_decision.GUIDE
     )
     measured = ((best.get("checks") or {}).get("steps") or {}).get("topology_scale_check") or {}
     target = ((state.get("contract") or {}).get("bounds") or {}).get("sizeYUp")
@@ -1582,7 +1585,11 @@ def review_partreview(state: dict[str, Any]) -> InterruptRequest:
     lines = [f"{r['text']}：{r['present']}" for r in review.get("checklist") or []]
     lines.extend(f"{key} · {row['status']} · {row['note']}" for key, row in (review.get("views") or {}).items())
     board = {"comparison": review["comparison"]} if review.get("comparison") else {}
-    summary = tr("评分 {score}", score=review.get("score")) + "\n" + "\n".join(lines)
+    lines.extend(f"{row['from']} · {row['what']}" for row in review.get("corrections") or [])
+    if review.get("suggestions"):
+        lines.append(tr("可选改进，不影响交付"))
+        lines.extend(row["what"] for row in review["suggestions"])
+    summary = tr("参考评分 {score}", score=review.get("score")) + "\n" + "\n".join(lines)
     options = [
         {"action": "approve", "label": tr("接受"), "style": "primary"},
         {"action": "revise", "label": tr("按复核意见返工"), "style": "secondary"},
@@ -1610,10 +1617,7 @@ def _review_faults(review: dict[str, Any]) -> list[dict[str, str]]:
     # override an explicit material-only rejection with a geometry rebuild.
     if not found and not review.get("accept"):
         found += [fault("review", text, "shape") for text in review.get("issues") or []]
-    if not found and not review.get("accept"):
-        found.append(
-            fault("review", tr("复核评分 {score} 低于 {gate}", score=review.get("score"), gate=REVIEW_GATE), "shape")
-        )
+    # A legacy refusal without a diagnosis stays unapproved. There is no evidence to rebuild geometry.
     return found
 
 

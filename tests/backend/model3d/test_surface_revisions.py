@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import ai, solid_surfaces
+from core_daemon import ai, solid_surfaces, surface_program
 from core_daemon.store import Problem, file_digest
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import (
@@ -16,11 +16,10 @@ from core_daemon.workflow.model3d import (
 
 
 def test_the_worker_and_reviewer_receive_the_same_tile_contract_as_the_planner():
-    from core_daemon import surface_program
     from core_daemon.workflow.model3d import module_plan
 
     text = surface_program.LAYER_FORMAT
-    assert text in module_plan.REQUEST and text in solid_surfaces.patch_format()
+    assert text in module_plan.lead_request(2, 4) and text in solid_surfaces.patch_format()
     assert module_plan.TILE_SCALE in module_plan.lead_request(2, 4)
     edge = surface_program.TILE_SAMPLES // 2
     assert f"[-{edge},{edge}]" in text
@@ -39,10 +38,15 @@ def test_finish_measurements_follow_the_actual_tile_and_only_explicitly_bound_me
 
     side, density = module_plan.MASTER_TILE_SIZE, module_plan.MASTER_DENSITY
     actual = solid_surfaces.tile_metrics(flat(), side, density)
-    assert actual == {"tileMM": side * 1000 / density, "normalTiltDegP50P95": [0, 0]}
+    assert actual == {"tileMM": side * 1000 / density, "tilePixels": side,
+                      "layerSamples": min(side, surface_program.TILE_SAMPLES), "samplesPerPeriodUV": [],
+                      "normalTiltDegP50P95": [0, 0]}
     textured = flat()
     textured[3] = {"layers": [["wave", 16, 0, .01, 0, .5]]}
     assert solid_surfaces.tile_metrics(textured, side, density)["normalTiltDegP50P95"][1] > 0
+    for resolution in (128, 512):
+        metrics = solid_surfaces.tile_metrics(textured, resolution, density)
+        assert metrics["samplesPerPeriodUV"] == [[min(resolution, surface_program.TILE_SAMPLES) / 16, None]]
     assert solid_surfaces.tile_metrics(textured, side, density * 2)["tileMM"] == actual["tileMM"] / 2
     palette = {"bound": textured, "unused": textured}
     part = {"backend": "procedural", "materials": {"palette": palette}, "finishIds": ["bound"]}
@@ -127,7 +131,8 @@ def test_uv_migration_excludes_atlases_and_requires_actual_rounding_evidence(tmp
         mesh_repair.recipes(worker, ["p"])
 
 
-def test_wait_until_shared_finishes_are_committed_before_releasing_a_review(monkeypatch, tmp_path):
+@pytest.mark.parametrize("optional", [False, True])
+def test_wait_until_shared_finishes_are_committed_before_releasing_a_review(monkeypatch, tmp_path, optional):
     from types import SimpleNamespace
 
     state = {"reviewRevisions": True, "independentWorkers": True, "modulePlan": {"palette": {}}}
@@ -138,11 +143,18 @@ def test_wait_until_shared_finishes_are_committed_before_releasing_a_review(monk
         members = {cid: {"component": {"id": cid, "material": finish}, "start": "mat",
                          "previous": {"finishIds": ["stone"] if cid == "b" else []}}
                    for cid, finish in ids.items()}
-        jobs.append({"key": key, "graph": "module", "required": True, "input": {"members": members}})
+        if optional:
+            for row in members.values():
+                row["assemblyRevision"] = 1
+            if key == "other":
+                members["f"]["finishAccess"] = "fixed"
+        jobs.append({"key": key, "graph": "module", "required": not optional, "input": {"members": members}})
+    if optional:
+        jobs.reverse()
     assert shared_finishes.pending_reviews(state, {job["key"]: job for job in reversed(jobs)}) == {"l", "r", "cap", "b", "t"}
     mesh = tmp_path / "result.glb"
     mesh.write_bytes(b"provisional")
-    product = {"glbPath": str(mesh), "sha256": file_digest(mesh)}
+    product = {"glbPath": str(mesh), "sha256": file_digest(mesh), "checks": {"ok": True}}
     batches = []
 
     def interrupt(batch):
@@ -214,6 +226,39 @@ def test_queued_shape_returns_split_and_use_the_new_mount_while_its_review_runs(
     assert groups == [{"new", "repair.b"}, {"repair.a", "repair.b", "views.base"}, {"views.a", "views.b", "views.base"}]
     assert not early["a"][1]["passed"] and early["b"][1]["passed"]
     assert len(returned) == 3 and all("siblingBuilt" not in spec["input"] for spec in specs)
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_optional_local_corrections_release_checks_on_valid_output_only(tmp_path, monkeypatch, failed):
+    from types import SimpleNamespace
+
+    specs = [{"graph": "module", "key": cid, "input": {"members": {cid: {
+        "component": {"material": "shared"}, "previous": {"sha256": "old"}, "assemblyRevision": 1,
+        "finishAccess": "fixed"}}}, "required": False} for cid in ("first", "second")]
+    waiting = []
+
+    def interrupt(batch):
+        waiting.append({job["key"] for job in batch["children"]})
+        if len(waiting) < 3:
+            key = "first" if len(waiting) == 1 else "second"
+            if failed and key == "second":
+                return [{"status": "failed", "key": key, "error": "failed trial"}]
+            path = tmp_path / key
+            path.write_text(key)
+            model = {"glbPath": str(path), "sha256": file_digest(path), "checks": {"ok": True}}
+            return [{"key": key, "status": "completed", "output": {"parts": {key: model}}}]
+        return [{"key": key, "status": "completed", "output": {"passed": True}} for key in waiting[-1]]
+
+    monkeypatch.setattr(gates, "task_id", lambda: "current")
+    monkeypatch.setattr(gates, "context", lambda: SimpleNamespace(mark=lambda _: None))
+    monkeypatch.setattr(gates, "interrupt", interrupt)
+    monkeypatch.setattr(part_views, "_assignment", lambda state, cid: {"component": {"id": cid}, "sheet": {"binding": cid}})
+    monkeypatch.setattr(part_views, "received_report", lambda cid, given, answer: (answer, answer))
+    results, early = part_tasks.revision({"reviewRevisions": True, "independentWorkers": True,
+                                          "modulePlan": {"palette": {}}}, specs)
+    assert waiting[1] == {"views.first", "second"}
+    assert set(early) == ({"first"} if failed else {"first", "second"})
+    assert results[1]["status"] == ("failed" if failed else "completed")
 
 
 def test_revised_parts_release_their_own_checks_and_discard_stale_reviews(tmp_path, monkeypatch):
@@ -323,9 +368,29 @@ def test_single_view_metric_neither_approves_nor_masks_a_resolved_blocker():
                          "issues": [{"from": "mat"}], "mediaReview": {"decision": "revise"}}}
     assert not assembly_review.stalled(state)
     report = assembly_review.breakdown(state)
-    assert report["threshold"] == assemble.SCORE_GATE and report["score"] == 4
+    assert "threshold" not in report and report["visualPass"] is None and report["score"] == 4
     assert report["view"]["score"] == 75.8 and report["problems"]["mat"] == 1
     assert report["orbit"] == "revise" and report["interfaces"] is None
+    contact = {"nodes": ["leaf", "rail"], "ok": False, "gapM": .003625,
+               "contactRequired": True, "toleranceM": .001}
+    checks = [contact, {**contact, "contactRequired": False}, {**contact, "gapM": None},
+              {**contact, "ok": True}, {**contact, "gapM": .0001}]
+    measured = assembly_review.breakdown({**state, "interfaces": {"ok": False, "interfaceChecks": checks},
+                                          "verdict": {**state["verdict"], "score": 9, "visualPass": True}})
+    assert measured["contactGaps"] == [{"nodes": ["leaf", "rail"], "gapM": .003625, "toleranceM": .001}]
+    assert measured["visualPass"] is True and measured["score"] == 9 and not measured["interfaces"]
+    final = {"ok": True, "clearanceStatus": "ready", "corrections": {"leaf": [.003625, 0, 0]},
+             "interfaceChecks": [{**contact, "nodes": ["rail", "leaf"], "ok": True, "gapM": 0}]}
+    before = {"interfaceChecks": [{**contact, "toleranceM": .002}, contact]}
+    final["interfaceChecks"] *= 2
+    assert assembly_review.breakdown({**state, "interfaces": before})["contactGaps"] == measured["contactGaps"]
+    assert assembly_review.snapped(before, final) == [
+        {"nodes": ["rail", "leaf"], "previousGapM": .003625, "gapM": 0, "toleranceM": .001}]
+    assert not assembly_review.snapped(before, {**final, "interfaceChecks": [
+        {**contact, "ok": True, "toleranceM": .01}]})
+    for key, value in [("ok", False), ("corrections", {"unrelated": [0, 0, 0]}), ("clearanceStatus", "unavailable"),
+                       ("interfaceChecks", [{**contact, "ok": True, "nodes": ["leaf", "other"], "gapM": 0}])]:
+        assert not assembly_review.snapped(before, {**final, key: value})
     issues = [{"componentId": part, "from": "shape", "source": "moduleCheck", "what": problem}
               for part, problem in [("a", "first"), ("a", "second"), ("b", "third")]]
     state["verdict"]["issues"].extend([*issues, {"from": "shape", "componentId": "a"}])

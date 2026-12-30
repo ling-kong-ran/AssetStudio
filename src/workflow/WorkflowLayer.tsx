@@ -10,7 +10,7 @@ const EMPTY: Box = { marked: false, note: "" };
 /** What becomes of the text in the box while it is an answer, and once it was sent as one. */
 interface Sent {
   /** The answer that carried this text was taken. */
-  taken: (note: string) => void;
+  taken: (note: string, key: string) => void;
   /** It could not be used after all, and the question is open again. */
   returned: (note: string) => void;
   /** Something was written into the box from the window that covers it. */
@@ -28,7 +28,7 @@ export default function WorkflowLayer({ children, ...options }: Omit<SurfaceOpti
   const [box, setBox] = useState(EMPTY);
   const sent = useRef<Sent>({ taken: () => {}, returned: () => {}, write: () => {} });
   const surface = useWorkflowSurface({ ...options, ...box,
-    onNote: (note) => sent.current.write(note), onAnswered: (note) => sent.current.taken(note), onReturned: ({ note }) => { if (note) sent.current.returned(note); } });
+    onNote: (note) => sent.current.write(note), onAnswered: (note, key) => sent.current.taken(note, key), onReturned: ({ note }) => { if (note) sent.current.returned(note); } });
   return <WorkflowContext.Provider value={{ surface, setBox, sent }}>{children}</WorkflowContext.Provider>;
 }
 

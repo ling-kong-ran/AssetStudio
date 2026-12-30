@@ -133,6 +133,27 @@ def test_a_clean_master_is_counted_like_any_model_and_not_repaired(tmp_path, mon
     assert file_digest(path) == master["sha256"]
 
 
+def test_local_binding_replays_with_original_surface_order_and_proves_exact_bytes(tmp_path):
+    original = _built(tmp_path, {"first": ["286ba1", 0.34, 0.22], "second": ["cccccc", 0.5, 0.2]})
+    part = original["built"]["part"]
+    source = json.loads(Path(part["constructionPath"]).read_bytes())
+    keys = list(source["palette"])
+    bindings = {"first": "z"}
+    palette = {"second": source["palette"]["second"], "z": ["ff6633", 0.2, 0.8]}
+    recipe = {**source, "palette": solid_surfaces.validate_palette(palette),
+              "solids": solid_surfaces.rebind_solids(source["solids"], bindings)}
+    edited = solid_surfaces.repaint_glb(Path(part["glbPath"]), source, recipe, keys, bindings=bindings)
+    path = tmp_path / "local.glb"
+    path.write_bytes(edited)
+    modified = {**part, "glbPath": str(path), "sha256": file_digest(path), "finishIds": list(palette)}
+    assert master_source._replay_bindings(modified, recipe) == ["z", "second"]
+    assert path.read_bytes() == edited
+    with pytest.raises(Problem):
+        master_source._replay_bindings({**modified, "sha256": part["sha256"]}, recipe)
+    with pytest.raises(Problem):
+        master_source._replay_bindings({**modified, "finishIds": ["second"]}, recipe)
+
+
 def test_rederive_from_archived_sources_without_worker_files(tmp_path, monkeypatch):
     store, state = _build(tmp_path, monkeypatch)
     m = state["master"]
@@ -165,13 +186,17 @@ def test_rederive_from_archived_sources_without_worker_files(tmp_path, monkeypat
             "platform": platform,
             "name": "Derived",
             "engines": ["generic"],
-            "budget": {"source": "user", "maxTriangles": 2000, "category": "medium_prop"},
+            "budget": {"category": "medium_prop"},
         }
         with run_context(Store(store.root)) as ctx:
             ctx.node_id = "restore_" + platform
             x.update(ds.arc(x))
             assert x["master"]["recipeSha256"] == m["recipeSha256"]
             x["repaired"] = {"path": x["master"]["path"]}
+            from core_daemon.workflow.model3d import plan
+            x.update(plan.budget(x))
+            assert x["budget"]["source"] == "geometry"
+            assert x["budget"]["maxTriangles"] == 2 * sum(x["budget"]["parts"].values())
             ctx.node_id = "derive_" + platform
             x.update(ds.retopo(x))
             assert x["low"]["method"] == "analytic"

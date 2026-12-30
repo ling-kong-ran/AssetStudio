@@ -116,7 +116,8 @@ def run(args, *, env=None, reads=()):
                               minutes=f"{seconds / 60:.3g}", limit=const.shown("wait.engine")))
     output = run_program.text(said)
     if code:
-        raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=code, value=output[-1600:]))
+        raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=code, value=output[-1600:]),
+                      extra={"editorExitCode": code})
     return output
 
 

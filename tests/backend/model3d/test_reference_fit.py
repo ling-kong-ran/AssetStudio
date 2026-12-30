@@ -254,6 +254,75 @@ def test_registration_cancellation_is_not_treated_as_an_alignment(tmp_path):
         solver.solve(stop)
 
 
+def test_local_fit_keeps_the_camera_and_every_unrequested_instance(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from PIL import Image
+
+    from core_daemon import assembly_interfaces, component_assembly
+    from core_daemon.store import Problem, file_digest
+    from core_daemon.workflow.model3d import assembly_review
+
+    _, parts = _body(tmp_path)
+    parts["leaf"].pop("joint")
+    parts["leaf"]["mountOn"] = ["base"]
+    camera = _camera()
+    built = {cid: {"glbPath": str(blockout.boxes_glb(c["placements"], tmp_path / f"{cid}.glb"))}
+             for cid, c in parts.items()}
+    state = {"inputKind": "concept", "targetLength": 2., "camera": camera, "built": built,
+             "components": parts, "modulePlan": {"reviewMode": assembly_review.MODE}}
+    model = tmp_path / "assembled.glb"
+    items, owners, missing = assemble.assembly_items(state)
+    assert not missing
+    component_assembly.assemble_components(items, model)
+    report = assembly_interfaces.check_assembly_interfaces(model, assemble.interface_manifest(state), owners)
+    assert report["ok"]
+    desired = copy.deepcopy(parts)
+    top = desired["leaf"]["placements"][0]
+    top["sizeYUp"][1] += .16
+    top["centerYUp"][1] += .08
+    expected = blockout.boxes_glb([c["placements"][0] for c in desired.values()], tmp_path / "expected.glb")
+    ref = _seen(rf.Triangles.load(expected), camera)[-1]
+    lit = tmp_path / "concept_lit.png"
+    Image.fromarray(ref.mask).save(lit)
+    monkeypatch.setattr(rf.Reference, "load", staticmethod(lambda *args: ref))
+    state.update(assembly={"glbPath": str(model)}, interfaces=report,
+                 conceptPath=str(lit), renders={"conceptCamera": str(lit)})
+    verdict = {"issues": [{"from": "placement", "componentId": "leaf"}],
+               "evidence": {"modelSha256": file_digest(model), "imageSha256": file_digest(lit),
+                            "referenceSha256": file_digest(lit)}}
+    ctx = SimpleNamespace(check_cancelled=lambda: None)
+    original = copy.deepcopy(state)
+    monkeypatch.setattr(cf.SceneFit, "pose_refine", lambda *args: pytest.fail("camera moved"))
+    verified = cf.local_placement(state, verdict, ctx)
+    assert state == original
+    assert list(verified["placementUpdates"]) == ["leaf"]
+    pose, = verified["placementUpdates"]["leaf"]["placements"]
+    assert pose["sizeYUp"][1] > 1.
+    assert pose["centerYUp"][2] == 0. and pose["sizeYUp"][2] == .3
+    check = verified["localFit"]
+    assert cf._improved(check["before"], check["after"])
+    assert not cf.local_placement({**state, "personRound": 1}, verdict, ctx)
+    assert not cf.local_placement(state, {**verdict, "issues": []}, ctx)
+    monkeypatch.setattr(assembly_interfaces, "check_assembly_interfaces", lambda *_: {"ok": False})
+    assert not cf.local_placement(state, verdict, ctx)
+    with pytest.raises(Problem):
+        cf.local_placement(state, {**verdict, "evidence": {}}, ctx)
+
+
+def test_local_mounts_require_explicit_unique_rigid_ownership(tmp_path):
+    _, parts = _body(tmp_path)
+    report = {"interfaceChecks": [{"nodes": ["leaf", "base"], "contactRequired": True}]}
+    verdict = {"issues": [{"from": "placement", "componentId": "leaf"}]}
+    parts["leaf"]["mountOn"] = ["base"]
+    assert not cf._local_mounts(parts, report, verdict)
+    parts["leaf"].pop("joint")
+    assert cf._local_mounts(parts, report, verdict) == {"leaf": "leaf"}
+    assert not cf._local_mounts(parts, {"interfaceChecks": []}, verdict)
+    assert not cf._local_mounts(parts, report, {**verdict, "missing": ["leaf"]})
+    parts["leaf"]["placements"].append({**parts["leaf"]["placements"][0], "id": "another"})
+    assert not cf._local_mounts(parts, report, verdict)
+
+
 def test_moving_ray_queries_match_full_bvh_with_nonuniform_scale_and_occlusion(tmp_path):
     geo, parts = _body(tmp_path)
     camera = _camera()

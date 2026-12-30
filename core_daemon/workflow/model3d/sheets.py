@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from ... import ai, component_inspection, component_sheets, fidelity, turnaround
 from ...i18n import tr
@@ -166,6 +166,20 @@ def _owner(state):
             "intent": hashlib.sha256(json.dumps(intent, sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
 
 
+def _same_operations(state, recipe, owner):
+    """Only a fresh projection may reuse the operations across a change of material parameters."""
+    if recipe["intent"] == owner["intent"]:
+        return True
+    design = state.get("design") or {}
+    palette = design.get("palette")
+    if not palette or palette.keys() != recipe["palette"].keys():
+        return False
+    # Reconstruct the archived assignment, preserving the current brief, references,
+    # dependencies, finish IDs and style. The new render uses the current palette.
+    archived = {**state, "design": {**design, "palette": recipe["palette"]}}
+    return recipe["intent"] == _owner(archived)["intent"]
+
+
 def projection_seeds(state, changed):
     """Keep only checked sources. They cannot satisfy pending_sheets or release a build."""
     seeds = {}
@@ -266,6 +280,30 @@ def _preserved(previous, comp, base, requested):
     return current
 
 
+def _changed_regions(before, after):
+    """Bounds of actual pixel differences on the original projection grid, including extra cameras."""
+    def region(first, last):
+        if first.size != last.size:
+            return [0, 0, 1, 1]
+        box = ImageChops.difference(first.convert("RGB"), last.convert("RGB")).getbbox()
+        return [p / n for p, n in zip(box, first.size * 2, strict=True)] if box else None
+
+    with Image.open(before["path"]) as a, Image.open(after["path"]) as b:
+        regions = {
+            view: region(a.crop(old), b.crop(new))
+            for view, old, new in zip(component_sheets.VIEWS, component_sheets.fixed_quadrants(*a.size).values(),
+                                      component_sheets.fixed_quadrants(*b.size).values(), strict=True)
+        }
+    for view, row in after.get("extraViews", {}).items():
+        previous = before.get("extraViews", {}).get(view)
+        if previous:
+            with Image.open(previous["path"]) as a, Image.open(row["path"]) as b:
+                regions[view] = region(a, b)
+        else:
+            regions[view] = [0, 0, 1, 1]
+    return regions
+
+
 def draw(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     comp = state["component"]
@@ -339,7 +377,7 @@ def draw(state: State) -> dict[str, Any]:
                 recipe = _verify_file(start, comp["id"])
                 if original:
                     existing = tuple(original.get("extraViews", {}))
-                if recipe["intent"] == owner["intent"]:
+                if recipe["intent"] == owner["intent"] or (original and _same_operations(state, recipe, owner)):
                     seed = recipe
                 elif original:
                     raise Problem(422, tr("部件 {id} 的四视图与当前设计不符，请重新生成", id=comp["id"]),
@@ -373,6 +411,12 @@ def draw(state: State) -> dict[str, Any]:
                 retained["extraViews"] = {**retained.get("extraViews", {}), **data["extraViews"]}
                 _verify_file(retained, comp["id"])
                 return {"sheet": retained, "round": round_no}
+            if data.pop("appliedShapePatch", False):
+                data["revisionEvidence"] = {
+                    "owner": owner, "source": previous["sha256"], "target": data["draftSource"]["sha256"],
+                    "regions": _changed_regions(previous, data), "details": response["details"],
+                    "issues": [*response["issues"], *response["unsure"]],
+                }
             return {"sheet": {**base, **data, "componentId": comp["id"], "drawingMethod": method,
                               "binding": owner["binding"]}, "round": round_no}
     if keep:
@@ -737,6 +781,22 @@ def verdict_of(answer: dict[str, Any]) -> dict[str, Any]:
     return {**answer, "accept": not issues and not unsure, "issues": issues, "unsure": unsure}
 
 
+def _confirmed_details(raw, positives):
+    """Expand only explicit current observations. Missing or duplicate IDs still fail check_blueprint."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("details"), list):
+        return raw
+    rows = []
+    for item in raw["details"]:
+        if isinstance(item, dict) and "confirm" in item:
+            key = item.get("id")
+            if (set(item) != {"id", "confirm"} or item["confirm"] is not True
+                    or type(key) is not int or key not in positives):
+                raise ValueError("Only a verified prior positive detail can be reconfirmed. Give new evidence for other IDs.")
+            item = {"id": key, "status": "yes", "note": positives[key]}
+        rows.append(item)
+    return {**raw, "details": rows}
+
+
 def blueprint(state: State) -> dict[str, Any]:
     from . import module_build, part_views
 
@@ -785,6 +845,8 @@ def blueprint(state: State) -> dict[str, Any]:
     measurements = {k: v for k, v in sheet["check"].items()
                     if k in ("projection", "similarViews", "aspectErrorPct", "geometryCeiling", "worstView")}
     source = None
+    positives = {}
+    prior = sheet.pop("revisionEvidence", None)
     if recipe and recipe["intent"] == _owner(state)["intent"]:
         source = module_build.attach_geometry(files, guide.parent, recipe, sheet["draftSource"]["sha256"])
         if frame := recipe.get("constructionFrame"):
@@ -798,10 +860,26 @@ def blueprint(state: State) -> dict[str, Any]:
             "The new projections receive a separate review. Omitting shapePatch leaves the correction to design. "
             "geometry.json is only needed to author a correction. Source operations do not count as visual evidence.\n"
         )
+        if (prior and prior["owner"] == _owner(state) and prior["target"] == sheet["draftSource"]["sha256"]
+                and not gates.retrying() and [item["detail"] for item in prior["details"]] == details):
+            positives = {i: item["note"] for i, item in enumerate(prior["details"], 1)
+                         if item["status"] == "yes" and item["note"].strip()}
+            given += (
+                "\nThe last projection was rejected. Inspect the new projection independently, including every camera. "
+                "changedPixels gives the bounding rectangle of RGB changes per original panel [left,top,right,bottom] "
+                "as fractions from the top left, null if unchanged. The bounds say nothing about correctness. "
+                "For a listed positive observation only, if the same evidence is visible now and its entire note "
+                'still holds, the details entry may be {"id":integer,"confirm":true}. This records a new visual '
+                "confirmation. A changed, hidden or previously unverified detail needs a full status and note. "
+                + json.dumps({"priorIssues": prior["issues"], "changedPixels": prior["regions"],
+                              "positiveObservations": positives}, ensure_ascii=False)
+            )
     inspect = check_blueprint(details, extra)
 
     def check(raw):
-        result = verdict_of(inspect(raw))
+        result = verdict_of(inspect(_confirmed_details(raw, positives)))
+        if positives and (confirmed := [r["id"] for r in raw["details"] if r.get("confirm")]):
+            result.update(confirmedDetails=confirmed, priorSheetSha256=prior["source"])
         if "shapePatch" in raw and raw["shapePatch"] != {}:
             if (not source or result["accept"] or result.get("drawingMethod") != "projection"
                     or result.get("keepPanels")):
@@ -1007,7 +1085,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
         if (not given and "draftSource" in candidate and _method(comp, {}) == "projection"
                 and candidate.get("componentId") == cid and verified(candidate, comp)):
             recipe = _verify_file(candidate, cid)
-            if recipe["intent"] == _owner(data)["intent"]:
+            if _same_operations(data, recipe, _owner(data)):
                 data["projectionSeed"] = candidate
         children.append({"graph": "sheet", "key": cid, "title": comp.get("label") or cid, "required": True, "input": data})
     return children
@@ -1025,9 +1103,12 @@ def received(state, cid, output, source, *, allow_recheck=False):
 
 
 def wait_sheets(state: State) -> dict[str, Any]:
+    from . import material_line
+
     ctx: Any = gates.context()
     specs = sheet_children(state)
-    if not specs:
+    samples = material_line.children(state)
+    if not specs and not samples:
         return {"redraw": [], **({"projectionSeeds": {}} if state.get("projectionSeeds") else {})}
     missing = [spec["input"] for spec in specs
                if not spec["input"]["sheet"] and _method(spec["input"]["component"], {}) == "picture"]
@@ -1040,7 +1121,7 @@ def wait_sheets(state: State) -> dict[str, Any]:
     # Independent design and mesh checks do not consume the combined drawing
     # silhouette. The combined measurement stays mandatory before assembly.
     # A pending interrupt must retain its original children and their keys.
-    if (state.get("pipelineDrawings") and not gates.answering() and not any((state.get("built") or {}).values())
+    if (specs and state.get("pipelineDrawings") and not gates.answering() and not any((state.get("built") or {}).values())
             and state.get("inputKind") in CONCEPT_INPUTS and state.get("modulePlan")
             and not state.get("context") and not state.get("workQueue") and not state.get("rebuild")
             and not state.get("repaint") and not any(job["input"]["sheet"] for job in specs)):
@@ -1054,7 +1135,17 @@ def wait_sheets(state: State) -> dict[str, Any]:
     sheets: dict[str, Any] = {}
     comps: dict[str, Any] = {}
     recheck = []
-    results = gates.wait_children(specs)
+    results = gates.wait_children([*samples.values(), *specs])
+    material = {}
+    if samples:
+        batches = [r for r in results if r["key"] in samples]
+        if len(batches) != len(samples) or {r["key"] for r in batches} != samples.keys():
+            raise Problem(422, tr("材质烘焙未完成"), code="WORKFLOW_MATERIAL_SOURCE")
+        current = state["modulePlan"]
+        for batch in batches:
+            current = material_line.received(current, samples[batch["key"]], batch)
+        material["modulePlan"] = current
+        results = [r for r in results if r["key"] not in samples]
     source = _source(state)
     if {r["key"] for r in results} != {s["key"] for s in specs} or len(results) != len(specs):
         raise Problem(422, tr("收到的四视图与待建零件不一致，请重做四视图"), code="WORKFLOW_SHEET_UNVERIFIED")
@@ -1065,7 +1156,7 @@ def wait_sheets(state: State) -> dict[str, Any]:
             recheck.append(cid)
         sheets[cid] = item
         comps[cid] = edits
-    return {"sheets": sheets, "components": comps, "redraw": recheck, "projectionSeeds": {}}
+    return {"sheets": sheets, "components": comps, "redraw": recheck, "projectionSeeds": {}, **material}
 
 
 def route_wait_sheets(state: State) -> str | None:

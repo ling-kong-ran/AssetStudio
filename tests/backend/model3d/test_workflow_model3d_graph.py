@@ -56,12 +56,12 @@ def test_the_steps_shown_to_a_person_follow_hidden_fanout_and_join():
     assert DEFN.graphs["views"].progress_by_component
     nodes = {n["id"]: n for n in _definition_shape(DEFN)["nodes"]}
     assert {name: nodes[name]["nextNodes"] for name in ("split", "blockout", "blueprint", "arc", "budget", "partreview", "module_review")} == {
-        "split": ["blockout"], "blockout": ["draw", "compare_views"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
+        "split": ["blockout"], "blockout": ["sample_materials", "draw", "compare_views"], "blueprint": ["contract", "make", "module_shape", "shape", "uv"],
         "arc": ["budget"], "budget": ["repair"],
         "partreview": ["compare_views"], "module_review": ["compare_views"]}
     assert set(nodes["contract"]["nextNodes"]) == {"shape", "uv", "module_shape"} and "arc" in nodes["intake"]["nextNodes"]
     assert {name: nodes[name]["returnsTo"] for name in ("blueprint", "blockout", "module_review")} == {
-        "blueprint": ["blockout", "draw"], "blockout": ["split"], "module_review": ["blockout", "module_shape"]}
+        "blueprint": ["blockout", "sample_materials", "draw"], "blockout": ["split"], "module_review": ["blockout", "module_shape"]}
     assert "module_shape" in nodes["highpoly"]["returnsTo"] and "wait_parts" not in nodes["highpoly"]["returnsTo"]
     assert "retopo" in nodes["qa"]["returnsTo"]
     assert [s.id for graph in DEFN.graphs.values() for s in graph.nodes if s.by == "paid"] == ["website"]
@@ -82,20 +82,24 @@ def test_a_run_enters_where_its_input_begins():
 
 
 def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
-    ok = DEFN.prepare(store, {"conceptPath": concept, **RIGID, "maxTriangles": 9000, "category": "architecture", "name": " fort "})
+    ok = DEFN.prepare(store, {"conceptPath": concept, **RIGID, "budget": {"category": "architecture"}, "name": " fort "})
     assert ok["inputKind"] == "concept" and ok["platform"] == "pc" and ok["engines"] == ["generic"] and ok["name"] == "fort"
-    assert ok["budget"] == {"maxTriangles": 9000, "category": "architecture", "source": "user", "platform": "pc"}
+    assert ok["budget"] == {"category": "architecture"}
     model = store.import_path(chest(tmp_path / "chest.glb"), source="test")["id"]
     for given, kind in (({"prompt": "an ice fort"}, "text"), ({"sourceAssetId": model, "parts": ["Lid"]}, "edit")):
         assert DEFN.prepare(store, {**given, **RIGID})["inputKind"] == kind
-    # A finished model is delivered with a budget that a person gives, in either way of writing it. What is prepared can be prepared again.
-    limits = {"maxTriangles": 9000, "category": "medium_prop"}
-    for given in (limits, {"budget": limits}):
-        ready = DEFN.prepare(store, {"sourceAssetId": model, **RIGID, **given})
-        assert ready["inputKind"] == "model" and ready["budget"].items() >= limits.items() and DEFN.prepare(store, ready)["budget"] == ready["budget"]
-    for given, missing in (({}, "maxTriangles, category"), ({"budget": {"maxTriangles": 9000}}, "缺少 category")):
-        with pytest.raises(Problem, match=missing):
+    options = {"category": "medium_prop", "includeColliders": False}
+    ready = DEFN.prepare(store, {"sourceAssetId": model, **RIGID, "budget": options})
+    assert ready["inputKind"] == "model" and ready["budget"] == options and DEFN.prepare(store, ready)["budget"] == options
+    for given in ({}, {"budget": {"maxTriangles": 9000}}, {"budget": {**options, "maxTriangles": 9000}},
+                  {"budget": {"includeColliders": 0}}, {"budget": {"category": "other"}},
+                  {"budget": {**options, "source": "user"}}, {"maxTriangles": 1000, "category": "medium_prop"}):
+        with pytest.raises(Problem):
             DEFN.prepare(store, {"sourceAssetId": model, **RIGID, **given})
+    for old in ({"budget": {**options, "maxTriangles": 4, "source": "user"}},
+                {"category": "medium_prop", "maxTriangles": 4, "budget": {"includeColliders": False}}):
+        assert DEFN.migrate_input(old, 4) == {"budget": options}
+    assert "budget" not in DEFN.every_stops
     # The workshop's own input carries no structural type: it is left for the split planner, not defaulted.
     assert DEFN.prepare(store, {"prompt": "an ice fort"})["assetType"] is None
     picture = BytesIO()
@@ -190,7 +194,7 @@ def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, mo
 
 @pytest.mark.parametrize("bad", [
     {"masterOnly": 1}, {"masterOnly": True, "engines": ["unity"]}, {"masterOnly": True, "projectPath": "local"},
-    {"masterOnly": True, "budget": {"maxTriangles": 42}}, {"masterOnly": True, "inputKind": "model"},
+    {"masterOnly": True, "budget": {"category": "medium_prop"}}, {"masterOnly": True, "inputKind": "model"},
 ])
 def test_master_only_rejects_a_conflicting_delivery(store, bad):
     with pytest.raises(Problem, match="只交付高模母版"):
@@ -674,7 +678,7 @@ def test_resumed_camera_result_without_feature_evidence_checks_only_that_compone
     assert sorted(built) == ["gate", "wall"] and sorted(seen) == ["gate", "gate", "wall"]
 
 
-def _reviewed_definition(concept, tmp_path, monkeypatch, decision):
+def _reviewed_definition(concept, tmp_path, monkeypatch, decision, *, suggestion=False, delivery_budget=None):
     """Exercise real GLB rendering, review validation and archival. No agent, encoder or Blender process."""
     model = chest(tmp_path / "visible.glb")
     sha = plan._file_sha(model)
@@ -685,20 +689,24 @@ def _reviewed_definition(concept, tmp_path, monkeypatch, decision):
         review = {"accept": True, "sha256": sha, "checklist": observed}
         return {"best": {"glbPath": str(model), "sha256": sha, "review": review, "checks": {"ok": True}}}
 
-    def join(_):
-        return {"assembly": {"glbPath": str(model), "triangles": 24, "owners": {"Body": "wall", "Lid": "gate"}}}
+    def join(state):
+        return {"assembly": {"glbPath": str(model), "triangles": 24, "owners": {"Body": "wall", "Lid": "gate"},
+                             "partViews": part_views.require_complete(state, placed=True)}}
 
     def judge(ctx, instruction, check, *, files, **options):
         assert all(f"{k}.png" in files and files[f"{k}.png"].is_file() for k in assemble.ANGLES)
         seen.append("whole")
-        return answered(check({"parts": {"wall": {"seen": 1}, "gate": {"seen": 1}}, "score": 9, "issues": [], "missing": []}))
+        issues = [{"componentId": "wall", "what": "alternate edge treatment", "from": "shape",
+                   "optional": True, "priority": "minor", "kind": "other"}] if suggestion else []
+        return answered(check({"visualPass": True, "parts": {"wall": {"seen": 1}, "gate": {"seen": 1}},
+                               "score": 4.2 if suggestion else 9, "issues": issues, "missing": []}))
 
     monkeypatch.setattr(assemble.ai, "ask", judge)
     monkeypatch.setattr(assemble, "_turntable", lambda *a: {"decision": decision, "note": decision})
     monkeypatch.setattr(engineering, "imported", lambda *_: {})
     registry.register(_fake_definition(concept, join=join, partreview=built, iface=lambda _: {"interfaces": {"ok": True}},
                                        render=None, highpoly=None, arc=None,
-                                       budget=lambda _: pytest.fail("No low-poly work was requested")))
+                                       budget=delivery_budget or (lambda _: pytest.fail("No low-poly work was requested"))))
     return model, sha, seen
 
 
@@ -720,6 +728,30 @@ def test_master_only_stops_after_archiving_the_actual_reviewed_glb(runtime, stor
     assert all(row["passed"] and row["angles"] == list(part_views.VIEWS) for row in review["parts"])
     assert "qualityTarget" not in result and "deliverySpec" not in result
     assert bool(store.list_assets()) is (decision == "accept")
+    with store.open_asset_path(result["assetId"]) as path:
+        assert Path(path).read_bytes() == model.read_bytes()
+
+
+@pytest.mark.parametrize("mode", ["auto", "custom"])
+def test_optional_improvement_preserves_the_verified_render_and_never_rebuilds(
+        runtime, store, concept, tmp_path, monkeypatch, mode):
+    model, sha, seen = _reviewed_definition(concept, tmp_path, monkeypatch, "accept", suggestion=True)
+    policy = {"mode": mode} if mode == "auto" else {"mode": mode, "stops": {"highpoly": True}}
+    run_id = runtime.start(ID, {"conceptPath": concept, "prompt": "study", "masterOnly": True, **RIGID},
+                           policy=policy)["run_id"]
+    if mode == "custom":
+        item = _question(runtime, run_id)
+        assert item["node_id"] == "highpoly"
+        _answer(runtime, item, "approve")
+    wait_for(lambda: runtime.records.run(run_id)["status"] in ("completed", "failed"), 60)
+    final = runtime.records.run(run_id)
+    assert final["status"] == "completed", final.get("error")
+    result = final["output"]["digest"]
+    assert seen == ["whole"] and result["passed"] and result["assetId"] == "glb-" + sha
+    assert result["masterReview"]["passed"] and all(row["passed"] for row in result["masterReview"]["parts"])
+    details = result["reviewDetails"]
+    assert details["score"] == 4.2 and details["visualPass"] and details["problems"]["shape"] == 0
+    assert [idea["what"] for idea in details["suggestions"]] == ["alternate edge treatment"]
     with store.open_asset_path(result["assetId"]) as path:
         assert Path(path).read_bytes() == model.read_bytes()
 
@@ -909,15 +941,19 @@ def test_live_progress_only_counts_chosen_branch(runtime, offline, concept, modu
         assert len([n for n in nodes if n["stage"] == "high" and n["status"] != "skipped"]) == 6
 
 
-def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime, offline, concept, monkeypatch):
-    # The real split and the real budget, which comes after the archive, around an offline assembly.
+def test_split_choice_reaches_automatic_budget_without_a_form(runtime, offline, concept, monkeypatch):
+    # A real mesh is measured automatically after the planner and the user's builder choice.
+    mesh = chest(Path(concept).with_suffix(".glb"))
+    original = next(n for n in offline.graphs["main"].nodes if n.id == "arc")
+    offline = _with_main(offline, arc=dataclasses.replace(original, fn=lambda s: {
+        "master": {"assetId": "m1", "path": str(mesh), "sha256": plan._file_sha(mesh)}}))
     registry.register(_with_main(offline, **{n.id: n for n in DEFN.graphs["main"].nodes if n.id in ("split", "budget")}))
     part = {"id": "wheel", "label": "wheel", "details": ["a tyre"], "inferred": [],
             "placements": [{"id": "wheel_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}]}
     answers = iter([{"title": "Wheel", "parts": [part], "targetLength": 2, "notes": ""}, [part]])  # after the checks
     monkeypatch.setattr(plan.ai, "ask", lambda *a, **kw: answered(next(answers)))
-    run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "maxTriangles": 1000, "category": "small_prop"},
-                           policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
+    run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "budget": {"category": "small_prop"}},
+                           policy={"mode": "custom", "stops": {"split": True}})["run_id"]
 
     def state():
         return runtime._graph(runtime.records.run(run_id)).get_state(runtime._config(run_id)).values
@@ -925,19 +961,12 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime
     _until(runtime, run_id, "waiting_human")
     assert not next(n for n in runtime.detail(run_id)["nodes"] if n["id"] == "intake")["canReview"]
     runtime.resume(run_id, {"action": "approve", "itemDecisions": {"wheel": {"backend": "blender"}}}, "in_app")
-    _until(runtime, run_id, "waiting_human")
+    _until(runtime, run_id, "completed")
     wheel = state()["components"]["wheel"]
     assert wheel["backend"] == "blender" and wheel["backendChoice"]["by"] == "user"
-    question, = runtime.detail(run_id)["interrupts"]
-    assert question["nodeId"] == "budget"
-    decision = {"action": "approve", "interruptId": question["interruptId"]}
-    with pytest.raises(Problem) as exc:
-        runtime.resume(run_id, {**decision, "formValues": {"maxTriangles": 0}}, "in_app")
-    assert exc.value.status == 422 and runtime.detail(run_id)["interrupts"] == [question]
     assert state()["master"]["assetId"] == "m1"
-    monkeypatch.setattr(runtime, "_dispatch", lambda *args: None)
-    runtime.resume(run_id, {**decision, "formValues": {"maxTriangles": 900}}, "in_app")
-    assert runtime.records.interrupt(question["interruptId"])["status"] == "resolved"
+    assert state()["budget"]["maxTriangles"] == 24 and state()["budget"]["source"] == "geometry"
+    assert not runtime.detail(run_id)["interrupts"]
 
 
 @pytest.fixture
@@ -1171,7 +1200,8 @@ class Crew:
             return json.dumps({"freeform": True})
         if "the inventory does not have" in instruction:
             return json.dumps({"missing": []})
-        return json.dumps({"title": "Kit", "visibleKinds": len(self.parts), "targetLength": 1.0, "notes": "", "parts": self.parts})
+        return json.dumps({"title": "Kit", "category": "medium_prop", "includeColliders": False,
+                           "visibleKinds": len(self.parts), "targetLength": 1.0, "notes": "", "parts": self.parts})
 
     def start(self, mode: str, parts: list[dict], *stops: str) -> str:
         self.parts = parts
@@ -1305,3 +1335,41 @@ def test_rerun_draw_uses_parent_sheet_checkpoint(runtime, concept):
     runtime.rollback(run_id, node_id="draw")
     _until(runtime, run_id, "completed")
     assert len([c for c in runtime.records.children(run_id) if c["graph"] == "sheet"]) == 4
+
+
+def test_manual_library_choice_is_visible_before_low_poly_and_bound_to_exact_qa(
+        runtime, store, concept, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    archived = []
+
+    def budget(state):
+        archived.append((state, store.list_assets()))
+        return {"budget": {"maxTriangles": 999}}
+
+    model, sha, seen = _reviewed_definition(concept, tmp_path, monkeypatch, "revise", delivery_budget=budget)
+    run_id = runtime.start(ID, {"conceptPath": concept, "prompt": "study", **RIGID},
+                           policy={"mode": "custom", "stops": {"highpoly": True}})["run_id"]
+    item = _question(runtime, run_id)
+    assert item["node_id"] == "highpoly" and not store.list_assets()
+    _answer(runtime, item, "approve")
+    wait_for(lambda: archived)
+    state, assets = archived[0]
+    assert [asset["id"] for asset in assets] == ["glb-" + sha]
+    assert not state["passed"]
+    consent = state["master"]["userApproval"]
+    assert consent["interruptId"] == item["interrupt_id"]
+    assert store.operation(assets[0]["id"])["userApproval"] == consent
+    ctx = SimpleNamespace(run_id=run_id, root_run_id=run_id)
+    state = {**state, "low": {"masterSha256": sha}}
+    hashes = ["1" * 64, "2" * 64, "3" * 64]
+    qa = {"passed": True, "modelSha256": hashes[0], "lodSha256": hashes,
+          "checks": {"lod": {"status": "passed"}}}
+    assert deliver_steps._approved_delivery(ctx, state, qa, hashes) == consent
+    for change in ({"passed": False}, {"modelSha256": sha}, {"checks": {}}, {"faults": ["broken"]}):
+        assert not deliver_steps._approved_delivery(ctx, state, {**qa, **change}, hashes)
+    assert not deliver_steps._approved_delivery(ctx, state, qa, hashes[::-1])
+    assert not deliver_steps._approved_delivery(ctx, {**state, "low": {}}, qa, hashes)
+    assert not deliver_steps._personal_approval(SimpleNamespace(run_id="child", root_run_id=run_id), state, sha)
+    assert not deliver_steps._personal_approval(ctx, {**state, "history": []}, sha)
+    with pytest.raises(Problem, match=".+"):
+        deliver_steps._personal_approval(ctx, state, "4" * 64)

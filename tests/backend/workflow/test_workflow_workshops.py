@@ -689,9 +689,9 @@ class World:
 
 
 REQUESTS: list[tuple[str, Callable[[World], dict[str, Any]]]] = [
-    ("model_3d.standard", lambda w: {"prompt": "a chair", "imageBase64": _picture(), "maxTriangles": 5000, "category": "small_prop", "engines": ["unity"]}),
+    ("model_3d.standard", lambda w: {"prompt": "a chair", "imageBase64": _picture(), "budget": {"category": "small_prop"}, "engines": ["unity"]}),
     ("model_3d.standard", lambda w: {"prompt": "thicker", "inputKind": "edit", "sourceAssetId": w.model(), "parts": ["Lid"]}),
-    ("model_3d.standard", lambda w: {"sourceAssetId": w.model(), "maxTriangles": 5000, "category": "small_prop", "assetType": "rigid_assembly"}),
+    ("model_3d.standard", lambda w: {"sourceAssetId": w.model(), "budget": {"category": "small_prop"}, "assetType": "rigid_assembly"}),
     ("model_3d.standard", lambda w: {"prompt": "thicker", "context": {"assetId": w.model()}, "parts": ["Lid"], "imageBase64": _picture(),
                                  "snips": [{"label": "1", "image": _picture()}], "attachments": w.pictures()}),
     ("motion.standard", lambda w: {"prompt": "wave", "cli": "codex", "attachments": w.pictures(), "context": {"targetModelId": w.target_body()}}),

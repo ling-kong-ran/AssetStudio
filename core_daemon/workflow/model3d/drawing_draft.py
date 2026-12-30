@@ -265,7 +265,7 @@ Only JSON data is used. The part is called a member in the solid format below.
             instruction += "\nRejected patch and projection error: " + json.dumps([proposal, str(exc)], ensure_ascii=False)
         else:
             ctx.log(tr("{id} 已按复核意见局部修改草稿并重新投影，等待四视图复核。", id=owner["componentId"]))
-            return result
+            return {**result, "appliedShapePatch": True}
 
     schema = {"type": "object", "properties": fields, "required": required, "additionalProperties": False}
     question = instruction

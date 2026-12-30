@@ -407,6 +407,13 @@ def placement_basis(place):
     return placement_rotation(place) * scale
 
 
+def operation_displacement(place, frame):
+    """Map world millimetres to local operation percentage points, at the current envelope fit."""
+    fitted = placement_basis(place) * np.asarray(frame["scale"], dtype=float)
+    # One percentage point travels 1/100 of the fitted extent in metres.
+    return (np.linalg.inv(fitted) * (100 / 1000)).tolist()
+
+
 def _place(writer, surfaces, origin, scale, offset, size, rotation_y_deg: float = 0.0, *, batchable=(),rotation=None):
     primitives = []
     batches = {}

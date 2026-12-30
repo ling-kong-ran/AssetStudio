@@ -313,7 +313,7 @@ class SceneFit:
             fun, x, x_scale="jac", bounds=(self.initial - border, self.initial + border), max_nfev=4
         ).x
 
-    def refine(self, scene, z, ids, hit, step):
+    def refine(self, scene, z, ids, hit, step, *, fixed_camera=False):
         w, _h = self.ref.size
         src = _outline(ids >= 0, w)
         a, b, dist = _align(src, self.boundary, w, max(0.004, 0.027 * (0.89**step)))
@@ -324,7 +324,7 @@ class SceneFit:
         orig = rf._mix(self.geo.triangles[faces], weights)
         idx = self.geo.nodes[faces]
         strength = np.sqrt(1 / (1 + (dist / (w * max(0.02, 0.076 * 0.86**step))) ** 2))
-        if step % 2 == 0:
+        if not fixed_camera and step % 2 == 0:
             self.pose_refine(scene.points(hit, sel), idx, self.boundary[0][b], strength)
         pixels, J = self.derivative(orig, idx, z)
         delta = self.boundary[0][b] - pixels
@@ -411,7 +411,7 @@ class SceneFit:
             result[i, 1] += (pts[:, 1].min() - y) / self.spans[i, 0]
         return result
 
-    def solve(self, check, *, count=26, seconds=13.0):
+    def solve(self, check, *, count=26, seconds=13.0, fixed_camera=False):
         start = time.monotonic()
         z = np.zeros_like(self.limit)
         best = float("inf")
@@ -437,7 +437,7 @@ class SceneFit:
                 stale += 1
             if stale >= 5 or time.monotonic() - start >= seconds:
                 break
-            z = self.registered_pose(self.refine(scene, z, ids, hit, step))
+            z = self.registered_pose(self.refine(scene, z, ids, hit, step, fixed_camera=fixed_camera))
         return self._rest_on_ground(accepted), candidate, step + 1
 
     def updates(self, z, components):
@@ -830,6 +830,96 @@ def _resolve_camera(geo, components, cam, ref, lines, check):
         ):
             return None
     return {**cam, **options[best["index"]], "ambiguous": False, "meshCameraEvidence": votes}
+
+
+def _local_mounts(parts, report, verdict):
+    """A component-level finding cannot disambiguate copies or specify a joint edit."""
+    targets = {row["componentId"] for row in verdict.get("issues", ()) if row["from"] == "placement"}
+    targets.difference_update(verdict.get("missing", ()))
+    hosts = {key for obj in parts.values() for key in (obj.get("mountOn") or ())}
+    targets.difference_update(hosts)
+    result = {}
+    for cid in parts.keys() & targets:
+        member = parts[cid]
+        mounts = member.get("mountOn") or []
+        if member.get("joint") or len(member["placements"]) != 1 or len(mounts) != 1:
+            continue
+        p, = member["placements"]
+        base = parts.get(mounts[0])
+        if (not base or base.get("joint") or len(base["placements"]) != 1 or p.get("spanSeat")
+                or p.get("pivotYUp") is not None):
+            continue
+        neighbours = {node for row in report["interfaceChecks"] if row["contactRequired"]
+                      and p["id"] in row["nodes"] for node in row["nodes"] if node != p["id"]}
+        if neighbours == {base["placements"][0]["id"]}:
+            result[p["id"]] = cid
+    return result
+
+
+def local_placement(state, verdict, ctx):
+    """Refit only explicitly disputed rigid instances, in the reviewed camera and world frame."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from ... import assembly_interfaces, component_assembly
+    from . import assemble, assembly_review, outline_review
+    from .state import CONCEPT_INPUTS
+
+    report, cam = state.get("interfaces") or {}, state.get("camera") or {}
+    if (not report.get("ok") or report.get("clearanceStatus") != "ready" or not state.get("targetLength")
+            or state.get("inputKind") not in CONCEPT_INPUTS or state.get("masterOnly") or state.get("personRound")
+            or not cam.get("image") or not cam.get("target") or cam.get("ambiguous") or cam.get("roll")
+            or assemble.run_edits(ctx)):
+        return {}
+    parts = assemble._active(state)
+    mounts = _local_mounts(parts, report, verdict)
+    if not mounts:
+        return {}
+    if not assembly_review.still_current(state, verdict.get("evidence") or {}):
+        raise assemble._review_changed()
+    ctx.check_cancelled()
+    ref = rf.Reference.load(outline_review.measured_reference(state), 512)
+    geo = rf.Triangles.load(Path(state["assembly"]["glbPath"]))
+    fit = SceneFit(geo, parts, cam["target"], rf.camera_values(cam), ref)
+    fit.bind(parts, report)
+    for i, name in enumerate(geo.owners):
+        if name not in mounts or fit.fixed[i]:
+            fit.limit[i] = 0.
+            continue
+        # Preserve the cross section on previously registered world planes.
+        axes = Rotation.from_euler("YXZ", fit.angles[i]).as_matrix()
+        fit.limit[i, 3:6][np.any(abs(axes[fit.registered[i]]) > 1.e-8, axis=0)] = 0.
+        fit.limit[i, 6:] = 0.
+    if not fit.limit.any():
+        return {}
+    before = _metrics(geo, cam, ref)
+    z, _, steps = fit.solve(ctx.check_cancelled, fixed_camera=True)
+    edits = []
+    for member in fit.updates(z, parts).values():
+        for p in member["placements"]:
+            if p["id"] in mounts and z[geo.owners.index(p["id"])].any():
+                edits.append({k: p[k] for k in ("id", "centerYUp", "sizeYUp")})
+    if not edits or not _improved(before, _metrics(fit.transformed(z), cam, ref)):
+        return {}
+    moves = assemble._placement_updates(state, verdict, edits)
+    if not moves or not assembly_review.safe_moves(state, moves):
+        return {}
+    variant = {**state, "components": {**parts, **moves}}
+    items, owners, missing = assemble.assembly_items(variant)
+    if missing:
+        return {}
+    with TemporaryDirectory() as root:
+        dst = Path(root) / "verified.glb"
+        ctx.check_cancelled()
+        component_assembly.assemble_components(items, dst)
+        checked = assembly_interfaces.check_assembly_interfaces(dst, assemble.interface_manifest(variant), owners)
+        if not checked["ok"] or checked["clearanceStatus"] != "ready":
+            return {}
+        after = _metrics(rf.Triangles.load(dst), cam, ref)
+    ctx.check_cancelled()
+    if not _improved(before, after):
+        return {}
+    return {"placementUpdates": moves, "localFit": {"before": before, "after": after, "steps": steps}}
 
 
 def propose(state, report, ctx, *, translations=None):

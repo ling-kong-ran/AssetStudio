@@ -155,6 +155,21 @@ def test_optional_physics_needs_both_a_decision_and_a_receipt(tmp_path):
     assert not quality_target(state)["qualityMet"]
 
 
+def test_visual_acceptance_is_independent_of_scores_and_advice(tmp_path):
+    state = _state(tmp_path)
+    state["verdict"].update(visualPass=True, score=3.8, grades=dict.fromkeys(assembly_review.AXES, 3.8),
+                            suggestions=[{"componentId": "unit", "from": "mat", "what": "an alternate finish"}])
+    state["qa"]["visual"]["score"] = 43
+    result = quality_target(state)
+    assert result["card"]["score"] < 90 and result["card"]["passed"] and result["qualityMet"]
+    for issue in ({"visualPass": False}, {"assessment": {"brief": {"status": "change"}}},
+                  {"mediaReview": {"decision": "revise"}}, {"unverifiedParts": ["unit"]}, {"missing": ["unit"]}):
+        blocked = {**state, "verdict": {**state["verdict"], **issue, "score": 10}}
+        assert not quality_target(blocked)["qualityMet"]
+    state["built"]["unit"]["review"]["visualPass"] = False
+    assert quality_target(state)["unresolvedParts"] == ["unit"] and not quality_target(state)["qualityMet"]
+
+
 def test_complete_score_and_hard_gates(tmp_path):
     state = _state(tmp_path)
     card = quality_target(state)["card"]
@@ -166,7 +181,7 @@ def test_complete_score_and_hard_gates(tmp_path):
         changed["qa"]["checks"][key]["status"] = "not_run"
         assert not quality_target(changed)["qualityMet"]
     state["qa"]["visual"]["score"] = 88
-    assert not quality_target(state)["qualityMet"]
+    assert quality_target(state)["qualityMet"]
     state["qa"]["visual"]["score"] = 92
     state["qa"]["checks"]["lod"]["report"]["metrics"]["visualContinuity"]["passed"] = False
     result = quality_target(state)
@@ -203,7 +218,7 @@ def test_a_file_changed_after_the_measurement_invalidates_the_result(tmp_path, f
     pytest.param({"package": {"sha256": "other"}}, id="another-model-delivered"),
     pytest.param({"interfaces": {}}, id="interfaces-not-checked"),
     pytest.param({"built": {}}, id="part-not-built"),
-    pytest.param({"verdict": {"accept": True, "score": 8.8}}, id="review-below-nine"),
+    pytest.param({"verdict": {"accept": True, "visualPass": False, "score": 10}}, id="negative-review"),
 ])
 def test_a_model_without_modules_needs_no_card_but_the_same_proofs(tmp_path, change):
     state = _state(tmp_path)

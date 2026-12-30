@@ -435,7 +435,11 @@ def test_measured_fitted_origin_respects_independent_instance_axes_and_does_not_
     result = assemble._review_instances(state)
     assert result["p"][0]["operationOriginOffsetYUp"] == pytest.approx([-.5, 0, 0])
     assert result["p"][1]["operationOriginOffsetYUp"] == pytest.approx([0, 0, -1])
+    straight, mirrored = (np.array(p["operationPercentPerWorldMM"]) for p in result["p"])
+    np.testing.assert_allclose(straight, np.diag([.04, .1, .1]))
+    np.testing.assert_allclose(mirrored @ [0, 0, 10], [.2, 0, 0], atol=1e-12)
     assert "operationOriginOffsetYUp" not in result["q"][0]
+    assert "operationPercentPerWorldMM" not in result["q"][0]
     assert state == before
 
 
@@ -471,6 +475,16 @@ def test_resizing_a_verified_drawing_reuses_only_its_operations_not_its_approval
                     "projectionSeeds": sheets.projection_seeds(shared, changed)}
         revision = json.loads(json.dumps(revision))
         assert sheets.pending_sheets(revision) == ["tower"]
+        new_palette = {"stone": ["238090", .6, .3]}
+        revised = {**revision, "modulePlan": {**revision["modulePlan"], "palette": new_palette}}
+        changed_job = sheets.sheet_children(revised)[0]["input"]
+        assert changed_job["projectionSeed"]["sha256"] == old["sha256"]
+        changed_job.update(sheets.draw(changed_job))
+        new_recipe = drawing_draft.read(changed_job["sheet"], "tower")
+        assert new_recipe["solids"] == solids and new_recipe["palette"] == new_palette
+        assert not sheets.verified(changed_job["sheet"]) and len(cli.calls) == 2
+        revised["modulePlan"]["style"] = "updated"
+        assert "projectionSeed" not in sheets.sheet_children(revised)[0]["input"]
         for incompatible in (dict(revision, prompt="different requirement"),
                              dict(revision, components={"tower": dict(updated, description="changed")})):
             assert "projectionSeed" not in sheets.sheet_children(incompatible)[0]["input"]
@@ -607,7 +621,7 @@ def test_draft_reuse_respects_revisions_and_does_not_hide_invalid_high_mesh(stor
 def test_rejected_projection_can_be_patched_locally_but_needs_fresh_evidence(store, concept, monkeypatch, case):
     from core_daemon.workflow.model3d import drawing_draft
 
-    comp = component(id="fold", description="panel", details=["slot"], drawingMethod="projection", material="body")
+    comp = component(id="fold", description="panel", details=["slot", "flat edge"], drawingMethod="projection", material="body")
     palette = {"body": ["324789", .7, .1]}
     slot = ["box", "body", 22, 7, 0, 20, 55, 130]
     box = ["box", "body", 0, 0, 0, 100, 100, 100]
@@ -615,6 +629,9 @@ def test_rejected_projection_can_be_patched_locally_but_needs_fresh_evidence(sto
     refusal = {**CHECKLIST, "details": [{"id": 1, "status": "no", "note": "front lacks slot"}],
                "drawingMethod": "projection", "shapePatch": fix}
     accepted = {**CHECKLIST, "details": [{"id": 1, "status": "yes", "note": "front slot"}]}
+    positive = {"id": 2, "status": "yes", "note": "straight edge on the right"}
+    refusal["details"].append(positive)
+    accepted["details"].append({"id": 2, "confirm": True} if case == "auto" else positive)
     redesign = {"solids": [[*box, {"difference": [slot]}]]}
     cli = install_cli(monkeypatch, [answer({"solids": [box]}), answer(refusal),
                                     *([] if case == "auto" else [answer(redesign)]), answer(accepted)])
@@ -640,12 +657,28 @@ def test_rejected_projection_can_be_patched_locally_but_needs_fresh_evidence(sto
         assert drawing_draft.read(state["sheet"], "fold")["solids"] == redesign["solids"]
         assert drawing_draft.read(old, "fold")["solids"] == [box]
         assert old["sha256"] != state["sheet"]["sha256"] and state["round"] == 2
+        assert ("revisionEvidence" in state["sheet"]) == (case == "auto")
         with pytest.raises(Problem):
             sheets.apply_blueprint(state, {"action": "approve"})
         state.update(sheets.sheetcheck(state))
         state.update(sheets.blueprint(state))
         state.update(sheets.apply_blueprint(state, sheets.judge_blueprint(state)))
         assert sheets.verified(state["sheet"]) and len(cli.calls) == (3 if case == "auto" else 4)
+        result = state["sheet"]["verdict"]
+        if case == "auto":
+            assert result["confirmedDetails"] == [2] and result["priorSheetSha256"] == old["sha256"]
+            assert "changedPixels" in cli.calls[-1]["instruction"]
+        assert result["details"][1]["note"] == positive["note"]
+
+
+def test_an_unverified_or_missing_detail_cannot_be_confirmed_by_reference():
+    prior = {2: "flat edge"}
+    for invalid in (1, True, 3):
+        with pytest.raises(ValueError, match="prior positive"):
+            sheets._confirmed_details({"details": [{"id": invalid, "confirm": True}]}, prior)
+    for rows in ([], [{"id": 2, "confirm": True}] * 2):
+        with pytest.raises(ValueError):
+            sheets.check_blueprint(["a", "b"])(sheets._confirmed_details({**CHECKLIST, "details": rows}, prior))
 
 
 @pytest.mark.parametrize("extra", [[], ["underside", "reverse"], ["back", "left", "bottom"]])

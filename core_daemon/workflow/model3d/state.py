@@ -190,7 +190,9 @@ class Part(TypedDict, total=False):
     constructionPath: str           # exact procedural operations and palette for this GLB
     constructionSha256: str
     finishIds: list[str]             # keys written on at least one generated face
+    materialVersions: dict[str, str]  # temporary surface mark -> exact version whose pixels were applied
     geometrySourceSha256: str        # GLB supplying unmodified attributes and indices for this finish edit
+    finishOnlyAttempts: int          # subset of attempts that demonstrably copied the verified mesh and UVs
     materials: dict[str, Any] | None
     checks: dict[str, Any]
     review: dict[str, Any]           # {"accept", "score", "issues"}
@@ -224,7 +226,7 @@ class Model3DState(TypedDict, total=False):
     projectPath: str | None
 
     # planning
-    budget: dict[str, Any]           # {"maxTriangles", "category", "platform", "reason", "includeColliders"}
+    budget: dict[str, Any]           # category and includeColliders, then measured triangles and per-prototype sampling
     targetLength: float              # metres, longest side of the whole model
     camera: dict[str, Any]           # estimated camera of the concept image
     measurement: dict[str, Any] | None  # explicit foreground window on the original camera frame
@@ -254,9 +256,11 @@ class Model3DState(TypedDict, total=False):
     planWorkers: Literal["reviewAll", True]  # True in older contracts scheduled only prerequisite reviews early
     draftWorkers: bool               # Separate ready projection builds from members still needing a design answer.
     independentWorkers: bool         # This contract identifies joint sessions explicitly.
+    checkEarlyRepairs: bool          # Earlier checkpoints have no child keys for follow-up inspections.
     reviewRevisions: bool            # This revision starts with a dependency plan, never change a pending wait.
     pairReviews: bool                # New contracts can ask about features and registered views in one independent turn.
     earlyViews: list[str]               # exact reports already obtained for this first batch
+    stagedViews: dict[str, dict[str, Any]]  # private follow-up evidence for the next publication only
     viewRetries: dict[str, int]      # correction attempts for this batch
     viewRequests: dict[str, str]     # explicit edits that supersede the pre-edit view
     assemblyFindings: dict[str, list[str]]  # observations on the prior assembly, scoped to the current repairs

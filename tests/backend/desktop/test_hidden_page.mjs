@@ -1,4 +1,5 @@
 // A model website must keep animating and stay readable while its window is hidden. Run with Node; it starts Electron.
+import "../../test-temp.mjs";
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';

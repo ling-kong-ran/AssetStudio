@@ -180,6 +180,25 @@ def build(tree, graph, images, prior):
     return sockets, out, shader, sorted(retained)
 
 
+def tile_settings(mat, shader, tile):
+    """Carry native non-texture values into the packed working file and retain the editable source."""
+    mat["material_center_tile"] = json.dumps(tile, ensure_ascii=False, sort_keys=True)
+    factors = tile["factors"]
+    extensions = factors.get("extensions", {})
+    shader.inputs["Alpha"].default_value = tile["opacity"]
+    if "emissiveFactor" in factors:
+        shader.inputs["Emission Color"].default_value = [*factors["emissiveFactor"], 1]
+        strength = extensions.get("KHR_materials_emissive_strength")
+        shader.inputs["Emission Strength"].default_value = strength["emissiveStrength"] if strength else 1
+    if coat := extensions.get("KHR_materials_clearcoat"):
+        shader.inputs["Coat Weight"].default_value = coat["clearcoatFactor"]
+        shader.inputs["Coat Roughness"].default_value = coat["clearcoatRoughnessFactor"]
+    if transmission := extensions.get("KHR_materials_transmission"):
+        shader.inputs["Transmission Weight"].default_value = transmission["transmissionFactor"]
+        shader.inputs["IOR"].default_value = extensions["KHR_materials_ior"]["ior"]
+    mat.use_backface_culling = not factors.get("doubleSided", False)
+
+
 def subject(job):
     if "mesh" in job:
         data = np.load(job["mesh"], allow_pickle=False)
@@ -261,6 +280,10 @@ def main(job):
     graph = job["graph"]
     tree = mat.node_tree
     sockets, out, shader, retained = build(tree, graph, job["images"], prior)
+    if "tile" in job:
+        tile_settings(mat, shader, job["tile"])
+    elif "material_center_tile" in mat:
+        del mat["material_center_tile"]
     mat["material_center_source"] = json.dumps(graph, ensure_ascii=False, sort_keys=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -275,8 +298,16 @@ def main(job):
         if not image.users and image.source == "FILE":
             bpy.data.images.remove(image)
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / "source.blend"), compress=True)
-    print("ASTUDIO_RESULT " + json.dumps({"retained": retained, "baked": job["bake"]}), flush=True)
+    return {"retained": retained, "baked": job["bake"]}
 
 
 if __name__ == "__main__":
-    main(json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8")))
+    request = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
+    if "tiles" in request:
+        for tile in request["tiles"]:
+            main(tile)
+        report = {"tiles": len(request["tiles"])}
+    else:
+        report = main(request)
+    if report is not None:
+        print("ASTUDIO_RESULT " + json.dumps(report), flush=True)

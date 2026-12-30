@@ -37,11 +37,11 @@ def test_repair_only_malformed_flags_and_preserve_negative_evidence():
     checks = {k: [{"id": "d1", "kind": "shape", "text": "trim"}] for k in ("first", "second")}
     raw = {
         "parts": {
-            "first": {"seen": 1, "features": "Y", "score": 9.2},
-            "second": {"seen": 1, "features": "YY", "score": 9.4},
+            "first": {"visualPass": True, "seen": 1, "features": "Y", "score": 9.2},
+            "second": {"visualPass": True, "seen": 1, "features": "YY", "score": 9.4},
         },
         "grades": dict.fromkeys(review.AXES, 9.2),
-        "score": 9.2,
+        "visualPass": True, "missing": [], "score": 9.2,
         "issues": [],
     }
 
@@ -69,7 +69,7 @@ def test_repair_only_malformed_flags_and_preserve_negative_evidence():
 def test_review_requests_missing_global_judgment_without_rewriting_observations():
     issue = {"componentId": "arm", "what": "trim missing", "from": "shape"}
     raw = {
-        "parts": {"arm": {"seen": 1, "features": "N", "score": 6.5}},
+        "visualPass": False, "parts": {"arm": {"visualPass": False, "seen": 1, "features": "N", "score": 6.5}},
         "grades": dict.fromkeys(review.AXES, 7.5),
         "issues": [issue],
     }

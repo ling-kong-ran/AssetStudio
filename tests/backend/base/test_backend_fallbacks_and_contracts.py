@@ -21,6 +21,7 @@ from core_daemon import (
 )
 from core_daemon.ai import channels, commands
 from core_daemon.deliver import told
+from core_daemon.i18n import tr
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import api as workflow_api, gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
@@ -307,6 +308,8 @@ def test_a_combined_trial_stops_without_a_module(step, tmp_path: Path, monkeypat
 
 
 def test_a_picture_in_the_concepts_light_that_cannot_be_read_stops_the_step(step, tmp_path: Path, monkeypatch):
+    doubts = []
+    step.doubt = doubts.append
     concept = tmp_path / "concept.png"
     Image.new("RGB", (64, 64), (255, 255, 255)).save(concept)
     (tmp_path / "m.glb").write_bytes(b"glTF")
@@ -321,7 +324,7 @@ def test_a_picture_in_the_concepts_light_that_cannot_be_read_stops_the_step(step
             "modulePlan": {"palette": {}}, "assembly": {"glbPath": str(tmp_path / "m.glb"), "procedural": False}, "conceptPath": str(concept),
             "camera": {"azimuthDeg": 30.0, "elevationDeg": 20.0, "target": [0, 0, 0]}})
     assert err.value.code == "WORKFLOW_RENDER_FAILED"
-    assert any("standard studio lighting" in line for line in step.logs)
+    assert {"what": tr("参考图光照估计失败，本次使用标准影棚灯光。{reason}", reason="no light hint")} in doubts
 
 
 def test_a_motion_check_without_its_video_says_so_in_the_result_and_the_review(step, tmp_path: Path, monkeypatch):

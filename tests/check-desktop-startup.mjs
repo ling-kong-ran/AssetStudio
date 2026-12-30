@@ -1,6 +1,7 @@
 // node --test tests/check-desktop-startup.mjs
 // A failed start must end with a message, not with a process that has no window. main.cjs runs against a stand-in for
 // Electron that records what the user would see.
+import "./test-temp.mjs";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -11,6 +12,14 @@ import test from "node:test";
 
 const require = createRequire(import.meta.url);
 const mainFile = require.resolve("../desktop/main.cjs");
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-startup-"));
+test.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+
+test("desktop fixtures and child processes use the checkout volume", () => {
+  const base = path.dirname(scratch);
+  for (const key of ["TMPDIR", "TMP", "TEMP"]) assert.equal(process.env[key], base);
+  assert.equal(path.parse(base).root, path.parse(mainFile).root);
+});
 
 /** Accepts any call and property, for the parts of Electron a start-up only passes through. */
 const anything = () => new Proxy(function () {}, {
@@ -20,7 +29,7 @@ const anything = () => new Proxy(function () {}, {
 });
 
 async function startWith({ files = {}, env = {} }) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "as-start-"));
+  const userData = fs.mkdtempSync(path.join(scratch, "as-start-"));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(userData, name), text);
   const seen = { errors: [], quits: 0, windows: [] };
   let ended;
@@ -58,7 +67,7 @@ async function startWith({ files = {}, env = {} }) {
 
 test("a start-up that fails says why and quits", async () => {
   // A folder where the library should be created cannot be made: its parent is a file.
-  const blocked = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "as-blocked-")), "file");
+  const blocked = path.join(fs.mkdtempSync(path.join(scratch, "as-blocked-")), "file");
   fs.writeFileSync(blocked, "x");
   const run = await startWith({ env: { ASSET_STUDIO_FORCE_LAUNCHER: "1", ASSET_STUDIO_DATA_DIR: path.join(blocked, "library") } });
   assert.equal(run.quits, 1);
@@ -81,7 +90,7 @@ test("damaged language and library files: the first is reported, the second lead
 
 test("a language file that cannot be read is reported and repaired by the next choice; one that cannot be written throws", () => {
   const i18n = require("../desktop/i18n.cjs");
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "as-locale-"));
+  const userDataDir = fs.mkdtempSync(path.join(scratch, "as-locale-"));
   const file = path.join(userDataDir, "locale.json");
   const damaged = [];
   const start = (systemLanguages) => i18n.init({ userDataDir, systemLanguages, onDamaged: (at) => damaged.push(at) });
@@ -127,7 +136,7 @@ test("account secrets that cannot be read stop the start, and ones that cannot b
 });
 
 test("a service that does not start is told by its last words without colours, and by where the whole log lies", async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "as-core-")), data = path.join(folder, "library"), logs = path.join(folder, "logs");
+  const folder = fs.mkdtempSync(path.join(scratch, "as-core-")), data = path.join(folder, "library"), logs = path.join(folder, "logs");
   const { createGateway, CORE_EXE } = require("../desktop/service.cjs");
   require("../desktop/i18n.cjs").init({ userDataDir: folder, systemLanguages: ["en-US"] });
   // Node itself in the place of the service; its first argument is `serve`.
@@ -152,7 +161,7 @@ test("a service that does not start is told by its last words without colours, a
 
 test("dev reloads coalesce pending starts without replaying a write or switching libraries", async () => {
   const http = await import("node:http");
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), "as-reload-"));
+  const data = fs.mkdtempSync(path.join(scratch, "as-reload-"));
   fs.writeFileSync(path.join(data, "token"), "t");
   require("../desktop/i18n.cjs").init({ userDataDir: data, systemLanguages: ["en-US"] });
   const { createGateway } = require("../desktop/service.cjs");
@@ -199,7 +208,7 @@ test("dev reloads coalesce pending starts without replaying a write or switching
 
 test("a daemon that goes away under a request is told in words, and the next request finds the one that took its place", async () => {
   const http = await import("node:http");
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), "as-gateway-"));
+  const data = fs.mkdtempSync(path.join(scratch, "as-gateway-"));
   fs.writeFileSync(path.join(data, "token"), "t");
   require("../desktop/i18n.cjs").init({ userDataDir: data, systemLanguages: ["en-US"] });
   // Another process runs the daemon of this library, as with two windows of the source version.

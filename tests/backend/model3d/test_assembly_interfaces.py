@@ -13,6 +13,26 @@ from core_daemon.store import Problem
 from component_fixtures import make_box_glb, make_manifest
 
 
+def test_declared_seat_is_measured_against_the_bound_copy_even_when_another_touches(tmp_path):
+    box = make_box_glb(tmp_path / "block.glb", size=(1., 1., 1.))
+    output = tmp_path / "assembly.glb"
+    near = {"id": "near", "centerYUp": [0., .5, 0.], "sizeYUp": [1., 1., 1.]}
+    far = {**near, "id": "far", "centerYUp": [1., .5, 0.]}
+    block = {**near, "id": "detail", "centerYUp": [0., 1.5, 0.], "sizeYUp": [.6, 1., .6]}
+    mate = {"target": "far", "kind": "point", "surface": "touch",
+            "local": [0., -.5, 0.], "remote": [0., .5, 0.], "offsetM": [0., 0., 0.]}
+    rows = [{"id": "stand", "placements": [near, far]},
+            {"id": "item", "placements": [block], "interfaces": [{"source": "declared", "neighbourId": "stand"}],
+             "fitting": {"detail": {"free": ["x"], "mates": [mate]}}}]
+    component_assembly.assemble_components([{**p, "path": str(box)} for p in (near, far, block)], output)
+    owners = {"near": "stand", "far": "stand", "detail": "item"}
+    for target in ("far", "near"):
+        mate["target"] = target
+        report = assembly_interfaces.check_assembly_interfaces(output, {"components": rows}, owners)
+        assert report["interfaceChecks"][0]["nodes"] == ["detail", target]
+        assert report["interfaceChecks"][0]["ok"] == report["ok"] == (target == "near")
+
+
 def test_derived_neighbours_keep_planned_space_but_still_check_actual_seams(tmp_path):
     box = make_box_glb(tmp_path / "box.glb", size=(1., 1., 1.))
     base = {"id": "base", "centerYUp": [0., 0., 0.], "sizeYUp": [1., 1., 1.]}

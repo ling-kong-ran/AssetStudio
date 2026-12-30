@@ -153,7 +153,7 @@ def _read_layers(source, profile):
     return colors, optical
 
 
-def _source_corners(shells, palette, placements, layers):
+def _source_corners(shells, palette, placements, layers, *, finish_order=None):
     # export_glb orders material groups by first shell, then key. Matching
     # materials may share a draw call. Reverse that order on original quads.
     used = {}
@@ -164,9 +164,11 @@ def _source_corners(shells, palette, placements, layers):
             used.setdefault(kind, []).append(np.flatnonzero(names == kind) + offset)
         offset += len(names)
     groups = {}
-    for kind, indices in used.items():
+    if finish_order is not None and (len(finish_order) != len(used) or set(finish_order) != set(used)):
+        raise ValueError("inconsistent source slot order")
+    for kind in used if finish_order is None else finish_order:
         key = material_source.material_key(palette[kind])
-        groups.setdefault(key, []).extend(indices)
+        groups.setdefault(key, []).extend(used[kind])
     tint = np.ones((len(placements), offset, 4, 3), np.float32)
     for i, p in enumerate(placements):
         local = layers[p["id"]]
@@ -196,7 +198,8 @@ def _arrays(recipe, path, placements=None, layers=None, *, reuse=False):
     centre = (low + high) * 0.5
     extra = {}
     if layers is not None:
-        extra["tint"] = _source_corners(shells, palette, placements, layers)
+        extra["tint"] = _source_corners(shells, palette, placements, layers,
+                                        finish_order=recipe.get("sourceFinishOrder"))
     if reuse:
         # Send only what Blender needs for origin checks and per-instance contact fields.
         np.savez(path, **extra, points=points - centre, face_count=sum(len(s.faces) for s in shells))

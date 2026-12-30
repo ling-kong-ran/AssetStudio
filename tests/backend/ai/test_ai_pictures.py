@@ -581,3 +581,106 @@ def test_a_server_that_never_ends_its_answer_has_a_limit(store, place):
     with pytest.raises(TimeoutError):
         image_channels._with_server(None, place.at("painter", "/mcp"), "", talks, 1.0)
     assert time.monotonic() - began < WAIT_S / 2
+
+
+@pytest.mark.parametrize("selected", ["codex", "claude", "gemini"])
+def test_shared_flow_session_precedes_any_selected_agent_and_falls_back_only_before_submission(
+        store, runs, monkeypatch, tmp_path, agent_draws, selected):
+    from core_daemon.ai.flow import browser, config
+    from core_daemon.ai import programs as installed
+    from core_daemon.workflow.records import Records
+
+    source = tmp_path / "image.png"
+    source.write_bytes(png(1024))
+    headless = flow_draws(monkeypatch, store, source)
+    Records(store).put_setting(config.KEY, config.Preferences().model_dump())
+    # Another library on this computer has used the dedicated browser.
+    browser.profile_root().mkdir()
+    assert config.preferences(store).images and not config.preferences(store).videos
+    seen = []
+    monkeypatch.setattr(installed, "resolve_cli", lambda store, name: (name, "test"))
+    refs = [tmp_path / f"input{n}.png" for n in range(flow.REFERENCES + 1)]
+    for n, ref in enumerate(refs):
+        ref.write_bytes(png(48, n))
+
+    def own(ctx, by, prompt, references):
+        seen.append((by.id, by.model, prompt, list(references)))
+        return png(48)
+
+    monkeypatch.setattr(pictures.agent_pictures, "picture", own)
+
+    def job():
+        ctx = gates.context()
+        first = pictures.draw(ctx, "one", task="one")
+        headless.signs_in = "login_required"
+        second = pictures.draw(ctx, "two", task="two", references=refs)
+        headless.signs_in = None
+        assert pictures.draw(ctx, "two", task="two", references=refs) == second
+        return first, second, pictures.draw(ctx, "three", task="three")
+
+    first, second, third = engines.in_a_step(runs, job, cli=selected, cliModel="chosen")
+    assert first.by.id == third.by.id == "google_flow" and headless.submitted == 2
+    assert second.by.id == selected and second.details["fallbackCode"] == "FLOW_LOGIN_REQUIRED"
+    assert second.details["fallbackFrom"] == "google_flow" and "Google Flow" in second.warning
+    assert seen == [(selected, "chosen", "two", refs)]
+
+
+@pytest.mark.parametrize("state", ["profile_busy", "site_unreachable", "browser_unavailable", "model_unavailable"])
+def test_flow_unavailable_uses_selected_agent_without_waiting_for_retries(store, monkeypatch, tmp_path, agent_draws, state):
+    from core_daemon.ai import programs as installed
+    monkeypatch.setattr(installed, "resolve_cli", lambda store, name: (name, "test"))
+    flow_ = flow_draws(monkeypatch, store, tmp_path / "unused.png")
+    flow_.refuses = state
+    monkeypatch.setattr(pictures.agent_pictures, "picture", lambda *a: png(72))
+    logs = []
+    ctx = Outside(store, program="codex", say=logs.append)
+    made = pictures.draw(ctx, "image", task="image")
+    assert made.by.id == "codex" and not flow_.submitted
+    assert made.warning and state in made.warning and any(made.warning == x["text"] for x in logs)
+
+
+@pytest.mark.parametrize("stage,reason", [
+    ("refuses", "over_budget"), ("refuses", "quote_unknown"), ("refuses", "platform_restricted"),
+    ("loses", "site_unreachable"), ("loses", "login_required"), ("loses", "outcome_unknown"),
+])
+def test_flow_policy_and_pending_receipts_never_trigger_an_agent_image(store, monkeypatch, tmp_path, stage, reason):
+    flow_ = flow_draws(monkeypatch, store, tmp_path / "unused.png")
+    setattr(flow_, stage, reason)
+    monkeypatch.setattr(pictures.agent_pictures, "picture", lambda *a: pytest.fail("second submission"))
+    monkeypatch.setattr(pictures.net, "SHORT_PAUSES", ())
+    with pytest.raises(Problem) as failed:
+        pictures.draw(Outside(store, program="codex"), "image", task="image")
+    assert failed.value.code == "FLOW_" + reason.upper() and flow_.submitted == int(stage == "loses")
+
+
+def test_saved_auto_without_a_profile_asks_the_agent_not_another_paid_channel(store, painter, monkeypatch, agent_draws):
+    from core_daemon.ai import programs as installed
+    from core_daemon.ai.flow import config
+    from core_daemon.workflow.records import Records
+
+    monkeypatch.setattr(installed, "resolve_cli", lambda store, name: (name, "test"))
+    monkeypatch.setattr(pictures.agent_pictures, "picture", lambda *a: png(72))
+    ctx = Outside(store, program="claude")
+    Records(store).put_setting(config.KEY, config.Preferences().model_dump())
+    assert pictures.draw(ctx, "brief", task="one").by.id == "claude"
+    assert not painter.calls
+    Records(store).put_setting(config.KEY, config.Preferences(imageSource="painter").model_dump())
+    assert pictures.draw(ctx, "brief", task="two").by.id == "painter"
+
+
+def test_resuming_a_submitted_image_during_logout_does_not_open_an_agent(store, tmp_path, monkeypatch, agent_draws):
+    from core_daemon.ai import programs as installed
+
+    monkeypatch.setattr(installed, "resolve_cli", lambda store, name: (name, "test"))
+    headless = flow_draws(monkeypatch, store, tmp_path / "unused.png")
+    monkeypatch.setattr(pictures.agent_pictures, "picture", lambda *a: pytest.fail("already submitted"))
+    ctx = Outside(store, program="codex")
+    headless.loses = "outcome_unknown"
+    with pytest.raises(Problem) as interrupted:
+        pictures.draw(ctx, "brief", task="same")
+    assert interrupted.value.code == "FLOW_OUTCOME_UNKNOWN"
+    headless.signs_in = "login_required"
+    with pytest.raises(Problem) as disconnected:
+        pictures.draw(ctx, "brief", task="same")
+    assert disconnected.value.code == "FLOW_LOGIN_REQUIRED"
+    assert headless.submitted == 1

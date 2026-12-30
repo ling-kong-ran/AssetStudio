@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Bone, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
-  Loader2, PackageCheck, Sparkles, Stethoscope, XCircle,
+  Calculator, Loader2, PackageCheck, Stethoscope, XCircle,
 } from "lucide-react";
 import { formatDate, formatNumber, formatRelativeTime, tc, tcName, useT } from "../i18n";
 import type { ModelInfo } from "../ModelViewer";
-import { budgetCategories, gameBudgets, inspectGlb, type BudgetCategory } from "../ModelDelivery";
+import { budgetCategories, gameBudgets, inspectGlb, type BudgetCategory, type GameSpec } from "../ModelDelivery";
 import { apiJson, saveMaster, saveModelLevel, type ModelLevels, type ModelMasters, type AssetRevision, type PublishTarget } from "../coreApi";
 import { messageOf, type ProductionAsset } from "../useProduction";
 import { Modal } from "../workflow/ui";
@@ -51,18 +51,17 @@ function ago(seconds: number) {
 }
 
 export interface DeliveryState {
-  onDerive?: (triangles: number) => Promise<void>;
+  onDerive?: () => Promise<void>;
   fileName?: string;
   onError?: (error: unknown) => void;
   category: BudgetCategory;
   setCategory: (c: BudgetCategory) => void;
   platform: "pc" | "mobile";
   setPlatform: (p: "pc" | "mobile") => void;
-  /** Optional Agent-evaluated or user-edited triangle cap overriding the category table default. */
-  customMaxTriangles?: number | null;
+  measuredTriangles?: number | null;
+  deliveredSpec?: GameSpec | null;
   lodLevels?: number[];
   includeColliders?: boolean;
-  onChangeMaxTriangles?: (next: number | null) => void;
   onEstimateBudget?: () => void;
   estimatingBudget?: boolean;
   engines: PublishTarget[];
@@ -90,7 +89,7 @@ export interface VersionsState {
 
 /**
  * The docked inspector of the model workshop (SPEC §3, §7): parts with visibility, try-on for rigged models,
- * delivery (budget, LOD and collider limits, engines), delivery checks, versions; 导出 and 交付 in the footer.
+ * delivery (budget, LOD and collider limits, engines), delivery checks, versions; 下载 and 导出 in the footer.
  * With `strip` it shrinks to a 44 px column of section icons (collapse priority 3).
  */
 export default function ModelInspector({
@@ -144,8 +143,6 @@ export default function ModelInspector({
   const selectedSet = new Set(selectedParts);
   const [sources, setSources] = useState<Sources | null>(null);
   const [choosing, choose] = useState<Sources | null>(null);
-  const budgetField = useRef<HTMLInputElement>(null);
-  const [budgetFor, focusBudget] = useState("");
   const [operation, setOperation] = useState<SourceAction | null>(null);
   const id = hasModel ? versions.selected : "";
   const { revisions } = versions;
@@ -154,14 +151,6 @@ export default function ModelInspector({
   const lods = current?.lods;
   const hasChoices = !!(files || lods || current?.error);
   const loading = !!id && !versions.showingParent && !current;
-  useEffect(() => {
-    if (!budgetFor) return;
-    if (budgetFor === id && !versions.showingParent) {
-      budgetField.current?.focus();
-      budgetField.current?.scrollIntoView({ block: "center" });
-    }
-    focusBudget("");
-  }, [budgetFor, id, versions.showingParent]);
   useEffect(() => {
     choose(null);
     if (!id) return;
@@ -194,7 +183,7 @@ export default function ModelInspector({
         await saveModelLevel(id, lods.revision, action.level, delivery.fileName || id);
       } else if (action === "current") await onExport();
       else if (!id) throw new Error(t("交付版本已改变，请重新选择要导出的模型"));
-      else if (action === "derive") await delivery.onDerive?.(max);
+      else if (action === "derive") await delivery.onDerive?.();
       else await saveMaster(id, action, delivery.fileName || id);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) delivery.onError?.(error);
@@ -203,18 +192,14 @@ export default function ModelInspector({
     }
   }
   const budget = gameBudgets.categories[delivery.category];
-  const max = delivery.customMaxTriangles && delivery.customMaxTriangles > 0
-    ? delivery.customMaxTriangles
-    : budget[delivery.platform];
-  // An incomplete number is a normal part of typing. Do not replace it
-  // while the user is entering the next digit.
-  const [editingLimit, setEditingLimit] = useState<string | null>(null);
-  useEffect(() => {
-    setEditingLimit(null);
-  }, [id, versions.showingParent, delivery.category, delivery.platform]);
+  const max = delivery.measuredTriangles ?? null;
   const tris = glb?.triangles ?? 0;
-  const ratio = max > 0 ? tris / max : 0;
-  const budgetState = ratio > 1 ? "bad" : ratio >= 0.9 ? "warn" : "ok";
+  const ratio = max !== null ? tris / max : 0;
+  const recorded = delivery.deliveredSpec;
+  const deliveredLimit = recorded?.maxTriangles ?? null;
+  const sameDelivery = recorded?.platform === delivery.platform && recorded.category === delivery.category
+    && max !== null && max === deliveredLimit;
+  const countLabel = sameDelivery ? t("三角面预算") : t("预计三角面数");
   const lodLevels = delivery.lodLevels ?? (budget as { lodLevels?: number[] }).lodLevels ?? gameBudgets.lodRatios.default;
   const moving = tryout.moving;
   const unverified = moving.filter((j) => j.verified === false).length;
@@ -224,8 +209,8 @@ export default function ModelInspector({
   const checks: Check[] = [];
   if (glb) {
     checks.push({
-      key: "tris", label: t("三角面"), state: ratio > 1 ? "bad" : "ok",
-      value: <><span className="num">{formatNumber(tris)}</span> / <span className="num">{formatNumber(max)}</span></>,
+      key: "tris", label: t("三角面"), state: deliveredLimit === null ? "info" : tris > deliveredLimit ? "bad" : "ok",
+      value: <><span className="num">{formatNumber(tris)}</span>{deliveredLimit !== null && <> / <span className="num">{formatNumber(deliveredLimit)}</span></>}</>,
     });
     checks.push({ key: "normals", label: t("法线"), state: glb.missingNormals ? "warn" : "ok", value: glb.missingNormals ? t("部分缺失") : t("完整") });
     checks.push({ key: "uv", label: "UV0", state: glb.missingUv ? "warn" : "ok", value: glb.missingUv ? t("需要展开") : t("完整") });
@@ -248,7 +233,7 @@ export default function ModelInspector({
   const sectionIcons: Array<{ id: string; icon: ReactNode; label: string }> = [
     { id: "parts", icon: <Box className="i" />, label: t("部件") },
     ...(canRig ? [{ id: "autorig", icon: <Bone className="i" />, label: t("自动绑骨") }] : []),
-    { id: "delivery", icon: <PackageCheck className="i" />, label: t("交付") },
+    { id: "delivery", icon: <PackageCheck className="i" />, label: t("导出") },
     { id: "checks", icon: <CheckCircle2 className="i" />, label: t("交付检查") },
     { id: "versions", icon: <History className="i" />, label: t("版本") },
   ];
@@ -271,7 +256,7 @@ export default function ModelInspector({
       <button type="button" className="btn btn-secondary has-icon" disabled={!bytes || versions.showingParent || loading || !!operation}
         onClick={() => current && hasChoices ? choose(current) : void useSource("current")}
         title={hasChoices ? t("选择导出版本") : bytes && !loading ? t("下载 GLB · {size}", { size: fileSize(bytes.byteLength) }) : undefined}>
-        {loading || (operation && operation !== "derive") ? <Loader2 className="i spin" /> : <Download className="i" />}{t("导出")}
+        {loading || (operation && operation !== "derive") ? <Loader2 className="i spin" /> : <Download className="i" />}{t("下载")}
       </button>
       {choosing && choosing === current && bytes && (
         <Modal label={t("选择导出版本")} onClose={() => choose(null)}>
@@ -302,19 +287,18 @@ export default function ModelInspector({
             {current.error && <div role="alert">{current.error}</div>}
             {files && delivery.onDerive && <div className="ms-export-game">
               <strong>{t("从高模母版派生游戏资产")}</strong>
-              <small>{delivery.platform === "pc" ? "PC" : t("移动端")} · {t("三角面预算")} {formatNumber(max)}</small>
-              <button className="btn btn-secondary" type="button" onClick={() => {
-                choose(null);
-                sections.set("delivery", false);
-                focusBudget(id);
-              }}>{t("调整面数预算")}</button>
+              <small>{t("交付时自动计算面数")}</small>
+              <button className="btn btn-secondary" type="button" disabled={!!operation || delivery.decimating}
+                onClick={() => void useSource("derive")}>
+                {delivery.platform === "pc" ? t("从母版生成 PC 版") : t("从母版生成移动版")}
+              </button>
             </div>}
           </div>
         </Modal>
       )}
       <button type="button" className="btn btn-primary has-icon" disabled={deliverBlocked} onClick={onDeliver}
-        title={delivery.engines.length ? t("导入 {engine}", { engine: delivery.engines.map((e) => ENGINE_LABELS[e]).join(" · ") }) : t("先在交付里选择引擎")}>
-        <PackageCheck className="i" />{delivery.publishing ? t("交付中…") : t("交付")}
+        title={delivery.engines.length ? t("导入 {engine}", { engine: delivery.engines.map((e) => ENGINE_LABELS[e]).join(" · ") }) : t("选择导出引擎")}>
+        <PackageCheck className="i" />{delivery.publishing ? t("正在导出…") : t("导出")}
       </button>
     </div>
   );
@@ -404,7 +388,7 @@ export default function ModelInspector({
 
             <Section
               id="delivery"
-              title={t("交付")}
+              title={t("导出")}
               collapsed={sections.collapsed("delivery")}
               onToggle={() => sections.toggle("delivery")}
               summary={`${tc(budget.label)} · ${delivery.engines.map((e) => ENGINE_LABELS[e]).join(" · ")}`}
@@ -434,77 +418,46 @@ export default function ModelInspector({
                   ))}
                 </div>
               </Prop>
-              <Prop label={t("三角面预算")} top>
+              <Prop label={countLabel} top>
                 <div className="budget">
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
-                    <label className="input fill" title={t("可直接输入自定义三角面预算，或点击右侧由 Agent 评估")}>
-                      <input
-                        ref={budgetField}
-                        type="number"
-                        className="mono"
-                        min={1}
-                        step={1}
-                        aria-label={t("三角面预算")}
-                        disabled={versions.showingParent}
-                        value={editingLimit ?? max}
-                        onChange={(e) => {
-                          setEditingLimit(e.target.value);
-                          const n = e.target.valueAsNumber;
-                          if (Number.isInteger(n) && n >= 1) {
-                            delivery.onChangeMaxTriangles?.(n);
-                          }
-                        }}
-                        onBlur={(e) => {
-                          const n = e.target.valueAsNumber;
-                          if (editingLimit !== null && Number.isFinite(n) && n > 0 && n !== max) {
-                            delivery.onChangeMaxTriangles?.(Math.max(1, Math.round(n)));
-                          }
-                          setEditingLimit(null);
-                        }}
-                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                        style={{ textAlign: "right", width: "100%", minWidth: 0, background: "transparent", border: 0, outline: "none" }}
-                      />
-                    </label>
+                    <output aria-label={countLabel} className="num" style={{ flex: 1 }}>
+                      {max === null ? t("交付时自动计算面数") : formatNumber(max)}
+                    </output>
                     {delivery.onEstimateBudget && (
                       <button
                         type="button"
                         className="ibtn secondary"
                         disabled={delivery.estimatingBudget}
-                        title={t("让 Agent 根据当前模型与平台动态评估面数预算")}
-                        aria-label={t("Agent 评估面数预算")}
+                        title={t("按模型和平台计算面数")}
+                        aria-label={t("按模型和平台计算面数")}
                         onClick={delivery.onEstimateBudget}
                       >
-                        {delivery.estimatingBudget ? <Loader2 className="i sm spin" /> : <Sparkles className="i sm" />}
+                        {delivery.estimatingBudget ? <Loader2 className="i sm spin" /> : <Calculator className="i sm" />}
                       </button>
                     )}
                   </div>
-                  <div className={"meter" + (budgetState === "ok" ? "" : " " + budgetState)} role="meter"
+                  {glb && sameDelivery && <div className={ratio > 1 ? "meter bad" : "meter"} role="meter"
                     aria-label={t("静态三角面预算使用量")} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.min(tris, max)}>
                     <i style={{ width: `${Math.min(100, ratio * 100)}%` }} />
-                  </div>
+                  </div>}
                   <div className="cap">
-                    {glb ? (
-                      <span>
-                        {ratio > 1
-                          ? <>{t("当前")} <span className="num">{formatNumber(tris)}</span> · {t("超出")} <span className="num">{formatNumber(tris - max)}</span></>
-                          : <>{t("当前")} <span className="num">{formatNumber(tris)}</span> · {t("余")} <span className="num">{formatNumber(max - tris)}</span></>}
-                      </span>
-                    ) : <span>{t("无法读取网格统计，请在引擎中确认。")}</span>}
-                    {glb && (
-                      <span className={"tag " + budgetState}>
-                        {budgetState === "ok" ? <Check className="i" /> : budgetState === "warn" ? <AlertTriangle className="i" /> : <XCircle className="i" />}
-                        {budgetState === "ok" ? t("符合预算") : budgetState === "warn" ? t("接近上限") : t("超出预算")}
+                    {glb ? <span>{t("当前")} <span className="num">{formatNumber(tris)}</span></span>
+                      : <span>{t("无法读取网格统计，请在引擎中确认。")}</span>}
+                    {glb && sameDelivery && (
+                      <span className={ratio > 1 ? "tag bad" : "tag ok"}>
+                        {ratio > 1 ? <><XCircle className="i" />{t("超出预算")}</> : <><Check className="i" />{t("符合预算")}</>}
                       </span>
                     )}
                     {files && delivery.onDerive && (
                       <button type="button" className="chip outline" disabled={!!operation || delivery.decimating}
-                        title={t("保留工程和交换母版，按当前平台和面数重新生成游戏资产")}
+                        title={t("交付时自动计算面数")}
                         onClick={() => void useSource("derive")}>
                         {operation === "derive" && <Loader2 className="i sm spin" />}
                         {delivery.platform === "pc" ? t("从母版生成 PC 版") : t("从母版生成移动版")}
                       </button>
                     )}
-                    {!loading && !files && glb && ratio > 1 && delivery.onDecimateToBudget && (
+                    {!loading && !files && glb && !sameDelivery && max !== null && ratio > 1 && delivery.onDecimateToBudget && (
                       <button
                         type="button"
                         className="chip outline"
@@ -531,7 +484,7 @@ export default function ModelInspector({
                     </span>}
               </Prop>
               <Prop label={t("引擎")} top>
-                <div className="pills" role="group" aria-label={t("交付引擎")}>
+                <div className="pills" role="group" aria-label={t("选择导出引擎")}>
                   {engineList.map((e) => {
                     const on = delivery.engines.includes(e);
                     return (
@@ -552,7 +505,7 @@ export default function ModelInspector({
                   <div className="engine-dirs">
                     {delivery.engines.map((e) => (
                       <EngineFolder key={e} engine={e} folder={delivery.engineFolders[e]} none={t("应用的导出文件夹")}
-                        noneTitle={t("没有选择工程目录，交付到应用的导出文件夹")} clear={t("改为交付到应用的导出文件夹")}
+                        noneTitle={t("应用的导出文件夹")} clear={t("不再使用这个工程目录")}
                         onPick={() => delivery.pickProject(e)} onClear={() => delivery.clearProject(e)} />
                     ))}
                   </div>
@@ -580,7 +533,8 @@ export default function ModelInspector({
             >
               {checks.map((c) => (
                 <div key={c.key} className="chk">
-                  {c.state === "ok" ? <CheckCircle2 className="i ok" /> : c.state === "bad" ? <CircleAlert className="i bad" /> : <AlertTriangle className="i wn" />}
+                  {c.state === "ok" ? <CheckCircle2 className="i ok" /> : c.state === "bad" ? <CircleAlert className="i bad" /> :
+                    c.state === "info" ? <Info className="i" /> : <AlertTriangle className="i wn" />}
                   <span className="k">{c.label}</span>
                   <span className="v">{c.value}</span>
                 </div>
@@ -629,7 +583,7 @@ export default function ModelInspector({
               {versions.revisions.map((rev, i) => {
                 const opObj = typeof rev.operation === "object" && rev.operation ? rev.operation : null;
                 const desc = opObj ? String(opObj.kind || opObj.type || "import") : String(rev.operation);
-                const current = rev.asset === versions.selected;
+                const current = rev.asset === versions.selected && versions.revisions.find((row) => row.asset === rev.asset)?.id === rev.id;
                 return (
                   <button key={rev.id} type="button" className={"ver" + (current ? " cur" : "")} aria-current={current || undefined}
                     title={`${tcName(rev.name)} · ${desc} · ${formatDate(rev.created * 1000, { dateStyle: "medium", timeStyle: "medium" })}`}

@@ -36,6 +36,15 @@ REFERENCES = 8  # the most pictures that can go along with one request
 PASSES = {"profile_busy", "site_unreachable"}  # goes away by itself, and nothing was submitted yet
 
 
+# Only an unavailable browser, sign-in or service can move an unsubmitted image to
+# the current agent. A quote, policy, prompt, permission or result problem must surface.
+_UNAVAILABLE = {
+    "browser_missing", "driver_missing", "browser_unavailable", "browser_closed",
+    "login_required", "account_unverified", "login_window", "profile_busy", "site_unreachable",
+    "layout_unknown", "project_not_ready", "project_closed", "model_unavailable",
+}
+
+
 def _hash(obj) -> str:
     return sha256(
         json.dumps(obj, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
@@ -109,6 +118,7 @@ class Receipt:
         self.data: dict = {}
         self.looking = False  # for the result of a request that an earlier try sent
         self.signed_in = False
+        self.submitted = False
         self.output = self.home / ("source.mp4" if req.kind == "video" else "source.image")
 
     def read(self):
@@ -116,9 +126,11 @@ class Receipt:
             self.data = (self.records.once_get(self.run, self.key) or {}).get("value") or {}
         else:
             self.data = self.records.get_setting(self.key, {})
+        self.submitted |= "intent" in self.data
         return self.data
 
     def set(self, **updates):
+        self.submitted |= "intent" in updates
         self.data = {**self.data, **updates, "updatedAt": time.time()}
         if self.run:
             self.records.once_done(self.run, self.key, self.data)
@@ -355,8 +367,9 @@ def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
     try:
         return receipt.execute()
     except FlowError as exc:
+        extra = {"agentEligible": True} if req.kind == "image" and not receipt.submitted and exc.code in _UNAVAILABLE else {}
         if exc.code == "browser_missing":
-            raise Problem(503, str(exc.__cause__), code="BROWSER_MISSING") from exc
+            raise Problem(503, str(exc.__cause__), code="BROWSER_MISSING", extra=extra) from exc
         if exc.code in ("login_required", "account_unverified", "profile_busy"):
             reason = tr("请在「设置 → AI 模型与密钥」连接 Google Flow")
         elif exc.code == "generation_failed":
@@ -365,7 +378,8 @@ def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
             reason = tr("无法确认 Google Flow 的生成结果。重试会先查找原结果，找不到时可能重新生成并消耗点数。")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        raise (Passing if exc.code in PASSES else Problem)(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
+        failure = Passing if exc.code in PASSES else Problem
+        raise failure(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper(), extra=extra) from exc
 
 
 def image(ctx: Any, prompt: str, *, size: str, task: str, references: Sequence[Path] = ()) -> MediaResult:

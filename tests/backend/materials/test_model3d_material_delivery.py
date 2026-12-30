@@ -329,8 +329,39 @@ def test_a_move_that_makes_parts_collide_is_not_applied(cube):
     state = {"order": ["base", "top"], "targetLength": 1.6, "components": stacked(1.3), "built": {"base": cube, "top": cube},
              "verdict": {"accept": False, "score": 7.0, "missing": [], "placementUpdates": {"top": stacked(0.7)["top"]},
                          "issues": [{"componentId": "top", "from": "placement", "what": "move down"}]}}
-    update = assemble.apply_highpoly(state, {"action": "revise", "formValues": {"applyPlacements": True}})
-    assert "components" not in update and update["history"][0]["reworkPrecheck"]["ok"] is False
+    # A refused move must not produce an update or implicitly approve the original.
+    with pytest.raises(Problem) as refused:
+        assemble.apply_highpoly(state, {"action": "revise", "formValues": {"applyPlacements": True}})
+    assert refused.value.status == 422 and refused.value.code == "WORKFLOW_BAD_SELECTION"
+    precheck = refused.value.extra["reworkPrecheck"]
+    assert precheck["ok"] is False and precheck["conflicts"][0]["kind"] == "penetration"
+    assert state["components"] == stacked(1.3) and not state["verdict"]["accept"]
+
+
+@pytest.mark.parametrize("height, embedded, ok", [(1.3, False, True), (.7, False, False), (.7, True, True),
+                                                  (1.8, False, False)])
+def test_contacts_are_measured_even_when_every_member_changes(cube, height, embedded, ok):
+    state = {"order": ["top", "base"], "targetLength": 1.6, "components": stacked(height, embedded),
+             "built": dict.fromkeys(("base", "top"), cube)}
+    report = assemble.dry_run_rework(state, changed_ids=state["order"])
+    assert report["ok"] is ok and not report["unchangedSiblings"]
+    if not ok:
+        assert {report["conflicts"][0][k] for k in ("member", "peer")} == {"base", "top"}
+
+
+def test_contact_regressions_are_compared_by_pair_and_exclude_unchanged_geometry(cube):
+    initial = {"kind": "penetration", "member": "a", "peer": "b", "penetrationPct": 12.0}
+    original = {**cube, "sha256": file_digest(Path(cube["glbPath"]))}
+    before = {"conflicts": [initial]}
+    previous = dict.fromkeys("abc", original)
+    changed = {key: {"sha256": key} for key in previous}
+    assert not assemble.regressed_contacts(before, {"conflicts": [{**initial, "member": "b", "peer": "a"}]},
+                                             changed, previous, changed)
+    assert assemble.regressed_contacts(before, {"conflicts": [{**initial, "peer": "c"}]},
+                                       changed, previous, changed) == {"a", "c"}
+    changed["b"] = original
+    assert assemble.regressed_contacts(before, {"conflicts": [{**initial, "penetrationPct": 13.0}]},
+                                       changed, previous, changed) == {"a"}
 
 
 # ---------------------------------------------------------------- repeating the delivery for one prototype
@@ -499,7 +530,9 @@ def test_a_character_is_planned_as_one_mesh_and_not_as_modules(tmp_path, monkeyp
     assert "module" in model_3d._inactive_graphs(state)
     body = {"id": "body", "label": "Body", "assembly": "main", "description": "Continuous body", "details": ["head"], "material": "cloth", "formType": "organic", "drawingMethod": "picture",
             "embedIn": [], "thin": False, "inferred": [], "placements": [placement("body_1", [0, 0.9, 0], [0.6, 1.8, 0.4])]}
-    install_cli(monkeypatch, [json.dumps({"title": "Body", "visibleKinds": 1, "targetLength": 1.8, "notes": "", "parts": [body]}), json.dumps({"missing": []})])
+    install_cli(monkeypatch, [json.dumps({"title": "Body", "visibleKinds": 1, "targetLength": 1.8,
+                                          "category": "character", "includeColliders": False,
+                                          "notes": "", "parts": [body]}), json.dumps({"missing": []})])
     with run_context(store) as ctx:
         for step in (plan.intake, plan.split):
             ctx.node_id = step.__name__

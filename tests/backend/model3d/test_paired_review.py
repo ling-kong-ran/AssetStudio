@@ -20,7 +20,7 @@ def paired(tmp_path, monkeypatch):
              "assetType": "rigid_assembly"}
     part = {"glbPath": str(model), "sha256": file_digest(model), "checks": {"ok": True}, "attempts": 1}
     reply = {"views": {key: {"status": "match", "note": f"opening observed in {key}"} for key in part_views.VIEWS},
-             "score": 9, "issues": [], "checklist": [{"id": k, "present": "yes", "note": "present"} for k in ("d1", "m1")]}
+             "visualPass": True, "score": 9, "issues": [], "checklist": [{"id": k, "present": "yes", "note": "present"} for k in ("d1", "m1")]}
     calls = []
 
     def ask(ctx, instruction, validate, *, files, **options):
@@ -31,6 +31,22 @@ def paired(tmp_path, monkeypatch):
     monkeypatch.setattr(surface.ai, "ask", ask)
     with run_context(FakeStore(tmp_path)):
         yield state, part, reply, calls
+
+
+def test_a_suggestion_in_a_matching_view_does_not_hide_a_real_difference(paired):
+    from core_daemon.workflow.model3d import assembly_review
+
+    state, best, reply, _ = paired
+    row = {"kind": "other", "priority": "minor", "optional": True, "what": "extra finish", "from": "mat"}
+    reply["views"]["top"]["suggestions"] = [row]
+    part = {**best, "viewReview": {**part_views.verdict(reply), "modelSha256": best["sha256"]}}
+    assert part["viewReview"]["passed"] and not part["viewReview"]["faults"]
+    assert assembly_review.breakdown({**state, "built": {"panel": part}})["suggestions"][0]["what"] == row["what"]
+    reply["views"]["front"] = {"status": "change", "fix": "mat", "note": "different surface"}
+    assert not part_views.verdict(reply)["passed"]
+    row["kind"] = "penetration"
+    with pytest.raises(ValueError, match="minor"):
+        part_views.verdict(reply)
 
 
 def test_builds_wait_for_their_own_sheet_and_explicit_dependencies(paired, monkeypatch, tmp_path):
@@ -200,7 +216,7 @@ def test_failed_technical_retry_does_not_pay_to_ask_about_the_same_rejected_mesh
     assert len(calls) == 2 and changed["review"]["accept"] and "pairedReview" in changed["best"]
 
 
-@pytest.mark.parametrize("problem", ["missing camera", "missing feature", "unsure", "low score", "view mismatch",
+@pytest.mark.parametrize("problem", ["missing camera", "missing feature", "unsure", "failed review", "view mismatch",
                                       "technical", "change", "previous", "legacy"])
 def test_pair_never_covers_unresolved_or_legacy_assignments(paired, problem):
     state, best, reply, calls = paired
@@ -211,8 +227,8 @@ def test_pair_never_covers_unresolved_or_legacy_assignments(paired, problem):
         reply["checklist"].pop()
     elif problem == "unsure":
         reply["checklist"][0]["present"] = "unsure"
-    elif problem == "low score":
-        reply["score"] = 3
+    elif problem == "failed review":
+        reply.update(visualPass=False, issues=[{"what": "reference surface absent", "from": "mat"}])
     elif problem == "view mismatch":
         reply["views"]["right"] = {"status": "change", "fix": "mat", "note": "gloss differs"}
     elif problem == "technical":

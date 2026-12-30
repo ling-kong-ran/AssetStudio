@@ -7,6 +7,29 @@ from pathlib import Path
 
 import pytest
 
+# Tests and helpers import one another by name, whatever folder they are in. No two files may have the same name.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "helpers"))
+from places import FOLDERS, ROOT  # noqa: E402
+
+
+def _test_storage() -> None:
+    """Select the checkout volume before workers, bytecode caches and subprocesses start.
+
+    The desktop shell limits library paths to 100 characters. Keep the base short on
+    Windows, also for nested checkouts. Pytest creates a numbered directory per run.
+    """
+    root = ROOT / ".cache" / "tmp"
+    if os.name == "nt" and len(str(root)) > 60:
+        root = Path(ROOT.anchor) / "AssetStudio-Tests" / "tmp"
+    root.mkdir(parents=True, exist_ok=True)
+    for key in ("TMPDIR", "TMP", "TEMP", "PYTEST_DEBUG_TEMPROOT"):
+        os.environ[key] = str(root)
+    # Python caches gettempdir() even if a plugin queried it before this conftest.
+    tempfile.tempdir = str(root)
+
+
+_test_storage()
+
 
 def _keep_compiled_tests() -> None:
     """Some shells (coding agents among them) set PYTHONDONTWRITEBYTECODE to keep the source tree clean. Without cached
@@ -22,10 +45,6 @@ def _keep_compiled_tests() -> None:
 
 
 _keep_compiled_tests()
-
-# Tests and helpers import one another by name, whatever folder they are in. No two files may have the same name.
-sys.path.insert(0, str(Path(__file__).resolve().parent / "helpers"))
-from places import FOLDERS, ROOT  # noqa: E402
 
 sys.path[:0] = [str(folder) for folder in FOLDERS if str(folder) not in sys.path]
 
@@ -63,27 +82,12 @@ def page_browser():
         pytest.skip(str(exc))
 
 
-def _short_windows_basetemp(config) -> None:
-    """Windows refuses paths over 260 characters, and the desktop shell refuses library folders deeper than 100
-    characters (desktop/library.cjs). Tests build libraries in their temp folders, so a deep system temp folder (a
-    sandbox, for example) is replaced by a short one when one can be created."""
-    if os.name != "nt" or config.option.basetemp or len(tempfile.gettempdir()) <= 60:
-        return
-    for root in (Path.home(), Path(os.environ.get("SystemDrive", "C:") + "\\")):
-        candidate = root / "ast-pytest"
-        try:
-            candidate.mkdir(exist_ok=True)
-            (candidate / ".probe").write_bytes(b"")
-            (candidate / ".probe").unlink()
-        except OSError:
-            continue
-        config.option.basetemp = str(candidate)
-        return
-
-
 def pytest_configure(config):
-    _short_windows_basetemp(config)
-    os.environ.setdefault("ASSET_STUDIO_DATA_DIR", tempfile.mkdtemp(prefix="assetstudio-oss-tests-"))
+    if "ASSET_STUDIO_DATA_DIR" not in os.environ:
+        library = tempfile.TemporaryDirectory(prefix="assetstudio-oss-tests-")
+        os.environ["ASSET_STUDIO_DATA_DIR"] = library.name
+        config.add_cleanup(library.cleanup)
+        config.add_cleanup(lambda: os.environ.pop("ASSET_STUDIO_DATA_DIR", None))
     config.addinivalue_line("markers", "blender: needs a local Blender executable; skipped when none is discoverable")
 
 
@@ -180,11 +184,12 @@ def light_around():
 
 
 @pytest.fixture(autouse=True)
-def _no_agent_draws():
+def _no_agent_draws(tmp_path):
     """Without an image channel the installed agent program is asked for pictures. That would use the account of whoever runs
     the tests, so here there is none; a test that brings its own asks for `agent_draws`. It has a patch of its own, so that a
     test that takes back its patches does not take back this one."""
     from core_daemon.ai import work
+    from core_daemon.ai.flow import browser
     from core_daemon.store import Problem
 
     def none(ctx):
@@ -192,6 +197,8 @@ def _no_agent_draws():
 
     looked_up = work.drawing_program
     with pytest.MonkeyPatch.context() as patch:
+        # Tests cannot select or change the OS user's real Google Flow session.
+        patch.setattr(browser, "profile_root", lambda: tmp_path / "private-flow")
         patch.setattr(work, "drawing_program", none)
         yield lambda: patch.setattr(work, "drawing_program", looked_up)
 

@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from . import assembly_alignment, joints, mesh_clearance
+from .assembly_constraints import mount_instances
 from .component_contacts import inspect_contacts
 from .component_contracts import placement_box
 from .i18n import tr
@@ -206,8 +207,19 @@ def check_assembly_interfaces(
             # A single touching copy cannot clear the other copies of the same part.
             left, right = comp_nodes[cid], comp_nodes[nb]
             owned=has_joint or inf.get("source")=="declared"
-            pairs = ([(a, nearest(a, right)) for a in left] if len(left) >= len(right) or owned
-                     else [(nearest(b, left), b) for b in right])
+            if declared and not has_joint and comp.get("fitting"):
+                pairs = []
+                for a in left:
+                    # A fitting identifies the actual copy. Unbound proximity
+                    # is still measured, but cannot authorize a snap.
+                    bound = mount_instances(comp, a, right)
+                    if bound:
+                        pairs.extend((a, b) for b in sorted(bound))
+                    else:
+                        pairs.append((a, nearest(a, right)))
+            else:
+                pairs = ([(a, nearest(a, right)) for a in left] if len(left) >= len(right) or owned
+                         else [(nearest(b, left), b) for b in right])
             if has_joint:
                 # Use the exact owner already checked by the motion solver.
                 # Different copies of one prototype need not share a host.

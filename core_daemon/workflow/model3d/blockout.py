@@ -688,8 +688,8 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
         for blocker in layout["blockers"]:
             if blocker not in issues:
                 issues.insert(0, blocker)
-        # Compare the most prominent uncertain observations again on the
-        # actual assembled mesh. Keep all other diagnostics in the checkpoint.
+        # Keep the most prominent observations first, but require evidence
+        # for every unresolved placement in the final mesh.
         bounds = {p["id"]: p["imageBox"] for p in placements if p.get("imageBox")}
 
         def impact(row):
@@ -699,7 +699,7 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
             )
 
         layout["focus"] = [r["id"] for r in sorted(deviations, key=impact, reverse=True)
-                           if deviation_issues([r])][:8]
+                           if deviation_issues([r])]
         if not layout["blockers"] and (not issues or _failures(state) >= 1):
             from . import surface_evidence
 
@@ -726,6 +726,24 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
     return {**update, "blockout": result, "camera": public, "history": [attempt]}
 
 
+def placement_summary(layout):
+    count = len(layout["placementFit"]["scaled"])
+    if not count:
+        return tr("已校准镜头和摆放，尺寸和四视图未变。")
+    return tr("已校准镜头和摆放，等比缩放 {count} 个实例，沿用原四视图。", count=count)
+
+
+def requires_drawing_evidence(block):
+    return bool(block.get("builtDuringDrawings") or (block.get("layout") or {}).get("placementFit"))
+
+
+def _awaiting_mesh(block):
+    """Local box observations remain open for the real mesh. No structural failure can take this route."""
+    return (requires_drawing_evidence(block) and bool((block.get("layout") or {}).get("focus"))
+            and bool(block.get("hull")) and bool(block.get("verifyGeometry")) and block.get("passed") is False
+            and not outline_review.requires_repair(block))
+
+
 def review_blockout(state: dict[str, Any]) -> InterruptRequest | None:
     b = state.get("blockout") or {}
     if b.get("pendingOutline"):
@@ -748,11 +766,14 @@ def review_blockout(state: dict[str, Any]) -> InterruptRequest | None:
                 items.append({"id": key, "label": tr("投影差异"), "imagePath": view["differencePath"]})
                 attempts.append({"id": key, "camera": view["camera"], "iou": view["iou"], "box": view["box"],
                                  "geometry": h.get("geometry"), "version": h["foreground"]["version"],
-                                 **({"cameraFit": stage} if stage else {})})
+                                 **({"cameraFit": stage} if stage else {}),
+                                 **({"placementFit": True} if h.get("placementFit") else {})})
     scope = foreground.get("measurement") if foreground else None
     summary = tr("轮廓重合度 {iou}，发现 {n} 处偏差", iou=percentage(b["iou"]) if b.get("iou") is not None else "—",
                  n=len(b.get("issues") or []))
-    if moved := (b.get("layout") or {}).get("previousCentres"):
+    if (b.get("layout") or {}).get("placementFit"):
+        summary += " · " + placement_summary(b["layout"])
+    elif moved := (b.get("layout") or {}).get("previousCentres"):
         summary += " · " + tr("仅调整了 {n} 个实例的位置，保留原尺寸和已核准图纸。", n=len(moved))
     return {
         "kind": "gallery_review", "title": tr("粗模和概念图的比例对得上吗"),
@@ -768,6 +789,7 @@ def review_blockout(state: dict[str, Any]) -> InterruptRequest | None:
                      "source": foreground["source"], "version": foreground["version"], "size": foreground["size"],
                      **({"measurement": {"source": scope["source"], "region": scope["region"]}} if scope else {}),
                      "attempts": attempts, "placements": b.get("placements", []), "limits": b.get("limits"),
+                     "pendingGeometry": _awaiting_mesh(b),
                  }} if foreground else {})},
     }
 
@@ -776,9 +798,7 @@ def judge_blockout(state: dict[str, Any]) -> ResumeDecision:
     b = state.get("blockout") or {}
     if b.get("pendingOutline"):
         return {"action": "review"}
-    if (b.get("builtDuringDrawings") and b.get("hull") and b.get("verifyGeometry")
-            and b.get("passed") is False and (b.get("layout") or {}).get("focus")
-            and not outline_review.requires_repair(b)):
+    if _awaiting_mesh(b):
         # The independent silhouette passed. Compare the remaining local box
         # discrepancies to actual mesh projections before any placement replan.
         return {"action": "fallback"}

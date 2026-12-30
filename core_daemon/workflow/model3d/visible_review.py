@@ -150,6 +150,16 @@ def focus(row):
     return (n + 2 * mismatched) * (1 + .55 * chroma + .30 * contrast)
 
 
+def finish_note(row):
+    """The same measured appearance, whether reporting a whole or an individual repaint."""
+    if not row or "lit" not in row:
+        return ""
+    a, b = row["lit"], row["reference"]
+    text = (f"median lit RGB {a['rgb']} vs reference {b['rgb']}, luminance p10-90 "
+            f"{a['range']} vs {b['range']}")
+    return text + (f", most visible finish {row['finish']}" if row.get("finish") else "")
+
+
 def note(row):
     if not row or row["visiblePx"] < 48:
         return ""
@@ -159,10 +169,18 @@ def note(row):
         notes.append(f"{row['outsidePx'] / n:.0%} outside reference contour")
     if row["adjacentGapPx"] > .06 * n:
         notes.append("a nearby silhouette gap, verify which neighbour owns it")
-    if "lit" in row:
-        a, b = row["lit"], row["reference"]
-        notes.append(f"median lit RGB {a['rgb']} vs reference {b['rgb']}, luminance p10-90 "
-                     f"{a['range']} vs {b['range']}")
-        if row.get("finish"):
-            notes.append(f"most visible finish {row['finish']}")
+    if surface := finish_note(row):
+        notes.append(surface)
     return ("Visible copies together: " + ", ".join(notes)) if notes else ""
+
+
+def observations(evidence):
+    """Share registered local measurements without leaking grading or other reviewers' verdicts."""
+    members = (evidence.get("local") or {}).get("members") or {}
+    rows = [f"{cid}: {text}" for cid, row in members.items() if (text := note(row))]
+    if not rows:
+        return ""
+    return ("\nRegistered samples at the concept camera. Colour statistics pool visible opaque pixels inside "
+            "both silhouettes, with the model lit as in conceptCamera.png. Lighting and occlusion affect them. "
+            "They are neither material parameters nor target values. Gaps may belong to neighbouring parts.\n"
+            + "\n".join(rows) + "\n")

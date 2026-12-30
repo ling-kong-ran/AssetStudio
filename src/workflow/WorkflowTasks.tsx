@@ -12,6 +12,7 @@ const POLL_MS = 5000;
 const RECENT_S = 24 * 3600;
 
 interface Rows {
+  waiting: WorkflowRunSummary[];
   active: WorkflowRunSummary[];
   recent: WorkflowRunSummary[];
   /** Runs that came after the rows were put in order. */
@@ -19,13 +20,15 @@ interface Rows {
   load?: WorkflowRunSummary["workers"];
 }
 
+const awaitingReview = (r: WorkflowRunSummary) => r.pending > 0 || r.status === "waiting_human";
+
 /** Newest first, what goes on before what has ended. One that cannot go on here stays among those until a person ends it. */
 function arranged(runs: WorkflowRunSummary[]): Rows {
   const all = [...runs].sort((a, b) => b.updatedAt - a.updatedAt);
   const active = all.filter(goesOn);
   const now = Date.now() / 1000;
   return {
-    active, later: [],
+    waiting: active.filter(awaitingReview), active: active.filter(r => !awaitingReview(r)), later: [],
     recent: all.filter((r) => !goesOn(r) && (isActiveStatus(r.status) || now - r.updatedAt < RECENT_S)),
     load: active.find((r) => r.workers)?.workers,
   };
@@ -35,11 +38,11 @@ function arranged(runs: WorkflowRunSummary[]): Rows {
 function held(rows: Rows, runs: WorkflowRunSummary[]): Rows {
   const known = new Map(runs.map((r) => [r.id, r]));
   const same = (list: WorkflowRunSummary[]) => list.map((r) => known.get(r.id) ?? r);
-  const there = new Set([...rows.active, ...rows.recent, ...rows.later].map((r) => r.id));
+  const there = new Set([...rows.waiting, ...rows.active, ...rows.recent, ...rows.later].map((r) => r.id));
   const fresh = arranged(runs);
   return {
-    active: same(rows.active), recent: same(rows.recent),
-    later: [...same(rows.later), ...[...fresh.active, ...fresh.recent].filter((r) => !there.has(r.id))],
+    waiting: same(rows.waiting), active: same(rows.active), recent: same(rows.recent),
+    later: [...same(rows.later), ...[...fresh.waiting, ...fresh.active, ...fresh.recent].filter((r) => !there.has(r.id))],
     load: rows.load && (fresh.load ?? rows.load),
   };
 }
@@ -83,7 +86,8 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
   } as Record<RunStatus, string>)[s] ?? s;
 
   const active = (runs ?? []).filter(goesOn);
-  const waiting = active.filter((r) => r.pending > 0 || r.status === "waiting_human" || r.status === "interrupted");
+  const waiting = active.filter(awaitingReview);
+  const attention = waiting.length || active.some(r => r.status === "interrupted");
 
   // The name of the app's own workflow says nothing the workshop's does not.
   const other = (r: WorkflowRunSummary) => !defs.some((d) => d.id === r.workflow);
@@ -105,6 +109,7 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
       busy: String(load.active), max: String(load.limit), count: String(load.pending), free: load.lowMemory ? "⚠ " + memory : memory,
     }) });
   }
+  if (rows?.waiting.length) entries.push({ type: "label", label: t("待确认") + " · " + rows.waiting.length }, ...rows.waiting.map(row));
   if (rows?.active.length) entries.push({ type: "label", label: t("进行中") }, ...rows.active.map(row));
   if (rows?.recent.length) {
     if (entries.length) entries.push({ type: "separator" });
@@ -129,10 +134,11 @@ export default function WorkflowTasks({ onOpen, onChart }: { onOpen: (run: Workf
       entries={entries}
       onOpen={() => setRows(runs && arranged(runs))}
     >
-      <span className={"dot " + (loadError ? "bad" : waiting.length ? "warn" : active.length ? "ok" : "")} />
+      <span className={"dot " + (loadError ? "bad" : attention ? "warn" : active.length ? "ok" : "")} />
       <Workflow className="i xs" />
       <span className="shell-cell-workflow-text">{t("工作流")}</span>
       {active.length > 0 && <span className="num">{active.length}</span>}
+      {waiting.length > 0 && <span className="shell-cell-workflow-text num">{t("待确认")} {waiting.length}</span>}
     </MenuButton>
   );
 }

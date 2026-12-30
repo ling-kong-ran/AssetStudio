@@ -435,6 +435,9 @@ test("音效：正写着新要求时有结果来等确认，写着的话不当�
   await expect(state(page)).toHaveText("答复");
   await say("尾音短一些");
   await expect.poll(() => fake.answers).toEqual([expect.objectContaining({ action: "revise", note: "尾音短一些", interruptId: "q-2" })]);
+  // Sending a review leaves the unrelated request that was being written intact.
+  await expect(box).toHaveValue("尾音");
+  await box.clear();
   // With nothing written the box is there for the answer.
   await expect(box).toHaveValue("");
   fake.ask({ ...question, kind: "gallery_review", interruptId: "q-3" });

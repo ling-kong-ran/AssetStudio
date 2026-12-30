@@ -78,7 +78,7 @@ def test_the_modelling_workflow_does_not_take_a_paid_model_apart_in_clear(store,
 def test_the_modelling_workflow_still_takes_ones_own_model(store, tmp_path):
     own = store.import_bytes(sample_glb(), "own.glb")
     data = registry.get("model_3d.standard").prepare(store, {
-        "sourceAssetId": own["id"], "assetType": "rigid_assembly", "maxTriangles": 5000, "category": "small_prop"})
+        "sourceAssetId": own["id"], "assetType": "rigid_assembly", "budget": {"category": "small_prop"}})
     assert data["inputKind"] == "model"
     path, parent, _ = deliver_steps._resolve_arc_source(data, store, tmp_path)
     assert path.read_bytes() == sample_glb() and parent == own["id"]

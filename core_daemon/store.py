@@ -462,10 +462,13 @@ class Store:
         # GLBs are content addressed. Never demote a visible model when a later build
         # produces the same bytes. An explicit import or delivery promotes a draft.
         op = operation if isinstance(operation, dict) else {}
+        approval = op.get("userApproval") or {}
+        accepted = (isinstance(approval, dict) and approval.get("channel") in ("in_app", "desktop_os")
+                    and approval.get("interruptId") and ident == f"glb-{approval.get('modelSha256')}")
         draft = (op.get("workflowIntermediate") is True or str(source).startswith("workflow:")
                  or (source == "workflow" and op.get("node") in ("join","iface","render"))
                  or (op.get("kind") == "highpoly_master" and bool(op.get("runId"))
-                     and op.get("masterOnly") is not True))
+                     and op.get("masterOnly") is not True and not accepted))
         if draft and was_new:
             db.execute("UPDATE assets SET workflow_only=1 WHERE id=?", (ident,))
         elif not draft and not was_new:

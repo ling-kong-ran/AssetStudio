@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { bytes } from "../headlessBytes";
+import { inspectMaterials, type SurfaceInspection } from "../modelInspection";
 import { surfaceIds, type SurfaceId } from "./surfaceIds";
 import { createStageBackdrop } from "../stageTokens";
 import { fitLight, modelLoader, modelRenderer, prepareSurface, releaseModel, type LightingPreset,
   studioEnvironment, studioLights, validateSelfContained } from "./lighting";
 
 type Triplet = [number, number, number];
-type View = { center: Triplet; eye: Triplet; up: Triplet; orbit?: boolean; lighting?: LightingPreset } & (
+type View = { center: Triplet; eye: Triplet; up: Triplet; orbit?: boolean; lighting?: LightingPreset;
+              inspection?: SurfaceInspection } & (
   { perspective: { distance: number; focal: number; shiftX: number; shiftY: number } } |
   { span: number; depth: number }
 );
@@ -130,9 +132,16 @@ export async function open({ size, mesh, sha256, locator }: Input) {
       const { orbit, lighting = "studio" } = view;
       apply(lighting, renderer);
       const camera = inspectionCamera(view, bounds);
-      const color = png(camera);
-      scene.background = grid;
-      const transmission = through && !orbit ? png(camera) : null;
+      const restore = view.inspection && view.inspection !== "standard" ? inspectMaterials(root, view.inspection) : null;
+      let color: string, transmission: string | null;
+      try {
+        color = png(camera);
+        scene.background = grid;
+        transmission = through && !orbit ? png(camera) : null;
+      } finally {
+        restore?.();
+        scene.background = backdrop;
+      }
       // Independent, opaque pass connects the viewer render to the CPU silhouette even on cutouts and transmission.
       scene.overrideMaterial = coverage;
       scene.background = black;

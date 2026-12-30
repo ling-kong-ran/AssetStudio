@@ -173,6 +173,18 @@ class Projection:
         return px, faces, result
 
 
+def front_hits(samples, depth):
+    """Keep only the nearest hit per pixel, even when each instance has its own local BVH."""
+    for index, sample in enumerate(samples):
+        if sample is None:
+            continue
+        px, faces, result = sample
+        keep = (result["primID"] >= 0) & (result["tfar"] < depth[px])
+        dst = px[keep]
+        depth[dst] = result["tfar"][keep]
+        yield index, dst, faces, result, keep
+
+
 class MovingView(Projection):
     """Keep source triangles to recover surface points while proposing transforms.
 
@@ -196,14 +208,8 @@ class MovingView(Projection):
             "u": np.zeros(w * h, np.float32),
             "v": np.zeros(w * h, np.float32),
         }
-        for index, transform in enumerate(self.transforms):
-            sample = self.sample(index, transform, target, x, size, rays)
-            if sample is None:
-                continue
-            px, faces, result = sample
-            keep = (result["primID"] >= 0) & (result["tfar"] < depth[px])
-            dst = px[keep]
-            depth[dst] = result["tfar"][keep]
+        samples = (self.sample(i, t, target, x, size, rays) for i, t in enumerate(self.transforms))
+        for _, dst, faces, result, keep in front_hits(samples, depth):
             hit["primID"][dst] = faces[result["primID"][keep]]
             for key in ("u", "v"):
                 hit[key][dst] = result[key][keep]

@@ -69,7 +69,7 @@ test("用途由用户选定，名字像别的动作也不会被猜", async ({ pa
   expect(baked).toEqual(["asm-1"]);
 
   await panel(page).getByRole("button", { name: "去交付" }).click();
-  await expect(page.locator(".insp .plate-foot").getByRole("button", { name: "交付" })).toBeVisible();
+  await expect(page.locator(".insp .plate-foot").getByRole("button", { name: "导出", exact: true })).toBeVisible();
 });
 
 test("打开已有动作集后保留界面不显示的字段，改动后不再交付旧成品", async ({ page }) => {

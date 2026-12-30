@@ -8,15 +8,16 @@ together. Revisiting a failed area does not re-run the other workers.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from ...i18n import current_locale
 from ...store import file_digest
-from . import surface
+from . import review_decision, surface
 
 MODE = "assembly-v1"
 AXES = ("silhouette", "spatial", "geometry", "materials", "lighting")
-PROBLEMS = {"opening", "penetration", "motion", "texture", "other"}
+PROBLEMS = set(review_decision.KINDS)
 BRIEF_RESULTS = ("met", "change", "unclear")
 COMPARISONS = ("materialChange", "overallChange")
 CHANGE_RESULTS = ("better", "equal", "worse", "unclear")
@@ -201,6 +202,16 @@ def concerns(verdict):
     return [data[key]["note"] for key in COMPARISONS if key in data and data[key]["status"] in ("worse", "unclear")]
 
 
+def approved(verdict):
+    """A visual vote cannot overrule missing evidence or a rejected independent check."""
+    assessment = verdict.get("assessment")
+    return bool(review_decision.accepted(verdict)
+                and ("assessment" not in verdict or (isinstance(assessment, dict)
+                     and (assessment.get("brief") or {}).get("status") == "met"))
+                and not concerns(verdict)
+                and (verdict.get("mediaReview") or {}).get("decision") not in ("revise", "unavailable"))
+
+
 def checked_grades(raw):
     grades = raw.get("grades")
     if (not isinstance(grades, dict) or set(grades) != set(AXES)
@@ -242,7 +253,84 @@ def queue(state):
     return {"best": best, "drafts": best, "corrections": urgent, "history": history, "previews": state["previews"]}
 
 
-def requested(state, files):
+def _isolated(state, cid, part):
+    """Reuse an affirmative observation only with the exact rendered prototype and its full evidence."""
+    from . import part_views
+
+    record = part.get("viewReview") or {}
+    unit, proof = record.get("prototype"), record.get("featureProof")
+    review = part.get("review") or {}
+    if (not unit or not proof or not record.get("studio") or not record.get("inspectionInput")
+            or not record.get("passed") or not state.get("conceptPath") or not part.get("checks", {}).get("ok")
+            or (review and not (review.get("pending") or (review.get("accept") and review.get("prototypeReceipt"))))
+            or state.get("context") or state.get("inputKind") == "edit"):
+        return None
+    sheet, comp = state["sheets"][cid], state["components"][cid]
+    score = unit.get("score")
+    if (unit.get("visualPass") is not True or type(score) not in (float, int)
+            or not 0 <= score <= 10 or proof.get("shots")):
+        return None
+    checks = surface._checklist({"component": comp})
+    if (not part_views._uses_projection(sheet, part)
+            or not all(item in proof["items"] for item in checks)
+            or record.get("inspectionReceipt") != part_views._receipt(record)
+            or review.get("prototypeReceipt", record["inspectionReceipt"]) != record["inspectionReceipt"]):
+        return None
+    given = {**state, "sheet": sheet, "component": comp, "previous": part,
+             "comparison": record["comparison"], "request": (state.get("viewRequests") or {}).get(cid),
+             "finishLocks": part_views._bound_locks(state, part)}
+    if part_views.prototype_input(given) != unit.get("input"):
+        return None
+    part_views.previous_report(given)
+    if any(proof["responses"][item["id"]]["status"] != "match" for item in checks):
+        return None
+    observed = [{"id": item["id"], "present": "yes"} for item in checks]
+    result = surface._check_review({"visualPass": unit["visualPass"], "score": score,
+                                    "checklist": observed, "issues": []}, checks)
+    return {**result, "prototypeReceipt": record["inspectionReceipt"], "sha256": part["sha256"]}
+
+
+def _accepted(state, cid, part):
+    review = part.get("review") or {}
+    if (review_decision.accepted(review) and review.get("mode") == MODE and not review.get("prototypeReceipt")
+            and review.get("sha256") == part["sha256"] and part.get("checks", {}).get("ok")):
+        return review
+    return _isolated(state, cid, part)
+
+
+def _surface_context(state, palette, files, ctx):
+    """Present live face bindings, without conflating prior copies with shared surfaces."""
+    from ... import shared_files
+    from . import assemble, inspection
+
+    parts = assemble._active(state)
+    if ctx is None or not parts or not all(
+            ((state.get("built") or {}).get(cid) or {}).get("finishIds") for cid in parts):
+        return palette, ""
+    bound = inspection.bound_finishes(state)
+    used = set().union(*bound.values())
+    if set(bound) != set(parts) or not used or not used.issubset(palette):
+        return palette, ""
+    copies = {}
+    for event in state.get("history") or []:
+        for cid, changes in (event.get("finishBindings") or {}).items():
+            if cid in bound:
+                origins = copies.setdefault(cid, {})
+                for old, new in changes.items():
+                    origins[new] = origins.get(old, old)
+    rows = {cid: {key: copies.get(cid, {}).get(key) for key in sorted(ids)} for cid, ids in bound.items()}
+    note = ("\nActual face bindings by member: keys are current finish IDs. A non-null value records the "
+            "original source ID of a local copy. Only identical current IDs share edits. "
+            + json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
+    if used != palette.keys():
+        path = ctx.new_dir() / "assembly_palette.json"
+        shared_files.write_text(path, json.dumps(palette, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+        files[path.name] = path
+        note += "\nThe complete palette including unbound entries is available in assembly_palette.json."
+    return {key: value for key, value in palette.items() if key in used}, note
+
+
+def requested(state, files, ctx=None):
     """Reuse a review only for an accepted, byte-identical unchanged prototype."""
     lists = {}
     assignments = {}
@@ -252,13 +340,7 @@ def requested(state, files):
         part = (state.get("built") or {}).get(cid) or {}
         if not part.get("sha256"):
             continue
-        review = part.get("review") or {}
-        if (
-            review.get("accept")
-            and review.get("mode") == MODE
-            and review.get("sha256") == part["sha256"]
-            and part.get("checks", {}).get("ok")
-        ):
+        if _accepted(state, cid, part):
             continue
         lists[cid] = surface._checklist({"component": state["components"][cid]})
         record = part.get("viewReview") or {}
@@ -281,33 +363,44 @@ def requested(state, files):
             "flagCount": len(rows), "checks": [x["text"] for x in rows]}
         for k, rows in lists.items()
     }
-    instruction = f"""
+    instruction = """
+Examine every member in the assembled renders against the original concept and brief, including its visibility,
+position, relationships, shape and finish. Include seen and note for each. Report any discrepancies even when
+the isolated prototype was reviewed separately. Occlusion in an assembly can hide geometry.
+"""
+    if lists:
+        instruction += """
 Unit views (first angle, opposite, front, side) show one module alone, with repeated mechanisms ONCE. They tell missing geometry
 from hidden geometry. There are no neighbours and no lighting in these diffuse views.
 When a comparison is attached instead, each row starts with that part's drawing and the current GLB in studio light.
 Remaining columns are diagnostics. The drawing can share errors with its model. Assess the full assembly against
 the original concept and brief. The isolated render shows which visible surfaces belong to this part.
-For each id listed below include "features" (one Y, N or ? per check, in order) and "score" (0-10, how close the part is to the
-concept) inside its parts entry beside "seen" and "note". A deficient part needs an issue explaining the discrepancy.
+For each id listed below include "features" (one Y, N or ? per check, in order), "score" (0-10, correspondence to the
+concept) and "visualPass" (boolean for this part against the brief and renders) inside its parts entry beside "seen"
+and "note". The member decision covers its local geometry and surface. A placement discrepancy concerns
+the assembly only. Explain each failed part in issues. Top-level visualPass concerns the assembled result.
 ? is for what is hidden. Every N needs an issue that says what is wrong.
+Feature checks per prototype (in order):
+""" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    instruction += """
 "kind" of an issue is "opening" for a hole through surfaces that should be closed, "penetration" for visible
 intersections, "motion" for obstructed travel, "texture" for missing or broken maps, and "other" for everything else.
 "from" is "mat" when the surface that is there needs another finish or another value of a shared one (name the finish and the
 layer), and "shape" when geometry is added or changed, also for a feature that glows.
 One issue for each member and cause, with the dimensions or features it is about: whoever changes the member reads only this.
 "priority" is "critical" for broken structure or motion, "major" for a difference that is seen when the whole
-model is seen, or "minor" for one that is seen only from close up. Give exactly flagCount answers per requested part.
-Both top-level fields are required: "score" (whole model, 0..10) and "grades" (five independent 0..10 judgments of how close the
+model is seen, or "minor" for one that is seen only from close up.
+Include the two reference grades at top level: "score" (whole model, 0..10) and "grades" (five independent 0..10 judgments of how close the
 model is to the concept, with keys silhouette, spatial, geometry, materials, lighting).
 The separate single-camera measurement is not a model quality grade.
-Feature checks per prototype (in order):
-""" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+"""
     palette = (state.get("modulePlan") or {}).get("palette")
     if palette:
+        palette, bindings = _surface_context(state, palette, files, ctx)
         instruction += (
             "\nShared finishes [sRGB, roughness, metallic, surface controls, emission, coverage, variation]."
             " A material correction names the finish that is there, or the one that replaces it. "
-            + json.dumps(palette, separators=(",", ":"))
+            + json.dumps(palette, separators=(",", ":")) + bindings
         )
     return lists, instruction
 
@@ -322,7 +415,8 @@ def repair_fields(raw, lists, validate_full):
 
     if not isinstance(raw.get("parts"), dict) or not isinstance(raw.get("issues", []), list):
         return
-    existing = {i.get("componentId") for i in raw.get("issues", []) if isinstance(i, dict)}
+    existing = {i.get("componentId") for i in raw.get("issues", [])
+                if isinstance(i, dict) and i.get("from") != "placement" and not review_decision.optional(i)}
     problems = {}
     for cid, checks in lists.items():
         row = raw["parts"].get(cid)
@@ -340,7 +434,9 @@ def repair_fields(raw, lists, validate_full):
             fields.append("score")
         if len(text) != len(checks) or set(text) - set("YN?"):
             fields.append("features")
-        if cid not in existing and ("N" in text or ("score" not in fields and row["score"] < surface.REVIEW_GATE)):
+        if type(row.get("visualPass")) is not bool:
+            fields.append("visualPass")
+        if cid not in existing and ("N" in text or row.get("visualPass") is False):
             fields.append("issue")
         if fields:
             problems[cid] = {
@@ -358,7 +454,8 @@ def repair_fields(raw, lists, validate_full):
 
     axes = [key for key in AXES if not valid(grades.get(key))]
     shape_missing = not valid(raw.get("score"))
-    if not problems and not axes and not shape_missing:
+    decision_missing = type(raw.get("visualPass")) is not bool
+    if not problems and not axes and not shape_missing and not decision_missing:
         return
 
     def restore(reply):
@@ -373,6 +470,8 @@ def repair_fields(raw, lists, validate_full):
             if not valid(reply.get("score")):
                 raise ValueError("give a numeric overall visual correspondence score from 0 to 10")
             extra["score"] = reply["score"]
+        if decision_missing:
+            extra["visualPass"] = review_decision.visual(reply)
         if set(reply) - {"repair"} - extra.keys():
             raise ValueError("preserve all other review fields")
         if not isinstance(patches, dict) or set(patches) != set(problems):
@@ -391,6 +490,8 @@ def repair_fields(raw, lists, validate_full):
         return validate_full({**raw, "parts": parts, "issues": issues, **extra})
 
     request = "Review only these incomplete fields against the attached images. Return one JSON object. "
+    if decision_missing:
+        request += 'Include top-level "visualPass" for the whole model. ' + review_decision.GUIDE
     if shape_missing:
         request += 'Include top-level "score" for how close the whole model is to the concept, a number from 0 to 10. '
     if axes:
@@ -400,11 +501,12 @@ def repair_fields(raw, lists, validate_full):
             "Use this form for incomplete member observations: "
             '{"repair":{"member_id":{"features":"YN?","issue":{"what":"reason","from":"shape"}}}}. '
             "Provide only the requested fields. Integer seen is the observed count. Score is 0..10. "
-            "Give exactly flagCount Y/N/? characters in order. A missing feature or low score without an "
-            "existing issue needs an issue with from=shape, mat or placement. Preserve valid observations. "
+            "visualPass is a boolean for the member against the brief and renders. "
+            "Give exactly flagCount Y/N/? characters in order. A missing feature or failed visual review without an "
+            "existing issue needs a local issue with from=shape or mat. Preserve valid observations. "
             + json.dumps(problems, ensure_ascii=False, separators=(",", ":"))
         )
-    missing = [*problems, *axes] + (["score"] if shape_missing else [])
+    missing = [*problems, *axes] + (["score"] if shape_missing else []) + (["visualPass"] if decision_missing else [])
     raise Repair("incomplete review fields: " + ", ".join(missing), request, restore)
 
 
@@ -456,9 +558,10 @@ def editable_shapes(state, files, ctx):
             continue
         recipe = inspection.read_recipe(cid, part, with_model=True)
         docs[cid] = {"previous": dict(enumerate(recipe["solids"])), "sizeMetres": recipe["size"],
-                     "finishes": list(recipe["palette"])}
+                     "finishes": list(recipe["palette"]), "bound": part.get("finishIds") or []}
         sources[cid] = {"solids": recipe["solids"], "sha256": part["constructionSha256"],
-                        "modelSha256": part["sha256"]}
+                        "modelSha256": part["sha256"],
+                        "finishes": {k: recipe["palette"][k] for k in part.get("finishIds") or []}}
     if sources:
         from ... import shared_files
 
@@ -472,6 +575,7 @@ def editable_shapes(state, files, ctx):
 
 def shape_proposals(raw, verdict, sources):
     """Only an explicit geometry finding may authorize an edit to the inspected prototype."""
+    from ... import solid_surfaces
     from . import part_views
 
     patches = raw.get("shapePatches", {})
@@ -480,42 +584,119 @@ def shape_proposals(raw, verdict, sources):
     proposals = {}
     for cid, patch in patches.items():
         changes = [i for i in verdict["issues"] if i["componentId"] == cid]
-        if not changes or any(i["from"] != "shape" for i in changes) or cid in verdict["missing"]:
-            raise ValueError(f"{cid}: shapePatches requires only shape issues on an existing part.")
+        kinds = {i["from"] for i in changes}
+        if ("shape" not in kinds or kinds - {"shape", "mat"} or cid in verdict["missing"]
+                or not isinstance(patch, dict)):
+            raise ValueError(f"{cid}: shapePatches needs a shape finding on an existing part.")
+        local = {}
+        if "palettePatch" in patch:
+            values = patch["palettePatch"]
+            finishes = sources[cid]["finishes"]
+            if ("mat" not in kinds or not isinstance(values, dict) or not values.keys() <= finishes.keys()
+                    or values.keys() & (verdict.get("palettePatch") or {}).keys()):
+                raise ValueError(f"{cid}: a local palettePatch needs a mat finding and distinct bound finishes.")
+            _, local = solid_surfaces.apply_palette_patch(finishes, values)
+            if solid_surfaces.palette_changes(finishes, local).keys() != local.keys():
+                raise ValueError(f"{cid}: each local finish must change.")
+            patch = {k: v for k, v in patch.items() if k != "palettePatch"}
+        shared = {}
+        if "mat" in kinds and not local and not part_views.rebinds_finish(patch):
+            # The reviewer can supply one shared correction alongside indexed
+            # geometry edits. Require actual changes on this prototype's surfaces.
+            bound = sources[cid]["finishes"]
+            edits = {k: v for k, v in (verdict.get("palettePatch") or {}).items() if k in bound}
+            if edits:
+                changed = solid_surfaces.palette_changes(bound, edits)
+                shared = {k: deepcopy(edits[k]) for k in changed}
+            if not shared:
+                raise ValueError(f"{cid}: a mixed repair needs a change to a bound finish or a finish assignment edit.")
         proposals[cid] = {**part_views.checked_shape_patch(patch, sources[cid]),
+                          **({"sharedFinishes": shared} if shared else {}),
+                          **({"palettePatch": local} if local else {}),
                           "modelSha256": sources[cid]["modelSha256"]}
     return proposals
 
 
-def validate(raw, verdict, lists):
+def _observed_part(state, cid):
+    """Verify the join receipt, independently of any requested edits to this or other parts."""
+    from . import part_views
+
+    part = (state.get("built") or {}).get(cid) or {}
+    observation = part.get("viewReview") or {}
+    if not ((part.get("checks") or {}).get("ok") is True
+            and observation.get("passed") is True and part.get("sha256")
+            and observation.get("modelSha256") == part["sha256"] and observation.get("comparisonSha256")):
+        return False
+    sheet = (state.get("sheets") or {}).get(cid) or {}
+    records = (state.get("assembly") or {}).get("partViews")
+    if not isinstance(records, list) or not sheet.get("sha256"):
+        return False
+    matches = [r for r in records if isinstance(r, dict) and r.get("id") == cid]
+    if len(matches) != 1:
+        return False
+    record = matches[0]
+    angles = record.get("angles")
+    return (isinstance(angles, list) and all(view in angles for view in part_views.VIEWS)
+            and record.get("modelSha256") == part["sha256"]
+            and record.get("sheetSha256") == observation.get("sheetSha256") == sheet["sha256"]
+            and record.get("comparisonSha256") == observation["comparisonSha256"])
+
+
+def partition(raw, verdict, state):
+    """Classify each finding independently. Missing evidence must never generate a cosmetic edit."""
+    blockers, suggestions = [], []
+    unverified = set()
+    for issue, evidence in zip(verdict["issues"], raw["issues"], strict=True):
+        optional = review_decision.optional(evidence)
+        if "kind" in evidence and evidence["kind"] != "other":
+            issue["kind"] = evidence["kind"]
+        if "priority" in evidence:
+            issue["priority"] = evidence["priority"]
+        if not optional:
+            blockers.append(issue)
+            continue
+        cid = issue["componentId"]
+        suggestions.append(issue)
+        if not _observed_part(state, cid):
+            unverified.add(cid)
+    if suggestions:
+        shape_edits = raw.get("shapePatches") or {}
+        for row in suggestions:
+            cid = row["componentId"]
+            if (row["from"] == "shape" and isinstance(shape_edits, dict) and cid in shape_edits
+                    and not any(i["componentId"] == cid and i["from"] == "shape" for i in blockers)):
+                raise ValueError(f"{cid}: a suggestion alone cannot authorize a shape patch")
+        if (raw.get("palettePatch") and any(row["from"] == "mat" for row in suggestions)
+                and not any(row["from"] == "mat" for row in blockers)):
+            raise ValueError("a suggestion alone cannot authorize a finish patch")
+        if not verdict["visualPass"] and not blockers and not verdict["missing"]:
+            raise ValueError("a negative visualPass needs a required issue, not just optional suggestions")
+        if unverified:
+            verdict["unverifiedParts"] = sorted(unverified)
+        verdict.update(issues=blockers, suggestions=suggestions, accept=verdict["visualPass"])
+        interface = state.get("interfaces") or {}
+        verdict["accept"] = bool(approved(verdict) and interface.get("ok") is True and not interface.get("sendBacks"))
+
+
+def _part_issues(verdict, cid):
+    """A transform correction does not invalidate a byte-identical prototype's local visual evidence."""
+    return [i for i in verdict["issues"] if i["componentId"] == cid and i["from"] != "placement"]
+
+
+def validate(raw, verdict, lists, *, state=None):
     from .module_build import _reviews
 
     verdict["grades"] = checked_grades(raw)
-    for issue, evidence in zip(verdict["issues"], raw.get("issues") or [], strict=True):
-        kind = evidence.get("kind", "other")
-        if not isinstance(kind, str) or kind not in PROBLEMS:
-            raise ValueError("invalid issue kind")
-        if kind != "other":
-            issue["kind"] = kind
-        if evidence.get("priority") in ("critical", "major", "minor"):
-            issue["priority"] = evidence["priority"]
+    partition(raw, verdict, state or {})
     reviews = {}
     for cid in lists:
         row = raw["parts"][cid]
         if not isinstance(row, dict):
-            raise ValueError(f"{cid}: give a score and feature flags next to seen")  # noqa: TRY004 - `ai.ask` sends a ValueError back
-        local = [i for i in verdict["issues"] if i["componentId"] == cid]
+            raise ValueError(f"{cid}: give visualPass, a score and feature flags next to seen")  # noqa: TRY004
+        local = _part_issues(verdict, cid)
         reviews[cid] = {**row, "issues": local}
-        if not local:
-            # A concrete defect may not disappear because the agent omitted
-            # its issue entry. A failing score also needs a useful reason.
-            score = row.get("score")
-            if (
-                type(score) not in (float, int)
-                or "N" in str(row.get("features", "")).upper()
-                or score < surface.REVIEW_GATE
-            ):
-                raise ValueError(f"{cid}: provide a concrete issue for the failing score or missing feature")
+        if not local and (not review_decision.visual(row) or "N" in str(row.get("features", "")).upper()):
+            raise ValueError(f"{cid}: provide a concrete issue for the failed visual review or missing feature")
     verdict["memberReviews"] = _reviews({"members": reviews}, lists) if lists else {}
     return verdict
 
@@ -530,23 +711,45 @@ def apply(state, verdict):
         part = (state.get("built") or {}).get(cid) or {}
         if not part:
             continue
-        review = reviews.get(cid) or part.get("review") or {}
+        review = reviews.get(cid) or _accepted(state, cid, part) or {}
         checks = part.get("checks") or {}
-        issues = [x for x in verdict["issues"] if x["componentId"] == cid]
+        issues = _part_issues(verdict, cid)
         if not checks.get("ok"):
             origin = "placement" if module_build.misplaced(state, cid, part) else "shape"
             for detail in checks.get("issues") or ["failed mesh inspection"]:
                 verdict["issues"].append({"componentId": cid, "from": origin, "what": str(detail), "source": "moduleCheck"})
         if not reviews.get(cid) and review.get("sha256") != part.get("sha256"):
             raise ValueError(f"no matching visual evidence for {cid}")
-        clean = bool(review.get("accept") and checks.get("ok") and not issues and cid not in verdict["missing"])
+        clean = bool(review_decision.accepted(review) and checks.get("ok") and not issues
+                     and cid not in verdict["missing"] and cid not in verdict.get("unverifiedParts", ()))
         review = {**review, "accept": clean, "mode": MODE, "sha256": part["sha256"]}
         if issues:
             review["corrections"] = [{"from": x["from"], "what": x["what"]} for x in issues]
         if not clean:
             verdict["accept"] = False
         updates[cid] = {**part, "review": review}
+    # A placement-only finding rejects the complete assembly even when every local review is reusable.
+    verdict["accept"] = approved(verdict)
     return updates
+
+
+def _measurement_files(state):
+    render = (state.get("renders") or {}).get("conceptCamera")
+    model = (state.get("assembly") or {}).get("glbPath")
+    reference = state.get("conceptPath")
+    if not (model and render and reference):
+        return {}
+    return {"modelSha256": Path(model), "imageSha256": Path(render).with_name("concept_lit.png"),
+            "referenceSha256": Path(reference)}
+
+
+def still_current(state, evidence):
+    """The measured GLB, lit view and concept may not change during the review."""
+    from ...store import file_digest
+
+    files = _measurement_files(state)
+    return bool(files) and all(path.is_file() and file_digest(path) == evidence.get(key)
+                               for key, path in files.items())
 
 
 def measured(state):
@@ -555,20 +758,15 @@ def measured(state):
     from ...store import file_digest
     from . import visible_review
 
-    render = (state.get("renders") or {}).get("conceptCamera")
-    model = (state.get("assembly") or {}).get("glbPath")
-    reference = state.get("conceptPath")
-    if not (model and render and reference):
+    files = _measurement_files(state)
+    if not files or not all(p.is_file() for p in files.values()):
         return {}
-    image = Path(render).with_name("concept_lit.png")
-    if not all(p.is_file() for p in (image, Path(model), Path(reference))):
-        return {}
+    image = files["imageSha256"]
     try:
-        result = fidelity.score_concept_view(reference, image)
+        hashes = {name: file_digest(path) for name, path in files.items()}
+        result = fidelity.score_concept_view(files["referenceSha256"], image)
         evidence = {
-            "modelSha256": file_digest(Path(model)),
-            "imageSha256": file_digest(image),
-            "referenceSha256": file_digest(Path(reference)),
+            **hashes,
             "score": result.get("score"),
             "silhouette": (result.get("geometry") or {}).get("score"),
             "appearance": (result.get("appearance") or {}).get("score"),
@@ -585,9 +783,43 @@ def measured(state):
     return evidence
 
 
+def _contact_gaps(interface):
+    """A gap between parts that were never required to touch isn't a defect."""
+    gaps = {}
+    for row in interface.get("interfaceChecks") or ():
+        if (row.get("ok") is not False or not row.get("contactRequired") or not row.get("nodes")
+                or row.get("gapM") is None or row.get("toleranceM") is None
+                or row["gapM"] <= row["toleranceM"]):
+            continue
+        # A declared seat and its instance mate can describe the same seam.
+        pair = frozenset(row["nodes"])
+        if pair not in gaps or row["toleranceM"] < gaps[pair]["toleranceM"]:
+            gaps[pair] = {k: row[k] for k in ("nodes", "gapM", "toleranceM")}
+    return list(gaps.values())
+
+
+def snapped(before, after):
+    """Report only measured repairs of the same explicit pair, after full reinspection."""
+    moves = after.get("corrections")
+    if not moves or not after.get("ok") or after.get("clearanceStatus") != "ready":
+        return []
+    original = {frozenset(row["nodes"]): row for row in _contact_gaps(before)}
+    result = []
+    for row in after.get("interfaceChecks") or ():
+        pair = frozenset(row.get("nodes") or ())
+        if (pair in original and pair.intersection(moves) and row.get("ok") and row.get("contactRequired")
+                and row.get("gapM") is not None and row["gapM"] <= row["toleranceM"]):
+            previous = original[pair]
+            if row["toleranceM"] == previous["toleranceM"]:
+                result.append({"nodes": row["nodes"], "previousGapM": previous["gapM"], "gapM": row["gapM"],
+                               "toleranceM": row["toleranceM"]})
+                del original[pair]
+    return result
+
+
 def breakdown(state):
     """Do not present a single-view measurement as either review score or proof of completion."""
-    from .assemble import SCORE_GATE, FROM_VALUES
+    from .assemble import FROM_VALUES
 
     verdict = state.get("verdict") or {}
     measured_view = verdict.get("evidence") or {}
@@ -595,16 +827,34 @@ def breakdown(state):
     reported = [i for i in issues if i.get("source") != "moduleCheck" or i["from"] == "placement"]
     mesh = {i["componentId"] for i in issues if i.get("source") == "moduleCheck" and i["from"] != "placement"}
     interface = state.get("interfaces") or {}
+    gaps = [*_contact_gaps(interface), *interface.get("snapped", ())]
+    suggestions = list(verdict.get("suggestions") or [])
+    for cid, part in (state.get("built") or {}).items():
+        if not part or not part.get("sha256"):
+            continue
+        review = part.get("review") or {}
+        ideas = list(review.get("suggestions") or []) if review.get("sha256") == part["sha256"] else []
+        observed = part.get("viewReview") or {}
+        if observed.get("modelSha256") == part["sha256"]:
+            for row in (observed.get("views") or {}).values():
+                ideas.extend(row.get("suggestions") or [])
+        for idea in ideas:
+            if not any(row["componentId"] == cid and row["what"] == idea["what"]
+                       and row["from"] == idea["from"] for row in suggestions):
+                suggestions.append({"componentId": cid, "what": idea["what"], "from": idea["from"]})
     return {
-        "score": verdict.get("score"), "threshold": SCORE_GATE,
+        "score": verdict.get("score"), "visualPass": verdict.get("visualPass"),
         **({"finishComparison": verdict["finishComparison"]} if verdict.get("finishComparison") else {}),
         **({"assessment": verdict["assessment"]} if "assessment" in verdict else {}),
         **({"views": verdict["assessedViews"]} if "assessedViews" in verdict else {}),
         "grades": {axis: verdict["grades"][axis] for axis in AXES if axis in (verdict.get("grades") or {})},
         "problems": {key: sum(i["from"] == key for i in reported) for key in FROM_VALUES},
+        **({"suggestions": suggestions} if suggestions else {}),
         "meshFailures": len(mesh),
+        **({"unverifiedParts": verdict["unverifiedParts"]} if verdict.get("unverifiedParts") else {}),
         "missing": len(verdict.get("missing") or []),
         "interfaces": False if interface.get("sendBacks") else interface.get("ok"),
+        **({"contactGaps": gaps} if gaps else {}),
         "orbit": (verdict.get("mediaReview") or {}).get("decision"),
         "view": {k: measured_view[k] for k in ("score", "silhouette", "appearance", "structure", "weights", "meanDeltaL")
                  if k in measured_view},
@@ -632,7 +882,7 @@ def stalled(state):
     if (gain >= -1.0 and "blockers" in current and "blockers" in earlier
             and set(map(tuple, current["blockers"])) < set(map(tuple, earlier["blockers"]))):
         return False
-    return gain < -1.0 or (gain < 1.0 and current.get("score", 0) - earlier.get("score", 0) < 0.3)
+    return gain < 1.0
 
 
 def safe_moves(state, changes):
@@ -665,6 +915,14 @@ def safe_moves(state, changes):
     return True
 
 
+def finish_access(issues):
+    """A geometry finding has no authority to repaint other parts."""
+    kinds = {row["from"] for row in issues}
+    if kinds and kinds <= {"shape", "mat"}:
+        return "local" if "mat" in kinds else "fixed"
+    return None
+
+
 def revision_scope(state, verdict, rows):
     """Prioritize blocking repairs and prominent fixes, retaining every unresolved finding."""
     import math
@@ -691,10 +949,8 @@ def revision_scope(state, verdict, rows):
         else:
             places = state["components"][key].get("placements") or []
             area = sum(math.prod(sorted(p.get("sizeYUp") or (0, 0, 0))[-2:]) for p in places)
-        review = part.get("review") or {}
         minor = all(i.get("priority") == "minor" for i in issues)
-        impact = math.sqrt(area) * (11.0 - float(review.get("score", 7.0)))
-        elective.append((minor, -impact, key))
+        elective.append((minor, -area, key))
     # Count by reusable prototype, never by instance or object. Don't fan
     # out a new build to polish every minor note in an unverified layout.
     quota = max(1, min(6, math.ceil(len(state["components"]) * 0.27)))
@@ -705,6 +961,19 @@ def revision_scope(state, verdict, rows):
         if len(selected) >= quota or (minor and (selected or not (state.get("interfaces") or {}).get("ok"))):
             break
         selected[cid] = rows[cid]
+    # A concrete edit on the reviewed source needs no new design session.
+    # Include it in this assembly revision, before a simultaneous surface
+    # transfer can obsolete the patch's GLB. The usual checks still apply.
+    if not state.get("finishLocks"):
+        for cid, proposal in (verdict.get("shapePatches") or {}).items():
+            issues = rows.get(cid) or []
+            part = (state.get("built") or {}).get(cid) or {}
+            if (any(i.get("from") == "shape" and i.get("priority") == "major" for i in issues)
+                    and all(i.get("from") in ("shape", "mat") and not i.get("source") for i in issues)
+                    and proposal.get("shapePatch") and part.get("sha256") and part.get("constructionSha256")
+                    and proposal.get("modelSha256") == part["sha256"]
+                    and proposal.get("shapeSourceSha256") == part["constructionSha256"]):
+                selected[cid] = issues
     return selected
 
 

@@ -17,7 +17,7 @@ from PIL import Image
 from . import finish_layers, glb_file, surface_program
 from .motion_edit import _dump_glb
 from .multiview_glb import _GLB
-from .solid_model import Shell
+from .solid_model import Shell, triangle_split
 
 
 RENDER_FLAG_KEYS = frozenset({"alphaMode", "alphaCutoff", "doubleSided"})
@@ -315,7 +315,12 @@ def tile_metrics(params, side, density):
     xy = np.hypot(xyz[..., 0], xyz[..., 1])
     xy[xy <= math.sqrt(.5)] = 0
     degrees = np.degrees(np.arctan2(xy, xyz[..., 2]))
-    return {"tileMM": 1000 * side / density,
+    samples = min(side, surface_program.TILE_SAMPLES)
+    return {"tileMM": 1000 * side / density, "tilePixels": side, "layerSamples": samples,
+            "samplesPerPeriodUV": [
+                [round(samples / abs(freq), 3) if freq else None for freq in layer[1:3]]
+                for layer in surface.get("layers", ())
+            ],
             "normalTiltDegP50P95": np.percentile(degrees, [50, 95]).round(2).tolist()}
 
 
@@ -581,7 +586,18 @@ def _normals(shell, q):
     values = (normals[:, None] * weight[:, :, None]).reshape(-1, 3)
     total = np.stack([np.bincount(fan, weights=axis) for axis in values.T], axis=1)
     average = _unit(total)[fan].reshape(q.shape)
-    return np.where(np.sum(average * normals[:, None], axis=2, keepdims=True) > 0, average, normals[:, None])
+    shading = np.where(np.sum(average * normals[:, None], axis=2, keepdims=True) > 0, average, normals[:, None])
+    if shell.interpolate_normals and (step := triangle_split(shell)):
+        # A synthetic centroid has only coplanar incident faces. Computing a fresh normal there
+        # would flatten the middle of each smooth triangle. Interpolate on its own side of the
+        # crease using the original three corner normals, just as in the compact triangle mesh.
+        groups = shading.reshape(-1, 3, 4, 3)
+        corners = groups[:, :, 0]
+        mid = _unit(corners + np.roll(corners, step, axis=1))
+        groups[:, :, 1] = mid
+        groups[:, :, 3] = np.roll(mid, -step, axis=1)
+        groups[:, :, 2] = _unit(corners.mean(axis=1))[:, None]
+    return shading
 
 
 def _tangents(q, charts, normals):
@@ -781,6 +797,18 @@ def precision_repair(before, after, metres):
     return changed
 
 
+def shape_slot(tile):
+    """Stable face assignment across one-to-one, geometry-preserving finish forks only."""
+    key = tile.get("finishId")
+    if "shapeSlot" not in tile:
+        return key
+    slot = tile["shapeSlot"]
+    if (not isinstance(slot, dict) or not key or slot.get("finish") != key
+            or not isinstance(slot.get("original"), str) or not slot["original"]):
+        raise ValueError("the procedural surface slot does not match this finish")
+    return slot["original"]
+
+
 def bound_tiles(doc, recipe, finish_ids):
     """Only our unbaked procedural master has this explicit, single-primitive-per-finish contract."""
     palette = validate_palette(recipe["palette"])
@@ -812,6 +840,8 @@ def bound_tiles(doc, recipe, finish_ids):
         keys.append(key)
     if len(set(keys)) != len(keys) or sorted(keys) != sorted(finish_ids):
         raise ValueError("the source finish IDs do not match the mesh")
+    if all(explicit) and len({shape_slot(m["extras"]["studioTile"]) for m in materials}) != len(materials):
+        raise ValueError("the procedural surface slots are not distinct")
     return keys
 
 
@@ -843,7 +873,7 @@ def rebind_solids(solids, bindings):
     return copied
 
 
-def repaint_glb(path, source, recipe, finish_ids, *, bindings=None):
+def repaint_glb(path, source, recipe, finish_ids, *, bindings=None, prepared=None):
     """Copy the original attribute/index bytes. Re-encode only changed finishes with the normal exporter."""
     bindings = bindings or {}
     if (not bindings.keys() <= set(finish_ids) or set(bindings.values()).intersection(source["palette"])
@@ -868,18 +898,23 @@ def repaint_glb(path, source, recipe, finish_ids, *, bindings=None):
             raise ValueError("invalid source buffer view")
         return memoryview(data)[start:start + size]
 
-    for i, (key, prim) in enumerate(zip(keys, doc["meshes"][0]["primitives"], strict=True)):
-        key = bindings.get(key, key)
+    for i, (prior_key, prim) in enumerate(zip(keys, doc["meshes"][0]["primitives"], strict=True)):
+        key = bindings.get(prior_key, prior_key)
         old = doc["materials"][i]
         tile = old["extras"]["studioTile"]
-        images = None
-        if tile["parameters"] == palette[key]:
+        images = prepared.get(key) if prepared else None
+        if images is None and tile["parameters"] == palette[key]:
             pbr = old["pbrMetallicRoughness"]
             slots = (pbr["baseColorTexture"], pbr["metallicRoughnessTexture"], old["normalTexture"])
             images = tuple(payload(doc["images"][doc["textures"][s["index"]]["source"]]["bufferView"]) for s in slots)
             if [sha256(image).hexdigest() for image in images] != tile["maps"]:
                 raise ValueError("the archived texture no longer matches its binding")
         _finish(writer, key, palette[key], tile["size"], recipe["density"], source_maps=images)
+        if key != prior_key or "shapeSlot" in tile:
+            # bound_tiles proved the original assignment. The transfer below
+            # copies the same index and vertex buffers to that same primitive.
+            origin = shape_slot(tile) if "shapeSlot" in tile else prior_key
+            writer.materials[i]["extras"]["studioTile"]["shapeSlot"] = {"original": origin, "finish": key}
         if optics := finish_layers.optics(palette[key]):
             writer.materials[i].setdefault("extensions", {}).update(optics)
         for index in (*prim["attributes"].values(), prim["indices"]):
@@ -915,6 +950,7 @@ def export_glb(
     tile_size=256,
     bake_uv=None,
     layer=None,
+    prepared=None,
 ) -> bytes:
     """Emit each workflow stage with the same topology and semantic surface names."""
     if stage not in ("shape", "uv", "mat", "maps") or not 16 <= texels_per_metre <= 4096:
@@ -1006,7 +1042,8 @@ def export_glb(
         if surface:
             charts, tangents, *atlas = surface
         if stage == "maps":
-            mat = _finish(writer, key, palette[key], tile_size, texels_per_metre, layer)
+            mat = _finish(writer, key, palette[key], tile_size, texels_per_metre, layer,
+                          source_maps=prepared.get(key) if prepared else None)
         elif stage == "mat":
             color, rough, metal = palette[key][:3]
             mat = writer.material(key, color=list(bytes.fromhex(color)), roughness=rough, metallic=metal)

@@ -163,7 +163,7 @@ def assess(state):
     gates = {
         "sameDesign": bound,
         "masters": _integrity(master),
-        "review": bool(verdict.get("accept") and not issues and not verdict.get("missing")),
+        "review": assembly_review.approved(verdict),
         "structure": bool(
             interfaces.get("ok")
             and not interfaces.get("sendBacks")
@@ -200,5 +200,5 @@ def assess(state):
             for k, w in WEIGHTS.items()
         },
         "hardChecks": gates,
-        "passed": all(gates.values()) and total is not None and total >= 90,
+        "passed": all(gates.values()) and total is not None,
     }

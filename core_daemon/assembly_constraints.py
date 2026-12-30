@@ -10,6 +10,16 @@ from . import joints
 from .component_assembly import placement_rotation
 
 
+def mount_instances(component, name, candidates):
+    """Resolve a declared mount without inferring a binding from distance or list order."""
+    hosts = set(candidates)
+    if len(hosts) <= 1:
+        return hosts
+    rule = (component.get("fitting") or {}).get(name, {})
+    return {m["target"] for m in rule.get("mates", ())
+            if m.get("surface") in ("touch", "embed") and m["target"] in hosts}
+
+
 def joint_axis(component, place):
     spec = component.get("joint") or {}
     if spec.get("type") in (None, "fixed"):

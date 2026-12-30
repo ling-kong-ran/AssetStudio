@@ -3,6 +3,48 @@ import { expect, test } from "@playwright/test";
 import { boxesGlb, PARTS } from "./fixtures/touchupGlb";
 import { Fake, openWith, STANDARD } from "./fixtures/workflows";
 
+test("概念图可独立制样，样片待验收，明确保存后可检索版本", async ({ page }) => {
+  const api = "**/__studio/api/production/materials";
+  const sample = {
+    id: "version012345", name: "玻璃 · 雾面 · 浅蓝", createdAt: 1, side: 512, swatch: "picture",
+    files: { baseColorTexture: "map", blend: "source" }, prompt: "", images: [], sources: [],
+    graph: { nodes: [], links: [], outputs: {} }, seconds: .4, reused: [], surface: null,
+  };
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  let saved = false;
+  await page.route(api, r => r.fulfill({ json: { items: saved ? [sample] : [], skipped: 0 } }));
+  await page.route(api + "/samples", r => r.fulfill({ json: { items: [], skipped: 0 } }));
+  await page.route(api + "/images", r => r.fulfill({ json: { id: "conceptOne" } }));
+  for (const path of ["/images/conceptOne", "/versions/" + sample.id + "/swatch", "/versions/" + sample.id + "/baseColorTexture"])
+    await page.route(api + path, r => r.fulfill({ contentType: "image/png", body: png }));
+  await page.route(api + "/study?*", r => {
+    expect(r.request().postDataJSON()).toEqual({ concept: "conceptOne", prompt: "按参考图制作" });
+    return r.fulfill({ json: { items: [sample] } });
+  });
+  await page.route(api + "/versions/" + sample.id + "/accept", r => {
+    saved = true;
+    return r.fulfill({ json: sample });
+  });
+  await openWith(page, new Fake(STANDARD), "3D 模型");
+  await page.locator("button.ibtn[aria-label='材质中心']").click();
+  const dialog = page.getByRole("dialog", { name: "材质中心" });
+  await dialog.locator("section", { hasText: "从概念图制样" }).locator("input[type=file]").setInputFiles({
+    name: "input.png", mimeType: "image/png", buffer: png,
+  });
+  await dialog.getByLabel("制样要求").fill("按参考图制作");
+  await dialog.getByRole("button", { name: "生成材质样片" }).click();
+  await expect(dialog.getByText("待验收 · 1")).toBeVisible();
+  await expect(dialog.getByRole("img", { name: "材质样片" })).toBeVisible();
+  expect(saved).toBe(false);
+  await dialog.getByRole("button", { name: "验收并保存" }).click();
+  await expect(dialog.getByText("待验收 · 1")).toHaveCount(0);
+  expect(saved).toBe(true);
+  await dialog.getByLabel("搜索材质").fill("不匹配");
+  await expect(dialog.getByText("没有匹配的材质")).toBeVisible();
+  await dialog.getByLabel("搜索材质").fill("浅蓝");
+  await expect(dialog.locator(".mc-version", { hasText: sample.name })).toHaveCount(1);
+});
+
 test("局部预览按节点绑定，修改前与高亮状态不可保存，调整时撤回旧预览", async ({ page }) => {
   const asset = { id: "work", name: "Block.glb", source: "local", category: "scene_prop", createdAt: 1 };
   const file = boxesGlb(PARTS, 64);
@@ -17,6 +59,7 @@ test("局部预览按节点绑定，修改前与高亮状态不可保存，调�
   await page.route("**/__studio/api/assets/work/masters", r => r.fulfill({ json: { available: false } }));
   await page.route("**/__studio/api/assets/work/file*", r => r.fulfill({ contentType: "model/gltf-binary", body: file }));
   await page.route(root, r => r.fulfill({ json: { items: [], skipped: 0 } }));
+  await page.route(root + "/samples", r => r.fulfill({ json: { items: [], skipped: 0 } }));
   const versions = ["v1", "v2"].map((id, idx) => ({
     id, name: "Finish " + id, createdAt: idx, side: 256, files: { baseColorTexture: id, blend: id },
     prompt: "task " + id, images: [], graph: {
@@ -52,6 +95,16 @@ test("局部预览按节点绑定，修改前与高亮状态不可保存，调�
   await dialog.getByRole("slider").first().press("ArrowLeft");
   await button("生成预览").click();
   const save = button("另存模型副本");
+  await expect(save).toBeEnabled();
+  const inspection = dialog.getByLabel("质检视图");
+  for (const mode of ["baseColor", "clay", "normals"]) {
+    await inspection.selectOption(mode);
+    await expect(save).toBeDisabled();
+    const light = dialog.getByLabel("检视灯光");
+    if (mode === "clay") await expect(light).toBeEnabled();
+    else await expect(light).toBeDisabled();
+  }
+  await inspection.selectOption("standard");
   await expect(save).toBeEnabled();
   await expect(dialog.getByText("没有已关联的工程")).toBeInViewport();
   await expect(save).toBeInViewport();

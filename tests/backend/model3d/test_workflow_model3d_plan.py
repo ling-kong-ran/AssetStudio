@@ -250,26 +250,21 @@ def test_every_question_of_the_plan_shows_what_the_person_gave_besides(store, co
         assert len(cli.calls) == 5, "the plan, its second look, the measured correction, the plan the person sent back, its second look"
         for call in cli.calls:
             assert_shown(call, given)
-        state = _split_state(conceptPath=concept, pictures=given)
-        cli.replies.append(answer(_estimate(state)))
-        plan.budget(state)
-        assert_shown(cli.calls[-1], given)
         # A run without them is asked as before.
         cli.replies += [answer(fortress_parts()), answer({"missing": []})]
         plan.split({"conceptPath": concept, **RIGID, "planRound": 7})
     assert "The person gave" not in cli.calls[-2]["instruction"] and "reference_1.png" not in cli.calls[-2]["files"]
 
 
-def test_the_sheet_a_person_gave_of_the_whole_is_shown_to_the_planner_and_the_estimate(store, concept, monkeypatch, tmp_path):
+def test_the_sheet_a_person_gave_of_the_whole_is_shown_to_the_planner(store, concept, monkeypatch, tmp_path):
     sheet = tmp_path / "views.png"
     four_view_sheet(sheet)
     state = {"conceptPath": concept, "sheetPath": str(sheet), "inputKind": "sheet", **RIGID}
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     with run_context(store):
         planned = plan.split(state)
-        cli.replies.append(answer(_estimate(planned)))
-        plan.budget({**state, **planned})
-    assert len(cli.calls) == 3
+        assert planned["budget"] == {"category": "architecture", "includeColliders": True}
+    assert len(cli.calls) == 2
     for call in cli.calls:
         assert (call["dir"] / "sheet.png").read_bytes() == sheet.read_bytes()
         assert "sheet.png is the person's own four-view sheet" in call["instruction"]
@@ -450,92 +445,57 @@ def _split_state(**extra):
             "platform": "pc", **RIGID, "sheets": {}, **extra}
 
 
-def _estimate(state, triangles=1000, **extra):
-    return {"category": "architecture", "reason": "big", "includeColliders": True,
-            "parts": {cid: triangles for cid in state["order"]}, **extra}
-
-
-def test_budget_given_by_the_user_makes_no_ai_call(store, monkeypatch):
-    cli = install_cli(monkeypatch, [])
-    with run_context(store):
-        update = plan.budget(_split_state(budget={"maxTriangles": 12000}))
-    assert update["budget"]["maxTriangles"] == 12000 and update["budget"]["source"] == "user"
-    assert cli.calls == []
-
-
 @pytest.mark.parametrize("selected", [True, False])
-def test_physics_decision_shares_the_existing_budget_session(store, concept, monkeypatch, selected):
-    state = _split_state(conceptPath=concept, prompt="the same request")
-    reply = _estimate(state, includeColliders=selected)
-    cli = install_cli(monkeypatch, [answer(reply)])
+def test_planning_decides_physics_and_category_but_never_requests_a_triangle_count(store, concept, monkeypatch, selected):
+    data = {**fortress_parts(), "includeColliders": selected}
+    cli = install_cli(monkeypatch, [answer(data), answer({"missing": []})])
     with run_context(store):
-        state.update(plan.budget(state))
-    assert state["budget"]["includeColliders"] is selected and len(cli.calls) == 1
-    assert plan.apply_budget(state, {"formValues": {"maxTriangles": 24000}})["budget"]["includeColliders"] is selected
-    check = plan._check_budget({cid: len(state["components"][cid]["placements"]) for cid in state["order"]})
-    for invalid in ("false", 0, None):
-        with pytest.raises(ValueError, match="includeColliders"):
-            check({**reply, "includeColliders": invalid})
-    reply.pop("includeColliders")
-    with pytest.raises(ValueError, match="includeColliders"):
-        check(reply)
+        result = plan.split({"conceptPath": concept, **RIGID})
+    assert result["budget"] == {"category": "architecture", "includeColliders": selected}
+    assert len(cli.calls) == 2 and "maxTriangles" not in cli.calls[0]["instruction"]
 
 
-def test_typed_cap_uses_inventory_for_physics_without_reestimating(store, concept, monkeypatch):
-    state = {"conceptPath": concept, "budget": {"source": "user", "maxTriangles": 20000, "category": "architecture"}, **RIGID}
-    cli = install_cli(monkeypatch, [answer({**fortress_parts(), "includeColliders": False}), answer({"missing": []})])
+@pytest.mark.parametrize("wrong", [{"includeColliders": 1}, {"category": "misc"}])
+def test_invalid_delivery_choices_go_back_in_the_same_planning_step(store, concept, monkeypatch, wrong):
+    cli = install_cli(monkeypatch, [answer({**fortress_parts(), **wrong}), answer(fortress_parts()), answer({"missing": []})])
     with run_context(store):
-        state.update(plan.split(state))
-        state.update(plan.budget(state))
-    assert len(cli.calls) == 2 and "includeColliders" in cli.calls[0]["instruction"]
-    assert state["budget"]["includeColliders"] is False and state["budget"]["maxTriangles"] == 20000
+        result = plan.split({"conceptPath": concept, **RIGID})
+    assert len(cli.calls) == 3 and next(iter(wrong)) in cli.calls[1]["instruction"]
+    assert result["budget"] == {"category": "architecture", "includeColliders": True}
 
 
-def test_budget_is_estimated_per_part_and_counts_every_copy(store, concept, monkeypatch):
-    state = _split_state(conceptPath=concept, prompt="fort")
-    copies = sum(len(c["placements"]) for c in state["components"].values())
-    short = _estimate(state)
-    short["parts"].pop("wall")
-    cli = install_cli(monkeypatch, [answer(short), answer(_estimate(state))])
+def test_replanning_preserves_delivery_choices(store, concept, monkeypatch):
+    options = {"category": "large_prop", "includeColliders": False}
+    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     with run_context(store):
-        first = plan.budget(state)
-        second = plan.budget(state)  # the same parts are not asked about again
-        state["budget"] = first["budget"]
-        manifest = plan.game_contract(state)
-    assert first == second and len(cli.calls) == 2
-    assert first["budget"]["maxTriangles"] == 1000 * copies and first["budget"]["source"] == "agent"
-    assert "ice_spikes" in cli.calls[0]["instruction"] and "12 copies" in cli.calls[0]["instruction"]
-    assert "'wall'" in cli.calls[1]["instruction"]
-    assert {c["budget"]["triangleBudget"] for c in manifest["components"]} == {1000}
+        result = plan.split({"conceptPath": concept, "budget": options, **RIGID})
+    assert result.get("budget", options) == options
+    assert "includeColliders" not in cli.calls[0]["instruction"]
 
 
-def test_every_run_estimates_for_itself_and_leaves_nothing_for_the_others(store, concept, monkeypatch):
-    state = _split_state(conceptPath=concept)
-    cli = install_cli(monkeypatch, [answer(_estimate(state, 700)), answer(_estimate(state, 900))])
-    found = []
-    for run_id in ("first", "second", "first"):
-        with run_context(store) as ctx:
-            ctx.run_id = ctx.root_run_id = run_id
-            found.append(set(plan.budget(state)["budget"]["parts"].values()))
-    assert found == [{700}, {900}, {700}] and len(cli.calls) == 2
-    assert not (store.root / "workflow_cache").exists()
+def test_budget_reads_the_archived_mesh_even_if_an_old_run_carries_a_typed_cap(store, tmp_path, monkeypatch):
+    from joint_fixtures import chest
 
-
-def test_a_new_part_list_gets_a_new_estimate_but_keeps_a_typed_number(store, concept, monkeypatch):
-    state = _split_state(conceptPath=concept)
-    cli = install_cli(monkeypatch, [answer(_estimate(state, 700))])
+    cli = install_cli(monkeypatch, [])
+    master = chest(tmp_path / "master.glb")
+    options = {"category": "medium_prop", "source": "user", "includeColliders": False, "maxTriangles": 1}
+    state = {"master": {"path": str(master), "sha256": file_digest(master)}, "budget": options}
     with run_context(store):
-        again = plan.budget({**state, "budget": {"maxTriangles": 36000, "source": "agent", "parts": {"old": 9}}})
-        typed = plan.budget({**state, "budget": {"maxTriangles": 9000, "source": "user", "parts": {"old": 9}}})
-    assert set(again["budget"]["parts"]) == set(state["order"]) and len(cli.calls) == 1
-    assert typed["budget"]["maxTriangles"] == 9000 and "parts" not in typed["budget"]
+        first = plan.budget(state)["budget"]
+        assert first["maxTriangles"] == 24 and first["source"] == "geometry"
+        assert first["includeColliders"] is False and plan.budget({**state, "budget": first})["budget"] == first
+        chest(master, extra=True)
+        with pytest.raises(Problem):
+            plan.budget(state)
+        state["master"]["sha256"] = file_digest(master)
+        assert plan.budget(state)["budget"]["maxTriangles"] > 24
+    assert not cli.calls
 
 
-def test_a_typed_total_scales_the_estimated_parts(store):
+def test_the_measured_total_scales_the_parts(store):
     state = _split_state()
-    state["budget"] = {"maxTriangles": 100, "category": "architecture", "parts": {cid: 1000 for cid in state["order"]}}
+    state["budget"] = {"maxTriangles": 50000, "category": "architecture", "parts": {cid: 1000 for cid in state["order"]}}
     state["budget"]["parts"]["wall"] = 4000
-    state.update(plan.apply_budget(state, {"action": "approve", "formValues": {"maxTriangles": 50000}}))
     with run_context(store):
         manifest = plan.game_contract(state)
     share = {c["id"]: c["budget"]["triangleBudget"] for c in manifest["components"]}
@@ -543,30 +503,11 @@ def test_a_typed_total_scales_the_estimated_parts(store):
     assert 50000 - 40 <= sum(c["budget"]["totalInstanceTriangles"] for c in manifest["components"]) <= 50000
 
 
-def test_an_estimate_may_be_as_large_as_the_model_needs():
-    check = plan._check_budget({"spike": 80})
-    assert check({"category": "architecture", "parts": {"spike": 40_000}, "includeColliders": False})["maxTriangles"] == 3_200_000
-    with pytest.raises(ValueError, match="spike"):
-        check({"category": "architecture", "parts": {"spike": 0}, "includeColliders": True})
-    assert check({"category": "small_prop", "parts": {"spike": 2}, "includeColliders": True})["maxTriangles"] == 160
-
-
 def test_a_run_saved_before_the_split_existed_is_split_first():
     assert plan.route_budget({}) == "split"
     assert plan.route_budget({"order": ["a"]}) == "wait_sheets"
     assert plan.route_budget({"master": {"assetId": "archived"}}) is None
-    assert plan.review_budget({}) is None
-
-
-def test_budget_confirmation_applies_the_typed_value_and_refuses_nonsense():
-    state = {"order": ["a"], "budget": {"maxTriangles": 12000, "source": "agent", "reason": "big"}}
-    field, = plan.review_budget(state)["data"]["fields"]
-    assert (field["id"], field["type"], field["value"]) == ("maxTriangles", "number", 12000)
-    assert plan.judge_budget(state) == {"action": "approve"} and plan.apply_budget(state, {"action": "approve"}) is None
-    update = plan.apply_budget(state, {"action": "approve", "formValues": {"maxTriangles": "9000"}})
-    assert update["budget"] == {"maxTriangles": 9000, "source": "user", "reason": "big"}
-    with pytest.raises(Problem):
-        plan.apply_budget(state, {"action": "approve", "formValues": {"maxTriangles": 0}})
+    assert plan.budget({}) == {}
 
 
 def test_triangle_budget_split_sums_to_the_total_and_passes_embed_and_thin(store):
@@ -970,7 +911,7 @@ def edit(store, records=None, **given):
 
 
 def edit_decision(cid, start="mat", *, draw=False):
-    return answer({"buildFrom": start, "targets": [{"id": cid, "draw": draw, "description": "revised exterior",
+    return answer({"buildFrom": start, "category": "medium_prop", "includeColliders": False, "targets": [{"id": cid, "draw": draw, "description": "revised exterior",
                                                   **({"drawingMethod": "picture"} if draw else {})}]})
 
 
@@ -984,6 +925,8 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
     assert sorted(update["components"]) == names and update["order"] == names
     assert update["rebuild"] == [chosen] and update["buildFeedback"] == {chosen: "make it red"} and update["name"] == "chest"
     assert update["buildFrom"] == "mat" and "make it red" in cli.calls[0]["instruction"]
+    assert update["budget"] == {"category": "medium_prop", "includeColliders": False}
+    assert len(cli.calls) == 1 and "maxTriangles" not in cli.calls[0]["instruction"]
     for cid in names:
         part, (place,) = update["built"][cid], update["components"][cid]["placements"]
         assert Path(part["glbPath"]).is_file() and min(place["sizeYUp"]) > 0
@@ -1066,7 +1009,7 @@ def test_edit_takes_the_final_state_of_the_run_that_made_the_asset(tmp_path, mod
     assert update["order"] == ["gate"] and update["rebuild"] == ["gate"] and update["manifestPath"] == str(manifest)
     assert update["sheets"]["gate"]["baseline"] == plan._file_sha(glb)
     assert update["sheets"]["gate"]["path"] != saved["sheets"]["gate"]["path"]
-    assert update["budget"] == {"maxTriangles": 9000}
+    assert update["budget"] == {"category": "medium_prop", "includeColliders": False}
     glb.unlink()
     with pytest.raises(Problem, match="没有这些零件"):
         edit(store, records, parts=["gate"], **repaint)

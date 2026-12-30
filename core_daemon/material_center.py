@@ -235,7 +235,32 @@ def version(store, key):
 
 
 def _summary(row):
-    return {k: row[k] for k in ("id", "name", "createdAt", "parent", "side", "files")}
+    return {k: row[k] for k in ("id", "name", "createdAt", "parent", "side", "files", "tile", "swatch") if k in row}
+
+
+def accepted(store, key):
+    path = _place(store, "versions") / _identity(key) / "accepted"
+    if not path.exists() and not path.is_symlink():
+        return False
+    if not path.is_file() or path.is_symlink() or shared_files.read_text(path) != key:
+        raise Problem(409, tr("材质文件已变更，请检查来源"))
+    return True
+
+
+def samples(store):
+    """Only explicit independent samples are visible here. Do not expose the editor's private intermediates."""
+    items, skipped = [], 0
+    for path in _place(store, "versions").glob("*/swatch.png"):
+        try:
+            key = path.parent.name
+            if not accepted(store, key):
+                row = version(store, key)
+                _verified(path, row["swatch"])
+                items.append(_summary(row))
+        except (Problem, OSError, ValueError, KeyError) as exc:
+            damaged_files.skipped(store, path, exc)
+            skipped += 1
+    return {"items": sorted(items, key=lambda r: r["createdAt"], reverse=True), "skipped": skipped}
 
 
 def library(store):
@@ -245,7 +270,7 @@ def library(store):
         try:
             key = path.parent.name
             row = version(store, key)
-            if path.is_symlink() or shared_files.read_text(path) != key:
+            if not accepted(store, key):
                 raise ValueError("invalid material acceptance")
             items.append(_summary(row))
         except (Problem, OSError, ValueError, KeyError) as exc:
@@ -256,6 +281,8 @@ def library(store):
 
 def source_file(store, key, name):
     row = version(store, key)
+    if name == "swatch" and "swatch" in row:
+        return _verified(_place(store, "versions") / key / "swatch.png", row["swatch"])
     if name not in (*material_binding.SLOTS, "blend") or name not in row["files"]:
         raise Problem(404, tr("找不到材质通道"))
     filename = "source.blend" if name == "blend" else name + ".png"
@@ -270,6 +297,8 @@ def accept(store, key):
         model(store, row["surface"]["assetId"], row["surface"]["sha256"])
     for name in row["files"]:
         source_file(store, key, name)
+    if "tile" in row:
+        source_file(store, key, "swatch")
     shared_files.write_text(_place(store, "versions") / key / "accepted", key)
     return row
 

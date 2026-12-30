@@ -22,6 +22,11 @@ interface DraftSlot { picture: SlotPicture | null; models: (string | null)[] }
 const newSlot = (): DraftSlot => ({ picture: null, models: [] });
 const slots = new Map<string, DraftSlot>();
 
+/** A review belongs to the waiting task, independently of what the library happens to show. */
+export function reviewDraftKey(domain: WorkflowDomain, run: string, question: string): string {
+  return projectDraftKey("composer." + JSON.stringify([domain, run, null, question]));
+}
+
 /**
  * What stands in a workshop's box, words and files, kept for this tab: one draft for each run and each marked item. When
  * another item is marked or another run is followed, their own draft comes up and this one waits for the person to come
@@ -40,14 +45,13 @@ export function useBoxDraft({ domain, wf, marked, prompt, onPrompt, onError }: {
 }) {
   const { loaded } = useProjects();
   // A run that is still being read is not there yet: until then the box is where it was. Undefined before anything was read.
-  const followed = useRef<string | null | undefined>(undefined);
-  if (!wf || wf.run || wf.idle) followed.current = wf?.run?.id ?? null;
+  const followed = !wf || wf.run || wf.idle ? wf?.run?.id ?? null : undefined;
   const project = projectDraftKey(""), box = projectDraftKey("composer." + domain);
   const place = useRef<Place | null | undefined>(undefined);
   if (loaded && place.current === undefined) place.current = lastPlace(box);
   // First what was left comes back, then it goes where the box is now: another run may be shown than when the person left.
   const [back, setBack] = useState(false), arriving = useRef(true);
-  const before = place.current ?? null, run = back ? followed.current : undefined;
+  const before = place.current ?? null, run = back ? followed : undefined;
   const question = run && run === wf?.run?.id ? wf.selectedQuestion : undefined;
   const pending = wf?.run?.interrupts;
   const current = question && pending?.find(item => item.interruptId === question);
@@ -59,15 +63,19 @@ export function useBoxDraft({ domain, wf, marked, prompt, onPrompt, onError }: {
     !step || step !== before.step || pending?.some(item => item.interruptId === before.question)
     || before.parallel?.includes(question)
   );
-  const key = run === undefined ? before?.key : projectDraftKey("composer." + JSON.stringify([domain, run, marked, ...(question ? [question] : [])]));
+  const aside = before && (!!before.question !== !!question) &&
+    (question || pending?.some(item => item.interruptId === before.question));
+  const key = run === undefined ? before?.key : question && run ? reviewDraftKey(domain, run, question)
+    : projectDraftKey("composer." + JSON.stringify([domain, run, marked]));
   const made = [wf?.run?.assetId, wf?.run?.digest?.resultId];
   const goesOn = !back || !before || (before.project === project
-    && !switched
+    && !switched && !aside
+    && (!(before.question || question) || before.run === run)
     && (arriving.current || !before.run || !run || before.run === run || run === wf?.began)
-    && (!before.mark || !marked || before.mark === marked || made.includes(marked)));
+    && (question || !before.mark || !marked || before.mark === marked || made.includes(marked)));
   const moved = run !== undefined && before?.key !== key, there = moved ? kept(key!) : null;
   // Words, files and the picture stay together: where other words wait already, nothing goes along.
-  const along = goesOn && (there === null || there === prompt || (!before && !!prompt));
+  const along = !!goesOn && (there === null || there === prompt || (!before && !!prompt));
   const files = useAgentAttachments({ onError, draftKey: key, along });
   const told = useRef(onError), typed = useRef(prompt), came = useRef(prompt);
   told.current = onError;
@@ -101,6 +109,13 @@ export function useBoxDraft({ domain, wf, marked, prompt, onPrompt, onError }: {
   }, []);
 
   const { remove } = files;
+  // A late reply must never clear another task's draft, even if it has exactly the same text.
+  const clearSent = useCallback((words: string, target: string | undefined) => {
+    try {
+      if (target && sessionStorage.getItem(target)?.trim() === words) sessionStorage.removeItem(target);
+    } catch (error) { told.current(String(error)); }
+    window.dispatchEvent(new CustomEvent("studio:draft-sent", { detail: { box, words, target } }));
+  }, [box]);
   /** What a run has taken leaves the box, also when the workshop was left or opened again meanwhile. What came into it since
    *  stays. */
   const sent = useCallback((words: string, taken: { id: string }[] = [], picture: SlotPicture | null = null, models?: DraftSlot["models"]) => {
@@ -111,16 +126,13 @@ export function useBoxDraft({ domain, wf, marked, prompt, onPrompt, onError }: {
       if (slot.current.models === models) slot.current.models = [];
       else for (const held of slots.values()) if (held.models === models) held.models = [];
     }
-    try {
-      const last = lastPlace(box);
-      if (last && sessionStorage.getItem(last.key)?.trim() === words) sessionStorage.removeItem(last.key);
-    } catch (error) { told.current(String(error)); }
-    window.dispatchEvent(new CustomEvent("studio:draft-sent", { detail: { box, words } }));
-  }, [box, remove]);
+    const last = lastPlace(box);
+    clearSent(words, last?.question ? key : last?.key);
+  }, [box, remove, clearSent, key]);
   useEffect(() => {
     const clear = (event: Event) => {
-      const gone = (event as CustomEvent<{ box: string; words: string }>).detail;
-      if (gone.box !== box) return;
+      const gone = (event as CustomEvent<{ box: string; words: string; target?: string }>).detail;
+      if (gone.box !== box || gone.target !== place.current?.key) return;
       if (typed.current.trim() === gone.words) onPrompt("");
       redraw((n) => n + 1);
     };
@@ -154,7 +166,7 @@ export function useBoxDraft({ domain, wf, marked, prompt, onPrompt, onError }: {
       keepWords(key, prompt);
     } catch (error) { told.current(String(error)); }
   }, [loaded, back, key, prompt, onPrompt, step, pending]);
-  return { ...files, picture: slot.current.picture, setPicture, models: slot.current.models, setModels, sent };
+  return { ...files, picture: slot.current.picture, setPicture, models: slot.current.models, setModels, sent, answered: clearSent };
 }
 
 /** Without storage nothing was kept; writing says so. */

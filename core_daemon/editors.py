@@ -75,6 +75,37 @@ _CONFIG_LOCK = threading.Lock()
 _BLENDER_VER_RE = re.compile(r"Blender\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[ \t]+[A-Za-z]+)?)", re.IGNORECASE)
 
 
+def running_unity() -> dict:
+    """Expose only interactive editors and the project root, never the full command line."""
+    import psutil
+
+    editors, unavailable = [], []
+    for proc in psutil.process_iter(["name"]):
+        if proc.info["name"] not in EDITOR_SPECS["unity"]["exeNames"]:
+            continue
+        try:
+            args = proc.cmdline()[1:]
+            if "-batchmode" in args or "-b" in args:
+                continue
+            if "-projectPath" in args:
+                path = Path(args[args.index("-projectPath") + 1])
+                if not path.is_absolute():
+                    path = Path(proc.cwd()) / path
+            else:
+                path = Path(proc.cwd())
+            project = path.resolve()
+            if not (project / "ProjectSettings" / "ProjectVersion.txt").is_file():
+                unavailable.append(proc.pid)
+                continue
+            editors.append({"pid": proc.pid, "session": f"{proc.pid}:{proc.create_time()}",
+                            "projectPath": str(project)})
+        except psutil.NoSuchProcess:
+            continue
+        except (psutil.Error, OSError, IndexError, ValueError, RuntimeError):
+            unavailable.append(proc.pid)
+    return {"editors": editors, "unavailable": unavailable}
+
+
 def _config_path(store: Any = None) -> Path:
     root = Path(store.root) if store is not None and getattr(store, "root", None) else default_root()
     return root / "editors.json"

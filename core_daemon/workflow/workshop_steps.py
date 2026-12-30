@@ -162,11 +162,8 @@ def _check_model(ctx: Any, ids: list[str], state: State) -> Report:
     problems = [
         _finding(f"{group}.{row['name']}", row.get("detail") or row["name"])
         for group in ("scalePivots", "topology", "uvQuality") for row in (found[group] or {}).get("checks") or []
-        if not row["passed"] and row["name"] != "triangle_budget"  # of a guessed category; the asked budget is below
+        if not row["passed"] and row["name"] != "triangle_budget"  # asset edits have no delivery target
     ]
-    limit = (state.get("budget") or {}).get("maxTriangles")
-    if limit and found["triangles"] > limit:
-        problems.append(_finding("budget", tr("有 {n} 个三角面，超过预算 {limit}", n=found["triangles"], limit=limit)))
     source, parts = edited("model_3d", state.get("context") or {}), state.get("parts")
 
     def compare() -> list[str]:
@@ -377,7 +374,7 @@ def check(state: State) -> dict[str, Any]:
         report = shop.check(ctx, made["ids"], state)
         old = state.get("before") or []
         if report["problems"] and report["checked"] and shop.library and target and target not in made["ids"]:
-            old = shop.check(ctx, [target], {**state, "budget": None})["problems"]
+            old = shop.check(ctx, [target], state)["problems"]
     except Problem as exc:
         if exc.status != 422:  # nothing is known about the work: the step fails, and going on repeats the check alone
             raise
@@ -497,22 +494,20 @@ def picture_of(store: Any, raw: Any, what: str) -> str:
     return str(path)
 
 
-MODEL_INPUT = frozenset({"parts", "snips", "imageBase64", "referencePath", "jobId", "budget"})
+MODEL_INPUT = frozenset({"parts", "snips", "imageBase64", "referencePath", "jobId"})
 
 
 def model_input(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """What goes with a change of a model beside its `context`, checked."""
-    parts, snips, budget = raw.get("parts") or [], raw.get("snips") or [], raw.get("budget")
+    parts, snips = raw.get("parts") or [], raw.get("snips") or []
     reference = raw.get("imageBase64") or raw.get("referencePath")
     if not isinstance(parts, list) or not all(isinstance(p, str) and p.strip() for p in parts):
         raise _fail(tr("选中的零件无效"))
     if not isinstance(snips, list) or not all(
             isinstance(s, dict) and s.get("label") and s.get("image") for s in snips):
         raise _fail(tr("每张局部截图都要有名称和图片"))
-    if budget is not None and not isinstance(budget, dict):
-        raise _fail(tr("面数预算无效"))
     return {
-        "parts": parts, "jobId": raw.get("jobId"), "budget": budget,
+        "parts": parts, "jobId": raw.get("jobId"),
         "snips": [{"label": str(s["label"]), "image": picture_of(store, s["image"], tr("局部截图"))} for s in snips],
         "referencePath": picture_of(store, reference, tr("参考图")) if reference else None,
     }

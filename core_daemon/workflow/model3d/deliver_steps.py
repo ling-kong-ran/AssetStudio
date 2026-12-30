@@ -139,7 +139,7 @@ def includes_colliders(state: Model3DState) -> bool:
 
 
 def delivery_spec(state: Model3DState) -> dict[str, Any]:
-    """Keep the approved game cap and the actual LOD targets with this revision."""
+    """Keep the measured triangle budget and the actual LOD targets with this revision."""
     from .plan import asset_type_of
 
     budget = _effective_budget(state)
@@ -1147,6 +1147,36 @@ def _resolve_arc_source(state: Model3DState, store: Any, out_dir: Path) -> tuple
     raise Problem(422, tr("缺少可供归档的高模 GLB 文件"))
 
 
+def _personal_approval(ctx, state, sha):
+    """A person's library decision applies only to the exact model and views shown on this branch."""
+    if ctx.run_id != ctx.root_run_id:
+        return None
+    last = next((row for row in reversed(state.get("history") or []) if row.get("node") == "highpoly"), {})
+    if (last.get("decision") != "approve" or not last.get("approvedInputs")
+            or last.get("channel") not in ("in_app", "desktop_os") or not last.get("interruptId")):
+        return None
+    from . import assemble
+    bound = last["approvedInputs"]
+    if (bound.get("modelSha256") != sha or bound != (state.get("assembly") or {}).get("reviewInputs")
+            or bound != (state.get("verdict") or {}).get("reviewInputs") or bound != assemble._review_inputs(state)):
+        raise assemble._review_changed()
+    return {"modelSha256": sha, "interruptId": last["interruptId"], "channel": last["channel"]}
+
+
+def _approved_delivery(ctx, state, qa, hashes):
+    """Only a checked derivative of the signed-off source may follow it into the library."""
+    master = state.get("master") or {}
+    approval = master.get("userApproval")
+    if (not approval or (state.get("low") or {}).get("masterSha256") != master.get("sha256")
+            or master.get("assetId") != f"glb-{master.get('sha256')}"
+            or len(hashes) != 3 or qa.get("passed") is not True or qa.get("faults") or qa.get("modelSha256") != hashes[0]
+            or qa.get("lodSha256") != hashes or (qa.get("checks") or {}).get("lod", {}).get("status") != "passed"):
+        return None
+    if _personal_approval(ctx, state, master["sha256"]) == approval:
+        return approval
+    return None
+
+
 def arc(state: Model3DState) -> dict[str, Any]:
     """Store the assembled highpoly master as v1 asset in the library (idempotent via ctx.once)."""
     ctx = gates.context()
@@ -1157,16 +1187,21 @@ def arc(state: Model3DState) -> dict[str, Any]:
     src_path, parent_candidate, version = _resolve_arc_source(state, store, out_dir)
     sha = file_digest(src_path)
     update = {}
+    assembly = state.get("assembly") or {}
+    approval = _personal_approval(ctx, state, sha)
+    if not approval and not state.get("masterOnly") and state.get("passed") is True and assembly.get("partViews"):
+        from . import assemble
+
+        # A later archive retry can follow a restart. Do not reuse a review after a file replacement.
+        bound = assembly.get("reviewInputs") or {}
+        if (sha != bound.get("modelSha256") or bound != (state.get("verdict") or {}).get("reviewInputs")
+                or bound != assemble._review_inputs(state)):
+            raise assemble._review_changed()
     if state.get("masterOnly"):
         from . import assemble
         review = assemble.reviewed_master(state, sha)
-        # Only the latest review on this branch can release this standalone master.
-        # A child run still needs to pass all checks before another workshop can use it.
-        last = next((row for row in reversed(state.get("history") or []) if row.get("node") == "highpoly"), {})
-        if ctx.run_id == ctx.root_run_id and last.get("decision") == "approve" and last.get("approvedInputs"):
-            if last["approvedInputs"] != state["assembly"]["reviewInputs"]:
-                raise assemble._review_changed()
-            review["userApproval"] = {"modelSha256": sha, "interruptId": last["interruptId"], "channel": last["channel"]}
+        if approval:
+            review["userApproval"] = approval
         update = {"masterReview": review, "passed": review["passed"]}
     master_copy = out_dir / "master_v1.glb"
     if src_path.resolve() != master_copy.resolve():
@@ -1176,7 +1211,6 @@ def arc(state: Model3DState) -> dict[str, Any]:
 
     base_name = str(state.get("name") or "model").strip().removesuffix(".glb") or "model"
     asset_name = f"{base_name}_v1.glb"
-    approval = update.get("masterReview", {}).get("userApproval")
     standalone = bool(state.get("masterOnly") and (update["passed"] or approval) and ctx.run_id == ctx.root_run_id)
 
     # Only pass parent_id when a distinct parent revision actually exists in store.
@@ -1216,6 +1250,8 @@ def arc(state: Model3DState) -> dict[str, Any]:
         }
 
     once_key = f"arc:{sha}" + (":master" if standalone else "")
+    if approval:
+        once_key += ":approved:" + approval["interruptId"]
     try:
         archived = ctx.once(once_key, _do_import)
     except gates.Unsure:
@@ -1223,7 +1259,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
         expected_id = f"glb-{sha}"
         try:
             existing = store.asset(expected_id)
-            archived = _do_import() if standalone and existing.get("workflowIntermediate") else {
+            archived = _do_import() if (standalone or approval) and existing.get("workflowIntermediate") else {
                 "assetId": existing["id"],
                 "sha256": existing["sha256"],
                 "version": 1,
@@ -1236,6 +1272,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
 
     master = {
         "assetId": archived["assetId"],
+        **({"userApproval": approval} if approval else {}),
         "path": str(master_copy),
         "sha256": sha,
         "version": 1,
@@ -2692,6 +2729,12 @@ def _retry_global_mesh(state, faults):
     pending = [f for f in faults if isinstance(f, dict) and f.get("fix") == "retopo"]
     if not pending or low.get("reworkRejected"):
         return False
+    if (low.get("method") == "analytic" and low.get("triangles") and not low.get("rejected")
+            and all(f.get("check") == "lod" and not f.get("part") for f in pending)):
+        # This LOD0 has already been built from the measured construction.
+        # Rebuilding the same prototype set cannot repair a downstream LOD.
+        # Keep the failure and all its evidence for the delivery report.
+        return False
     if low.get("method") != "analytic":
         # A distant-level ratio fault on an in-budget mesh cannot be
         # repaired by asking Blender for more quads than the entire LOD0
@@ -3006,7 +3049,9 @@ def pack(state: Model3DState) -> dict[str, Any]:
     # Only a completed inspection of these three files permits an
     # independent LOD export. Partial runs retain the original package UI.
     level_files = None
-    if (state.get("passed") is True and qa_record.get("passed") is True
+    approval = _approved_delivery(ctx, state, qa_record, staged_hashes)
+    intermediate = state.get("passed") is False and not approval
+    if ((state.get("passed") is True or approval) and qa_record.get("passed") is True
             and qa_record.get("lodSha256") == staged_hashes
             and (qa_record.get("checks") or {}).get("lod", {}).get("status") == "passed"
             and not ctx.store.is_protected(f"glb-{lod0_sha}")
@@ -3024,7 +3069,8 @@ def pack(state: Model3DState) -> dict[str, Any]:
                 "masterId":master_id,
                 "masterVersion":(state.get("master") or {}).get("recipeSha256"),
                 **({"lodFiles": level_files} if level_files else {}),
-                **({"workflowIntermediate": True} if state.get("passed") is False else {}),
+                **({"workflowIntermediate": True} if intermediate else {}),
+                **({"userApproval": approval} if approval else {}),
                 "version": 2,
                 "runId": ctx.run_id,
                 "engines": engines,
@@ -3039,7 +3085,9 @@ def pack(state: Model3DState) -> dict[str, Any]:
     pack_once_key = f"pack:{lod0_sha}:{'_'.join(engines)}"
     if level_files:
         pack_once_key += ":" + ":".join(staged_hashes[1:])
-    if state.get("passed") is False:
+    if approval:
+        pack_once_key += ":approved:" + approval["interruptId"]
+    if intermediate:
         # A later accepted run may produce the same LOD0 after fixes to
         # colliders, texture sidecars or checks. It must still promote it.
         pack_once_key += ":intermediate"
@@ -3049,7 +3097,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
         expected_id = f"glb-{lod0_sha}"
         try:
             existing = ctx.store.asset(expected_id)
-            if (existing.get("workflowIntermediate") and state.get("passed") is not False) or (
+            if (existing.get("workflowIntermediate") and not intermediate) or (
                 level_files and ctx.store.operation(expected_id).get("lodFiles") != level_files
             ):
                 delivered = _import_delivered()
@@ -3105,6 +3153,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
             "manifestPath": str(manifest_path),
             "assetId": delivered["assetId"],
             "sha256": delivered["sha256"],
+            **({"userApproval": approval} if approval else {}),
             "engines": engines,
             "files": per_engine_files,
             "materialNotes": material_notes,

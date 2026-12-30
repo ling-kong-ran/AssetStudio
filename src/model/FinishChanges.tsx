@@ -12,10 +12,11 @@ export interface FinishChange {
 }
 
 /** What the review would change in the finishes that parts share, and the answer that takes it. */
-export default function FinishChanges({ finishes, disabled, onTake }: {
+export default function FinishChanges({ finishes, disabled, onTake, shapeRepairs }: {
   finishes: FinishChange[];
   disabled: boolean;
-  onTake: (palettePatch: Record<string, unknown[]>, parts: string[], local: boolean) => void;
+  shapeRepairs?: FinishChange["parts"];
+  onTake: (palettePatch: Record<string, unknown[]>, parts: string[], local: boolean, shapeRepairs?: string[]) => void;
 }) {
   const t = useT();
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -26,6 +27,7 @@ export default function FinishChanges({ finishes, disabled, onTake }: {
   const painted = [...owners.keys()].filter(id => !untouched.includes(id));
   const local = painted.length !== owners.size;
   const applied = selected.filter(entry => entry.parts.some(part => painted.includes(part.id)));
+  const proposal = Object.fromEntries(applied.map(one => [one.id, one.entry]));
   const select = (id: string, checked: boolean) => setExcluded(ids => checked ? ids.filter(key => key !== id) : [...ids, id]);
   const measured: Record<string, string> = { roughness: t("粗糙度"), metallic: t("金属度"), emission: t("自发光"), opacity: t("不透明度") };
   const number = (v: unknown) => formatNumber(v as number, { maximumSignificantDigits: 17 });
@@ -35,8 +37,17 @@ export default function FinishChanges({ finishes, disabled, onTake }: {
         <strong>{t("复核建议改的材质")} {multiple && <span className="num">{applied.length}/{finishes.length}</span>}</strong>
         <button type="button" className="btn btn-secondary" disabled={disabled || !applied.length}
           title={local ? t("只改选中的部件，共用材质的其他部件保持原样。") : t("用到这些材质的部件会重新上材质")}
-          onClick={() => onTake(Object.fromEntries(applied.map(one => [one.id, one.entry])), painted, local)}>{t("按建议改材质")}</button>
+          onClick={() => onTake(proposal, painted, local)}>{t("按建议改材质")}</button>
       </div>
+      {!!shapeRepairs?.length && !local && applied.length === finishes.length && (
+        <div className="finish-head">
+          <span>{shapeRepairs.map(part => part.label).join(" / ")}</span>
+          <button type="button" className="btn btn-secondary" disabled={disabled}
+            onClick={() => onTake(proposal, painted, false, shapeRepairs.map(part => part.id))}>
+            {t("改材质并修正 {n} 件造型", { n: shapeRepairs.length })}
+          </button>
+        </div>
+      )}
       {owners.size > 0 && <details className="finish-scope">
         <summary>{t("材质修改范围")} · {t("复查 {n} 个部件", { n: painted.length })} / {owners.size}</summary>
         <div>{[...owners].map(([id, label]) => <CheckRow key={id} checked={!untouched.includes(id)} disabled={disabled}

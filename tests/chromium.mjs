@@ -1,3 +1,4 @@
+import "./test-temp.mjs";
 import { realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { chromium } from "@playwright/test";

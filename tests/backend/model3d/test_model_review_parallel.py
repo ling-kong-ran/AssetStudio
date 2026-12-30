@@ -109,6 +109,17 @@ def test_unreachable_remesher_target_does_not_turn_a_lod_failure_into_success(tm
         assert ds.judge_qa(state)["action"] == "revise"
 
 
+def test_level_only_failure_does_not_replace_a_valid_analytic_base(tmp_path):
+    problem = {"check": "lod", "part": "", "what": "ratio", "fix": "retopo"}
+    state = {"budget": {"category": "small_prop"}, "low": {"method": "analytic", "triangles": 24},
+             "qa": {"passed": False, "faults": [problem]}}
+    with run_context(Store(tmp_path)):
+        stopped = ds.apply_qa(state, ds.judge_qa(state))
+        assert not stopped["passed"] and ds.route_qa({**state, **stopped}) is None
+        assert ds._retry_global_mesh(state, [{**problem, "part": "a"}])
+        assert ds._retry_global_mesh(state, [problem, {**problem, "check": "topology"}])
+
+
 def test_physics_runs_with_lod_and_only_reuses_unchanged_groups(tmp_path, monkeypatch):
     path = blockout.boxes_glb([{"id": "p", "centerYUp": [0, 0, 0], "sizeYUp": [1, 1, 1]}], tmp_path / "p.glb")
     state = {"low": {"method": "analytic"}, "baked": {"path": str(path), "sha256": file_digest(path)},

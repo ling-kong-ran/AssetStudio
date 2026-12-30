@@ -237,7 +237,7 @@ def test_a_derived_run_starts_with_the_touch_up_of_its_source(ctx, tmp_path, mon
     monkeypatch.setattr(ctx.store, "asset", lambda ident: {"id": ident})
     def choose(_ctx, question, check, *, files, **kwargs):
         assert "buildFrom=mat" in question and files["gate_before.png"].is_file()
-        return answered(check({"buildFrom": "mat", "targets": [
+        return answered(check({"buildFrom": "mat", "category": "large_prop", "includeColliders": True, "targets": [
             {"id": "gate", "draw": False, "description": "Keep the outline and adjust the finish."}]}))
 
     monkeypatch.setattr(plan.ai, "ask", choose)

@@ -34,7 +34,7 @@ test("导出等级由用户明确选择，取消、读取失败和切换模型�
     });
   }
   await openWith(page, new Fake(STANDARD), "3D 模型");
-  const button = page.locator(".insp .plate-foot").getByRole("button", { name: "导出", exact: true });
+  const button = page.locator(".insp .plate-foot").getByRole("button", { name: "下载", exact: true });
   const popup = page.getByRole("dialog", { name: "选择导出版本" });
   await expect(page.locator(".list.parts .row-main")).toHaveCount(3, { timeout: SLOW });
   await expect(button).toBeDisabled();
@@ -44,13 +44,9 @@ test("导出等级由用户明确选择，取消、读取失败和切换模型�
   await popup.getByRole("button", { name: "关闭" }).click();
   expect(downloaded).toEqual([]);
   await button.click();
-  await popup.getByRole("button", { name: "调整面数预算" }).click();
-  const limit = page.getByRole("spinbutton", { name: "三角面预算" });
-  await expect(limit).toBeFocused();
-  await limit.fill("73848");
-  await limit.press("Enter");
-  await button.click();
-  await expect(popup.locator(".ms-export-game")).toContainText("73,848");
+  await expect(popup.getByRole("button", { name: "从母版生成 PC 版" })).toBeEnabled();
+  await expect(popup.locator(".ms-export-game")).toContainText("交付时自动计算面数");
+  await expect(page.getByRole("spinbutton", { name: "三角面预算" })).toHaveCount(0);
   await popup.getByRole("button", { name: "关闭" }).click();
   expect(downloaded).toEqual([]);
   for (const [label, file] of [["当前版本 .glb", "Sheet.glb"], ["工程 .blend", "Sheet_master.blend"], ["交换 .glb", "Sheet_master.glb"]]) {
@@ -105,7 +101,7 @@ test("可逐档下载这次交付的 LOD，版本改变时显示错误并停止�
   });
   await openWith(page, new Fake(STANDARD), "3D 模型");
   await expect(page.locator(".list.parts .row-main")).toHaveCount(3, { timeout: SLOW });
-  const button = page.locator(".insp .plate-foot").getByRole("button", { name: "导出", exact: true });
+  const button = page.locator(".insp .plate-foot").getByRole("button", { name: "下载", exact: true });
   const popup = page.getByRole("dialog", { name: "选择导出版本" });
   for (const { level, triangles } of levels) {
     await button.click();
@@ -206,6 +202,31 @@ test("长评语、材质建议和展开的评分都不会挤掉模型或答复�
     await expect(field).toBeInViewport();
   }
   expect(fake.answers).toEqual([]);
+});
+
+test("同时修正整机发现的造型和材质，仅在完整选择仍有效时提交", async ({ page }) => {
+  const fake = new Fake(STANDARD);
+  const entry = ["c0ffee", 0.38, 0.3];
+  const a = { id: "one", label: "内板" }, b = { id: "two", label: "外板" };
+  fake.runs = [fake.run("run-1", "model_3d.standard")];
+  fake.ask({
+    kind: "viewport_review", title: "整机高模定版", summary: "复核完成",
+    options: [{ action: "revise", label: "返工选中的件", style: "secondary" }],
+    data: { finishes: [{ id: "shared", entry, changes: { roughness: [0.4, 0.38] }, parts: [a, b] }],
+      shapeRepairs: [a] },
+  });
+  await openWith(page, fake, "3D 模型");
+  const panel = page.getByRole("region", { name: "复核建议改的材质" });
+  const apply = panel.getByRole("button", { name: "改材质并修正 1 件造型" });
+  await expect(apply).toBeVisible({ timeout: SLOW });
+  await panel.getByText(/材质修改范围/).click();
+  const checkbox = panel.getByRole("checkbox", { name: "外板", exact: true });
+  await checkbox.press("Space");
+  await expect(apply).toHaveCount(0);
+  await checkbox.press("Space");
+  await apply.click();
+  await expect.poll(() => fake.answers).toEqual([{ interruptId: "q-1", action: "revise",
+    formValues: { palettePatch: { shared: entry }, shapeRepairs: ["one"] } }]);
 });
 
 test("共享材质只改选中的部件，排除未绑定到选择范围的调整", async ({ page }) => {

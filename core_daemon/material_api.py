@@ -63,6 +63,13 @@ class Save(RequestBody):
     name: str
 
 
+class Study(RequestBody):
+    concept: str
+    prompt: str
+    palette: dict[str, list] = Field(default_factory=dict)
+    current: str | None = None
+
+
 def _checked(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
@@ -78,6 +85,15 @@ def create_router(store):
     @router.get("")
     def index():
         return center.library(store)
+
+    @router.get("/samples")
+    def samples():
+        return center.samples(store)
+
+    @router.post("/study")
+    async def study(body: Study, request: Request):
+        from .workflow.model3d import material_line
+        return await while_connected(request, _checked, material_line.study, store, **body.model_dump())
 
     @router.get("/models/{asset_id}")
     def inventory(asset_id: str):

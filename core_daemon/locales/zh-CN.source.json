@@ -886,6 +886,16 @@
       "core_daemon/ai/flow/provider.py"
     ]
   },
+  "Google Flow 不可用（{reason}），由 {agent} 选择生图工具。": {
+    "text": "Google Flow 不可用（{reason}），由 {agent} 选择生图工具。",
+    "params": [
+      "agent",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai/pictures.py"
+    ]
+  },
   "Google Flow 尚未提交生成，保留当前工作进度": {
     "text": "Google Flow 尚未提交生成，保留当前工作进度",
     "files": [
@@ -1428,6 +1438,12 @@
     "text": "Unity 的面光源只能烘焙，这里换成同样亮的宽角度聚光灯，影子的边缘不会随距离变软，光滑表面上的反光也更小。",
     "files": [
       "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "Unity 编辑器没有有效许可证。请在 Unity Hub 登录并激活许可证后重试。": {
+    "text": "Unity 编辑器没有有效许可证。请在 Unity Hub 登录并激活许可证后重试。",
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "Unity 自带的雾只有一个颜色，这里取天边一圈的平均值，迎着光的方向会和应用里略有不同。": {
@@ -5096,6 +5112,7 @@
     ],
     "files": [
       "core_daemon/deliver.py",
+      "core_daemon/triangle_budget.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
@@ -5152,7 +5169,8 @@
     "text": "不支持的贴图渠道",
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/ai/flow/config.py"
+      "core_daemon/ai/flow/config.py",
+      "core_daemon/ai/pictures.py"
     ]
   },
   "不支持的资产类别：{category}（可选 {categories}）": {
@@ -5163,6 +5181,7 @@
     ],
     "files": [
       "core_daemon/deliver.py",
+      "core_daemon/triangle_budget.py",
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
@@ -6081,18 +6100,6 @@
     "text": "会话里对齐过的斜视相机（先做 fit_iso_camera）",
     "files": [
       "core_daemon/deliver.py"
-    ]
-  },
-  "估算建模预算至少需要提供文字描述、参考图或已有资产": {
-    "text": "估算建模预算至少需要提供文字描述、参考图或已有资产",
-    "files": [
-      "core_daemon/triangle_budget.py"
-    ]
-  },
-  "估算预算需要有效的目标长度 targetLength": {
-    "text": "估算预算需要有效的目标长度 targetLength",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "位置必须递增": {
@@ -7603,15 +7610,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "参考图无法解码：{exc}": {
-    "text": "参考图无法解码：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/triangle_budget.py"
-    ]
-  },
   "参考图的传法": {
     "text": "参考图的传法",
     "files": [
@@ -7625,6 +7623,15 @@
     ],
     "files": [
       "core_daemon/vfx/cutout.py"
+    ]
+  },
+  "参考评分 {score}": {
+    "text": "参考评分 {score}",
+    "params": [
+      "score"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/surface.py"
     ]
   },
   "双击 {sequence} 打开时间轴：动作、特效、声音、镜头和界面各有一条轨道，可以拖动、移动和修改。": {
@@ -7878,6 +7885,12 @@
     "text": "可编辑的画板",
     "files": [
       "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "可选改进，不影响交付": {
+    "text": "可选改进，不影响交付",
+    "files": [
+      "core_daemon/workflow/model3d/surface.py"
     ]
   },
   "右视": {
@@ -8916,14 +8929,10 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "复核评分 {score} 低于 {gate}": {
-    "text": "复核评分 {score} 低于 {gate}",
-    "params": [
-      "gate",
-      "score"
-    ],
+  "复用已验收材质": {
+    "text": "复用已验收材质",
     "files": [
-      "core_daemon/workflow/model3d/surface.py"
+      "core_daemon/workflow/model3d/material_line.py"
     ]
   },
   "外部 MCP 会话超时未更新，任务已中断": {
@@ -9777,6 +9786,7 @@
       "why"
     ],
     "files": [
+      "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/drawing_hull.py"
     ]
   },
@@ -10326,6 +10336,21 @@
       "core_daemon/publish.py"
     ]
   },
+  "已校准镜头和摆放，尺寸和四视图未变。": {
+    "text": "已校准镜头和摆放，尺寸和四视图未变。",
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
+  "已校准镜头和摆放，等比缩放 {count} 个实例，沿用原四视图。": {
+    "text": "已校准镜头和摆放，等比缩放 {count} 个实例，沿用原四视图。",
+    "params": [
+      "count"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
   "已核实原稿的逐面坐标、法线和材质绑定，正在重新展开 UV。": {
     "text": "已核实原稿的逐面坐标、法线和材质绑定，正在重新展开 UV。",
     "files": [
@@ -10409,6 +10434,17 @@
     ],
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "已自动吸附 {pair}，间隙从 {before} mm 变为 {after} mm。": {
+    "text": "已自动吸附 {pair}，间隙从 {before} mm 变为 {after} mm。",
+    "params": [
+      "after",
+      "before",
+      "pair"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "已读取素材库模型 {name} 的实渲视图": {
@@ -10652,17 +10688,6 @@
   },
   "建模规划没有给出资产结构类型": {
     "text": "建模规划没有给出资产结构类型",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "建议上限 {n} 面（{reason}）": {
-    "text": "建议上限 {n} 面（{reason}）",
-    "params": [
-      "n",
-      "reason"
-    ],
-    "plural": true,
     "files": [
       "core_daemon/workflow/model3d/plan.py"
     ]
@@ -11226,6 +11251,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "所选 Unity 编辑器或场景已改变，请重新选择。": {
+    "text": "所选 Unity 编辑器或场景已改变，请重新选择。",
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "所选动作序号 {index} 不存在。": {
     "text": "所选动作序号 {index} 不存在。",
     "params": [
@@ -11708,16 +11739,6 @@
       "core_daemon/workflow/kinds/run.py"
     ]
   },
-  "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）": {
-    "text": "把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）",
-    "params": [
-      "categories",
-      "names"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
   "把模型 {id} 转换成 FBX 后，这些部件不在原来的位置：{names}。没有导出。": {
     "text": "把模型 {id} 转换成 FBX 后，这些部件不在原来的位置：{names}。没有导出。",
     "params": [
@@ -11913,6 +11934,16 @@
     "files": [
       "core_daemon/workflow/model3d/part_views.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "按实际网格计算，游戏低模预计 {n} 个三角面": {
+    "text": "按实际网格计算，游戏低模预计 {n} 个三角面",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "按对称形状推测部件和轴心。遮挡区域、镜像侧面和厚度需结合原图确认。": {
@@ -13126,15 +13157,6 @@
       "core_daemon/frame_notes.py"
     ]
   },
-  "无效的目标平台：{platform}（可选：pc, mobile）": {
-    "text": "无效的目标平台：{platform}（可选：pc, mobile）",
-    "params": [
-      "platform"
-    ],
-    "files": [
-      "core_daemon/triangle_budget.py"
-    ]
-  },
   "无效的组件参考集编号": {
     "text": "无效的组件参考集编号",
     "files": [
@@ -13204,15 +13226,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/drawing_draft.py"
-    ]
-  },
-  "无法取得智能体预算估算：{exc}": {
-    "text": "无法取得智能体预算估算：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/triangle_budget.py"
     ]
   },
   "无法可靠计数，请放大检查结构": {
@@ -13882,17 +13895,6 @@
     ],
     "files": [
       "core_daemon/delivery_audit.py"
-    ]
-  },
-  "有 {n} 个三角面，超过预算 {limit}": {
-    "text": "有 {n} 个三角面，超过预算 {limit}",
-    "params": [
-      "limit",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV": {
@@ -14630,6 +14632,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "材质尚未验收，请先核对样片": {
+    "text": "材质尚未验收，请先核对样片",
+    "files": [
+      "core_daemon/material_tiles.py"
+    ]
+  },
   "材质文件已变更，请检查来源": {
     "text": "材质文件已变更，请检查来源",
     "files": [
@@ -14637,10 +14645,38 @@
       "core_daemon/material_nodes.py"
     ]
   },
+  "材质样片": {
+    "text": "材质样片",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/material_line.py"
+    ]
+  },
+  "材质样片的两组光照没有覆盖同一表面": {
+    "text": "材质样片的两组光照没有覆盖同一表面",
+    "files": [
+      "core_daemon/material_tiles.py"
+    ]
+  },
   "材质烘焙未完成": {
     "text": "材质烘焙未完成",
     "files": [
-      "core_daemon/material_nodes.py"
+      "core_daemon/material_nodes.py",
+      "core_daemon/workflow/model3d/material_line.py",
+      "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
+  "材质版本、双光照样片与表面绑定": {
+    "text": "材质版本、双光照样片与表面绑定",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "材质版本与本次表面参数不一致": {
+    "text": "材质版本与本次表面参数不一致",
+    "files": [
+      "core_daemon/material_tiles.py",
+      "core_daemon/workflow/model3d/material_line.py"
     ]
   },
   "材质版本无效": {
@@ -15141,8 +15177,9 @@
   "模型中没有可见网格": {
     "text": "模型中没有可见网格",
     "files": [
-      "core_daemon/triangle_budget.py",
-      "core_daemon/workflow/model3d/deliver_steps.py"
+      "core_daemon/engine_lods.py",
+      "core_daemon/workflow/model3d/deliver_steps.py",
+      "core_daemon/workflow/model3d/game_mesh.py"
     ]
   },
   "模型任务与指定的组件不一致": {
@@ -16565,6 +16602,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "没有通过校验的摆放修正，已保留原位置。": {
+    "text": "没有通过校验的摆放修正，已保留原位置。",
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": {
     "text": "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型",
     "files": [
@@ -16771,12 +16814,6 @@
     "text": "渲染与检查",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "游戏低模面数评估": {
-    "text": "游戏低模面数评估",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "游戏材质与纹理": {
@@ -17556,12 +17593,6 @@
     "text": "用这个",
     "files": [
       "core_daemon/workflow/website_steps.py"
-    ]
-  },
-  "用这个预算": {
-    "text": "用这个预算",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "用选中的": {
@@ -19732,6 +19763,7 @@
   "缺少资产预算类别 category": {
     "text": "缺少资产预算类别 category",
     "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
@@ -20123,15 +20155,6 @@
     "text": "自定义融合遮罩槽位列表不能为空",
     "files": [
       "core_daemon/motion_library.py"
-    ]
-  },
-  "自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）": {
-    "text": "自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）",
-    "params": [
-      "categories"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "自带声音方案时需要写明 name 和 category（{allowed}），并且不能同时修改已有声音": {
@@ -20732,6 +20755,12 @@
       "core_daemon/workflow/kinds/script.py"
     ]
   },
+  "计算低模面数": {
+    "text": "计算低模面数",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "让模型对照画面再改一轮": {
     "text": "让模型对照画面再改一轮",
     "files": [
@@ -20781,15 +20810,6 @@
     "text": "设计这一段的全身动作",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
-    ]
-  },
-  "评分 {score}": {
-    "text": "评分 {score}",
-    "params": [
-      "score"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/surface.py"
     ]
   },
   "评审会话返回的模型列表为空，无法确认所选模型 {model}。": {
@@ -20887,6 +20907,12 @@
     "text": "该版本已在应用目录中，直接启用",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "该版本没有可复用的程序化材质源": {
+    "text": "该版本没有可复用的程序化材质源",
+    "files": [
+      "core_daemon/material_tiles.py"
     ]
   },
   "该精修操作需要提供有效的 #RRGGBB 颜色值": {
@@ -21287,12 +21313,6 @@
   },
   "请看一下拆件清单有没有漏": {
     "text": "请看一下拆件清单有没有漏",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "请确认游戏低模面数预算": {
-    "text": "请确认游戏低模面数预算",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
     ]
@@ -21956,6 +21976,16 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "跳过了 {n} 条损坏的材质记录": {
+    "text": "跳过了 {n} 条损坏的材质记录",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/material_line.py"
     ]
   },
   "踩在地上的脚在滑动（最快每秒 {speed} 米，共滑 {slip} 米，从第 {frame} 帧起）": {
@@ -22655,7 +22685,8 @@
       "names"
     ],
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "这件事不是设计动作，交给 Agent 用工坊的工具来做：{why}": {
@@ -23474,6 +23505,24 @@
       "core_daemon/workflow/model3d/drawing_draft.py"
     ]
   },
+  "部件 {id} 的本次返工不能改写已确认的材质参数。": {
+    "text": "部件 {id} 的本次返工不能改写已确认的材质参数。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/shared_finishes.py"
+    ]
+  },
+  "部件 {id} 的材质返工记录与制作次数不符，请核对存档。": {
+    "text": "部件 {id} 的材质返工记录与制作次数不符，请核对存档。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "部件 {id} 的模型缺失或已改变，请重新建模": {
     "text": "部件 {id} 的模型缺失或已改变，请重新建模",
     "params": [
@@ -23662,6 +23711,12 @@
     "text": "重做打回的",
     "files": [
       "core_daemon/workflow/kinds/person.py"
+    ]
+  },
+  "重做材质样片": {
+    "text": "重做材质样片",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "重命名场景": {
@@ -24352,12 +24407,6 @@
       "core_daemon/motion_export.py"
     ]
   },
-  "面": {
-    "text": "面",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
   "面光只有在项目设置里打开 {setting} 以后才照亮半透明的表面，包括地面渐隐的边缘。下载的工程已经打开。": {
     "text": "面光只有在项目设置里打开 {setting} 以后才照亮半透明的表面，包括地面渐隐的边缘。下载的工程已经打开。",
     "params": [
@@ -24365,12 +24414,6 @@
     ],
     "files": [
       "core_daemon/scene_design/engines/unreal.py"
-    ]
-  },
-  "面数上限": {
-    "text": "面数上限",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "面数与四边面比例均符合预算，已跳过重拓扑（{tris} 面）。": {
@@ -24386,28 +24429,6 @@
     "text": "面数预算",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "面数预算无效": {
-    "text": "面数预算无效",
-    "files": [
-      "core_daemon/workflow/workshop_steps.py"
-    ]
-  },
-  "面数预算至少 {low} 面": {
-    "text": "面数预算至少 {low} 面",
-    "params": [
-      "low"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "面数预算需要是数字": {
-    "text": "面数预算需要是数字",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "面部视图": {

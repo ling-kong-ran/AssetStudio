@@ -9,7 +9,19 @@ import pytest
 from core_daemon import assembly_constraints as constraints
 from core_daemon.store import Problem
 from core_daemon.workflow.model3d import blockout as bo
-from core_daemon.workflow.model3d import box_visibility, layout_fit as fit
+from core_daemon.workflow.model3d import box_visibility, drawing_registration, layout_fit as fit
+
+
+def test_registration_search_penalizes_only_the_worst_new_landmark_error():
+    measure = drawing_registration._displacement
+    rows = {"aligned": {"id": "aligned", "shift": 0., "ratio": 1.},
+            "old": {"id": "old", "hidden": True}}
+    assert measure(rows, {"old"}) == 0.
+    rows["aligned"]["shift"] = bo.THRESHOLDS["PART_SHIFT"] + .01
+    assert measure(rows, {"old"}) == pytest.approx(.01)
+    rows["scaled"] = {"id": "scaled", "shift": 0., "ratio": 1 / (bo.THRESHOLDS["PART_SCALE"] * np.exp(.08))}
+    assert measure(rows, {"old"}) == pytest.approx(.08)
+    assert measure(rows, set()) == 1.
 
 
 def _fixture():
@@ -35,6 +47,39 @@ def _fixture():
         hull = cv2.convexHull(np.round(px * 384 * 8).astype(np.int32))
         cv2.fillConvexPoly(mask, hull, 1, shift=3)
     return parts, camera, mask.astype(bool)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_joint_boundary_fit_uses_visible_geometry_and_preserves_the_sliding_panel(reverse):
+    from types import SimpleNamespace
+    from scipy.spatial import ConvexHull
+    from core_daemon.workflow.model3d import drawing_registration as reg, drawing_hull, reference_fit as rf
+
+    parts, camera, mask = _fixture()
+    if reverse:
+        parts = dict(reversed(parts.items()))
+    parts["sign"]["placements"][0]["centerYUp"][0] += .18
+    original = deepcopy(parts)
+    places = bo.placements_of({"components": parts})
+    rows = {r["id"]: r for r in bo.part_deviations(camera, places, visibility=True)}
+    measured = [{**p, **rows[p["id"]]} for p in places]
+    triangles = bo._BOX[ConvexHull(bo._BOX).simplices]
+    labels = np.zeros(len(triangles), np.int32)
+    model = rf.Projection(rf.Triangles(triangles, labels, {}, labels), [bo._BOX])
+    models = [model]*len(places)
+    ctx = SimpleNamespace(check_cancelled=lambda: None)
+    transforms = [drawing_hull._transform(p) for p in places]
+    def overlap(lens, matrices):
+        owners, _, _ = reg._visible(ctx, models, matrices, lens, mask.shape[::-1])
+        return np.count_nonzero(mask & (owners >= 0)) / np.count_nonzero(mask | (owners >= 0))
+    before = overlap(camera, transforms)
+    new, lens = next(reg.proposals(ctx, parts, 5., camera, mask, models, transforms, measured, scalable=set()))
+    moved = bo.placements_of({"components": new})
+    assert overlap(lens, list(map(drawing_hull._transform, moved))) > before
+    assert new["slider"] == original["slider"] and parts == original
+    assert all(a["sizeYUp"] == b["sizeYUp"] for a, b in zip(places, moved, strict=True))
+    assert not {r["id"] for r in bo.part_deviations(lens, moved, visibility=True)
+                if bo.deviation_issues([r]) and not bo.deviation_issues([rows[r["id"]]])}
 
 
 def test_camera_fit_keeps_declared_mount_registration_without_centring_other_objects():
@@ -68,6 +113,83 @@ def test_camera_fit_keeps_declared_mount_registration_without_centring_other_obj
     assert not scene.registered_pose(trial)[2].any() and trial[2].any()
     parts["support"]["placements"].append({**parts["support"]["placements"][0], "id": "copy"})
     assert not constraints.mounted_planes(parts)
+
+
+def test_local_projection_solve_locks_lens_and_every_in_tolerance_frame():
+    parts, camera, _ = _fixture()
+    parts["sign"]["placements"][0]["centerYUp"][0] += .21
+    prior = deepcopy(parts)
+    rows = bo.part_deviations(camera, bo.placements_of({"components": parts}))
+    before = next(row for row in rows if row["id"] == "sign")
+    assert bo.deviation_issues([before])
+    moved, lens = fit.fit_drawings(parts, 4.5, camera, rows, resize=False, local=True)
+    assert lens == camera and parts == prior
+    assert all(moved[k] == part for k, part in parts.items() if k != "sign")
+    updated = bo.part_deviations(lens, bo.placements_of({"components": moved}))
+    assert next(row for row in updated if row["id"] == "sign")["shift"] < before["shift"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_drawing_fit_changes_scale_uniformly_only_for_an_observed_unlocked_instance(reverse):
+    parts, camera, _ = _fixture()
+    if reverse:
+        parts = dict(reversed(parts.items()))
+    sign = parts["sign"]["placements"][0]
+    sign["sizeYUp"] = [1.3, 1.3, .468]
+    original = deepcopy(parts)
+    rows = bo.part_deviations(camera, bo.placements_of({"components": parts}))
+    rigid, _ = fit.fit_drawings(parts, 4.5, camera, rows, resize=False)
+    assert rigid["sign"]["placements"][0]["sizeYUp"] == sign["sizeYUp"]
+    trial, view = fit.fit_drawings(parts, 4.5, camera, list(reversed(rows)), resize=True)
+    factor = np.divide(trial["sign"]["placements"][0]["sizeYUp"], sign["sizeYUp"])
+    assert 0 < factor[0] < 1 and np.allclose(factor, factor[0])
+    assert trial["slider"] == original["slider"] and parts == original
+    assert not bo.deviation_issues(bo.part_deviations(view, bo.placements_of({"components": trial})))
+
+
+@pytest.mark.parametrize("reason", ["hidden", "visibleOnly", "cropped", "pivot", "repeated", "unobserved"])
+def test_drawing_fit_does_not_size_a_whole_prototype_from_partial_evidence(reason):
+    parts, camera, _ = _fixture()
+    sign = parts["sign"]["placements"][0]
+    sign["sizeYUp"] = [.65, .65, .234]
+    rows = bo.part_deviations(camera, bo.placements_of({"components": parts}))
+    if reason == "cropped":
+        sign["imageBox"][0] = 0.
+    elif reason == "pivot":
+        sign["pivotYUp"] = [0., 0., 0.]
+    elif reason == "repeated":
+        parts["sign"]["placements"].append({**sign, "id": "copy", "centerYUp": [1., 4., 0.]})
+    elif reason == "unobserved":
+        rows = [r for r in rows if r["id"] != sign["id"]]
+    else:
+        next(r for r in rows if r["id"] == sign["id"])[reason] = True
+    assert fit.fit_drawings(parts, 4.5, camera, rows, resize=True) is None
+
+
+def test_preserve_insert_depth_only_for_explicit_overlapping_mounts():
+    for attach, overlap in [(True, True), (False, True), (True, False)]:
+        parts, _, _ = _fixture()
+        sign = parts["sign"]
+        sign["mountOn"] = ["bar"] if attach else []
+        sign["embedIn"] = ["bar"]
+        point = sign["placements"][0]
+        point["centerYUp"] = [.1, 3.8 if overlap else 4.1, .1]
+        places = bo.placements_of({"components": parts})
+        rig = fit.Rig(parts, places, 4.5)
+        step = np.zeros(rig.width)
+        dz = step[6:].reshape(-1, 6)
+        idx = {p["id"]: i for i, p in enumerate(places)}
+        i, j = idx["sign"], idx["bar"]
+        dz[i] = [.03, .02, -.01, -.1, -.1, -.1]
+        dz[j, 1] = -.005
+        before = step.copy()
+        assert fit._retain_insert_depth(rig, parts, step)
+        if attach and overlap:
+            offset = dz[i, :3] * rig.span[i] - dz[j, :3] * rig.span[j]
+            assert abs(offset @ (rig.centres[i] - rig.centres[j])) < 1e-9
+            assert not dz[i, 3:].any() and np.linalg.norm(offset) > 0
+        else:
+            np.testing.assert_array_equal(step, before)
 
 
 def test_registered_views_allow_only_measured_translations_with_sizes_and_joint_unchanged():
@@ -118,6 +240,21 @@ def test_programmatic_repair_follows_only_declared_slide_without_changing_the_mo
     assert abs(constraints.signed_gap(updated, corrected["bar"]["placements"][0])) < 1e-8
     sign["fitting"]["sign"]["free"] = []
     assert fit.translate_outliers(parts, 4.5, camera, rows) is None
+
+
+def test_detaching_step_is_resolved_without_losing_independent_motion():
+    parts = {
+        "A": dict(id="A", placements=[dict(id="a", centerYUp=[0, 2, 0], sizeYUp=[1, 1, 1])]),
+        "B": dict(id="B", mountOn=["A"], placements=[dict(id="b", centerYUp=[.99, 2, 0], sizeYUp=[1, 1, 1])]),
+        "C": dict(id="C", placements=[dict(id="c", centerYUp=[-2, 2, 0], sizeYUp=[1, 1, 1])]),
+    }
+    rig = fit.Rig(parts, bo.placements_of({"components": parts}), 6.)
+    rig.limit[:] = 0.
+    rig.limit[1:, 0] = .2
+    jac = np.zeros((2, 12))
+    jac[:, 6] = 100.
+    z = fit._step(rig, np.zeros(rig.width), [(np.array([1, 2]), jac, np.array([12., 8.]))], uniform=True)
+    assert rig.safe(z) and abs(z[12]) <= rig.tol and z[18] > .07
 
 
 @pytest.mark.parametrize("side", [-1, 1])

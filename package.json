@@ -15,8 +15,8 @@
     "package:win": "node build/package.mjs release win",
     "package:mac": "node build/package.mjs release mac",
     "package:linux": "node build/package.mjs release linux",
-    "test": "playwright test",
-    "test:speed": "playwright test -c playwright.speed.config.ts",
+    "test": "node --import ./tests/test-temp.mjs ./node_modules/@playwright/test/cli.js test",
+    "test:speed": "npm test -- -c playwright.speed.config.ts",
     "i18n:check": "node scripts/i18n-check.mjs && node scripts/i18n-check-surfaces.mjs && node scripts/i18n-check-content.mjs"
   },
   "dependencies": {

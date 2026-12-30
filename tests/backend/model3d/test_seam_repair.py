@@ -48,7 +48,7 @@ def returned(tmp_path, monkeypatch):
         part["viewReview"] = {**part_views.inspect(ctx, {**member, "part": part}), "binding": sheet["binding"]}
         root["built"] = {"one": part}
         items = surface._checklist(member)
-        review = worker._reviews({"members": {"one": {"features": "Y", "score": 9, "issues": []}}}, {"one": items})
+        review = worker._reviews({"members": {"one": {"features": "Y", "visualPass": True, "score": 9, "issues": []}}}, {"one": items})
         verdict = {"accept": True, "issues": [], "missing": [], "memberReviews": review}
         root.update(built=assembly_review.apply(root, verdict), verdict=verdict)
         assert not verdict["accept"]

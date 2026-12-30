@@ -60,7 +60,9 @@ Optional member fields:
   Range includes zero, in degrees or slide metres (omit for spin). Motion is checked for collisions.
 - thin: boolean. inferred: list of features unseen in the reference.
 
-Palette: first three values required, colour is surface sRGB before lighting. Optional values default to
+"""
+
+PALETTE_GUIDE = """Palette: first three values required, colour is surface sRGB before lighting. Optional values default to
 {},0,1,1 respectively. Emission multiplies colour into light, opacity controls coverage, variation scales layers
 and micro. surface={} is uniform. Optional surface fields:
 - """ + LAYER_FORMAT + " " + TILE_SCALE + """
@@ -117,7 +119,7 @@ def lead_request(capacity, most, prior=None, outline=None, organic=False):
     `organic`: single organic members are planned as modules too, because no website can build them."""
     from .plan import FORM_TYPE_MEANING
 
-    prompt = REQUEST.replace("{capacity}", str(int(capacity))).replace("{most}", str(most))
+    prompt = (REQUEST + PALETTE_GUIDE).replace("{capacity}", str(int(capacity))).replace("{most}", str(most))
     prompt = prompt.replace("{form_types}", FORM_TYPE_MEANING).replace("{freeform}", "If " + (
         "the primary subject is organic" if organic else "any member of the asset is organic")
         + ", or the brief names the tool or website that is to build a part")
@@ -660,6 +662,28 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
     groups: dict[str, dict] = {}
     for job in members:
         row = job["input"]
+        access = (state.get("repairFinishes") or {}).get(job["key"])
+        returned = (state.get("workQueue") or {}).get(job["key"], {})
+        review = (row.get("previous") or {}).get("viewReview") or {}
+        if row.get("finishTransfer"):
+            # This member only consumes the assembly's explicit palette
+            # decision. It cannot publish new values or block peer reviews.
+            access = "fixed"
+        elif (returned.get("fromComparison") and returned["fromComparison"] == review.get("comparisonSha256")
+                and returned.get("request") == row.get("request") and review.get("passed") is False):
+            kinds = {item["fix"] for item in review.get("faults", ())}
+            requested = (state.get("viewRequests") or {}).get(job["key"])
+            if not requested and kinds == {"shape"}:
+                access = "fixed"
+            elif ("mat" in kinds and review.get("finishScope") != "shared"
+                    and (not requested or (row.get("assemblyRevision") and kinds == {"mat"}
+                                            and row.get("start") == "mat"))):
+                # A follow-up board can return just one of the newly
+                # repainted surfaces. A prior request to edit this member
+                # does not authorize changing every approved co-owner.
+                access = "local"
+        if access:
+            row = {**row, "finishAccess": access}
         if job["key"] in proposals:
             # Only this member sees its own edit. The history and unrelated proposals
             # are never included in the child state or a later design conversation.
@@ -700,12 +724,18 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
             data["faceEvidence"] = visible
         return data
 
+    # A worker can inspect stable siblings. A shape being replaced in the
+    # same dispatch is not the surface it will actually be assembled with.
+    changing = {job["key"] for job in members if job["input"].get("start") == "shape"}
+
     def siblings_for(group):
         available = context
         if state.get("workQueue") and state.get("reviewRevisions"):
             # Parallel repairs cannot attest to one another's unfinished geometry.
             # The parent tests the complete set again after the local workers finish.
             available = task_layout(context, group, group).keys() - state["workQueue"].keys()
+        elif state.get("reviewRevisions") and state.get("rebuild") and changing:
+            available = context.keys() - changing
         return {
             cid: {"glbPath": part["glbPath"], **({"sha256": part["sha256"]} if part.get("sha256") else {})}
             for cid, part in built.items()
@@ -781,5 +811,7 @@ def member_results(jobs, results):
                 values = validate_palette(recipe["palette"])
                 bound = {k: values[k] for k in palette_patch if k in used and values[k] != initial.get(k)}
                 if bound:
+                    if spec["members"][cid].get("finishAccess") == "fixed":
+                        raise ValueError(f"{cid}: a geometry-only revision cannot change approved finish values")
                     entry["palettePatch"] = bound
             yield entry

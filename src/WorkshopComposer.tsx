@@ -83,7 +83,7 @@ export function WorkshopComposer({
   typed.current = prompt;
   const files = useBoxDraft({ domain: workshop, wf: useFollowed(), marked: mark.id, prompt, onPrompt, onError: setStartError });
   const sending = useRef(false);
-  const answering = useAnswering(mark.on, prompt, { taken: files.sent, returned: (text) => { if (!typed.current.trim()) onPrompt(text); }, write: onPrompt });
+  const answering = useAnswering(mark.on, prompt, { taken: files.answered, returned: (text) => { if (!typed.current.trim()) onPrompt(text); }, write: onPrompt });
   const answers = !!answering?.on;
   const hasAttachments = files.attachments.length > 0 || files.uploading;
   const workflow = useWorkflowChoice(workshop);

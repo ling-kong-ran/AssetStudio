@@ -808,7 +808,7 @@ def get_active_image_config(store: Store | None, provider_id: str | None = None)
         if flow.images:
             return {"id":"google_flow","name":"Google Flow","protocol":"google_flow","model":flow.imageModel,
                     "baseUrl":"https://flow.google.com/","apiKey":""}
-        if provider_id == "google_flow" or flow.imageSource == "agent":
+        if provider_id == "google_flow" or flow.agent_images:
             return None
         if flow.imageSource not in ("auto", "configured"):
             provider_id = flow.imageSource

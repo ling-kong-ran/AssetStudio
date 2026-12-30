@@ -331,6 +331,7 @@ export function publishAsset(
   projectPath?: string | null,
   openEngine = true,
   replaces?: string | null,
+  editorSession?: string,
 ) {
   return apiJson<PublishReceipt>(
     "/assets/" + encodeURIComponent(assetId) + "/publish/" + target,
@@ -338,6 +339,7 @@ export function publishAsset(
       ...(projectPath ? { projectPath } : {}),
       openEngine,
       ...(replaces ? { replaces } : {}),
+      ...(editorSession ? { editorSession } : {}),
     }),
   );
 }

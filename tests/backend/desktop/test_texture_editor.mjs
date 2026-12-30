@@ -1,3 +1,4 @@
+import "../../test-temp.mjs";
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, writeFile, utimes, readFile, rm} from 'node:fs/promises';

@@ -17,7 +17,7 @@ import joint_fixtures
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import PICTURE, PROGRAMS, draws, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
 from core_daemon import (
-    concept_guide, designing, input_checks, live_turns, model_critic, provider_login, run_program, scene_director, triangle_budget,
+    concept_guide, designing, input_checks, live_turns, model_critic, provider_login, run_program, scene_director,
     website_task,
 )
 from core_daemon.motion_design import design as motion_design
@@ -369,7 +369,6 @@ ASKS = {
     "the screens of an interface": lambda store, **_: ui_layout.plan(store, "a shop"),
     "the check of a concept picture": lambda store, tmp_path, **_: concept_guide.check(Image.new("RGB", (900, 900), "white"), store=store),
     "the review of a model": lambda store, tmp_path, **_: looked_at(store, tmp_path),
-    "the budget of a model": lambda store, **_: triangle_budget.estimate(store, prompt="a crate"),
     "whether the person is signed in": lambda store, monkeypatch, **_: signed_in(store, monkeypatch),
 }
 

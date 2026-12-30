@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useT } from "../i18n";
 import { Select } from "../shell/Plate";
 import { projectDraftKey } from "../projects";
+import { reviewDraftKey } from "./useBoxDraft";
 import { kindOf, useWorkflowChoice } from "./definitions";
 import DeliveryCard from "./DeliveryCard";
 import DoubtList from "./DoubtList";
@@ -39,6 +40,8 @@ export interface SurfaceOptions {
   partLabel?: (id: string) => string;
   /** Library id in the editable viewport. A comparison or preset is not an editable review target. */
   viewedAsset?: string | null;
+  /** Archived approval of the displayed model, including projects made before it was put in the run summary. */
+  approvedRun?: string;
   materialReview?: { workflow: string; title: string; input: { reviewRunId: string; sourceAssetId: string; cli?: string } };
   /** Load this asset in the viewer. */
   onAsset?: (assetId: string, run: WorkflowRunDetail) => void;
@@ -49,7 +52,7 @@ export interface SurfaceOptions {
   onDoubt?: (d: Doubt) => void;
   onClearPicks?: () => void;
   /** An answer was taken that carried this text of the box. */
-  onAnswered?: (note: string) => void;
+  onAnswered?: (note: string, key: string) => void;
   /** An answer that was taken could not be used after all: its words go back into the box and its picks onto the stage. */
   onReturned?: (decision: Omit<ResumeDecision, "interruptId">) => void;
   /** Hand touch-up of the model in a run (from the review bar or from a doubt). */
@@ -59,6 +62,7 @@ export interface SurfaceOptions {
 /** The result a run waits with, where words can answer it. */
 export interface Answering {
   title: string;
+  task?: string;
   /** What is written in the box goes to this result. The person can put it aside to ask for something else. */
   on: boolean;
   set: (on: boolean) => void;
@@ -85,7 +89,7 @@ export interface WorkflowSurface {
   overlay: ReactNode;
   top: ReactNode;
   topState: "" | "gate" | "failed";
-  /** A run is going or waiting: a new one should not be started on top of it. */
+  /** The followed run is going or waiting. Other runs can proceed independently. */
   active: boolean;
   /** Null while nothing waits that words can answer. */
   answering: Answering | null;
@@ -132,11 +136,18 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
 
   // What a run asks that cannot go on here cannot be answered either.
   const pending = run && !run.unfit ? [...run.interrupts].sort((a, b) => a.createdAt - b.createdAt) : [];
-  const turnKey = projectDraftKey("asset-studio.answering." + o.domain);
+  const turnKey = projectDraftKey("asset-studio.answering." + JSON.stringify([o.domain, run?.id]));
   // Remember the selection while running jobs add more questions, also when this tab reloads.
-  const [turn, setTurn] = useState<{ asked: string; aside: boolean }>(() => {
-    try { return JSON.parse(sessionStorage.getItem(turnKey) ?? "null") ?? { asked: "", aside: false }; } catch { return { asked: "", aside: false }; }
-  });
+  type Turn = { asked: string; aside: boolean };
+  const [turns, setTurns] = useState<Record<string, Turn>>({});
+  const saved = useMemo<Turn | null>(() => {
+    try { return JSON.parse(sessionStorage.getItem(turnKey) ?? "null"); } catch { return null; }
+  }, [turnKey]);
+  const turn = turns[turnKey] ?? saved ?? { asked: "", aside: false };
+  const setTurn = (next: Turn) => setTurns(now => ({ ...now, [turnKey]: next }));
+  const lastRun = useRef<string | null>(null);
+  const switching = !!lastRun.current && !!run && lastRun.current !== run.id;
+  useEffect(() => { if (run) lastRun.current = run.id; }, [run?.id]);
   const selected: InterruptRequest | undefined = pending.find(r => r.interruptId === turn.asked) ?? pending[0];
   // Once the result was exported nothing is sent back any more.
   const partId = selected?.domain === "vfx" && selected.nodeId === "component_confirm"
@@ -180,11 +191,11 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   // A question that comes while something else is being written does not take these words: sending would answer it with them.
   if (first && turn.asked !== first.interruptId) {
     const words = o.note.trim();
-    setTurn({ asked: first.interruptId, aside: !!words && words !== answered.current?.words });
+    setTurn({ asked: first.interruptId, aside: !switching && !!words && words !== answered.current?.words });
   }
   useEffect(() => {
     try { if (turn.asked) sessionStorage.setItem(turnKey, JSON.stringify(turn)); } catch { /* private mode */ }
-  }, [turn]);
+  }, [turn, turnKey]);
   const answers = !!first && !!answer && turn.asked === first.interruptId && !turn.aside;
   // The words belong to the result only while the box answers it.
   const note = answers ? o.note.trim() : "";
@@ -216,7 +227,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   };
   const issue = [wf.error, storageError].filter(Boolean).join(" ");
   const send = async (decision: Omit<ResumeDecision, "interruptId">): Promise<boolean> => {
-    if (!first || away || sending.current) return false;
+    if (!run || !first || away || sending.current) return false;
+    const target = reviewDraftKey(o.domain, run.id, first.interruptId);
     sending.current = true;
     change((now) => now); // as it is shown: what an earlier answer had set is not known after the next line
     answered.current = { request: first, decision, words: note };
@@ -225,8 +237,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
       answered.current.decision = { ...decision, ...timed };
       if (!(await wf.resume({ ...decision, ...timed, interruptId: first.interruptId }))) return false;
       saveNotes([]);
-      if (decision.note) optsRef.current.onAnswered(decision.note);
-      if (decision.selectedParts?.length || decision.viewportSnips?.length) optsRef.current.onClearPicks();
+      if (decision.note) optsRef.current.onAnswered(decision.note, target);
+      if (lastRun.current === run.id && (decision.selectedParts?.length || decision.viewportSnips?.length)) optsRef.current.onClearPicks();
       return true;
     } finally {
       sending.current = false;
@@ -322,12 +334,13 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
       </GateBar>;
     } else if (run.status === "completed") {
       const target = run.digest?.qualityTarget as Record<string, unknown> | undefined;
+      const confirmed = !!run.userApproved || (opts.approvedRun === run.id && !!run.assetId && run.assetId === opts.viewedAsset);
       if (run.domain === "model_3d" && run.digest?.visualReview) {
         extra.push(<GateBar key="version-review" title={t("版本对照")}
           sub={<VersionReview key={run.id} value={run.digest.visualReview} runId={run.id}
             viewedAsset={opts.viewedAsset} preview={id => o.onAsset(id, run)} />} />);
       } else if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
-        extra.push(<ModelQuality key="quality" target={target} runId={run.id} />);
+        extra.push(<ModelQuality key="quality" confirmed={confirmed} target={target} runId={run.id} review={run.digest?.reviewDetails} />);
       } else if (run.domain === "model_3d" && run.digest?.masterReview && run.digest.reviewDetails) {
         const title = run.userApproved ? t("高模母版") + " · " + t("已人工定版") : t("高模母版");
         const master = run.digest.masterReview as { parts?: unknown };
@@ -337,7 +350,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
         const reasons = Array.isArray(run.digest?.reasons) ? (run.digest!.reasons as unknown[]).filter((x): x is string => typeof x === "string") : [];
         extra.push(
           <GateBar key="unmet" tone="bad" mark={<i className="dot bad" />}
-            title={run.userApproved ? t("整机复核") + " · " + t("未达标") : t("未达标")}
+            title={confirmed ? t("整机复核") + " · " + t("未达标") : t("未达标")}
             sub={reasons.length > 0 ? (run.domain === "model_3d" && run.digest?.masterReview
               ? <ReviewFindings key={run.id} entries={[...new Set(reasons)]} /> : reasons.join(t("；")))
               : (run.error ?? t("结果已保存，可以预览，但没有自动发布到引擎工程。"))} />,
@@ -370,7 +383,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
 
   const flow = live ?? (wf.idle ? plan.flow : null);
   return {
-    wf: first ? { ...wf, selectedQuestion: first.interruptId } : wf,
+    wf: answers ? { ...wf, selectedQuestion: first.interruptId } : wf,
     stepper: flow ? <WorkflowStepper key={flow.run?.id ?? next?.id} flow={flow} wf={wf}
       approvals={finished ? plan.flow : flow} onPlanGraph={() => setGraph(true, next?.id ?? null)}
       name={!flow.run && offered.length > 1 ? next?.label : undefined} error={flow.run && !finished ? undefined : plan.error}
@@ -385,8 +398,12 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     topState,
     active: !!run && isActiveStatus(run.status),
     answering: first && answer ? {
-      title: first.title, on: answers, takesPicks, about: aboutOf(first, review!), busy: wf.busy, ready,
-      set: (on) => setTurn({ asked: first.interruptId, aside: !on }),
+      title: first.title, task: run?.requestText || run?.title, on: answers, takesPicks, about: aboutOf(first, review!), busy: wf.busy, ready,
+      set: (on) => {
+        if (sending.current) return;
+        if (showsOverlay) setCollapsed(on ? null : first.interruptId);
+        setTurn({ asked: first.interruptId, aside: !on });
+      },
       send: (text) => send({
         ...(showsOverlay ? verdictsOf(first, review!, answer.action) : {}), action: answer.action, ...(text.trim() ? { note: text.trim() } : {}),
         ...(parts.length ? { selectedParts: parts } : {}), ...(snips.length ? { viewportSnips: snips } : {}),

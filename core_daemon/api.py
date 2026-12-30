@@ -53,8 +53,15 @@ class Completion(CommandLease):
 class PublishRequest(RequestBody):
     projectPath: str | None = None
     openEngine: bool = False
+    editorSession: str | None = Field(default=None, min_length=1)
     # Another version of this model in the same project, whose place it takes.
     replaces: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class UnitySceneRequest(RequestBody):
+    projectPath: str = Field(min_length=1)
+    editorSession: str = Field(min_length=1)
+    sceneKey: str | None = Field(default=None, min_length=1)
 
 
 class AssetMetaUpdate(RequestBody):
@@ -933,13 +940,25 @@ def create_app(
     def history(ident: str):
         return {"revisions": store.history(ident)}
 
+    @app.get("/production/editors/unity/running", dependencies=auth)
+    def running_unity_editors():
+        from .editors import running_unity
+        return running_unity()
+
+    @app.post("/assets/{ident}/unity-scene", dependencies=auth)
+    def unity_scene(ident: str, options: UnitySceneRequest):
+        from .publish import unity_scene
+        return unity_scene(store, ident, options.projectPath, options.editorSession, options.sceneKey)
+
     @app.post("/assets/{ident}/publish/{target}", dependencies=auth)
     def send(ident: str, target: Literal["blender", "godot", "unity", "unreal"], options: PublishRequest | None = None):
         from . import engine_projects
         from .publish import publish
 
         # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.
-        engine_projects.approve(store, options.projectPath if options else None)
+        session = options.editorSession if options else None
+        if not session:
+            engine_projects.approve(store, options.projectPath if options else None)
         return publish(
             store,
             ident,
@@ -947,6 +966,7 @@ def create_app(
             options.projectPath if options else None,
             open_engine=bool(options.openEngine) if options else False,
             replaces=options.replaces if options else None,
+            **({"editor_session": session} if session else {}),
         )
 
     @app.get("/assets/{ident}/deliveries/{target}", dependencies=auth)

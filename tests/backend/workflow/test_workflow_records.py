@@ -161,6 +161,9 @@ def test_interrupts_idempotency_no_reopen_cancel_seen_and_tree_scope(rec):
 
     # An answered question takes no second answer, and asking it again does not reopen it.
     assert rec.resolve_interrupt("one", {"action": "approve", "note": "good"}, "in_app") is True
+    assert rec.decisions_for("root1", "blueprint") == [{"action": "approve", "note": "good"}]
+    assert rec.decisions_for("root1:build:a", "blueprint") == []
+    assert rec.decisions_for("root1", "build") == []
     assert rec.resolve_interrupt("one", {"action": "abort"}, "webhook") is False
     assert rec.add_interrupt(asked, "hash 3") is False
     row = rec.interrupt("one")

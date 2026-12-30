@@ -10,7 +10,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from _workflow_model3d_helpers import FakeStore, answered, reviewed_sheet, run_context
-from core_daemon import solid_surfaces
+from core_daemon import glb_file, solid_surfaces
 from core_daemon.inspection_rays import Inspector
 from core_daemon.store import Problem, file_digest
 from core_daemon.workflow import gates
@@ -344,7 +344,13 @@ def test_local_finish_fork_rebinds_only_declared_surfaces_and_keeps_the_shared_s
     assert used == {key, "side"} and revised["solids"][0][-1]["cap"] == key
     assert recipes["a"]["solids"][0][-1]["cap"] == "end"
     assert set(inspection.finish_recipe("c", state["built"]["c"])[1]) == {"end", "side"}
-    assert Path(built["a"]["glbPath"]).read_bytes() == module_build.compile_member(revised, "maps")[0]
+    # Only an actual transfer can attest to the original binding. A fresh build
+    # from the revised operations must still have identical data and all other metadata.
+    actual, buffers, extra = glb_file.read(Path(built["a"]["glbPath"]))
+    origins = [m["extras"]["studioTile"].pop("shapeSlot") for m in actual["materials"]
+               if m["extras"]["studioTile"]["finishId"] == key]
+    assert origins == [{"original": "end", "finish": key}]
+    assert (actual, buffers, extra) == glb_file.read(module_build.compile_member(revised, "maps")[0])
     assert inspection.static_layout(Path(built["a"]["glbPath"])) == inspection.static_layout(
         Path(state["built"]["a"]["glbPath"]))
     moved = {**recipes["a"], "size": [1, 2, 1]}
@@ -466,6 +472,13 @@ def test_an_indexed_shape_return_uses_only_its_bound_source_and_needs_fresh_view
         part_views._shape_proposal(proposal, source, report)
         assert report["passed"] is False
         monkeypatch.setattr(module_build.ai, "ask", lambda *a, **kw: pytest.fail("duplicate model call"))
+        state["design"]["palette"] = {**palette, "peer": ["112233", .4, .1]}
+        with monkeypatch.context() as mp:
+            mp.setitem(report, "shapePatch", {"edit": {"0": {"h": 60, "finish": "peer"}}})
+            assert not module_build._reviewed_shape(ctx, state, ["a"], {"a": solids})
+        with monkeypatch.context() as mp:
+            mp.setitem(state["design"]["palette"], "edge", ["223344", .4, .1])
+            assert not module_build._reviewed_shape(ctx, state, ["a"], {"a": solids})
         compiled = module_build.module_shape(state)
         fresh = module_build.module_maps({**state, **compiled})["drafts"]["a"]
         assert fresh["sha256"] != draft["sha256"] and "viewReview" not in fresh
@@ -508,6 +521,7 @@ def test_material_only_board_proposals_are_not_an_approval_or_a_second_design_jo
             assert set(editable) == {"side"}
             assert not part_views._editable_finishes({}, draft, "user change")
             assert not part_views._editable_finishes({"finishLocks": palette}, draft, None)
+            assert part_views._editable_finishes({"finishLocks": {"spare": palette["spare"]}}, draft, None) == editable
             patch = {"palettePatch": {"side": {"roughness": .63}}, "finishScope": "shared"}
             for wrong in ({"passed": True, "faults": []}, {"faults": [{"fix": "shape"}]}):
                 with pytest.raises(ValueError):
@@ -517,7 +531,10 @@ def test_material_only_board_proposals_are_not_an_approval_or_a_second_design_jo
                     part_views._finish_proposal({"palettePatch": bad, "finishScope": "shared"}, editable, report, None)
             part_views._finish_proposal(patch, editable, report, None)
             assert report["passed"] is False
-        state = {"members": members, "design": {"palette": palette}, "drafts": {}, "round": 0}
+        state = {"members": members, "design": {"palette": palette}, "drafts": {}, "round": 0,
+                 "finishLocks": {"spare": palette["spare"]}}
+        assert not module_build._reviewed_finishes(
+            {**state, "finishLocks": {"side": palette["side"]}}, list(members), module_build._sources(state, members))
         monkeypatch.setattr(module_lods, "detail_shells", lambda *a: pytest.fail("recompiled geometry"))
         monkeypatch.setattr(module_build.ai, "ask", lambda *a, **kw: pytest.fail("asked a second time"))
         state.update(module_build.module_shape(state))
@@ -772,3 +789,22 @@ def test_assembly_geometry_uses_the_recorded_box_camera_and_authored_slots(tmp_p
         assert set(shot["outline"]["placements"]) == set(owners)
         image = ctx.run_dir / shot["views"]["front"]["images"]["emission"]
         assert np.max(np.asarray(Image.open(image))[..., :3]) > 0
+
+        # A change of assembly frame must not be judged through the old
+        # lens. Keep its distinct baseline in the history, including on resume.
+        moved = {**camera, "target": [.5, 1., 0.]}
+        prior = {k: v for k, v in shot["outline"].items() if k not in ("projection", "differenceSha256")}
+        state.update(camera=moved, assembly={"glbPath": str(path), "inspection": {**shot, "outline": prior}})
+        fresh = inspection.review_outline(ctx, state)
+        assert fresh["box"]["iou"] == .625 and fresh["iou"] < shot["outline"]["iou"]
+        assert fresh["projection"] == moved and prior["difference"] != fresh["difference"]
+        assert state["blockout"]["projection"] == camera
+        now = inspection._geometry(state, Inspector(path), ctx.new_dir(), ctx)
+        assert now["iou"] == fresh["iou"] and now["differenceSha256"] == fresh["differenceSha256"]
+        state["assembly"]["inspection"]["outline"] = now
+        assert inspection.review_outline(ctx, state) == now
+        with pytest.raises(Problem, match="复核图已改变"):
+            inspection.review_outline(ctx, {**state, "camera": camera})
+        (ctx.run_dir / now["difference"]).write_bytes(b"changed")
+        with pytest.raises(Problem, match="复核图已改变"):
+            inspection.review_outline(ctx, state)

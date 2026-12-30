@@ -14,7 +14,7 @@ from ... import ai
 from ...i18n import tr
 from ...store import Problem
 from .. import inputs, registry, stages, workshop_steps
-from ..model3d import assemble, blockout, build, deliver_steps, edit_views, game_surface, module_build, part_views, plan, sheets, surface, variant_review
+from ..model3d import assemble, blockout, build, deliver_steps, edit_views, game_surface, material_line, module_build, part_views, plan, sheets, surface, variant_review
 from ..model3d.state import CONCEPT_INPUTS, Model3DState, PartState, SheetState
 from ..types import ALWAYS, END, GraphSpec, NodeSpec, RunKind, StageSpec, State, WorkflowDefinition
 
@@ -24,7 +24,7 @@ STAGES = (
     StageSpec("final", tr("定版")), StageSpec("delivery", tr("交付")), stages.MAKE, stages.LOOK,
 )
 KEY_STOPS = frozenset({"blueprint", "highpoly", "check"})
-EVERY_STOPS = frozenset({"budget", "blueprint", "blockout", "highpoly", "check"})
+EVERY_STOPS = frozenset({"blueprint", "blockout", "highpoly", "check"})
 NEW: tuple[RunKind, ...] = ("new",)
 CHANGE: tuple[RunKind, ...] = ("change",)
 MODELLING: tuple[RunKind, ...] = (*NEW, *CHANGE)
@@ -32,7 +32,7 @@ DELIVER: tuple[RunKind, ...] = ("new", "deliver")
 # What a request for a new model, or one that delivers a finished one, may have.
 INPUT = frozenset({
     "prompt", "name", "imageBase64", "conceptPath", "sheetPath", "inputKind", "assetType", "sourceAssetId", "parts", "buildFrom", "deriveFromMaster",
-    "platform", "engines", "maxTriangles", "category", "budget", "cli", "cliModel", "projectPath", "attachments", "context", "masterOnly",
+    "platform", "engines", "budget", "cli", "cliModel", "projectPath", "attachments", "context", "masterOnly",
     "reviewRunId", "pictures", "referencesPath"})  # the last two: what an earlier run made of the attachments
 
 
@@ -91,7 +91,9 @@ MAIN_NODES = (
     _node(plan, "split", tr("确定整体或分件"), "plan", by="ai", next="blockout", routes=("split",),
           when=NEW,
           saves=tr("零件清单"), redo=tr("一次规划"),
-          writes=("components", "order", "targetLength", "measurement", "projectionSeeds", "pipelineDrawings", "drawingJobs", "budget"),
+          reads=("built", "viewBatch", "finishComparisons", "deferredViews", "viewRetries"),
+          writes=("components", "order", "targetLength", "measurement", "projectionSeeds", "pipelineDrawings",
+                  "drawingJobs", "budget", "built", "viewBatch", "finishComparisons", "deferredViews", "viewRetries"),
           skills=("assetstudio-part-sheets/workflow-nodes#split",)),
     _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split", "blockout", "wait_views"),
           when=NEW,
@@ -100,17 +102,18 @@ MAIN_NODES = (
           writes=("blockout", "camera", "components", "projectionSeeds")),
     _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract",
           when=MODELLING, routes=("make", "blockout", "wait_parts", "wait_sheets"),
-          reads=("components", "order", "projectionSeeds", "pipelineDrawings"), writes=("sheets", "projectionSeeds", "drawingJobs")),
+          reads=("components", "order", "projectionSeeds", "pipelineDrawings", "modulePlan"),
+          writes=("sheets", "projectionSeeds", "drawingJobs", "modulePlan")),
     _node(plan, "contract", tr("组件契约"), "high", next="wait_parts", saves=tr("高模尺寸、接口和运动轴心"),
           when=NEW,
           redo=tr("这一步"),
           reads=("components", "order"), writes=("manifestPath", "planWorkers", "draftWorkers", "pairReviews",
-                                                "independentWorkers")),
+                                                "independentWorkers", "checkEarlyRepairs")),
     _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="wait_views", routes=("blockout",),
           when=NEW,
           reads=("components", "order", "blockout", "sheets", "manifestPath", "planWorkers", "draftWorkers",
                  "modulePlan", "finishLocks", "repaint", "finishBindings", "finishTransfers", "buildFromByPart",
-                 "reviewRevisions", "deferredViews", "independentWorkers", "drawingJobs"),
+                 "reviewRevisions", "deferredViews", "independentWorkers", "checkEarlyRepairs", "drawingJobs"),
           writes=("built", "earlyViews", "viewBatch", "workQueue", "modulePlan", "reviewRevisions", "finishComparisons",
                   "deferredViews", "finishBindings", "viewRetries", "drawingJobs", "sheets", "components", "projectionSeeds", "pipelineDrawings", "blockout", "manifestPath")),
     _node(part_views, "wait_views", tr("等待逐件复核"), "high", hidden=True, next="join", routes=("wait_parts", "check"),
@@ -134,10 +137,10 @@ MAIN_NODES = (
           writes=("verdict", "repaint", "finishBindings", "finishTransfers", "finishLocks", "reviewRevisions", "meshComparisons"), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
     _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget", (END,),
           reads=("assembly", "masterOnly", "interfaces", "built", "sheets", "renders", "verdict", "history"), writes=("master", "masterReview")),
-    _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
+    _node(plan, "budget", tr("计算低模面数"), "delivery", next="repair", routes=("split", "wait_sheets"),
           when=DELIVER,
           saves=tr("面数预算"), redo=tr("一次评估"),
-          reads=("components", "order"), writes=("budget",), skills=("assetstudio-modeling/workflow-nodes#budget",)),
+          reads=("master", "budget", "platform"), writes=("budget",)),
     _delivery("repair", tr("修复几何"), tr("修好的模型"), tr("这一步"), "retopo",
           reads=("master",), writes=("repaired",)),
     _delivery("retopo", tr("重拓扑"), tr("低模"), tr("这一步"), "low_uv", ("retopo",),
@@ -275,7 +278,17 @@ def _take_pictures(store: Any, data: dict[str, Any]) -> None:
 def _migrate_input(data: dict[str, Any], version: int) -> dict[str, Any]:
     """Old runs can be started anew. The superseded switch no longer changes what the workflow does."""
     if version < 4:
-        return {key: value for key, value in data.items() if key != "forceFourViews"}
+        data = {key: value for key, value in data.items() if key != "forceFourViews"}
+    if version < 5:
+        # Only the delivery class and physics selection survive a restart.
+        data = dict(data)
+        options = {k: v for k, v in (data.pop("budget", None) or {}).items()
+                   if k in ("category", "includeColliders")}
+        data.pop("maxTriangles", None)
+        if "category" in data:
+            options["category"] = data.pop("category")
+        if options and not data.get("context"):
+            data["budget"] = options
     return data
 
 
@@ -313,6 +326,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     asset_type = plan.requested_asset_type(data.get("assetType"))
     kind = plan.kind_of(data)
     if data.get("budget") is not None and (not isinstance(data["budget"], dict)
+            or data["budget"].keys() - {"category", "includeColliders"}
             or type(data["budget"].get("includeColliders", True)) is not bool):
         raise _fail(tr("任务参数无效"))
     if type(data.get("masterOnly", False)) is not bool:
@@ -320,8 +334,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if data.get("masterOnly"):
         if kind == "model":
             raise _fail(tr("只交付高模母版适用于新建模型和局部修改，不能用于已有模型的游戏交付"))
-        if (data.get("engines") not in (None, ["generic"]) or data.get("projectPath") or data.get("budget")
-                or data.get("maxTriangles") is not None or data.get("category") is not None):
+        if (data.get("engines") not in (None, ["generic"]) or data.get("projectPath") or data.get("budget")):
             raise _fail(tr("只交付高模母版时不生成低模或引擎包，请去掉交付预算和引擎目标"))
     if type(data.get("deriveFromMaster",False)) is not bool or (data.get("deriveFromMaster") and kind!="model"):
         raise _fail(tr("母版派生需要选择一个已有模型"))
@@ -358,25 +371,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     engines = data.get("engines") or ["generic"]
     if not isinstance(engines, list) or not set(engines) <= set(plan.ENGINES):
         raise _fail(tr("不支持的引擎：{engines}", engines=str(engines)))
-    given = data.pop("maxTriangles", None)
-    category = data.pop("category", None)
-    if category is not None and category not in plan.CATEGORIES:
-        raise _fail(tr("不支持的资产类别：{category}（可选 {categories}）", category=str(category),
+    options = data.get("budget") or {}
+    if "category" in options and options["category"] not in plan.CATEGORIES:
+        raise _fail(tr("不支持的资产类别：{category}（可选 {categories}）", category=str(options["category"]),
                        categories=", ".join(plan.CATEGORIES)))
-    if (given is None) != (category is None) and asset_type != "organic_character":
-        # Without a number the budget step chooses both; with one, the texture size and the LODs still need the category.
-        raise _fail(tr("自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）",
-                       categories=", ".join(plan.CATEGORIES)))
-    if given is not None:
-        if not isinstance(given, (int, float)) or isinstance(given, bool):
-            raise _fail(tr("面数预算需要是数字"))
-        data["budget"] = {"maxTriangles": plan.triangle_budget(given), "category": category or "character", "source": "user",
-                          "platform": platform}
-    needed = ("maxTriangles",) if asset_type == "organic_character" else ("maxTriangles", "category")
-    if kind == "model" and (missing := [key for key in needed if not (data.get("budget") or {}).get(key)]):
-        # A finished model has no plan that a number of triangles could be estimated from.
-        raise _fail(tr("把已有的模型做成游戏资产，需要给出面数上限和资产类别：缺少 {names}（category 可选 {categories}）",
-                       names=", ".join(missing), categories=", ".join(plan.CATEGORIES)))
+    if kind == "model" and "category" not in options:
+        if asset_type != "organic_character":
+            raise _fail(tr("缺少资产预算类别 category"))
+        data["budget"] = {**options, "category": "character"}
     data.update(
         inputKind=kind,
         assetType=asset_type,
@@ -388,7 +390,9 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def quality_target(state: State) -> dict[str, Any]:
-    """Report evidence independently of the user-configurable release decision."""
+    """Report quality separately from elapsed time. Grades never decide release."""
+    from ..model3d import assembly_review, inspection, quality_card, review_decision
+
     qa, verdict = state.get("qa") or {}, state.get("verdict") or {}
     package = state.get("package") or {}
     visual = qa.get("visual") or {}
@@ -399,25 +403,23 @@ def quality_target(state: State) -> dict[str, Any]:
     unresolved = []
     for cid in active:
         part = parts.get(cid) or {}
-        if not (part.get("checks") or {}).get("ok") or not (part.get("review") or {}).get("accept"):
+        if not (part.get("checks") or {}).get("ok") or not review_decision.accepted(part.get("review") or {}):
             unresolved.append(cid)
     complete = bool(state.get("passed") and qa.get("passed") and not qa.get("notRun") and not qa.get("faults")
-                    and active and not unresolved and verdict.get("accept") and not verdict.get("missing")
-                    and not verdict.get("issues")
+                    and active and not unresolved and assembly_review.approved(verdict)
                     and interface.get("ok") and not interface.get("sendBacks"))
-    from ..model3d import assembly_review, inspection, quality_card
     card = None
     if (state.get("modulePlan") or {}).get("reviewMode") == assembly_review.MODE:
         card = quality_card.assess(state)
         complete = complete and all(card["hardChecks"].values())
-    return {"visualScore": score, "minimumScore": 90, "reviewScore": verdict.get("score"),
+    return {"visualScore": score, "reviewScore": verdict.get("score"),
             **({"card": card} if card is not None else {}),
             "inspection": (state.get("lods") or {}).get("inspection"),
             "versions": inspection.public_versions(state),
             "engineVerified": (state.get("engine") or {}).get("verified"),
             "selectedSha256": (state.get("master") or {}).get("sha256"),
             "unresolvedParts": unresolved, "checksPassed": complete,
-            "qualityMet": complete and score is not None and score >= 90 and (verdict.get("score") or 0) >= 9
+            "qualityMet": complete and type(score) in (int, float) and 0 <= score <= 100
                           and (card is None or card["passed"]),
             "timeLimitSeconds": 1800}
 
@@ -442,8 +444,10 @@ def digest(state: State) -> dict[str, Any]:
         passed = bool(state.get("passed", True))
     name = state.get("name") or tr("模型")
     summary = tr("{name}：{n} 面", name=name, n=triangles) if triangles else tr("{name}已完成", name=name)
-    if (master_only and review.get("userApproval") and review.get("modelSha256")
-            and review["userApproval"]["modelSha256"] == review["modelSha256"] == master.get("sha256")):
+    package = {} if master_only else state.get("package") or {}
+    approval = (review if master_only else package if package.get("assetId") else master).get("userApproval")
+    if (approval and master.get("sha256") and approval["modelSha256"] == master["sha256"]
+            and (not master_only or review.get("modelSha256") == master["sha256"])):
         summary += tr("（已人工定版）")
         if not passed:
             summary += " · " + tr("整机复核") + tr("（未达标）")
@@ -452,13 +456,13 @@ def digest(state: State) -> dict[str, Any]:
     target = quality_target(state) if state.get("conceptPath") and not master_only else None
     if target and target["visualScore"] is not None:
         summary += tr(" · 概念视角 {score}/100", score=target["visualScore"])
-    package = {} if master_only else state.get("package") or {}
     spec = package.get("deliverySpec")
     if not spec and package.get("assetId") and (state.get("budget") or {}).get("maxTriangles"):
         spec = deliver_steps.delivery_spec(state)
     made = package.get("assetId") or master.get("assetId")
     return {"assetId": made, "resultId": made,
             **({"masterReview": {**review, "passed": passed}} if master_only else {}),
+            **({"libraryApproval": {**approval, "assetId": made}} if approval and not master_only else {}),
             **({"reviewDetails": assembly_review.breakdown(state)} if state.get("verdict") else {}),
             **({"deliverySpec": spec} if spec else {}),
             "passed": passed, "summary": summary, "triangles": triangles,
@@ -479,6 +483,8 @@ def unmet_reasons(state: State) -> list[str]:
         if brief and brief["status"] != "met":
             reasons.append(brief["note"])
         reasons.extend(assembly_review.concerns(verdict))
+    if verdict.get("unverifiedParts"):
+        reasons.append(tr("这些部件未通过复核：{names}", names="、".join(verdict["unverifiedParts"])))
     if verdict.get("missing"):
         reasons.append(tr("整机里缺少：{names}", names="、".join(str(m) for m in verdict["missing"])))
     if state.get("masterOnly"):
@@ -512,6 +518,15 @@ def _stage_labels(state: State) -> dict[str, str]:
 
 
 def _inactive_graphs(state: State) -> frozenset[str]:
+    inactive = _inactive_builders(state)
+    sources = (state.get("modulePlan") or {}).get("materialSources")
+    if (sources and all("version" in src for src in sources.values())) or (not sources and (
+            "module" in inactive or state.get("order") or state.get("context") or state.get("inputKind") in ("edit", "model", "sheet"))):
+        return inactive | {"materials"}
+    return inactive
+
+
+def _inactive_builders(state: State) -> frozenset[str]:
     """Leave both choices pending until the split has actually selected one."""
     if state.get("context"):
         return frozenset(("build", "module", "sheet")) if state.get("editPlan") and not state.get("order") else frozenset(("build", "module"))
@@ -535,7 +550,7 @@ def _inactive_graphs(state: State) -> frozenset[str]:
 registry.register(WorkflowDefinition(
     id="model_3d.standard",
     domain="model_3d",
-    version=4,
+    version=5,
     migrate_input=_migrate_input,
     target="assetId",
     delivers=lambda given: plan.kind_of(given) == "model",
@@ -543,7 +558,9 @@ registry.register(WorkflowDefinition(
         "masterOnly": "Boolean. For a new model, stop after component and assembly review and high-poly GLB archival. "
                       "No low-poly model or engine package. Check masterReview.passed before use.",
         "engines": "Delivery targets, any of generic, godot, unity, unreal (default generic). For a new model.",
-        "platform": "pc or mobile (default pc). For a new model.",
+        "platform": "pc or mobile (default pc).",
+        "budget": "Delivery options only. category and includeColliders. For an existing model supply category. "
+                  "The program measures triangle counts from the archived mesh.",
     },
     needs=(("agentCli",), ("blender",)),
     inactive_graphs=_inactive_graphs,
@@ -559,6 +576,11 @@ registry.register(WorkflowDefinition(
                                        saves=tr("检查结果"), redo=tr("这一步"),
                                        reads=("brief", "files", "views"), writes=("report",)),),
                           output=variant_review.output, parent_node="review_versions"),
+        "materials": GraphSpec(name="materials", state=material_line.MaterialState, entry="sample_materials",
+                               nodes=(_node(material_line, "sample_materials", tr("材质样片"), "sheets", when=NEW,
+                                            saves=tr("材质版本、双光照样片与表面绑定"), redo=tr("重做材质样片"),
+                                            reads=("palette", "sources"), writes=("versions",)),),
+                               output=material_line.output, parent_node="wait_sheets"),
         "sheet": GraphSpec(name="sheet", state=SheetState, entry="draw", nodes=SHEET_NODES, enter=sheets.enter_sheet,
                            enters=("sheetcheck",), output=sheets.sheet_output, parent_node="wait_sheets"),
         "build": GraphSpec(name="build", state=PartState, entry="choose", nodes=BUILD_NODES, enter=build.enter,

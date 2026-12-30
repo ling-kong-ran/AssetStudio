@@ -8,6 +8,30 @@ from PIL import Image
 from core_daemon.workflow.model3d import assembly_review, visible_review
 
 
+def test_review_rechecks_the_same_registered_view_reference_and_mesh(tmp_path, monkeypatch):
+    from core_daemon import fidelity
+
+    model = tmp_path / "model.glb"
+    lit = tmp_path / "concept_lit.png"
+    concept = tmp_path / "input.png"
+    state = {"assembly": {"glbPath": str(model)}, "conceptPath": str(concept),
+             "renders": {"conceptCamera": str(tmp_path / "conceptCamera.png")}}
+    monkeypatch.setattr(fidelity, "score_concept_view", lambda *a: {"score": 78})
+    assert not assembly_review.measured(state)
+    model.write_bytes(b"original")
+    for path in (lit, concept):
+        Image.new("RGBA", (48, 48), "white").save(path)
+    evidence = assembly_review.measured(state)
+    assert assembly_review.still_current(state, evidence)
+    for path in (model, lit, concept):
+        saved = path.read_bytes()
+        path.write_bytes(b"modified")
+        assert not assembly_review.still_current(state, evidence)
+        path.write_bytes(saved)
+    lit.unlink()
+    assert not assembly_review.still_current(state, evidence)
+
+
 def _scene():
     # Two visible copies share one prototype. The large backing is hidden.
     ids = np.full((80, 120), -1, dtype=np.int32)
@@ -43,6 +67,14 @@ def test_measured_area_follows_first_hit_not_box_size():
     assert members["bar"]["finish"] == "green"
     assert not visible_review.note(members["back"])
     assert "outside" in visible_review.note(members["bar"])
+    evidence = {"score": 81.23, "local": result}
+    summary = visible_review.observations(evidence)
+    assert "bar: Visible copies" in summary and "back:" not in summary
+    assert "81.23" not in summary and "score" not in summary
+    finish = visible_review.finish_note(members["bar"])
+    assert "112, 144, 121" in finish and "163, 110, 100" in finish and "outside" not in finish
+    assert finish in summary and not visible_review.finish_note(members["back"])
+    assert not visible_review.observations({"local": {"unavailable": True}})
     assert visible_review.focus(members["bar"]) > visible_review.focus(members["button"])
     state = {"components": {k: {"placements": [{"sizeYUp": [x] * 3}]}
                             for k, x in zip(members, (1, 4, 12), strict=True)}}

@@ -47,6 +47,8 @@ HARD = {"formType": "hard_surface", "drawingMethod": "picture"}
 def _plan():
     return {
         "title": "Relay",
+        "category": "large_prop",
+        "includeColliders": False,
         "targetLength": 8,
         "style": "satin alloy, brushed metal edges",
         "palette": {"skin": ["#65718b", 0.54, 0.32, {}], "edge": ["8c9499", 0.25, 0.82, {}]},
@@ -273,7 +275,7 @@ def test_split_repairs_only_bad_surface_vectors_and_preserves_the_physics_decisi
     fixed = {"vectors": {"edge": {field: good}}}
     cli = install_cli(monkeypatch, [json.dumps(raw), json.dumps(fixed)])
     with run_context(FakeStore(tmp_path)):
-        result = plan._module_split({"assetType": "rigid_assembly", "budget": {"maxTriangles": 2300}},
+        result = plan._module_split({"assetType": "rigid_assembly"},
                                     {"concept.png": image}, 6, True)
     assert len(cli.calls) == 2 and result["includeColliders"] is False
     instruction = cli.calls[1]["instruction"]
@@ -410,7 +412,7 @@ def test_drawn_concept_uses_the_same_geometry_and_keeps_the_brief(tmp_path, monk
         state.update(plan.split(state))
         assert len(planner.calls) == 2 and all(prompt in call["instruction"] for call in planner.calls)
         assert all("image model drew" in call["instruction"] for call in planner.calls)
-        assert model_3d._inactive_graphs(state) == {"build"}
+        assert model_3d._inactive_graphs(state) == {"build", "materials"}
         assert all(job["input"]["prompt"] == prompt for job in sheets.sheet_children(state))
         _reviewed_drawings(state, tmp_path)
         delta = plan.contract(state)
@@ -478,7 +480,8 @@ def test_a_plan_that_needs_its_own_builders_has_no_more_kinds_than_one_in_module
     whole, crowded, first = _plan(), _plan(), _plan()
     whole["modules"]["housing"]["members"].append(dragon)
     crowded["modules"]["housing"]["members"] += [dragon, extra]
-    by_part, too_many = (json.dumps({**module_plan.expand(one)[0], "notes": ""}) for one in (whole, crowded))
+    by_part, too_many = (json.dumps({**module_plan.expand(one)[0], "notes": "",
+                                        "includeColliders": False, "category": "large_prop"}) for one in (whole, crowded))
     modules = [json.dumps(whole)] if where == "in the plan" else [
         json.dumps(first), json.dumps({"details": {}, "missing": {"housing": [dragon, extra]}}), json.dumps({"details": {}, "missing": {"housing": [dragon]}})]
     listed = plan.normalise_parts(module_plan.expand(crowded)[0]["parts"])[-1]
@@ -828,7 +831,7 @@ def test_the_answer_for_all_modules_serves_the_next_try_unless_it_cannot_be_buil
         return {"drafts": recipes}
 
     for name, stand_in in (("_active", lambda state: ["wall"]), ("_sources", lambda *_: {}), ("_sources_for_cli", lambda *_: {}),
-                           ("_instructions", lambda *_: "build"), ("_compile_stage", compile_stage)):
+                           ("_instructions", lambda *_, **kw: "build"), ("_compile_stage", compile_stage)):
         monkeypatch.setattr(worker, name, stand_in)
     monkeypatch.setattr(worker.ai, "ask", ask)
     state = {"design": {"palette": palette}, "members": {"wall": {}}}
@@ -979,10 +982,10 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
     members = {cid: [["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3}]] for cid in state["members"]}
     result = {
         "parts": {
-            "case": {"seen": 1, "score": 9.1, "features": "YY"},
-            "cover": {"seen": 1, "score": 6.4, "features": "NY"},
+            "case": {"visualPass": True, "seen": 1, "score": 9.1, "features": "YY"},
+            "cover": {"visualPass": False, "seen": 1, "score": 6.4, "features": "NY"},
         },
-        "score": 7.4,
+        "visualPass": False, "missing": [], "score": 7.4,
         "issues": [{"componentId": "cover", "from": "shape", "what": "needs relief", "kind": "opening"}],
         "grades": dict.fromkeys(assembly_review.AXES, 7.3),
     }
@@ -1017,9 +1020,117 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
         assert assemble.judge_highpoly(root)["action"] == "approve"
 
 
+@pytest.mark.parametrize("change", ["optional", "legacy", "major", "opening", "placement", "brief", "feature", "score",
+                                    "old", "incomplete", "missing_angles", "missing_digest", "duplicate", "unrecorded",
+                                    "checks", "interface", "missing", "untyped", "patch", "mixed"])
+def test_only_optional_closeup_refinements_with_current_evidence_leave_rework(change):
+    from core_daemon.workflow.model3d import part_views
+
+    issue = {"componentId": "id", "from": "shape", "what": "additional edge detail", "kind": "other",
+             "priority": "minor", "optional": True}
+    raw = {"visualPass": True, "missing": [], "parts": {"id": {"visualPass": True, "seen": 1, "score": 8, "features": "Y"}},
+           "score": 8, "grades": dict.fromkeys(assembly_review.AXES, 8), "issues": [issue]}
+    proof = {"sheetSha256": "sheet", "modelSha256": "mesh", "comparisonSha256": "image"}
+    record = {**proof, "angles": list(part_views.VIEWS), "id": "id"}
+    state = {"order": ["id"], "built": {"id": {"sha256": "mesh", "checks": {"ok": True},
+                                               "viewReview": {**proof, "passed": True}}},
+             "assembly": {"partViews": [record]}, "sheets": {"id": {"sha256": "sheet"}}, "interfaces": {"ok": True}}
+    if change == "legacy":
+        issue.pop("optional")
+    elif change == "major":
+        issue["priority"] = "major"
+    elif change == "opening":
+        issue["kind"] = "opening"
+    elif change == "placement":
+        issue["from"] = "placement"
+    elif change == "feature":
+        raw["parts"]["id"]["features"] = "N"
+    elif change == "score":
+        raw["score"] = 5.9
+    elif change == "old":
+        record["modelSha256"] = "previous"
+    elif change == "incomplete":
+        record["angles"].pop()
+    elif change == "missing_angles":
+        record.pop("angles")
+    elif change == "missing_digest":
+        record.pop("sheetSha256")
+    elif change == "duplicate":
+        state["assembly"]["partViews"].append({**record, "modelSha256": "other"})
+    elif change == "unrecorded":
+        state["assembly"]["partViews"] = None
+    elif change == "checks":
+        state["built"]["id"]["checks"] = {"ok": False}
+    elif change == "interface":
+        state["interfaces"]["ok"] = False
+    elif change == "missing":
+        raw["missing"] = ["id"]
+    elif change == "untyped":
+        issue.pop("kind")
+    elif change == "patch":
+        raw["shapePatches"] = {"id": {}}
+    elif change == "mixed":
+        raw["issues"].append({**issue, "priority": "major", "optional": False})
+    scored = assemble.make_check(["id"])(raw)
+    scored["assessment"] = {"brief": {"status": "unclear" if change == "brief" else "met"}}
+    lists = {"id": [{"id": "d1", "kind": "shape", "text": "connector"}]}
+    if change in ("feature", "patch"):
+        with pytest.raises(ValueError, match="concrete issue|shape patch"):
+            assembly_review.validate(raw, scored, lists, state=state)
+        return
+    v = assembly_review.validate(raw, scored, lists, state=state)
+    reviewed = assembly_review.apply(state, v)
+    assert v["accept"] == (change in ("optional", "score"))
+    # An unmet assembly brief or interface failure cannot invalidate an unrelated, unchanged part.
+    assert reviewed["id"]["review"]["accept"] == (change in ("optional", "score", "brief", "interface", "placement"))
+    assert bool(assemble._to_rebuild(v)) == (change in ("legacy", "major", "opening", "untyped", "missing", "mixed", "checks"))
+    summary = assembly_review.breakdown({**state, "verdict": v})
+    assert bool(summary.get("suggestions")) == (change not in ("legacy", "major", "opening", "untyped", "placement"))
+    if change in ("old", "incomplete", "missing_angles", "missing_digest", "duplicate", "unrecorded"):
+        assert summary["unverifiedParts"] == ["id"] and not v["issues"]
+    if change == "placement":
+        assert not v["accept"] and not reviewed["id"]["review"]["corrections"]
+        assert not assembly_review.requested({**state, "built": reviewed}, {})[0]
+    if change == "mixed":
+        assert len(v["issues"]) == 1 and v["issues"][0]["priority"] == "major"
+
+
+@pytest.mark.parametrize("ids", [("one", "two"), ("二", "一")])
+def test_only_the_confirmed_surface_defect_is_returned_for_rework(ids, monkeypatch):
+    from core_daemon.workflow.model3d import part_views
+
+    required, optional = ids
+    ideas = [{"componentId": optional, "what": "an additional bevel", "from": "shape", "kind": "other",
+              "priority": "minor", "optional": True}]
+    issue = {"componentId": required, "what": "locked finish was replaced", "from": "mat", "priority": "major"}
+    raw = {"visualPass": False, "score": 9.6, "grades": dict.fromkeys(assembly_review.AXES, 9.8),
+           "parts": {cid: {"visualPass": cid == optional, "seen": 1, "score": 4, "features": "Y"} for cid in ids},
+           "missing": [], "issues": [*ideas, issue]}
+    lists = {cid: [{"id": "m1", "kind": "mat", "text": "specified surface"}] for cid in ids}
+    proof = {"sheetSha256": "drawn", "modelSha256": "one", "comparisonSha256": "pixels"}
+    parts = {cid: {"sha256": "one", "checks": {"ok": True},
+                   "viewReview": {**proof, "passed": True}, "attempts": 1} for cid in ids}
+    state = {"prompt": "Keep the finish I requested.", "order": list(reversed(ids)), "built": parts,
+             "components": {cid: {"id": cid} for cid in ids}, "interfaces": {"ok": True},
+             "assembly": {"partViews": [{**proof, "angles": list(part_views.VIEWS), "id": cid} for cid in ids]},
+             "sheets": {cid: {"sha256": "drawn"} for cid in ids}, "modulePlan": {"reviewMode": assembly_review.MODE}}
+    scored = assemble.make_check(list(ids))(raw)
+    scored["assessment"] = {"brief": {"status": "change"}}
+    verdict = assembly_review.validate(raw, scored, lists, state=state)
+    state.update(verdict=verdict, built=assembly_review.apply(state, verdict))
+    assert not verdict["accept"] and verdict["issues"] == [issue]
+    assert state["built"][optional]["review"]["accept"]
+    assert state["built"][required]["review"]["corrections"] == [{"from": "mat", "what": issue["what"]}]
+    assert list(assembly_review.requested(state, {})[0]) == [required]
+    monkeypatch.setattr(assemble, "_max_rework", lambda: 1)
+    assert assemble.judge_highpoly(state) == {"action": "revise", "selectedParts": [required]}
+    assert len(assembly_review.breakdown(state)["suggestions"]) == 1
+
+
 def test_pending_issues_cannot_disappear_behind_a_single_score():
     verdict = {
-        "parts": {"id": {"seen": 1, "score": 9.7, "features": "N"}},
+        "visualPass": True, "missing": [], "issues": [],
+        "parts": {"id": {"visualPass": True, "seen": 1, "score": 9.7, "features": "N"}},
         "score": 9.8,
         "grades": dict.fromkeys(assembly_review.AXES, 9.7),
     }

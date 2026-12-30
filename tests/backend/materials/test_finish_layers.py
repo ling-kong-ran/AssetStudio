@@ -24,6 +24,45 @@ from core_daemon.workflow.model3d import engineering
 from core_daemon.workflow.types import Cancelled
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_exact_planar_splits_interpolate_only_on_their_side_of_a_crease(reverse):
+    from core_daemon import solid_model, solid_ops
+
+    count = 16
+    angle = np.arange(count) * (2 * np.pi / count)
+    ring = np.stack([np.cos(angle), np.sin(angle), np.zeros_like(angle)], axis=1)
+    positions = np.vstack([ring, ring + [0, 0, 2], [[0, 0, 0], [0, 0, 2]]])
+    faces = []
+    for i in range(count):
+        j = (i + 1) % count
+        faces.extend([[i, j, j + count], [i, j + count, i + count],
+                      [j, i, 2 * count], [i + count, j + count, 2 * count + 1]])
+    shell = solid_model.Shell(
+        *solid_ops._triangle_quads(positions, np.asarray(faces), np.full(len(faces), "a")),
+        smooth=True, sides=count, detail=0, source=0, interpolate_normals=True,
+    )
+    if reverse:
+        shell = replace(shell, faces=shell.faces.reshape(-1, 3, 4)[:, ::-1].reshape(-1, 4))
+    step = solid_model.triangle_split(shell)
+    assert step == (1 if reverse else -1)
+    quads = shell.points[shell.faces]
+    old = _normals(replace(shell, interpolate_normals=False), quads)
+    normal = _normals(shell, quads)
+    np.testing.assert_array_equal(old[:, 0], normal[:, 0])
+    groups = normal.reshape(-1, 3, 4, 3)
+    corners = groups[:, :, 0]
+    mid = corners + np.roll(corners, step, axis=1)
+    center = corners.mean(axis=1)
+    np.testing.assert_allclose(groups[:, :, 1], mid / np.linalg.norm(mid, axis=2, keepdims=True))
+    np.testing.assert_allclose(groups[:, 0, 2], center / np.linalg.norm(center, axis=1, keepdims=True))
+    assert np.max(abs(old - normal)) > .01
+    assert np.allclose(abs(normal[:, :, 2]), np.isclose(np.ptp(quads[:, :, 2], axis=1), 0)[:, None])
+    np.testing.assert_allclose(np.linalg.norm(normal, axis=-1), 1)
+    changed = shell.points.copy()
+    changed[shell.faces[0, 2], 1] += .01
+    assert not solid_model.triangle_split(replace(shell, points=changed))
+
+
 def test_smooth_normals_recover_all_lanes_under_reindexing():
     (shell,) = construct(
         [["cylinder", "a", 0, 0, 0, 70, 95, 85, {"n": 40, "bevel": 8}]], [1.7, 1.3, 1.8], high_poly=True

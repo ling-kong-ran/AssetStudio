@@ -345,7 +345,6 @@ def listening(store, ready):
 
 
 WAITED_FOR = {
-    "how many faces a model needs": ("/production/agent-model/estimate-budget", lambda text: {"prompt": text}),
     "an edit of a frame": ("/production/scene/ai-frame-edit", lambda text: {
         "frames": 30, "fps": 30, "at": 0, "instruction": text, "actors": [], "items": [], "audioClips": [], "pictures": shown(0)}),
 }

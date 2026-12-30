@@ -13,6 +13,7 @@ import ModelPresets from "./ModelPresets";
 import { openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, type PresetEntry } from "./presets";
 import { formatNumber, tcName, tRich, useT } from "./i18n";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
+import { useUnityDestination } from "./model/UnityDestination";
 import { useDeliveredVersions } from "./model/deliveredVersions";
 import { projectDraftKey } from "./projects";
 import {
@@ -92,6 +93,7 @@ export default function ModelStudio({
   const [compareParent, setCompareParent] = useState(false);
   const [parentPreview, setParentPreview] = useState<{ id: string; bytes: ArrayBuffer } | null>(null);
   const [parentInfo, setParentInfo] = useState<ModelInfo | null>(null);
+  const unityDestination = useUnityDestination();
   const [publishing, setPublishing] = useState<string>("");
   const [receipt, setReceipt] = useState<PublishReceipt | null>(null);
   const { engines, toggleEngine, engineFolders, setEngineFolder, platform: projectPlatform } = useDeliveryPrefs();
@@ -348,32 +350,23 @@ export default function ModelStudio({
   }
 
   async function handleEstimateInspectorBudget() {
-    if (estimatingBudget) return;
+    if (!prod.selected || estimatingBudget || showingParent) return;
     const request = new AbortController();
     estimateRequest.current = request;
     setEstimatingBudget(true);
     prod.setError("");
     try {
-      const res = await apiJson<{
-        ok: boolean;
-        category?: BudgetCategory;
-        maxTriangles?: number;
-        reason?: string;
-      }>(
-        "/production/agent-model/estimate-budget",
-        { signal: request.signal, ...jsonPost({
-          prompt: selectedAssetName || quickPrompt.trim(),
-          platform: gameSpec.platform,
-          assetId: prod.selected || null,
-        }) },
-      );
+      const res = await apiJson<{ ok: boolean; source: string }>("/production/model/triangle-budget", {
+        signal: request.signal, ...jsonPost({
+          assetId: prod.selected, platform: gameSpec.platform, category: gameSpec.category,
+        }),
+      });
       if (request.signal.aborted) return;
-      const spec = readGameSpec({ ...gameSpec, ...res, platform: gameSpec.platform,
-        category: res.category ?? gameSpec.category, maxTriangles: Math.round(res.maxTriangles ?? 0) });
-      if (spec) saveSpec(spec);
-      if (res.reason) {
-        prod.setNotice(t("Agent 评估：{reason}", { reason: res.reason }));
+      const spec = readGameSpec(res);
+      if (!spec || !res.ok || res.source !== "geometry" || spec.category !== gameSpec.category || spec.platform !== gameSpec.platform) {
+        throw new Error(t("面数计算结果无效，请重新计算"));
       }
+      saveSpec({ ...gameSpec, maxTriangles: spec.maxTriangles });
     } catch (err) {
       if (!request.signal.aborted) prod.setError(messageOf(err));
     } finally {
@@ -384,9 +377,8 @@ export default function ModelStudio({
     }
   }
 
-  function handleDecimateToBudget(targetTris: number) {
+  function handleDecimateToBudget(count: number) {
     if (!prod.selected || prod.busy) return;
-    const count = Math.max(200, Math.round(targetTris));
     void prod.start(
       t("按预算拓扑烘焙（≤ {count} 三角面）", { count: formatNumber(count) }),
       "/production/refine/" + encodeURIComponent(prod.selected),
@@ -494,7 +486,7 @@ export default function ModelStudio({
     }
   }
 
-  /** 交付: import the selected model into every chosen engine, one after another. One that fails does not stop the others. */
+  /** Export: import the selected model into every chosen engine, one after another. One that fails does not stop the others. */
   async function handleDeliver() {
     const asset = prod.selected;
     if (!asset) return;
@@ -506,8 +498,12 @@ export default function ModelStudio({
         const engine = ENGINE_LABELS[target];
         setPublishing(target);
         try {
-          const replaces = await deliveredVersions.resolve(target);
-          const res = await publishAsset(asset, target, engineFolders[target] ?? null, true, replaces);
+          const choice = target === "unity" ? await unityDestination.choose(engineFolders.unity ?? undefined) : "folder";
+          if (!choice) continue;
+          const live = choice === "folder" ? null : choice;
+          const folder = live?.projectPath ?? engineFolders[target] ?? null;
+          const replaces = live && folder !== engineFolders[target] ? null : await deliveredVersions.resolve(target);
+          const res = await publishAsset(asset, target, folder, !live, replaces, live?.session);
           setReceipt(res);
           if (res.updated) done.push(t("已更新 {engine} 中的模型，工程里的引用保持不变：{path}", { engine, path: res.path }));
           else done.push(res.mode === "ue5_bundle" ? t("没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}", { path: res.path })
@@ -531,6 +527,13 @@ export default function ModelStudio({
             done.push(t("新版本不再用这些材质和贴图，仍留在工程里：{names}", { names: res.retiredFiles.join(", ") }));
           }
           done.push(...(res.notes ?? []));
+          if (live) {
+            try {
+              if (await unityDestination.offer(asset, live)) done.push(t("已放入当前场景"));
+            } catch (error) {
+              failed.push({ engine: t("放入当前场景"), error });
+            }
+          }
         } catch (error) {
           failed.push({ engine, error });
         }
@@ -539,11 +542,12 @@ export default function ModelStudio({
       setPublishing("");
       deliveredVersions.reload();
     }
+    if (!failed.length && !done.length) return;
     if (!failed.length) prod.setNotice(done.join("\n"));
     else {
       // One message box: it also has to say which engines did get the model.
       prod.setError([
-        ...failed.map((f) => t("{engine} 没有交付成功：{reason}", { engine: f.engine, reason: messageOf(f.error) })),
+        ...failed.map((f) => f.engine + " · " + messageOf(f.error)),
         ...done,
       ].join("\n"));
       if (!done.length && failed.some((f) => errorCode(f.error) === "EDITOR_NOT_FOUND")) onOpenEnv?.();
@@ -633,7 +637,13 @@ export default function ModelStudio({
       workflow: comparisonSource.workflow, title: t("版本对照") + " · " + selectedAssetName,
       input: { reviewRunId: comparisonSource.run, sourceAssetId: prod.selected, cli: agentCaps?.activeCli || undefined },
     } : undefined;
+  const revisionOp = (showingParent ? parent : revision)?.operation;
+  const approval = typeof revisionOp === "object" && revisionOp?.userApproval;
+  const approvedRun = typeof revisionOp === "object" && typeof revisionOp?.runId === "string"
+    && approval && typeof approval === "object" && "modelSha256" in approval && "interruptId" in approval
+    && revisionOp.masterId === "glb-" + approval.modelSha256 ? revisionOp.runId : undefined;
   const surface = useWorkflowSurface({
+    approvedRun,
     onTouchUp: (r) => setTouchUp({ target: r.runId ? { kind: "run", runId: r.runId, assetId: r.assetId } : { kind: "asset", assetId: r.assetId }, tool: r.tool ?? "part", part: r.part ?? null }),
     domain: "model_3d",
     marked: mark.on,
@@ -656,7 +666,7 @@ export default function ModelStudio({
       setViewRequest((r) => ({ kind: "focus", part, seq: (r?.seq ?? 0) + 1 }));
     },
     onClearPicks: clearViewportPicks,
-    onAnswered: (note) => modelAttachments.sent(note),
+    onAnswered: (note, key) => modelAttachments.answered(note, key),
     onReturned: ({ note = "", selectedParts = [], viewportSnips: pictures = [] }) => {
       setQuickPrompt((now) => (now.trim() ? now : note));
       if (hasPicks) return;
@@ -677,9 +687,12 @@ export default function ModelStudio({
   const modelAttachments = useBoxDraft({ domain: "model_3d", wf: surface.wf, marked: mark.id, prompt: quickPrompt, onPrompt: setQuickPrompt, onError: prod.setError });
   const quickRefImage = modelAttachments.picture;
   // The active run may be unrelated to the asset selected in the library.
-  // A user edit takes precedence even if history or a workflow poll arrives late.
+  // Keep the selected platform and any measured result across workflow polls.
   const run = surface.wf.run;
-  const revisionOp = (showingParent ? parent : revision)?.operation;
+  const archivedRun = run?.nodes.find((node) => node.id === "arc" && node.status === "done") ? run.id : null;
+  useEffect(() => {
+    if (archivedRun) window.dispatchEvent(new CustomEvent("studio-assets-changed"));
+  }, [archivedRun]);
   const viewedAsset = showingParent ? parentId : prod.selected;
   const delivered = viewedAsset
     ? (run?.assetId === viewedAsset ? readGameSpec(run.digest?.deliverySpec) : null)
@@ -732,7 +745,6 @@ export default function ModelStudio({
       cli: agentCaps?.activeCli || undefined,
       imageBase64: image,
       attachments: files,
-      budget: null,
       platform: budgetPlatform,
     }, txt || quickRefImage?.name || files[0]?.name);
     if (started) modelAttachments.sent(txt, files, quickRefImage);
@@ -971,6 +983,7 @@ export default function ModelStudio({
 
   return (
     <div className="dr ms-scope">
+    {unityDestination.dialog}
     <div
       ref={shellRef}
       className="work model ms-root"
@@ -1255,7 +1268,7 @@ export default function ModelStudio({
           delivery={{
             fileName: selectedAssetName,
             onError: (e) => prod.setError(messageOf(e)),
-            onDerive: showingParent ? undefined : async (maxTriangles) => {
+            onDerive: showingParent ? undefined : async () => {
               if (!prod.selected || startingWorkflow.current) return;
               startingWorkflow.current = true;
               try {
@@ -1268,7 +1281,7 @@ export default function ModelStudio({
                   name: selectedAssetName.replace(/\.glb$/i, ""),
                   prompt: "", imageBase64: null,
                   platform: gameSpec.platform,
-                  budget: { category: gameSpec.category, maxTriangles, source: "user",
+                  budget: { category: gameSpec.category,
                     ...(gameSpec.includeColliders !== undefined ? { includeColliders: gameSpec.includeColliders } : {}) },
                   engines: targets.length ? targets : ["generic"],
                 }, t("从高模母版派生游戏资产"));
@@ -1290,8 +1303,8 @@ export default function ModelStudio({
             },
             lodLevels: gameSpec.lodLevels,
             includeColliders: gameSpec.includeColliders,
-            customMaxTriangles: gameSpec.maxTriangles,
-            onChangeMaxTriangles: (maxTriangles) => editSpec({ maxTriangles }),
+            measuredTriangles: gameSpec.maxTriangles,
+            deliveredSpec: delivered,
             onEstimateBudget: showingParent ? undefined : () => void handleEstimateInspectorBudget(),
             estimatingBudget,
             engines,

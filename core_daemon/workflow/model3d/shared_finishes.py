@@ -28,14 +28,51 @@ def pending_reviews(state, specs):
         if spec["graph"] != "module":
             continue
         for cid, member in spec["input"]["members"].items():
+            previous = member.get("previous") or {}
             keys = set((member["component"].get("material") or "").split())
-            keys.update((member.get("previous") or {}).get("finishIds") or ())
+            keys.update(previous.get("finishIds") or ())
+            if (member.get("finishAccess") == "fixed" and member.get("finishTransfer")
+                    and member.get("start") == "mat" and member.get("assemblyRevision")
+                    and not member.get("request") and previous.get("finishIds")):
+                # A transfer recompiles the verified recipe with changed values only.
+                # Its original design can still list a shared ID replaced by a local
+                # copy. Only writers to surfaces actually bound to this mesh matter.
+                _, bound = inspection.finish_recipe(cid, previous)
+                if set(member["finishTransfer"]) <= bound:
+                    keys = bound
             scopes[cid] = keys
+            if member.get("finishAccess") in ("fixed", "local"):
+                continue
             for finish in keys:
                 writers.setdefault(finish, set()).add(key)
     if any(not keys for keys in scopes.values()):
         return set(scopes)
-    return {cid for cid, keys in scopes.items() if any(len(writers[k]) > 1 for k in keys)}
+    return {cid for key, spec in specs.items() if spec["graph"] == "module"
+            for cid in spec["input"]["members"]
+            if any(writers.get(k, set()) - {key} for k in scopes[cid])}
+
+
+def pending_initial(state, built, cid, candidate):
+    """A bound local copy is independent of writers to its original slot.
+
+    A first pass may still have unfinished siblings. Until their scopes are known
+    use the design declarations and verified bindings, never the completion order.
+    """
+    used = set(candidate.get("finishIds") or ())
+    if not used:
+        return True
+    for sibling in state["order"]:
+        if sibling == cid:
+            continue
+        prior = built.get(sibling) or {}
+        review = prior.get("viewReview") or {}
+        if review.get("passed") is True or review.get("finishScope") == "local":
+            continue
+        possible = set((state["components"][sibling].get("material") or "").split())
+        possible.update(prior.get("finishIds") or ())
+        if not possible or used.intersection(possible):
+            return True
+    return False
 
 
 def coordinate(state, assignments):
@@ -58,7 +95,7 @@ def coordinate(state, assignments):
             part = row.get("previous") or {}
             report = part.get("viewReview") or {}
             faults = report.get("faults")
-            if (report.get("finishScope") == "local" or row.get("start") != "mat"
+            if (row.get("finishAccess") == "local" or report.get("finishScope") == "local" or row.get("start") != "mat"
                     or row.get("finishTransfer") or not job.get("finishModelSha256")
                     or part.get("backend") != "procedural" or (part.get("checks") or {}).get("ok") is not True
                     or job["finishModelSha256"] != part.get("sha256") or not job.get("fromComparison")
@@ -253,18 +290,131 @@ def _decide(ctx, state, built, conflicts, base, approved):
     return selected
 
 
+def protected_edits(state, built, jobs):
+    """Resolve explicit permission to fork before coalescing conflicting proposals.
+
+    No peer data is sent to the worker. A shared request with no verified protected
+    consumer still needs the normal joint decision.
+    """
+    if (not state.get("checkEarlyRepairs") or not state.get("independentWorkers")
+            or state.get("context") or state.get("repaint") or state.get("finishLocks")
+            or state.get("viewRequests") or state.get("circled") or gates.retrying()):
+        return {}
+    assignments, patches = {}, {}
+    for cid, job in jobs.items():
+        prior = built.get(cid) or {}
+        report = prior.get("viewReview") or {}
+        if (job.get("stage") != "mat" or job.get("finishAccess") or job.get("finishTransfer")
+                or report.get("keepApproved") is not True or report.get("finishScope") != "shared"
+                or not report.get("palettePatch") or report.get("passed") is not False
+                or not report.get("faults") or any(f["fix"] != "mat" for f in report["faults"])
+                or not job.get("finishModelSha256") or job["finishModelSha256"] != prior.get("sha256")
+                or not job.get("fromComparison") or job["fromComparison"] != report.get("comparisonSha256")
+                or (prior.get("checks") or {}).get("ok") is not True or not report.get("studio")):
+            continue
+        assignments[cid] = {"component": state["components"][cid], "sheet": state["sheets"][cid],
+                            "start": "mat", "previous": prior, "comparison": report["comparison"],
+                            "request": job.get("request")}
+        patches[cid] = report["palettePatch"]
+    if not assignments:
+        return {}
+    scope = {**state, "built": built, "rebuild": list(jobs)}
+    return {cid: "local" for cid in _preserve_peers(scope, {}, patches, assignments)}
+
+
+def preview_transfer(state, cid, prior):
+    """Produce a private, checked preview of an explicit camera correction.
+
+    This cannot decide a conflict, publish a finish, or approve the candidate.
+    The subsequent normal dispatch still owns the change and the retry budget.
+    """
+    from . import plan
+
+    review = prior["viewReview"]
+    patch = review.get("palettePatch")
+    if (not patch or not review.get("studio") or review.get("passed") is not False
+            or not review.get("faults") or any(f["fix"] != "mat" for f in review["faults"])
+            or (prior.get("checks") or {}).get("ok") is not True
+            or (state.get("viewRetries") or {}).get(cid, 0) >= gates.context().policy()["maxRework"]):
+        return None
+    job = part_views._correction(state, cid, review, review["faults"])
+    if (review.get("finishScope") != "local"
+            and cid not in protected_edits(state, state["built"], {cid: job})):
+        return None
+    part_views.previous_report({"component": state["components"][cid], "sheet": state["sheets"][cid],
+                                "previous": prior, "comparison": review["comparison"]})
+    source, used = inspection.finish_recipe(cid, prior)
+    palette = state["modulePlan"]["palette"]
+    if (not patch.keys() <= used or any(source["palette"][k] != palette.get(k) for k in used)
+            or set(solid_surfaces.palette_changes(source["palette"], patch)) != patch.keys()):
+        return None
+    bindings, paint = inspection.local_finishes(state, {cid: used}, [cid], patch, independent=True)
+    private = {}
+    if plan._sync_sibling_palettes({**state, "finishBindings": bindings}, private, {**palette, **paint},
+                                   set(paint), only={cid}) != {cid}:
+        raise part_views._missing(cid)
+    part = private[cid]
+    if (part.get("checks") or {}).get("ok") is not True:
+        return None
+    return part
+
+
+def _preserve_peers(state, built, patches, assignments):
+    """Resolve a conditional scope only with the original, explicit proposal and checked peer evidence."""
+    candidates, proposed = {}, {}
+    for cid, patch in patches.items():
+        row = assignments.get(cid) or {}
+        review = (row.get("previous") or {}).get("viewReview") or {}
+        if (review.get("keepApproved") is not True or review.get("finishScope") != "shared"
+                or row.get("start") != "mat" or not row.get("comparison") or row.get("finishTransfer")
+                or review.get("palettePatch") != patch or not review.get("faults")
+                or row.get("request") != part_views.feedback(review["faults"])):
+            continue
+        part_views.previous_report(row)
+        candidates[cid] = patch
+        for key, value in patch.items():
+            proposed.setdefault(key, {})[cid] = value
+    if not candidates:
+        return set()
+    approved = _include_approved(state, built, proposed, state.get("finishLocks") or {})
+    protected = {key for record in approved.values() for key in record["finishes"]}
+    return {cid for cid, patch in candidates.items() if protected.intersection(patch)}
+
+
 def publish(ctx, state, built, patches, assignments):
     """A local board can fork its own finish. It cannot write to a shared slot.
 
     Use a distinct binding even when another owner has not finished yet. Only
     hand a verified transfer of the inspected mesh to the rebinding stage.
     """
-    shared, bindings, local = {}, {}, {}
+    shared, bindings, local, transfers = {}, {}, {}, set()
+    scoped = _preserve_peers(state, built, patches, assignments)
     for cid, patch in patches.items():
         row = assignments.get(cid) or {}
         previous = row.get("previous") or {}
         report = previous.get("viewReview") or {}
-        if report.get("finishScope") != "local" or row.get("start") != "mat" or not row.get("comparison"):
+        if row.get("finishAccess") == "fixed":
+            raise Problem(422, tr("部件 {id} 的本次返工不能改写已确认的材质参数。", id=cid),
+                          code="WORKFLOW_BAD_SELECTION")
+        if row.get("finishAccess") == "local" and not (
+                row.get("start") == "mat" and (report.get("finishScope") == "local" or cid in scoped)
+                and row.get("comparison")):
+            # The edited mesh can have new operation indices. Bind to its
+            # actual faces and preserve its geometry through the transfer.
+            recipe, used = inspection.finish_recipe(cid, built[cid])
+            if (not patch.keys() <= used or any(recipe["palette"][k] != v for k, v in patch.items())
+                    or patch.keys() & (state.get("finishLocks") or {}).keys()
+                    or not previous.get("sha256")
+                    or previous["sha256"] != ((state.get("built") or {}).get(cid) or {}).get("sha256")):
+                raise part_views._missing(cid)
+            fork, paint = inspection.local_finishes(state, {cid: used}, [cid], patch, independent=True)
+            if paint.keys() & local.keys():
+                raise part_views._missing(cid)
+            bindings.update(fork)
+            local.update(paint)
+            continue
+        if ((report.get("finishScope") != "local" and cid not in scoped)
+                or row.get("start") != "mat" or not row.get("comparison")):
             shared[cid] = patch
             continue
         report = part_views.previous_report(row)
@@ -280,15 +430,17 @@ def publish(ctx, state, built, patches, assignments):
             raise part_views._missing(cid)
         bindings.update(fork)
         local.update(paint)
+        transfers.add(cid)
     palette, changes = merge(ctx, state, built, shared) if shared else (state["modulePlan"]["palette"], {})
-    for cid in bindings:
+    for cid in transfers:
         # Apply the scoped transfer once to the reviewed input. Repainting
         # the intermediate worker GLB would lose the exact geometry receipt
         # when the material slot gets its own identifier.
         original = assignments[cid]["previous"]
         if (state.get("built") or {}).get(cid, {}).get("sha256") != original["sha256"]:
             raise part_views._missing(cid)
-        built[cid] = {**original, "attempts": built[cid]["attempts"]}
+        counts = {k: built[cid][k] for k in ("attempts", "finishOnlyAttempts") if k in built[cid]}
+        built[cid] = {**original, **counts}
     return {**palette, **local}, {**changes, **local}, bindings
 
 

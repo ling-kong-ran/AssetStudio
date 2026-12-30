@@ -30,7 +30,7 @@ def plan(rt):  # noqa: F811
     def build(state):
         key = state["key"]
         seen[key] += 1
-        expected = ["panel"] if key == "fix" else needs[key]
+        expected = {"fix": ["panel"], "inspect": ["fix"]}.get(key, needs.get(key))
         assert set(state["supplied"]) == set(expected)
         if key in hooks:
             hooks[key]()
@@ -43,8 +43,12 @@ def plan(rt):  # noqa: F811
         def start(key):
             if key == "unused":
                 return None
-            supplied = {"panel": declined["panel"]} if key == "fix" else {k: done[k] for k in needs[key]}
-            return {"graph": "part", "key": key, "required": True, "input": {"key": key, "supplied": supplied}}
+            if key == "inspect":
+                supplied = {"fix": done["fix"]}
+            else:
+                supplied = {"panel": declined["panel"]} if key == "fix" else {k: done[k] for k in needs[key]}
+            return {"graph": "part", "key": key, "required": key not in hooks.get("optional", ()),
+                    "input": {"key": key, "supplied": supplied}}
 
         def take(row):
             if row["key"] == "panel" and hooks.get("requestFix"):
@@ -55,11 +59,15 @@ def plan(rt):  # noqa: F811
             done[row["key"]] = row["output"]
             return True
 
+        conditions = {"fix": ["panel"], "unused": ["panel"]} if hooks.get("settle") else {}
+        if hooks.get("followUp"):
+            conditions = {"inspect": ["fix"], "cannotStart": ["unused"], **conditions}
         gates.wait_plan(needs, done, start, take, whole=True,
+                        optional=frozenset(hooks.get("optional", ())),
                         repairs={"panel": "fix"} if hooks.get("canFix") else None,
-                        settled={"fix": ["panel"], "unused": ["panel"]} if hooks.get("settle") else None)
+                        settled=conditions)
         if declined:
-            assert set(done) == {"long", "fix"}
+            assert set(done) == ({"long", "fix", "inspect"} if hooks.get("followUp") else {"long", "fix"})
             return {"done": done}
         assert done.keys() == needs.keys() - dependencies.affected(needs, hooks.get("rejected", set()))
         return {"done": done}
@@ -81,6 +89,23 @@ def plan(rt):  # noqa: F811
         registry.unregister(workflow)
 
 
+@pytest.mark.parametrize("failed", ["long", "paint"])
+def test_optional_failure_blocks_only_the_consumers_of_that_result(plan, rt, failed):  # noqa: F811
+    start, seen, hooks = plan
+
+    def refuse():
+        raise ValueError("proposal failed")
+
+    hooks.update(optional={"long", "panel", "paint"}, rejected={failed})
+    hooks[failed] = refuse
+    root = start()
+    done = finish(rt, root)["output"]["digest"]["done"]
+    expected = {"panel", "paint", "seal"} if failed == "long" else {"panel", "long", "print"}
+    assert set(done) == expected
+    assert seen == Counter(expected | {failed})
+    assert rt.records.run(root + ":part:" + failed)["status"] == "failed"
+
+
 def test_conditional_repair_does_not_release_dependants_or_wait_for_unrelated_workers(plan, rt):  # noqa: F811
     start, seen, hooks = plan
     hold, repairing = threading.Event(), threading.Event()
@@ -93,6 +118,20 @@ def test_conditional_repair_does_not_release_dependants_or_wait_for_unrelated_wo
         hold.set()
     wait_for(lambda: rt.records.run(root)["status"] == "completed")
     assert seen == {"panel": 1, "fix": 1, "long": 1}
+
+
+def test_conditional_followup_consumes_only_an_actual_result_without_waiting_for_the_wave(plan, rt):  # noqa: F811
+    start, seen, hooks = plan
+    hold, inspecting = threading.Event(), threading.Event()
+    hooks.update(long=lambda: hold.wait(30), inspect=inspecting.set, requestFix=True, settle=True, followUp=True)
+    root = start()
+    try:
+        assert inspecting.wait(15), seen
+        assert not seen["paint"] and not seen["cannotStart"]
+    finally:
+        hold.set()
+    wait_for(lambda: rt.records.run(root)["status"] == "completed")
+    assert seen == {"panel": 1, "fix": 1, "inspect": 1, "long": 1}
 
 
 def test_work_plan_shows_unstarted_dependants_without_leaking_inputs(plan, rt):  # noqa: F811

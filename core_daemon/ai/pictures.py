@@ -11,7 +11,7 @@ from typing import Any, Callable, Generic, Iterator, Sequence, TypeVar
 
 from PIL import Image
 
-from . import agent_pictures, channels, image_channels, net
+from . import agent_pictures, channels, image_channels, net, work
 from .flow import provider as flow
 from .work import Helper, Outside, by_channel, who
 from .. import agent_files
@@ -66,7 +66,7 @@ class Look:
 
 @dataclass(frozen=True)
 class Picture(Generic[T]):
-    """`checked`: what the check made of it. `warning`: it came out smaller than asked for. `details`: what else is known of how it
+    """`checked`: what the check made of it. `warning`: reduced size or a change of provider. `details`: what else is known of how it
     was made, at least `provider` and `model`."""
 
     path: Path
@@ -209,14 +209,43 @@ def raw(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], task: str
     """A new picture from `by`, which `who` named, as it came."""
     if by.kind == "program":  # what it draws with it does not say
         return Raw(agent_pictures.picture(ctx, by, look.told(prompt), references), by, {"provider": by.label, "model": by.label})
-    return from_channel(ctx, channels.get_active_image_config(ctx.store, by.id), prompt, references, task, look)
+    channel = channels.get_active_image_config(ctx.store, by.id)
+    if channel is None:
+        raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
+    return from_channel(ctx, channel, prompt, references, task, look)
 
 
 def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str, look: Look = Look()) -> Raw:
     """One picture from an image channel (`channels.get_active_image_config`)."""
     _can(channel, look)
-    with _fitting(ctx, channel["protocol"], prompt, references) as (prompt, references):
-        return _asked(ctx, channel, prompt, references, task, look)
+    with _fitting(ctx, channel["protocol"], prompt, references) as (sent, given):
+        if channel["protocol"] != "google_flow":
+            return _asked(ctx, channel, sent, given, task, look)
+
+        def request(_: float) -> Raw | tuple[Helper, Problem]:
+            try:
+                return _asked(ctx, channel, sent, given, task, look)
+            except Problem as exc:
+                if exc.extra.get("agentEligible") is not True:
+                    raise
+                ctx.check_cancelled()
+                try:
+                    return work.drawing_program(ctx), exc
+                except Problem as missing:
+                    # Without an agent the existing Flow retry policy and diagnosis still apply.
+                    ctx.log(str(missing))
+                    raise exc from missing
+
+        result = net.patiently(ctx, channel["name"], const("wait.picture"), request)
+    if isinstance(result, Raw):
+        return result
+    # The agent receives the original prompt and references, not the Flow montage.
+    # Its own retries must not repeat a browser request.
+    agent, issue = result
+    reason = tr("Google Flow 不可用（{reason}），由 {agent} 选择生图工具。", reason=str(issue), agent=agent.label)
+    ctx.log(reason)
+    made = raw(ctx, agent, prompt, references, task, look)
+    return replace(made, warning=reason, details={**made.details, "fallbackFrom": channel["id"], "fallbackCode": issue.code})
 
 
 @contextmanager
@@ -240,8 +269,7 @@ def _asked(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[
     size = look.size(usual)
     by = by_channel(channel)
     if channel["protocol"] == "google_flow":
-        made = net.patiently(ctx, by.label, const("wait.picture"),
-                             lambda _: flow.image(ctx, prompt, size=size, task=task, references=references))
+        made = flow.image(ctx, prompt, size=size, task=task, references=references)
         data = made.path.read_bytes()
         return Raw(data, replace(by, model=made.details["model"]), made.details, _smaller(data, usual, True))
     if channel["protocol"] == "mcp_image":

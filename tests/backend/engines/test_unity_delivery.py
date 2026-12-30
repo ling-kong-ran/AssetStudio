@@ -362,3 +362,105 @@ def test_a_unity_that_is_already_running_is_not_started_again(crate, monkeypatch
     assert _put(crate, crate.v1, open_engine=True)["engineLaunched"] is True
     monkeypatch.setattr(publish, "_unity_has_open", lambda _project: True)
     assert "engineLaunched" not in _put(crate, crate.v1, open_engine=True) and len(started) == 1
+
+
+def test_license_error_hides_private_log_and_does_not_mask_an_unrelated_failure(unity, monkeypatch):
+    def rejected(args, **kwargs):
+        Path(args[args.index("-logFile") + 1]).write_text(
+            "Machine Id: never display this\nNo valid Unity Editor license found. Please activate your license.",
+            encoding="utf-8")
+        raise Problem(502, "license diagnostics", extra={"editorExitCode": 198})
+    monkeypatch.setattr(publish, "run", rejected)
+    with pytest.raises(Problem) as error:
+        publish.publish(unity.store, unity.asset, "unity", unity.project)
+    assert error.value.code == "UNITY_LICENSE_REQUIRED"
+    assert "Unity Hub" in str(error.value) and "Machine Id" not in str(error.value)
+    assert _receipts(unity.store) == 0
+
+
+def test_live_editor_requires_exact_session_and_separate_scene_confirmation(unity, monkeypatch):
+    from core_daemon import editors
+    result = publish.publish(unity.store, unity.asset, "unity", unity.project)
+    live = {"pid": 77, "session": "77:1", "projectPath": str(unity.project.resolve())}
+    monkeypatch.setattr(editors, "running_unity", lambda: {"editors": [live]})
+    monkeypatch.setattr(publish, "_unity_has_open", lambda project: True)
+    monkeypatch.setattr(publish, "run", lambda *a, **kw: pytest.fail("never start a second Unity editor"))
+    for other in ["77:0", "78:1"]:
+        with pytest.raises(Problem) as error:
+            publish.publish(unity.store, unity.asset, "unity", unity.project, editor_session=other, open_engine=True)
+        assert error.value.code == "UNITY_TARGET_CHANGED"
+    project = str(unity.project)
+    args = (unity.store, unity.asset, project, "77:1")
+    requests = []
+    def reply(program, project, stage, payload, *, session):
+        assert program is None and session == "77:1"
+        requests.append(payload)
+        return {"sceneName": "open", "sceneKey": "stage", "guid": result["guid"], "placed": bool(payload["sceneKey"])}
+    monkeypatch.setattr(publish, "_unity_import", reply)
+    assert publish.publish(unity.store, unity.asset, "unity", project, editor_session="77:1", open_engine=True)["reused"]
+    assert not publish.unity_scene(*args, None)["placed"]
+    assert publish.unity_scene(*args, "stage")["placed"]
+    assert all(r["expectedGuid"] == result["guid"] and r["sceneRequest"] for r in requests)
+    with pytest.raises(Problem) as error:
+        publish.unity_scene(*args, "other")
+    assert error.value.code == "UNITY_TARGET_CHANGED"
+    live["session"] = "77:2"
+    with pytest.raises(Problem):
+        publish.unity_scene(*args, "stage")
+    assert len(requests) == 3
+
+
+def test_live_job_uses_only_selected_process_and_returns_its_guid(unity, monkeypatch, tmp_path):
+    from core_daemon import editors
+    from time import monotonic
+
+    live = {"pid": 87, "session": "87:2", "projectPath": str(unity.project.resolve())}
+    monkeypatch.setattr(editors, "running_unity", lambda: {"editors": [live]})
+    monkeypatch.setattr(publish, "_unity_has_open", lambda project: True)
+    previous = publish.editor_path
+    def installed(kind, store):
+        if kind == "unity":
+            pytest.fail("the chosen running editor does not need a separate installed version")
+        return previous(kind, store)
+    monkeypatch.setattr(publish, "editor_path", installed)
+    def receive():
+        queue = unity.project / "Library" / "AssetStudioBridge"
+        until = monotonic() + 10
+        while monotonic() < until:
+            jobs = list(queue.glob("*.live"))
+            if jobs:
+                job = json.loads(jobs[0].read_text(encoding="utf-8"))
+                assert job["editorPid"] == 87
+                assert not list(queue.glob("*.job"))
+                prefab = unity.project / job["prefab"]
+                prefab.write_text("prefab", encoding="utf-8")
+                for made in (prefab, prefab.with_suffix(".fbx")):
+                    made.with_name(made.name + ".meta").write_text("guid: 0", encoding="utf-8")
+                result = {"editorPid": 87, "guid": "a" * 32, "meshes": 1, "dressed": True, "bareMaterials": []}
+                ready = queue / "response.tmp"
+                ready.write_text(json.dumps(result), encoding="utf-8")
+                ready.replace(jobs[0].with_name(jobs[0].name + ".result"))
+                return
+            threading.Event().wait(.01)
+    server = threading.Thread(target=receive, daemon=True)
+    server.start()
+    with changed(tmp_path, wait__unity_open=0.1):
+        receipt = publish.publish(unity.store, unity.asset, "unity", unity.project, editor_session="87:2", open_engine=True)
+    server.join()
+    assert receipt["editorPid"] == 87 and not unity.jobs and not receipt.get("engineLaunched")
+
+
+def test_discovery_skips_background_workers_and_never_exposes_other_arguments(unity, monkeypatch):
+    from types import SimpleNamespace
+    from core_daemon import editors
+    import psutil
+    exe = editors.EDITOR_SPECS["unity"]["exeNames"][0]
+    def proc(pid, args):
+        return SimpleNamespace(info={"name": exe}, pid=pid, cmdline=lambda: [exe, *args], create_time=lambda: 23.0,
+                               cwd=lambda: str(unity.project.parent))
+    monkeypatch.setattr(psutil, "process_iter", lambda *a: [
+        proc(1, ["-batchmode", "-projectPath", str(unity.project)]),
+        proc(2, ["-projectPath", str(unity.project), "-logFile", "private"]),
+        proc(3, ["-projectPath"])])
+    assert editors.running_unity() == {"editors": [{"pid": 2, "session": "2:23.0", "projectPath": str(unity.project.resolve())}],
+                                       "unavailable": [3]}

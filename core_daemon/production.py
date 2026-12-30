@@ -2437,20 +2437,19 @@ async def generate_asset_variant_endpoint(
 # The task list of the model workshop: single-concept jobs and the sessions that take one up again
 # ---------------------------------------------------------------------------
 
-class AgentBudgetEstimateRequest(RequestBody):
-    prompt: str = ""
-    platform: Literal["pc", "mobile"] = "pc"
-    imageBase64: str | None = None
-    assetId: str | None = Field(default=None, max_length=128)
+class ModelBudgetRequest(RequestBody):
+    platform: Literal["pc", "mobile"]
+    category: str = Field(min_length=1)
+    assetId: str = Field(min_length=1, max_length=128)
 
 
-@router.post("/production/agent-model/estimate-budget")
-async def agent_model_estimate_budget_endpoint(body: AgentBudgetEstimateRequest, request: Request) -> dict[str, Any]:
+@router.post("/production/model/triangle-budget")
+async def model_triangle_budget(body: ModelBudgetRequest, request: Request) -> dict[str, Any]:
     from . import triangle_budget
 
     return await while_connected(
-        request, triangle_budget.estimate, _get_store(request), prompt=body.prompt, platform=body.platform,
-        image_base64=body.imageBase64, asset_id=body.assetId)
+        request, triangle_budget.estimate, _get_store(request), platform=body.platform,
+        category=body.category, asset_id=body.assetId)
 
 
 class EngineFolderRemoveRequest(RequestBody):

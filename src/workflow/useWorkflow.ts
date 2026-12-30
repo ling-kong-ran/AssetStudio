@@ -369,7 +369,12 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     const current = runRef.current;
     if (!current) return false;
     const req = current.interrupts.find((i) => i.interruptId === decision.interruptId);
-    const target = req?.runId ?? current.id;
+    if (!req) {
+      setError(t("待确认事项已变更，请重新核对。"));
+      refetch.current();
+      return false;
+    }
+    const target = req.runId;
     const next = await attempt(async () => {
       try {
         return await workflowApi.resume(target, decision);

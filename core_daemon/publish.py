@@ -396,7 +396,9 @@ def _install_unity_receiver(project: Path) -> None:
     receiver = project / "Assets" / "Editor" / "AssetStudioBridge.cs"
     current_receiver = bridge_scripts()/"unity"/"AssetStudioBridge.cs"
     # Only replace known, unedited receivers (LF and CRLF checkouts).
-    legacy_hashes = {"9b3cd418e05ca64e7b657697b493a619b31a860d9028d681526f5de275395df4",
+    legacy_hashes = {"fe8f6b4f5474ee0cd0bc653e3e0cc4f85b7211827d95991b497775b7ca26e973",
+                     "456db7a76cf13f3a6c7d1d8dc6e390af389a7c25b340e634b82778c0a6d843d7",
+                     "9b3cd418e05ca64e7b657697b493a619b31a860d9028d681526f5de275395df4",
                      "9b6752294f2a01e73e4addf5a043405f7aba12c505e35ff16d14198077c3cdac",
                      "f61abf5513dd3e8a6f841b31b689677db93f2892b850dd6727909180e222115e",
                      "aa2e409b0837858d9f8f7ed939e7c78804d07c9706216c69b650d86cde953104",
@@ -432,20 +434,65 @@ COMPILER_ERROR = re.compile(r"^.+\(\d+,\d+\): error \w+: .+$", re.M)
 ERRORS_SHOWN = 20  # beside how many there are
 
 
-def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dict:
+def _unity_changed():
+    return Problem(409, tr("所选 Unity 编辑器或场景已改变，请重新选择。"), code="UNITY_TARGET_CHANGED")
+
+
+def _unity_pid(project, session):
+    from .editors import running_unity
+    for editor in running_unity()["editors"]:
+        if editor["session"] == session and Path(editor["projectPath"]) == project and _unity_has_open(project):
+            return editor["pid"]
+    raise _unity_changed()
+
+
+def unity_scene(store, ident, project_path, session, scene_key):
+    """Read the scene first. A separate explicit user action may add the verified prefab, with Undo."""
+    project, folder = _delivery_project(store, "unity", project_path)
+    _unity_pid(project, session)
+    store.check_asset_access(ident)
+    with alone(store, folder):
+        with closing(store.connect()) as db:
+            prior = _receipts(db, store, folder, "unity").get(ident)
+        if not prior or not prior[1].get("guid"):
+            raise _unity_changed()
+        receipt = prior[1]
+        prefab = _delivery_place(store, "unity", receipt)
+        if not prefab.is_relative_to(project / "Assets" / "AssetStudioAssets") or not prefab.is_file():
+            raise _unity_changed()
+        _unity_pid(project, session)
+        _install_unity_receiver(project)
+        payload = {"existing": prefab.relative_to(project).as_posix(),
+                   "model": prefab.with_suffix(".fbx").relative_to(project).as_posix(),
+                   "sceneRequest": True, "sceneKey": scene_key, "expectedGuid": receipt["guid"]}
+        info = _unity_import(None, project, store.stage, payload, session=session)
+        if (not info.get("sceneKey") or info.get("guid") != receipt["guid"]
+                or bool(info.get("placed")) != bool(scene_key) or (scene_key and info["sceneKey"] != scene_key)):
+            raise _unity_changed()
+        return {"sceneKey": info["sceneKey"], "sceneName": info["sceneName"], "placed": bool(info.get("placed"))}
+
+
+def _unity_import(program: Path | None, project: Path, tmp: Path, payload: dict, *, session=None) -> dict:
     """Hand the job to the editor that has the project open, or start one for it. Returns what the receiver reports."""
     queue = project / "Library" / "AssetStudioBridge"
     queue.mkdir(exist_ok=True, parents=True)
-    job = queue / (uuid.uuid4().hex + ".job")
+    # An older bridge must never treat a targeted request as a regular job.
+    is_open, model = _unity_has_open(project), project / payload["model"]
+    if session:
+        if not is_open:
+            raise _unity_changed()
+        payload = {**payload, "editorPid": _unity_pid(project, session)}
+    job = queue / (uuid.uuid4().hex + (".live" if session else ".job"))
     staging_job = job.with_suffix(".tmp")
     staging_job.write_text(json.dumps(payload), encoding="utf-8")
     os.replace(staging_job, job)
     receipt = job.with_name(job.name + ".result")
-    is_open, model = _unity_has_open(project), project / payload["model"]
     # One that is started here has given its answer when it ends. In one that is open the import runs while we wait.
     wait = const.time_for("wait.unity_open", model) if is_open else 0
     try:
         if not is_open:
+            if program is None:
+                raise _unity_changed()
             log = tmp / "unity.log"
             try:
                 run([str(program), "-batchmode", "-nographics", "-quit", "-projectPath", str(project),
@@ -453,13 +500,20 @@ def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dic
                     env={**os.environ,"ASSETSTUDIO_UNITY_JOB":str(job)}, reads=[model])
             except Problem as exc:
                 said = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+                if exc.extra.get("editorExitCode") == 198 and "No valid Unity Editor license found." in said:
+                    raise Problem(422, tr("Unity 编辑器没有有效许可证。请在 Unity Hub 登录并激活许可证后重试。"),
+                                  code="UNITY_LICENSE_REQUIRED", extra=exc.extra) from exc
                 if "Scripts have compiler errors." in said and (wrong := list(dict.fromkeys(COMPILER_ERROR.findall(said)))):
                     raise Problem(422, tr("Unity 工程里的脚本有 {n} 处编译错误，改好以后再交付：{errors}", n=len(wrong), errors="\n" + "\n".join(wrong[:ERRORS_SHOWN]))) from exc
                 raise Problem(exc.status, f"{exc} {said[-1800:]}") from exc
         deadline, stopped = time.monotonic()+wait, procs.stop_event() or threading.Event()
+        probe = time.monotonic()
         while not receipt.exists():
             if stopped.wait(.15):
                 raise Cancelled()
+            if session and time.monotonic() >= probe:
+                _unity_pid(project, session)
+                probe = time.monotonic() + 1
             if time.monotonic() < deadline:
                 continue
             if not is_open:
@@ -467,6 +521,8 @@ def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dic
             raise Problem(504, tr("打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长",
                                   minutes=f"{wait / 60:.3g}", limit=const.shown("wait.unity_open")))
         info = json.loads(receipt.read_text(encoding="utf-8-sig"))
+        if session and (info.get("targetChanged") or info.get("editorPid") != payload["editorPid"]):
+            raise _unity_changed()
         if info.get("error") or not info.get("guid"):
             raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=info.get("error")))
         return info
@@ -528,9 +584,9 @@ def _unity_told(kind: str | None, worn: unity_model.Worn | None, info: dict, not
     return {**told, **({"keptAssets": kept} if (kept := [*worn.files.kept, *chosen]) else {}), **({"retiredFiles": worn.files.left} if worn.files.left else {})}
 
 
-def export_unity(source, project, tmp, ident, folder, external, *, store, title: str, operation: dict, delivered_fbx: Path | None = None, account_code: str | None = None):
+def export_unity(source, project, tmp, ident, folder, external, *, store, title: str, operation: dict, delivered_fbx: Path | None = None, account_code: str | None = None, editor_session=None):
     fields = licence_mark.manifest_fields(account_code=account_code)
-    program = Path(editor_path("unity", store))
+    program = None if editor_session else Path(editor_path("unity", store))
     settings = project / "ProjectSettings" / "ProjectVersion.txt"
     states = _character_states(source)
     if not settings.exists():
@@ -592,7 +648,7 @@ def export_unity(source, project, tmp, ident, folder, external, *, store, title:
     if collider_names:
         payload["colliders"] = collider_names
     payload.update(character, **(worn.job if worn else {}))
-    info = _unity_import(program, project, tmp, payload)
+    info = _unity_import(program, project, tmp, payload, **({"session": editor_session} if editor_session else {}))
     if not prefab.is_file():
         raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=prefab.name))
     _unity_character_made(states, info)
@@ -624,13 +680,13 @@ def _left_out(before: dict, after: dict) -> list[str]:
     return sorted(_part_paths(before) - _part_paths(after)) + sorted(had - has)
 
 
-def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, title: str, operation: dict, previous: Path, delivered_fbx: Path | None = None, account_code: str | None = None):
+def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, title: str, operation: dict, previous: Path, delivered_fbx: Path | None = None, account_code: str | None = None, editor_session=None):
     """Put a model where another version of it was delivered. Only our own files are written; the .meta files and the prefab
     stay, so everything in the project that refers to the model keeps doing so, and so do materials and pictures that the
     project changed or that this version no longer has. A failed import puts the old files back."""
     after, before = _read_glb_json(Path(source)), _read_glb_json(previous)
     fields = licence_mark.manifest_fields(account_code=account_code)
-    program = Path(editor_path("unity", store))
+    program = None if editor_session else Path(editor_path("unity", store))
     fbx, manifest = prefab.with_suffix(".fbx"), prefab.with_name("asset_manifest.json")
     fresh, kept = tmp / "fresh", tmp / "kept"
     fresh.mkdir(), kept.mkdir()
@@ -668,7 +724,7 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, 
             info = _unity_import(program, project, tmp, {
                 "model": path.removesuffix(".prefab") + ".fbx", "update": path,
                 "colliders": [name for name in colliders if name not in had],
-                **character, **(worn.job if worn else {})})
+                **character, **(worn.job if worn else {})}, **({"session": editor_session} if editor_session else {}))
             if not info.get("updatedPrefab"):
                 raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=prefab.name))
             _unity_character_made(states, info)
@@ -1178,7 +1234,8 @@ def _up_to_date(store: Store, receipt: dict, target: str, project: Path) -> bool
     return "materialsFor" in receipt and receipt["materialsFor"] == (unity_model.written_for(project)[0] if target == "unity" else "unreal")
 
 
-def _check_tools(store: Store, ident: str, target: str, project: Path, folder: Path, *, named: bool, replaces: str | None) -> None:
+def _check_tools(store: Store, ident: str, target: str, project: Path, folder: Path, *,
+                 named: bool, replaces: str | None, live_editor: bool = False) -> None:
     """What a delivery runs is installed. Looked at before anything is made for it."""
     if target == "unreal" and named:
         unreal_target(project, store)
@@ -1191,7 +1248,7 @@ def _check_tools(store: Store, ident: str, target: str, project: Path, folder: P
                 and all(store.resolve(path).is_file() for path in receipt["files"])
                 and _up_to_date(store, receipt, target, project)):
             return
-    if target in ("godot", "unity"):
+    if target in ("godot", "unity") and not live_editor:
         editor_path(target, store)
     if target == "unreal" or target != "godot" and _delivered_file_for_target(store.operation(ident), target, store) is None:
         editor_path("blender", store)
@@ -1205,6 +1262,7 @@ def publish(
     *,
     open_engine: bool = False,
     replaces: str | None = None,
+    editor_session: str | None = None,
 ):
     """Deliver a model into an engine project.
 
@@ -1213,6 +1271,11 @@ def publish(
     """
     if target not in ("blender","godot","unity","unreal"):
         raise Problem(422, tr("目标编辑器无效"))
+    if editor_session is not None:
+        if target != "unity" or not project_path:
+            raise _unity_changed()
+        _unity_pid(Path(project_path).resolve(), editor_session)
+        open_engine = False
     if replaces is not None and target not in UPDATABLE:
         raise Problem(422, tr("{target} 还不支持原位更新，请作为新资产交付", target=target))
     # Strict pre-flight: when launching engine is requested, require target engine to be installed/configured!
@@ -1233,7 +1296,8 @@ def publish(
             ) from exc
     project, lock_project = _delivery_project(store, target, project_path)
     model = store.asset(ident)
-    _check_tools(store, ident, target, project, lock_project, named=bool(project_path), replaces=replaces)
+    _check_tools(store, ident, target, project, lock_project, named=bool(project_path), replaces=replaces,
+                 live_editor=bool(editor_session))
     from .presets import paid_export
 
     export_auth = paid_export.authorize_export(
@@ -1249,6 +1313,8 @@ def publish(
     editor_has_it = target == "unity" and _unity_has_open(project)
     key = json.dumps([str(lock_project),target,ident])
     with alone(store, lock_project):
+        if editor_session:
+            _unity_pid(project, editor_session)
         with store.write() as db:
             receipts = _receipts(db, store, lock_project, target)
             prior = receipts.get(ident)
@@ -1334,13 +1400,13 @@ def publish(
                 else:
                     previous = tmp / "previous.glb"
                     previous.write_bytes(store.read_asset_bytes(place[2], purpose="internal"))
-                    path, info, deps = update_unity(stamped_source, project, tmp, ident, place[1], bool(project_path), title=title, operation=operation, previous=previous, delivered_fbx=delivered, **marks)
+                    path, info, deps = update_unity(stamped_source, project, tmp, ident, place[1], bool(project_path), title=title, operation=operation, previous=previous, delivered_fbx=delivered, editor_session=editor_session, **marks)
                 if place[2] != ident:
                     info["replaced"] = place[2]
             elif target == "godot":
                 path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, folder, bool(project_path), store=store, title=title, operation=operation, account_code=account_code)
             elif target == "unity":
-                path, info, deps = export_unity(stamped_source, project, tmp, ident, folder, bool(project_path), store=store, title=title, operation=operation, delivered_fbx=delivered, account_code=account_code)
+                path, info, deps = export_unity(stamped_source, project, tmp, ident, folder, bool(project_path), store=store, title=title, operation=operation, delivered_fbx=delivered, account_code=account_code, editor_session=editor_session)
             else:
                 path, info, deps = export_unreal(stamped_source, project, tmp, ident, folder, bool(project_path), store=store, title=title, account_code=account_code)
             receipt = {"assetId":ident,"status":"succeeded","target":target,**licence_fields,"licenceNotice":licence_line,
